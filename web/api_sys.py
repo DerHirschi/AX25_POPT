@@ -16,7 +16,7 @@ most every SESSION_RECHECK s (server.py): blocked, role taken away or password c
 Every role of GUI_ROLES may read in stage A, except sections with a least role (rights: admin) and BBS parts
 with a higher role in the ROLES table of DEV-BBS (403 'role'); nothing here writes.
 Stage B (web/sys_actions.py): POST /api/act/<name> only for registered actions and with the GUI switch
-web.sys.sys_actions; B1 registers none, so there is no action route yet.
+web.sys.sys_actions (B2: bbs_hold_release, admin). /api/me lists the actions the role may use now.
 """
 import time
 
@@ -101,7 +101,8 @@ class SysApi:
             return refused
         sess = req.session
         role = sess.data.get('gui_role', '')
-        return json_response({'user': sess.user, 'role': role, 'sections': self.facade.sections_for(role)})
+        return json_response({'user': sess.user, 'role': role, 'sections': self.facade.sections_for(role),
+                              'actions': self.actions.available(role)})
 
     def _reader(self, name: str):
         def read(req):

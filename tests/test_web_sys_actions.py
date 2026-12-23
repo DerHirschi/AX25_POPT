@@ -58,25 +58,8 @@ class Demo:
         return reg
 
 
-class TestSysActions(WebEnv):
-    area = 'sys'
-
-    def setUp(self):
-        super().setUp()
-        self.db = user_db()
-        self.db.db['MD6OPR'] = Entry(gui_role='operator', gui_pw_hash=hash_web_password(PW), blocked=False)
-        self.api = SysApi(self.listener, SysAccounts(self.db, {'block_list': []}), StubFacade())
-        self.demo = Demo()
-        self.clock = Clock()
-        self.gate = install_actions(self.api, registry=self.demo.registry())
-        self.gate._clock = self.clock
-        self.listener.cfg['sys_actions'] = True
-        self.lock = {'on': False}
-        patcher = mock.patch('web.sys_actions.is_remote_locked', lambda: self.lock['on'])
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    # ------------------------------------------------------------------ helpers
+class ActHelpers:
+    """ HTTP helpers of the action tests (B1 here, B2 in test_web_sys_actions_bbs) """
     def post(self, path, body, cookie='', csrf='', act=True, raw=False):
         c = self.conn()
         headers = {'Host': self.host(), 'Content-Type': 'application/json', 'X-CSRF': csrf}
@@ -105,13 +88,34 @@ class TestSysActions(WebEnv):
     def audits(self, kind='sys_action'):
         return [c for c in self.sec.names('audit') if c[1][1] == kind]
 
+
+class TestSysActions(ActHelpers, WebEnv):
+    area = 'sys'
+
+    def setUp(self):
+        super().setUp()
+        self.db = user_db()
+        self.db.db['MD6OPR'] = Entry(gui_role='operator', gui_pw_hash=hash_web_password(PW), blocked=False)
+        self.api = SysApi(self.listener, SysAccounts(self.db, {'block_list': []}), StubFacade())
+        self.demo = Demo()
+        self.clock = Clock()
+        self.gate = install_actions(self.api, registry=self.demo.registry())
+        self.gate._clock = self.clock
+        self.listener.cfg['sys_actions'] = True
+        self.lock = {'on': False}
+        patcher = mock.patch('web.sys_actions.is_remote_locked', lambda: self.lock['on'])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     # ------------------------------------------------------------------ 1 switch and code stage
-    def test_b1_registers_no_action(self):
-        """ B1 itself: the registry of the running PoPT is empty - no /api/act route, /api/sudo answers 404 """
-        self.assertEqual(sys_actions.REGISTRY.names(), ())
+    def test_registry_of_the_running_popt(self):
+        """ each action only with its own release: R43 B2 bbs_hold_release (admin, sudo) and nothing else """
+        reg = sys_actions.build_registry(StubFacade())
+        self.assertEqual(reg.names(), ('bbs_hold_release',))
+        self.assertEqual((reg.get('bbs_hold_release').role, reg.get('bbs_hold_release').sudo), ('admin', True))
         api = SysApi(self.make_listener({}), SysAccounts(self.db, {'block_list': []}), StubFacade())
-        api.listener.cfg['sys_actions'] = True
-        self.assertFalse([p for (_m, p) in api.listener.app.routes if p.startswith('/api/act')])
+        self.assertEqual(sorted(p for (_m, p) in api.listener.app.routes if p.startswith('/api/act')),
+                         ['/api/act/bbs_hold_release'])
         self.assertIn(('POST', '/api/sudo'), api.listener.app.routes)
 
     def test_switch_off_by_default_and_only_true(self):

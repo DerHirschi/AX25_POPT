@@ -1,7 +1,7 @@
 """
-System-Web stage B, step B1: the frame for actions (sketch DEV-Web/berichte/SKIZZE_SYSWEB_STUFE_B.md §4, §10;
-DEV-Security SECURITY>WEB-30, release KOORDINATION R43). No real action is registered here: the registry of the
-running PoPT is empty, so no /api/act/<name> route exists. Actions come one by one (B2+) with their own release.
+System-Web stage B: the frame for actions (B1; sketch DEV-Web/berichte/SKIZZE_SYSWEB_STUFE_B.md §4, §10;
+DEV-Security SECURITY>WEB-30, release KOORDINATION R43). Actions come one by one with their own release
+(build_registry): B2 bbs_hold_release (web/sys_actions_bbs.py).
 
 POST /api/act/<name>   {"target": ..., "fp": "..."}   header X-Act: 1 (and X-CSRF as every POST)
      -> {"ok": true, ...} | 4xx/5xx {"error", "key"}
@@ -91,8 +91,13 @@ class ActionRegistry:
         return tuple(sorted(self._actions))
 
 
-# The actions of the running PoPT. Empty in B1; B2+ register here, each with its own release.
-REGISTRY = ActionRegistry()
+def build_registry(facade) -> ActionRegistry:
+    """ The actions of the running PoPT, each with its own release of DEV-Koordination:
+        B2 bbs_hold_release (R43 F3). """
+    from web import sys_actions_bbs
+    registry = ActionRegistry()
+    sys_actions_bbs.register(registry, facade)
+    return registry
 
 
 def direct_executor(fn):
@@ -250,6 +255,13 @@ class ActionGate:
         out['ok'] = True
         return json_response(out)
 
+    def available(self, role: str) -> list:
+        """ names of the actions a session with role may try now (switch on); [] = the page shows no buttons """
+        if not self._on():
+            return []
+        rank = ROLE_RANK.get(role, -1)
+        return [name for name in self.registry.names() if rank >= ROLE_RANK[self.registry.get(name).role]]
+
     # ------------------------------------------------------------------ POST /api/sudo
     def sudo(self, req):
         """ The password once more for the sudo window: the same WebAuth as the login (backoff, hash slots,
@@ -297,7 +309,7 @@ def _show(action: Action, target) -> str:
 def install_actions(api, registry: ActionRegistry = None, executor: Callable = direct_executor) -> ActionGate:
     """ Routes of stage B: one POST route per registered action (none in B1) and /api/sudo. The switch is read
         on every request from the listener config (GUI change restarts the listener anyway). """
-    registry = REGISTRY if registry is None else registry
+    registry = build_registry(api.facade) if registry is None else registry
     listener = api.listener
     gate = ActionGate(api, registry, lambda: listener.cfg.get('sys_actions') is True, executor)
     app = listener.app

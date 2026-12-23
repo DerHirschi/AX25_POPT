@@ -181,6 +181,15 @@ class SysFacade:
                           f'Web sys: BBS {part} not available ({ex.__class__.__name__})')
         return None
 
+    def bbs_hold_release(self, bids, by_call: str) -> list:
+        """ Stage B2 (KOORDINATION R43, F3): release held mails through the hold facade of DEV-BBS (bbs/bbs_hold.py,
+        the same way as BOX, GUI and node). The DB changes only mails still held and writes pms_hold_log (who, way
+        WEB) in the same transaction. -> the BIDs really released. Errors are raised: the action gate answers 500
+        and audits 'failed', never a half state reported as done. """
+        from bbs.bbs_hold import ACT_RELEASE, VIA_WEB
+        hold = self._get('get_bbs').get_hold()
+        return list(hold.apply(list(bids), ACT_RELEASE, by_call, VIA_WEB) or [])
+
     def section(self, name: str, role: str = ''):
         """ One section as dict, or None if it is not available (logged, throttled). role: the GUI role of the
         session; only 'rules' uses it (no role given = the narrowest view). """

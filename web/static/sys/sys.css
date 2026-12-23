@@ -118,3 +118,9 @@ svg.spark.cell { width: 8rem; height: 18px; }
 .sys td.brk { white-space: normal; }
 /* rights: station facts and levels as tall as they are, the call list takes the rest */
 .sview.rights { grid-template-rows: auto minmax(0, 1fr) auto; }
+/* stage B2: actions below a list (release held mails) and the password for the sudo window */
+.sys .acts { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .45rem .8rem;
+  border-top: 1px solid var(--line); }
+.sys .acts[hidden] { display: none; }
+.sys .acts label { font-size: .88rem; }
+.sys th.sel, .sys td.sel { width: 1.6rem; padding-right: 0; }

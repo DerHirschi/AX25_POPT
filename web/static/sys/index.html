@@ -47,7 +47,7 @@
         <h3>Diagnose</h3>
         <button type="button" data-v="log"><span class="i">≣</span>Protokoll<span class="grow"></span></button>
       </nav>
-      <p class="foot mute">Nur lesen (Stufe A). Aktionen folgen nach der Prüfung durch DEV-Security.<br>Daten: alle 5 s.</p>
+      <p class="foot mute"><span id="mode-note">Nur lesen.</span><br>Daten: alle 5 s.</p>
     </aside>
 
     <div class="content">
@@ -114,7 +114,12 @@
           <span class="grow"></span><input id="bbs-q" type="search" placeholder="Rufzeichen …" size="12" maxlength="12" class="hide-s" aria-label="Rufzeichen filtern"></div>
         <div class="sview one">
           <div class="card"><h3 id="bbs-title">Übersicht<span class="grow"></span><span class="mute small" id="bbs-note"></span></h3><div class="scroll"><table><thead><tr id="bbs-head"></tr></thead><tbody id="rows-bbs"></tbody></table>
-            <p class="more"><button type="button" id="bbs-more" hidden>Ältere laden</button></p></div></div>
+            <p class="more"><button type="button" id="bbs-more" hidden>Ältere laden</button></p></div>
+            <div class="acts" id="hold-acts" hidden><button type="button" id="hold-release" disabled>Freigeben</button>
+              <span class="mute small" id="hold-sel"></span></div>
+            <form class="acts" id="sudo" hidden><label for="sudo-pw">Passwort zur Bestätigung</label>
+              <input id="sudo-pw" type="password" autocomplete="current-password" maxlength="128" size="14" required>
+              <button type="submit">Bestätigen</button><button type="button" class="link" id="sudo-cancel">Abbrechen</button></form></div>
           <div class="card" id="bbs-read" hidden><h3><span id="bbs-read-title"></span><span class="grow"></span><button type="button" class="link" id="bbs-read-close">schließen</button></h3>
             <p class="mute small" id="bbs-read-meta"></p><div class="scroll"><pre class="mail wrap" id="bbs-read-body"></pre></div></div>
         </div>
