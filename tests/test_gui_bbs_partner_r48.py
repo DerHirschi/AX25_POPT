@@ -1,7 +1,8 @@
 """R48 (user, KOORDINATION>GUI-142): BBS settings, tab Partner.
 1) An empty AXIP host gets a suggestion from the user DB / MH of the port, never loopback or an address heard over
    a digipeater (the rule 'noConnect needs no address' is DEV-BBS's check_partner, BBS-75).
-2) Via stays editable with noConnect (it was greyed out: neither delete nor set).
+2) Via stays editable with noConnect (it was greyed out: neither delete nor set); fwd_via_node (BBS-74c) greys
+   Via and the AXIP address, the own node finds the way.
 3) The editor shows the partner warnings of DEV-BBS (BBS>GUI-54), they never block saving.
 Calls MD<n>xxx, addresses 192.0.2.x / example names only. The GUI part needs a display (xvfb)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -30,6 +31,13 @@ class TestModelRules(unittest.TestCase):
         self.assertTrue(states['via_calls'])
         self.assertFalse(states['schedule'])
         self.assertFalse(states['conn_script'])
+
+    def test_via_node_greys_via_and_address(self):
+        """ BBS-74c: fwd_via_node - the own node finds the way; the connect script stays """
+        states = pm.field_states(dict(fwd_via_node=True, port_id='3'), PORTS)
+        self.assertFalse(states['via_calls'] or states['axip_host'] or states['axip_port'])
+        self.assertTrue(states['conn_script'] and states['schedule'])
+        self.assertTrue(pm.field_states(dict(fwd_via_node=False, port_id='3'), PORTS)['axip_host'])
 
     def test_collect_clears_and_sets_via_with_no_connect(self):
         cfg = {'fwd_bbs_cfg': {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0,
@@ -128,6 +136,18 @@ class TestEditor(_bs3._Base):
         tab._port_changed()
         self.assertEqual((tab._vars['axip_host'].get(), tab._vars['axip_port'].get()), ('192.0.2.5', '10093'))
 
+
+    def test_via_node_switch_no_suggestion(self):
+        tab = self._tab(userdb_axip=('192.0.2.5', 10093), port_id=3, fwd_via_node=True, axip_add=('', 0))
+        self.assertIn('fwd_via_node', tab._widgets)
+        self.assertTrue(tab._vars['fwd_via_node'].get())
+        self.assertEqual(tab._vars['axip_host'].get(), '')
+        for key in ('via_calls', 'axip_host', 'axip_port'):
+            self.assertTrue(tab._widgets[key].instate(['disabled']), key)
+        self.assertFalse(tab._btn_script.instate(['disabled']))
+        tab._vars['fwd_via_node'].set(False)
+        tab._update_states()
+        self.assertFalse(tab._widgets['via_calls'].instate(['disabled']))
 
     def test_warnings_shown_never_block(self):
         """ BBS>GUI-54: Via = own call and an AXIP address on this computer are named, saving goes on """

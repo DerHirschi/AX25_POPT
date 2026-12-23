@@ -242,12 +242,13 @@ class BBSPartnerSettings(SettingsTab):
 
         fwd = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_fwd'), padding=(8, 4))
         fwd.grid(row=1, column=1, rowspan=3, sticky='nsew')
-        self._choice(fwd, 0, 'fwd_mode', 'bbs_fwd_mode', FWD_MODES)
-        ttk.Label(fwd, text=self._get('bbs_fwd_mode_hint'), wraplength=HINT_WRAP, justify='left') \
-            .grid(row=1, column=0, columnspan=2, sticky='w', pady=(0, 4))
-        row = 2
+        # R48: the mode hint is in the tooltip of the choice - the switch fwd_via_node (BBS-74c) made the group
+        # 22-44 px too high (DE/FR/IT/RU/UA, +10 % fonts, 1280x720)
+        self._choice(fwd, 0, 'fwd_mode', 'bbs_fwd_mode', FWD_MODES, more_tip='bbs_fwd_mode_hint')
+        row = 1
         for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'), ('noConnect', 'noConnect'),
                            ('bin_mode', 'bbs_lbl_bin_mode'), ('fwd_in_l4', 'bbs_fwd_in_l4'),
+                           ('fwd_via_node', 'bbs_fwd_via_node'),
                            ('fwd_on_beacon', 'bbs_fwd_on_beacon'),
                            ('pn_fwd_alter_path', 'bbs_lbl_pn_fwd_alter_path')):
             row = self._check(fwd, row, key, label)
@@ -297,7 +298,7 @@ class BBSPartnerSettings(SettingsTab):
         self._tip(widget, key)
         return row + 1
 
-    def _choice(self, frame, row, key, label_key, values):
+    def _choice(self, frame, row, key, label_key, values, more_tip=''):
         label = ttk.Label(frame, text=self._label(label_key))
         label.grid(row=row, column=0, sticky='w', pady=2)
         self._labels[key] = (label, self._label(label_key))
@@ -306,7 +307,11 @@ class BBSPartnerSettings(SettingsTab):
         combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
         combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
         self._vars[key], self._widgets[key] = var, combo
-        self._tip(combo, key)
+        if more_tip:
+            text = '\n'.join(t for t in (self._get_optional(f'bbs_tip_{key}'), self._get(more_tip)) if t)
+            self._tips.append(attach_texts(combo, text))
+        else:
+            self._tip(combo, key)
 
     # ------------------------------------------------------------------ list
     def _row_values(self, row: dict) -> tuple:

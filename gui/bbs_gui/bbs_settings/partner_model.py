@@ -165,14 +165,18 @@ def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs
 
 def field_states(form: dict, ports: dict = None) -> dict:
     """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no schedule and
-        no connect script. via_calls stays open with noConnect (R48, user): a stale Via must be deletable. """
+        no connect script. via_calls stays open with noConnect (R48, user): a stale Via must be deletable.
+        fwd_via_node -> no via_calls, no AXIP address (the connect script stays). """
     form = form or {}
     states = {f: True for f in FIELDS}
     if str(form.get('fwd_mode', 'AUTO')).upper() == 'W0RLI':
         states['bin_mode'] = False
     port = _int(form.get('port_id'))
     is_axip = str((ports or {}).get(port, '')).upper() in chk.AXIP_PORT_TYPES
-    states['axip_host'] = states['axip_port'] = is_axip
+    # fwd_via_node (BBS-74c): the own node makes the connect and finds the way - no Via, no AXIP address
+    via_node = bool(form.get('fwd_via_node'))
+    states['axip_host'] = states['axip_port'] = is_axip and not via_node
+    states['via_calls'] = not via_node
     no_conn = bool(form.get('noConnect'))
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
