@@ -96,5 +96,116 @@ class TestForeignRequestWithUsInThePath(_Base):
         self.assertEqual(self.nrr.get_results(), [])     # not ours: no result
 
 
+
+class TestNotReachedCountsAsFailure(unittest.TestCase):
+    """Wish of the user (KOORDINATION, NETROM-108): not_reached counts everywhere like 'not reachable'."""
+
+    def setUp(self):
+        from core.routing.config import getNew_check_cfg
+        self.eng = rsim.make_engine(ME, 'NODEA', [(N1, rsim.INP), (N2, rsim.INP)])
+        self.n1, self.n2 = self.eng.db.find_peer(N1, 0), self.eng.db.find_peer(N2, 0)
+        for peer, quality in ((self.n1, 10), (self.n2, 50)):
+            peer.quality = quality                               # N1 is the better way to DEST
+            self.eng.db.add_route(peer, DEST, 150)
+        self.cfg = getNew_check_cfg()
+        self.chk = self.eng.check
+        self.counted = []
+        self.eng.history.count = lambda kind, link='', num=1: self.counted.append((kind, link))
+        self.nrr = self.eng.nrr
+        self.nrr._send = lambda *args, **kw: True
+
+    def configure(self, **values):
+        self.cfg.update(values)
+        self.chk.configure(self.cfg)
+
+    def request(self, requester='AUTO', via=N1):
+        """an NRR to DEST over the forced first hop `via`, as nrr._start() books it"""
+        self.nrr.pending[UID] = dict(dest=DEST, started=time.time() - 0.5, requester=requester, via=via,
+                                     forced=True)
+        self.chk.on_request(UID, DEST, via, 2, auto=requester == 'AUTO')
+
+    def loop_back(self, via=N1):
+        """our request comes back from the neighbour behind the first hop: no '*', no DEST"""
+        other = N2 if via == N1 else N1
+        frame = payload(ME, DEST, [entry(ME, 16), entry(via, 15), entry(other, 14)])
+        self.nrr.rx(self.eng.db.find_peer(other, 0), ME, DEST, 13, frame)
+
+    def answer(self, via=N1):
+        frame = payload(DEST, ME, [entry(ME, 16), entry(via, 15), entry(DEST, 14, echo=True), entry(via, 13)],
+                        ttl=12)
+        self.nrr.rx(self.eng.db.find_peer(via, 0), DEST, ME, 12, frame)
+
+    def best(self):
+        return self.eng.db.iscall(DEST)[1]
+
+    def test_1_auto_loop_with_lock_on_locks_the_way(self):
+        self.configure(effect=True)
+        self.request()
+        self.loop_back()
+        state = self.chk.pairs[(DEST, N1)]
+        self.assertEqual(state.state, 'dead')
+        self.assertTrue(state.blocked)
+        self.assertEqual(self.n1.routes[DEST].quality, 0)
+
+    def test_2_lock_off_only_the_status(self):
+        self.configure(effect=False)
+        self.request()
+        self.loop_back()
+        self.assertEqual(self.nrr.get_results()[-1]['status'], 'not_reached')
+        state = self.chk.pairs[(DEST, N1)]
+        self.assertFalse(state.blocked)
+        self.assertEqual(self.n1.routes[DEST].quality, 150)
+
+    def test_3_only_the_forced_way_is_locked(self):
+        self.configure(effect=True)
+        self.assertIs(self.best(), self.n1)
+        self.request(via=N2)
+        self.answer(via=N2)                                  # the other way is ok
+        self.request(via=N1)
+        self.loop_back(via=N1)
+        self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'dead')
+        self.assertEqual(self.chk.pairs[(DEST, N2)].state, 'ok')
+        self.assertEqual(self.n2.routes[DEST].quality, 150)
+        self.assertIs(self.best(), self.n2)                  # DEST stays reachable over N2
+        self.assertIsNotNone(self.eng.db.find_node(DEST))
+
+    def test_3_manual_forced_check_waits_for_verification(self):
+        # 'Ueber diesen Weg pruefen' (manual): like a manual 'no route' - suspicion of this way, verify pending
+        self.configure(effect=True)
+        self.request(requester='GUI')
+        self.loop_back()
+        state = self.chk.pairs[(DEST, N1)]
+        self.assertEqual(state.state, 'suspect')
+        self.assertIn((DEST, N1), self.chk._verify)
+        self.configure(effect=True, verify=False)
+        self.request(requester='GUI')
+        self.loop_back()
+        self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'dead')
+
+    def test_4_no_success_in_statistics_or_rtt(self):
+        self.configure(effect=False)
+        rtt_before = (self.n1.last_rtt, self.n2.last_rtt, dict(self.n1.stats), dict(self.n2.stats))
+        self.request()
+        self.loop_back()
+        res = self.nrr.get_results()[-1]
+        self.assertEqual(res['rtt'], 0.0)
+        self.assertNotIn(DEST, self.chk.paths)               # no path learnt
+        self.assertTrue(self.counted)
+        self.assertFalse([k for k, _l in self.counted if k.endswith('_ok')], self.counted)
+        self.assertIn(('nrr_fail', N1), self.counted)
+        self.assertEqual(self.chk.pairs[(DEST, N1)].events[-1][1], False)
+        self.assertEqual(rtt_before, (self.n1.last_rtt, self.n2.last_rtt, dict(self.n1.stats), dict(self.n2.stats)))
+
+    def test_4_counter_check_real_answer_counts_as_success(self):
+        self.configure(effect=False)
+        self.request()
+        self.answer()
+        res = self.nrr.get_results()[-1]
+        self.assertEqual(res['status'], 'ok')
+        self.assertGreater(res['rtt'], 0.0)
+        self.assertIn(DEST, self.chk.paths)
+        self.assertIn(('nrr_ok', N1), self.counted)
+
+
 if __name__ == '__main__':
     unittest.main()

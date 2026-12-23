@@ -106,8 +106,12 @@ us before it reached the destination: a node behind the first hop routes the des
 our call as the first entry, the destination still in the L3 header and no entry with the echo flag. Before it
 counted as our answer ('ok'). Now: status `not_reached`, text '... - <dest> not reached, turned at <hop> (loop)',
 the hop that sent it back is marked (`turn` in the hop list); the frame is ended here, never sent on. An answer
-to us without any echo entry is `not_reached` as well. The route check counts `not_reached` as a broken way like
-'no route' and 'loop'. A foreign NRR that passes us a second time goes back to its origin with our call and the
+to us without any echo entry is `not_reached` as well. `not_reached` counts everywhere like 'not reachable', never
+as a success: the route check takes it as a broken way like 'no route' and 'loop' (automatic check: the way
+dest/first hop is dead at once, locked if `check.effect` is on, otherwise only the status; manual check over a
+forced first hop: suspicion of that way until an automatic check decides, as with 'no route'). Only the pair
+destination/first hop is affected, other ways to the destination stay. No round trip time (rtt 0), no learnt path,
+counted as `nrr_fail`. A foreign NRR that passes us a second time goes back to its origin with our call and the
 echo flag (reason loop, or no route if we know no way), as the TNN manual describes the turning node with '*';
 there is no circling until the lifetime runs out.
 

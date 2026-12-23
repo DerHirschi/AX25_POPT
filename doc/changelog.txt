@@ -9,7 +9,9 @@ Neu:
   Eingabe wird im Fenster erklärt, statt es zu schließen. Bisher kam das Tk-Standardfenster.
 - Routenverfolgung (NRR): Kommt die eigene Anfrage über eine Schleife zurück, ohne das Ziel erreicht zu haben
   (kein Ziel und kein Wendepunkt-* im Pfad), heißt das Ergebnis jetzt „Ziel nicht erreicht“ (not_reached) mit dem
-  Knoten, an dem sie umgekehrt ist. Vorher stand dort „ok“.
+  Knoten, an dem sie umgekehrt ist. Vorher stand dort „ok“. Das zählt jetzt überall wie „nicht erreichbar“:
+  Die automatische Wegprüfung sperrt diesen Weg (Ziel über den ersten Hop), wenn die Sperre bei Fehlschlag
+  eingestellt ist; andere Wege zum Ziel bleiben. Kein Erfolg in Statistik und Laufzeit.
 - Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
   ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
   ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.

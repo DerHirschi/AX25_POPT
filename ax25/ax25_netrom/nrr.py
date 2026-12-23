@@ -259,7 +259,8 @@ class NetRomNRR:
             alias=req.get('alias', ''), via=req.get('via', ''), forced=bool(req.get('forced')),
             flex=bool(req.get('flex')), requester=req.get('requester', ''),
             started=req.get('started', 0.0), finished=time.time(),
-            rtt=(time.time() - req['started']) if req.get('started') else 0.0,
+            # NETROM-108: a request that never reached its destination has no round trip time
+            rtt=(time.time() - req['started']) if req.get('started') and status != 'not_reached' else 0.0,
         ))
         self.db.log_change('nrr', f"{req.get('dest', '?')}: {text}")
         self.e.check.nrr_result(self.results[-1])
