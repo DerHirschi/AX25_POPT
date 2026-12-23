@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Seitenleiste, Set > CH: wieder eine Ansicht ohne Unterreiter, angeordnet wie im Zweig dev. Links
+  Max Pac, Pac Len, T2 und die Schalter, daneben RTT, „QSO löschen“, Link-Halter und die neuen Schalter ANSI,
+  Zeitstempel und RX-BEEP, rechts Verbindungsdauer, Puffer, TX/RX, Status und die Dateiübertragung.
 - Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
   ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
   ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.

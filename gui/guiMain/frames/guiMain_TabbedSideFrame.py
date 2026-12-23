@@ -176,7 +176,7 @@ class SideTabbedFrame:
         ################################################
         #tab6_monitor.pack(expand=True, fill='both')
         ##############################################################
-        # Kanal: four inner tabs (user rule 22.12., sketch GUI-2>GUI-18 accepted), side_kanal.py
+        # Kanal: one view laid out like the branch dev (user decision N149), side_kanal.py
         build_kanal(tab1_kanal, self)
         #######################################################################
         # MH ##########################

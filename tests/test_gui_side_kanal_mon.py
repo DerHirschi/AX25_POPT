@@ -14,7 +14,10 @@ from gui.guiMain.frames import side_kanal as sk
 from gui.guiMain.frames import side_monitor as sm
 from tests.test_gui_side_pages import _themes
 
-MAX_W, MAX_H = 425, 130           # Kanal: inside the group 'Einstellungen', as the Global tab (~130 px at 1280x720)
+MAX_W, MAX_H = 425, 130           # Global tab: inside the group 'Einstellungen' (~130 px at 1280x720)
+# Kanal: the look of the branch dev (user decision N149, KOORDINATION>GUI-2-41) even where it does not fit the side
+# frame; dev asked ~600 x 275 px. The bound only keeps the page from growing beyond that look.
+DEV_W, DEV_H = 800, 340         # measured R48: at most 758 x 320 px (ES, classic, +10 %, vps)
 MAX_H_MON = 150                   # Monitor: a page of the main row, one tab row less above it (~170 px; audit R42)
 
 
@@ -73,8 +76,15 @@ class _Base(unittest.TestCase):
 
 class TestContent(_Base):
     def test_kanal_keeps_every_widget(self):
-        nb = self.build_kanal(tk.Frame(self.root))
-        self.assertEqual(len(nb.tabs()), 5)
+        view = self.build_kanal(tk.Frame(self.root))
+        # user decision N149 (KOORDINATION>GUI-2-41): one view like the branch dev, no inner tabs
+        stack, books = [view], []
+        while stack:
+            w = stack.pop()
+            stack.extend(w.winfo_children())
+            books += [w] if isinstance(w, ttk.Notebook) else []
+        self.assertEqual(books, [])
+        self.assertIs(self.side.kanal_view, view)
         for name in ('_max_frame', '_pac_len', '_t2', '_t2_auto', '_rnr', '_cliRemote', '_link_holder', 't2speech',
                      '_ansi_box', '_ts_box', '_rx_beep_box', 'ft_progress'):
             self.assertIsInstance(getattr(self.side, name), tk.Widget, name)
@@ -131,7 +141,8 @@ class TestMovedSwitches(_Base):
 
 class TestFits(_Base):
     def test_both_fit_in_every_language_theme_and_font_size(self):
-        """ <= 425 x 130 / 150 px (the whole inner notebook with its tab row), 11 languages, all themes, +10 % """
+        """ Kanal <= the dev look (DEV_W x DEV_H), Monitor <= 425 x 150 px (notebook with its tab row); 11 languages,
+        all themes, +10 % """
         from tkinter import font
         self.root.deiconify()
         bad = {}
@@ -151,7 +162,7 @@ class TestFits(_Base):
                                 nb = build(frame)
                                 self.root.update()
                                 w, h = nb.winfo_reqwidth(), nb.winfo_reqheight()
-                                if w > MAX_W or h > (MAX_H if name == 'kanal' else MAX_H_MON):
+                                if (w > DEV_W or h > DEV_H) if name == 'kanal' else (w > MAX_W or h > MAX_H_MON):
                                     bad[f'{name} {theme} x{scale} lang {lang}'] = (w, h)
                                 frame.destroy()
         finally:
