@@ -309,14 +309,10 @@ _DE_EN_NL = {
                           'Intern poortpaar {} en {} aangemaakt.'),
     'wz_res_emu_stations': ('Neue Stationen (Typ TNC): {}', 'New stations (type TNC): {}', 'Nieuwe stations (type TNC): {}'),
     # mesh port (Lückenprüfung Meshtastic L1, DEV-Meshtastic)
-    'wz_pw_mesh': ('LoRa-Mesh (Meshtastic, MeshCore)', 'LoRa mesh (Meshtastic, MeshCore)',
-                   'LoRa-mesh (Meshtastic, MeshCore)'),
-    'wz_pw_mesh_help': ('Ein Meshtastic-Knoten oder MeshCore-Companion über WLAN/LAN oder USB: Baken und '
-                        'UI-Frames über das Mesh.',
-                        'A Meshtastic node or MeshCore companion over WiFi/LAN or USB: beacons and UI frames '
-                        'over the mesh.',
-                        'Een Meshtastic-node of MeshCore-companion via wifi/LAN of USB: bakens en UI-frames '
-                        'via de mesh.'),
+    'wz_pw_mesh': ('LoRa-Mesh', 'LoRa mesh', 'LoRa-mesh'),
+    'wz_pw_mesh_help': ('Meshtastic- oder MeshCore-Gerät per WLAN oder USB.',
+                        'Meshtastic or MeshCore device via WiFi or USB.',
+                        'Meshtastic- of MeshCore-apparaat via wifi of USB.'),
     'wz_pw_mesh_title': ('Mesh-Gerät', 'Mesh device', 'Mesh-apparaat'),
     'wz_pw_mesh_step_help': (
         'PoPT spricht mit dem Gerät, nicht mit der Handy-App. Den Kanal und seinen Schlüssel stellst du am '
