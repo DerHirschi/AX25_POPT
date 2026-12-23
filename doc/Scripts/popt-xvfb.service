@@ -1,0 +1,31 @@
+# Example systemd unit: a virtual X display (:99) for PoPT WITH GUI on a computer without a screen.
+# Only needed together with the drop-in popt-gui.conf; PoPT without GUI (popt.service as shipped) needs no X.
+#
+# Why not xvfb-run in ExecStart: on 'systemctl stop' Xvfb then got the stop signal together with PoPT and went
+# first; the GUI lost its display before it had saved (test net, R43). Here Xvfb is a unit of its own: popt.service
+# is ordered after it, so systemd stops PoPT first (it saves and closes its ports) and the display stays.
+#
+# Install (with popt.service installed, see there):
+#   sudo cp /opt/popt/doc/Scripts/popt-xvfb.service /etc/systemd/system/
+#   sudo install -d /etc/systemd/system/popt.service.d
+#   sudo cp /opt/popt/doc/Scripts/popt-gui.conf /etc/systemd/system/popt.service.d/gui.conf
+#   sudo systemctl daemon-reload
+#   sudo systemctl restart popt          (starts popt-xvfb.service as well)
+# Needs the package with Xvfb (Debian/Raspberry Pi OS: xvfb). Display number and size: change :99 here and in
+# popt-gui.conf together. Look at the GUI: e.g. x11vnc -display :99 -localhost (as popt), through an SSH tunnel.
+
+[Unit]
+Description=Virtual X display :99 for PoPT with GUI
+
+[Service]
+Type=simple
+User=popt
+Group=popt
+# no TCP; the local socket also as Linux abstract socket, which popt.service sees despite its PrivateTmp
+ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x800x24 -nolisten tcp
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
