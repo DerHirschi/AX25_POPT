@@ -297,6 +297,11 @@ class RoutingHistory:
         """PoPT starts a link attempt to this neighbour."""
         self.hour.count('l_try', link)
 
+    def link_try_undo(self, link: str):
+        """NETROM-105: the attempt did not go out (port restarting); taken back if still in this hour."""
+        if self.hour.links.get(link, {}).get('l_try', 0) > 0:
+            self.hour.count('l_try', link, -1)
+
     def link_up(self, link: str, outgoing: bool, now: float | None = None):
         now = time.time() if now is None else now
         self.hour.count('l_up', link)

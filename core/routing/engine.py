@@ -1145,6 +1145,9 @@ class RoutingEngine:
             peer.connect_tries = max(0, peer.connect_tries - 1)
             peer.next_connect = 0.0
             peer.port_wait = True
+            undo = getattr(self.history, 'link_try_undo', None)
+            if undo is not None:
+                undo(peer.call)             # the neighbour audit counts no attempt either (review DEV-AX25)
         elif kind == 'link_failed':
             _, peer, text = event
             peer.set_link_state('down')

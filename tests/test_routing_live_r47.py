@@ -148,6 +148,7 @@ class TestPortRestart(unittest.TestCase):
         self.eng._handle(self.eng._q.get_nowait())
         self.assertEqual((self.peer.connect_tries, self.peer.link_state, self.peer.next_connect), (0, 'down', 0.0))
         self.assertTrue(self.peer.port_wait)
+        self.assertEqual(self.eng.history.hour.links.get('MD2NOD', {}).get('l_try', 0), 0)   # audit: no attempt
 
 
 class TestSecondLink(rsim.RoutingSimBase):
@@ -171,7 +172,7 @@ class TestSecondLink(rsim.RoutingSimBase):
     def _disconnected(self, eng):
         return [c for a, c in eng.links._requests if a in ('disconnect', 'disconnect_conn')]
 
-    def test_new_link_of_the_lower_caller_takes_over_routes_kept(self):
+    def test_new_link_of_the_higher_caller_ends_old_one_stays(self):
         # A (AAA) called B; B calls A again: caller BBB > AAA - on A the old link (A's) stays
         peer = self.a.db.find_peer('BBB')
         old = peer.conn

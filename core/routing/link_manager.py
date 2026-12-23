@@ -36,6 +36,7 @@ def _count_try(engine, peer):
     if history is not None and hasattr(history, 'link_try'):
         history.link_try(peer.call)
 
+
 def mark_disco(conn, why: str):
     """NETROM-105: the routing ends this L2 link and says why (AX25Conn.l3_disco_why, read when the link ends)"""
     if why:

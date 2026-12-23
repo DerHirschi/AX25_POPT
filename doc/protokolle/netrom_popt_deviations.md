@@ -391,7 +391,9 @@ second one came up like a new neighbour and the routes over it were dropped. Now
 
 - A second link while the first is up counts as a link reset: routes kept, type detected again, L3RTT at once.
 - One of the two ends with an own DISC. It stays the link set up by the lower call. A link set up twice by the
-  same side keeps the new one. So both sides keep the same link (a PoPT neighbour decides the same way).
+  same side keeps the new one. So both sides keep the same link (a PoPT neighbour decides the same way). TNN
+  has no such rule: if we end the link a TNN neighbour routes over, it gets an L2 down there and drops its
+  routes over it; they come back with its next NODES over the link that stays (before, our side lost them).
 - Frames on the second link before it ends are taken for the neighbour; the link does not move to that
   connection (`engine._second_link`).
 - A connect after a real down is unchanged: routes new, as TNN on L2MCONNT.
