@@ -8,6 +8,11 @@ Neu:
   (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
   konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein
   Partner abgelehnt, sagt das Log, was im Partner-Eintrag fehlt (z. B. "AXIP address of ... not set").
+- Digi: „C BOX via NODE“ geht wieder, wenn Box und Node in derselben Instanz laufen. Ist das Ziel eine Station
+  dieser Instanz auf dem Port, stellt der Digi lokal zu, statt weiterzusenden. Bisher trennten beide Seiten alle
+  paar Sekunden („already on the sending port“).
+- Routing: Ein L3RTT-Timeout löst nur noch einen Link-Reset aus. Bisher standen zwei bis drei Resets in derselben
+  Sekunde im Log.
 - Routing-Fenster, Statistik-Reiter: öffnet wieder ohne Fehler, auch mit Stunden-Daten im neuen RTT-Format
   (4 Werte statt 3). Kaputte Einträge werden übersprungen.
 - Routing-Log: Jedes „down“ eines Links nennt jetzt den Grund, z. B. DISC oder DM vom Nachbarn, eigener DISC

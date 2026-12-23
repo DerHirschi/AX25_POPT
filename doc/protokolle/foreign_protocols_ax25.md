@@ -221,6 +221,16 @@ before: DM, the caller's setup through the first port ended). Rule MH: the addre
 target's MH entry (primary port of a group) as the connection manager takes it; no entry: no check (the setup fails
 with DM anyway); no MH list: every port (F2). Test: `tests/test_ax25_digi_edges_r46.py`.
 
+**Digi to a station of this instance (round 48, NETROM-106).** Node and box in one instance on one port: a station
+connects `C BOX via NODE`, where NODE is our (L2 or L3) digi, the last via, and BOX a station call of this
+instance on the receiving port, or the routing alias. The digi no longer sends it on: our own transmission is not heard,
+and the L3 digi found the caller's link on its own port (`already on the sending port`, both sides disconnected
+every few seconds). The frame gets its H bit and goes to the station like a frame addressed to it; the station's
+frames go out via NODE with the H bit set (`conn.digi_call`), as the routing digi does for its node call. Not the
+last via: digipeated as before. Counter `local`. TNN: the handbook enters the host call as a fixed link on an
+internal port, so reaching it through the node delivers it locally there too. Code: `ax25Port.py`
+`_digi_local_delivery`; test: `tests/test_ax25_digi_local_box_r48.py`.
+
 **Digi: TNN behaviour as options (round 47, DEV-NetRom BEFUND_DIGI_L2_R46 6.4).** `digi_cfg.<call>`, all as before by
 default, settings tab Digipeater › "Like TNN":
 - `downlink_path` (L2): `full` (default) - the onward link takes the caller's path as it is; `entry` (TNN, test net

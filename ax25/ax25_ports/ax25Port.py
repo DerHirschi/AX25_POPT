@@ -1317,6 +1317,33 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False
         return self._rx_managed_digi(ax25_frame)
 
+    def _digi_local_delivery(self, ax25_frame, call, ax25_conf: dict):
+        """ NETROM-106 (operation 2.127.63, node and box in one instance): 'C BOX via NODE' - we are the last digi
+        and the target is a station of this instance on this port. Sending it on reached nobody (our own
+        transmission is not heard) and the L3 digi found the caller's link on its own port ('already on the sending
+        port', both sides disconnected, again every few seconds). Now delivered here, like the routing digi does for
+        its node call: H bit set, the connection ends at the station; its frames go out via our call with H set
+        (conn.digi_call). Returns None when the frame is not for a local station. """
+        vias = list(getattr(ax25_frame, 'via_calls', None) or [])
+        if not vias or getattr(vias[-1], 'call_str', None) != call.call_str:
+            return None                 # more digis behind us: not the end of the path
+        target = str(ax25_conf.get('to_call_str', '') or '')
+        if not target:
+            return None
+        stations = POPT_CFG.get_stationCalls_fm_port(self.port_id)
+        if target not in stations and not (hasattr(ax25_frame, 'to_call') and
+                                           getattr(self, '_popt_handler', None) is not None and
+                                           AX25Port._routing_alias_target(self, ax25_frame)):
+            return None
+        if not ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
+            return None
+        AX25Port.digi_count(self, 'local')
+        if self._rx_conn_handler(ax25_frame=ax25_frame):
+            return True
+        if ax25_frame.ctl_byte.flag == 'UI':
+            return self._rx_ui_endpoints(ax25_frame) or True
+        return bool(self._rx_new_conn_handler(ax25_frame=ax25_frame, digi_call=call.call_str))
+
     def _rx_managed_digi(self, ax25_frame):
         self._cleanup_digi_conn()
         # get_digi_CFG
@@ -1376,6 +1403,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     # 'MD2DIG*,MD2DIG': our own transmission heard back (we set H on both at once), not again
                     logger.debug(self._logTag + f"DIGI {call.call_str}: {uid} repeated by us already, dropped")
                     return True
+                local = AX25Port._digi_local_delivery(self, ax25_frame, call, ax25_conf)
+                if local is not None:
+                    return local
                 # helpers called on the class: tests run this method on stand-in ports
                 if AX25Port._digi_too_many_vias(self, ax25_frame, tmp_cfg):
                     return True
@@ -1605,7 +1635,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         (SABM served by the digi of another port, NETROM-103 F1),
         no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off), busy (onward
         address in use, R46 L3); collision_ssid (onward link under another SSID of ours, R47); answer (own DM
-        answers sent via send_digi_frame, GUI>AX25-11).
+        answers sent via send_digi_frame, GUI>AX25-11); local (delivered to a station of this instance, NETROM-106).
         In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
         frames[key] = frames.get(key, 0) + 1
