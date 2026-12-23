@@ -14,8 +14,7 @@
     "MD1ABC": {
      "digi_enabled": false,
      "managed_digi": true,
-     "short_via_calls": true,
-     "UI_short_via": true,
+     "UI_short_via": false,
      "max_buff": 10,
      "rnr_frames_factor": 2,
      "digi_dm_on_fail": true,

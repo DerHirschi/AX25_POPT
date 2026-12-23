@@ -144,6 +144,11 @@ ENTRIES = [
     _port_int('parm_digi_TXD_factor', 'ax25.timer', ('Digi-Wartezeit (× TXD)', 'Digi wait (× TXD)'),
               ('Nach jedem Empfang wartet der Digipeater so viele TXD, bevor er wiederholt. 0 = sofort.',
                'After each reception the digipeater waits this many TXD before repeating. 0 = at once.'), '× TXD'),
+    _port_int('parm_digi_max_links', 'ax25.l2', ('Digi-Verbindungen höchstens', 'Digi links at most'),
+              ('Höchstens so viele gleichzeitige Verbindungen über den verwalteten Digi auf diesem Port; ein weiterer '
+               'Connect bekommt ein DM. 0 = ohne Grenze (ab Werk).',
+               'At most this many links through the managed digi on this port at once; one more connect gets a DM. '
+               '0 = no limit (default).')),
     _port_int('parm_T1_min', 'ax25.timer', ('T1 mindestens', 'T1 at least'),
               ('Untergrenze der Wartezeit auf eine Bestätigung (T1), für jede Verbindung des Ports. PoPT rechnet T1 '
                'aus Baudrate, Paketlänge und Digis; ist das kürzer, gilt dieser Wert. Ab Werk 3000 ms (Anfangswert in '

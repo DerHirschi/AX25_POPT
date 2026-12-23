@@ -84,9 +84,9 @@ class DIGI_cfg_Tab(ttk.Frame):
 
     def _build_via(self, parent, row, col):
         frame = self._group(parent, row, col, 'cfg_digi_via')
-        self._check(frame, 0, 'short_via_calls', 'cfg_digi_short_via')
-        self._check(frame, 1, 'UI_short_via', 'cfg_digi_ui_short_via')
-        self._hint(frame, 2, 'cfg_digi_via_hint')
+        # R46 S4 (DEV-AX25): the switch for links is gone (never had an effect, BEFUND_DIGI_L2_R46 B4)
+        self._check(frame, 0, 'UI_short_via', 'cfg_digi_ui_short_via')
+        self._hint(frame, 1, 'cfg_digi_via_hint')
 
     def _build_limits(self, parent, row, col):
         frame = self._group(parent, row, col, 'cfg_digi_limits')

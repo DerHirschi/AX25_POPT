@@ -190,6 +190,18 @@ an empty list, if a port with that number exists; otherwise nothing happens (no 
 any TX port rule), counted as `foreign_ssid` in `digi_snapshot()`. The station call itself (SSID 0), a station
 entered with SSID and the alias (exact) stay as before. Tests: `tests/test_ax25_digi_r46.py`.
 
+**Digi: ports, path, load (round 46 S2-S5, same Befund B2-B5).**
+- S2: `digi_cfg` key `station_ports_only` (default off). On: the digi works only on ports where its station is entered
+  (`get_stationCalls_fm_port`: the call as entered, or any SSID of a station without SSID; for an alias its station);
+  otherwise nothing happens, counted as `other_port`. A failing lookup counts as "not on this port".
+- S3: `UI_short_via` default off (also when the key is missing): a UI through the managed digi keeps the digis
+  already repeated in its path, like the simple digi, AX.25 and TNN 1.79 (T8). A stored True still shortens.
+- S4: `short_via_calls` is gone (defaults, GUI, digi code). It never had an effect: the onward link is built from
+  the frame data copied before, and keeps the full path like TNN (T3). A stored value is ignored.
+- S5: port key `parm_digi_max_links` (0-100, default 0 = no limit). With that many managed digi links on the port a
+  new SABM gets a DM from the digi (return path, H bit up to our entry), counted as `busy`, one INFO line per minute.
+  The routing digi (FlexNet path passing) is not limited by it.
+
 **Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
 later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
 tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`

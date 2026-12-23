@@ -60,6 +60,7 @@ def getNew_port_cfg():
         parm_port_kind = 'auto',    # PRIO 43 statistics only: 'auto' (by type) | 'radio' | 'ip', cfg/port_kind.py
 
         parm_TXD = 400,  # TX Delay for RTT Calculation  !! Need to be high on AXIP for T1 calculation
+        parm_digi_max_links = 0,    # R46 S5: at most this many managed digi links (0 = no limit)
         parm_digi_TXD_factor = 4,   # digi waits parm_TXD x factor after RX before digipeating (PRIO 38 D4)
         # Serial Device Parameter
         parm_serial_rts        = True,
@@ -686,8 +687,7 @@ def getNew_digi_cfg():
         digi_enabled=False,     # Digi enabled
         managed_digi=True,      # Managed-Digi/Smart-Digi/L3-Digi or Simple-DIGI
         # Managed-DIGI Parameter #######################################################
-        short_via_calls=True,   # Short VIA Call in AX25 Address
-        UI_short_via=True,      # UI-Frames Short VIA Call in AX25 Address
+        UI_short_via=False,     # UI frames: drop digis already repeated from the path (R46 S3: off, like TNN)
         max_buff=10,            # bytes till RNR, only with rnr_frames_factor 0 (before PRIO 38 D4)
         rnr_frames_factor=2,    # RNR when more than factor x MaxFrame frames wait; 0 = max_buff bytes
         digi_dm_on_fail=True,   # DM to the caller when the onward link fails (S10)
@@ -702,6 +702,7 @@ def getNew_digi_cfg():
         digi_alias='',          # extra call (exact, with SSID) this digi also repeats for
         ui_dupe_sec=0,          # > 0: the same UI is repeated once within this many seconds
         ui_mh_rx_port=False,    # rule 'mh': UI frames (no target to look up) go out on the receiving port
+        station_ports_only=False,   # R46 S2: the digi works only on ports where its station is entered
         digi_ssids=[],          # R46 S1: SSIDs of a station call without SSID this digi repeats for; [] = SSIDs with a port
     )
 

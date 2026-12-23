@@ -58,8 +58,10 @@ class AX25DigiConnection:
         self._conf_rnr_factor = _int(digi_conf.get('rnr_frames_factor', DIGI_RNR_FRAMES_FACTOR), DIGI_RNR_FRAMES_FACTOR)
         self._conf_dm_on_fail = bool(digi_conf.get('digi_dm_on_fail', True))
         self._conf_max_n2 = digi_conf.get('max_n2', 5)
-        self._conf_short_via = digi_conf.get('short_via_calls', True)
-        self._conf_UI_short_via = digi_conf.get('UI_short_via', True)
+        # R46 S4: 'short_via_calls' is gone - it never shortened the onward link (built from the conf copied
+        # before), which keeps the full path like TNN (BEFUND_DIGI_L2_R46 B4, T3)
+        # R46 S3: UI keeps its path by default (AX.25 and TNN never shorten, B3); a stored True still shortens
+        self._conf_UI_short_via = digi_conf.get('UI_short_via', False)
         self._conf_last_rx_fail = digi_conf.get('last_rx_fail_sec', 20)
         self._conf_digi_ssid_port = digi_conf.get('digi_ssid_port', True)
         self._conf_digi_auto_port = digi_conf.get('digi_auto_port', True)
@@ -181,8 +183,6 @@ class AX25DigiConnection:
                 stat_cfg_fallback=self._stat_cfg_fallback(),
             )
         else:
-            if self._conf_short_via:
-                ax25_frame.short_via_calls(self._digi_call)
             tx_port_id = self._tx_port_id(ui=False)
             if tx_port_id != -1 and self._port_handler.port_manager.get_port_by_id(tx_port_id) is None:
                 # S11/D5: e.g. tx_port_rule 'ssid' and no port with that number. Before: the caller got no
