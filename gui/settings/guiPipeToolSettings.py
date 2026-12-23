@@ -32,6 +32,36 @@ def pipe_problem_text(problems, tr) -> str:
     return '\n'.join(lines)
 
 
+def baud_shown(baud, rates) -> str:
+    """ R47: the stored baud rate is an int, the list holds strings; keep a stored rate as it is """
+    text = str(baud).strip()
+    return text if text in rates or text.isdigit() else '115200'
+
+
+def pick_own_call(current: str, stored: str, calls: list) -> str:
+    """ R47: a port change keeps a call the user picked if the new port has it; else the stored
+    call of the pipe (as before, also when it is no station call of the port), else the first call
+    of the port """
+    calls = list(calls or [])
+    if current and current in calls:
+        return current
+    if stored:
+        return stored
+    return calls[0] if calls else (current or '')
+
+
+def conn_pipe_defaults(conn) -> dict:
+    """ R47: own call and port of a connection, for a new pipe on it (empty dict when unknown) """
+    ret = {}
+    call = getattr(conn, 'my_call_str', '')
+    if call:
+        ret['pipe_parm_own_call'] = str(call)
+    port_id = getattr(getattr(conn, 'own_port', None), 'port_id', None)
+    if isinstance(port_id, int):
+        ret['pipe_parm_port'] = port_id
+    return ret
+
+
 class PipeTab:
     def __init__(self, root_win, pipe_cfg=None, connection=None):
         self._root_win = root_win
@@ -48,6 +78,9 @@ class PipeTab:
             if connection is None:
                 self.pipe_cfg['pipe_parm_Proto'] = False
                 self.pipe_cfg['pipe_parm_permanent'] = True
+            else:
+                # R47: the call and port fields are locked for a pipe on a connection; take them from it
+                self.pipe_cfg.update(conn_pipe_defaults(connection))
             self.old_key = ''
             self.stored_proto = False
         else:
@@ -278,7 +311,7 @@ class PipeTab:
         if isinstance(addr, (tuple, list)) and len(addr) >= 2:
             if addr[0].startswith('/dev/') or addr[0].startswith('COM'):
                 self.serial_port_var.set(addr[0])
-                self.baudrate_var.set(str(addr[1]) if addr[1] in baud_rates else "115200")
+                self.baudrate_var.set(baud_shown(addr[1], baud_rates))
 
         self.frm_serial.columnconfigure(1, weight=1)
 
@@ -326,16 +359,13 @@ class PipeTab:
         port_id = self.port_var.get()
 
         if port_id:
-            port_id = int(port_id)
+            try:
+                port_id = int(port_id)
+            except ValueError:          # R47: half typed ('-') or not a number: wait for more keys
+                return
             if port_id in self._port_handler.get_all_ports().keys():
-                # vals = self._port_handler.get_all_ports()[port_id].my_stations
                 vals = self._port_handler.api.get_stat_calls_fm_port(port_id)
-            if vals:
-                self.call_var.set(self.pipe_cfg.get('pipe_parm_own_call', vals[0]))
-                # self.call_var.set(vals[0])
-            else:
-                # self.call_var.set('')
-                self.call_var.set(self.pipe_cfg.get('pipe_parm_own_call', ''))
+            self.call_var.set(pick_own_call(self.call_var.get(), self.pipe_cfg.get('pipe_parm_own_call', ''), vals))
 
         self._call_ent.config(values=vals)
 
@@ -405,6 +435,20 @@ class PipeTab:
 class PipeToolSettings(tk.Toplevel):
     def __init__(self, root):
         tk.Toplevel.__init__(self, master=root.main_win)
+        try:
+            self._build(root)
+        except Exception:
+            # R47 P2: the window registered itself first; a half built one must not stay
+            # (the next open would only lift the empty window)
+            if getattr(root.toplevel_manager, 'settings_win', None) is self:
+                root.toplevel_manager.settings_win = None
+            try:
+                self.destroy()
+            except tk.TclError:
+                pass
+            raise
+
+    def _build(self, root):
         self._gui_main        = root
         self._getTabStr   = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         root.toplevel_manager.settings_win = self
@@ -483,12 +527,17 @@ class PipeToolSettings(tk.Toplevel):
         self.tabControl = ttk.Notebook(main_f, height=self.win_height - 140, width=self.win_width - 40)
         self.tabControl.place(x=20, y=self.win_height - 550)
         self.tab_list = []
+        self._tab_no = 0                # R47 P1: running tab number; len(tab_list) repeated after a delete
         # every stored pipe of the PipeManager (SECURITY>GUI-15 MUSS-3: no old AX25Pipe objects any more)
         for pipe_cfg in self._pipe_manager().list_cfgs().values():
-            tab = PipeTab(self, pipe_cfg=pipe_cfg)
-            self.tabControl.add(tab.own_tab, text=f"{len(self.tab_list)}")
-            self.tabControl.select(len(self.tab_list))
-            self.tab_list.append(tab)
+            self._add_tab(PipeTab(self, pipe_cfg=pipe_cfg))
+
+    def _add_tab(self, tab, select=True):
+        self.tabControl.add(tab.own_tab, text=str(self._tab_no))
+        self._tab_no += 1
+        if select:
+            self.tabControl.select(tab.own_tab)
+        self.tab_list.append(tab)
 
     def _pipe_manager(self):
         return self._port_handler.pipe_manager
@@ -611,20 +660,12 @@ class PipeToolSettings(tk.Toplevel):
         pass
 
     def _new_pipe_btn_cmd(self):
-        label_txt = f"{len(self.tab_list)}"
-        tab = PipeTab(self)
-        self.tabControl.add(tab.own_tab, text=label_txt)
-        self.tabControl.select(len(self.tab_list))
-        self.tab_list.append(tab)
+        self._add_tab(PipeTab(self))
 
     def _new_pipe_on_conn(self):
         conn = self._gui_main.get_conn()
         if conn is not None:
-            label_txt = f"{len(self.tab_list)}"
-            tab = PipeTab(self, connection=conn)
-            self.tabControl.add(tab.own_tab, text=label_txt)
-            #self.tabControl.select(len(self.tab_list))
-            self.tab_list.append(tab)
+            self._add_tab(PipeTab(self, connection=conn), select=False)
 
     def _del_btn_cmd(self):
         try:

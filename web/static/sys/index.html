@@ -139,10 +139,10 @@
         </div>
       </section>
       <section data-view="rules" class="vwrap" hidden>
-        <div class="vhead"><h2>Regeln</h2><span class="grow"></span><span class="mute">nur ansehen – schalten am PoPT-Rechner (Planer)</span></div>
+        <div class="vhead"><h2>Regeln</h2><span class="grow"></span><span class="mute" id="rules-note">nur ansehen – schalten am PoPT-Rechner (Planer)</span></div>
         <div class="sview one"><div class="card"><h3>Regeln der Automation</h3><div class="scroll"><table><thead><tr>
-          <th>Regel</th><th>Zustand</th><th class="hide-s">Art</th>
-        </tr></thead><tbody id="rows-rules"></tbody></table></div></div>
+          <th>Regel</th><th>Zustand</th><th class="hide-s">Art</th><th class="act" id="th-rule-off" hidden></th>
+        </tr></thead><tbody id="rows-rules"></tbody></table><p class="more mute small" id="rule-msg"></p></div></div>
         <div class="card" id="rules-rej-card" hidden><h3>Beim Laden abgelehnt</h3><div class="scroll"><table><thead><tr>
           <th>Regel</th><th>Grund</th>
         </tr></thead><tbody id="rows-rules-rej"></tbody></table></div></div></div>
@@ -158,8 +158,8 @@
         <div class="sview acc">
           <div class="notice" id="acc-notice" hidden><b id="acc-notice-n"></b> <span>warten auf Freigabe. Bis dahin dürfen sie nur lesen. Freigeben in der GUI (Web-Konten) oder mit WEBUSER.</span></div>
           <div class="card"><h3>Konten</h3><div class="scroll"><table><thead><tr>
-            <th>Call</th><th>Zustand</th><th class="hide-s">Passwort gesetzt</th>
-          </tr></thead><tbody id="rows-accounts"></tbody></table></div></div>
+            <th>Call</th><th>Zustand</th><th class="hide-s">Passwort gesetzt</th><th class="act" id="th-acc-down" hidden></th>
+          </tr></thead><tbody id="rows-accounts"></tbody></table><p class="more mute small" id="acc-msg"></p></div></div>
         </div>
       </section>
       <section data-view="security" class="vwrap" hidden>
@@ -177,6 +177,9 @@
             </tr></thead><tbody id="rows-bans"></tbody></table><p class="more mute small" id="ban-msg"></p></div></div>
             <div class="card"><h3>Letzte Ereignisse</h3><div class="scroll"><table class="ev"><tbody id="secev"></tbody></table></div></div>
           </div>
+          <div class="card" id="waits-card" hidden><h3>Login-Wartezeit</h3><div class="scroll"><table><thead><tr>
+            <th>Rufzeichen</th><th class="hide-s">Dienst</th><th class="num">Fehler</th><th class="num">Noch</th><th class="act" id="th-unlock" hidden></th>
+          </tr></thead><tbody id="rows-waits"></tbody></table><p class="more mute small" id="wait-msg"></p></div></div>
         </div>
       </section>
       <section data-view="log" class="vwrap" hidden>

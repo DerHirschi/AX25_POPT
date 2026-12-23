@@ -53,6 +53,34 @@ def sync_tree(tree, rows: dict) -> None:
             tree.insert('', tk.END, iid=iid, values=values)
 
 
+def sync_tree_ordered(tree, rows: dict) -> None:
+    """ rows: {iid: values} in display order; update in place, move rows to their place, insert new ones there.
+        R47 F3: the history keeps its order (newest first) without a rebuild - the selection stays. """
+    have = set(tree.get_children())
+    for iid in have - set(rows):
+        tree.delete(iid)
+    for index, (iid, values) in enumerate(rows.items()):
+        values = tuple(values)
+        if iid in have:
+            if tuple(tree.item(iid, 'values')) != tuple(str(v) for v in values):
+                tree.item(iid, values=values)
+            if tree.index(iid) != index:
+                tree.move(iid, '', index)
+        else:
+            tree.insert('', index, iid=iid, values=values)
+
+
+def hist_iids(entries) -> list:
+    """ R47 F3: a row id per history entry that stays when newer entries come (before: its position) """
+    seen = {}
+    ids = []
+    for e in entries:
+        base = f"{e.get('time', 0)!r}|{e.get('dir', '')}|{e.get('call', '')}|{e.get('name', '')}"
+        seen[base] = seen.get(base, 0) + 1
+        ids.append(base if seen[base] == 1 else f"{base}|{seen[base]}")
+    return ids
+
+
 class FileTransferManager(PoPTToplevel):
     def __init__(self, root_win):
         PoPTToplevel.__init__(self, root_win, size=(1120, 640), manager_attr='settings_win')
@@ -64,6 +92,7 @@ class FileTransferManager(PoPTToplevel):
         self._next_active = 0.0
         self._next_slow = 0.0
         self._hist_sig = None
+        self._wait_key = None           # R47 F4: the transfer whose send pause the box shows
 
         main = ttk.Frame(self, padding=(10, 8))
         main.pack(fill=tk.BOTH, expand=True)
@@ -301,8 +330,11 @@ class FileTransferManager(PoPTToplevel):
             self._wait_box.pack_forget()
         elif not receive and not self._wait_box.winfo_manager():
             self._wait_box.pack(side=tk.LEFT, before=self._pause_btn)
+        # R47 F4: value and transfer change together, never while the box is being typed into - a typed pause
+        # goes to the transfer it was typed for, even if another row is clicked before it is applied
         if row is not None and str(self.focus_get()) != str(self._spin):
             self._tx_wait_var.set(str(row['wait']))
+            self._wait_key = row.get('key') if row['dir'] == 'TX' else None
 
     # ---------------------------------------------------------------- history / share
     def _refresh_history(self):
@@ -312,9 +344,8 @@ class FileTransferManager(PoPTToplevel):
             return
         self._hist_sig = sig
         rows = ft_view.history_rows(entries)
-        self._hist = {str(i): r for i, r in enumerate(rows)}
-        sync_tree(self._tree_hist, {})          # order matters here (newest first): rebuild
-        sync_tree(self._tree_hist, {iid: (r['time'], self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in
+        self._hist = dict(zip(hist_iids(entries), rows))
+        sync_tree_ordered(self._tree_hist, {iid: (r['time'], self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in
                                           ('TX', 'RX') else r['dir'], r['call'], r['name'], r['proto'],
                                           ft_view.fmt_size(r['size'], self._getTabStr),
                                           self._getTabStr(r['result']),
@@ -410,8 +441,11 @@ class FileTransferManager(PoPTToplevel):
             ft.request_pause()
 
     def _tx_wait_combox_cmd(self, event=None):
-        row = self._selected_row()
-        ft = self._selected_ft()
+        """ R47 F4: applies to the transfer the box was filled for (_wait_key), not to the row selected now:
+            FocusOut comes after the click on another row has changed the selection """
+        key = self._wait_key
+        row = self._rows.get(str(key)) if key is not None else None
+        ft = ft_view.find_ft(self._connections(), key) if row is not None else None
         if row is None or ft is None:
             return
         try:

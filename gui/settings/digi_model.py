@@ -13,6 +13,9 @@ kept the old rule and the window choice did nothing).
 R43 gap audit (KOORDINATION>AX25-60, DEV-AX25): the D3-D5 keys rnr_frames_factor, digi_dm_on_fail, max_vias,
 digi_alias, ui_dupe_sec and ui_mh_rx_port got fields. A value the user did not change is not written back.
 
+R47 (DEV-NetRom, BEFUND_DIGI_L2_R46 6.4): downlink_path (choice), collision_ssid, ssid_port_ui_only, ui_port_ssid,
+alias_any_ssid - all as before by default.
+
 R46 S1 (DEV-AX25 fa894f022): digi_ssids, the SSIDs 1-15 the digi also works for when the station call has no SSID
 (empty = every SSID with a port of that number); the form shows it as text "1, 7", saved as a sorted list.
 
@@ -30,7 +33,9 @@ LIMITS = dict(rnr_frames_factor=(0, RNR_FRAMES_FACTOR_MAX), max_buff=(0, 100000)
               last_rx_fail_sec=(10, 3600), max_vias=(1, DIGI_MAX_VIAS), ui_dupe_sec=(0, UI_DUPE_SEC_MAX))
 # R46 S4 (DEV-AX25): 'short_via_calls' gone, it never had an effect (BEFUND_DIGI_L2_R46 B4)
 BOOL_KEYS = ('digi_enabled', 'managed_digi', 'UI_short_via', 'digi_dm_on_fail', 'ui_mh_rx_port',
-             'station_ports_only')      # R46 S2
+             'station_ports_only',      # R46 S2
+             'collision_ssid', 'ssid_port_ui_only', 'ui_port_ssid', 'alias_any_ssid')     # R47 (DEV-NetRom)
+DOWNLINK_PATHS = ('full', 'entry')      # R47 L2, same as ax25Digi.DOWNLINK_PATHS (not imported: the model stays light)
 TEXT_KEYS = ('digi_alias',)
 LIST_KEYS = ('digi_ssids',)
 SSID_RANGE = (1, 15)
@@ -51,11 +56,17 @@ def tx_port_mode(cfg: dict) -> str:
     return 'rx'
 
 
+def downlink_path(cfg: dict) -> str:
+    path = str(cfg.get('downlink_path', 'full') or 'full')
+    return path if path in DOWNLINK_PATHS else 'full'
+
+
 def form_from_cfg(cfg: dict) -> dict:
     base = getNew_digi_cfg()
     base.update(cfg or {})
     form = {key: bool(base.get(key)) for key in BOOL_KEYS}
     form['tx_port'] = tx_port_mode(base)
+    form['downlink_path'] = downlink_path(base)
     for key in LIMITS:
         form[key] = str(base.get(key, ''))
     form['digi_alias'] = str(base.get('digi_alias', '') or '')
@@ -101,6 +112,8 @@ def collect(form: dict, old_cfg: dict = None):
         cfg['tx_port_rule'] = mode              # the rule wins at runtime: keep it in step with the choice
     cfg['digi_ssid_port'] = mode == 'ssid'
     cfg['digi_auto_port'] = mode == 'mh'
+    if form.get('downlink_path') in DOWNLINK_PATHS and form['downlink_path'] != downlink_path(cfg):
+        cfg['downlink_path'] = form['downlink_path']
     for key, (low, high) in LIMITS.items():
         if key not in form:
             continue
@@ -135,6 +148,6 @@ def is_changed(new_cfg: dict, old_cfg: dict) -> bool:
     """ Compares what the tab can change (old configs may hold both port flags True). """
     old = getNew_digi_cfg()
     old.update(old_cfg or {})
-    if tx_port_mode(old) != tx_port_mode(new_cfg):
+    if tx_port_mode(old) != tx_port_mode(new_cfg) or downlink_path(old) != downlink_path(new_cfg):
         return True
     return any(new_cfg.get(key) != old.get(key) for key in BOOL_KEYS + tuple(LIMITS) + TEXT_KEYS + LIST_KEYS)

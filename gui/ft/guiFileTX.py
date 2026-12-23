@@ -6,6 +6,7 @@ Several files, protocol 'automatic' (DIDADIT if the station announced it, else A
 send pause, rough duration from the baud rate of the port. OK puts one FileTransport per file into the queue
 of that connection, each file once; the files are read in a worker thread (load_async), never in the Tk thread.
 'Pack as ZIP' (F5.5, off when the window opens): all files as one archive (ax25_ft/ft_zip), one FileTransport.
+R47: the window watches its link (link_alive) and checks every listed file again on OK (empty, gone).
 """
 import os
 import tkinter as tk
@@ -22,6 +23,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
 
 AUTO = 'auto'
+LINK_WATCH_MS = 1000
 
 
 def file_size(path: str):
@@ -37,9 +39,27 @@ def usable(conn) -> bool:
     return conn is not None and hasattr(conn, 'ft_queue') and getattr(conn, 'app_bind', None) is None
 
 
-def queue_files(conn, ft_objs) -> int:
-    """ append to conn.ft_queue what is not in it yet; number appended """
+# L2 states of a link that is gone or going (ax25_L3_StateTab: 0 end, 1 free, 4 release)
+_GONE_STATES = (0, 1, 4)
+
+
+def link_alive(conn) -> bool:
+    """ R47 F1: the connection still carries data. After a disconnect the object lives on (the dialog holds it)
+        and keeps an ft_queue that nothing reads any more; files put there were lost without a word. """
     if not usable(conn):
+        return False
+    if getattr(conn, '_cleaned_up', False) is True or getattr(conn, '_await_disco', False) is True:
+        return False
+    is_disco = getattr(conn, 'is_disco', None)         # NET/ROM L4 session
+    if callable(is_disco) and is_disco() is True:
+        return False
+    state = getattr(conn, 'l3_state_id', None)
+    return not (isinstance(state, int) and state in _GONE_STATES)
+
+
+def queue_files(conn, ft_objs) -> int:
+    """ append to conn.ft_queue what is not in it yet; number appended (0 if the link is gone) """
+    if not link_alive(conn):
         return 0
     added = 0
     for ft in ft_objs:
@@ -134,6 +154,7 @@ class FileSend(PoPTToplevel):
             show_state(self._msg, 'down', self._getTabStr('ft_send_app_bind'))
             self._add_btn.configure(state='disabled')
         self._change_settings()
+        self._watch_id = self.after(LINK_WATCH_MS, self._watch_link) if usable(self.conn) else None
 
     # ---------------------------------------------------------------- files
     def _select_files(self):
@@ -151,6 +172,9 @@ class FileSend(PoPTToplevel):
         size = file_size(path)
         if size is None:
             show_state(self._msg, 'down', self._getTabStr('ft_send_unreadable').format(os.path.basename(path)))
+            return
+        if not size:            # R47 F2: an empty file is never sent (the transfer would end with an error)
+            show_state(self._msg, 'down', self._getTabStr('ft_send_empty').format(os.path.basename(path)))
             return
         iid = self._tree.insert('', tk.END, values=(os.path.basename(path) or path,
                                                     ft_view.fmt_size(size, self._getTabStr)))
@@ -188,7 +212,7 @@ class FileSend(PoPTToplevel):
         if self._files and self._zip_wanted():
             text += '\n' + self._getTabStr('ft_send_zip_as').format(ft_zip.zip_name(self._paths()))
         self._estimate.configure(text=text if self._files else '')
-        self._ok_btn.configure(state='normal' if self._files and usable(self.conn) else 'disabled')
+        self._ok_btn.configure(state='normal' if self._files and link_alive(self.conn) else 'disabled')
 
     def _zip_wanted(self) -> bool:
         var = getattr(self, 'zip_var', None)
@@ -210,9 +234,23 @@ class FileSend(PoPTToplevel):
         return FileTransport(filename=ft_zip.zip_name(paths), protocol=self.chosen_protocol(), connection=self.conn,
                              tx_wait=self._get_wait(), direction='TX', zip_paths=paths)
 
+    def _bad_files(self) -> list:
+        """ R47 F2: names of listed files that are gone, unreadable or empty now (a stat each, no read) """
+        return [os.path.basename(path) or path for path in FileSend._paths(self) if not file_size(path)]
+
     def _ok_btn_cmd(self):
         objs = []
         paths = FileSend._paths(self)
+        # R47 F1: the link went while the dialog was open - say so before anything is built
+        if not link_alive(self.conn):
+            show_state(self._msg, 'down', self._getTabStr('ft_send_link_gone'))
+            return
+        # R47 F2: a file deleted or emptied after it was listed - name it (before: 'connection gone', or the
+        # file was dropped without a word while the others were sent)
+        bad = FileSend._bad_files(self)
+        if bad:
+            show_state(self._msg, 'down', self._getTabStr('ft_send_files_bad').format(', '.join(bad)))
+            return
         if FileSend._zip_wanted(self):
             error = ft_zip.check(paths)         # a stat per file, no read
             if error:
@@ -239,6 +277,28 @@ class FileSend(PoPTToplevel):
 
     def _chancel_btn_cmd(self):
         self.destroy_win()
+
+    # ---------------------------------------------------------------- link watch
+    def _watch_link(self):
+        """ R47 F1: the link went while the dialog is open - say so at once, OK off, the list stays. Own timer:
+            the send dialog is not one of the windows the main tasker calls. """
+        self._watch_id = None
+        if not link_alive(self.conn):
+            show_state(self._msg, 'down', self._getTabStr('ft_send_link_gone'))
+            self._add_btn.configure(state='disabled')
+            self._change_settings()
+            return
+        self._watch_id = self.after(LINK_WATCH_MS, self._watch_link)
+
+    def destroy_win(self):
+        watch = getattr(self, '_watch_id', None)
+        if watch is not None:
+            self._watch_id = None
+            try:
+                self.after_cancel(watch)
+            except tk.TclError:
+                pass        # timer already gone with the window
+        PoPTToplevel.destroy_win(self)
 
     def tasker(self):
         pass

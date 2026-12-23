@@ -1,5 +1,5 @@
 """
-PRIO 32 M5: new window 'APRS messages' (BESTAND_APRS_MSG §2.1/§2.2), replaces guiAPRS_pn_msg.APRS_msg_SYS_PN.
+PRIO 32 M5: new window 'APRS messages' (BESTAND_APRS_MSG §2.1/§2.2), replaces the old PN window (removed R47).
 
     [Messages] conversations | thread (bubbles with status) + input | side frame: route schema / map
     [Bulletins] the bulletin board (read; sending bulletins is M3, after the user's decision)
@@ -86,6 +86,7 @@ class APRSMessageWindow(tk.Toplevel):
         self._read_until = READ_MARKS     # shared with the side tab 'APRS'
         self._bubbles = []
         self._sel_bubble = None
+        self._shown_thread = None       # R47 A1: (conversation, rendered bubbles) now in the text widget
         self._refresh_job = None
         self._map = self._layer = None
         self._closing = False
@@ -195,6 +196,11 @@ class APRSMessageWindow(tk.Toplevel):
     def _bubble_tip_text(self):
         return self.bubble_info(self._hover)
 
+    def _on_text_click(self, event):
+        idx = self._bubble_at(event.x, event.y)
+        if idx is not None:
+            self._select_bubble(idx)
+
     def _bubble_menu(self, event):
         """ N5: only copy and info, never send again from a context menu """
         idx = self._bubble_at(event.x, event.y)
@@ -275,6 +281,8 @@ class APRSMessageWindow(tk.Toplevel):
         self._bubble_tip = Tooltip(self._text, self._bubble_tip_text, focus=False)
         self._text.bind('<Motion>', self._on_text_motion, add='+')
         self._text.bind('<Button-3>', self._bubble_menu, add='+')
+        # R47 A1: one binding for all bubbles (a tag_bind per bubble added Tcl commands on every rebuild)
+        self._text.bind('<Button-1>', self._on_text_click, add='+')
         inp = ttk.Frame(mid)
         inp.pack(fill='x', pady=(4, 0))
         self._out_var = tk.StringVar(self, value='')
@@ -431,11 +439,8 @@ class APRSMessageWindow(tk.Toplevel):
         max_tries = retry_params()[2]
         self._bubbles = thread(messages, own, peer, self._own_calls, self._spooled(), max_tries)
         self._head_var.set(f'{own} ↔ {peer}')
-        txt = self._text
-        txt.configure(state='normal')
-        txt.delete('1.0', 'end')
-        for idx, b in enumerate(self._bubbles):
-            side = 'out' if b['dir'] == 'out' else 'in'
+        rendered = []
+        for b in self._bubbles:
             meta = [b['time']]
             if b['status_text']:
                 meta.append(b['status_text'])
@@ -447,15 +452,36 @@ class APRSMessageWindow(tk.Toplevel):
                 meta.append(f"{b['copies'] + 1} {_tr('aprs_mw_copies')}")
             if b['dir'] == 'heard':
                 meta.insert(0, b['from'])
-            tag = f'b{idx}'
-            txt.insert('end', ' · '.join(meta) + '\n', (side, 'meta', tag))
-            txt.insert('end', tk_filter_bad_chars(b['text']) + '\n\n', (side, tag))
-            txt.tag_bind(tag, '<Button-1>', lambda _e, i=idx: self._select_bubble(i))
-        txt.configure(state='disabled')
-        txt.see('end')
+            rendered.append(('out' if b['dir'] == 'out' else 'in', ' · '.join(meta), tk_filter_bad_chars(b['text'])))
+        shown = (self._conv_key, tuple(rendered))
+        if shown != self._shown_thread:
+            # R47 A1: rebuild only when the conversation or a bubble changed (the spooler calls once a
+            # second); a changed thread keeps the reader's place unless it was at the end already
+            same_conv = self._shown_thread is not None and self._shown_thread[0] == self._conv_key
+            self._shown_thread = shown
+            self._write_thread(rendered, keep_place=same_conv)
         self._update_path_choice()
         self._show_route()
         self._update_resend_btn()
+
+    def _write_thread(self, rendered, keep_place: bool):
+        txt = self._text
+        top, bottom = txt.yview()
+        txt.configure(state='normal')
+        txt.delete('1.0', 'end')
+        for idx, (side, meta, text) in enumerate(rendered):
+            tag = f'b{idx}'
+            txt.insert('end', meta + '\n', (side, 'meta', tag))
+            txt.insert('end', text + '\n\n', (side, tag))
+        txt.configure(state='disabled')
+        if self._sel_bubble is not None:
+            ranges = txt.tag_ranges(f'b{self._sel_bubble}')
+            if ranges:
+                txt.tag_add('sel_bubble', ranges[0], ranges[-1])
+        if keep_place and bottom < 1.0:
+            txt.yview_moveto(top)
+        else:
+            txt.see('end')
 
     def _select_bubble(self, idx):
         self._sel_bubble = idx

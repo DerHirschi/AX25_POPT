@@ -22,7 +22,8 @@ class TestFileSend(unittest.TestCase):
             made.append(ft)
             return ft
         closed = []
-        win = SimpleNamespace(conn=conn_a, _files={'i1': ('a.txt', 10)}, _new_file_obj=new,
+        # a file that exists: OK checks each listed file again (R47 F2)
+        win = SimpleNamespace(conn=conn_a, _files={'i1': (__file__, 10)}, _new_file_obj=new,
                               destroy_win=lambda: closed.append(1), FileOBJ=None,
                               _root_win=SimpleNamespace(get_conn=lambda: conn_b))    # channel switched meanwhile
         FileSend._ok_btn_cmd(win)
@@ -131,11 +132,14 @@ class TestFTManager(TkCase):
         obj.request_wait = lambda seconds: setattr(obj, 'param_wait', max(0, int(seconds)))
         var = tk.StringVar(self.tk)
         # rows hold plain values (R22c NIT-1): the window looks the transfer up for the command
-        win = SimpleNamespace(_tx_wait_var=var, _selected_row=lambda: {'key': id(obj), 'wait': obj.param_wait},
-                              _selected_ft=lambda: obj)
+        # (R47 F4: the box applies to the transfer it was filled for, _wait_key)
+        conns = {1: SimpleNamespace(ft_obj=obj, ft_queue=[])}
+        win = SimpleNamespace(_tx_wait_var=var, _wait_key=id(obj), _connections=lambda: conns,
+                              _rows={str(id(obj)): {'key': id(obj), 'wait': 5}})
         var.set('20')
         FileTransferManager._tx_wait_combox_cmd(win)
         self.assertEqual(obj.param_wait, 20)
+        win._rows[str(id(obj))]['wait'] = obj.param_wait        # the next refresh
         var.set('x')
         FileTransferManager._tx_wait_combox_cmd(win)            # no ValueError; the old value comes back
         self.assertEqual((obj.param_wait, var.get()), (20, '20'))

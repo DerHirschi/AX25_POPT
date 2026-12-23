@@ -25,10 +25,52 @@ from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
 from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
 
+APRS_MON_MAX_LINES = 10000      # R47: the monitor text keeps the newest lines only
+
+
+def trim_text_lines(text_widget, max_lines: int = APRS_MON_MAX_LINES):
+    """ delete the oldest lines so that at most max_lines are left """
+    last = int(text_widget.index('end-1c').split('.')[0])
+    if last > max_lines:
+        text_widget.delete('1.0', f'{last - max_lines + 1}.0')
+
 
 class AISmonitor(tk.Toplevel):
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
+        try:
+            self._init_win(root_win)
+        except Exception:
+            self._abort_init(root_win)
+            raise
+
+    def _abort_init(self, root_win):
+        """ R47 A6: building failed - no half-built window is left behind. The map may have started its
+            tile threads: then the window GC destroys the window once they are gone (tasker, _quit). """
+        self._quit = True
+        self._withdrawn = True
+        self.is_destroyed = False
+        try:
+            self.withdraw()
+        except tk.TclError:
+            pass                        # the Toplevel itself is already gone
+        map_widget = getattr(self, '_map_widget', None)
+        if map_widget is not None:
+            map_widget.running = False
+            map_widget.image_load_queue_tasks = []
+            map_widget.image_load_queue_results = []
+            for thread in map_widget.get_threads():
+                self._add_thread_gc(thread)
+        manager = getattr(root_win, 'toplevel_manager', None)
+        if manager is not None and getattr(manager, 'aprs_mon_win', None) is self:
+            manager.aprs_mon_win = None
+        if self.all_dead():
+            self.is_destroyed = True
+            tk.Toplevel.destroy(self)
+        elif hasattr(root_win, 'add_win_gc'):
+            root_win.add_win_gc(self)
+
+    def _init_win(self, root_win):
         self._root_cl       = root_win
         self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._text_size     = int(self._root_cl.text_size)
@@ -62,6 +104,9 @@ class AISmonitor(tk.Toplevel):
         # APRS_MAX_TREE_ITEMS rows, older queued updates would scroll out anyway.
         self._tasker_q               = deque(maxlen=APRS_MAX_TREE_ITEMS)
         self._tasker_q_prio          = deque(maxlen=APRS_MAX_TREE_ITEMS)
+        # R47 A2: the opening fill (stations, objects, RX buffer) has its own queue. It is bounded by
+        # the sources themselves; in the shared queue the stations were pushed out by the RX buffer.
+        self._tasker_q_init          = deque()
         self._tasker_q_dropped       = 0
         self._tasker_q_drop_log_time = 0.0
         self._10_sec_task_timer      = time.time() + 10
@@ -284,7 +329,7 @@ class AISmonitor(tk.Toplevel):
         except tk.TclError as ex:
             logger.warning(f"APRS-Monitor: table {table_id}: {ex}")
 
-    def _pack_to_tables(self, pack: dict, queued=False):
+    def _pack_to_tables(self, pack: dict, queued=False, init=False):
         """ a received packet into the packet table and, by type, WX/message/bulletin """
         targets = ['packets']
         if pack.get('weather'):
@@ -294,7 +339,9 @@ class AISmonitor(tk.Toplevel):
         elif pack.get('format', '') == 'bulletin':
             targets.append('bulletin')
         for table_id in targets:
-            if queued:
+            if init:
+                self._tasker_q_init.append(('table_add', (table_id, pack)))
+            elif queued:
                 self._add_tasker_q('table_add', (table_id, pack), prio=False)
             else:
                 self._table_add(table_id, pack)
@@ -303,11 +350,11 @@ class AISmonitor(tk.Toplevel):
         if hasattr(self._ais_obj, 'get_node_tab'):
             for ent in list(dict(self._ais_obj.get_node_tab()).values()):
                 if ent.get('node_id'):
-                    self._add_tasker_q('table_add', ('nodes', ent), prio=False)
+                    self._tasker_q_init.append(('table_add', ('nodes', ent)))
         if hasattr(self._ais_obj, 'get_obj_tab'):
             for ent in list(dict(self._ais_obj.get_obj_tab()).values())[:APRS_MAX_TREE_ITEMS]:
                 if ent.get('node_id'):
-                    self._add_tasker_q('table_add', ('objects', ent), prio=False)
+                    self._tasker_q_init.append(('table_add', ('objects', ent)))
 
     def _filter_applied(self, flt):
         """ filter bar: the tables re-decide every row, the text monitor is rebuilt from the buffer (M1) """
@@ -320,11 +367,20 @@ class AISmonitor(tk.Toplevel):
         self.text_widget.delete(0.0, tk.END)
         self.init_ais_mon(init_tree=False)
         if old_port != flt.cfg['port']:
+            self._drop_queued_rows((self._igate_mon_cl.own_igate_tree, self._digi_mon_cl.digi_tree))
             delete_tree(tree=self._igate_mon_cl.own_igate_tree)
             delete_tree(tree=self._digi_mon_cl.digi_tree)
             self._igate_mon_cl.init_tree()
             self._digi_mon_cl.init_tree()
         self._update_counts()
+
+    def _drop_queued_rows(self, trees):
+        """ R47 A5: rows already queued for these trees were filtered by the old port - drop them """
+        for queue in (self._tasker_q_prio, self._tasker_q):
+            keep = [(task, arg) for task, arg in queue if not (task == '_add_to_tree' and arg[1] in trees)]
+            if len(keep) != len(queue):
+                queue.clear()
+                queue.extend(keep)
 
     def _set_paused(self, paused: bool):
         """ pause: nothing new is shown, the packets wait in the (bounded) queue; resume catches up """
@@ -411,7 +467,7 @@ class AISmonitor(tk.Toplevel):
                 continue
             el: dict
             if init_tree:
-                self._pack_to_tables(el, queued=True)
+                self._pack_to_tables(el, init=True)
             if mon_filter and not flt.matches(el):
                 continue
             tr = True
@@ -424,8 +480,7 @@ class AISmonitor(tk.Toplevel):
         if self._quit:
             if self.is_destroyed:
                 return True
-            map_threads = self._map_widget.get_threads()
-            if all(not t.is_alive() for t in map_threads):
+            if self.all_dead():
                 self.is_destroyed = True
                 tk.Toplevel.destroy(self)
             return True
@@ -444,16 +499,18 @@ class AISmonitor(tk.Toplevel):
         if hasattr(self._map_widget, 'tasker'):
             ret = self._map_widget.tasker()
 
-        if not self._tasker_q and not self._tasker_q_prio:
+        if not self._tasker_q and not self._tasker_q_prio and not self._tasker_q_init:
             return ret
         if getattr(self, '_paused', False):
             return ret                      # pause: the queue keeps the packets (bounded), resume catches up
 
         tasker_n = 20
 
-        while any((self._tasker_q_prio, self._tasker_q)) and tasker_n:
+        while any((self._tasker_q_prio, self._tasker_q_init, self._tasker_q)) and tasker_n:
             if self._tasker_q_prio:
                 task, arg = self._tasker_q_prio.popleft()
+            elif self._tasker_q_init:
+                task, arg = self._tasker_q_init.popleft()
             elif self._tasker_q:
                 task, arg = self._tasker_q.popleft()
             else:
@@ -488,8 +545,8 @@ class AISmonitor(tk.Toplevel):
 
     def _log_tasker_q_drop(self):
         self._tasker_q_dropped += 1
-        if getattr(self, '_paused', False):
-            return                  # the user paused: counted, reported once on resume (_set_paused)
+        if getattr(self, '_paused', False) or self._withdrawn:
+            return                  # paused or hidden: counted, reported once on resume / show (R47 A3)
         now = time.time()
         if now < self._tasker_q_drop_log_time:
             return
@@ -507,6 +564,7 @@ class AISmonitor(tk.Toplevel):
         if not flt.applies_to_monitor() or flt.matches(pack):
             tmp = format_aprs_f_aprs_mon(pack, self._ais_obj.ais_loc)
             self.text_widget.insert(tk.END, tk_filter_bad_chars(tmp))
+            trim_text_lines(self.text_widget)
             self._scroll_to_end()
 
         # Marker aktualisieren/hinzufügen
@@ -750,7 +808,7 @@ class AISmonitor(tk.Toplevel):
 
     #####################################################
     def _add_thread_gc(self, thread):
-        if hasattr(self._root_cl, 'add_thread_gc'):
+        if hasattr(getattr(self, '_root_cl', None), 'add_thread_gc'):
             self._root_cl.add_thread_gc(thread)
 
     def _on_close(self):
@@ -760,6 +818,10 @@ class AISmonitor(tk.Toplevel):
         self.withdraw()
 
     def lift(self):
+        if self._withdrawn and self._tasker_q_dropped:
+            logger.info(f"APRS-Monitor: im versteckten Fenster wurden {self._tasker_q_dropped} ältere "
+                        f"Aktualisierungen verworfen (Warteschlange voll)")
+            self._tasker_q_dropped = 0
         self._withdrawn = False
         self.deiconify()
         super().lift()
@@ -796,7 +858,10 @@ class AISmonitor(tk.Toplevel):
         self.destroy_win()
 
     def all_dead(self):
-        map_threads = self._map_widget.get_threads()
+        map_widget = getattr(self, '_map_widget', None)
+        if map_widget is None:
+            return True
+        map_threads = map_widget.get_threads()
         return all(not thread.is_alive() for thread in map_threads)
 
     # ==========================================

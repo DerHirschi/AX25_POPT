@@ -112,6 +112,7 @@ class AxipWatch:
         self._log = logger
         self._clock = clock
         self._block = block             # callable: parm_axip_watch_block of the port right now
+        self._block_on = None           # the switch as last seen (None: not looked yet), R46-J1
         self._params = params           # callable: port cfg dict (block times) or None
         self._on_block = on_block       # callable(ip, calls, what, dropped): security event (SOLL-1), never raises
         self._peers = OrderedDict()     # ip -> _Peer (LRU)
@@ -211,6 +212,7 @@ class AxipWatch:
             return
         self._cron_next = now + CRON_EVERY_S
         with self._lock:
+            on = self._switch(now)
             for peer in list(self._peers.values()):
                 self._resolve_attempt(peer, now)
                 self._prune(peer.unreach, now, UNREACH_WINDOW_S)
@@ -221,15 +223,15 @@ class AxipWatch:
                     self._end(peer, 'B', now, f'source port stable for {int(PORT_WINDOW_S / 60)} min')
                 if 'C' in peer.since and (peer.last_rx is None or now - peer.last_rx > ALIVE_S):
                     self._end(peer, 'C', now, 'no longer heard (finding not confirmed)')
-                self._block_check(peer, now)
+                self._block_check(peer, now, on)
 
     # --- queries
     def unreachable(self, ip: str = '', call: str = '') -> bool:
         """ block query for the router (DEV-NetRom): only with parm_axip_watch_block """
-        if not self._block():
-            return False
         now = self._clock()
         with self._lock:
+            if not self._switch(now):
+                return False
             for peer in self._peers.values():
                 if (ip and peer.ip == ip) or (call and call in peer.calls):
                     if peer.block_until is not None and now < peer.block_until:
@@ -239,10 +241,12 @@ class AxipWatch:
     def tx_allowed(self, addr) -> bool:
         """ from the AXIP send path: False = drop this frame (block on, peer blocked, no frame from it within
             parm_axip_block_answer_s). Counts the drop; never logs per frame """
-        if not addr or not addr[0] or not self._block():
+        if not addr or not addr[0]:
             return True
         now = self._clock()
         with self._lock:
+            if not self._switch(now):
+                return True
             peer = self._peers.get(addr[0])
             if peer is None or peer.block_until is None or now >= peer.block_until:
                 return True
@@ -352,7 +356,7 @@ class AxipWatch:
             peer.warned.discard(finding)
             self._log.info(f"{self._who(peer, addr=False)}: {what[finding]} - ended, {why}")
         if finding == 'C':
-            if peer.block_until is not None and self._block():
+            if peer.block_until is not None:            # only ever set while the switch is on (R46-J1)
                 self._log.info(f"{self._who(peer, addr=False)}: block lifted, {peer.tx_dropped} frames dropped")
                 self._event(peer, 'end')
             peer.block_until = None
@@ -362,17 +366,38 @@ class AxipWatch:
             peer.results.clear()
             peer.linked_results.clear()
 
-    def _block_check(self, peer, now):
+    def _switch(self, now) -> bool:
+        """ under the lock: parm_axip_watch_block right now. Turned off: every block ends at once (INFO, event end).
+            Turned on: a clean start, a block needs the full time from now and new failed attempts (R46-J1:
+            a block built while off dropped frames at once, without WARNING and event start) """
+        on = bool(self._block())
+        if on != self._block_on:
+            first, self._block_on = self._block_on is None, on
+            for peer in self._peers.values():
+                if not on and peer.block_until is not None:
+                    self._log.info(f"{self._who(peer, addr=False)}: block lifted (parm_axip_watch_block off), "
+                                   f"{peer.tx_dropped} frames dropped")
+                    self._event(peer, 'end')
+                if not first:
+                    self._block_reset(peer, now if on else None)
+        return on
+
+    @staticmethod
+    def _block_reset(peer, block_from):
+        peer.block_until = None
+        peer.block_used = False             # a new block needs the full time and new failed attempts again
+        peer.block_from = block_from
+        peer.tx_dropped = 0
+        peer.linked_results.clear()
+
+    def _block_check(self, peer, now, on):
+        if not on:
+            return                          # no block state while the switch is off (R46-J1)
         if peer.block_until is not None and now >= peer.block_until:
-            peer.block_until = None
-            peer.block_used = False         # a new block needs the full time and new failed attempts again
-            peer.block_from = now
-            peer.linked_results.clear()
-            if self._block():
-                self._log.info(f"{self._who(peer, addr=False)}: block lifted after "
-                               f"{int(self.block_for_s / 60)} min, {peer.tx_dropped} frames dropped")
-                self._event(peer, 'end')
-            peer.tx_dropped = 0
+            self._log.info(f"{self._who(peer, addr=False)}: block lifted after "
+                           f"{int(self.block_for_s / 60)} min, {peer.tx_dropped} frames dropped")
+            self._event(peer, 'end')
+            self._block_reset(peer, now)
         if peer.block_used or 'C' not in peer.since:        # never A alone (forgeable)
             return
         start = max(peer.since['C'], peer.block_from or peer.since['C'])
@@ -383,11 +408,10 @@ class AxipWatch:
         peer.block_used = True
         peer.block_until = now + self.block_for_s
         peer.tx_dropped = 0
-        if self._block():
-            self._warning(now, f"{self._who(peer)}: for {int(self.block_for_s / 60)} min frames to it go out only "
-                               f"within {int(self.block_answer_s)} s after a frame from it, others are dropped "
-                               f"(parm_axip_watch_block)")
-            self._event(peer, 'start')
+        self._warning(now, f"{self._who(peer)}: for {int(self.block_for_s / 60)} min frames to it go out only "
+                           f"within {int(self.block_answer_s)} s after a frame from it, others are dropped "
+                           f"(parm_axip_watch_block)")
+        self._event(peer, 'start')
 
     def _event(self, peer, what):
         if self._on_block is None:

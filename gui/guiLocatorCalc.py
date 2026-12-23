@@ -10,6 +10,42 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 
 
+def coord_or_none(text: str, limit: float):
+    """ R47 L1: a typed latitude/longitude, None when empty, no number or out of range (0.0 is a place) """
+    try:
+        value = float(str(text).strip().replace(',', '.'))
+    except ValueError:
+        return None
+    if value != value or abs(value) > limit:     # NaN or out of range
+        return None
+    return value
+
+
+def parse_coord(text: str, limit: float) -> float:
+    """ R47: a typed latitude/longitude; 0.0 for text that is no number ('1.2.3', '--5') or out of range,
+    instead of a ValueError in the Tk callback """
+    value = coord_or_none(text, limit)
+    return 0.0 if value is None else value
+
+
+def position_source(loc: str, lat_text: str, lon_text: str, shown) -> str:
+    """ R47 L1: which field gives the position: 'loc', 'coords' or '' (none).
+    shown: (loc, lat, lon) as the last calculation left the fields, or None. The locator won always, so
+    coordinates the user changed after a calculation were overwritten by the old locator; now the field
+    the user changed since then wins (the locator when both or none changed). """
+    have_coords = coord_or_none(lat_text, 90.0) is not None and coord_or_none(lon_text, 180.0) is not None
+    if shown:
+        loc_edited = loc != shown[0]
+        coords_edited = (lat_text, lon_text) != (shown[1], shown[2])
+    else:
+        loc_edited, coords_edited = True, False
+    if loc and (loc_edited or not coords_edited or not have_coords):
+        return 'loc'
+    if have_coords:
+        return 'coords'
+    return ''
+
+
 class LocatorCalculator(PoPTToplevel):
     def __init__(self, main_win):
         # no manager_attr: the window registers itself once built (end of __init__) and
@@ -154,6 +190,7 @@ class LocatorCalculator(PoPTToplevel):
         self.lat_var_2.set('')
         self.lon_var_2.set('')
         self.dist_var.set('-- km')
+        self._shown_pos = {}
 
         self._clear_map()
         # Optional: Karte auf Standardposition zurücksetzen
@@ -169,51 +206,8 @@ class LocatorCalculator(PoPTToplevel):
         lat_2_str = self.lat_var_2.get().strip()
         lon_2_str = self.lon_var_2.get().strip()
 
-        lat_1, lon_1, lat_2, lon_2 = 0.0, 0.0, 0.0, 0.0
-
-        # --- Position 1 ---
-        if lat_1_str.replace('.', '').replace('-', '').isdigit():
-            lat_1 = float(lat_1_str)
-        if lon_1_str.replace('.', '').replace('-', '').isdigit():
-            lon_1 = float(lon_1_str)
-
-        if loc_1:
-            try:
-                lat_1, lon_1 = locator_to_coordinates(loc_1)
-                self.lat_var_1.set(f"{lat_1:.6f}")
-                self.lon_var_1.set(f"{lon_1:.6f}")
-            except Exception as ex:
-                logger.error(ex)
-                pass
-        elif lat_1 and lon_1:
-            try:
-                loc_1 = coordinates_to_locator(lat_1, lon_1)
-                self.loc_var_1.set(loc_1)
-            except Exception as ex:
-                logger.error(ex)
-                pass
-
-        # --- Position 2 ---
-        if lat_2_str.replace('.', '').replace('-', '').isdigit():
-            lat_2 = float(lat_2_str)
-        if lon_2_str.replace('.', '').replace('-', '').isdigit():
-            lon_2 = float(lon_2_str)
-
-        if loc_2:
-            try:
-                lat_2, lon_2 = locator_to_coordinates(loc_2)
-                self.lat_var_2.set(f"{lat_2:.6f}")
-                self.lon_var_2.set(f"{lon_2:.6f}")
-            except Exception as ex:
-                logger.error(ex)
-                pass
-        elif lat_2 and lon_2:
-            try:
-                loc_2 = coordinates_to_locator(lat_2, lon_2)
-                self.loc_var_2.set(loc_2)
-            except Exception as ex:
-                logger.error(ex)
-                pass
+        loc_1 = self._resolve_position(1, loc_1, lat_1_str, lon_1_str)
+        loc_2 = self._resolve_position(2, loc_2, lat_2_str, lon_2_str)
 
         # --- Entfernung berechnen ---
         if loc_1 and loc_2:
@@ -228,6 +222,28 @@ class LocatorCalculator(PoPTToplevel):
 
         # --- Karte aktualisieren ---
         self._update_map()
+
+    def _resolve_position(self, num: int, loc: str, lat_text: str, lon_text: str) -> str:
+        """ fills the other fields of position num from the one that gives it (position_source);
+            returns the locator ('' when there is none) """
+        loc_var, lat_var, lon_var = ((self.loc_var_1, self.lat_var_1, self.lon_var_1) if num == 1 else
+                                     (self.loc_var_2, self.lat_var_2, self.lon_var_2))
+        shown = getattr(self, '_shown_pos', {}).get(num)
+        source = position_source(loc, lat_text, lon_text, shown)
+        try:
+            if source == 'loc':
+                lat, lon = locator_to_coordinates(loc)
+                lat_var.set(f"{lat:.6f}")
+                lon_var.set(f"{lon:.6f}")
+            elif source == 'coords':
+                loc = coordinates_to_locator(coord_or_none(lat_text, 90.0), coord_or_none(lon_text, 180.0))
+                loc_var.set(loc)
+        except Exception as ex:
+            logger.error(ex)
+        if not hasattr(self, '_shown_pos'):
+            self._shown_pos = {}
+        self._shown_pos[num] = (loc_var.get().strip().upper(), lat_var.get().strip(), lon_var.get().strip())
+        return loc if source else ''
 
     #################################################
     def _clear_map(self):
@@ -275,15 +291,16 @@ class LocatorCalculator(PoPTToplevel):
     def _update_map(self):
         """Aktualisiert die Karte mit Markern und Linie basierend auf aktuellen Koordinaten."""
         try:
-            lat1 = float(self.lat_var_1.get() or 0)
-            lon1 = float(self.lon_var_1.get() or 0)
-            lat2 = float(self.lat_var_2.get() or 0)
-            lon2 = float(self.lon_var_2.get() or 0)
+            lat1 = coord_or_none(self.lat_var_1.get(), 90.0)
+            lon1 = coord_or_none(self.lon_var_1.get(), 180.0)
+            lat2 = coord_or_none(self.lat_var_2.get(), 90.0)
+            lon2 = coord_or_none(self.lon_var_2.get(), 180.0)
 
             loc1 = self.loc_var_1.get().strip().upper()
             loc2 = self.loc_var_2.get().strip().upper()
 
-            if not (lat1 and lon1 and lat2 and lon2):
+            if None in (lat1, lon1, lat2, lon2):    # R47 L1: 0.0 (equator, Greenwich) is a place
+                self._clear_map()                   # no old markers next to '-- km'
                 return
 
             # Alte Elemente entfernen

@@ -36,6 +36,7 @@ class TestMonitorTreeUpdatesQueued(unittest.TestCase):
     def _init_queues(self):
         self.mon._tasker_q = deque(maxlen=APRS_MAX_TREE_ITEMS)
         self.mon._tasker_q_prio = deque(maxlen=APRS_MAX_TREE_ITEMS)
+        self.mon._tasker_q_init = deque()
         self.mon._tasker_q_dropped = 0
         self.mon._tasker_q_drop_log_time = 0.0
 
@@ -68,7 +69,9 @@ class TestMonitorTreeUpdatesQueued(unittest.TestCase):
                 self.mon.igate_tree_update({'n': n})
         self.assertEqual(len(self.mon._tasker_q_prio), APRS_MAX_TREE_ITEMS)
         self.assertEqual(self.mon._tasker_q_prio[0][1], {'n': 50})
-        self.assertEqual(len([r for r in logs.records if 'Warteschlange voll' in r.getMessage()]), 1)
+        # R47 A3: hidden is like paused - counted, no warning (reported once when shown again, lift)
+        self.assertEqual(len([r for r in logs.records if 'Warteschlange voll' in r.getMessage()]), 0)
+        self.assertEqual(self.mon._tasker_q_dropped, 50)
         self.mon._withdrawn = False
         while self.mon._tasker_q_prio:
             self.mon.tasker()

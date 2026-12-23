@@ -1479,6 +1479,147 @@ _FULL_R46 = {
         'SSID del digi: solo números {}–{}, separados por coma o espacio.'),
 }
 
+# R47 digi options like TNN (DEV-NetRom, BEFUND_DIGI_L2_R46 6.4), all 11 languages
+_FULL_R47_DIGI = {
+    'cfg_digi_page_tnn': ('Wie TNN', 'Like TNN', 'Zoals TNN', 'Comme TNN', 'Jako TNN', 'Jak TNN', 'Como TNN',
+                          'Come TNN', 'Как TNN', 'Як TNN', 'Como TNN'),
+    'cfg_digi_tnn': ('Verhalten wie TNN', 'Behaviour like TNN', 'Gedrag zoals TNN', 'Comportement comme TNN',
+                     'Chování jako TNN', 'Zachowanie jak TNN', 'Comportamento como TNN',
+                     'Comportamento come TNN', 'Поведение как TNN', 'Поведінка як TNN',
+                     'Comportamiento como TNN'),
+    'cfg_digi_downlink': ('Weg der Weiterverbindung', 'Path of the onward link', 'Pad van de doorverbinding',
+                          'Chemin de la liaison suivante', 'Cesta navazujícího spojení',
+                          'Ścieżka dalszego połączenia', 'Caminho da ligação seguinte',
+                          'Percorso del collegamento successivo', 'Путь дальнейшего соединения',
+                          'Шлях подальшого з’єднання', 'Ruta del enlace siguiente'),
+    'cfg_digi_downlink_full': ('Voller Weg (ab Werk)', 'Full path (default)', 'Volledig pad (standaard)',
+                               'Chemin complet (par défaut)', 'Celá cesta (výchozí)', 'Pełna ścieżka (domyślnie)',
+                               'Caminho completo (predefinição)', 'Percorso completo (default)',
+                               'Полный путь (по умолчанию)', 'Повний шлях (типово)',
+                               'Ruta completa (por defecto)'),
+    'cfg_digi_downlink_entry': ('Erster Digi + eigener Eintrag', 'First digi + own entry',
+                                'Eerste digi + eigen invoer', 'Premier digi + propre entrée',
+                                'První digi + vlastní záznam', 'Pierwszy digi + własny wpis',
+                                'Primeiro digi + entrada própria', 'Primo digi + voce propria',
+                                'Первый дигипитер + своя запись', 'Перший дигіпітер + власний запис',
+                                'Primer digi + entrada propia'),
+    'cfg_digi_downlink_tip': (
+        'Verwalteter Digi. Ab Werk geht die Weiterverbindung mit dem vollen Weg des Anrufers hinaus. Wie TNN: nur '
+        'sein erster Digi, der eigene Eintrag und der Rest.',
+        'Managed digi. By default the onward link goes out with the caller\'s full path. Like TNN: only his first '
+        'digi, our entry and the rest.',
+        'Beheerde digi. Standaard gaat de doorverbinding uit met het volledige pad van de beller. Zoals TNN: alleen '
+        'zijn eerste digi, de eigen invoer en de rest.',
+        'Digi géré. Par défaut la liaison suivante part avec le chemin complet de l\'appelant. Comme TNN : seulement '
+        'son premier digi, notre entrée et le reste.',
+        'Spravovaný digi. Výchozí: navazující spojení jde s celou cestou volajícího. Jako TNN: jen jeho první digi, '
+        'vlastní záznam a zbytek.',
+        'Zarządzany digi. Domyślnie dalsze połączenie wychodzi z pełną ścieżką wywołującego. Jak TNN: tylko jego '
+        'pierwszy digi, własny wpis i reszta.',
+        'Digi gerido. Por predefinição a ligação seguinte sai com o caminho completo de quem chama. Como TNN: só o '
+        'seu primeiro digi, a entrada própria e o resto.',
+        'Digi gestito. Per default il collegamento successivo esce con il percorso completo di chi chiama. Come TNN: '
+        'solo il suo primo digi, la voce propria e il resto.',
+        'Управляемый дигипитер. По умолчанию дальнейшее соединение идёт с полным путём вызывающего. Как TNN: только '
+        'его первый дигипитер, своя запись и остаток.',
+        'Керований дигіпітер. Типово подальше з’єднання йде з повним шляхом того, хто викликає. Як TNN: лише його '
+        'перший дигіпітер, власний запис і решта.',
+        'Digi gestionado. Por defecto el enlace siguiente sale con la ruta completa de quien llama. Como TNN: solo su '
+        'primer digi, la entrada propia y el resto.'),
+    'cfg_digi_collision_ssid': ('Andere SSID bei belegter Adresse', 'Other SSID if the address is in use',
+                                'Andere SSID bij bezet adres', 'Autre SSID si l\'adresse est occupée',
+                                'Jiné SSID při obsazené adrese', 'Inny SSID przy zajętym adresie',
+                                'Outro SSID se o endereço estiver ocupado', 'Altro SSID se l\'indirizzo è occupato',
+                                'Другой SSID при занятом адресе', 'Інший SSID при зайнятій адресі',
+                                'Otro SSID si la dirección está ocupada'),
+    'cfg_digi_collision_ssid_tip': (
+        'Ab Werk aus: DM an den Anrufer, wie TNN. An: eigener Eintrag mit der nächsten freien SSID.',
+        'Off by default: DM to the caller, like TNN. On: own entry with the next free SSID.',
+        'Standaard uit: DM aan de beller, zoals TNN. Aan: eigen invoer met de volgende vrije SSID.',
+        'Désactivé par défaut : DM à l\'appelant, comme TNN. Activé : propre entrée avec le SSID libre suivant.',
+        'Výchozí vypnuto: DM volajícímu, jako TNN. Zapnuto: vlastní záznam s dalším volným SSID.',
+        'Domyślnie wyłączone: DM do wywołującego, jak TNN. Włączone: własny wpis z następnym wolnym SSID.',
+        'Desligado por predefinição: DM a quem chama, como TNN. Ligado: entrada própria com o SSID livre seguinte.',
+        'Spento per default: DM a chi chiama, come TNN. Acceso: voce propria con il prossimo SSID libero.',
+        'По умолчанию выкл.: DM вызывающему, как TNN. Вкл: своя запись со следующим свободным SSID.',
+        'Типово вимк.: DM тому, хто викликає, як TNN. Увімк: власний запис із наступним вільним SSID.',
+        'Apagado por defecto: DM a quien llama, como TNN. Encendido: entrada propia con el siguiente SSID libre.'),
+    'cfg_digi_ssid_ui_only': ('SSID = Port nur für UI', 'SSID = port for UI only', 'SSID = poort alleen voor UI',
+                              'SSID = port seulement pour UI', 'SSID = port jen pro UI', 'SSID = port tylko dla UI',
+                              'SSID = porta só para UI', 'SSID = porta solo per UI', 'SSID = порт только для UI',
+                              'SSID = порт лише для UI', 'SSID = puerto solo para UI'),
+    'cfg_digi_ssid_ui_only_tip': (
+        'Connects nur über das Stationsrufzeichen und den Alias, Sendeport aus der MH-Liste (wie TNN).',
+        'Connects only via the station callsign and the alias, TX port from the MH list (like TNN).',
+        'Connects alleen via de stationsroepnaam en de alias, zendpoort uit de MH-lijst (zoals TNN).',
+        'Connexions seulement via l\'indicatif de la station et l\'alias, port d\'émission de la liste MH '
+        '(comme TNN).',
+        'Spojení jen přes značku stanice a alias, vysílací port ze seznamu MH (jako TNN).',
+        'Połączenia tylko przez znak stacji i alias, port nadawczy z listy MH (jak TNN).',
+        'Ligações só pelo indicativo da estação e pelo alias, porta de envio da lista MH (como TNN).',
+        'Connessioni solo tramite il nominativo della stazione e l\'alias, porta di invio dalla lista MH '
+        '(come TNN).',
+        'Соединения только через позывной станции и алиас, порт передачи из списка MH (как TNN).',
+        'З’єднання лише через позивний станції та аліас, порт передачі зі списку MH (як TNN).',
+        'Conexiones solo por el indicativo de la estación y el alias, puerto de envío de la lista MH (como TNN).'),
+    'cfg_digi_ui_port_ssid': ('UI: Empfangsport als SSID', 'UI: receiving port as SSID', 'UI: ontvangstpoort als SSID',
+                              'UI : port de réception comme SSID', 'UI: přijímací port jako SSID',
+                              'UI: port odbiorczy jako SSID', 'UI: porta de receção como SSID',
+                              'UI: porta di ricezione come SSID', 'UI: порт приёма как SSID',
+                              'UI: порт прийому як SSID', 'UI: puerto de recepción como SSID'),
+    'cfg_digi_ui_port_ssid_tip': (
+        'UI über die SSID-Portweiche: der eigene Eintrag trägt die Nummer des Empfangsports, Antworten finden '
+        'zurück (wie TNN).',
+        'UI through the SSID port switch: our entry carries the number of the receiving port, answers find their '
+        'way back (like TNN).',
+        'UI via de SSID-poortwissel: de eigen invoer draagt het nummer van de ontvangstpoort, antwoorden vinden de '
+        'weg terug (zoals TNN).',
+        'UI via l\'aiguillage SSID : notre entrée porte le numéro du port de réception, les réponses retrouvent le '
+        'chemin (comme TNN).',
+        'UI přes výhybku SSID: vlastní záznam nese číslo přijímacího portu, odpovědi najdou cestu zpět '
+        '(jako TNN).',
+        'UI przez zwrotnicę SSID: własny wpis niesie numer portu odbiorczego, odpowiedzi znajdą drogę powrotną '
+        '(jak TNN).',
+        'UI pelo comutador SSID: a entrada própria leva o número da porta de receção, as respostas encontram o '
+        'caminho (como TNN).',
+        'UI tramite lo scambio SSID: la voce propria porta il numero della porta di ricezione, le risposte trovano '
+        'la via (come TNN).',
+        'UI через переключатель SSID: своя запись несёт номер порта приёма, ответы находят путь назад (как TNN).',
+        'UI через перемикач SSID: власний запис несе номер порту прийому, відповіді знаходять шлях назад '
+        '(як TNN).',
+        'UI por el conmutador SSID: la entrada propia lleva el número del puerto de recepción, las respuestas '
+        'encuentran el camino (como TNN).'),
+    'cfg_digi_alias_any_ssid': ('Alias mit jeder SSID', 'Alias with any SSID', 'Alias met elke SSID',
+                                'Alias avec tout SSID', 'Alias s libovolným SSID', 'Alias z dowolnym SSID',
+                                'Alias com qualquer SSID', 'Alias con qualsiasi SSID', 'Алиас с любым SSID',
+                                'Аліас з будь-яким SSID', 'Alias con cualquier SSID'),
+    'cfg_digi_alias_any_ssid_tip': (
+        'Ab Werk aus: der Alias gilt nur genau wie eingetragen. An: mit jeder SSID (wie TNN).',
+        'Off by default: the alias matches only exactly as entered. On: with any SSID (like TNN).',
+        'Standaard uit: de alias geldt alleen precies zoals ingevuld. Aan: met elke SSID (zoals TNN).',
+        'Désactivé par défaut : l\'alias ne vaut que tel qu\'inscrit. Activé : avec tout SSID (comme TNN).',
+        'Výchozí vypnuto: alias platí jen přesně, jak je zapsán. Zapnuto: s libovolným SSID (jako TNN).',
+        'Domyślnie wyłączone: alias działa tylko dokładnie jak wpisany. Włączone: z dowolnym SSID (jak TNN).',
+        'Desligado por predefinição: o alias só vale tal como registado. Ligado: com qualquer SSID (como TNN).',
+        'Spento per default: l\'alias vale solo esattamente come inserito. Acceso: con qualsiasi SSID (come TNN).',
+        'По умолчанию выкл.: алиас действует только точно как указан. Вкл: с любым SSID (как TNN).',
+        'Типово вимк.: аліас діє лише точно як вказано. Увімк: з будь-яким SSID (як TNN).',
+        'Apagado por defecto: el alias vale solo tal como está. Encendido: con cualquier SSID (como TNN).'),
+    'cfg_digi_tnn_hint': (
+        'Ab Werk ist alles wie bisher. Die Weiterverbindung betrifft nur den verwalteten Digi.',
+        'By default everything is as before. The onward link concerns the managed digi only.',
+        'Standaard is alles zoals voorheen. De doorverbinding geldt alleen voor de beheerde digi.',
+        'Par défaut tout reste comme avant. La liaison suivante ne concerne que le digi géré.',
+        'Ve výchozím stavu je vše jako dosud. Navazující spojení se týká jen spravovaného digi.',
+        'Domyślnie wszystko jak dotąd. Dalsze połączenie dotyczy tylko zarządzanego digi.',
+        'Por predefinição tudo fica como antes. A ligação seguinte só diz respeito ao digi gerido.',
+        'Per default tutto resta come prima. Il collegamento successivo riguarda solo il digi gestito.',
+        'По умолчанию всё как раньше. Дальнейшее соединение касается только управляемого дигипитера.',
+        'Типово все як раніше. Подальше з’єднання стосується лише керованого дигіпітера.',
+        'Por defecto todo sigue como antes. El enlace siguiente solo afecta al digi gestionado.'),
+}
+
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -1487,6 +1628,7 @@ def _build() -> dict:
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     table.update(_FULL_U7)
     table.update(_FULL_R46)
+    table.update(_FULL_R47_DIGI)
     return table
 
 

@@ -1,6 +1,30 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Security: Binärdaten an der CLI (z. B. Frames eines Nachbarknotens) zählen nicht mehr als Abtasten (cmd_probe), sondern als eigene Art cmd_binary (nur erfasst, NETROM-104)
+- Node-CLI: Ein Nachbarknoten, den die Autoroute ablehnt, bleibt verbunden, aber seine IP-, ARP- und Segment-Frames
+  (bei abgeschaltetem Routing auch NET/ROM und FlexNet) landen nicht mehr als Befehle in der CLI. Bisher zählte das
+  Befehlsprotokoll sie als unbekannte Befehle, und die Sicherheit warnte vor Abtasten (cmd_probe). In die CLI geht
+  nur noch Text (PID F0); der Rest wird verworfen und einmal pro Minute im Log gemeldet.
+- Dateiübertragung › Datei senden: Bricht die Verbindung ab, während das Fenster offen ist, sagt das Fenster das
+  sofort und sperrt OK; die Liste bleibt. Bisher hängte OK die Dateien an die tote Verbindung und schloss ohne Meldung.
+- Dateiübertragung › Datei senden: Leere Dateien kommen nicht mehr in die Liste („… ist leer“). Wird eine Datei
+  nach dem Hinzufügen gelöscht oder geleert, nennt OK sie und sendet nichts. Bisher kam „Verbindung weg“, oder die
+  Datei fiel still weg, während die anderen gingen.
+- Dateiübertragung › Verlauf: Die Auswahl bleibt, wenn eine Übertragung endet (bisher sprang sie bei jedem Ende weg).
+- Dateiübertragung › Aktiv: Eine getippte Sendepause gilt für die Übertragung, für die sie getippt wurde, auch wenn
+  danach eine andere Zeile angeklickt wird. Bisher konnte sie die andere Übertragung treffen.
+- Einstellungen › Digipeater › Wie TNN: „Weg der Weiterverbindung“ hat jetzt einen kurzen Tooltip.
+- Seitenleiste › Global › Betrieb: Wer „Remote zu“ ausschaltet, also die Fernsteuerungssperre aufhebt, bekommt
+  vorher eine Rückfrage. Das Einschalten fragt nicht.
+- Einstellungen › Digipeater › neuer Unterreiter „Wie TNN“ (ab Werk alles wie bisher): Weg der Weiterverbindung
+  „Erster Digi + eigener Eintrag“ statt des vollen Wegs, andere SSID bei belegter Adresse statt DM, SSID = Port nur
+  für UI, UI mit dem Empfangsport als SSID, Alias mit jeder SSID.
+- Digipeater: Hört ein zweiter Port desselben Kanals (ohne Portgruppe) den Verbindungswunsch eines Anrufers, der
+  schon weiterverbunden wird, schweigt er. Bisher schickte er ein DM, und der Aufbau brach ab. Mit der Sendeport-Regel
+  „MH-Liste“ wird eine belegte Adresse nur noch auf dem MH-Port geprüft. Die Höchstzahl der Digi-Links je Port zählt
+  Routing-Digis nicht mehr mit.
+- Security: Ladefehler von bans.json loggen die Adresse nur noch maskiert (host-…); Bann- und Alarmzeilen behalten sie (LOG_LEITFADEN Regel 7)
 - Einstellungen › Port › Experten-Werte: passt in Spanisch wieder ohne Überstand (1280x720, Schrift +10 %);
   zwei spanische und eine russische EAX-Beschriftung sind kürzer und brechen nicht mehr um.
 - Einstellungen › Digipeater › Weiteres: neues Feld „Digi-SSIDs“ (z. B. 1, 7) für ein Stationsrufzeichen ohne SSID.
@@ -39,6 +63,10 @@ Neu:
   gespeicherte Eingangsmodus der Sicherheit (nicht einfach „offen“). Öffnet das die Station (gespeichert „allow“),
   fragt es am Terminal nach oder braucht --yes. Nur lokal, nie über Funk, PRP oder Web; jede Freigabe steht im Audit.
   Ein Neustart von PoPT behält --start-blocked.
+- Behoben: Converse-Fenster: Zwei schnell nacheinander hinzugefügte oder entfernte Admins, Kanal-Operatoren oder
+  Textfilter gehen nicht mehr verloren. Der Mitschnitt-Filter bleibt auf seinem Link, auch wenn dessen Zeilen aus dem
+  Puffer gefallen sind. Mitschnitt an/aus und Schließen bleiben auch kurz nacheinander richtig (nach dem Schließen ist
+  nichts mehr abonniert). Die Drossel-Felder folgen nach „Übernehmen“ wieder späteren Änderungen.
 - Behoben: Einstellungen › Converse › Partner: Die Spalten der Partnerliste teilen sich jetzt die Breite der Liste.
   Bei größerer Schrift war die Spalte „Zustand“ unsichtbar abgeschnitten.
 - Behoben: Einstellungen › GPIO: Die Spalten der Pin-Liste passen jetzt in die Liste. Bei 1280×720 war die Spalte
@@ -108,8 +136,8 @@ Neu:
   Frames". Die Wahl des Sende-Ports wirkt jetzt auch, wenn eine Sendeport-Regel schon über CLI oder Fernwartung
   gesetzt war (bisher blieb dann die alte Regel). Der nie benutzte Port-Schlüssel "AXIP Fehlversuche" ist entfernt.
 - Digipeater: UI-Frames über den verwalteten Digi behalten jetzt ab Werk ihren Weg (wie beim einfachen Digi und
-  bei TNN). ACHTUNG: Bisher fielen schon wiederholte Digis aus dem Weg. Wer das Kürzen will, schaltet „UI: Weg
-  kürzen“ ein; gespeicherte Einstellungen bleiben, wie sie sind. Der Schalter „Abgearbeitete VIAs kürzen“ für
+  bei TNN). ACHTUNG: Bisher fielen schon wiederholte Digis aus dem Weg. Wer das Kürzen will, schaltet „Auch bei
+  UI-Frames kürzen“ ein; gespeicherte Einstellungen bleiben, wie sie sind. Der Schalter „Abgearbeitete VIAs kürzen“ für
   Verbindungen ist entfernt; er hatte nie eine Wirkung. Bestehende Einstellungen kürzen weiter, wenn der Schalter
   dort an ist; ausschalten in den Digipeater-Einstellungen mit „Auch bei UI-Frames kürzen“.
 - Digipeater: Neue Option „Nur auf Ports der Station“ (ab Werk aus): Der Digi arbeitet dann nur auf Ports, auf
@@ -135,7 +163,8 @@ Neu:
   Zahl. Die drei Zeiten sind einstellbar. ICMP allein sperrt nie, eingehende Frames werden nie gesperrt. Als
   Fehlversuch zählt nur ein Ruf, der eine Antwort verlangt (Connect, Abfrage mit Poll), nie Bake oder Rundspruch;
   für die Sperre zählen nur Frames einer laufenden Verbindung mit dieser Gegenstelle (Schutz gegen gefälschte
-  Absender). Beginn und Ende stehen auch im Security-Protokoll.
+  Absender). Beginn und Ende stehen auch im Security-Protokoll. Solange der Schalter aus ist, merkt sich PoPT
+  keine Sperre; nach dem Einschalten beginnt die Zeit neu, und Ausschalten beendet eine laufende Sperre sofort.
   ACHTUNG, eingeschaltet: weniger Sendungen an diese Gegenstelle; eine echte Antwort auf ihren Ruf geht weiter raus.
 - AXIP: neuer Duplikatfilter je AXIP-Port ("AXIP I-Frame-Duplikate", 0–60 s), ab Werk aus. Eingeschaltet (z. B.
   10 s) verwirft er eine verspätete Kopie aus dem IP-Netz von einem I-Frame oder SABM, den eine Verbindung schon

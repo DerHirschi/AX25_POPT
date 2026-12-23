@@ -82,5 +82,34 @@ _ALL = [
        'Only for a station callsign without SSID: the digi also works for these SSIDs (1–15). Empty = every SSID '
        'with a port of the same number. Other SSIDs belong to other devices: no DM, no digipeat.'),
       'list', item_type='int', range=(1, 15), max_len=15, owner=_OWNER),
+    # R47 (DEV-NetRom BEFUND_DIGI_L2_R46 6.4): TNN behaviour as options, all as before by default
+    P(_DIGI + 'downlink_path', 'digi', ('Weg der Weiterverbindung', 'Path of the onward link'),
+      ('Verwalteter Digi. full (ab Werk): der Weg des Anrufers, wie er ist. entry (wie TNN): erster Digi des '
+       'Anrufers, der eigene Eintrag und der Rest; die Digis dazwischen fallen weg.',
+       'Managed digi. full (default): the caller\'s path as it is. entry (like TNN): the caller\'s first digi, our '
+       'entry and the rest; the digis between them are dropped.'),
+      'choice', choices=(('full', ('voller Weg', 'full path')), ('entry', ('wie TNN', 'like TNN'))), owner=_OWNER),
+    P(_DIGI + 'collision_ssid', 'digi', ('Andere SSID bei belegter Adresse', 'Other SSID if the address is in use'),
+      ('Verwalteter Digi: Ist die Adresse der Weiterverbindung schon belegt, geht sie mit dem eigenen Eintrag unter '
+       'der nächsten freien SSID hinaus. Aus (ab Werk, wie TNN): DM an den Anrufer.',
+       'Managed digi: if the address of the onward link is in use, it goes out with our entry under the next free '
+       'SSID. Off (default, like TNN): DM to the caller.'),
+      'bool', owner=_OWNER),
+    P(_DIGI + 'ssid_port_ui_only', 'digi', ('SSID = Port nur für UI', 'SSID = port for UI only'),
+      ('Connects nur über das Stationsrufzeichen selbst und den Alias; Sendeport dann aus der MH-Liste (wie TNN). '
+       'Aus (ab Werk): die SSID wählt auch für Connects den Port.',
+       'Connects only via the station callsign itself and the alias; the TX port then comes from the MH list '
+       '(like TNN). Off (default): the SSID picks the port for connects too.'),
+      'bool', owner=_OWNER),
+    P(_DIGI + 'ui_port_ssid', 'digi', ('UI: Empfangsport als SSID', 'UI: receiving port as SSID'),
+      ('UI über die SSID-Portweiche: Der eigene Eintrag bekommt die Nummer des Empfangsports als SSID, damit '
+       'Antworten zurückfinden (wie TNN). Aus (ab Werk): SSID bleibt.',
+       'UI through the SSID port switch: our entry gets the number of the receiving port as SSID, so answers find '
+       'their way back (like TNN). Off (default): the SSID stays.'),
+      'bool', owner=_OWNER),
+    P(_DIGI + 'alias_any_ssid', 'digi', ('Alias mit jeder SSID', 'Alias with any SSID'),
+      ('Der Alias gilt mit jeder SSID (wie TNN). Aus (ab Werk): nur genau wie eingetragen.',
+       'The alias matches with every SSID (like TNN). Off (default): only exactly as entered.'),
+      'bool', owner=_OWNER),
 ]
 ENTRIES = [entry for entry in _ALL if entry['path'].split('.')[-1] in _KEYS]

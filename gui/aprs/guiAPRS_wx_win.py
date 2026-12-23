@@ -562,9 +562,7 @@ class WXWin(tk.Toplevel):
             ('action', _tr('aprs_wx_m_csv'), self._export_csv),
             ('sep',),
             ('copy_rows', 'rm_copy_rows'),
-            ('sep',),
-            ('action', _tr('aprs_wx_m_delete'), self._delete_station),
-        ])
+        ])      # R47 (N5): no delete in the row menu; it is in the 'Data' menu for the selected station
         self.graph = WXGraphFrame(self.paned, self.model, self.client, on_cfg_changed=self._save_cfg)
         self.paned.add(self.tree, weight=1)
         self.paned.add(self.graph, weight=6)
@@ -575,6 +573,7 @@ class WXWin(tk.Toplevel):
         data_menu = tk.Menu(menubar, tearoff=False)
         data_menu.add_command(label=_tr('aprs_wx_keep_days') + ' …', command=self._ask_keep_days)
         data_menu.add_separator()
+        data_menu.add_command(label=_tr('aprs_wx_m_delete'), command=self._delete_selected_station)
         data_menu.add_command(label=_tr('del_all'), command=self._delete_all)
         menubar.add_cascade(label=_tr('data'), menu=data_menu, underline=0)
 
@@ -709,15 +708,18 @@ class WXWin(tk.Toplevel):
             done.put(True)
 
         def wait():
-            self._wait_ids.clear()
+            # R47: only this job's id; clear() lost the id of a running CSV export, so _close missed it
+            self._wait_ids.discard(getattr(wait, 'after_id', None))
             try:
                 done.get_nowait()
             except queue.Empty:
-                self._wait_ids.add(self.after(POLL_MS, wait))
+                wait.after_id = self.after(POLL_MS, wait)
+                self._wait_ids.add(wait.after_id)
                 return
             self.refresh_list(force=True)
         threading.Thread(target=job, name=f'APRS-WX-{name}', daemon=True).start()
-        self._wait_ids.add(self.after(POLL_MS, wait))
+        wait.after_id = self.after(POLL_MS, wait)
+        self._wait_ids.add(wait.after_id)
 
     def _ask_keep_days(self):
         """ F2: retention of the WX packets (aprs_ais 'aprs_wx_keep_days'); deleting runs in the nightly job """
@@ -725,6 +727,11 @@ class WXWin(tk.Toplevel):
                                        initialvalue=wx_keep_days(), minvalue=0, maxvalue=36500)
         if days is not None:
             set_wx_keep_days(days)
+
+    def _delete_selected_station(self):
+        sel = self.tree.tree.selection()
+        if sel:
+            self._delete_station(sel[0])
 
     def _delete_station(self, iid):
         db = self._db()

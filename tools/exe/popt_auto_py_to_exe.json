@@ -795,6 +795,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "web.sys_actions_local"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "web.sys_actions_sec"
     },
     {

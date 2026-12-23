@@ -21,6 +21,7 @@
   let bbsNext = null;
   let actions = [];           // stage B: the actions /api/me offers this role now (switch on)
   let sel = {};               // hold, P, B: selected BID -> fp of its row (kept over the poll, dropped when it changes)
+  let secMsg = 'ban-msg';     // the list of the security view whose action answered last
   let pending = null;         // an action waiting for the password (sudo window)
   let selMsg = '';            // result of the last action: stays in the action bar (the reload clears status)
   // stage B: the action of the rows of a BBS tab (B2 release held mails, B3 incoming mails to the trash)
@@ -335,7 +336,9 @@
   }
   function say(text) {                     // the result stays at its list: the next poll clears the status line
     selMsg = text; status(text); selBar();
-    if (current === 'security') { $('ban-msg').textContent = text; }
+    if (current === 'security') { $(secMsg).textContent = text; }
+    if (current === 'rules') { $('rule-msg').textContent = text; }
+    if (current === 'accounts') { $('acc-msg').textContent = text; }
   }
   function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; }
   function act(name, target, fp, done) {
@@ -461,10 +464,40 @@
     const q = $('acc-q').value.trim().toUpperCase();
     const list = !items ? null : (accFilter === 'wait' ? wait : accFilter === 'blocked' ? blocked : items)
       .filter(function (a) { return !q || a.call.indexOf(q) >= 0; });
+    // C2: an account only downwards (operator): full -> nur lesen / aus, limited and pending -> aus
+    const down = actions.indexOf('web_account_down') >= 0;
+    $('th-acc-down').hidden = !down;
     fill($('rows-accounts'), list && list.map(function (a) {
       const st = a.blocked ? ['gesperrt', 'bad'] : (STATE_TEXT[a.state] || [a.state, 'off']);
-      return row([[a.call, 'm'], [pill(st[0], st[1]), ''], [a.pw_set || '–', 'hide-s']]);
-    }), 3, 'keine Konten');
+      const cells = [[a.call, 'm'], [pill(st[0], st[1]), ''], [a.pw_set || '–', 'hide-s']];
+      if (down) {
+        cells.push([a.fp && a.call !== $('who').textContent ? accountButtons(a)
+          : el('span', a.sysweb ? 'System-Web: nur am Gerät' : '', 'mute small'), 'act']);
+      }
+      return row(cells);
+    }), down ? 4 : 3, 'keine Konten');
+  }
+  function accountButtons(a) {
+    const box = el('span', null, 'btns');
+    const to = { full: ['limited', 'off'], limited: ['off'], pending: ['off'] }[a.state] || [];
+    to.forEach(function (state) {
+      const btn = el('button', state === 'off' ? 'Aus' : 'Nur lesen');
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        const what = state === 'off' ? 'ausschalten? Offene Web-Sitzungen enden sofort.' : 'auf „nur lesen“ setzen?';
+        if (!window.confirm('Web-Konto ' + a.call + ' ' + what + '\nWieder freigeben geht nur in der GUI oder mit WEBUSER.')) {
+          return;
+        }
+        act('web_account_down', { call: a.call, state: state }, a.fp, function (res) {
+          say(res.done ? 'Web-Konto ' + a.call + ': ' + (state === 'off' ? 'aus.' : 'nur lesen.')
+            : 'Web-Konto ' + a.call + ' wurde nicht geändert' +
+              (res.why === 'not_running' ? ' (BBS-Web läuft nicht) – bitte in der GUI.' : '.'));
+          load();
+        });
+      });
+      box.appendChild(btn);
+    });
+    return box;
   }
 
   function renderSecurity(d) {
@@ -488,12 +521,23 @@
       return row(cells);
     }) : null, lift ? 5 : 4, 'keine Sperren');
     fill($('secev'), ok ? d.events.map(evRow) : null, 3, 'keine Ereignisse');
+    // C3: lift a login wait (admin, sudo); only a call row has an fp
+    const waits = ok && Array.isArray(d.waits) ? d.waits : [];
+    const unlock = actions.indexOf('login_unlock') >= 0;
+    $('waits-card').hidden = !waits.length;
+    $('th-unlock').hidden = !unlock;
+    fill($('rows-waits'), waits.map(function (w) {
+      const cells = [[w.call, 'm'], [w.service, 'hide-s'], [w.fails, 'num'], [w.left + ' s', 'num']];
+      if (unlock) { cells.push([w.fp ? unlockButton(w) : '', 'act']); }
+      return row(cells);
+    }), unlock ? 5 : 4, '');
   }
 
   function unbanButton(b, name) {
     const btn = el('button', 'Aufheben');
     btn.type = 'button';
     btn.addEventListener('click', function () {
+      secMsg = 'ban-msg';
       if (!window.confirm('Sperre für ' + name + ' aufheben?\nDie Adresse kommt sofort wieder herein. ' +
         'Das Security-System kann sie bei neuen Angriffen wieder sperren.')) { return; }
       act('sec_unban', b.id, b.fp, function (r) {
@@ -504,9 +548,30 @@
     return btn;
   }
 
+  function unlockButton(w) {
+    const btn = el('button', 'Freigeben');
+    btn.type = 'button';
+    btn.addEventListener('click', function () {
+      secMsg = 'wait-msg';
+      if (!window.confirm('Login-Wartezeit für ' + w.call + ' (' + w.service + ') aufheben?\n' +
+        'Das Rufzeichen darf sofort wieder ein Passwort probieren.')) { return; }
+      act('login_unlock', { service: w.service, call: w.call }, w.fp, function (r) {
+        say(r.unlocked ? 'Wartezeit für ' + w.call + ' aufgehoben.' : 'Für ' + w.call + ' gab es keine Wartezeit mehr.');
+        load();
+      });
+    });
+    return btn;
+  }
+
   // automation rules, view only (stage A): switching stays in the planner of the PoPT computer
   function renderRules(d) {
     const items = d && d.available ? d.items : null;
+    // C1: switch an own rule off (operator); switching on stays at the planner
+    const off = actions.indexOf('rule_off') >= 0;
+    const offGuarded = actions.indexOf('rule_off_guarded') >= 0;     // alarm/protection rules: admin with sudo
+    $('th-rule-off').hidden = !off;
+    $('rules-note').textContent = off ? 'ausschalten hier – einschalten am PoPT-Rechner (Planer)'
+      : 'nur ansehen – schalten am PoPT-Rechner (Planer)';
     fill($('rows-rules'), items && items.map(function (r) {
       const st = r.rejected ? ['abgelehnt', 'bad'] : r.imported && !r.enabled ? ['importiert, aus', 'warn']
         : r.enabled ? (r.active ? ['aktiv', ''] : ['an', '']) : ['aus', 'off'];
@@ -516,12 +581,35 @@
       cell.appendChild(el('div', r.name || r.id, 'rname'));
       cell.appendChild(el('div', r.text, 'rtext'));
       if (r.rejected) { cell.appendChild(el('div', 'abgelehnt: ' + r.rejected, 'rtext bad')); }
-      return row([[cell, 'wrap'], [pill(st[0], st[1]), ''], [kind, 'hide-s']]);
-    }), 3, 'keine Regeln');
+      const cells = [[cell, 'wrap'], [pill(st[0], st[1]), ''], [kind, 'hide-s']];
+      if (off) {
+        const may = r.fp && (!r.guarded || offGuarded);
+        cells.push([may ? ruleOffButton(r) : (r.fp ? el('span', 'nur Admin', 'mute small') : ''), 'act']);
+      }
+      return row(cells);
+    }), off ? 4 : 3, 'keine Regeln');
     const rej = d && d.available ? d.rejected : [];
     $('rules-rej-card').hidden = !rej.length;
     fill($('rows-rules-rej'), rej.map(function (r) { return row([[r.id, 'm'], r.reason]); }), 2, '');
     if (items) { badge('n-rules', rej.length + items.filter(function (r) { return r.rejected; }).length, 'warn'); }
+  }
+
+  function ruleOffButton(r) {
+    const btn = el('button', 'Aus');
+    btn.type = 'button';
+    btn.addEventListener('click', function () {
+      const name = r.name || r.id;
+      if (!window.confirm('Regel „' + name + '“ ausschalten?\nEinschalten geht danach nur am PoPT-Rechner (Planer).')) {
+        return;
+      }
+      act(r.guarded ? 'rule_off_guarded' : 'rule_off', r.id, r.fp, function (res) {
+        say(res.off ? 'Regel „' + name + '“ ist aus.'
+          : (res.why === 'changed' ? 'Die Regel hat sich inzwischen geändert – bitte noch einmal prüfen.'
+            : 'Die Regel gibt es so nicht mehr.'));
+        load();
+      });
+    });
+    return btn;
   }
 
   const LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
@@ -568,7 +656,10 @@
 
   function show(v) {
     if (VIEWS.indexOf(v) < 0) { v = 'overview'; }
-    if (v !== current) { sudoOff(); $('ban-msg').textContent = ''; }    // a waiting action belongs to its view
+    if (v !== current) {                    // a waiting action and the last result belong to their view
+      sudoOff();
+      ['ban-msg', 'wait-msg', 'rule-msg', 'acc-msg'].forEach(function (id) { $(id).textContent = ''; });
+    }
     current = v;
     document.querySelectorAll('[data-view]').forEach(function (s) { s.hidden = s.getAttribute('data-view') !== v; });
     document.querySelectorAll('#side nav button[data-v]').forEach(function (b) {

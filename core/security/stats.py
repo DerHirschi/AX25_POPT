@@ -5,7 +5,7 @@ provider (core/security/stat_provider.py). Tk-free, no gui imports.
 
 # Event groups of the watch strip and the statistics: (group, kinds). Kinds not listed: 'other'.
 EVENT_GROUPS = (
-    ('garbage', ('crc_error', 'decode_error', 'oversize')),
+    ('garbage', ('crc_error', 'decode_error', 'oversize', 'cmd_binary')),
     ('probe', ('protocol_probe', 'not_whitelisted', 'cmd_unknown', 'cmd_denied', 'http_bad', 'slow_client')),
     ('login', ('login_fail', 'login_fail_series', 'prp_ui_bad_tag', 'fwd_refused')),
     ('flood', ('flood',)),

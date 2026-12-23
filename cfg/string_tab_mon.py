@@ -872,6 +872,11 @@ _DE_EN = {
                             'Pauses the text and table monitor. Nothing is lost: new frames are kept and shown completely on resume.'),
     'gtab_glb_monp_held': ('{} Frames gepuffert',
                              '{} frames kept'),
+    # R47 (KOORDINATION>GUI-2-37): lifting the remote lock asks first
+    'gtab_glb_rlock_ask': ('Fernsteuerungssperre aufheben? Eingehende Verbindungen können danach wieder Sysop-Befehle, '
+                           'Remote und PRP-Admin nutzen.',
+                           'Lift the remote lock? Incoming connections can then use sysop commands, remote and PRP '
+                           'admin again.'),
     'gtab_glb_rlock': ('Remote zu',
                          'Remote off'),
     'gtab_glb_rlock_tip': ('Sperrt die Fernsteuerung (Sysop-Befehle, Remote, PRP-Admin) für alle eingehenden Verbindungen; die lokale Bedienung bleibt.',
@@ -1158,6 +1163,24 @@ _TR_MON = {
                              'Сохранено кадров: {}',
                              'Збережено кадрів: {}',
                              '{} tramas guardadas'),
+    'gtab_glb_rlock_ask': ('Blokkering op afstand opheffen? Inkomende verbindingen kunnen dan weer sysop-opdrachten, '
+                           'remote en PRP-admin gebruiken.',
+                           'Lever le verrouillage à distance ? Les connexions entrantes pourront de nouveau utiliser '
+                           'les commandes sysop, remote et l’admin PRP.',
+                           'Zrušit blokování dálkového ovládání? Příchozí spojení pak mohou znovu používat příkazy '
+                           'sysopa, remote a správu PRP.',
+                           'Zdjąć blokadę zdalnego sterowania? Połączenia przychodzące będą znów mogły używać poleceń '
+                           'sysopa, remote i admina PRP.',
+                           'Levantar o bloqueio remoto? As ligações recebidas poderão voltar a usar comandos de sysop, '
+                           'remote e admin PRP.',
+                           'Togliere il blocco remoto? Le connessioni in arrivo potranno di nuovo usare comandi sysop, '
+                           'remote e admin PRP.',
+                           'Снять блокировку удалённого управления? Входящие соединения снова смогут использовать '
+                           'команды сисопа, remote и PRP-админ.',
+                           'Зняти блокування віддаленого керування? Вхідні з’єднання знову зможуть використовувати '
+                           'команди сисопа, remote і PRP-адмін.',
+                           '¿Quitar el bloqueo remoto? Las conexiones entrantes podrán volver a usar comandos de '
+                           'sysop, remote y admin PRP.'),
     'gtab_glb_rlock': ('Remote uit',
                          'Remote off',
                          'Remote vyp',

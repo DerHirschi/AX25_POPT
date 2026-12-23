@@ -43,6 +43,9 @@ RIGHTS_CALL_FIELDS = ('rights', 'custom_no_login', 'custom_with_login', 'custom_
                       'tn_pw', 'gui_role', 'gui_pw')
 RIGHTS_BOOL_FIELDS = ('custom_all', 'blocked', 'prp_pw', 'tn_pw', 'gui_pw')
 RULE_ACTIONS_MAX = 10       # action types shown per rule
+WAIT_CALL_RE = re.compile(r'[A-Z0-9]{1,6}(-[0-9]{1,2})?\Z')     # C3: a call of a login wait
+WAIT_SERVICE_RE = re.compile(r'[a-z0-9_]{1,20}\Z')
+RULE_PLAIN_ACTIONS = ('var', 'text_variant', 'dx_mode')     # C1: with the radio actions, operator may switch off
 RULE_COMMAND_ROLES = ('admin', 'operator')     # see the RULE FIRE command of a CLI rule (decision Koordination 22.12.)
 
 
@@ -324,7 +327,7 @@ class SysFacade:
         on/off, imported, builtin, trigger and action types, radio, active, the short text and the rules the last
         load refused. Never action texts, targets or beacon keys: only list_rules() and describe() of rule_api,
         whose texts DEV-Plan-Automation keeps free of them (their test). """
-        from automation.rule_api import RuleApi, describe
+        from automation.rule_api import describe, fingerprint
         hide = role not in RULE_COMMAND_ROLES      # viewer, or unknown: without the command of CLI rules
 
         def short(rule):
@@ -334,12 +337,7 @@ class SysFacade:
                 return describe(rule, 'de', hide_command=True)
             except TypeError:       # rule_api before 3f93557f: no short text rather than the command
                 return ''
-        api = self._rule_api
-        if api is None:
-            get_manager = getattr(self.core, 'get_automation', None) if self.core is not None else None
-            if not callable(get_manager):
-                raise LookupError('get_automation')
-            api = RuleApi(get_manager=get_manager)
+        api = self._rules_api()
         refused = {}
         for r in list(api.rejected() or [])[:LIST_MAX]:
             if isinstance(r, dict):
@@ -350,18 +348,98 @@ class SysFacade:
             # PLAN-AUTOMATION>WEB-4: a stored rule the core refused carries the reason ('' = runs); an older
             # rule_api without the field: the reason from rejected() - a refused rule never shows as running
             why = rule.get('rejected') if 'rejected' in rule else refused.get(rid, '')
+            full = api.get_rule(rule.get('id'))
             rows.append({
                 'id': rid, 'name': _txt(rule.get('name'), 60),
                 'enabled': rule.get('enabled') is True, 'imported': rule.get('imported') is True,
                 'builtin': rule.get('builtin') is True, 'radio': rule.get('radio') is True,
                 'active': rule.get('active') is True, 'trigger': _txt(rule.get('trigger'), 20),
                 'actions': [_txt(a, 20) for a in list(rule.get('actions') or [])[:RULE_ACTIONS_MAX]],
-                'text': _mask_ips(_txt(short(api.get_rule(rule.get('id'))), 120)),
+                'text': _mask_ips(_txt(short(full), 120)),
                 'rejected': _mask_ips(_txt(why or '', 120)),
+                'fp': fingerprint(full) if self._rule_switchable(rule, rid) else None,     # C1: rule_off
+                'guarded': rule_guarded(full),             # C1: only admin with sudo switches it off (WEB-41)
             })
         listed = {r['id'] for r in rows}
         rejected = [{'id': rid, 'reason': _mask_ips(why)} for rid, why in refused.items() if rid not in listed]
         return {'items': rows, 'rejected': rejected}
+
+    def _rules_api(self):
+        if self._rule_api is not None:
+            return self._rule_api
+        from automation.rule_api import RuleApi
+        get_manager = getattr(self.core, 'get_automation', None) if self.core is not None else None
+        if not callable(get_manager):
+            raise LookupError('get_automation')
+        return RuleApi(get_manager=get_manager)
+
+    @staticmethod
+    def _rule_switchable(rule, rid) -> bool:
+        """ C1: an own rule that is on - a builtin one never (rule_api refuses it too); an id the page cannot send
+        back whole (cut by _txt) gets no fp either """
+        return (rule.get('enabled') is True and rule.get('builtin') is not True
+                and isinstance(rule.get('id'), str) and rule.get('id') == rid and rid != '')
+
+    def rule_fps(self):
+        """ Stage C1: {id: (fp, guarded)} of the rules the web may switch off (as section 'rules' shows them);
+        None if the automation is not there (the action gives 409, nothing happens) """
+        try:
+            from automation.rule_api import fingerprint
+            api = self._rules_api()
+            out = {}
+            for rule in list(api.list_rules() or [])[:LIST_MAX]:
+                rid = _txt(rule.get('id'), 40)
+                if self._rule_switchable(rule, rid):
+                    full = api.get_rule(rid)
+                    out[rid] = (fingerprint(full), rule_guarded(full))
+            return out
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_rule_fps', ex.__class__.__name__),
+                          f'Web sys: rules not available ({ex.__class__.__name__})')
+            return None
+
+    def rule_off(self, rule_id: str, fp: str, by_call: str) -> dict:
+        """ Stage C1 (A7): switch one own rule off through rule_api (which checks fp again under its lock, stores,
+        audits rule_set with who and reloads the manager). -> {'ok', 'reason'}; errors are raised (gate: 500). """
+        res = self._rules_api().switch_off(rule_id, who='WEB ' + by_call, expect=fp)
+        return {'ok': bool(res.get('ok')), 'reason': str(res.get('reason') or '')}
+
+    def _has_gui_role(self, call) -> bool:
+        """ C2 (SECURITY>WEB-42 MUSS 1): an account with a System-Web role is the same user DB entry as that
+        sysop's login - never changed from the web. Not readable counts as set (fail closed). """
+        try:
+            accounts = self._acc_src
+            if accounts is None:
+                from web.auth import UserDBAccounts
+                accounts = UserDBAccounts()
+            acc = accounts.lookup(call)
+            return acc is None or bool(getattr(acc, 'role', 'x'))
+        except Exception:
+            return True                                 # fail closed: no fp, the row cannot be chosen
+
+    def account_fps(self):
+        """ Stage C2: {call: (fp, state)} of the BBS web accounts as section 'accounts' shows them; None if the
+        accounts are not there (the action gives 409, nothing happens) """
+        try:
+            return {_call(acc.get('call')): (account_fp(acc), _txt(acc.get('state'), 10))
+                    for acc in self._accounts_list()[:LIST_MAX] if not self._has_gui_role(acc.get('call'))}
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_acc_fps', ex.__class__.__name__),
+                          f'Web sys: accounts not available ({ex.__class__.__name__})')
+            return None
+
+    @staticmethod
+    def account_down(call: str, state: str, by_call: str) -> str:
+        """ Stage C2 (A5, downwards only): a BBS web account to limited or off through the registrations of the
+        running BBS web (web.register.get_active: 'off' ends the account's web sessions at once; audit
+        web_sysop_state with by). Never the local module of the GUI tab (its test keeps web paths out). No PN,
+        nothing on air. -> '' done, 'not_running' (BBS web off: nothing changed), 'refused' (Registrations said no).
+        Errors are raised (gate: 500). """
+        from web import register
+        active = register.get_active()
+        if active is None:
+            return 'not_running'
+        return '' if active.sysop_set_state(call, state, by='WEB ' + by_call) is True else 'refused'
 
     def _accounts_list(self) -> list:
         accounts = self._acc_src
@@ -373,8 +451,10 @@ class SysFacade:
     def _accounts(self):
         rows = []
         for acc in self._accounts_list()[:LIST_MAX]:
+            sysweb = self._has_gui_role(acc.get('call'))
             rows.append({'call': _call(acc.get('call')), 'state': _txt(acc.get('state'), 10),
-                         'pw_set': _txt(acc.get('pw_set'), 20), 'blocked': bool(acc.get('blocked'))})
+                         'pw_set': _txt(acc.get('pw_set'), 20), 'blocked': bool(acc.get('blocked')),
+                         'sysweb': sysweb, 'fp': None if sysweb else account_fp(acc)})   # C2: web_account_down
         return {'items': rows}
 
     def _security(self):
@@ -400,7 +480,14 @@ class SysFacade:
         day = [h for h in list(snap.get('hours') or []) if _num(h.get('t')) > now - 86400]
         login_fail_24h = sum(_num(n) for h in day for k, n in (h.get('events') or {}).items()
                              if 'login_fail' in str(k))
+        waits = []
+        for w in list(snap.get('login_waits') or [])[:EVENTS_MAX]:
+            if isinstance(w, dict):
+                row = login_wait_row(w)
+                row.update(fails=_num(w.get('fails')), left=_num(w.get('left')))
+                waits.append(row)
         return {
+            'waits': waits,                                             # C3: login_unlock
             'running': bool(st.get('running')), 'enabled': bool(st.get('enabled')),
             'bans': _num(st.get('bans', len(bans))), 'login_fail_24h': login_fail_24h,
             'login_waits': len(snap.get('login_waits') or []),
@@ -446,6 +533,32 @@ class SysFacade:
         sec = self._get('get_security')
         return bool(sec.unban(key, source='web', who='WEB ' + by_call))
 
+    def login_wait_fps(self):
+        """ Stage C3: {(service, call): fp} of the login waits the page shows; None if the security system is not
+        there (the action gives 409, nothing happens) """
+        try:
+            sec = self._get('get_security')
+            snap = sec.snapshot() if sec is not None else None
+            if not isinstance(snap, dict):
+                return None
+            out = {}
+            for w in list(snap.get('login_waits') or [])[:EVENTS_MAX]:
+                row = login_wait_row(w) if isinstance(w, dict) else None
+                if row is not None and row['fp']:
+                    out[(row['service'], row['call'])] = row['fp']
+            return out
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_waits', ex.__class__.__name__),
+                          f'Web sys: login waits not available ({ex.__class__.__name__})')
+            return None
+
+    def login_unlock(self, service: str, call: str, by_call: str) -> bool:
+        """ Stage C3: lift the login wait of a call through the security system (core.security.admin.login_unlock,
+        which audits login_unlock with who; LoginGuard or a lock provider such as the BBS call lock). Errors are
+        raised (gate: 500). """
+        sec = self._get('get_security')
+        return sec.admin.login_unlock(service, call, source='WEB ' + by_call) is True
+
     def _log(self):
         path = self._log_path()
         if not path:
@@ -490,6 +603,37 @@ class SysFacade:
             'forward_errors': None if not isinstance(bbs, dict) else _num(bbs.get('errors')),
             'events': [] if sec is None else sec['events'][:10],
         }
+
+
+def rule_guarded(rule) -> bool:
+    """ C1 (SECURITY>WEB-41 MUSS 1): a rule that is alarm or protection - a sysop message, an MQTT publish, a GPIO
+    output - or has an action this list does not know (fail closed) is switched off only by admin with sudo.
+    Radio actions, var, text_variant and dx_mode only lessen what the station does: operator. """
+    from automation.rules import RADIO_ACTIONS
+    plain = set(RADIO_ACTIONS) | set(RULE_PLAIN_ACTIONS)
+    acts = rule.get('actions') if isinstance(rule, dict) else None
+    if not isinstance(acts, list) or not acts:
+        return True
+    return not all(isinstance(a, dict) and a.get('type') in plain for a in acts)
+
+
+def login_wait_row(w) -> dict:
+    """ C3: one login wait as the page sees it. Only a call (letters, digits, '-') gets an fp: anything else in
+    the call field - an address of a lock provider, say - is masked and cannot be chosen (fail closed). """
+    service, call = _txt(w.get('service'), 20), str(w.get('call', ''))
+    ok = bool(WAIT_CALL_RE.match(call)) and bool(WAIT_SERVICE_RE.match(service))
+    fp = ''
+    if ok:
+        text = '\x1f'.join((service, call, str(w.get('fails', ''))))
+        fp = hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:16]
+    return {'service': service, 'call': call if ok else mask_host(call), 'fp': fp}
+
+
+def account_fp(acc) -> str:
+    """ C2: 16 hex chars over what the accounts row shows (call, state, password date, blocked): a row changed
+    meanwhile is never switched blind. Nothing secret in it. """
+    text = '\x1f'.join(str(acc.get(k, '')) for k in ('call', 'state', 'pw_set', 'blocked'))
+    return hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:16]
 
 
 def _main_log_path() -> str:

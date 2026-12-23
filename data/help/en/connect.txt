@@ -21,3 +21,6 @@ word VIA (or V, VI) in front is optional. At most 8 digis, this node
 counted when you connect on from here. A word that is no valid call is
 refused, never left out. The port (number or name, see PORT) must be the
 last word.
+Over this node as a digi: if the same path to the same target is already in use
+or the port's limit of digi connections is reached, you get a DM. An SSID of
+the node it is no digi for stays silent.

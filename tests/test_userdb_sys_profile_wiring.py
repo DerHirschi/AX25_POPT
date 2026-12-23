@@ -97,7 +97,7 @@ class WindowFieldTest(TmpDataDirMixin, unittest.TestCase):
     def test_field_is_built_in_the_window(self):
         import inspect
         from gui.UserDB import guiUserDB
-        src = inspect.getsource(guiUserDB.UserDB.__init__)
+        src = inspect.getsource(guiUserDB.UserDB._build)     # R47 U4: the body of __init__ is _build
         self.assertIn('_sys_profile_cb', src)
         self.assertIn('_save_sys_profile', inspect.getsource(guiUserDB.UserDB))
 

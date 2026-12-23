@@ -9,11 +9,16 @@ kick, a line to a channel) is shown once per window before it is sent.
 The trace hides user texts (decision F4): in the window and in a saved file alike; memory only,
 emptied on close.
 """
+import logging
+import queue
 import threading
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox, filedialog
 
+from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from gui.converse_win import model
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
@@ -21,6 +26,22 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 2000
+
+
+def rows_to_select(kept: list, rows: list) -> set:
+    """ R47: indices of the new rows that keep the old selection. A kept row (its cells as strings)
+    is found again by all its cells; if they changed, by its first cell, but only when that is unique
+    (filter and ban rows start with their kind, so the first cell alone picked the wrong row) """
+    texts = [tuple(str(v) for v in row) for row in rows]
+    ret = set()
+    for old in kept:
+        if old in texts:
+            ret.add(texts.index(old))
+            continue
+        same_first = [i for i, row in enumerate(texts) if row and old and row[0] == old[0]]
+        if len(same_first) == 1:
+            ret.add(same_first[0])
+    return ret
 TRACE_MS   = 500
 DANGER     = 'CwDanger.TButton'
 
@@ -91,16 +112,27 @@ class ConverseWin(PoPTToplevel):
         self._trace_shown = 0
         self._ltrace_shown = 0
         self._ltrace_name = ''
-        self._trace_sub = None          # engine the trace is subscribed at
+        self._trace_sub = None          # engine the trace is subscribed at (C3: only the trace thread sets it)
+        self._trace_want = None         # engine the trace should be subscribed at (None: off or window closed)
         self._trace_lock = threading.Lock()     # subscribe/unsubscribe threads one after the other
+        self._trace_sel = ''            # C2: link of the trace filter ('' = all), kept while it is out of the buffer
+        self._actions = queue.Queue()   # C1: actions run one after the other, in the order given
+        self._action_thread = None
+        self._pending = {}              # C1: key -> (list, time) of an action not yet in the picture
         self._after_id = None
         self._trace_after = None
         self._closed = False
         self._lock_img = lock_image(self)
         ttk.Style(self).configure(DANGER, foreground='#b00000')
-        self._build()
-        self._row_menus = self._call_menus()
-        self._show_page('links')
+        try:
+            self._build()
+            self._row_menus = self._call_menus()
+            self._show_page('links')
+        except Exception:
+            # R47 P2: the window registered itself already; a half built one must not stay (the next
+            # open would only lift it)
+            self.destroy_win()
+            raise
         self._after_id = self.after(50, self._refresh)
 
     ##########################################################
@@ -537,7 +569,7 @@ class ConverseWin(PoPTToplevel):
         ttk.Label(pick, text=tr('cw_trace_link')).pack(side='left', padx=(0, 4))
         self._trace_link = ttk.Combobox(pick, state='readonly', width=14, values=[tr('cw_trace_all')])
         self._trace_link.current(0)
-        self._trace_link.bind('<<ComboboxSelected>>', lambda _e: self._trace_redraw())
+        self._trace_link.bind('<<ComboboxSelected>>', lambda _e: self._trace_pick())
         self._trace_link.pack(side='left')
         flow.add(pick)
         self._trace_pause = tk.BooleanVar(value=False)
@@ -628,13 +660,14 @@ class ConverseWin(PoPTToplevel):
     # Refresh
     @staticmethod
     def _fill(tree, rows):
-        """ Rows keyed by their first cell; the selection stays """
-        keep = {str(tree.item(i, 'values')[0]) for i in tree.selection() if tree.item(i, 'values')}
+        """ The selection stays on the same row (see rows_to_select) """
+        keep = [tuple(str(v) for v in tree.item(i, 'values')) for i in tree.selection() if tree.item(i, 'values')]
         tree.delete(*tree.get_children())
+        select = rows_to_select(keep, rows)
         for i, row in enumerate(rows):
             iid = f'{i}:{row[0]}'
             tree.insert('', 'end', iid=iid, values=row)
-            if str(row[0]) in keep:
+            if i in select:
                 tree.selection_set(iid)
 
     def _refresh(self):
@@ -646,6 +679,9 @@ class ConverseWin(PoPTToplevel):
             self._show()
         except tk.TclError:
             return
+        except Exception as ex:     # R47: one bad snapshot must not stop the refresh for good
+            log_throttled(logger, logging.WARNING, ('converse_win_refresh', type(ex).__name__),
+                          f"Converse window: refresh failed: {ex!r}")
         self._after_id = self.after(REFRESH_MS, self._refresh)
 
     def _show(self):
@@ -745,8 +781,21 @@ class ConverseWin(PoPTToplevel):
             if ok and plain and fnc != 'console':
                 text = ''           # 'Done.'; only the engine's answer to a command is worth showing
             self._result = (name, ok, text, plain)
-        threading.Thread(target=work, name='PoPT-ConverseWin-Action', daemon=True).start()
+        self._actions.put(work)
+        if self._action_thread is None or not self._action_thread.is_alive():
+            self._action_thread = threading.Thread(target=self._action_loop, name='PoPT-ConverseWin-Action',
+                                                   daemon=True)
+            self._action_thread.start()
         self._poll_result()
+
+    def _action_loop(self):
+        """ C1: one thread, the actions in the order the sysop gave them (two threads could swap them) """
+        while True:
+            try:
+                work = self._actions.get(timeout=5)
+            except queue.Empty:
+                return
+            work()
 
     def _result_text(self, name, ok, text, plain) -> str:
         if not plain:
@@ -859,9 +908,27 @@ class ConverseWin(PoPTToplevel):
             self._chan_text.delete(0, 'end')
 
     # rights
+    PENDING_S = 10      # an action not in the picture after this long counts as failed
+
+    def _wanted(self, key, current: list) -> list:
+        """ C1: the list of key as the last action sent it, until the picture shows it (or PENDING_S passed):
+        two quick adds or removes build on each other instead of on the picture of up to 2 s before """
+        pend = self._pending.get(key)
+        if pend is None:
+            return current
+        value, since = pend
+        if value == current or time.monotonic() - since > self.PENDING_S:
+            self._pending.pop(key, None)
+            return current
+        return [dict(v) if isinstance(v, dict) else v for v in value]
+
+    def _expect(self, key, value: list):
+        self._pending[key] = ([dict(v) if isinstance(v, dict) else v for v in value], time.monotonic())
+
     def _roles(self) -> dict:
         roles = (self._data or {}).get('roles') or {}
-        return {'admins': list(roles.get('admins', [])), 'chanops': [dict(c) for c in roles.get('chanops', [])]}
+        return {'admins': self._wanted('admins', list(roles.get('admins', []))),
+                'chanops': self._wanted('chanops', [dict(c) for c in roles.get('chanops', [])])}
 
     @staticmethod
     def _call_ok(text: str) -> str:
@@ -875,7 +942,9 @@ class ConverseWin(PoPTToplevel):
             self._say_status('cw_err_call')
             return
         roles = self._roles()
-        self._run('', 'set_roles', roles['admins'] + [call], None, plain=True)
+        admins = roles['admins'] + ([] if call in roles['admins'] else [call])
+        self._expect('admins', admins)
+        self._run('', 'set_roles', admins, None, plain=True)
         self._admin_call.delete(0, 'end')
 
     def _admin_del(self):
@@ -884,7 +953,9 @@ class ConverseWin(PoPTToplevel):
             self._say_status('cw_select_member')
             return
         call = self._admins.tree.item(sel[0], 'values')[0]
-        self._run('', 'set_roles', [c for c in self._roles()['admins'] if c != call], None, plain=True)
+        admins = [c for c in self._roles()['admins'] if c != call]
+        self._expect('admins', admins)
+        self._run('', 'set_roles', admins, None, plain=True)
 
     def _needs_sys_switch(self):
         self._run('', 'set_admin_needs_sys', self._needs_sys.get(), plain=True)
@@ -902,6 +973,7 @@ class ConverseWin(PoPTToplevel):
             self._say_status('cw_err_channel')
             return
         ops = self._roles()['chanops'] + [{'call': call, 'channel': channel}]
+        self._expect('chanops', ops)
         self._run('', 'set_roles', None, ops, plain=True)
         self._chanop_call.delete(0, 'end')
 
@@ -912,11 +984,14 @@ class ConverseWin(PoPTToplevel):
             return
         call, channel = self._chanops.tree.item(sel[0], 'values')[:2]
         ops = [c for c in self._roles()['chanops'] if (c['call'], str(c['channel'])) != (call, str(channel))]
+        self._expect('chanops', ops)
         self._run('', 'set_roles', None, ops, plain=True)
 
     # protection
     def _guard_cfg(self) -> dict:
-        return ((self._data or {}).get('guard') or {}).get('cfg') or {}
+        cfg = dict(((self._data or {}).get('guard') or {}).get('cfg') or {})
+        cfg['filters'] = self._wanted('filters', [dict(f) for f in cfg.get('filters', [])])
+        return cfg
 
     def _rates_apply(self):
         rates = {}
@@ -926,6 +1001,8 @@ class ConverseWin(PoPTToplevel):
             except ValueError:
                 self._action.configure(text=self._tr('cw_failed').format(self._tr(f'cw_{key}')))
                 return
+        # C4: the applied text counts as shown, so the field follows later changes of the config again
+        self._rates_shown.update({key: var.get() for key, var in self._rate_vars.items()})
         self._run('', 'set_guard_rules', rates, None, plain=True)
 
     def _filter_add(self):
@@ -934,6 +1011,7 @@ class ConverseWin(PoPTToplevel):
         rule = {'kind': kind, 'value': int(value) if kind == 'len' and value.strip().isdigit() else value,
                 'dir': self._f_dir.value(), 'action': self._f_act.value()}
         filters = list(self._guard_cfg().get('filters', [])) + [rule]
+        self._expect('filters', filters)
         self._run('', 'set_guard_rules', None, filters, plain=True)
         self._f_value.delete(0, 'end')
 
@@ -944,6 +1022,7 @@ class ConverseWin(PoPTToplevel):
             return
         index = self._filters.tree.index(sel[0])
         filters = [f for i, f in enumerate(self._guard_cfg().get('filters', [])) if i != index]
+        self._expect('filters', filters)
         self._run('', 'set_guard_rules', None, filters, plain=True)
 
     def _ban_add(self):
@@ -972,24 +1051,36 @@ class ConverseWin(PoPTToplevel):
     # Trace
     def _trace_switch(self):
         on = self._trace_on.get()
-        conv = self._conv()
-        engine = getattr(conv, 'engine', None)
-        old, cb = self._trace_sub, self._trace.add
-
-        def work():
-            with self._trace_lock:
-                if old is not None:
-                    old.trace_unsubscribe(cb)
-                if on and engine is not None:
-                    engine.trace_subscribe(cb)
-        self._trace_sub = engine if on and engine is not None else None
-        threading.Thread(target=work, name='PoPT-ConverseWin-Trace', daemon=True).start()
+        engine = getattr(self._conv(), 'engine', None)
+        self._trace_want = engine if on and not self._closed else None
+        self._trace_reconcile_soon()
         if on and self._trace_after is None:
             self._trace_after = self.after(TRACE_MS, self._trace_tick)
 
-    def _trace_filter(self) -> str:
+    def _trace_reconcile_soon(self):
+        threading.Thread(target=self._trace_reconcile, name='PoPT-ConverseWin-Trace', daemon=True).start()
+
+    def _trace_reconcile(self):
+        """ C3: brings the subscription to the wanted state, whatever thread runs first: on/off/close in quick
+        succession end as the last of them, and after the window closed nothing stays subscribed """
+        cb = self._trace.add
+        with self._trace_lock:
+            want = None if self._closed else self._trace_want
+            if self._trace_sub is not None and self._trace_sub is not want:
+                self._trace_sub.trace_unsubscribe(cb)
+                self._trace_sub = None
+            if want is not None and self._trace_sub is None:
+                want.trace_subscribe(cb)
+                self._trace_sub = want
+
+    def _trace_pick(self):
         i = self._trace_link.current()
-        return '' if i <= 0 else self._trace_link.get()
+        self._trace_sel = '' if i <= 0 else self._trace_link.get()
+        self._trace_redraw()
+
+    def _trace_filter(self) -> str:
+        """ C2: the chosen link, also when its lines left the buffer (current() was -1 then: 'all') """
+        return self._trace_sel
 
     def _trace_tick(self):
         self._trace_after = None
@@ -997,8 +1088,11 @@ class ConverseWin(PoPTToplevel):
             return
         try:
             links = [self._tr('cw_trace_all')] + self._trace.links()
+            if self._trace_sel and self._trace_sel not in links:
+                links.append(self._trace_sel)       # C2: the chosen link stays chosen without lines
             if list(self._trace_link.cget('values')) != links:
                 self._trace_link.configure(values=links)
+                self._trace_link.current(links.index(self._trace_sel) if self._trace_sel else 0)
             if not self._trace_pause.get():
                 self._trace_append(self._trace_text, self._trace.lines(self._trace_shown, self._trace_filter()),
                                    'all')
@@ -1076,13 +1170,8 @@ class ConverseWin(PoPTToplevel):
                 except tk.TclError:
                     pass    # already run or window gone
         self._after_id = self._trace_after = None
-        sub, cb = self._trace_sub, self._trace.add
-        self._trace_sub = None
-        if sub is not None:
-            def work():
-                with self._trace_lock:
-                    sub.trace_unsubscribe(cb)
-            threading.Thread(target=work, name='PoPT-ConverseWin-Trace', daemon=True).start()
+        self._trace_want = None
+        self._trace_reconcile_soon()        # C3: also undoes a subscribe that is still on its way
         self._trace.clear()             # never kept after the window
         super().destroy_win()
 

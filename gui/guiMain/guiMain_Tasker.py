@@ -336,17 +336,19 @@ class GuiTasker:
     def _win_gc_tasker(self):
         if time.time() < self._win_gc_task_timer:
             return
-        for trash_win in self._win_gc.buffer_get:
-            if hasattr(trash_win, 'is_destroyed'):
-                if trash_win.is_destroyed:
-                    if hasattr(trash_win, 'all_dead'):
-                        if trash_win.all_dead():
-                            self._win_gc.buffer_remove(trash_win)
-                            del trash_win
-                            continue
-            if hasattr(trash_win, 'tasker'):
-                trash_win.tasker()
+        # Set the timer first, so a failing window cannot make the GC run in every round
         self._win_gc_task_timer = time.time() + 1
+        for trash_win in self._win_gc.buffer_get:
+            # Each window on its own: a broken closed window must not stop the ones after it
+            self._guarded(f'win_gc:{type(trash_win).__name__}', self._win_gc_one, trash_win)
+
+    def _win_gc_one(self, trash_win):
+        if getattr(trash_win, 'is_destroyed', False) and hasattr(trash_win, 'all_dead'):
+            if trash_win.all_dead():
+                self._win_gc.buffer_remove(trash_win)
+                return
+        if hasattr(trash_win, 'tasker'):
+            trash_win.tasker()
 
     ######################################################################
     def _AlarmIcon_tasker(self):

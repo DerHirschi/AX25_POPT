@@ -37,6 +37,7 @@ class MonStatsFrame(ttk.Frame):
         self._errors_shown = False
         self._error_raws = {}
         self._error_sig = None
+        self._shown_lines = None       # R47 A6: lines now in the text widget
         bar = ttk.Frame(self)
         bar.pack(side=tk.TOP, fill=tk.X, pady=2)
         ttk.Label(bar, text=_tr('aprs_ana_window')).pack(side=tk.LEFT, padx=(4, 6))
@@ -101,15 +102,19 @@ class MonStatsFrame(ttk.Frame):
     def refresh(self):
         stats = self._stats()
         snap = stats.snapshot(self.window_var.get()) if stats is not None else None
-        top = self.text.yview()[0]
-        self.text.configure(state='normal')
-        self.text.delete('1.0', tk.END)
-        for line in stats_model.analysis_lines(snap, _tr):
-            for text, tag in line:
-                self.text.insert(tk.END, text, tag or ())
-            self.text.insert(tk.END, '\n')
-        self.text.configure(state='disabled')
-        self.text.yview_moveto(top)
+        lines = tuple(tuple(line) for line in stats_model.analysis_lines(snap, _tr))
+        # R47 A6: rewrite only when a line changed, and not while the user marks text to copy
+        if lines != self._shown_lines and not self.text.tag_ranges('sel'):
+            self._shown_lines = lines
+            top = self.text.yview()[0]
+            self.text.configure(state='normal')
+            self.text.delete('1.0', tk.END)
+            for line in lines:
+                for text, tag in line:
+                    self.text.insert(tk.END, text, tag or ())
+                self.text.insert(tk.END, '\n')
+            self.text.configure(state='disabled')
+            self.text.yview_moveto(top)
         if self._errors_shown and stats is not None:
             self._fill_errors(stats.parse_errors())
 

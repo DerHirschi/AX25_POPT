@@ -1,12 +1,14 @@
 from tkinter import ttk
 
+from gui.aprs.guiAPRS_Monitor.tree_sort import TreeSorter
+
+
 class IGateTab:
     def __init__(self, ais_mon, parent_frame):
         self._ais_mon = ais_mon
         self._ais_obj = ais_mon.get_ais_obj()
 
         self._port_filter_var = ais_mon.port_filter_var
-        self._sort_rev = False
 
         # =========================
         columns = (
@@ -22,6 +24,7 @@ class IGateTab:
         )
 
         self._tree = ttk.Treeview(parent_frame, columns=columns, show='tree headings')
+        self._sorter = TreeSorter(self._tree)       # R47 A4
         self._tree.pack(side='left', fill='both', expand=True)
 
         scrollbar = ttk.Scrollbar(parent_frame, orient='vertical', command=self._tree.yview)
@@ -31,14 +34,14 @@ class IGateTab:
         # =========================
         self._tree.heading('#0', text='IGate')
         self._tree.heading('node_id')
-        self._tree.heading('call', text="Call", command=lambda: self._sort_entry('call', self._tree))
-        self._tree.heading('software', text="Software", command=lambda: self._sort_entry('software', self._tree))
-        self._tree.heading('msg_cnt', text="MSG", command=lambda: self._sort_entry('msg_cnt', self._tree))
-        self._tree.heading('pkt_cnt', text="PKT", command=lambda: self._sort_entry('pkt_cnt', self._tree))
-        self._tree.heading('rf_cnt', text="RF", command=lambda: self._sort_entry('rf_cnt', self._tree))
-        self._tree.heading('upl_cnt', text="UP", command=lambda: self._sort_entry('upl_cnt', self._tree))
-        self._tree.heading('dnl_cnt', text="DN", command=lambda: self._sort_entry('dnl_cnt', self._tree))
-        self._tree.heading('last_rx', text="Last RX", command=lambda: self._sort_entry('last_rx', self._tree))
+        self._tree.heading('call', text="Call", command=lambda: self._sorter.sort('call'))
+        self._tree.heading('software', text="Software", command=lambda: self._sorter.sort('software'))
+        self._tree.heading('msg_cnt', text="MSG", command=lambda: self._sorter.sort('msg_cnt'))
+        self._tree.heading('pkt_cnt', text="PKT", command=lambda: self._sorter.sort('pkt_cnt'))
+        self._tree.heading('rf_cnt', text="RF", command=lambda: self._sorter.sort('rf_cnt'))
+        self._tree.heading('upl_cnt', text="UP", command=lambda: self._sorter.sort('upl_cnt'))
+        self._tree.heading('dnl_cnt', text="DN", command=lambda: self._sorter.sort('dnl_cnt'))
+        self._tree.heading('last_rx', text="Last RX", command=lambda: self._sorter.sort('last_rx'))
 
         # =========================
         self._tree.column('#0', width=50, stretch=False)
@@ -117,13 +120,3 @@ class IGateTab:
             last.get('rx_time', '').strftime('%H:%M:%S') if last.get('rx_time') else '',
             ('\\', 'I')  # eigenes IGate Symbol
         )
-
-    def _sort_entry(self, col, tree):
-        """ Source: https://stackoverflow.com/questions/1966929/tk-treeview-column-sort """
-
-        tmp = [(tree.set(k, col), k) for k in tree.get_children('')]
-        tmp.sort(reverse=self._sort_rev)
-        self._sort_rev = not self._sort_rev
-        for index, (val, k) in enumerate(tmp):
-            tree.move(k, '', int(index))
-
