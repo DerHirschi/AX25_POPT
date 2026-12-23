@@ -443,7 +443,10 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
   held link ends anyway (e.g. a DISC with a forged sender, the general AXIP weakness), it is not set up again
   until the recheck frees the address.
 - A lock keeps its calls and its address: a later broadcast or UI moves no call into or out of it. An incoming
-  link is refused only for a call of the lock from the locked address.
+  link is refused only for a call of the lock from the locked address (from a new address it comes up). A link
+  belongs to a lock only at the lock's address (its running connection, else its known AXIP address): a link of
+  the same base call at another address (other SSID or station) is neither ended nor held nor shown as warned. A held call that
+  gets a second L2 link keeps the running one. Switching `lock` off frees running locks at once.
 - Rechecks without traffic after `recheck_1` (10) and `recheck_2` (30) minutes: if at most one of the locked base
   calls sent anything there (UI, SABM) since the last check, the lock ends (users connecting through the node
   that is left do not count); else the next step. Only the calls of locked addresses are noted (bounded). Heard

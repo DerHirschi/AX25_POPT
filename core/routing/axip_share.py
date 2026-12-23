@@ -94,9 +94,11 @@ class AxipShare:
     def configure(self, cfg):
         self.cfg = normalize_axip_share_cfg(cfg)
         self._allow = set(self.cfg['allow'])
-        if not self.cfg['enabled']:
+        if not self.cfg['enabled'] or not self.cfg['lock']:
+            # H48F-CORE-4: lock switched off frees running locks at once, not only at the next recheck
             for key in list(self.locks):
-                self._release(key, 'detection off')
+                self._release(key, 'detection off' if not self.cfg['enabled'] else 'lock off')
+        if not self.cfg['enabled']:
             self._warned.clear()            # H48-CORE-4: no warning left on display
         for key in list(self.locks):
             if self.allowed(key):
@@ -228,7 +230,7 @@ class AxipShare:
         # are locked and their links ended; the other calls of the address are held (no new link while the
         # address is locked) but not ended - a blind link with a forged sender cannot cut a healthy one
         hit = ({_base(ev[2]) for ev in events} | {ev[3] for ev in events if len(ev) > 3 and ev[3]}) & set(bases)
-        peers = [peer for peer in self.lockable(key) if _base(peer.call) in hit]
+        peers = [peer for peer in self.lockable(key) if _base(peer.call) in hit and not self._elsewhere(peer, key)]
         if not peers:
             return              # only configured links and lock_fixed off: the warning stays
         stage = 0
@@ -268,14 +270,39 @@ class AxipShare:
                 return key, lock
         return None, None
 
+    def _peer_key(self, peer):
+        """address key of this link: of its running connection, else its known AXIP address; None: unknown"""
+        conn = getattr(peer, 'conn', None)
+        axip = getattr(conn, 'axip_add', None) if conn is not None else None
+        if not axip:
+            known = getattr(peer, 'axip', None)
+            axip = known if known and known[0] else None
+        return self._key(peer.port_id, axip) if axip else None
+
+    def _elsewhere(self, peer, key) -> bool:
+        """H48F-CORE-2: the link is at another address than the locked one (same base call, other SSID or other
+        station): it has nothing to do with this lock and is neither ended nor held"""
+        own = self._peer_key(peer)
+        return own is not None and own != key
+
+    def _peer_lock(self, peer, member: str):
+        """the lock of this link: one with its base call AND its address (the base call may be in two locks of
+        the same port); address unknown: the first lock with its base call, as before"""
+        own = self._peer_key(peer)
+        port_id, base = int(peer.port_id), _base(peer.call)
+        for key, lock in list(self.locks.items()):
+            if key[0] == port_id and base in lock[member] and (own is None or own == key):
+                return key, lock
+        return None, None
+
     def locked(self, peer) -> bool:
         """this link is ended and must not come up now (anomalies on its own link)"""
-        _key, lock = self._lock_of(peer.call, peer.port_id)
+        _key, lock = self._peer_lock(peer, 'bases')
         return lock is not None and (peer.auto or self.cfg['lock_fixed'])
 
     def held(self, peer) -> bool:
         """another call of a locked address: its running link stays, a new one is not set up (variant b)"""
-        _key, lock = self._lock_of(peer.call, peer.port_id, 'held')
+        _key, lock = self._peer_lock(peer, 'held')
         return lock is not None and (peer.auto or self.cfg['lock_fixed'])
 
     def no_new_link(self, peer) -> bool:
@@ -284,10 +311,11 @@ class AxipShare:
     def locked_call(self, call: str, port_id, axip=None) -> bool:
         """for a call that is no link yet (incoming, port thread): refused when it is a call of a locked address
         (locked or held) and comes from that address (axip; None: from anywhere)"""
-        key, lock = self._lock_of(call, port_id, 'all')
-        if lock is None:
+        port_id, base = int(port_id), _base(call)
+        keys = [key for key, lock in list(self.locks.items()) if key[0] == port_id and base in lock['all']]
+        if not keys:
             return False
-        return axip is None or self._key(port_id, axip) == key
+        return axip is None or self._key(port_id, axip) in keys    # the base call may be in two locks of a port
 
     # ---- rechecks and release -----------------------------------------------------------------------------
     def tick(self, now: float | None = None):
@@ -367,15 +395,18 @@ class AxipShare:
     def snapshot(self, peer) -> dict:
         """fields for the link row of the routing window (GUI-2): share_state '' / 'warn' / 'locked',
         share_reason, share_calls (calls at the address), share_next_check (epoch s, 0 = none), share_hint"""
-        _lkey, lock = self._lock_of(peer.call, peer.port_id)
+        _lkey, lock = self._peer_lock(peer, 'bases')     # H48F-CORE-2: only a lock at this link's address
         if lock is not None and (peer.auto or self.cfg['lock_fixed']):
             return dict(share_state='locked', share_reason=lock['reason'], share_calls=list(lock['calls']),
                         share_next_check=float(lock['next_check']), share_hint=HINT_DE)
-        _hkey, lock = self._lock_of(peer.call, peer.port_id, 'held')
+        _hkey, lock = self._peer_lock(peer, 'held')
         if lock is not None:
             return dict(share_state='warn', share_reason='address locked, link kept', share_calls=list(lock['calls']),
                         share_next_check=float(lock['next_check']), share_hint=HINT_DE)
         key = self._addr_of.get((int(peer.port_id), _base(peer.call)))
+        own = self._peer_key(peer)
+        if own is not None and own != key:
+            key = None          # H48F-CORE-2: the warning belongs to another address of the base call
         if (key is not None and key in self._warned and self.cfg['enabled'] and not self.allowed(key)
                 and len(self._bases(key, time.time())) >= 2):     # H48-CORE-4: the warning ends with its cause
             calls = sorted(call for call, _t in self._calls.get(key, {}).values())

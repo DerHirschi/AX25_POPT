@@ -1258,7 +1258,9 @@ class RoutingEngine:
         peer = self.db.find_peer(conn.to_call_str, conn.port_id)
         if peer is None:
             return None
-        if self.axip_share.locked(peer) or (self.axip_share.held(peer) and peer.conn is not conn):
+        if (self.axip_share.locked(peer) or (self.axip_share.held(peer) and peer.conn is not conn)) \
+                and self.axip_share.locked_call(peer.call, peer.port_id, getattr(conn, 'axip_add', None)):
+            # H48F-CORE-1: only a link FROM the locked address is refused; the call from a new address comes up
             # NETROM-107: the address is locked (two node programs behind it): the link does not come up; a held
             # call (no anomaly on its own link, variant b) keeps a running link but gets no new one
             if not getattr(conn, 'l3_disco_why', ''):
@@ -1326,7 +1328,8 @@ class RoutingEngine:
             prev = old.conn
             how = 'in' if getattr(conn, 'is_incoming_conn', False) else 'out'
             if self._link_caller(conn) <= self._link_caller(prev):
-                self._attach(conn)
+                if self._attach(conn) is None:
+                    return      # H48F-CORE-3: refused (held call): the running link stays, nothing replaced
                 mark_disco(prev, 'replaced by a second L2 link')
                 self.links.request('disconnect_conn', prev)
                 self.db.log_change('link', f'{old.call} port {old.port_id}: second L2 link ({how}) replaces the '
