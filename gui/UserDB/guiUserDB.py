@@ -273,167 +273,86 @@ class UserDB(tk.Toplevel):
                 ttk.Label(info, textvariable=var).grid(row=row, column=col + 1, sticky='w', padx=(6, 24))
 
         #######################
-        # TAB2
-        # C-TEXT
-        x = 10
-        y = 10
-        ttk.Label(tab2, text='C-Text: ').place(x=x, y=y)
-        # self.info_var = tk.StringVar(self)
-        self._ctext_ent = tk.Text(tab2,
-                                  width=80,
-                                  height=12,
-                                  relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                                  highlightthickness=0,
-                                  )
-        self._ctext_ent.place(x=x, y=y + 30)
-
-        # Max-PAc
-        x = 10
-        y = 300
-        ttk.Label(tab2, text='Max-Pac: ').place(x=x, y=y)
-        max_pac_opt = [self._max_pac_var.get()] + list(range(8))
-        max_pac_ent = ttk.OptionMenu(tab2,
-                                    self._max_pac_var,
-                                    *max_pac_opt
-                                    )
-        max_pac_ent.place(x=x + 85, y=y - 2)
-        # Pac-Len
-        x = 200
-        y = 300
-        ttk.Label(tab2, text='Pac-Len: ').place(x=x, y=y)
-        # max_pac_opt = list(range(8))
-        pac_len_ent = ttk.Spinbox(tab2,
-                                 textvariable=self._pac_len_var,
-                                 from_=0,
-                                 to=256,
-                                 increment=10,
-                                 width=4
-                                 )
-        pac_len_ent.place(x=x + 85, y=y - 2)
-
-        # AXIP-ADD
-        x = 10
-        y = 340
-        ttk.Label(tab2, text='AXIP-Address: ').place(x=x, y=y)
-        axip_add_ent = ttk.Entry(tab2,
-                                textvariable=self._axip_add_var,
-                                width=40
-                                )
-        axip_add_ent.place(x=x + 130, y=y - 2)
-
-        # AXIP-Port
-        x = 10
-        y = 380
-        ttk.Label(tab2, text='AXIP-Port: ').place(x=x, y=y)
-        axip_port_ent = ttk.Entry(tab2,
-                                 textvariable=self._axip_port_var,
-                                 width=6
-                                 )
-        axip_port_ent.place(x=x + 130, y=y - 2)
+        # TAB2 settings - a grid like the main page (N141, user 23.12.: the other pages too; was place() with x/y)
+        pad = dict(padx=(8, 4), pady=2)
+        tab2.columnconfigure(4, weight=1)
+        tab2.rowconfigure(1, weight=1)
+        ttk.Label(tab2, text='C-Text').grid(row=0, column=0, columnspan=4, sticky='w', **pad)
+        self._ctext_ent = tk.Text(tab2, width=80, height=12, relief="flat", highlightthickness=0)
+        self._ctext_ent.grid(row=1, column=0, columnspan=5, sticky='nsew', padx=8, pady=2)
+        ttk.Label(tab2, text='Max-Pac').grid(row=2, column=0, sticky='w', **pad)
+        ttk.OptionMenu(tab2, self._max_pac_var, *([self._max_pac_var.get()] + list(range(8)))
+                       ).grid(row=2, column=1, sticky='w', pady=2)
+        ttk.Label(tab2, text='Pac-Len').grid(row=2, column=2, sticky='w', padx=(24, 4), pady=2)
+        ttk.Spinbox(tab2, textvariable=self._pac_len_var, from_=0, to=256, increment=10, width=4
+                    ).grid(row=2, column=3, sticky='w', pady=2)
+        ttk.Label(tab2, text='AXIP-Address').grid(row=3, column=0, sticky='w', **pad)
+        ttk.Entry(tab2, textvariable=self._axip_add_var, width=40).grid(row=3, column=1, columnspan=4, sticky='w',
+                                                                        pady=2)
+        ttk.Label(tab2, text='AXIP-Port').grid(row=4, column=0, sticky='w', **pad)
+        ttk.Entry(tab2, textvariable=self._axip_port_var, width=6).grid(row=4, column=1, sticky='w', pady=(2, 6))
 
         #######################
-        # TAB3
-        # Passwörter
-        # Sys-PW
-        x = 20
-        y = 20
-        ttk.Label(tab3, text=self._getTabStr('syspassword')).place(x=x, y=y)
+        # TAB3 passwords - two framed blocks: login at the remote station (SYS) and the BBS login here
+        tr = self._getTabStr
+        sys_f = ttk.LabelFrame(tab3, text=tr('syspassword').rstrip(': '), padding=(6, 2))
+        sys_f.pack(fill='x', padx=8, pady=(6, 4))
         # G3 (CLI>USERDB-6): only a NEW SYS password, masked, one line; the stored one is never shown
-        x = 15
-        y = 60
-        ttk.Entry(tab3, textvariable=self._sys_pw_var, show='*', width=80).place(x=x, y=y)
-        ttk.Button(tab3, text=self._getTabStr('userdb_pw_clear'),
-                   command=self._clear_sys_pw).place(x=x, y=y + 35)
-        ttk.Label(tab3, textvariable=self._sys_pw_state_var).place(x=x + 110, y=y + 37)
-        # Fake-Attempts inclusive real attempt
-        x = 20
-        y = 200
-        ttk.Label(tab3, text=self._getTabStr('trys')).place(x=x, y=y)
-
-        # max_pac_opt = list(range(8))
-        fake_attempts_ent = ttk.Spinbox(tab3,
-                                       textvariable=self._fake_attempts_var,
-                                       from_=1,
-                                       to=10,
-                                       increment=1,
-                                       width=3
-                                       )
-        fake_attempts_ent.place(x=x + 140, y=y - 2)
-        # Fill Chars
-        x = 300
-        y = 200
-        ttk.Label(tab3, text=self._getTabStr('fillchars')).place(x=x, y=y)
-
-        # max_pac_opt = list(range(8))
-        fill_chars_ent = ttk.Spinbox(tab3,
-                                    textvariable=self._fill_char_var,
-                                    from_=0,
-                                    to=120,
-                                    increment=10,
-                                    width=4
-                                    )
-        fill_chars_ent.place(x=x + 140, y=y - 2)
-        # Login CMD
-        x = 20
-        y = 240
-        ttk.Label(tab3, text=self._getTabStr('login_cmd')).place(x=x, y=y)
-
-        ttk.Entry(tab3, textvariable=self._login_cmd_var, width=20).place(x=x + 170, y=y)
+        ttk.Entry(sys_f, textvariable=self._sys_pw_var, show='*', width=60).grid(row=0, column=0, columnspan=6,
+                                                                                 sticky='w', pady=2)
+        ttk.Button(sys_f, text=tr('userdb_pw_clear'), command=self._clear_sys_pw).grid(row=1, column=0, sticky='w',
+                                                                                       pady=2)
+        ttk.Label(sys_f, textvariable=self._sys_pw_state_var).grid(row=1, column=1, columnspan=5, sticky='w',
+                                                                   padx=(8, 0))
+        # fake attempts incl. the real one, fill chars
+        ttk.Label(sys_f, text=tr('trys')).grid(row=2, column=0, sticky='w', pady=2)
+        ttk.Spinbox(sys_f, textvariable=self._fake_attempts_var, from_=1, to=10, increment=1, width=3
+                    ).grid(row=2, column=1, sticky='w', padx=(4, 24))
+        ttk.Label(sys_f, text=tr('fillchars')).grid(row=2, column=2, sticky='w')
+        ttk.Spinbox(sys_f, textvariable=self._fill_char_var, from_=0, to=120, increment=10, width=4
+                    ).grid(row=2, column=3, sticky='w', padx=(4, 0))
+        ttk.Label(sys_f, text=tr('login_cmd')).grid(row=3, column=0, sticky='w', pady=2)
+        ttk.Entry(sys_f, textvariable=self._login_cmd_var, width=14).grid(row=3, column=1, sticky='w',
+                                                                          padx=(4, 24))
         # B6: system profile of the remote software (login forms); 'automatic' = detection, else the sysop's choice
-        ttk.Label(tab3, text=self._getTabStr('userdb_sys_profile')).place(x=x + 400, y=y)
-        self._sys_profile_cb = ttk.Combobox(tab3, textvariable=self._sys_profile_var, state='readonly', width=14,
+        ttk.Label(sys_f, text=tr('userdb_sys_profile')).grid(row=3, column=2, sticky='w')
+        self._sys_profile_cb = ttk.Combobox(sys_f, textvariable=self._sys_profile_var, state='readonly', width=14,
                                             values=self._sys_profile_choices(''))
-        self._sys_profile_cb.place(x=x + 520, y=y - 2)
-        ttk.Label(tab3, textvariable=self._sys_profile_seen_var).place(x=x + 660, y=y)
-        # AutoLogin
-        x = 20
-        y = 280
-        ttk.Label(tab3, text="Auto Login:").place(x=x, y=y)
-        ttk.Checkbutton(tab3, variable=self._autoLogin_var, ).place(x=x + 110, y=y)
+        self._sys_profile_cb.grid(row=3, column=3, sticky='w', padx=(4, 0))
+        ttk.Label(sys_f, textvariable=self._sys_profile_seen_var).grid(row=3, column=4, sticky='w', padx=(6, 0))
+        ttk.Checkbutton(sys_f, text='Auto Login', variable=self._autoLogin_var).grid(row=4, column=0, columnspan=2,
+                                                                                     sticky='w', pady=2)
+        # procedure of the login at the remote station (BAYCOM or MD5)
+        ttk.Label(sys_f, text=tr('userdb_sys_pw_type')).grid(row=4, column=2, sticky='w')
+        ttk.Combobox(sys_f, textvariable=self._sys_pw_type_var, values=['BAYCOM', 'MD5'], state='readonly', width=8
+                     ).grid(row=4, column=3, sticky='w', padx=(4, 0))
         # U-2: answer the old PoPT 2.127.11 prompt (no call in it); only with auto login (CLI checks the rest)
-        self._legacy_popt_cb = ttk.Checkbutton(tab3, variable=self._legacy_popt_var,
-                                               text=self._getTabStr('userdb_sys_pw_legacy_popt'))
-        # GUI-121: a row of its own under Auto Login (beside it the text was up to 125 px too wide in FR/PT/EN
-        # with the page column, 1280x720, +10 % fonts)
-        self._legacy_popt_cb.place(x=x + 110, y=y + 32)
+        self._legacy_popt_cb = ttk.Checkbutton(sys_f, variable=self._legacy_popt_var,
+                                               text=tr('userdb_sys_pw_legacy_popt'))
+        self._legacy_popt_cb.grid(row=5, column=0, columnspan=6, sticky='w', padx=(20, 0), pady=(0, 2))
         self._update_legacy_state()
-        # Procedure of the login at the remote station (BAYCOM or MD5)
-        # same columns as the row below (label like 'BBS password:', selection like the password field)
-        ttk.Label(tab3, text=self._getTabStr('userdb_sys_pw_type')).place(x=x + 290, y=y)
-        ttk.Combobox(tab3, textvariable=self._sys_pw_type_var, values=['BAYCOM', 'MD5'],
-                     state='readonly', width=8).place(x=x + 400, y=y - 2)
         # BBS login of this user at our BOX (password masked, never shown in clear)
-        y = 355
-        ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw_type')).place(x=x, y=y)
-        ttk.Combobox(tab3, textvariable=self._bbs_pw_type_var, values=['OFF', 'BAYCOM', 'MD5'],
-                     state='readonly', width=8).place(x=x + 170, y=y - 2)
-        ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw')).place(x=x + 290, y=y)
-        ttk.Entry(tab3, textvariable=self._bbs_pw_var, show='*', width=30).place(x=x + 400, y=y - 2)
+        bbs_f = ttk.LabelFrame(tab3, text='BBS', padding=(6, 2))
+        bbs_f.pack(fill='x', padx=8, pady=(0, 4))
+        ttk.Label(bbs_f, text=tr('userdb_bbs_pw_type')).grid(row=0, column=0, sticky='w', pady=2)
+        ttk.Combobox(bbs_f, textvariable=self._bbs_pw_type_var, values=['OFF', 'BAYCOM', 'MD5'], state='readonly',
+                     width=8).grid(row=0, column=1, sticky='w', padx=(4, 24))
+        ttk.Label(bbs_f, text=tr('userdb_bbs_pw')).grid(row=0, column=2, sticky='w')
+        ttk.Entry(bbs_f, textvariable=self._bbs_pw_var, show='*', width=30).grid(row=0, column=3, sticky='w',
+                                                                                 padx=(4, 0))
         # G2 (BBS-28/USERDB>BBS-7): stored password only as 'set / not set', plus 'Delete'
-        ttk.Label(tab3, textvariable=self._bbs_pw_state_var).place(x=x + 400, y=y + 30)
-        ttk.Button(tab3, text=self._getTabStr('userdb_pw_clear'),
-                   command=self._clear_bbs_pw).place(x=x + 290, y=y + 28)
+        ttk.Button(bbs_f, text=tr('userdb_pw_clear'), command=self._clear_bbs_pw).grid(row=1, column=2, sticky='w',
+                                                                                       pady=2)
+        ttk.Label(bbs_f, textvariable=self._bbs_pw_state_var).grid(row=1, column=3, sticky='w', padx=(4, 0))
         # P19 SOLL-1: BAYCOM only stops guessing, not listening on the air (shown while BAYCOM is selected)
-        ttk.Label(tab3, textvariable=self._bbs_pw_hint_var, wraplength=640).place(x=x, y=y + 65)
+        ttk.Label(bbs_f, textvariable=self._bbs_pw_hint_var, wraplength=640).grid(row=2, column=0, columnspan=4,
+                                                                                 sticky='w', pady=(2, 4))
 
         #######################
-        # TAB4
-        # Stationen
-        # NODES
-        x = 20
-        y = 20
-        ttk.Label(tab4, textvariable=self._stations_node_var).place(x=x, y=y)
-        # self.stations_node_var.set('NODES: ')
-        # BBS
-        x = 20
-        y = 60
-        ttk.Label(tab4, textvariable=self._stations_bbs_var).place(x=x, y=y)
-        # self.stations_bbs_var.set('BBS: ')
-        # Other
-        x = 20
-        y = 100
-        ttk.Label(tab4, textvariable=self._stations_other_var).place(x=x, y=y)
-        # self.stations_other_var.set('OTHER: ')
+        # TAB4 stations: nodes, BBS, other - one row each
+        for row, var in enumerate((self._stations_node_var, self._stations_bbs_var, self._stations_other_var)):
+            ttk.Label(tab4, textvariable=var).grid(row=row, column=0, sticky='w', padx=12, pady=(12 if not row else 4,
+                                                                                               4))
         ################################
         #
         self._init_RClick_menu()
