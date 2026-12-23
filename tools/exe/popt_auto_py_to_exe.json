@@ -787,6 +787,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "web.sys_actions"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_actions_bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "web.sys_auth"
     },
     {
