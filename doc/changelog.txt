@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Monitor, Farbe „Eigene PMS/BBS“: Hat die Box dasselbe Grundrufzeichen wie die eigene Station (z. B. Box -8),
+  zählt nur noch genau das Box-Rufzeichen. Vorher wurde jeder eigene Verkehr in der PMS-Farbe gezeigt, und die
+  TX/RX-Farben des Ports gingen verloren.
+- AXIP-Adressprüfung: Eine Sperre trifft nur noch Links an der gesperrten Adresse. Derselbe Call von einer
+  neuen Adresse und ein Link mit anderer SSID an anderer Adresse bleiben unberührt. Ein zweiter L2-Link eines
+  gehaltenen Calls beendet nicht mehr den laufenden. Wird „lock“ ausgeschaltet, enden laufende Sperren sofort.
 - Routenverfolgung: Eine NRR-Antwort ohne offene Anfrage erscheint nicht mehr als grüne Zeile mit Ziel „?“.
   Pfade mit „?“ erzeugen im Netzinventar keine stündliche Warnung mehr.
 - AXIP-Adressprüfung: Eine Sperre trifft nur noch Links an der gesperrten Adresse. Derselbe Call von einer

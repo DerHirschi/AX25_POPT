@@ -60,6 +60,24 @@ class TestModel(unittest.TestCase):
         self.assertIsNone(c.category(frame()))                                    # pms off, plain I frame
         self.assertEqual(c.category(frame(ctl_flag='UI', to_call_str='TEST01', pid_hex='0xcf')), 'netrom')
 
+    def test_pms_on_the_station_base_call_keeps_tx_rx(self):
+        """ KOORDINATION>GUI-2-43 (user, live 2.127.64): PMS MD1TES-8 on the base call of the station MD1TES;
+        the own QSO MD1TES <-> MD2ABC in both directions was all PMS orange, TX/RX colours of the port lost """
+        c = MonitorColors(all_on(), pms_calls=('MD1TES-8',), own_calls=('MD1TES', 'MD1TES-2'))
+        for kw in (dict(from_call_str='MD1TES', to_call_str='MD2ABC'),
+                   dict(from_call_str='MD2ABC', to_call_str='MD1TES-2'),
+                   dict(from_call_str='MD2ABC-0', to_call_str='MD1TES-0', ctl_flag='SABM')):
+            self.assertIsNone(c.category(frame(pid_hex='', **kw)), kw)     # no category span: TX/RX colour
+        self.assertEqual(c.category(frame(from_call_str='MD2ABC', to_call_str='MD1TES-8')), 'pms')
+        self.assertEqual(c.category(frame(from_call_str='MD1TES-8', to_call_str='MD2ABC')), 'pms')
+        # the box on a call of its own: any SSID as before
+        c = MonitorColors(all_on(), pms_calls=('MD3BOX-1',), own_calls=('MD1TES',))
+        self.assertEqual(c.category(frame(to_call_str='MD3BOX-5')), 'pms')
+        # PMS without SSID on the station base call: only the bare call, SSID 0
+        c = MonitorColors(all_on(), pms_calls=('MD1TES',), own_calls=('MD1TES-1',))
+        self.assertEqual(c.category(frame(from_call_str='MD2ABC', to_call_str='MD1TES', pid_hex='')), 'pms')
+        self.assertIsNone(c.category(frame(from_call_str='MD2ABC', to_call_str='MD1TES-1', pid_hex='')))
+
     def test_nocall_is_no_pms(self):
         c = MonitorColors(all_on(), pms_calls=('NOCALL', ''))
         self.assertIsNone(c.category(frame(to_call_str='NOCALL')))
