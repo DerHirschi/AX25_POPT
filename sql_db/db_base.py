@@ -12,7 +12,8 @@ Rules for callers (the domain methods in db_main, later the mixins):
 Errors: a lost connection (SQLConnectionError) is logged once, the database is switched off
 (self.db = None, self.error = True) and the call returns None - as before. Every other error is
 logged once, the open transaction is rolled back and the exception (sql_Error classes) goes to the
-caller. The lock is released in every case.
+caller. The lock is released in every case. Exception (SQLite, R44): a single write that met 'database is locked'
+is tried again (_call_backend) before its error goes to the caller.
 """
 import os
 import threading
@@ -23,6 +24,11 @@ from cfg.logger_config import logger
 from sql_db.sql_Error import SQLConnectionError
 
 
+def _is_locked(error) -> bool:
+    """ SQLite gave up waiting for another connection: 'database is locked' / 'database table is locked'. """
+    return 'is locked' in str(error)
+
+
 class DBBase:
     # Fallbacks for instances built without __init__ (tests use SQL_Database.__new__); a real instance
     # gets its own lock in _init_base().
@@ -30,6 +36,7 @@ class DBBase:
     _writes_open = threading.Event()      # cleared while an index is built on its own connection (db_index_build)
     _writes_open.set()
     _write_wait_max = 2.0                 # db_index_build.WRITE_WAIT_MAX
+    _locked_retries = 2                   # SQLite: a write that met 'database is locked' is tried again (R44)
     _tx_depth = 0
     _reader = None                        # read-only second connection (SQLite), opened on the first long read
     _reader_failed = False
@@ -100,27 +107,40 @@ class DBBase:
             self._lock.release()
 
     def _call_backend(self, func, commit=False, default=None):
-        """ Runs func(backend) under the lock with the common error handling (see module doc). """
-        self._acquire(write=commit)
-        try:
-            if self.db is None:
-                if self._lost_since is not None:
-                    self._dropped += 1
+        """ Runs func(backend) under the lock with the common error handling (see module doc).
+            SQLite: a write outside a transaction() block that fails with 'database is locked' (the busy timeout of
+            10 s ran out) is rolled back and tried again up to _locked_retries times, the lock released in between
+            (R44: during the night job a WX value was lost this way). Inside a block the caller owns the retry. """
+        tries = 0
+        while True:
+            self._acquire(write=commit)
+            retry = False
+            try:
+                if self.db is None:
+                    if self._lost_since is not None:
+                        self._dropped += 1
+                    return default
+                ret = func(self.db)
+                if commit and not self._tx_depth:
+                    self.db.commit_query()
+                return ret
+            except SQLConnectionError as e:
+                self._connection_lost(e)
                 return default
-            ret = func(self.db)
-            if commit and not self._tx_depth:
-                self.db.commit_query()
-            return ret
-        except SQLConnectionError as e:
-            self._connection_lost(e)
-            return default
-        except Exception as e:
-            logger.error(self._logTag + f"query failed: {e}")
-            if not self._tx_depth:
-                self._rollback()
-            raise
-        finally:
-            self._lock.release()
+            except Exception as e:
+                retry = (commit and not self._tx_depth and not self.MYSQL and tries < self._locked_retries
+                         and _is_locked(e))
+                if retry:
+                    logger.warning(self._logTag + f"write waited past the busy timeout, tried again: {e}")
+                else:
+                    logger.error(self._logTag + f"query failed: {e}")
+                if not self._tx_depth:
+                    self._rollback()
+                if not retry:
+                    raise
+            finally:
+                self._lock.release()
+            tries += 1
 
     def _connection_lost(self, error):
         logger.error(self._logTag + f"connection lost, database disabled: {error or 'no connection'}")
