@@ -9,5 +9,6 @@ zapisuje się on dopiero po kliknięciu sysopa.
 Domyślnie ta skrzynka nie przyjmuje żadnych negocjacji. Przez digipeatery
 są odrzucane, przez węzły dozwolone.
 Droga z hasłem S&F działa tylko wtedy, gdy dla drugiej skrzynki nie ustawiono
-hasła logowania BBS. W przeciwnym razie ta skrzynka loguje się bez SID PoPT, a
-druga skrzynka nie rozpoczyna negocjacji. Wtedy użyj kodu jednorazowego.
+hasła logowania BBS. W przeciwnym razie ta skrzynka odpowiada tylko wezwaniem
+do logowania, bez SID PoPT, a druga skrzynka nie rozpoczyna negocjacji. Wtedy
+użyj kodu jednorazowego.

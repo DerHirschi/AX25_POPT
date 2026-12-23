@@ -9,5 +9,6 @@ um rascunho, que só é guardado com o clique do sysop.
 Por omissão esta caixa não aceita nenhuma negociação. Através de
 digipeaters é recusada, através de nós é permitida.
 O caminho com a senha S&F só funciona se não estiver definida nenhuma senha de
-login BBS para a outra caixa. Caso contrário esta caixa entra sem o SID PoPT e
-a outra caixa não inicia nenhuma negociação. Nesse caso use o código único.
+login BBS para a outra caixa. Caso contrário esta caixa responde apenas com o
+desafio de login, sem o SID PoPT, e a outra caixa não inicia nenhuma
+negociação. Nesse caso use o código único.

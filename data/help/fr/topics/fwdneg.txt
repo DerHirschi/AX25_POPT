@@ -10,6 +10,6 @@ du sysop.
 Par défaut, cette boîte n'accepte aucune négociation. Via des digipeaters,
 elle est refusée ; via des noeuds, elle est permise.
 La voie avec le mot de passe S&F ne fonctionne que si aucun mot de passe de
-connexion BBS n'est défini pour l'autre boîte. Sinon cette boîte se connecte
-sans SID PoPT et l'autre boîte ne commence aucune négociation. Prenez alors le
-code à usage unique.
+connexion BBS n'est défini pour l'autre boîte. Sinon cette boîte répond
+seulement avec le défi de connexion, sans SID PoPT, et l'autre boîte ne
+commence aucune négociation. Prenez alors le code à usage unique.

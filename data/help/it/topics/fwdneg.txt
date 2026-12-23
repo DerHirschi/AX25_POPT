@@ -9,6 +9,6 @@ una bozza, che viene salvata solo con il clic del sysop.
 Di default questa casella non accetta negoziazioni. Tramite digipeater
 vengono rifiutate, tramite nodi sono permesse.
 La via con la password S&F funziona solo se per l'altra casella non è impostata
-una password di login BBS. Altrimenti questa casella si collega senza SID PoPT
-e l'altra casella non avvia alcuna negoziazione. In quel caso usare il codice
-monouso.
+una password di login BBS. Altrimenti questa casella risponde solo con la
+richiesta di login, senza SID PoPT, e l'altra casella non avvia alcuna
+negoziazione. In quel caso usare il codice monouso.
