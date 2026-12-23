@@ -13,8 +13,9 @@ pms_quote
     cut_old    leave out lines that are quotes already     default on
 
 Older configs without the keys get the factory values (merge_defaults). Readers (DEV-GUI) take
-POPT_CFG.get_CFG_by_key(KEY) and may normalize again; the helpers default_signature() and quote_lines() hold the
-rules so that GUI and tests share them.
+POPT_CFG.get_CFG_by_key(KEY) and may normalize again; default_signature() holds the signature rule for GUI and
+tests. The quote itself is built by DEV-GUI (gui/msgcenter/compose_model.reply_quote: also quote heads and the
+signature below '-- '), from the values of pms_quote.
 """
 import re
 
@@ -26,7 +27,6 @@ SIG_TEXT_MAX = 1000         # characters; a signature goes on air with every mai
 SIG_TYPES = ('PN', 'BL')
 ALL_CALLS = '*'
 QUOTE_LINES_MIN, QUOTE_LINES_MAX = 1, 200
-QUOTE_PREFIX = '> '
 _CALL = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
 
 
@@ -105,19 +105,3 @@ def default_signature(cfg, own_call: str, typ: str) -> str:
                     return sig['text']
             return ''
     return ''
-
-
-def quote_lines(text: str, cfg) -> list:
-    """ The quote of text for a reply as lines ('> ' + line), [] with the quote off. cut_old leaves out lines that
-    are quotes already ('>'); empty lines at the start and end are dropped; at most max_lines. """
-    cfg = normalize_pms_quote_cfg(cfg)
-    if not cfg['on'] or not isinstance(text, str):
-        return []
-    lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
-    if cfg['cut_old']:
-        lines = [line for line in lines if not line.lstrip().startswith('>')]
-    while lines and not lines[0].strip():
-        lines.pop(0)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    return [QUOTE_PREFIX + line for line in lines[:cfg['max_lines']]]

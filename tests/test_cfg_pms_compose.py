@@ -92,16 +92,6 @@ class Quote(unittest.TestCase):
         self.assertEqual(C.normalize_pms_quote_cfg({'on': 0, 'cut_old': 'no'}), C.getNew_pms_quote_cfg())
         self.assertEqual(C.normalize_pms_quote_cfg([]), C.getNew_pms_quote_cfg())
 
-    def test_quote_lines(self):
-        text = '\nHallo\r\n> alt\n>> älter\nSamstag passt?\n\n'
-        self.assertEqual(C.quote_lines(text, C.getNew_pms_quote_cfg()), ['> Hallo', '> Samstag passt?'])
-        # counter-check: cut_old off keeps the older quotes
-        self.assertEqual(C.quote_lines(text, {'cut_old': False}),
-                         ['> Hallo', '> > alt', '> >> älter', '> Samstag passt?'])
-        self.assertEqual(C.quote_lines(text, {'on': False}), [])
-        self.assertEqual(len(C.quote_lines('\n'.join(['x'] * 50), {})), 20)
-        self.assertEqual(C.quote_lines(None, {}), [])
-
 
 class InTheConfig(TmpDataDirMixin, unittest.TestCase):
 
