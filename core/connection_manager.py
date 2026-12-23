@@ -228,11 +228,10 @@ class ConnectionManager:
             del self.link_connections[uid]
 
     def disco_all_Conn(self):
-        all_conn = self.get_all_connections(with_null=True)
-        for k in list(all_conn.keys()):
-            if all_conn[k]:
-                all_conn[k].conn_disco()
-                all_conn[k].conn_disco()    # Hard Disco
+        # all_connections(): every connection on channel 0 too (the dict of get_all_connections holds one)
+        for conn in self.all_connections():
+            conn.conn_disco()
+            conn.conn_disco()    # Hard Disco
 
     def disco_conn_fm_port(self, port_id: int):
         port = self._popt_handler.get_port_by_index(port_id)
@@ -347,6 +346,9 @@ class ConnectionManager:
         code that sets ch_index itself (the assignment runs under _ch_lock): the first keeps it, the other
         gets the next free channel of its range (from 1, service from SERVICE_CH_START), logged, and the
         GUI is told after the lock.
+        Channel 0 is no channel: many connections have it at the same time (linked sessions such as the
+        uplink of a local link, connections not yet assigned). They are never moved, the dict holds the
+        first of them; all of them: all_connections().
         """
         moved = []
         with self._ch_lock:
@@ -365,6 +367,8 @@ class ConnectionManager:
             for name, conn in found:
                 ch = int(conn.ch_index)
                 if ch in ret:
+                    if not ch:
+                        continue        # channel 0: no channel, no collision (KOORDINATION>CORE-53)
                     twins.append((name, conn, ch))
                 else:
                     ret[ch] = conn
@@ -377,6 +381,17 @@ class ConnectionManager:
             logger.error(f"Connection-Manager: {name} had the same channel {ch} as another one, now {new_ch}")
         if moved:
             self._gui_conn_btn_update()
+        return ret
+
+    def all_connections(self) -> list:
+        """ every AX.25 connection of all ports and every L4 session, also the many on channel 0; a new list,
+            changes no ch_index """
+        ret = []
+        for port in list(self._popt_handler.port_manager.ax25_ports.values()):
+            if not port:
+                continue
+            ret.extend(conn for conn in list(port.connections.values()) if conn)
+        ret.extend(conn for conn in list(self.l4_sessions.values()) if conn)
         return ret
 
     def get_free_ssid_s_fm_call(self, call: str):
