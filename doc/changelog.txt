@@ -1744,8 +1744,9 @@ Neu:
 - Neuer Porttyp „6PACK“ (serielle Leitung, z. B. TNC2 mit 6PACK-Firmware): Anders als bei KISS meldet der TNC
   Träger (DCD) und das Ende jeder Aussendung; den Kanalzugriff (Persistenz/Slot) macht PoPT selbst mit
   diesen Meldungen. Genutzt werden die KISS-Werte des Ports (TXD, Persistenz, Slot, Duplex, Kanal). Bei
-  Dauerbelegung warten höchstens 64 Frames je Kanal, ältere werden verworfen (Log). Einrichten ohne GUI mit
-  „--add-port 6PACK,/dev/ttyUSB0,19200[,Name]“ (Gerät, Baud wie bei KISSSER); ein serielles Gerät nimmt
+  Dauerbelegung warten höchstens 64 Frames je Kanal, ältere werden verworfen (Log). Einrichten mit
+  „--add-port 6PACK,/dev/ttyUSB0,19200[,Name]“ (Gerät, Baud wie bei KISSSER) und in den Port-Einstellungen
+  (Typ 6PACK; im KISS-Fenster gelten nur TXD, PERS, SLOT und Duplex); ein serielles Gerät nimmt
   --add-port nur einmal an, gleich ob KISSSER oder 6PACK. Getestet gegen die Spezifikation, den Linux-Treiber und
   einen nachgebildeten TNC an einem Pseudoterminal, noch nicht an echter Hardware. Nicht als Mitglied einer
   Portgruppe. Funkverhalten: Die Prüfsumme wird nach

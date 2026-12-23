@@ -32,11 +32,16 @@ MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
 
 TNC_EMU_TYPES = ('TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
+# U7-1 (DEV-AX25 AX25>GUI-2-4): 6PACK on a serial line, device and baud like KISSSER, but its own kind: the driver
+# sets no RTS/DTR/XON-XOFF (no 'serial' group); it takes TXD, persistence, slot and full duplex of the KISS values
+SIXPACK_TYPE = '6PACK'
+SIXPACK_BAUD_RANGE = (1, 4000000)
 KIND_BY_TYPE = {
     'KISSTCP': 'tcp',
     'AGWPE-TCP': 'tcp',
     'AXIP': 'axip',
     'KISSSER': 'serial',
+    SIXPACK_TYPE: 'sixpack',
     'AX25KERNEL': 'kernel',
     'TNC-EMU-TCP-SRV': 'tnc_emu',
     'TNC-EMU-TCP-CL': 'tnc_emu',
@@ -54,6 +59,7 @@ GROUPS = {
     'tcp':     {'conn', 'param2', 'kiss', 'ax25', 'stations', 'colors'},
     'axip':    {'conn', 'param2', 'mcast', 'ax25', 'stations', 'colors'},
     'serial':  {'conn', 'param2', 'serial', 'kiss', 'ax25', 'stations', 'colors'},
+    'sixpack': {'conn', 'param2', 'kiss', 'ax25', 'stations', 'colors'},
     'kernel':  {'conn', 'kiss', 'ax25', 'stations', 'colors'},
     'tnc_emu': {'conn', 'param2', 'kiss', 'ax25', 'stations', 'colors'},
     'master':  {'conn', 'kiss', 'ax25', 'stations', 'colors'},
@@ -71,6 +77,7 @@ PARAM_LABELS = {
     'tcp':     ('address', 'pset_tcp_port'),
     'axip':    ('address', 'pset_udp_port'),
     'serial':  ('pset_serial_dev', 'pset_serial_baud'),
+    'sixpack': ('pset_serial_dev', 'pset_serial_baud'),
     'kernel':  ('pset_interface', ''),
     'intern':  ('t2e_intern_peer', ''),
     'tnc_emu': ('address', 'pset_tcp_port'),
@@ -130,7 +137,7 @@ def kind_of(choice: str) -> str:
 
 
 def kiss_button_enabled(choice: str) -> bool:
-    return choice in KISSDEVICES or choice == direwolf_model.TYPE_CHOICE or choice in MULTI_CH_TNC_DEV or kind_of(choice) in ('master', 'slave')
+    return choice in KISSDEVICES or choice == SIXPACK_TYPE or choice == direwolf_model.TYPE_CHOICE or choice in MULTI_CH_TNC_DEV or kind_of(choice) in ('master', 'slave')
 
 
 def groups_of(choice: str) -> set:
@@ -161,7 +168,7 @@ def connection_values(kind: str, cfg: dict, platform: str = 'linux'):
     if kind == 'tnc_emu':
         # SECURITY>GUI-15 MUSS-1: a TNC emulator is local unless the user names an address (KISS goes on air)
         return host or '127.0.0.1', port_str
-    if kind == 'serial':
+    if kind in ('serial', 'sixpack'):
         return host or serial_default(platform), port_str
     if kind == 'kernel':
         return host or 'ax0', port_str
@@ -418,6 +425,9 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         port_value = 0
     if kind == 'telnet' and not TCP_PORT_RANGE[0] <= port_value <= TCP_PORT_RANGE[1]:
         errors.append(('param2', 'tn_err_range', TCP_PORT_RANGE))
+    sixpack_text = kind == 'sixpack' and param2 and _int(param2) is None       # 'tn_err_number' already
+    if kind == 'sixpack' and not sixpack_text and not SIXPACK_BAUD_RANGE[0] <= port_value <= SIXPACK_BAUD_RANGE[1]:
+        errors.append(('param2', 'tn_err_range', SIXPACK_BAUD_RANGE))      # the driver needs a baud > 0 (empty too)
     new['parm_PortParm'] = (param1, port_value)
 
     for field, key in (('txd', 'parm_TXD'), ('baud', 'parm_baud'), ('t3', 'parm_T3'), ('n2', 'parm_N2'),

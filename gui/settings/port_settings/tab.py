@@ -339,7 +339,7 @@ class PortSetTab:
             p1_key, p2_key = model.PARAM_LABELS.get(kind, ('', ''))
             ttk.Label(frame, text=self._label(p1_key)).grid(row=0, column=0, sticky='w', pady=3)
             p1 = self._var('param1', tk.StringVar, self._form['param1'])
-            if kind == 'serial' and _platform() == 'windows':
+            if kind in ('serial', 'sixpack') and _platform() == 'windows':
                 widget = ttk.Combobox(frame, textvariable=p1, width=8, values=[f'COM{x}' for x in range(1, 100)])
             else:
                 widget = ttk.Entry(frame, textvariable=p1, width=28 if kind in ('tcp', 'axip') else 18)
