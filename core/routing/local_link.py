@@ -8,7 +8,6 @@ A user's local chain holds at most MAX_HOPS local links and no station twice
 (user decision N18, 2026-12-19).
 """
 from __future__ import annotations
-import inspect
 
 from cfg.logger_config import logger
 from core.routing.config import norm_alias
@@ -105,17 +104,6 @@ def call_unproven(conn) -> bool:
         return True
 
 
-def _mark_unproven(target, unproven: bool):
-    """set it on the target session: as keyword of a LocalLinkSession that knows it (DEV-AX25), else as plain
-    attribute (NetRomL4Session has none); the station CLI reads getattr(connection, 'call_unproven')"""
-    if getattr(target, 'call_unproven', False) is unproven:
-        return
-    try:
-        target.call_unproven = unproven
-    except AttributeError:          # read-only property of a newer LocalLinkSession: it got the keyword
-        pass
-
-
 def connect(engine, conn, dest: str):
     """CLI (user connection `conn`, any thread): link the user to the local station `dest`.
     Returns (uplink session, '') when linked, (None, text) when `dest` is a local station
@@ -151,12 +139,8 @@ def connect(engine, conn, dest: str):
     try:
         # L3: a guest stays a guest (fixed level set before the station CLI is built); C5: an unproven call stays
         # unproven, also over further local links (the target is the conn of the next hop)
-        kwargs = dict(fixed_rights_level=fixed_rights_level(conn))
-        if 'call_unproven' in inspect.signature(LocalLinkSession.__init__).parameters:
-            kwargs['call_unproven'] = unproven
         target = LocalLinkSession(popt, dest_call=user, own_call=st['call'], port_id=port_id, incoming=True,
-                                  **kwargs)
-        _mark_unproven(target, unproven)
+                                  fixed_rights_level=fixed_rights_level(conn), call_unproven=unproven)
         uplink = LocalLinkSession(popt, dest_call=st['call'], own_call=user, port_id=port_id)
     except Exception as ex:
         logger.error(f'Local link {user}>{st["call"]}: cannot create session: {ex}', exc_info=True)

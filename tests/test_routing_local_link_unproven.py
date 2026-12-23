@@ -65,6 +65,14 @@ class TestOverLocalLink(_ll.TestLocalLink):
         self.assertEqual(err, '')
         self.assertTrue(station_cli_says_unproven(self.target_of(uplink2)))
 
+    def test_session_default_and_read_only(self):
+        from ax25.ax25_netrom.local_link import LocalLinkSession
+        uplink, _err = self.connect('BBS')
+        self.assertIs(uplink.call_unproven, False)
+        self.assertIsInstance(LocalLinkSession.__dict__['call_unproven'], property)
+        with self.assertRaises(AttributeError):
+            uplink.call_unproven = True
+
     def test_proven_call_stays_proven(self):
         uplink, _err = self.connect('BBS')
         self.assertFalse(station_cli_says_unproven(self.target_of(uplink)))
