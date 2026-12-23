@@ -121,6 +121,11 @@ Neu:
   Rufzeichenbasis ab oder digipeatete doppelt. Wer eine SSID ohne eigenen Port weiter nutzen will (Regel MH oder
   Empfangsport), trägt sie unter „Digi-SSIDs“ ein. Das Rufzeichen selbst, ein Eintrag mit SSID und der Alias bleiben
   wie bisher.
+- Digipeater: Ist die Adresse der Weiterverbindung schon belegt (gleicher Anrufer, gleiches Ziel, gleicher Weg,
+  z. B. weil der Anrufer vom Knoten aus schon zum selben Ziel verbunden ist), bekommt der Anrufer ein DM, wie bei
+  TNN. Die bestehende Verbindung bleibt. Bisher schickte PoPT den Anrufer unter der nächsten freien SSID weiter
+  (z. B. MD1AAA-1), das Ziel sah dann eine andere Station. Eine freie SSID sucht PoPT nur noch für die eigenen
+  Rufzeichen.
 - AXIP: Die „AXIP-Sperre bei nur selbst sendender Gegenstelle“ wirkt jetzt (Port-Einstellung, ab Werk aus).
   Ist eine Gegenstelle 30 min lang nur kurz nach ihrer eigenen Sendung erreichbar (Firewall oder NAT auf ihrer
   Seite zu), sendet der Port bis zu 60 min an sie nur noch in den 30 s nach einem Frame von ihr. Connect-Versuche,

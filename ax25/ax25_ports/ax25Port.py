@@ -170,7 +170,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0,      # digi_snapshot(): frames into / out of the digi buffer
                                'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0,    # not repeated (D5)
                                'ui_mh_drop': 0, 'foreign_ssid': 0,                  # R46 S1
-                               'other_port': 0, 'busy': 0}                          # R46 S2, S5
+                               'other_port': 0, 'busy': 0}                          # R46 S2, S5, L3
         self._digi_ui_seen  = {}                                # UI duplicate window (D5): key -> time
         """ """
         self._digi_connections  = {}
@@ -1563,7 +1563,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def digi_count(self, key: str):
         """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
-        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off); answer (own DM
+        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off), busy (onward
+        address in use, R46 L3); answer (own DM
         answers sent via send_digi_frame, GUI>AX25-11).
         In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
@@ -2305,6 +2306,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False
         return conn
 
+    @staticmethod
+    def _is_own_station_call(call: str) -> bool:
+        """ R46 L1: base call of one of our stations (station configs). Only then may an outgoing link take the
+        next free SSID when its address is in use. Without the config (stand-in): as before """
+        try:
+            keys = list(POPT_CFG.get_stat_CFG_keys())
+        except Exception:      # stand-in config without station table (tests, early start): behave as before
+            return True
+        base = str(call or '').split('-')[0]
+        return any(str(key).split('-')[0] == base for key in keys)
+
     def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
         """ New Outgoing Connection """
         ax25_frame.ctl_byte.SABMcByte()
@@ -2316,11 +2328,18 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             logger.warning(f"Port {self.port_id}: new_connection via_calls {ax25_frame.via_calls}")
             return False
 
+        own_call = AX25Port._is_own_station_call(ax25_frame.from_call.call)
         while True:
             if ax25_frame.addr_uid not in self.connections.keys() and \
                     reverse_uid(ax25_frame.addr_uid) not in self.connections.keys() and \
                     (ax25_frame.from_call.call_str != ax25_frame.to_call.call_str):
                 break
+            if not own_call:
+                # R46 L1 (BEFUND_DIGI_L2_R46 B6): the call is not ours but the caller's (digi, connect on from
+                # the node, L4 downlink). Another SSID would log him in at the target as another station
+                logger.warning(f"Port {self.port_id}: link {ax25_frame.addr_uid} exists, "
+                               f"{ax25_frame.from_call.call_str} is no own call: refused, SSID kept")
+                return False
 
             logger.warning(f"Port {self.port_id}: Same UID !! {ax25_frame.addr_uid}")
             ax25_frame.from_call.call_str = ''

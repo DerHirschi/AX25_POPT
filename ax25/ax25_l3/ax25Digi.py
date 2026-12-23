@@ -3,6 +3,7 @@ import time
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
+from fnc.ax25_fnc import build_ax25uid, reverse_uid
 
 
 DIGI_RNR_FRAMES_FACTOR = 2      # RNR when more than 2 x MaxFrame frames wait (digi_cfg 'rnr_frames_factor')
@@ -172,6 +173,10 @@ class AX25DigiConnection:
             return
         if self._route:
             # routing digi (FlexNet path passing): port, path and AXIP come from the routing table
+            if self._onward_busy(int(self._route.get('port_id', -1)),
+                                 self._route.get('dest_call', self._ax25_conf.get('to_call_str', '')),
+                                 list(self._route.get('via_calls', []))):
+                return
             tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=self._route.get('dest_call', self._ax25_conf.get('to_call_str', '')),
                 own_call=self._ax25_conf.get('from_call_str', ''),
@@ -189,6 +194,9 @@ class AX25DigiConnection:
                 # answer at all; now a DM (digi_dm_on_fail) and the port counts it (reason code, R25A SOLL-4)
                 self._count('no_port')
                 self._fail_setup(f"no sending port {tx_port_id}")
+                return
+            if self._onward_busy(tx_port_id, self._ax25_conf.get('to_call_str', ''),
+                                 self._ax25_conf.get('via_calls_str', [])):
                 return
             tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=self._ax25_conf.get('to_call_str', ''),
@@ -410,6 +418,48 @@ class AX25DigiConnection:
 
     def _rx_port_id(self):
         return getattr(self._rx_port, 'port_id', None)
+
+    def _onward_link_taken(self, port_id: int, dest_call: str, via_calls) -> str:
+        """ R46 L3 (NETROM-101): the address of a link is its UID. An onward link with the address of a link that
+        is there already (same caller, target and path, e.g. the caller came in on another port) would take over
+        that link's frames; the port would send the caller under another SSID instead (B6). Looked up both ways on
+        the sending port (-1: every port), the onward links of the other digis and the link connections.
+        '' if free, else where it was found. """
+        uid = build_ax25uid(str(self._ax25_conf.get('from_call_str', '')), str(dest_call),
+                            [str(call) for call in via_calls or []], dec=False)
+        if not uid:
+            return ''
+        uids = {uid, reverse_uid(uid)}
+        ports = dict(getattr(getattr(self._port_handler, 'port_manager', None), 'ax25_ports', None) or {})
+
+        def on_port(pid) -> bool:
+            return port_id == -1 or pid == port_id
+
+        for pid, port in ports.items():
+            if port is not None and on_port(pid) and uids & set(getattr(port, 'connections', None) or {}):
+                return f'link on port {pid}'
+        for port in ports.values():
+            for digi in list((getattr(port, '_digi_connections', None) or {}).values()):
+                tx = getattr(digi, '_tx_conn', None)
+                if digi is self or tx is None:
+                    continue
+                if str(getattr(tx, 'uid', '')) in uids and on_port(getattr(tx, 'port_id', None)):
+                    return 'onward link of another digi'
+        links = getattr(getattr(self._port_handler, 'connection_manager', None), 'link_connections', None) or {}
+        if uids & set(links):
+            return 'link connection'
+        return ''
+
+    def _onward_busy(self, port_id: int, dest_call: str, via_calls) -> bool:
+        """ R46 L1/L3: the onward link's address is in use - DM to the caller as TNN does ('link already
+        there', test net 23.12.), the existing link stays as it is, port counter 'busy'. """
+        where = self._onward_link_taken(port_id, dest_call, via_calls)
+        if not where:
+            return False
+        self._count('busy')
+        self._state = 2
+        self._fail_to_caller(reason=f'busy, address in use ({where})')
+        return True
 
     def _fail_setup(self, reason: str):
         # every SABM of the caller comes here while the config is wrong (DEV-Logs F3)

@@ -203,6 +203,19 @@ entered with SSID and the alias (exact) stay as before. Tests: `tests/test_ax25_
   counted as `busy`, one INFO line per minute.
   The routing digi (FlexNet path passing) is not limited by it.
 
+**Digi: onward link with an address in use (round 46 L1/L3, DEV-NetRom BEFUND_DIGI_L2_R46 B6).** The address of
+a link (calls and path) is its UID. Before the managed digi sets up its onward link (caller as source, target,
+path), it looks the address up both ways: on the sending port (rule MH: every port), among the onward links of
+the other digis and in the link connections. If it is in use, e.g. the caller connected on to the same target from
+the node (that link goes out as `caller via NODE-port` too), the caller gets a DM (`digi_dm_on_fail`, default on;
+off: no answer), the port counts `busy` in `digi_snapshot()`, the existing link stays. TNN 1.79 does the same (test
+net 23.12.: a second uplink that gives the same downlink gets DM at once, the first link stays). Before, the port
+gave the onward link the next free SSID of the caller (`MD1AAA-1`): the target saw another station.
+`AX25Port._new_connection` now takes the next free SSID only for a call of our own stations (base call of a
+station config); for any other call (digi, connect on from the node, NET/ROM downlink) it refuses. Code:
+`ax25Digi.py` `_onward_link_taken` / `_onward_busy`, `ax25Port.py` `_is_own_station_call`. Test:
+`tests/test_ax25_digi_busy_r46.py`.
+
 **Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
 later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
 tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`
