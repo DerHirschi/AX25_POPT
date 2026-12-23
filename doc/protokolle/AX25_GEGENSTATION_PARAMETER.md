@@ -189,10 +189,12 @@ Per parameter:
   The port thread only hands the record over (outbox); the writer thread `PeerParamsWriter` (R48) writes it, not
   the core tasker: one write waiting for the DB lock held the tasker up to 2.26 s. Without the writer (not started,
   ended) the core tasker writes as before, at most `DRAIN_MAX` records or 0.2 s per round.
-  One writer only (a second start returns the running one). At PoPT exit it stops before the store closes and
-  writes one last portion (`DRAIN_MAX` records or 0.2 s); one still busy after the stop's 2 s stays registered,
-  so the core tasker never writes next to it (Testwache H48-CORE-5). Records of links that end later at the exit
-  (ports closing) are not written: the store closes before (since R43).
+  One writer only (a second start returns the running one); one still busy after its stop's timeout stays
+  registered, so the core tasker never writes next to it (Testwache H48-CORE-5). At PoPT exit (R49) the writer
+  stops after the step 'ports' (the links ended by DisconnectAll and the closing ports have handed over their
+  records) and empties the outbox for at most `EXIT_FLUSH_S` (2 s, a WARNING with the number left otherwise);
+  then the core step 'peer_params store' closes the store (UserDB `close_peer_params`), before 'save' and
+  'database'. Before, the store closed in 'services' and those records were lost.
 - Off switch: setting `peer_params` (default on: it costs nothing on the air). Off: no samples, records stay
   and can be deleted in the station info.
 

@@ -53,6 +53,7 @@ OUTBOX_MAX = 500
 DRAIN_MAX = 50                  # records per core tasker round
 DRAIN_BUDGET_S = 0.2            # ... and at most this long (a locked DB must not hold the core tasker, CORE>AX25-39)
 WRITER_INTERVAL_S = 1.0         # R48: the writer thread looks into the outbox this often (the tasker did every 1 s)
+EXIT_FLUSH_S = 2.0              # R49: at PoPT exit the writer empties the outbox for at most this long
 
 _POLL_FLAGS = ('RR', 'RNR', 'REJ', 'I')
 _NR_FLAGS = ('I', 'RR', 'RNR', 'REJ')
@@ -346,6 +347,7 @@ class PeerParamsWriter:
         self._interval = float(interval)
         self._stop = threading.Event()
         self._thread = None
+        self._flush_s = 0.0             # stop(): 0 = one last portion; > 0 = the whole outbox, at most this long
 
     @property
     def running(self) -> bool:
@@ -359,11 +361,13 @@ class PeerParamsWriter:
         self._thread.start()
         return True
 
-    def stop(self, timeout: float = 2.0):
-        """ ends the thread (PoPT exit). The store is still open then (popt_core stops the writer before the
-            step 'services' closes it): the thread writes one last portion of the outbox (DRAIN_MAX records or
-            DRAIN_BUDGET_S) before it ends (H48-CORE-5 a). Still busy after timeout (DB slow): the thread is kept,
+    def stop(self, timeout: float = 2.0, flush_s: float = 0.0):
+        """ ends the thread. Before it ends it writes one last portion of the outbox (DRAIN_MAX records or
+            DRAIN_BUDGET_S, H48-CORE-5 a), with flush_s > 0 the whole outbox for at most flush_s: at PoPT exit
+            popt_core stops it after the ports closed and before the store closes (R49), so the records of the
+            links ending at the exit are written too. Still busy after timeout (DB slow): the thread is kept,
             running stays True until it has ended, so the core tasker does not write next to it (H48-CORE-5 c) """
+        self._flush_s = max(0.0, float(flush_s or 0.0))
         self._stop.set()
         thread = self._thread
         if thread is None:
@@ -401,13 +405,19 @@ class PeerParamsWriter:
 
 
     def _last_portion(self):
-        """ asked to stop: one last portion (bounded like a tasker round), the store is still open """
-        if not pending():
-            return
+        """ asked to stop: one last portion (bounded like a tasker round), or with _flush_s the whole outbox
+            until that time is up (R49: PoPT exit); the store is still open """
+        end = time.monotonic() + self._flush_s
         try:
-            drain(self._get_store() if callable(self._get_store) else None)
+            while pending():
+                store = self._get_store() if callable(self._get_store) else None
+                if not drain(store) or time.monotonic() >= end:
+                    break
         except Exception as ex:     # noqa: shutdown goes on
             logger.warning(f'peer_params: last write at stop failed: {ex!r}')
+        left = pending()
+        if left and self._flush_s:
+            logger.warning(f'peer_params: {left} records not written at exit (database slow)')
 
 
 _WRITER = [None]
@@ -432,14 +442,15 @@ def start_writer(get_store):
         return writer
 
 
-def stop_writer(timeout: float = 2.0):
-    """ ends the writer; one still busy after timeout stays registered (writer_running() True) until its
-        thread has ended, so the core tasker never writes next to it (H48-CORE-5 c) """
+def stop_writer(timeout: float = 2.0, flush_s: float = 0.0):
+    """ ends the writer (flush_s: see PeerParamsWriter.stop); one still busy after timeout stays registered
+        (writer_running() True) until its thread has ended, so the core tasker never writes next to it
+        (H48-CORE-5 c) """
     with _WRITER_LOCK:
         writer = _WRITER[0]
     if writer is None:
         return
-    writer.stop(timeout)
+    writer.stop(timeout, flush_s=flush_s)
     with _WRITER_LOCK:
         if _WRITER[0] is writer and not writer.running:
             _WRITER[0] = None

@@ -35,6 +35,9 @@ Neu:
   Laufzeit. Eine beantwortete Prüfung (ok) dazwischen setzt die Zählung zurück, auch für Timeouts. Eine von TNN
   gemeldete Schleife (*<loop>) zählt jetzt genauso und sperrt nicht mehr sofort. Als „ok“ gilt eine Antwort nur
   noch, wenn das Ziel selbst sie mit * gewendet hat.
+- Gegenstations-Parameter: Beim Beenden von PoPT werden jetzt auch die Verbindungen gespeichert, die erst beim
+  Beenden enden (bisher war der Speicher dann schon zu). Dauert das Schreiben länger als 2 s, steht die Zahl der
+  nicht geschriebenen Einträge als Warnung im Log.
 - Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
   ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
   ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.

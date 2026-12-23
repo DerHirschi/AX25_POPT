@@ -187,15 +187,60 @@ class TestH48Core5(_Base):
         self.assertIsNone(pp._WRITER[0])
 
 
-class TestCoreWiring(unittest.TestCase):
-    def test_slot_and_stop_step(self):
-        from core import popt_core
-        self.assertIn('_peer_params_writer', popt_core.CORE_PART_SLOTS)
-        import inspect
-        src = inspect.getsource(popt_core.PoPTCore)
-        stop = src.index("step('peer_params writer', stop_peer_params_writer")
-        self.assertLess(stop, src.index("step('services', self._shutdown.run"))     # before its store closes
-        self.assertIn('self._peer_params_writer = self._start_peer_params_writer()', src)
+class TestExitFlush(_Base):
+    """ R49 (Testwache R48 design note b, AX25>USERDB-3): at PoPT exit the writer empties the outbox, bounded """
+
+    def test_flush_writes_the_whole_outbox(self):
+        store = _SlowStore(wait_s=0.0)
+        writer = pp.start_writer(lambda: store)
+        writer._interval = 60.0
+        for i in range(pp.DRAIN_MAX * 2 + 5):
+            pp.submit({'call': 'MD2F%02d' % (i % 100)})
+        pp.stop_writer(timeout=3.0, flush_s=2.0)
+        self.assertEqual(pp.pending(), 0)
+        self.assertEqual(len(store.recs), pp.DRAIN_MAX * 2 + 5)
+
+    def test_flush_ends_at_its_time_with_a_warning(self):
+        store = _SlowStore(wait_s=0.1)
+        writer = pp.start_writer(lambda: store)
+        writer._interval = 60.0
+        for i in range(30):
+            pp.submit({'call': 'MD2G%02d' % i})
+        t0 = time.monotonic()
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            pp.stop_writer(timeout=3.0, flush_s=0.5)
+        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertGreater(pp.pending(), 0)
+        self.assertTrue(any('not written at exit' in line for line in logs.output), logs.output)
+
+
+class TestCoreExitOrder(unittest.TestCase):
+    """ R49: ports close -> writer stops with flush -> store closes -> save -> database """
+
+    def test_order_in_close_popt(self):
+        import types
+        from core import popt_core as pc
+        from test_core_stop_on_errors import _stand_in
+        calls = []
+        core = _stand_in(calls)
+        core._routing_engine = types.SimpleNamespace(stop=lambda: calls.append('routing'))
+        core._peer_params_writer = object()
+        core._peer_params = 'STORE'
+        patches = [mock.patch.object(pc, 'shutdown_ext_process', lambda *a, **kw: calls.append('ext')),
+                   mock.patch.object(pc, 'uninstall_security', lambda: None),
+                   mock.patch.object(pc.POPT_CFG, 'close_saves', lambda timeout=10: calls.append('cfg')),
+                   mock.patch.object(pc, 'stop_peer_params_writer',
+                                     lambda timeout=0, flush_s=0: calls.append(('pp writer', flush_s))),
+                   mock.patch.object(pc, 'close_peer_params', lambda store: calls.append(('pp store', store)))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        core.close_popt()
+        names = [c[0] if isinstance(c, tuple) else c for c in calls]
+        self.assertIn(('pp writer', pp.EXIT_FLUSH_S), calls)
+        self.assertIn(('pp store', 'STORE'), calls)
+        order = [names.index(n) for n in ('services', 'ports', 'pp writer', 'pp store', 'save', 'database')]
+        self.assertEqual(order, sorted(order), names)
 
 
 if __name__ == '__main__':
