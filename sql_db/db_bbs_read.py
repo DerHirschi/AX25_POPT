@@ -68,7 +68,8 @@ class BbsReadDBMixin:
         """ subject is stored as bytes (B0.11): compare it as text. """
         return "CAST(subject AS CHAR)" if self.MYSQL else "CAST(subject AS TEXT)"
 
-    def _web_in_where(self, typ, to_call, subject_like, exclude_flags, new_only=False) -> tuple:
+    def _web_in_where(self, typ, to_call, subject_like, exclude_flags, new_only=False, marked=None,
+                      unmarked=None) -> tuple:
         where, args = ["typ = %s"], [str(typ)]
         if to_call is not None:
             where.append("to_call = %s")
@@ -83,17 +84,23 @@ class BbsReadDBMixin:
             args += list(data)
         if new_only:
             where.append("new = 1")
+        # user marks (PRIO 86, pms_mark): only mails with / without this mark; the key (BID, mark) serves both
+        for mark, neg in ((marked, ''), (unmarked, 'NOT ')):
+            if mark is not None:
+                where.append(f"{neg}EXISTS (SELECT 1 FROM pms_mark k WHERE k.BID = pms_in_msg.BID AND k.mark = %s)")
+                args.append(str(mark))
         return where, args
 
     def bbs_web_in_page(self, typ, to_call=None, subject_like=None, exclude_flags=(), before_id=None,
-                        limit=WEB_DEFAULT_LIMIT) -> list:
+                        limit=WEB_DEFAULT_LIMIT, marked=None, unmarked=None) -> list:
         """
         Mails of pms_in_msg, newest first by MSGID: [(MSGID, BID, from_call, from_bbs, to_call, to_bbs, subject,
         size, time, rx_time, new), ...]. to_call: exact (PN: the base call; BL: the rubric), None = all.
         subject_like: part of the subject, plain text (wildcards are escaped). before_id: MSGID of the last row
-        of the previous page. limit 1..100. [] if the DB is off.
+        of the previous page. limit 1..100. marked / unmarked: only mails with / without this mark of pms_mark
+        (e.g. 'I', 'A'), None = no filter. [] if the DB is off.
         """
-        where, args = self._web_in_where(typ, to_call, subject_like, exclude_flags)
+        where, args = self._web_in_where(typ, to_call, subject_like, exclude_flags, marked=marked, unmarked=unmarked)
         if before_id is not None:
             where.append("MSGID < %s")
             args.append(int(before_id))
@@ -102,9 +109,10 @@ class BbsReadDBMixin:
                                    f"ORDER BY MSGID DESC LIMIT %s;", tuple(args))
         return [tuple(row) for row in ret or []]
 
-    def bbs_web_in_count(self, typ, to_call=None, subject_like=None, exclude_flags=(), new_only=False) -> int:
+    def bbs_web_in_count(self, typ, to_call=None, subject_like=None, exclude_flags=(), new_only=False, marked=None,
+                         unmarked=None) -> int:
         """ Number of mails for the same filter as bbs_web_in_page (new_only: new = 1). 0 if the DB is off. """
-        where, args = self._web_in_where(typ, to_call, subject_like, exclude_flags, new_only)
+        where, args = self._web_in_where(typ, to_call, subject_like, exclude_flags, new_only, marked, unmarked)
         ret = self._send_query_bin(f"SELECT COUNT(*) FROM pms_in_msg WHERE {' AND '.join(where)};", tuple(args))
         return int(ret[0][0]) if ret else 0
 

@@ -11,6 +11,7 @@ from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
 from sql_db.db_bbs_search import BbsSearchDBMixin
+from sql_db.db_bbs_mark import BbsMarkDBMixin
 from sql_db.db_bbs_bid import BbsBidDBMixin
 from sql_db.db_bbs_net import BbsNetDBMixin, bbs_net_group_indexes, bbs_net_tables
 from sql_db.db_checkpoint import CheckpointMixin
@@ -98,7 +99,8 @@ def popt_schema(mysql: bool) -> dict:
 
 class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
                    AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
-                   IndexBuildMixin, MysqlMaintMixin, CheckpointMixin, PeerParamsDBMixin, BbsSearchDBMixin):
+                   IndexBuildMixin, MysqlMaintMixin, CheckpointMixin, PeerParamsDBMixin, BbsSearchDBMixin,
+                   BbsMarkDBMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -1498,6 +1500,9 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         id_str, id_data = self._in_list(msg_ids)
         with self.transaction():
             self._commit_query_bin(f"DELETE FROM pms_in_mark WHERE MSGID IN {id_str};", id_data)
+            # user marks of the message center (PRIO 86) go with the mail
+            self._commit_query_bin(f"DELETE FROM pms_mark WHERE BID IN (SELECT BID FROM pms_in_msg WHERE MSGID IN "
+                                   f"{id_str});", id_data)
             self._commit_query_bin(f"DELETE FROM pms_in_msg WHERE MSGID IN {id_str};", id_data)
         return True
 
