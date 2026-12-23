@@ -7,7 +7,7 @@ from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
-from bbs.bbs_charset import display_text, display_addr
+from bbs.bbs_charset import display_text, display_addr, subject_from_bytes
 from bbs.bbs_fnc import generate_sid, reply_subject, display_body
 from bbs.bbs_status import format_cli as format_status_cli
 from bbs import bbs_hold, bbs_hold_cli
@@ -734,7 +734,10 @@ class BoxCLI(DefaultCLI):
         if self._send_msg_state == 0:
             # Save Subject Text
             lines = self._input.split(eol)
-            subject = lines[0].decode(self._encoding[0], 'ignore')[:79]   # B0.11: keep umlauts
+            # B0.11 / TESTBBS>BBS-57 U1: the subject is stored byte exact like a received one (subject_from_bytes),
+            # sent unchanged and shown by display_text; decoding it in the user's charset here lost UTF-8 and
+            # latin-1 titles ('?' at the partner) and rewrote cp437 ones to latin-1
+            subject = subject_from_bytes(lines[0])[:79]
             if not subject:
                 # Nachricht fuer {} anulliert.
                 self._send_msg_state = 0

@@ -63,6 +63,9 @@ Neu:
   Modulo-8-Format. PoPT las es als Modulo 128, bewahrte den Inhalt unter einer falschen Nummer auf und antwortete
   ohne Final-Bit; TNN wiederholte das Poll endlos, die Verbindung hing, bis TNN aufgab. Jetzt nimmt PoPT aus
   einem solchen Frame nichts und antwortet mit REJ und Final-Bit; TNN sendet danach normal weiter.
+- BBS: Ein an der BOX eingegebener Titel mit Umlauten kam beim Partner verstümmelt an. UTF-8- und latin-1-Titel
+  bekamen '?', cp437-Titel wurden nach latin-1 umgeschrieben. Der Titel geht jetzt Byte für Byte so raus, wie er
+  eingegeben wurde, wie bei empfangenen Mails.
 - Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser
   Sicherung: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht kennen. Nach 2.127.x →
   2.127.11 → 2.127.x stehen Routing, Schutzschicht, Rechte und Dateiübertragung wieder auf Werkseinstellung, nur

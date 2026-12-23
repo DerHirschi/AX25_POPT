@@ -3662,9 +3662,9 @@ class BBS:
         for bid in next_q:
             msg2fwd = bbs_q.get(bid, {})
             if bin_mode != msg2fwd.get('bin_mode', True):
-                BBS_LOG.warning(log_tag + f"Pre configured Bin-Mode ({bid}) ")
-                BBS_LOG.warning(log_tag + f"  {bbs_call} is using Bin-Mode: {bin_mode}")
-                BBS_LOG.warning(log_tag + f"  msg2fwd configured Bin-Mode: {msg2fwd.get('bin_mode', True)}")
+                # normal with B1 off for the partner (bin_mode=0): the mail goes as text (TESTBBS>BBS-57, was WARNING)
+                BBS_LOG.debug(log_tag + f"{bid}: session bin mode {bin_mode}, mail {msg2fwd.get('bin_mode', True)}"
+                                        f" -> {'B1' if bin_mode and msg2fwd.get('bin_mode', True) else 'text'}")
             msgCfg_binMode = msg2fwd.get('bin_mode', True)
             if not all((bin_mode, msgCfg_binMode)):
                 bin_mode = False
