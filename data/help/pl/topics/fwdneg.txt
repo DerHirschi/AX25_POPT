@@ -8,7 +8,6 @@ z nich nie idzie otwartym tekstem. Na końcu każda strona ma tylko szkic,
 zapisuje się on dopiero po kliknięciu sysopa.
 Domyślnie ta skrzynka nie przyjmuje żadnych negocjacji. Przez digipeatery
 są odrzucane, przez węzły dozwolone.
-Droga z hasłem S&F działa tylko wtedy, gdy dla drugiej skrzynki nie ustawiono
-hasła logowania BBS. W przeciwnym razie ta skrzynka odpowiada tylko wezwaniem
-do logowania, bez SID PoPT, a druga skrzynka nie rozpoczyna negocjacji. Wtedy
-użyj kodu jednorazowego.
+Droga z hasłem S&F działa także wtedy, gdy dla drugiej skrzynki ustawiono hasło
+logowania BBS: SID PoPT stoi wtedy w powitaniu przed wezwaniem do logowania.
+Najwyżej 3 negocjacje dziennie na znak i na adres IP, łącznie 30.
