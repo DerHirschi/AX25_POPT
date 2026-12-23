@@ -70,5 +70,23 @@ class TestChannel0QsoBuffer(unittest.TestCase):
         self.assertNotIn(0, [ch for ch, _d in self.shown])     # channel 0 never goes to the QSO window
 
 
+    def test_r49_into_the_qso_store_as_without_gui(self):
+        """ R49 (KOORDINATION): with a GUI the channel-0 data go into the bounded QSO store, as
+        popt_core.qso_drain_task does without a GUI - the same with and without GUI; user channels untouched """
+        from core.qso_store import QsoStore
+        store = QsoStore()
+        self.frame._popt_handler.get_qso_store = lambda: store
+        self.uplink.uid, self.l4.uid = 'LL-1', 'L4-1'
+        self.uplink.rx_tx_buf_guiData.buffer_write(('RX', b'transit\r'))
+        self.l4.rx_tx_buf_guiData.buffer_write(('TX', b'echo\r'))
+        self.user.rx_tx_buf_guiData.buffer_write(('RX', b'hello\r'))
+        self.tick()
+        self.assertTrue(self.uplink.rx_tx_buf_guiData.is_empty)
+        self.assertEqual([e[1:] for e in store.get_qso('LL-1')], [('RX', b'transit\r')])
+        self.assertEqual([e[1:] for e in store.get_qso('L4-1')], [('TX', b'echo\r')])
+        self.assertNotIn('U-2', store.get_uids())                       # channel 2: the QSO window shows it
+        self.assertIn((2, [('RX', b'hello\r')]), self.shown)
+
+
 if __name__ == '__main__':
     unittest.main()

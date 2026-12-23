@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- QSO-Speicher: Daten von Sitzungen auf Kanal 0 (Node-Nutzer, Brücken) landen jetzt auch mit GUI im begrenzten
+  QSO-Speicher, wie schon ohne GUI. Vorher wurden sie mit GUI verworfen.
 - Monitor, Farbe „Eigene PMS/BBS“: Hat die Box dasselbe Grundrufzeichen wie die eigene Station (z. B. Box -8),
   zählt nur noch genau das Box-Rufzeichen. Vorher wurde jeder eigene Verkehr in der PMS-Farbe gezeigt, und die
   TX/RX-Farben des Ports gingen verloren.
