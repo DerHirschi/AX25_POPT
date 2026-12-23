@@ -108,6 +108,7 @@ _IP = ('IP', 'IP')
 _DBG = ('Debug', 'Debug')
 _NODE = ('Konfiguration › Node und Links', 'Configuration › node and links')
 _BEACON = ('Konfiguration › Parameter › Status-Bake', 'Configuration › parameters › status beacon')
+_SHARE = ('Konfiguration › AXIP-Adresse', 'Configuration › AXIP address')
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -783,7 +784,7 @@ DOC = {
          'einer Adresse ergeben eine Warnung im Log und im Routing-Fenster: beim Sysop um getrennte UDP-Ports bitten.',
          'Counts only neighbours that send NODES or INP broadcasts themselves. Different base calls at one address '
          'give a warning in the log and the routing window: ask the sysop for separate UDP ports.'),
-        advice=('Eingeschaltet lassen (Vorgabe).', 'Leave it on (default).')),
+        advice=('Eingeschaltet lassen (Vorgabe).', 'Leave it on (default).'), gui=_SHARE),
     'axip_share.lock': Doc(
         'axip_share', ('Auto-Links sperren', 'Lock auto links'),
         ('Sperrt die betroffenen Auto-Links, wenn genug Auffälligkeiten zusammenkommen.',
@@ -791,13 +792,13 @@ DOC = {
         ('Gesperrt: kein Link, eingehende Verbindungen werden mit Grund getrennt. Nachprüfung in steigenden '
          'Abständen; frei, sobald nur noch ein Rufzeichen dort sendet. Freigabe von Hand: ROUTING UNLOCK <call>.',
          'Locked: no link, incoming connections are ended with a reason. Rechecks at growing intervals; free once '
-         'only one call sends there. Manual release: ROUTING UNLOCK <call>.')),
+         'only one call sends there. Manual release: ROUTING UNLOCK <call>.'), gui=_SHARE),
     'axip_share.lock_fixed': Doc(
         'axip_share', ('Auch feste Links sperren', 'Lock configured links too'),
         ('Sperrt auch Links, die in der Konfiguration eingetragen sind.',
          'Also locks links entered in the configuration.'),
         ('Aus (Vorgabe): Für eingetragene Links gibt es nur die Warnung.',
-         'Off (default): configured links only get the warning.')),
+         'Off (default): configured links only get the warning.'), gui=_SHARE),
     'axip_share.anomalies': Doc(
         'axip_share', ('Auffälligkeiten bis zur Sperre', 'Anomalies before the lock'),
         ('So viele Auffälligkeiten im Zeitfenster führen zur Sperre.',
@@ -807,31 +808,31 @@ DOC = {
          'dabei ist; L3RTT-Timeouts allein geben nur die Warnung. Ein einzelnes down (failed) zählt nicht.',
          'Counted from the warning on: L3RTT timeout, downs of both links within 60 s, L3 frames of the other '
          'call on the link. A lock needs one crossing anomaly (downs or frames); L3RTT timeouts alone only give '
-         'the warning. A single down (failed) does not count.')),
+         'the warning. A single down (failed) does not count.'), gui=_SHARE),
     'axip_share.allow': Doc(
         'axip_share', ('Erlaubte Adressen (Brücken)', 'Allowed addresses (bridges)'),
         ('IP:Port-Adressen, hinter denen mehrere Knoten erlaubt sind, z. B. eine transparente AXUDP-Funkbrücke.',
          'IP:port addresses with several nodes allowed behind them, e.g. a transparent AXUDP radio bridge.'),
         ('Dort gibt es weder Warnung noch Sperre. CLI: ROUTING SHARE ALLOW|DENY <ip:port>.',
-         'No warning and no lock there. CLI: ROUTING SHARE ALLOW|DENY <ip:port>.')),
+         'No warning and no lock there. CLI: ROUTING SHARE ALLOW|DENY <ip:port>.'), gui=_SHARE),
     'axip_share.window': Doc(
         'axip_share', ('Zeitfenster', 'Window'),
         ('Rundsendungen und Auffälligkeiten zählen so lange.', 'Broadcasts and anomalies count this long.'),
-        ('Älteres fällt heraus.', 'Older ones drop out.'), unit='min'),
+        ('Älteres fällt heraus.', 'Older ones drop out.'), unit='min', gui=_SHARE),
     'axip_share.recheck_1': Doc(
         'axip_share', ('1. Nachprüfung', '1st recheck'),
         ('Nach so vielen Minuten Sperre wird zum ersten Mal geprüft.', 'The first check after this many minutes '
          'of lock.'),
         ('Geprüft wird ohne Funkverkehr: Hat in der Zeit nur noch ein Rufzeichen dort gesendet, ist die Sperre weg.',
-         'The check sends nothing: if only one call sent there meanwhile, the lock ends.'), unit='min'),
+         'The check sends nothing: if only one call sent there meanwhile, the lock ends.'), unit='min', gui=_SHARE),
     'axip_share.recheck_2': Doc(
         'axip_share', ('2. Nachprüfung', '2nd recheck'),
         ('Abstand zur zweiten Prüfung.', 'Interval to the second check.'),
-        ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min'),
+        ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min', gui=_SHARE),
     'axip_share.recheck_3': Doc(
         'axip_share', ('Weitere Nachprüfungen', 'Further rechecks'),
         ('Abstand zur dritten und jeder weiteren Prüfung.', 'Interval to the third and every further check.'),
-        ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min'),
+        ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min', gui=_SHARE),
 
     # ---------------------------------------------------------------- route check
     'check.passive': Doc(

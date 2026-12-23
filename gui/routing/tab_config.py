@@ -30,6 +30,7 @@ from gui.routing.common import SortableTree, Tooltip, palette, param_tip, headin
 from gui.routing.link_dialog import LinkDialog, port_choices
 from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
+from gui.routing import share_model as sm
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
@@ -133,18 +134,21 @@ class ConfigTab(ttk.Frame):
         ip = ttk.Frame(self._nb)
         auto = ttk.Frame(self._nb)
         audit = ttk.Frame(self._nb)
+        share = ttk.Frame(self._nb)
         self._nb.add(node_links, text=s('rt_cfg_node_links'))
         self._nb.add(auto, text=s('rt_cfg_auto'))
         self._nb.add(params, text=s('rt_cfg_params'))
         self._nb.add(bridge, text=s('rt_cfg_bridge'))
         self._nb.add(ip, text=s('rt_cfg_ip'))
         self._nb.add(audit, text=s('rt_cfg_audit'))
+        self._nb.add(share, text=s('rt_cfg_axip_share'))
         self._build_node_links(node_links)
         self._build_params(params)
         self._build_bridge(bridge)
         self._build_ip(ip)
         self._build_auto(auto)
         self._build_audit(audit)
+        self._build_share(share)
         self._fill_all()
 
     # ================================================================ build
@@ -267,6 +271,38 @@ class ConfigTab(ttk.Frame):
                 for widget in (label, spin):
                     Tooltip(widget, lambda k=key: am.help_text(k, POPT_CFG.get_guiCFG_language()))
                 self._audit[key] = var
+
+    def _build_share(self, frame):
+        """NETROM-107 (R48): several node programs behind one AXIP address - detection, lock, rechecks."""
+        s = self._getTabStr
+        ttk.Label(frame, text=s('rt_share_intro'), wraplength=760, justify=tk.LEFT).grid(
+            row=0, column=0, columnspan=2, sticky='w', padx=8, pady=(8, 4))
+        self._share = {}                # setting -> BooleanVar / StringVar
+        switches = ttk.LabelFrame(frame, text=s('rt_share_box_switches'), padding=6)
+        switches.grid(row=1, column=0, sticky='nw', padx=4, pady=4)
+        for row, key in enumerate(sm.SWITCHES):
+            var = tk.BooleanVar(self)
+            check = ttk.Checkbutton(switches, text=s(f'rt_share_{key}'), variable=var, command=self._mark)
+            check.grid(row=row, column=0, sticky='w', pady=1)
+            param_tip(sm.doc_key(key), check)
+            self._share[key] = var
+        times = ttk.LabelFrame(frame, text=s('rt_share_box_times'), padding=6)
+        times.grid(row=1, column=1, sticky='nw', padx=4, pady=4)
+        for row, key in enumerate(sm.VALUES):
+            low, high = sm.limits(key)
+            label = ttk.Label(times, text=s(f'rt_share_{key}'), wraplength=WRAP_PARAM, justify=tk.LEFT)
+            label.grid(row=row, column=0, sticky='w', padx=(2, 2), pady=1)
+            var = tk.StringVar(self)
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
+            spin = ttk.Spinbox(times, from_=low, to=high, textvariable=var, width=6)
+            spin.grid(row=row, column=1, padx=4)
+            ttk.Label(times, text=f'{low}…{high}').grid(row=row, column=2, sticky='w')
+            param_tip(sm.doc_key(key), label, spin)
+            self._share[key] = var
+
+    def _fill_share(self):
+        for key, value in sm.form(self._cfg.get('axip_share')).items():
+            self._share[key].set(value)
 
     def _fill_audit(self):
         for key, text in am.form(self._audit_base).items():
@@ -575,6 +611,7 @@ class ConfigTab(ttk.Frame):
         self._fill_ip_tables()
         self._fill_auto()
         self._fill_audit()
+        self._fill_share()
         self._loading = False
         self._dirty = False
         self._run_check()
@@ -672,6 +709,7 @@ class ConfigTab(ttk.Frame):
         values['ctext_hold'] = {pid: var.get().strip() for pid, var in self._auto_holds.items()}
         cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
+        cfg['axip_share'] = sm.collect({key: var.get() for key, var in self._share.items()})
         return cfg
 
     @staticmethod

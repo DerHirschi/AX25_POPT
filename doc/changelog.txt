@@ -23,6 +23,9 @@ Neu:
   Freigabe von Hand: ROUTING UNLOCK <call>. Alles einstellbar unter routing.axip_share.
   L3RTT-Timeouts allein sperren nicht. Adressen mit mehreren Knoten (z. B. Funkbrücken) lassen sich mit
   ROUTING SHARE ALLOW <ip:port> freigeben.
+- Routing-Fenster: Im Reiter Links steht bei einem gesperrten Link „gesperrt: <Grund>, nächste Prüfung hh:mm“,
+  bei einer Warnung der Sysop-Hinweis. Der Knopf „Freigeben“ hebt die Sperre nach Rückfrage auf. Neuer Reiter
+  Konfiguration › AXIP-Adresse mit allen Schaltern, Zeiten und erlaubten Adressen (Brücken), mit Tooltips.
 - Digi: „C BOX via NODE“ geht wieder, wenn Box und Node in derselben Instanz laufen. Ist das Ziel eine Station
   dieser Instanz auf dem Port, stellt der Digi lokal zu, statt weiterzusenden. Bisher trennten beide Seiten alle
   paar Sekunden („already on the sending port“).
