@@ -1678,25 +1678,22 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, value)
 
 
-def _put_incoming_mode(who: str, planned: list):
-    """ An import that changed security.incoming_mode hands it to the running security system (engine, audit,
-    ports; SECURITY>CONFIG-32 SOLL 1); it is saved already. Errors are logged, the import stands. """
+def _reload_security(who: str, planned: list):
+    """ An import that changed the section security hands it to the running security system: the engine takes the
+    stored copy, the ports follow the incoming mode (SECURITY>CONFIG-32 SOLL 1, -34). reload_stored_cfg never writes
+    the config back (set_incoming_mode would write the engine's old copy over the import). Errors are logged, the
+    import stands. """
     for name, old, new in planned:
-        if name != 'security':
+        if name != 'security' or not _diff(old, new, limit=1):
             continue
-        from core.security.incoming import norm_mode
-        before = norm_mode((old.get('security') or {}).get('incoming_mode'))
-        after = norm_mode((new.get('security') or {}).get('incoming_mode'))
-        if before == after:
-            return
         try:
             from core.security import get_security
-            errors = get_security().set_incoming_mode(after, who=who, save=False)
+            errors = get_security().reload_stored_cfg(who=who)
         except Exception as ex:
-            errors = [('incoming_mode', type(ex).__name__)]
+            errors = [('security', type(ex).__name__)]
         if errors:
-            log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'incoming_mode'),
-                          f'Config import: incoming mode {after} stored, effective after a restart: '
+            log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'reload'),
+                          'Config import: security settings stored, effective after a restart: '
                           f'{", ".join(str(path) for path, _msg in errors)[:120]}')
         return
 
@@ -1792,7 +1789,7 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     done = [n for n, _, _ in planned]
     if done:
         _report_import(who, done, restart, kept, weaker, backup_dir, refused=refused, taken=taken)
-        _put_incoming_mode(who, planned)
+        _reload_security(who, planned)
     if on_written is not None:
         for name in done:
             on_written(name)

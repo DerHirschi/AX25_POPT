@@ -112,48 +112,65 @@ class BuildSection(TmpDataDirMixin, unittest.TestCase):
         self.assertIn('security', LOCAL_ONLY_SECTIONS)
 
 
-class PutOnTheRunningSystem(unittest.TestCase):
-    """ SECURITY>CONFIG-32 SOLL 1: a changed mode goes to the running security system (engine, audit, ports) """
+class ReloadTheRunningSystem(unittest.TestCase):
+    """ SECURITY>CONFIG-32 SOLL 1 / -34 MUSS: a changed section security goes to the running security system through
+    reload_stored_cfg (reads the stored copy, never writes back); set_incoming_mode is never called (it would write
+    the engine's old copy over the import) """
+
+    def setUp(self):
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset(('cfg_import_sec', 'reload'))
+        self.addCleanup(log_helpers._THROTTLE.reset, ('cfg_import_sec', 'reload'))
 
     @staticmethod
-    def _planned(before, after):
-        return [('security', {'security': {'incoming_mode': before}}, {'security': {'incoming_mode': after}})]
+    def _planned(before, after, **extra):
+        return [('security', {'security': dict({'incoming_mode': before}, **extra)},
+                 {'security': {'incoming_mode': after}})]
 
-    def _put(self, before, after, errors=()):
+    def _reload(self, planned, errors=()):
         sec = mock.Mock()
-        sec.set_incoming_mode.return_value = list(errors)
+        sec.reload_stored_cfg.return_value = list(errors)
         with mock.patch('core.security.get_security', return_value=sec):
-            T._put_incoming_mode('CONSOLE MD1ABC', self._planned(before, after))
+            T._reload_security('CONSOLE MD1ABC', planned)
         return sec
 
-    def test_changed_mode_is_put(self):
+    def test_changed_section_is_reloaded(self):
         with assert_no_logs(self, T.logger):
-            sec = self._put('allow', 'reject')
-        sec.set_incoming_mode.assert_called_once_with('reject', who='CONSOLE MD1ABC', save=False)
+            sec = self._reload(self._planned('allow', 'reject'))
+        sec.reload_stored_cfg.assert_called_once_with(who='CONSOLE MD1ABC')
+        sec.set_incoming_mode.assert_not_called()
 
-    def test_counter_check_same_mode_no_call(self):
-        sec = self._put('ignore', 'ignore')
-        sec.set_incoming_mode.assert_not_called()
-        sec = mock.Mock()
-        with mock.patch('core.security.get_security', return_value=sec):
-            T._put_incoming_mode('GUI', [('ports', {}, {})])
-        sec.set_incoming_mode.assert_not_called()
+    def test_other_security_key_reloads_too(self):
+        # the whole import counts at once, not only the mode
+        sec = self._reload(self._planned('allow', 'allow', ban_base_min=5))
+        sec.reload_stored_cfg.assert_called_once()
+
+    def test_counter_check_no_change_no_call(self):
+        sec = self._reload(self._planned('ignore', 'ignore'))
+        sec.reload_stored_cfg.assert_not_called()
+        sec = self._reload([('ports', {}, {'port_cfgs': {}})])
+        sec.reload_stored_cfg.assert_not_called()
 
     def test_errors_are_logged_the_import_stands(self):
         with self.assertLogs(T.logger, 'WARNING') as logs:
-            self._put('allow', 'ignore', errors=[('incoming_mode', 'security system not running')])
+            self._reload(self._planned('allow', 'ignore'), errors=[('security', 'security system not running')])
         self.assertIn('effective after a restart', '\n'.join(logs.output))
+        # an older security system without reload_stored_cfg: logged, nothing written back
+        self.setUp()
+        sec = mock.Mock(spec=['set_incoming_mode'])
+        with mock.patch('core.security.get_security', return_value=sec), self.assertLogs(T.logger, 'WARNING'):
+            T._reload_security('GUI', self._planned('allow', 'ignore'))
+        sec.set_incoming_mode.assert_not_called()
 
     def test_apply_import_calls_it(self):
-        with mock.patch.object(T, '_put_incoming_mode') as put, mock.patch.object(T, '_report_import'), \
+        with mock.patch.object(T, '_reload_security') as reload, mock.patch.object(T, '_report_import'), \
                 mock.patch.object(T, '_probe_writes'), mock.patch.object(T, '_write_section'), \
                 mock.patch.object(T, '_new_section', return_value=({}, {})), \
                 mock.patch.object(T, '_planned_port_ids', return_value=()), \
                 mock.patch.object(T, '_ext_process_review', return_value=[]):
-            cfg = mock.Mock()
-            T.apply_import(cfg, {'sections': {'security': {}}}, backup=False, who='GUI')
-        put.assert_called_once()
-        self.assertEqual(put.call_args[0][0], 'GUI')
+            T.apply_import(mock.Mock(), {'sections': {'security': {}}}, backup=False, who='GUI')
+        reload.assert_called_once()
+        self.assertEqual(reload.call_args[0][0], 'GUI')
 
 
 if __name__ == '__main__':
