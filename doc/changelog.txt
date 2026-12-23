@@ -1,6 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Einstellungen › Digipeater › Wie TNN: „Weg der Weiterverbindung“ hat jetzt einen kurzen Tooltip.
 - Einstellungen › Digipeater › neuer Unterreiter „Wie TNN“ (ab Werk alles wie bisher): Weg der Weiterverbindung
   „Erster Digi + eigener Eintrag“ statt des vollen Wegs, andere SSID bei belegter Adresse statt DM, SSID = Port nur
   für UI, UI mit dem Empfangsport als SSID, Alias mit jeder SSID.

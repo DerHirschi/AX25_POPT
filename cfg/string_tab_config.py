@@ -1503,6 +1503,29 @@ _FULL_R47_DIGI = {
                                 'Primeiro digi + entrada própria', 'Primo digi + voce propria',
                                 'Первый дигипитер + своя запись', 'Перший дигіпітер + власний запис',
                                 'Primer digi + entrada propia'),
+    'cfg_digi_downlink_tip': (
+        'Verwalteter Digi. Ab Werk geht die Weiterverbindung mit dem vollen Weg des Anrufers hinaus. Wie TNN: nur '
+        'sein erster Digi, der eigene Eintrag und der Rest.',
+        'Managed digi. By default the onward link goes out with the caller\'s full path. Like TNN: only his first '
+        'digi, our entry and the rest.',
+        'Beheerde digi. Standaard gaat de doorverbinding uit met het volledige pad van de beller. Zoals TNN: alleen '
+        'zijn eerste digi, de eigen invoer en de rest.',
+        'Digi géré. Par défaut la liaison suivante part avec le chemin complet de l\'appelant. Comme TNN : seulement '
+        'son premier digi, notre entrée et le reste.',
+        'Spravovaný digi. Výchozí: navazující spojení jde s celou cestou volajícího. Jako TNN: jen jeho první digi, '
+        'vlastní záznam a zbytek.',
+        'Zarządzany digi. Domyślnie dalsze połączenie wychodzi z pełną ścieżką wywołującego. Jak TNN: tylko jego '
+        'pierwszy digi, własny wpis i reszta.',
+        'Digi gerido. Por predefinição a ligação seguinte sai com o caminho completo de quem chama. Como TNN: só o '
+        'seu primeiro digi, a entrada própria e o resto.',
+        'Digi gestito. Per default il collegamento successivo esce con il percorso completo di chi chiama. Come TNN: '
+        'solo il suo primo digi, la voce propria e il resto.',
+        'Управляемый дигипитер. По умолчанию дальнейшее соединение идёт с полным путём вызывающего. Как TNN: только '
+        'его первый дигипитер, своя запись и остаток.',
+        'Керований дигіпітер. Типово подальше з’єднання йде з повним шляхом того, хто викликає. Як TNN: лише його '
+        'перший дигіпітер, власний запис і решта.',
+        'Digi gestionado. Por defecto el enlace siguiente sale con la ruta completa de quien llama. Como TNN: solo su '
+        'primer digi, la entrada propia y el resto.'),
     'cfg_digi_collision_ssid': ('Andere SSID bei belegter Adresse', 'Other SSID if the address is in use',
                                 'Andere SSID bij bezet adres', 'Autre SSID si l\'adresse est occupée',
                                 'Jiné SSID při obsazené adrese', 'Inny SSID przy zajętym adresie',

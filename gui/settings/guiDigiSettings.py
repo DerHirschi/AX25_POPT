@@ -149,10 +149,14 @@ class DIGI_cfg_Tab(ttk.Frame):
         """ R47 (DEV-NetRom, BEFUND_DIGI_L2_R46 6.4): TNN behaviour as options, all off by default """
         frame = self._group(parent, row, col, 'cfg_digi_tnn')
         frame.grid_configure(columnspan=2, padx=0)
-        ttk.Label(frame, text=self._get('cfg_digi_downlink')).grid(row=0, column=0, columnspan=3, sticky='w', pady=1)
+        downlink_tip = self._get('cfg_digi_downlink_tip')       # R47 (GUI-2): the choice explained in short
+        label = ttk.Label(frame, text=self._get('cfg_digi_downlink'))
+        label.grid(row=0, column=0, columnspan=3, sticky='w', pady=1)
+        Tooltip(label, downlink_tip)
         for i, (path, key) in enumerate((('full', 'cfg_digi_downlink_full'), ('entry', 'cfg_digi_downlink_entry'))):
             widget = ttk.Radiobutton(frame, text=self._get(key), value=path, variable=self._vars['downlink_path'])
             widget.grid(row=1 + i, column=0, columnspan=3, sticky='w', padx=(16, 0), pady=1)
+            Tooltip(widget, downlink_tip)
             self._managed_widgets.append(widget)
         for i, (key, text_key, tip_key, managed) in enumerate((
                 ('collision_ssid', 'cfg_digi_collision_ssid', 'cfg_digi_collision_ssid_tip', True),
