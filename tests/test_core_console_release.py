@@ -85,6 +85,21 @@ class TestNeedsRunningPoPT(Base):
         self.assertFalse(os.path.lexists(self.path))
 
 
+class TestOtherUser(Base):
+    @unittest.skipUnless(os.name == 'posix', 'owner check')
+    def test_refused_before_writing(self):
+        open(self.dir + 'popt.lock', 'w').close()
+        with mock.patch.object(cr.os, 'geteuid', return_value=os.geteuid() + 1):
+            self.assertEqual(self.run_tool(yes=True), 2)
+        self.assertEqual(self.out, [cr.WRONG_USER])
+        self.assertFalse(os.path.lexists(self.path))
+        self.assertEqual(self.now[0], 0.0)                      # no 6 s wait
+        self.assertEqual(self.run_tool(yes=True), 0)            # counter-check: the same user
+
+    def test_no_lock_file_leaves_it_to_the_core(self):
+        self.assertFalse(cr._other_user())
+
+
 class TestConfirm(Base):
     mode = 'allow'
 

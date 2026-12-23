@@ -39,6 +39,8 @@ POLL_S = 0.2
 
 NOT_RUNNING = ("Ports not released: PoPT is not running on this data directory. Start it with --nogui "
                "(without --start-blocked the ports are released at the start)")
+WRONG_USER = ("Ports not released: PoPT runs as another user (owner of data/popt.lock) - run --release-ports "
+              "as that user (PoPT refuses a request of another owner)")
 NOTE_OPENS = ("note: the saved incoming mode is 'allow': after the release every port takes new connections")
 NO_TERMINAL = "Ports not released: no terminal to confirm, give --yes"
 NOT_CONFIRMED = "Ports not released: not confirmed"
@@ -72,6 +74,18 @@ def _running(lock_cls=None) -> bool:
         lock.release()
         return False
     return True
+
+
+def _other_user() -> bool:
+    """ POSIX: True if this process is not the owner of data/popt.lock, the user PoPT runs as (DEV-Core CORE-32:
+        the core would refuse the request after 6 s). Unknown (no lock file, Windows): False, the core decides. """
+    if os.name != 'posix':
+        return False
+    from core.instance_lock import LOCK_FILE
+    try:
+        return os.lstat(CFG_data_path + LOCK_FILE).st_uid != os.geteuid()
+    except OSError:
+        return False
 
 
 def _confirmed(mode, yes, out, stdin, ask) -> bool:
@@ -121,6 +135,9 @@ def run_release_ports(yes=False, out=print, stdin=None, ask=input, lock_cls=None
                       sleep=time.sleep, clock=time.monotonic) -> int:
     if not _running(lock_cls):
         out(NOT_RUNNING)
+        return EXIT_ERROR
+    if _other_user():
+        out(WRONG_USER)
         return EXIT_ERROR
     mode = _saved_mode()
     if not _confirmed(mode, yes, out, stdin, ask):
