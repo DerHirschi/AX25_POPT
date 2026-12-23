@@ -139,7 +139,9 @@ class AxipShare:
             logger.warning(f'Routing: {calls} send broadcasts from the same AXIP address {fmt_addr(key)} '
                            f'(port {key[0]}): {HINT_EN}')
             self.e.db.log_change('link', f'{calls} port {key[0]}: same AXIP address, {HINT_EN}')
-        since = now - self._window()
+        # only anomalies since the second call showed up (Testwache N107-T2): old ones of a node alone on a
+        # shaky path do not lock at once, there is always a warning first
+        since = max(now - self._window(), self._warned[key])
         events = [ev for ev in self._events.get(key, ()) if ev[0] >= since]
         if len(events) < int(self.cfg['anomalies']) or not self.cfg['lock']:
             return
@@ -192,7 +194,11 @@ class AxipShare:
         for key, lock in list(self.locks.items()):
             if now < lock['next_check']:
                 continue
-            sent = {base for base, t in self._heard.get(key, {}).items() if t >= lock['checked_from']}
+            # only the locked calls count (Testwache N107-T1): users that connect through the node that is left
+            # are heard at the address too and must not keep the lock for ever
+            locked = {_base(call) for call in lock['calls']}
+            sent = {base for base, t in self._heard.get(key, {}).items()
+                    if t >= lock['checked_from'] and base in locked}
             if len(sent) <= 1:
                 self._release(key, f'recheck: {len(sent)} call(s) sent there', now)
                 continue

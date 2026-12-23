@@ -423,16 +423,21 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
 - Two or more base calls within `window` minutes (30): one WARNING with the address, a change log line (without
   the address) and the link row state `warn` (`share_*` fields of the peer snapshot).
 - Anomalies within the window: L3RTT timeout, downs of two links of the address within 60 s, a link-local L3
-  frame (L3RTT, BROAD) of the other call on a link. A down (failed) alone does not count. At `anomalies` (3) the
+  frame (L3RTT, BROAD) of the other call on a link. A down (failed) alone does not count, and only anomalies since
+  the warning count: old ones of a node alone on a shaky path never lock without a warning first. At `anomalies` (3) the
   auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
   incoming one is not taken (auto: refused and ended; configured: ended when it comes up). Configured links get
   the warning only, unless `lock_fixed`.
 - Rechecks without traffic after `recheck_1` (10), `recheck_2` (30), then every `recheck_3` (120) minutes: if at
-  most one base call sent anything there (UI, SABM) since the last check, the lock ends; else the next step. A new
+  most one of the locked base calls sent anything there (UI, SABM) since the last check, the lock ends (users
+  connecting through the node that is left do not count); else the next step. A new
   lock within 24 h of a release goes on with the next step. Release by hand: CLI `ROUTING UNLOCK <call> [port]`,
   GUI action `axip_unlock`.
 - Config `routing.axip_share`: enabled, lock, lock_fixed, anomalies, window, recheck_1..3 (limits in
   `config.AXIP_SHARE_LIMITS`). Visible to neighbours: only the DISC of a locked link.
+- Known limit: a transparent AXUDP-to-RF bridge with two RF nodes behind one address looks the same, and L3RTT
+  timeouts over RF are usual there. Such links are locked too; remedy: enter them as fixed links (warning only)
+  or switch `lock` off.
 
 Tests: `tests/test_routing_axip_share_r48.py` (warning, lock at 3, a down alone, crossing downs, foreign L3,
 rechecks and release, relapse, by hand, auto caller refused, snapshot; configured links; counter-checks node + box,
