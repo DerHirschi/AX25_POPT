@@ -29,6 +29,23 @@ class TestSixpackModel(unittest.TestCase):
         self.assertEqual(model.PARAM_LABELS['sixpack'], model.PARAM_LABELS['serial'])
         self.assertTrue(model.kiss_button_enabled(SIX))
 
+    def test_device_restart_but_no_serial_lines(self):
+        """ the driver restarts the device after a loss (DeviceReopenMixin, AX25 926683ab6): fields
+            'restart device' and backoff like KISS serial; no DTR/RTS lines and no TNC probe (not KISS) """
+        from gui.settings.port_settings import device_model
+        groups = model.groups_of(SIX)
+        self.assertIn(device_model.GROUP_DEVICE, groups)
+        self.assertNotIn(device_model.GROUP_LINES, groups)
+        self.assertNotIn(device_model.GROUP_TNC, groups)
+        cfg = getNew_port_cfg()
+        cfg.update(parm_PortTyp=SIX)
+        form = model.form_from_cfg(cfg)
+        form.update(param1='/dev/ttyUSB0', param2='9600')
+        form['device'] = dict(form['device'], dev_reconnect=False, dev_backoff='20')
+        new, errors = model.collect(cfg, form)
+        self.assertEqual([e for e in errors if e[0] in ('dev_reconnect', 'dev_backoff')], [])
+        self.assertEqual((new['parm_dev_reconnect'], new['parm_dev_backoff_max']), (False, 20))
+
     def test_choosable_and_no_multiport(self):
         from ax25.ax25_ports import AX25DeviceTAB
         from cfg.constant import MULTI_CH_TNC_DEV
