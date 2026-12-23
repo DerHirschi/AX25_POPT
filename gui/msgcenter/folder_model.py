@@ -8,29 +8,29 @@ import time
 from typing import Dict, Iterable, List, Optional, Tuple
 
 PMS_ROOT, BBS_ROOT = 'pms', 'bbs'
-# id, parent, string key; the order is the order in the tree
+# id (= the folder id of bbs_center_facade.BbsCenterRead, DEV-BBS), parent, string key; tree order;
+# drafts are SV with flag E (there is no separate 'saved' folder any more)
 FOLDERS = (
     (PMS_ROOT, '', 'mc_f_pms'),
-    ('inbox', PMS_ROOT, 'mc_f_inbox'),
-    ('starred', PMS_ROOT, 'mc_f_starred'),
-    ('bulletins', PMS_ROOT, 'mc_f_bulletins'),
+    ('pms_in', PMS_ROOT, 'mc_f_inbox'),
+    ('important', PMS_ROOT, 'mc_f_important'),
+    ('pms_bl', PMS_ROOT, 'mc_f_bulletins'),
     ('drafts', PMS_ROOT, 'mc_f_drafts'),
     ('templates', PMS_ROOT, 'mc_f_templates'),
     ('outbox', PMS_ROOT, 'mc_f_outbox'),
     ('sent', PMS_ROOT, 'mc_f_sent'),
-    ('saved', PMS_ROOT, 'mc_f_saved'),
     ('archive', PMS_ROOT, 'mc_f_archive'),
     ('trash', PMS_ROOT, 'mc_f_trash'),
     (BBS_ROOT, '', 'mc_f_bbs'),
-    ('all_pn', BBS_ROOT, 'mc_f_all_pn'),
-    ('all_bl', BBS_ROOT, 'mc_f_all_bl'),
+    ('bbs_pn', BBS_ROOT, 'mc_f_all_pn'),
+    ('bbs_bl', BBS_ROOT, 'mc_f_all_bl'),
     ('fwd_q', BBS_ROOT, 'mc_f_fwd_q'),
     ('hold', BBS_ROOT, 'mc_f_hold'),
 )
 FOLDER_IDS = tuple(f[0] for f in FOLDERS)
 RUBRIC_PREFIX, PARTNER_PREFIX = 'rubric:', 'partner:'
 MAX_RUBRICS = 30            # more rubrics with mail: the rest under one 'more' entry (user F7)
-NEW_COUNTS = ('inbox', 'bulletins', 'all_pn', 'all_bl')     # folders whose bold count is 'new'; else total
+NEW_COUNTS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl')     # folders whose bold count is 'new'; else total
 
 # ---- actions (toolbar, keys); N5: row menus never send, delete or hold - these run from the toolbar only
 A_NEW, A_REPLY, A_FORWARD, A_DELETE, A_RESTORE = 'new', 'reply', 'forward', 'delete', 'restore'
@@ -38,18 +38,17 @@ A_STAR, A_UNREAD, A_ARCHIVE, A_FROM_TEMPLATE = 'star', 'unread', 'archive', 'fro
 A_EDIT, A_HOLD, A_RELEASE, A_DEQUEUE, A_SEND_NOW = 'edit', 'hold', 'release', 'dequeue', 'send_now'
 _READ = (A_REPLY, A_FORWARD, A_STAR, A_UNREAD, A_DELETE)
 FOLDER_ACTIONS = {
-    'inbox': _READ + (A_ARCHIVE,),
-    'starred': _READ,
-    'bulletins': _READ + (A_ARCHIVE,),
+    'pms_in': _READ + (A_ARCHIVE,),
+    'important': _READ,
+    'pms_bl': _READ + (A_ARCHIVE,),
     'archive': _READ,
     'drafts': (A_EDIT, A_DELETE),
     'templates': (A_FROM_TEMPLATE, A_EDIT, A_DELETE),
     'outbox': (A_FORWARD, A_DELETE),
     'sent': (A_FORWARD, A_DELETE),
-    'saved': (A_EDIT, A_FORWARD, A_DELETE),
     'trash': (A_RESTORE,),
-    'all_pn': (A_FORWARD, A_HOLD),
-    'all_bl': (A_FORWARD, A_HOLD),
+    'bbs_pn': (A_FORWARD, A_HOLD),
+    'bbs_bl': (A_FORWARD, A_HOLD),
     'fwd_q': (A_HOLD, A_DEQUEUE, A_SEND_NOW),
     'hold': (A_RELEASE, A_DELETE),
 }
@@ -92,16 +91,16 @@ def build_tree(counts: Dict[str, object] = None, rubrics: Dict[str, object] = No
             continue
         new, total = _pair(counts.get(iid, 0))
         out.append(TreeItem(iid, parent, key, new=new, total=total))
-        if iid == 'bulletins':
+        if iid == 'pms_bl':
             shown = sorted((r for r in rubrics if _pair(rubrics[r])[1]), key=lambda r: str(r).upper())
             rest = shown[MAX_RUBRICS:]
             for name in shown[:MAX_RUBRICS]:
                 n, t = _pair(rubrics[name])
-                out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', 'bulletins', text=str(name), new=n, total=t))
+                out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', 'pms_bl', text=str(name), new=n, total=t))
             if rest:
                 n = sum(_pair(rubrics[r])[0] for r in rest)
                 t = sum(_pair(rubrics[r])[1] for r in rest)
-                out.append(TreeItem(f'{RUBRIC_PREFIX}*', 'bulletins', 'mc_f_more_rubrics', new=n, total=t))
+                out.append(TreeItem(f'{RUBRIC_PREFIX}*', 'pms_bl', 'mc_f_more_rubrics', new=n, total=t))
         elif iid == 'fwd_q':
             for call in sorted(partners, key=lambda c: str(c).upper()):
                 _n, t = _pair(partners[call])
@@ -112,7 +111,7 @@ def build_tree(counts: Dict[str, object] = None, rubrics: Dict[str, object] = No
 def folder_of(item_id: str) -> str:
     """ the folder that decides the actions: a rubric is a bulletin folder, a partner a queue folder """
     if item_id.startswith(RUBRIC_PREFIX):
-        return 'bulletins'
+        return 'pms_bl'
     if item_id.startswith(PARTNER_PREFIX):
         return 'fwd_q'
     return item_id
@@ -135,7 +134,7 @@ def is_bbs_folder(item_id: str) -> bool:
 
 
 # ------------------------------------------------------------------ list: filter and sort
-QUICK_FILTERS = ('all', 'unread', 'starred', 'today', 'attachment')
+QUICK_FILTERS = ('all', 'unread', 'important', 'today', 'attachment')
 SEARCH_FIELDS = ('subject', 'from', 'to')
 
 
@@ -157,7 +156,7 @@ def filter_rows(rows: Iterable[dict], text: str = '', quick: str = 'all', now: O
                 continue
         if quick == 'unread' and not row.get('new'):
             continue
-        if quick == 'starred' and not row.get('starred'):
+        if quick == 'important' and not row.get('important'):
             continue
         if quick == 'attachment' and not row.get('attachment'):
             continue
@@ -171,7 +170,7 @@ def filter_rows(rows: Iterable[dict], text: str = '', quick: str = 'all', now: O
     return out
 
 
-SORT_KEYS = ('time', 'from', 'to', 'subject', 'size', 'new', 'starred')
+SORT_KEYS = ('time', 'from', 'to', 'subject', 'size', 'new', 'important')
 
 
 def sort_rows(rows: Iterable[dict], key: str = 'time', descending: bool = True) -> list:

@@ -86,17 +86,17 @@ class TestSignatures(unittest.TestCase):
 
 class TestTree(unittest.TestCase):
     def test_tree_with_bbs(self):
-        tree = fm.build_tree({'inbox': (3, 18), 'drafts': 1, 'fwd_q': 7, 'hold': 2},
+        tree = fm.build_tree({'pms_in': (3, 18), 'drafts': 1, 'fwd_q': 7, 'hold': 2},
                              rubrics={'TECHNIK': (4, 9), 'ALLE': (0, 3), 'LEER': (0, 0)},
                              partners={'MD4BBS': 2, 'MD2BBS': 5})
         ids = [t.id for t in tree]
-        self.assertEqual(ids[:3], ['pms', 'inbox', 'starred'])
+        self.assertEqual(ids[:3], ['pms', 'pms_in', 'important'])
         self.assertIn('rubric:TECHNIK', ids)
         self.assertNotIn('rubric:LEER', ids)                          # only rubrics with mail
         self.assertLess(ids.index('rubric:ALLE'), ids.index('rubric:TECHNIK'))
         self.assertEqual(ids[ids.index('fwd_q') + 1:ids.index('fwd_q') + 3], ['partner:MD2BBS', 'partner:MD4BBS'])
         by_id = {t.id: t for t in tree}
-        self.assertEqual(by_id['inbox'].count, 3)                     # new
+        self.assertEqual(by_id['pms_in'].count, 3)                     # new
         self.assertEqual(by_id['drafts'].count, 1)                    # total
         self.assertEqual(by_id['rubric:TECHNIK'].count, 4)
         self.assertEqual(by_id['partner:MD2BBS'].count, 5)
@@ -112,7 +112,7 @@ class TestTree(unittest.TestCase):
 
     def test_many_rubrics_folded(self):
         rubrics = {f'R{i:02d}': (1, 2) for i in range(40)}
-        tree = [t for t in fm.build_tree(rubrics=rubrics) if t.parent == 'bulletins']
+        tree = [t for t in fm.build_tree(rubrics=rubrics) if t.parent == 'pms_bl']
         self.assertEqual(len(tree), fm.MAX_RUBRICS + 1)
         self.assertEqual(tree[-1].id, 'rubric:*')
         self.assertEqual(tree[-1].total, 20)
@@ -120,18 +120,18 @@ class TestTree(unittest.TestCase):
 
 class TestActions(unittest.TestCase):
     def test_per_folder(self):
-        self.assertEqual(fm.actions_for('inbox'), {fm.A_NEW})
-        inbox = fm.actions_for('inbox', 1)
+        self.assertEqual(fm.actions_for('pms_in'), {fm.A_NEW})
+        inbox = fm.actions_for('pms_in', 1)
         self.assertTrue({fm.A_REPLY, fm.A_STAR, fm.A_UNREAD, fm.A_ARCHIVE} <= inbox)
         self.assertNotIn(fm.A_HOLD, inbox)
-        self.assertNotIn(fm.A_REPLY, fm.actions_for('inbox', 2))       # reply: exactly one mail
-        self.assertIn(fm.A_DELETE, fm.actions_for('inbox', 2))
+        self.assertNotIn(fm.A_REPLY, fm.actions_for('pms_in', 2))       # reply: exactly one mail
+        self.assertIn(fm.A_DELETE, fm.actions_for('pms_in', 2))
         self.assertIn(fm.A_REPLY, fm.actions_for('rubric:TECHNIK', 1))
         self.assertEqual(fm.actions_for('partner:MD2BBS', 1), {fm.A_NEW, fm.A_HOLD, fm.A_DEQUEUE, fm.A_SEND_NOW})
         self.assertIn(fm.A_FROM_TEMPLATE, fm.actions_for('templates', 1))
         self.assertEqual(fm.actions_for('trash', 3), {fm.A_NEW, fm.A_RESTORE})
         self.assertTrue(fm.is_bbs_folder('partner:MD2BBS'))
-        self.assertFalse(fm.is_bbs_folder('inbox'))
+        self.assertFalse(fm.is_bbs_folder('pms_in'))
 
 
 class TestFilterSort(unittest.TestCase):
@@ -139,7 +139,7 @@ class TestFilterSort(unittest.TestCase):
     ROWS = [{'bid': '1', 'from': 'MD2ABC', 'to': 'MD1HST', 'subject': 'Treffen Samstag', 'time': NOW - 3600,
              'new': True, 'size': 1200},
             {'bid': '2', 'from': 'MD3XYZ', 'to': 'MD1HST', 'subject': 'Antenne verkauft', 'time': NOW - 2 * 86400,
-             'starred': True, 'size': 800},
+             'important': True, 'size': 800},
             {'bid': '3', 'from': 'md2abc', 'to': 'ALLE', 'subject': 'Testmail', 'time': None, 'size': None,
              'attachment': True}]
 
@@ -151,7 +151,7 @@ class TestFilterSort(unittest.TestCase):
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, 'treffen MD2ABC')), ['1'])
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, 'treffen MD3XYZ')), [])
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='unread')), ['1'])
-        self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='starred')), ['2'])
+        self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='important')), ['2'])
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='attachment')), ['3'])
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='today', now=self.NOW)), ['1'])
 
