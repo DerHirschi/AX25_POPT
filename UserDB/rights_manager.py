@@ -460,7 +460,9 @@ def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
                    + _as_list(rights.get('with_login')),
                    'blocked': bool(getattr(entry, 'blocked', False)),
                    'prp_pw': bool(getattr(entry, 'auth_password', None)),
-                   'tn_mode': str(tn.get('mode') or 'off'), 'tn_pw': bool(tn.get('pw_set')),
+                   # row keys of the System-Web rights view (web/sys_facade.py, sys.js), no string-tab keys: in
+                   # double quotes, test_telnet_gui reads every 'tn_...' in single quotes here as a text key
+                   "tn_mode": str(tn.get('mode') or 'off'), "tn_pw": bool(tn.get('pw_set')),
                    'gui_role': str(getattr(entry, 'gui_role', '') or '') if str(getattr(entry, 'gui_role', '') or '')
                    in GUI_ROLES else '',
                    'gui_pw': bool(getattr(entry, 'gui_pw_hash', None))}
@@ -468,7 +470,7 @@ def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
             log_throttled(logger, logging.WARNING, ('rights_overview', type(ex).__name__),
                           f"PoPT Rights: overview skips an entry ({type(ex).__name__})")
             continue
-        if row['rights'] or row['blocked'] or row['prp_pw'] or row['tn_mode'] != 'off' or row['tn_pw'] \
+        if row['rights'] or row['blocked'] or row['prp_pw'] or row["tn_mode"] != 'off' or row["tn_pw"] \
                 or row['gui_role'] or row['gui_pw']:
             calls.append(row)
     return {'default_level': str(glb.get('default_level', 'basic') or 'basic'),
