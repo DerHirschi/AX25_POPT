@@ -274,6 +274,25 @@ class TestFit(_Base):
             style.theme_use(theme0)
         self.assertEqual(bad, [], bad[:5])
 
+    def test_no_folder_name_cut(self):
+        """ every tree row fits its column (screenshot 24.12.: 'Forward-Warteschlange (3' was cut), 11 languages,
+            +10 % fonts """
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        cut = []
+        with _bs3.wider_fonts(self.root):
+            for lang in sorted(LANG_IND.values()):
+                with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                    win = self.open()
+                    win.geometry('1280x720')
+                    self.pump(win)
+                    need, have = win.tree_need(), int(win._tree.column('#0', 'width'))
+                    shown = win._tree.winfo_width()
+                    if need > have or need > shown:
+                        cut.append((lang, need, have, shown))
+                    win.destroy_win()
+        self.assertEqual(cut, [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -29,6 +29,8 @@ from gui.settings.port_settings.common import text_colors
 
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
 TREE_WIDTH = 230
+TREE_MAX = 340                  # the tree grows with its longest folder name up to this (then the user drags)
+TREE_PAD = 14                   # px beside the text in a tree row
 SEARCH_WINDOWS = 20            # word search: at most so many windows by itself, then the 'more' button
 REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
 TIME_FMT = '%d.%m.%y %H:%M'
@@ -221,7 +223,7 @@ class MessageCenter(PoPTToplevel):
 
         self._status = ttk.Label(page, anchor='w')
         self._status.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
-        split = ttk.PanedWindow(page, orient=tk.HORIZONTAL)
+        split = self._split = ttk.PanedWindow(page, orient=tk.HORIZONTAL)
         split.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(split, width=TREE_WIDTH)
         self._tree = ttk.Treeview(left, show='tree', selectmode='browse')
@@ -343,6 +345,37 @@ class MessageCenter(PoPTToplevel):
         if self._item in known and tuple(self._tree.selection()) != (self._item,):
             self._tree.selection_set(self._item)
             self._tree.see(self._item)
+        self._fit_tree()
+
+    def tree_need(self) -> int:
+        """ px the tree column needs for its longest row (text, indent per level, the open/close sign) """
+        import tkinter.font as tkfont
+        style = ttk.Style(self)
+        try:
+            font = tkfont.nametofont(style.lookup('Treeview', 'font') or 'TkDefaultFont')
+        except tk.TclError:
+            font = tkfont.nametofont('TkDefaultFont')
+        try:
+            indent = int(float(style.lookup('Treeview', 'indent') or 20))
+        except (TypeError, ValueError):
+            indent = 20
+        need = 0
+        for iid in self._all_tree_ids():
+            depth = 1 + (1 if self._tree.parent(iid) else 0) + (1 if self._tree.parent(self._tree.parent(iid)) else 0)
+            need = max(need, font.measure(self._tree.item(iid, 'text')) + indent * depth + TREE_PAD)
+        return need
+
+    def _fit_tree(self):
+        """ widen the tree (not narrower than the user made it) so no folder name is cut, up to TREE_MAX """
+        width = min(max(self.tree_need(), TREE_WIDTH - 20), TREE_MAX)
+        if width <= int(self._tree.column('#0', 'width')):
+            return
+        self._tree.column('#0', width=width)
+        try:
+            if self._split.winfo_ismapped() and self._split.sashpos(0) < width + 20:
+                self._split.sashpos(0, width + 20)        # + the tree's scrollbar
+        except tk.TclError:
+            pass                                          # not laid out yet: the requested width does it
 
     def _all_tree_ids(self, parent=''):
         out = []
