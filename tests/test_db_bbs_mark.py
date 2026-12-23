@@ -28,23 +28,33 @@ class MarkCases:
         self.db.bbs_add_in_marks('M2', [STAR, ARCH])
         self.db.bbs_add_in_marks('M3', [ARCH, 'PF_HEARD:MD5BBS'])
 
-    def test_marks_for_and_delete(self):
+    def test_set_get_and_remove(self):
         self.four()
-        self.assertEqual(self.db.bbs_get_in_marks_for(['M1', 'M2', 'M3', 'M4', 'X9']),
-                         {'M1': [STAR], 'M2': [ARCH, STAR], 'M3': [ARCH, 'PF_HEARD:MD5BBS'], 'M4': [], 'X9': []})
-        self.assertTrue(self.db.bbs_del_in_mark('M2', STAR))
-        self.assertTrue(self.db.bbs_del_in_mark('M2', STAR))            # already gone: no error
+        self.assertEqual(self.db.bbs_mark_get(['M1', 'M2', 'M3', 'M4', 'X9']),
+                         {'M1': [STAR], 'M2': [ARCH, STAR], 'M3': [ARCH], 'M4': [], 'X9': []})   # MC: only
+        self.assertTrue(self.db.bbs_mark_set('M4', STAR))
+        self.assertTrue(self.db.bbs_mark_set('M4', STAR))               # twice: one row
+        self.assertEqual(self.db.bbs_mark_get(['M4']), {'M4': [STAR]})
+        self.assertTrue(self.db.bbs_mark_set('M2', STAR, on=False))
+        self.assertTrue(self.db.bbs_mark_set('M2', STAR, on=False))     # already gone: no error
         self.assertEqual(self.db.bbs_get_in_marks('M2'), [ARCH])
-        self.assertEqual(self.db.bbs_get_in_marks('M3'), [ARCH, 'PF_HEARD:MD5BBS'])
-        self.assertFalse(self.db.bbs_del_in_mark('', STAR))
-        self.assertFalse(self.db.bbs_del_in_mark('M1', ''))
+        self.assertFalse(self.db.bbs_mark_set('X9', STAR))              # no such mail
         self.assertTrue(lock_is_free(self.db))
 
-    def test_marks_for_limit(self):
-        self.assertEqual(self.db.bbs_get_in_marks_for([]), {})
-        self.assertEqual(self.db.bbs_get_in_marks_for([f'B{n}' for n in range(MARKS_FOR_MAX)])['B0'], [])
+    def test_only_center_marks(self):
+        self.four()
+        self.assertFalse(self.db.bbs_mark_set('M3', 'PF_HEARD:MD5BBS', on=False))
+        self.assertFalse(self.db.bbs_mark_set('M3', 'I'))
+        self.assertFalse(self.db.bbs_mark_set('M3', 'MC:'))
+        self.assertFalse(self.db.bbs_mark_set('M3', 'MC:' + 'X' * 30))
+        self.assertFalse(self.db.bbs_mark_set('', STAR))
+        self.assertEqual(self.db.bbs_get_in_marks('M3'), [ARCH, 'PF_HEARD:MD5BBS'])
+
+    def test_get_limit(self):
+        self.assertEqual(self.db.bbs_mark_get([]), {})
+        self.assertEqual(self.db.bbs_mark_get([f'B{n}' for n in range(MARKS_FOR_MAX)])['B0'], [])
         with self.assertRaises(ValueError):
-            self.db.bbs_get_in_marks_for([f'B{n}' for n in range(MARKS_FOR_MAX + 1)])
+            self.db.bbs_mark_get([f'B{n}' for n in range(MARKS_FOR_MAX + 1)])
 
     def test_pages_and_counts_by_mark(self):
         self.four()
@@ -91,7 +101,7 @@ class MarkCases:
         self.four()
         msgid = self.db._send_query_bin("SELECT MSGID FROM pms_in_msg WHERE BID = %s;", ('M2',))[0][0]
         self.assertTrue(self.db.bbs_trash_in_msg_by_MID([msgid]))
-        self.assertEqual(self.db.bbs_get_in_marks_for(['M1', 'M2']), {'M1': [STAR], 'M2': []})
+        self.assertEqual(self.db.bbs_mark_get(['M1', 'M2']), {'M1': [STAR], 'M2': []})
 
 
 class TestMarkSqlite(MarkCases, unittest.TestCase):
@@ -101,8 +111,9 @@ class TestMarkSqlite(MarkCases, unittest.TestCase):
 
     def test_db_off(self):
         self.db.db = None
-        self.assertFalse(self.db.bbs_del_in_mark('M1', STAR))
-        self.assertEqual(self.db.bbs_get_in_marks_for(['M1']), {})
+        self.assertFalse(self.db.bbs_mark_set('M1', STAR))
+        self.assertFalse(self.db.bbs_mark_set('M1', STAR, on=False))
+        self.assertEqual(self.db.bbs_mark_get(['M1']), {})
         self.assertFalse(self.db.bbs_set_in_msg_new('M1', True))
         self.assertFalse(self.db.bbs_set_out_flag_by_MID(1, 'VL'))
         self.assertIsNone(self.db.bbs_search_in('', marked=STAR))

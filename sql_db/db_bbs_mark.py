@@ -3,12 +3,13 @@ Message center marks (PRIO 86, BBS>DB-27) on the existing table pms_in_mark (R37
 PK (MSGID, mark)): no schema change. DEV-BBS stores its center marks with a prefix ('MC:I' important, 'MC:A'
 archived, later 'MC:R' answered) next to the PF_HEARD: marks; the meaning stays there.
 
-bbs_add_in_marks / bbs_get_in_marks (db_main) set and read the marks of one mail; this adds removing one mark,
-reading the marks of a page of BIDs, read/unread and the template flag of an own mail. Pages, counts and the
+bbs_mark_set / bbs_mark_get set, remove and read the center marks (prefix 'MC:' only, so other marks stay
+untouched), for a page of BIDs at once; further read/unread and the template flag of an own mail. Pages, counts and the
 search filter on a mark via marked= / unmarked= (EXISTS on the primary key). A hard delete
 (bbs_trash_in_msg_by_MID) already removes the marks. Bound values only (B-0047).
 """
-MARKS_FOR_MAX = 100             # BIDs per bbs_get_in_marks_for call
+MARKS_FOR_MAX = 100             # BIDs per bbs_mark_get call
+CENTER_PREFIX = 'MC:'           # marks the center may set and remove (BBS>DB-29)
 OUT_FLAGS_SETTABLE = ('E', 'VL')    # draft / template (BBS>DB-27)
 
 
@@ -27,32 +28,37 @@ def mark_exists_sql(neg: bool) -> str:
 class BbsMarkDBMixin:
     """ Mixed into SQL_Database (DBBase: _run, _in_list). """
 
-    def bbs_del_in_mark(self, bid, mark) -> bool:
-        """ Remove one mark of an incoming mail by its BID (counterpart of bbs_add_in_marks). Removing a mark that
-            is not there is no error. False for an empty BID or mark, or when the DB is off. """
+    def bbs_mark_set(self, bid, mark, on=True) -> bool:
+        """ Set (on) or remove one center mark of an incoming mail by its BID. Only marks with the prefix
+            CENTER_PREFIX ('MC:I'), so the center never touches other marks (PF_HEARD:...). Setting twice keeps one
+            row, removing a missing mark is no error. False for another mark, an empty BID, no such mail (on) or
+            when the DB is off. """
         bid, mark = _str(bid or ''), _str(mark or '')
-        if not bid or not mark:
+        if not bid or not mark.startswith(CENTER_PREFIX) or len(mark) <= len(CENTER_PREFIX) or len(mark) > 30:
             return False
-        ret = self._run("DELETE FROM pms_in_mark WHERE BID = %s AND mark = %s;", (bid, mark[:30]), commit=True)
+        if on:
+            return self.bbs_add_in_marks(bid, [mark])
+        ret = self._run("DELETE FROM pms_in_mark WHERE BID = %s AND mark = %s;", (bid, mark), commit=True)
         return ret is not None
 
-    def bbs_get_in_marks_for(self, bids) -> dict:
-        """ {bid: [marks, sorted]} for the given BIDs ([] for a BID without marks); at most MARKS_FOR_MAX BIDs,
-            more raise ValueError. {} if the DB is off. """
+    def bbs_mark_get(self, bids) -> dict:
+        """ {bid: [center marks, sorted]} for the given BIDs ([] for a BID without one); only marks with
+            CENTER_PREFIX. At most MARKS_FOR_MAX BIDs, more raise ValueError. {} if the DB is off. """
         bids = list(dict.fromkeys(_str(b) for b in (bids or ()) if b))
         if len(bids) > MARKS_FOR_MAX:
-            raise ValueError(f"bbs_get_in_marks_for: at most {MARKS_FOR_MAX} BIDs per call")
+            raise ValueError(f"bbs_mark_get: at most {MARKS_FOR_MAX} BIDs per call")
         if not bids:
             return {}
         placeholders, data = self._in_list(bids)
-        ret = self._run(f"SELECT BID, mark FROM pms_in_mark WHERE BID IN {placeholders} ORDER BY BID, mark;", data)
+        ret = self._run(f"SELECT BID, mark FROM pms_in_mark WHERE BID IN {placeholders} AND mark LIKE %s "
+                        f"ORDER BY BID, mark;", data + (CENTER_PREFIX + '%',))
         if ret is None:
             return {}
         out = {b: [] for b in bids}
         for bid, mark in ret:
-            bid = _str(bid)
-            if bid in out:
-                out[bid].append(_str(mark))
+            bid, mark = _str(bid), _str(mark)
+            if bid in out and mark.startswith(CENTER_PREFIX):     # LIKE ignores case on MySQL
+                out[bid].append(mark)
         return out
 
     def bbs_set_in_msg_new(self, bid, new) -> bool:
