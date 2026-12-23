@@ -6,6 +6,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+try:      # Tk objects freed in the main thread (else a later test's thread frees them and hangs, RECHTE>TELNET-5)
+    import tk_main_thread_gc  # noqa: F401
+except ImportError:                  # tests/ not on sys.path (plain python -m unittest from the root)
+    from tests import tk_main_thread_gc  # noqa: F401
+
 from ax25.ax25_ports.telnet.config import FIXED_PORT_PARAMS, TELNET_LIMITS
 from cfg.constant import CLI_TYP_NODE, CLI_TYP_SYSOP
 from cfg.default_config import getNew_port_cfg
