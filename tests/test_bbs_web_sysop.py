@@ -113,10 +113,10 @@ class Allowlist(unittest.TestCase):
         self.assertTrue(ws.ROLES)
         reads = {route for route, action in ws.ROLES if action == 'read'}
         self.assertTrue(all(ws.ROLES[(r, 'read')] == 'viewer' for r in reads))
-        # only the hold actions of stage B2 so far (F3): set operator, the rest admin
+        # stage B2 hold (F3: set operator, the rest admin) and B3 mail trash (F2, admin)
         self.assertEqual({k: v for k, v in ws.ROLES.items() if k[1] != 'read'},
                          {('hold', 'set'): 'operator', ('hold', 'release'): 'admin', ('hold', 'discard'): 'admin',
-                          ('hold', 'restore'): 'admin'})
+                          ('hold', 'restore'): 'admin', ('mail', 'trash'): 'admin', ('mail', 'untrash'): 'admin'})
 
 
 class Queue(unittest.TestCase):

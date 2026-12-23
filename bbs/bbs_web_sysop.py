@@ -67,6 +67,9 @@ ROLES = {
     ('hold', 'release'): 'admin',
     ('hold', 'discard'): 'admin',
     ('hold', 'restore'): 'admin',
+    # stage B3, mails (decision F2): only to the trash and back (BBS.get_mail_trash), admin
+    ('mail', 'trash'): 'admin',
+    ('mail', 'untrash'): 'admin',
 }
 
 _WEB_IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',
