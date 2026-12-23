@@ -75,6 +75,13 @@ class TestLocalLink(unittest.TestCase):
 
 
 class TestDirectNotL4(unittest.TestCase):
+    def test_telnet_direct_and_as_origin(self):
+        # SECURITY>BBS-45 SOLL 2: every way but L4 keeps the exact SSID
+        tel = ll.origin('MD5BOX-10', kind='TELNET', typ='', ip='')
+        self.assertTrue(why(L4P, tel).startswith('call '))
+        self.assertTrue(why(L4P, ll.wired(ll.origin('MD5BOX-10', kind='TELNET', typ='', ip=''))).startswith('call '))
+        self.assertFalse(fp.ssid_ignored(L4P, tel))
+
     def test_axip_and_radio_exact(self):
         cfg = dict(L4P, port_id=3, axip_add=('192.0.2.7', 10093))
         self.assertTrue(why(cfg, ll.origin('MD5BOX-10')).startswith('call '))
@@ -84,6 +91,28 @@ class TestDirectNotL4(unittest.TestCase):
     def test_hint_names_the_switch(self):
         hint = fp.sysop_hint(L4P, ll.origin('MD5BOX-10'), 'call MD5BOX-10 is not MD5BOX')
         self.assertIn('l4_any_ssid', hint)
+
+
+class TestOnePartnerPerBaseCall(unittest.TestCase):
+    """ SECURITY>BBS-45 SOLL 1: the exact SSID must win over a base match, never the first of several partners.
+        The partner list is keyed by the base call and a key must be the base of dest_call (check_partner), so
+        there is at most ONE partner per base call: P and P-8 cannot be two entries. """
+    def test_second_entry_with_ssid_refused(self):
+        from bbs import bbs_cfg_check as chk
+        cfg = dict(getNew_BBS_FWD_cfg(), dest_call='MD5BOX-8', port_id=4, fwd_in_l4=True)
+        errors = chk.check_partner('MD5BOX-8', cfg, {4: 'KISSTCP'}, ('MD1BOX',))[0]
+        self.assertIn('bbs_err_partner_key', [k for _f, k, _v in errors])
+
+    def test_lookup_by_base_call(self):
+        cfgs = {'MD5BOX': dict(L4P)}
+        self.assertEqual(fp.partner_cfg(cfgs, 'MD5BOX-10')['dest_call'], 'MD5BOX')
+        self.assertEqual(fp.partner_cfg(cfgs, 'md5box-0')['dest_call'], 'MD5BOX')
+        self.assertTrue(fp.is_partner_conn(cfgs, ll.NetRomL4Session('MD5BOX-10')))
+
+    def test_ssid_zero_is_no_ssid(self):
+        # KANN: P == P-0 at one place (norm_call)
+        self.assertFalse(fp.ssid_ignored(L4P, ll.NetRomL4Session('MD5BOX-0')))
+        self.assertEqual(why(dict(L4P, l4_any_ssid=False), ll.NetRomL4Session('MD5BOX-0')), '')
 
 
 class TestBBSLog(unittest.TestCase):
@@ -100,7 +129,7 @@ class TestBBSLog(unittest.TestCase):
         with mock.patch.object(bbs_main, 'BBSConnection', return_value=mock.Mock(e=False)), \
                 self.assertLogs('BBS', 'INFO') as logs:
             self.assertIsNotNone(b.init_fwd_conn(conn))
-        self.assertIn('MD5BOX-10 accepted as forward partner MD5BOX over NET/ROM, SSID not checked',
+        self.assertIn('MD5BOX-10 accepted as forward partner MD5BOX over NET/ROM L4, SSID not checked',
                       ''.join(logs.output))
 
 
