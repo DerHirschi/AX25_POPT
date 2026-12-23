@@ -11,7 +11,7 @@ from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from core.security import get_security, report_conn
-from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
+from core.security.remote_lock import is_remote_locked, lock_generation, refused as remote_lock_refused
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
     PRP_OPT_LOGIN_RESP,
@@ -266,6 +266,11 @@ class PRPAuthHandler:
         self.login_refusal  = ''           # Client: REFLECT_OWN when our own server's challenge came by a foreign way
         # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
         self.admin_sig      = AdminSigner()
+        # P5/P6 (SECURITY>PRP-51): what the login was made under; a change ends it
+        self._login_gen     = None         # Server: lock_generation() at the login
+        self._fp_salt       = os.urandom(16)
+        self._login_pw_fp   = None         # Server: HMAC(salt, password) at the login, never the password
+
     @property
     def _server_password(self):
         return self._prp_root.prp_rights.get_auth_password(self._call)
@@ -275,11 +280,62 @@ class PRPAuthHandler:
             logger.warning(f"PRP Auth: call equals auth call ({self._prp_root.uid})")
             logger.warning(f"PRP Auth: Auth-Call: {self._call} <> Request-Call: {call_str}")
             return False
-        if self._state_manager.get_own('login_ok') and is_remote_locked():
-            # remote lock (KOORDINATION>SECURITY-43 point 5): a PRP login of the remote station no longer counts
-            remote_lock_refused('PRP login', self._call)
+        return self.login_valid()
+
+    def login_valid(self) -> bool:
+        """ Server: the other station proved the password on this link and the login still holds. Every
+        reader of own 'login_ok' goes through here (SECURITY>PRP-51 MUSS 3).
+        P5: a remote lock (now, or one in between: lock_generation changed) ends the login for good, like a
+        logout - after unlocking a new login is needed (as SYS and SYS-Web).
+        P6: a changed or removed PRP password ends it too.
+        B-0318: an unreadable state counts as not logged in. """
+        try:
+            if self._state_manager.get_own('login_ok') is not True:
+                return False
+        except Exception as ex:     # fail-closed: unknown state = not logged in
+            log_throttled(logger, logging.WARNING, ('prp_auth_state', self._prp_root.uid),
+                          f"PRP Auth: login state unreadable, not logged in ({self._prp_root.uid}): {ex!r}")
             return False
-        return self._state_manager.get_own('login_ok')
+        reason = self._login_end_reason()
+        if not reason:
+            return True
+        self._end_login(reason)
+        return False
+
+    def _login_end_reason(self) -> str:
+        """ '' while the login holds, else why it ends """
+        try:
+            if is_remote_locked():
+                # remote lock (KOORDINATION>SECURITY-43 point 5): a PRP login of the remote station no longer counts
+                remote_lock_refused('PRP login', self._call)
+                return 'remote lock'
+            if self._login_gen is None or lock_generation() != self._login_gen:
+                return 'remote lock since the login'
+            if self._login_pw_fp is None or self._pw_fingerprint(self._server_password) != self._login_pw_fp:
+                return 'PRP password changed or removed'
+        except Exception as ex:     # fail-closed (MUSS 4): what cannot be checked ends the login
+            log_throttled(logger, logging.WARNING, ('prp_auth_valid', self._prp_root.uid),
+                          f"PRP Auth: login check failed, login ended ({self._prp_root.uid}): {ex!r}")
+            return 'login check failed'
+        return ''
+
+    def _pw_fingerprint(self, password):
+        """ HMAC with a per-link random salt: comparable, never the password, worthless off this link """
+        if not password:
+            return None
+        return hmac.new(self._fp_salt, str(password).encode(), hashlib.sha256).digest()
+
+    def _end_login(self, reason: str):
+        """ Server: the login ends as with a logout (key, session data, subscriptions); the other station is
+        told with the logout confirmation. Never raises. """
+        logger.warning(f"PRP Auth: login of {self._call} ended: {reason} - a new login is needed "
+                       f"({self._prp_root.uid})")
+        try:
+            self._confirm_logout()
+        except Exception as ex:     # the login must end anyway: at least the state and the key
+            log_throttled(logger, logging.ERROR, ('prp_auth_end', self._prp_root.uid),
+                          f"PRP Auth: ending the login failed, state and key cleared ({self._prp_root.uid}): {ex!r}")
+            self._clear_login()
 
     # ===================================================================
     # Öffentliche API
@@ -516,6 +572,8 @@ class PRPAuthHandler:
             self.admin_sig.set_rx_key(derive_key(pw_hash, nonce))
             if self._remote_signs_at_login():
                 self.admin_sig.require_rx_sig()           # L16: fixed now, not by later version claims
+            self._login_gen   = lock_generation()
+            self._login_pw_fp = self._pw_fingerprint(server_pw)
             self._state_manager.set_own('login_ok', True)
             self._send_login_ack(True)
         else:
@@ -561,8 +619,7 @@ class PRPAuthHandler:
         """Server: Bestätigt Logout"""
         self._nonces.done(self._srv_nonce)
         self._srv_nonce = None
-        self._state_manager.set_own('login_ok', False)
-        self.admin_sig.set_rx_key(None)
+        self._clear_login()
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=False, data=b'', prio=True)
         logger.info(f"PRP Auth: logout confirmed ({self._prp_root.uid})")
         # R34: subscriptions that needed the login (remote monitor, log stream, CLI-ESC) end with it
@@ -575,6 +632,11 @@ class PRPAuthHandler:
             for key in ('gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'log_stream'):
                 if isinstance(own, dict) and key in own:
                     own[key] = False
+
+    def _clear_login(self):
+        self._login_gen = self._login_pw_fp = None
+        self._state_manager.set_own('login_ok', False)
+        self.admin_sig.set_rx_key(None)
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""

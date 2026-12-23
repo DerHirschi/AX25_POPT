@@ -31,7 +31,8 @@ import threading
 import time
 import weakref
 
-from cfg.log_helpers import mask_host
+from cfg.log_helpers import log_throttled, mask_host
+from cfg.logger_config import logger
 from fnc.str_fnc import version_tuple
 from prp.prp_const import PRP_OPT_LOG_STREAM, PRP_OPT_21, PRP_VER_LOG_STREAM
 from prp.prp_dec_fnc import pack_time_hms, unpack_time_hms_to_datetime
@@ -321,9 +322,15 @@ class PRPLogStream:
             return 30
 
     def _authorized(self):
+        """ login and (P4, R43) the prp_admin right: a lower level, a block or 'remote access off' end the
+        stream, too. Error -> no (B-0318). """
+        call = self._prp_root.to_call_str
         try:
-            return bool(self._prp_root.prp_auth.is_authenticated(self._prp_root.to_call_str))
-        except AttributeError:
+            return bool(self._prp_root.prp_auth.is_authenticated(call)
+                        and self._prp_root.prp_rights.is_function_allowed(call, 'prp_admin'))
+        except Exception as ex:     # fail-closed: the stream ends
+            log_throttled(logger, logging.WARNING, ('prp_log_stream_auth', str(call)),
+                          f"PRP Log-Stream: rights check failed, stream ends ({call}): {ex!r}")
             return False
 
     def task(self):

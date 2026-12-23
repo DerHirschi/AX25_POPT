@@ -138,7 +138,8 @@ class PRPProtocolHandler:
         """ True only if the peer proved the admin password to us (own 'login_ok'). Our own login
             at the peer (remote 'login_ok') is the peer's word and does not count. Error -> False. """
         try:
-            return self._state_manager.get_own('login_ok') is True
+            # P5/P6: through the auth handler - a login ended by a remote lock or a new password counts no more
+            return self._prp_auth.login_valid() is True
         except Exception as ex:     # fail-closed: unknown state = before the login
             log_throttled(logger, logging.WARNING, ('prp_rx_login_state', self._prp_root.uid),
                           f"PRP: login state unreadable, budget as before the login - UID: "

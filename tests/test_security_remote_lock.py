@@ -216,9 +216,18 @@ class TestPrp(unittest.TestCase):
     def auth(self, login_ok=True):
         a = prp_auth.PRPAuthHandler.__new__(prp_auth.PRPAuthHandler)
         a._call = 'MD2XYZ'
-        a._state_manager = SimpleNamespace(get_own=lambda key: login_ok)
-        a._prp_root = SimpleNamespace(is_handshake=True, uid='U1', prp_rights=SimpleNamespace(is_blocked=lambda c: False))
+        own = {'login_ok': login_ok}
+        a._state_manager = SimpleNamespace(get_own=own.get, set_own=own.__setitem__, drop_unallowed=lambda: {})
+        a._prp_root = SimpleNamespace(is_handshake=True, uid='U1', prp_tx=lambda *a, **k: None,
+                                      prp_rights=SimpleNamespace(is_blocked=lambda c: False,
+                                                                 get_auth_password=lambda c: PW))
         a._fails = SimpleNamespace(wait=lambda c: 0)
+        a._nonces = SimpleNamespace(done=lambda n: None)
+        a._srv_nonce = None
+        a.admin_sig = prp_auth.AdminSigner()
+        a._fp_salt = b'0' * 16
+        a._login_gen = 1
+        a._login_pw_fp = a._pw_fingerprint(PW)
         return a
 
     @staticmethod
@@ -227,11 +236,14 @@ class TestPrp(unittest.TestCase):
                               _sec_login_wait=lambda c: None)
 
     def test_login_no_longer_counts_while_locked(self):
+        """ P5 (R43, SECURITY>PRP-51): the lock ends the login - after unlocking it does not come back """
         a = self.auth()
-        with self.lock(True):
-            self.assertFalse(a.is_authenticated('MD2XYZ'))
-        with self.lock(False):
+        with self.lock(False), patch.object(prp_auth, 'lock_generation', lambda: 1):
             self.assertTrue(a.is_authenticated('MD2XYZ'))
+        with self.lock(True), patch.object(prp_auth, 'lock_generation', lambda: 2):
+            self.assertFalse(a.is_authenticated('MD2XYZ'))
+        with self.lock(False), patch.object(prp_auth, 'lock_generation', lambda: 2):
+            self.assertFalse(a.is_authenticated('MD2XYZ'))
 
     def test_no_new_login_while_locked(self):
         a = self.auth(login_ok=False)

@@ -268,8 +268,21 @@ class PRPremote:
             logger.exception(f"PRP Tasker [{self._uid}]: {ex}")
             return False
 
+    def _recheck_rights(self):
+        """ P3/P4: running subscriptions against lock and rights again. B-0318: if the check fails, they end. """
+        try:
+            self._state_manager.recheck_rights()
+        except Exception as ex:     # fail-closed: switch the subscriptions off rather than let them run on
+            log_throttled(logger, logging.ERROR, ('prp_recheck', self._uid),
+                          f"PRP [{self._uid}]: rights recheck failed, subscriptions switched off: {ex!r}")
+            own = getattr(self._state_manager, 'own', None)
+            for key in ('gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'log_stream'):
+                if isinstance(own, dict) and own.get(key) is True:
+                    own[key] = False
+
     def _tasker(self):
         self._handshake.tasker()
+        self._recheck_rights()
         self._remote_monitor.task()
         self._log_stream.task()
         self._prp_admin.task()

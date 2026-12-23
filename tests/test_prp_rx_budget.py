@@ -41,6 +41,16 @@ def _big(p, size=60 * 1024, opt=OPT_UNKNOWN):
     return bytes(p.prp_protocol.encode_frame(opt, True, b'A' * size, compress=True))
 
 
+
+def _login(p):
+    """ a real login as the auth handler records it (P5/P6: lock generation and password fingerprint) -
+    own 'login_ok' alone no longer counts """
+    from core.security.remote_lock import lock_generation
+    auth = p.prp_auth
+    auth._login_gen = lock_generation()
+    auth._login_pw_fp = auth._pw_fingerprint(auth._server_password)
+    p.prp_state_manager.set_own('login_ok', True)
+
 class _FreshThrottle(unittest.TestCase):
     """ log_throttled keys are per connection uid: start every test with a clean throttle """
     def setUp(self):
@@ -85,7 +95,7 @@ class TestBombBeforeLogin(_FreshThrottle):
         self.assertEqual(len(drops), 1)                       # throttled per connection
 
     def test_after_the_login_no_report(self):
-        self.p.prp_state_manager.set_own('login_ok', True)
+        _login(self.p)
         with mock.patch('core.security.report_conn') as rep, self.assertLogs(level='WARNING'):
             self.assertEqual(self.h.decode_and_dispatch(_bomb()), b'')
         rep.assert_not_called()
@@ -103,7 +113,7 @@ class TestBombBeforeLogin(_FreshThrottle):
         self.assertTrue(any('not reported' in r for r in logs.output))
 
     def test_login_state_raising_counts_as_before_the_login(self):
-        self.p.prp_state_manager.set_own('login_ok', True)
+        _login(self.p)
         with mock.patch.object(self.h._state_manager, 'get_own', side_effect=RuntimeError('x')), \
                 mock.patch('core.security.report_conn') as rep, \
                 self.assertLogs(level='WARNING') as logs:
@@ -177,7 +187,7 @@ class TestConnectionBudget(_FreshThrottle):
 
     def test_logged_in_has_no_connection_budget(self):
         p = _prp()
-        p.prp_state_manager.set_own('login_ok', True)
+        _login(p)
         spy = _Spy(p.prp_protocol)
         frame = _big(p)
         for _ in range(8):
@@ -231,7 +241,7 @@ class TestGlobalPreLogin(_FreshThrottle):
     def test_logged_in_does_not_use_the_global_window(self):
         budget.GLOBAL_PRE_LOGIN.spend(budget.GLOBAL_PRE_LOGIN_OUT, 0.0)
         p = _prp()
-        p.prp_state_manager.set_own('login_ok', True)
+        _login(p)
         spy = _Spy(p.prp_protocol)
         p.prp_protocol.decode_and_dispatch(_big(p))
         self.assertEqual(spy.ok, 1)
@@ -250,7 +260,7 @@ class TestBatchBudget(_FreshThrottle):
 
     def test_inner_frames_share_one_budget(self):
         p = _prp()
-        p.prp_state_manager.set_own('login_ok', True)         # only the batch budget applies
+        _login(p)         # only the batch budget applies
         spy = _Spy(p.prp_protocol)
         inner = _big(p)                                       # 60 KiB each
         n = budget.BATCH_OUT // (60 * 1024)
@@ -262,7 +272,7 @@ class TestBatchBudget(_FreshThrottle):
 
     def test_next_batch_gets_a_fresh_budget(self):
         p = _prp()
-        p.prp_state_manager.set_own('login_ok', True)
+        _login(p)
         spy = _Spy(p.prp_protocol)
         inner = _big(p, size=1024)
         batch = bytes(p.prp_protocol.encode_frame(PRP_OPT_PRP_BATCH, True, inner * 3, compress=True))
