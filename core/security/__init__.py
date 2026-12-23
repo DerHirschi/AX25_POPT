@@ -47,19 +47,30 @@ def report_conn(conn, service: str, kind: str, **detail):
 CMD_EVENT_KINDS = {'unknown': 'cmd_unknown', 'denied': 'cmd_denied'}
 
 
+def looks_like_command(word) -> bool:
+    """ R47 (NETROM-104 point 3): a command word is printable ASCII without spaces (0x21..0x7E). Binary data
+        that reached a CLI (frames of a neighbour node) is no probing: it never runs as a command. """
+    word = str(word or '')
+    return bool(word) and all('!' <= char <= '~' for char in word)
+
+
 def on_cli_command(event: dict):
     """ Listener of the CLI command log (CLI thread, must be cheap): unknown and not allowed commands
         become events of the service 'cli' (rule cmd_probe). Commands and ambiguous abbreviations
-        that worked are ignored; arguments are never stored. """
+        that worked are ignored; arguments are never stored. An unknown 'command' that is no printable
+        text becomes cmd_binary (recorded only, no rule, the word itself not stored). """
     kind = CMD_EVENT_KINDS.get(event.get('res'))
     if kind is None:
         return
+    cmd = str(event.get('cmd') or '')[:20]
+    if kind == 'cmd_unknown' and not looks_like_command(cmd):
+        kind, cmd = 'cmd_binary', ''
     try:
         port_id = int(event.get('port', -1))
     except (TypeError, ValueError):
         port_id = -1
     _instance.report('cli', event.get('ip') or '', kind, port_id=port_id,
-                     call=str(event.get('peer') or ''), cmd=str(event.get('cmd') or '')[:20],
+                     call=str(event.get('peer') or ''), cmd=cmd,
                      cli=str(event.get('cli_type') or ''))
 
 
