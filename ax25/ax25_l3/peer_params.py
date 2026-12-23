@@ -360,13 +360,20 @@ class PeerParamsWriter:
         return True
 
     def stop(self, timeout: float = 2.0):
-        """ ends the thread (PoPT exit); records left wait in the outbox (the store is closed by then) """
+        """ ends the thread (PoPT exit). The store is still open then (popt_core stops the writer before the
+            step 'services' closes it): the thread writes one last portion of the outbox (DRAIN_MAX records or
+            DRAIN_BUDGET_S) before it ends (H48-CORE-5 a). Still busy after timeout (DB slow): the thread is kept,
+            running stays True until it has ended, so the core tasker does not write next to it (H48-CORE-5 c) """
         self._stop.set()
-        thread, self._thread = self._thread, None
-        if thread is not None:
-            thread.join(timeout)
-            if thread.is_alive():
-                logger.warning(f'peer_params: writer still busy after {timeout} s (database slow)')
+        thread = self._thread
+        if thread is None:
+            return
+        thread.join(timeout)
+        if thread.is_alive():
+            logger.warning(f'peer_params: writer still busy after {timeout} s (database slow)')
+            return
+        if self._thread is thread:
+            self._thread = None
 
     def round(self) -> int:
         """ one round: the whole outbox, in portions of DRAIN_MAX; stops early when asked to """
@@ -387,30 +394,55 @@ class PeerParamsWriter:
                 except Exception as ex:     # noqa: the thread goes on
                     log_throttled(logger, logging.ERROR, 'peer_params_writer',
                                   f'peer_params: writer failed: {ex!r}', exc_info=True)
+            self._last_portion()
         finally:
             if not self._stop.is_set():
                 logger.error('peer_params: writer ended unexpectedly, the core tasker writes again')
 
 
+    def _last_portion(self):
+        """ asked to stop: one last portion (bounded like a tasker round), the store is still open """
+        if not pending():
+            return
+        try:
+            drain(self._get_store() if callable(self._get_store) else None)
+        except Exception as ex:     # noqa: shutdown goes on
+            logger.warning(f'peer_params: last write at stop failed: {ex!r}')
+
+
 _WRITER = [None]
+_WRITER_LOCK = threading.Lock()
 
 
 def start_writer(get_store):
-    """ popt_core: start the writer thread; None (the core tasker writes as before) when it cannot start """
-    writer = PeerParamsWriter(get_store)
-    try:
-        writer.start()
-    except Exception as ex:     # noqa: never stops the core start
-        logger.error(f'peer_params: writer not started, the core tasker writes: {ex!r}')
-        return None
-    _WRITER[0] = writer
-    return writer
+    """ popt_core: start the writer thread; None (the core tasker writes as before) when it cannot start.
+        A writer that runs already is kept and returned: one writer only, else two threads write and the order
+        per peer is lost (Testwache H48-CORE-5) """
+    with _WRITER_LOCK:
+        running = _WRITER[0]
+        if running is not None and running.running:
+            return running
+        writer = PeerParamsWriter(get_store)
+        try:
+            writer.start()
+        except Exception as ex:     # noqa: never stops the core start
+            logger.error(f'peer_params: writer not started, the core tasker writes: {ex!r}')
+            return None
+        _WRITER[0] = writer
+        return writer
 
 
 def stop_writer(timeout: float = 2.0):
-    writer, _WRITER[0] = _WRITER[0], None
-    if writer is not None:
-        writer.stop(timeout)
+    """ ends the writer; one still busy after timeout stays registered (writer_running() True) until its
+        thread has ended, so the core tasker never writes next to it (H48-CORE-5 c) """
+    with _WRITER_LOCK:
+        writer = _WRITER[0]
+    if writer is None:
+        return
+    writer.stop(timeout)
+    with _WRITER_LOCK:
+        if _WRITER[0] is writer and not writer.running:
+            _WRITER[0] = None
 
 
 def writer_running() -> bool:

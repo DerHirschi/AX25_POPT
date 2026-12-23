@@ -112,7 +112,7 @@ class TestWriter(_Base):
         self.assertTrue(_wait(lambda: len(store.recs) >= 1))
         pp.stop_writer(timeout=2.0)
         self.assertFalse(writer.running)
-        self.assertGreater(pp.pending(), 0)         # not written after the stop
+        self.assertGreater(pp.pending(), 0)         # one last portion at most (0.2 s budget), the rest waits
         self.assertFalse(pp.writer_running())
 
     def test_a_failing_round_does_not_end_the_thread(self):
@@ -132,6 +132,59 @@ class TestWriter(_Base):
         pp.submit({'call': 'MD2AAB'})
         self.assertTrue(_wait(lambda: pp.pending() == 0))
         self.assertTrue(writer.running)
+
+
+def _writer_threads():
+    return [t for t in threading.enumerate() if t.name == 'PeerParamsWriter' and t.is_alive()]
+
+
+class TestH48Core5(_Base):
+    """ Testwache H48-CORE-5 (TESTWACHE>AX25-23; first two tests from DEV-Testwache tests_r48/
+        test_proto_hunt48_core_peer_writer.py): one writer only; the last portion at stop; a writer still busy
+        after the stop's timeout stays registered """
+
+    def test_second_start_leaves_no_second_thread(self):
+        store = _SlowStore(wait_s=0.0)
+        before = len(_writer_threads())
+        first = pp.start_writer(lambda: store)
+        second = pp.start_writer(lambda: store)
+        self.assertIs(second, first)
+        self.assertEqual(len(_writer_threads()) - before, 1, 'two writer threads after two starts')
+
+    def test_stop_after_double_start_ends_every_writer(self):
+        store = _SlowStore(wait_s=0.0)
+        before = len(_writer_threads())
+        pp.start_writer(lambda: store)
+        pp.start_writer(lambda: store)
+        pp.stop_writer(timeout=2.0)
+        self.assertFalse(pp.writer_running())
+        self.assertTrue(_wait(lambda: len(_writer_threads()) == before, 1.5))
+
+    def test_stop_writes_the_last_portion(self):
+        store = _SlowStore(wait_s=0.0)
+        writer = pp.start_writer(lambda: store)
+        writer._interval = 60.0                     # no round before the stop
+        for i in range(3):
+            pp.submit({'call': f'MD2D{i}'})
+        pp.stop_writer(timeout=2.0)
+        self.assertEqual(len(store.recs), 3)
+        self.assertEqual(store.threads, {'PeerParamsWriter'})
+
+    def test_busy_after_the_timeout_stays_registered(self):
+        store = _SlowStore(wait_s=0.6)
+        writer = pp.start_writer(lambda: store)
+        writer._interval = 0.02
+        pp.submit({'call': 'MD2EEE'})
+        self.assertTrue(_wait(lambda: bool(store.threads)))      # writing now
+        with self.assertLogs('PoPT', 'WARNING'):
+            pp.stop_writer(timeout=0.05)
+        self.assertTrue(pp.writer_running())        # the tasker must not write next to it
+        pp.submit({'call': 'MD2EEF'})
+        _tasker(store)._peer_params_task()
+        self.assertEqual(pp.pending(), 1)           # the tasker left it alone
+        self.assertTrue(_wait(lambda: not pp.writer_running()))
+        pp.stop_writer(timeout=2.0)                 # ended: unregistered
+        self.assertIsNone(pp._WRITER[0])
 
 
 class TestCoreWiring(unittest.TestCase):
