@@ -182,13 +182,12 @@ class TestResumeAutobinDidadit(unittest.TestCase):
     def test_mixed_case_name_continued(self):
         self._continued('Probe.Bin')
 
-    @unittest.expectedFailure   # TESTWACHE 23.12. (FT-N1): PoPT's AutoBIN sender also turns ' ' into '_' and 'ü' into
-    # 'UE' ('PROBE_DATEI.BIN'), DIDADIT sends 'Probe Datei.Bin': the key differs beyond case, the whole file comes
-    # again and the AutoBIN fragment stays in .popt_ft
+    # FT-N1 (Testwache 23.12., fixed in 8f3ac43c2): PoPT's AutoBIN sender also turns ' ' into '_' and 'ü' into 'UE'
+    # ('PROBE_DATEI.BIN'), DIDADIT sends 'Probe Datei.Bin': the key differed beyond case, the whole file came again
+    # and the AutoBIN fragment stayed in .popt_ft
     def test_name_with_space_continued(self):
         self._continued('Probe Datei.Bin')
 
-    @unittest.expectedFailure   # TESTWACHE 23.12. (FT-N1): as above, umlaut
     def test_name_with_umlaut_continued(self):
         self._continued('Müller.bin')
 
