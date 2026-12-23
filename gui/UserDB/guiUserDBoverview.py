@@ -116,7 +116,7 @@ class UserDBtreeview(tk.Toplevel):
         self._tree.heading('uDB_lastconn', text=self._getTabStr('udb_last_conn'), command=lambda: self._sort_entry('last_conn'))
         # self.tree.heading('uDB_lastseen', text='Last seen', command=lambda: self.sort_entry('last_seen')) # TODO Get from MH
 
-        self._tree.column('#0', anchor='w', stretch=False, width=30)     # N141: the 24 px symbol (was 45)
+        self._tree.column('#0', anchor='w', stretch=False, width=30)     # N141: the 16 px APRS symbol (was 45)
         self._tree.column("uDB_call", anchor='w', stretch=tk.NO, width=130)
         self._tree.column("uDB_sysop", anchor='w', stretch=tk.NO, width=130)
         self._tree.column("uDB_typ", anchor='w', stretch=tk.NO, width=150)
