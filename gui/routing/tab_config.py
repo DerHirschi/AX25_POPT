@@ -26,14 +26,16 @@ from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
     auto_peers_for_config, is_auto_link
-from gui.routing.common import SortableTree, palette, param_tip, heading_tips
+from gui.routing.common import SortableTree, Tooltip, palette, param_tip, heading_tips
 from gui.routing.link_dialog import LinkDialog, port_choices
+from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
 WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
+WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
@@ -96,6 +98,7 @@ class ConfigTab(ttk.Frame):
         s = self._getTabStr
         self._base = POPT_CFG.get_routing_cfg()
         self._cfg = copy.deepcopy(self._base)
+        self._audit_base = am.load(POPT_CFG)     # route audit thresholds (own config key, NETROM-92)
         self._dirty = False
         self._loading = False
         self._next_external = 0.0
@@ -129,16 +132,19 @@ class ConfigTab(ttk.Frame):
         bridge = ttk.Frame(self._nb)
         ip = ttk.Frame(self._nb)
         auto = ttk.Frame(self._nb)
+        audit = ttk.Frame(self._nb)
         self._nb.add(node_links, text=s('rt_cfg_node_links'))
         self._nb.add(auto, text=s('rt_cfg_auto'))
         self._nb.add(params, text=s('rt_cfg_params'))
         self._nb.add(bridge, text=s('rt_cfg_bridge'))
         self._nb.add(ip, text=s('rt_cfg_ip'))
+        self._nb.add(audit, text=s('rt_cfg_audit'))
         self._build_node_links(node_links)
         self._build_params(params)
         self._build_bridge(bridge)
         self._build_ip(ip)
         self._build_auto(auto)
+        self._build_audit(audit)
         self._fill_all()
 
     # ================================================================ build
@@ -239,6 +245,35 @@ class ConfigTab(ttk.Frame):
             ttk.Label(box, text=f'{low}…{high}').grid(row=row, column=2, sticky='w')
             param_tip(pt.param_key(key), label, spin)
             self._params[key] = var
+
+    def _build_audit(self, frame):
+        """Route audit thresholds (NETROM-92): connect paths left, NET/ROM and APRS beacons right."""
+        s = self._getTabStr
+        self._audit = {}                # threshold key -> StringVar
+        info_icon(frame, s('rt_audit_hint')).grid(row=0, column=1, sticky='ne', padx=4, pady=(4, 0))
+        places = ((1, 0, 2), (1, 1, 1), (2, 1, 1))     # (row, column, rowspan) per group
+        for (group, keys), (row, col, span) in zip(am.GROUPS, places):
+            box = ttk.LabelFrame(frame, text=s(group), padding=6)
+            box.grid(row=row, column=col, rowspan=span, sticky='nw', padx=4, pady=4)
+            for line, key in enumerate(keys):
+                low, high = am.LIMITS[key]
+                label = ttk.Label(box, text=s(am.label_key(key)), wraplength=WRAP_AUDIT, justify=tk.LEFT)
+                label.grid(row=line, column=0, sticky='w', padx=(2, 2), pady=1)
+                var = tk.StringVar(self)
+                trace_owned(self, var, 'write', lambda *_a: self._mark())
+                spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=6)
+                spin.grid(row=line, column=1, padx=4)
+                ttk.Label(box, text=f'{am.unit(key)} {low}…{high}'.strip()).grid(row=line, column=2, sticky='w')
+                for widget in (label, spin):
+                    Tooltip(widget, lambda k=key: am.help_text(k, POPT_CFG.get_guiCFG_language()))
+                self._audit[key] = var
+
+    def _fill_audit(self):
+        for key, text in am.form(self._audit_base).items():
+            self._audit[key].set(text)
+
+    def _collect_audit(self) -> tuple:
+        return am.collect({key: var.get() for key, var in self._audit.items()}, self._audit_base)
 
     def _build_beacon(self, frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
@@ -532,6 +567,7 @@ class ConfigTab(ttk.Frame):
         self._fill_local()
         self._fill_ip_tables()
         self._fill_auto()
+        self._fill_audit()
         self._loading = False
         self._dirty = False
         self._run_check()
@@ -730,8 +766,12 @@ class ConfigTab(ttk.Frame):
             text.insert(tk.END, self._getTabStr('rt_cfg_check_ok') + '\n', 'ok')
         for problem in problems:
             text.insert(tk.END, f"{problem.where}: {problem.text(self._getTabStr)}\n", problem.level)
+        audit_bad = self._collect_audit()[1] if getattr(self, '_audit', None) else []
+        if audit_bad:
+            names = ', '.join(self._getTabStr(am.label_key(key)) for key in audit_bad)
+            text.insert(tk.END, self._getTabStr('rt_audit_invalid').format(keys=names) + '\n', ERROR)
         text.configure(state=tk.DISABLED)
-        self._save_btn.state(['disabled'] if has_errors(problems) else ['!disabled'])
+        self._save_btn.state(['disabled'] if has_errors(problems) or audit_bad else ['!disabled'])
         return problems
 
     # ================================================================ links
@@ -903,12 +943,22 @@ class ConfigTab(ttk.Frame):
         if admin is None:
             return
         draft = self._collect()
+        audit, audit_bad = self._collect_audit()
+        if audit_bad:
+            self._run_check()
+            return
+        audit_old = self._audit_base
+        if am.changed(audit, audit_old):
+            # stored before the routing save, which writes the config file; taken back if that fails
+            audit = am.store(POPT_CFG, audit)
         self._save_btn.state(['disabled'])
         self._state.configure(text=self._getTabStr('rt_cfg_saving'))
 
         def done(result, error):
             self._save_btn.state(['!disabled'])
             if error is not None:
+                if am.changed(audit, audit_old):
+                    am.store(POPT_CFG, audit_old)
                 problems = getattr(error, 'problems', None)
                 if problems is not None:
                     self._state.configure(text=self._getTabStr('rt_cfg_not_saved'))
@@ -918,6 +968,9 @@ class ConfigTab(ttk.Frame):
                 return
             self._base = result['cfg']
             self._cfg = copy.deepcopy(self._base)
+            if am.changed(audit, audit_old):
+                am.apply_to_engine(self._win.popt, audit)
+            self._audit_base = audit
             extra = [(self._getTabStr('rt_cfg_saved'), 'ok')]
             if result['overwritten']:
                 extra.append((self._getTabStr('rt_cfg_overwritten').format(
@@ -932,5 +985,6 @@ class ConfigTab(ttk.Frame):
         self._external_seen = None
         self._base = POPT_CFG.get_routing_cfg()
         self._cfg = copy.deepcopy(self._base)
+        self._audit_base = am.load(POPT_CFG)
         self._fill_all()
         self._state.configure(text='')
