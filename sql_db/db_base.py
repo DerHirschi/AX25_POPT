@@ -38,7 +38,7 @@ class DBBase:
     _write_wait_max = 2.0                 # db_index_build.WRITE_WAIT_MAX
     _locked_retries = 2                   # SQLite: a write that met 'database is locked' is tried again (R44)
     _busy_ms = 10000                      # busy timeout of the SQLite connection (sql_db/sqlite.py)
-    _retry_busy_ms = 2500                 # ... while a retry runs: worst case 10 + 2 x 2.5 s (CORE>DB-19)
+    _retry_busy_ms = 1500                 # ... while a retry runs: worst case 10 + 2 x 1.5 s (CORE>DB-19)
     _tx_depth = 0
     _reader = None                        # read-only second connection (SQLite), opened on the first long read
     _reader_failed = False
