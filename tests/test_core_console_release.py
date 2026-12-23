@@ -12,25 +12,6 @@ from unittest import mock
 from core import console_release as cr
 
 
-class HeldLock:
-    """ another process (the running PoPT) holds data/popt.lock """
-    def acquire(self, wait=0.0):
-        return False
-
-    def release(self):
-        raise AssertionError('not ours')
-
-
-class FreeLock:
-    released = 0
-
-    def acquire(self, wait=0.0):
-        return True
-
-    def release(self):
-        FreeLock.released += 1
-
-
 class Tty:
     @staticmethod
     def isatty():
@@ -51,8 +32,9 @@ class Base(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.dir = self._tmp.name + os.sep
         self.path = self.dir + cr.REQUEST_NAME
-        for target, value in (('CFG_data_path', self.dir), ('_saved_mode', lambda: self.mode)):
-            patcher = mock.patch.object(cr, target, value)
+        for obj, target, value in ((cr.release_request, 'CFG_data_path', self.dir),
+                                   (cr, '_saved_mode', lambda: self.mode)):
+            patcher = mock.patch.object(obj, target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.out = []
@@ -70,7 +52,7 @@ class Base(unittest.TestCase):
         return sleep
 
     def run_tool(self, sleep=None, **kw):
-        kw.setdefault('lock_cls', HeldLock)
+        kw.setdefault('running', lambda: True)
         kw.setdefault('stdin', NoTty())
         return cr.run_release_ports(out=self.out.append, sleep=sleep or self.tasker(),
                                     clock=lambda: self.now[0], **kw)
@@ -78,11 +60,16 @@ class Base(unittest.TestCase):
 
 class TestNeedsRunningPoPT(Base):
     def test_not_running(self):
-        FreeLock.released = 0
-        self.assertEqual(self.run_tool(lock_cls=FreeLock, yes=True), 2)
+        self.assertEqual(self.run_tool(running=lambda: False, yes=True), 2)
         self.assertEqual(self.out, [cr.NOT_RUNNING])
-        self.assertEqual(FreeLock.released, 1)                  # our test lock given back at once
         self.assertFalse(os.path.lexists(self.path))
+
+    def test_real_lock_check(self):
+        # popt_running: no lock file -> not running, and the tool never creates one
+        from core import instance_lock
+        with mock.patch.object(instance_lock, 'CFG_data_path', self.dir):
+            self.assertEqual(cr.run_release_ports(yes=True, out=self.out.append), 2)
+        self.assertFalse(os.path.lexists(self.dir + 'popt.lock'))
 
 
 class TestConfirm(Base):
@@ -128,10 +115,13 @@ class TestRequestFile(Base):
             self.assertEqual(st.st_uid, os.getuid())
 
     def test_content_is_info(self):
-        with mock.patch.object(cr.time, 'time', return_value=1_800_000_000):
-            cr.write_request(self.path, by='console')
+        self.assertEqual(self.run_tool(yes=True, sleep=self.tasker(after=2)), 0)
+        import json
+        with mock.patch.object(cr.release_request.os, 'getpid', return_value=4711):
+            cr.release_request.write_request(by='console', path=self.path)
         with open(self.path, encoding='utf-8') as fh:
-            self.assertEqual(fh.read(), '{"by": "console", "time": 1800000000, "pid": %d}\n' % os.getpid())
+            info = json.loads(fh.read())
+        self.assertEqual((info['by'], info['pid']), ('console', 4711))
 
     def test_not_taken_is_removed(self):
         self.assertEqual(self.run_tool(yes=True, sleep=self.tasker(takes=False)), 2)
@@ -164,9 +154,34 @@ class TestRequestFile(Base):
         self.assertTrue(os.path.islink(self.path))              # and the link left as it is
 
     def test_data_not_writable(self):
-        with mock.patch.object(cr.os, 'open', side_effect=PermissionError(13, 'Permission denied')):
+        with mock.patch.object(cr.release_request.os, 'open', side_effect=PermissionError(13, 'Permission denied')):
             self.assertEqual(self.run_tool(yes=True), 2)
         self.assertIn('not written (Permission denied)', self.out[-1])
+
+
+class TestWithTheCoreTaker(Base):
+    """ the request the tool writes is one DEV-Core's take_request() accepts """
+    def test_core_takes_it(self):
+        taken = []
+
+        def sleep(sec):
+            self.now[0] += sec
+            if os.path.lexists(self.path):
+                taken.append(cr.release_request.take_request(start_time=0.0, path=self.path))
+        self.assertEqual(self.run_tool(yes=True, sleep=sleep), 0)
+        self.assertEqual(len(taken), 1)
+        self.assertEqual((taken[0]['by'], taken[0]['pid']), ('console', os.getpid()))
+
+    def test_request_from_before_the_start_is_refused(self):
+        refused = []
+
+        def sleep(sec):
+            self.now[0] += sec
+            if os.path.lexists(self.path):
+                refused.append(cr.release_request.take_request(start_time=4e9, path=self.path))
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(self.run_tool(yes=True, sleep=sleep), 0)  # the core logs why
+        self.assertEqual(refused, [None])
 
 
 class TestSavedMode(unittest.TestCase):

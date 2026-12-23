@@ -6,9 +6,10 @@ KOORDINATION>PLAN-HEADLESS-26).
     python3 PoPT.py --release-ports --yes      # without the question (service scripts)
 
 Unlike the other console tools this one runs while PoPT runs: it needs the running PoPT (data/popt.lock held by
-another process) and writes nothing of the configuration. It only puts a request file into data/
-(REQUEST_FILE, 0600, O_EXCL, no symlink followed). The core takes it in its tasker while the start block holds
-(DEV-Core: checks owner, mode and age, deletes it, then port_manager.unblock_all_ports() and the audit line).
+another process, core/instance_lock.popt_running) and writes nothing of the configuration. It only puts a request
+file into data/ through DEV-Core's core/release_request (0600, O_EXCL, no symlink followed). The core takes it in its
+tasker while the start block holds (checks owner, mode and age, deletes it, then port_manager.unblock_all_ports()
+and the audit line).
 After the release the saved incoming mode of the security center applies - not "open". Nothing goes over radio,
 PRP or web (the security section is LOCAL_ONLY); only who can write to data/ can release.
 
@@ -18,19 +19,17 @@ an older PoPT), the tool deletes it again: no request is left lying for a later 
 Exit codes: 0 released, 2 not released (PoPT not running, not confirmed, not taken, data/ not writable).
 No Tk dependency, stdlib only (Python >= 3.8). Imported by PoPT.py only.
 """
-import json
 import os
-import stat
 import sys
 import time
 
-from cfg.constant import CFG_data_path
 from cfg.logger_config import logger
+from core import release_request
 
 EXIT_OK = 0
 EXIT_ERROR = 2
 
-REQUEST_NAME = 'release_ports.req'      # agreed with DEV-Core (tasker side)
+REQUEST_NAME = release_request.REQUEST_NAME
 WAIT_S = 6.0                            # the tasker looks every 2 s: three chances
 POLL_S = 0.2
 
@@ -44,10 +43,6 @@ NOT_TAKEN = ("Ports not released: PoPT did not take the request within {:.0f} s 
              "--start-blocked, ports already released, or an older PoPT). Request removed.")
 
 
-def request_path() -> str:
-    return CFG_data_path + REQUEST_NAME
-
-
 def _saved_mode() -> str:
     """ the incoming mode saved in the configuration (what applies after the release); unreadable -> 'ignore' """
     try:
@@ -59,15 +54,11 @@ def _saved_mode() -> str:
         return 'ignore'
 
 
-def _running(lock_cls=None) -> bool:
-    """ True if another process holds data/popt.lock (the running PoPT) """
-    if lock_cls is None:
-        from core.instance_lock import InstanceLock as lock_cls
-    lock = lock_cls()
-    if lock.acquire(wait=0.0):
-        lock.release()
-        return False
-    return True
+def _running(running=None) -> bool:
+    """ True if another process holds data/popt.lock (the running PoPT); never takes or writes the lock """
+    if running is None:
+        from core.instance_lock import popt_running as running
+    return bool(running())
 
 
 def _confirmed(mode, yes, out, stdin, ask) -> bool:
@@ -89,41 +80,27 @@ def _confirmed(mode, yes, out, stdin, ask) -> bool:
     return False
 
 
-def write_request(path: str, by: str = 'console') -> None:
-    """ create the request: new file only (O_EXCL), never through a symlink, owner only. Raises OSError. """
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
-    fd = os.open(path, flags, 0o600)
-    try:
-        os.write(fd, (json.dumps({'by': by, 'time': int(time.time()), 'pid': os.getpid()}) + '\n').encode())
-    finally:
-        os.close(fd)
-
-
 def _remove_request(path: str) -> bool:
-    """ delete our request if it is still there (a regular file, no symlink). False: it was gone already, the core
-        took it at the last moment """
+    """ delete our request if it is still there (never through a link). False: it was gone already, the core took
+        it at the last moment """
     try:
-        if stat.S_ISREG(os.lstat(path).st_mode):
-            os.remove(path)
-        return True
-    except FileNotFoundError:
-        return False
+        return release_request.remove_request(path)
     except OSError as ex:
-        logger.error(f"Console-Release: request {path} not removed: {ex!r}")
+        logger.error(f"Console-Release: request not removed: {ex!r}")
         return True
 
 
-def run_release_ports(yes=False, out=print, stdin=None, ask=input, lock_cls=None, wait_s=WAIT_S,
+def run_release_ports(yes=False, out=print, stdin=None, ask=input, running=None, wait_s=WAIT_S,
                       sleep=time.sleep, clock=time.monotonic) -> int:
-    if not _running(lock_cls):
+    if not _running(running):
         out(NOT_RUNNING)
         return EXIT_ERROR
     mode = _saved_mode()
     if not _confirmed(mode, yes, out, stdin, ask):
         return EXIT_ERROR
-    path = request_path()
+    path = release_request.request_path()
     try:
-        write_request(path)
+        release_request.write_request(by='console', path=path)
     except FileExistsError:
         out(PENDING.format(REQUEST_NAME))
         return EXIT_ERROR
@@ -141,7 +118,8 @@ def run_release_ports(yes=False, out=print, stdin=None, ask=input, lock_cls=None
             logger.warning("Console-Release: request not taken by PoPT")
             return EXIT_ERROR
         sleep(POLL_S)
-    out(f"Ports released: the saved incoming mode '{mode}' applies"
+    # taken = removed by the core; it removes a request it refuses too (only with a broken data/, see its log)
+    out(f"Ports released (PoPT took the request, see its log): the saved incoming mode '{mode}' applies"
         + ('' if mode == 'allow' else ' - the ports still take no new connections (security center)'))
     logger.info(f"Console-Release: ports released by request, saved incoming mode {mode}")
     return EXIT_OK
