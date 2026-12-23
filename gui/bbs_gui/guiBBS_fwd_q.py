@@ -58,6 +58,7 @@ class BBS_fwd_Q(tk.Toplevel):
         self._old_conn_hist_len     = 0     # sequence number of the next entry (mh.get_conn_hist_seq)
         self._conn_hist_gen         = None  # generation of the MH history (changes at a reset)
         self._rev_conn_his          = False
+        self._shown_rows            = {}        # tree name: rows shown (_fill_if_changed)
         self._conn_his_iids         = deque()   # rows of the connection history, oldest first (CONN_HIS_MAX_ROWS)
         ##########################################################################################
         self._fwd_q_filter_var          = tk.StringVar(self, value='')
@@ -747,18 +748,9 @@ class BBS_fwd_Q(tk.Toplevel):
             gui_vars['bbs_next_q_var'].set(bbs_next_q_str)
 
             # Next Q
-            bbs_tree = gui_vars.get('next_q_tree')
-            for i in bbs_tree.get_children():
-                bbs_tree.delete(i)
-            for ret_ent in bbs_next_q:
-                bbs_tree.insert('', 'end', values=ret_ent)
-
+            self._fill_if_changed(gui_vars.get('next_q_tree'), bbs_next_q)
             # FWD-q
-            fwd_q_tree = gui_vars.get('fwd_q_tree')
-            for i in fwd_q_tree.get_children():
-                fwd_q_tree.delete(i)
-            for ret_ent in q_tree_data:
-                fwd_q_tree.insert('', 'end', values=ret_ent)
+            self._fill_if_changed(gui_vars.get('fwd_q_tree'), q_tree_data)
 
             # Statistics
             statistics = bbs_var.get('bbs_fwd_statistic', {})
@@ -811,6 +803,28 @@ class BBS_fwd_Q(tk.Toplevel):
 
             gui_vars['connect_c_var'].set(f"Connects: {connect_c}")
             gui_vars['connect_e_var'].set(f"Connect Errors: {connect_e}")
+
+    def _fill_if_changed(self, tree, rows) -> bool:
+        """ R46: the Next-Q / FWD-Q lists of a BBS were rebuilt every second - selection and scrolling jumped; now
+            only when their rows changed, and the selected rows stay selected """
+        rows = [tuple(row) for row in rows]
+        key = str(tree)
+        if self._shown_rows.get(key) == rows:
+            return False
+        selected = {tuple(tree.item(i, 'values')) for i in tree.selection()}
+        top = tree.yview()[0]
+        for i in tree.get_children():
+            tree.delete(i)
+        keep = []
+        for row in rows:
+            iid = tree.insert('', 'end', values=row)
+            if tuple(tree.item(iid, 'values')) in selected:
+                keep.append(iid)
+        if keep:
+            tree.selection_set(keep)
+        tree.yview_moveto(top)
+        self._shown_rows[key] = rows
+        return True
 
     def _update_tree(self):
         for i in self._tree.get_children():

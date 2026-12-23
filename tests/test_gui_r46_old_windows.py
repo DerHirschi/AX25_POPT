@@ -6,7 +6,11 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
   (e.g. the bandwidth plot opening the statistics); withdrawn windows stay as they are
 - the window taskers ran in one guard: an error in one window (e.g. the MH window) skipped the windows after it in
   every round; 'prp or dual-port': a busy PRP window skipped the dual-port monitor
-- the APRS tracer tab of the MH window (it lives the whole session) showed the state of the first opening"""
+- the APRS tracer tab of the MH window (it lives the whole session) showed the state of the first opening
+- port group monitor: a tab not shown collects up to 10000 frame pairs; at the switch all were formatted in one tick
+  (the GUI froze) - now DP_CHUNK pairs per tick
+- MH map: the marker offsets (_jitter) kept one entry per call ever heard; a failed open left the map threads
+  (not daemon) running"""
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
@@ -125,9 +129,81 @@ class TestTracerRefresh(unittest.TestCase):
     def test_mh_window_refreshes_the_tracer_tab(self):
         import inspect
         from gui.guiMH import guiMH
-        src = inspect.getsource(guiMH.MHWin.__init__)
+        src = inspect.getsource(guiMH.MHWin._build)
         self.assertIn('2: self._be_tracer.refresh', src)
         self.assertIn('self._be_tracer.refresh()', inspect.getsource(guiMH.MHWin.lift))
+
+
+class TestDualPortChunks(TkCase):
+    def test_a_full_buffer_is_drawn_in_chunks(self):
+        from gui import guiDualPortMon as dp
+        pairs = [({'ax25frame': {'n': i}}, {}) for i in range(1000)]
+        port = SimpleNamespace(port_id=7, check_dualPort=lambda: True,
+                               dualPort_primaryPort=SimpleNamespace(port_id=1),
+                               dualPort_secondaryPort=SimpleNamespace(port_id=2),
+                               dualPort_monitor_take=lambda: [pairs.pop(0) for _ in range(len(pairs))])
+        fake = SimpleNamespace(_port=port, _port_mon_buf=[], _restore=[], _pending=[],
+                               _primPort_text=tk.Text(self.root), _secPort_text=tk.Text(self.root),
+                               _aprs_dec_var=SimpleNamespace(get=lambda: False),
+                               _scroller=mock.Mock(at_end=lambda: True))
+        fake._takes = lambda: True
+        fake._get_mon_buf = lambda: dp.DP_MonitorTab._get_mon_buf(fake)
+        fake._limit_lines = dp.DP_MonitorTab._limit_lines
+        lines = lambda: int(fake._primPort_text.index('end-1c').split('.')[0]) - 1
+        with mock.patch.object(dp, 'monitor_frame_inp', lambda frame, conf: f"frame {frame['n']}\n"), \
+                mock.patch.object(dp.POPT_CFG, 'get_port_CFG_fm_id', lambda _pid: {}):
+            dp.DP_MonitorTab._init_text_fm_buf(fake)
+            self.assertEqual(lines(), dp.DP_CHUNK)                  # one tick: one chunk, not 1000 pairs
+            self.assertEqual(len(fake._pending), 1000 - dp.DP_CHUNK)
+            for _ in range(5):
+                dp.DP_MonitorTab._init_text_fm_buf(fake)
+        self.assertEqual(lines(), 1000)
+        self.assertEqual(fake._pending, [])
+        self.assertEqual(fake._primPort_text.get('1000.0', '1000.end'), 'frame 999')     # order kept
+
+
+class TestMHWindow(unittest.TestCase):
+    def bare_mh(self, calls, jitter):
+        from gui.guiMH.guiMH import MHWin
+        win = object.__new__(MHWin)
+        entries = {c: SimpleNamespace(own_call=c, port_id=1) for c in calls}
+        win.get_mh = lambda: SimpleNamespace(get_sort_mh_entry=lambda flag_str, reverse: entries)
+        win._get_userDB = lambda: SimpleNamespace(get_location=lambda c: (50.0, 8.0, 'JO40'))
+        win._port_filter_var = SimpleNamespace(get=lambda: '')
+        win._jitter = dict(jitter)
+        win._markers = {}
+        win._get_station_icon = lambda c: None
+        win._map_widget = mock.Mock()
+        return win
+
+    def test_marker_offsets_are_bounded(self):
+        from gui.guiMH import guiMH
+        old = {f'MD{i}OLD': (0.0, 0.0) for i in range(guiMH.JITTER_MAX + 5)}
+        win = self.bare_mh(['MD1ABC', 'MD2ABC'], old)
+        win._update_map()
+        self.assertEqual(sorted(win._jitter), ['MD1ABC', 'MD2ABC'])
+        offsets = dict(win._jitter)
+        win._update_map()
+        self.assertEqual(win._jitter, offsets)          # the shown calls keep their offset (no jumping)
+
+    def test_failed_open_stops_the_map(self):
+        from gui.guiMH.guiMH import MHWin
+        win = object.__new__(MHWin)
+        win._map_widget = mock.Mock()
+        with mock.patch('tkinter.Toplevel.destroy') as destroy:
+            MHWin._abort_open(win)
+        win._map_widget.destroy.assert_called_once_with()
+        destroy.assert_called_once_with(win)
+        self.assertTrue(win.is_destroyed)
+
+    def test_open_calls_abort_on_error(self):
+        from gui.guiMH import guiMH
+        with mock.patch.object(guiMH.PoPTToplevel, '__init__', lambda *a, **k: None), \
+                mock.patch.object(guiMH.MHWin, '_build', side_effect=RuntimeError('broken')), \
+                mock.patch.object(guiMH.MHWin, '_abort_open') as abort:
+            with self.assertRaises(RuntimeError):
+                guiMH.MHWin(mock.Mock())
+        abort.assert_called_once_with()
 
 if __name__ == '__main__':
     unittest.main()

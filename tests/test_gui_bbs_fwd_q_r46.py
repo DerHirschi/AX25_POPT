@@ -5,6 +5,7 @@ open for days in live operation):
 - the connection history only grew (rows inserted, never removed): now the newest CONN_HIS_MAX_ROWS
 - 'Total:' showed the rows added in the last round ('Total: 1' after one new connection)
 - sorting the km column raised ValueError (distances are floats)
+- the Next-Q / FWD-Q lists of a BBS were rebuilt every second (selection and scrolling jumped)
 Calls invented (MD<n>xxx)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import os
@@ -122,6 +123,18 @@ class TestFwdQueueR46(unittest.TestCase):
         tab = self.win._conn_his_tab
         self.assertEqual([float(tab.set(k, 'dist')) for k in tab.get_children()], [7.5, 33.0, 120.5])
 
+
+    def test_bbs_lists_rebuilt_only_on_change_selection_stays(self):
+        from tkinter import ttk
+        tree = ttk.Treeview(self.win, columns=('a', 'b'))
+        rows = [('1', 'MD1ABC'), ('2', 'MD2ABC')]
+        self.assertTrue(self.win._fill_if_changed(tree, rows))
+        first = tree.get_children()
+        tree.selection_set(first[1])
+        self.assertFalse(self.win._fill_if_changed(tree, list(rows)))     # every second: same rows, untouched
+        self.assertEqual(tree.get_children(), first)
+        self.assertTrue(self.win._fill_if_changed(tree, rows + [('3', 'MD3ABC')]))
+        self.assertEqual([tree.item(i, 'values')[1] for i in tree.selection()], ['MD2ABC'])
 
 if __name__ == '__main__':
     unittest.main()
