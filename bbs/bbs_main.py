@@ -26,7 +26,7 @@ import threading
 import time
 from datetime import datetime
 
-from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, sysop_hint, why_not_partner
+from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, ssid_ignored, sysop_hint, why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
@@ -2976,6 +2976,10 @@ class BBS:
             BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} "
                                            f"is no forward partner ({reason})" + (f" - {hint}" if hint else ''))
             return None
+        if ssid_ignored(cfg, ax25_conn):
+            # BBS-76: over NET/ROM the node may have changed the SSID; the log names the one that came
+            BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as forward "
+                                        f"partner {cfg.get('dest_call', '')} over NET/ROM, SSID not checked")
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)
         if conn.e:

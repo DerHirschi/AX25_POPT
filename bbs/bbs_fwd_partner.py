@@ -247,15 +247,43 @@ def partner_cfg(fwd_cfgs: dict, call: str) -> dict:
     return dict((fwd_cfgs or {}).get(base_call(call), {}) or {})
 
 
+def l4_any_ssid(cfg: dict) -> bool:
+    """ KOORDINATION>BBS-76: over NET/ROM the partner may come with any SSID of its base call - nodes change the
+        SSID of the uplink (TNN, NET/ROM 15-n). Only with fwd_in_l4; switch l4_any_ssid, on by default. """
+    return bool(cfg.get('fwd_in_l4', False)) and bool(cfg.get('l4_any_ssid', True))
+
+
+def _l4_way(conn, way: str) -> bool:
+    """ the way is NET/ROM L4: directly, or the origin at the node of a local link (object references) """
+    if way == WAY_L4:
+        return True
+    if way != WAY_LOCAL:
+        return False
+    try:
+        origin = local_origin(conn)[0]
+        return origin is not None and _origin_way(origin) == WAY_L4
+    except Exception:          # fail closed: the exact SSID stays; _why_not_local logs the cause of the error
+        return False
+
+
+def ssid_ignored(cfg: dict, conn) -> bool:
+    """ the call of conn differs from dest_call in the SSID only and the L4 way lets that pass (for the log) """
+    dest = norm_call((cfg or {}).get('dest_call', ''))
+    call = norm_call(getattr(conn, 'to_call_str', ''))
+    return bool(dest) and call != dest and base_call(call) == base_call(dest) and l4_any_ssid(cfg or {}) \
+        and _l4_way(conn, conn_way(conn))
+
+
 def why_not_partner(cfg: dict, conn) -> str:
     """ '' if the connection matches the partner config, else a short reason (for the log). """
     if not cfg:
         return 'no partner'
     dest = norm_call(cfg.get('dest_call', ''))
     call = norm_call(getattr(conn, 'to_call_str', ''))
-    if not dest or call != dest:
-        return f'call {call} is not {dest}'
     way = conn_way(conn)
+    if not dest or call != dest:
+        if not (dest and base_call(call) == base_call(dest) and l4_any_ssid(cfg) and _l4_way(conn, way)):
+            return f'call {call} is not {dest}'
     if way == WAY_LOCAL:
         return _why_not_local(cfg, conn)
     return _why_not_direct(cfg, conn, way)
@@ -324,7 +352,8 @@ def _sysop_hint(cfg: dict, conn, reason: str) -> str:
         came = reason.rsplit('port ', 1)[-1]
         return f"{name} came in on port {came}, forward config has port {cfg.get('port_id', '?')}"
     if reason.startswith('call '):
-        return f"call with SSID must be {norm_call(cfg.get('dest_call', ''))} (forward config)"
+        return f"call with SSID must be {norm_call(cfg.get('dest_call', ''))} (forward config; over NET/ROM any " \
+               f"SSID only with fwd_in_l4 and l4_any_ssid)"
     if 'TELNET' in reason:
         return f'{name} came over Telnet: forward over Telnet is never accepted'
     if reason.startswith(f'way {WAY_LOCAL}'):
