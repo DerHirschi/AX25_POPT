@@ -416,8 +416,10 @@ From operation 2.127.63: two node programs of one sysop on the same IP and UDP p
 links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has nothing for it. PoPT
 (`core/routing/axip_share.py`, decision KOORDINATION 23.12. with conditions a–c):
 
-- Key: (port, IP, UDP port). A call counts only when the neighbour sends broadcasts itself: NODES UI, INP RIF or
-  NODES in an I-frame, TNN BROAD, with the address of the frame or of its link. Base calls, not SSIDs. So a
+- Key: (port, IP, UDP port). A call counts only when the neighbour sends broadcasts itself over its own L2 link
+  from that address: INP RIF or NODES in an I-frame, TNN BROAD, or a NODES UI from the address of its standing
+  link. A UI alone binds nothing: its source call and UDP sender can be forged (SECURITY>NETROM-15). Base calls,
+  not SSIDs. So a
   PoPT instance with node and box on one address (the box sends none) never counts. NAT without a fixed port:
   a call whose broadcasts come from a new address lives at that one only and counts at no address as shared for
   the window (its old public address may go to another station, carrier-grade NAT).
@@ -425,19 +427,24 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
   radio bridge with several nodes: neither warning nor lock; allowing an address ends its lock.
 - Two or more base calls within `window` minutes (30): one WARNING with the address, a change log line (without
   the address) and the link row state `warn` (`share_*` fields of the peer snapshot).
-- Anomalies within the window: L3RTT timeout, downs of two links of the address within 60 s, a link-local L3
-  frame (L3RTT, BROAD) of the other call on a link. A down (failed) alone does not count, and only anomalies since
+- Anomalies within the window, counted at the address of the link they happen on (never at an address learned
+  from a broadcast): L3RTT timeout, downs of two links of the address within 60 s, a link-local L3 frame (L3RTT,
+  BROAD) of the other call on a link, both calls bound to that address. A down (failed) alone does not count, and only anomalies since
   the warning count: old ones of a node alone on a shaky path never lock without a warning first. At `anomalies` (3),
   of which at least one crossing one (downs of both links or L3 frames of the other call; L3RTT timeouts alone only
   give the warning, they are usual on radio bridges, KOORDINATION 23.12.), the auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
   incoming one is not taken (auto: refused and ended; configured: ended when it comes up). Configured links get
   the warning only, unless `lock_fixed`. R48: `lock` is off by default (only the warning) until the security
   hardening (SECURITY>KOORDINATION-231) is accepted.
-- Rechecks without traffic after `recheck_1` (10), `recheck_2` (30), then every `recheck_3` (120) minutes: if at
-  most one of the locked base calls sent anything there (UI, SABM) since the last check, the lock ends (users
-  connecting through the node that is left do not count); else the next step. A new
-  lock within 24 h of a release goes on with the next step. Release by hand: CLI `ROUTING UNLOCK <call> [port]`,
-  GUI action `axip_unlock`.
+- A lock keeps its calls and its address: a later broadcast or UI moves no call into or out of it. An incoming
+  link is refused only for a call of the lock from the locked address.
+- Rechecks without traffic after `recheck_1` (10) and `recheck_2` (30) minutes: if at most one of the locked base
+  calls sent anything there (UI, SABM) since the last check, the lock ends (users connecting through the node
+  that is left do not count); else the next step. Only the calls of locked addresses are noted (bounded). Heard
+  frames can be forged, so after `recheck_3` (120) minutes the address is freed on trial: if the two programs are
+  still there, their links show it again, and a new lock within 24 h of a release goes on with the next step.
+  Release by hand: CLI `ROUTING UNLOCK <call>|<ip:port> [port]`, GUI action `axip_unlock` (by the lock's calls or
+  its address, not by a learned mapping).
 - Config `routing.axip_share`: enabled, lock, lock_fixed, anomalies, window, recheck_1..3 (limits in
   `config.AXIP_SHARE_LIMITS`), allow (list of 'ip:port', IPv6 as '[ip]:port', at most 64). Visible to neighbours: only the DISC of a locked link.
 - Not detected, on purpose (no false alarms): two programs with the same base call and other SSIDs (e.g. two
@@ -448,7 +455,8 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
 Tests: `tests/test_routing_axip_share_r48.py` (warning, lock at 3, a down alone, crossing downs, foreign L3,
 rechecks and release, relapse, by hand, auto caller refused, snapshot; configured links; bridge with L3RTT only
 (no lock) against one crossing anomaly, allowed address, allowing ends a lock, NAT call that moved; CLI ROUTING
-SHARE; counter-checks node + box, SSIDs, NAT source port, other UDP port, window, switched off).
+SHARE; security R48: forged UI binds nothing, no call taken into a foreign lock, lock stays and unlock hits after a
+UI from elsewhere, unlock by address, forged heard only until the trial, tables bounded; counter-checks node + box, SSIDs, NAT source port, other UDP port, window, switched off).
 
 ## 4. States
 

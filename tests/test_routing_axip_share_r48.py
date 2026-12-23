@@ -11,6 +11,7 @@ import unittest
 from types import SimpleNamespace
 
 import cli  # noqa: F401  (import order: avoids circular imports)
+from ax25.ax25_netrom import codec
 from core.routing.axip_share import HINT_EN
 from core.routing.config import norm_share_addr, normalize_axip_share_cfg, normalize_routing_cfg, getNew_routing_cfg
 from tests import test_routing_sim as rsim
@@ -86,6 +87,7 @@ class TestDetectAndLock(_Base):
         self.assertTrue(self.share.locked(self.peer(NODE1)))
 
     def test_foreign_l3_counts(self):
+        self.peer(NODE1).conn = SimpleNamespace(axip_add=ADDR)     # the frames come on NODE1's link from ADDR
         self.both_broadcast()
         for i in range(3):
             self.share.foreign_l3(self.peer(NODE1), NODE2, T0 + 5 + i)
@@ -186,6 +188,106 @@ class TestBridgeAndNat(_Base):
         self.anomalies(5, T0 + 200)
         self.assertFalse([x for x in self.changes() if 'same AXIP address' in x])
         self.assertFalse(self.share.locked(self.peer(NODE2)))
+
+
+class TestSecurityR48(unittest.TestCase):
+    """SECURITY>NETROM-15: calls are bound to an address only over their own L2 link from there; a NODES UI with
+    any source call and any (forged) source address binds nothing. Scenarios of the hunt, with real links."""
+    VICTIM, VICTIM_ADDR = 'MD2VIC', ('192.0.2.10', 10093)
+    ATT1, ATT2, ATT_ADDR = 'MD6ATK', 'MD7ATK', ('203.0.113.66', 10094)
+    OTHER, OTHER_ADDR = 'MD3OTH', ('198.51.100.20', 10095)
+
+    def setUp(self):
+        self.eng = rsim.make_engine('MD1NOD', 'NODEA', [(c, rsim.INP) for c in (self.VICTIM, self.ATT1, self.ATT2,
+                                                                                  self.OTHER)])
+        for peer in self.eng.db.peers:
+            peer.auto = True
+        self.share = self.eng.axip_share
+        self.share.configure(dict(lock=True))      # off by default in R48; the hardening is checked switched on
+
+    def peer(self, call):
+        return self.eng.db.find_peer(call, 0)
+
+    def link(self, call, addr):
+        conn = rsim.FakeConn(self.eng, 'MD1NOD', call)
+        conn.axip_add = addr
+        self.peer(call).conn = conn
+        return conn
+
+    def ui(self, call, addr):
+        self.eng._handle(('ui', 0, dict(from_call_str=call, to_call_str='NODES', via_calls_str='', axip_add=addr,
+                                        payload=codec.encode_nodes_broadcast(call[:6], []))))
+
+    def l3rtt(self, call, origin, num=3):
+        frame = codec.build_l3(origin, codec.L3RTT_CALL, 2, codec.l4_header(0, 0, 0, 0, codec.OP_INFO) + b'BROAD')
+        for _ in range(num):
+            self.eng.l3.rx_frame(self.peer(call), frame)
+
+    def two_programs(self, call1, call2, addr):
+        """a real case: both links from one address, both broadcast, L3 frames of the other on a link"""
+        self.link(call1, addr)
+        self.link(call2, addr)
+        self.ui(call1, addr)
+        self.ui(call2, addr)
+        self.l3rtt(call1, call2)
+        self.assertIn((0,) + addr, self.share.locks)
+
+    def test_forged_ui_with_own_call_from_victim_address_binds_nothing(self):
+        self.link(self.VICTIM, self.VICTIM_ADDR)
+        self.link(self.ATT1, self.ATT_ADDR)
+        self.ui(self.VICTIM, self.VICTIM_ADDR)
+        self.ui(self.ATT1, self.VICTIM_ADDR)            # forged UDP sender
+        self.l3rtt(self.ATT1, self.VICTIM)              # on the attacker's own link
+        self.assertFalse(self.share.locked(self.peer(self.VICTIM)))
+        self.assertFalse(self.share.locks)
+
+    def test_counter_check_real_second_program_locks(self):
+        self.two_programs(self.VICTIM, self.ATT1, self.VICTIM_ADDR)
+        self.assertTrue(self.share.locked(self.peer(self.VICTIM)))
+
+    def test_victim_call_from_locked_address_is_not_taken_into_the_lock(self):
+        self.link(self.OTHER, self.OTHER_ADDR)
+        self.ui(self.OTHER, self.OTHER_ADDR)
+        self.two_programs(self.ATT1, self.ATT2, self.ATT_ADDR)
+        self.ui(self.OTHER, self.ATT_ADDR)              # NODES UI with the victim's call from the locked address
+        self.assertFalse(self.share.locked(self.peer(self.OTHER)))
+        self.peer(self.OTHER).conn = None
+        conn = SimpleNamespace(is_incoming_conn=True, my_call_str='MD1NOD', to_call_str=self.OTHER, port_id=0,
+                               axip_add=self.OTHER_ADDR, l3_disco_why='')
+        self.eng.claim_auto_link(conn, 0xCF, b'\xff')
+        self.assertNotIn('locked', conn.l3_disco_why)          # not refused for the lock (auto rules aside)
+        self.assertFalse(self.share.locked_call(self.OTHER, 0, self.OTHER_ADDR))
+
+    def test_lock_stays_and_unlock_hits_after_ui_from_elsewhere(self):
+        self.two_programs(self.VICTIM, self.ATT1, self.VICTIM_ADDR)
+        self.ui(self.VICTIM, self.ATT_ADDR)
+        self.assertTrue(self.share.locked(self.peer(self.VICTIM)))
+        self.eng._gui_action('axip_unlock', self.VICTIM, None)
+        self.assertFalse(self.share.locks)
+
+    def test_unlock_by_address(self):
+        self.two_programs(self.VICTIM, self.ATT1, self.VICTIM_ADDR)
+        self.eng._gui_action('axip_unlock', '192.0.2.10:10093', None)
+        self.assertFalse(self.share.locks)
+
+    def test_forged_heard_keeps_the_lock_only_until_the_trial(self):
+        self.two_programs(self.VICTIM, self.ATT1, self.VICTIM_ADDR)
+        key = (0,) + self.VICTIM_ADDR
+        for _ in range(4):
+            lock = self.share.locks.get(key)
+            if lock is None:
+                break
+            self.share.heard(self.VICTIM, 0, self.VICTIM_ADDR, lock['next_check'] - 60)
+            self.share.heard(self.ATT1, 0, self.VICTIM_ADDR, lock['next_check'] - 30)
+            self.share.tick(lock['next_check'])
+        self.assertNotIn(key, self.share.locks)
+        self.assertTrue(any('free on trial' in x for _t, k, x in self.eng.db.changes if k == 'link'))
+
+    def test_tables_bounded_against_unsolicited_uis(self):
+        for i in range(3000):
+            self.ui(f'MD{i % 10}X{i % 1000:03d}'[:6], (f'198.51.100.{i % 250 + 1}', 10093 + i // 250))
+            self.share.heard(f'MD{i % 10}Y{i % 1000:03d}'[:6], 0, self.VICTIM_ADDR)
+        self.assertEqual((len(self.share._heard), len(self.share._calls), len(self.share._addr_of)), (0, 0, 0))
 
 
 class TestConfiguredLinks(_Base):

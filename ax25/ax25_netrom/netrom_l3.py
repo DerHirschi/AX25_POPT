@@ -253,12 +253,13 @@ class NetRomL3:
                     peer.last_error = 'L3RTT timeout'
                     peer.stats['timeouts'] += 1
                     self.db.log_change('rtt', f'{peer.call}: L3RTT timeout -> link reset')
+                    link_axip = getattr(peer.conn, 'axip_add', None)        # NETROM-107: address of this link
                     if peer.conn is not None:
                         mark_disco(peer.conn, 'L3RTT timeout')     # NETROM-105: the reason of the down line
                     self.e.links.disconnect(peer)
                     share = getattr(self.e, 'axip_share', None)
                     if share is not None:
-                        share.anomaly(peer.call, peer.port_id, 'l3rtt_timeout')
+                        share.anomaly(peer.call, peer.port_id, 'l3rtt_timeout', axip=link_axip)
                     # NETROM-106: one reset per timeout. The link ends in the core thread a moment later; before,
                     # the next second saw the same old measurement and logged and asked again (twice in 1 s)
                     peer.rttstart = 0

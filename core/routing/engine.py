@@ -762,7 +762,7 @@ class RoutingEngine:
             return None
         call, port_id = norm_call(conn.to_call_str), int(conn.port_id)
         self._q.put(('share_heard', call, port_id, getattr(conn, 'axip_add', None)))     # port thread: to the worker
-        if self.axip_share.locked_call(call, port_id):
+        if self.axip_share.locked_call(call, port_id, getattr(conn, 'axip_add', None)):
             # NETROM-107: address locked (two node programs behind it): no auto link, ended with the reason
             if not getattr(conn, 'l3_disco_why', ''):
                 mark_disco(conn, f'locked: {AXIP_HINT}')
@@ -1140,7 +1140,7 @@ class RoutingEngine:
             self.count_traffic('RX', peer.call, peer.port_id, len(payload), 'nodes')
             self.l3.rx_ui_broadcast(peer, payload)
             if payload[:1] == bytes([codec.NODES_SIGNATURE]):
-                self.axip_share.broadcast(peer.call, port_id, conf.get('axip_add'))
+                self.axip_share.broadcast_ui(peer, port_id, conf.get('axip_add'))   # only over its own link
         elif kind == 'ip_ui':
             _, port_id, pid, conf = event
             self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper(),
@@ -1230,10 +1230,9 @@ class RoutingEngine:
     def _gui_action(self, action: str, arg1, arg2):
         if action == 'axip_unlock':
             # NETROM-107: release by hand (GUI-2 button, CLI ROUTING UNLOCK): arg1 call, arg2 port or None
-            ports = [int(arg2)] if arg2 is not None else sorted({p for p, _b in self.axip_share._addr_of})
-            for port_id in ports:
-                if self.axip_share.unlock(arg1, port_id, 'sysop'):
-                    self.db.log_change('link', f'{norm_call(arg1)} port {port_id}: released by sysop')
+            # arg1 a call of the lock or its address 'ip:port' (SECURITY>NETROM-15: by the lock, not the mapping)
+            for key in self.axip_share.unlock(str(arg1), None if arg2 is None else int(arg2), 'sysop'):
+                self.db.log_change('link', f'{arg1} port {key[0]}: released by sysop')
             return
         if action == 'l4_disc':
             if 0 <= int(arg1) < len(self.l4.circuits):
@@ -1410,7 +1409,7 @@ class RoutingEngine:
         why = ', '.join(x for x in (reason, cause or ('' if reason else 'L2 link ended')) if x)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} down ({why})')
         self.history.link_down(peer.call)
-        self.axip_share.link_down(peer.call, peer.port_id)
+        self.axip_share.link_down(peer.call, peer.port_id, axip=getattr(conn, 'axip_add', None))
 
     # ================================================================ NODES UI
     def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):
