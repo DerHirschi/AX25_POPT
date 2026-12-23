@@ -127,6 +127,15 @@ class TestWindow(_Base):
         self.assertIn(('list', 'fwd_q', 'MD2BBS', None), FakeFacade.calls)
         self.assertEqual(win._list.item('0', 'values')[3], 'MD5XY@MD5BBS')
 
+    def test_show_opens_the_parent(self):
+        """ screenshot check 24.12.: a partner folder chosen from outside must not hide in a closed branch """
+        win = self.open()
+        win._tree.item('fwd_q', open=False)
+        win.show('partner:MD2BBS')
+        self.pump(win)
+        self.assertTrue(win._tree.item('fwd_q', 'open'))
+        self.assertEqual(win._tree.selection(), ('partner:MD2BBS',))
+
     def test_search_goes_to_the_facade(self):
         win = self.open()
         win._search_var.set('von:md2abc Treffen')

@@ -634,4 +634,5 @@ class MessageCenter(PoPTToplevel):
             self._item = folder
             if self._tree.exists(folder):
                 self._tree.selection_set(folder)
+                self._tree.see(folder)              # opens a closed parent: the chosen folder is visible
             self._load_list()
