@@ -161,6 +161,7 @@ class RoutingEngine:
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
         self.axip_share = AxipShare(self)   # NETROM-107: several node programs behind one AXIP address
+        self.axip_share.resolve = self._share_resolve
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
@@ -1285,6 +1286,13 @@ class RoutingEngine:
         self.axip_share.tick()
         for peer in self.db.peers:
             peer.share = self.axip_share.snapshot(peer)
+
+    def _share_resolve(self, port_id, host: str) -> str:
+        """NETROM-107 (Testwache H48-CORE-3): IP of a link host name from the AXIP port's cache, no DNS lookup
+        (worker and port thread). The port resolves it before it sends, so a standing link has it."""
+        hosts = getattr(self.get_port(port_id), '__dict__', {}).get('_axip_hosts')
+        peek = getattr(hosts, 'peek', None)
+        return (peek(host) or '') if callable(peek) else ''
 
     def share_broadcast(self, peer):
         """NETROM-107: a broadcast of this neighbour came over its link (INP RIF, TNN BROAD, NODES in I)"""

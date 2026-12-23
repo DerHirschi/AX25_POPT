@@ -47,12 +47,15 @@ def _base(call: str) -> str:
 
 
 def addr_key(port_id, axip) -> tuple | None:
-    """(port, IP, UDP port) of an AXIP address, None when there is none"""
+    """(port, IP, UDP port) of an AXIP address, None when there is none. Only IP literals (normalized): a host
+    name is resolved by the caller (AxipShare.resolve), never compared as text (Testwache H48-CORE-3)"""
+    import ipaddress
     try:
-        ip, udp = str(axip[0] or ''), int(axip[1] or 0)
+        ip, udp = str(axip[0] or '').strip(), int(axip[1] or 0)
+        ip = str(ipaddress.ip_address(ip[1:-1] if ip.startswith('[') else ip))
     except (TypeError, ValueError, IndexError):
         return None
-    if not ip or not udp:
+    if not 0 < udp < 65536:
         return None
     return int(port_id), ip, udp
 
@@ -79,6 +82,9 @@ class AxipShare:
         self._events = {}       # key -> deque((time, kind, call))
         self._down_at = {}      # (key, base) -> time of its last down
         self._pruned = 0.0
+        # host name -> IP (configured outgoing links often name a DynDNS host): the engine sets the port's cache
+        # lookup (no DNS here, also called from the port thread); without it host names give no key
+        self.resolve = None
         self._warned = {}       # key -> time of the warning of this episode
         self.locks = {}         # key -> dict(calls, since, stage, next_check, checked_from, reason)
         self._released = {}     # key -> (time, stage) of the last release (relapse)
@@ -91,11 +97,23 @@ class AxipShare:
         if not self.cfg['enabled']:
             for key in list(self.locks):
                 self._release(key, 'detection off')
+            self._warned.clear()            # H48-CORE-4: no warning left on display
         for key in list(self.locks):
             if self.allowed(key):
                 self._release(key, 'address allowed')
         for key in [key for key in self._warned if self.allowed(key)]:
             self._warned.pop(key, None)
+
+    def _key(self, port_id, axip):
+        """the key of an address; a host name via the port's cache (H48-CORE-3)"""
+        key = addr_key(port_id, axip)
+        if key is None and self.resolve is not None and axip:
+            try:
+                ip = self.resolve(port_id, str(axip[0] or ''))
+                key = addr_key(port_id, (ip, axip[1])) if ip else None
+            except Exception:           # a broken port cache must not break the check: no key, no count
+                key = None
+        return key
 
     def allowed(self, key) -> bool:
         """the sysop allows several nodes behind this address (bridge)"""
@@ -106,15 +124,15 @@ class AxipShare:
         """a NODES UI of this neighbour: counts only when its L2 link stands and comes from the same address
         (a UI alone is no proof: source call and UDP sender can be forged, SECURITY>NETROM-15)"""
         conn = getattr(peer, 'conn', None)
-        key = addr_key(port_id, axip)
-        if conn is None or key is None or addr_key(port_id, getattr(conn, 'axip_add', None)) != key:
+        key = self._key(port_id, axip)
+        if conn is None or key is None or self._key(port_id, getattr(conn, 'axip_add', None)) != key:
             return
         self.broadcast(peer.call, port_id, axip, now)
 
     def broadcast(self, call: str, port_id, axip, now: float | None = None):
         """a NODES / INP / TNN broadcast of this neighbour came over its link from this AXIP address
         (callers: broadcast_ui and the engine for broadcasts in I-frames of the link)"""
-        key = addr_key(port_id, axip)
+        key = self._key(port_id, axip)
         if key is None or not self.cfg['enabled']:
             return
         now = time.time() if now is None else now
@@ -133,7 +151,7 @@ class AxipShare:
     def heard(self, call: str, port_id, axip, now: float | None = None):
         """any frame of this call from this address (UI, SABM): counts for the recheck only, so only the calls
         of a locked address are kept (bounded)"""
-        key = addr_key(port_id, axip)
+        key = self._key(port_id, axip)
         lock = self.locks.get(key) if key is not None else None
         base = _base(call)
         if lock is not None and base in lock['bases']:
@@ -141,7 +159,7 @@ class AxipShare:
 
     def _key_for(self, call: str, port_id, axip):
         """the address of a link event: the link's own address; a call that was never bound there does not count"""
-        key = addr_key(port_id, axip) if axip else self._addr_of.get((int(port_id), _base(call)))
+        key = self._key(port_id, axip) if axip else self._addr_of.get((int(port_id), _base(call)))
         if key is None or _base(call) not in self._calls.get(key, {}):
             return None
         return key
@@ -172,7 +190,7 @@ class AxipShare:
         """an L3 frame of another neighbour's call came on this neighbour's link (the other program answered).
         Counted at the address of this link, and only when both calls are bound there by their own links"""
         conn = getattr(peer, 'conn', None)
-        key = addr_key(peer.port_id, getattr(conn, 'axip_add', None)) if conn is not None else None
+        key = self._key(peer.port_id, getattr(conn, 'axip_add', None)) if conn is not None else None
         if key is None:
             return
         bound = self._calls.get(key, {})
@@ -255,7 +273,7 @@ class AxipShare:
         key, lock = self._lock_of(call, port_id)
         if lock is None:
             return False
-        return axip is None or addr_key(port_id, axip) == key
+        return axip is None or self._key(port_id, axip) == key
 
     # ---- rechecks and release -----------------------------------------------------------------------------
     def tick(self, now: float | None = None):
@@ -301,8 +319,8 @@ class AxipShare:
             del self._addr_of[item]
         for key in [key for key in self._events if key not in self._calls and key not in self.locks]:
             del self._events[key]
-        for key in [key for key in self._warned if key not in self._calls]:
-            del self._warned[key]
+        for key in [key for key in self._warned if key not in self.locks and len(self._bases(key, now)) < 2]:
+            del self._warned[key]           # H48-CORE-4: cause gone (second call away longer than the window)
         for key in [key for key, (t, _s) in self._released.items() if now - t >= RELAPSE_S]:
             del self._released[key]
 
@@ -340,7 +358,8 @@ class AxipShare:
             return dict(share_state='locked', share_reason=lock['reason'], share_calls=list(lock['calls']),
                         share_next_check=float(lock['next_check']), share_hint=HINT_DE)
         key = self._addr_of.get((int(peer.port_id), _base(peer.call)))
-        if key is not None and key in self._warned:
+        if (key is not None and key in self._warned and self.cfg['enabled'] and not self.allowed(key)
+                and len(self._bases(key, time.time())) >= 2):     # H48-CORE-4: the warning ends with its cause
             calls = sorted(call for call, _t in self._calls.get(key, {}).values())
             return dict(share_state='warn', share_reason='same AXIP address', share_calls=calls,
                         share_next_check=0, share_hint=HINT_DE)

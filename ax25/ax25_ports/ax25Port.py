@@ -1163,6 +1163,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                       self._logTag + f"DIGI: {call} with {n} digis (max {limit}) not digipeated")
         return True
 
+    def _refuse_new_conn(self, ax25_frame, digi_call: str = ''):
+        """ DM to a refused SABM. Through our digi call (local delivery, routing digi) the DM needs the H bit of
+        our entry, else nobody repeats it and the caller tries until N2 (Testwache H48-CORE-2) """
+        if digi_call:
+            AX25Port._digi_dm_to_caller(self, ax25_frame, digi_call)
+        else:
+            self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+
     def _rx_new_conn_handler(self, ax25_frame, digi_call: str = ''):
         # New Incoming Connection
         alias_of = ''
@@ -1182,7 +1190,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 LOG_BOOK.info(f"*** Connection rejected (Block List)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
                 if hasattr(gui, 'set_port_block_warning'):
                     gui.set_port_block_warning()
-                self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                self._refuse_new_conn(ax25_frame, digi_call)
                 return True
             uid = str(ax25_frame.addr_uid)
             if uid not in self.connections.keys():
@@ -1197,7 +1205,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     if hasattr(gui, 'set_port_block_warning'):
                         gui.set_port_block_warning()
                     if verdict == 'reject':
-                        self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                        self._refuse_new_conn(ax25_frame, digi_call)
                     return True
                 if not self._block_incoming_conn:
                     app_binder = None
@@ -1205,7 +1213,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         # routing alias onto a TNC2-EMU station: no unbound link without CLI (review R21a NIT-3)
                         LOG_BOOK.info(f"*** Connection rejected (alias {ax25_frame.to_call.call_str} -> TNC2-EMU "
                                       f"station {alias_of})! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
-                        self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                        self._refuse_new_conn(ax25_frame, digi_call)
                         return True
                     if not alias_of and self._is_tnc_station(ax25_frame.to_call.call_str):
                         # TNC2-EMU (DEV-TNC): the emulator takes the link or it is refused at once
@@ -1216,7 +1224,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         if app_binder is None:
                             LOG_BOOK.info(f"*** Connection rejected (TNC2-EMU busy)! Port: {self.port_id}, "
                                           f"Call: {ax25_frame.from_call.call}")
-                            self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                            self._refuse_new_conn(ax25_frame, digi_call)
                             return True
                     try:
                         self.connections[uid] = AX25Conn(ax25_frame, port=self, stat_cfg_alias_of=alias_of)
@@ -1263,7 +1271,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         f"*** Connection rejected (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
                     if hasattr(gui, 'set_port_block_warning'):
                         gui.set_port_block_warning()
-                    self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                    self._refuse_new_conn(ax25_frame, digi_call)
                     return True
         return False
 
@@ -1325,8 +1333,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         its node call: H bit set, the connection ends at the station; its frames go out via our call with H set
         (conn.digi_call). Returns None when the frame is not for a local station. """
         vias = list(getattr(ax25_frame, 'via_calls', None) or [])
-        if not vias or getattr(vias[-1], 'call_str', None) != call.call_str:
-            return None                 # more digis behind us: not the end of the path
+        index = next((i for i, via in enumerate(vias) if not getattr(via, 'c_bit', False)), None)
+        if index is None or any(getattr(via, 'call_str', None) != call.call_str for via in vias[index:]):
+            # more digis behind us: not the end of the path. Every via from the first one not repeated yet must be
+            # our call ('NODE,NODE' as TNN writes it); 'NODE,OTHER,NODE' goes on to OTHER (Testwache H48-CORE-1)
+            return None
         target = str(ax25_conf.get('to_call_str', '') or '')
         if not target:
             return None

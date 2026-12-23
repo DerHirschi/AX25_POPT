@@ -8,6 +8,7 @@ Addresses: RFC 5737; calls are free inventions.
 """
 import time
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 
 import cli  # noqa: F401  (import order: avoids circular imports)
@@ -288,6 +289,33 @@ class TestSecurityR48(unittest.TestCase):
             self.ui(f'MD{i % 10}X{i % 1000:03d}'[:6], (f'198.51.100.{i % 250 + 1}', 10093 + i // 250))
             self.share.heard(f'MD{i % 10}Y{i % 1000:03d}'[:6], 0, self.VICTIM_ADDR)
         self.assertEqual((len(self.share._heard), len(self.share._calls), len(self.share._addr_of)), (0, 0, 0))
+
+
+class TestHostNamesAndWarnEnd(_Base):
+    """Testwache H48-CORE-3/4: a host name counts by its IP from the port cache; the warning ends with its cause"""
+
+    def test_host_name_counts_as_its_ip(self):
+        self.share.resolve = lambda port_id, host: '192.0.2.10' if host == 'node.example.net' else ''
+        self.share.broadcast(NODE1, 0, ('node.example.net', 10093), T0)
+        self.share.broadcast(NODE2, 0, ADDR, T0 + 1)
+        self.assertTrue(any('same AXIP address' in x for x in self.changes()))
+
+    def test_counter_check_unknown_host_gives_no_key(self):
+        self.share.broadcast(NODE1, 0, ('node.example.net', 10093), T0)
+        self.share.broadcast(NODE2, 0, ADDR, T0 + 1)
+        self.assertFalse(self.changes())
+
+    def test_warning_ends_when_the_second_call_is_gone(self):
+        self.both_broadcast()
+        self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], 'warn')
+        self.share.broadcast(NODE1, 0, ADDR, T0 + 40 * 60)      # NODE2 silent longer than the window
+        with unittest.mock.patch('core.routing.axip_share.time.time', return_value=T0 + 40 * 60):
+            self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], '')
+
+    def test_warning_ends_when_detection_is_switched_off(self):
+        self.both_broadcast()
+        self.share.configure(dict(enabled=False))
+        self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], '')
 
 
 class TestConfiguredLinks(_Base):
