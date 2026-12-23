@@ -31,7 +31,8 @@ class FakeCfg:
 
 class TestModel(unittest.TestCase):
     def test_every_threshold_has_a_field_label_and_schema_help(self):
-        self.assertEqual(sorted(am.KEYS), sorted(LIMITS))
+        # the BBS thresholds (b*, PRIO 87) are set in the route audit window only (Thresholds …)
+        self.assertEqual(sorted(am.KEYS), sorted(k for k in LIMITS if not k.startswith('b')))
         self.assertEqual(len(am.KEYS), len(set(am.KEYS)))
         for key in am.KEYS:
             texts = STR_TABLE_ROUTING[am.label_key(key)]

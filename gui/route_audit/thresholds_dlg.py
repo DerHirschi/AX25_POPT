@@ -1,7 +1,8 @@
 """
 Thresholds of the route audit rules (gap audit L4: POPT_CFG 'route_audit_cfg' had 16 values without a field).
-Expert group in the route audit window (suggestions area, button 'Thresholds …'). Two columns of groups, no
-scrolling (fit rules). Values are clamped like cfg/route_audit_cfg.normalize_route_audit_cfg; the stored hidden
+Expert group in the route audit window (suggestions area, button 'Thresholds …'). Three columns of groups (the
+third: BBS, PRIO 87), no scrolling (fit rules). Values are clamped like
+cfg/route_audit_cfg.normalize_route_audit_cfg; the stored hidden
 suggestions stay. Saving applies them to the running engine at once.
 """
 import tkinter as tk
@@ -16,6 +17,8 @@ COLUMNS = (
                        'a3_dead_days'))),
     (('ra_th_g_netrom', ('n1_changes', 'n3_dead_h', 'n4_changes', 'n4_dests', 'n5_changes', 'n5_diff_pct')),
      ('ra_th_g_aprs', ('p1_max_hops', 'p2_share_pct', 'p2_silent_min'))),
+    (('ra_th_g_bbs', ('b1_path_days', 'b1_partner_days', 'b2_max_hops', 'b2_gain', 'b4_err_h', 'b4_bad_pct',
+                      'b4_min_tries', 'b5_queue_h', 'b5_tries', 'b5_queue_n')),),
 )
 KEYS = tuple(key for column in COLUMNS for _group, keys in column for key in keys)
 
@@ -39,7 +42,7 @@ class ThresholdsDialog(tk.Toplevel):
         frame = ttk.Frame(self, padding=10)
         frame.pack(fill=tk.BOTH, expand=True)
         ttk.Label(frame, text=tr('ra_th_hint'), foreground='grey', wraplength=620, justify=tk.LEFT).grid(
-            row=0, column=0, columnspan=2, sticky=tk.W, pady=(0, 6))
+            row=0, column=0, columnspan=len(COLUMNS), sticky=tk.W, pady=(0, 6))
         self.vars = {}
         for col, groups in enumerate(COLUMNS):
             holder = ttk.Frame(frame)
@@ -56,7 +59,7 @@ class ThresholdsDialog(tk.Toplevel):
                     self.vars[key] = var
                 box.columnconfigure(0, weight=1)
         buttons = ttk.Frame(frame)
-        buttons.grid(row=2, column=0, columnspan=2, sticky=tk.EW, pady=(4, 0))
+        buttons.grid(row=2, column=0, columnspan=len(COLUMNS), sticky=tk.EW, pady=(4, 0))
         ttk.Button(buttons, text=tr('ra_th_defaults'), command=self.defaults).pack(side=tk.LEFT)
         ttk.Button(buttons, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT)
         ttk.Button(buttons, text=tr('save'), command=self.save).pack(side=tk.RIGHT, padx=(0, 6))

@@ -210,8 +210,10 @@ kein Tk und kein I/O.
 
 Regeln R6 (Schwellen in route_audit_cfg, Grenzen rules.LIMITS):
   Einstellbar im Fenster, Bereich Vorschläge, Knopf „Schwellen …“
-  (L4, gui/route_audit/thresholds_dlg.py): Expertengruppe mit allen 16
-  Werten in vier Gruppen (Allgemein, AX.25, NET/ROM, APRS), ohne Scrollen.
+  (L4, gui/route_audit/thresholds_dlg.py): Expertengruppe mit allen 26
+  Werten in fünf Gruppen (Allgemein, AX.25, NET/ROM, APRS, BBS-Forward) in
+  drei Spalten, ohne Scrollen. Die BBS-Werte (b*) gibt es nur hier, nicht im
+  Routing-Fenster.
   Begrenzt wie normalize_route_audit_cfg; die ausgeblendeten Vorschläge
   bleiben; die laufende Engine übernimmt die Werte sofort (configure).
   A1 ax25    Station wird über Digis connectet (mehr Connects über Digis als
@@ -257,7 +259,6 @@ Regeln R6 (Schwellen in route_audit_cfg, Grenzen rules.LIMITS):
 Es laufen nur Regeln, deren Art Daten hat. Eine fehlerhafte Regel wird
 gezählt und gedrosselt geloggt; die anderen laufen weiter.
 Später:
-  - B1/B2 (BBS) mit dem Anbieter R5;
   - die Zeitachse (route_detail['bands']) mit den Verdachtsdaten von DEV-NetRom (S4);
   - Übernehmen erst in R7.
 
@@ -283,3 +284,67 @@ Fenster: Navigationseintrag „Vorschläge (n)“ nach den Anbietern.
     Häkchen „Ausgeblendete zeigen“. Hinweiszeile „nur Vorschläge“.
   - Kachel „offene Vorschläge“ in der Übersicht und im Bereich.
   - Kein Export, kein Hauptrahmen-Scroll.
+
+
+7. BBS-Forwardrouten (PRIO 87, Anbieter „bbs_routes“)
+──────────────────────────────────────────────────────────────────────────
+
+Anbieter: core/statistics/bbs_routes_provider.py, Bereich „BBS-Routen“,
+nur Sysop (public = False). Quelle nur lesend: BBS.get_fwd_route_data()
+von DEV-BBS (bbs/fwd_route_data.py). Ohne BBS oder ohne Getter ist der
+Bereich grau („Mailbox ist aus“). Eine Abfrage dient 30 s lang allen
+Anfragen eines Fensterlaufs.
+  paths     [{path [Nachbar, …, Ursprung], dest, region, hops, seen, loop}]
+            aus fwdPaths (R:-Zeilen eingehender Forward-Mails); seen ist
+            unsere Empfangszeit, keine Laufzeit
+  nodes     [{node, address, seen}] aus fwdNodes; ein Call mit zwei
+            H-Adressen wird in der Tabelle mit ⚠ markiert
+  partners  {call: {configured, port_id, state, blocked, last_ts, last_ok,
+            errors, fail_since, runs, aborts, mails_48h {rx, tx},
+            last_good (optional)}}; fail_since, runs und aborts gelten nur
+            seit dem Start der BBS (since_start)
+  queue     {call: {open, oldest, max_try}}: nur offene Einträge (F, S=, SW, $)
+Nie in der Quelle: bbs_status-reason, Passwörter, AXIP-Adressen, via-Digis,
+Betreff, Absender und Empfänger von Mails.
+
+Bewertung analyse() je (Ziel, Partner), geteilt von Tabelle und Regeln:
+  Schleife  ein Call zweimal im Pfad, das eigene Call im Pfad oder loop
+  tot       Ziel seit b1_path_days nicht gesehen, Partner nicht mehr
+            eingetragen, oder Partner ohne gute Sitzung seit
+            b1_partner_days bei wartenden Mails (ohne bekannte gute Sitzung
+            und ohne fail_since: unbekannt, nicht tot)
+  teuer     mehr als b2_max_hops Hops, oder >= b2_gain Hops mehr als ein Weg
+            über einen anderen eingetragenen Partner
+  gut       sonst
+Sicht: Unterreiter Wege (ROUTE_COLUMNS: Ziel, Weg ohne Ziel, Port des
+Partners, gesehen, Sitzungen/ok des Partners; hops leer, BBS-Hops sind
+keine INP3-Hops), Ziele (Ziel, Region, über, Hops, gesehen, Mails 48 h,
+ok %, Queue, ältestes, Zustand; tot und Schleife rot, teuer gelb) und
+Partner. Kacheln: Ziele, über Partner, tot, teuer, Schleife, Queue,
+ältestes (h). Detail: Kette Ich ─ Nachbar ─ … ─ Ziel, wann gesehen, letzte
+Sitzung mit dem Partner, andere Wege zum Ziel. CSV nur für den Unterreiter
+Wege (Rufzeichen nur mit Häkchen, Regionen nie).
+
+Regeln (Schwellen in route_audit_cfg, ab Werk):
+  B1 bbs  (a) Ziel seit b1_path_days (30) Tagen über keinen Weg gesehen
+          (Hinweis); (b) eingetragener Partner seit b1_partner_days (7) Tagen
+          ohne gute Sitzung, Mails warten (Entwurf: Partner pausieren);
+          (c) kein eingetragener Partner kennt das Ziel (Entwurf:
+          Routing-Regel auf einen anderen Partner)                niedrig
+  B2 bbs  der neueste Weg zu einem Ziel ist teuer (Entwurf: Routing-Regel
+          „Ziel/Region → Partner“ auf den kürzeren Partner; ohne ihn nur
+          Hinweis)                                                  mittel
+  B3 bbs  Schleife im Pfad; nur Hinweis (Fehlkonfig hier oder beim Partner,
+          wirkt aufs Netz wie N4/N5)                                  hoch
+  B4 bbs  eingetragener Partner forwardet schlecht: errors seit b4_err_h
+          (24) h, letzte Sitzung fehlgeschlagen und älter als b4_err_h, oder
+          < b4_bad_pct (50) % ok bei >= b4_min_tries (5) Sitzungen seit
+          Start; nennt einen Ausweich-Partner, der die meisten Ziele kennt
+          (Entwurf: Partner pausieren)                              mittel
+  B5 bbs  Queue staut: offener Eintrag älter als b5_queue_h (24) h, ein
+          Eintrag mit >= b5_tries (5) Versuchen, oder mehr als b5_queue_n
+          (20) offene Einträge; Hinweis                           niedrig
+Übernehmen (Nutzerentscheid N146): apply = {owner 'bbs', action
+'route_rule' | 'pause_partner', args, undo_hint_key}. Der BBS-Dialog öffnet
+damit als vorausgefüllter Entwurf; gespeichert wird nur vom Sysop. Nie
+Übernehmen: neue Partner, Schleifen, fremde Fehlkonfig, Pfade löschen.

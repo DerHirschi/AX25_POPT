@@ -28,6 +28,12 @@ Neu:
 - ACHTUNG Node: Verbindet jemand über den eigenen Node weiter („C <call>“), läuft auf der Weiterverbindung keine
   CLI mehr, auch nicht unter einem eigenen Rufzeichen (Sysop, Box). Bisher behielt sie dann die CLI dieser Station
   und antwortete der Gegenstelle (z. B. auf „//Q“). Eigene ausgehende Verbindungen ohne Node bleiben unverändert.
+- Routen-Audit, neuer Bereich „BBS-Routen“ (nur Sysop): zeigt, über welche Partner der Mail-Forward zu welchen
+  Ziel-Boxen läuft (aus den R:-Zeilen), mit Unterreitern Wege, Ziele und Partner. Jedes Ziel ist gut, teuer, tot
+  oder eine Schleife; tot und Schleife stehen rot, teuer gelb. Kacheln zählen Ziele, Partner, tote und teure Wege,
+  Schleifen und die Queue. Neue Vorschläge B1–B5: tote Wege und Partner, teure Wege, Schleifen, schlecht
+  forwardende Partner und stauende Queues, jeweils mit Begründung. Die zehn Schwellen stehen im Dialog
+  „Schwellen …“ in einer neuen Spalte „BBS-Forward“.
 - Routing, Reiter Routenverfolgung: Kehrt eine eigene NRR-Anfrage über eine Schleife zurück, ohne das Ziel
   erreicht zu haben, steht sie jetzt orange als „nicht erreicht“ in der Liste. Die Pfad-Anzeige markiert den Hop,
   an dem sie umkehrte, und schreibt „Schleife – Ziel … nicht erreicht (kehrt um bei …)“.

@@ -23,7 +23,21 @@
       P2  aprs    a digi carries more than p2_share_pct % of the RF paths of 24 h and was not heard
                   for p2_silent_min minutes                                                     risk low
     P1 is a hint only (the beacon is sending behaviour, PLAN F-decision): never a take-over.
-    BBS (B1/B2) follow with its provider (R5).
+      B1  bbs     (a) a destination not seen over any path for b1_path_days, (b) a partner without a good
+                  session for b1_partner_days and with entries waiting, (c) no path to a destination over a
+                  partner that is still configured                                               risk low
+      B2  bbs     the newest path to a destination is costly: more than b2_max_hops hops, or >= b2_gain hops more
+                  than a path over another configured partner                                     risk medium
+      B3  bbs     a loop: a call twice in a path, or the own call in it (hint only: fault here or at the
+                  partner, acts on the whole network like N4/N5)                                  risk high
+      B4  bbs     a partner forwards badly: errors for b4_err_h hours, or the last session failed and is
+                  older than b4_err_h, or < b4_bad_pct % ok at >= b4_min_tries of the last sessions (since the
+                  start of the BBS)                                                              risk medium
+      B5  bbs     the queue of a partner is stuck: an open entry older than b5_queue_h hours, an entry with
+                  >= b5_tries tries, or more than b5_queue_n open entries (hint)                  risk low
+    BBS data: facts['source'] of core/statistics/bbs_routes_provider (analyse() is shared with its table).
+    B1b/B1c/B2/B4 carry 'apply' drafts (PRIO 87 R7, user decision N146): the BBS dialog opens prefilled, the
+    sysop checks and saves himself; nothing is changed here.
 """
 import hashlib
 from dataclasses import dataclass, field
@@ -51,12 +65,24 @@ DEFAULTS = {
     'p1_max_hops': 2,
     'p2_share_pct': 50,
     'p2_silent_min': 30,
+    'b1_path_days': 30,
+    'b1_partner_days': 7,
+    'b2_max_hops': 6,
+    'b2_gain': 2,
+    'b4_err_h': 24,
+    'b4_bad_pct': 50,
+    'b4_min_tries': 5,
+    'b5_queue_h': 24,
+    'b5_tries': 5,
+    'b5_queue_n': 20,
 }
 LIMITS = {'window_days': (1, 365), 'a1_direct_days': (1, 90), 'a2_min_tries': (2, 1000), 'a2_bad_pct': (0, 100),
           'a2_good_pct': (0, 100), 'a2_good_min': (1, 1000), 'a3_dead_days': (1, 3650), 'n1_changes': (2, 1000),
           'n3_dead_h': (1, 8760), 'n4_changes': (2, 10000), 'n4_dests': (1, 1000), 'n5_changes': (2, 1000),
           'n5_diff_pct': (1, 100), 'p1_max_hops': (1, 7), 'p2_share_pct': (1, 100),
-          'p2_silent_min': (1, 10080)}
+          'p2_silent_min': (1, 10080), 'b1_path_days': (1, 3650), 'b1_partner_days': (1, 365),
+          'b2_max_hops': (1, 30), 'b2_gain': (1, 30), 'b4_err_h': (1, 8760), 'b4_bad_pct': (0, 100),
+          'b4_min_tries': (1, 1000), 'b5_queue_h': (1, 8760), 'b5_tries': (1, 100), 'b5_queue_n': (1, 100000)}
 
 
 @dataclass
@@ -346,9 +372,193 @@ def rule_p2(data, now, cfg):
     return out
 
 
+
+# ---------------------------------------------------------------- BBS (PRIO 87)
+def _bbs_res(data, now, cfg):
+    """ (provider module, analyse() of the BBS source with the thresholds or None without a source) """
+    from core.statistics import bbs_routes_provider as br      # it imports this module: import late
+    src = _facts(data, 'bbs').get('source')
+    return br, (br.analyse(src, now, settings(cfg)) if isinstance(src, dict) else None)
+
+
+def _configured(res, call) -> bool:
+    return bool(res['partners'].get(call, {}).get('configured', call in res['partners']))
+
+
+def _alt_partner(res, call, dests):
+    """ the configured partner (not call) that knows most of dests, '' if none """
+    score = {}
+    for p in res['pairs']:
+        if p['via'] != call and p['dest'] in dests and _configured(res, p['via']) and p['state'] != 'loop':
+            score[p['via']] = score.get(p['via'], 0) + 1
+    return max(sorted(score), key=lambda c: score[c]) if score else ''
+
+
+def _pause(call) -> dict:
+    return {'owner': 'bbs', 'action': 'pause_partner', 'args': {'partner': call}, 'undo_hint_key': 'ra_s_b_undo'}
+
+
+def _route_rule(dest, region, partner) -> dict:
+    return {'owner': 'bbs', 'action': 'route_rule', 'args': {'dest': dest, 'region': region, 'partner': partner},
+            'undo_hint_key': 'ra_s_b_undo'}
+
+
+def rule_b1(data, now, cfg):
+    br, res = _bbs_res(data, now, cfg)
+    if res is None:
+        return []
+    c = settings(cfg)
+    out = []
+    by_dest = {}
+    for p in res['pairs']:
+        by_dest.setdefault(p['dest'], []).append(p)
+    for dest, pairs in sorted(by_dest.items()):
+        seen = max((p['seen'] for p in pairs if p['seen'] is not None), default=None)
+        if seen is not None and now - seen >= c['b1_path_days'] * DAY:
+            days = int((now - seen) // DAY)
+            out.append(Suggestion(
+                id=f'B1|bbs|{dest}|old', kind='bbs', rule='B1', title_key='ra_s_b1a', params={'dest': dest},
+                reason_key='ra_s_b1a_reason', reason_params={'dest': dest, 'days': days},
+                benefit_key='ra_s_b1a_benefit', risk='low', target=('route_audit', dest),
+                basis=('B1a', dest, seen), since=seen))
+        if not any(p['configured'] for p in pairs):
+            vias = ','.join(sorted({p['via'] for p in pairs}))
+            region = next((p['region'] for p in pairs if p['region']), '')
+            out.append(Suggestion(
+                id=f'B1|bbs|{dest}|gone', kind='bbs', rule='B1', title_key='ra_s_b1c', params={'dest': dest},
+                reason_key='ra_s_b1c_reason', reason_params={'dest': dest, 'via': vias},
+                benefit_key='ra_s_b1c_benefit', risk='low', target=('bbs_fwd', dest),
+                basis=('B1c', dest, vias), apply=_route_rule(dest, region, _alt_partner(res, '', {dest}))))
+    for call in sorted(res['partners']):
+        info, q = res['partners'][call], res['queue'].get(call, {})
+        if not _configured(res, call) or not br.partner_dead(info, q, now, c['b1_partner_days']):
+            continue
+        ref, _alive = br.partner_alive(info)
+        days = int((now - ref) // DAY)
+        out.append(Suggestion(
+            id=f'B1|bbs|{call}|partner', kind='bbs', rule='B1', title_key='ra_s_b1b', params={'partner': call},
+            reason_key='ra_s_b1b_reason', reason_params={'partner': call, 'days': days, 'n': _num(q.get('open'))},
+            benefit_key='ra_s_b1b_benefit', risk='low', target=('bbs_fwd', call), basis=('B1b', call, ref),
+            since=ref, apply=_pause(call)))
+    return out
+
+
+def rule_b2(data, now, cfg):
+    _br, res = _bbs_res(data, now, cfg)
+    if res is None:
+        return []
+    c = settings(cfg)
+    newest = {}
+    for p in res['pairs']:
+        if p['state'] == 'loop' or not p['configured']:
+            continue
+        cur = newest.get(p['dest'])
+        if cur is None or (p['seen'] or 0) > (cur['seen'] or 0):
+            newest[p['dest']] = p
+    out = []
+    for dest, p in sorted(newest.items()):
+        if p['state'] != 'costly':
+            continue
+        alt = ''
+        if p['other_best'] is not None and p['hops'] - p['other_best'] >= c['b2_gain']:
+            alt = next((q['via'] for q in sorted(res['pairs'], key=lambda q: (q['hops'], q['via']))
+                        if q['dest'] == dest and q['via'] != p['via'] and q['configured']
+                        and q['state'] != 'loop'), '')
+        key = 'ra_s_b2_reason_alt' if alt else 'ra_s_b2_reason_long'
+        out.append(Suggestion(
+            id=f'B2|bbs|{dest}|{p["via"]}', kind='bbs', rule='B2', title_key='ra_s_b2',
+            params={'dest': dest, 'via': p['via']}, reason_key=key,
+            reason_params={'dest': dest, 'via': p['via'], 'hops': p['hops'], 'alt': alt,
+                           'alt_hops': p['other_best'] if alt else '', 'max': c['b2_max_hops']},
+            benefit_key='ra_s_b2_benefit', risk='medium', target=('route_audit', dest),
+            basis=('B2', dest, p['via'], p['hops'], alt), since=p['seen'],
+            apply=_route_rule(dest, p['region'], alt) if alt else None))
+    return out
+
+
+def rule_b3(data, now, cfg):
+    br, res = _bbs_res(data, now, cfg)
+    if res is None:
+        return []
+    out = []
+    for p in res['paths']:
+        if not (p['loop'] or br.is_loop(p['path'], res['own'])):
+            continue
+        pid = br.path_id(p['path'])
+        own = bool(res['own'] and res['own'] in p['path']) or (p['loop'] and not br.is_loop(p['path']))
+        out.append(Suggestion(
+            id=f'B3|bbs|{pid}', kind='bbs', rule='B3', title_key='ra_s_b3', params={'dest': p['dest']},
+            reason_key='ra_s_b3_reason_own' if own else 'ra_s_b3_reason',
+            reason_params={'dest': p['dest'], 'path': ' > '.join(p['path'])}, benefit_key='ra_s_b3_benefit',
+            risk='high', target=('route_audit', p['dest']), basis=('B3', pid), since=p['seen']))
+    return out
+
+
+def rule_b4(data, now, cfg):
+    br, res = _bbs_res(data, now, cfg)
+    if res is None:
+        return []
+    c = settings(cfg)
+    out = []
+    for call in sorted(res['partners']):
+        info = res['partners'][call]
+        if not _configured(res, call):
+            continue
+        limit = c['b4_err_h'] * 3600
+        since, last = br.epoch(info.get('fail_since')), br.epoch(info.get('last_ts'))
+        rate = br.pct(info.get('ok'), info.get('tries'))
+        if _num(info.get('errors')) > 0 and since is not None and now - since >= limit:
+            key, params, basis = 'ra_s_b4_reason_err', {'h': int((now - since) // 3600)}, ('err', since)
+        elif info.get('last_ok') is False and last is not None and now - last >= limit:
+            key, params, basis = 'ra_s_b4_reason_last', {'h': int((now - last) // 3600)}, ('last', last)
+        elif rate is not None and _num(info.get('tries')) >= c['b4_min_tries'] and rate < c['b4_bad_pct']:
+            key, params, basis = 'ra_s_b4_reason_pct', {'pct': rate, 'n': _num(info.get('tries'))}, ('pct',)
+        else:
+            continue
+        dests = {p['dest'] for p in res['pairs'] if p['via'] == call}
+        alt = _alt_partner(res, call, dests)
+        params.update(partner=call, alt=alt)
+        out.append(Suggestion(
+            id=f'B4|bbs|{call}', kind='bbs', rule='B4', title_key='ra_s_b4', params={'partner': call},
+            reason_key=key, reason_params=params,
+            benefit_key='ra_s_b4_benefit_alt' if alt else 'ra_s_b4_benefit', risk='medium',
+            target=('bbs_fwd', call), basis=('B4', call) + basis + (alt,), since=since or last,
+            apply=_pause(call)))
+    return out
+
+
+def rule_b5(data, now, cfg):
+    br, res = _bbs_res(data, now, cfg)
+    if res is None:
+        return []
+    c = settings(cfg)
+    out = []
+    for call in sorted(res['queue']):
+        q = res['queue'][call]
+        n, oldest, tries = _num(q.get('open')), br.epoch(q.get('oldest')), _num(q.get('max_try'))
+        if n <= 0:
+            continue
+        if oldest is not None and now - oldest >= c['b5_queue_h'] * 3600:
+            key, params = 'ra_s_b5_reason_age', {'h': int((now - oldest) // 3600)}
+        elif tries >= c['b5_tries']:
+            key, params = 'ra_s_b5_reason_try', {'tries': tries}
+        elif n > c['b5_queue_n']:
+            key, params = 'ra_s_b5_reason_n', {}
+        else:
+            continue
+        params.update(partner=call, n=n)
+        out.append(Suggestion(
+            id=f'B5|bbs|{call}', kind='bbs', rule='B5', title_key='ra_s_b5', params={'partner': call},
+            reason_key=key, reason_params=params, benefit_key='ra_s_b5_benefit', risk='low',
+            target=('bbs_fwd', call), basis=('B5', call, key), since=oldest))
+    return out
+
+
 RULES = (('A1', 'ax25', rule_a1), ('A2', 'ax25', rule_a2), ('A3', 'ax25', rule_a3),
          ('N1', 'netrom', rule_n1), ('N3', 'netrom', rule_n3), ('N4', 'netrom', rule_n4),
-         ('N5', 'netrom', rule_n5), ('P1', 'aprs', rule_p1), ('P2', 'aprs', rule_p2))
+         ('N5', 'netrom', rule_n5), ('P1', 'aprs', rule_p1), ('P2', 'aprs', rule_p2),
+         ('B1', 'bbs', rule_b1), ('B2', 'bbs', rule_b2), ('B3', 'bbs', rule_b3), ('B4', 'bbs', rule_b4),
+         ('B5', 'bbs', rule_b5))
 RISK_ORDER = {r: i for i, r in enumerate(reversed(RISKS))}
 
 
