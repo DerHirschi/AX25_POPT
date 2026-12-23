@@ -260,7 +260,7 @@ class PoPTCore(object):
         # Net inventory (PRIO 63 B2, DEV-UserDB): needs the running engine; off by default (None)
         self._net_inventory = self._start_net_inventory()
         # Peer station parameters (AX25_GEGENSTATION_PARAMETER.md, DEV-UserDB, R43): store over the DB, limit
-        # db_maint_cfg.peer_params_max, closed by its shutdown step before the DB
+        # db_maint_cfg.peer_params_max, closed by the step 'peer_params store' after the ports (R49)
         self._peer_params = self._start_peer_params()
         self._peer_params_writer = self._start_peer_params_writer()
 
