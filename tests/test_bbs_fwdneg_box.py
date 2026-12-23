@@ -126,6 +126,27 @@ class TestBoxSideB(unittest.TestCase):
         c.cli_conn_cleanup()
         self.assertEqual(self.env['busy'], set())
 
+    def test_first_contact_menu_takes_fwdneg(self):
+        # TESTBBS>BBS-59 N3: an unknown box gets the language menu (state 9) and answers with FWDNEG
+        c, sent = self.box()
+        c._user_db_ent.bbs_newUser = False      # _s0 cleared it when it sent the menu
+        c.change_cli_state(9)
+        c._s9_state = 0
+        a, wire = self.talk(c, sent)
+        self.assertEqual(a.state, fn.S_DONE)
+        self.assertEqual(len(self.drafts), 1)
+        self.assertTrue(c._user_db_ent.bbs_newUser)     # no registration took place
+        self.assertEqual(c._s9_state, 0)
+
+    def test_first_contact_menu_answer_untouched(self):
+        c, sent = self.box()
+        c.change_cli_state(9)
+        c._s9_state = 0
+        c._raw_input = b'1\r'
+        c._s9()
+        self.assertIsNone(c._fwdneg)
+        self.assertNotEqual(c.state_index, c._FWDNEG_STATE)
+
     def test_normal_command_untouched(self):
         c, sent = self.box()
         c._raw_input = b'L\r'

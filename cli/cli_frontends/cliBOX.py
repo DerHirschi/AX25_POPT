@@ -862,6 +862,12 @@ class BoxCLI(DefaultCLI):
             # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
             # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
             return self._refuse_fwd()
+        if self._s9_state == 0 and self._fwdneg_start():
+            # TESTBBS>BBS-59 N3: a box unknown here negotiates (way b, one-time code) and answers the first
+            # contact menu with 'FWDNEG <n>'. The registration did not take place: a human gets the menu later.
+            self._user_db_ent.bbs_newUser = True
+            self.can_sidestop = BoxCLI.can_sidestop
+            return ''
         eol = find_eol(self._raw_input)
         if self._s9_state == 0:
             # Language

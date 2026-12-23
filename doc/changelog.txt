@@ -84,6 +84,9 @@ Neu:
   bevor sie gespeichert hatte. Jetzt stoppt systemd PoPT zuerst. Display :42 statt :99, weil xvfb-run :99 nimmt;
   ist die Nummer schon belegt, scheitert popt-xvfb mit klarer Meldung, statt ein fremdes Display zu nutzen.
   popt.service nennt außerdem 'sudo systemctl restart popt' für den Neustart als Dienst.
+- BBS: Eine der BBS noch unbekannte Box, die mit Einmalcode eine Forward-Aushandlung beginnt, bekam das
+  Sprachmenü für neue Nutzer, und ihr "FWDNEG" ging dort unter. Die Aushandlung läuft jetzt auch aus dem Menü;
+  ein Mensch unter dem Rufzeichen bekommt das Menü beim nächsten Mal.
 - Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser
   Sicherung: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht kennen. Nach 2.127.x →
   2.127.11 → 2.127.x stehen Routing, Schutzschicht, Rechte und Dateiübertragung wieder auf Werkseinstellung, nur
