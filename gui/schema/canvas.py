@@ -139,7 +139,9 @@ def _up_to_security(boxes: Dict[str, tuple], xs: float, gap_y: float, n: int, co
         return xs, gap_y, xs, bottom
     # n of count detours: steps that always fit into the row gap; close to the security column, away from the
     # inner lines in the middle of the column gap
-    under = bottom + (min(b[1] for b in between) - bottom) * (n + 1) / (count + 1)
+    top = min(b[1] for b in between)
+    room = top - 8 - bottom             # above the height where other detours leave a row gap (row top - 6)
+    under = bottom + (room if room > 2 else top - bottom) * (n + 1) / (count + 1)
     left = max([b[0] + b[2] for b in boxes.values() if b[0] + b[2] < sx] or [sx - 30])
     xg = sx - 2
     while any(abs(xg - x) < 1.5 for x in taken or ()) and xg - 2 > left + 1:
