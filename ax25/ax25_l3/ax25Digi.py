@@ -450,9 +450,32 @@ class AX25DigiConnection:
             return 'link connection'
         return ''
 
+    def _caller_served_elsewhere(self) -> bool:
+        """ NETROM-103 F1: another digi serves the caller's address already - the same SABM was heard on a
+        second port (two ports on one channel, no port group). Its onward link is not 'in use' by somebody else:
+        a DM from here would end the caller's setup through the first digi. """
+        rx_uid = str(getattr(self, '_rx_conn_uid', '') or '')
+        if not rx_uid:
+            return False
+        ports = dict(getattr(getattr(self._port_handler, 'port_manager', None), 'ax25_ports', None) or {})
+        for port in ports.values():
+            for digi in list((getattr(port, '_digi_connections', None) or {}).values()):
+                if digi is self or str(getattr(digi, '_rx_conn_uid', '') or '') != rx_uid:
+                    continue
+                done = getattr(digi, 'is_done', None)
+                if done is None or not done():      # an ended digi waiting for the port's cleanup: no
+                    return True
+        return False
+
     def _onward_busy(self, port_id: int, dest_call: str, via_calls) -> bool:
         """ R46 L1/L3: the onward link's address is in use - DM to the caller as TNN does ('link already
-        there', test net 23.12.), the existing link stays as it is, port counter 'busy'. """
+        there', test net 23.12.), the existing link stays as it is, port counter 'busy'. The same SABM heard
+        on a second port is dropped without an answer (counter 'dupe', NETROM-103 F1). """
+        if self._caller_served_elsewhere():
+            self._count('dupe')
+            logger.debug(f"{self._tag}caller's SABM served by the digi of another port, dropped")
+            self._abort_digi_conn()
+            return True
         where = self._onward_link_taken(port_id, dest_call, via_calls)
         if not where:
             return False

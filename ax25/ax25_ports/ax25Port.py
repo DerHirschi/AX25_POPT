@@ -1562,7 +1562,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         return self._digi_connections
 
     def digi_count(self, key: str):
-        """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
+        """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate; SABM
+        served by the digi of another port, NETROM-103),
         no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off), busy (onward
         address in use, R46 L3); answer (own DM
         answers sent via send_digi_frame, GUI>AX25-11).
