@@ -10,6 +10,18 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 
 
+def parse_coord(text: str, limit: float) -> float:
+    """ R47: a typed latitude/longitude; 0.0 (as before: 'not given') for text that is no number
+    ('1.2.3', '--5') or out of range, instead of a ValueError in the Tk callback """
+    try:
+        value = float(str(text).strip().replace(',', '.'))
+    except ValueError:
+        return 0.0
+    if value != value or abs(value) > limit:     # NaN or out of range
+        return 0.0
+    return value
+
+
 class LocatorCalculator(PoPTToplevel):
     def __init__(self, main_win):
         # no manager_attr: the window registers itself once built (end of __init__) and
@@ -172,10 +184,8 @@ class LocatorCalculator(PoPTToplevel):
         lat_1, lon_1, lat_2, lon_2 = 0.0, 0.0, 0.0, 0.0
 
         # --- Position 1 ---
-        if lat_1_str.replace('.', '').replace('-', '').isdigit():
-            lat_1 = float(lat_1_str)
-        if lon_1_str.replace('.', '').replace('-', '').isdigit():
-            lon_1 = float(lon_1_str)
+        lat_1 = parse_coord(lat_1_str, 90.0)
+        lon_1 = parse_coord(lon_1_str, 180.0)
 
         if loc_1:
             try:
@@ -194,10 +204,8 @@ class LocatorCalculator(PoPTToplevel):
                 pass
 
         # --- Position 2 ---
-        if lat_2_str.replace('.', '').replace('-', '').isdigit():
-            lat_2 = float(lat_2_str)
-        if lon_2_str.replace('.', '').replace('-', '').isdigit():
-            lon_2 = float(lon_2_str)
+        lat_2 = parse_coord(lat_2_str, 90.0)
+        lon_2 = parse_coord(lon_2_str, 180.0)
 
         if loc_2:
             try:

@@ -32,6 +32,36 @@ def pipe_problem_text(problems, tr) -> str:
     return '\n'.join(lines)
 
 
+def baud_shown(baud, rates) -> str:
+    """ R47: the stored baud rate is an int, the list holds strings; keep a stored rate as it is """
+    text = str(baud).strip()
+    return text if text in rates or text.isdigit() else '115200'
+
+
+def pick_own_call(current: str, stored: str, calls: list) -> str:
+    """ R47: a port change keeps a call the user picked if the new port has it; else the stored
+    call of the pipe, else the first call of the port """
+    calls = list(calls or [])
+    if not calls:
+        return current or stored or ''
+    for call in (current, stored):
+        if call and call in calls:
+            return call
+    return calls[0]
+
+
+def conn_pipe_defaults(conn) -> dict:
+    """ R47: own call and port of a connection, for a new pipe on it (empty dict when unknown) """
+    ret = {}
+    call = getattr(conn, 'my_call_str', '')
+    if call:
+        ret['pipe_parm_own_call'] = str(call)
+    port_id = getattr(getattr(conn, 'own_port', None), 'port_id', None)
+    if isinstance(port_id, int):
+        ret['pipe_parm_port'] = port_id
+    return ret
+
+
 class PipeTab:
     def __init__(self, root_win, pipe_cfg=None, connection=None):
         self._root_win = root_win
@@ -48,6 +78,9 @@ class PipeTab:
             if connection is None:
                 self.pipe_cfg['pipe_parm_Proto'] = False
                 self.pipe_cfg['pipe_parm_permanent'] = True
+            else:
+                # R47: the call and port fields are locked for a pipe on a connection; take them from it
+                self.pipe_cfg.update(conn_pipe_defaults(connection))
             self.old_key = ''
             self.stored_proto = False
         else:
@@ -278,7 +311,7 @@ class PipeTab:
         if isinstance(addr, (tuple, list)) and len(addr) >= 2:
             if addr[0].startswith('/dev/') or addr[0].startswith('COM'):
                 self.serial_port_var.set(addr[0])
-                self.baudrate_var.set(str(addr[1]) if addr[1] in baud_rates else "115200")
+                self.baudrate_var.set(baud_shown(addr[1], baud_rates))
 
         self.frm_serial.columnconfigure(1, weight=1)
 
@@ -326,16 +359,13 @@ class PipeTab:
         port_id = self.port_var.get()
 
         if port_id:
-            port_id = int(port_id)
+            try:
+                port_id = int(port_id)
+            except ValueError:          # R47: half typed ('-') or not a number: wait for more keys
+                return
             if port_id in self._port_handler.get_all_ports().keys():
-                # vals = self._port_handler.get_all_ports()[port_id].my_stations
                 vals = self._port_handler.api.get_stat_calls_fm_port(port_id)
-            if vals:
-                self.call_var.set(self.pipe_cfg.get('pipe_parm_own_call', vals[0]))
-                # self.call_var.set(vals[0])
-            else:
-                # self.call_var.set('')
-                self.call_var.set(self.pipe_cfg.get('pipe_parm_own_call', ''))
+            self.call_var.set(pick_own_call(self.call_var.get(), self.pipe_cfg.get('pipe_parm_own_call', ''), vals))
 
         self._call_ent.config(values=vals)
 

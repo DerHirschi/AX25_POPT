@@ -25,6 +25,15 @@ from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
 from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
 
+APRS_MON_MAX_LINES = 10000      # R47: the monitor text keeps the newest lines only
+
+
+def trim_text_lines(text_widget, max_lines: int = APRS_MON_MAX_LINES):
+    """ delete the oldest lines so that at most max_lines are left """
+    last = int(text_widget.index('end-1c').split('.')[0])
+    if last > max_lines:
+        text_widget.delete('1.0', f'{last - max_lines + 1}.0')
+
 
 class AISmonitor(tk.Toplevel):
     def __init__(self, root_win):
@@ -507,6 +516,7 @@ class AISmonitor(tk.Toplevel):
         if not flt.applies_to_monitor() or flt.matches(pack):
             tmp = format_aprs_f_aprs_mon(pack, self._ais_obj.ais_loc)
             self.text_widget.insert(tk.END, tk_filter_bad_chars(tmp))
+            trim_text_lines(self.text_widget)
             self._scroll_to_end()
 
         # Marker aktualisieren/hinzufügen

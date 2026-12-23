@@ -9,11 +9,14 @@ kick, a line to a channel) is shown once per window before it is sent.
 The trace hides user texts (decision F4): in the window and in a saved file alike; memory only,
 emptied on close.
 """
+import logging
 import threading
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox, filedialog
 
+from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from gui.converse_win import model
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
@@ -21,6 +24,22 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 2000
+
+
+def rows_to_select(kept: list, rows: list) -> set:
+    """ R47: indices of the new rows that keep the old selection. A kept row (its cells as strings)
+    is found again by all its cells; if they changed, by its first cell, but only when that is unique
+    (filter and ban rows start with their kind, so the first cell alone picked the wrong row) """
+    texts = [tuple(str(v) for v in row) for row in rows]
+    ret = set()
+    for old in kept:
+        if old in texts:
+            ret.add(texts.index(old))
+            continue
+        same_first = [i for i, row in enumerate(texts) if row and old and row[0] == old[0]]
+        if len(same_first) == 1:
+            ret.add(same_first[0])
+    return ret
 TRACE_MS   = 500
 DANGER     = 'CwDanger.TButton'
 
@@ -628,13 +647,14 @@ class ConverseWin(PoPTToplevel):
     # Refresh
     @staticmethod
     def _fill(tree, rows):
-        """ Rows keyed by their first cell; the selection stays """
-        keep = {str(tree.item(i, 'values')[0]) for i in tree.selection() if tree.item(i, 'values')}
+        """ The selection stays on the same row (see rows_to_select) """
+        keep = [tuple(str(v) for v in tree.item(i, 'values')) for i in tree.selection() if tree.item(i, 'values')]
         tree.delete(*tree.get_children())
+        select = rows_to_select(keep, rows)
         for i, row in enumerate(rows):
             iid = f'{i}:{row[0]}'
             tree.insert('', 'end', iid=iid, values=row)
-            if str(row[0]) in keep:
+            if i in select:
                 tree.selection_set(iid)
 
     def _refresh(self):
@@ -646,6 +666,9 @@ class ConverseWin(PoPTToplevel):
             self._show()
         except tk.TclError:
             return
+        except Exception as ex:     # R47: one bad snapshot must not stop the refresh for good
+            log_throttled(logger, logging.WARNING, ('converse_win_refresh', type(ex).__name__),
+                          f"Converse window: refresh failed: {ex!r}")
         self._after_id = self.after(REFRESH_MS, self._refresh)
 
     def _show(self):

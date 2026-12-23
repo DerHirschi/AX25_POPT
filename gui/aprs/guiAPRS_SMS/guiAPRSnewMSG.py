@@ -122,7 +122,13 @@ class NewMessageWindow(tk.Toplevel):
 
         button = ttk.Button(bottom_frame, text=self._getTabStr('send'), command=self._send_message)
         button.pack(fill='y')
-        self.bind('<Return>', self._send_message)
+        # R47: Enter in the text is a new line; Enter in the address field or Ctrl+Enter sends
+        to_call_ent.bind('<Return>', self._send_message)
+        self._msg_entry.bind('<Control-Return>', self._send_on_ctrl_return)
+
+    def _send_on_ctrl_return(self, event=None):
+        self._send_message(event)
+        return 'break'
 
     def set_recipient(self, call: str):
         """ PRIO 67 stage 2 'Message to …': fill in the recipient; sending stays the user's button """
