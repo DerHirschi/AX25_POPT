@@ -1,8 +1,11 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """
 KOORDINATION>PRP-49 (DEV-GUI 22.12.): the PRP page of the side frame was 340-420 px high as soon as channels were
-in use - 137...260 px below the edge at 1280x720 / 1536x810 (fit rule: no scrolling, else inner tabs). Now: lights
+in use - 137...260 px below the edge at 1280x720 / 1536x810 (fit rule: no scrolling, else inner tabs). R43: lights
 and state text in one row, the buttons in three one-row inner tabs, login/logout share one slot.
+R48 (user 23.12., KOORDINATION>GUI-2-39): one view again, no inner tabs - a row each for connection, remote monitor
+and admin (monitor and admin in one row were 600...680 px wide in RU). Measured in the main window (ws, xvfb): the
+PRP page has 178 px at 1280x720 and 223 px at 1536x810; the view asks at most 391 x 175 px (classic, +10 %).
 """
 import tkinter as tk
 from tkinter import ttk
@@ -13,7 +16,7 @@ from unittest import mock
 from gui.prp import guiPRP_control as gc
 from tests.test_gui_side_pages import _themes
 
-MAX_W, MAX_H = 425, 150          # a page of the main row of the side frame (as the Monitor page, audit R42)
+MAX_W, MAX_H = 425, 178          # a page of the main row of the side frame: 178 px high at 1280x720 (R48 measured)
 LANGS = range(11)
 
 
@@ -108,7 +111,13 @@ class TestContent(_Base):
             btn = getattr(c, name)
             self.assertIsInstance(btn, ttk.Button, name)
             self.assertTrue(str(btn.cget('command')), name)
-        self.assertEqual(len(c._inner_nb.tabs()), 3)
+        # user 23.12. (KOORDINATION>GUI-2-39): one view again, no inner tabs
+        stack, books = [c], []
+        while stack:
+            w = stack.pop()
+            stack.extend(w.winfo_children())
+            books += [w] if isinstance(w, ttk.Notebook) else []
+        self.assertEqual(books, [])
         self.assertEqual(str(c._cli_esc_box.cget('variable')), str(c._prp_cli_esc_var))
 
     def test_login_slot_shows_the_usable_one(self):
