@@ -21,6 +21,7 @@ from core.core_tasker import PoPTCoreTasker
 from core.pipe_manager import PipeManager
 from core.port_manager import PortManager
 from core.qso_store import QsoStore
+from core import release_request
 from core.shutdown_steps import ShutdownCoordinator
 from core.conn_hist_worker import start_conn_hist_worker
 from core.thread_manager import ThreadManager
@@ -109,6 +110,8 @@ class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
     _autosave_thread = None     # thread 'Autosave' of the last background autosave (KOORDINATION>CORE-25)
+    _start_block = False        # R44: started with --start-blocked without GUI and not released yet
+    _start_wall = float('inf')  # time.time() of this start (release requests written before it are refused)
 
     def __init__(self, gui_app=True, start_blocked=False):
         """
@@ -298,6 +301,10 @@ class PoPTCore(object):
 
         #######################################################
         # Without GUI nobody unblocks the ports (GUI: guiMain after set_gui)
+        # R44 --release-ports: a request from before this start is never taken
+        release_request.discard_at_start()
+        self._start_block = bool(start_blocked and not gui_app)
+        self._start_wall = time.time()
         if not gui_app:
             if start_blocked:
                 logger.info("PH: no GUI, ports blocked for this run (--start-blocked, not saved): "
@@ -372,6 +379,32 @@ class PoPTCore(object):
         stop = getattr(self, '_stop_request', None)
         return (stop is not None and not self.restart_by and not getattr(self, '_closing', False)
                 and not stop.is_set())
+
+    def release_request_task(self) -> bool:
+        """ Core tasker, every 2 s (R44 --release-ports, KOORDINATION>CORE-50): while the start block of
+            --start-blocked holds, a valid request of the console tool releases the ports; then the saved incoming
+            mode of the security center applies (nothing saved). Returns at once without the start block, no
+            file access. True if the ports were released. A later restart keeps --start-blocked (decision R44). """
+        if not self._start_block:
+            return False
+        info = release_request.take_request(self._start_wall)
+        if info is None:
+            return False
+        self._start_block = False
+        self.port_manager.unblock_all_ports()
+        mode = '?'
+        try:
+            mode = str(self.get_security().incoming_mode())
+        except Exception as ex:     # noqa: the mode is only named
+            logger.error(f"PH: saved incoming mode unknown: {ex!r}")
+        logger.warning(f"PH: ports released by --release-ports ({info.get('by', '')}, PID {info.get('pid')}); "
+                       f"saved incoming mode applies: {mode}")
+        try:
+            self.get_security().audit('core', 'ports_release', by=info.get('by', ''), pid=info.get('pid'),
+                                      mode=mode)
+        except Exception as ex:     # noqa: the audit never undoes the release
+            logger.error(f"PH: release audit not written: {ex!r}")
+        return True
 
     def request_restart(self, by: str = '', call: str = '') -> bool:
         """ Normal end (data saved) and a new start of PoPT afterwards (core/restart.py; as a systemd service the

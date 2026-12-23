@@ -240,6 +240,8 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._bbs().main_cron)
             """AutoSave"""
             self._add_task_to_q(self._save_all_data_task)
+            """R44 --release-ports (only while the start block holds)"""
+            self._add_task_to_q(self._release_request_task)
             """"""
             self._task_timer_2sec = time.monotonic() + 2
             return True
@@ -258,6 +260,12 @@ class PoPTCoreTasker:
             self._task_timer_30sec = time.monotonic() + 30
             return True
         return False
+
+    def _release_request_task(self):
+        """ R44 --release-ports: popt_core.release_request_task (returns at once without the start block) """
+        fnc = getattr(self._popt_handler, 'release_request_task', None)
+        if callable(fnc):
+            fnc()
 
     def _db_state_task(self):
         """ L2: a database lost in operation -> monitor line and notification (popt_core.db_state_task) """

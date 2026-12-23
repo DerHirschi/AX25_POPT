@@ -30,6 +30,9 @@ def parse_args(argv=None, nogui_default=None):
                         help="without GUI: all ports ignore incoming connections for this run (not saved). "
                              "Release: restart without --start-blocked; then the saved incoming mode of the "
                              "security center applies. A restart of PoPT (menu, PRP, service) keeps it")
+    parser.add_argument('--release-ports', action='store_true',
+                        help="console tool next to a running PoPT started with --start-blocked: release its ports "
+                             "now (no restart); then the saved incoming mode applies. Local only, nothing saved")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
@@ -196,7 +199,7 @@ EXIT_CODES_HELP = """exit codes:
 TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_password', '--set-password'),
          ('add_port', '--add-port'), ('add_station', '--add-station'), ('set_level', '--set-level'),
          ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'),
-         ('dw_list_devices', '--dw-list-devices'), ('node', '--node'),
+         ('dw_list_devices', '--dw-list-devices'), ('release_ports', '--release-ports'), ('node', '--node'),
          ('node_link', '--node-link'),
          ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
          ('converse_host', '--converse-host'), ('converse_link', '--converse-link'),
@@ -290,7 +293,8 @@ def has_console_tool(args):
                 or args.web_host is not None or args.web_tls is not None
                 or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
-                or args.dw_list_devices or args.converse_host or args.converse_link or args.converse_listen
+                or args.dw_list_devices or args.release_ports
+                or args.converse_host or args.converse_link or args.converse_listen
                 or args.get_cfg is not None or args.set_cfg
                 or args.set_rights or args.default_level or args.rights_block
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
@@ -472,6 +476,11 @@ def main(argv=None, nogui=None):
         # K14: reads 'arecord -l', no setup and no instance lock (also while PoPT runs; the log line is written)
         from core.console_extproc import run_list_devices
         return run_list_devices()
+
+    if args.release_ports:
+        # R44: works NEXT to the running PoPT (it takes the request), so no setup and no instance lock
+        from core.console_release import run_release_ports
+        return run_release_ports()
 
     # ========================================
     # Checking/Init Directory's
