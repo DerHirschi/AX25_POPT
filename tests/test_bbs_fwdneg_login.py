@@ -37,7 +37,7 @@ class Base(unittest.TestCase):
         self.env = env_b()
         self.drafts = []
 
-    def box(self, accept=True, call=A + '-2', typ='MD5', ip=''):
+    def box(self, accept=True, call=A + '-2', typ='MD5', ip='', kind='PORT'):
         c, sent = make_box(call, typ)
         bbs = c._port_handler.get_bbs.return_value
         bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {},
@@ -47,6 +47,7 @@ class Base(unittest.TestCase):
         c._bbs = bbs
         c._connection.via_calls = []
         c._origin_ip = lambda: ip
+        c._origin_kind = lambda: kind
         c._s0()
         return c, sent
 
@@ -304,9 +305,33 @@ class TestRate(Base):
         rate = self.env['rate']
         orig = rate.allow
         rate.allow = lambda call, now, ip='': seen.append(ip) or orig(call, now, ip=ip)
-        c, sent = self.box(ip='192.0.2.7')
+        c, sent = self.box(ip='192.0.2.7', kind='TELNET')
         self.feed(c, b'FWDNEG 1\r')
-        self.assertEqual(seen, ['192.0.2.7'])
+        c.cli_conn_cleanup()
+        c, sent = self.box(call=A + '-3', ip='192.0.2.8', kind='AXIP')
+        self.feed(c, b'FWDNEG 1\r')
+        self.assertEqual(seen, ['192.0.2.7', ''])          # SECURITY>BBS-35 SOLL 1: per IP only over Telnet
+
+    def test_c_axip_node_with_many_calls_is_not_locked_by_ip(self):
+        got = []
+        for n in range(1, 5):
+            c, sent = self.box(call=f'MD{n}BBS-1', ip='192.0.2.9', kind='AXIP')
+            sent.clear()
+            self.feed(c, b'FWDNEG 1\r')
+            got.append(self.text(sent).startswith('NEG HELLO'))
+            c.cli_conn_cleanup()
+        self.assertEqual(got, [True] * 4)
+
+    def test_c_telnet_ip_with_many_calls_is_limited(self):
+        got = []
+        for n in range(1, 5):
+            c, sent = self.box(call=f'MD{n}BBS-1', ip='192.0.2.9', kind='TELNET')
+            sent.clear()
+            self.feed(c, b'FWDNEG 1\r')
+            got.append(self.text(sent).split('\r')[0])
+            c.cli_conn_cleanup()
+        self.assertEqual([x.startswith('NEG HELLO') for x in got], [True, True, True, False])
+        self.assertEqual(got[3], 'NEG NO rate')
 
 
 class TestRateGuard(unittest.TestCase):

@@ -881,8 +881,8 @@ class BoxCLI(DefaultCLI):
             return self._refuse_fwd()
         if self._s9_state == 0 and self._fwdneg_start():
             # TESTBBS>BBS-59 N3: a box unknown here negotiates (way b, one-time code) and answers the first
-            # contact menu with 'FWDNEG <n>'. The registration did not take place: a human gets the menu later.
-            self._user_db_ent.bbs_newUser = True
+            # contact menu with 'FWDNEG <n>'. bbs_newUser stays cleared: set again, every try of the same box sent
+            # the sysop the 'first connection' PN once more (TESTBBS>BBS-63). No paging: see _fwdneg_start (N1).
             return ''
         eol = find_eol(self._raw_input)
         if self._s9_state == 0:
@@ -2209,7 +2209,9 @@ class BoxCLI(DefaultCLI):
         via_digi = bool(getattr(self._connection, 'via_calls', None))
         env = env_fnc(via_digi=via_digi)
         try:
-            env['ip'] = str(self._origin_ip() or '')    # rate per IP (SECURITY>BBS-33 c); '' on radio
+            # rate per IP only for Telnet, the user's own TCP connection (SECURITY>BBS-35 SOLL 1): behind one AXIP
+            # address there are often many stations (a node), 3 a day would lock all partners behind it
+            env['ip'] = str(self._origin_ip() or '') if self._origin_kind() == 'TELNET' else ''
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('bbs_fwdneg_ip', type(ex).__name__),
                           self._logTag + f"FWDNEG: caller IP not known ({type(ex).__name__}), rate per call only")

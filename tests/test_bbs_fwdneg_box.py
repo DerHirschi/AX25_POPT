@@ -135,7 +135,7 @@ class TestBoxSideB(unittest.TestCase):
         a, wire = self.talk(c, sent)
         self.assertEqual(a.state, fn.S_DONE)
         self.assertEqual(len(self.drafts), 1)
-        self.assertTrue(c._user_db_ent.bbs_newUser)     # no registration took place
+        self.assertFalse(c._user_db_ent.bbs_newUser)    # TESTBBS>BBS-63: no 'first connection' PN per try
         self.assertEqual(c._s9_state, 0)
 
     def test_first_contact_menu_answer_untouched(self):
