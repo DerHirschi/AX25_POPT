@@ -546,6 +546,8 @@ class TablePanel(ttk.Frame):
         super().__init__(master)
         self._on_row = on_row
         self._keys = {}                     # row iid -> raw first cell (on_row)
+        self.chosen = None                  # first cells shown in the charts (bold rows; None: no marks)
+        self._table = None
         self._def = table_def
         cols = table_def.get('columns', [])
         self._units = [c.get('unit', 'count') for c in cols]
@@ -563,6 +565,10 @@ class TablePanel(ttk.Frame):
         if on_row is not None:
             self.tree.tree.bind('<ButtonRelease-1>', self._row_clicked, add='+')
             Tooltip(self.tree.tree, tr('stat_win_row_toggle'))
+            bold = tkfont.nametofont('TkDefaultFont').copy()
+            bold.configure(weight='bold')
+            self._bold = bold                   # referenced: a collected font would drop the tag font
+            self.tree.tree.tag_configure('chosen', font=bold)
         self.call_column = next((c['id'] for c in cols if c['id'] in CALL_COLUMNS), '')
         if self.call_column and call_actions:
             from gui.gui_classes.guiCL_row_menu import RowMenu
@@ -582,11 +588,21 @@ class TablePanel(ttk.Frame):
             return self._tr(str(value))     # string table key of the provider (e.g. a reason code)
         return raw_cell(value, unit)
 
+    def set_chosen(self, chosen):
+        """ first cells shown in the charts: bold rows (the selection may change after the table arrived) """
+        chosen = set(chosen) if chosen is not None else None
+        if chosen != self.chosen:
+            self.chosen = chosen
+            if self._table is not None:
+                self.set_data(self._table)
+
     def set_data(self, table):
+        self._table = table
         rows = []
         self._keys = {}
         for idx, row in enumerate((table.rows if table else []) or []):
-            rows.append((idx, [self._cell(v, i) for i, v in enumerate(row)], ()))
+            mark = ('chosen',) if self.chosen is not None and row and str(row[0]) in self.chosen else ()
+            rows.append((idx, [self._cell(v, i) for i, v in enumerate(row)], mark))
             if row:
                 self._keys[str(idx)] = row[0]
         if table is not None and table.total:

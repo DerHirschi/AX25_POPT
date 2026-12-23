@@ -214,6 +214,27 @@ class TestTableClick(_Base):
         self.root.update()
         self.assertNotIn(key, self.win.model.entities() or [])
 
+    def test_table_lists_all_and_marks_the_chosen(self):
+        self.make()
+        self.open('table')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        table = self.win._widgets[1]
+        tree = table.tree.tree
+        self.assertTrue(self.pump(lambda: len(tree.get_children('')) == 40), 'all links, not only the chosen')
+        bold = sorted(str(table._keys[i]) for i in tree.get_children('') if 'chosen' in tree.item(i, 'tags'))
+        self.assertEqual(bold, sorted(MANY[:5]))
+        row = next(i for i in tree.get_children('') if table._keys[i] == MANY[25])
+        table._on_row(MANY[25])                     # an unchosen link: into the charts
+        self.assertIn(MANY[25], self.win.model.entities())
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        self.assertTrue(self.pump(lambda: 'chosen' in tree.item(row, 'tags')))
+
+    def test_charts_still_filtered(self):
+        self.make()
+        self.open('table')
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        self.assertEqual(self.prov.queries[-1].entity_ids, sorted(MANY[:5]))
+
     def test_last_entity_is_not_removed(self):
         self.make()
         self.open('table')

@@ -809,6 +809,9 @@ class StatWindow(PoPTToplevel):
                 widget.entity_order = order
                 if widget.result is not None:
                     widget.set_data(keep=True)
+            elif isinstance(widget, TablePanel) and widget._on_row is not None:
+                chosen = set(self._selected_entities())     # bold rows: in the charts (ids and labels)
+                widget.set_chosen(chosen | {e.label for e in entities if e.id in chosen})
 
     def _fill_entity_bar(self):
         """ one short row whatever the number of entities (R48: about 20 links ran out of the window): the

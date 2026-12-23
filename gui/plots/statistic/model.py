@@ -316,11 +316,17 @@ class StatViewModel:
                     out.append(req)
         return out
 
+    def _table_entity_type(self, table_id: str):
+        tables = {t['id']: t for t in self.describe(self.area).get('tables', [])}
+        return (tables.get(table_id) or {}).get('entity_type')
+
     def _panel_request(self, idx, panel, start, end, entity_ids, is_cmp):
         ptype, refs = panel.get('type'), panel.get('refs') or []
         if ptype in TABLE_PANELS and refs:
             if is_cmp:
                 return None                         # tables/pies: no comparison
+            if ptype == 'table' and self._table_entity_type(refs[0]):
+                entity_ids = None                   # R48: the entity table lists all, a click picks for the charts
             return PanelRequest(idx, 'table', self.area, {'table_id': refs[0], 'start': start, 'end': end,
                                                           'entity_ids': entity_ids,
                                                           'limit': int(panel.get('options', {}).get('top', 200))})

@@ -163,8 +163,8 @@ Neu:
 - Statistik-Fenster: Die Auswahl (Links, Ports, Partner …) passt bei beliebig vielen Einträgen ins Fenster. Statt
   einer Zeile Haken, die bei vielen Links rechts aus dem Fenster lief, steht dort „Auswahl: 5 von 20 ▾“. Der Knopf
   öffnet eine Liste mit Suchfeld und Haken, dazu „Alle“, „Keine“ und „Top 5“; jede Änderung gilt sofort. Ab Werk
-  sind weiter die 5 aktivsten bzw. schlechtesten gewählt. Neu: Ein Klick auf eine Zeile der Tabelle darunter nimmt
-  den Eintrag in den Graph oder heraus.
+  sind weiter die 5 aktivsten bzw. schlechtesten gewählt. Neu: Die Tabelle darunter zeigt alle Einträge, die
+  gewählten fett; ein Klick auf eine Zeile nimmt den Eintrag in den Graph oder heraus.
 - Statistik-Fenster: Die Zeitraum-Leiste zeigt das Jahr zweistellig (z. B. „23.12.26 02:15 bis 23.12.26 03:15“).
   So passt die Knopfzeile auch im Thema „classic“ mit breiterer Schrift ganz ins Fenster (vorher ragte
   „Neu laden“ bei 1280×720 um 12 px hinaus).
