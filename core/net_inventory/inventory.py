@@ -159,7 +159,11 @@ class NetInventory:
                 self._warn('take', src, f"source {src} failed: {ex!r}")
                 continue
             for batch in batches:
-                self._accept(batch, src, own, ports)
+                try:
+                    self._accept(batch, src, own, ports)
+                except Exception as ex:     # H48F-CORE-7: a broken batch never stops the other sources
+                    self.counts['rejected:batch_error'] += 1
+                    self._warn('batch_error', src, f"batch of source {src} dropped: {ex!r}")
 
     def write(self) -> bool:
         """ Writes the buffer; True if everything was written (or there was nothing). """
