@@ -39,7 +39,7 @@ def bare_map(zoom=5):
     m.image_load_queue_tasks = []
     m.image_load_queue_results = []
     m.empty_tile_image = 'EMPTY'
-    m._pre_cached = mv.deque()
+    m._pre_cached = mv.deque(maxlen=getattr(mv, 'PRE_CACHED_MAX', None))
     m.pre_cache_position = (10, 20)
     m.last_pre_cache_position = None
     m._radius = 1
@@ -175,6 +175,35 @@ class TestThreadLifetime(unittest.TestCase):
         m._stop.set()
         t.join(3)
         self.assertFalse(t.is_alive())
+
+
+
+class TestPreCacheR46(unittest.TestCase):
+    """ R46: with the MH window hidden the Tk thread takes no tiles; the pre-cache fetched and queued the same ring
+        every 0.2 s (the radius never grew) into an endless deque - memory grew for days """
+
+    def fetch_counts(self, rounds):
+        m = bare_map()
+        calls = []
+        with mock.patch.object(SafeTkinterMapView, '_fetch_tile',
+                               lambda _self, z, x, y, db_cursor=None: calls.append((z, x, y)) or Image.new('RGB', (2, 2))):
+            for _ in range(rounds):
+                m._pre_cache()
+        return m, calls
+
+    def test_each_position_fetched_once(self):
+        m, calls = self.fetch_counts(rounds=50)            # 10 s of a hidden map
+        self.assertEqual(len(calls), len(set(calls)))       # was the same ring again and again (and its corners twice)
+        self.assertEqual(len(calls), 8)                     # ring 1 around the centre, once
+
+    def test_new_position_fetches_again(self):
+        m, calls = self.fetch_counts(rounds=3)
+        n = len(calls)
+        m.pre_cache_position = (11, 20)
+        with mock.patch.object(SafeTkinterMapView, '_fetch_tile',
+                               lambda _self, z, x, y, db_cursor=None: calls.append((z, x, y)) or Image.new('RGB', (2, 2))):
+            m._pre_cache()
+        self.assertGreater(len(calls), n)
 
 
 if __name__ == '__main__':

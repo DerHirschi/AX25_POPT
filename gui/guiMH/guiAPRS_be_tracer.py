@@ -216,6 +216,16 @@ class BeaconTracer(ttk.Frame):
         self._format_tree_data()
         self._update_tree()
 
+    def refresh(self) -> bool:
+        """ R46: new traces while the MH window is open (it lives the whole session, the tab showed the state of
+            the first opening); the table is rebuilt only when its rows changed (selection and scrolling stay) """
+        old = self._tree_data
+        self._format_tree_data()
+        if self._tree_data == old:
+            return False
+        self._update_tree()
+        return True
+
     def _update_tree(self):
         for i in self._tree.get_children():
             self._tree.delete(i)

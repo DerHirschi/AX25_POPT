@@ -144,6 +144,11 @@ ENTRIES = [
     _port_int('parm_digi_TXD_factor', 'ax25.timer', ('Digi-Wartezeit (× TXD)', 'Digi wait (× TXD)'),
               ('Nach jedem Empfang wartet der Digipeater so viele TXD, bevor er wiederholt. 0 = sofort.',
                'After each reception the digipeater waits this many TXD before repeating. 0 = at once.'), '× TXD'),
+    _port_int('parm_digi_max_links', 'ax25.l2', ('Digi-Verbindungen höchstens', 'Digi links at most'),
+              ('Höchstens so viele gleichzeitige Verbindungen über den verwalteten Digi auf diesem Port; ein weiterer '
+               'Connect bekommt ein DM. 0 = ohne Grenze (ab Werk).',
+               'At most this many links through the managed digi on this port at once; one more connect gets a DM. '
+               '0 = no limit (default).')),
     _port_int('parm_T1_min', 'ax25.timer', ('T1 mindestens', 'T1 at least'),
               ('Untergrenze der Wartezeit auf eine Bestätigung (T1), für jede Verbindung des Ports. PoPT rechnet T1 '
                'aus Baudrate, Paketlänge und Digis; ist das kürzer, gilt dieser Wert. Ab Werk 3000 ms (Anfangswert in '
@@ -255,6 +260,29 @@ ENTRIES = [
                 'On by default. Warns (throttled, once per peer and hour) when the UDP port of a peer is closed '
                 '(ICMP), its source port keeps changing (NAT) or it is only reachable shortly after its own '
                 'transmission (firewall). Missing frames alone trigger nothing.')),
+    _port_bool('parm_axip_watch_block', 'ax25.axip',
+               ('AXIP-Sperre bei nur selbst sendender Gegenstelle', 'AXIP block for a peer that only sends itself'),
+               ('Ab Werk aus. Ist eine Gegenstelle so lange nur kurz nach ihrer eigenen Sendung erreichbar (Firewall/NAT '
+                'zu, siehe AXIP-Erreichbarkeit prüfen), sendet der Port an sie nur noch kurz nach einem Frame von ihr; '
+                'Connect-Versuche, Baken und Rundsprüche ins Leere werden verworfen und gezählt. Eingehendes wird nie '
+                'gesperrt, ICMP allein sperrt nie.',
+                'Off by default. If a peer stays reachable only shortly after its own transmission for that long '
+                '(firewall/NAT closed, see Check AXIP reachability), the port sends to it only shortly after a frame '
+                'from it; connect attempts, beacons and broadcasts into the void are dropped and counted. Incoming '
+                'frames are never blocked, ICMP alone never blocks.')),
+    _port_int('parm_axip_block_after', 'ax25.axip', ('AXIP-Sperre nach', 'AXIP block after'),
+              ('So lange muss der Befund ohne Unterbrechung bestehen, bevor gesperrt wird (ab Werk 30 min).',
+               'The finding must last this long without a break before the block (default 30 min).'), unit='min'),
+    _port_int('parm_axip_block_for', 'ax25.axip', ('AXIP-Sperre Dauer', 'AXIP block duration'),
+              ('So lange dauert eine Sperre höchstens (ab Werk 60 min); sie endet früher, wenn die Gegenstelle '
+               'wieder auf unseren Ruf antwortet.',
+               'A block lasts at most this long (default 60 min); it ends earlier when the peer answers our call '
+               'again.'), unit='min'),
+    _port_int('parm_axip_block_answer_s', 'ax25.axip', ('AXIP-Sperre Antwortfenster', 'AXIP block answer window'),
+              ('Während einer Sperre gehen Frames an die Gegenstelle so lange nach einem Frame von ihr noch raus '
+               '(ab Werk 30 s), damit Antworten durch ihr NAT-Fenster kommen.',
+               'During a block frames to the peer still go out this long after a frame from it (default 30 s), so '
+               'answers get through its NAT window.'), unit='s'),
     _port_int('parm_axip_i_dupe_s', 'ax25.axip', ('AXIP I-Frame-Duplikate', 'AXIP I-frame duplicates'),
               ('Eine Kopie eines I-Frames oder SABM, die von derselben Adresse binnen dieser Zeit noch einmal kommt, '
                'wird verworfen (verspätete IP-Duplikate würden nach dem Umlauf der Folgenummern als neue Daten '

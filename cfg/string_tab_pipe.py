@@ -1,5 +1,6 @@
 """
-Texts of the pipe fields added in the gap audit U7 (DEV-GUI-2, KOORDINATION>GUI-2-30). Complete rows: DE, EN, NL,
+Texts of the pipe fields added in the gap audit U7 (DEV-GUI-2, KOORDINATION>GUI-2-30) and of the AXIP block in the
+port settings (R46, KOORDINATION>GUI-2-34, prefix psb_) and the digi link limit per port (R46 S5, t2e_digi_max_links). Complete rows: DE, EN, NL,
 FR, CZ, PL, PT, IT, RU, UA, ESP. The map tile cache field of the general settings (U7-7) has its texts in
 cfg/string_tab_config.py (_FULL_U7) with the other texts of that tab (test_cfg_transfer_gui).
 """
@@ -162,4 +163,113 @@ STR_TABLE_PIPE = {
         'працюють, з попередженням у журналі.',
         'Un nombre de archivo sin carpeta está en esta carpeta. PoPT rechaza otros sitios bajo data/; las rutas '
         'antiguas fuera de data/ aún funcionan, con aviso en el registro.'),
+    # ---------------------------------------------------------------- R46 AXIP block (port settings, AXIP row)
+    'psb_axip_block': ('Sperre ins Leere', 'Block into the void', 'Blokkeren in het niets', 'Blocage dans le vide',
+                       'Blokovat do prázdna', 'Blokada w próżnię', 'Bloquear no vazio', 'Blocco nel vuoto',
+                       'Блок в пустоту', 'Блок у порожнечу', 'Bloqueo al vacío'),
+    'psb_axip_block_tip': (
+        'Ab Werk aus. Ist die Gegenstelle nur kurz nach ihrer eigenen Sendung erreichbar (Firewall/NAT), unterdrückt '
+        'der Port nur das Senden ins Leere (Connect-Versuche, Baken, Rundsprüche). Antworten gehen durch, '
+        'Eingehendes wird nie gesperrt.',
+        'Off by default. If the peer is reachable only shortly after its own transmission (firewall/NAT), the port '
+        'only holds back sending into the void (connect attempts, beacons, broadcasts). Answers go through, '
+        'incoming frames are never blocked.',
+        'Standaard uit. Is het tegenstation alleen kort na zijn eigen uitzending bereikbaar (firewall/NAT), dan '
+        'onderdrukt de poort alleen het zenden in het niets (connectpogingen, bakens, rondzendingen). Antwoorden '
+        'gaan door, inkomend verkeer wordt nooit geblokkeerd.',
+        'Désactivé par défaut. Si la station n\'est joignable que peu après sa propre émission (pare-feu/NAT), le '
+        'port retient seulement les envois dans le vide (tentatives de connexion, balises, diffusions). Les '
+        'réponses passent, l\'entrant n\'est jamais bloqué.',
+        'Výchozí vypnuto. Je-li protistanice dosažitelná jen krátce po vlastním vysílání (firewall/NAT), port '
+        'potlačí jen vysílání do prázdna (pokusy o spojení, majáky, oběžníky). Odpovědi projdou, příchozí se '
+        'nikdy neblokuje.',
+        'Domyślnie wyłączone. Gdy stacja jest osiągalna tylko krótko po własnym nadawaniu (zapora/NAT), port '
+        'wstrzymuje tylko nadawanie w próżnię (próby połączeń, beacony, rozgłoszenia). Odpowiedzi przechodzą, '
+        'przychodzące nigdy nie jest blokowane.',
+        'Desligado por predefinição. Se a estação só é alcançável pouco após a sua própria emissão (firewall/NAT), '
+        'a porta suprime apenas o envio para o vazio (tentativas de ligação, balizas, difusões). As respostas '
+        'passam, o que chega nunca é bloqueado.',
+        'Spento per default. Se la stazione è raggiungibile solo poco dopo la propria trasmissione (firewall/NAT), '
+        'la porta trattiene solo l\'invio nel vuoto (tentativi di connessione, beacon, circolari). Le risposte '
+        'passano, il traffico in arrivo non è mai bloccato.',
+        'По умолчанию выкл. Если станция доступна только сразу после своей передачи (файрвол/NAT), порт '
+        'подавляет только передачу в пустоту (попытки соединения, маяки, рассылки). Ответы проходят, входящее '
+        'никогда не блокируется.',
+        'Типово вимк. Якщо станція досяжна лише одразу після власної передачі (файрвол/NAT), порт пригнічує '
+        'лише передачу в порожнечу (спроби з\'єднання, маяки, розсилки). Відповіді проходять, вхідне ніколи не '
+        'блокується.',
+        'Apagado por defecto. Si la estación solo es alcanzable poco después de su propia emisión '
+        '(cortafuegos/NAT), el puerto retiene solo el envío al vacío (intentos de conexión, balizas, difusiones). '
+        'Las respuestas pasan, lo entrante nunca se bloquea.'),
+    'psb_axip_block_after': ('nach', 'after', 'na', 'après', 'po', 'po', 'após', 'dopo', 'через', 'через',
+                             'tras'),
+    'psb_axip_block_after_tip': (
+        'So lange muss die Gegenstelle ohne Unterbrechung nur nach eigener Sendung erreichbar sein (ab Werk 30).',
+        'The peer must be reachable only after its own transmission this long without a break (default 30).',
+        'Zo lang moet het tegenstation zonder onderbreking alleen na eigen zenden bereikbaar zijn (standaard 30).',
+        'Durée pendant laquelle la station ne doit être joignable qu\'après sa propre émission (par défaut 30).',
+        'Tak dlouho musí být protistanice bez přerušení dosažitelná jen po vlastním vysílání (výchozí 30).',
+        'Tak długo stacja musi bez przerwy być osiągalna tylko po własnym nadawaniu (domyślnie 30).',
+        'Durante este tempo a estação tem de estar sem interrupção só alcançável após emitir (predef. 30).',
+        'Per questo tempo la stazione deve essere raggiungibile solo dopo la propria trasmissione (default 30).',
+        'Столько станция должна без перерыва быть доступна только после своей передачи (по умолч. 30).',
+        'Стільки станція має без перерви бути досяжна лише після власної передачі (типово 30).',
+        'Tanto tiempo debe la estación ser alcanzable sin pausa solo tras su propia emisión (por defecto 30).'),
+    'psb_axip_block_for': ('Dauer', 'for', 'duur', 'durée', 'trvání', 'czas', 'duração', 'durata',
+                           'длительность', 'тривалість', 'duración'),
+    'psb_axip_block_for_tip': (
+        'So lange dauert eine Sperre höchstens (ab Werk 60); sie endet früher, wenn die Gegenstelle wieder antwortet.',
+        'A block lasts at most this long (default 60); it ends earlier when the peer answers again.',
+        'Zo lang duurt een blokkade hoogstens (standaard 60); ze eindigt eerder als het tegenstation weer antwoordt.',
+        'Durée maximale d\'un blocage (par défaut 60) ; il se termine plus tôt si la station répond à nouveau.',
+        'Blokace trvá nejvýše takto dlouho (výchozí 60); skončí dříve, když protistanice opět odpoví.',
+        'Blokada trwa najwyżej tak długo (domyślnie 60); kończy się wcześniej, gdy stacja znów odpowie.',
+        'Um bloqueio dura no máximo isto (predef. 60); termina antes se a estação voltar a responder.',
+        'Un blocco dura al massimo così (default 60); finisce prima se la stazione risponde di nuovo.',
+        'Блокировка длится не дольше этого (по умолч. 60); кончается раньше, если станция снова отвечает.',
+        'Блокування триває не довше цього (типово 60); закінчується раніше, якщо станція знову відповідає.',
+        'Un bloqueo dura como mucho esto (por defecto 60); termina antes si la estación vuelve a responder.'),
+    'psb_axip_block_answer': ('Antwortfenster', 'answer window', 'antwoordvenster', 'fenêtre de réponse',
+                              'okno odpovědi', 'okno odpowiedzi', 'janela de resposta', 'finestra di risposta',
+                              'окно ответа', 'вікно відповіді', 'ventana de respuesta'),
+    'psb_axip_block_answer_tip': (
+        'Während einer Sperre gehen Frames an die Gegenstelle so lange nach einem Frame von ihr noch raus (ab Werk 30).',
+        'During a block frames to the peer still go out this long after a frame from it (default 30).',
+        'Tijdens een blokkade gaan frames naar het tegenstation nog zo lang na een frame ervan uit (standaard 30).',
+        'Pendant un blocage, les trames vers la station partent encore ce temps après une trame d\'elle (déf. 30).',
+        'Během blokace jdou rámce protistanici ještě takto dlouho po rámci od ní (výchozí 30).',
+        'Podczas blokady ramki do stacji wychodzą jeszcze tyle po ramce od niej (domyślnie 30).',
+        'Durante um bloqueio, as tramas para a estação ainda saem este tempo após uma trama dela (predef. 30).',
+        'Durante un blocco i frame verso la stazione escono ancora per questo tempo dopo un suo frame (default 30).',
+        'Во время блокировки кадры станции ещё уходят столько после кадра от неё (по умолч. 30).',
+        'Під час блокування кадри станції ще йдуть стільки після кадру від неї (типово 30).',
+        'Durante un bloqueo, las tramas a la estación aún salen este tiempo tras una trama de ella (por def. 30).'),
+    # ---------------------------------------------------------------- R46 S5 digi links per port (protocol, expert)
+    't2e_digi_max_links': ('Digi-Verbindungen höchstens', 'Digi links at most', 'Digi-verbindingen hoogstens',
+                           'Liaisons digi au plus', 'Digi spojení nejvýše', 'Połączeń digi najwyżej',
+                           'Ligações digi no máximo', 'Collegamenti digi al massimo', 'Digi-соединений не более',
+                           'Digi-з\'єднань не більше', 'Enlaces digi como máximo'),
+    't2e_digi_max_links_tip': (
+        'Höchstens so viele Verbindungen über den verwalteten Digi auf diesem Port; ein weiterer Connect bekommt ein '
+        'DM. 0 = ohne Grenze (ab Werk).',
+        'At most this many links through the managed digi on this port; one more connect gets a DM. 0 = no limit '
+        '(default).',
+        'Hoogstens zoveel verbindingen via de beheerde digi op deze poort; een volgende connect krijgt een DM. 0 = '
+        'geen grens (standaard).',
+        'Au plus autant de liaisons via le digi géré sur ce port ; une connexion de plus reçoit un DM. 0 = sans '
+        'limite (par défaut).',
+        'Nejvýše tolik spojení přes řízený digi na tomto portu; další connect dostane DM. 0 = bez omezení '
+        '(výchozí).',
+        'Najwyżej tyle połączeń przez zarządzany digi na tym porcie; kolejny connect dostaje DM. 0 = bez limitu '
+        '(domyślnie).',
+        'No máximo tantas ligações pelo digi gerido nesta porta; mais um connect recebe DM. 0 = sem limite '
+        '(predef.).',
+        'Al massimo tanti collegamenti tramite il digi gestito su questa porta; un connect in più riceve un DM. 0 = '
+        'senza limite (default).',
+        'Не более стольких соединений через управляемый дигипитер на этом порту; следующий connect получает DM. '
+        '0 = без ограничения (по умолч.).',
+        'Не більше стількох з\'єднань через керований дигіпітер на цьому порту; наступний connect отримує DM. '
+        '0 = без обмеження (типово).',
+        'Como máximo tantos enlaces por el digi gestionado en este puerto; un connect más recibe un DM. 0 = sin '
+        'límite (por defecto).'),
 }

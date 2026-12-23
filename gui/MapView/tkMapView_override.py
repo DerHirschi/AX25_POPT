@@ -22,6 +22,10 @@ from core.map.tile_disk_cache import USER_AGENT, shared_cache  # noqa: F401  (US
 
 TILE_WORKERS = 15                   # parallel tile downloads (Erhöht auf 15 für bessere Zoom-Performance)
 PRE_CACHE_PAUSE = 0.2               # s between pre-cache rounds
+# R46: rings of tiles around the centre fetched ahead, once per position. 1 = what was in effect so far (the radius
+# never grew); every more ring means 8 more tiles per ring from the tile server at each move
+PRE_CACHE_RADIUS = 1
+PRE_CACHED_MAX = 64                 # fetched tiles waiting for the Tk thread
 
 
 class SafeTkinterMapView(TkinterMapView):
@@ -36,7 +40,9 @@ class SafeTkinterMapView(TkinterMapView):
         self.last_pre_cache_position = None
         self._radius = 1
         self._image_load_thread_pool = []
-        self._pre_cached = deque()              # (key, PIL image) from the pre-cache thread
+        # (key, PIL image) from the pre-cache thread; bounded (R46): the Tk thread empties it only while the map is
+        # shown - with the MH window hidden it grew for days
+        self._pre_cached = deque(maxlen=PRE_CACHED_MAX)
         self._wake = threading.Condition()      # wakes idle tile workers
         self._stop = threading.Event()
         self.running = True
@@ -244,7 +250,7 @@ class SafeTkinterMapView(TkinterMapView):
             zoom = round(self.zoom)
             radius = 1
 
-        if self.last_pre_cache_position is not None and radius <= 8 and self.running:
+        if self.last_pre_cache_position is not None and radius <= PRE_CACHE_RADIUS and self.running:
             for x in range(self.pre_cache_position[0] - radius, self.pre_cache_position[0] + radius + 1):
                 if not self.running:
                     return
@@ -253,7 +259,8 @@ class SafeTkinterMapView(TkinterMapView):
                 if f"{zoom}{x}{self.pre_cache_position[1] - radius}" not in self.tile_image_cache and self.running:
                     self._pre_fetch(zoom, x, self.pre_cache_position[1] - radius, db_cursor=None)
 
-            for y in range(self.pre_cache_position[1] - radius, self.pre_cache_position[1] + radius + 1):
+            # the corners came with the rows above (they were fetched twice)
+            for y in range(self.pre_cache_position[1] - radius + 1, self.pre_cache_position[1] + radius):
                 if not self.running:
                     return
                 if f"{zoom}{self.pre_cache_position[0] + radius}{y}" not in self.tile_image_cache and self.running:
@@ -262,6 +269,9 @@ class SafeTkinterMapView(TkinterMapView):
                     self._pre_fetch(zoom, self.pre_cache_position[0] - radius, y, db_cursor=None)
 
             radius += 1
+        # R46: the next ring at the next call - the radius stayed 1, the same 8 tiles were fetched and queued again
+        # every PRE_CACHE_PAUSE until the Tk thread had taken them (never while the MH window is hidden)
+        self._radius = radius
 
         # Kein del hier – Cache-Cleanup in _clean_cache
 

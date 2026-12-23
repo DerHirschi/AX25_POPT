@@ -43,6 +43,8 @@ gar nicht.
 | X4 | Bind address | Without an own address configured, PoPT binds to the IP its own host name resolves to, not to all addresses (0.0.0.0). With several network cards, enter the address explicitly. |
 | X5 | Name resolution | The destination host name is resolved for every frame sent (no own cache; the operating system may cache). |
 | X6 | TXD | `parm_TXD` only feeds the T1 calculation here. Keep it high for AXIP. |
+| X8 | Reachability (PRIO 44) | `axip_watch.py` warns per peer address (throttled, address masked) when ICMP reports its UDP port closed (A), its source port keeps changing (B) or it is reachable only shortly after its own transmission (C). Missing frames alone trigger nothing. |
+| X9 | Block (R46) | Only with `parm_axip_watch_block` (off by default) and only on finding C: see AXIP block below. Not part of AXUDP; the other side sees fewer unanswered frames. |
 | X7 | Duplicate I frames | PoPT drops one copy of an I frame it took from the same peer address within `parm_axip_i_dupe_s` (off by default, useful 10 s). Plain AX.25 takes such a copy as new data once the sequence numbers have wrapped (see I-frame duplicate filter below). |
 
 ### Configuration keys (port)
@@ -55,6 +57,11 @@ gar nicht.
 | `parm_axip_fail` | 30 | range 0–1000 |
 | `parm_full_duplex` | off | pseudo full duplex (also used for XID) |
 | `parm_axip_i_dupe_s` | 0 (off) | I-frame duplicate filter window, 0–60 s (0 = off); useful 10 s. Off by default until AX-DUPE1/2 are settled (KOORDINATION>AX25-54) |
+| `parm_axip_watch` | on | reachability watch (PRIO 44): warnings and log |
+| `parm_axip_watch_block` | off | AXIP block for a peer that is reachable only after its own transmission (R46) |
+| `parm_axip_block_after` | 30 min | finding C without a break this long before the block, 5–1440 min |
+| `parm_axip_block_for` | 60 min | a block lasts at most this long, 5–1440 min |
+| `parm_axip_block_answer_s` | 30 s | during a block frames to the peer still go out this long after a frame from it, 5–300 s |
 | `parm_TXD` | 400 ms | only for T1 |
 
 ### I-frame duplicate filter (R43, KOORDINATION>AX25-52)
@@ -130,6 +137,41 @@ lines and stays below +30 % with zero blocks; a late SABM copy does not reset a 
 for one window only; a modulo-8 zero-block transfer in one direction runs complete without T1 poll, at most one REJ
 per drop, less than 30 % slower; without the filter (0) the late copy after the wrap is taken as data (the danger); P = 1 and UI/S/U frames are never filtered; 0 = off;
 counter and table limit; an unchanged port config keeps the factory value.
+
+### AXIP block (R46, KOORDINATION>AX25-71)
+
+1. **Off by default.** `parm_axip_watch_block` off (or `parm_axip_watch` off): nothing is ever blocked.
+2. **Only finding C.** C: of our last 4 attempts 3 stayed unanswered for 30 s while the peer sent to us on its own
+   afterwards. An attempt is a frame that wants an answer (SABM(E), or I, S, XID or TEST command with P) after 120 s
+   without a frame from the peer, at least 120 s apart; never UI, UA, DM, DISC or a response (SECURITY>AX25-41
+   MUSS-1: nodes that only exchange NODES and beacons are no finding). "On its own" counts only from the UDP port the
+   attempt went to (MUSS-2b). For the block only frames of a running L2 link of that peer count (an I, RR, RNR or REJ
+   on an established link whose N(R) acknowledges only frames we sent; never SABM(E) or UI) (MUSS-2a). This makes a
+   forged block harder, not impossible: N(R) is modulo 8, and a third party who knows the calls of a running link
+   (MH and NODES are public) hits it with at most 8 forged UDP frames, which disturb that link visibly. Residual
+   risk (SECURITY>AX25-43): a block of at most `parm_axip_block_for` min against a station with a running link; the
+   switch is off by default and the block ends by itself. A (ICMP, can be forged, SECURITY>AX25-3 SOLL-1) and B
+   (source port) never block.
+3. **Start.** C for `parm_axip_block_after` without a break: block for `parm_axip_block_for` at most.
+4. **Effect.** The AXIP port sends to that IP address only within `parm_axip_block_answer_s` after a frame from it
+   (answers get through the NAT window of the other side). Every other frame (connect attempts, beacons, NODES
+   broadcasts, repeats into the void) is dropped before `sendto` and counted. Incoming frames are never blocked.
+5. **End.** After `parm_axip_block_for`, or when C ends (an answered call, or the peer not heard for 30 min), or at
+   once when the switch is turned off. A new block needs the full time again and 3 new failed attempts.
+6. **Log.** One WARNING per block (calls, masked address), one INFO with the number of dropped frames when it ends,
+   and a security event `axip_block` (service `axip`, recorded only) at start and end (SOLL-1). Dropped frames are
+   only counted, never logged one by one. If recording the event fails, a throttled WARNING with the error type
+   (no address) says so; the block itself goes on.
+7. **Router.** `AXIP.axip_unreachable()` answers the same for the NET/ROM router (not used by it yet).
+
+**Tests.** tests/test_ax25_axip_block_r46.py: off by default; not before the time; unsolicited dropped, answer in
+the window goes out, other peers untouched; one WARNING and one INFO with the count; an answered call ends it; a new
+block only with new failed attempts; ICMP alone never blocks; switch off during a block sends at once; times from the
+port cfg, broken or out-of-range values; the real `AXIP.__init__` wiring and `_tx_device` (no `sendto` while blocked);
+MUSS-1: 3 h of NODES/beacons only -> no C, no block, UI beacons through `_tx_device` start no attempt, the table of
+frames that want an answer; MUSS-2: forged frames without a link after each attempt never block, the same frames on a
+running link do; frames from another UDP port are no finding; `_axip_linked` (valid/invalid N(R), SABM, UI, no link,
+link being set up) and its wiring in `_axip_rx_seen`; SOLL-1: events at start and end, a broken hook, the report call.
 
 ### Compatibility
 

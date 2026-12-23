@@ -67,5 +67,37 @@ class TestDraftReused(unittest.TestCase):
         self.assertEqual(calls[1][1], 'M1')
 
 
+
+@unittest.skipIf(W is None, 'window class renamed')
+class TestDestCallCheckR46(unittest.TestCase):
+    """ R46 (KOORDINATION>BBS-71): a bulletin without @BBS is a local bulletin and goes without a warning; a PN
+    without a BBS with a dot gets one warning and is not sent """
+
+    def check(self, typ, to_call, to_bbs):
+        warned = []
+        w = mock.MagicMock()
+        w._msg_data = {'receiver': to_call, 'recipient_bbs': to_bbs, 'message_type': typ}
+        w._to_call_warning = lambda: warned.append(1)
+        return W._dest_call_check(w), len(warned)
+
+    def test_bulletin_without_bbs_is_local(self):
+        self.assertEqual(self.check('B', 'TEST', ''), (True, 0))
+
+    def test_bulletin_with_distributor(self):
+        self.assertEqual(self.check('B', 'TEST', 'WW'), (True, 0))
+
+    def test_pn_without_bbs_one_warning(self):
+        self.assertEqual(self.check('P', 'MD1ABC', ''), (False, 1))
+
+    def test_pn_bbs_without_dot(self):
+        self.assertEqual(self.check('P', 'MD1ABC', 'MD1BBS'), (False, 1))
+
+    def test_pn_ok(self):
+        self.assertEqual(self.check('P', 'MD1ABC', 'MD1BBS.EU'), (True, 0))
+
+    def test_no_call(self):
+        self.assertEqual(self.check('B', '', 'WW'), (False, 1))
+
+
 if __name__ == '__main__':
     unittest.main()

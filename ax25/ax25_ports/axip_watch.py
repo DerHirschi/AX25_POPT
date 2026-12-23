@@ -10,18 +10,31 @@ A 'port closed (ICMP)': ICMP port unreachable for that address, UNREACH_COUNT ti
   addresses we sent to within UNREACH_WINDOW_S (SOLL-2: forged ICMP for other addresses cannot fill the table).
 B 'source port wanders': the UDP source port of a call changes PORT_CHANGES times in PORT_WINDOW_S (NAT without a
   fixed port forwarding: our answers get through only while its NAT mapping is fresh).
-C 'reachable only after its own transmission': our attempts (a frame to it after ATTEMPT_QUIET_S without a frame
-  from it) stay unanswered for ATTEMPT_ANSWER_S, while the station keeps sending to us on its own between our
-  attempts: FAILS_NEEDED of the last FAILS_OF attempts (firewall/NAT of the other side closed for incoming).
+C 'reachable only after its own transmission': our attempts (a frame to it that wants an answer - SABM(E), or I,
+  S, XID or TEST command with P - after ATTEMPT_QUIET_S without a frame from it; never UI, UA, DM, DISC or a response:
+  SECURITY>AX25-41 MUSS-1, two nodes that only exchange NODES and beacons are no finding) stay unanswered for
+  ATTEMPT_ANSWER_S, while the station keeps sending to us on its own between our attempts, from the UDP port we sent
+  the attempt to (MUSS-2b): FAILS_NEEDED of the last FAILS_OF attempts (firewall/NAT of the other side closed for
+  incoming).
 
 Being away for a while is no finding (Koordination): no frames alone never trigger anything; A needs ICMP answers
 (a station that is off sends none); an attempt counts for C only if the station sent to us after it and before
 our next attempt (one outage gives one such attempt at most). This module never says 'dead': dead neighbours stay
 with the NET/ROM router.
 
-Optional block (port key parm_axip_watch_block, off; not in the schema: the router does not use the query yet,
-NETROM>AX25-19): C for BLOCK_AFTER_S without a break -> unreachable() is True for BLOCK_FOR_S at most (or until C
-ends). A never blocks (forgeable). Only a query for the router; the L2 traffic itself is not blocked.
+Optional block (port key parm_axip_watch_block, off; R46 KOORDINATION>AX25-71): C for parm_axip_block_after min
+without a break -> for parm_axip_block_for min at most (or until C ends) the AXIP port sends to that address only
+within parm_axip_block_answer_s after a frame from it (answers still get through the NAT window of the other side);
+unsolicited frames (connect attempts, beacons, NODES broadcasts, repeats into the void) are dropped and counted
+(tx_allowed). Only failed attempts confirmed by a frame of a running L2 link of that peer (rx(linked=True): an I or
+S frame with a valid N(R) on an established link, never SABM or UI) count for the block (MUSS-2a). This makes a
+forged block harder, not impossible: N(R) is modulo 8, and who knows the calls of a running link (MH and NODES are
+public) hits it with at most 8 forged frames (which disturb that link visibly). Residual risk (SECURITY>AX25-43):
+a block of at most parm_axip_block_for min against a station that has a running link. One WARNING per block,
+an INFO line with the count when it is lifted, and a security event 'axip_block' at start and end (on_block,
+SOLL-1). After a lift a new block needs the same time again and FAILS_NEEDED new confirmed failed attempts. A never
+blocks (forgeable). Incoming frames are never blocked. unreachable() answers the same for the NET/ROM router
+(NETROM>AX25-19).
 
 Log (LOG_LEITFADEN, SECURITY>AX25-3 KANN-1): WARNING with calls and the masked address (fmt_addr, as the other
 AXIP lines), at most WARN_MAX_PER_HOUR per port, then one line with the number left out; INFO without address.
@@ -35,7 +48,8 @@ import time
 from collections import OrderedDict, deque
 
 from ax25.ax25Error import fmt_addr
-from cfg.log_helpers import Throttle
+from cfg.log_helpers import Throttle, log_throttled
+from .port_limits import PORT_LIMITS
 
 UNREACH_COUNT = 3
 UNREACH_WINDOW_S = 600.0
@@ -47,8 +61,9 @@ ATTEMPT_GAP_S = 120.0           # attempts at least this far apart (T1 repeats o
 FAILS_OF = 4
 FAILS_NEEDED = 3
 ALIVE_S = 1800.0                # C: the peer sent to us within this time
-BLOCK_AFTER_S = 1800.0
+BLOCK_AFTER_S = 1800.0          # factory values of the port keys parm_axip_block_after / _for (min) / _answer_s
 BLOCK_FOR_S = 3600.0
+BLOCK_ANSWER_S = 30.0
 WARN_EVERY_S = 3600.0           # one WARNING per peer, finding and hour
 WARN_MAX_PER_HOUR = 20          # all WARNINGs of one port per hour (SOLL-2)
 MAX_PEERS = 256
@@ -64,7 +79,7 @@ FINDING_TEXT = {
 class _Peer:
     __slots__ = ('ip', 'port', 'calls', 'last_rx', 'last_tx', 'unreach', 'call_ports', 'port_changes',
                  'attempt', 'attempt_last', 'awaiting_alive', 'results', 'since', 'warned', 'block_until',
-                 'block_used')
+                 'block_used', 'block_from', 'tx_dropped', 'attempt_port', 'awaiting_linked', 'linked_results')
 
     def __init__(self, ip):
         self.ip = ip
@@ -83,14 +98,22 @@ class _Peer:
         self.warned = set()             # findings whose start was logged: only these log their end
         self.block_until = None
         self.block_used = False         # this episode of A/C has had its block
+        self.block_from = None          # last lift: a new block counts from here
+        self.tx_dropped = 0             # unsolicited frames dropped during the current block
+        self.attempt_port = None        # UDP port the last attempt went to (MUSS-2b)
+        self.awaiting_linked = False    # like awaiting_alive, for a frame of a running link (MUSS-2a)
+        self.linked_results = deque(maxlen=FAILS_OF)   # results confirmed by link frames: only these block
 
 
 class AxipWatch:
-    def __init__(self, port_id, logger: logging.Logger, clock=time.monotonic, block=lambda: False):
+    def __init__(self, port_id, logger: logging.Logger, clock=time.monotonic, block=lambda: False,
+                 params=lambda: None, on_block=None):
         self.port_id = port_id
         self._log = logger
         self._clock = clock
         self._block = block             # callable: parm_axip_watch_block of the port right now
+        self._params = params           # callable: port cfg dict (block times) or None
+        self._on_block = on_block       # callable(ip, calls, what, dropped): security event (SOLL-1), never raises
         self._peers = OrderedDict()     # ip -> _Peer (LRU)
         self._warn = Throttle(interval=WARN_EVERY_S, clock=clock)
         self._lock = threading.Lock()
@@ -99,10 +122,12 @@ class AxipWatch:
         self._warn_left_out = 0
         self.icmp_seen = 0              # ICMP errors seen at all (also without address)
         self.icmp_dropped = 0           # ... for an address we did not send to (forged or old): not counted
+        self.tx_blocked = 0             # unsolicited frames dropped by the block, all peers
 
     # --- input from the AXIP port
-    def rx(self, call: str, addr):
-        """ a frame from addr (ip, udp port) with the sender call """
+    def rx(self, call: str, addr, linked=False):
+        """ a frame from addr (ip, udp port) with the sender call. linked: it belongs to a running L2 link of this
+            peer (valid N(R), no SABM/UI) - only such frames confirm a failed attempt for the block (MUSS-2a) """
         if not addr or not addr[0]:
             return
         now = self._clock()
@@ -122,10 +147,16 @@ class AxipWatch:
                 peer.attempt = None
                 peer.results.append(True)
                 self._end(peer, 'C', now, 'answered our call')
-            elif peer.awaiting_alive:
-                peer.awaiting_alive = False
-                peer.results.append(False)
-                self._check_c(peer, now)
+                peer.linked_results.append(True)
+                peer.awaiting_alive = peer.awaiting_linked = False
+            elif peer.attempt_port is None or int(addr[1]) == peer.attempt_port:      # MUSS-2b: same port only
+                if peer.awaiting_alive:
+                    peer.awaiting_alive = False
+                    peer.results.append(False)
+                    self._check_c(peer, now)
+                if peer.awaiting_linked and linked:
+                    peer.awaiting_linked = False
+                    peer.linked_results.append(False)
             # B
             last = peer.call_ports.get(call)
             peer.call_ports[call] = int(addr[1])
@@ -135,8 +166,8 @@ class AxipWatch:
                 if len(peer.port_changes) >= PORT_CHANGES:
                     self._start(peer, 'B', now)
 
-    def tx(self, addr):
-        """ a frame sent to addr """
+    def tx(self, addr, wants_answer=True):
+        """ a frame sent to addr; only one that wants an answer can start an attempt (MUSS-1) """
         if not addr or not addr[0]:
             return
         now = self._clock()
@@ -147,10 +178,11 @@ class AxipWatch:
             self._resolve_attempt(peer, now)
             quiet = peer.last_rx is None or now - peer.last_rx >= ATTEMPT_QUIET_S
             gap = peer.attempt_last is None or now - peer.attempt_last >= ATTEMPT_GAP_S
-            if peer.attempt is None and quiet and gap and peer.last_rx is not None:
+            if wants_answer and peer.attempt is None and quiet and gap and peer.last_rx is not None:
                 # only peers we have heard: a never heard address is no finding of this kind
                 peer.attempt = peer.attempt_last = now
-                peer.awaiting_alive = False
+                peer.attempt_port = int(addr[1])
+                peer.awaiting_alive = peer.awaiting_linked = False
 
     def count_icmp(self):
         """ an ICMP error without a usable address (Windows WSAECONNRESET): only counted (KANN-2) """
@@ -204,6 +236,45 @@ class AxipWatch:
                         return True
         return False
 
+    def tx_allowed(self, addr) -> bool:
+        """ from the AXIP send path: False = drop this frame (block on, peer blocked, no frame from it within
+            parm_axip_block_answer_s). Counts the drop; never logs per frame """
+        if not addr or not addr[0] or not self._block():
+            return True
+        now = self._clock()
+        with self._lock:
+            peer = self._peers.get(addr[0])
+            if peer is None or peer.block_until is None or now >= peer.block_until:
+                return True
+            if peer.last_rx is not None and now - peer.last_rx <= self.block_answer_s:
+                return True             # an answer: goes out while the NAT window of the other side is open
+            peer.tx_dropped += 1
+            self.tx_blocked += 1
+            return False
+
+    @property
+    def block_after_s(self) -> float:
+        return self._param('parm_axip_block_after', BLOCK_AFTER_S / 60) * 60.0
+
+    @property
+    def block_for_s(self) -> float:
+        return self._param('parm_axip_block_for', BLOCK_FOR_S / 60) * 60.0
+
+    @property
+    def block_answer_s(self) -> float:
+        return float(self._param('parm_axip_block_answer_s', BLOCK_ANSWER_S))
+
+    def _param(self, key, default):
+        """ a block time from the port cfg, clamped to PORT_LIMITS; a broken value -> factory value """
+        try:
+            val = (self._params() or {}).get(key, default)
+            low, high = PORT_LIMITS[key]
+            if isinstance(val, bool):
+                raise TypeError(key)
+            return min(max(float(val), low), high)
+        except (TypeError, ValueError, AttributeError):
+            return default
+
     def snapshot(self) -> list:
         """ copies for GUI/CLI: one dict per peer with a finding or a block """
         now = self._clock()
@@ -215,7 +286,8 @@ class AxipWatch:
                 res.append(dict(ip=peer.ip, port=peer.port, calls=list(peer.calls),
                                 findings={k: round(now - v) for k, v in peer.since.items()},
                                 blocked=bool(self._block() and peer.block_until is not None
-                                             and now < peer.block_until)))
+                                             and now < peer.block_until),
+                                tx_dropped=peer.tx_dropped))
             return res
 
     # --- internals
@@ -238,6 +310,7 @@ class AxipWatch:
         if peer.attempt is not None and now - peer.attempt > ATTEMPT_ANSWER_S:
             peer.attempt = None
             peer.awaiting_alive = True      # counts as failed once the peer sends on its own before our next try
+            peer.awaiting_linked = True
 
     def _check_c(self, peer, now):
         if list(peer.results).count(False) >= FAILS_NEEDED:
@@ -279,20 +352,48 @@ class AxipWatch:
             peer.warned.discard(finding)
             self._log.info(f"{self._who(peer, addr=False)}: {what[finding]} - ended, {why}")
         if finding == 'C':
+            if peer.block_until is not None and self._block():
+                self._log.info(f"{self._who(peer, addr=False)}: block lifted, {peer.tx_dropped} frames dropped")
+                self._event(peer, 'end')
             peer.block_until = None
             peer.block_used = False
+            peer.block_from = None
+            peer.tx_dropped = 0
             peer.results.clear()
+            peer.linked_results.clear()
 
     def _block_check(self, peer, now):
         if peer.block_until is not None and now >= peer.block_until:
             peer.block_until = None
+            peer.block_used = False         # a new block needs the full time and new failed attempts again
+            peer.block_from = now
+            peer.linked_results.clear()
             if self._block():
-                self._log.info(f"{self._who(peer, addr=False)}: block lifted after {int(BLOCK_FOR_S / 60)} min")
-        if peer.block_used:
+                self._log.info(f"{self._who(peer, addr=False)}: block lifted after "
+                               f"{int(self.block_for_s / 60)} min, {peer.tx_dropped} frames dropped")
+                self._event(peer, 'end')
+            peer.tx_dropped = 0
+        if peer.block_used or 'C' not in peer.since:        # never A alone (forgeable)
             return
-        if 'C' in peer.since and now - peer.since['C'] >= BLOCK_AFTER_S:     # never A alone (forgeable)
-            peer.block_used = True
-            peer.block_until = now + BLOCK_FOR_S
-            if self._block():
-                self._warning(now, f"{self._who(peer)}: not used as a route for {int(BLOCK_FOR_S / 60)} min "
-                                   f"(parm_axip_watch_block)")
+        start = max(peer.since['C'], peer.block_from or peer.since['C'])
+        if now - start < self.block_after_s:
+            return
+        if list(peer.linked_results).count(False) < FAILS_NEEDED:
+            return                          # MUSS-2a: only attempts confirmed by frames of a running link
+        peer.block_used = True
+        peer.block_until = now + self.block_for_s
+        peer.tx_dropped = 0
+        if self._block():
+            self._warning(now, f"{self._who(peer)}: for {int(self.block_for_s / 60)} min frames to it go out only "
+                               f"within {int(self.block_answer_s)} s after a frame from it, others are dropped "
+                               f"(parm_axip_watch_block)")
+            self._event(peer, 'start')
+
+    def _event(self, peer, what):
+        if self._on_block is None:
+            return
+        try:
+            self._on_block(peer.ip, list(peer.calls), what, peer.tx_dropped)
+        except Exception as ex:             # never break the port thread; visible, throttled (SECURITY>AX25-43)
+            log_throttled(self._log, logging.WARNING, ('axip_block_event', self.port_id),
+                          f"Port {self.port_id}: AXIP block event ({what}) not recorded: {type(ex).__name__}")

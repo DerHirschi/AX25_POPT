@@ -1,4 +1,5 @@
 import time
+from collections import deque
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, messagebox, Menu
@@ -7,6 +8,11 @@ from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
+
+# R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
+# was open (days in live operation), and every sort moved all rows
+CONN_HIS_MAX_ROWS = 2000
+FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
 
 
 # from cfg.logger_config import logger
@@ -45,20 +51,25 @@ class BBS_fwd_Q(tk.Toplevel):
         self._stat_tree_data        = []
         self._data                  = []
         self._rev_ent               = False
-        self._last_sort             = ''
+        self._last_sort             = {}    # tree name: column - the FWD list and the statistics sort apart (R46)
         self._selected_bbs          = []
         self._selected_fwdid        = []
         self._tabctl_i              = self._getTabStr('fwd_list')
         self._old_conn_hist_len     = 0     # sequence number of the next entry (mh.get_conn_hist_seq)
         self._conn_hist_gen         = None  # generation of the MH history (changes at a reset)
         self._rev_conn_his          = False
+        self._shown_rows            = {}        # tree name: rows shown (_fill_if_changed)
+        self._conn_his_iids         = deque()   # rows of the connection history, oldest first (CONN_HIS_MAX_ROWS)
         ##########################################################################################
         self._fwd_q_filter_var          = tk.StringVar(self, value='')
+        self._fwd_q_polled              = -FWD_Q_POLL_S     # monotonic time of the last read
         self._conn_hist_label_var       = tk.StringVar(self, value='')
         self._port_filter_var           = tk.StringVar(self, value='')
         self._typ_filter_var            = tk.StringVar(self, value='')
         ##########################################################################################
-        self._update_conn_hist_label = lambda n: self._conn_hist_label_var.set(f"Total: {n}")
+        # R46: the rows shown (was the number added in the last round: 'Total: 1' after one new connection)
+        self._update_conn_hist_label = lambda n=None: self._conn_hist_label_var.set(
+            f"Total: {len(self._conn_his_tab.get_children())}")
         ##########################################################################################
         # Tab-ctl
         root_frame   = ttk.Frame(self, borderwidth=10)
@@ -737,18 +748,9 @@ class BBS_fwd_Q(tk.Toplevel):
             gui_vars['bbs_next_q_var'].set(bbs_next_q_str)
 
             # Next Q
-            bbs_tree = gui_vars.get('next_q_tree')
-            for i in bbs_tree.get_children():
-                bbs_tree.delete(i)
-            for ret_ent in bbs_next_q:
-                bbs_tree.insert('', 'end', values=ret_ent)
-
+            self._fill_if_changed(gui_vars.get('next_q_tree'), bbs_next_q)
             # FWD-q
-            fwd_q_tree = gui_vars.get('fwd_q_tree')
-            for i in fwd_q_tree.get_children():
-                fwd_q_tree.delete(i)
-            for ret_ent in q_tree_data:
-                fwd_q_tree.insert('', 'end', values=ret_ent)
+            self._fill_if_changed(gui_vars.get('fwd_q_tree'), q_tree_data)
 
             # Statistics
             statistics = bbs_var.get('bbs_fwd_statistic', {})
@@ -802,6 +804,28 @@ class BBS_fwd_Q(tk.Toplevel):
             gui_vars['connect_c_var'].set(f"Connects: {connect_c}")
             gui_vars['connect_e_var'].set(f"Connect Errors: {connect_e}")
 
+    def _fill_if_changed(self, tree, rows) -> bool:
+        """ R46: the Next-Q / FWD-Q lists of a BBS were rebuilt every second - selection and scrolling jumped; now
+            only when their rows changed, and the selected rows stay selected """
+        rows = [tuple(row) for row in rows]
+        key = str(tree)
+        if self._shown_rows.get(key) == rows:
+            return False
+        selected = {tuple(tree.item(i, 'values')) for i in tree.selection()}
+        top = tree.yview()[0]
+        for i in tree.get_children():
+            tree.delete(i)
+        keep = []
+        for row in rows:
+            iid = tree.insert('', 'end', values=row)
+            if tuple(tree.item(iid, 'values')) in selected:
+                keep.append(iid)
+        if keep:
+            tree.selection_set(keep)
+        tree.yview_moveto(top)
+        self._shown_rows[key] = rows
+        return True
+
     def _update_tree(self):
         for i in self._tree.get_children():
             self._tree.delete(i)
@@ -812,15 +836,22 @@ class BBS_fwd_Q(tk.Toplevel):
                 self._tree.insert('', 'end', values=ret_ent[0])
 
     def _update_fwdQ_tree(self, force_update=False):
-        data = list(self._bbs_obj.get_active_fwd_q_tab())
+        # R46 (KOORDINATION>BBS-71): the DB filters by flag, and the list is read every FWD_Q_POLL_S seconds, not every
+        # second (the window stays open for days, the queue table keeps its history)
+        now = time.monotonic()
+        if not force_update and now - self._fwd_q_polled < FWD_Q_POLL_S:
+            return
+        self._fwd_q_polled = now
+        data = list(self._bbs_obj.get_active_fwd_q_tab(active_only=self._fwd_q_filter_var.get() == 'active') or [])
         data.reverse()
         if self._data != data or force_update:
             self._data = data
             self._format_tree_data()
             self._update_tree()
-            if self._last_sort:
+            last_sort = self._last_sort.get(str(self._tree))
+            if last_sort:
                 self._rev_ent = not self._rev_ent
-                self._sort_entry(self._tree, self._last_sort)
+                self._sort_entry(self._tree, last_sort)
 
     def _format_tree_data(self):
         self._tree_data = []
@@ -860,8 +891,7 @@ class BBS_fwd_Q(tk.Toplevel):
             # Autosave V2: MH cuts its list, new entries are found by sequence number
             gen, end, new_entries = mh.get_conn_hist_seq(self._old_conn_hist_len)
             if gen != self._conn_hist_gen:
-                for i in self._conn_his_tab.get_children():
-                    self._conn_his_tab.delete(i)
+                self._clear_conn_his()
                 self._conn_hist_gen = gen
                 gen, end, new_entries = mh.get_conn_hist_seq(0)
         elif hasattr(mh, 'get_conn_hist'):
@@ -920,11 +950,13 @@ class BBS_fwd_Q(tk.Toplevel):
                 time_str,  # time (Duration)
             )
             if image:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
+                iid = self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
             else:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
-
+                iid = self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
+            self._conn_his_iids.append(iid)
             n += 1
+        while len(self._conn_his_iids) > CONN_HIS_MAX_ROWS:
+            self._conn_his_tab.delete(self._conn_his_iids.popleft())
 
         self._update_conn_hist_label(n)
         self._old_conn_hist_len = end
@@ -942,7 +974,11 @@ class BBS_fwd_Q(tk.Toplevel):
             elif flag == 'port':
                 return int(value) if value else -1
             elif flag == 'dist':
-                return int(value) if value else -1
+                # R46: distances are floats ('123.4'): int() raised and the column did not sort
+                try:
+                    return float(value)
+                except ValueError:
+                    return -1.0
             elif flag == 'dauer':
                 # Dauer als Sekunden umwandeln (z.B. "--:--:--" ignorieren, sonst HH:MM:SS)
                 if value == "--:--:--":
@@ -972,16 +1008,20 @@ class BBS_fwd_Q(tk.Toplevel):
         for index, (val, k) in enumerate(items):
             self._conn_his_tab.move(k, '', index)
 
-    def _on_filter_select(self):
+    def _clear_conn_his(self):
         for i in self._conn_his_tab.get_children():
             self._conn_his_tab.delete(i)
+        self._conn_his_iids.clear()
+
+    def _on_filter_select(self):
+        self._clear_conn_his()
         self._old_conn_hist_len = 0
         self._update_conn_his()
 
     #######################################
     def _sort_entry(self, tree, col):
         """ Source: https://stackoverflow.com/questions/1966929/tk-treeview-column-sort """
-        self._last_sort = col
+        self._last_sort[str(tree)] = col
 
         def convert_value(val):
             try:

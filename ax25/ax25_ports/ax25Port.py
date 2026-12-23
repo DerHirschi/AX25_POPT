@@ -9,7 +9,7 @@ from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECO
                                              DEVICE_CLOSED)
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 
-from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
+from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule, digi_ssids
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l2.ax25_path import collapse_adjacent, duplicate_digi, repeated_by_us
@@ -169,7 +169,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._digi_buf      = ListBuffer()     # RX/TX
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0,      # digi_snapshot(): frames into / out of the digi buffer
                                'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0,    # not repeated (D5)
-                               'ui_mh_drop': 0}
+                               'ui_mh_drop': 0, 'foreign_ssid': 0,                  # R46 S1
+                               'other_port': 0, 'busy': 0}                          # R46 S2, S5, L3
         self._digi_ui_seen  = {}                                # UI duplicate window (D5): key -> time
         """ """
         self._digi_connections  = {}
@@ -834,7 +835,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         digi_cfg = dict(
             rx_port=self, digi_call=via_call, digi_ssid=0, digi_station=node_call,
             ax25_conf=dict(ax25_frame.get_frame_conf()),
-            short_via_calls=False, max_buff=10, max_n2=5,
+            max_buff=10, max_n2=5,
             route=dict(port_id=int(route['port_id']), via_calls=onward, axip=tuple(route['axip']),
                        dest_call=ax25_frame.to_call.call_str),
         )
@@ -1015,13 +1016,73 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     @staticmethod
     def _digi_station_of(digi_conf: dict, alias_of: dict, call) -> str:
         """ digi_cfg key for a via call: the station call as it is (the station settings save digi_cfg under the
-            full call, with SSID: R35 B1, before never found), else the call without SSID (its SSID picks the port
-            with the rule 'ssid'), else an alias (D5). '' if none. """
+            full call, with SSID: R35 B1, before never found), else an alias (D5, exact), else the call without SSID
+            (its SSID picks the port with the rule 'ssid'). '' if none. The exact alias before the base call
+            (NETROM>AX25-37): digi_alias MD2DIG-5 of the station MD2DIG was never found as alias """
         if call.call_str in digi_conf:
             return str(call.call_str)
+        if alias_of.get(call.call_str):
+            return str(alias_of[call.call_str])
         if call.call in digi_conf:
             return str(call.call)
-        return str(alias_of.get(call.call_str, '') or '')
+        return ''
+
+    def _digi_station_on_port(self, station: str) -> bool:
+        """ R46 S2: the digi station is one of the stations of this port (POPT_CFG.get_stationCalls_fm_port): the
+        call as entered, or for a station without SSID any SSID of it. Error: False (the option is on: restrictive) """
+        try:
+            calls = [str(c).upper() for c in (POPT_CFG.get_stationCalls_fm_port(self.port_id) or [])]
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('digi_station_port', self.port_id),
+                          self._logTag + f" Digi station ports failed: {type(ex).__name__} {ex}")
+            return False
+        station = str(station).upper()
+        if '-' in station:
+            return station in calls
+        return any(c == station or c.split('-')[0] == station for c in calls)
+
+    def _digi_links_full(self) -> bool:
+        """ R46 S5: port key parm_digi_max_links > 0 and that many managed digi links on this port """
+        from ax25.ax25_ports.port_limits import PORT_LIMITS
+        low, high = PORT_LIMITS['parm_digi_max_links']
+        try:
+            limit = int((getattr(self, '_port_cfg', None) or {}).get('parm_digi_max_links', 0) or 0)
+        except (TypeError, ValueError):
+            limit = 0
+        limit = min(high, max(low, limit))
+        return limit > 0 and len(getattr(self, '_digi_connections', None) or {}) >= limit
+
+    def _digi_dm_to_caller(self, ax25_frame, digi_call: str):
+        """ DM to the caller of a SABM through our digi call: return path reversed, H bit up to our entry """
+        try:
+            frame = AX25Frame(dict(from_call_str=ax25_frame.to_call.call_str, to_call_str=ax25_frame.from_call.call_str,
+                                   via_calls=[c.call_str for c in reversed(ax25_frame.via_calls)],
+                                   axip_add=tuple(getattr(ax25_frame, 'axip_add', None) or ('', 0))))
+            frame.ctl_byte.DMcByte()
+            frame.ctl_byte.pf = bool(ax25_frame.ctl_byte.pf)
+            if not frame.digi_check_and_encode(call=digi_call, h_bit_enc=True):
+                frame.encode_ax25frame()
+            self.send_digi_frame(frame)
+        except Exception as ex:             # never break RX for an answer
+            log_throttled(logger, logging.ERROR, ('digi_dm', self.port_id),
+                          self._logTag + f" Digi DM to caller failed: {type(ex).__name__} {ex}")
+
+    def _digi_ssid_ours(self, digi_cfg: dict, call) -> bool:
+        """ R46 S1: a via call with SSID that matched only the station call without SSID is ours if its SSID is in
+        digi_cfg 'digi_ssids' (list of SSIDs, e.g. [1, 2]), or - with an empty list (default) - if a port with that
+        number exists (the rule 'SSID = port'). Without a port table (stand-in port) as before: ours """
+        try:
+            ssid = int(call.ssid)
+        except (TypeError, ValueError):
+            return False
+        listed = digi_ssids(digi_cfg)
+        if listed:
+            return ssid in listed
+        handler = getattr(self, '_popt_handler', None)
+        get_port = getattr(getattr(handler, 'port_manager', None), 'get_port_by_id', None)
+        if get_port is None:
+            return True
+        return get_port(ssid) is not None
 
     @staticmethod
     def _digi_alias_map(digi_conf: dict) -> dict:
@@ -1247,11 +1308,27 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             tmp_cfg = dict(digi_conf.get(station, {}))
             if not tmp_cfg.get('digi_enabled', False):
                 continue
+            # matched by the base call only (station without SSID, via with SSID): not exact, not the alias
+            by_base = call.call_str not in digi_conf and not alias_of.get(call.call_str) and \
+                station == call.call and call.call_str != call.call
+            if by_base and not AX25Port._digi_ssid_ours(self, tmp_cfg, call):
+                # R46 S1 (BEFUND_DIGI_L2_R46 B1): a station without SSID matched only by the base call, and the SSID
+                # is neither listed nor a port: another device of that call (TNN T5: silence). Before: DM or a
+                # second digipeat next to the real device
+                AX25Port.digi_count(self, 'foreign_ssid')
+                logger.debug(self._logTag + f"DIGI {call.call_str}: SSID not ours (digi_ssids / no port), ignored")
+                continue
+            if tmp_cfg.get('station_ports_only', False) and not AX25Port._digi_station_on_port(self, station):
+                # R46 S2 (B2, off by default): the station (or the station of the alias) is not entered on this
+                # port - the digi does not work here
+                AX25Port.digi_count(self, 'other_port')
+                logger.debug(self._logTag + f"DIGI {call.call_str}: station {station} not on this port, ignored")
+                continue
             # the links of the digi borrow the config of this station (R25A SOLL-1, R35 b)
             tmp_cfg['digi_station'] = station
-            if station != call.call:
-                # alias (D5) or a station call with SSID (R35 B1): that SSID is no port number - the rule 'ssid'
-                # sends on the receiving port
+            if station != call.call or alias_of.get(call.call_str):
+                # alias (D5, also one with the base call of its station, NETROM>AX25-37) or a station call with SSID
+                # (R35 B1): that SSID is no port number - the rule 'ssid' sends on the receiving port
                 if tx_port_rule(tmp_cfg) == 'ssid':
                     tmp_cfg['tx_port_rule'] = 'rx'
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
@@ -1295,6 +1372,15 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
                             return True
                         # New Digi Conn
+                        if AX25Port._digi_links_full(self):
+                            # R46 S5 (B5): parm_digi_max_links reached - the caller gets a DM, counted as busy
+                            AX25Port.digi_count(self, 'busy')
+                            if tmp_cfg.get('digi_dm_on_fail', True):        # like S10 and L3 (NETROM>AX25-39)
+                                AX25Port._digi_dm_to_caller(self, ax25_frame, str(call.call_str))
+                            log_throttled(logger, logging.INFO, ('digi_busy', self.port_id),
+                                          self._logTag + f"DIGI {call.call_str}: {len(self._digi_connections)} "
+                                                         f"digi links (parm_digi_max_links), SABM refused")
+                            return True
                         if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
                             logger.debug(self._logTag + f"DIGI {call.call_str}: new {uid}")
                             try:
@@ -1477,7 +1563,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def digi_count(self, key: str):
         """ D5 counters of frames the digi does not repeat: blocked, vias (too many), dupe (UI duplicate),
-        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off); answer (own DM
+        no_port (no sending port), ui_mh_drop (UI with the rule 'mh', ui_mh_rx_port off), busy (onward
+        address in use, R46 L3); answer (own DM
         answers sent via send_digi_frame, GUI>AX25-11).
         In digi_snapshot()['frames']. """
         frames = self.__dict__.setdefault('_digi_frames', {})
@@ -2219,6 +2306,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return False
         return conn
 
+    @staticmethod
+    def _is_own_station_call(call: str) -> bool:
+        """ R46 L1: base call of one of our stations (station configs). Only then may an outgoing link take the
+        next free SSID when its address is in use. Without the config (stand-in): as before """
+        try:
+            keys = list(POPT_CFG.get_stat_CFG_keys())
+        except Exception:      # stand-in config without station table (tests, early start): behave as before
+            return True
+        base = str(call or '').split('-')[0]
+        return any(str(key).split('-')[0] == base for key in keys)
+
     def _new_connection(self, ax25_frame, stat_cfg_fallback: str = ''):
         """ New Outgoing Connection """
         ax25_frame.ctl_byte.SABMcByte()
@@ -2230,11 +2328,18 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             logger.warning(f"Port {self.port_id}: new_connection via_calls {ax25_frame.via_calls}")
             return False
 
+        own_call = AX25Port._is_own_station_call(ax25_frame.from_call.call)
         while True:
             if ax25_frame.addr_uid not in self.connections.keys() and \
                     reverse_uid(ax25_frame.addr_uid) not in self.connections.keys() and \
                     (ax25_frame.from_call.call_str != ax25_frame.to_call.call_str):
                 break
+            if not own_call:
+                # R46 L1 (BEFUND_DIGI_L2_R46 B6): the call is not ours but the caller's (digi, connect on from
+                # the node, L4 downlink). Another SSID would log him in at the target as another station
+                logger.warning(f"Port {self.port_id}: link {ax25_frame.addr_uid} exists, "
+                               f"{ax25_frame.from_call.call_str} is no own call: refused, SSID kept")
+                return False
 
             logger.warning(f"Port {self.port_id}: Same UID !! {ax25_frame.addr_uid}")
             ax25_frame.from_call.call_str = ''

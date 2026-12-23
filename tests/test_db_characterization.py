@@ -70,7 +70,8 @@ PUBLIC_METHODS = [
     'check_tables_exists', 'close_db', 'conn_hist_count', 'conn_hist_delete_all', 'conn_hist_delete_older', 'conn_hist_import',
     'conn_hist_insert', 'conn_hist_page', 'conn_hist_route_stats', 'create_db_tables', 'db_commit', 'fwd_node_get',
     'pms_copy_outMsg_by_MID',
-    'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid', 'pms_save_outMsg_by_MID',
+    'pms_get_active_fwd_q', 'pms_get_active_fwd_q_for_GUI', 'pms_get_bid', 'pms_get_fwd_q_for_GUI',
+    'pms_save_outMsg_by_MID',
     'pms_setFlag_fwdQ_by_MID', 'pms_setFlag_outMsg_by_MID', 'pms_set_bid', 'transaction', 'update_db_tables',
 ]
 
@@ -110,6 +111,7 @@ ROW_SHAPES = [
     ('fwd_node_get', (), 1, 10, [DEST_BBS]),
     ('pms_get_active_fwd_q', (), 2, 16, ['O1-' + DEST_BBS, 'O2-' + DEST_BBS]),
     ('pms_get_active_fwd_q_for_GUI', (), 2, 12, ['O1-' + DEST_BBS, 'O2-' + DEST_BBS]),
+    ('pms_get_fwd_q_for_GUI', (False,), 2, 12, ['O1-' + DEST_BBS, 'O2-' + DEST_BBS]),
 ]
 
 WX = {

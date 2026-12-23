@@ -53,7 +53,9 @@ EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 
                'prp_ui_bad_tag',      # PRP over UI (DEV-PRP, PRIO 76): wrong signature, recorded only, no rule
                'call_not_allowed',    # R39: connect refused by the allow list of a port, recorded only, no rule
                'own_call_foreign',    # PRIO 61: an O2 notice 'own call from a foreign path', recorded only, no rule
-               'fwd_refused')         # R44 (DEV-BBS): a BBS answered the login challenge with its SID, recorded only
+               'fwd_refused',         # R44 (DEV-BBS): a BBS answered the login challenge with its SID, recorded only
+               'axip_block')          # R46 PRIO 44 (DEV-AX25): AXIP port stops unasked TX to a peer reachable only
+                                      # after its own transmission; start and end, recorded only, no rule
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
 KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli',

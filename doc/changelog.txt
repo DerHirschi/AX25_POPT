@@ -1,6 +1,17 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Einstellungen › Port › Experten-Werte: passt in Spanisch wieder ohne Überstand (1280x720, Schrift +10 %);
+  zwei spanische und eine russische EAX-Beschriftung sind kürzer und brechen nicht mehr um.
+- Einstellungen › Digipeater › Weiteres: neues Feld „Digi-SSIDs“ (z. B. 1, 7) für ein Stationsrufzeichen ohne SSID.
+  Leer = jede SSID, zu der es einen Port mit derselben Nummer gibt.
+- BBS › Forward-Warteschlange: Das Fenster liest nur noch die offenen Einträge (bzw. bei "all" alle außer gelöschten)
+  und nur alle 5 s statt jede Sekunde die ganze Tabelle. Ein Filterwechsel zeigt sofort neu.
+- Neue Nachricht: Ein Bulletin ohne @BBS (lokales Bulletin) zeigt keine falsche Warnung mehr. Eine PN ohne BBS mit
+  Punkt zeigt die Warnung einmal statt zweimal und wird nicht gesendet.
+- Einstellungen › Port › AXIP: Felder für die AXIP-Sperre (ab Werk aus) mit „nach“, „Dauer“ (min) und
+  „Antwortfenster“ (s). Die Zeiten sind grau, solange die Sperre aus ist; unterdrückt wird nur das Senden ins Leere.
+- Security: neue Ereignisart axip_block (AXIP-Senden zurückgehalten, PRIO 44 R46 von DEV-AX25): nur erfasst, Gruppe Anklopfen, Texte in allen Sprachen
 - BBS › Forward-Warteschlange: Die Spalten passen jetzt in die Liste. Bei 1280x720 waren die rechten Spalten
   (Größe, Flag, TX-Zeit) abgeschnitten.
 - BBS: Forward-Aushandlung (FWDNEG) jetzt auch mit BBS-Login-Passwort für die andere Box. Ist "Aushandlung
@@ -96,6 +107,36 @@ Neu:
   UI nur einmal in n Sekunden und UI auf dem Empfangsport bei der MH-Regel; unter "Flusskontrolle" neu "RNR ab
   Frames". Die Wahl des Sende-Ports wirkt jetzt auch, wenn eine Sendeport-Regel schon über CLI oder Fernwartung
   gesetzt war (bisher blieb dann die alte Regel). Der nie benutzte Port-Schlüssel "AXIP Fehlversuche" ist entfernt.
+- Digipeater: UI-Frames über den verwalteten Digi behalten jetzt ab Werk ihren Weg (wie beim einfachen Digi und
+  bei TNN). ACHTUNG: Bisher fielen schon wiederholte Digis aus dem Weg. Wer das Kürzen will, schaltet „UI: Weg
+  kürzen“ ein; gespeicherte Einstellungen bleiben, wie sie sind. Der Schalter „Abgearbeitete VIAs kürzen“ für
+  Verbindungen ist entfernt; er hatte nie eine Wirkung. Bestehende Einstellungen kürzen weiter, wenn der Schalter
+  dort an ist; ausschalten in den Digipeater-Einstellungen mit „Auch bei UI-Frames kürzen“.
+- Digipeater: Neue Option „Nur auf Ports der Station“ (ab Werk aus): Der Digi arbeitet dann nur auf Ports, auf
+  denen seine Station eingetragen ist. Neue Port-Einstellung „Digi-Verbindungen höchstens“ (ab Werk 0 = ohne
+  Grenze): Ist sie erreicht, bekommt ein weiterer Connect über den verwalteten Digi ein DM (nur mit „DM bei
+  Fehlschlag“, sonst bleibt er unbeantwortet).
+- Digipeater: Ein Digi für ein Rufzeichen ohne SSID reagiert nicht mehr auf jede SSID dieses Rufzeichens. Eine
+  SSID gilt nur noch als „unser Digi“, wenn es einen Port mit dieser Nummer gibt oder sie in der neuen Liste
+  „Digi-SSIDs“ steht. ACHTUNG: Ein Connect über eine andere SSID bekommt kein DM mehr von PoPT und wird nicht mehr
+  digipeatet (wie bei TNN). Bisher wies PoPT damit Connects zu einem anderen Gerät des Sysops mit derselben
+  Rufzeichenbasis ab oder digipeatete doppelt. Wer eine SSID ohne eigenen Port weiter nutzen will (Regel MH oder
+  Empfangsport), trägt sie unter „Digi-SSIDs“ ein. Das Rufzeichen selbst, ein Eintrag mit SSID und der Alias bleiben
+  wie bisher.
+- Digipeater: Ist die Adresse der Weiterverbindung schon belegt (gleicher Anrufer, gleiches Ziel, gleicher Weg,
+  z. B. weil der Anrufer vom Knoten aus schon zum selben Ziel verbunden ist), bekommt der Anrufer ein DM, wie bei
+  TNN. Die bestehende Verbindung bleibt. Bisher schickte PoPT den Anrufer unter der nächsten freien SSID weiter
+  (z. B. MD1AAA-1), das Ziel sah dann eine andere Station. Eine freie SSID sucht PoPT nur noch für die eigenen
+  Rufzeichen.
+- AXIP: Die „AXIP-Sperre bei nur selbst sendender Gegenstelle“ wirkt jetzt (Port-Einstellung, ab Werk aus).
+  Ist eine Gegenstelle 30 min lang nur kurz nach ihrer eigenen Sendung erreichbar (Firewall oder NAT auf ihrer
+  Seite zu), sendet der Port bis zu 60 min an sie nur noch in den 30 s nach einem Frame von ihr. Connect-Versuche,
+  Baken und Rundsprüche ins Leere werden verworfen und gezählt; je Sperre eine Warnung, beim Ende eine Zeile mit der
+  Zahl. Die drei Zeiten sind einstellbar. ICMP allein sperrt nie, eingehende Frames werden nie gesperrt. Als
+  Fehlversuch zählt nur ein Ruf, der eine Antwort verlangt (Connect, Abfrage mit Poll), nie Bake oder Rundspruch;
+  für die Sperre zählen nur Frames einer laufenden Verbindung mit dieser Gegenstelle (Schutz gegen gefälschte
+  Absender). Beginn und Ende stehen auch im Security-Protokoll.
+  ACHTUNG, eingeschaltet: weniger Sendungen an diese Gegenstelle; eine echte Antwort auf ihren Ruf geht weiter raus.
 - AXIP: neuer Duplikatfilter je AXIP-Port ("AXIP I-Frame-Duplikate", 0–60 s), ab Werk aus. Eingeschaltet (z. B.
   10 s) verwirft er eine verspätete Kopie aus dem IP-Netz von einem I-Frame oder SABM, den eine Verbindung schon
   genommen hat; ohne Filter nimmt AX.25 eine solche Kopie nach dem Umlauf der Folgenummern als neue Daten, ein

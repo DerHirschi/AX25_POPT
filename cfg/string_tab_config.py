@@ -905,10 +905,6 @@ _DE_EN_K7C = {
     'cfg_digi_tx_mh': ('Port aus der MH-Liste', 'Port from the MH list'),
     'cfg_digi_tx_rx': ('Empfangs-Port', 'Receiving port'),
     'cfg_digi_via': ('VIA-Rufzeichen', 'VIA callsigns'),
-    'cfg_digi_short_via': ('Abgearbeitete VIAs kürzen', 'Shorten VIAs already passed'),
-    'cfg_digi_ui_short_via': ('Auch bei UI-Frames kürzen', 'Shorten for UI frames too'),
-    'cfg_digi_via_hint': ('Kürzen entfernt die VIA-Rufzeichen vor diesem Digi aus dem Pfad.',
-                          'Shortening removes the VIA callsigns before this digi from the path.'),
     'cfg_digi_limits': ('Flusskontrolle', 'Flow control'),
     'cfg_digi_max_buff': ('Puffer bis RNR', 'Buffer until RNR'),
     'cfg_digi_max_n2': ('Wiederholungen (N2) bis RNR', 'Retries (N2) until RNR'),
@@ -1026,24 +1022,6 @@ _TR_K7C = {
                        'Puerto de recepción'),
     'cfg_digi_via': ('VIA-roepnamen', 'Indicatifs VIA', 'Znaky VIA', 'Znaki VIA', 'Indicativos VIA',
                      'Nominativi VIA', 'Позывные VIA', 'Позивні VIA', 'Indicativos VIA'),
-    'cfg_digi_short_via': ('Gepasseerde VIA’s inkorten', 'Raccourcir les VIA déjà passés',
-                           'Zkrátit již prošlé VIA', 'Skracać przebyte VIA', 'Encurtar VIAs já passados',
-                           'Accorciare i VIA già passati', 'Сокращать пройденные VIA',
-                           'Скорочувати пройдені VIA', 'Acortar VIAs ya pasados'),
-    'cfg_digi_ui_short_via': ('Ook bij UI-frames inkorten', 'Raccourcir aussi pour les trames UI',
-                              'Zkracovat i u rámců UI', 'Skracać też dla ramek UI', 'Encurtar também em tramas UI',
-                              'Accorciare anche per i frame UI', 'Сокращать и для UI-кадров',
-                              'Скорочувати й для UI-кадрів', 'Acortar también en tramas UI'),
-    'cfg_digi_via_hint': (
-        'Inkorten verwijdert de VIA-roepnamen vóór deze digi uit het pad.',
-        'Raccourcir retire du chemin les indicatifs VIA situés avant ce digi.',
-        'Zkrácení odstraní z cesty znaky VIA před tímto digi.',
-        'Skracanie usuwa ze ścieżki znaki VIA przed tym digi.',
-        'Encurtar remove do caminho os indicativos VIA antes deste digi.',
-        'Accorciare rimuove dal percorso i nominativi VIA prima di questo digi.',
-        'Сокращение удаляет из пути позывные VIA перед этим диги.',
-        'Скорочення видаляє зі шляху позивні VIA перед цим дігі.',
-        'Acortar quita de la ruta los indicativos VIA anteriores a este digi.'),
     'cfg_digi_limits': ('Stroomregeling', 'Contrôle de flux', 'Řízení toku', 'Sterowanie przepływem',
                         'Controlo de fluxo', 'Controllo di flusso', 'Управление потоком', 'Керування потоком',
                         'Control de flujo'),
@@ -1423,6 +1401,84 @@ _FULL_U7 = {
         'próximo inicio de PoPT.'),
 }
 
+# R46 S1 digi SSIDs (DEV-GUI-2, KOORDINATION>GUI-2-35), all 11 languages
+_FULL_R46 = {
+    'cfg_digi_ssids': ('Digi-SSIDs', 'Digi SSIDs', 'Digi-SSID\'s', 'SSID du digi', 'SSID digi', 'SSID digi',
+                       'SSIDs do digi', 'SSID del digi', 'SSID дигипитера', 'SSID дигіпітера', 'SSID del digi'),
+    'cfg_digi_ssids_tip': (
+        'Nur bei Rufzeichen ohne SSID: z. B. 1, 7. Leer = jede SSID mit gleichnamigem Port. Andere SSIDs gehören '
+        'anderen Geräten.',
+        'Only for a callsign without SSID: e.g. 1, 7. Empty = every SSID with a port of that number. Other SSIDs '
+        'belong to other devices.',
+        'Alleen bij een roepnaam zonder SSID: bijv. 1, 7. Leeg = elke SSID met een poort van dat nummer. Andere '
+        'SSID\'s horen bij andere apparaten.',
+        'Seulement pour un indicatif sans SSID : p. ex. 1, 7. Vide = chaque SSID ayant un port de ce numéro. Les '
+        'autres SSID appartiennent à d\'autres appareils.',
+        'Jen pro značku bez SSID: např. 1, 7. Prázdné = každé SSID s portem téhož čísla. Ostatní SSID patří jiným '
+        'zařízením.',
+        'Tylko dla znaku bez SSID: np. 1, 7. Puste = każdy SSID z portem o tym numerze. Inne SSID należą do innych '
+        'urządzeń.',
+        'Só para um indicativo sem SSID: p. ex. 1, 7. Vazio = cada SSID com uma porta desse número. Outros SSID '
+        'pertencem a outros aparelhos.',
+        'Solo per un nominativo senza SSID: p. es. 1, 7. Vuoto = ogni SSID con una porta di quel numero. Gli altri '
+        'SSID appartengono ad altri apparati.',
+        'Только для позывного без SSID: напр. 1, 7. Пусто = каждый SSID с портом того же номера. Другие SSID '
+        'принадлежат другим устройствам.',
+        'Лише для позивного без SSID: напр. 1, 7. Порожньо = кожен SSID з портом того ж номера. Інші SSID '
+        'належать іншим пристроям.',
+        'Solo para un indicativo sin SSID: p. ej. 1, 7. Vacío = cada SSID con un puerto de ese número. Otros SSID '
+        'pertenecen a otros equipos.'),
+    # R46 S2/S3 digi (station ports only; UI keeps its path by default, the link switch is gone: no "too")
+    'cfg_digi_station_ports': (
+        'Nur auf Ports der Station', 'Only on ports of the station', 'Alleen op poorten van het station',
+        'Seulement sur les ports de la station', 'Jen na portech stanice', 'Tylko na portach stacji',
+        'Só nas portas da estação', 'Solo sulle porte della stazione', 'Только на портах станции',
+        'Лише на портах станції', 'Solo en los puertos de la estación'),
+    'cfg_digi_station_ports_tip': (
+        'Ab Werk aus. An: Der Digi arbeitet nur auf Ports, auf denen seine Station eingetragen ist.',
+        'Off by default. On: the digi works only on ports where its station is entered.',
+        'Standaard uit. Aan: de digi werkt alleen op poorten waar zijn station is ingevuld.',
+        'Désactivé par défaut. Activé : le digi ne travaille que sur les ports où sa station est inscrite.',
+        'Výchozí vypnuto. Zapnuto: digi pracuje jen na portech, kde je zapsána jeho stanice.',
+        'Domyślnie wyłączone. Włączone: digi działa tylko na portach, na których wpisana jest jego stacja.',
+        'Desligado por predefinição. Ligado: o digi só trabalha nas portas onde a sua estação está registada.',
+        'Spento per default. Acceso: il digi lavora solo sulle porte dove è inserita la sua stazione.',
+        'По умолчанию выкл. Вкл: дигипитер работает только на портах, где указана его станция.',
+        'Типово вимк. Увімк: дигіпітер працює лише на портах, де вказана його станція.',
+        'Apagado por defecto. Encendido: el digi solo trabaja en los puertos donde está su estación.'),
+    'cfg_digi_ui_short_via': (
+        'UI-Frames: Weg kürzen', 'UI frames: shorten path', 'UI-frames: pad inkorten',
+        'Trames UI : raccourcir le chemin', 'Rámce UI: zkrátit cestu', 'Ramki UI: skracać ścieżkę',
+        'Tramas UI: encurtar caminho', 'Frame UI: accorciare il percorso', 'UI-кадры: сокращать путь',
+        'UI-кадри: скорочувати шлях', 'Tramas UI: acortar ruta'),
+    'cfg_digi_via_hint': (
+        'Kürzen entfernt schon wiederholte Digis aus dem Weg eines UI-Frames. Ab Werk aus, wie AX.25 und TNN.',
+        'Shortening drops digis already repeated from the path of a UI frame. Off by default, like AX.25 and TNN.',
+        'Inkorten verwijdert al herhaalde digi\'s uit het pad van een UI-frame. Standaard uit, zoals AX.25 en TNN.',
+        'Raccourcir retire du chemin d\'une trame UI les digis déjà répétés. Désactivé par défaut, comme AX.25 et '
+        'TNN.',
+        'Zkrácení odstraní z cesty rámce UI již opakované digi. Výchozí vypnuto, jako AX.25 a TNN.',
+        'Skracanie usuwa ze ścieżki ramki UI już powtórzone digi. Domyślnie wyłączone, jak AX.25 i TNN.',
+        'Encurtar retira do caminho de uma trama UI os digis já repetidos. Desligado por predefinição, como AX.25 '
+        'e TNN.',
+        'Accorciare toglie dal percorso di un frame UI i digi già ripetuti. Spento per default, come AX.25 e TNN.',
+        'Сокращение убирает из пути UI-кадра уже повторившие дигипитеры. По умолчанию выкл., как AX.25 и TNN.',
+        'Скорочення прибирає зі шляху UI-кадру вже повторені дигіпітери. Типово вимк., як AX.25 і TNN.',
+        'Acortar quita de la ruta de una trama UI los digis ya repetidos. Apagado por defecto, como AX.25 y TNN.'),
+    'cfg_err_digi_ssids': (
+        'Digi-SSIDs: nur Zahlen {}–{}, getrennt durch Komma oder Leerzeichen.',
+        'Digi SSIDs: numbers {}–{} only, separated by comma or space.',
+        'Digi-SSID\'s: alleen getallen {}–{}, gescheiden door komma of spatie.',
+        'SSID du digi : uniquement des nombres {}–{}, séparés par virgule ou espace.',
+        'SSID digi: jen čísla {}–{}, oddělená čárkou nebo mezerou.',
+        'SSID digi: tylko liczby {}–{}, oddzielone przecinkiem lub spacją.',
+        'SSIDs do digi: só números {}–{}, separados por vírgula ou espaço.',
+        'SSID del digi: solo numeri {}–{}, separati da virgola o spazio.',
+        'SSID дигипитера: только числа {}–{} через запятую или пробел.',
+        'SSID дигіпітера: лише числа {}–{} через кому або пробіл.',
+        'SSID del digi: solo números {}–{}, separados por coma o espacio.'),
+}
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -1430,6 +1486,7 @@ def _build() -> dict:
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     table.update(_FULL_U7)
+    table.update(_FULL_R46)
     return table
 
 

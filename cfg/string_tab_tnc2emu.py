@@ -257,8 +257,8 @@ _PROTO = {
     't2e_eax_burst_max_s': ("Längster I-Frame-Block (s)", "Longest I frame block (s)", "Langste I-frameblok (s)",
                             "Bloc de trames I max (s)", "Nejdelší blok I-rámců (s)", "Najdłuższy blok ramek I (s)",
                             "Bloco de tramas I máximo (s)", "Blocco di trame I massimo (s)",
-                            "Самый длинный блок I-кадров (с)", "Найдовший блок I-кадрів (с)",
-                            "Bloque de tramas I máximo (s)"),
+                            "Макс. блок I-кадров (с)", "Найдовший блок I-кадрів (с)",
+                            "Bloque I más largo (s)"),
     't2e_eax_burst_max_s_tip': (
         "Längste Sendezeit eines Blocks von I-Frames am Stück. Ab Werk 10 s.",
         "Longest air time of one block of I frames. Default 10 s.",
@@ -322,7 +322,7 @@ _PROTO = {
                              "Réponse XID par station (s)", "Odpověď XID na stanici (s)", "Odpowiedź XID na stację (s)",
                              "Resposta XID por estação (s)", "Risposta XID per stazione (s)",
                              "Ответ XID на станцию (с)", "Відповідь XID на станцію (с)",
-                             "Respuesta XID por estación (s)"),
+                             "Resp. XID por estación (s)"),
     't2e_eax_xid_answer_s_tip': (
         "Fragt eine Station vor dem Verbindungsaufbau per XID nach unseren Werten, antwortet PoPT ihr höchstens einmal "
         "in dieser Zeit; weitere XID bleiben unbeantwortet, die Station ruft dann mit SABM. 0 = jedes XID beantworten. "

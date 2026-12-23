@@ -21,6 +21,10 @@
 </header>
 <main>
   <p id="status" class="mute" role="status"></p>
+  <!-- sudo (stage B): one form for every view, shown when an action answers 403 sudo -->
+  <form class="acts card" id="sudo" hidden><label for="sudo-pw">Passwort zur Bestätigung</label>
+    <input id="sudo-pw" type="password" autocomplete="current-password" maxlength="128" size="14" required>
+    <button type="submit">Bestätigen</button><button type="button" class="link" id="sudo-cancel">Abbrechen</button></form>
 
   <form id="login" hidden>
     <p class="mute">Anmeldung mit dem Sysop-Zugang aus der PoPT-GUI (Rolle und eigenes Passwort, nicht der BBS-Zugang).</p>
@@ -117,9 +121,7 @@
             <p class="more"><button type="button" id="bbs-more" hidden>Ältere laden</button></p></div>
             <div class="acts" id="sel-acts" hidden><button type="button" id="sel-go" disabled>Freigeben</button>
               <span class="mute small" id="sel-n"></span></div>
-            <form class="acts" id="sudo" hidden><label for="sudo-pw">Passwort zur Bestätigung</label>
-              <input id="sudo-pw" type="password" autocomplete="current-password" maxlength="128" size="14" required>
-              <button type="submit">Bestätigen</button><button type="button" class="link" id="sudo-cancel">Abbrechen</button></form></div>
+</div>
           <div class="card" id="bbs-read" hidden><h3><span id="bbs-read-title"></span><span class="grow"></span><button type="button" class="link" id="bbs-read-close">schließen</button></h3>
             <p class="mute small" id="bbs-read-meta"></p><div class="scroll"><pre class="mail wrap" id="bbs-read-body"></pre></div></div>
         </div>
@@ -171,8 +173,8 @@
           </div>
           <div class="cols">
             <div class="card"><h3>Gesperrte Adressen<span class="grow"></span><span class="mute small">maskiert</span></h3><div class="scroll"><table><thead><tr>
-              <th>Adresse</th><th class="hide-s">Grund</th><th class="num">Mal</th><th>Bis</th>
-            </tr></thead><tbody id="rows-bans"></tbody></table></div></div>
+              <th>Adresse</th><th class="hide-s">Grund</th><th class="num">Mal</th><th>Bis</th><th class="act" id="th-unban" hidden></th>
+            </tr></thead><tbody id="rows-bans"></tbody></table><p class="more mute small" id="ban-msg"></p></div></div>
             <div class="card"><h3>Letzte Ereignisse</h3><div class="scroll"><table class="ev"><tbody id="secev"></tbody></table></div></div>
           </div>
         </div>

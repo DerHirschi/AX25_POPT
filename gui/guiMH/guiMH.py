@@ -36,11 +36,37 @@ def _dama_own(root_win) -> dict:
     except Exception:      # noqa: BLE001 - no port manager (start/end, tests): no marks
         return {}
 
+# R46: map marker offsets kept per call (fixed, so markers do not jump); above this only the shown calls stay
+JITTER_MAX = 2000
+
+
 class MHWin(PoPTToplevel):
     def __init__(self, root_win):
         # no manager_attr: registers itself once built (mh_window); closing only hides it
         # (destroy_win -> _on_close), lift() shows it again
         super().__init__(root_win, title="MyHeard", size=(1200, 650), offset=(0, 0))
+        try:
+            self._build(root_win)
+        except Exception:
+            self._abort_open()
+            raise
+
+    def _abort_open(self):
+        """ R46: the window failed to build - the map threads (not daemon) started already and kept running: they
+            held the program at exit and the next open built a second window. Stopped here, the window goes. """
+        map_widget = getattr(self, '_map_widget', None)
+        if map_widget is not None:
+            try:
+                map_widget.destroy()
+            except Exception as ex:
+                logger.error(f"MH window: map not stopped after a failed open: {ex!r}")
+        self.is_destroyed = True
+        try:
+            tk.Toplevel.destroy(self)
+        except tk.TclError:     # Tk already gone
+            pass
+
+    def _build(self, root_win):
         self._aprs_icon_tab_16  = root_win.guiIcon.get_aprs_icon_tab_16()
         ###################################
         self._aprs_icon_tab_24      = root_win.guiIcon.get_aprs_icon_tab_24()
@@ -578,6 +604,7 @@ class MHWin(PoPTToplevel):
         self._tasker_dict = {
             0: self._refresh_mh,            # PRIO 28: the MH table follows the MH list (was never refreshed)
             1: self._update_dx_his,         # GUI-27: new alarms appear while the tab is open
+            2: self._be_tracer.refresh,     # R46: the tracer was the state of the first opening
             3: self._update_conn_his,
         }
         #################################
@@ -1024,6 +1051,8 @@ class MHWin(PoPTToplevel):
             dlat, dlon = self._jitter.setdefault(call, (random.uniform(-offset_range, offset_range),
                                                         random.uniform(-offset_range, offset_range)))
             want[call] = (lat + dlat, lon + dlon, self._get_station_icon(call))
+        if len(self._jitter) > JITTER_MAX:     # R46: one entry per call ever heard - keep the shown ones
+            self._jitter = {call: self._jitter[call] for call in want if call in self._jitter}
         for call, data in list(self._markers.items()):
             if want.get(call) != (data['lat'], data['lon'], data.get('icon')):     # gone, moved or new type
                 data['marker'].delete()
@@ -1236,6 +1265,7 @@ class MHWin(PoPTToplevel):
         self._refresh_mh()                  # PRIO 28: the MH table was the state of the first opening
         self._update_conn_his()
         self._update_dx_his(force_update=True)
+        self._be_tracer.refresh()           # R46
         self.deiconify()
         super().lift()
 

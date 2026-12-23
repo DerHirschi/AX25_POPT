@@ -12,6 +12,9 @@ from gui.guiToplevelBase import PoPTToplevel
 
 DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monitor)
 DP_MAX_BUF = 2000                   # frame pairs kept for redrawing after the tab was closed
+# R46: frame pairs formatted per tick (0.25 s). A tab that was not shown collects up to GROUP_MON_MAX pairs in the
+# port; formatting all of them at the tab switch froze the GUI - the rest follows in the next ticks
+DP_CHUNK = 300
 # With take() (port group D1-5) the port no longer keeps what the window has read: the frame pairs of a closed
 # tab wait here (GUI side, per primary port) and come back when the monitor is opened again (KOORDINATION>GUI-67).
 # Stored with a reference to the port object: a port created anew under the same number (reinit, new config)
@@ -50,6 +53,7 @@ class DP_MonitorTab(ttk.Frame):
         self._port          = port
         self._port_mon_buf  = []
         self._restore       = take_history(port) if self._takes() else []
+        self._pending       = []        # pairs read but not drawn yet (DP_CHUNK per tick), oldest first
         #################################################
         upper_frame = ttk.Frame(self, height=15)
         upper_frame.pack(side=tk.TOP, fill=tk.X, expand=False)
@@ -169,6 +173,7 @@ class DP_MonitorTab(ttk.Frame):
         else:
             self._port.dualPort_monitor_buf = []
         self._port_mon_buf = []
+        self._pending = []
         self._primPort_text.configure(state='normal')
         self._primPort_text.delete('1.0', tk.END)
         self._primPort_text.configure(state='disabled')
@@ -179,7 +184,10 @@ class DP_MonitorTab(ttk.Frame):
     def _init_text_fm_buf(self):
         if not self._port.check_dualPort():
             return
-        mon_buf = self._get_mon_buf()
+        # each pair takes at least one line: older pairs than the last DP_MAX_LINES would be cut at once anyway
+        mon_buf = (self._pending + self._get_mon_buf())[-DP_MAX_LINES:]
+        self._pending = mon_buf[DP_CHUNK:]
+        mon_buf = mon_buf[:DP_CHUNK]
         prim_port_cfg = POPT_CFG.get_port_CFG_fm_id(self._port.dualPort_primaryPort.port_id)
         # prim_port_cfg = self._port.dualPort_primaryPort.port_cfg
         sec_port_cfg = POPT_CFG.get_port_CFG_fm_id(self._port.dualPort_secondaryPort.port_id)

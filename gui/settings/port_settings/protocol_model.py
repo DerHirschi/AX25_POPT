@@ -2,7 +2,7 @@
 Port settings, protocol part (R35, DEV-TNC): EAX.25 (parm_eax_*) and DAMA (parm_dama_*) of a radio port;
 PRIO 50 (DEV-AX25): T2 learning and answers before the wait after RX (parm_T2_learn, parm_rx_wait_bypass);
 PRIO 9 L3 (2) (DEV-AX25): UI gateway ALIAS-n (parm_ui_gateway);
-U4 (DEV-AX25): digi wait after RX (parm_digi_TXD_factor).
+U4 (DEV-AX25): digi wait after RX (parm_digi_TXD_factor); R46 S5: managed digi links at most (parm_digi_max_links).
 Tk-free; the widgets are built in tab.py (_build_protocol). Types and limits come from the config schema
 (cfg/schema/ax25.py), which reads them from the drivers (eax_config.EAX_LIMITS, dama_slave/dama_master.RANGES):
 one source for schema, window and driver.
@@ -41,7 +41,8 @@ EXPERT_ACK = (('t2_learn', 'parm_T2_learn'), ('rx_wait_bypass', 'parm_rx_wait_by
 # PRIO 9 L3 (2) (DEV-AX25): UI gateway ALIAS-n (AX25Port._rx_ui_gateway)
 EXPERT_GW = (('ui_gateway', 'parm_ui_gateway'),)
 # U4 (Lücken-Audit R42, DEV-AX25): wait of the digipeater after each reception (ax25Port.digi_wait_s)
-EXPERT_DIGI = (('digi_txd_factor', 'parm_digi_TXD_factor'),)
+EXPERT_DIGI = (('digi_txd_factor', 'parm_digi_TXD_factor'),
+               ('digi_max_links', 'parm_digi_max_links'))     # R46 S5 (DEV-AX25 140d76ea8), 0 = no limit
 EXPERT_AX25 = EXPERT_ACK + EXPERT_GW + EXPERT_DIGI       # DEV-AX25 groups (not EAX/DAMA)
 EXPERT = EXPERT_EAX + EXPERT_SLAVE + EXPERT_MASTER + EXPERT_AX25
 FIELDS = MAIN + EXPERT

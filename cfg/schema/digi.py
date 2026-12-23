@@ -61,5 +61,26 @@ _ALL = [
        'The same UI frame is repeated only once within this time, e.g. when it comes in again from another '
        'digi. 0 = off.'),
       'int', range=(0, UI_DUPE_SEC_MAX), owner=_OWNER),
+    # R46 S2, S3 (DEV-NetRom BEFUND_DIGI_L2_R46 B2, B3)
+    P(_DIGI + 'station_ports_only', 'digi', ('Nur auf Ports der Station', 'Only on ports of the station'),
+      ('Der Digi arbeitet nur auf Ports, auf denen seine Station (bzw. die Station des Alias) eingetragen ist. '
+       'Aus (ab Werk): auf jedem Port, auf dem ein Frame für ihn ankommt.',
+       'The digi works only on ports where its station (or the station of the alias) is entered. Off (default): '
+       'on every port a frame for it comes in.'),
+      'bool', owner=_OWNER),
+    P(_DIGI + 'UI_short_via', 'digi', ('UI: Weg kürzen', 'UI: shorten path'),
+      ('Verwalteter Digi: schon wiederholte Digis fallen aus dem Weg eines UI-Frames. Ab Werk aus (AX.25 und TNN '
+       'kürzen nie; Empfänger sehen sonst den Weg nicht mehr).',
+       'Managed digi: digis already repeated are dropped from the path of a UI frame. Off by default (AX.25 and '
+       'TNN never shorten; receivers would no longer see the path).'),
+      'bool', owner=_OWNER),
+    # R46 S1 (DEV-NetRom BEFUND_DIGI_L2_R46 B1)
+    P(_DIGI + 'digi_ssids', 'digi', ('Digi-SSIDs', 'Digi SSIDs'),
+      ('Nur für ein Stationsrufzeichen ohne SSID: Für diese SSIDs (1–15) arbeitet der Digi auch. Leer = jede SSID, '
+       'zu der es einen Port mit derselben Nummer gibt. Andere SSIDs gehören anderen Geräten: kein DM, kein '
+       'Digipeat.',
+       'Only for a station callsign without SSID: the digi also works for these SSIDs (1–15). Empty = every SSID '
+       'with a port of the same number. Other SSIDs belong to other devices: no DM, no digipeat.'),
+      'list', item_type='int', range=(1, 15), max_len=15, owner=_OWNER),
 ]
 ENTRIES = [entry for entry in _ALL if entry['path'].split('.')[-1] in _KEYS]

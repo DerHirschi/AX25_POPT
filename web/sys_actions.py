@@ -93,10 +93,11 @@ class ActionRegistry:
 
 def build_registry(facade) -> ActionRegistry:
     """ The actions of the running PoPT, each with its own release of DEV-Koordination:
-        B2 bbs_hold_release (R43 F3), B3 bbs_mail_trash (R43 F2). """
-    from web import sys_actions_bbs
+        B2 bbs_hold_release (R43 F3), B3 bbs_mail_trash (R43 F2), B4 sec_unban (R46, plan A3). """
+    from web import sys_actions_bbs, sys_actions_sec
     registry = ActionRegistry()
     sys_actions_bbs.register(registry, facade)
+    sys_actions_sec.register(registry, facade)
     return registry
 
 

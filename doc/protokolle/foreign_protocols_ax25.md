@@ -181,6 +181,41 @@ caller's SABM gaps grew past `last_rx_fail_sec` (60 s); with `parm_T1_max` they 
 the full N2 and the caller ended first. Code: `ax25Digi.py` `_limit_setup_n2`. Test:
 `tests/test_ax25_digi_sim.py` `test_digi_gives_up_before_the_caller`.
 
+**Digi: which SSIDs are ours (round 46 S1, DEV-NetRom BEFUND_DIGI_L2_R46 B1).** A digi station without SSID
+(`digi_cfg` key `MD2DIG`) used to match every SSID of its call: with the rule 'SSID = port' a caller via `MD2DIG-7`
+without port 7 got a DM from PoPT, with port 7 (or the rules MH/RX) PoPT digipeated next to another device of the
+sysop that uses that SSID. TNN 1.79 (test net T5) ignores another SSID of its node call completely. Now a via call
+with SSID 1-15 that matches only the base call is ours if the SSID is in `digi_ssids` (list, default empty) or, with
+an empty list, if a port with that number exists; otherwise nothing happens (no DM, no digipeat, L2 and L3 digi,
+any TX port rule), counted as `foreign_ssid` in `digi_snapshot()`. The station call itself (SSID 0), a station
+entered with SSID and the alias (exact) stay as before. Tests: `tests/test_ax25_digi_r46.py`.
+
+**Digi: ports, path, load (round 46 S2-S5, same Befund B2-B5).**
+- S2: `digi_cfg` key `station_ports_only` (default off). On: the digi works only on ports where its station is entered
+  (`get_stationCalls_fm_port`: the call as entered, or any SSID of a station without SSID; for an alias its station);
+  otherwise nothing happens, counted as `other_port`. A failing lookup counts as "not on this port".
+- S3: `UI_short_via` default off (also when the key is missing): a UI through the managed digi keeps the digis
+  already repeated in its path, like the simple digi, AX.25 and TNN 1.79 (T8). A stored True still shortens.
+- S4: `short_via_calls` is gone (defaults, GUI, digi code). It never had an effect: the onward link is built from
+  the frame data copied before, and keeps the full path like TNN (T3). A stored value is ignored.
+- S5: port key `parm_digi_max_links` (0-100, default 0 = no limit). With that many managed digi links on the port a
+  new SABM gets a DM from the digi (return path, H bit up to our entry; only with `digi_dm_on_fail`, like S10),
+  counted as `busy`, one INFO line per minute.
+  The routing digi (FlexNet path passing) is not limited by it.
+
+**Digi: onward link with an address in use (round 46 L1/L3, DEV-NetRom BEFUND_DIGI_L2_R46 B6).** The address of
+a link (calls and path) is its UID. Before the managed digi sets up its onward link (caller as source, target,
+path), it looks the address up both ways: on the sending port (rule MH: every port), among the onward links of
+the other digis and in the link connections. If it is in use, e.g. the caller connected on to the same target from
+the node (that link goes out as `caller via NODE-port` too), the caller gets a DM (`digi_dm_on_fail`, default on;
+off: no answer), the port counts `busy` in `digi_snapshot()`, the existing link stays. TNN 1.79 does the same (test
+net 23.12.: a second uplink that gives the same downlink gets DM at once, the first link stays). Before, the port
+gave the onward link the next free SSID of the caller (`MD1AAA-1`): the target saw another station.
+`AX25Port._new_connection` now takes the next free SSID only for a call of our own stations (base call of a
+station config); for any other call (digi, connect on from the node, NET/ROM downlink) it refuses. Code:
+`ax25Digi.py` `_onward_link_taken` / `_onward_busy`, `ax25Port.py` `_is_own_station_call`. Test:
+`tests/test_ax25_digi_busy_r46.py`.
+
 **Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
 later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
 tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`
