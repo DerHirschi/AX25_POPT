@@ -110,7 +110,8 @@ class TestConfirm(Base):
 
     def test_allow_with_yes(self):
         self.assertEqual(self.run_tool(yes=True), 0)
-        self.assertIn("saved incoming mode 'allow' applies", self.out[-1])
+        self.assertIn("saved incoming mode 'allow' applies", self.out[-2])
+        self.assertIn("'ports released by --release-ports'", self.out[-1])      # NIT: check in the PoPT log
         self.assertFalse(os.path.lexists(self.path))
 
     def test_terminal_answers(self):
@@ -130,7 +131,7 @@ class TestStrictModeNeedsNoQuestion(Base):
 
     def test_release_keeps_ignore(self):
         self.assertEqual(self.run_tool(), 0)                    # no terminal, no --yes: it opens nothing
-        self.assertIn("'ignore' applies - the ports still take no new connections", self.out[-1])
+        self.assertIn("'ignore' applies - the ports still take no new connections", self.out[-2])
 
 
 class TestRequestFile(Base):
@@ -170,6 +171,40 @@ class TestRequestFile(Base):
         with open(self.path, encoding='utf-8') as fh:
             self.assertEqual(fh.read(), 'other\n')
 
+    def test_aborted_wait_removes_our_request(self):
+        # SECURITY>PLAN-HEADLESS-20: Ctrl-C (or SIGTERM -> SystemExit) while waiting
+        for exc in (KeyboardInterrupt, SystemExit):
+            with self.subTest(exc=exc.__name__):
+                def sleep(_sec):
+                    raise exc()
+                with self.assertRaises(exc):
+                    self.run_tool(yes=True, sleep=sleep)
+                self.assertFalse(os.path.lexists(self.path))
+        self.assertEqual(self.run_tool(yes=True), 0)            # counter-check: the next call works
+
+    @unittest.skipUnless(hasattr(cr.signal, 'SIGTERM'), 'SIGTERM')
+    def test_sigterm_handler_only_during_the_wait(self):
+        before = cr.signal.getsignal(cr.signal.SIGTERM)
+        seen = []
+
+        def sleep(sec):
+            seen.append(cr.signal.getsignal(cr.signal.SIGTERM))
+            self.tasker()(sec)
+        self.assertEqual(self.run_tool(yes=True, sleep=sleep), 0)
+        self.assertNotEqual(seen[0], before)
+        self.assertEqual(cr.signal.getsignal(cr.signal.SIGTERM), before)
+
+    def test_old_request_is_named_not_removed(self):
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            fh.write('refused\n')
+        old = os.lstat(self.path).st_mtime
+        self.assertEqual(self.run_tool(yes=True, wall=lambda: old + 60), 2)
+        self.assertEqual(self.out[-1], cr.STALE.format(cr.REQUEST_NAME, 60))
+        self.assertTrue(os.path.lexists(self.path))             # not ours: left for the user
+        self.out.clear()
+        self.assertEqual(self.run_tool(yes=True, wall=lambda: old + 2), 2)     # counter-check: fresh -> PENDING
+        self.assertEqual(self.out[-1], cr.PENDING.format(cr.REQUEST_NAME))
+
     @unittest.skipUnless(hasattr(os, 'symlink') and sys.platform != 'win32', 'symlinks')
     def test_symlink_never_followed(self):
         target = self.dir + 'target'
@@ -205,7 +240,7 @@ class TestWithTheCoreTaker(Base):
         self.assertEqual(self.run_tool(yes=True, sleep=sleep), 0)
         self.assertEqual(len(taken), 1)
         self.assertEqual((taken[0]['by'], taken[0]['pid']), ('console', os.getpid()))
-        self.assertIn('Ports released', self.out[-1])
+        self.assertIn('Ports released', self.out[-2])
 
     def test_refused_from_before_the_start(self):
         sleep, taken = self.core(start_time=4e9)

@@ -23,6 +23,7 @@ No Tk dependency, stdlib only (Python >= 3.8). Imported by PoPT.py only.
 """
 import json
 import os
+import signal
 import stat
 import sys
 import time
@@ -45,6 +46,8 @@ NOTE_OPENS = ("note: the saved incoming mode is 'allow': after the release every
 NO_TERMINAL = "Ports not released: no terminal to confirm, give --yes"
 NOT_CONFIRMED = "Ports not released: not confirmed"
 PENDING = "Ports not released: a release request is already waiting (data/{}); try again in a few seconds"
+STALE = ("Ports not released: data/{} has been lying there for {:.0f} s - most likely refused by PoPT (see its log) "
+         "or left by an aborted call. Delete it, then try again")
 NOT_TAKEN = ("Ports not released: PoPT did not take the request within {:.0f} s - refused (e.g. written by "
              "another user than PoPT's, see the PoPT log), not started with --start-blocked, ports already released "
              "or an older PoPT. Request removed.")
@@ -131,8 +134,44 @@ def _remove_request(path: str) -> bool:
         return True
 
 
+def _age(path: str, wall) -> float:
+    try:
+        return max(0.0, wall() - os.lstat(path).st_mtime)
+    except OSError:
+        return 0.0
+
+
+def _wait(path, wait_s, sleep, clock) -> bool:
+    """ True when the core took the request (file gone), False when it is still there after wait_s (removed) """
+    deadline = clock() + max(0.0, wait_s)
+    while os.path.lexists(path):
+        if clock() >= deadline:
+            return not _remove_request(path)      # gone at the last moment: taken
+        sleep(POLL_S)
+    return True
+
+
+def _term_raises():
+    """ SIGTERM during the wait raises SystemExit, so the request is removed; None if not possible here """
+    def handler(_sig, _frame):
+        raise SystemExit(EXIT_ERROR)
+    try:
+        return signal.signal(signal.SIGTERM, handler)
+    except (ValueError, OSError, AttributeError):    # not the main thread, or no SIGTERM: Ctrl-C still works
+        return None
+
+
+def _term_restore(old) -> None:
+    if old is None:
+        return
+    try:
+        signal.signal(signal.SIGTERM, old)
+    except (ValueError, OSError):
+        logger.warning("Console-Release: SIGTERM handler not restored")
+
+
 def run_release_ports(yes=False, out=print, stdin=None, ask=input, lock_cls=None, wait_s=WAIT_S,
-                      sleep=time.sleep, clock=time.monotonic) -> int:
+                      sleep=time.sleep, clock=time.monotonic, wall=time.time) -> int:
     if not _running(lock_cls):
         out(NOT_RUNNING)
         return EXIT_ERROR
@@ -146,23 +185,30 @@ def run_release_ports(yes=False, out=print, stdin=None, ask=input, lock_cls=None
     try:
         write_request(path)
     except FileExistsError:
-        out(PENDING.format(REQUEST_NAME))
+        age = _age(path, wall)
+        # another request: never removed here, it is not ours (SECURITY>PLAN-HEADLESS-20)
+        out(STALE.format(REQUEST_NAME, age) if age > wait_s else PENDING.format(REQUEST_NAME))
         return EXIT_ERROR
     except OSError as ex:
         out(f"Ports not released: data/{REQUEST_NAME} not written ({ex.strerror or ex})")
         return EXIT_ERROR
-    deadline = clock() + max(0.0, wait_s)
-    while os.path.lexists(path):
-        if clock() >= deadline:
-            if not _remove_request(path):
-                break
-            out(NOT_TAKEN.format(wait_s))
-            if os.path.lexists(path):
-                out(f"note: data/{REQUEST_NAME} could not be removed, delete it by hand (see log)")
-            logger.warning("Console-Release: request not taken by PoPT")
-            return EXIT_ERROR
-        sleep(POLL_S)
+    old_term = _term_raises()
+    try:
+        taken = _wait(path, wait_s, sleep, clock)
+    except BaseException:
+        # Ctrl-C or SIGTERM while waiting: our own request must not stay (a refused one would block the next call)
+        _remove_request(path)
+        raise
+    finally:
+        _term_restore(old_term)
+    if not taken:
+        out(NOT_TAKEN.format(wait_s))
+        if os.path.lexists(path):
+            out(f"note: data/{REQUEST_NAME} could not be removed, delete it by hand (see log)")
+        logger.warning("Console-Release: request not taken by PoPT")
+        return EXIT_ERROR
     out(f"Ports released (PoPT took the request): the saved incoming mode '{mode}' applies"
         + ('' if mode == 'allow' else ' - the ports still take no new connections (security center)'))
+    out("PoPT log: 'ports released by --release-ports' (a PoPT restart during the wait also removes the request)")
     logger.info(f"Console-Release: ports released by request, saved incoming mode {mode}")
     return EXIT_OK
