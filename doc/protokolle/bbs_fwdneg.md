@@ -15,9 +15,9 @@ FWDNEG ist ein PoPT-eigenes Zeilenprotokoll, mit dem zwei PoPT-BBS einen Forward
 Der Sysop von A drückt „Partner aushandeln“; A baut eine normale Benutzerverbindung zu B auf und sendet
 `FWDNEG 1` nur, wenn B sich mit der PoPT-SID `[PoPTBOX-<Version>-<Merkmale>$]` meldet. B schickt eine
 Herausforderung (10 Zufallsziffern, neu je Verbindung). A antwortet mit MD5(Herausforderung + S&F-Passwort) oder
-MD5(Herausforderung + Einmalcode von Sysop B); weder Passwort noch Code gehen im Klartext. Der Weg mit S&F-Passwort
-geht nur, wenn B für A kein BBS-Login-Passwort gesetzt hat (sonst meldet sich B ohne SID); dann den Einmalcode
-nehmen. Dann schickt A ein
+MD5(Herausforderung + Einmalcode von Sysop B); weder Passwort noch Code gehen im Klartext. Hat B für A ein
+BBS-Login-Passwort gesetzt, meldet sich B (ab R44) mit der SID auf einer eigenen Zeile und darauf der Login-Challenge;
+genau `FWDNEG <n>` als Antwort startet die Aushandlung statt des Logins. Dann schickt A ein
 Angebot (H-Adresse, Weg, Binär-Fähigkeiten, PN, Bulletins, Verteiler, Rubriken, Zeitfenster; keine Ports). B
 entscheidet ohne Sysop-Dialog nach eigenen Einstellungen: annehmen, genau ein Gegenangebot oder ablehnen. Es folgen
 zwei Zusammenfassungszeilen (`A<B`, `B<A`), B zuerst. Am Ende hat jede Seite nur einen **Entwurf** für ihren
@@ -126,6 +126,21 @@ Every offer line is `NEG <key> <value>`.
 2. A sends `FWDNEG` only if the greeting of B contains the PoPT SID `[PoPTBOX-<version>-<features>$]`
    (`bbs_fnc.generate_sid`, `BBS_SW_ID`). Check: the SID starts with `[PoPTBOX-` and ends with `$]`. Otherwise A
    disconnects without any further command.
+   - **B with a BBS login password for A (R44):** if FWDNEG is on at B ("Aushandlung annehmen"), the login greeting
+     has two lines: line 1 the SID of the normal greeting alone, line 2 the login challenge unchanged
+     (`foreign_protocols_bbs_login.md` 3). Never both on one line: SID plus challenge on one line is the S&F
+     password format of OpenBCM and PoPT (`bbs_forward.md` 3.5). With FWDNEG off, the greeting stays as before
+     (challenge alone, no SID), so A sends nothing.
+   - At the login challenge, B takes a line for the negotiation only if it is exactly `FWDNEG <1-5 digits>`: upper
+     case, no blank before or after, on a fresh line (no login answer begun before it on this connection). This is
+     no login try: no fail count, no call lock, no login. Any other line (`FWDNEG 1 x`, `FWDNEGX`, ` FWDNEG 1`) is a
+     normal login answer and counts.
+   - After a negotiation at the login challenge B disconnects, whatever the result. There is no second challenge
+     and no way into the BBS on this connection.
+   - A line with a SID is never checked as a login answer, also with an S&F answer behind it: it is refused as a
+     forward (`bbs_forward.md` 3.4), without a fail count.
+   - A never answers the login challenge itself (auto login exists only for SYS, `foreign_protocols_bbs_login.md`
+     2).
 3. If B runs no PoPT BBS, or FWDNEG is off, B answers as to any unknown command. A then disconnects.
    Until the first line that starts with `NEG `, A skips other lines (the rest of the greeting may arrive after
    `FWDNEG` left, in further frames). If B sent such lines but no `NEG HELLO` within one step (120 s), or more
@@ -228,9 +243,8 @@ Only one of the two ways:
 - **(a) S&F password:** B knows A in the user DB as a BBS **and** has an S&F password (BBS-28, MD5) for A. Answer
   `NEG AUTH <md5>` = MD5(challenge + password), 32 lowercase hex digits, like the MD5 forward password. The password
   is never sent in plain text.
-  Only without a BBS login password for A (`bbs_pw_type` OFF): with one, B greets A with the login challenge
-  alone, without the PoPT SID, so A sends no `FWDNEG` (3.1). With a login password set, use (b). (TESTBBS>BBS-59 N2,
-  decided for R43; a greeting with SID before the challenge is planned for R44.)
+  Also with a BBS login password for A (`bbs_pw_type` MD5 or BAYCOM): then the greeting has the SID before the
+  login challenge, and `FWDNEG <n>` answers the challenge (3.1, R44; before R44 only (b) worked in this case).
 - **(b) One-time code:** sysop B releases a code. 8 characters, valid 15 minutes, usable once, bound to one call.
   It is given to sysop A outside the connection. Answer `NEG CODE <md5>` = MD5(challenge + code); the code is never
   sent in plain text either.
@@ -243,8 +257,20 @@ Only one of the two ways:
 
 ### 6.3 Rate
 
-- At most 3 attempts per call and day.
+For every negotiation, also at the login challenge (R44). Days are UTC days. Code: `bbs_fwdneg.RateGuard`.
+
+| Limit | Value | Constant |
+|---|---|---|
+| per base call | 3 a day | `RATE_PER_DAY` |
+| per IP of the caller (Telnet, AXIP; none on radio) | 3 a day | `RATE_IP_DAY` |
+| all calls together | 30 a day | `RATE_TOTAL_DAY` |
+
+- An attempt counts on all its limits at once. An attempt refused for one limit (`NEG NO rate`) uses up none.
 - After `NEG NO auth`: 1 hour of silence for that call.
+- A failed access (`NEG NO auth`) also counts as a failed BBS login of that call and IP for the security system
+  (`bbs_login`, `login_fail`, method `FWDNEG`, `via` `fwdneg`). So FWDNEG is no way around the login brake.
+- An internal error at B (password lookup, code store and the like) ends the negotiation without `NEG NO`. The
+  reason `error` goes to the log only, never to the line. Then B disconnects. It never leads on to the login.
 
 ### 6.4 Default and logging
 
@@ -277,6 +303,12 @@ Only one of the two ways:
   FWDNEG line at all.
 - If a foreign box sees `FWDNEG 1`, it treats it as an unknown command. A disconnects after the answer. Nothing else
   happens.
+- SID before the login challenge (3.1, R44): the greeting changes only for a user with a BBS login password and
+  only with FWDNEG on. Users without a password get the SID first anyway (`bbs_forward.md` 2.1), and registered
+  forward partners never get the user login. A foreign box that arrives there answers the SID with its own SID; B
+  refuses it as a forward without a fail count, as before R44. FBB and BPQ usually send their SID only after a
+  prompt line that ends with `>`; the challenge line does not, so they wait until their timeout, as before.
+  Recording against FBB: DEV-TestBBS (open).
 - An older PoPT without FWDNEG acts like a foreign box.
 - The FBB forward is unchanged (SID, FA/FB, FS).
 - Nodes (NET/ROM, TNN) on the way are allowed; digipeaters are not (2.1).
