@@ -539,9 +539,9 @@ class BBS_newMSG(tk.Toplevel):
         if not to_call:
             self._to_call_warning()
             return False
-        if not to_bbs:
-            self._to_call_warning()
-        if not '.' in to_bbs and msg_typ == 'P':
+        # R46 (KOORDINATION>BBS-71): a bulletin without @BBS is a local bulletin (bbs_main._is_fwd_local, no
+        # distributor) and goes without a warning; a PN needs a BBS with a dot (H address), one warning, not sent
+        if '.' not in to_bbs and msg_typ == 'P':
             self._to_call_warning()
             return False
         return True

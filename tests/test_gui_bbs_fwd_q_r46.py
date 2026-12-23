@@ -77,6 +77,25 @@ class TestFwdQueueR46(unittest.TestCase):
             win._update_fwdQ_tree(force_update=True)              # the queue changes: was TclError ('MAILRX')
         self.assertEqual(len(win._tree.get_children()), 1)
 
+    def test_fwd_list_read_filtered_and_not_every_second(self):
+        # R46 (KOORDINATION>BBS-71): the DB filters by flag, and the list is read every FWD_Q_POLL_S seconds
+        from gui.bbs_gui import guiBBS_fwd_q as fq
+        win = self.win
+        bbs = win._bbs_obj
+        bbs.get_active_fwd_q_tab.reset_mock()
+        win._fwd_q_filter_var.set('active')
+        with mock.patch.object(fq.time, 'monotonic', return_value=1000.0):
+            win._update_fwdQ_tree()
+            win._update_fwdQ_tree()                                 # 1 s tasker: not read again at once
+        self.assertEqual(bbs.get_active_fwd_q_tab.call_args_list, [mock.call(active_only=True)])
+        with mock.patch.object(fq.time, 'monotonic', return_value=1000.0 + fq.FWD_Q_POLL_S):
+            win._update_fwdQ_tree()
+        self.assertEqual(bbs.get_active_fwd_q_tab.call_count, 2)
+        win._fwd_q_filter_var.set(' all')
+        with mock.patch.object(fq.time, 'monotonic', return_value=1001.0 + fq.FWD_Q_POLL_S):
+            win._update_fwdQ_tree(force_update=True)              # a filter change reads at once
+        self.assertEqual(bbs.get_active_fwd_q_tab.call_args, mock.call(active_only=False))
+
     def test_connection_history_keeps_the_newest_rows(self):
         from gui.bbs_gui import guiBBS_fwd_q as fq
         with mock.patch.object(fq, 'CONN_HIS_MAX_ROWS', 30):

@@ -12,6 +12,7 @@ from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timest
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
 CONN_HIS_MAX_ROWS = 2000
+FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
 
 
 # from cfg.logger_config import logger
@@ -60,6 +61,7 @@ class BBS_fwd_Q(tk.Toplevel):
         self._conn_his_iids         = deque()   # rows of the connection history, oldest first (CONN_HIS_MAX_ROWS)
         ##########################################################################################
         self._fwd_q_filter_var          = tk.StringVar(self, value='')
+        self._fwd_q_polled              = -FWD_Q_POLL_S     # monotonic time of the last read
         self._conn_hist_label_var       = tk.StringVar(self, value='')
         self._port_filter_var           = tk.StringVar(self, value='')
         self._typ_filter_var            = tk.StringVar(self, value='')
@@ -820,7 +822,13 @@ class BBS_fwd_Q(tk.Toplevel):
                 self._tree.insert('', 'end', values=ret_ent[0])
 
     def _update_fwdQ_tree(self, force_update=False):
-        data = list(self._bbs_obj.get_active_fwd_q_tab())
+        # R46 (KOORDINATION>BBS-71): the DB filters by flag, and the list is read every FWD_Q_POLL_S seconds, not every
+        # second (the window stays open for days, the queue table keeps its history)
+        now = time.monotonic()
+        if not force_update and now - self._fwd_q_polled < FWD_Q_POLL_S:
+            return
+        self._fwd_q_polled = now
+        data = list(self._bbs_obj.get_active_fwd_q_tab(active_only=self._fwd_q_filter_var.get() == 'active') or [])
         data.reverse()
         if self._data != data or force_update:
             self._data = data

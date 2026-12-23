@@ -752,6 +752,20 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         res = self._commit_query(query)
         return res
 
+    # R46 (KOORDINATION>BBS-71): the forward queue window asked for the whole table every second; it filters by flag
+    # here now. Fixed flag lists, no user input in the query.
+    FWD_Q_GUI_ACTIVE_FLAGS = ('F', 'S=', 'SW', '$')
+
+    def pms_get_fwd_q_for_GUI(self, active_only: bool = True):
+        """ rows like pms_get_active_fwd_q_for_GUI; active_only: flags F, S=, SW, $ only, else all but DL """
+        if active_only:
+            where = "WHERE flag IN (" + ", ".join(f"'{f}'" for f in self.FWD_Q_GUI_ACTIVE_FLAGS) + ")"
+        else:
+            where = "WHERE flag <> 'DL'"
+        query = ("SELECT FWDID, BID, from_call, from_bbs_call, to_call, to_bbs_call, fwd_bbs_call, type, subject, "
+                 f"size, flag, tx_time FROM pms_fwd_q {where};")
+        return self._commit_query(query)
+
     def pms_get_active_fwd_q(self):
         query = ("SELECT * FROM pms_fwd_q "
                  "WHERE flag='F' or flag='S=';")

@@ -3868,9 +3868,11 @@ class BBS:
     def get_l_at(self, to_bbs: str, own_call: str):
         return self._db.bbs_get_l_at(to_bbs, own_call)
 
-    def get_active_fwd_q_tab(self):
-        # GUI
-        return self._db.pms_get_active_fwd_q_for_GUI()
+    def get_active_fwd_q_tab(self, active_only=None):
+        """ GUI forward queue. active_only True/False: filtered in the DB (R46); None: the whole table as before """
+        if active_only is None:
+            return self._db.pms_get_active_fwd_q_for_GUI()
+        return self._db.pms_get_fwd_q_for_GUI(active_only=bool(active_only))
 
     def get_fwd_q_tab(self):
         return self._db.bbs_get_fwd_q_Tab_for_GUI()
