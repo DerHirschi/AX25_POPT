@@ -280,7 +280,8 @@ def run_block(call: str, on_off: str, dry_run=False, yes=False, out=print, stdin
 # ---------------------------------------------------------------- --remote-lock
 
 def run_remote_lock(on_off: str, dry_run=False, yes=False, out=print, stdin=None, ask=input) -> int:
-    """ Remote control for all connections locked / unlocked (the GUI switch of the group 'Dienste') """
+    """ Remote control for all connections locked / unlocked (like the switch 'Remote zu' in the main window,
+        side bar > Global > Betrieb) """
     on_off = str(on_off or '').strip().lower()
     if on_off not in ON_OFF:
         out("--remote-lock on|off")
