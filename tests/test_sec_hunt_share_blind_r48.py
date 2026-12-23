@@ -27,7 +27,9 @@ class TestBlindSpoofedLink(_Base):
             self.eng.l3.rx_frame(att, l3rtt_from(VICTIM))     # blind I-frames on the forged link
         self.assertFalse(self.share.locked(victim), 'victim locked over a blind forged L2 link')
         # (b) NETROM-16: only the link with the anomalies (ATT1) is cut; the victim's running link stays
-        self.assertNotIn(victim, [p for a, p in self.eng.links._requests if a == 'disconnect'],
+        # links._requests holds (action, peer.conn)
+        self.assertNotIn(VICTIM, [getattr(c, 'to_call_str', '') for a, c in self.eng.links._requests
+                                  if a == 'disconnect'],
                          'victim link cut over a blind forged L2 link')
 
 
