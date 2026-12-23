@@ -20,6 +20,9 @@ After a write the table is held at max_rows (setting peer_params_max, default PE
 for the longest time (last_seen) are evicted, never a row of this write.
 Clean-up (spec 7): peer_params_purge() deletes rows with last_seen older than PEER_PARAMS_KEEP_DAYS.
 New table only (migration rule 1), created at the first write; reads, delete and purge create nothing.
+modulo is TINYINT UNSIGNED in MySQL (R47, live 2.127.63: an EAX peer has modulo 128, the signed TINYINT took only
+up to 127 and its whole row was refused). peer_params_migrate() widens the column of an older MySQL table, called
+by check_tables_exists('peer_params'); SQLite stores 128 in its TINYINT column as it is.
 """
 import math
 import re
@@ -48,12 +51,13 @@ _COLS = (('callsign', 'VARCHAR(12)', 'VARCHAR(12) CHARACTER SET ascii COLLATE as
          ('n2_med', 'REAL', 'DOUBLE', 'real'),
          ('maxframe_min', 'SMALLINT', 'SMALLINT', 'int'),
          ('paclen_min', 'SMALLINT', 'SMALLINT', 'int'),
-         ('modulo', 'TINYINT', 'TINYINT', 'int'),
+         ('modulo', 'TINYINT', 'TINYINT UNSIGNED', 'int'),     # 8 or 128 (R47)
          ('dama', 'TINYINT', 'TINYINT', 'int'),
          ('sw', 'VARCHAR(40)', 'VARCHAR(40)', 40),
          ('data', 'TEXT', 'TEXT', DATA_MAX))
 COLUMNS = tuple(c[0] for c in _COLS)
-_INT_RANGE = {'TINYINT': 127, 'SMALLINT': 32767, 'INT': 2 ** 31 - 1, 'BIGINT': 2 ** 63 - 1}
+_INT_RANGE = {'TINYINT': (-128, 127), 'TINYINT UNSIGNED': (0, 255), 'SMALLINT': (-32768, 32767),
+              'INT': (-2 ** 31, 2 ** 31 - 1), 'BIGINT': (-2 ** 63, 2 ** 63 - 1)}
 
 
 def peer_params_tables(mysql: bool) -> dict:
@@ -102,7 +106,8 @@ def clean_row(row) -> tuple:
             if not isinstance(v, (int, float)) or not math.isfinite(v):
                 raise ValueError(f"peer_params: {name} = {v!r} is no number")
             if kind == 'int':
-                if v != int(v) or abs(int(v)) > _INT_RANGE[my]:
+                low, high = _INT_RANGE[my]
+                if v != int(v) or not low <= int(v) <= high:
                     raise ValueError(f"peer_params: {name} = {v!r} is no integer for {my}")
                 v = int(v)
             else:
@@ -131,6 +136,19 @@ class PeerParamsDBMixin:
             return True
         tables = {str(t).lower() for t in (self._call_backend(lambda db: db.get_all_tables()) or ())}
         return _TABLE in tables
+
+    def peer_params_migrate(self) -> list:
+        """ R47: modulo of an older MySQL table (signed TINYINT, 128 did not fit) becomes TINYINT UNSIGNED.
+            Widening only; no stored value changes (only 8 could be stored). Returns the columns changed;
+            a second call changes nothing. SQLite: nothing to do. """
+        if not self.MYSQL:
+            return []
+        ret = self._run("SELECT column_type FROM information_schema.columns WHERE table_schema = DATABASE() "
+                        "AND table_name = %s AND column_name = %s;", (_TABLE, 'modulo'))
+        if not ret or 'unsigned' in str(ret[0][0]).lower():
+            return []                       # no table yet (created with the new type) or done
+        self._run(f"ALTER TABLE {_TABLE} MODIFY `modulo` TINYINT UNSIGNED NULL;", commit=True)
+        return [f'{_TABLE}.modulo']
 
     def _peer_table(self) -> bool:
         if not self._peer_ready:

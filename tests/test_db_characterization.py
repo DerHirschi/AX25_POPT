@@ -62,7 +62,7 @@ PUBLIC_METHODS = [
     'db_state', 'add_state_listener', 'remove_state_listener',     # L2: state of the connection for the user
     'stat_migrate_columns', 'stat_tx_add', 'stat_tx_sums',
     'peer_params_count', 'peer_params_delete', 'peer_params_get', 'peer_params_purge', 'peer_params_put',
-    'peer_params_update',
+    'peer_params_update', 'peer_params_migrate',
     'net_event_add', 'net_inventory_purge', 'net_inventory_write', 'net_seen_call', 'net_link_day_add', 'net_link_upsert',
     'net_links', 'net_node_profile_get', 'net_node_profile_upsert', 'net_port_sync', 'net_pos_hist_add',
     'net_seen_day_add', 'net_station_get', 'net_station_info',

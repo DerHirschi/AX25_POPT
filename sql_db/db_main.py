@@ -231,6 +231,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                         self.create_db_tables(tables[tab])
                 if group == 'port_stat':
                     self._stat_migrate()            # S2c: tx columns in hour/day tables of older states
+                if group == 'peer_params':
+                    self._peer_migrate()            # R47: modulo 128 (TINYINT UNSIGNED) in an older MySQL table
                 indexes = {'net_inventory': net_group_indexes, 'bbs_net': bbs_net_group_indexes,
                            'peer_params': peer_params_group_indexes}.get(
                     group, lambda: GROUP_INDEXES.get(group, ()))()
@@ -247,6 +249,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                 logger.info(self._logTag + f"column {col} added")
         except SQLSyntaxError as e:
             logger.error(self._logTag + f"tx columns not added: {e}")
+
+    def _peer_migrate(self):
+        """ R47: widens peer_params.modulo; a failure is logged, rows of modulo-128 peers then fail to write. """
+        try:
+            for col in self.peer_params_migrate():
+                logger.info(self._logTag + f"column {col} widened to TINYINT UNSIGNED")
+        except SQLSyntaxError as e:
+            logger.error(self._logTag + f"peer_params.modulo not widened: {e}")
 
     def _index_exists(self, table: str, name: str) -> bool:
         if self.MYSQL:
