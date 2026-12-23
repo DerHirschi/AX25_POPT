@@ -9,6 +9,7 @@ import threading
 from cfg.logger_config import logger
 from core.net_inventory import catalog as cat
 from core.net_inventory import profiles
+from core.net_inventory.feeds import register_feeds
 from core.net_inventory.inventory import NetInventory, register_aprs, register_netrom
 from core.shutdown_steps import ShutdownStep
 
@@ -46,6 +47,12 @@ def _port_names(handler) -> dict:
         if isinstance(port_id, int) and isinstance(pcfg, dict):
             out[port_id] = (str(pcfg.get('parm_PortName', '') or ''), str(pcfg.get('parm_PortTyp', '') or ''))
     return out
+
+
+def _own_node(handler) -> str:
+    """ The first own station call of the config (base call): end of the MH 'heard' links """
+    calls = _own_bases(handler)
+    return str(calls[0]).upper().split('-', 1)[0] if calls else ''
 
 
 def _own_bases(handler) -> list:
@@ -97,6 +104,7 @@ def start_net_inventory(handler, shutdown=None):
         inv = NetInventory(store, cfg, ports=lambda: _port_names(handler), own_bases=lambda: _own_bases(handler))
         register_netrom(inv, handler)
         register_aprs(inv, handler)               # R41 S4: APRS over radio and APRS-IS (DEV-APRS feed)
+        register_feeds(inv, handler, own_node=lambda: _own_node(handler))   # R46: MH, CON, BBS
         inv.register_profiles(profiles.FEED)      # T1: profiles of own connections (switched on only here)
         inv.start()
     except Exception as ex:
