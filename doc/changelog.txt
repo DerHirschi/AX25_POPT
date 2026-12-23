@@ -50,6 +50,10 @@ Neu:
   gespeicherte Eingangsmodus der Sicherheit (nicht einfach „offen“). Öffnet das die Station (gespeichert „allow“),
   fragt es am Terminal nach oder braucht --yes. Nur lokal, nie über Funk, PRP oder Web; jede Freigabe steht im Audit.
   Ein Neustart von PoPT behält --start-blocked.
+- Behoben: Converse-Fenster: Zwei schnell nacheinander hinzugefügte oder entfernte Admins, Kanal-Operatoren oder
+  Textfilter gehen nicht mehr verloren. Der Mitschnitt-Filter bleibt auf seinem Link, auch wenn dessen Zeilen aus dem
+  Puffer gefallen sind. Mitschnitt an/aus und Schließen bleiben auch kurz nacheinander richtig (nach dem Schließen ist
+  nichts mehr abonniert). Die Drossel-Felder folgen nach „Übernehmen“ wieder späteren Änderungen.
 - Behoben: Einstellungen › Converse › Partner: Die Spalten der Partnerliste teilen sich jetzt die Breite der Liste.
   Bei größerer Schrift war die Spalte „Zustand“ unsichtbar abgeschnitten.
 - Behoben: Einstellungen › GPIO: Die Spalten der Pin-Liste passen jetzt in die Liste. Bei 1280×720 war die Spalte
