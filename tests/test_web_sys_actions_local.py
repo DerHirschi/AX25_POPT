@@ -11,12 +11,12 @@ from automation.rule_api import RuleApi
 from web import register
 from web.api_sys import SysApi
 from web.auth import hash_web_password
-from web.sys_actions import ACT_WINDOW
+from web.sys_actions import ACT_WINDOW, SUDO_WINDOW
 from web.register import Registrations
-from web.sys_actions_local import NAME_ACCOUNT_DOWN, NAME_RULE_OFF
+from web.sys_actions_local import NAME_ACCOUNT_DOWN, NAME_RULE_OFF, NAME_RULE_OFF_GUARDED
 from web.sys_auth import SysAccounts
 from web.sys_facade import SysFacade
-from tests.test_automation_rule_api import FakeCfg, FakeManager, FakeSecurity, rule
+from tests.test_automation_rule_api import FakeCfg, FakeManager, FakeSecurity, beacon_rule, rule
 from tests.test_web_sys import PW, Entry, StubFacade, user_db
 from tests.test_web_register import Clock as RegClock, Sec
 from tests.test_web_server import WebEnv
@@ -48,7 +48,9 @@ class TestRuleOff(ActHelpers, WebEnv):
         self.db.db['MD6OPR'] = Entry(gui_role='operator', gui_pw_hash=hash_web_password(PW), blocked=False)
         builtin = rule('gpio_alarm_sysop_alarm_17', builtin=True, actions=[{'type': 'gpio_follow', 'pin': 17}],
                        trigger={'type': 'alarm', 'alarm': 'sysop'})
-        self.cfg = FakeCfg([rule('a'), rule('b', name='Zweite'), rule('c', enabled=False)])
+        self.cfg = FakeCfg([beacon_rule('a'), beacon_rule('b', name='Zweite'), beacon_rule('c', enabled=False),
+                            rule('alarm'), rule('fan', actions=[{'type': 'var', 'name': 'x', 'on': '1', 'off': '0'},
+                                                                {'type': 'gpio_set', 'pin': 17}])])
         self.rsec = FakeSecurity()
         self.man = FakeManager([builtin])
         self.rapi = RuleApi(get_manager=lambda: self.man, cfg=self.cfg, security=self.rsec)
@@ -88,7 +90,8 @@ class TestRuleOff(ActHelpers, WebEnv):
 
     def test_only_own_rules_that_are_on_have_an_fp(self):
         rows = self.rows()
-        self.assertEqual({rid for rid, r in rows.items() if r['fp']}, {'a', 'b'})
+        self.assertEqual({rid for rid, r in rows.items() if r['fp']}, {'a', 'b', 'alarm', 'fan'})
+        self.assertEqual({rid for rid, r in rows.items() if r['guarded']}, {'alarm', 'fan', 'gpio_alarm_sysop_alarm_17'})
         self.assertIsNone(rows['c']['fp'])                                     # already off
         self.assertIsNone(rows['gpio_alarm_sysop_alarm_17']['fp'])             # builtin: never
         from automation.rule_api import fingerprint
@@ -96,6 +99,39 @@ class TestRuleOff(ActHelpers, WebEnv):
         for rid in ('c', 'gpio_alarm_sysop_alarm_17'):                         # an fp computed anyway: 409
             self.assertEqual(self.off(rid, fp=fingerprint(self.rapi.get_rule(rid)), who=who)[0], 409, rid)
         self.assertEqual(self.cfg.saves, 0)
+
+    def guarded(self, rid, who=None, name=NAME_RULE_OFF_GUARDED):
+        cookie, csrf = who or self.login()
+        return self.post('/api/act/' + name, {'target': rid, 'fp': self.rows()[rid]['fp']}, cookie, csrf)
+
+    def test_alarm_and_protection_rules_only_admin_with_sudo(self):
+        """ SECURITY>WEB-41 MUSS 1: sysop_msg, mqtt_publish, gpio_* (or unknown) -> admin with sudo """
+        opr = self.login('MD6OPR')
+        for rid in ('alarm', 'fan'):                                        # operator: neither way
+            self.assertEqual(self.off(rid, who=opr)[0], 409, rid)            # rule_off has no fp for it
+            self.assertEqual(self.guarded(rid, who=opr), (403, {'error': 403, 'key': 'role'}), rid)
+        self.assertEqual((self.enabled('alarm'), self.enabled('fan')), (True, True))
+        old = self.login()
+        self.clock.now += SUDO_WINDOW + 1
+        self.assertEqual(self.guarded('alarm', who=old), (403, {'error': 403, 'key': 'sudo'}))
+        self.assertTrue(self.enabled('alarm'))
+        self.clock.now -= SUDO_WINDOW + 1                                   # the password just given again
+        self.assertEqual(self.guarded('alarm', who=old), (200, {'off': True, 'why': '', 'ok': True}))
+        self.assertFalse(self.enabled('alarm'))
+        self.assertEqual(self.guarded('b')[0], 409)                         # a plain rule: not this way
+        self.assertEqual(self.off('a', who=self.login('MD6OPR'))[0], 200)   # counter check: operator, beacon rule
+
+    def test_unknown_or_no_action_is_guarded(self):
+        from web.sys_facade import rule_guarded
+        self.assertTrue(rule_guarded({'actions': [{'type': 'beacon'}, {'type': 'new_kind'}]}))
+        self.assertTrue(rule_guarded({'actions': []}))
+        self.assertTrue(rule_guarded({'actions': ['beacon']}))
+        self.assertTrue(rule_guarded(None))
+        self.assertFalse(rule_guarded({'actions': [{'type': t} for t in ('beacon', 'aprs_beacon', 'automail',
+                                                                          'connect_cmd', 'var', 'text_variant',
+                                                                          'dx_mode')]}))
+        for t in ('sysop_msg', 'mqtt_publish', 'gpio_set', 'gpio_pulse', 'gpio_follow'):
+            self.assertTrue(rule_guarded({'actions': [{'type': 'beacon'}, {'type': t}]}), t)
 
     def test_changed_meanwhile_is_409(self):
         who = self.login()
@@ -253,9 +289,9 @@ class TestLocalPage(unittest.TestCase):
 
     def test_rule_off_asks_and_never_switches_on(self):
         js, html = self.read('sys.js'), self.read('index.html')
-        self.assertIn("act('rule_off', r.id, r.fp,", js)
+        self.assertIn("act(r.guarded ? 'rule_off_guarded' : 'rule_off', r.id, r.fp,", js)
+        self.assertIn("const may = r.fp && (!r.guarded || offGuarded);", js)
         self.assertIn("actions.indexOf('rule_off') >= 0", js)
-        self.assertIn("if (off) { cells.push([r.fp ? ruleOffButton(r) : '', 'act']); }", js)
         self.assertIn("window.confirm('Regel „' + name", js)
         self.assertIn('id="th-rule-off" hidden', html)
         self.assertNotIn('rule_on', js)

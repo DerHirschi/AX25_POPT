@@ -538,6 +538,7 @@
     const items = d && d.available ? d.items : null;
     // C1: switch an own rule off (operator); switching on stays at the planner
     const off = actions.indexOf('rule_off') >= 0;
+    const offGuarded = actions.indexOf('rule_off_guarded') >= 0;     // alarm/protection rules: admin with sudo
     $('th-rule-off').hidden = !off;
     $('rules-note').textContent = off ? 'ausschalten hier – einschalten am PoPT-Rechner (Planer)'
       : 'nur ansehen – schalten am PoPT-Rechner (Planer)';
@@ -551,7 +552,10 @@
       cell.appendChild(el('div', r.text, 'rtext'));
       if (r.rejected) { cell.appendChild(el('div', 'abgelehnt: ' + r.rejected, 'rtext bad')); }
       const cells = [[cell, 'wrap'], [pill(st[0], st[1]), ''], [kind, 'hide-s']];
-      if (off) { cells.push([r.fp ? ruleOffButton(r) : '', 'act']); }
+      if (off) {
+        const may = r.fp && (!r.guarded || offGuarded);
+        cells.push([may ? ruleOffButton(r) : (r.fp ? el('span', 'nur Admin', 'mute small') : ''), 'act']);
+      }
       return row(cells);
     }), off ? 4 : 3, 'keine Regeln');
     const rej = d && d.available ? d.rejected : [];
@@ -568,7 +572,7 @@
       if (!window.confirm('Regel „' + name + '“ ausschalten?\nEinschalten geht danach nur am PoPT-Rechner (Planer).')) {
         return;
       }
-      act('rule_off', r.id, r.fp, function (res) {
+      act(r.guarded ? 'rule_off_guarded' : 'rule_off', r.id, r.fp, function (res) {
         say(res.off ? 'Regel „' + name + '“ ist aus.'
           : (res.why === 'changed' ? 'Die Regel hat sich inzwischen geändert – bitte noch einmal prüfen.'
             : 'Die Regel gibt es so nicht mehr.'));

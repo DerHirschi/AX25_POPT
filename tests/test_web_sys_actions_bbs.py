@@ -151,7 +151,8 @@ class TestHoldRelease(ActHelpers, WebEnv):
             c = self.conn()
             c.request('GET', '/api/me', headers={'Host': self.host(), 'Cookie': cookie})
             return json.loads(c.getresponse().read())['actions']
-        self.assertEqual(me('MD1SYS'), [NAME_HOLD_RELEASE, NAME_MAIL_TRASH, 'rule_off', 'sec_unban', 'web_account_down'])
+        self.assertEqual(me('MD1SYS'), [NAME_HOLD_RELEASE, NAME_MAIL_TRASH, 'rule_off', 'rule_off_guarded',
+                                         'sec_unban', 'web_account_down'])
         self.assertEqual((me('MD6OPR'), me('MD2VWR')), (['rule_off', 'web_account_down'], []))
         self.listener.cfg['sys_actions'] = False
         self.assertEqual(me('MD1SYS'), [])

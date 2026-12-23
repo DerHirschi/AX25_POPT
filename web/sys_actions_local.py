@@ -8,7 +8,11 @@ C1 POST /api/act/rule_off  {"target": "<rule id>", "fp": "<fp>"}  -> {"ok": true
 - fp: the rule_api fingerprint of the rule (automation/rule_api.fingerprint), sent with each row of GET
   /api/sys/rules. Only an own rule that is on has one: a builtin rule, a rule already off or one changed
   meanwhile gives 409. rule_api checks the fp once more under its own lock (expect=).
-- operator, no sudo: switching off only lessens what the station does.
+- operator, no sudo, for a rule that only lessens what the station does (radio actions, var, text_variant,
+  dx_mode). A rule that is alarm or protection (sysop_msg, mqtt_publish, gpio_*, or an action not known: fail
+  closed) goes through rule_off_guarded: admin with sudo (SECURITY>WEB-41 MUSS 1). Each action has an fp only for
+  its own kind of rule; the other kind gives 409.
+C1 POST /api/act/rule_off_guarded  the same body and answer.
 - run: SysFacade.rule_off -> RuleApi.switch_off(id, who='WEB <call>', expect=fp); rule_api stores, audits rule_set
   and reloads the manager. A rule changed between the gate and its lock gives off: false, why 'changed'.
 
@@ -28,6 +32,7 @@ import re
 from web.sys_actions import Action
 
 NAME_RULE_OFF = 'rule_off'
+NAME_RULE_OFF_GUARDED = 'rule_off_guarded'
 RULE_ID_MAX = 40            # like the rows of the rules section (SysFacade._rules)
 _WHY = {'changed meanwhile': 'changed', 'not found': 'gone', 'builtin': 'builtin'}
 
@@ -43,10 +48,11 @@ def _clean_rule_id(raw):
     return raw
 
 
-def rule_off_action(facade) -> Action:
+def rule_off_action(facade, guarded: bool = False) -> Action:
     def fp(target):
         fps = facade.rule_fps()
-        return None if fps is None else fps.get(target)
+        found = None if fps is None else fps.get(target)
+        return found[0] if found is not None and found[1] is guarded else None
 
     def run(target, ctx):
         res = facade.rule_off(target, ctx['fp'], ctx['user'])
@@ -57,6 +63,9 @@ def rule_off_action(facade) -> Action:
             raise RuntimeError('rule_off: not stored')      # gate: 500, audit 'failed' - never reported as done
         return {'off': False, 'why': why}
 
+    if guarded:
+        return Action(NAME_RULE_OFF_GUARDED, 'admin', run, _clean_rule_id, fp, sudo=True,
+                      show=lambda target: 'rule ' + target)
     return Action(NAME_RULE_OFF, 'operator', run, _clean_rule_id, fp, show=lambda target: 'rule ' + target)
 
 
@@ -95,4 +104,5 @@ def account_down_action(facade) -> Action:
 
 def register(registry, facade):
     registry.register(rule_off_action(facade))          # C1 (R47, plan A7)
+    registry.register(rule_off_action(facade, True))    # C1 alarm/protection rules (SECURITY>WEB-41)
     registry.register(account_down_action(facade))      # C2 (R47, plan A5 downwards)

@@ -43,6 +43,7 @@ RIGHTS_CALL_FIELDS = ('rights', 'custom_no_login', 'custom_with_login', 'custom_
                       'tn_pw', 'gui_role', 'gui_pw')
 RIGHTS_BOOL_FIELDS = ('custom_all', 'blocked', 'prp_pw', 'tn_pw', 'gui_pw')
 RULE_ACTIONS_MAX = 10       # action types shown per rule
+RULE_PLAIN_ACTIONS = ('var', 'text_variant', 'dx_mode')     # C1: with the radio actions, operator may switch off
 RULE_COMMAND_ROLES = ('admin', 'operator')     # see the RULE FIRE command of a CLI rule (decision Koordination 22.12.)
 
 
@@ -355,6 +356,7 @@ class SysFacade:
                 'text': _mask_ips(_txt(short(full), 120)),
                 'rejected': _mask_ips(_txt(why or '', 120)),
                 'fp': fingerprint(full) if self._rule_switchable(rule, rid) else None,     # C1: rule_off
+                'guarded': rule_guarded(full),             # C1: only admin with sudo switches it off (WEB-41)
             })
         listed = {r['id'] for r in rows}
         rejected = [{'id': rid, 'reason': _mask_ips(why)} for rid, why in refused.items() if rid not in listed]
@@ -377,8 +379,8 @@ class SysFacade:
                 and isinstance(rule.get('id'), str) and rule.get('id') == rid and rid != '')
 
     def rule_fps(self):
-        """ Stage C1: {id: fp} of the rules the web may switch off (as section 'rules' shows them); None if the
-        automation is not there (the action gives 409, nothing happens) """
+        """ Stage C1: {id: (fp, guarded)} of the rules the web may switch off (as section 'rules' shows them);
+        None if the automation is not there (the action gives 409, nothing happens) """
         try:
             from automation.rule_api import fingerprint
             api = self._rules_api()
@@ -386,7 +388,8 @@ class SysFacade:
             for rule in list(api.list_rules() or [])[:LIST_MAX]:
                 rid = _txt(rule.get('id'), 40)
                 if self._rule_switchable(rule, rid):
-                    out[rid] = fingerprint(api.get_rule(rid))
+                    full = api.get_rule(rid)
+                    out[rid] = (fingerprint(full), rule_guarded(full))
             return out
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('web_sys_rule_fps', ex.__class__.__name__),
@@ -551,6 +554,18 @@ class SysFacade:
             'forward_errors': None if not isinstance(bbs, dict) else _num(bbs.get('errors')),
             'events': [] if sec is None else sec['events'][:10],
         }
+
+
+def rule_guarded(rule) -> bool:
+    """ C1 (SECURITY>WEB-41 MUSS 1): a rule that is alarm or protection - a sysop message, an MQTT publish, a GPIO
+    output - or has an action this list does not know (fail closed) is switched off only by admin with sudo.
+    Radio actions, var, text_variant and dx_mode only lessen what the station does: operator. """
+    from automation.rules import RADIO_ACTIONS
+    plain = set(RADIO_ACTIONS) | set(RULE_PLAIN_ACTIONS)
+    acts = rule.get('actions') if isinstance(rule, dict) else None
+    if not isinstance(acts, list) or not acts:
+        return True
+    return not all(isinstance(a, dict) and a.get('type') in plain for a in acts)
 
 
 def account_fp(acc) -> str:
