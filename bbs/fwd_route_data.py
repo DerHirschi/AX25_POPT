@@ -35,7 +35,9 @@ logger = logging.getLogger('PoPT')
 PATHS_MAX = 5000
 NODES_MAX = 2000
 HOURS_48 = 48 * 3600
-QUEUE_OPEN = ('F', 'S=', 'SW', '$')        # = db_main.FWD_Q_GUI_ACTIVE_FLAGS ('H': the partner holds it)
+QUEUE_OPEN = ('F', 'S=', 'SW', '$')
+MAIL_RX_KEYS = ('mail_pn_rx', 'mail_bl_rx')
+MAIL_TX_KEYS = ('mail_pn_tx', 'mail_bl_tx')        # = db_main.FWD_Q_GUI_ACTIVE_FLAGS ('H': the partner holds it)
 
 
 def _text(value) -> str:
@@ -103,7 +105,11 @@ def _mails_48h(bbs, call: str, now: float) -> dict:
     if hourly is None:
         return {'rx': None, 'tx': None}
     start = now - HOURS_48
-    return {'rx': hourly.total(f'mail_rx_no:{call}', start), 'tx': hourly.total(f'mail_tx_no:{call}', start)}
+
+    def total(keys):
+        return sum(hourly.total(f'{key}:{call}', start) for key in keys)
+    # mails = PN + BL (core/statistics/bbs_provider.METRIC_KEYS); mail_*_no are the 'have it' answers, no mails
+    return {'rx': total(MAIL_RX_KEYS), 'tx': total(MAIL_TX_KEYS)}
 
 
 def _partners(bbs, now: float) -> dict:

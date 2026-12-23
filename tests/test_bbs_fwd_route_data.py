@@ -79,8 +79,12 @@ class TestPartners(unittest.TestCase):
         st.session_end('MD2BBS', NOW - 600, now=NOW - 500)              # clean
         st.note_error('MD2BBS', 'timeout', now=NOW - 300)
         st.session_end('MD2BBS', NOW - 400, now=NOW - 200)              # failed
-        bbs.fwd_hourly.add('mail_rx_no:MD2BBS', 3)
-        bbs.fwd_hourly.add('mail_tx_no:MD2BBS', 1)
+        bbs.fwd_hourly.add('mail_pn_rx:MD2BBS', 2)
+        bbs.fwd_hourly.add('mail_bl_rx:MD2BBS', 1)
+        bbs.fwd_hourly.add('mail_bl_tx:MD2BBS', 1)
+        bbs.fwd_hourly.add('mail_rx_no:MD2BBS', 7)          # 'have it' answers: no mails (STATISTIK>BBS-9)
+        bbs.fwd_hourly.add('mail_tx_no:MD2BBS', 5)
+        bbs.fwd_hourly.add('mail_pn_rx:MD9OTH', 4)          # another partner
         with assert_no_logs(self, 'PoPT', 'ERROR'):
             data = bbs.get_fwd_route_data(NOW)
         part = data['partners']['MD2BBS']
@@ -95,6 +99,11 @@ class TestPartners(unittest.TestCase):
         self.assertEqual(part['mails_48h'], {'rx': 3, 'tx': 1})
         self.assertEqual(data['since_start'], NOW - 7200)
         self.assertEqual(data['own_call'], 'MD1BBS')
+
+    def test_no_hourly_counters(self):
+        bbs = make_bbs()
+        del bbs.fwd_hourly
+        self.assertEqual(bbs.get_fwd_route_data(NOW)['partners']['MD2BBS']['mails_48h'], {'rx': None, 'tx': None})
 
     def test_clean_session_clears_fail_since(self):
         st = BBSStatus()
