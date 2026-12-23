@@ -320,7 +320,8 @@ def parse_tnc2emu(parts) -> dict:
     return result
 
 
-_FORMAT_LIKE = re.compile(r'^[5-8][a-z]', re.IGNORECASE)    # 8N1, 7E2 ...
+_SER_FORMAT = re.compile(r'[5-8][NEOMS](1|15|1\.5|2)', re.IGNORECASE)    # the forms of the core's parse_ser_format
+_SER_FORMAT_TRY = re.compile(r'[0-9a-z.]{2,5}', re.IGNORECASE)        # after a baud: meant as a format
 
 
 def _parse_serial(address: str) -> dict:
@@ -332,8 +333,11 @@ def _parse_serial(address: str) -> dict:
         toks.pop()
         extra['ser_rtscts'] = True
     last = toks[-1].strip() if len(toks) > 1 else ''
-    if last and not last.isdigit() and (toks[-2].strip().isdigit() or _FORMAT_LIKE.match(last)):
+    if last and _SER_FORMAT.fullmatch(last):
         extra['ser_format'] = toks.pop().strip().upper()
+    elif last and not last.isdigit() and toks[-2].strip().isdigit() and _SER_FORMAT_TRY.fullmatch(last):
+        # e.g. 9600:9X3 - not a device name part (by-path names like '...usb-0:2:1.0-port0' have '-' in it)
+        raise PortSpecError(f"serial format '{last}': like 8N1, 7E2 or 8N2")
     if extra and not (len(toks) > 1 and toks[-1].strip().isdigit()):
         raise PortSpecError(f"serial '{address}': FORMAT and rtscts only after the baud, "
                             f"serial:DEVICE:BAUD[:FORMAT[:rtscts]]")

@@ -32,9 +32,13 @@ class TestParse(unittest.TestCase):
         self.assertEqual((raw['address'], raw['ser_format'], 'ser_rtscts' in raw), ('/dev/ttyUSB1:9600', '8N1', False))
         raw = parse(['TNC2EMU', '0', 'serial:COM3:19200:rtscts'])
         self.assertEqual((raw['address'], raw['ser_rtscts'], 'ser_format' in raw), ('COM3:19200', True, False))
-        raw = parse(['TNC2EMU', '0', 'serial:/dev/ttyUSB1:9600:9X3'])      # the core refuses the format
-        self.assertEqual(raw['ser_format'], '9X3')
-        for conn in ('serial:/dev/ttyUSB1:7E2', 'serial:/dev/ttyUSB1:rtscts', 'serial:rtscts'):
+        by_path = '/dev/serial/by-path/pci-0000:00:14.0-usb-0:2:1.0-port0'      # PC by-path name, no baud
+        raw = parse(['TNC2EMU', '0', 'serial:' + by_path])
+        self.assertEqual((raw['address'], 'ser_format' in raw), (by_path, False))
+        raw = parse(['TNC2EMU', '0', 'serial:' + by_path + ':9600:8n2'])
+        self.assertEqual((raw['address'], raw['ser_format']), (by_path + ':9600', '8N2'))
+        for conn in ('serial:/dev/ttyUSB1:7E2', 'serial:/dev/ttyUSB1:rtscts', 'serial:rtscts',
+                     'serial:/dev/ttyUSB1:9600:9X3', 'serial:/dev/ttyUSB1:9600:8N3', 'serial:COM3:9600:9X3'):
             with self.subTest(conn=conn):
                 with self.assertRaises(cp.PortSpecError):
                     parse(['TNC2EMU', '0', conn])
