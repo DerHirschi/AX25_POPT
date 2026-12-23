@@ -139,8 +139,7 @@ class UserDBtreeview(tk.Toplevel):
         self._map_widget.set_zoom(6)
         ##########################################################################################
         self._root_win.toplevel_manager.userDB_tree_win = self
-        self._init_tree_data()
-        self._update_tree()
+        self._init_tree_data()          # sorts by call and builds the tree once
         self._update_map()
         self.bind('<Key>', lambda event: self._on_key_press(event))
         self.bind('<KeyRelease>', lambda event: self._on_key_release(event))
@@ -175,32 +174,17 @@ class UserDBtreeview(tk.Toplevel):
 
     ######################################################
     # MAP
-    def _get_station_icon(self, call: str):
-        default_icon    = self._aprs_icon_tab_24.get(('\\', 'X'), None)
-        ais             = self._get_aprs_ais()
-        user_db         = self._get_userDB()
+    def _get_station_icon(self, call: str, ais=None, user_db=None):
+        """ marker icon (overview_model.marker_icon); ais/user_db: given by a caller that draws many markers """
+        ais     = self._get_aprs_ais() if ais is None else ais
+        user_db = self._get_userDB() if user_db is None else user_db
         if not hasattr(ais, 'get_symbol_fm_node_tab'):
             logger.error("not hasattr(ais, 'get_symbol_fm_node_tab')")
-            return default_icon
+            return self._aprs_icon_tab_24.get(ovm.DEFAULT_ICON_KEY, None)
         if not hasattr(user_db, 'get_typ'):
             logger.error("not hasattr(user_db, 'get_typ')")
-            return default_icon
-        symbol   = ais.get_symbol_fm_node_tab(call) # ('', '')
-        stat_typ = user_db.get_typ(call)
-
-        # Beispiel-Implementierung: Zuweisung basierend auf Stationstyp
-        icon_map = {
-            'BBS':   self._aprs_icon_tab_24.get('/B', default_icon),
-            'NODE':  self._aprs_icon_tab_24.get('/r', default_icon),
-            'SYSOP': self._aprs_icon_tab_24.get('/y', default_icon)
-        }
-
-        aprs_icon = self._aprs_icon_tab_24.get(symbol, default_icon)
-        if aprs_icon:
-            return aprs_icon
-        if stat_typ:
-            return icon_map.get(stat_typ, default_icon)
-        return default_icon
+            return self._aprs_icon_tab_24.get(ovm.DEFAULT_ICON_KEY, None)
+        return ovm.marker_icon(self._aprs_icon_tab_24, ais.get_symbol_fm_node_tab(call), user_db.get_typ(call))
 
     def _update_map(self):
         """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien."""
@@ -223,6 +207,7 @@ class UserDBtreeview(tk.Toplevel):
             lat, lon, _loc = user_db.get_location(ent.call_str)
             return (lat, lon) if (lat or lon) else None
         limit = ovm.norm_map_max(self._map_max_var.get())
+        ais = self._get_aprs_ais()
         chosen, total = ovm.pick_markers(list(newest), located, limit)
         self._map_shown_var.set(self._getTabStr('userdb_ov_map_shown').format(len(chosen), total)
                                 if total > len(chosen) else '')
@@ -233,7 +218,7 @@ class UserDBtreeview(tk.Toplevel):
             offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
             lat += random.uniform(-offset_range, offset_range)
             lon += random.uniform(-offset_range, offset_range)
-            icon = self._get_station_icon(call)
+            icon = self._get_station_icon(call, ais, user_db)
             # Marker für die Station setzen
             marker = self._map_widget.set_marker(lat, lon, text=call, icon=icon)
             self._markers[call] = {'marker': marker, 'lat': lat, 'lon': lon}
@@ -307,21 +292,7 @@ class UserDBtreeview(tk.Toplevel):
             self._markers[call] = {'marker': target_marker, 'lat': target_lat, 'lon': target_lon}
 
         # Karte anpassen: Bounding Box mit Padding
-        min_lat = min(self._own_lat, target_lat)
-        max_lat = max(self._own_lat, target_lat)
-        min_lon = min(self._own_lon, target_lon)
-        max_lon = max(self._own_lon, target_lon)
-
-        delta_lat = max_lat - min_lat
-        delta_lon = max_lon - min_lon
-        padding = 0.1 * max(delta_lat, delta_lon, 0.01)  # Mindestpadding für nahe Punkte
-
-        north_lat = max_lat + padding
-        south_lat = min_lat - padding
-        west_lon = min_lon - padding
-        east_lon = max_lon + padding
-
-        self._map_widget.fit_bounding_box((north_lat, west_lon), (south_lat, east_lon))
+        self._map_widget.fit_bounding_box(*ovm.path_frame((self._own_lat, self._own_lon), (target_lat, target_lon)))
     ##########################
     #####################################################
     def _init_tree_data(self):
@@ -330,11 +301,11 @@ class UserDBtreeview(tk.Toplevel):
     def _update_tree(self):
         self._format_tree_ent()
 
-        for i in self._tree.get_children():
-            self._tree.delete(i)
+        children = self._tree.get_children()
+        if children:
+            self._tree.delete(*children)
 
         ais = self._root_win.get_AIS_mainGUI()
-
 
         for ret_ent in self._tree_data:
             call   = ret_ent[0]
@@ -374,40 +345,21 @@ class UserDBtreeview(tk.Toplevel):
 
 
     def _sort_entry(self, flag: str):
-        userDB = self._get_userDB()
+        """ header click: sorted by flag in the current direction, the next click the other way """
         self._sort_flag = flag
-        self._data = userDB.get_sort_entr(flag_str=self._sort_flag, reverse=self._rev_ent)
-        if self._rev_ent:
-            self._rev_ent = False
-        else:
-            self._rev_ent = True
+        self._load_sorted()
+        self._rev_ent = not self._rev_ent
         self._update_tree()
 
     def _update_entry(self):
-        userDB = self._get_userDB()
-        self._data = userDB.get_sort_entr(flag_str=self._sort_flag, reverse=self._rev_ent)
+        self._load_sorted()
         self._update_tree()
 
-    def _format_tree_ent(self):
-        self._tree_data = []
-        text = self._filter_var.get()
-        for k, ent in self._data.items():
-            if not ovm.row_matches(ent, text):
-                continue
-            distance = round(ent.Distance)
-            self._tree_data.append((
-                f'{ent.call_str}',
-                f'{ent.Sysop_Call}',
-                f'{ent.TYP}',
-                f'{ent.LOC}',
-                f"{'n/a' if distance < 0 else distance}",
-                f'{ent.QTH}',
-                f'{ent.Land}',
-                # last_conn is stored as text; conv_time_DE_str() logs two warnings for every text value
-                f"{'' if ent.last_conn is None else ent.last_conn if isinstance(ent.last_conn, str) else conv_time_DE_str(ent.last_conn)}",
-                # f'{conv_time_DE_str(ent.last_seen)}',   # TODO Get from MH
+    def _load_sorted(self):
+        self._data = self._get_userDB().get_sort_entr(flag_str=self._sort_flag, reverse=self._rev_ent)
 
-            ))
+    def _format_tree_ent(self):
+        self._tree_data = ovm.tree_rows(self._data, self._filter_var.get(), conv_time_DE_str)
 
     ##########################
     def _get_mh(self):
