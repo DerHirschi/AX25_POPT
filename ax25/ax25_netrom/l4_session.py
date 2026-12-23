@@ -50,6 +50,10 @@ class _DummyPRP:
     def is_tx_buffer(self):
         return False
 
+    def init_prp_handshake(self, remote_identy):
+        # no PRP over L4 / a local link: the CLI's station-ID hook starts nothing (H48-BBS-6, e2e f2)
+        return None
+
     def prp_tx_esc_cli(self, data):
         return False
 

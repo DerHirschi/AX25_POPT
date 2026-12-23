@@ -203,6 +203,16 @@ class TestC_Prp(unittest.TestCase):
         with assert_no_logs(self, 'PoPT', 'ERROR'):
             c._init_popt_remote()
 
+    def test_local_link_dummy_prp(self):
+        # e2e f2: L4 and local link sessions give _DummyPRP; a station ID from the partner raises no ERROR
+        from ax25.ax25_netrom.l4_session import _DummyPRP
+        c = self.box(NS(to_call_str='MD5BOX', prp=_DummyPRP()))
+        c.stat_identifier = NS(typ='PoPT')
+        c._raw_input = b'hello\r'
+        with assert_no_logs(self, 'PoPT', 'ERROR'):
+            c._init_popt_remote()
+        self.assertIsNone(_DummyPRP().init_prp_handshake(NS(typ='PoPT')))
+
     def test_bbs_sid_at_the_box_no_handshake(self):
         prp = mock.Mock()
         c = self.box(NS(to_call_str='MD5BOX', prp=prp))
