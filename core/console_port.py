@@ -242,16 +242,15 @@ def _tcp_in_use(host: str, port: int) -> bool:
     """ True only when the bind fails with 'address in use' (an address of another computer or no right
     is no answer here) """
     import errno
-    import os
     import socket
+    from fnc.socket_fnc import set_listen_reuse
     bind = str(host or '').strip().strip('[]') or '0.0.0.0'
     try:
         sock = socket.socket(socket.AF_INET6 if ':' in bind else socket.AF_INET, socket.SOCK_STREAM)
     except OSError:
         return False
     try:
-        if os.name == 'posix':
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # TIME_WAIT is no use
+        set_listen_reuse(sock)      # like the real listener (P11): TIME_WAIT is no use, Windows exclusive
         sock.bind((bind, port))
     except OSError as ex:
         return ex.errno == errno.EADDRINUSE or getattr(ex, 'winerror', None) == 10048    # WSAEADDRINUSE
