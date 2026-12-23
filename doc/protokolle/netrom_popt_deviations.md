@@ -410,6 +410,34 @@ node call changed, auto link no longer allowed, replaced by a second L2 link), `
 
 Tests: `tests/test_routing_live_r47.py`.
 
+### 3.14 Several node programs behind one AXIP address (NETROM-107, R48)
+
+From operation 2.127.63: two node programs of one sysop on the same IP and UDP port get our frames in turn; both
+links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has nothing for it. PoPT
+(`core/routing/axip_share.py`, decision KOORDINATION 23.12. with conditions a–c):
+
+- Key: (port, IP, UDP port). A call counts only when the neighbour sends broadcasts itself: NODES UI, INP RIF or
+  NODES in an I-frame, TNN BROAD, with the address of the frame or of its link. Base calls, not SSIDs. So a
+  PoPT instance with node and box on one address (the box sends none) never counts, and NAT with a changing
+  source port gives one call at several addresses, never two at one.
+- Two or more base calls within `window` minutes (30): one WARNING with the address, a change log line (without
+  the address) and the link row state `warn` (`share_*` fields of the peer snapshot).
+- Anomalies within the window: L3RTT timeout, downs of two links of the address within 60 s, a link-local L3
+  frame (L3RTT, BROAD) of the other call on a link. A down (failed) alone does not count. At `anomalies` (3) the
+  auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
+  incoming one is not taken (auto: refused and ended; configured: ended when it comes up). Configured links get
+  the warning only, unless `lock_fixed`.
+- Rechecks without traffic after `recheck_1` (10), `recheck_2` (30), then every `recheck_3` (120) minutes: if at
+  most one base call sent anything there (UI, SABM) since the last check, the lock ends; else the next step. A new
+  lock within 24 h of a release goes on with the next step. Release by hand: CLI `ROUTING UNLOCK <call> [port]`,
+  GUI action `axip_unlock`.
+- Config `routing.axip_share`: enabled, lock, lock_fixed, anomalies, window, recheck_1..3 (limits in
+  `config.AXIP_SHARE_LIMITS`). Visible to neighbours: only the DISC of a locked link.
+
+Tests: `tests/test_routing_axip_share_r48.py` (warning, lock at 3, a down alone, crossing downs, foreign L3,
+rechecks and release, relapse, by hand, auto caller refused, snapshot; configured links; counter-checks node + box,
+SSIDs, NAT source port, other UDP port, window, switched off).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,

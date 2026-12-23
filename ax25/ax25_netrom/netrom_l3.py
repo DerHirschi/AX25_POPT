@@ -117,6 +117,7 @@ class NetRomL3:
         if not payload:
             return
         if payload[0] == codec.NODES_SIGNATURE:
+            self._share_broadcast(peer)
             if codec.is_rif(payload):
                 self.rx_inp_broadcast(peer, payload)
             return
@@ -144,6 +145,11 @@ class NetRomL3:
         if dest == codec.L3RTT_CALL:
             if origin == peer.call or origin == self.myid:
                 self.rx_l3rtt_frame(peer, origin, ttl, payload)
+            else:
+                # NETROM-107: link-local frame of another node on this link: maybe a second program behind the address
+                share = getattr(self.e, 'axip_share', None)
+                if share is not None:
+                    share.foreign_l3(peer, origin)
             return
         if dest == self.myid and opcode == 0:
             # opcode 0 (no NRR) to us with 0x0C 0x0C 0 0 0 is an IP datagram (foreign_protocols_netrom.md §7)
@@ -211,6 +217,12 @@ class NetRomL3:
                       f'NetRom L3: frame from {origin} to our L4 dropped: unreachable source node (no route back)')
         return False
 
+    def _share_broadcast(self, peer):
+        """NETROM-107: the neighbour sends broadcasts itself (counts for the AXIP address check)"""
+        note = getattr(self.e, 'share_broadcast', None)
+        if note is not None:
+            note(peer)
+
     # L3RTT
     def l3rtt_service(self):
         """Called once per second (l3rtt_service)."""
@@ -244,6 +256,9 @@ class NetRomL3:
                     if peer.conn is not None:
                         mark_disco(peer.conn, 'L3RTT timeout')     # NETROM-105: the reason of the down line
                     self.e.links.disconnect(peer)
+                    share = getattr(self.e, 'axip_share', None)
+                    if share is not None:
+                        share.anomaly(peer.call, peer.port_id, 'l3rtt_timeout')
                     # NETROM-106: one reset per timeout. The link ends in the core thread a moment later; before,
                     # the next second saw the same old measurement and logged and asked again (twice in 1 s)
                     peer.rttstart = 0
@@ -346,6 +361,7 @@ class NetRomL3:
         info = payload[20:]
         if info.startswith(b'BROAD'):
             if origin == peer.call and peer.typ == TNN:
+                self._share_broadcast(peer)
                 self.rx_broadcast(peer, info[5:])
                 peer.stats['rx_nodes'] += 1
             return

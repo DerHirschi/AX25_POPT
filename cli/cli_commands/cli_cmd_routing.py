@@ -428,6 +428,16 @@ class CliCmdRouting(CliModulBase):
                 return '\r' + self._debug(engine, words[1:])
             except AdminError as ex:
                 return f'\r{ex}\r'
+        if sub == 'UNLOCK':
+            # NETROM-107: release a link locked for 'two node programs behind one AXIP address' (sysop)
+            if not self._is_sysop():
+                return '\r' + self.SYSOP_REQUIRED
+            if len(words) < 2:
+                return '\rSyntax: ROUTING UNLOCK <call> [port]\r'
+            port_id = int(words[2]) if len(words) > 2 and words[2].isdigit() else None
+            engine.post('gui', 'axip_unlock', norm_call(words[1]), port_id)
+            logger.info(f'{self._logTag}ROUTING UNLOCK {words[1]} by {self._to_call_str}')
+            return f'\r{norm_call(words[1])}: release requested (see ROUTING LOG).\r'
         if sub == 'FLAP':
             return '\r' + self._flap(engine, words[1:])
         if sub.startswith('LOCK'):
@@ -442,7 +452,7 @@ class CliCmdRouting(CliModulBase):
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT|VERIFY|BACKOFF ON|OFF] | '
                 'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ... | '
-                'FLAP [hours] | LOCKS [call]]\r')
+                'FLAP [hours] | LOCKS [call] | UNLOCK <call> [port]]\r')
 
     def _locks(self, engine, words: list) -> str:
         """ROUTING LOCKS [call]: export/transit/route locks (PRIO 10), read only, for everybody."""

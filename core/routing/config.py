@@ -59,7 +59,32 @@ def getNew_routing_cfg() -> dict:
         debug=getNew_debug_cfg(),
         beacon=getNew_beacon_cfg(),
         route_quality={},
+        axip_share=getNew_axip_share_cfg(),
     )
+
+
+# ---- several node programs behind one AXIP address (NETROM-107, core/routing/axip_share.py) -----------------
+# (default, low, high); window, recheck_*: minutes. Rechecks after the 3rd repeat recheck_3.
+AXIP_SHARE_LIMITS = dict(anomalies=(3, 1, 20), window=(30, 5, 240),
+                         recheck_1=(10, 1, 1440), recheck_2=(30, 1, 1440), recheck_3=(120, 1, 1440))
+# enabled: detect and warn; lock: lock auto links; lock_fixed: lock configured links too (else only warn)
+AXIP_SHARE_SWITCHES = dict(enabled=True, lock=True, lock_fixed=False)
+
+
+def getNew_axip_share_cfg() -> dict:
+    cfg = {key: value[0] for key, value in AXIP_SHARE_LIMITS.items()}
+    cfg.update(AXIP_SHARE_SWITCHES)
+    return cfg
+
+
+def normalize_axip_share_cfg(share) -> dict:
+    share = share if isinstance(share, dict) else {}
+    result = getNew_axip_share_cfg()
+    for key, (default, low, high) in AXIP_SHARE_LIMITS.items():
+        result[key] = max(low, min(high, _int(share.get(key, default), default)))
+    for key, default in AXIP_SHARE_SWITCHES.items():
+        result[key] = bool(share.get(key, default))
+    return result
 
 
 # ---- status beacon (TNN BEACON_STATUS, PAR Statusbake; core/routing/status_beacon.py) -----------
@@ -392,6 +417,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['debug'] = normalize_debug_cfg(routing.get('debug', {}))
     result['beacon'] = normalize_beacon_cfg(routing.get('beacon', {}))
     result['route_quality'] = normalize_route_quality(routing.get('route_quality', {}))
+    result['axip_share'] = normalize_axip_share_cfg(routing.get('axip_share', {}))
     return result
 
 

@@ -210,6 +210,9 @@ class LinkManager:
             return False    # autorouting: the neighbour connects us, never a permanent link from PoPT
         if peer.on_demand:
             return False    # TNN (THENETMOD): no permanent connect, connect on demand
+        share = getattr(getattr(self, 'e', None), 'axip_share', None)
+        if share is not None and share.locked(peer):
+            return False    # NETROM-107: address locked (two node programs behind it)
         return True
 
     def connect_on_demand(self, peer):
@@ -218,6 +221,9 @@ class LinkManager:
             return
         if not self.e.node_call:
             return
+        share = getattr(self.e, 'axip_share', None)
+        if share is not None and share.locked(peer):
+            return          # NETROM-107
         peer.connect_tries += 1
         _count_try(self.e, peer)
         peer.set_link_state('connecting')

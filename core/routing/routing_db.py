@@ -54,6 +54,10 @@ class Node:
         return self.alias.startswith('#')
 
 
+# NETROM-107: fields of the AXIP address check in the link row (core/routing/axip_share.py snapshot())
+_SHARE_NONE = dict(share_state='', share_reason='', share_calls=[], share_next_check=0, share_hint='')
+
+
 class Peer:
     """A configured link (TNN: PEER + L2LINK) with its runtime state."""
 
@@ -201,6 +205,7 @@ class Peer:
             export_self_only=self.export_self_only, transit_self_only=self.transit_self_only,
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
             lock_export_all=self.lock_export_all, lock_transit_all=self.lock_transit_all,
+            **dict(_SHARE_NONE, **(getattr(self, 'share', None) or {})),
         )
 
 

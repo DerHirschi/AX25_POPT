@@ -53,6 +53,7 @@ from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
 from core.routing.history import BestTracker, RoutingHistory
 from core.routing.link_fault import LinkFault
+from core.routing.axip_share import AxipShare, HINT_EN as AXIP_HINT
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -159,6 +160,7 @@ class RoutingEngine:
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
+        self.axip_share = AxipShare(self)   # NETROM-107: several node programs behind one AXIP address
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
@@ -281,6 +283,7 @@ class RoutingEngine:
             self.alias = routing.get('alias', '') or (node_call.split('-')[0][:6] if node_call else '')
             self.virtual_ports = self._find_virtual_ports(POPT_CFG)
             self.auto.configure(routing.get('auto', {}))
+            self.axip_share.configure(routing.get('axip_share', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
                 peers = self.auto.merge(peers)
@@ -758,6 +761,13 @@ class RoutingEngine:
         if norm_call(conn.my_call_str) != self.node_call:
             return None
         call, port_id = norm_call(conn.to_call_str), int(conn.port_id)
+        self._q.put(('share_heard', call, port_id, getattr(conn, 'axip_add', None)))     # port thread: to the worker
+        if self.axip_share.locked_call(call, port_id):
+            # NETROM-107: address locked (two node programs behind it): no auto link, ended with the reason
+            if not getattr(conn, 'l3_disco_why', ''):
+                mark_disco(conn, f'locked: {AXIP_HINT}')
+                self.links.request('disconnect_conn', conn)
+            return False
         typ, reason, km = self.auto.decide(call, port_id, int(pid))
         if typ is None:
             self._q.put(('auto_refused', call, port_id, reason, km, 'link', conn, int(pid), bytes(data)))
@@ -799,6 +809,7 @@ class RoutingEngine:
         peer = self._claim_map.get((norm_call(conn.to_call_str), int(conn.port_id)))
         if peer is None or not peer.enabled:
             return None
+        self._q.put(('share_heard', peer.call, peer.port_id, getattr(conn, 'axip_add', None)))   # port thread
         return self
 
     def on_l3_link_up(self, conn):
@@ -967,6 +978,7 @@ class RoutingEngine:
         logger.info('Routing: worker stopped')
 
     def _second_tick(self, second: int):
+        self._guarded('axip_share', self._axip_share_tick)
         self.links.tick()
         self.auto.tick(time.time())
         self.lplus.tick()
@@ -1104,8 +1116,11 @@ class RoutingEngine:
                 self._link_up(conn)
         elif kind == 'auto_refused':
             self.auto.refuse(*event[1:])
+        elif kind == 'share_heard':
+            self.axip_share.heard(*event[1:])
         elif kind == 'ui':
             _, port_id, conf = event
+            self.axip_share.heard(conf.get('from_call_str', ''), port_id, conf.get('axip_add'))
             peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
             if peer is None and not conf.get('via_calls_str'):
                 peer = self._auto_from_nodes(port_id, conf)
@@ -1123,6 +1138,8 @@ class RoutingEngine:
             payload = bytes(conf.get('payload', b''))
             self.count_traffic('RX', peer.call, peer.port_id, len(payload), 'nodes')
             self.l3.rx_ui_broadcast(peer, payload)
+            if payload[:1] == bytes([codec.NODES_SIGNATURE]):
+                self.axip_share.broadcast(peer.call, port_id, conf.get('axip_add'))
         elif kind == 'ip_ui':
             _, port_id, pid, conf = event
             self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper(),
@@ -1210,6 +1227,13 @@ class RoutingEngine:
         self.db.log_change('link', f'{peer.call}: quality set to {peer.quality} by sysop')
 
     def _gui_action(self, action: str, arg1, arg2):
+        if action == 'axip_unlock':
+            # NETROM-107: release by hand (GUI-2 button, CLI ROUTING UNLOCK): arg1 call, arg2 port or None
+            ports = [int(arg2)] if arg2 is not None else sorted({p for p, _b in self.axip_share._addr_of})
+            for port_id in ports:
+                if self.axip_share.unlock(arg1, port_id, 'sysop'):
+                    self.db.log_change('link', f'{norm_call(arg1)} port {port_id}: released by sysop')
+            return
         if action == 'l4_disc':
             if 0 <= int(arg1) < len(self.l4.circuits):
                 self.l4.request_disconnect(self.l4.circuits[int(arg1)])
@@ -1233,6 +1257,13 @@ class RoutingEngine:
         peer = self.db.find_peer(conn.to_call_str, conn.port_id)
         if peer is None:
             return None
+        if self.axip_share.locked(peer):
+            # NETROM-107: the address is locked (two node programs behind it): the link does not come up
+            if not getattr(conn, 'l3_disco_why', ''):
+                mark_disco(conn, f'locked: {AXIP_HINT}')
+                self.links.request('disconnect_conn', conn)
+                self.db.log_change('link', f'{peer.call} port {peer.port_id}: locked, link not taken up')
+            return None
         if peer.conn is not None and peer.conn is not conn:
             logger.info(f'Routing: {peer.call} new L2 link replaces the old one')
         peer.conn = conn
@@ -1248,6 +1279,18 @@ class RoutingEngine:
         if int(getattr(peer.conn, 'l3_state_id', 5) or 0) < 5:
             return None                 # the first one is gone already
         return peer
+
+    def _axip_share_tick(self):
+        """NETROM-107: rechecks of locked addresses; the link rows of the snapshot get their state"""
+        self.axip_share.tick()
+        for peer in self.db.peers:
+            peer.share = self.axip_share.snapshot(peer)
+
+    def share_broadcast(self, peer):
+        """NETROM-107: a broadcast of this neighbour came over its link (INP RIF, TNN BROAD, NODES in I)"""
+        conn = peer.conn
+        if conn is not None:
+            self.axip_share.broadcast(peer.call, peer.port_id, getattr(conn, 'axip_add', None))
 
     def _link_caller(self, conn) -> str:
         """call of the side that set this L2 link up (NETROM-105 tie-break)"""
@@ -1366,6 +1409,7 @@ class RoutingEngine:
         why = ', '.join(x for x in (reason, cause or ('' if reason else 'L2 link ended')) if x)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} down ({why})')
         self.history.link_down(peer.call)
+        self.axip_share.link_down(peer.call, peer.port_id)
 
     # ================================================================ NODES UI
     def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):
