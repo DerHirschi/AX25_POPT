@@ -649,6 +649,9 @@ _DE_EN = {
                              'Suggested from the user DB - check and save'),
     'bbs_axip_sugg_mh': ('Vorschlag aus MH, Port {}, zuletzt gehört {} – prüfen und speichern',
                          'Suggested from MH, port {}, last heard {} - check and save'),
+    'bbs_via_repair': ('reparieren', 'repair'),
+    'bbs_tip_via_repair': ('Entfernt die eigenen Rufzeichen aus Via; gilt erst mit Speichern',
+                           'Removes the own calls from Via; takes effect with Save'),
 }
 
 _TR_BBS = {
@@ -3078,6 +3081,18 @@ _TR_BBS = {
         'Предложено из MH, порт {}, последний раз слышен {} - проверь и сохрани',
         'Запропоновано з MH, порт {}, востаннє чути {} - перевір і збережи',
         'Sugerido desde MH, puerto {}, oído por última vez {} - revisar y guardar'),
+    'bbs_via_repair': ('herstellen', 'réparer', 'opravit', 'napraw', 'reparar', 'ripara', 'исправить',
+                       'виправити', 'reparar'),
+    'bbs_tip_via_repair': (
+        'Verwijdert de eigen roepnamen uit Via; geldt pas na Opslaan',
+        'Retire les indicatifs propres de Via ; effectif après Enregistrer',
+        'Odstraní vlastní značky z Via; platí až po Uložit',
+        'Usuwa własne znaki z Via; obowiązuje dopiero po Zapisz',
+        'Remove os indicativos próprios de Via; vale só depois de Guardar',
+        'Rimuove i nominativi propri da Via; vale solo dopo Salva',
+        'Удаляет собственные позывные из Via; действует после Сохранить',
+        'Видаляє власні позивні з Via; діє після Зберегти',
+        'Quita los indicativos propios de Via; vale tras Guardar'),
 }
 
 

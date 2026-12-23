@@ -172,6 +172,35 @@ class TestEditor(_bs3._Base):
         self.assertEqual(tab.errors, [])
 
 
+class TestViaRepair(_bs3._Base):
+    """ R48 F2: 'repair' removes exactly the own calls the warning names, a change saved with Save """
+    def test_model_drops_only_given(self):
+        self.assertEqual(pm.via_without('MD5DIG,md1bbs MD1BBS-7 MD6DIG', ['MD1BBS', 'MD1BBS-7']), 'MD5DIG MD6DIG')
+        self.assertEqual(pm.via_without('MD5DIG', []), 'MD5DIG')
+
+    def test_button_only_with_warning(self):
+        self.cfg['fwd_bbs_cfg']['MD2BBS']['via_calls'] = ['MD5DIG', 'MD1BBS', 'MD3STA-2']
+        self.tab._call = ''
+        self.tab._select('MD2BBS')
+        btn = self.tab._btn_via_repair
+        self.assertTrue(btn.grid_info(), 'shown with the warning')
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            btn.invoke()
+        self.assertEqual(self.tab._vars['via_calls'].get(), 'MD5DIG')
+        self.assertFalse(btn.grid_info(), 'gone without the warning')
+        self.assertEqual(self.cfg['fwd_bbs_cfg']['MD2BBS']['via_calls'], ['MD5DIG', 'MD1BBS', 'MD3STA-2'])
+        self.assertTrue(self.tab.has_changes())
+        self.tab.save_config()
+        self.assertEqual(self.cfg['fwd_bbs_cfg']['MD2BBS']['via_calls'], ['MD5DIG'])
+
+    def test_no_button_without_warning(self):
+        self.assertFalse(self.tab._btn_via_repair.grid_info())
+
+
+for _name in [n for n in dir(_bs3._Base) if n.startswith('test')]:
+    setattr(TestViaRepair, _name, None)
+
+
 class TestWindowWarnings(_bs3.TestWindow):
     """ the tab with two warning lines still fits 1280x720 and 1536x810, also +10 % fonts """
     def setUp(self):

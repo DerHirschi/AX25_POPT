@@ -11,6 +11,7 @@ The rules are in bbs/bbs_cfg_check.py (check_partner); here only the form, the l
 - warnings(pms_cfg, call, ports, own_calls, has_bbs_pw) -> warnings that don't block saving
 - field_states(form, ports)                    -> {field: bool enabled} (which fields the editor greys out)
 - axip_suggestion(call, userdb_axip, mh_entries, own_calls) -> AXIP address to offer for an empty host (R48)
+- via_without(text, calls)                     -> the Via text without the given calls ('repair', R48 F2)
 - new_partner / copy_partner / rename_partner / delete_partner -> (new_cfg, error_key or '')
 - suggestion_rows(sugs)                        -> rows for the 'Suggest partners' list (PRIO 58c, see below)
 - fwdneg_rows(drafts) / partner_from_draft(pms_cfg, draft) -> FWDNEG drafts (PRIO 58e, see below)
@@ -242,6 +243,13 @@ def axip_suggestion(call: str, userdb_axip=None, mh_entries=(), own_calls=()) ->
     if best is None:
         return {}
     return dict(host=best[1], port=best[2], source='mh', when=getattr(best[0], 'last_seen', None))
+
+
+def via_without(text, calls) -> str:
+    """ R48 F2 'repair': the Via text without exactly the given calls (the own calls the warning names, value of
+        bbs_warn_via_own); order and the other calls stay """
+    drop = {str(c or '').strip().upper() for c in calls or ()}
+    return ' '.join(v for v in str(text or '').replace(',', ' ').split() if v.upper() not in drop)
 
 
 def new_partner(pms_cfg: dict, call: str) -> tuple:

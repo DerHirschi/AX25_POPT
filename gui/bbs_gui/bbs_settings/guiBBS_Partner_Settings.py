@@ -106,6 +106,7 @@ class BBSPartnerSettings(SettingsTab):
         self._widgets = {}
         self._labels = {}               # field -> (label, its text) for the warning mark (R48)
         self._field_warn = {}           # field -> warning lines (tooltip of the marked label)
+        self._via_own = []              # own calls in Via named by the warning (R48 F2 'repair')
         self._tips = []
         # for PoPT_Set_Scheduler (it reads/writes these on its owner)
         self.schedule_config = getNew_schedule_config()
@@ -221,7 +222,15 @@ class BBSPartnerSettings(SettingsTab):
         self._vars['port_id'], self._widgets['port_id'] = var, combo
         self._tip(combo, 'port_id')
         # +10 % fonts (DEV-GUI GUI>MULTICAST-11): smaller start width, the long fields grow with the column
-        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=13, grow=True)
+        via_row = row + 1
+        row = self._entry(conn, via_row, 'via_calls', 'bbs_lbl_via_calls', width=13, grow=True)
+        # R48 F2: removes the own calls the warning names from Via; shown only then (a row of its own under Via:
+        # beside it the uniform columns made the editor 37-128 px too wide), saved with Save
+        self._btn_via_repair = ttk.Button(conn, text=self._get('bbs_via_repair'), command=self._repair_via)
+        self._btn_via_repair.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=(0, 2))
+        self._btn_via_repair.grid_remove()
+        row += 1
+        self._tip(self._btn_via_repair, 'via_repair')
         row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=13, tip=False, grow=True)
         self._tips.append((Tooltip(self._widgets['axip_host'], self._axip_tip_text), None))
         self._entry(conn, row, 'axip_port', 'bbs_lbl_axip_port', width=7, tip='axip_add')
@@ -495,12 +504,24 @@ class BBSPartnerSettings(SettingsTab):
         self._show_warnings()
 
     def _show_warnings(self):
-        self._field_warn = {}
+        self._field_warn, self._via_own = {}, []
         if self._call:
             self._field_warn = self._warnings_by_field()
         for key in WARN_FIELDS:
             label, text = self._labels[key]
             label.configure(text=f"{STATE_SYMBOL['wait']} {text}" if key in self._field_warn else text)
+        if self._via_own and not self._widgets['via_calls'].instate(['disabled']):
+            self._btn_via_repair.grid()
+        else:
+            self._btn_via_repair.grid_remove()
+
+    def _repair_via(self):
+        """ R48 F2: only the own calls the warning names leave Via; a change like typing, saved with Save """
+        if not self._via_own:
+            return
+        var = self._vars['via_calls']
+        var.set(pm.via_without(var.get(), self._via_own))
+        self._show_warnings()
 
     def _warnings_by_field(self) -> dict:
         new, _errors = self._collect()
@@ -512,6 +533,7 @@ class BBSPartnerSettings(SettingsTab):
         warns = pm.warnings(new, self._call, self._ports, own_calls(self._pms_cfg, self._popt_cfg),
                             self._has_bbs_pw, own_ports)
         ret = {}
+        self._via_own = [str(w[2]) for w in warns if w[1] == 'bbs_warn_via_own']
         for warn in warns:
             field = str(warn[0]).partition('.')[2]
             ret.setdefault(WARN_FIELD_OF.get(field, field), []).append(error_line(warn, self._lang))
