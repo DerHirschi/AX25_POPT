@@ -435,6 +435,11 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
   GUI action `axip_unlock`.
 - Config `routing.axip_share`: enabled, lock, lock_fixed, anomalies, window, recheck_1..3 (limits in
   `config.AXIP_SHARE_LIMITS`). Visible to neighbours: only the DISC of a locked link.
+- Not detected, on purpose (no false alarms): two programs with the same base call and other SSIDs (e.g. two
+  node programs of one host as -1 and -2). A PoPT instance broadcasts under its one node call only, so it never
+  looks like two programs.
+- Rare false lock: carrier-grade NAT gives the public IP:port of station X, whose mapping ended, to station Y
+  within the window; the L3RTT timeouts of X then lock Y's auto link until the first recheck frees it.
 - Known limit: a transparent AXUDP-to-RF bridge with two RF nodes behind one address looks the same, and L3RTT
   timeouts over RF are usual there. Such links are locked too; remedy: enter them as fixed links (warning only)
   or switch `lock` off.

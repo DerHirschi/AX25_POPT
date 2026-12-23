@@ -1120,7 +1120,8 @@ class RoutingEngine:
             self.axip_share.heard(*event[1:])
         elif kind == 'ui':
             _, port_id, conf = event
-            self.axip_share.heard(conf.get('from_call_str', ''), port_id, conf.get('axip_add'))
+            if not conf.get('via_calls_str'):       # a digipeated UI is not sent by the station at the address
+                self.axip_share.heard(conf.get('from_call_str', ''), port_id, conf.get('axip_add'))
             peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
             if peer is None and not conf.get('via_calls_str'):
                 peer = self._auto_from_nodes(port_id, conf)

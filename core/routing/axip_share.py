@@ -18,7 +18,8 @@ Rules (decision KOORDINATION 23.12., conditions a-c):
   every recheck_3 minutes, without traffic: has only one base call sent there since the last check, the lock ends.
   Manual release: unlock() (CLI ROUTING UNLOCK, GUI action 'axip_unlock')
 
-Worker thread only (engine events and the second tick); the snapshot fields are plain values.
+Worker thread (engine events and the second tick); only locked_call() is also called from the port thread
+(claim_auto_link): plain dict reads. The snapshot fields are plain values.
 """
 from __future__ import annotations
 
