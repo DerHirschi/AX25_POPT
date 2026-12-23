@@ -34,6 +34,7 @@ import queue
 import threading
 
 from cfg.constant import CFG_logging_path
+from cfg.log_files import PrivateRotatingFileHandler
 
 ROOT = 'Routing'
 LOG_FILE = 'routing.log'
@@ -231,7 +232,7 @@ class RoutingDebugLog:
 
     def _open_file(self):
         os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-        handler = logging.handlers.RotatingFileHandler(
+        handler = PrivateRotatingFileHandler(
             self.path, maxBytes=self.cfg['log_mb'] * 1024 * 1024, backupCount=self.cfg['log_files'],
             encoding='utf-8')
         handler.setFormatter(logging.Formatter(FORMAT, DATEFMT))
@@ -249,14 +250,21 @@ class RoutingDebugLog:
             self._listener._thread.name = 'RoutingLogWriter'
 
     def stop(self):
+        """Never raises: on a full disk the last flush fails (OSError), the handlers go anyway (CORE>NETROM-12)."""
         with self._lock:
             logging.getLogger('PoPT').removeHandler(self._mirror)
             if self._listener is not None:
-                self._listener.stop()       # writes what is still queued
+                try:
+                    self._listener.stop()       # writes what is still queued
+                except OSError as ex:
+                    logging.getLogger('PoPT').warning(f'Routing debug log: last write failed on stop: {ex}')
                 self._listener = None
             if self._file is not None:
                 self._root.removeHandler(self._queue_handler)
-                self._file.close()
+                try:
+                    self._file.close()
+                except OSError as ex:
+                    logging.getLogger('PoPT').warning(f'Routing debug log: close failed on stop: {ex}')
                 self._file = None
 
     @property

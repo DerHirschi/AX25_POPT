@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | foreign-compatible – codec built (encode and decode), **not yet wired into the BBS** (detecting mails, storing files, reporting missing parts: later, DEV-BBS). `.err`/`.cor` files not built. Content DEV-FileTransfer, text DEV-Doku |
-| Version | format as written by 7plus 2.25 (header text `(7PLUS v2.2)`) – document 2026-12-22, code `feature/7plus` 4ba285f6, grouping fix 9e28dda8 (base R40 `9bc1ecef`) – **not yet merged** |
+| Version | format as written by 7plus 2.25 (header text `(7PLUS v2.2)`) – document 2026-12-22, code `feature/7plus` 4ba285f6, grouping fix 9e28dda8 (base R40 `9bc1ecef`), merged (in R42) |
 | Owner | DEV-FileTransfer |
 | Code | `fnc/sevenplus.py` (`encode()`, `decode_mails()`, `FileResult`, `r16()`, `safe_name()`, `dos_83()`) |
 | Layer | text inside mails (BBS messages); no link-layer part, no own PID or port. PoPT itself does not send or receive 7PLUS on a connection yet |

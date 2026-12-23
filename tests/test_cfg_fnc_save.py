@@ -79,6 +79,15 @@ class StationFileTest(TmpDataDirMixin, unittest.TestCase):
         path = 'data/userdata/TEST1/statTEST1.popt'
         self.assertEqual(self.read_bytes(path), pickle.dumps(cfg, 2))
 
+    def test_station_save_failure_reported(self):
+        # CLEANUP>CONFIG-15 NIT: a failed write is no success; the old file stays
+        cfg = self._stat('TEST1', stat_parm_Name='old')
+        self.assertTrue(cfg_fnc.save_station_CFG_to_file(cfg))
+        broken = self._stat('TEST1', stat_parm_Name=threading.Lock())     # TypeError: cannot pickle
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertFalse(cfg_fnc.save_station_CFG_to_file(broken))
+        self.assertEqual(self.read_bytes('data/userdata/TEST1/statTEST1.popt'), pickle.dumps(cfg, 2))
+
     def test_station_rejects_empty_and_default_call(self):
         self.assertFalse(cfg_fnc.save_station_CFG_to_file({}))
         self.assertFalse(cfg_fnc.save_station_CFG_to_file(self._stat('')))

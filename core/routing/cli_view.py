@@ -1,11 +1,11 @@
 """
-Text output of the routing tables in TheNetNode format (src/l7showl3.c,
-l7ccp.c ccplnk(), l7utils.c ccp_par(), mh.c ccp_mh()) for the node CLI.
+Text output of the routing tables in TheNetNode format (TNN manual (N)ODES, (R)OUTES, (L)INKS,
+(P)ARMS, (MH)EARD; layout checked against own TNN console captures) for the node CLI.
 
 All functions read the routing database of the engine under its lock and
 return a str with '\r' line ends. No function changes any routing state.
 
-TNN build options mirrored (include/allmodif.h): SHOW_DESTNODES, NONODESFIX,
+TNN-CB display variants followed (names as TNN calls them): SHOW_DESTNODES, NONODESFIX,
 CONNECTTIME, ROUTESMOD_L3RTTSHOW, ROUTESMODVIANODES, LINKSMODINFO,
 LINKSMODSYNTAXFIX, PROXYFUNC (no proxy links in PoPT: column stays blank).
 """
@@ -70,7 +70,7 @@ def node_id(engine) -> str:
 
 
 def connect_time(seconds: float) -> str:
-    """l7utils.c ConnectTime()."""
+    """Connect time as TNN shows it."""
     zeit = int(seconds)
     sec = zeit % 60
     zeit //= 60
@@ -107,8 +107,17 @@ def _putnod(node, options: int) -> str:
     return out
 
 
+def _call_key(call: str) -> tuple:
+    """Order of AX.25 addresses: base call padded to 6 with spaces, then the SSID as a number
+    ('DB0AZ' < 'DB0AZ-1' < 'DB0AZA', 'X-2' < 'X-10')."""
+    base, ssid = split_call(call)
+    return f'{base:<6}', ssid
+
+
 def _sorted_nodes(db):
-    return sorted(db.nodes.values(), key=lambda n: (n.alias or n.call).upper())
+    """NODES, DEST and 'R <call>' list the nodes by call, like TNN (TEST02/03 captures 22.12.,
+    handbook example of NODES); the alias does not count."""
+    return sorted(db.nodes.values(), key=lambda n: _call_key(n.call))
 
 
 def _mask_match(text: str, mask: str) -> bool:
@@ -150,7 +159,9 @@ def parse_nodes_filter(args: str) -> dict | None:
             on_call, word = True, word[1:]
         elif ':' in word:
             on_alias, word = True, word.split(':', 1)[0]
-        if '*' in word or '?' in word:
+        # handbook NODES <laufzeit> <name>: the name may be a call or an alias, '*' and '?' optional;
+        # ':name' / 'name:' limit it to the call / alias part. Only a bare name alone is one node.
+        if word and ('*' in word or '?' in word or on_call or on_alias or found):
             flt['mask'] = word.upper()
             flt['on_call'] = on_call or not on_alias
             flt['on_alias'] = on_alias or not on_call
@@ -177,13 +188,15 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
             if node.hidden and not show_all:
                 continue
             quality, best = db.find_best(node.call, options & OPTIONS_MASK)
-            if best is None:
-                continue
+            if best is None and not show_all:
+                continue        # 'N *', 'D *' and filters: a node without such a way shows '-/ -' (TNN 'D *')
             if flt is not None:
-                if flt['nbr'] and best.call != flt['nbr']:
+                if flt['nbr'] and (best is None or best.call != flt['nbr']):
                     continue
                 if flt['mask']:
-                    ok = (flt['on_call'] and _mask_match(node.call.split('-')[0], flt['mask'])) or \
+                    # 'N :*-4': a mask with an SSID compares the whole call, else the base call (CLI>NETROM-23 #7)
+                    target = node.call if '-' in flt['mask'] else node.call.split('-')[0]
+                    ok = (flt['on_call'] and _mask_match(target, flt['mask'])) or \
                          (flt['on_alias'] and _mask_match(node.alias, flt['mask']))
                     if not ok:
                         continue
@@ -241,6 +254,15 @@ def _local_line(engine, show_all: bool) -> str:
     return out + line + '\r'
 
 
+def _no_entry(engine, word: str) -> str:
+    """'No entry for: <word>' in one line of at most 79 characters (a long input is cut with '...')."""
+    head = f'{node_id(engine)}> No entry for: '
+    room = max(10, 79 - len(head))
+    if len(word) > room:
+        word = word[:room - 3] + '...'
+    return f'{head}{word}\r'
+
+
 def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:
     """show_nodes() for one node: 'Routes to ...' and the route test."""
     db = engine.db
@@ -255,10 +277,10 @@ def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:
             if node is not None:
                 mask = VC | VC_FAR          # only a FlexNet SSID range matched
     if node is None:
-        return f'{node_id(engine)}> No entry for: {word.upper()}\r', ''
+        return _no_entry(engine, word.upper()), ''
     _q, best = db.find_best(node.call, options & mask)
     if best is None:                        # NONODESFIX
-        return f'{node_id(engine)}> No entry for: {putid(word)}\r', ''
+        return _no_entry(engine, putid(word)), ''
     out = Line()
     if not mask & DG:
         out.put(f'Routes to {putid(word)}')
@@ -303,9 +325,14 @@ def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:
 
 
 # ---- ROUTES -----------------------------------------------------------------------
+def _links_max(peers) -> int:
+    """'(n/32)' as in the TNN manual's ROUTES example; PoPT has no fixed table of 32, so more links show n/n"""
+    return max(32, len(peers))
+
+
 def _routes_head(engine, printver: bool) -> str:
     db = engine.db
-    return (f'Routes of {node_id(engine)} ({len(db.peers)}/32)\r'
+    return (f'Routes of {node_id(engine)} ({len(db.peers)}/{_links_max(db.peers)})\r'
             'Node------SSID--Typ-Po--Dst/Rou---L3SRTT[ms]---MaxT[ms]-State--'
             + ('Software/Version\r' if printver else 'Route----Contime\r'))
 
@@ -394,10 +421,12 @@ def putrou(engine, peer, printver: bool) -> str:
     return out.text().rstrip(' ') + '\r'
 
 
-def show_routes(engine, printver: bool = False) -> str:
+def show_routes(engine, printver: bool = False, only: str = '') -> str:
+    """only: 'R * <call>' shows the version line of this link alone (CLI>NETROM-23 #7)"""
+    only = norm_call(only) if only else ''
     with read_lock(engine.db, 'cli', CLI_WAIT):
         return _routes_head(engine, printver) + ''.join(
-            putrou(engine, peer, printver) for peer in engine.db.peers)
+            putrou(engine, peer, printver) for peer in engine.db.peers if not only or peer.call == only)
 
 
 def show_routes_via(engine, call: str) -> str:
@@ -437,7 +466,7 @@ def show_links(engine, sysop: bool) -> str:
     with read_lock(db, 'cli', CLI_WAIT):
         text = 'Syntax: L +/- TYP PORT ALIAS:CALL[-*] [Digi1 [Digi2]] [INFO=<text>]\r' if sysop else ''
         peers = list(db.peers)
-        text += f'Links of {node_id(engine)} ({len(peers)}/32)\r'
+        text += f'Links of {node_id(engine)} ({len(peers)}/{_links_max(peers)})\r'
         text += 'Type-Port--Alias:Call------Route--------------Info------------------------\r'
         for peer in peers:
             out = Line()
@@ -583,7 +612,7 @@ def show_auto(snap: dict) -> str:
     modes = ', '.join(f'P{p}={AUTO_MODE_TEXT.get(m, m)}' for p, m in sorted(ports.items())) or 'off'
     km = f"max {fmt_distance(cfg.get('max_km'), decimals=0)}" if cfg.get('max_km') else 'no distance limit'
     lines = [
-        f"Autorouting: {modes}",
+        f"Autorouting: {modes}" if cfg.get('enabled', True) else f"Autorouting: OFF (global switch; ports {modes})",
         f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
         f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link",
         f"C-Text:      held on auto ports, " + (', '.join(f'P{p}={v}s' for p, v in sorted(

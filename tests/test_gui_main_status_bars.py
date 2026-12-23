@@ -85,6 +85,22 @@ class TestUpperBar(_Base):
         self.assertEqual(self.n2_bg(4), normal)
 
 
+class TestChannelChecks(_Base):
+    """ user 22.12. (KOORDINATION>GUI-100 / GUI-102): RX-BEEP, ANSI and time moved to the side frame's channel tab;
+        the status bar shows values only """
+    def test_no_switches_in_the_bar(self):
+        self.gui.get_ch_var = lambda ch_index=None: SimpleNamespace(rx_beep_opt=False)
+        self.gui.qso_frame = None
+        bar = AX25StatusFrame(self.gui, self.root)
+        for name in ('rx_beep_box', 'ansi_box', 'ts_box', 'show_channel_checks'):
+            self.assertFalse(hasattr(bar, name), name)
+        stack = [bar]
+        while stack:
+            widget = stack.pop()
+            self.assertNotIsInstance(widget, tk.Checkbutton)
+            stack.extend(widget.winfo_children())
+
+
 class TestLowerBarClick(_Base):
     def setUp(self):
         super().setUp()

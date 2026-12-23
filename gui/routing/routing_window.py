@@ -247,6 +247,22 @@ class RoutingWindow:
             self._next_data = 0.0
         self.runner.submit(fnc, *args, on_done=finished, **kwargs)
 
+    # ---- PRIO 67 stage 2: right-click actions that only show or filter ------------------------
+    def show_node(self, call: str):
+        """Netz › Netzübersicht with this node selected"""
+        if call:
+            self.show('network', 'net', select=call)
+
+    def monitor_node(self, call: str):
+        """Diagnose › Monitor with only the frames of this node (its Link/Node filter)"""
+        if call:
+            self.monitor.filter_node(call)
+            self.show('diag', 'monitor')
+
+    def station_monitor(self, call: str):
+        from gui.gui_classes.guiCL_row_menu import open_station_monitor
+        open_station_monitor(self._gui_root, call)
+
     @staticmethod
     def own_station_calls() -> list:
         return sorted(POPT_CFG.get_stat_CFGs().keys())

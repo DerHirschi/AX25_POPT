@@ -440,6 +440,110 @@ class TestFolder(unittest.TestCase):
         self.assertIn('folder', api_map.TILE_MODES)
 
 
+class TestMBTiles(unittest.TestCase):
+    """ O1 'mbtiles': one MBTiles file the sysop put there, read only - never the disk cache, never a request.
+    O3: the page zooms no further than the offline source has tiles. """
+    def make(self, source=None, get_mbtiles=None, tiles='mbtiles', get_folder=None):
+        self.cache = FakeCache({(5, 1, 1): JPG})
+        self.source = source or SimpleNamespace(get=lambda z, x, y: PNG if (z, x, y) == (6, 3, 4) else None,
+                                                attribution=lambda: 'Kacheln: Beispiel', exists=lambda: True,
+                                                zoom_range=lambda: (4, 12))
+        return api_map.MapApi(SimpleNamespace(app=SimpleNamespace(route=lambda *a, **k: None)), lambda *a: None,
+                              icons=ICONS, tiles=tiles, get_cache=lambda: self.cache,
+                              get_mbtiles=get_mbtiles or (lambda: self.source),
+                              get_folder=get_folder or (lambda: self.source))
+
+    def req(self, api, z, x, y):
+        return api.tile(SimpleNamespace(query=f'z={z}&x={x}&y={y}', session=SimpleNamespace(data={})))
+
+    def test_tiles_from_the_file_only(self):
+        api = self.make()
+        resp = self.req(api, 6, 3, 4)
+        self.assertEqual((resp.status, resp.body, resp.ctype), (200, PNG, 'image/png'))
+        self.assertEqual(self.req(api, 5, 1, 1).status, 404)               # the disk cache is not asked
+        self.assertEqual(self.cache.gets, [])
+        self.assertEqual(api.attribution, 'Kacheln: Beispiel')
+        self.assertEqual((api.zoom, api.tile_zmax()), ((4, 12), 12))
+
+    def test_zoom_limit_for_both_offline_modes_only(self):
+        self.assertEqual(self.make(tiles='folder').tile_zmax(), 12)
+        self.assertEqual(self.make(tiles='cache').tile_zmax(), api_map.TILE_ZMAX)
+        self.assertEqual(self.make(tiles='off').tile_zmax(), api_map.TILE_ZMAX)
+        for zoom in (None, (5, 40), (9, 3), ('1', '9'), (True, 9), [2, 9], (1, 2, 3)):
+            src = SimpleNamespace(get=lambda *a: None, attribution=lambda: '', exists=lambda: True,
+                                  zoom_range=lambda z=zoom: z)
+            self.assertEqual(self.make(src).tile_zmax(), api_map.TILE_ZMAX, zoom)
+        src = SimpleNamespace(get=lambda *a: None, attribution=lambda: '', exists=lambda: True,
+                              zoom_range=lambda: (0, 20))
+        self.assertEqual(self.make(src).tile_zmax(), api_map.TILE_ZMAX)      # never above the server limit
+
+    def test_zoom_range_throws_lifts_limit_only(self):
+        class ZoomBroken(Exception):
+            pass
+
+        def broken():
+            raise ZoomBroken('x')
+        src = SimpleNamespace(get=lambda z, x, y: PNG, attribution=lambda: '', exists=lambda: True,
+                              zoom_range=broken)
+        with self.assertLogs('PoPT', level='WARNING'):
+            api = self.make(src)
+        self.assertEqual(api.tile_zmax(), api_map.TILE_ZMAX)
+        self.assertEqual(self.req(api, 6, 3, 4).status, 200)
+
+    def test_file_broken_means_grid(self):
+        class FileBroken(Exception):
+            pass
+
+        def broken():
+            raise FileBroken('x')
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            api = self.make(get_mbtiles=broken)
+        self.assertIn('tile file not usable', '\n'.join(logs.output))
+        self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+        self.assertEqual((api.zoom, api.attribution), (None, ''))
+
+    def test_file_read_throws_refuses(self):
+        class ReadBroken(Exception):
+            pass
+
+        def get(z, x, y):
+            raise ReadBroken('disk')
+        api = self.make(SimpleNamespace(get=get, attribution=lambda: '', exists=lambda: True, zoom_range=lambda: None))
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+
+    def test_real_file(self):
+        import os
+        from core.map.tile_mbtiles import TileMBTiles
+        from test_core_map_tile_mbtiles import make_mbtiles
+        root = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, root, True)
+        path = os.path.join(root, 'map_tiles_web.mbtiles')
+        make_mbtiles(path, {(6, 3, 4): PNG, (7, 0, 0): b'GIF89a' + b'0' * 20},
+                     {'attribution': 'Beispiel', 'minzoom': '6', 'maxzoom': '7'})
+        src = TileMBTiles(path)
+        self.addCleanup(src.close)
+        api = self.make(src)
+        self.assertEqual(self.req(api, 6, 3, 4).body, PNG)
+        self.assertEqual(self.req(api, 7, 0, 0).status, 404)               # no PNG/JPEG: never sent
+        self.assertEqual(self.req(api, 6, 3, 5).status, 404)
+        self.assertEqual((api.attribution, api.tile_zmax()), ('Beispiel', 7))
+
+    def test_choice_in_config_and_page(self):
+        import os
+        from cfg.web_cfg import CHOICES, normalize_web_area_cfg
+        self.assertIn('mbtiles', CHOICES['map_tiles'])
+        self.assertIn('mbtiles', api_map.TILE_MODES)
+        self.assertEqual(normalize_web_area_cfg('bbs', {'map_tiles': 'mbtiles'})['map_tiles'], 'mbtiles')
+        self.assertEqual(normalize_web_area_cfg('bbs', {'map_tiles': 'MBTILES'})['map_tiles'], 'off')
+        js = os.path.join(os.path.dirname(api_map.__file__), 'static', 'bbs', 'map.js')
+        with open(js, encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn("'mbtiles'", text)
+        self.assertIn('Math.min(zmax(), view.z + dz)', text)
+        self.assertIn('view.z = Math.min(view.z, zmax());', text)
+
+
 class TestFetch(unittest.TestCase):
     """ K3 'fetch': PoPT (never the browser) fetches missing tiles, server-wide rate, 2 at once, z <= 16. """
     def make(self, tiles='fetch', cache=None):
@@ -589,7 +693,7 @@ class TestMapSwitch(unittest.TestCase):
     def test_schema_entry(self):
         from cfg.schema.web import ENTRIES
         entry = [e for e in ENTRIES if e['path'] == 'web.bbs.map_tiles'][0]
-        self.assertEqual([c[0] for c in entry['choices']], ['off', 'cache', 'fetch', 'folder'])
+        self.assertEqual([c[0] for c in entry['choices']], ['off', 'cache', 'fetch', 'folder', 'mbtiles'])
         self.assertFalse(entry['remote'])
 
     def test_range_clamped(self):
@@ -700,3 +804,25 @@ class TestTrack(unittest.TestCase):
         self.assertIn("'/api/map/track?id=' + encodeURIComponent(id)", js)
         self.assertIn('drawTrack();', js)
         self.assertNotRegex(js, r'innerHTML|insertAdjacentHTML')
+
+
+class TestMarkersPage(unittest.TestCase):
+    """ APRS>WEB-8: a failed symbol fetch is tried once more (W1); with more than LABEL_MAX visible markers the
+    labels are hidden, the own one stays (W2) """
+    def read(self, *parts):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static',
+                               *parts), encoding='utf-8') as f:
+            return f.read()
+
+    def test_icon_retried_once(self):
+        js = self.read('bbs', 'map.js')
+        self.assertRegex(js, r"img\.addEventListener\('error', function retry\(\) \{\s*"
+                             r"img\.removeEventListener\('error', retry\);")       # once: the handler removes itself
+        self.assertIn('ICON_RETRY_MS', js)
+
+    def test_labels_hidden_when_crowded(self):
+        js = self.read('bbs', 'map.js')
+        css = self.read('common', 'app.css')
+        self.assertIn("layer.classList.toggle('nolbl', shown.length > LABEL_MAX)", js)
+        self.assertRegex(js, r'const LABEL_MAX = \d+;')
+        self.assertIn('.map-marks.nolbl .map-mark:not(.own) .lbl { display: none; }', css)

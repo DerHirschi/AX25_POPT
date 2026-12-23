@@ -1,0 +1,76 @@
+"""
+Schema of the route audit thresholds (config key 'route_audit_cfg', cfg/route_audit_cfg.py; PRIO 73 R6, owner
+DEV-Statistik). Only the display of suggestions depends on them: no restart, not remote (remote=False). 'hidden' is
+runtime state (RUNTIME_SUBKEYS) and has no entry. Limits come from cfg/route_audit_cfg (one source).
+"""
+from cfg.route_audit_cfg import LIMITS
+from cfg.schema import P
+
+GROUPS = {
+    'stat.route_audit': ('Statistik: Routen-Audit', 'Statistics: route audit'),
+}
+
+_OWNER = 'DEV-Statistik'
+
+
+def _num(key, label, help_, unit=''):
+    return P('route_audit_cfg.' + key, 'stat.route_audit', label, help_, 'int', range=LIMITS[key], unit=unit,
+             owner=_OWNER)
+
+
+ENTRIES = [
+    _num('window_days', ('Zeitraum', 'Period'),
+         ('So viele Tage Routendaten lesen die Regeln. Ab Werk 30.',
+          'The rules read this many days of route data. Default 30.'), 'd'),
+    _num('a1_direct_days', ('A1: direkt gehört seit', 'A1: heard directly within'),
+         ('Eine Station, die so lange direkt gehört wurde, braucht keinen Digi-Weg. Ab Werk 7.',
+          'A station heard directly within this time needs no digi path. Default 7.'), 'd'),
+    _num('a2_min_tries', ('A2: Versuche mindestens', 'A2: tries at least'),
+         ('Erst ab so vielen Verbindungsversuchen bewertet A2 einen Weg. Ab Werk 5.',
+          'A2 rates a path only after this many connect tries. Default 5.')),
+    _num('a2_bad_pct', ('A2: schlecht unter', 'A2: bad below'),
+         ('Erfolgsquote, unter der ein Weg als schlecht gilt. Ab Werk 30 %.',
+          'Success rate below which a path counts as bad. Default 30 %.'), '%'),
+    _num('a2_good_pct', ('A2: gut ab', 'A2: good from'),
+         ('Erfolgsquote, ab der ein anderer Weg als gut gilt. Ab Werk 70 %.',
+          'Success rate from which another path counts as good. Default 70 %.'), '%'),
+    _num('a2_good_min', ('A2: Versuche des besseren Wegs mindestens', 'A2: tries of the better path at least'),
+         ('So viele Versuche braucht der bessere Weg, damit seine Quote zählt. Ab Werk 3.',
+          'The better path needs this many tries for its rate to count. Default 3.')),
+    _num('a3_dead_days', ('A3: Digi nicht gehört seit', 'A3: digi not heard for'),
+         ('Ein Digi eines benutzten Connect-Wegs, der so lange nicht gehört wurde (MH oder in gehörten Wegen), '
+          'gilt als still. Ab Werk 30.',
+          'A digi of a used connect path not heard for this long (MH or in heard paths) counts as silent. '
+          'Default 30.'), 'd'),
+    _num('n1_changes', ('N1: Wechsel mindestens', 'N1: changes at least'),
+         ('So viele Wechsel des besten Wegs zu einem Ziel in 24 h gelten als Flattern. Ab Werk 6.',
+          'This many changes of the best path to a destination within 24 h count as flapping. Default 6.')),
+    _num('n3_dead_h', ('N3: Weg tot seit', 'N3: path dead for'),
+         ('Meldet die Routenprüfung ein Paar aus Ziel und Nachbar so lange als tot, ohne dass es gesperrt ist, '
+          'gibt es einen Vorschlag. Ab Werk 24.',
+          'When the route check reports a pair of destination and neighbour as dead for this long and it is not '
+          'blocked, there is a suggestion. Default 24.'), 'h'),
+    _num('n4_changes', ('N4: Wechsel mindestens', 'N4: changes at least'),
+         ('So viele Wechsel des besten Wegs in 24 h, an denen ein Nachbar beteiligt war, machen ihn verdächtig. '
+          'Ab Werk 12.',
+          'This many changes of the best path within 24 h that involve a neighbour make it suspicious. '
+          'Default 12.')),
+    _num('n4_dests', ('N4: Ziele mindestens', 'N4: destinations at least'),
+         ('… und bei so vielen verschiedenen Zielen. Ab Werk 3.',
+          '… and for this many different destinations. Default 3.')),
+    _num('n5_changes', ('N5: Ping-Pong-Wechsel mindestens', 'N5: ping-pong changes at least'),
+         ('So viele Wechsel in 24 h nur zwischen zwei Nachbarn gelten als Ping-Pong. Ab Werk 6.',
+          'This many changes within 24 h only between two neighbours count as ping-pong. Default 6.')),
+    _num('n5_diff_pct', ('N5: Qualitätsunterschied unter', 'N5: quality difference below'),
+         ('Nur wenn sich die Qualität der beiden Nachbarn um weniger als so viel unterscheidet. Ab Werk 20 %.',
+          'Only when the quality of the two neighbours differs by less than this. Default 20 %.'), '%'),
+    _num('p1_max_hops', ('P1: Bakensprünge höchstens', 'P1: beacon hops at most'),
+         ('Verlangt der eigene Bakenpfad mehr Sprünge als das und als nötig, gibt es einen Hinweis. Ab Werk 2.',
+          'When the own beacon path asks for more hops than this and than needed, there is a hint. Default 2.')),
+    _num('p2_share_pct', ('P2: Digi-Anteil über', 'P2: digi share above'),
+         ('Ein Digi, der mehr als diesen Anteil der Funkwege von 24 h trägt, … Ab Werk 50 %.',
+          'A digi that carries more than this share of the radio paths of 24 h … Default 50 %.'), '%'),
+    _num('p2_silent_min', ('P2: Digi still seit', 'P2: digi silent for'),
+         ('… und so lange nicht gehört wurde, gibt einen Hinweis. Ab Werk 30.',
+          '… and was not heard for this long gives a hint. Default 30.'), 'min'),
+]

@@ -9,6 +9,9 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from unittest import mock
+
+from log_assert import assert_no_logs
 
 from web import register
 from web.api_sys import SysApi
@@ -99,7 +102,8 @@ class StubFacade:
     def __init__(self):
         self.data = {name: {'items': [], 'name': name} for name in SECTIONS}
 
-    def section(self, name):
+    def section(self, name, role=''):
+        self.role = role
         return self.data.get(name)
 
 
@@ -140,6 +144,7 @@ class TestSysApi(WebEnv):
         for name in SECTIONS:
             status, got, _ = self.request('GET', '/api/' + name, cookie=cookie)
             self.assertEqual((status, got['available'], got['name']), (200, True, name))
+            self.assertEqual(self.facade.role, 'admin')             # the role of the session reaches the facade
         self.assertTrue(any(c[1][1] == 'login' and c[2]['call'] == 'MD1SYS' for c in self.sec.names('audit')))
 
     def test_wrong_password_bbs_account_blocked(self):
@@ -414,6 +419,120 @@ class TestSysService(unittest.TestCase):
         self.assertNotIn('sys', svc.listeners)
 
 
+class TestSysRules(unittest.TestCase):
+    """ PLAN-AUTOMATION>WEB-1 W1 (stage A): automation rules view only - the list fields and the short text, never
+    action texts, targets or beacon keys; an error gives 'not available' (B-0318) """
+    SECRET = 'GEHEIMER-BAKENTEXT'
+
+    def api(self, rules, rejected=(), manager=None):
+        from automation.rule_api import RuleApi
+        cfg = SimpleNamespace(get_automation_rules_cfg=lambda: {'version': 1, 'rules': rules})
+        man = manager if manager is not None else SimpleNamespace(engine=None, rejected_rules=list(rejected))
+        return RuleApi(get_manager=lambda: man, cfg=cfg, security=SimpleNamespace(audit=lambda *a, **k: None))
+
+    def rule(self, rid='r1', **kw):
+        rule = {'id': rid, 'name': 'Morgenbake', 'enabled': True, 'source': 'local',
+                'trigger': {'type': 'time', 'at': '08:00'},
+                'actions': [{'type': 'sysop_msg', 'on': self.SECRET}, {'type': 'beacon', 'beacon_id': 'MD1ABC-' + self.SECRET}]}
+        rule.update(kw)
+        return rule
+
+    def test_list_without_texts(self):
+        api = self.api([self.rule(), self.rule('r2', name='<b>x</b>', imported=True)],
+                       rejected=[('r9', 'unknown trigger 192.0.2.7')])
+        data = SysFacade(rule_api=api).section('rules', role='admin')
+        self.assertEqual([r['id'] for r in data['items']], ['r1', 'r2'])
+        first = data['items'][0]
+        self.assertEqual((first['name'], first['enabled'], first['trigger'], first['actions']),
+                         ('Morgenbake', True, 'time', ['sysop_msg', 'beacon']))
+        self.assertIn('08:00', first['text'])
+        self.assertFalse(data['items'][1]['enabled'])                  # imported: off until confirmed at the GUI
+        self.assertTrue(data['items'][1]['imported'])
+        self.assertNotIn(self.SECRET, json.dumps(data))                # counter-check: the rules hold it
+        self.assertEqual(data['rejected'][0]['id'], 'r9')
+        self.assertNotIn('192.0.2.7', data['rejected'][0]['reason'])   # addresses masked
+        with mock.patch('automation.rule_api.describe', side_effect=RuntimeError('x')), \
+                self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(SysFacade(rule_api=api).section('rules'))  # fail closed, never half data
+
+    def test_refused_rule_shown_once(self):
+        """ PLAN-AUTOMATION>WEB-4: list_rules marks a refused stored rule ('rejected': reason); the facade shows it
+        in its row and not again under rejected(); an older rule_api without the field: '' (runs) """
+        api = self.api([self.rule(), self.rule('r2')], rejected=[('r2', 'port 9 gone'), ('r9', 'bad file')])
+        plain = api.list_rules
+
+        def marked():
+            return [dict(r, rejected='port 9 gone at 198.51.100.4' if r['id'] == 'r2' else '') for r in plain()]
+        api.list_rules = marked
+        data = SysFacade(rule_api=api).section('rules')
+        self.assertEqual([r['rejected'] for r in data['items']][0], '')
+        self.assertIn('port 9 gone', data['items'][1]['rejected'])
+        self.assertNotIn('198.51.100.4', data['items'][1]['rejected'])
+        self.assertEqual([r['id'] for r in data['rejected']], ['r9'])       # r2 only in its row
+        api.list_rules = plain                                              # older rule_api: reason from rejected()
+        data = SysFacade(rule_api=api).section('rules')
+        self.assertEqual([r['rejected'] for r in data['items']], ['', 'port 9 gone'])
+        self.assertEqual([r['id'] for r in data['rejected']], ['r9'])
+
+    def test_cli_command_only_for_operator_and_admin(self):
+        """ PLAN-AUTOMATION>WEB-5 (decision Koordination 22.12.): the RULE FIRE words of a CLI rule only for
+        operator and admin; viewer and no role without them; a rule_api without hide_command: no text (fail
+        closed) """
+        api = self.api([self.rule('c1', trigger={'type': 'cli', 'command': 'FIRE-WORT-MD1'})])
+        texts = {}
+
+        def fake_describe(rule, lang='de', hide_command=False):
+            return 'CLI' + ('' if hide_command else ' ' + rule['trigger']['command']) + ' -> Bake'
+        with mock.patch('automation.rule_api.describe', fake_describe):
+            for role in ('admin', 'operator', 'viewer', '', 'ADMIN'):
+                texts[role] = SysFacade(rule_api=api).section('rules', role=role)['items'][0]['text']
+        self.assertIn('FIRE-WORT-MD1', texts['admin'])
+        self.assertIn('FIRE-WORT-MD1', texts['operator'])
+        for role in ('viewer', '', 'ADMIN'):
+            self.assertEqual(texts[role], 'CLI -> Bake', role)
+
+        def old_describe(rule, lang='de'):
+            return 'CLI ' + rule['trigger']['command']
+        with mock.patch('automation.rule_api.describe', old_describe):
+            row = SysFacade(rule_api=api).section('rules', role='viewer')['items'][0]
+        self.assertEqual(row['text'], '')
+        self.assertEqual(row['name'], 'Morgenbake')                     # the rest stays
+
+    def test_without_rule_core_not_available(self):
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(SysFacade(popt_core=SimpleNamespace()).section('rules'))
+
+    def test_page_shows_rules_read_only(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
+        with open(os.path.join(root, 'sys.js'), encoding='utf-8') as f:
+            js = f.read()
+        with open(os.path.join(root, 'index.html'), encoding='utf-8') as f:
+            html = f.read()
+        self.assertIn("'rules'", js.split('const VIEWS = ')[1].split(';')[0])
+        self.assertIn('rules: renderRules', js)
+        self.assertIn('data-v="rules"', html)
+        self.assertIn('id="rows-rules"', html)
+        self.assertNotRegex(js, r"api\('POST', '/api/rules")       # stage A: no switching
+
+    def test_view_change_while_loading(self):
+        """ O-4: a view change while a load runs was dropped (busy) - the new view stayed empty up to 5 s. Now
+        it is noted and loaded at the end of the running load; a background poll is not. """
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
+        with open(os.path.join(root, 'sys.js'), encoding='utf-8') as f:
+            load = f.read().split('function load(poll) {')[1].split('function schedule')[0]
+        self.assertIn("if (busy) { if (poll !== true) { again = true; } return; }", load)
+        self.assertIn('if (again) { load(); }', load)
+
+    def test_phone_filters_own_line(self):
+        """ browser hunt 375x812: the filter buttons (accounts, log) were squeezed beside the title and cut off -
+        on a phone the head wraps and they get a line of their own """
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
+        with open(os.path.join(root, 'sys.css'), encoding='utf-8') as f:
+            phone = f.read().split('@media (max-width: 699px)')[1]
+        self.assertRegex(phone, r'\.vhead \{[^}]*flex-wrap: wrap')
+        self.assertRegex(phone, r'\.tabs \{[^}]*flex: 1 1 100%')
+
+
 class TestSysPage(unittest.TestCase):
     ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
 
@@ -454,22 +573,56 @@ class TestSysNoProxy(unittest.TestCase):
     def start(self, **sys_cfg):
         cfg = dict(enabled=True, host=LOCAL)
         cfg.update(sys_cfg)
+        self.cleared = []
+        from cfg import cfg_notices
+        self.notes = []
+        # only the notes of the web: in the full suite notes of other modules (routing, rights) wait in the queue
+        # and arrive at set_sink (failed in the suite on ws, 22.12.)
+        cfg_notices.set_sink(lambda key, args: self.notes.append((key, args)) if key.startswith('web_') else None)
+        self.addCleanup(cfg_notices.set_sink, None)
         svc = WebService(get_cfg=lambda: {'sys': cfg}, listener_factory=factory,
-                         sys_accounts=SysAccounts(user_db(), {'block_list': []}))
+                         sys_accounts=SysAccounts(user_db(), {'block_list': []}),
+                         clear_cfg=lambda area, values: (self.cleared.append((area, values)), cfg.update(values)))
         self.addCleanup(svc.stop)
         return svc, svc.start()['sys']
 
-    def test_behind_proxy_not_started(self):
-        with self.assertLogs('PoPT', level='WARNING'):
-            svc, problem = self.start(behind_proxy=True)
-        self.assertIn('no behind_proxy', problem)
-        self.assertNotIn('sys', svc.listeners)
+    def test_old_proxy_values_ignored_and_cleared(self):
+        """ KOORDINATION>WEB-17: behind_proxy / allowed_hosts / TLS are greyed out in stage A; old values no
+        longer keep the System-Web from starting (no way out in the GUI) - they are ignored (the listener never
+        sees them, proxy headers stay refused) and cleared once in the config, with a WARNING line """
+        for old in ({'behind_proxy': True}, {'allowed_hosts': ['sys.example.org']},
+                    {'tls_cert': '/x/c.pem', 'tls_key': '/x/k.pem'}):
+            with self.subTest(old=old):
+                with self.assertLogs('PoPT', level='WARNING') as logs:
+                    svc, problem = self.start(**old)
+                self.assertEqual(problem, '')
+                listener = svc.listeners['sys']
+                self.assertTrue(listener.refuse_proxy_headers)
+                for key in old:
+                    self.assertFalse(listener.cfg.get(key), key)
+                self.assertTrue(any('ignored and cleared' in ln and sorted(old)[0] in ln for ln in logs.output))
+                self.assertEqual(self.notes, [('web_note_stage_a_cleared', (', '.join(sorted(old)),))])
+                self.assertEqual(len(self.cleared), 1)
+                area, values = self.cleared[0]
+                self.assertEqual((area, values['behind_proxy'], values['allowed_hosts'], values['tls_cert']),
+                                 ('sys', False, [], ''))
+                svc.apply()                                             # same config: no second note, no restart
+                self.assertIs(svc.listeners.get('sys'), listener)
+                svc.stop()
 
-    def test_allowed_hosts_not_started(self):
-        with self.assertLogs('PoPT', level='WARNING'):
-            svc, problem = self.start(allowed_hosts=['sys.example.org'])
-        self.assertIn('no allowed_hosts', problem)
-        self.assertNotIn('sys', svc.listeners)
+    def test_cleared_note_in_every_language(self):
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            text = get_strTab('web_note_stage_a_cleared', lang)
+            self.assertEqual(text.count('{}'), 1, lang)
+            self.assertIn('behind_proxy', text.format('behind_proxy'))
+
+    def test_counter_no_old_values_nothing_cleared(self):
+        with assert_no_logs(self, 'PoPT', level='WARNING'):
+            svc, problem = self.start(behind_proxy=False, allowed_hosts=[], tls_cert='')
+        self.assertEqual(problem, '')
+        self.assertEqual(self.cleared, [])
+        self.assertEqual(self.notes, [])
 
     def test_counter_plain_loopback_runs(self):
         svc, problem = self.start(behind_proxy=False, allowed_hosts=[])

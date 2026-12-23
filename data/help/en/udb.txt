@@ -5,6 +5,7 @@
 UDB          number of entries
 UDB MD1ABC   public data of this entry (name, QTH, locator, home BBS,
              type, software, web); never addresses, e-mail or rights
-UDB MD1*     search: at most 20 calls and the number of hits
+UDB MD1*     search: at most 20 calls and the number of hits (also any
+             word shorter than 3 characters, e.g. UDB MD)
 Example:
   UDB MD1ABC

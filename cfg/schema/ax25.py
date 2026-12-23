@@ -8,7 +8,7 @@ parm_PortParm), monitor colours (GUI), parm_telnet (DEV-Telnet), parm_ext_instan
 multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group (no schema type yet).
 """
 from ax25.ax25_l2.ax25Kiss import SMACK_MODES
-from ax25.ax25_ports.ax25Port_AX25Kernel import KERNEL_OUTGOING_MODES
+from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES     # no fcntl: Windows (AX25-49)
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
 from ax25.ax25_ports import dama_master, dama_slave
 from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
@@ -127,6 +127,13 @@ ENTRIES = [
                 '(e.g. the MAIL beacon of a BBS) goes out again on port n, as in TNN. Never on the receiving port; the '
                 'path then shows the alias with the receiving port as SSID so that answers find the way back. Only '
                 'with routing. Others can send on port n with it.')),
+    _port_int('parm_frmr_resets_max', 'ax25.l2', ('Resets nach FRMR', 'Resets after FRMR'),
+              ('Antwortet die Gegenstation auf einer bestehenden Verbindung mit FRMR, setzt PoPT den Link zurück. '
+               'Kommt nach so vielen Resets ohne Fortschritt (kein Frame bestätigt oder angenommen) wieder ein FRMR, '
+               'gibt PoPT die Verbindung mit DISC auf. Ab Werk 3.',
+               'When the peer answers FRMR on an established link, PoPT resets the link. If FRMR comes again after '
+               'this many resets with no progress (no frame acknowledged or taken), PoPT gives the link up with '
+               'DISC. Default 3.')),
     _port_bool('parm_full_duplex', 'ax25.l2', ('Vollduplex (AXIP)', 'Full duplex (AXIP)'),
                ('Senden ohne auf das Ende des Empfangs zu warten. Nur für AXIP.',
                 'Send without waiting for reception to end. AXIP only.')),
@@ -145,6 +152,44 @@ ENTRIES = [
                'from baud rate, packet length and digis; if that is shorter, this value counts. Factory 3000 ms (the '
                'initial value of AX.25 2.2). Too small: PoPT polls before the peer acknowledges after its T2. '
                '500 to 30000.'), 'ms'),
+    _port_int('parm_T1_max', 'ax25.timer', ('T1 höchstens', 'T1 at most'),
+              ('Obergrenze für T1, wenn PoPT wiederholt nachfragen muss (T1 wächst mit jeder Nachfrage). Nie kürzer '
+               'als die gemessene Antwortzeit der Verbindung. Bestimmt mit N2, wie schnell eine verschwundene '
+               'Gegenstation erkannt wird. Ab Werk 30000 ms. 5000 bis 300000.',
+               'Upper limit of T1 when PoPT has to poll again and again (T1 grows with every poll). Never shorter '
+               'than the measured answer time of the link. Together with N2 it sets how fast a vanished peer is '
+               'found. Factory 30000 ms. 5000 to 300000.'), 'ms'),
+    P(_PORT + 'parm_tx_confirm', 'ax25.timer', ('Sendebestätigung', 'TX confirmation'),
+      ('Nur KISS-Port mit verwaltetem Dire Wolf im Halbduplex: PoPT startet T1 erst, wenn Dire Wolf das Frame '
+       'tatsächlich gesendet hat (PTT-Zeilen im Log; Instanz-Schalter „Sendebestätigung“, -d o), statt beim '
+       'Übergeben. Vermeidet Nachfragen, während das Frame noch in der Warteschlange des TNC liegt. Ohne '
+       'verwaltete Instanz oder ohne PTT-Zeilen von selbst aus. Neue KISS-Ports ab Werk an (R42), gespeicherte '
+       'Ports behalten ihren Wert.',
+       'Only a KISS port with a managed Dire Wolf in half duplex: PoPT starts T1 when Dire Wolf has really sent '
+       'the frame (PTT lines in its log; instance switch "TX confirmation", -d o), not when handing it over. '
+       'Avoids polls while the frame still waits in the TNC queue. Off by itself without a managed instance or '
+       'without PTT lines. New KISS ports on by default (R42), saved ports keep their value.'),
+      'choice', choices=(('off', ('aus', 'off')), ('ptt', ('PTT von Dire Wolf', 'PTT of Dire Wolf'))),
+      restart=True, protect='access_port', owner=_OWNER),
+    _port_int('parm_T1_jitter', 'ax25.timer', ('T1 Zufallszuschlag', 'T1 random addition'),
+              ('Zufälliger Zuschlag auf T1 in Prozent, je Verbindung neu gewürfelt. Zwei Stationen, die sich nicht hören '
+               '(versteckt hinter einem Digi), laufen sonst im Gleichschritt: Beide antworten auf dieselbe Wiederholung '
+               'des Digis und stoßen dort zusammen. Ab Werk 30 %. 0 = aus. 0 bis 50.',
+               'Random addition to T1 in percent, drawn again for each T1 start. Two stations that do not hear each '
+               'other (hidden behind a digi) otherwise stay in step: both answer the same repeat of the digi and '
+               'collide there. Factory 30 %. 0 = off. 0 to 50.'), '%'),
+    _port_int('parm_T1_hold_total', 'ax25.timer', ('T1-Halt gesamt', 'T1 hold in total'),
+              ('Nur mit Sendebestätigung „PTT von Dire Wolf“: Liegt das eigene Frame noch beim TNC (z. B. weil ein '
+               'Dauerträger den Kanal belegt), hält PoPT T1 an. Hier steht, wie lange das je Verbindung insgesamt '
+               'geht, seit die Gegenstation zuletzt zu hören war. Danach läuft T1 wieder, und die Verbindung gibt '
+               'nach N2 Versuchen auf. Ab Werk 300 s. 0 = ohne Gesamtgrenze (je T1-Start höchstens 150 s): Bei '
+               'Dauerträger gibt die Verbindung dann erst nach bis zu N2 × 150 s auf (N2 20: rund 50 min). '
+               '0 bis 3600.',
+               'Only with TX confirmation "PTT of Dire Wolf": while our frame still waits at the TNC (e.g. a '
+               'permanent carrier blocks the channel), PoPT holds T1. This is how long that goes in total per link '
+               'since the peer was heard last. Then T1 runs again and the link gives up after N2 tries. Factory '
+               '300 s. 0 = no total limit (at most 150 s per T1 start): with a permanent carrier the link then gives '
+               'up only after up to N2 x 150 s (N2 20: about 50 min). 0 to 3600.'), 's'),
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
                ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
@@ -320,12 +365,13 @@ ENTRIES = [
                'time. Further XID stay unanswered until then and the station calls with SABM. 0 = answer every '
                'XID. Default 60 s.'), 's', _eax_limits('parm_eax_xid_answer_s')),
     _port_bool('parm_eax_xid', 'ax25.eax', ('XID senden', 'Send XID'),
-               ('Nach UA auf eigenes SABME die eigenen Werte per XID melden. Ab Werk aus: TNN und andere '
-                'AX.25-2.0-Knoten lehnen XID mit FRMR ab. PoPT setzt den Link dann zurück und schickt dieser Station '
-                'kein XID mehr, es kostet aber einen Link-Reset.',
-                'After UA to our SABME, report our values with XID. Off by default: TNN and other AX.25 2.0 nodes '
-                'refuse XID with FRMR. PoPT then resets the link and sends that station no XID again, but it costs '
-                'a link reset.')),
+               ('Vor dem eigenen SABME die eigenen Werte per XID melden (Reihenfolge nach AX.25 2.2), nie auf einem '
+                'bestehenden Link. Ab Werk aus: TNN und andere AX.25-2.0-Knoten antworten nicht (dann bis zu drei '
+                'Versuche, so lange wartet der Verbindungsaufbau) oder lehnen mit DM/FRMR ab. PoPT ruft dann ohne XID '
+                'und schickt dieser Station kein XID mehr.',
+                'Report our values with XID before our SABME (AX.25 2.2 order), never on an established link. Off by '
+                'default: TNN and other AX.25 2.0 nodes do not answer (then up to three tries, the connect waits that '
+                'long) or refuse with DM/FRMR. PoPT then calls without XID and sends that station no XID again.')),
     # == DAMA slave (ax25/ax25_ports/dama_slave.py, PLAN_PROTOKOLL P7)
     P(_PORT + 'parm_dama_slave_mode', 'ax25.dama_slave', ('DAMA-Slave', 'DAMA slave'),
       ('aus (ab Werk): normales CSMA. feste Master: nur die eingetragenen Master gelten. automatisch: ein Master '

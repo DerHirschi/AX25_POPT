@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from typing import List, Optional, Tuple
 
 from cfg.constant import CFG_data_path
@@ -38,9 +39,14 @@ GEN_FILE = 'direwolf.conf'
 MODEMS = (300, 1200, 2400, 4800, 9600)
 ARATES = (8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000)
 PTT_TYPES = ('none', 'serial', 'gpio', 'cm108')     # none = VOX / no PTT line
+LINUX_ONLY_PTT = ('gpio',)                           # GPIO pins (/sys/class/gpio): Linux only (Lücken-Audit P16)
 SERIAL_LINES = ('RTS', 'DTR')
 FX25_VALUES = (0, 16, 32, 64)                        # 0 = off
 IL2P_VALUES = (-1, 0, 1)                             # -1 = off
+# Dire Wolf (1.6, measured) takes a KISSPORT only in 1024..49151; any other port is 'invalid' and it opens its
+# default 8001 instead - on all interfaces, while PoPT waits for its own port in vain
+DW_TCP_PORT_MIN = 1024
+DW_TCP_PORT_MAX = 49151
 TIMING_KEYS = ('txdelay', 'txtail', 'slottime', 'persist', 'dwait')
 # PRIO 39 D1: the port sends these as KISS parameters on connect and Dire Wolf takes them over -
 # so the generated conf takes them from the port too (one source). DWAIT has no KISS parameter.
@@ -69,9 +75,12 @@ GEN_DEFAULTS = dict(
     il2ptx=-1,
 )
 
-ADEVICE_RE = re.compile(r'^[A-Za-z0-9_:,.=@-]{1,64}$')
+# one device for receive and transmit, or two: 'ADEVICE stdin plughw:1,0' (example of the Dire Wolf sample conf),
+# 'ADEVICE 1 3' (device numbers). A name with spaces is not possible (Lücken-Audit P16).
+ADEVICE_RE = re.compile(r'^[A-Za-z0-9_:,.=@-]{1,64}( [A-Za-z0-9_:,.=@-]{1,64})?$')
 CALL_RE    = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
-SERIAL_RE  = re.compile(r'^/dev/tty[A-Za-z0-9._-]{1,32}$|^COM[0-9]{1,3}$')
+# /dev/cu.* is the usual serial device for outgoing use on macOS, next to /dev/tty.*
+SERIAL_RE  = re.compile(r'^/dev/(tty|cu)[A-Za-z0-9._-]{1,32}$|^COM[0-9]{1,3}$')
 HIDRAW_RE  = re.compile(r'^/dev/hidraw[0-9]{1,3}$')
 ARECORD_RE = re.compile(r'^card (\d+): (\S+) \[(.*?)\], device (\d+): (.*?) \[(.*?)\]')
 
@@ -102,35 +111,48 @@ def normalize_gen(raw) -> dict:
     return out
 
 
-def check_gen(gen: dict, kiss_port) -> List[str]:
+def ptt_types(platform: str = None) -> tuple:
+    """ PTT types offered on this system: GPIO only on Linux (platform: sys.platform, read at call time) """
+    if (platform or sys.platform).startswith('linux'):
+        return PTT_TYPES
+    return tuple(t for t in PTT_TYPES if t not in LINUX_ONLY_PTT)
+
+
+def check_gen(gen: dict, kiss_port, platform: str = None) -> List[str]:
     """ Errors of the values for a generated conf ([] = ok) """
     errors = []
     if not isinstance(gen, dict):
         return ['gen: settings missing']
     g = normalize_gen(gen)
-    if not ADEVICE_RE.match(g['adevice']):
-        errors.append("gen.adevice: audio device, e.g. plughw:1,0 (letters, digits, : , . _ - =)")
+    if not ADEVICE_RE.fullmatch(g['adevice']):
+        errors.append("gen.adevice: audio device, e.g. plughw:1,0, or two (receive transmit) like '1 3' "
+                      "(letters, digits, : , . _ - =; no names with spaces: on Windows and macOS the number "
+                      "of the device)")
     if g['arate'] not in ARATES:
         errors.append(f"gen.arate: one of {', '.join(map(str, ARATES))}")
-    if not CALL_RE.match(g['mycall'].upper()):
+    if not CALL_RE.fullmatch(g['mycall'].upper()):
         errors.append("gen.mycall: callsign of the port missing or invalid")
     if g['modem'] not in MODEMS:
         errors.append(f"gen.modem: one of {', '.join(map(str, MODEMS))}")
     if g['ptt_type'] not in PTT_TYPES:
         errors.append(f"gen.ptt_type: one of {', '.join(PTT_TYPES)}")
     elif g['ptt_type'] == 'serial':
-        if not SERIAL_RE.match(g['ptt_device']):
-            errors.append("gen.ptt_device: serial port like /dev/ttyUSB0 required")
+        if not SERIAL_RE.fullmatch(g['ptt_device']):
+            errors.append("gen.ptt_device: serial port like /dev/ttyUSB0, /dev/cu.usbserial-1 or COM3 required")
         if g['ptt_line'] not in SERIAL_LINES:
             errors.append("gen.ptt_line: RTS or DTR")
     elif g['ptt_type'] == 'gpio':
+        if g['ptt_type'] not in ptt_types(platform):
+            errors.append("gen.ptt_type: GPIO only on Linux")
         if not 0 <= g['ptt_gpio'] <= 999:
             errors.append("gen.ptt_gpio: GPIO number 0-999")
     elif g['ptt_type'] == 'cm108':
-        if g['ptt_device'] and not HIDRAW_RE.match(g['ptt_device']):
+        if g['ptt_device'] and not HIDRAW_RE.fullmatch(g['ptt_device']):
             errors.append("gen.ptt_device: /dev/hidrawN or empty (automatic)")
     if not -1 <= g['dcd_gpio'] <= 999:
         errors.append("gen.dcd_gpio: -1 (off) or GPIO number 0-999")
+    elif g['dcd_gpio'] >= 0 and 'gpio' not in ptt_types(platform):
+        errors.append("gen.dcd_gpio: GPIO only on Linux, -1 (off) elsewhere")
     if g['ptt_type'] == 'gpio' and g['dcd_gpio'] == g['ptt_gpio']:
         errors.append("gen.dcd_gpio: same GPIO as PTT")
     for key in TIMING_KEYS:
@@ -142,8 +164,9 @@ def check_gen(gen: dict, kiss_port) -> List[str]:
         errors.append("gen.il2ptx: -1 (off), 0 or 1")
     if g['fx25tx'] and g['il2ptx'] >= 0:
         errors.append("gen: FX.25 and IL2P together are not possible")
-    if not _is_int(kiss_port) or not 1024 <= kiss_port <= 65535:
-        errors.append("kiss_port: TCP port of the PoPT port (1024-65535) required")
+    if not _is_int(kiss_port) or not DW_TCP_PORT_MIN <= kiss_port <= DW_TCP_PORT_MAX:
+        errors.append(f"kiss_port: TCP port of the PoPT port ({DW_TCP_PORT_MIN}-{DW_TCP_PORT_MAX}, "
+                      f"Dire Wolf takes no other) required")
     return errors
 
 

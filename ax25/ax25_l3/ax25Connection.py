@@ -3,7 +3,9 @@
     AX.25 PROT Packet Handling
 """
 import logging
+import random
 import time
+import zlib
 from collections import deque
 from collections.abc import Mapping
 from datetime import datetime
@@ -11,6 +13,7 @@ from datetime import datetime
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
+from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, norm_call, parse_answer, target_matches
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -20,7 +23,7 @@ from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
-                                     xid_answer_due)
+                                     xid_setup_keep, xid_setup_take, xid_answer_due)
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
@@ -29,7 +32,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
-from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
+from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup, ft_discard_rx
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
 
@@ -55,6 +58,51 @@ def t1_min_s(port_cfg) -> float:
         value = T1_MIN_MS_DEFAULT
     return min(max(value, low), high) / 1000
 
+# R42 (c2, decision DEV-Plan-Protokoll AX25-28): upper limit of the grown T1, port parameter parm_T1_max (ms). AX.25
+# 2.2 grows T1 without a limit (2^(RC+1) x SRT); the limit is PoPT's choice: a dead peer is found in reasonable time
+# and a link in timer recovery does not wait minutes between two polls (YAPP over a digi: gaps up to 120 s).
+T1_MAX_MS_DEFAULT = 30000
+
+
+def t1_max_s(port_cfg) -> float:
+    """ parm_T1_max of a port config in seconds, within PORT_LIMITS (a broken value: the factory value) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_max']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_max', T1_MAX_MS_DEFAULT)))
+    except (TypeError, ValueError):
+        value = T1_MAX_MS_DEFAULT
+    return min(max(value, low), high) / 1000
+
+# AX-HT1 (R42): random addition to T1, port parameter parm_T1_jitter (percent of T1). Two stations that do not hear
+# each other (hidden behind a digi) and start at once otherwise stay in step: both answer the same repeat of the digi
+# at once and collide there, polls included (node e2e model: 5 of 8 seeds hung). Not in AX.25 2.2 (T1 = 2 x SRT);
+# TNN randomises only the channel access (persistence) and leaves hidden stations to DAMA.
+T1_JITTER_PCT_DEFAULT = 30     # node e2e model, 32 seeds: 0 % 11/32 free, 25 % all (max 347 s), 30 % all (max 177 s)
+
+
+def t1_jitter(port_cfg) -> float:
+    """ parm_T1_jitter of a port config as a fraction 0..0.5, within PORT_LIMITS (a broken value: the factory value) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_jitter']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_jitter', T1_JITTER_PCT_DEFAULT)))
+    except (TypeError, ValueError):
+        value = T1_JITTER_PCT_DEFAULT
+    return min(max(value, low), high) / 100
+
+
+def t1_hold_total_s(port_cfg) -> float:
+    """ parm_T1_hold_total of a port config in seconds, within PORT_LIMITS (a broken value: the factory value);
+        0 = no total cap """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_hold_total']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_hold_total', TX_HOLD_TOTAL_S)))
+    except (TypeError, ValueError):
+        value = int(TX_HOLD_TOTAL_S)
+    return float(min(max(value, low), high))
+
 
 def _norm_call(call) -> str:
     """ 'md2bbb-0 ' -> 'MD2BBB' (compare calls: case and SSID 0 do not count) """
@@ -69,6 +117,15 @@ NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an 
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its final (TX confirmation: no samples)
+# Security review COMP B5 (R42): rx_buf_rawData (the QSO text since the last '*** connected to', read by the PMS
+# forward start of AutoConnTask after its connect script) keeps only its newest bytes. Before it grew over the whole
+# link (with COMP TOP up to 8/3 bytes per received byte).
+RX_RAW_MAX = 32768
+
+TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
+TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
+TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer was heard last (PLAN-PROTOKOLL>AX25-37 b;
+#                           port parameter parm_T1_hold_total, 0 = no total cap, only TX_HOLD_MAX_S per T1 start)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -100,8 +157,15 @@ class AX25Conn:
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
     # TX confirmation (R41, doc/protokolle/TX_BESTAETIGUNG.md section 5): class defaults for subclasses without __init__
     _t1_anchor = None       # the queued frame (I, or command with P) that started T1 last; its confirmation moves T1
+    SEND_FROM_CLI = True    # send_data takes from_cli (L4 sessions, Telnet, local links do not: check this first)
     _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
+    _t1_jit = 1.0           # factor 1 + the random part of the last set_T1 (AX-HT1), also for T1 from the TX end
     _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
+    _t1_hold_since = None   # rule 6: time of the first hold of this T1 start (None: not held)
+    _t1_hold_last = None    # rule 6: time of the last hold of this T1 start
+    _hold_total_s = 0.0     # rule 6: time held since the peer was heard last (TX_HOLD_TOTAL_S)
+    _hold_rx_mark = -1      # rx_frame_count when _hold_total_s started; another value = progress, a new budget
+    _hold_total_told = False    # the INFO line about TX_HOLD_TOTAL_S was written (once until progress)
     # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
     # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
     # 'if self.diag is not None' and reads values only: with it off the frames stay bit for bit as before.
@@ -148,6 +212,9 @@ class AX25Conn:
         self._parm_T2           = int(self._port_cfg.get('parm_T2', 2888))  # T2 (Response Delay Timer) Default: 2888 / (parm_baud / 100)
         self._parm_T3           = self._port_cfg.get('parm_T3', 180)  # T3 (Inactive Link Timer)
         self._parm_T1_min       = t1_min_s(self._port_cfg)     # s, lower limit of T1 (R41)
+        self._parm_T1_max       = t1_max_s(self._port_cfg)     # s, upper limit of the grown T1 (R42 c2)
+        self._parm_T1_jitter    = t1_jitter(self._port_cfg)    # fraction, random addition to T1 (AX-HT1, R42)
+        self._parm_T1_hold_total = t1_hold_total_s(self._port_cfg)  # s, total T1 hold per link (rule 6, R42; 0 = off)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20
         self._parm_baud         = self._port_cfg.get('parm_baud', 1200)  # Baud for calculating Timer
         """ Config new Connection Address """
@@ -161,6 +228,14 @@ class AX25Conn:
         self._stat_cfg      = {}
         self._my_call_alias = ''
         self._to_call_alias = ''
+        # the remote call was taken from a node's answer to an alias we typed (fwd_connect): unproven for CLI rights
+        # and the user DB type (Security NIT to 7dd85bd2, R43, evaluated by the CLI)
+        self.call_by_alias = False
+        # ... went back to an earlier hop on a node's 'reconnected to' line (fwd_connect): unproven too, never SYS
+        # auto login (Security MUSS AX25-36); call_unproven is either
+        self.call_by_reconnect = False
+        # ... any call change by a node's line (fwd_connect): never the SYS auto login (KOORDINATION>AX25-44)
+        self.call_by_line = False
         """ IO Buffer AX25 Packet Handling """
         self.tx_buf_ctl   = []     # Buffer for CTL (S) Frame to send on next Cycle
         self.tx_buf_2send = []     # Buffer for Sending. Will be processed in ax25PortHandler
@@ -178,8 +253,7 @@ class AX25Conn:
         self.l3_link           = None   # Routing link handler if this connection is a node interlink
         self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
         # online compression SP //COMP / TOP #HUF# (ax25/ax25_comp, doc/protokolle/comp.md)
-        self.comp              = ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
-                                          family_default=comp_default_family(), busy=self._comp_busy)
+        self.comp              = self._new_comp()
         self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
                                            (not self.comp.holding() and
                                             (self._prp_remote.is_tx_buffer() or
@@ -232,6 +306,7 @@ class AX25Conn:
         """ File Transfer Stuff """
         self.ft_queue = []
         self.ft_obj   = None
+        self.ft_discard = None      # block rests of an aborted DIDADIT reception (FT-QSO1, ft_discard_rx)
         """ App binding (TNC2 emulator, DEV-TNC): on_rx(conn, data), on_event(conn, kind, info) """
         self.app_bind = None
         """ BBS Control """
@@ -511,7 +586,8 @@ class AX25Conn:
                   data: bytes,
                   gui_echo=True,
                   file_trans=False,
-                  use_prp=False
+                  use_prp=False,
+                  from_cli=False
                   ):
         """
         Normale Daten von CLI oder GUI(QSO)
@@ -519,6 +595,8 @@ class AX25Conn:
         :param gui_echo:    bool = TX-Echo an GUI zurück
         :param file_trans:  bool = Ist Filetransfer (Daten sind für Dateiübertragung)
         :param use_prp:     bool = PRP nutzen, wenn es Sinn macht (Daten komprimiert werden können)
+        :param from_cli:    bool = text of our CLI (its answers, ECHO of the remote side's line): never a connect
+                            command of ours for the onward connect detection (Security AX25-36, DEV-CLI CLI>AX25-8)
         :return: bool
         """
         if self._await_disco:
@@ -532,6 +610,11 @@ class AX25Conn:
             logger.error(f"Incorrect Datatype: data({type(data)}) should be bytes or bytearray")
             return False
         self._link_holder_reset()
+        if not file_trans and not self.is_incoming_conn:
+            if from_cli:
+                fwd_state(self).note_tx_gap()               # our CLI's text: no command, its line is none either
+            else:
+                fwd_state(self).note_tx(data, time.time())  # a connect command to the node (fwd_connect)
         # Send via PRP CLI-ESC
         if use_prp:
             # Version Check & CLI-ESC enabled & is sendet compressed?
@@ -563,6 +646,34 @@ class AX25Conn:
         if self.comp is None:
             return read_plain(int(self.parm_PacLen))
         return self.comp.payload(int(self.parm_PacLen), read_plain)
+
+    def _comp_rx(self, data) -> bytearray:
+        """ COMP unpack; an error in the decoder (Security review COMP B6) leaves the data as it came and is logged
+            throttled: one broken frame of the peer does not end the receive path of the link """
+        try:
+            return bytearray(self.comp.rx(data))
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('comp_rx', getattr(self, 'uid', '')),
+                          f"Conn {getattr(self, 'uid', '')}: COMP unpacking failed, data passed on as received: {ex!r}")
+            return bytearray(data)
+
+    def _comp_end_for_link(self):
+        """ Security review COMP B4: a link passes text unchanged in both ways (the RX path skips COMP); compression
+            that is on with this station ends with its off line before the link starts, or only TX would stay packed """
+        comp = getattr(self, 'comp', None)
+        if comp is None or comp.active() is None:
+            return
+        try:
+            comp.stop()
+        except Exception as ex:
+            logger.warning(f"Conn {getattr(self, 'uid', '')}: COMP off before the link failed: {ex!r}")
+
+    def _new_comp(self) -> ConnComp:
+        """ COMP of this connection; outgoing: when we called, the peer's SID counts only before our first text
+            (comp.md 7, Security SOLL S1) """
+        return ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
+                        family_default=comp_default_family(), busy=self._comp_busy,
+                        outgoing=lambda: not self.is_incoming_conn)
 
     def _comp_peer_allowed(self) -> bool:
         """ COMP: may the peer switch compression on (global ft_cfg, per station UserDB comp_peer) """
@@ -625,10 +736,12 @@ class AX25Conn:
         """ S2: the UA answers what we sent last, SABME (modulo 128) or SABM (8) """
         if self._eax_sent:
             eax_peer_set(self.to_call_str, True, time.time())
-            # P4b (P-5): own XID only on links we set up with SABME; sent from the cron once the link is up
-            self._xid_due = bool(self.eax_cfg()['parm_eax_xid']) and not xid_refused(self.to_call_str, time.time())
         elif self._eax_fallen:
             eax_peer_set(self.to_call_str, False, time.time())     # SABME unanswered, SABM taken: 2.0
+        if self.__dict__.pop('_xid_first_silent', False):
+            # our XID before the connect went unanswered, the connect did not: the station is there and takes no
+            # XID (TNN 1.79) - none to it again
+            xid_refused_set(self.to_call_str, time.time())
         self.set_modulo(128 if self._eax_sent else 8)
 
     def _eax_call_mode(self, cfg: dict) -> str:
@@ -710,8 +823,6 @@ class AX25Conn:
         self._xid_apply(peer)
         if cmd:
             self.send_XID(cmd=False, pf=pf)
-        else:
-            self._xid_pending = False           # answer to our XID (P4b)
 
     def handle_XID_setup(self, pf: bool) -> bool:
         """ XID command before the link (S1, KOORDINATION B5): answer with our values and keep the peer's for the
@@ -724,6 +835,8 @@ class AX25Conn:
             return False
         modulo = 128 if peer.get('modulo') == 128 else 8
         self._xid_setup = (modulo, dict(peer))
+        # this S1 object ends after the answer; the link object of the SABME takes them (xid_setup_apply)
+        xid_setup_keep(getattr(self, 'port_id', None), str(self.to_call_str), self._xid_setup, time.time())
         self.send_XID(cmd=False, pf=pf, modulo=modulo)
         logger.debug(f"Conn {self.uid}: XID before the link from {self.to_call_str} answered (modulo {modulo})")
         return True
@@ -742,6 +855,8 @@ class AX25Conn:
         """ link up after an XID before it: its values count for a modulo-128 link; a modulo-8 link keeps its
             2.0 values as with an XID on the link (R22a) """
         pre = self.__dict__.pop('_xid_setup', None)
+        kept = xid_setup_take(getattr(self, 'port_id', None), str(self.to_call_str), time.time())
+        pre = pre or kept           # B5: the answering side's values came on an earlier link object
         if pre is not None and pre[0] == 128 and self.modulo == 128:
             self._xid_apply(pre[1])
 
@@ -763,39 +878,93 @@ class AX25Conn:
         logger.info(f"Conn {self.uid}: XID from {self.to_call_str}: k {self.k_max()}, "
                     f"N1 {self.parm_PacLen}, N2 {self.parm_N2}")
 
-    # P4b: own XID command, TM201 = T1 of the link, NM201 tries
+    # P4b, KOORDINATION>AX25-50: own XID command BEFORE the first SABME (AX.25 2.2 order), never on an
+    # established link. Before (r41): XID after the UA - TNN 1.79 took it as a U frame with an I field, went into its
+    # frame reject state, the user's first input was lost and the link was reset (user report 22.12.).
+    # TM201 = T1 of the connect, NM201 tries (at most N2); FRMR, DM or no answer: connect without, and that
+    # station gets no XID again (eax_config.xid_refused, EAX_PEER_TTL_S)
     XID_NM201 = 3
 
-    def _xid_cron(self):
-        if self.__dict__.get('_xid_due') and self.l3_state_id == 5:
-            self._xid_due = False
-            self._xid_tries = 0
-            self._xid_pending = True
-            self._xid_t = 0.0
-        if not self.__dict__.get('_xid_pending') or time.time() < self._xid_t:
-            return
-        if self._xid_tries >= self.XID_NM201:
-            self._xid_pending = False           # no answer: 2.0 values, the link stays
-            logger.info(f"Conn {self.uid}: no XID answer from {self.to_call_str}, values unchanged")
-            return
-        self._xid_tries += 1
-        self.send_XID(cmd=True, pf=True)
-        self._xid_t = time.time() + max(float(self._get_rtt()) * 3 / 1000, 1.0)
-
-    def _xid_refused_by(self, flag: str) -> bool:
-        """ FRMR or DM while our XID is open: the peer does not take XID (TNN-EAX: FRMR). 2.0 values, no XID
-            to this station again. DM: the link stays as before. FRMR: the peer is in its frame reject state now
-            and answers every frame with FRMR until the link is reset (AX.25 2.0; TNN l2rx.c sdfrmr(0x03) 'U frame
-            with I field', state L2SFRREJ): the state table resets the link (DefaultStat._rx_FRMR). Before (live
-            report 21.12.): 'values unchanged', the link went on, TNN took no I frame, PoPT sent DISC. """
-        if not self.__dict__.get('_xid_pending'):
+    def _xid_first_wanted(self) -> bool:
+        """ an XID before this connect: parm_eax_xid on, the connect goes with SABME (eax_mode 'try'/'only' or a
+            request), not a link reset, the station did not refuse XID """
+        if getattr(self, '_own_link_reset', False) is True or self.modulo == 128:
             return False
-        self._xid_pending = False
+        if not self.eax_cfg()['parm_eax_xid'] or xid_refused(self.to_call_str, time.time()):
+            return False
+        return self._eax_wanted()
+
+    def xid_first_t1(self) -> bool:
+        """ S2, T1 (also the first one that starts the connect): True - our XID went (again), T1 runs;
+            False - no XID (any more), the state table sends SABME/SABM """
+        state = self.__dict__.get('_xid_first')
+        if state is None:
+            state = self._xid_first = 'open' if self._xid_first_wanted() else 'done'
+            self._xid_first_tries = 0
+        if state != 'open':
+            return False
+        if self._xid_first_tries >= max(1, min(self.XID_NM201, int(self.parm_N2))):
+            self._xid_first = 'done'
+            self._xid_first_silent = True       # remembered when the connect is answered (set_modulo_from_ua)
+            logger.info(f"Conn {self.uid}: no XID answer from {self.to_call_str}, connecting without")
+            return False
+        self._xid_first_tries += 1
+        self.send_XID(cmd=True, pf=True, modulo=128)
+        return True
+
+    def xid_first_answer(self) -> bool:
+        """ S2: XID response to our XID before the connect. Its values count for the link (xid_setup_apply after
+            the UA, modulo 128 only); a peer that offers modulo 8 gets SABM ('try'). False: no XID of ours open """
+        if self.__dict__.get('_xid_first') != 'open':
+            return False
+        self._xid_first = 'done'
+        peer = decode_xid_info(bytes(self._frame_payload))
+        if peer is None:
+            logger.info(f"Conn {self.uid}: XID answer from {self.to_call_str} does not parse, connecting without")
+            return True
+        if peer.get('modulo') == 8 and self._eax_call_mode(self.eax_cfg()) == 'try':
+            self._eax_fallen = True
+            eax_peer_set(self.to_call_str, False, time.time())
+        self._xid_setup = (8 if peer.get('modulo') == 8 else 128, dict(peer))
+        logger.info(f"Conn {self.uid}: XID answer from {self.to_call_str} before the link (modulo "
+                    f"{self._xid_setup[0]})")
+        return True
+
+    def xid_first_refused(self, flag: str) -> bool:
+        """ S2: DM or FRMR while our XID before the connect is open - the station takes no XID ('XID not
+            supported', no error, AX.25 2.2): connect without, no XID to it again. False: no XID of ours open """
+        if self.__dict__.get('_xid_first') != 'open':
+            return False
+        self._xid_first = 'done'
         xid_refused_set(self.to_call_str, time.time())
-        if flag == 'FRMR':
-            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} (FRMR), no XID to it again")
-        else:
-            logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
+        logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}) before the link, connecting "
+                    f"without, no XID to it again")
+        return True
+
+    # FRMR again and again after our link resets (live TEST03 22.12.: ~1 reset per second until the path was cut).
+    # AX-FRMR1 (Testwache): counted are link resets with no progress in between (as NR_ERROR_RESETS_MAX), not FRMR
+    # per minute - on a busy channel a reset cycle took over 20 s and 47 resets ran before a 60 s window caught it.
+    # Progress = one of our frames acknowledged or an I frame of the peer taken. Port key parm_frmr_resets_max.
+    FRMR_RESETS_MAX = 3
+
+    def frmr_resets_max(self) -> int:
+        try:
+            from ax25.ax25_ports.port_limits import PORT_LIMITS
+            low, high = PORT_LIMITS['parm_frmr_resets_max']
+            return min(high, max(low, int((self._port_cfg or {}).get('parm_frmr_resets_max', self.FRMR_RESETS_MAX))))
+        except (TypeError, ValueError, AttributeError, KeyError):
+            return self.FRMR_RESETS_MAX
+
+    def frmr_reset_loop(self) -> bool:
+        """ FRMR on an established link: True - already parm_frmr_resets_max link resets after FRMR with no
+            progress in between, give the link up """
+        resets = self.__dict__.get('_frmr_no_progress', 0)
+        limit = self.frmr_resets_max()
+        if resets < limit:
+            self._frmr_no_progress = resets + 1
+            return False
+        logger.warning(f"Conn {self.uid}: FRMR from {self.to_call_str} again after {resets} link resets without "
+                       f"progress, link given up (DISC)")
         return True
 
     def link_reset_own(self, frmr_info=None, why: str = ''):
@@ -820,7 +989,6 @@ class AX25Conn:
         self._nr_bad = None                 # a fresh count after the reset (PLAN-PROTOKOLL>AX25-13 KANN 3)
         self.__dict__.pop('_reseq', None)
         self.__dict__.pop('_k_peer', None)
-        self._xid_due = self._xid_pending = False
         self.REJ_is_set = False
         self.n2 = 0
         self.tx_buf_ctl = []
@@ -917,18 +1085,16 @@ class AX25Conn:
         self.prozess_I_frame              >
         self._recv_data
         """
-        self.rx_frame_count += 1        # any frame of the peer: polls and repeats keep a slow link alive (FT)
+        # any frame of the peer: polls and repeats keep a slow link alive (FT). Counted before the checks on
+        # purpose: a frame with a wrong N(R) or a broken modulo-128 one still shows that the peer lives (R42 c1:
+        # link reset, not give up); AX.25 has no authentication, a forged valid RR would count the same (Security N1)
+        self.rx_frame_count += 1
         if getattr(self, 'modulo', 8) == 128:
             ax25_frame = self._frame_for_modulo(ax25_frame)
             if ax25_frame is None:
                 return
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
-        if (ax25_frame.ctl_byte.flag in ('DM', 'FRMR') and not ax25_frame.ctl_byte.cmd
-                and self.__dict__.get('_xid_pending') and self._xid_refused_by(ax25_frame.ctl_byte.flag)
-                and ax25_frame.ctl_byte.flag == 'DM'):
-            self.set_T3()
-            return
         self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
         if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
@@ -944,6 +1110,17 @@ class AX25Conn:
         self.set_T3()
         if l3_reset and self.l3_state_id >= 5:
             self._l3_link_reset_event()
+
+    def _add_rx_raw(self, data):
+        """ received QSO text for the PMS forward start (AutoConnTask), only the newest RX_RAW_MAX bytes """
+        buf = self.rx_buf_rawData
+        if not isinstance(buf, bytearray):
+            buf = bytearray(buf or b'')
+        buf += data
+        over = len(buf) - RX_RAW_MAX
+        if over > 0:
+            del buf[:over]
+        self.rx_buf_rawData = buf
 
     def _nr_error(self, ax25_frame) -> bool:
         """ N(R) error recovery (AX.25 2.2 SDL 'N(R) error recovery': establish data link; Linux
@@ -969,14 +1146,17 @@ class AX25Conn:
         if getattr(self, 'tx_buf_unACK', None) is None or getattr(self, 'vs', None) is None:
             return False                    # a stand-in without the send state (tests)
         nr = int(ctl.nr)
-        if nr < 0 or nr == int(self.vs) or nr in self.tx_buf_unACK:
+        unsent = AX25Conn._acks_unsent(self, nr)
+        if not unsent and (nr < 0 or nr == int(self.vs) or nr in self.tx_buf_unACK):
             self._nr_bad = None
             return False
         now = time.time()
         first, count = self.__dict__.get('_nr_bad') or (now, 0)
         self._nr_bad = first, count + 1
         if count + 1 < NR_ERROR_IN_ROW or now - first < NR_ERROR_HOLD_S:
-            return False                    # maybe a late copy: ignored as before
+            # maybe a late copy: ignored as before. R42: one that would acknowledge a frame not sent yet is
+            # dropped (it must not acknowledge anything)
+            return unsent
         self._nr_bad = None
         va = next(iter(self.tx_buf_unACK), self.vs)
         what = f'invalid N(R) {nr} in {ctl.flag} (V(A) {va}, V(S) {self.vs}) from'
@@ -991,6 +1171,25 @@ class AX25Conn:
         self.link_reset_own(why=what)
         self._l3_state_exec._change_state(2)
         return True
+
+    def _acks_unsent(self, nr) -> bool:
+        """ R42 (decision DEV-Plan-Protokoll AX25-28): would N(R) acknowledge an I frame that has not gone out yet?
+            AX.25 2.2: N(R) is valid only in V(A)..V(S), V(S) counting the frames sent. PoPT counts V(S) when it
+            builds a frame, so an N(R) over frames still waiting in tx_buf_2send looked valid - a REJ from the last
+            round of the sequence numbers (modulo 8, a late copy) acknowledged five frames that never went out,
+            the data came twice after the later reset (test_proto_ax25_disturb, case 2). Such an N(R) is an
+            invalid one (_nr_error). A frame counts as sent once it left tx_buf_2send (to the port). """
+        unack = getattr(self, 'tx_buf_unACK', None)
+        queued = getattr(self, 'tx_buf_2send', None)
+        if not unack or not queued or nr is None or nr < 0:
+            return False
+        waiting = {id(frame) for frame in queued}
+        for ns, pac in unack.items():           # sending order from V(A)
+            if ns == nr:
+                return False                    # frames from N(R) on are not acknowledged
+            if id(pac) in waiting and getattr(pac, '_never_sent', False):
+                return True
+        return False
 
     def process_I_frame(self):
         self._t2_learn_check()
@@ -1009,6 +1208,7 @@ class AX25Conn:
             if self._port_cfg.get('parm_T2_learn', False):
                 self.__dict__.setdefault('_t2_rx_first', {})[self._ns] = time.monotonic()
             self.vr = self.seq_inc(self.vr)
+            self._frmr_no_progress = 0      # progress: an I frame of the peer taken (frmr_reset_loop)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
             if self.modulo == 128:
@@ -1102,28 +1302,36 @@ class AX25Conn:
             return
         """ COMP: unpack, handle //COMP and #HUF# lines (text only; a link/digi passes it on unchanged) """
         if self.comp is not None and int(self._rx_pid) == 0xF0:
-            data = bytearray(self.comp.rx(data))
+            data = self._comp_rx(data)
             if not data:
                 return
         """ BBS/PMS-FWD """
         if self._bbsFwd_rx(data):
+            self._fwd_rx_gap()
             return
         """ FT """
+        data = ft_discard_rx(self, data)    # FT-QSO1: block rests of an aborted DIDADIT reception
+        if not data:
+            self.rx_buf_last_data = bytearray()
+            self._fwd_rx_gap()
+            return
         self._ft_check_incoming_ft(data)
         if self._ft_handle_rx(data):
             self.rx_buf_last_data = bytearray()
+            self._fwd_rx_gap()
             return
         """ Remote Monitor """
         data = self._prp_rx(data)
         if not data:
             self.rx_buf_last_data = data
+            self._fwd_rx_gap()
             return
         self._send_gui_QSO_rx(data)
         """ Station ( RE/DISC/Connect ) Sting Detection """
         self._set_dest_call_fm_data_inp(data)
         """ Save last Frame """
         self.rx_buf_last_data = data
-        self.rx_buf_rawData  += data    # TODO Need better solution. Just for BBS-FWD-INIT
+        self._add_rx_raw(data)          # for BBS-FWD-INIT (AutoConnTask)
         """ CLI """
         self.exec_cli(data)
         return
@@ -1257,14 +1465,20 @@ class AX25Conn:
         if self._nr == -1:  # Check if right Packet
             return
         acked = []
+        gone = []
         for i in list(self.tx_buf_unACK.keys()):
             if i == self._nr:
                 break
-            del self.tx_buf_unACK[i]
+            gone.append(self.tx_buf_unACK.pop(i))
             self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
+            self._frmr_no_progress = 0      # progress: FRMR resets before were no loop (frmr_reset_loop)
             # RTT
             self.RTT_Timer.rtt_rx(i)
             acked.append(i)
+        if gone and self.tx_buf_2send:
+            # a repeat still waiting to go (REJ 0 queued 0..n, then REJ 2 / RR 2 came): acknowledged, it does not go -
+            # the peer would see N(S) < V(R), out of sequence, maybe another REJ (PLAN-PROTOKOLL>AX25-35 KANN)
+            self.tx_buf_2send = [f for f in self.tx_buf_2send if not any(f is pac for pac in gone)]
         # TX confirmation: one sample per acknowledgement, from the newest frame it covers (AX.25 2.2 takes one
         # round trip per ack; one per frame of a burst weighed the same answer k times, Plan-Protokoll KANN)
         for i in acked:
@@ -1283,7 +1497,10 @@ class AX25Conn:
         if pac is None:
             return
         pac.ctl_byte.nr = self.vr
+        pac.ctl_byte.pf = False                 # R42: a repeat never carries P (the enquiry is RR P)
+        pac.ctl_byte.IcByte()                   # monitor text without P
         if pac not in self.tx_buf_2send:
+            pac._never_sent = False             # it went out before (_acks_unsent)
             self.tx_buf_2send.append(pac)
         if self.diag is not None:
             self.diag.event('resend', count=1, ns_from=int(self._nr), ns_to=int(self._nr), why='srej')
@@ -1302,7 +1519,13 @@ class AX25Conn:
         for i in range(min(max_pac, len(index_list))):
             pac = self.tx_buf_unACK[index_list[i]]
             pac.ctl_byte.nr = self.vr
-            self.tx_buf_2send.append(pac)
+            pac.ctl_byte.pf = False             # R42: a repeat never carries P (the enquiry is RR P)
+            pac.ctl_byte.IcByte()               # monitor text without P
+            if not any(frame is pac for frame in self.tx_buf_2send):
+                pac._never_sent = False         # it went out before (_acks_unsent)
+                # AX-D4 (Testwache, R42): a second REJ (or a copy of the first) before we sent: the frames already
+                # wait for the repeat - once is enough, not twice in the same burst
+                self.tx_buf_2send.append(pac)
             self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
         if self.diag is not None:
             count = min(max_pac, len(index_list))
@@ -1373,7 +1596,6 @@ class AX25Conn:
         self._app_cron()
         """ Zustandstabelle Crone """
         self._l3_state_exec.cron()
-        self._xid_cron()
         if self.l3_state_id == 0:
             self.conn_cleanup()
             return
@@ -1429,7 +1651,9 @@ class AX25Conn:
         if self.pipe:
             return
         self._init_cli()
-        if hasattr(self.user_db_ent, 'sys_pw_autologin'):
+        if hasattr(self.user_db_ent, 'sys_pw_autologin') and not self.call_unproven \
+                and getattr(self, 'call_by_line', False) is not True:
+            # never for a call a node's line gave (fwd_connect; Security MUSS 36, KOORDINATION>AX25-44)
             if self.user_db_ent.sys_pw_autologin :
                 self.cli.change_cli_state(state=6)
                 return
@@ -1801,6 +2025,7 @@ class AX25Conn:
             logger.debug(f"Link connection {conn.uid}: local link")
             self._popt_handler.connection_manager.link_connections[str(conn.uid)] = conn, conn.my_call_str
 
+        self._comp_end_for_link()
         self.LINK_Connection = conn
         self.is_link = True
         #   self.cli = cli.cliMain.NoneCLI(self)  # Disable CLI
@@ -2125,6 +2350,7 @@ class AX25Conn:
         logger.debug(f"end_connection: {self.uid}")
         self._bbsFwd_disc()
         self.ft_queue = []
+        self.ft_discard = None
         if self.ft_obj:
             self.ft_obj.ft_abort()
         self.ft_obj = None
@@ -2200,6 +2426,8 @@ class AX25Conn:
 
     # ====== Mr.T
     def set_T1(self, stop=False):
+        self._t1_hold_since = None
+        self._t1_hold_last = None
         if stop:
             self.n2 = 0
             self.t1 = 0
@@ -2211,9 +2439,18 @@ class AX25Conn:
         # T1 = 3 x SRTT, never below the port's lower limit (R41); from the 4th try on it grows with N2 as before
         base = max((srtt * 3) / 1000, self._t1_min_s())
         if n2 > 3:
-            self.t1 = float(base * (n2 + 4) / 3 + time.time())
+            dur = base * (n2 + 4) / 3
         else:
-            self.t1 = float(base + time.time())
+            dur = base
+        # R42 c2: the growth stops at parm_T1_max, never below the base (a slow link keeps its answer time); then the
+        # random part, then the EAX block
+        dur = min(dur, max(self._t1_max_s(), base))
+        # AX-HT1 (R42, decision DEV-Plan-Protokoll): every T1 start; on top of the floor (the factor is >= 1, the
+        # floor still holds); the EAX block below and the TX confirmation (_t1_dur) take the same value; RTT and Karn
+        # are not touched
+        self._t1_jit = 1.0 + self._t1_jitter_draw()
+        dur *= self._t1_jit
+        self.t1 = float(dur + time.time())
         self._t1_dur = self.t1 - time.time()
         self._t1_anchor = self._last_t1_frame()
         if self.tx_buf_unACK and self._eax_on_air():
@@ -2228,6 +2465,61 @@ class AX25Conn:
         """
 
     # ====== TX confirmation (R41 stage 1, doc/protokolle/TX_BESTAETIGUNG.md sections 4/5)
+    def t1_hold(self) -> bool:
+        """ T1 ran out (DefaultStat.cron, before _t1_fail). Section 5 rule 6 (decision DEV-Plan-Protokoll 22.12.):
+            while the T1 anchor - the frame that started T1 last - still waits at the TNC (port.is_frame_pending,
+            pull), T1 is set again TX_HOLD_STEP_S later and nothing else happens (no RC + 1, no poll, no state
+            change; n2, RTT and Karn untouched). True: held, the state's _t1_fail is not called.
+            Today's behaviour (False) without anchor or tx_frame_id, outside the data phase, when the port has no
+            is_frame_pending or answers False/None (on the air, confirmed, 'none', tracker off - the port has a
+            tracker only with parm_tx_confirm 'ptt': new KISS ports have it since R42, older configs 'off'), and
+            after TX_HOLD_MAX_S per T1 start.
+            Total cap (PLAN-PROTOKOLL>AX25-37 b, R42): the time held is summed per link since the last progress - any
+            frame of the peer for this link (rx_frame_count; an acknowledgement moving V(A) comes in such a frame).
+            From parm_T1_hold_total (port, factory TX_HOLD_TOTAL_S; 0 = no total cap) on nothing is held until the
+            next progress: T1 runs, N2 counts. Without it a
+            permanent carrier with a silent peer held N2 x TX_HOLD_MAX_S (about 1 h) before the link gave up.
+            The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
+        anchor = self._t1_anchor
+        if anchor is None or not self.t1 or self.l3_state_id < 5:
+            return False
+        frame_id = getattr(anchor, 'tx_frame_id', None)
+        pending = getattr(self.own_port, 'is_frame_pending', None)
+        if frame_id is None or not callable(pending):
+            return False
+        try:
+            waiting = pending(frame_id)
+        except Exception:       # port thread state, any error there: today's behaviour (T1 runs out)
+            return False
+        if waiting is not True:
+            return False
+        now = time.time()
+        rx_count = int(getattr(self, 'rx_frame_count', 0) or 0)
+        if rx_count != self._hold_rx_mark:
+            # progress since the budget began (the peer was heard): a new budget
+            self._hold_rx_mark = rx_count
+            self._hold_total_s = 0.0
+            self._hold_total_told = False
+        since = self._t1_hold_since
+        if since is not None:
+            if now - since >= TX_HOLD_MAX_S:
+                return False
+            self._hold_total_s += max(0.0, now - (self._t1_hold_last or since))
+        cap = self._t1_hold_total_s()
+        if cap > 0 and self._hold_total_s >= cap:
+            if not self._hold_total_told:
+                self._hold_total_told = True
+                logger.info(f"Conn {self.uid}: TX confirmation: T1 held {round(self._hold_total_s)} s without a "
+                            f"frame of {self.to_call_str}, T1 runs again (parm_T1_hold_total)")
+            return False
+        if since is None:
+            self._t1_hold_since = since = now
+        self._t1_hold_last = now
+        self.t1 = now + TX_HOLD_STEP_S
+        if self.diag is not None:
+            self.diag.event('t1_hold', held_s=round(now - since, 3), frame_id=frame_id)
+        return True
+
     def _last_t1_frame(self):
         """ the frame that starts T1 now: the newest queued I frame or command with P (set_T1 follows its queueing).
             None when nothing of that kind waits (T1 restarted without a frame of its own): no confirmation moves it """
@@ -2275,13 +2567,18 @@ class AX25Conn:
 
     def _t1_from_end_s(self) -> float:
         """ T1 counted from the end of our transmission: 3 x the smoothed answer time, the retry growth of set_T1, never
-            below the floor; before the first sample the duration set_T1 computed (the estimate of today) """
+            below the floor; before the first sample the duration set_T1 computed (the estimate of today). The random
+            part of this T1 start (AX-HT1) also with a sample: the same factor set_T1 drew (spec finding S5,
+            TX_BESTAETIGUNG rule 2): without it two hidden stations with 'ptt' counted the same T1 from their end of
+            transmission again """
         floor = self._t1_min_s()
         if self._srtt_end is None:
             return max(float(self._t1_dur), floor)
         base = max(3 * self._srtt_end, floor)
         n2 = int(self.n2)
-        return base * (n2 + 4) / 3 if n2 > 3 else base
+        grown = base * (n2 + 4) / 3 if n2 > 3 else base
+        dur = min(grown, max(self._t1_max_s(), base))       # R42 c2: the same limit as set_T1
+        return dur * max(1.0, float(self._t1_jit))
 
     def _tx_end_at(self) -> dict:
         return self.__dict__.setdefault('_tx_end', {})       # N(S) -> confirmed end of transmission (time.time())
@@ -2322,6 +2619,35 @@ class AX25Conn:
             return
         self._srtt_end = sample if self._srtt_end is None else (7 * self._srtt_end + sample) / 8
 
+    def _t1_jitter_draw(self) -> float:
+        """ AX-HT1: random part of T1, 0 .. parm_T1_jitter. Deterministic per link (seeded from the call pair, which
+            differs between the two ends), so that simulations and tests repeat; links without __init__ (tests)
+            read _port_cfg """
+        jitter = self.__dict__.get('_parm_T1_jitter')
+        if jitter is None:
+            jitter = t1_jitter(getattr(self, '_port_cfg', None))
+        if jitter <= 0:
+            return 0.0
+        rng = self.__dict__.get('_t1_rng')
+        if rng is None:
+            seed = zlib.crc32(f"{getattr(self, 'my_call_str', '')}>{getattr(self, 'to_call_str', '')}".encode())
+            rng = self.__dict__['_t1_rng'] = random.Random(seed)
+        return rng.uniform(0.0, jitter)
+
+    def _t1_max_s(self) -> float:
+        """ upper limit of the grown T1 in s (parm_T1_max of the port; links made without __init__: from _port_cfg) """
+        value = self.__dict__.get('_parm_T1_max')
+        if value is None:
+            value = t1_max_s(getattr(self, '_port_cfg', None))
+        return float(value)
+
+    def _t1_hold_total_s(self) -> float:
+        """ total cap of the T1 hold in s (parm_T1_hold_total; links made without __init__: from _port_cfg); 0 = off """
+        value = self.__dict__.get('_parm_T1_hold_total')
+        if value is None:
+            value = t1_hold_total_s(getattr(self, '_port_cfg', None))
+        return float(value)
+
     def _t1_min_s(self) -> float:
         """ lower limit of T1 in s (parm_T1_min of the port; links made without __init__, e.g. tests: from _port_cfg) """
         value = self.__dict__.get('_parm_T1_min')
@@ -2360,6 +2686,19 @@ class AX25Conn:
             self.t3 = float(self._parm_T3 + time.time())
 
     # ====== N2 Fail-Handling
+    def handle_link_lost(self):
+        """ R42 c1 (decision DEV-Plan-Protokoll AX25-28): N2 polls in timer recovery and not one frame of the peer
+            since the recovery began - it is gone. Give up as up to R41: one DISC, a message to the user and the
+            link; no link reset with another N2 round of SABM (doubled the time, DEV-Converse: 500 s instead of
+            250 s). """
+        self.l2_end_reason = 'failed'
+        text = f'\n*** Link to {self.to_call_str} lost (no answer to {int(self.n2)} polls) > Port {self.own_port.port_id}\n'
+        logger.info(f"Conn {self.uid}: no frame of {self.to_call_str} during timer recovery, {int(self.n2)} polls - "
+                    f"link given up (DISC)")
+        self.send_to_link(text.encode('ASCII', 'ignore'))
+        self.send_sys_Msg_to_gui(text)
+        self.send_DISC_ctlBuf()
+
     def handle_N2_fail(self):
         self.l2_end_reason = 'failed'
         to_qso_win = f'\n*** Failed to connect to {self.to_call_str} > ' \
@@ -2520,6 +2859,7 @@ class AX25Conn:
         new_axFrame.payload = bytes(data)       # Put payload into AX25-Frame
         data_len            = len(data)         # Keep data length for RTT
         #####################################################################
+        new_axFrame._never_sent = True                # until it leaves tx_buf_2send (_acks_unsent, R42)
         self.tx_buf_unACK[int(self.vs)] = new_axFrame # Keep Packet until ACK/RR
         self.tx_buf_2send.append(new_axFrame)         # ax25 Frame Buffer
         if self.diag is not None:
@@ -2574,6 +2914,22 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.SABMEcByte()
         self.tx_buf_2send.append(new_axFrame)
+
+    _NR_AT_TX = {'I': 'IcByte', 'RR': 'RRcByte', 'RNR': 'RNRcByte', 'REJ': 'REJcByte'}
+
+    def nr_at_tx(self, frame):
+        """ N(R) of an I, RR, RNR or REJ frame = V(R) when it goes out (AX.25 2.0 2.3.2.1.2 / 2.2 4.2.4.4: V(R) at
+            the time of transmission). The frame is built earlier: _send_I fills the window at once, the port sends
+            after T2 and its TX turn; frames that came in meanwhile raised V(R). Before (live test TEST03 22.12.,
+            AX25-50 probe): RR26, then I frames with N(R) 24 in the same burst - N(R) went back below the RR, TNN
+            1.79 (modulo 128) answered 'Z: invalid N(R)' with FRMR, after each link reset again (loop). Never SREJ:
+            its N(R) names the missing frame. Called by the port right before encoding. """
+        ctl = frame.ctl_byte
+        name = self._NR_AT_TX.get(ctl.flag)
+        if name is None or ctl.nr == self.vr:
+            return
+        ctl.nr = self.vr
+        getattr(ctl, name)()                    # monitor text; the octets come from enc_cbyte when encoding
 
     def send_RR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
@@ -2739,36 +3095,89 @@ class AX25Conn:
         self._popt_handler.connection_manager.insert_new_connection_PH(new_conn=self, is_service=is_service)
 
     # ======= Interconnect Lookup
+    def expect_onward_connect(self, target: str):
+        """ a node command that connects onward without 'C' in it (a bare alias of a connect script): the node's
+            next 'connected to' line counts (fwd_connect, KOORDINATION>AX25-34). C/CONNECT lines are noted by
+            send_data itself. """
+        if not self.is_incoming_conn and target:
+            fwd_state(self).expect_target(target, time.time(), explicit=True)
+
+    @property
+    def call_unproven(self) -> bool:
+        """ the remote call is a node's word only (fwd_connect): taken from the answer to a typed alias, or from a
+            'reconnected to' line. CLI rights, user DB type and SYS auto login treat it as unproven (DEV-CLI) """
+        return getattr(self, 'call_by_alias', False) is True or getattr(self, 'call_by_reconnect', False) is True
+
+    def _fwd_rx_gap(self):
+        """ link data that did not pass _set_dest_call_fm_data_inp (file transfer, PRP, BBS forward): the line in
+            work of the onward connect detection is no line start any more (Security SOLL 2) """
+        if not self.is_incoming_conn:
+            fwd_state(self).rx_gap()
+
     def _set_dest_call_fm_data_inp(self, raw_data: b''):
         # Only on a connection WE built: a node reports the next hop with this line. On an incoming
         # connection the remote station writes it and would take over the call, the CLI rights, the
         # user DB entry and the SYS auto login of any other call (finding R17b).
         if self.is_incoming_conn:
             return False
-        # TODO AGAIN !!
-        # a line split over two frames: only the unfinished tail of the last frame. Its complete lines were
-        # looked at with that frame; taken again they gave a second logbook line, sound and live path (R34)
-        last = bytes(self.rx_buf_last_data or b'')
-        data = last[last.rfind(b'\r') + 1:] + bytes(raw_data)
-        if b'\r' not in data:
+        # the link's own line buffer (fwd_connect.rx_lines): a line split over frames is looked at once (R34), only
+        # from a real line start, no monitor output or its payload (Security SOLL 2, 3)
+        now = time.time()
+        fwd = fwd_state(self)
+        data = fwd.rx_lines(raw_data)
+        if not data:
             return False
-        data = data.split(b'\r')[:-1]
-        for line in data:
-            # tmp_raw = tmp_raw.replace(line + b'\r', b'')
-            if not any((line.lower().startswith(b'*** connected to '),
-                    line.lower().startswith(b'*** reconnected to '))):
+        # KOORDINATION>AX25-34: only an expected onward connect (our connect command before it) and a reconnect to
+        # the hop below; TNN and TheNet/BPQ formats (fwd_connect)
+        answers = [parse_answer(line) for line in data]
+        uid = getattr(self, 'uid', '')
+        for line, answer in zip(data, answers):
+            if answer is None:
+                if fwd.expecting(now) is not None and is_end_answer(line):
+                    logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} did not come off")
+                    fwd.expect = None
                 continue
-            tmp_line = line.decode('ASCII', 'ignore')
-            tmp_data = tmp_line.split(' to ')[-1]
-            # tmp_data = tmp_data.decode('ASCII', 'ignore')
-            # TODO Conn/reconn fnc
-            if ':' in tmp_data:
-                tmp_call = tmp_data.split(':')
-                self.to_call_str = tmp_call[1].replace(' ', '')
-                self._to_call_alias = tmp_call[0].replace(' ', '')
+            again, call, alias = answer
+            tmp_line = line.decode('ASCII', 'ignore').strip()
+            if again:
+                # KOORDINATION>AX25-46, PP AX25-50: any hop below, also without our leave command (the remote side
+                # ended by itself)
+                hop = fwd.back_to(call, alias)
+                if hop is None:
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} was no hop below on this link")
+                    continue
+                call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
+                unproven = bool(hop[2]) if len(hop) > 2 else False
+                reconnect = True
             else:
-                self.to_call_str = tmp_data.replace(' ', '')
-                self._to_call_alias = ''
+                expect = fwd.expecting(now)
+                if expect is None:
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, no connect command of ours before it")
+                    continue
+                if not target_matches(expect['target'], call, alias):
+                    # never another destination than typed (Security SOLL S1): foreign text in the window
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
+                    continue
+                unproven = by_alias(expect['target'])
+                reconnect = False
+                fwd.hops.append((norm_call(self.to_call_str), str(getattr(self, '_to_call_alias', '') or ''),
+                                 getattr(self, 'call_by_alias', False) is True))
+                fwd.expect = None
+            call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
+            old_call = self.to_call_str
+            self.to_call_str = call
+            self._to_call_alias = alias
+            self.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
+            self.call_by_reconnect = reconnect
+            self.call_by_line = True
+            if reconnect:
+                # Security AX25-39 NIT: old and new call, so a wrong assignment can be followed in the log
+                log_throttled(logger, logging.INFO, ('fwd_reconnect', uid),
+                              f"Conn {uid}: {old_call} -> back to {call} on the node's 'reconnected to', unproven "
+                              f"(no SYS auto login)")
+            elif unproven:
+                logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
+                            f"and the user DB type")
             self.tx_byte_count  = 0
             self.rx_byte_count  = 0
             self.rx_buf_rawData = bytearray()

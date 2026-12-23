@@ -38,6 +38,8 @@ class ConvApi:
         self._clock = clock
         self._said = {}             # handle -> [second, count]
         self._lock = threading.Lock()
+        cfg = getattr(listener, 'cfg', None) or {}
+        hub.set_wait_limits(cfg.get('max_conn', 16), cfg.get('max_conn_ip', 4))    # W-H11
         app = listener.app
         app.route('POST', '/api/conv/join', self.join, role=ROLE_BBS_USER)
         app.route('POST', '/api/conv/say', self.say, role=ROLE_BBS_USER)
@@ -77,11 +79,16 @@ class ConvApi:
 
     def join(self, req):
         self.hub.reap()
-        data = req.json() or {}
+        if self._member(req) is not None:
+            # this session is in the converse already (page reloaded, second tab of the same browser): go on
+            # with it instead of 409 'twice' and a user stuck outside until the idle reap (hunt R42 W-H3)
+            return json_response({'ok': True, 'resumed': True})
+        data = req.json()
+        data = data if isinstance(data, dict) else {}
         try:
             channel = int(data.get('channel', 0))
-        except (TypeError, ValueError):
-            channel = 0
+        except (TypeError, ValueError, OverflowError):
+            channel = 0                     # 1e400, Infinity, 'x': channel 0, never a 500 (W-H6)
         sessions, sid = self.listener.sessions, req.session.sid_hash
         result = self.hub.join(self._handle(req), req.session.user, req.ip, channel if 0 <= channel < 32768 else 0,
                                alive=lambda: sessions.alive(sid))
@@ -98,8 +105,12 @@ class ConvApi:
         if not isinstance(line, str):
             return error_response(400)
         # empty lines are dropped: a POST of 800 newlines must not become 800 converse (radio) lines
-        parts = [p for p in (clean_input(x) for x in line[:SAY_LINES * (LINE_MAX + 2)].splitlines()) if p.strip()]
-        if len(parts) > SAY_LINES or len(line) > SAY_LINES * (LINE_MAX + 2):
+        raw = line[:SAY_LINES * (LINE_MAX + 2) + 1].splitlines()
+        parts = [p for p in (clean_input(x) for x in raw) if p.strip()]
+        # spec web_json_api 2.5: at most SAY_LINES lines of at most LINE_MAX characters - a longer line is
+        # refused whole (400 conv_lines), never cut and sent (KOORDINATION>WEB-10, S14)
+        if (len(parts) > SAY_LINES or len(line) > SAY_LINES * (LINE_MAX + 2)
+                or any(len(x) > LINE_MAX for x in raw)):
             return error_response(400, 'conv_lines')
         if self._too_fast(handle, len(parts)):
             return error_response(429, 'conv_rate')     # counted by the security system as http_bad
@@ -114,7 +125,7 @@ class ConvApi:
         if handle is None:
             return json_response({'error': 409, 'key': 'not_joined'}, 409)
         after = _int(_query(req).get('after'))
-        lines, gone = self.hub.poll(handle, after)
+        lines, gone = self.hub.poll(handle, after, req.ip)
         nxt = lines[-1][0] if lines else after
         return json_response({'lines': [[n, t] for n, t in lines], 'next': nxt, 'gone': gone})
 

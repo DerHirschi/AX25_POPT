@@ -190,7 +190,7 @@ class TestMismatchLog(unittest.TestCase):
         cfg = dict(PORTS[0], parm_PortParm=('127.0.0.1', 10094))
         with self.assertLogs(logger, 'DEBUG') as cm:
             ensure_ready(mgr, 0, cfg, timeout=0)
-        warn = [r.getMessage() for r in cm.records if r.levelname == 'WARNING']
+        warn = [r.getMessage() for r in cm.records if r.levelname == 'WARNING' and 'differs' in r.getMessage()]
         self.assertEqual(len(warn), 1)
         self.assertNotIn('10094', warn[0])
         self.assertNotIn('127.0.0.1', warn[0])

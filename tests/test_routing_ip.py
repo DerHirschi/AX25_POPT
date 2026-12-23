@@ -117,12 +117,12 @@ class TestTables(unittest.TestCase):
 class TestConfig(unittest.TestCase):
     def test_normalize_keeps_ip(self):
         routing = getNew_routing_cfg()
-        routing['ip'] = dict(my_ip='172.25.255.1', my_bits=24, no_ip_links=['cb0saw'],
+        routing['ip'] = dict(my_ip='172.25.255.1', my_bits=24, no_ip_links=['md7lnk'],
                              routes=[dict(dest='0.0.0.0', bits=0, gateway='172.25.1.1', iface='netrom')],
                              arp=[dict(ip='172.25.1.1', iface='NETROM', call='test01-0')],
                              limits=dict(arp_per_min=999))
         ip = normalize_routing_cfg(routing)['ip']
-        self.assertEqual((ip['my_ip'], ip['my_bits'], ip['no_ip_links']), ('172.25.255.1', 24, ['CB0SAW']))
+        self.assertEqual((ip['my_ip'], ip['my_bits'], ip['no_ip_links']), ('172.25.255.1', 24, ['MD7LNK']))
         self.assertEqual(ip['routes'][0]['iface'], 'NETROM')
         self.assertEqual(ip['arp'][0]['call'], 'TEST01')
         self.assertEqual(ip['limits']['arp_per_min'], 60)
@@ -246,15 +246,15 @@ class TestArpService(RoutingSimBase):
         self.a.ip.ax25._send_ui = lambda port, dest, digis, data, pid: self.sent.append((port, dest, pid, data)) or True
 
     def test_request_answered_and_sender_learned(self):
-        packet = c.build_arp(c.ARP_REQUEST, 'DL1XYZ', IP('10.91.1.7'), '', IP('10.91.1.1'))
+        packet = c.build_arp(c.ARP_REQUEST, 'MD7XYB', IP('10.91.1.7'), '', IP('10.91.1.1'))
         with self.a.db.lock:
-            self.a.ip.rx_ax25(2, c.PID_ARP, packet, 'DL1XYZ')
+            self.a.ip.rx_ax25(2, c.PID_ARP, packet, 'MD7XYB')
         self.assertEqual(len(self.sent), 1)
         port, dest, pid, data = self.sent[0]
         reply = c.parse_arp(data)
-        self.assertEqual((port, dest, pid, reply.opcode, reply.sender_call), (2, 'DL1XYZ', c.PID_ARP, c.ARP_REPLY, 'AAA'))
+        self.assertEqual((port, dest, pid, reply.opcode, reply.sender_call), (2, 'MD7XYB', c.PID_ARP, c.ARP_REPLY, 'AAA'))
         entry = self.a.ip.arp.resolve(IP('10.91.1.7'), netrom=False)
-        self.assertEqual((entry.call, entry.iface, entry.timer), ('DL1XYZ', 2, 60))
+        self.assertEqual((entry.call, entry.iface, entry.timer), ('MD7XYB', 2, 60))
         self.assertEqual(self.a.ip.routes.lookup(IP('10.91.1.7')).iface, 2)
 
     def test_request_rate_limited(self):
@@ -376,6 +376,6 @@ class TestExportFilter(RoutingSimBase):
 class TestExportFilterConfig(unittest.TestCase):
     def test_normalize(self):
         from core.routing.config import normalize_link
-        link = normalize_link(dict(call='cb0saw', typ='I', no_export_via=['test01', 'TEST01-0', 'CB0SAW', '']))
+        link = normalize_link(dict(call='md7lnk', typ='I', no_export_via=['test01', 'TEST01-0', 'MD7LNK', '']))
         self.assertEqual(link['no_export_via'], ['TEST01'])
         self.assertEqual(normalize_link(dict(call='X1ABC'))['no_export_via'], [])

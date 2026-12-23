@@ -10,7 +10,10 @@ and hands the result to listeners as an event (level info | warn | alarm).
 
 Settings: POPT_CFG key 'db_maint_cfg' (dict), missing keys from DB_MAINT_DEFAULTS.
 Factory default is safe: backup OFF (user question 5: on only after WX retention), weekly
-quick_check ON (read only). MySQL: no backup/check (no backup API, plan S7), the WX retention runs.
+quick_check ON (read only). MySQL (S7d, DB>CORE-10): the same switches run DEV-DB's SQL_Database.mysql_export
+(snapshot export with rotation in backup_dir) and mysql_check on their own second connection; a DB layer
+without them turns backup/check off as before. SQLite: after the other jobs of a night the WAL is truncated
+once (SQL_Database.wal_checkpoint('TRUNCATE'), DEV-DB), when the DB layer has it.
 WX retention: days from the APRS config (DEV-APRS ax25aprs.aprs_wx.wx_purge_old, 0 = never), deleted in
 batches by DEV-DB (aprsWX_delete_older); missing module or DB -> skipped.
 Connection history retention (DB>CORE-3): 'conn_hist_keep_days' (365, 0 = never), after the WX retention
@@ -164,6 +167,40 @@ class _DefaultJobs:
         return self._m.check(self.db_path(), full=False)
 
 
+class _MysqlJobs:
+    """ Adapter to DEV-DB's MySQL maintenance (sql_db/db_export MysqlMaintMixin, S7d): same interface as
+    _DefaultJobs. Both calls open their own connection, never throw and return a db_maint.MaintResult;
+    None when the DB is off (then nothing is logged). """
+
+    def __init__(self, get_db):
+        from cfg.constant import CFG_data_path
+        self._get_db = get_db
+        self._data_path = CFG_data_path
+
+    def backup_dir(self, cfg):
+        return cfg.get('backup_dir') or (self._data_path + 'backup/db/')
+
+    def last_backup_date(self, cfg):
+        list_exports = importlib.import_module('sql_db.db_export').list_exports
+        exports = list_exports(self.backup_dir(cfg))
+        return exports[0][0].date() if exports else None
+
+    def backup(self, cfg, now, should_stop):
+        db = self._get_db()
+        if db is None:
+            return None
+        return db.mysql_export(self.backup_dir(cfg), now=now, should_stop=should_stop,
+                               keep_daily=int(cfg['keep_daily']), keep_weekly=int(cfg['keep_weekly']))
+
+    def check(self, cfg):
+        db = self._get_db()
+        return None if db is None else db.mysql_check()
+
+
+def has_mysql_maint(db) -> bool:
+    return callable(getattr(db, 'mysql_export', None)) and callable(getattr(db, 'mysql_check', None))
+
+
 class _CountResult:
     """ Result of a retention run for _call (same shape as db_maint.MaintResult) """
     ok, reason, level = True, '', LEVEL_INFO
@@ -247,6 +284,7 @@ class DbNightJob:
         self._hold_day   = None     # day of the last held-mails log retention run
         self._inv_cutoffs = inv_cutoffs     # callable, False = not available
         self._inv_day    = None     # day of the last network inventory retention run
+        self._wal_day    = None     # day of the last WAL truncation (SQLite)
         self._epoch      = time.time
         self._current    = ''       # label of the running action (shutdown progress)
         self._listeners  = []
@@ -313,7 +351,8 @@ class DbNightJob:
             do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
             do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
                         and self._check_week != week)
-        if not (do_purge or do_conn or do_hold or do_inv or do_backup or do_check):
+        do_wal = self._wal_day != today and self._wal_possible()
+        if not (do_purge or do_conn or do_hold or do_inv or do_backup or do_check or do_wal):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
@@ -328,7 +367,9 @@ class DbNightJob:
             self._backup_day = today
         if do_check:
             self._check_week = week
-        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold)
+        if do_wal:
+            self._wal_day = today
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -336,13 +377,23 @@ class DbNightJob:
             self._run(*args)
 
     def _maint_possible(self) -> bool:
-        """ backup/check: not on MySQL, not after the db_maint module was found missing """
+        """ backup/check: not after the db_maint module was found missing; MySQL only with DEV-DB's
+        mysql_export/mysql_check (S7d) """
         if self._disabled:
             return False
-        if self._is_mysql:
-            self._disable('MySQL (no online backup, plan S7)')
-            return False
+        if self._is_mysql and not isinstance(self._jobs, _MysqlJobs):
+            db = self._get_db() if self._get_db is not None else None
+            if not has_mysql_maint(db):
+                self._disable('MySQL: database layer without mysql_export/mysql_check (plan S7)')
+                return False
+            self._jobs = _MysqlJobs(self._get_db)
         return True
+
+    def _wal_possible(self) -> bool:
+        """ SQLite with DEV-DB's wal_checkpoint (cheap: only asked inside the night window) """
+        if self._is_mysql or self._get_db is None:
+            return False
+        return callable(getattr(self._get_db(), 'wal_checkpoint', None))
 
     def _load_wx(self) -> bool:
         """ WX retention available? (imported late: DEV-APRS module may be missing) """
@@ -420,7 +471,8 @@ class DbNightJob:
                 logger.warning(f"DB-Nightjob: cannot read backup dir: {ex!r}")
         return self._backup_day != today
 
-    def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False, do_hold=False):
+    def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False, do_hold=False,
+             do_wal=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
@@ -440,8 +492,17 @@ class DbNightJob:
             if do_check and not self._stop.is_set():
                 self._current = 'DB-Check'
                 self._call('quick_check', lambda: self._jobs.check(cfg))
+            if do_wal and not self._stop.is_set():
+                # last: the backup/check readers are gone, the WAL can go back to zero (DB>CORE-10)
+                self._current = 'DB-WAL'
+                self._call('wal_checkpoint', self._run_wal_checkpoint)
         finally:
             self._current = ''
+
+    def _run_wal_checkpoint(self):
+        db = self._get_db()
+        fnc = getattr(db, 'wal_checkpoint', None)
+        return fnc('TRUNCATE') if callable(fnc) else None
 
     def _run_wx_purge(self):
         t0 = self._clock()

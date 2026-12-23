@@ -34,6 +34,7 @@ class HostLink:
         self.txtime     = 0
         self.test_wait  = 0.0
         self.test_next  = 0.0
+        self.pong_time  = 0.0              # last PONG (converse window)
         # counters
         self.lines_rx   = 0
         self.lines_tx   = 0

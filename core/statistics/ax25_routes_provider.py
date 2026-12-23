@@ -107,8 +107,9 @@ class Ax25RoutesProvider(RouteProvider):
         name = getattr(port, 'portname', '') or ''
         return f'{port_id} {name}'.strip() if port_id is not None else ''
 
-    def _path_stats(self, mh) -> dict:
-        """ E1: {(port_id, target, path tuple): (first, last, frames)}, times as epoch s; {} without E1 """
+    def _path_stats(self, mh, only=None) -> dict:
+        """ E1: {(port_id, target, path tuple): (first, last, frames)}, times as epoch s; {} without E1.
+        only: (port_id, target) - just that station (route detail: one click went over every station) """
         getter = getattr(mh, 'path_stats', None)
         if not callable(getter):
             return {}
@@ -119,7 +120,11 @@ class Ax25RoutesProvider(RouteProvider):
             return {}
         out = {}
         for (port_id, call), paths in stats.items():
+            if only is not None and port_id != only[0]:
+                continue
             target = clean_call(call)
+            if only is not None and target != only[1]:
+                continue
             for key, row in (paths or {}).items():
                 try:
                     first, last, frames = row
@@ -129,25 +134,29 @@ class Ax25RoutesProvider(RouteProvider):
                 out[(port_id, target, path)] = (_ts(first), _ts(last), int(frames or 0))
         return out
 
-    def _heard(self, mh, stats=None) -> dict:
+    def _heard(self, mh, stats=None, only=None) -> dict:
         """ {(port_id, target, path tuple): heard time or None} from the MH list (copies); with E1 every
-        counted path has its own last heard time """
+        counted path has its own last heard time. only: (port_id, target) - just that station """
         out = {}
         try:
             ports = list((getattr(mh, 'MH_db', None) or {}).items())
+            if only is not None:
+                ports = [(p, db) for p, db in ports if p == only[0]]
         except Exception:
             log_source_error(self.id, 'MH list')
             return out
         for port_id, port_db in ports:
             for call, ent in list((port_db or {}).items()):
                 target = clean_call(getattr(ent, 'own_call', '') or call)
+                if only is not None and target != only[1]:
+                    continue
                 last = _ts(getattr(ent, 'last_seen', None))
                 current = tuple(reversed([clean_call(c) for c in list(getattr(ent, 'route', None) or [])]))
                 for route in list(getattr(ent, 'all_routes', None) or []):
                     path = tuple(reversed([clean_call(c) for c in list(route or [])]))
                     out.setdefault((port_id, target, path), None)
                 out[(port_id, target, current)] = last          # the last route was heard last_seen
-        for key, (_first, last, _frames) in (self._path_stats(mh) if stats is None else stats).items():
+        for key, (_first, last, _frames) in (self._path_stats(mh, only) if stats is None else stats).items():
             if last is not None and (out.get(key) or 0) < last:
                 out[key] = last
         return out
@@ -266,8 +275,8 @@ class Ax25RoutesProvider(RouteProvider):
             return None
         key = (port_id, target, tuple(path))
         conns = self._connects(mh, start, end, target=target).get(key)
-        stats = self._path_stats(mh)
-        heard = self._heard(mh, stats)
+        stats = self._path_stats(mh, only=(port_id, target))
+        heard = self._heard(mh, stats, only=(port_id, target))
         first, _last, frames = stats.get(key, (None, None, None))
         rows = []
         for when, incoming, ok in (conns[3] if conns else [])[-DETAIL_MAX:]:
@@ -347,7 +356,22 @@ class Ax25RoutesProvider(RouteProvider):
         return sorted(out + alarms, key=lambda ev: ev.ts)
 
     def facts(self):
-        return {'kind': self.route_kind}
+        """ rules (R6, core/route_audit/rules.py): last_heard {call: epoch} = last time the MH heard a call
+        itself (any port, every SSID on its own); A3 adds the heard paths of the rows. Memory only. """
+        out = {'kind': self.route_kind, 'last_heard': {}}
+        mh = self._mh()
+        if mh is None:
+            return out
+        last = out['last_heard']
+        for port_db in list((getattr(mh, 'MH_db', None) or {}).values()):
+            for call, ent in list(port_db.items()):
+                seen = getattr(ent, 'last_seen', None)
+                if isinstance(seen, datetime):
+                    ts = seen.timestamp()
+                    key = str(call).replace('*', '')
+                    if ts > last.get(key, 0.0):
+                        last[key] = ts
+        return out
 
 
 def make(popt_core):

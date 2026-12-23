@@ -9,8 +9,9 @@ Only the fields of the chosen connection are shown; hints follow the choices at 
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_ports.tnc_emu.config import TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, SER_BAUDS
+from ax25.ax25_ports.tnc_emu.config import START_MODES, RADIO_PARAMS, KISS_MODES, SER_BAUDS
 from gui.gui_classes.guiCL_bind import trace_owned
+from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings import tnc2emu_model as m
 from gui.settings.port_settings.common import show_state
 
@@ -22,17 +23,18 @@ KISS_KEYS = {'bridge': 't2e_km_bridge', 'virtual': 't2e_km_virtual'}
 FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port='t2e_tcp_port',
                     pty_link='t2e_pty_link', ser_dev='t2e_ser_dev', ser_baud='t2e_ser_baud',
                     ser_format='t2e_ser_format', radio_port='t2e_radio_port', channels='t2e_channels',
-                    mycalls='t2e_mycalls', resync_timeout='t2e_resync')
+                    mycalls='t2e_mycalls', resync_timeout='t2e_resync', tf_text='t2e_tf_text')
 
 
 class Tnc2EmuView:
     def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None,
-                 tnc_parent=None):
+                 tnc_parent=None, live=('', '')):
         """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it.
         tnc_parent: frame of its own inner tab for the TNC group (user 22.12., settings without scroll bars) """
         self._form = form
         self._get = get_text
         self._on_change = on_change
+        self._live = tuple(live or ('', ''))     # L15: (device of the running port, problem)
         self._vars = {}
         self._choice_maps = {}
         self.frame = ttk.Frame(parent)
@@ -85,7 +87,8 @@ class Tnc2EmuView:
     # ------------------------------------------------------------------ groups
     def _build_client(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_client'), padding=(10, 4))
-        self._combo(frame, 'transport', TRANSPORTS, TRANSPORT_KEYS, 0, 0, 't2e_transport',
+        self._combo(frame, 'transport', m.transports_offered(self._form.get('transport')), TRANSPORT_KEYS, 0, 0,
+                    't2e_transport',
                     command=self._show_transport)
         self._tr_frames = {}
         tcp = ttk.Frame(frame)
@@ -108,6 +111,15 @@ class Tnc2EmuView:
         self._tr_frames = {'tcp': tcp, 'pty': pty, 'serial': ser}
         self._transport_hint = ttk.Label(frame, wraplength=460, justify='left')
         self._transport_hint.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 2))
+        device, problem = self._live
+        if device or problem:
+            # L15: what the running port really uses (the pty name changes with every start) and what fails
+            live = ttk.Label(frame, wraplength=460, justify='left')
+            live.grid(row=3, column=0, columnspan=4, sticky='w', pady=(0, 2))
+            if problem:
+                show_state(live, 'down', self._get('t2e_live_problem').format(problem))
+            else:
+                show_state(live, 'up', self._get('t2e_live_device').format(device))
         return frame
 
     def _build_tnc(self, parent, radio_choices):
@@ -123,18 +135,31 @@ class Tnc2EmuView:
         self._radio_hint = ttk.Label(frame, wraplength=460, justify='left')
         self._radio_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(0, 2))
         self._show_radio_hint()
-        self._entry(frame, 'mycalls', 2, 0, 30)
-        ttk.Label(frame, text=self._get('t2e_mycalls_hint'), wraplength=460, justify='left'
-                  ).grid(row=3, column=0, columnspan=4, sticky='w')
+        # GUI-2>TNC-1: the hint as an ⓘ tooltip beside the field, one row less (DE was 10-20 px too tall)
+        self._entry(frame, 'mycalls', 2, 0, 30).grid(columnspan=2)
+        info_icon(frame, self._get('t2e_mycalls_hint')).grid(row=2, column=3, sticky='e', padx=(4, 0))
         self._combo(frame, 'start_mode', START_MODES, START_KEYS, 4, 0, 't2e_start_mode')
         self._entry(frame, 'resync_timeout', 4, 2, 5)
         self._combo(frame, 'radio_params', RADIO_PARAMS, RP_KEYS, 5, 0, 't2e_radio_params')
+        self._build_tf_text(frame, 5, 2)
         self._combo(frame, 'kiss_mode', KISS_MODES, KISS_KEYS, 6, 0, 't2e_kiss_mode', command=self._show_kiss_hint)
         self._kiss_hint = ttk.Label(frame, wraplength=460, justify='left')
         self._kiss_hint.grid(row=7, column=0, columnspan=4, sticky='w', pady=(2, 2))
         self._error_label = ttk.Label(frame, wraplength=460, justify='left')
         self._error_label.grid(row=8, column=0, columnspan=4, sticky='w', pady=(2, 0))
         return frame
+
+    def _build_tf_text(self, frame, row, col):
+        """ E1: TF start values; beside the radio parameters, the help as an ⓘ tooltip (no extra row: the
+        tab must fit without scrolling, test_gui_port_settings_scroll) """
+        var = tk.StringVar(frame, value=self._form.get('tf_text', ''))
+        self._vars['tf_text'] = var
+        ttk.Label(frame, text=self._label(FIELD_LABELS['tf_text'])).grid(row=row, column=col, sticky='w', pady=3)
+        cell = ttk.Frame(frame)
+        cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 18), pady=3)
+        ttk.Entry(cell, textvariable=var, width=12).grid(row=0, column=0, sticky='w')     # GUI-2>TNC-1: FR/IT width
+        info_icon(cell, self._get('t2e_tf_hint')).grid(row=0, column=1, sticky='w', padx=(4, 0))
+        trace_owned(frame, var, 'write', self._changed)
 
     def _show_transport(self):
         transport = self._value('transport')

@@ -301,6 +301,110 @@ _DE_EN_NL = {
     'wz_ch_port_id': ('Port-Nummer', 'Port number', 'Poortnummer'),
     'wz_ch_tn_station': ('Node-Station', 'Node station', 'Node-station'),
     'wz_ch_tn_guest': ('Gast-Anmeldung', 'Guest login', 'Gastaanmelding'),
+    # W2 managed Dire Wolf (KOORDINATION GO, API core/ext_process/direwolf_setup.py)
+    'wz_pw_dw_managed': ('Dire Wolf von PoPT starten lassen', 'Let PoPT start Dire Wolf', 'Dire Wolf door PoPT laten starten'),
+    'wz_pw_dw_managed_help': ('PoPT schreibt die Einstellungen für Dire Wolf und startet ihn mit.',
+                              'PoPT writes the settings for Dire Wolf and starts it along.',
+                              'PoPT schrijft de instellingen voor Dire Wolf en start hem mee.'),
+    'wz_pw_dw_title': ('Dire Wolf einrichten', 'Set up Dire Wolf', 'Dire Wolf instellen'),
+    'wz_pw_dw_help': ('Dire Wolf macht aus der Soundkarte ein Modem. PoPT schreibt seine Einstellungsdatei; '
+                      'Rufzeichen, Port und Sendezeiten kommen vom Port.',
+                      'Dire Wolf turns the sound card into a modem. PoPT writes its settings file; call, port and '
+                      'timing come from the port.',
+                      'Dire Wolf maakt van de geluidskaart een modem. PoPT schrijft het instellingenbestand; '
+                      'roepnaam, poort en zendtijden komen van de poort.'),
+    'wz_pw_dw_exe': ('Programm', 'Program', 'Programma'),
+    'wz_pw_dw_exe_hint': ('Voller Pfad, z. B. /usr/bin/direwolf', 'Full path, e.g. /usr/bin/direwolf',
+                          'Volledig pad, bijv. /usr/bin/direwolf'),
+    'wz_pw_dw_missing': ('Dire Wolf wurde nicht gefunden. PoPT installiert nichts: bitte über die Paketverwaltung '
+                         'installieren (z. B. Paket „direwolf“) oder den Pfad eintragen.',
+                         'Dire Wolf was not found. PoPT installs nothing: please install it with your package '
+                         'manager (e.g. package "direwolf") or enter the path.',
+                         'Dire Wolf is niet gevonden. PoPT installeert niets: installeer het via je pakketbeheer '
+                         '(bijv. pakket „direwolf") of vul het pad in.'),
+    'wz_pw_dw_adevice': ('Soundkarte', 'Sound card', 'Geluidskaart'),
+    'wz_pw_dw_adevice_hint': ('Die Karte am Funkgerät, z. B. plughw:1,0. Namen mit Leerzeichen gehen nicht: '
+                              'unter Windows und macOS die Nummer des Geräts eintragen.',
+                              'The card at the radio, e.g. plughw:1,0. Names with spaces do not work: on Windows '
+                              'and macOS enter the number of the device.',
+                              'De kaart aan de zender, bijv. plughw:1,0. Namen met spaties werken niet: onder '
+                              'Windows en macOS het nummer van het apparaat invullen.'),
+    'wz_pw_dw_modem': ('Modem (Baud)', 'Modem (baud)', 'Modem (baud)'),
+    'wz_pw_dw_ptt': ('Sender tasten (PTT)', 'Key the transmitter (PTT)', 'Zender sleutelen (PTT)'),
+    'wz_pw_dw_ptt_none': ('VOX / keine Leitung', 'VOX / no line', 'VOX / geen lijn'),
+    'wz_pw_dw_ptt_serial': ('Seriell (RTS/DTR)', 'Serial (RTS/DTR)', 'Serieel (RTS/DTR)'),
+    'wz_pw_dw_ptt_cm108': ('USB-Karte (CM108)', 'USB card (CM108)', 'USB-kaart (CM108)'),
+    'wz_pw_dw_ptt_gpio': ('GPIO (Raspberry Pi)', 'GPIO (Raspberry Pi)', 'GPIO (Raspberry Pi)'),
+    'wz_pw_dw_ptt_device': ('PTT-Gerät', 'PTT device', 'PTT-apparaat'),
+    'wz_pw_dw_ptt_device_hint': ('Seriell: /dev/ttyUSB0; CM108: leer = automatisch',
+                                 'Serial: /dev/ttyUSB0; CM108: empty = automatic',
+                                 'Serieel: /dev/ttyUSB0; CM108: leeg = automatisch'),
+    'wz_pw_dw_ptt_line': ('Leitung', 'Line', 'Lijn'),
+    'wz_pw_dw_ptt_gpio_pin': ('GPIO-Nummer', 'GPIO number', 'GPIO-nummer'),
+    'wz_pw_dw_start': ('Dire Wolf jetzt und mit PoPT starten (antwortet auf Funk)',
+                       'Start Dire Wolf now and with PoPT (answers on air)',
+                       'Dire Wolf nu en met PoPT starten (antwoordt via de radio)'),
+    'wz_err_pw_dw': ('Dire Wolf: {}', 'Dire Wolf: {}', 'Dire Wolf: {}'),
+    'wz_pr_pw_dw_later': ('Dire Wolf läuft noch nicht – geprüft wird beim Start.',
+                          'Dire Wolf is not running yet – checked when it starts.',
+                          'Dire Wolf draait nog niet – gecontroleerd bij de start.'),
+    'wz_ch_pw_dw': ('Dire Wolf (von PoPT gestartet)', 'Dire Wolf (started by PoPT)', 'Dire Wolf (door PoPT gestart)'),
+    'wz_ch_pw_dw_audio': ('Soundkarte', 'Sound card', 'Geluidskaart'),
+    'wz_ch_pw_dw_ptt': ('PTT', 'PTT', 'PTT'),
+    'wz_ch_pw_dw_start': ('Start jetzt und bei jedem PoPT-Start', 'Start now and at every PoPT start',
+                          'Start nu en bij elke start van PoPT'),
+    'wz_note_pw_dw': ('Dire Wolf sendet nur, was PoPT ihm gibt (keine eigenen Baken, kein Digi). Gesendet wird, wenn '
+                      'du connectest oder dich jemand connectet.',
+                      'Dire Wolf only sends what PoPT gives it (no own beacons, no digi). It transmits when you '
+                      'connect or someone connects to you.',
+                      'Dire Wolf zendt alleen wat PoPT hem geeft (geen eigen bakens, geen digi). Er wordt gezonden '
+                      'als jij connect of iemand jou connect.'),
+    'wz_note_pw_dw_later': ('Ohne Haken: später starten in Port-Einstellungen › Dire Wolf.',
+                            'Without the tick: start it later in port settings › Dire Wolf.',
+                            'Zonder vinkje: later starten in poortinstellingen › Dire Wolf.'),
+    'wz_res_pw_dw_fail': ('Dire Wolf nicht eingerichtet: {}', 'Dire Wolf not set up: {}', 'Dire Wolf niet ingesteld: {}'),
+    'wz_res_pw_dw_saved': ('Dire Wolf „{}“ eingerichtet', 'Dire Wolf "{}" set up', 'Dire Wolf „{}" ingesteld'),
+    'wz_res_pw_dw_later': ('Port {} wartet auf Dire Wolf: starten in den Port-Einstellungen.',
+                           'Port {} waits for Dire Wolf: start it in the port settings.',
+                           'Poort {} wacht op Dire Wolf: start hem in de poortinstellingen.'),
+    # W2 link step (R42): TX confirmation, T1 at most, T1 random addition
+    'wz_pw_link_title': ('Verhalten auf Funk', 'Behaviour on air', 'Gedrag via de radio'),
+    'wz_pw_link_help': (
+        'Wie lange PoPT auf eine Bestätigung wartet und wann es nachfragt. Die Werkswerte passen für die meisten '
+        'Stationen. Alles bleibt in den Port-Einstellungen änderbar.',
+        'How long PoPT waits for an acknowledgement and when it polls. The factory values suit most stations. '
+        'Everything stays changeable in the port settings.',
+        'Hoe lang PoPT op een bevestiging wacht en wanneer het navraagt. De fabriekswaarden passen voor de meeste '
+        'stations. Alles blijft in de poortinstellingen te wijzigen.'),
+    'wz_pw_link_factory': ('Werkswerte nehmen (empfohlen)', 'Use the factory values (recommended)',
+                           'Fabriekswaarden gebruiken (aanbevolen)'),
+    'wz_pw_tx_confirm': ('Sendebestätigung', 'TX confirmation', 'Zendbevestiging'),
+    'wz_pw_tx_confirm_help': ('T1 erst nach dem Senden (verwalteter Dire Wolf).',
+                              'T1 only after sending (managed Dire Wolf).',
+                              'T1 pas na het zenden (beheerde Dire Wolf).'),
+    'wz_pw_txc_ptt': ('PTT', 'PTT', 'PTT'),
+    'wz_pw_txc_off': ('aus', 'off', 'uit'),
+    'wz_pw_t1_max': ('T1 höchstens (ms)', 'T1 at most (ms)', 'T1 hoogstens (ms)'),
+    'wz_pw_t1_max_help': ('Kleiner: eine verschwundene Gegenstation fällt früher auf.',
+                          'Smaller: a vanished peer is noticed sooner.',
+                          'Kleiner: een verdwenen tegenstation valt eerder op.'),
+    'wz_pw_t1_jitter': ('T1 Zufallszuschlag (%)', 'T1 random addition (%)', 'T1 willekeurige toeslag (%)'),
+    'wz_pw_t1_jitter_help': ('Gegen Gleichschritt am Digi. 0 = aus.',
+                             'Against polling in step at a digi. 0 = off.',
+                             'Tegen gelijktijdig navragen bij een digi. 0 = uit.'),
+    'wz_err_pw_range': ('Bitte eine Zahl von {} bis {}.', 'Please a number from {} to {}.',
+                        'Graag een getal van {} tot {}.'),
+    'wz_ch_tx_confirm': ('Sendebestätigung (PTT von Dire Wolf)', 'TX confirmation (PTT of Dire Wolf)',
+                         'Zendbevestiging (PTT van Dire Wolf)'),
+    'wz_ch_t1_max': ('T1 höchstens', 'T1 at most', 'T1 hoogstens'),
+    'wz_ch_t1_jitter': ('T1 Zufallszuschlag', 'T1 random addition', 'T1 willekeurige toeslag'),
+    'wz_note_tx_confirm': (
+        'Sendebestätigung ist an: Sie wirkt, sobald du dem Port einen von PoPT verwalteten Dire Wolf zuweist '
+        '(Port-Einstellungen). Bis dahin bleibt sie von selbst aus.',
+        'TX confirmation is on: it works once you give the port a Dire Wolf managed by PoPT (port settings). '
+        'Until then it stays off by itself.',
+        'Zendbevestiging staat aan: ze werkt zodra je de poort een door PoPT beheerde Dire Wolf toewijst '
+        '(poortinstellingen). Tot dan blijft ze vanzelf uit.'),
     'wz_ch_stations': ('Stationen', 'Stations', 'Stations'),
     'wz_res_port_saved': ('Port {} „{}“ gespeichert', 'Port {} "{}" saved', 'Poort {} "{}" opgeslagen'),
     'wz_res_port_next_start': ('Port {} startet beim nächsten Start von PoPT.', 'Port {} starts with the next start of PoPT.',
@@ -1295,19 +1399,22 @@ _DE_EN_NL = {
     'wz_ch_bb_regio': ('H-Adresse', 'Hierarchical address', 'H-adres'),
     'wz_ch_bb_address': ('Adresse der Mailbox', 'Address of the mailbox', 'Adres van de mailbox'),
     'wz_ch_bb_ports': ('Ports', 'Ports', 'Poorten'),
-    'wz_ch_bb_auto_conn_off': ('Forward-Verbindungen aufbauen', 'Make forward connects', 'Forwardverbindingen opbouwen'),
+    'wz_ch_bb_auto_conn_off': ('Automatische Forward-Anrufe', 'Automatic forward calls', 'Automatische forward-oproepen'),
     'wz_note_bb_radio': ('Die Mailbox antwortet nur, wenn jemand sie connectet; von selbst sendet sie nichts.',
                          'The mailbox only answers when someone connects to it; it sends nothing by itself.',
                          'De mailbox antwoordt alleen als iemand haar connect; uit zichzelf zendt ze niets.'),
     'wz_note_bb_no_partner': ('Noch kein Forward-Partner: danach mit „Forward-Partner einrichten“ weiter.',
                               'No forward partner yet: continue with "add forward partners" afterwards.',
                               'Nog geen forwardpartner: ga daarna verder met "forwardpartners instellen".'),
-    'wz_note_bb_auto_conn': ('Es gibt schon Partner. Damit sie nicht sofort angewählt werden, schaltet der Assistent '
-                             'die Forward-Verbindungen aus; einschalten in den BBS-Einstellungen.',
-                             'There are partners already. So that they are not dialled at once, the assistant '
-                             'switches forward connects off; switch them on in the BBS settings.',
-                             'Er zijn al partners. Zodat ze niet meteen gebeld worden, schakelt de assistent de '
-                             'forwardverbindingen uit; inschakelen in de BBS-instellingen.'),
+    'wz_note_bb_auto_conn': ('Diese Partner würden sofort angerufen: {}. Darum schaltet der Assistent die automatischen '
+                             'Forward-Anrufe aus; einschalten in den BBS-Einstellungen. Ankommender Forward und „FWD '
+                             'jetzt“ gehen weiter.',
+                             'These partners would be called at once: {}. So the assistant switches the automatic '
+                             'forward calls off; switch them on in the BBS settings. Incoming forward and "FWD now" '
+                             'still work.',
+                             'Deze partners zouden meteen gebeld worden: {}. Daarom schakelt de assistent de '
+                             'automatische forward-oproepen uit; inschakelen in de BBS-instellingen. Inkomende forward '
+                             'en "FWD nu" werken nog.'),
     'wz_note_bb_login': ('Nutzer können sich selbst ein Login-Passwort setzen: in der Mailbox mit A PW.',
                          'Users can set a login password themselves: in the mailbox with A PW.',
                          'Gebruikers kunnen zelf een loginwachtwoord instellen: in de mailbox met A PW.'),
@@ -1323,11 +1430,15 @@ _DE_EN_NL = {
     'wz_res_bb_pending': ('Ein Forward läuft gerade: die Mailbox übernimmt die Einstellungen danach.',
                           'A forward is running: the mailbox takes the settings after it.',
                           'Er loopt een forward: de mailbox neemt de instellingen daarna over.'),
-    'wz_res_bb_auto_conn_off': ('Forward-Verbindungen sind aus. Einschalten: BBS-Einstellungen.',
-                                'Forward connects are off. To switch them on: BBS settings.',
-                                'Forwardverbindingen staan uit. Inschakelen: BBS-instellingen.'),
-    'wz_res_bb_auto_conn_on': ('Forward-Verbindungen sind an (wie bisher).', 'Forward connects are on (as before).',
-                               'Forwardverbindingen staan aan (zoals voorheen).'),
+    'wz_res_bb_auto_conn_off': ('Automatische Forward-Anrufe sind aus. Einschalten: BBS-Einstellungen.',
+                                'Automatic forward calls are off. To switch them on: BBS settings.',
+                                'Automatische forward-oproepen staan uit. Inschakelen: BBS-instellingen.'),
+    'wz_res_bb_auto_conn_on': ('Automatische Forward-Anrufe sind an; jeder Partner ruft nur an, wenn es bei ihm '
+                               'eingeschaltet ist.',
+                               'Automatic forward calls are on; a partner is only called when that is switched on '
+                               'for it.',
+                               'Automatische forward-oproepen staan aan; een partner wordt alleen gebeld als dat voor '
+                               'hem aan staat.'),
     'wz_err_bb_is_box': ('{} ist schon eine Mailbox-Station: bitte oben auswählen.',
                          '{} already is a mailbox station: please choose it above.',
                          '{} is al een mailbox-station: kies het hierboven.'),
@@ -1383,6 +1494,26 @@ _DE_EN_NL = {
                         'changes that; then it is enough to set the password again.',
                         'Let op: PoPT slaat het PRP-wachtwoord nog als platte tekst op in de gebruikers-DB. Een '
                         'latere update verandert dat; dan volstaat het om het wachtwoord opnieuw in te stellen.'),
+    'wz_ac_lv_title': ('Sysop-Stufe', 'Sysop level', 'Sysop-niveau'),
+    'wz_ac_lv_help': ('Das Passwort allein reicht nicht: Erst die Stufe „admin“ gibt dir nach der Anmeldung (SYS oder '
+                      'PRP) alle Befehle, auch SEC und PRP-Admin. Ohne Anmeldung gilt sie wie „basic“. SSIDs ohne '
+                      'eigene Rechte bekommen sie mit.',
+                      'The password alone is not enough: only the level "admin" gives you all commands after the '
+                      'login (SYS or PRP), SEC and PRP admin too. Without a login it works like "basic". SSIDs '
+                      'without rights of their own get it as well.',
+                      'Het wachtwoord alleen is niet genoeg: pas het niveau "admin" geeft je na het aanmelden (SYS '
+                      'of PRP) alle opdrachten, ook SEC en PRP-beheer. Zonder aanmelding werkt het als "basic". '
+                      'SSID\'s zonder eigen rechten krijgen het ook.'),
+    'wz_ac_lv': ('Stufe', 'Level', 'Niveau'),
+    'wz_ac_lv_admin': ('Stufe admin setzen', 'Set level admin', 'Niveau admin instellen'),
+    'wz_ac_lv_admin_help': ('Nach der Anmeldung alles, auch SEC und PRP-Admin', 'After the login everything, SEC '
+                            'and PRP admin too', 'Na het aanmelden alles, ook SEC en PRP-beheer'),
+    'wz_ac_lv_keep': ('Wie bisher', 'As before', 'Zoals voorheen'),
+    'wz_ac_lv_is_admin': ('Hat schon die Stufe admin', 'Has the level admin already', 'Heeft al het niveau admin'),
+    'wz_ac_lv_custom_help': ('Eigene Rechte bleiben (in der User-DB gesetzt)', 'Own rights stay (set in the user '
+                             'DB)', 'Eigen rechten blijven (ingesteld in de gebruikers-DB)'),
+    'wz_ac_lv_low_help': ('Dann nach SYS kein SEC und kein PRP-Admin', 'Then no SEC and no PRP admin after SYS',
+                          'Dan na SYS geen SEC en geen PRP-beheer'),
     'wz_ac_tn_title': ('Telnet-Zugang', 'Telnet access', 'Telnettoegang'),
     'wz_ac_tn_help': ('Wie du dich am Telnet-Port von PoPT anmeldest. Das Passwort wird nur als Prüfwert (Hash) '
                       'gespeichert.',
@@ -1413,6 +1544,14 @@ _DE_EN_NL = {
     'wz_note_ac_tn_call': ('Ohne Passwort kann sich jeder am Telnet-Port mit deinem Rufzeichen anmelden.',
                            'Without a password anyone can log in at the Telnet port with your call.',
                            'Zonder wachtwoord kan iedereen zich op de telnetpoort met je roepnaam aanmelden.'),
+    'wz_ch_ac_lv': ('Rechte-Stufe', 'Rights level', 'Rechtenniveau'),
+    'wz_note_ac_lv_nopw': ('Es ist kein PRP-Passwort gesetzt: Ohne Anmeldung wirkt die Stufe admin nur wie „basic“.',
+                           'No PRP password is set: without a login the level admin only works like "basic".',
+                           'Er is geen PRP-wachtwoord ingesteld: zonder aanmelding werkt niveau admin alleen als '
+                           '"basic".'),
+    'wz_note_ac_lv_custom': ('Die eigenen Rechte dieses Rufzeichens werden durch die Stufe admin ersetzt.',
+                             'The own rights of this call are replaced by the level admin.',
+                             'De eigen rechten van deze roepnaam worden vervangen door niveau admin.'),
     'wz_note_ac_nothing': ('Du hast nichts geändert: es wird nichts gespeichert.',
                            'You changed nothing: nothing is saved.',
                            'Je hebt niets gewijzigd: er wordt niets opgeslagen.'),
@@ -1422,6 +1561,8 @@ _DE_EN_NL = {
                       'PRP-wachtwoord voor {} ingesteld (nog als platte tekst opgeslagen)'),
     'wz_res_ac_prp_hashed': ('PRP-Passwort für {} gesetzt', 'PRP password for {} set', 'PRP-wachtwoord voor {} ingesteld'),
     'wz_res_ac_prp_fail': ('PRP-Passwort nicht gesetzt: {}', 'PRP password not set: {}', 'PRP-wachtwoord niet ingesteld: {}'),
+    'wz_res_ac_lv': ('{} hat jetzt die Stufe admin', '{} has the level admin now', '{} heeft nu niveau admin'),
+    'wz_res_ac_lv_fail': ('Stufe nicht gesetzt: {}', 'Level not set: {}', 'Niveau niet ingesteld: {}'),
     'wz_res_ac_tn_off': ('Telnet-Zugang für {} aus', 'Telnet access for {} off', 'Telnettoegang voor {} uit'),
     'wz_res_ac_tn_password': ('Telnet-Zugang für {} mit Passwort', 'Telnet access for {} with password',
                               'Telnettoegang voor {} met wachtwoord'),
@@ -1432,6 +1573,114 @@ _DE_EN_NL = {
     'wz_res_ac_db_blocked': ('Die User-DB konnte beim Start nicht gelesen werden und wird nicht überschrieben (siehe Log).',
                              'The user DB could not be read at start and is not overwritten (see log).',
                              'De gebruikers-DB kon bij de start niet worden gelezen en wordt niet overschreven (zie log).'),
+    # ------------------------------------------------------------ W7 forward partner
+    'wz_fw_menu': ('Forward-Partner-Assistent …', 'Forward partner assistant …', 'Forward-partner-assistent …'),
+    'wz_fw_title': ('Forward-Partner hinzufügen', 'Add a forward partner', 'Forward-partner toevoegen'),
+    'wz_fw_partner_title': ('Mit welcher Mailbox?', 'With which mailbox?', 'Met welke mailbox?'),
+    'wz_fw_partner_help': (
+        'Ein Forward-Partner ist eine andere Mailbox, mit der deine Mailbox Nachrichten austauscht. Frag den '
+        'Sysop der anderen Box vorher, ob er dich ebenfalls einträgt.',
+        'A forward partner is another mailbox your mailbox exchanges messages with. Ask the sysop of the other '
+        'box first whether they add you as well.',
+        'Een forward-partner is een andere mailbox waarmee je mailbox berichten uitwisselt. Vraag de sysop van '
+        'de andere box eerst of die jou ook toevoegt.'),
+    'wz_fw_call': ('Rufzeichen der Partner-Box', 'Call of the partner box', 'Roepnaam van de partnerbox'),
+    'wz_fw_call_hint': ('So, wie man sie connectet, z. B. MD2BBS-8', 'As you connect it, e.g. MD2BBS-8',
+                        'Zoals je hem connect, bijv. MD2BBS-8'),
+    'wz_fw_regio': ('Ihre H-Adresse', 'Its H address', 'Haar H-adres'),
+    'wz_fw_regio_info': ('Steht in der Anmeldung der Partner-Box, z. B. #HH.DEU.EU.',
+                         'Shown when you log in to the partner box, e.g. #HH.DEU.EU.',
+                         'Staat bij het inloggen op de partnerbox, bijv. #HH.DEU.EU.'),
+    'wz_fw_way_title': ('Wie wird sie erreicht?', 'How is it reached?', 'Hoe wordt ze bereikt?'),
+    'wz_fw_way_help': ('Der Port für den Forward. Über Funk mit höchstens 7 Digis, über AXIP mit der Adresse.',
+                       'The port for the forward. On air with at most 7 digis, over AXIP with the address.',
+                       "De poort voor de forward. Via de radio met hoogstens 7 digi's, via AXIP met het adres."),
+    'wz_fw_port': ('Port', 'Port', 'Poort'),
+    'wz_fw_via': ('Über Digis', 'Via digis', "Via digi's"),
+    'wz_fw_via_hint': ('Leer = direkt; sonst Rufzeichen mit Leerzeichen, z. B. MD3DIG MD4DIG',
+                       'Empty = direct; else calls with spaces, e.g. MD3DIG MD4DIG',
+                       'Leeg = direct; anders roepnamen met spaties, bijv. MD3DIG MD4DIG'),
+    'wz_fw_axip_hint': ('Adresse der Partner-Box im Netz, z. B. 192.0.2.10', 'Address of the partner box, e.g. 192.0.2.10',
+                        'Adres van de partnerbox, bijv. 192.0.2.10'),
+    'wz_fw_sw_title': ('Welche Software hat die Partner-Box?', 'Which software does the partner box run?',
+                       'Welke software draait de partnerbox?'),
+    'wz_fw_sw_help': ('Danach richten sich Protokoll und Binärmodus. Im Zweifel „Andere / weiß nicht“.',
+                      "Protocol and binary mode follow from it. If unsure, \"Other / don't know\".",
+                      'Protocol en binaire modus volgen daaruit. Bij twijfel „Andere / weet niet".'),
+    'wz_fw_sw': ('Software', 'Software', 'Software'),
+    'wz_fw_sw_popt': ('PoPT', 'PoPT', 'PoPT'),
+    'wz_fw_sw_popt_help': ('Automatisch (FBB, wenn die Box es anbietet), komprimiert.',
+                           'Automatic (FBB when the box offers it), compressed.',
+                           'Automatisch (FBB als de box het aanbiedt), gecomprimeerd.'),
+    'wz_fw_sw_fbb': ('FBB / LinFBB', 'FBB / LinFBB', 'FBB / LinFBB'),
+    'wz_fw_sw_fbb_help': ('FBB-Protokoll, komprimiert.', 'FBB protocol, compressed.', 'FBB-protocol, gecomprimeerd.'),
+    'wz_fw_sw_bcm': ('OpenBCM', 'OpenBCM', 'OpenBCM'),
+    'wz_fw_sw_bcm_help': ('Automatisch, ohne Binärmodus.', 'Automatic, without binary mode.',
+                          'Automatisch, zonder binaire modus.'),
+    'wz_fw_sw_other': ('Andere / weiß nicht', "Other / don't know", 'Andere / weet niet'),
+    'wz_fw_sw_other_help': ('Automatisch, ohne Binärmodus – geht mit fast jeder Box.',
+                            'Automatic, without binary mode – works with almost every box.',
+                            'Automatisch, zonder binaire modus – werkt met bijna elke box.'),
+    'wz_fw_what_title': ('Was geht über diesen Partner?', 'What goes over this partner?',
+                         'Wat gaat via deze partner?'),
+    'wz_fw_what_help': ('Persönliche Nachrichten und Rundsprüche (Bulletins).', 'Private mail and bulletins.',
+                        'Persoonlijke berichten en bulletins.'),
+    'wz_fw_pn': ('Persönliche Nachrichten', 'Private mail', 'Persoonlijke berichten'),
+    'wz_fw_bl': ('Bulletins', 'Bulletins', 'Bulletins'),
+    'wz_fw_bl_all': ('alle', 'all', 'alle'),
+    'wz_fw_bl_none': ('keine', 'none', 'geen'),
+    'wz_fw_what_info': ('Eine Auswahl nach Verteiler, Rubrik oder H-Adresse machst du in den BBS-Einstellungen.',
+                        'A choice by distributor, topic or H address is made in the BBS settings.',
+                        'Een keuze op verdeler, rubriek of H-adres maak je in de BBS-instellingen.'),
+    'wz_fw_connect': ('PoPT ruft den Partner an: bei neuer Post und alle 30 Minuten (Forward auf Funk)',
+                      'PoPT calls the partner: on new mail and every 30 minutes (forward on air)',
+                      'PoPT belt de partner: bij nieuwe post en elke 30 minuten (forward via de radio)'),
+    'wz_err_fw_no_bbs': ('Die Mailbox ist noch nicht eingerichtet. Erst den Mailbox-Assistenten ausführen.',
+                         'The mailbox is not set up yet. Run the mailbox assistant first.',
+                         'De mailbox is nog niet ingericht. Voer eerst de mailbox-assistent uit.'),
+    'wz_err_fw_exists': ('{} ist schon Forward-Partner. Ändern in den BBS-Einstellungen.',
+                         '{} is a forward partner already. Change it in the BBS settings.',
+                         '{} is al forward-partner. Wijzigen in de BBS-instellingen.'),
+    'wz_err_fw_own': ('Das ist ein Rufzeichen dieser Station.', 'That is a call of this station.',
+                      'Dat is een roepnaam van dit station.'),
+    'wz_err_fw_regio_needed': ('Ohne H-Adresse findet der Forward den Weg nicht.',
+                               'Without the H address the forward cannot find the way.',
+                               'Zonder H-adres vindt de forward de weg niet.'),
+    'wz_ch_fw_partner': ('Forward-Partner', 'Forward partner', 'Forward-partner'),
+    'wz_ch_fw_way': ('Weg', 'Way', 'Weg'),
+    'wz_ch_fw_mode': ('Protokoll', 'Protocol', 'Protocol'),
+    'wz_ch_fw_pn': ('Persönliche Nachrichten', 'Private mail', 'Persoonlijke berichten'),
+    'wz_ch_fw_bl': ('Bulletins', 'Bulletins', 'Bulletins'),
+    'wz_ch_fw_connect': ('PoPT ruft an (bei Post, alle {} min)', 'PoPT calls (on mail, every {} min)',
+                         'PoPT belt (bij post, elke {} min)'),
+    'wz_note_fw_radio': (
+        'Forward ist ein Connect auf Funk. Ohne den Haken ruft PoPT den Partner nie von selbst an; er kann dir '
+        'aber Nachrichten bringen. Mit dem Haken ruft PoPT ihn an, sobald Post für ihn wartet, und alle {} Minuten.',
+        'A forward is a connect on air. Without the tick PoPT never calls the partner by itself; the partner can '
+        'still bring you messages. With the tick PoPT calls it when mail waits for it and every {} minutes.',
+        'Forward is een connect via de radio. Zonder het vinkje belt PoPT de partner nooit vanzelf; die kan je wel '
+        'berichten brengen. Met het vinkje belt PoPT hem zodra er post voor hem wacht en elke {} minuten.'),
+    'wz_note_fw_pms': ('Die Mailbox läuft als PMS ohne Forward. Umschalten im Mailbox-Assistenten.',
+                       'The mailbox runs as a PMS without forward. Switch it in the mailbox assistant.',
+                       'De mailbox draait als PMS zonder forward. Omschakelen in de mailbox-assistent.'),
+    'wz_note_fw_more': ('Zeitplan, Connect-Skript, S&F-Passwort und Routing-Listen: BBS-Einstellungen, Partner.',
+                        'Schedule, connect script, S&F password and routing lists: BBS settings, partners.',
+                        'Schema, connect-script, S&F-wachtwoord en routeringslijsten: BBS-instellingen, partners.'),
+    'wz_res_fw_saved': ('Forward-Partner {} gespeichert', 'Forward partner {} saved', 'Forward-partner {} opgeslagen'),
+    'wz_res_fw_connect_on': ('PoPT ruft den Partner bei neuer Post und alle {} Minuten an.',
+                             'PoPT calls the partner on new mail and every {} minutes.',
+                             'PoPT belt de partner bij nieuwe post en elke {} minuten.'),
+    'wz_note_fw_auto_conn_off': ('Die automatischen Forward-Anrufe sind in den BBS-Einstellungen aus: auch mit dem Haken '
+                                 'ruft PoPT erst an, wenn du sie dort einschaltest.',
+                                 'Automatic forward calls are off in the BBS settings: even with the tick PoPT only '
+                                 'calls once you switch them on there.',
+                                 'Automatische forward-oproepen staan uit in de BBS-instellingen: ook met het vinkje '
+                                 'belt PoPT pas als je ze daar inschakelt.'),
+    'wz_res_fw_connect_off': ('PoPT ruft den Partner nicht von selbst an (einschalten: BBS-Einstellungen).',
+                              'PoPT does not call the partner by itself (switch on: BBS settings).',
+                              'PoPT belt de partner niet vanzelf (inschakelen: BBS-instellingen).'),
+    'wz_fw_next_settings': ('BBS-Einstellungen öffnen …', 'Open the BBS settings …', 'BBS-instellingen openen …'),
+    'wz_bb_next_partner': ('Forward-Partner hinzufügen …', 'Add a forward partner …', 'Forward-partner toevoegen …'),
 }
 
 

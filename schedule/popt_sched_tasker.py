@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from time import monotonic as _monotonic          # the real one also when tests fake "time"
 
 from cfg.constant import TASK_TYP_FWD, TASK_TYP_BEACON, TASK_TYP_MAIL, TASK_TYP_APRS_BEACON
 from cfg.log_helpers import log_throttled
@@ -15,13 +16,15 @@ from schedule.plan_rules import CalendarRule
 from schedule.planner import (Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED, ERROR,
                               REASON_WINDOW)
 from schedule.popt_sched import PoPTSchedule
-from schedule.tasks.BeaconTask import BeaconTask
+from schedule.tasks.BeaconTask import BeaconTask, resolve_beacon_file
 
 # PRIO 69 S2: the tasker is a facade over the planner (schedule/planner.py). Its queue, its public methods and
 # its start functions stay; the planner runs every task of the queue in the scheduler round (1.5 s, as before),
 # each one alone, and keeps the history, the reasons of skipped runs (S-08) and the next dates for GUI/CLI.
 PLANNER_SOURCE = 'scheduler'
 REASON_DX_MODE = 'dx_mode'
+REASON_BAD_FILE = 'bad_file'      # L6: a File beacon whose file can never be sent (outside data/beacon)
+REASON_NO_PORTS = 'no_ports'      # hunt R42: the beacon's port is gone (deleted, not started)
 _KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD, TASK_TYP_MAIL: KIND_MAIL}
 
 
@@ -76,7 +79,7 @@ class PoPTSchedule_Tasker:
         self._task_timer_1sec   = time.time() + 1
         self._eids              = {}      # id(queue task) -> eid, from the last sync
         self._synced            = None
-        self.planner            = Planner(clock=lambda: time.time())
+        self.planner            = Planner(clock=lambda: time.time(), mono=_monotonic)   # R43: sees clock jumps
         self._history_file      = HistoryFile()                 # S1b, off by default
         self._history_loaded    = False
         self.planner.add_listener(self._history_record)
@@ -151,8 +154,10 @@ class PoPTSchedule_Tasker:
         self._AutoConn_tasker()     # TODO ? Maybe move to Porthandler Loop
 
     def _1_sec_tasker(self):
-        if time.time() > self._task_timer_1sec:
-            self._task_timer_1sec = time.time() + 1         # H3: set before the run, an error does not repeat every tick
+        now = time.time()
+        # hunt R43: 'now < timer - 2' = the clock went back; before, no planned task ran for as long as the jump
+        if now > self._task_timer_1sec or now < self._task_timer_1sec - 2:
+            self._task_timer_1sec = now + 1                 # H3: set before the run, an error does not repeat every tick
             try:
                 self._scheduler_task()
             except Exception as ex:
@@ -249,8 +254,8 @@ class PoPTSchedule_Tasker:
         return OK, ''
 
     def _manual_result(self, typ, res, gate_reason):
-        if res == REASON_DX_MODE:
-            return SKIPPED, REASON_DX_MODE
+        if res in (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE):
+            return SKIPPED, res
         if gate_reason != 'gate':
             return SKIPPED, gate_reason
         if typ == TASK_TYP_FWD and res is None:
@@ -269,8 +274,8 @@ class PoPTSchedule_Tasker:
             return None
         before = getattr(sched, '_next_run', None)
         res = task_fnc(conf, sched)
-        if res == REASON_DX_MODE:
-            return SKIPPED, REASON_DX_MODE
+        if res in (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE):
+            return SKIPPED, res
         after = getattr(sched, '_next_run', None)
         if not isinstance(before, (int, float)):
             return None                                     # a plan without dates (tests): nothing to tell
@@ -297,6 +302,8 @@ class PoPTSchedule_Tasker:
             if not conf.get('dest_call', ''):
                 return 'no_dest'
         elif typ == TASK_TYP_APRS_BEACON:
+            if not POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+                return 'beacon_switch_off'          # GUI-103 (2): one switch for all own beacons, APRS included
             if not conf.get('be_enabled', False):
                 return 'disabled'
             if conf.get('be_from', 'NOCALL') == 'NOCALL':
@@ -314,6 +321,16 @@ class PoPTSchedule_Tasker:
 
     ####################################
     # DX mode (PRIO 53, E2, planung/AUTOMATION/SKIZZE_DXMODUS.md version 2)
+    def _known_port_ids(self):
+        """ ids of the ports that run now (core.get_all_port_ids), None if this core cannot tell (tests) """
+        try:
+            ids = getattr(self._port_handler, 'get_all_port_ids', None)
+            ids = ids() if callable(ids) else None
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'sched_port_ids', f"Sched-Tasker: port ids: {ex!r}")
+            return None
+        return set(ids) if isinstance(ids, (list, tuple, set, dict)) else None
+
     def _dx_blocked(self, port_ids) -> set:
         """ the ports of port_ids on which the DX mode holds beacons back: dx.beacons_quiet(port) (DEV-Core
         b761daf2: set only with dx_mode_cfg beacons_off); an older core without it: is_active(port) and
@@ -410,6 +427,11 @@ class PoPTSchedule_Tasker:
             logger.debug(f"Sched-Tasker: beacon {conf.get('own_call')}>{conf.get('dest_call')} "
                          f"port {conf.get('port_id')} skipped (DX mode)")
             return REASON_DX_MODE
+        known = self._known_port_ids()
+        if known is not None and conf.get('port_id') not in known:
+            return REASON_NO_PORTS      # before: send_UI dropped it without a word and the history said OK
+        if conf.get('typ') == 'File' and resolve_beacon_file(conf.get('text_filename', ''))[0] is None:
+            return REASON_BAD_FILE      # L6: before, an empty send and OK in the history; the log said it once
         beacon = BeaconTask(self._port_handler, conf)
         beacon.send_it()
 
@@ -427,6 +449,8 @@ class PoPTSchedule_Tasker:
                 self.insert_scheduler_Task(sched_cfg, beacon_cfg)
 
     def _start_aprs_BeaconTask(self, conf, sched_conf=None):
+        if not POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+            return                                  # GUI-103 (2): the global beacon switch holds APRS beacons too
         if not conf.get('be_enabled', False):
             return
         if conf.get('be_from', 'NOCALL') == 'NOCALL':
@@ -443,6 +467,12 @@ class PoPTSchedule_Tasker:
             if not ports:
                 logger.debug(f"Sched-Tasker: APRS beacon {conf.get('be_from')} skipped (DX mode)")
                 return REASON_DX_MODE
+            conf = dict(conf, be_ports=ports)
+        known = self._known_port_ids()
+        if known is not None:
+            ports = [p for p in conf.get('be_ports', []) if p in known]
+            if not ports:
+                return REASON_NO_PORTS
             conf = dict(conf, be_ports=ports)
         beacon = APRSbeaconTask(self._port_handler, conf)
         beacon.send_it()

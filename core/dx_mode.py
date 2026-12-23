@@ -15,15 +15,21 @@ Only two areas are pushed: BBS forward (stop_fwd(until_resume) / resume_fwd) and
 (request_set_pause(on, 'dx')). Text variant via cli.station_texts.set_active_variant (P52).
 A crash or restart ends the mode by itself; data/automation/dx_mode.json only remembers "was active" for a GUI hint.
 
+Automatic start (X1, auto_on_dx_alarm, off by default) since the station alarm (R41, R42 X-H): only for the alarm
+reasons in auto_reasons (default ['dx']; also 'new', 'back', 'rare', 'unknown', 'list'). on_station_alarm(event) is
+the MH listener: it only queues, tick() decides. An MH without the station alarm still starts it via on_dx_alarm().
+
 Tk-free, no own thread: tick() runs in the core tasker (1 s). Python >= 3.8.
 """
 import json
 import os
 import threading
 import time
+from collections import deque
 from types import MappingProxyType
 
 from cfg.logger_config import logger
+from fnc.os_fnc import replace_retry
 
 DX_CFG_KEY = 'dx_mode_cfg'
 _DX_DEFAULTS_FALLBACK = {
@@ -37,12 +43,16 @@ _DX_DEFAULTS_FALLBACK = {
     'ft_pause': True,            # E6
     'text_variant': 'dx',        # E7 ('' = none)
     'port_params': {},           # E8: {port_id: {'paclen': 80, 'maxframe': 1, 'eax_maxframe': 1}}
+    'auto_reasons': ['dx'],      # X-H/X10: station alarm reasons that start it automatically (missing = ['dx'])
 }
 try:        # one source for the defaults: DEV-Config cfg/dx_mode_cfg.py (CONFIG>CORE-12)
     from cfg.dx_mode_cfg import getNew_dx_mode_cfg as _new_cfg
     DX_DEFAULTS = _new_cfg()
 except ImportError:     # older config branch: the same values here
     DX_DEFAULTS = dict(_DX_DEFAULTS_FALLBACK)
+_CORE_KEYS = ('auto_reasons',)      # read even before DEV-Config's defaults have them (X-H)
+AUTO_REASONS = ('new', 'back', 'rare', 'dx', 'unknown', 'list')     # core/station_alarm REASONS ('more' never)
+ALARM_QUEUE_MAX = 64
 OVERLAY_KEYS = ('paclen', 'maxframe', 'eax_maxframe')
 STATE_FILE = os.path.join('automation', 'dx_mode.json')
 _EMPTY = MappingProxyType({})
@@ -59,10 +69,13 @@ def _radio_port(port_cfg) -> bool:
 
 
 class DxMode:
-    def __init__(self, core, clock=time.time, cfg_get=None, port_cfg_get=None, data_dir=None):
+    def __init__(self, core, clock=time.time, cfg_get=None, port_cfg_get=None, data_dir=None, cfg_set=None,
+                 cfg_save=None):
         self._core = core
         self._clock = clock
         self._cfg_get = cfg_get
+        self._cfg_set = cfg_set                  # tests; else POPT_CFG.set_dx_mode_cfg
+        self._cfg_save = cfg_save                # tests; else POPT_CFG.save_MAIN_CFG_to_file
         self._port_cfg_get = port_cfg_get
         self._data_dir = data_dir
         self._lock = threading.RLock()          # writers only (start/stop/alarm/tick); readers never take it
@@ -72,12 +85,16 @@ class DxMode:
         self._overlay = _EMPTY
         self._factor = _EMPTY
         # ---- writer state
+        self._closed = False                     # close(): PoPT ends, no start any more (H5)
         self._by = ''
         self._since = 0.0
         self._until = 0.0                        # max duration
         self._tail_until = 0.0                   # DX alarm over: end after the tail
         self._by_alarm = False
         self._variant_calls = ()                 # (call, variant) this mode set; reset only while still set
+        self._alarms = deque(maxlen=ALARM_QUEUE_MAX)     # (reason, port) from on_station_alarm, for tick()
+        self.station_alarm_on = False            # set by popt_core when the MH listener is registered
+        self._listeners = []                     # X-G3: fn({'event': 'dx_mode', 'on', 'by', 'ports'})
         self.was_active = self._read_state()     # GUI hint after a restart (X8: never switched on again)
 
     # ================================================================== readers: one field, no lock, never raise
@@ -96,6 +113,24 @@ class DxMode:
     def nodes_factor(self, port_id) -> int:
         return self._factor.get(port_id, 1)
 
+    # ================================================================== X-G3: event for the automation
+    def add_dx_mode_listener(self, fnc):
+        """ fnc(event) after every switch: {'event': 'dx_mode', 'on': bool, 'by': str, 'ports': [int]}; on=True
+            also when a running mode takes more ports (ports = the new ones). Called in the switching thread
+            (tasker, GUI, CLI): only queue. Twice counts once """
+        if callable(fnc) and fnc not in self._listeners:
+            self._listeners = self._listeners + [fnc]
+
+    def remove_dx_mode_listener(self, fnc):
+        self._listeners = [f for f in self._listeners if f != fnc]
+
+    def _emit(self, on: bool, by: str, ports):
+        for fnc in self._listeners:
+            try:
+                fnc({'event': 'dx_mode', 'on': bool(on), 'by': str(by), 'ports': sorted(ports)})
+            except Exception as ex:
+                logger.error(f"DX mode: listener failed: {ex!r}")
+
     # ================================================================== config
     def cfg(self) -> dict:
         cfg = dict(DX_DEFAULTS)
@@ -107,10 +142,53 @@ class DxMode:
                 getter = getattr(POPT_CFG, 'get_dx_mode_cfg', None)    # DEV-Config: clamped and checked
                 own = getter() if callable(getter) else POPT_CFG.get_CFG_by_key(DX_CFG_KEY)
             if isinstance(own, dict):
-                cfg.update({k: v for k, v in own.items() if k in DX_DEFAULTS})
+                cfg.update({k: v for k, v in own.items() if k in DX_DEFAULTS or k in _CORE_KEYS})
         except Exception as ex:
             logger.warning(f"DX mode: config not readable, defaults used ({ex!r})")
         return cfg
+
+    def set_cfg(self, changes: dict, by: str = 'hand', save: bool = True) -> dict:
+        """ B8 (Lücken-Audit R42): change the DX mode settings, e.g. {'auto_on_dx_alarm': True} from the DX mode
+        window or CLI DXMODE AUTO ON. Before, nothing outside cfg/ set them: the automatic start could never be
+        switched on. Only the keys of cfg/dx_mode_cfg count (unknown ones: WARNING, ignored); values are
+        normalized there (wrong type = unchanged, numbers clamped). Local only (LOCAL_ONLY_SECTIONS): callers
+        must not offer it to remote users. Saved to the main config at once (save=False: caller saves).
+        Returns the settings now in force. A running mode keeps going; the new values count from its next step. """
+        from cfg.dx_mode_cfg import getNew_dx_mode_cfg
+        known = set(getNew_dx_mode_cfg())
+        changes = dict(changes or {})
+        unknown = sorted(str(k) for k in changes if k not in known)
+        if unknown:
+            logger.warning(f"DX mode: unknown settings ignored: {', '.join(unknown)}")
+        with self._lock:
+            before = self.cfg()
+            new = {k: v for k, v in before.items() if k in known}
+            new.update({k: v for k, v in changes.items() if k in known})
+            try:
+                if self._cfg_set is not None:
+                    self._cfg_set(new)
+                else:
+                    from cfg.popt_config import POPT_CFG
+                    POPT_CFG.set_dx_mode_cfg(new)
+            except Exception as ex:
+                logger.error(f"DX mode: settings not stored: {ex!r}")
+                return before
+            after = self.cfg()
+        diff = [f"{k}: {before.get(k)!r} -> {after.get(k)!r}" for k in sorted(known)
+                if before.get(k) != after.get(k)]
+        if not diff:
+            return after
+        logger.info(f"DX mode: settings changed ({by}): {'; '.join(diff)}")
+        if save:
+            try:
+                if self._cfg_save is not None:
+                    self._cfg_save()
+                else:
+                    from cfg.popt_config import POPT_CFG
+                    POPT_CFG.save_MAIN_CFG_to_file()
+            except Exception as ex:
+                logger.error(f"DX mode: settings changed but not saved: {ex!r}")
+        return after
 
     def _port_cfg(self, port_id) -> dict:
         try:
@@ -156,6 +234,12 @@ class DxMode:
             A running mode takes more ports; the end time is not moved back. False: no radio port """
         cfg = self.cfg()
         with self._lock:
+            if self._closed:
+                # H5 (PLAN-AUTOMATION>CORE-15): close_popt closes the mode before the core tasker and the rules
+                # stop; a rule/CLI start in that window turned it on again, wrote active=True and pushed into
+                # closing areas - the next start then said 'was on when PoPT ended'
+                logger.info(f"DX mode: not started ({by}): PoPT is ending")
+                return False
             chosen = self._select_ports(ports, cfg)
             if not chosen:
                 logger.info(f"DX mode: not started ({by}): no radio port")
@@ -190,6 +274,7 @@ class DxMode:
         text = f"DX mode on: port(s) {', '.join(map(str, sorted(chosen)))}, by {by}, ends at {end} at the latest"
         logger.info(text)
         self._notify(text)
+        self._emit(True, by, new_ports)
         return True
 
     def stop(self, by='hand', reason='') -> bool:
@@ -219,10 +304,62 @@ class DxMode:
                + f", after {minutes} min"
         logger.info(text)
         self._notify(text)
+        self._emit(False, by, ports)
         return True
 
+    @staticmethod
+    def auto_reasons(cfg) -> frozenset:
+        """ X-H: reasons from the config, unknown ones dropped; nothing valid = ['dx'] """
+        raw = cfg.get('auto_reasons')
+        if isinstance(raw, str):
+            raw = [raw]
+        try:
+            got = frozenset(str(r).strip().lower() for r in raw or ()) & frozenset(AUTO_REASONS)
+        except TypeError:
+            got = frozenset()
+        return got or frozenset(('dx',))
+
+    def on_station_alarm(self, event):
+        """ MH add_station_alarm_listener (doc/specs/station_alarm.txt section 5): runs in the tasker thread,
+            maybe under the MH lock - only queues; tick() decides """
+        if not isinstance(event, dict) or event.get('event') != 'station_alarm':
+            return
+        reason = str(event.get('reason', ''))
+        if reason not in AUTO_REASONS:
+            return                                  # 'more' (flood brake summary) and unknown reasons
+        port = event.get('port')
+        port = port if isinstance(port, int) and not isinstance(port, bool) else None
+        self._alarms.append((reason, port))
+
+    def _alarm_queue(self):
+        """ tick(): the queued station alarms; only reasons in auto_reasons count (X10: 'dx' by default) """
+        cfg = None
+        while self._alarms:
+            try:
+                reason, port = self._alarms.popleft()
+            except IndexError:
+                return
+            if cfg is None:
+                cfg = self.cfg()
+            if reason not in self.auto_reasons(cfg):
+                continue
+            if self._ports:
+                with self._lock:
+                    self._tail_until = 0.0           # DX again: the tail starts anew later
+            if not cfg.get('auto_on_dx_alarm') or (port is not None and port in self._ports):
+                continue
+            if self._ports or not cfg.get('ports'):
+                ports = None if port is None else [port]
+            else:
+                ports = None                         # fixed port list of the config
+            self.start(ports, by='dx_alarm')
+
     def on_dx_alarm(self, on=True):
-        """ E1, from core_api.set_dxAlarm(): on = new DX alarm, off = alarm reset (by hand or auto reset) """
+        """ E1, from core_api.set_dxAlarm(): on = new DX alarm, off = alarm reset (by hand or auto reset).
+            With the station alarm listener (station_alarm_on) the start comes from on_station_alarm with its
+            reason (X-H); here only the reset (tail) """
+        if on and self.station_alarm_on:
+            return False
         if on:
             if self._ports:
                 with self._lock:
@@ -242,7 +379,9 @@ class DxMode:
         return False
 
     def tick(self):
-        """ core tasker (1 s): tail after the DX alarm, maximum time """
+        """ core tasker (1 s): queued station alarms, tail after the DX alarm, maximum time """
+        if self._alarms:
+            self._alarm_queue()
         if not self._ports:
             return
         now = self._clock()
@@ -254,6 +393,7 @@ class DxMode:
     def close(self):
         """ PoPT ends: the mode ends with it (nothing in the config to undo), no pushes into closing areas """
         with self._lock:
+            self._closed = True
             was = bool(self._ports)
             self._ports, self._quiet, self._overlay, self._factor = frozenset(), frozenset(), _EMPTY, _EMPTY
             self._variant_calls = ()
@@ -269,11 +409,14 @@ class DxMode:
             self._write_state(False)
 
     def status(self) -> dict:
-        """ for GUI/CLI: {'ports', 'by', 'since', 'until', 'left_s', 'tail_until'} """
+        """ for GUI/CLI: {'ports', 'by', 'since', 'until', 'left_s', 'tail_until', 'auto', 'auto_reasons'};
+        auto/auto_reasons (B8): whether a station alarm starts it by itself and which reasons """
         ports, now = self._ports, self._clock()
+        cfg = self.cfg()
         return {'ports': sorted(ports), 'by': self._by, 'since': self._since, 'until': self._until,
                 'left_s': max(0, int(self._until - now)) if ports and self._until else 0,
-                'tail_until': self._tail_until}
+                'tail_until': self._tail_until,
+                'auto': bool(cfg.get('auto_on_dx_alarm')), 'auto_reasons': sorted(self.auto_reasons(cfg))}
 
     # ================================================================== helpers
     @staticmethod
@@ -409,6 +552,6 @@ class DxMode:
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump({'active': bool(active), 'active_since': self._since if active else 0.0,
                            'ports': sorted(self._ports)}, f)
-            os.replace(tmp, path)
+            replace_retry(tmp, path)        # Windows: a synced folder / scanner may hold the file shortly
         except OSError as ex:
             logger.warning(f"DX mode: state file not written: {ex!r}")

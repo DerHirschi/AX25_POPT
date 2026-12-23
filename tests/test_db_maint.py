@@ -207,6 +207,44 @@ class TestBackup(_Case):
         self.assertEqual(later.details['removed'], [result.file])
         self.assertEqual([p for _, p in list_backups(self.bak)], [later.file])
 
+    def test_backup_that_cannot_be_removed_is_a_warning(self):
+        """ CLEANUP>CORE-11: an old backup that stays is reported (count, first reason), level warn, new copy ok. """
+        os.makedirs(self.bak)
+        old = [os.path.join(self.bak, backup_name(datetime(2026, 12, 1) + timedelta(days=d))) for d in range(3)]
+        for path in old:
+            open(path, 'w').close()
+        real = os.remove
+
+        def remove(path):
+            if path in old[:2]:
+                raise PermissionError(13, 'Permission denied', path)
+            real(path)
+        with mock.patch('sql_db.db_maint.os.remove', side_effect=remove):
+            result = backup_online(self.path, self.bak, keep_daily=1, keep_weekly=0,
+                                   now=datetime(2026, 12, 20, 3, 30))
+        self.assertTrue(result.ok)
+        self.assertEqual(result.details['removed'], [old[2]])
+        self.assertEqual(result.details['rotate_failed'], 2)
+        self.assertEqual(result.details['rotate_error'], os.path.basename(old[1]) + ': Permission denied')   # newest first
+        self.assertEqual(result.level, 'warn')
+        self.assertIn('2 old backup(s) NOT removed', result.line())
+
+    def test_clean_rotation_stays_info(self):
+        result = backup_online(self.path, self.bak)
+        self.assertNotIn('rotate_failed', result.details)
+        self.assertEqual(result.level, 'info')
+
+    def test_rotate_backups_collects_failures(self):
+        os.makedirs(self.bak)
+        old = [os.path.join(self.bak, backup_name(datetime(2026, 12, 1) + timedelta(days=d))) for d in range(3)]
+        for path in old:
+            open(path, 'w').close()
+        failed = []
+        with mock.patch('sql_db.db_maint.os.remove', side_effect=OSError(30, 'Read-only file system')):
+            self.assertEqual(rotate_backups(self.bak, 1, 0, failed=failed), [])
+        self.assertEqual(failed, [(old[1], 'Read-only file system'), (old[0], 'Read-only file system')])
+        self.assertEqual(rotate_backups(self.bak, 1, 0), old[1::-1])          # without a list: as before
+
     def test_backup_rotates(self):
         os.makedirs(self.bak)
         old = [datetime(2026, 12, 1) + timedelta(days=d) for d in range(5)]

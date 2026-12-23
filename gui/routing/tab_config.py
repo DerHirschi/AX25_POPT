@@ -13,7 +13,7 @@ from tkinter import ttk, messagebox, simpledialog
 
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
-from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
+from core.routing.config import get_node_stations, get_own_calls, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
@@ -32,6 +32,8 @@ from gui.routing import param_tips as pt
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
+WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU with 10 % wider fonts were 19 px too wide
+                           # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
@@ -60,6 +62,7 @@ PARAMS_POPT = [
     ('l4_l2_queue', 'rt_par_l4_l2_queue'),
     ('l4_irtt', 'rt_par_l4_irtt'),
     ('l4_l2_wait', 'rt_par_l4_l2_wait'),
+    ('l4_node_gone', 'rt_par_l4_node_gone'),
 ]
 PARAMS = PARAMS + PARAMS_POPT
 LINK_COLUMNS = [
@@ -178,6 +181,8 @@ class ConfigTab(ttk.Frame):
         self._links.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._links, pt.LINK_COLUMN_KEYS)
         self._links.tree.bind('<Double-1>', lambda _e: self._edit_link())
+        self._links.row_menu([('action', 'rt_btn_edit', lambda _iid: self._edit_link()), ('sep',)]
+                             + self._links.call_entries(self._win, 'call'))
 
         # one below the other (not side by side): their button bars do not fit next to each other at 1536 px
         ext = ttk.LabelFrame(pane, text=s('rt_cfg_ext_local'))
@@ -191,6 +196,8 @@ class ConfigTab(ttk.Frame):
         self._ext.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._ext, pt.EXT_COLUMN_KEYS)
         self._ext.tree.bind('<Double-1>', lambda _e: self._edit_link(True))
+        self._ext.row_menu([('action', 'rt_btn_edit', lambda _iid: self._edit_link(True)), ('sep',)]
+                           + self._ext.call_entries(self._win, 'call'))
 
         local = ttk.LabelFrame(pane, text=s('rt_cfg_own_local'))
         bar = ttk.Frame(local)
@@ -216,14 +223,14 @@ class ConfigTab(ttk.Frame):
         self._param_rows(box, [p for p in PARAMS if p not in PARAMS_POPT])
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_popt'), padding=6)
         box.grid(row=1, column=1, sticky='nw', padx=4, pady=4)
-        self._param_rows(box, PARAMS_POPT)
+        self._param_rows(box, PARAMS_POPT, WRAP_POPT)
         self._build_beacon(frame)
 
-    def _param_rows(self, box, params):
+    def _param_rows(self, box, params, wrap=WRAP_PARAM):
         s = self._getTabStr
         for row, (key, text_key) in enumerate(params):
             low, high = PARAM_LIMITS[key]
-            label = ttk.Label(box, text=s(text_key), wraplength=WRAP_PARAM, justify=tk.LEFT)
+            label = ttk.Label(box, text=s(text_key), wraplength=wrap, justify=tk.LEFT)
             label.grid(row=row, column=0, sticky='w', padx=(2, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
@@ -254,15 +261,21 @@ class ConfigTab(ttk.Frame):
         info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(6, 1))
         param_tip(pt.BEACON_PORTS, ports)
         self._beacon_ports = {}         # port_id -> BooleanVar
+        self._metric_ports = {}         # port_id -> BooleanVar (METRIC beacon, TNN BEACON metric 2)
         choices = sorted(port_choices(self._win.popt).items())
         if not choices:
             ttk.Label(box, text=s('rt_auto_no_ports')).grid(row=3, column=0, columnspan=3, sticky='w')
         for index, (port_id, (name, typ)) in enumerate(choices):
             var = tk.BooleanVar(self)
             check = ttk.Checkbutton(box, text=f'{port_id}: {name} ({typ})', variable=var, command=self._mark)
-            check.grid(row=3 + index, column=0, columnspan=3, sticky='w')
+            check.grid(row=3 + index, column=0, columnspan=2, sticky='w')
             param_tip(pt.BEACON_PORTS, check)
             self._beacon_ports[port_id] = var
+            metric = tk.BooleanVar(self)
+            check = ttk.Checkbutton(box, text='METRIC', variable=metric, command=self._mark)
+            check.grid(row=3 + index, column=2, sticky='w')
+            param_tip(pt.BEACON_METRIC, check)
+            self._metric_ports[port_id] = metric
 
     def _build_bridge(self, frame):
         s = self._getTabStr
@@ -502,6 +515,8 @@ class ConfigTab(ttk.Frame):
         self._beacon_interval.set(str(beacon['status_interval']))
         for port_id, var in self._beacon_ports.items():
             var.set(port_id in beacon['status_ports'])
+        for port_id, var in self._metric_ports.items():
+            var.set(port_id in beacon['metric_ports'])
         self._my_ip.set(f"{ip_cfg['my_ip']}/{ip_cfg['my_bits']}" if ip_cfg['my_ip'] else '')
         kernel = ip_cfg['kernel']
         self._k_enabled.set(kernel['enabled'])
@@ -589,8 +604,11 @@ class ConfigTab(ttk.Frame):
         beacon = cfg.setdefault('beacon', normalize_beacon_cfg(None))
         beacon['status_interval'] = self._beacon_interval.get().strip()
         offered = set(self._beacon_ports)
-        beacon['status_ports'] = sorted([p for p in normalize_beacon_cfg(beacon)['status_ports'] if p not in offered] +
+        known = normalize_beacon_cfg(beacon)
+        beacon['status_ports'] = sorted([p for p in known['status_ports'] if p not in offered] +
                                         [p for p, var in self._beacon_ports.items() if var.get()])
+        beacon['metric_ports'] = sorted([p for p in known['metric_ports'] if p not in offered] +
+                                        [p for p, var in self._metric_ports.items() if var.get()])
         cfg['local'] = [item for item in cfg['local']
                         if item['enabled'] or item['hidden'] or item['typ'] != 'L' or item.get('alias')]
         ip_cfg = cfg.setdefault('ip', getNew_ip_cfg())
@@ -702,7 +720,7 @@ class ConfigTab(ttk.Frame):
         draft = self._collect()
         problems = validate(draft, ports=set(port_choices(self._win.popt)), node_stations=get_node_stations(POPT_CFG),
                             node_ports=get_station_ports(POPT_CFG, draft.get('node_call', '')),
-                            own_locator=POPT_CFG.get_guiCFG_locator())
+                            own_locator=POPT_CFG.get_guiCFG_locator(), own_calls=get_own_calls(POPT_CFG))
         text = self._check
         text.configure(state=tk.NORMAL)
         text.delete('1.0', tk.END)

@@ -189,6 +189,19 @@ class TestRadioRule(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.run.set_sends('name', True)
 
+    def test_tick_dropped_when_a_value_changes(self):
+        """hunt 22.12.: a tick belongs to the values it was given for (back, change, forward)"""
+        self.run.set('way', 'axip')
+        self.run.set_sends('beacon', True)
+        self.run.set('way', 'axip')                      # same value (a display re-sets it): tick stays
+        self.run.set('name', 'Op')
+        self.assertIs(self.run.get('beacon'), True)
+        self.run.set('udp', '10094')                     # a real change: tick gone, ask again
+        self.assertIs(self.run.get('beacon'), False)
+        self.run.set_sends('beacon', True)
+        self.run.set('call', 'MD2XYZ')                   # also a change in another step
+        self.assertIs(self.run.get('beacon'), False)
+
     def test_sends_fields_only_visible(self):
         self.run.set('way', 'later')
         self.assertEqual(self.run.sends_fields(), [])

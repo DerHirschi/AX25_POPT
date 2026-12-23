@@ -30,6 +30,7 @@ from gui.gui_classes.guiCL_flow import FlowColumns
 from gui.gui_classes.guiCL_info import info_icon, elide
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
+from core.ext_process.direwolf_setup import release_port_instance
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
 from gui.settings.cfg_source import LocalCfgSource
 
@@ -69,6 +70,7 @@ def _platform() -> str:
     return 'windows'
 
 
+EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
 # room the protocol box takes around its expert groups (padding and border of the LabelFrame)
 _PROTO_PAD = 30
 
@@ -115,7 +117,7 @@ class PortSetTab:
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
                                          station_list=self._dual_primary is None)
         if self._is_new and not self._remote:
-            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
+            self._type_defaults()
 
         self.tab = ttk.Frame(tabclt, padding=(10, 6))
         self.tab.columnconfigure(0, weight=1)
@@ -253,7 +255,8 @@ class PortSetTab:
                 on_terminal = self._open_tnc_terminal if not self._is_new else None
                 self._tnc2emu_view = Tnc2EmuView(conn_page, self._form['tnc2emu'], self._get, choices,
                                                  self.set_need_reinit, on_terminal=on_terminal,
-                                                 tnc_parent=page('t2e_grp_tnc'))
+                                                 tnc_parent=page('t2e_grp_tnc'),
+                                                 live=tnc2emu_model.live_device(getattr(self, '_port_obj', None)))
                 self._tnc2emu_view.frame.grid(row=row, column=0, sticky='nwe')
                 row += 1
             if 'conn' in groups:
@@ -338,19 +341,22 @@ class PortSetTab:
                 widget = ttk.Entry(frame, textvariable=p1, width=28 if kind in ('tcp', 'axip') else 18)
             widget.grid(row=0, column=1, sticky='w', padx=(6, 18), pady=3)
             widget.bind('<KeyRelease>', self.set_need_reinit)
+            # telnet: the group sits in half of the tab, the TCP port goes under the address (one row was up to
+            # 76 px too wide at 1280x720 in FR/CZ/PT/IT/RU/UA/ES, test_telnet_settings_fit_langs)
+            p2_row, p2_col = (1, 0) if kind == 'telnet' else (0, 2)
             if 'param2' in groups and p2_key:
-                ttk.Label(frame, text=self._label(p2_key)).grid(row=0, column=2, sticky='w', pady=3)
+                ttk.Label(frame, text=self._label(p2_key)).grid(row=p2_row, column=p2_col, sticky='w', pady=3)
                 p2 = self._var('param2', tk.StringVar, self._form['param2'])
                 entry = ttk.Entry(frame, textvariable=p2, width=8)
-                entry.grid(row=0, column=3, sticky='w', padx=(6, 0), pady=3)
+                entry.grid(row=p2_row, column=p2_col + 1, sticky='w', padx=(6, 0), pady=3)
                 entry.bind('<KeyRelease>', self.set_need_reinit)
             if kind == 'telnet':
                 self._bind_hint = ttk.Label(frame, wraplength=440, justify='left')
-                self._bind_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(4, 0))
+                self._bind_hint.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 0))
                 trace_owned(frame, p1, 'write', lambda *_a: self._show_bind_hint())
                 self._show_bind_hint()
         extra = ttk.Frame(frame)
-        extra.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        extra.grid(row=3, column=0, columnspan=4, sticky='w', pady=(4, 0))
         col = 0
         if 'mcast' in groups:
             enabled, checked = self._mcast_values()
@@ -494,6 +500,10 @@ class PortSetTab:
                                   textvariable=self._var('agw_outstanding', tk.StringVar, form['agw_outstanding']))
         self._agw_out.grid(row=0, column=4, sticky='w')
         Tooltip(self._agw_out, self._get('t2e_agw_flow_tip'))
+        missing = agw_model.port_missing(getattr(self, '_port_obj', None))
+        if missing:
+            ttk.Label(row, text=self._get('t2e_agw_port_missing_hint').format(*missing)).grid(
+                row=1, column=0, columnspan=5, sticky='w', pady=(2, 0))
         self._agw_out_state()
         return row
 
@@ -552,34 +562,44 @@ class PortSetTab:
         if not baud_editable:
             baud.configure(state='disabled')
         info_icon(frame, self._get('port_cfg_psd_txd')).grid(row=1, column=4, sticky='w')
-        # R41 (DEV-AX25, B-0465): T1 at least, label and help from the config schema
-        t1_texts = model.t1_min_texts(self._src.language())
-        ttk.Label(frame, text=f"{t1_texts['label']}:").grid(row=2, column=0, sticky='w')
-        entry('t1_min', 2, 1, 7)
-        t1_unit = ttk.Frame(frame)
-        t1_unit.grid(row=2, column=2, columnspan=2, sticky='w')
-        ttk.Label(t1_unit, text='ms').pack(side=tk.LEFT)
-        info_icon(t1_unit, t1_texts['help']).pack(side=tk.LEFT, padx=(6, 0))
-        label('pset_t2', 3, 0)
-        self._t2_entry = entry('t2', 3, 1, 7)
+        # R41 B-0465 / R42 B-0475, AX-HT1 (DEV-AX25): T1 at least / at most / random addition; label, help and unit
+        # from the config schema; field, unit and ⓘ in one cell
+        lang = self._src.language()
+
+        def t1_field(field, row, col):
+            texts = model.t1_texts(field, lang)
+            ttk.Label(frame, text=f"{texts['label']}:").grid(row=row, column=col, sticky='w')
+            cell = ttk.Frame(frame)
+            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+            width = 4 if field == 't1_jitter' else 7
+            ttk.Entry(cell, textvariable=self._var(field, tk.StringVar, self._form[field]), width=width
+                      ).pack(side=tk.LEFT)
+            ttk.Label(cell, text=texts['unit']).pack(side=tk.LEFT, padx=(4, 0))
+            info_icon(cell, texts['help']).pack(side=tk.LEFT, padx=(4, 0))
+
+        t1_field('t1_min', 2, 0)
+        t1_field('t1_max', 2, 2)
+        t1_field('t1_jitter', 3, 0)
+        label('pset_t2', 4, 0)
+        self._t2_entry = entry('t2', 4, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
                         variable=self._var('t2_auto', tk.BooleanVar, self._form['t2_auto']),
-                        command=self._t2_auto_check).grid(row=3, column=2, columnspan=2, sticky='w')
+                        command=self._t2_auto_check).grid(row=4, column=2, columnspan=2, sticky='w')
         self._t2_auto_check()
-        label('pset_t3', 4, 0)
-        entry('t3', 4, 1, 7)
-        label('pset_n2', 4, 2)
-        entry('n2', 4, 3, 5)
-        label('pset_paclen', 5, 0)
-        entry('paclen', 5, 1, 7)
-        ttk.Label(frame, text=self._get('port_cfg_pac_len')).grid(row=5, column=2, columnspan=2, sticky='w')
-        label('pset_maxframe', 6, 0)
+        label('pset_t3', 5, 0)
+        entry('t3', 5, 1, 7)
+        label('pset_n2', 5, 2)
+        entry('n2', 5, 3, 5)
+        label('pset_paclen', 6, 0)
+        entry('paclen', 6, 1, 7)
+        ttk.Label(frame, text=self._get('port_cfg_pac_len')).grid(row=6, column=2, columnspan=2, sticky='w')
+        label('pset_maxframe', 7, 0)
         ttk.Combobox(frame, textvariable=self._var('maxframe', tk.StringVar, self._form['maxframe']),
                      values=[str(x) for x in range(1, 8)], state='readonly', width=4
-                     ).grid(row=6, column=1, sticky='w', padx=(6, 16), pady=2)
+                     ).grid(row=7, column=1, sticky='w', padx=(6, 16), pady=2)
         ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
-                        ).grid(row=6, column=2, columnspan=2, sticky='w')
+                        ).grid(row=7, column=2, columnspan=2, sticky='w')
         return frame
 
     # ------------------------------------------------------------------ EAX.25 / DAMA (R35)
@@ -589,17 +609,20 @@ class PortSetTab:
             form['expert_open'] = protocol_model.expert_changed(self.port_setting)
         return form
 
-    def _proto_widget(self, parent, field, row, col):
-        """ label + widget of one protocol field at (row, col); tooltip from the schema help """
+    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0):
+        """ label + widget of one protocol field at (row, col); tooltip from the schema help.
+            stacked: a choice under its label (row + 1), so the group stays narrow; pady: space above and below;
+            wrap: the label wraps at this many px (0: never) """
         form = self._protocol_form()
         typ = protocol_model.type_of(field)
         tip = self._get(f't2e_{field}_tip')
         if typ == 'bool':
             widget = ttk.Checkbutton(parent, text=self._get(f't2e_{field}'), command=self._on_protocol,
                                      variable=self._var(f'p_{field}', tk.BooleanVar, form[field]))
-            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=2)
+            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=pady)
         else:
-            ttk.Label(parent, text=self._label(f't2e_{field}')).grid(row=row, column=col, sticky='w', pady=2)
+            ttk.Label(parent, text=self._label(f't2e_{field}'), wraplength=wrap, justify=tk.LEFT).grid(
+                row=row, column=col, sticky='w', pady=pady)
             if typ == 'choice':
                 names = [self._get(f't2e_{field}_{value}') for value in protocol_model.CHOICES[field]]
                 var = self._var(f'p_{field}', tk.StringVar, names[protocol_model.CHOICES[field].index(form[field])])
@@ -610,7 +633,10 @@ class PortSetTab:
                 widget = ttk.Entry(parent, width=width,
                                    textvariable=self._var(f'p_{field}', tk.StringVar, form[field]))
                 widget.bind('<KeyRelease>', self.set_need_reinit)
-            widget.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+            if stacked and typ == 'choice':
+                widget.grid(row=row + 1, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=(0, pady))
+            else:
+                widget.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=pady)
         Tooltip(widget, tip)
         return widget
 
@@ -641,8 +667,15 @@ class PortSetTab:
                                                ('t2e_grp_ack', protocol_model.EXPERT_ACK),
                                                ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
             sub = self._proto_flow.add(ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2)))
-            for row, (field, _key) in enumerate(fields):
-                self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
+            # R42 fit: two columns were up to 60 px too high at 1280x720 (themes classic/clam, +10 %), three were
+            # too wide in PL/RU/UA (up to 1173 px): labels wrap at EXPERT_LABEL_WRAP, rows 1 px apart, and
+            # 'Acknowledge' with its choice under the label (beside it the group was 388-428 px wide)
+            stacked = title == 't2e_grp_ack'
+            row = 0
+            for field, _key in fields:
+                self._proto_widgets[field] = self._proto_widget(sub, field, row, 0, stacked=stacked, pady=1,
+                                                                wrap=EXPERT_LABEL_WRAP)
+                row += 2 if stacked and protocol_model.type_of(field) == 'choice' else 1
         self._proto_flow.reflow(10 ** 6)     # all side by side until the first _reflow() knows the width
         self._show_proto_expert()
         self._protocol_state()
@@ -851,6 +884,7 @@ class PortSetTab:
 
     def _build_telnet_access(self, parent):
         tn = self._form['telnet']
+        self._tn_flag_boxes = {}
         frame = ttk.LabelFrame(parent, text=self._get('tn_grp_access'), padding=(10, 6))
         frame.columnconfigure(1, weight=1)
         nodes = model.node_stations(self._all_stat_cfgs)
@@ -864,9 +898,17 @@ class PortSetTab:
             hint.grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 4))
             show_state(hint, 'down', self._get('tn_no_node'))
             row += 1
+        # the text wraps beside the box (a ttk.Checkbutton cannot wrap): up to 64 px too wide at 1280x720 in
+        # NL/FR/PT/IT/RU/ES (KOORDINATION 22.12., test_telnet_settings_fit_langs)
         for key in model.TELNET_FLAGS:
-            ttk.Checkbutton(frame, text=self._get(f'tn_{key}'), variable=self._var(f'tn_{key}', tk.BooleanVar, tn[key])
-                            ).grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+            line = ttk.Frame(frame)
+            line.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+            box = ttk.Checkbutton(line, variable=self._var(f'tn_{key}', tk.BooleanVar, tn[key]))
+            box.pack(side=tk.LEFT, anchor='n')
+            text = ttk.Label(line, text=self._get(f'tn_{key}'), wraplength=400, justify=tk.LEFT)
+            text.pack(side=tk.LEFT)
+            text.bind('<Button-1>', lambda _e, b=box: b.invoke())
+            self._tn_flag_boxes[key] = box
             row += 1
         return frame
 
@@ -983,7 +1025,8 @@ class PortSetTab:
         form = self._form
         form['name'] = self._name_var.get()
         form['choice'] = self._type_var.get()
-        for name in ('param1', 'param2', 'txd', 'baud', 't1_min', 't2', 't3', 'n2', 'paclen', 'maxframe'):
+        for name in ('param1', 'param2', 'txd', 'baud', 't1_min', 't1_max', 't1_jitter', 't2', 't3', 'n2', 'paclen',
+                     'maxframe'):
             if name in self._vars:
                 form[name] = self._vars[name].get()
         for name in ('t2_auto', 'maxframe_auto', 'dtr', 'rts', 'xonxoff', 'mcast'):
@@ -1025,10 +1068,16 @@ class PortSetTab:
         if 'dev_backoff' in self._vars:
             device['dev_backoff'] = self._vars['dev_backoff'].get()
 
+    def _type_defaults(self):
+        """ U2c B3: a NEW port takes the factory values of the chosen type; R42 B-0141: the TX confirmation of
+        the Dire Wolf view shows them (a new KISS port gets 'ptt', AXIP 'off', DEV-AX25 294445e7) """
+        model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))
+        self._form['direwolf']['port_tx_confirm'] = model.tx_confirm_of(self.port_setting)
+
     def _on_type_change(self, _event=None):
         self._sync_form()
         if self._is_new and not self._remote:
-            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
+            self._type_defaults()
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:
@@ -1115,6 +1164,11 @@ class PortSetTab:
         if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, port_cfg=self.port_setting):
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
+        old_dw = old_cfg.get('parm_ext_instance') or ''
+        if old_dw and old_dw != (self.port_setting.get('parm_ext_instance') or ''):
+            # U8: no Direwolf-Port any more (or another instance): the old instance goes, its program stops
+            get = getattr(self._popt_handler, 'get_ext_process', None)
+            release_port_instance(POPT_CFG, old_dw, get() if callable(get) else None, background=True)
         if tnc2emu:
             tnc2emu_model.apply_mycalls(POPT_CFG, new_cfg['parm_tnc2emu'], getNew_station_cfg)
         if intern_ids is not None:
@@ -1151,8 +1205,8 @@ class PortSetTab:
         for field, error, args in self.errors:
             if field == 'param2':
                 label = model.PARAM_LABELS.get(self._kind(), ('', ''))[1]
-            elif field == 't1_min':
-                lines.append(f"{model.t1_min_texts(self._src.language())['label']}: {self._get(error).format(*args)}")
+            elif field in model.T1_KEYS:
+                lines.append(f"{model.t1_texts(field, self._src.language())['label']}: {self._get(error).format(*args)}")
                 continue
             else:
                 label = FIELD_LABELS.get(field, field)

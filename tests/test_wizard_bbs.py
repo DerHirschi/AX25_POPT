@@ -198,12 +198,39 @@ class TestSteps(unittest.TestCase):
         self.assertNotIn('wz_ch_bb_auto_conn_off', [c.text_key for c in run.plan()])
         self.assertTrue(bbs_wizard.new_bbs_cfg(bbs_on, run.state)['auto_conn'])
 
+    def test_auto_conn_only_guarded_for_calling_partners(self):
+        # R42 Block A: auto_conn is the main switch, factory on. Left alone unless a partner would be called
+        # (noConnect off, with or without reverseFWD: DEV-BBS BBS-8)
+        st = dict(STATIONS, **{'MD1ABC-8': {'stat_parm_cli': 'BOX'}})
+        for partners, guarded in (({}, False),
+                                  ({'MD2BBS': {'dest_call': 'MD2BBS', 'noConnect': True, 'reverseFWD': True}}, False),
+                                  ({'MD2BBS': {'dest_call': 'MD2BBS', 'noConnect': False, 'reverseFWD': False}}, True),
+                                  ({'MD2BBS': {'dest_call': 'MD2BBS', 'noConnect': True},
+                                    'MD3BBS': {'dest_call': 'MD3BBS'}}, True)):
+            bbs = _bbs_cfg(user='MD1ABC-8', regio='#HH.DEU.EU', enable_fwd=False, auto_conn=True,
+                           fwd_bbs_cfg=partners)
+            run = _walk({'kind': 'fwd'}, bbs=bbs, stations=st)
+            self.assertEqual('wz_ch_bb_auto_conn_off' in [c.text_key for c in run.plan()], guarded, partners)
+            self.assertEqual(bbs_wizard.new_bbs_cfg(bbs, run.state)['auto_conn'], not guarded, partners)
+            notes = {n.text_key: n for n in run.notes()}
+            self.assertEqual('wz_note_bb_auto_conn' in notes, guarded, partners)
+            if guarded:
+                self.assertEqual(notes['wz_note_bb_auto_conn'].args, ('MD3BBS' if 'MD3BBS' in partners else 'MD2BBS',))
+        # a new installation with forward: auto_conn stays on, the result says so
+        cfg = _FakeCfg(bbs=_bbs_cfg(auto_conn=True))
+        box = _FakeBBS(cfg)
+        run = _walk({'kind': 'fwd', 'regio': '#HH.DEU.EU'}, bbs=cfg.get_BBS_cfg())
+        run.ctx = {'cfg': cfg, 'bbs': box, 'backup': None}
+        self.assertTrue(run.finish())
+        self.assertTrue(box.got[0]['auto_conn'])
+        self.assertEqual(run.results[-1].text_key, 'wz_res_bb_auto_conn_on')
+
 
 class TestApply(unittest.TestCase):
 
     def test_order_and_read_modify_write(self):
         bbs = _bbs_cfg(fwd_bbs_cfg={'MD2BBS': {'dest_call': 'MD2BBS', 'l4_hint_sent': True}},
-                       local_dist=['LOKAL'], mail_beacon_days=3)
+                       local_dist=['LOKAL'], mail_beacon_days=3, auto_conn=True)
         cfg = _FakeCfg(bbs=bbs)
         box = _FakeBBS(cfg)
         run = _walk({'kind': 'fwd', 'regio': '#hh.deu.eu'}, bbs=bbs)
@@ -222,13 +249,14 @@ class TestApply(unittest.TestCase):
         self.assertEqual((new['local_dist'], new['mail_beacon_days']), (['LOKAL'], 3))
 
     def test_pms(self):
-        cfg = _FakeCfg()
-        box = _FakeBBS(cfg)
-        run = _walk({'kind': 'pms'})
-        run.ctx = {'cfg': cfg, 'bbs': box, 'backup': None}
-        self.assertTrue(run.finish())
-        self.assertFalse(box.got[0]['enable_fwd'])
-        self.assertFalse(box.got[0]['auto_conn'])
+        for auto_conn in (True, False):                  # PMS never touches auto_conn
+            cfg = _FakeCfg(bbs=_bbs_cfg(auto_conn=auto_conn, fwd_bbs_cfg={'MD2BBS': {'dest_call': 'MD2BBS'}}))
+            box = _FakeBBS(cfg)
+            run = _walk({'kind': 'pms'}, bbs=cfg.get_BBS_cfg())
+            run.ctx = {'cfg': cfg, 'bbs': box, 'backup': None}
+            self.assertTrue(run.finish())
+            self.assertFalse(box.got[0]['enable_fwd'])
+            self.assertEqual(box.got[0]['auto_conn'], auto_conn)
         self.assertNotIn('wz_res_bb_auto_conn_off', [r.text_key for r in run.results])
 
     def test_pending_while_forward_runs(self):
@@ -323,6 +351,13 @@ if bbs is not None:
 POPT_CFG.close_saves()      # as PoPT at shutdown: request_save writes in the background (R28 S1)
 """
 
+REAL_FACTORY = r"""
+import sys
+sys.path.insert(0, sys.argv[1])
+from cfg.default_config import getNew_BBS_cfg
+print(getNew_BBS_cfg()['auto_conn'])
+"""
+
 REAL_READ = r"""
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -345,20 +380,24 @@ class TestRealSave(unittest.TestCase):
 
     def test_offline_then_through_real_apply_cfg(self):
         import json
+        # auto_conn keeps its factory value: no partner would be called (R42 Block A, factory on since 1f38b7cf)
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            # own dir: the subprocess creates data/logs in its cwd (never a shared path like /tmp/data)
+            auto = self._py(REAL_FACTORY, tmp).strip()
             out = self._py(REAL_SAVE, tmp, json.dumps({'kind': 'pms'}))
             self.assertIn("'wz_res_bb_station', 'wz_res_bb_ports', 'wz_res_bb_saved', 'wz_res_bb_next_start']", out)
             out = self._py(REAL_READ, tmp)
-            self.assertIn('bbs MD1ABC-8 MD1ABC  False False', out)
+            self.assertIn(f'bbs MD1ABC-8 MD1ABC  False {auto}', out)
             self.assertIn('station BOX', out)
             self.assertIn("port0 ['MD1ABC', 'MD1ABC-8']", out)
             # second run with the BBS running: the BOX station exists now and is preselected
             out = self._py(REAL_SAVE, tmp, json.dumps({'kind': 'fwd', 'regio': '#HH.DEU.EU'}), 'bbs')
-            self.assertIn("['wz_res_backup', 'wz_res_bb_ports', 'wz_res_bb_saved', 'wz_res_bb_auto_conn_off']", out)
+            last = 'wz_res_bb_auto_conn_on' if auto == 'True' else 'wz_res_bb_auto_conn_off'
+            self.assertIn(f"['wz_res_backup', 'wz_res_bb_ports', 'wz_res_bb_saved', '{last}']", out)
             self.assertIn("reinit ['reinit']", out)
             out = self._py(REAL_READ, tmp)
-            self.assertIn('bbs MD1ABC-8 MD1ABC #HH.DEU.EU True False', out)
+            self.assertIn(f'bbs MD1ABC-8 MD1ABC #HH.DEU.EU True {auto}', out)
 
 
 class TestFollowup(unittest.TestCase):

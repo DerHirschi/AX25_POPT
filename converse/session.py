@@ -13,7 +13,9 @@ class LocalUser:
         self.host       = host
         self.sink       = sink          # callable(bytes), called outside the engine lock
         self.encoding   = encoding or 'UTF-8'
-        self.sysop      = bool(sysop)   # TNN 'operator'
+        self.sysop      = bool(sysop)   # TNN 'operator' (node sysop or converse admin)
+        self.node_sysop = bool(sysop)   # logged in as sysop at the node (the admin list adds to it)
+        self.may_admin  = False         # proven call: the admin list may apply (engine.login)
         self.login_time = now
         self.last_input = now
         self.channels   = {}            # channel number -> channel op (bool), in join order

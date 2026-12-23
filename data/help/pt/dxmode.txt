@@ -1,0 +1,19 @@
+# Ajuda CLI PoPT (dxmode, pt) - linhas <= 79, ver data/help/README.txt
+# AI-generated translation of en/dxmode.txt (README.md, Supported languages)
+@short Modo DX: libertar o canal de rádio (sysop)
+@syntax DXMODE [STATUS]
+@syntax DXMODE ON [porta ...] [nM]
+@syntax DXMODE OFF
+@syntax DXMODE AUTO [ON | OFF | dx,new,...]
+@see DXLIST, BEACON, PIPE
+O modo DX liberta o canal quando chega DX: balizas e forward da BBS pausam,
+NODES com menos frequência, transferências de ficheiros esperam (conforme
+configurado). Depois volta o estado anterior.
+Sem porta valem as portas configuradas ou a porta do último alarme DX. nM =
+no máximo n minutos (5 a 480). Se já estiver ligado, ON só acrescenta
+portas; o fim mantém-se. Só depois de SYS.
+AUTO ON/OFF: um alarme DX liga o modo sozinho, ou não. AUTO com motivos
+(dx,new,back,rare,unknown,list) escolhe os alarmes que contam.
+Exemplos:
+  DXMODE ON 1 90M
+  DXMODE OFF

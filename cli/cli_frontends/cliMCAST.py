@@ -1,4 +1,7 @@
+import logging
+
 from cfg.constant import CLI_TYP_MCAST
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.cli_help.registry import CliCmd
 from cli.cli_main.cliMain import DefaultCLI
@@ -10,6 +13,8 @@ class MCastCLI(DefaultCLI):
     service_cli = True
     prefix = b''
     sw_id = 'PoPTMCast'
+    # 'B' = BYE as in FBB/BCM (users, scripts, forward partners in user mode); the node takes BY (TNN C12)
+    CMD_MIN_LEN = {'BYE': 1}
     can_sidestop = True
 
     # Extra CMDs for this CLI (registry, cli/cli_help/registry.py). CH replaces the
@@ -95,11 +100,31 @@ class MCastCLI(DefaultCLI):
             return 'CLI: Attribute Error Mcast-Server'
         return mcast_server.register_new_member(self._to_call_str, port_id=getattr(self._connection, 'port_id', None))
 
+    def _foreign_way(self, mcast_server) -> str:
+        """ '' if this connection comes over the MCast port from the station's own address, else the answer.
+            CH, CHINFO and SETAXIP act on the station of the connection: over L4, telnet, radio or another port the
+            call proves nothing (bug hunt 22.12.: SETAXIP showed any member's IP) """
+        check = getattr(mcast_server, 'is_own_connection', None)
+        conn = self._connection
+        try:
+            own = check is not None and check(self._to_call_str, getattr(conn, 'port_id', None),
+                                              getattr(conn, 'axip_add', None))
+        except Exception as ex:     # fail closed: a resolver or state error refuses, never raises into the CLI
+            log_throttled(logger, logging.WARNING, ('mcast_own_conn',), f"CLI: MCast own-connection check: {ex!r}")
+            own = False
+        if own:
+            return ''
+        logger.info(f"CLI: MCast command of {self._to_call_str} not over the MCast port from its address, refused")
+        return "\r # MCast: Only over the MCast AXIP port from your own address.\r"
+
     def _cmd_mcast_move_channel(self):
         mcast_server = self._port_handler.get_mcast_server()
         if not hasattr(mcast_server, 'move_channel'):
             logger.error("CLI: Attribute Error Mcast-Server. _cmd_mcast_move_channel()")
             return '\r # MCast: Attribute Error Mcast-Server\r'
+        refused = self._foreign_way(mcast_server)
+        if refused:
+            return refused
 
         if not self._parameter:
             return "\r # MCast: Error ! Invalid Channel !\r"
@@ -114,7 +139,9 @@ class MCastCLI(DefaultCLI):
         if not hasattr(mcast_server, 'get_channel_info_fm_member'):
             logger.error("CLI: Attribute Error Mcast-Server. _cmd_mcast_channel_info()")
             return '\r # MCast: Attribute Error Mcast-Server\r'
-        # if not self._parameter:
+        refused = self._foreign_way(mcast_server)
+        if refused:
+            return refused
         return mcast_server.get_channel_info_fm_member(member_call=str(self._to_call_str))
 
     def _cmd_mcast_channels(self):
@@ -132,6 +159,10 @@ class MCastCLI(DefaultCLI):
                         )):
             logger.error("CLI: Attribute Error Mcast-Server. _cmd_mcast_set_member_axip()")
             return '\r # MCast: Attribute Error Mcast-Server\r'
+        # first: over a foreign way the answer must not even tell whether an address is stored (DEV-Security NIT)
+        refused = self._foreign_way(mcast_server)
+        if refused:
+            return refused
         if not self._parameter:
             mcast_member_ip = mcast_server.get_member_ip(self._to_call_str)
             if len(mcast_member_ip) < 2:

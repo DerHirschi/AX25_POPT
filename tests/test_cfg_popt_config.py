@@ -171,7 +171,9 @@ class MigrationTest(TmpDataDirMixin, unittest.TestCase):
         write_main_file(data)
         cfg = Main_CFG()
         self.assertEqual(cfg.load_guiPARM_main()['gui_f_text_tab'], {1: (b'x', 'UTF-8')})
-        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST2'), {'only_this': 1})
+        # no partner is invented; an existing partner gets the factory keys (old configs hunt, finding 4)
+        self.assertEqual(list(cfg.get_BBS_cfg()['fwd_bbs_cfg']), ['TEST2'])
+        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST2')['only_this'], 1)
 
     def test_wrong_type_gets_default(self):
         data = self._base()
@@ -220,9 +222,9 @@ class MigrationTest(TmpDataDirMixin, unittest.TestCase):
         write_main_file(data)
         cfg = Main_CFG()
         self.assertNotIn('home_bbs_cfg', cfg.get_BBS_cfg())
-        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST2'), {'new': 1})
-        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST4'), {'z': 3})
-        self.assertEqual(cfg.get_BBS_FWD_cfg('TEST3'), {'y': 2})
+        own = {call: {k: v for k, v in cfg.get_BBS_FWD_cfg(call).items() if k in ('new', 'x', 'y', 'z')}
+               for call in cfg.get_BBS_cfg()['fwd_bbs_cfg']}     # plus the factory keys of every partner
+        self.assertEqual(own, {'TEST2': {'new': 1}, 'TEST4': {'z': 3}, 'TEST3': {'y': 2}})
 
     def test_routing_and_security_normalized(self):
         data = self._base()
@@ -303,6 +305,7 @@ class SchemaTest(TmpDataDirMixin, unittest.TestCase):
         config[SCHEMA_KEY] = 0
         migrate_main_cfg(config, backup=False)
         self.assertEqual(config, once)
+        # step 5 (R42 block A, U-5): never switches; a missing auto_conn gets the factory value from the defaults
         self.assertEqual(config['bbs_main'], {'user': 'B', 'fwd_bbs_cfg': {'X': {}}})
 
 

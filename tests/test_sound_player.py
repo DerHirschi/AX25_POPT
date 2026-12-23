@@ -231,5 +231,73 @@ class TestSoundFolders(unittest.TestCase):
         self.assertEqual(len(cap.messages(logging.WARNING)), 1)
 
 
+
+class _Mci:
+    """ winmm.mciSendStringW stand-in: records commands, the device plays until 'done' is set """
+    def __init__(self, open_err=0):
+        self.cmds = []
+        self.open_err = open_err
+        self.done = False
+
+    def __call__(self, cmd):
+        self.cmds.append(cmd)
+        if cmd.startswith('open'):
+            return self.open_err, ''
+        if cmd.startswith('status'):
+            return 0, 'stopped' if self.done else 'playing'
+        return 0, ''
+
+
+class TestWindowsMp3(unittest.TestCase):
+    """ P12 (platform audit R42): gTTS gives MP3, winsound plays WAV only - the Google voice was silent on Windows
+        without playsound3. MP3 now through MCI (winmm, part of Windows). Windows simulated. """
+    def setUp(self):
+        log_helpers._THROTTLE.reset()
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, 'data', 'sound'))
+        self.mp3 = os.path.join(self.root, 'data', 'sound', 'speech.mp3')
+        open(self.mp3, 'wb').close()
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def play(self, mci, playsound3=None):
+        pl = Player(self.root, platform='win32')
+        fake = mock.MagicMock(SND_FILENAME=0x20000, SND_ASYNC=1, SND_NODEFAULT=2)
+        with mock.patch.object(player_mod, 'winsound', fake), mock.patch.object(player_mod, '_mci_send', mci),                 mock.patch.object(player_mod, '_playsound3', playsound3),                 mock.patch.object(player_mod.shutil, 'which', lambda _p: None):
+            return pl.play(self.mp3), fake
+
+    def test_mp3_through_mci_and_closed_at_the_end(self):
+        mci = _Mci()
+        handle, fake = self.play(mci)
+        self.assertIsNotNone(handle)
+        fake.PlaySound.assert_not_called()                  # winsound plays WAV only
+        alias = mci.cmds[0].split()[-1]
+        self.assertEqual(mci.cmds[0], f'open "{self.mp3}" type mpegvideo alias {alias}')
+        self.assertEqual(mci.cmds[1], f'play {alias}')
+        self.assertTrue(handle.is_alive())
+        mci.done = True
+        self.assertFalse(handle.is_alive())
+        self.assertEqual(mci.cmds[-1], f'close {alias}')    # no device stays open
+        self.assertFalse(handle.is_alive())
+        self.assertEqual(mci.cmds.count(f'close {alias}'), 1)
+
+    def test_stop_closes(self):
+        mci = _Mci()
+        handle, _fake = self.play(mci)
+        handle.stop()
+        self.assertEqual([c.split()[0] for c in mci.cmds[-2:]], ['stop', 'close'])
+
+    def test_mci_fails_playsound3_next_else_windows_hint(self):
+        ps3 = mock.Mock(return_value='ps3-handle')
+        handle, _fake = self.play(_Mci(open_err=263), ps3)
+        self.assertEqual(handle, 'ps3-handle')
+        with LogCapture('PoPT') as cap:
+            handle, _fake = self.play(lambda _cmd: None)    # no winmm at all
+        self.assertIsNone(handle)
+        warnings = cap.messages(logging.WARNING)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('Windows', warnings[0])
+        self.assertNotIn('pulseaudio', warnings[0])
+
+
 if __name__ == '__main__':
     unittest.main()

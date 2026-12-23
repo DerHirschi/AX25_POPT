@@ -11,9 +11,12 @@ is already a PoPT station of another CLI type is an error (no second L2 on the s
 """
 from ax25.ax25_ports.tnc_emu.config import (
     normalize_tnc2emu_cfg, TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, CHANNELS_MIN, CHANNELS_MAX,
-    CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES,
+    CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES, tf_default_value,
 )
-from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind
+from ax25.ax25_ports.tnc_emu.commands import TF_DEFAULTS
+from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind, pty_available
+import os
+
 from cfg.constant import CLI_TYP_TNC
 
 TCP_PORT_RANGE = (1, 65535)
@@ -26,7 +29,8 @@ INTERN_CALL = 'TNC2'                # default client call behind the internal pa
 INTERN_BAUD = 19200                 # L2 timers of the pair (memory link): 1200 delayed the first data ~10 s
 
 FORM_TEXT = ('transport', 'tcp_bind', 'tcp_port', 'pty_link', 'ser_dev', 'ser_baud', 'ser_format',
-             'radio_port', 'channels', 'mycalls', 'start_mode', 'radio_params', 'kiss_mode', 'resync_timeout')
+             'radio_port', 'channels', 'mycalls', 'start_mode', 'radio_params', 'kiss_mode', 'resync_timeout',
+             'tf_text')
 FORM_BOOL = ('ser_rtscts',)
 
 
@@ -63,6 +67,117 @@ def parse_radio_choice(text):
         return None
 
 
+# ------------------------------------------------------------------ TF start values (E1)
+def tf_text(values) -> str:
+    """ tf_defaults -> 'T 30  W 10  @T3 30000' in the order of the TF table """
+    values = dict(values or {})
+    order = [key for key in TF_DEFAULTS if key in values] + (['Y'] if 'Y' in values else [])
+    return '  '.join(f'{key} {values[key]}' if str(values[key]) != '' else f'{key} -' for key in order)
+
+
+def parse_tf_text(text, channels=CHANNELS_MAX):
+    """ 'T 30, W=10 @t3 30000' -> (tf_defaults, refused parts). Pairs of TF command and value; ',', ';'
+    and '=' count as spaces. 'M -' sets no monitor flags. """
+    words = str(text or '').replace(',', ' ').replace(';', ' ').replace('=', ' ').split()
+    values, bad = {}, []
+    pos = 0
+    while pos < len(words):
+        key = words[pos].upper()
+        if pos + 1 >= len(words):
+            bad.append(words[pos])
+            break
+        value = words[pos + 1]
+        checked = tf_default_value(key, '' if key == 'M' and value == '-' else value, channels)
+        if checked is None:
+            bad.append(f'{words[pos]} {value}')
+        else:
+            values[key] = checked
+        pos += 2
+    return values, bad
+
+
+# ------------------------------------------------------------------ clashes with other ports (E2)
+WILD_BINDS = ('', '0.0.0.0', '::')
+TCP_SERVER_TYPES = ('TELNET', 'TNC-EMU-TCP-SRV')     # other PoPT ports that listen on (bind, TCP port)
+SERIAL_TYPES = ('KISSSER',)                          # other PoPT ports that open parm_PortParm[0]
+
+
+def _port_parm(cfg: dict) -> tuple:
+    return tuple(cfg.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
+
+
+def _binds_overlap(a, b) -> bool:
+    a, b = str(a or '').strip(), str(b or '').strip()
+    return a == b or a in WILD_BINDS or b in WILD_BINDS
+
+
+def _same_path(a, b) -> bool:
+    a, b = str(a or '').strip(), str(b or '').strip()
+    if not a or not b:
+        return False
+    return os.path.normpath(a) == os.path.normpath(b) or os.path.realpath(a) == os.path.realpath(b)
+
+
+def clash_errors(cfg: dict, port_cfgs: dict, own_id: int = -1) -> list:
+    """ Another port already uses what this emulator wants (E2): TCP port (Telnet, KISS TCP server, other
+    emulator), PTY link (other emulator) or serial device (KISS serial port, other emulator).
+    [(field, text key, (port label,))] """
+    errors = []
+    transport = cfg.get('transport')
+    for port_id in sorted(port_cfgs or {}):
+        other = port_cfgs[port_id] or {}
+        if port_id == own_id or not other:
+            continue
+        typ = other.get('parm_PortTyp', '')
+        parm = _port_parm(other)
+        emu = normalize_tnc2emu_cfg(other.get('parm_tnc2emu')) if typ == PORT_TYPE else None
+        label = radio_port_choice(port_id, other)
+        if transport == 'tcp':
+            listen = None
+            if typ in TCP_SERVER_TYPES:
+                listen = (parm[0], _int(parm[1]))
+            elif emu and emu['transport'] == 'tcp':
+                listen = (emu['tcp_bind'], emu['tcp_port'])
+            if listen and listen[1] == cfg.get('tcp_port') and _binds_overlap(listen[0], cfg.get('tcp_bind')):
+                errors.append(('tcp_port', 't2e_err_clash', (label,)))
+        elif transport == 'pty' and emu and emu['transport'] == 'pty':
+            if _same_path(emu['pty_link'], cfg.get('pty_link')):
+                errors.append(('pty_link', 't2e_err_clash', (label,)))
+        elif transport == 'serial':
+            device = parm[0] if typ in SERIAL_TYPES else (emu['ser_dev'] if emu and emu['transport'] == 'serial'
+                                                         else '')
+            if _same_path(device, cfg.get('ser_dev')):
+                errors.append(('ser_dev', 't2e_err_clash', (label,)))
+    return errors
+
+
+def pty_link_problem(link: str):
+    """ E3: what would keep the PTY transport from making the link (transport.PtyTransport._make_link)?
+    Text key or None. An existing link is replaced at start; missing folders are created. """
+    link = str(link or '').strip()
+    if not link:
+        return None
+    if os.path.lexists(link) and not os.path.islink(link):
+        return 't2e_err_pty_exists'
+    folder = os.path.dirname(os.path.abspath(link))
+    while folder and not os.path.exists(folder):
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    if not os.path.isdir(folder) or not os.access(folder, os.W_OK | os.X_OK):
+        return 't2e_err_pty_folder'
+    return None
+
+
+def _saved_port_cfgs() -> dict:
+    try:
+        from cfg.popt_config import POPT_CFG
+        return POPT_CFG.get_port_CFGs()
+    except Exception:              # no main config (tools, tests): nothing to compare with
+        return {}
+
+
 def parse_calls(text) -> list:
     """ 'md1abc, MD1ABC-1 md1abc' -> ['MD1ABC', 'MD1ABC-1'] (order kept, no doubles). """
     out = []
@@ -94,6 +209,7 @@ def tnc2emu_form(parm, port_cfgs=None) -> dict:
         channels=str(cfg['channels']), mycalls=' '.join(cfg['mycalls']), start_mode=cfg['start_mode'],
         radio_params=cfg['radio_params'], kiss_mode=cfg['kiss_mode'],
         resync_timeout=str(cfg['resync_timeout']), tf_defaults=dict(cfg['tf_defaults']),
+        tf_text=tf_text(cfg['tf_defaults']),
     )
 
 
@@ -104,9 +220,10 @@ def _int(text):
         return None
 
 
-def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
+def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None, port_cfgs=None):
     """ Form -> (parm_tnc2emu, errors [(field, text key, args)]).
-    whitelist_active None: asked from the security system (transport.whitelist_active). """
+    whitelist_active None: asked from the security system (transport.whitelist_active).
+    port_cfgs None: the saved ports of the main config, for the clash check (E2). """
     if whitelist_active is None:
         from ax25.ax25_ports.tnc_emu.transport import whitelist_active as _wl
         try:
@@ -137,6 +254,8 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
     raw['tcp_port'] = port if port is not None else 0
     if transport == 'pty' and raw['pty_link'] and not raw['pty_link'].startswith('/'):
         errors.append(('pty_link', 't2e_err_pty_link', ()))
+    elif transport == 'pty' and pty_link_problem(raw['pty_link']):
+        errors.append(('pty_link', pty_link_problem(raw['pty_link']), (raw['pty_link'],)))
     baud = _int(form.get('ser_baud'))
     if transport == 'serial':
         if not raw['ser_dev']:
@@ -173,7 +292,15 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None):
     if resync is None or not RESYNC_RANGE[0] <= resync <= RESYNC_RANGE[1]:
         errors.append(('resync_timeout', 't2e_err_range', RESYNC_RANGE))
     raw['resync_timeout'] = resync or 0
+
+    if 'tf_text' in form:
+        tf_channels = channels if channels is not None and CHANNELS_MIN <= channels <= CHANNELS_MAX else CHANNELS_MAX
+        raw['tf_defaults'], bad = parse_tf_text(form.get('tf_text'), tf_channels)
+        if bad:
+            errors.append(('tf_text', 't2e_err_tf', ('; '.join(bad),)))
     cfg = normalize_tnc2emu_cfg(raw)
+    if not any(field in ('tcp_port', 'pty_link', 'ser_dev') for field, _key, _args in errors):
+        errors += clash_errors(cfg, _saved_port_cfgs() if port_cfgs is None else port_cfgs, own_id)
     if radio == INTERN_RADIO:
         cfg['radio_port'] = INTERN_RADIO    # only until saving: create_intern_pair() puts the real port in
     return cfg, errors
@@ -190,6 +317,26 @@ def transport_hint(form: dict):
     if transport == 'pty':
         return 'up', 't2e_hint_pty'
     return 'up', 't2e_hint_serial'
+
+
+def transports_offered(current=None, has_pty=None) -> tuple:
+    """ P14 (platform audit r42 part 3): the client transports for the box; 'pty' only where a pseudo terminal
+        exists (not on Windows) - unless it is the saved value, the user must see what is set """
+    if has_pty is None:
+        has_pty = pty_available()
+    return tuple(t for t in TRANSPORTS if t != 'pty' or has_pty or current == 'pty')
+
+
+def live_device(port) -> tuple:
+    """ L15 (gap audit r42 part 2): (device the client opens, what is wrong) of the running port; ('', '') none.
+        Tk-free. The pty name /dev/pts/N changes with every start and stood only in the log. """
+    transport = getattr(port, 'transport', None)
+    if transport is None:
+        return '', ''
+    try:
+        return str(transport.device_name() or ''), str(getattr(transport, 'problem', '') or '')
+    except Exception:      # a half torn down transport: show nothing, the settings window must open
+        return '', ''
 
 
 def kiss_hint(form: dict):

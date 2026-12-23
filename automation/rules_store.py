@@ -34,7 +34,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 from automation.gpio_actions import BUILTIN_PREFIX        # ids of the GPIO rules
-from automation.rules import CONDITIONS, TRIGGERS, validate_rule
+from automation.rules import CONDITIONS, TRIGGERS, dx_ports, validate_rule
 
 CFG_KEY = 'automation_rules_cfg'
 VERSION = 1
@@ -42,6 +42,7 @@ RULES_MAX = 64
 ACTIONS_MAX = 8
 TEXT_MAX = 80
 NAME_MAX = 40
+PORTS_MAX = 16
 _ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$')
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 
@@ -57,17 +58,20 @@ _PART_FIELDS = {
     'sensor':     {'name': 'text', 'above': 'num', 'below': 'num', 'hysteresis': 'num'},
     'cli':        {'command': 'text'},
     'mqtt':       {'topic': 'text'},
+    'dx_mode':    {'on': 'bool', 'by': 'text', 'port': 'int'},          # trigger (X-G3)
 }
+_COND_FIELDS = dict(_PART_FIELDS, dx_mode={'active': 'bool', 'port': 'int'})    # condition (X-G2)
 _ACTION_FIELDS = {
     'gpio_set':     {'pin': 'int', 'on': 'value', 'off': 'value'},
     'gpio_pulse':   {'pin': 'int', 'seconds': 'num'},
     'gpio_follow':  {'pin': 'int', 'blink': 'num', 'hold': 'num', 'task_timer': 'num', 'value': 'value'},
     'var':          {'name': 'text', 'on': 'value', 'off': 'value'},
-    'sysop_msg':    {'on': 'text', 'off': 'text'},
+    'sysop_msg':    {'on': 'text', 'off': 'text', 'hold_s': 'num'},
     'text_variant': {'call': 'text', 'variant': 'text'},
     'beacon':       {'beacon_id': 'text'},
     'aprs_beacon':  {'from_call': 'text'},
     'automail':     {'subject': 'text'},
+    'dx_mode':      {'on': 'bool', 'ports': 'ports', 'max_min': 'num', 'follow': 'bool'},
 }
 _RULE_FIELDS = {'id', 'name', 'enabled', 'trigger', 'condition', 'actions', 'brake', 'source', 'mqtt_radio_ok',
                 'imported'}
@@ -92,6 +96,8 @@ def _field_ok(kind: str, value) -> bool:
     if kind == 'days':
         return isinstance(value, list) and len(value) <= 7 and \
             all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6 for d in value)
+    if kind == 'ports':
+        return isinstance(value, list) and len(value) <= PORTS_MAX and all(_field_ok('int', p) for p in value)
     if kind == 'value':
         return isinstance(value, bool) or _field_ok('text', value)
     return False
@@ -132,24 +138,24 @@ def schema_errors(rule) -> list:
         errors.append(f"source must be one of {', '.join(_SOURCES)}")
     trig = rule.get('trigger')
     kind = trig.get('type') if isinstance(trig, dict) else None
-    if kind not in TRIGGERS or kind not in _PART_FIELDS:
+    if not isinstance(kind, str) or kind not in TRIGGERS or kind not in _PART_FIELDS:
         errors.append(f"trigger: unknown type {kind!r}")
     else:
         errors += _check_fields(trig, _PART_FIELDS[kind], 'trigger')
     cond = rule.get('condition')
     if cond is not None:
         ckind = cond.get('type') if isinstance(cond, dict) else None
-        if ckind not in CONDITIONS:
+        if not isinstance(ckind, str) or ckind not in CONDITIONS:
             errors.append(f"condition: unknown type {ckind!r}")
         else:
-            errors += _check_fields(cond, _PART_FIELDS[ckind], 'condition')
+            errors += _check_fields(cond, _COND_FIELDS[ckind], 'condition')
     actions = rule.get('actions')
     if not isinstance(actions, list) or not 1 <= len(actions) <= ACTIONS_MAX:
         errors.append(f"actions: 1 to {ACTIONS_MAX} needed")
     else:
         for idx, act in enumerate(actions):
             akind = act.get('type') if isinstance(act, dict) else None
-            if akind not in _ACTION_FIELDS:
+            if not isinstance(akind, str) or akind not in _ACTION_FIELDS:
                 errors.append(f"action {idx + 1}: type {akind!r} cannot be stored")
             else:
                 errors += _check_fields(act, _ACTION_FIELDS[akind], f"action {idx + 1}")
@@ -178,6 +184,9 @@ def check_rule(rule, port_ok=None) -> list:
             port = beacon_port(act.get('beacon_id'))
             if port is None or not port_ok(port):
                 errors.append(f"action {idx + 1}: port {port if port is not None else '?'} does not exist here")
+        for port in sorted(set(dx_ports(rule))):
+            if not port_ok(port):
+                errors.append(f"DX mode: port {port} does not exist here")
     return errors
 
 

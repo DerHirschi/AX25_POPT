@@ -38,8 +38,10 @@ class TestDecoderSpecialCases(unittest.TestCase):
     def test_unknown_command_byte_is_dropped_alone(self):
         self.assertEqual(TelnetDecoder().feed(b'A' + bytes((IAC, 0)) + b'B'), (b'AB', b''))
 
-    def test_ayt_and_nop_are_ignored(self):
-        self.assertEqual(TelnetDecoder().feed(bytes((IAC, AYT)) + b'x' + bytes((IAC, NOP))), (b'x', b''))
+    def test_ayt_answered_nop_ignored(self):
+        # AYT: answered since R42 (KOORDINATION decision B, test_telnet_ayt_r42), NOP stays without answer
+        self.assertEqual(TelnetDecoder().feed(bytes((IAC, AYT)) + b'x' + bytes((IAC, NOP))), (b'x', b'\r\n[Yes]\r\n'))
+        self.assertEqual(TelnetDecoder().feed(b'x' + bytes((IAC, NOP))), (b'x', b''))
 
     def test_escaped_iac_inside_sb_does_not_end_it(self):
         data = bytes((IAC, SB, 24, IAC, IAC, 1, 2, IAC, SE)) + b'call'

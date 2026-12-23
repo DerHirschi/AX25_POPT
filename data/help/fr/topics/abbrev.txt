@@ -1,0 +1,17 @@
+@short Abréger les commandes
+Toute commande peut être abrégée tant qu'elle reste unique parmi les
+commandes que vous pouvez utiliser. Certaines ont une forme courte fixe
+prioritaire, entre parenthèses, p. ex. CONNECT (C). Si une abréviation
+convient à plusieurs commandes, PoPT les liste.
+Si plusieurs conviennent et que l'entrée commence par la forme courte fixe
+d'une seule d'entre elles, celle-ci gagne (comme TNN : PO = PORT,
+CO = CONNECT, DE = DEST, RO = ROUTES, CON = CONNECT ; CONV dès 4 lettres).
+Formes courtes fixes au noeud (comme TNN) :
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Dans la boîte : L liste, R lire, S envoyer, K effacer, A ALTER, B BYE comme
+chez FBB et OpenBCM (pas de CONNECT là-bas).
+L'aide montre la forme courte : ? <commande> ou HELP <commande>.

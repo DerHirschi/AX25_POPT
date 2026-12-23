@@ -9,11 +9,13 @@ All transports have the same small interface, used from the port thread only:
     connected, peer         is a client there, and its name (IP, device, PTY path)
     on_client               callback(connected: bool, peer: str) on every change of 'connected'
 """
+import errno
 import os
 import queue
 import re
 import select
 import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -21,6 +23,7 @@ from collections import deque
 import logging
 
 from cfg.logger_config import logger
+from fnc.socket_fnc import set_listen_reuse
 from cfg.log_helpers import log_throttled, mask_host
 from core.security import get_security
 
@@ -43,6 +46,7 @@ SER_POLL = 0.05                 # read timeout of the serial device (poll() wait
 TCP_DEFAULT_PORT = 10093
 TX_PENDING_MAX = 65536          # bytes waiting for a slow client (TCP/PTY); more: TCP closes, PTY drops (SOLL-7)
 TX_STALL_S = 10.0               # TCP: no byte taken this long while data waits -> client closed (SOLL-7)
+PTY_EXCL_CHECK_S = 2.0          # PTY without client: this often check that the slave can still be opened (F1)
 
 # Browser attack (review R19f 4.3): a web page can POST to 127.0.0.1:<port>; in terminal mode ESC lines of
 # the body would run as TF commands. The emulator decides HTTP itself, without the 256 byte cut of
@@ -51,11 +55,14 @@ TX_STALL_S = 10.0               # TCP: no byte taken this long while data waits 
 HTTP_METHODS = (b'GET', b'POST', b'HEAD', b'PUT', b'OPTIONS', b'CONNECT', b'DELETE', b'PATCH', b'PROPFIND',
                 b'TRACE')
 _HTTP_TARGETS = (b'/', b'*', b'http:', b'https:')
-# second line of defence: typical request header lines in the first bytes of a session
-HTTP_HEADER_RE = re.compile(rb'(?:^|[\r\n])[ \t]*(?:host|origin|user-agent|referer|sec-fetch-[a-z]+)[ \t]*:',
-                            re.IGNORECASE)
+# second line of defence (D2, SECURITY>TNC-6): a complete HTTP request line at the start of any line in the first
+# bytes of a session. Header lines alone (Host:, Origin:, ...) no longer count: a terminal user may type them, a
+# browser always sends the request line first.
+HTTP_REQUEST_RE = re.compile(rb'^(?:' + b'|'.join(HTTP_METHODS) + rb') \S+ HTTP/\d(?:\.\d)?$')
 HTTP_HOLD_MAX = 64               # held bytes while only empty lines came (TNC-S5)
-HTTP_SCAN_LEN = 4096            # bytes at the start of a session searched for header lines
+HTTP_SCAN_LEN = 4096            # bytes at the start of a session searched for request lines
+HTTP_LINE_MAX = 512             # a longer line is no request line of interest (kept tail for split lines)
+_LINE_END = re.compile(rb'[\r\n]')
 
 
 def http_verdict(head: bytes):
@@ -81,8 +88,9 @@ def http_verdict(head: bytes):
     return False
 
 
-def http_header_seen(data: bytes) -> bool:
-    return HTTP_HEADER_RE.search(bytes(data)) is not None
+def http_request_line(line: bytes) -> bool:
+    """ one line without its CR/LF: is it an HTTP request line (method in capitals, target, version)? """
+    return HTTP_REQUEST_RE.match(bytes(line)) is not None
 
 
 class TransportError(Exception):
@@ -133,6 +141,8 @@ class BaseTransport:
         self.connected = False
         self.peer = ''
         self.on_client = None
+        self.on_notice = None       # L14/L15: callable(text key, *args): an event the sysop must see (the port)
+        self.problem = ''           # L15: what is wrong right now, for the port settings ('' nothing)
         self.rx_bytes = 0
         self.tx_bytes = 0
         self.last_rx = 0.0          # time.monotonic() of the last received bytes
@@ -152,6 +162,17 @@ class BaseTransport:
                     f'{"connected" if connected else "disconnected"} {shown}')
         if self.on_client:
             self.on_client(connected, peer)
+
+    def _notice(self, key: str, *args):
+        if self.on_notice is not None:
+            try:
+                self.on_notice(key, *args)
+            except Exception as ex:
+                logger.error(f'Port {self.port_id}: TNC2-EMU {self.kind}: notice {key} failed: {ex!r}')
+
+    def device_name(self) -> str:
+        """ L15: the device the client program opens ('' none / not open), for the port settings """
+        return ''
 
     def open(self):
         raise NotImplementedError
@@ -182,7 +203,7 @@ class TcpTransport(BaseTransport):
         self._out = bytearray()         # bytes the client has not taken yet (SOLL-7: never block the port thread)
         self._out_stall = 0.0           # monotonic time since the client took nothing (0: nothing waits)
         self._head = None               # bytes held back until the HTTP check is decided; None: decided
-        self._scan = None               # first HTTP_SCAN_LEN bytes of the session (header lines); None: done
+        self._scan = None               # unfinished line in the first HTTP_SCAN_LEN bytes; None: scan done
         self._scanned = 0
         self._probe_head = None         # first SEC_HEAD_LEN bytes for core security (check_data)
         self.refused = 0
@@ -203,7 +224,7 @@ class TcpTransport(BaseTransport):
         server = None
         try:
             server = socket.socket(family, socket.SOCK_STREAM)
-            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            set_listen_reuse(server)      # Windows: exclusive, a port in use fails (P11)
             server.bind((self.bind, self.port))
             server.listen(1)
             server.setblocking(False)
@@ -300,7 +321,10 @@ class TcpTransport(BaseTransport):
             if data == b'':
                 self._drop_client()
             data = data or b''
-        if self.server in readable:
+        # Fehlerjagd R42 B3: a client that sent its last bytes and closed is still there in this round (its EOF
+        # comes with the next recv). A new client waiting now would be refused as a second one: take it next
+        # round, when the old one is gone (or refused then, if the old one stays).
+        if self.server in readable and not data:
             self._accept()
         if data:
             self.rx_bytes += len(data)
@@ -340,13 +364,14 @@ class TcpTransport(BaseTransport):
             if self._scan == b'' and data[:1] and data[0] < 0x20 and data[:1] not in (b'\x1b', b'\r', b'\n'):
                 self._scan = None           # hostmode / KISS (binary start): no header lines to look for
             else:
-                window = self._scan + data[:HTTP_SCAN_LEN - self._scanned]
-                if http_header_seen(window):
-                    self._http_refuse(window, 'HTTP header line')
+                part = data[:HTTP_SCAN_LEN - self._scanned]
+                lines = _LINE_END.split(self._scan + part)
+                # complete lines only; the last piece is kept, a request line may be split over two reads
+                if any(http_request_line(line) for line in lines[:-1]):
+                    self._http_refuse(data, 'HTTP request line at a line start')
                     return b''
-                self._scanned += len(data)
-                # the tail keeps a header line that is split over two reads
-                self._scan = None if self._scanned >= HTTP_SCAN_LEN else window[-64:]
+                self._scanned += len(part)
+                self._scan = None if self._scanned >= HTTP_SCAN_LEN else lines[-1][-HTTP_LINE_MAX:]
         return data
 
     def _check_head(self, data: bytes) -> bool:
@@ -419,9 +444,11 @@ class PtyTransport(BaseTransport):
         self.slave_name = ''
         self._link_made = False
         self._out = bytearray()         # bytes the client has not read yet (SOLL-7)
+        self._excl_checked = 0.0
+        self.renewed = 0                # PTY pairs made new because a dead client left the slave locked (F1)
 
     def open(self):
-        if not hasattr(os, 'openpty'):
+        if not pty_available():
             raise TransportError('PTY is not available on this system')
         import tty
         try:
@@ -436,9 +463,17 @@ class PtyTransport(BaseTransport):
         except OSError as ex:
             raise TransportError(f'PTY: {ex}')
         self.master = master
+        self.problem = ''
         logger.info(f'Port {self.port_id}: TNC2-EMU pty: {self.slave_name}')
         if self.link:
             self._make_link()
+        # L15 (gap audit r42 part 2): the name changes with every open, before it stood only in the log
+        self._notice('t2e_sysmsg_pty_ready', self.slave_name, self.link if self._link_made else '-')
+
+    def device_name(self) -> str:
+        if self.master is None or not self.slave_name:
+            return ''
+        return f'{self.slave_name} ({self.link})' if self._link_made else self.slave_name
 
     def _make_link(self):
         link = self.link
@@ -447,6 +482,7 @@ class PtyTransport(BaseTransport):
                 os.unlink(link)
             elif os.path.exists(link):
                 logger.error(f'Port {self.port_id}: TNC2-EMU pty: {link} exists and is no link, not replaced')
+                self._link_failed(link, 'exists and is no link')
                 return
             folder = os.path.dirname(link)
             if folder:
@@ -455,6 +491,12 @@ class PtyTransport(BaseTransport):
             self._link_made = True
         except OSError as ex:
             logger.error(f'Port {self.port_id}: TNC2-EMU pty: link {link} not made: {ex}')
+            self._link_failed(link, ex.strerror or str(ex))
+
+    def _link_failed(self, link: str, why: str):
+        """ L15: the client program configured for the link finds nothing """
+        self.problem = f'{link}: {why}'
+        self._notice('t2e_sysmsg_pty_link_failed', link, why, self.slave_name)
 
     def close(self):
         if self._link_made:
@@ -492,6 +534,7 @@ class PtyTransport(BaseTransport):
             # no slave open (EIO): no client; wait so the loop does not spin
             self._out = bytearray()
             self._set_client(False)
+            self._check_locked()
             time.sleep(timeout)
             return b''
         if data:
@@ -510,6 +553,32 @@ class PtyTransport(BaseTransport):
         self._out += data
         self._flush()
         return True
+
+    def _check_locked(self):
+        """ Fehlerjagd R42 F1: a client that sets exclusive mode (TIOCEXCL: screen, minicom, pyserial
+        exclusive=True) and dies without clearing it leaves the slave locked as long as the master is open:
+        every new open fails with EBUSY until the port restarts. Without a client, try to open the slave now
+        and then; if it is locked, make a new PTY pair and point the link to it. """
+        now = time.monotonic()
+        if now - self._excl_checked < PTY_EXCL_CHECK_S or not self.slave_name:
+            return
+        self._excl_checked = now
+        try:
+            os.close(os.open(self.slave_name, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK))
+            return
+        except OSError as ex:
+            if ex.errno != errno.EBUSY:
+                return              # gone or no right: nothing a new pair would mend
+        old = self.slave_name
+        self.close()
+        try:
+            self.open()
+        except TransportError as ex:
+            logger.error(f'Port {self.port_id}: TNC2-EMU pty: {old} locked by a closed client, new PTY failed: {ex}')
+            return
+        self.renewed += 1
+        logger.warning(f'Port {self.port_id}: TNC2-EMU pty: {old} was left locked (exclusive mode) by a closed '
+                       f'client, new PTY {self.slave_name}' + (f', link {self.link}' if self.link else ''))
 
     def _flush(self):
         while self._out and self.master is not None:
@@ -606,11 +675,15 @@ class SerialTransport(BaseTransport):
                     log_throttled(logger, logging.WARNING, ('t2e_serial_open', self.port_id, self.device),
                                   f'Port {self.port_id}: TNC2-EMU serial {self.device}: open failed '
                                   f'(attempt {self._open_fails}), next try in {SER_REOPEN:g} s: {ex}')
+                    # L15 (gap audit r42 part 2): the port looks running, the client gets nothing
+                    self.problem = f'{self.device}: {ex}'
+                    self._notice('t2e_sysmsg_ser_open_failed', self.device, SER_REOPEN)
                 else:
                     if getattr(self, '_open_fails', 0):
                         logger.info(f'Port {self.port_id}: TNC2-EMU serial {self.device}: open again after '
                                     f'{self._open_fails} failed attempt(s)')
                     self._open_fails = 0
+                    self.problem = ''
                     self._set_client(True, self.device)
             time.sleep(timeout)
             return b''
@@ -711,6 +784,19 @@ class LocalTransport(BaseTransport):
                 self.out_dropped += len(old)
         self.tx_bytes += len(data)
         return True
+
+
+def pty_available() -> bool:
+    """ P14 (platform audit r42 part 3): a pseudo terminal needs os.openpty and termios (tty.setraw); Windows has
+        neither. The port settings offer the transport 'pty' only where this is True. """
+    if not hasattr(os, 'openpty') or sys.platform == 'win32':
+        return False
+    try:
+        import termios  # noqa: F401
+        import fcntl  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def make_transport(cfg: dict, port_id: int = -1) -> BaseTransport:

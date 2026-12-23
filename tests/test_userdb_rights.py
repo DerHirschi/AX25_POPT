@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from UserDB.rights_manager import PRPRightsManager
+from UserDB.rights_manager import PRPRightsManager, logger
 
 LEVELS = {'guest': {'no_login': ['QUIT'], 'with_login': []},
           'basic': {'no_login': ['QUIT', 'NODES'], 'with_login': ['all']},
@@ -114,10 +114,10 @@ class RightsBaseCallTest(unittest.TestCase):
         rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry()})
         self.assertFalse(rm.is_cli_right('MD1ABC-7', 'NODES', False))
         rm = _manager({'MD1ABC': _entry(rights='admin'), 'MD1ABC-7': _entry(rights='')})
-        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', True))       # N54: 'all' after the login
-        custom = {'no_login': ['XYZ'], 'with_login': [], 'cli_rights': 2}
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'routing_sysop', True))     # N54: 'all' after the login
+        custom = {'no_login': ['mesh_console'], 'with_login': [], 'cli_rights': 2}
         rm = _manager({'MD1ABC': _entry(rights=custom), 'MD1ABC-7': _entry()})
-        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'mesh_console', False))
         rm = _manager({'MD1ABC': _entry(rights='guest')})          # no SSID entry at all
         self.assertFalse(rm.is_cli_right('MD1ABC-3', 'NODES', False))
 
@@ -131,13 +131,13 @@ class RightsBaseCallTest(unittest.TestCase):
     def test_existing_ssid_rights_above_base_are_kept(self):
         # R17 M2: no silent change in the other direction either (sysop's own SSID with admin)
         rm = _manager({'MD1ABC': _entry(rights='guest'), 'MD1ABC-7': _entry(rights='admin')})
-        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'XYZ', True))       # N54: 'all' after the login
+        self.assertTrue(rm.is_cli_right('MD1ABC-7', 'routing_sysop', True))     # N54: 'all' after the login
         self.assertFalse(rm.is_cli_right('MD1ABC', 'NODES', False))
 
     def test_block_of_base_call_wins_over_ssid_rights(self):
         rm = _manager({'MD1ABC': _entry(blocked=True), 'MD1ABC-7': _entry(rights='admin')})
         self.assertFalse(rm.is_remote_access_allowed('MD1ABC-7'))
-        self.assertFalse(rm.is_cli_right('MD1ABC-7', 'XYZ', False))
+        self.assertFalse(rm.is_cli_right('MD1ABC-7', 'routing_sysop', False))
 
     def test_ssid_rights_used_while_base_has_none(self):
         rm = _manager({'MD1ABC': _entry(), 'MD1ABC-7': _entry(rights='admin')})
@@ -430,6 +430,39 @@ class DeniedResponseTest(unittest.TestCase):
         with patch('UserDB.rights_manager.log_throttled') as log:
             self._rm(None)._send_denied_response('test')
         log.assert_not_called()
+
+
+
+class UnknownRightTest(unittest.TestCase):
+    """ Fehlerjagd R42: a right unknown to core/rights is refused - also through 'all' after the login and when a
+    custom right names it (a typo in a handler must never open a door) """
+
+    def test_unknown_right_refused_everywhere(self):
+        typos = ['zz_typo_%d' % n for n in range(6)]
+        custom = {'no_login': list(typos), 'with_login': ['all']}       # even named explicitly
+        for rights in ('admin', 'extended', custom):
+            rm = _manager({'MD1ABC': _entry(rights=rights)})
+            for login in (False, True):
+                typo = typos.pop()          # a new name each time: the warning is throttled per name
+                with self.assertLogs(logger, 'WARNING') as logs:
+                    self.assertFalse(rm.is_cli_right('MD1ABC', typo, login), (rights, login))
+                self.assertIn('unknown right', logs.output[0])
+            self.assertTrue(rm.is_cli_right('MD1ABC', 'routing_sysop', True), rights)      # known: as before
+        rm = _manager({'MD1ABC': _entry(rights='admin')})
+        for bad in ('', None, 3, 'ROUTING_SYSOP'):
+            self.assertFalse(rm.is_cli_right('MD1ABC', bad, True), repr(bad))
+
+    def test_every_right_the_code_asks_is_known(self):
+        """ the function rights and every CLI command of the right lists stay known """
+        from cli.cli_const import CLI_FUNCTION_RIGHTS, CLI_DEF_CMD_ALL
+        rm = _manager({'MD1ABC': _entry(rights='admin')})
+        for right in list(CLI_FUNCTION_RIGHTS) + list(CLI_DEF_CMD_ALL):
+            self.assertTrue(rm._known_cli_right(right), right)
+
+    def test_lookup_error_refuses(self):
+        rm = _manager({'MD1ABC': _entry(rights='admin')})
+        rm._core_base_registry = SimpleNamespace(known=lambda name: 1 / 0)
+        self.assertFalse(rm.is_cli_right('MD1ABC', 'routing_sysop', True))
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@ The entries come from gui/gui_classes/text_menu_model.py (Tk-free); the actions 
 bindings on the root, the menu bar stays usable.
 """
 import tkinter as tk
+from gui.gui_classes.guiCL_popup import popup_menu
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
@@ -131,14 +132,9 @@ def _popup(event):
     try:
         widget.focus_set()
         menu = build(widget)
-        menu.tk_popup(event.x_root, event.y_root)
     except tk.TclError:
         return None
-    finally:
-        try:
-            menu.grab_release()
-        except (tk.TclError, UnboundLocalError):
-            pass
+    popup_menu(menu, event.x_root, event.y_root)
     return None
 
 

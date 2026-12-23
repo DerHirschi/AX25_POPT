@@ -14,6 +14,12 @@ CALL_LEN = 6
 MAX_DIGIS = 8
 
 
+def ascii_upper(byte: int) -> str:
+    """ One byte as one character, a-z in capitals. str.upper() is not used: it maps 0xDF to 'SS' (two
+    characters, crashed the command dispatch, Fehlerjagd R42 B1) and other non-ASCII letters to letters. """
+    return chr(byte - 0x20) if 0x61 <= byte <= 0x7A else chr(byte)
+
+
 class Cursor:
     def __init__(self, data: bytes):
         self.data = bytes(data)
@@ -65,7 +71,7 @@ class Cursor:
             char = self.peek()
             if char in (0x20, 0x2C):
                 break
-            upper = chr(char).upper()
+            upper = ascii_upper(char)
             if char < 0x20:
                 return ERROR, ''
             if upper == '-':

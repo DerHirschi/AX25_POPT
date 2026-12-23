@@ -1,0 +1,13 @@
+# PoPT CLI help (cq, en) - lines <= 79 chars, see data/help/README.txt
+@short Call CQ: one transmission on your port
+@syntax CQ [text]
+@see TALK, CONV, MH
+Sends "CQ de <your call>: <text>" once to CQ, on the port you are
+connected to this node with. The sender is the node. Whoever wants to
+answer connects the node and reaches you with TALK or in CONV.
+At most 79 characters for the whole line "CQ de <call>: <text>"; other
+than plain characters become '?'. One CQ per call in 5
+minutes, 6 per hour for the whole node. Over radio only, not over Telnet
+without a login.
+Example:
+  CQ Who is in CONV tonight?

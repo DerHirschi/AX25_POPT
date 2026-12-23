@@ -1,0 +1,17 @@
+# PoPT CLI-Hilfe (dxmode, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short DX-Modus: Funkkanal frei machen (Sysop)
+@syntax DXMODE [STATUS]
+@syntax DXMODE ON [Port ...] [nM]
+@syntax DXMODE OFF
+@syntax DXMODE AUTO [ON | OFF | dx,new,...]
+@see DXLIST, BEACON, PIPE
+Der DX-Modus macht den Kanal frei, wenn DX kommt: Baken und BBS-Forward
+pausieren, NODES seltener, Dateiübertragungen warten (je nach Einstellung).
+Danach kommt der alte Stand zurück. Ohne Port gelten die eingestellten Ports
+oder der Port des letzten DX-Alarms. nM = höchstens n Minuten (5 bis 480).
+Ist er schon an, fügt ON nur Ports hinzu; das Ende bleibt. Nur nach SYS.
+AUTO ON/OFF: Ein DX-Alarm schaltet den Modus selbst ein bzw. nicht. AUTO
+mit Gründen (dx,new,back,rare,unknown,list) wählt, welche Alarme zählen.
+Beispiele:
+  DXMODE ON 1 90M
+  DXMODE OFF

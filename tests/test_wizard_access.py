@@ -46,11 +46,18 @@ def _walk(state=None, user_db=None):
 
 class TestSteps(unittest.TestCase):
 
-    def test_walk_defaults_change_nothing(self):
+    def test_walk_defaults(self):
         run = _walk()
-        self.assertEqual([s.id for s in run.visible_steps()], ['call', 'prp', 'telnet', '_preview', '_done'])
-        self.assertEqual((run.get('call'), run.get('prp'), run.get('tn')), ('MD1ABC', 'keep', 'keep'))
+        self.assertEqual([s.id for s in run.visible_steps()],
+                         ['call', 'prp', 'level', 'telnet', '_preview', '_done'])
+        self.assertEqual((run.get('call'), run.get('prp'), run.get('level'), run.get('tn')),
+                         ('MD1ABC', 'keep', 'admin', 'keep'))
         self.assertEqual(run.sends_fields(), [])
+        self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_ac_call', 'wz_ch_ac_lv'])
+        self.assertEqual([n.text_key for n in run.notes()], ['wz_note_ac_lv_nopw'])
+
+    def test_walk_all_kept_changes_nothing(self):
+        run = _walk({'level': 'keep'})
         self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_ac_call'])
         self.assertEqual([n.text_key for n in run.notes()], ['wz_note_ac_nothing'])
 
@@ -82,6 +89,7 @@ class TestSteps(unittest.TestCase):
         run = WizardRun(access_wizard.build(STATIONS, _FakeUserDB()), state={'tn': 'password'})
         run.next()
         run.next()
+        run.next()
         self.assertFalse(run.next())                        # no password stored yet: one is needed
         self.assertEqual(run.errors['tn_pw'][0], 'tn_pw_empty')
         run.set('tn_pw', 'abc')
@@ -96,8 +104,107 @@ class TestSteps(unittest.TestCase):
         from ax25.ax25_ports.telnet.telnet_auth import apply_password
         db = _FakeUserDB()
         apply_password(db.get_entry('MD1ABC'), TN_PW, '', iterations=1000)
-        run = _walk({'tn': 'password'}, user_db=db)        # no new password: the stored one stays
+        run = _walk({'tn': 'password', 'level': 'keep'}, user_db=db)   # no new password: the stored one stays
         self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_ac_call', 'wz_ch_ac_tn_password'])
+
+
+def _rights(db, call):
+    """ what the station may do after the login: (SEC after SYS, PRP admin after the PRP login) """
+    from UserDB.rights_manager import PRPRightsManager
+    root = types.SimpleNamespace(userDB=db, connection=None,
+                                 prp_auth=types.SimpleNamespace(is_authenticated=lambda _c: True))
+    rights = PRPRightsManager(root, prp_root=root)
+    rights._send_denied_response = lambda _m: None
+    return 'SEC' in rights.get_allowed_cli_commands(call, 'USER', True), rights.is_function_allowed(call, 'prp_admin')
+
+
+class TestSysopLevel(unittest.TestCase):
+    """A2 (audit Testwache 22.12.): the wizard promised 'PRP admin, SYS' but set only the password; after SYS
+    SEC was unknown and PRP admin 'not allowed'. Now it sets the level admin on the base call."""
+
+    def test_sets_admin_and_sec_and_prp_admin_work(self):
+        db = _FakeUserDB()
+        run = _walk({'call': 'md1abc-8', 'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW}, user_db=db)
+        run.ctx = {'user_db': db}
+        self.assertTrue(run.finish(), [(r.text_key, r.args) for r in run.results])
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp', 'wz_res_ac_lv'])
+        self.assertEqual(db.db['MD1ABC'].rights, 'admin')            # base call
+        self.assertFalse(getattr(db.db.get('MD1ABC-8'), 'rights', None))
+        for call in ('MD1ABC', 'MD1ABC-8'):
+            self.assertEqual(_rights(db, call), (True, True), call)
+
+    def test_counter_check_password_alone_is_not_enough(self):
+        db = _FakeUserDB()
+        run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW, 'level': 'keep'}, user_db=db)
+        run.ctx = {'user_db': db}
+        self.assertTrue(run.finish())
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp'])
+        self.assertEqual(_rights(db, 'MD1ABC'), (False, False))
+
+    def test_already_admin_is_kept(self):
+        db = _FakeUserDB()
+        db.get_entry('MD1ABC').rights = 'admin'
+        run = _walk(user_db=db)
+        self.assertEqual(run.get('level'), 'keep')
+        self.assertNotIn('wz_ch_ac_lv', [c.text_key for c in run.plan()])
+        run = _walk({'level': 'admin'}, user_db=db)                   # admin again: nothing to store
+        self.assertNotIn('wz_ch_ac_lv', [c.text_key for c in run.plan()])
+        self.assertIn('wz_note_ac_nothing', [n.text_key for n in run.notes()])
+
+    def test_own_rights_stay_unless_chosen(self):
+        custom = {'no_login': ['HELP'], 'with_login': ['SYS']}
+        db = _FakeUserDB()
+        db.get_entry('MD1ABC').rights = dict(custom)
+        run = _walk(user_db=db)
+        self.assertEqual(run.get('level'), 'keep')
+        run.ctx = {'user_db': db}
+        self.assertTrue(run.finish())
+        self.assertEqual(db.db['MD1ABC'].rights, custom)
+        run = _walk({'level': 'admin'}, user_db=db)
+        self.assertIn('wz_note_ac_lv_custom', [n.text_key for n in run.notes()])
+        self.assertEqual([c.shown_old() for c in run.plan() if c.text_key == 'wz_ch_ac_lv'], ['custom'])
+        run.ctx = {'user_db': db}
+        self.assertTrue(run.finish())
+        self.assertEqual(db.db['MD1ABC'].rights, 'admin')
+
+    def test_lower_level_set_by_the_sysop_is_raised_by_default(self):
+        db = _FakeUserDB()
+        db.get_entry('MD1ABC').rights = 'basic'
+        run = _walk(user_db=db)
+        self.assertEqual(run.get('level'), 'admin')
+        self.assertEqual([(c.shown_old(), c.shown_new()) for c in run.plan() if c.text_key == 'wz_ch_ac_lv'],
+                         [('basic', 'admin')])
+
+    def test_goes_through_set_rights_level(self):
+        """DEV-Rechte: the level is set by rights_manager.set_rights_level (audit, held entries refused)"""
+        from UserDB import rights_manager as rm
+        got = []
+        db = _FakeUserDB()
+        run = _walk(user_db=db)
+        run.ctx = {'user_db': db}
+        with mock.patch.object(rm, 'set_rights_level',
+                               new=lambda call, level, user_db=None, by='local': got.append((call, level, by)) or ''):
+            self.assertTrue(run.finish())
+        self.assertEqual(got, [('MD1ABC', 'admin', 'wizard')])
+        self.assertEqual(run.results[0].text_key, 'wz_res_ac_lv')
+
+    def test_refused_level_is_reported(self):
+        from UserDB import rights_manager as rm
+        db = _FakeUserDB()
+        run = _walk(user_db=db)
+        run.ctx = {'user_db': db}
+        with mock.patch.object(rm, 'set_rights_level', new=lambda *a, **k: 'rights_err_call'):
+            self.assertFalse(run.finish())
+        self.assertEqual(run.results[-1].text_key, 'wz_res_ac_lv_fail')
+        self.assertFalse(getattr(db.db.get('MD1ABC'), 'rights', None))
+
+    def test_no_password_note(self):
+        db = _FakeUserDB()
+        self.assertIn('wz_note_ac_lv_nopw', [n.text_key for n in _walk(user_db=db).notes()])
+        run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW}, user_db=db)
+        self.assertNotIn('wz_note_ac_lv_nopw', [n.text_key for n in run.notes()])
+        db.get_entry('MD1ABC').auth_password = PRP_PW
+        self.assertNotIn('wz_note_ac_lv_nopw', [n.text_key for n in _walk(user_db=db).notes()])
 
 
 class TestApply(unittest.TestCase):
@@ -109,7 +216,8 @@ class TestApply(unittest.TestCase):
                      'tn': 'password', 'tn_pw': TN_PW, 'tn_pw2': TN_PW}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish(), [(r.text_key, r.args) for r in run.results])
-        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp', 'wz_res_ac_tn_password'])
+        self.assertEqual([r.text_key for r in run.results],
+                         ['wz_res_ac_prp', 'wz_res_ac_lv', 'wz_res_ac_tn_password'])
         entry = db.db['MD1ABC']                             # base call, never the SSID entry
         self.assertEqual(entry.auth_password, PRP_PW)       # plain text until O15 (decision Q10)
         self.assertEqual(access_state(entry)['mode'], 'password')
@@ -131,11 +239,11 @@ class TestApply(unittest.TestCase):
 
     def test_telnet_off_and_nothing(self):
         db = _FakeUserDB()
-        run = _walk({'tn': 'off'}, user_db=db)
+        run = _walk({'tn': 'off', 'level': 'keep'}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish())
         self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_tn_off'])
-        run = _walk(user_db=db)
+        run = _walk({'level': 'keep'}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish())
         self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_nothing'])

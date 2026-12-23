@@ -1,0 +1,13 @@
+# PoPT CLI help (stat, esp) - lines <= 79 chars, see data/help/README.txt
+@short Estado como TNN: S P, S E, S L, S I
+@syntax STAT P|E|L|I [...]
+@see PSTAT, CSTAT, BWSTAT, IPSTAT
+Las letras de estado de TNN. Forma corta S.
+  S P   estadística de puertos (PSTAT)
+  S E   estadística de conexiones (CSTAT)
+  S L   carga de los puertos (BWSTAT)
+  S I   estadística IP (IPSTAT)
+Lo que sigue va al comando: S I * es IPSTAT *. Valen los derechos de ese
+comando. SYS, SEC y SCHED se alcanzan con SY, SE y SC.
+Ejemplo:
+  S P

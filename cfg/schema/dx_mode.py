@@ -4,7 +4,7 @@ planung/AUTOMATION/SKIZZE_DXMODUS.md section 3.1). Local only (LOCAL_ONLY_SECTIO
 forward and transfers on radio ports. Limits come from cfg/dx_mode_cfg (one source).
 """
 from cfg.constant import MAX_PORTS
-from cfg.dx_mode_cfg import LIMITS, PORT_PARAM_LIMITS
+from cfg.dx_mode_cfg import AUTO_REASONS, LIMITS, PORT_PARAM_LIMITS
 from cfg.schema import P
 
 GROUPS = {
@@ -14,6 +14,14 @@ GROUPS = {
 }
 
 _OWNER = 'DEV-Core'
+_REASON_TEXTS = {
+    'new': ('neue Station', 'new station'),
+    'back': ('wieder da', 'back again'),
+    'rare': ('selten', 'rare'),
+    'dx': ('DX', 'DX'),
+    'unknown': ('unbekannt', 'unknown'),
+    'list': ('Whitelist', 'white list'),
+}
 _K = 'dx_mode_cfg.'
 
 
@@ -38,6 +46,13 @@ ENTRIES = [
     _bool('auto_on_dx_alarm', 'dx_mode', ('Bei DX-Alarm starten', 'Start on DX alarm'),
           ('Der DX-Modus startet selbst, wenn ein DX-Alarm kommt. Ab Werk aus: nur von Hand.',
            'The DX mode starts by itself on a DX alarm. Off by default: by hand only.')),
+    P(_K + 'auto_reasons', 'dx_mode', ('Automatik startet bei', 'Automatic start on'),
+      ('Bei welchen Stations-Alarmen der DX-Modus selbst startet. Wirkt nur, wenn „Bei DX-Alarm starten“ an ist. '
+       'Ab Werk nur DX.',
+       'Which station alarms start the DX mode by itself. Only when "Start on DX alarm" is on. DX only by '
+       'default.'),
+      'list', item_type='choice', choices=tuple((reason, _REASON_TEXTS[reason]) for reason in AUTO_REASONS),
+      max_len=len(AUTO_REASONS), owner=_OWNER),
     _num('tail_min', 'dx_mode', ('Nachlauf', 'Tail'),
          ('So lange bleibt der Modus nach dem Ende des DX-Alarms an (nur wenn der Alarm ihn gestartet hat).',
           'The mode stays on this long after the DX alarm ends (only when the alarm started it).'),

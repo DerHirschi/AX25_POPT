@@ -12,7 +12,10 @@ what will change) and an apply function. A WizardRun walks through it:
 
 Radio rule (§4.4): a field with sends=True is something that makes PoPT transmit (beacon on,
 IGate IS->RF, forward connect ...). Its value is always False until the user ticks it, whatever
-the default says, and the preview lists it in its own block.
+the default says, and the preview lists it in its own block. A tick belongs to the values it was
+given for: when any other value changes afterwards (back, change, forward), every tick is dropped
+and the user ticks again in the preview (hunt 22.12.: a tick for a modem port stayed on after the
+port kind was changed to a serial TNC).
 
 The state is a plain dict of the field values (str, bool, list), like the "form" of the port
 settings model. Displays (Tk, console, later web) only read the description and call the run.
@@ -367,6 +370,8 @@ class WizardRun:
         field = self._field(key)
         if field is not None and field.sends:
             value = False if not value else self.state.get(key, False)
+        elif self.state.get(key) != value:
+            self._drop_sends()        # radio rule: a tick was given for the old values
         self.state[key] = value
         self.errors.pop(key, None)
         self._auto.pop(key, None)
@@ -382,6 +387,11 @@ class WizardRun:
                 value = field.initial(self.state)
                 self.state[field.key] = value
                 self._auto[field.key] = value
+
+    def _drop_sends(self):
+        for field in self.wizard.fields():
+            if field.sends and self.state.get(field.key):
+                self.state[field.key] = False
 
     def set_sends(self, key: str, on: bool):
         """ The user ticked a 'transmit' switch (preview block 'radio'). """

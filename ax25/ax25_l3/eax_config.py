@@ -28,8 +28,9 @@ EAX_LIMITS = dict(
 )
 EAX_BOOLS = dict(
     parm_eax_dm_fallback=True,              # 'try': DM on SABME -> call again with SABM at once
-    parm_eax_xid=False,                     # own XID after UA on links we set up with SABME (P4b, P-5). Off by
-                                            # default (live report 21.12.): TNN answers XID with FRMR
+    parm_eax_xid=False,                     # own XID BEFORE the SABME of our connects (P4b, AX.25 2.2 order;
+                                            # KOORDINATION>AX25-50: never on a link). Off by default: TNN 1.79
+                                            # answers no XID (live TEST03 22.12.), it only costs time
 )
 
 
@@ -64,6 +65,7 @@ def eax_peers_clear():
     _eax_peers.clear()
     _xid_refused.clear()
     _xid_answered.clear()
+    _xid_setups.clear()
 
 
 # Stations that answered our XID with FRMR or DM (TNN-EAX: FRMR, DEV-AX25 8.3 / PLAN R3): no XID to them again
@@ -106,6 +108,28 @@ def xid_answer_due(port_id, call: str, now: float, interval: float) -> bool:
     while len(_xid_answered) > XID_ANSWERS_MAX:
         _xid_answered.pop(next(iter(_xid_answered)))
     return True
+
+
+# XID before the link (B5), the side that answered: its S1 link object ends after the answer, the SABME that follows
+# makes a new one. The peer's values wait here for it (per port and call, XID_SETUP_KEEP_S), taken once.
+XID_SETUP_KEEP_S = 120.0
+_xid_setups = {}    # (port_id, call) -> (time, (modulo, peer values))
+
+
+def xid_setup_keep(port_id, call: str, setup, now: float):
+    key = (port_id, call)
+    _xid_setups.pop(key, None)
+    _xid_setups[key] = (now, setup)
+    while len(_xid_setups) > XID_ANSWERS_MAX:
+        _xid_setups.pop(next(iter(_xid_setups)))
+
+
+def xid_setup_take(port_id, call: str, now: float):
+    """ the kept (modulo, values) of this station's XID before the link, once; None if none or too old """
+    entry = _xid_setups.pop((port_id, call), None)
+    if entry is None or not 0 <= now - entry[0] <= XID_SETUP_KEEP_S:
+        return None
+    return entry[1]
 
 
 def xid_answers_clear():

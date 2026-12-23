@@ -18,15 +18,21 @@ Gecachte Antworten werden mit ihrem Hash angefragt; "unverändert" kostet dann n
 """
 import itertools
 import json
+import logging
 import threading
 import time
 from collections import deque
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
-from prp.prp_const import PRP_OPT_PRP_ADMIN
+from fnc.str_fnc import version_key, version_tuple
+from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_VER_ADMIN
 from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT, AdminV2Result
 
 logger = PRP_ADMIN_LOG
+
+REMOTE_TOO_OLD = f'remote too old (needs {PRP_VER_ADMIN})'
+
 
 # Zustände eines Auftrags
 JOB_QUEUED    = 'queued'      # im TX-Puffer
@@ -130,6 +136,9 @@ class PRPAdminClient:
         if not self._prp_root.is_handshake:
             self._finish(job, JOB_ERROR, error='no PRP handshake')
             return job
+        if self.remote_too_old():
+            self._finish(job, JOB_ERROR, error=REMOTE_TOO_OLD)     # it would never answer (spec 61c2a546)
+            return job
         wire_args = dict(job.args)
         if cache_key is not None and use_hash:
             entry = self.cached(cache_key)
@@ -165,10 +174,54 @@ class PRPAdminClient:
             if job is None or job.is_final:
                 return False
         if job.seq is not None:
-            remote = bool(self.remote_v2) and job.state in (JOB_SENT, JOB_RECEIVING)
+            # Also for 'queued': the request may have left the TX buffer before the progress tick saw it
+            # (R42 hunt). Still in the buffer, CANCEL follows it in the same queue and the server sends nothing
+            # of that answer; a CANCEL for an answer already done costs the server only a log line.
+            # A part of this answer already came: the server is v2, also before its first answer is complete
+            # (R42 hunt: the first job after opening the window - a big log, a download - was not stoppable).
+            v2 = bool(self.remote_v2) or self._admin.part_progress(job.seq) is not None
+            remote = v2 and job.state in (JOB_QUEUED, JOB_SENT, JOB_RECEIVING)
             self._admin.cancel_request(job.seq, remote=remote)
         self._finish(job, JOB_CANCELLED)
         return True
+
+    def link_closed(self):
+        """ The connection ended (PRPremote.close, conn_cleanup): no answer can come any more. Open jobs end
+        now with 'link closed' instead of waiting for their timeout (180 s + 4x transfer time), and their
+        part buffers are released. Never raises; the window delivers on_done on its next poll. """
+        with self._lock:
+            open_jobs = [j for j in self._jobs.values() if not j.is_final]
+        for job in open_jobs:
+            if job.seq is not None:
+                try:
+                    self._admin.cancel_request(job.seq, remote=False)
+                except Exception as ex:     # cleanup must go on for the other jobs
+                    log_throttled(logger, logging.WARNING, ('prp_admin_link_closed', id(self)),
+                                  f"PRP-Admin-Client: releasing job {job.sub_op} failed: {ex!r}")
+            self._finish(job, JOB_ERROR, error='link closed')
+        return len(open_jobs)
+
+    def remote_version(self):
+        """ PoPT version the other station sent in its handshake, or None (short form, no handshake yet) """
+        try:
+            ident = self._prp_root.prp_state_manager.get_remote('stat_identy')
+        except AttributeError:
+            return None
+        ver = getattr(ident, 'version', None)
+        return str(ver) if ver else None
+
+    def remote_too_old(self) -> bool:
+        """ Spec 61c2a546 (PRP_VER_ADMIN): a station before 2.127.12 answers no admin request at all (no NACK),
+        so the client sends none. Without a version (short handshake) or an unreadable one: as before. """
+        ver = self.remote_version()
+        if not ver:
+            return False
+        key = version_key(ver)
+        if key is None:
+            log_throttled(logger, logging.WARNING, ('prp_admin_ver', 'unreadable'),
+                          "PRP-Admin-Client: remote version not readable, requests are sent")
+            return False
+        return key < version_tuple(PRP_VER_ADMIN)
 
     def get_jobs(self, include_final=True):
         with self._lock:
@@ -296,7 +349,10 @@ class PRPAdminClient:
                     job.sent_at = job.activity = now
                 prog = self._admin.part_progress(job.seq) if job.seq is not None else None
                 if prog is not None:
-                    # v2-Antwort in Teilen: Fortschritt kennt der Handler
+                    # v2-Antwort in Teilen: Fortschritt kennt der Handler. Ein Teil kam: die Gegenstation kann v2
+                    # (CANCEL, Timeout-Abbruch), auch bevor ihre erste Antwort komplett ist
+                    if self.remote_v2 is None:
+                        self.remote_v2 = True
                     if prog[0] != job.rx_bytes:
                         job.activity = now
                     job.state = JOB_RECEIVING

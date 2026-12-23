@@ -3,7 +3,7 @@ from the local routing table, and the NET/ROM Record Route (NRR) results as a pa
 (boxes per hop, outbound and return way, missing hops '?', error reasons).
 
 'Check route' sends exactly one NRR request over the best way; TNN does the same
-(l7showl3.c request_nrr()). The frame costs about 20 bytes plus 8 bytes per hop on every
+(TNN manual (N)ODES <call>). The frame costs about 20 bytes plus 8 bytes per hop on every
 hop, out and back. NRR carries no per-hop times, only the total time is known."""
 import tkinter as tk
 from tkinter import ttk
@@ -49,10 +49,12 @@ class TraceTab(ttk.Frame):
         self.ways = SortableTree(ways, ROUTE_COLUMNS, height=5)
         self.ways.pack(fill=tk.BOTH, expand=True)
         self.ways.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_via())
+        self.ways.row_menu(self.ways.call_entries(window, 'peer'))
         results = ttk.LabelFrame(pane, text=s('rt_trace_results'))
         self.results = SortableTree(results, RESULT_COLUMNS, height=6)
         self.results.pack(fill=tk.BOTH, expand=True)
         self.results.tree.bind('<<TreeviewSelect>>', lambda _e: self._draw_selected())
+        self.results.row_menu(self.results.call_entries(window, 'dest'))
         path = ttk.LabelFrame(pane, text=s('rt_trace_path'))
         self._canvas = tk.Canvas(path, height=130, highlightthickness=0)
         if theme_background(self):

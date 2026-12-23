@@ -10,6 +10,9 @@ CLI_DEF_CMD_ALL = ['?', 'ATR', 'AXIP', 'BELL', 'BWSTAT', 'BYE', 'C!', 'CH', 'CHI
                    'PRMAIL', 'PSTAT', 'QTH', 'QUIT', 'R', 'RTT', 'SB', 'SETAXIP', 'SP', 'SR', 'UMLAUT', 'USER', 'VERSION', 'WEB', 'WX', 'ZIP']
 """
 CLI_DEF_CMD_BASIC = ['QUIT', 'BYE', 'HELP', '?', 'Q']
+# Level 'minimal' (restricted stations, the old 'guest'): quit/help plus TIME and STAT, which TNN gives to
+# everybody (KOORDINATION>RECHTE-22 T1; no TALK/CQ/BEACON - they send). DEV-Rechte.
+CLI_MINIMAL_CMDS = CLI_DEF_CMD_BASIC + ['TIME', 'STAT']
 
 # Routing commands of the NODE CLI (cli_cmd_routing.py, TNN syntax). Display for every
 # user level from 'basic' up, changes inside the commands need the SYS login.
@@ -30,6 +33,10 @@ CLI_SYSOP_ONLY_CMDS = {
     'DUMP':    '',                          # station dump (PRIO 65 D2a, DEV-Logs core)
     'AUDIT':   '',                          # event list and log ring (U8, DEV-Statistik core)
     'DAMA':    '',                          # DAMA diagnosis, read only (PRIO 46, R40, DEV-Plan-Protokoll)
+    'SCHED':   'sched_view',                # planner (S5, DEV-Scheduler); T/S/R check sched_admin in the handler
+    'DXMODE':  '',                          # DX mode on/off/state (PRIO 53 X-G1, DEV-Core)
+    'PIPE':    '',                          # pipe state, read only (PRIO 60 D2, DEV-Core)
+    'RULE':    '',                          # fire 'cli' automation rules (B2/A19, DEV-Plan-Automation)
     # R41 held mails in the BOX (DEV-BBS, RECHTE>BBS-1): HOLD OK/DEL/UNDO check release/discard in the handler
     'HOLD':    'bbs_hold_view',
     'LH':      'bbs_hold_view',
@@ -38,6 +45,7 @@ CLI_SYSOP_ONLY_CMDS = {
     'KH':      'bbs_hold_discard',
 }
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
+CLI_MAX_LINE_LEN = 1024             # NODE: longest command line, also over several frames (TNN 'Commandline too long')
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
 # (right level 'basic': with_login), or with the user right 'security_sysop'
 CLI_RIGHT_SECURITY_SYSOP = 'security_sysop'
@@ -55,6 +63,10 @@ CLI_FUNCTION_RIGHTS = {
     'bbs_hold_view':          'BBS: gehaltene Mails ansehen ohne SYS (bbs_hold_view)',
     'bbs_hold_release':       'BBS: gehaltene Mails freigeben ohne SYS (bbs_hold_release)',
     'bbs_hold_discard':       'BBS: gehaltene Mails verwerfen ohne SYS (bbs_hold_discard)',
+    # S5 CLI SCHED (DEV-Scheduler planner); texts exactly as in the rights editor (DEV-Rechte RECHTE>CLI-3)
+    'sched_view':             'Zeitplaner: Aufgaben ansehen ohne SYS (sched_view)',
+    'sched_admin':            'Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
+    'beacon_sysop':           'Baken setzen und ändern ohne SYS (beacon_sysop)',
 }
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
@@ -136,6 +148,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'BIRTHDAY',
                       'GEB',
                       'COMP',
+                      'BEACON',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -234,6 +247,10 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'BIRTHDAY',
                      'GEB',
                      'COMP',
+                     'STAT',
+                     'CQ',
+                     'BEACON',
+                     'PARAMETER',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -395,8 +412,11 @@ CLI_GUEST_CMDS = [
     # information, statistics
     'INFO', 'LINFO', 'NEWS', 'USER', 'UDB', 'PATH', 'PORT', 'PSTAT', 'BWSTAT', 'RTT', 'CSTAT', 'CHIST',
     'LCSTATUS', 'MH', 'LMH', 'DXLIST', 'WX', 'ATR',
+    # TNN for everybody (Audit T1): time, status, one line to a user, CQ and the beacon list (setting
+    # beacons and CQ limits: cli_cmd_beacon / cli_cmd_tnn, 7b70aa60)
+    'TIME', 'STAT', 'TALK', 'CQ', 'BEACON',
     # routing and IP display (no PING: it sends)
-    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT', 'KERNELIF',
     # connect (not C!), converse, channels, monitor
     'CONNECT', 'CONV', 'CONVERS', 'L', 'H', 'U', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
@@ -415,8 +435,9 @@ CLI_GUEST_CMDS = [
 # air), no MONITOR, no mailbox, no converse/channels, nothing that stores a profile for the claimed call.
 CLI_TELNET_GUEST_CMDS = [
     'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
+    'TIME', 'STAT',     # T1 / KOORDINATION>CLI-74: read only; TALK, CQ, BEACON blocked by tag (core/rights)
     'INFO', 'LINFO', 'NEWS', 'PORT', 'PSTAT', 'BWSTAT', 'MH', 'LMH', 'DXLIST', 'WX',
-    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
 ]
 
@@ -437,4 +458,13 @@ CLI_RIGHTS_MIGRATION = (
     (9, 'no_login', ['CITY', 'LOCATOR', 'SI', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB']),
     (10, 'no_login', ['L', 'S']),
     (11, 'no_login', ['COMP']),
+    (12, 'no_login', ['STAT']),
+    (13, 'no_login', ['CQ']),
+    (14, 'no_login', ['BEACON']),
+    # level 'guest' (Audit T1): optional 4th element = the levels (cfg/popt_config.py, DEV-Config 0e21617c)
+    (15, 'no_login', ['TIME', 'STAT', 'TALK', 'CQ', 'BEACON'], ('guest',)),
+    (16, 'no_login', ['PARAMETER']),   # DEV-CLI d71221bc (was 15, renumbered after T1 at merge)
+    # telnet guest: read only (KOORDINATION>CLI-74; TALK/CQ/BEACON stay blocked by tag), PARAMETER like PARMS
+    (17, 'no_login', ['TIME', 'STAT', 'PARAMETER'], ('telnet_guest',)),
+    (18, 'no_login', ['PARAMETER'], ('guest',)),
 )

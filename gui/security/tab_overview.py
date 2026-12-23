@@ -12,6 +12,7 @@ from tkinter import ttk
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.routing.common import SortableTree
+from gui.security import row_menus as rmenu
 from gui.security import model
 from gui.security.model import tr
 from gui.security.tab_lists import fix_notice, open_notice_cause
@@ -38,15 +39,15 @@ class OverviewTab(ttk.Frame):
             side=tk.RIGHT, padx=(0, 6))
         # watch strip
         strip_box = ttk.Frame(self)
-        strip_box.pack(fill=tk.X, pady=(6, 0))
+        strip_box.pack(fill=tk.X, pady=(4, 0))
         ttk.Label(strip_box, text=tr('sec_strip_title')).pack(anchor='w')
-        self._strip = StackedBars(strip_box, height=110, bucket=3600, label_every=3)
+        self._strip = StackedBars(strip_box, height=88, bucket=3600, label_every=3)   # 88: lists keep 3 rows in clam/alt/classic at 1280x720 +10 % (GUI-2>SECURITY-16)
         self._strip.pack(fill=tk.X, pady=(4, 2))
         frame, self._legend = legend(strip_box)
         frame.pack(anchor='w', pady=(2, 0))
         # facts | recent events
         body = ttk.Frame(self)
-        body.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
+        body.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
         facts = ttk.Frame(body)
         facts.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 16))
         self._facts = []
@@ -78,10 +79,11 @@ class OverviewTab(ttk.Frame):
         self._todo = SortableTree(right, [
             ('severity', tr('sec_col_ntc_severity'), 90), ('last', tr('sec_col_last'), 80),
             ('area', tr('sec_col_origin'), 80), ('text', tr('sec_col_ntc_text'), 420),
-        ], height=5, translate=False)
+        ], height=4, translate=False)     # 4 rows: the lists below keep 3 rows in every theme (GUI-2>SECURITY-16)
         self._todo.grid(row=1, column=0, sticky='ew', pady=(4, 0))
         apply_tags(self._todo.tree, self)
         self._todo.tree.bind('<Double-1>', lambda _e: self._todo_cause())
+        self._todo.row_menu([('action', tr('sec_btn_ntc_cause'), lambda _iid: self._todo_cause())])
         self._todo.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_fix())
         self._todo_note = ttk.Label(right, text='', cursor='hand2')
         self._todo_note.grid(row=2, column=0, sticky='w', pady=(2, 4))
@@ -101,6 +103,7 @@ class OverviewTab(ttk.Frame):
         ], height=model.RECENT_AUDIT, translate=False)
         self._changes.grid(row=0, column=0, sticky='nsew')
         self._changes.tree.bind('<Double-1>', lambda _e: self._win.show('audit'))
+        self._changes.row_menu([rmenu.open_userdb(win, self._changes)])
         self._changes_empty = ttk.Label(changes_tab, text=tr('sec_lage_no_changes'))
         self._changes_empty.grid(row=1, column=0, sticky='w', pady=(2, 4))
         events_tab = ttk.Frame(self._lists, padding=(4, 4, 4, 0))
@@ -114,6 +117,8 @@ class OverviewTab(ttk.Frame):
         self._events.grid(row=0, column=0, sticky='nsew')
         apply_tags(self._events.tree, self)
         self._events.tree.bind('<Double-1>', self._open_event)
+        self._events.row_menu([rmenu.events_of_ip(win, self._events), rmenu.events_of_service(win, self._events),
+                               rmenu.rule_of_event(win, self._events)])
         self._empty = ttk.Label(events_tab, text=tr('sec_no_events'))
         self._empty.grid(row=1, column=0, sticky='w', pady=(2, 4))
         self._empty.grid_remove()

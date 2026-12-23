@@ -80,6 +80,7 @@ _DE_EN = {
     'ft_share_hint': ('In den Dateibereich freigeben: über die CLI mit FS RELEASE <call> <datei> (Sysop).',
                       'Release into the file area: in the CLI with FS RELEASE <call> <file> (sysop).'),
     'ft_upl_del_q': ('Upload {} von {} löschen?', 'Delete upload {} of {}?'),
+    'ft_upl_del_fail': ('Upload {} nicht gelöscht: {}', 'Upload {} not deleted: {}'),
     # ---------------------------------------------------------------- accept bar
     'ft_ask_title': ('Kanal {} · {} möchte eine Datei senden', 'Channel {} · {} wants to send a file'),
     'ft_ask_line': ('{} · {} Byte · {} · Gegenstelle {}', '{} · {} bytes · {} · station {}'),
@@ -93,6 +94,8 @@ _DE_EN = {
     'ft_send_title': ('Datei senden an {} (CH {})', 'Send file to {} (CH {})'),
     'ft_send_no_conn': ('Kein verbundener Kanal gewählt – erst eine Verbindung aufbauen.',
                         'No connected channel selected – connect first.'),
+    'ft_send_link_gone': ('Die Verbindung besteht nicht mehr – die Dateien wurden nicht gesendet.',
+                          'The connection is gone – the files were not sent.'),
     'ft_send_app_bind': ('Diese Verbindung gehört einem externen Programm (TNC-Emulation). Dateien sendet dort '
                          'dieses Programm.',
                          'This connection belongs to an external program (TNC emulation). That program sends the '
@@ -165,6 +168,14 @@ _DE_EN = {
     'ft_cli_comp_none': ('COMP gibt es auf dieser Verbindung nicht', 'COMP is not available on this connection'),
     'ft_cli_comp_usage': ('COMP [ON [SP|TOP] | OFF]', 'COMP [ON [SP|TOP] | OFF]'),
     'ft_f_bin_tx_ok_line': ('AutoBIN: Zeile „BIN-TX OK“ am Ende', 'AutoBIN: "BIN-TX OK" line at the end'),
+    'ft_f_bin_abort_drain_s': ('AutoBIN/DIDADIT: Rest nach eigenem Abbruch verwerfen (0 = aus)',
+                               'AutoBIN/DIDADIT: discard the rest after own abort (0 = off)'),
+    'ft_abort_tx_note': ('*** FT: Senden abgebrochen, {} Byte nicht gesendet. Antwortet die Gegenstation danach nicht '
+                         'mehr (z. B. FBB), wartet sie noch auf diese Byte – dann die Verbindung trennen.',
+                         '*** FT: sending aborted, {} bytes not sent. If the peer no longer answers (e.g. FBB), it '
+                         'still waits for them – disconnect then.'),
+    'ft_drain_note': ('*** FT: Rest der abgebrochenen Datei verworfen ({} Byte)',
+                      '*** FT: rest of the aborted file discarded ({} bytes)'),
     'ft_okl_auto': ('automatisch', 'automatic'),
     'ft_okl_on': ('immer', 'always'),
     'ft_okl_off': ('nie', 'never'),
@@ -196,6 +207,7 @@ _DE_EN = {
     'ft_rsn_size': ('Datei zu groß', 'file too large'),
     'ft_rsn_space': ('zu wenig Platz', 'not enough space'),
     'ft_rsn_store': ('Datei nicht speicherbar', 'cannot store the file'),
+    'ft_rsn_upl_changed': ('nicht mehr da oder verändert', 'gone or changed'),
     'ft_rsn_header': ('ungültiger Kopf', 'bad header'),
     'ft_rsn_batch': ('zu viele Dateien', 'too many files'),
     'ft_rsn_not_ready': ('nicht bereit', 'not ready'),

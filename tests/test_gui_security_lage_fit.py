@@ -17,6 +17,7 @@ from cfg.constant import LANG_IND
 SIZES = ((1280, 720), (1536, 810))
 LANG = 'gui.security.model.POPT_CFG.get_guiCFG_language'
 MIN_LIST = 80       # px: header and at least three rows of a list in the inner notebook
+THEMES = ('default', 'clam', 'alt', 'classic')     # built in (GUI-2>SECURITY-16; awdark/awlight need data/)
 
 
 def _snapshots():
@@ -63,18 +64,26 @@ class TestSecurityLageFits(unittest.TestCase):
     def misfits(self):
         from gui.gui_classes import guiCL_fit
         rows = []
-        for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
-            with patch(LANG, return_value=lang):
-                for name, snap in _snapshots():
-                    for width, height in SIZES:
-                        top, tab = self.build(width, height, snap)
-                        for path in guiCL_fit.each_tab(top):
-                            top.update()
-                            rows += [(lang, name, width, path, r) for r in guiCL_fit.overflow(top)]
-                            for tree in (tab._changes, tab._events):
-                                if tree.winfo_ismapped() and tree.winfo_height() < MIN_LIST:
-                                    rows.append((lang, name, width, path, 'list', tree.winfo_height()))
-                        top.destroy()
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        try:
+            for theme in [t for t in THEMES if t in style.theme_names()]:
+                style.theme_use(theme)
+                for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
+                    with patch(LANG, return_value=lang):
+                        for name, snap in _snapshots():
+                            for width, height in SIZES:
+                                top, tab = self.build(width, height, snap)
+                                for path in guiCL_fit.each_tab(top):
+                                    top.update()
+                                    rows += [(theme, lang, name, width, path, r) for r in guiCL_fit.overflow(top)]
+                                    for tree in (tab._changes, tab._events):
+                                        if tree.winfo_ismapped() and tree.winfo_height() < MIN_LIST:
+                                            rows.append((theme, lang, name, width, path, 'list',
+                                                         tree.winfo_height()))
+                                top.destroy()
+        finally:
+            style.theme_use(theme0)
         return rows
 
     def test_fits(self):

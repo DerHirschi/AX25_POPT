@@ -4,7 +4,9 @@ import tkinter as tk
 
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
+from core.security import remote_lock
 from fnc.str_fnc import get_strTab
+from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
     security_level, web_problems
 from gui.routing.common import Tooltip
@@ -20,6 +22,7 @@ STATUS_FRM_CFG = {
             'horizontal': True,
             'icon_size': 10,
             'icon_pad': 3,
+            'icon_label_opts': {'pady': 0, 'bd': 0},       # user 22.12. (GUI-101): less border above/below
             'bg_color': '#313336',
             'icon_cfg': {
                 'diesel': {
@@ -193,6 +196,18 @@ STATUS_FRM_CFG = {
                                   'init_state': True},
                     }
                 },
+                # GUI-103 / SECURITY>GUI-18: remote control locked for all connections (red while locked)
+                'remote_lock': {
+                    'icon_size': 12,
+                    'state_cfg': {
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⚿',
+                                                  'color': '#fa2020',
+                                                  'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
+                                                  'alarm_reset_behavior': 'restore',
+                                                  'invert_blink': False,
+                                                  'init_state': False},
+                    }
+                },
                 'router': {
                     'icon_size': 13,
                     'state_cfg': {
@@ -214,7 +229,7 @@ STATUS_FRM_CFG = {
                 'web': {
                     'icon_size': 13,
                     'state_cfg': {
-                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⌂',
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '☁',      # user 22.12. (GUI-117): U+2601, BMP
                                                   'color': '#18e002',
                                                   'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
                                                   'alarm_reset_behavior': 'restore',
@@ -234,7 +249,7 @@ class AlarmIconFrame(tk.Frame):
         # =============================
         # New Frame
         new_frame = tk.Frame(self, bg='#313336', height=12)
-        new_frame.pack(fill='x', pady=5, expand=False)
+        new_frame.pack(fill='x', pady=1, expand=False)       # user 22.12. (GUI-101): was 5, icon size unchanged
 
         # =============================
         # Status  Frame
@@ -263,6 +278,9 @@ class AlarmIconFrame(tk.Frame):
         for name in SERVICES:
             icon_tab[name].icon.bind('<Button-1>', lambda event, fnc=openers[name]: fnc())
             self._tips[name] = Tooltip(icon_tab[name].icon, self._tr(SERVICE_TIPS[name]))
+        icon_tab['remote_lock'].icon.bind('<Button-1>', lambda event: self.open_security())
+        self._tips['remote_lock'] = Tooltip(icon_tab['remote_lock'].icon, '')
+        self._remote_lock = None        # (locked, by, since, error) last shown
         self._service_state = {}
         self._sec_level = None          # (level, open notices) last shown
         self._router_health = None      # (level, links up, links total, problem) last shown
@@ -275,6 +293,10 @@ class AlarmIconFrame(tk.Frame):
         self._Tracer_state          = False
         self._fwd_alarm_state       = False
         self._aprsMail_alarm_state  = False
+        # init symbol ('diesel'): counted, off with a delay (user 22.12., GUI-117); the start is the first init
+        self.init_indicator         = InitIndicator()
+        self.init_indicator.begin()
+        self._init_shown            = True
 
         ##############################
         # Alarm Reset Tasker
@@ -341,6 +363,7 @@ class AlarmIconFrame(tk.Frame):
 
     def statusbar_tasker(self):
         self._status_frame.tasker()
+        self._init_icon_tasker()
         self._alarm_reset_task()
         if self._flip05:
             self._TracerIcon_tasker()
@@ -373,6 +396,24 @@ class AlarmIconFrame(tk.Frame):
         except Exception:
             level = ('off', 0)
         self.show_security_level(*level)
+        self.show_remote_lock(remote_lock.lock_state())
+
+    def show_remote_lock(self, state: dict):
+        """ lock icon while remote control is locked (or its file is broken: fail closed); the tooltip says since
+        when, by whom and any error (SECURITY>GUI-18). Tk calls only when it changed. """
+        key = (bool(state.get('locked')), state.get('by', ''), state.get('since', 0.0), state.get('error', ''))
+        if self._remote_lock == key:
+            return
+        self._remote_lock = key
+        locked, by, since, error = key
+        self._status_frame.set_icon_state('remote_lock', locked)
+        tip = self._tr('gtab_glb_rlock_tip')
+        if locked and since:
+            tip += '\n' + self._tr('gtab_glb_rlock_since').format(
+                time.strftime('%d.%m. %H:%M', time.localtime(since)), by)
+        if error:
+            tip += '\n' + self._tr('gtab_glb_rlock_err').format(error)
+        self._tips['remote_lock'].set_text(tip)
 
     def show_router_health(self, health: dict):
         """ NETROM>GUI-14: grey off, green ok, yellow with a problem code; tooltip with links and the problem.
@@ -484,11 +525,25 @@ class AlarmIconFrame(tk.Frame):
         self._status_frame.set_icon_alarm_state('new_aprs_mail', alarm_set)
         self._aprsMail_alarm_state = alarm_set
 
+    def is_aprsMail_alarm(self) -> bool:
+        return bool(self._aprsMail_alarm_state)
+
     def set_pmsMailAlarm(self, alarm_set=True):
         self._status_frame.set_icon_alarm_state('new_mail', alarm_set)
 
     def set_diesel(self, alarm_set=True):
-        self._status_frame.set_icon_state('diesel', alarm_set)
+        """ an init begins (True) or ends (False); the symbol follows the count, off with a delay (GUI-117) """
+        if alarm_set:
+            self.init_indicator.begin()
+        else:
+            self.init_indicator.end()
+        self._init_icon_tasker()
+
+    def _init_icon_tasker(self):
+        busy = self.init_indicator.busy()
+        if busy != self._init_shown:
+            self._init_shown = busy
+            self._status_frame.set_icon_state('diesel', busy)
 
     def set_pms_fwd_alarm(self, alarm_set=True):
         if self._fwd_alarm_state == alarm_set:

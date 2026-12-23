@@ -1,40 +1,94 @@
+import logging
+import os
+import time
+
 from bbs.bbs_constant import GET_MSG_STRUC
 from fnc.str_fnc import find_eol
 from cfg.constant import CFG_bbs_import_path, CFG_bbs_import_file
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import BBS_LOG
+
+LOG_TAG = "Mail import> "
 
 
 def get_mail_import():
-    log_tag = "Mail import> "
-    import_file = CFG_bbs_import_path + CFG_bbs_import_file
-    try:
-        with open(import_file, 'rb') as inp:
-            import_data = inp.read()
-            inp.close()
-    except (FileNotFoundError, EOFError) as e:
-        # BBS_LOG.error(log_tag + f"read from Import File: {e}")
-        return []
-    except PermissionError as e:
-        BBS_LOG.error(log_tag + f"read from Import File: {e}")
-        return []
-    if not import_data:
-        return []
-    try:
-        with open(import_file, 'wb') as file:
-            file.write(b'')
-    except FileNotFoundError as e:
-        BBS_LOG.warning(log_tag + f"write to Import File - File not Found: {e} ")
-        with open(import_file, 'xb') as file:
-            file.write(b'')
-    except (FileNotFoundError, EOFError, PermissionError) as e:
-        BBS_LOG.error(log_tag + f"write to Import File: {e}")
-        return []
+    """ the mails of the import file (list); see take_mail_import """
+    return take_mail_import()[0]
 
+
+# '.work' files that could be neither removed nor renamed (read-only dir): path -> (size, mtime). Without this
+# mark the same file would be imported (or reported) again every round (Cleanup NIT on dd816743).
+_STUCK = {}
+
+
+def _stat_key(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def _mark_stuck(work_file, why):
+    _STUCK[work_file] = _stat_key(work_file)
+    BBS_LOG.error(LOG_TAG + f"{why}; {work_file} is skipped until it changes, please move it away by hand")
+
+
+def take_mail_import(import_file: str = ''):
+    """ L28 (Lücken-Audit R42 T2): the import file was emptied before it was parsed; a file with a format error
+        was lost. Now it is renamed to '.work' first (atomic: a writer starts a new file), parsed, and only
+        removed when every mail in it was complete. Else it is kept as '.bad-<time>' and nothing of it imported.
+        Returns (mails, bad_file or '') """
+    import_file = import_file or CFG_bbs_import_path + CFG_bbs_import_file
+    work_file = import_file + '.work'
+    if work_file in _STUCK:
+        if _STUCK[work_file] is not None and _STUCK[work_file] == _stat_key(work_file):
+            log_throttled(BBS_LOG, logging.WARNING, ('mail_import', 'stuck'),
+                          LOG_TAG + f"{work_file} already handled but not removable, import paused")
+            return [], ''
+        del _STUCK[work_file]                   # changed or gone: handle it again
+    try:
+        if not os.path.exists(work_file):       # a '.work' left by a crash is taken first
+            if not os.path.getsize(import_file):
+                return [], ''
+            os.replace(import_file, work_file)
+        with open(work_file, 'rb') as inp:
+            import_data = inp.read()
+    except FileNotFoundError:
+        return [], ''
+    except OSError as e:
+        log_throttled(BBS_LOG, logging.ERROR, ('mail_import', type(e).__name__),
+                      LOG_TAG + f"import file not readable: {e!r}")
+        return [], ''
+    mails, complete = _parse(import_data)
+    if mails and complete:
+        try:
+            os.remove(work_file)
+        except OSError as e:
+            try:
+                os.replace(work_file, import_file + time.strftime('.done-%Y%m%d-%H%M%S'))
+            except OSError:
+                _mark_stuck(work_file, f"can't remove {work_file}: {e!r}, the mails are imported anyway")
+        return mails, ''
+    bad_file = import_file + time.strftime('.bad-%Y%m%d-%H%M%S')
+    try:
+        os.replace(work_file, bad_file)
+    except OSError as e:
+        _mark_stuck(work_file, f"format error, can't rename the bad import file {work_file}: {e!r}")
+        return [], work_file
+    BBS_LOG.error(LOG_TAG + f"format error ({len(mails)} complete mail(s)), nothing imported, kept: {bad_file}")
+    return [], bad_file
+
+
+def _parse(import_data: bytes):
+    """ (mails, complete): complete is False when a mail has no /EX or the file has too few lines """
+    if not import_data.strip():
+        return [], False
     eol = find_eol(import_data)
     data_lines = import_data.split(eol)
     if len(data_lines) < 4:
-        BBS_LOG.error(log_tag + f"len(lines) < 4:  {len(data_lines)}")
-        return []
+        BBS_LOG.error(LOG_TAG + f"len(lines) < 4:  {len(data_lines)}")
+        return [], False
 
     imported_msgs = []
     msg   = {}
@@ -108,4 +162,4 @@ def get_mail_import():
                     continue
                 msg['msg'] += line + eol
 
-    return imported_msgs
+    return imported_msgs, not msg

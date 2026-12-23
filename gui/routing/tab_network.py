@@ -15,13 +15,14 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
-from gui.routing.node_menu import NodeMenu
+from gui.routing import node_menu
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, map_palette, theme_background, \
     STATE_SYMBOL
 from gui.routing.map_layer import NetworkMapLayer
+from gui.gui_classes.guiCL_object_menu import ObjectMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.topology import build_network, layout_ring, NetFilter, node_label, view_prune, \
-    normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer
+    normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer, ring_path, mark_spots
 from gui.routing import locks_model
 
 LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, tk.CENTER),
@@ -108,8 +109,7 @@ class NetworkTab(ttk.Frame):
         self._list = SortableTree(list_f, LIST_COLUMNS, height=18)
         self._list.pack(fill=tk.BOTH, expand=True)
         self._list.tree.bind('<<TreeviewSelect>>', lambda _e: self._select(self._list.selected()))
-        self._menu = NodeMenu(self, window, s)
-        self._list.tree.bind('<Button-3>', self._list_menu)
+        self._list.row_menu(node_menu.row_entries(window, s, routable=lambda v: self._routable(v.get('#iid'))))
         schema_f = ttk.Frame(self._views)
         zbar = ttk.Frame(schema_f)
         zbar.pack(side=tk.TOP, fill=tk.X, pady=(2, 0))
@@ -135,7 +135,8 @@ class NetworkTab(ttk.Frame):
         self._canvas.bind('<ButtonPress-1>', self._drag_start, add='+')
         self._canvas.bind('<B1-Motion>', self._drag_move)
         self._canvas.tag_bind('node', '<Button-1>', self._canvas_click)
-        self._canvas.tag_bind('node', '<Button-3>', self._canvas_menu)
+        self._node_menu = ObjectMenu(self._canvas, lambda _item: self._canvas_entries(),
+                                     lambda k: s(k) if k.startswith(('rt_', 'rm_', 'sm_')) else k, tag='node')
         self._map_f = ttk.Frame(self._views)
         self._map_hint = ttk.Label(self._map_f, text='', wraplength=600, justify=tk.LEFT)
         self._map_hint.pack(side=tk.BOTTOM, fill=tk.X, padx=4, pady=2)
@@ -300,26 +301,36 @@ class NetworkTab(ttk.Frame):
         pale, spoke, lit = self._blend(c['off'], 0.45), self._blend(c['off'], 0.6), self._blend(c['up'], 0.55)
         selected = self._selected
         group = {dest: link for dest, link in ring.group.items() if link in anchor and dest in xy}
+        dest_anchor = {dest: (cx + x * radius, cy + y * radius) for dest, (x, y) in ring.anchor_of.items()}
 
         def via_anchor(a, b):
-            """way link -> destination of its own group: over the anchor, not across the core"""
-            if group.get(b) == a:
-                return (*xy[a], *anchor[a], *xy[b])
-            return (*xy[a], *xy[b])
+            """way a -> b along the anchor circle (radially in, along, radially out), never as a chord across
+            the ring (NETROM-86)"""
+            return tuple(v for x, y in ring_path(ring, a, b) for v in (cx + x * radius, cy + y * radius))
 
-        # 1 (back) one pale spoke per link to the anchor of its group, short pale lines to the destinations
+        # 1 (back) per link a pale spoke to the anchor of its group and, for a wide group, a bus along the anchor
+        # circle with one visible anchor per piece; short pale lines from its anchor to every destination
         sizes = {}
         for link in group.values():
             sizes[link] = sizes.get(link, 0) + 1
         for link, (ax, ay) in anchor.items():
-            if link in xy:
-                canvas.create_line(*xy[link], ax, ay, fill=spoke, width=2 + int(math.log2(1 + sizes.get(link, 0))))
+            if link not in xy:
+                continue
+            thick = 2 + int(math.log2(1 + sizes.get(link, 0)))
+            canvas.create_line(*xy[link], ax, ay, fill=spoke, width=thick)
+            bus = ring.buses.get(link) or []
+            if len(bus) > 1:
+                points = [v for x, y in bus for v in (cx + x * radius, cy + y * radius)]
+                canvas.create_line(*points, fill=spoke, width=2)
+        for ax, ay in set(dest_anchor.values()):
+            canvas.create_oval(ax - 3, ay - 3, ax + 3, ay + 3, fill=spoke, outline=spoke, tags=('anchor',))
         for dest, link in group.items():
             touch = selected in (dest, link)
+            start = dest_anchor.get(dest, anchor[link])
             if selected == dest:
-                canvas.create_line(*anchor[link], *xy[dest], fill=c['up'], width=2)
+                canvas.create_line(*via_anchor(link, dest), fill=c['up'], width=2)
             else:
-                canvas.create_line(*anchor[link], *xy[dest], fill=lit if touch else pale, width=1)
+                canvas.create_line(*start, *xy[dest], fill=lit if touch else pale, width=1)
         # 2 checked and measured ways; alternatives only for the selected destination (a selected link gets a
         # counter instead of a fan over all its destinations)
         alt_count = {}
@@ -329,7 +340,7 @@ class NetworkTab(ttk.Frame):
             if edge.kind == 'alt':
                 alt_count[edge.a] = alt_count.get(edge.a, 0) + 1
                 if edge.b == selected:
-                    canvas.create_line(*xy[edge.a], *xy[edge.b], fill=c['wait'], width=2, dash=(4, 3))
+                    canvas.create_line(*via_anchor(edge.a, edge.b), fill=c['wait'], width=2, dash=(4, 3))
             elif edge.kind == 'nrr':
                 canvas.create_line(*via_anchor(edge.a, edge.b), fill=c['own'], width=2, dash=(6, 2))
             elif edge.kind == 'check':
@@ -355,7 +366,7 @@ class NetworkTab(ttk.Frame):
             canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=3,
                                dash=(8, 4) if 'T' in edge.lock.split() else None)
             if edge.lock:
-                lock_marks.append((x1 + (x2 - x1) * 0.7, y1 + (y2 - y1) * 0.7, edge.lock))
+                lock_marks.append((x1, y1, x2, y2, edge.lock))
         labels = LabelPlacer()
 
         def boxed(x, y, text, color, anchor_='center', tags=()):
@@ -367,8 +378,21 @@ class NetworkTab(ttk.Frame):
                                                          outline=color, tags=tags), item)
                 labels.take(box, force=True)
 
-        for x, y, text in lock_marks:   # on top of the lines, with a background so that it stays readable
-            boxed(x, y, text, c['wait'], tags=('lock',))
+        def boxed_free(spots, text, color, tags=()):
+            """label on the first free spot (x, y, anchor); the last spot is taken in any case (NETROM-86)"""
+            item = canvas.create_text(0, 0, text=text, fill=color, font='TkSmallCaptionFont', tags=tags)
+            for index, (sx, sy, anchor_) in enumerate(spots):
+                canvas.coords(item, sx, sy)
+                canvas.itemconfigure(item, anchor=anchor_)
+                box = canvas.bbox(item)
+                if box and labels.take(box, force=index == len(spots) - 1):
+                    break
+            box = canvas.bbox(item)
+            if box:
+                canvas.tag_lower(canvas.create_rectangle(box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1, fill=bg,
+                                                         outline=color, tags=tags), item)
+
+        own_label = None
         for call, (x, y) in xy.items():
             node = self._net.nodes[call]
             if node.kind == 'dest':
@@ -379,7 +403,7 @@ class NetworkTab(ttk.Frame):
                                outline=c['own'] if call == selected else color,
                                width=3 if call == selected else 1, tags=('node', f'n:{call}'))
             if node.kind == 'own':
-                boxed(x, y - size - 4, node_label(node), color, 's', ('node', f'n:{call}'))
+                own_label = (x, y, size, node_label(node), color, ('node', f'n:{call}'))
             else:
                 right = x >= cx
                 boxed(x + (size + 4 if right else -size - 4), y, node_label(node), color, 'w' if right else 'e',
@@ -387,13 +411,22 @@ class NetworkTab(ttk.Frame):
                 if call == selected and alt_count.get(call):
                     boxed(x, y + size + 12, self._getTabStr('rt_net_alt_count').format(n=alt_count[call]),
                           c['wait'], 'n')
-        # 5 labels of the destinations: from the same zoom step as before (the selected one always), and
-        # only where they hit no other label
-        dense = sum(1 for n in self._net.nodes.values() if n.kind == 'dest') > 60 * self._zoom
-        order = sorted(xy, key=lambda k: (k != selected, k))
+        # the own name after the link names, on a free spot around the centre (NETROM-86: it covered link names)
+        if own_label:
+            x, y, size, text, color, tags = own_label
+            boxed_free(((x, y - size - 4, 's'), (x, y + size + 4, 'n'), (x + size + 4, y - size, 'sw'),
+                        (x - size - 4, y - size, 'se'), (x + size + 4, y + size, 'nw'), (x - size - 4, y + size, 'ne'),
+                        (x, y - size - 4, 's')), text, color, tags)
+        # lock marks (E< E> T) beside their edge on a free spot, never on a name (NETROM-86); readable on a
+        # background, colour only as addition
+        for x1, y1, x2, y2, text in lock_marks:
+            boxed_free([(mx, my, 'center') for mx, my in mark_spots(x1, y1, x2, y2)], text, c['wait'], ('lock',))
+        # 5 labels of the destinations: as many as fit (NETROM-86: none at all on a full ring was wrong), the
+        # selected one always; in ring order, so that the shown ones spread evenly; never over another label
+        order = sorted(xy, key=lambda k: (k != selected, ring.angle.get(k, 0.0), k))
         for call in order:
             node = self._net.nodes[call]
-            if node.kind != 'dest' or (dense and call != selected):
+            if node.kind != 'dest':
                 continue
             x, y = xy[call]
             if call != selected and not (0 <= x <= width and 0 <= y <= height):
@@ -459,25 +492,16 @@ class NetworkTab(ttk.Frame):
         if call:
             self._select(call)
 
-    # ---- right-click menu (same as Betrieb › Ziele) ---------------------------------------------
-    def _popup(self, event, call: str):
+    # ---- right-click menu (PRIO 67 stage 2, gui/routing/node_menu.py) ----------------------------
+    def _routable(self, call) -> bool:
+        """a node of the network that is not the own one (no route check / connect to itself)"""
         node = self._net.nodes.get(call) if call and self._net is not None else None
-        if node is None or node.kind == 'own':
-            return                          # no route check / connect to the own node
-        self._menu.popup(event, call)
+        return node is not None and node.kind != 'own'
 
-    def _list_menu(self, event):
-        iid = self._list.tree.identify_row(event.y)
-        if iid:
-            self._list.tree.selection_set(iid)
-            self._list.tree.focus(iid)
-            self._popup(event, iid)
-
-    def _canvas_menu(self, _event):
+    def _canvas_entries(self) -> list:
+        """the node under the mouse; none for the own node"""
         call = self._canvas_call()
-        if call:
-            self._select(call)
-            self._popup(_event, call)
+        return node_menu.object_entries(self._win, call) if self._routable(call) else []
 
     # ---- map --------------------------------------------------------------------------------------
     def _ensure_map(self):

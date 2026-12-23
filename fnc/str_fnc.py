@@ -84,6 +84,9 @@ def str_to_datetime(date_str=None):
 
 def get_timedelta_CLIstr(dateti: datetime.now(), r_just=True):
     time_delta = datetime.now() - dateti
+    if time_delta.days < 0:
+        # a time in the future (local time set back: DST end, clock corrected): '0s', not '-1d,23h'
+        time_delta = timedelta(0)
     td_days = time_delta.days
     td_hours = int(time_delta.seconds / 3600)
     td_min = int(time_delta.seconds / 60)
@@ -366,3 +369,19 @@ def find_eol_in_str(msg: str, default='\r'):
 
 def version_tuple(v: str):
     return tuple(int(x) for x in v.split('.'))
+
+
+def version_key(ver):
+    """ '2.127.11' -> (2, 127, 11); a part with an appendix counts by its leading ASCII digits ('2.128.0-dev',
+        '2.127.15b' -> (2, 128, 0), (2, 127, 15)). None when a part has no leading digit. Never raises. """
+    key = []
+    for part in str(ver if ver is not None else '').strip().split('.'):
+        digits = ''
+        for ch in part:
+            if ch not in '0123456789':      # not isdigit(): it takes '²' etc., which int() refuses
+                break
+            digits += ch
+        if not digits:
+            return None
+        key.append(int(digits))
+    return tuple(key)

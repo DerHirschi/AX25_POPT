@@ -2,7 +2,13 @@ import argparse
 import os
 import sys
 
-from cfg.cfg_fnc import init_dir_struct
+# P4: the frozen exe works in its own folder - before the first cfg import (the data paths are relative)
+from core.frozen_workdir import enter_exe_folder, show_and_exit
+_WORKDIR_ERROR = enter_exe_folder()
+if _WORKDIR_ERROR:
+    show_and_exit(_WORKDIR_ERROR)
+
+from cfg.cfg_fnc import init_dir_struct  # noqa: E402  (after the working folder, P4)
 from cfg.constant import VER, POPT_BANNER_LINES, CONSOLE_LOG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
@@ -16,35 +22,102 @@ ENV_NOGUI = 'POPT_NOGUI'
 def parse_args(argv=None, nogui_default=None):
     if nogui_default is None:
         nogui_default = os.environ.get(ENV_NOGUI, '').strip().lower() in ('1', 'true', 'yes', 'on')
-    parser = argparse.ArgumentParser(prog='PoPT', description=f"PoPT {VER} - AX.25 packet radio terminal/node")
+    parser = argparse.ArgumentParser(prog='PoPT', description=f"PoPT {VER} - AX.25 packet radio terminal/node",
+                                     epilog=EXIT_CODES_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--nogui', action='store_true', default=nogui_default,
                         help=f"run the core without GUI (server). Also: environment {ENV_NOGUI}=1")
     parser.add_argument('--start-blocked', action='store_true',
                         help="without GUI: keep incoming connections blocked after the start")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
-    setup = parser.add_argument_group('first setup without GUI')
-    setup.add_argument('--setup', action='store_true', help="run the console setup (also if done before)")
+    setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
+    setup.add_argument('--setup', action='store_true',
+                       help="run the console setup (also if done before); with --nogui PoPT starts afterwards, "
+                            "with a console tool (e.g. --add-port) it only sets up and runs the tool")
     setup.add_argument('--call', help="sysop call")
-    setup.add_argument('--name', help="sysop name")
+    setup.add_argument('--name', help="--setup: sysop name; --add-station: name of the new station")
     setup.add_argument('--locator', help="locator")
     setup.add_argument('--qth', help="QTH")
     setup.add_argument('--lang', help="language, e.g. DE or EN")
+    setup.add_argument('--cli', type=str.upper, choices=('SYSOP', 'NODE', 'BOX'), default=None,
+                       help="--setup: CLI of the new station (default SYSOP); --add-station: required")
     tools = parser.add_argument_group('console tools (run instead of PoPT and exit; stop PoPT first)')
     tools.add_argument('--export-cfg', metavar='FILE', help="export the configuration (JSON, without secrets)")
     tools.add_argument('--import-cfg', metavar='FILE', help="import a configuration export (backup first)")
     tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
-    tools.add_argument('--dry-run', action='store_true', help="import: only show what would change")
+    tools.add_argument('--dry-run', action='store_true',
+                       help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: "
+                            "only show what would change (the other tools have no trial run and refuse it)")
+    tools.add_argument('--local', action='store_true',
+                       help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
-    tools.add_argument('--for', dest='pw_for', choices=('prp', 'sys', 'telnet'), default='prp',
-                       help="--set-password: PRP-Admin login (default), SYS login of the CLI or Telnet port login")
+    tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default=None,
+                       help="--set-password: PRP-Admin login (default), Telnet port login or System-Web login "
+                            "(with --role)")
+    tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
+                       help="--set-password --for web: System-Web role of CALL (default: the role it has)")
+    tools.add_argument('--clear', dest='pw_clear', action='store_true',
+                       help="--set-password CALL --for web|prp|telnet --clear: remove the password (web: and the "
+                            "role; telnet: access off); asks")
+    tools.add_argument('--yes', dest='pw_yes', action='store_true',
+                       help="--clear/--extproc and openings (--telnet-mode call, --block off, --remote-lock off) "
+                            "without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
+    tools.add_argument('--add-station', metavar='CALL', default=None,
+                       help="add a station with --cli NODE|BOX|SYSOP [--name N] [--port ID[,ID]] [--dry-run]")
+    tools.add_argument('--port', dest='station_ports', metavar='ID[,ID]', default='',
+                       help="--add-station: the station answers on these existing ports")
+    tools.add_argument('--set-level', nargs=2, metavar=('CALL', 'LEVEL'), default=None,
+                       help="set the rights level of CALL; factory levels: " + _level_names()
+                            + " (own levels of the rights tab too)")
+    # L-R1/L-R3 (DEV-Rechte, core/console_rights.py): take back access and lock remote control without GUI
+    tools.add_argument('--telnet-mode', nargs=2, metavar=('CALL', 'off|call|password'), default=None,
+                       help="Telnet access mode of CALL (password: needs a Telnet password) [--dry-run]")
+    tools.add_argument('--block', nargs=2, metavar=('CALL', 'on|off'), default=None,
+                       help="block CALL (no remote access, as in the rights tab; never an own call) [--dry-run]")
+    tools.add_argument('--remote-lock', choices=('on', 'off'), default=None,
+                       help="lock remote control for all connections (SYS/PRP login, sysop rights) [--dry-run]")
+    tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
+                       help="add or change a BBS forward partner (AXIP: host and UDP port)")
+    tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
+                       help="switch the System-Web or the BBS-Web on or off (with the next start; local only)")
+    tools.add_argument('--web-port', type=int, metavar='N', default=None, help="--web: listener port (1-65535)")
+    tools.add_argument('--web-host', metavar='HOST', default=None,
+                       help="--web: bind address, e.g. 0.0.0.0 (System-Web: loopback only); "
+                            "stored only if the listener could start")
+    tools.add_argument('--web-tls', metavar='CERT,KEY|off', default=None,
+                       help="--web: TLS certificate and key (PEM files), or off (not for the System-Web)")
+    tools.add_argument('--node', metavar='on|off', choices=('on', 'off'), default=None,
+                       help="switch the NET/ROM node on or off (with the next start; local only)")
+    tools.add_argument('--node-call', metavar='CALL', default=None,
+                       help="--node: node call, a station with CLI NODE (default: the only one)")
+    tools.add_argument('--node-alias', metavar='ALIAS', default=None, help="--node: node alias, up to 6 characters")
+    tools.add_argument('--node-link', nargs=2, metavar=('add|del', 'CALL,PORT[,TYPE[,HOST,UDP_PORT]]'), default=None,
+                       help="add or remove a NET/ROM neighbour (TYPE N | N+ | N- | I | F, default N; HOST,UDP_PORT "
+                            "on an AXIP port; del: CALL,PORT removes the link of that call on that port, whatever its type)")
+    tools.add_argument('--node-qual', metavar='Q', default=None,
+                       help="--node-link add with TYPE N-: fixed quality 10-255")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
+    dw = parser.add_argument_group('Dire Wolf started by PoPT (run instead of PoPT and exit; stop PoPT first)')
+    dw.add_argument('--extproc', metavar='PORT', default=None,
+                    help="Dire Wolf for this KISSTCP port (asks; local only). Without --dw-conf PoPT writes the conf")
+    dw.add_argument('--dw-exe', metavar='PATH', default='', help="--extproc: direwolf program (default: from PATH)")
+    dw.add_argument('--dw-conf', metavar='FILE', default='', help="--extproc: own direwolf.conf instead")
+    dw.add_argument('--dw-adevice', metavar='DEV', default='', help="--extproc: sound card, e.g. plughw:1,0")
+    dw.add_argument('--dw-ptt', metavar='SPEC', default='',
+                    help="--extproc: none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]")
+    dw.add_argument('--dw-modem', metavar='BAUD', default='',
+                    help="--extproc: 300 | 1200 | 2400 | 4800 | 9600 (factory 1200)")
+    dw.add_argument('--dw-ptt-invert', action='store_true', help="--extproc: PTT line inverted (serial or gpio PTT)")
+    dw.add_argument('--dw-dcd', metavar='PIN|off', default='', help="--extproc: DCD LED on this GPIO pin (Linux only)")
+    dw.add_argument('--dw-restart', metavar='on|off', default='',
+                    help="--extproc: start it again after a crash (factory on)")
+    dw.add_argument('--dw-autostart', action='store_true', help="--extproc: start it with PoPT (without it nothing starts Dire Wolf on its own)")
     notify = parser.add_argument_group('notifications (run instead of PoPT and exit; stop PoPT first)')
     notify.add_argument('--notify-telegram', metavar='CHAT_ID[,ID]',
                         help="set up Telegram for these chats (asks for the bot token, no echo) and switch on")
@@ -55,13 +128,110 @@ def parse_args(argv=None, nogui_default=None):
                              "port/BBS/NET-ROM figures need the running PoPT: preview in the settings)")
     notify.add_argument('--month', metavar='YYYY-MM', help="--status-report: this month instead")
     args = parser.parse_args(argv)
+    if args.local and not args.import_cfg:
+        parser.error('--local needs --import-cfg')
     if args.month and not args.status_report:
         parser.error('--month needs --status-report')
+    error = tool_option_error(args)
+    if error:
+        parser.error(error)         # rc 2, before anything starts (audit R42 Z13/Z14)
+    if args.pw_for is None:
+        args.pw_for = 'prp'
     return args
+
+
+EXIT_CODES_HELP = """exit codes:
+  0  done (PoPT ended normally, or the console tool did its work)
+  1  --status-report: wrong --month
+  2  error: wrong options, PoPT already running, a console tool failed or was refused
+  3  the core could not start (see the log)
+  4  restart requested (as a systemd service: the service manager starts PoPT again)"""
+
+# console tools: only one per call (audit R42 Z14). The notification options are one tool together.
+TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_password', '--set-password'),
+         ('add_port', '--add-port'), ('add_station', '--add-station'), ('set_level', '--set-level'),
+         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'), ('node', '--node'),
+         ('node_link', '--node-link'),
+         ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
+         ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
+         ('notify_test', '--notify-test'))
+NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
+# extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
+EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
+              ('pw_for', '--for', ('set_password',)), ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block',
+                                                                        'remote_lock')),
+              ('station_ports', '--port', ('add_station',)),
+              ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
+                                        'remote_lock')),
+              ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
+              ('with_secrets', '--with-secrets', ('export_cfg',)),
+              ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
+              ('web_port', '--web-port', ('web',)), ('web_host', '--web-host', ('web',)),
+              ('web_tls', '--web-tls', ('web',)), ('local', '--local', ('import_cfg',)),
+              ('node_call', '--node-call', ('node',)), ('node_alias', '--node-alias', ('node',)),
+              ('node_qual', '--node-qual', ('node_link',)))
+
+
+def _level_names() -> str:
+    try:
+        from cfg.default_config import getNew_RightLevelTab
+        return ', '.join(level for level in getNew_RightLevelTab() if level != 'telnet_guest')
+    except Exception:       # noqa: only the help text
+        return 'see the rights tab'
+
+
+def _given(args, dest) -> bool:
+    value = getattr(args, dest, None)
+    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual'):
+        return value is not None
+    return bool(value)
+
+
+def tool_option_error(args) -> str:
+    """ '' or the usage error: more than one console tool, an extra option without its tool, --dry-run with a
+        tool that has no trial run, --dw-* without --extproc (audit R42 Z13/Z14) """
+    tools = [(dest, opt) for dest, opt in TOOLS if _given(args, dest)]
+    distinct = {('notify' if dest in NOTIFY_TOOLS else dest) for dest, _opt in tools}
+    if len(distinct) > 1:
+        return 'only one console tool per call: ' + ', '.join(opt for _dest, opt in tools)
+    tool = tools[0][0] if tools else None
+    for dest, opt, owners in EXTRA_OPTS:
+        if not _given(args, dest) or tool in owners:
+            continue
+        if dest == 'dry_run' and tool:
+            return f"--dry-run: {dict(TOOLS)[tool]} has no trial run (it would write), leave out --dry-run"
+        return f"{opt} only goes with " + ' or '.join(dict(TOOLS)[owner] for owner in owners)
+    if getattr(args, 'pw_clear', False) and tool == 'set_password' and getattr(args, 'pw_for', None) is None:
+        # CORE>RECHTE-1 MUSS: a removal never depends on the default target (--for prp), name it
+        return '--clear needs --for web|prp|telnet'
+    if _dw_options(args) and tool != 'extproc':
+        return f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT"
+    return ''
+
+
+SETUP_OPTS = ('setup', 'call', 'name', 'locator', 'qth', 'lang', 'cli')
+
+
+def setup_opts_lost(args, gui: bool, tool: bool) -> list:
+    """ Console setup options that a GUI start would pass over: the GUI start opens the setup wizard,
+    which does not read them (PLAN-HEADLESS>CORE-7). [] when they are used (--nogui or a console tool). """
+    if not gui or tool:
+        return []
+    return ['--' + opt for opt in SETUP_OPTS if getattr(args, opt, None)]
+
+
+def _dw_options(args) -> list:
+    """ --dw-* options given (they only go with --extproc) """
+    return [opt for opt in ('dw_exe', 'dw_conf', 'dw_adevice', 'dw_ptt', 'dw_autostart', 'dw_modem', 'dw_ptt_invert',
+                            'dw_dcd', 'dw_restart') if getattr(args, opt, None)]
 
 
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
+                or args.bbs_partner or args.add_station or args.web or args.web_port is not None
+                or args.web_host is not None or args.web_tls is not None
+                or args.extproc is not None or _dw_options(args)
+                or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -71,14 +241,70 @@ def run_console_tools(args):
         from core.console_cfg import export_cfg, import_cfg
         if args.import_cfg:
             return import_cfg(POPT_CFG, args.import_cfg, sections=args.sections, replace=args.replace,
-                              dry_run=args.dry_run)
+                              dry_run=args.dry_run, local=args.local)
         return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
     if args.set_password:
-        from core.console_access import run_set_password
-        return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin)
+        from core.console_access import run_clear_web, run_set_password
+        if args.pw_clear:
+            if args.pw_for not in ('web', 'prp', 'telnet') or args.pw_role is not None:
+                print("--clear only goes with --for web|prp|telnet (and without --role)")
+                return 2
+            if args.pw_for != 'web':
+                from core.console_rights import run_clear_password
+                return run_clear_password(args.set_password, args.pw_for, yes=args.pw_yes)
+            return run_clear_web(args.set_password, yes=args.pw_yes)
+        return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin,
+                                role=args.pw_role)
     if args.add_port is not None:
         from core.console_port import run_add_port
         return run_add_port(POPT_CFG, args.add_port)
+    if args.add_station:
+        # H5 (CORE>CLI-10): local only, audit line in the module
+        from core.console_station import run_add_station
+        return run_add_station(POPT_CFG, args.add_station, cli=args.cli, name=args.name or '',
+                               ports=args.station_ports, dry_run=args.dry_run)
+    if args.set_level:
+        from core.console_access import run_set_level
+        return run_set_level(*args.set_level)
+    if args.telnet_mode or args.block or args.remote_lock:
+        # L-R1/L-R3 (DEV-Rechte): local only, saved at once, the module audits each change
+        from core import console_rights
+        if args.telnet_mode:
+            return console_rights.run_telnet_mode(*args.telnet_mode, dry_run=args.dry_run, yes=args.pw_yes)
+        if args.block:
+            return console_rights.run_block(*args.block, dry_run=args.dry_run, yes=args.pw_yes)
+        return console_rights.run_remote_lock(args.remote_lock, dry_run=args.dry_run, yes=args.pw_yes)
+    if args.bbs_partner:
+        # H4 (DEV-BBS af05449a): local only, the module audits each change
+        try:
+            from bbs.bbs_console_partner import run_bbs_partner
+        except ImportError:
+            print("--bbs-partner is not available in this build")
+            return 2
+        return run_bbs_partner(POPT_CFG, args.bbs_partner)
+    if args.web:
+        from core.console_web import run_web
+        return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port, host=args.web_host,
+                       tls=args.web_tls)
+    if args.web_port is not None or args.web_host is not None or args.web_tls is not None:
+        print("--web-port/--web-host/--web-tls only go with --web sys|bbs on|off")
+        return 2
+    if args.node:
+        # K1 (Pi node audit): local only, the module checks like the GUI and audits
+        from core.console_node import run_node
+        return run_node(POPT_CFG, args.node, call=args.node_call, alias=args.node_alias, dry_run=args.dry_run)
+    if args.node_link:
+        from core.console_node import run_node_link
+        return run_node_link(POPT_CFG, args.node_link[0], args.node_link[1], qual=args.node_qual,
+                             dry_run=args.dry_run)
+    if args.extproc is not None:
+        from core.console_extproc import run_extproc
+        return run_extproc(POPT_CFG, args.extproc, exe=args.dw_exe, conf=args.dw_conf, adevice=args.dw_adevice,
+                           ptt=args.dw_ptt, autostart=args.dw_autostart, yes=args.pw_yes, modem=args.dw_modem,
+                           restart=args.dw_restart, ptt_invert=args.dw_ptt_invert, dcd=args.dw_dcd)
+    if _dw_options(args):
+        print(f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT")
+        return 2
     if args.status_report:
         from core import console_notify
         return console_notify.run_status_report(POPT_CFG, args.month)
@@ -146,15 +372,24 @@ def main(argv=None, nogui=None):
     if not gui:
         logger.info("PoPT: no GUI (--nogui)")
 
+    tool = has_console_tool(args)
+    lost = setup_opts_lost(args, gui, tool)
+    if lost:
+        # stop before anything is set up: the values would be dropped without a word
+        text = (f"PoPT: {' '.join(lost)} only work for the setup without GUI: add --nogui "
+                f"(or a console tool such as --add-port). Nothing started.")
+        print(text, file=sys.stderr)
+        logger.error(text)
+        return 2
+
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
     from core.instance_lock import InstanceLock, START_WAIT_S
     instance_lock = InstanceLock()
-    tool = has_console_tool(args)
     # One PoPT per data directory (N49): console tools never run next to a PoPT (it would
     # write back), a second start stops before setup/core. The start waits a moment: a
-    # restart may overlap the old process shortly (Windows os.execl).
+    # restart may overlap the old process shortly (Windows: the new process starts before the old one ends).
     if not instance_lock.acquire(wait=0.0 if tool else START_WAIT_S):
         _refuse_second_start(instance_lock.holder_pid(), tool=tool, gui=gui)
         return 2
@@ -191,6 +426,37 @@ def _show_gui_error(text):
         logger.debug(f"PoPT: no message box ({ex})")
 
 
+def _start_core(core_cls, gui, args):
+    """ The core, or None when its database cannot be opened (L1: before, only a CRITICAL line in the log; a
+    start from a desktop icon or the exe ended without a word). The message goes to the console, the log and,
+    with GUI, into a message box. """
+    import sqlite3
+    from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
+    try:
+        return core_cls(gui_app=gui, start_blocked=args.start_blocked)
+    except (SQLConnectionError, SQLSyntaxError, sqlite3.Error) as ex:
+        # SQLSyntaxError: also a read-only SQLite file ('attempt to write a readonly database', diag E2)
+        # sqlite3.Error: a damaged or locked file fails in the SQLite constructor already
+        from core.start_errors import db_start_error_text
+        text = db_start_error_text()
+        print(text, file=sys.stderr)
+        logger.critical(f"PoPT: database cannot be opened ({type(ex).__name__}: {ex}), PoPT does not start")
+        if gui:
+            _show_gui_error(text)
+        return None
+    except Exception as ex:
+        # any other init error (the core has stopped what it had started): a message instead of a traceback
+        # and a process that does not end (diag E2)
+        from core.start_errors import start_error_text
+        text = start_error_text(ex)
+        print(text, file=sys.stderr)
+        logger.critical(f"PoPT: the core could not start ({type(ex).__name__}: {ex}), PoPT does not start",
+                        exc_info=True)          # the traceback stays in the log: the error is not hidden
+        if gui:
+            _show_gui_error(text)
+        return None
+
+
 def _run_locked(args, gui, tool, first_setup):
     """ main() with the instance lock held. Returns the exit code """
     if tool:
@@ -218,14 +484,17 @@ def _run_locked(args, gui, tool, first_setup):
     # ========================================
     # Popt Core
     from core.popt_core import PoPTCore
-    shutdown = None
-    if not gui:
-        # Signals before the core starts its threads: a stop during the init is seen, too
-        from core.headless import ShutdownRequest
-        shutdown = ShutdownRequest()
-        shutdown.install()
+    # Signals before the core starts its threads: a stop during the init is seen, too. With GUI as well
+    # (KOORDINATION>PLAN-HEADLESS-14): SIGTERM/SIGHUP/SIGINT close PoPT like 'close window', data saved.
+    from core.headless import ShutdownRequest
+    shutdown = ShutdownRequest(tag='GUI' if gui else 'Headless')
+    shutdown.install()
     logger.debug("PoPT: starting core")
-    popt_core = PoPTCore(gui_app=gui, start_blocked=args.start_blocked)
+    popt_core = _start_core(PoPTCore, gui, args)
+    if popt_core is None:
+        shutdown.done.set()
+        return 3
+    popt_core.attach_stop_request(shutdown)     # request_restart() ends PoPT the normal way
     logger.info(f"PoPT {VER}: core started")
     LOG_BOOK.info(f"PoPT_{VER} erfolgreich gestartet....")
 
@@ -234,7 +503,10 @@ def _run_locked(args, gui, tool, first_setup):
         # Popt GUI
         from gui.guiMain.guiMain import PoPT_GUI_Main
         logger.info("PoPT: starting GUI")
-        PoPT_GUI_Main(popt_core)
+        try:
+            PoPT_GUI_Main(popt_core, stop_request=shutdown)
+        finally:
+            shutdown.done.set()                 # Windows console close/logoff handler waits for this
     else:
         from core.headless import run_core
         from core.headless_status import Heartbeat, HEARTBEAT_DEFAULT_MIN
@@ -245,9 +517,111 @@ def _run_locked(args, gui, tool, first_setup):
     # Popt Ende
     logger.info(f"PoPT {VER}: stopped")
     LOG_BOOK.info(f"PoPT_{VER} beendet.")
+    if getattr(popt_core, 'restart_by', ''):
+        from core.restart import RESTART_RC
+        logger.info(f"PoPT: restart requested by {popt_core.restart_by}")
+        return RESTART_RC
     return 0
+
+
+EXIT_GRACE_S = 15.0     # s: threads that still run after the end get this long, then the process ends anyway
+
+
+def exit_guard(rc, grace: float = EXIT_GRACE_S, final=None):
+    """ After main(): threads that are not daemons and still run would keep the process alive for ever (a part
+        that did not stop, diag D/E2 of the storage bug hunt). They get `grace` seconds; then they are named in
+        the log and the process ends with rc. Returns rc when every thread ended (normal case).
+        final(rc) -> rc runs last in both cases (the restart: it must not be lost to a hanging thread). """
+    import threading
+    import time
+    end = time.monotonic() + grace
+    for th in threading.enumerate():
+        if th is threading.current_thread() or th.daemon:
+            continue
+        th.join(max(0.0, end - time.monotonic()))
+    left = [th.name for th in threading.enumerate()
+            if th is not threading.current_thread() and not th.daemon and th.is_alive()]
+    if not left:
+        return final(rc) if final else rc
+    try:
+        logger.error(f"PoPT: {len(left)} thread(s) did not end within {grace:.0f} s: {', '.join(left)} - "
+                     f"ending the process")
+    except Exception:       # noqa: a full disk must not stop the end
+        pass
+    if final:
+        rc = final(rc)
+    try:
+        import logging
+        logging.shutdown()
+    except Exception:       # noqa: a full disk must not stop the end
+        pass
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:       # noqa
+        pass
+    os._exit(rc if isinstance(rc, int) else 2)
+
+
+def safe_console_streams(streams=None):
+    """ Windows: stdout redirected into a file or pipe uses the ANSI code page (cp1252, cp1250 ...) with
+    errors='strict'; a path or call the code page cannot hold (user name 'Łukasz' on a German Windows) ended a
+    console tool with UnicodeEncodeError. Unencodable characters are written as escapes instead. A missing
+    stream (windowed exe) or one without reconfigure (Python < 3.7, test stand-ins) is left alone. """
+    for stream in (sys.stdout, sys.stderr) if streams is None else streams:
+        if stream is None or getattr(stream, 'errors', None) != 'strict':
+            continue
+        try:
+            stream.reconfigure(errors='backslashreplace')
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+def restart_if_requested(rc, service=None, argv=None, relaunch=None):
+    """ rc RESTART_RC: start PoPT again (core/restart.py). As a systemd service rc stays and the service manager
+        restarts. POSIX: os.execv does not return. Windows: the new process runs, this one ends with 0.
+        A failed start: CRITICAL line, rc RESTART_RC. Every other rc is returned as it is. """
+    from core import restart
+    if rc != restart.RESTART_RC:
+        return rc
+    if restart.under_service() if service is None else service:
+        logger.info(f"PoPT: ending with rc {rc}, the service manager starts PoPT again")
+        return rc
+    new_argv = restart.restart_argv() if argv is None else argv
+    try:
+        logger.info(f"PoPT: restarting: {new_argv!r}")
+        import logging
+        logging.shutdown()          # flush and close the log files: execv keeps no Python buffers
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:       # noqa: the restart goes on
+        pass
+    try:
+        (relaunch or restart.relaunch)(new_argv)
+    except (OSError, ValueError) as ex:
+        logger.critical(f"PoPT: restart failed ({type(ex).__name__}: {ex}) - start PoPT by hand")
+        try:
+            print(f"PoPT: restart failed ({type(ex).__name__}: {ex}) - start PoPT by hand", file=sys.stderr)
+        except Exception:       # noqa
+            pass
+        return rc
+    return 0
+
+
+def main_guarded(argv=None, nogui=None):
+    """ main() for the start as program (PoPT.py, PoPT_core.py): every end ends the process, also an uncaught
+        error; a requested restart starts PoPT again """
+    safe_console_streams()
+    try:
+        rc = main(argv, nogui=nogui)
+    except SystemExit as ex:
+        rc = ex.code if isinstance(ex.code, int) else (0 if ex.code is None else 2)
+    except BaseException:
+        logger.critical("PoPT: uncaught error, ending", exc_info=True)
+        rc = 3
+    return exit_guard(rc, final=restart_if_requested)
 
 
 #############################################
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main_guarded())

@@ -2,7 +2,9 @@
 Running the core without GUI (server, 24/7).
 
 - ShutdownRequest: installs the stop signals. First signal = clean shutdown
-  (save data, close ports). Second signal = immediate exit.
+  (save data, close ports). Second signal = immediate exit. Used with GUI as
+  well (tag 'GUI'): the GUI tasker sees the request and closes PoPT like
+  'close window', without a question (systemctl stop, reboot, logoff).
   Linux/macOS: SIGINT, SIGTERM, SIGHUP. Windows: SIGINT (Ctrl+C), SIGBREAK
   (Ctrl+Break) and, over SetConsoleCtrlHandler, closing the console window,
   logoff and shutdown.
@@ -28,7 +30,8 @@ _WIN_CTRL_WAIT       = 4.5
 
 
 class ShutdownRequest:
-    def __init__(self, exit_fnc=None):
+    def __init__(self, exit_fnc=None, tag='Headless'):
+        self.tag         = tag                 # log prefix: 'Headless' or 'GUI'
         self.event       = threading.Event()   # stop requested
         self.done        = threading.Event()   # shutdown finished
         self.count       = 0
@@ -42,10 +45,10 @@ class ShutdownRequest:
         self.count += 1
         if self.count == 1:
             self.reason = reason
-            logger.info(f"Headless: stop requested ({reason}), closing PoPT ...")
+            logger.info(f"{self.tag}: stop requested ({reason}), closing PoPT ...")
             self.event.set()
             return
-        logger.warning(f"Headless: second stop request ({reason}), exiting immediately")
+        logger.warning(f"{self.tag}: second stop request ({reason}), exiting immediately")
         self._exit_fnc(1)
 
     def is_set(self):

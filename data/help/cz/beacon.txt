@@ -1,0 +1,24 @@
+# Nápověda PoPT CLI (beacon, cz) - řádky <= 79 znaků, viz data/help/README.txt
+# AI-generated translation of en/beacon.txt (README.md, Supported languages)
+@short Majáky jako TNN: zobrazit; sysop: založit, změnit, smazat
+@syntax BEACON
+@syntax BEACON <č>
+@syntax BEACON <port> <min> <cíl> [via ...]
+@syntax BEACON <č> TEXT <text>
+@syntax BEACON <č> ON|OFF
+@syntax BEACON <č> DEL [Y]
+@see SCHED, MH
+BEACON zobrazí všechny majáky s portem, cílem, digi, intervalem v minutách,
+zap/vyp a textem. Majáky ze souboru a MH se zobrazí jako (File) a (MH).
+BEACON <č> zobrazí jeden maják s celým textem. Krátký tvar BE jako u TNN
+(zvonek je BEL).
+Změny vyžadují SYS nebo právo beacon_sysop. Nový maják: BEACON <port> <min>
+<cíl> [via ...], potom se PoPT zeptá na text (jeden řádek, nejvýše 79
+jednoduchých znaků; prázdný ruší). Odesílatelem je značka stanice portu. DEL
+se nejprve zeptá, DEL Y smaže.
+Omezení v CLI: interval 10 až 1440 minut, i u ON; nejvýše 3 majáky z CLI na
+port. beacon_sysop platí jen pro ověřenou značku a jen pro majáky z CLI;
+majáky z GUI vyžadují SYS.
+Příklady:
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF

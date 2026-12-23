@@ -140,7 +140,9 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
             if not inst.spec.autostart:
                 # D-S1 (R18): only autostart or a local 'Start' runs the program; a port (from an
                 # import, say) must not start it. After a local start port_relink opens the port.
-                logger.error(f"Port {port_id}: instance '{name}' is not running and has no autostart - "
+                # WARNING, not ERROR: a chosen setting (B-0141, nothing starts on its own), announced by the
+                # port settings and console --extproc; the port follows a manual or remote start
+                logger.warning(f"Port {port_id}: instance '{name}' is not running and has no autostart - "
                              f"start it in the port settings, the port follows")
                 return False
             inst.start()

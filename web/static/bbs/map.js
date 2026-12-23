@@ -1,6 +1,6 @@
 // PoPT BBS-Web: APRS map (PRIO 66, K1/K2). Own small map view, no outside library and no request to any other
 // host: Web Mercator, a Maidenhead grid as background, APRS symbols from /api/map/icon, with map tiles on
-// (K2 'cache', K3 'fetch') the tiles from /api/map/tile under the grid - fetched, if at all, by PoPT. Everything from APRS came over
+// (K2 'cache', K3 'fetch', offline 'folder' and 'mbtiles') the tiles from /api/map/tile under the grid - fetched, if at all, by PoPT. Everything from APRS came over
 // radio or the internet and is hostile: texts only via textContent, numbers via Number().
 'use strict';
 (function () {
@@ -9,6 +9,8 @@
   const ZMAX = 16;
   const POLL_MS = 30000;
   const ICON_PX = 24;
+  const ICON_RETRY_MS = 1500;   // one more try of a symbol that failed
+  const LABEL_MAX = 300;        // more visible markers: symbols without labels
   const KIND = { station: 'Station', wx: 'Wetterstation', object: 'Objekt', item: 'Item' };
   const FIELD = 'ABCDEFGHIJKLMNOPQR';
   const SUB = 'abcdefghijklmnopqrstuvwx';
@@ -77,7 +79,9 @@
 
   function bboxText() {
     const b = box();
-    if (b.w >= worldSize(view.z)) { return ''; }                  // whole width visible: no box
+    // the box below is 10 % wider on each side: from 1/1.2 of the world on it would wrap around and become a
+    // date-line box that leaves out most stations (hunt R42 W-H10) - whole width then, no box
+    if (b.w * 1.2 >= worldSize(view.z)) { return ''; }
     const nw = latLonAt(-b.w * 0.1, -b.h * 0.1);
     const se = latLonAt(b.w * 1.1, b.h * 1.1);
     return [se.lat, nw.lon, nw.lat, se.lon].map(function (v) { return v.toFixed(4); }).join(',');
@@ -232,9 +236,9 @@
     g.restore();
   }
 
-  function loadTrack(id) {
+  function loadTrack(id, poll) {
     if (!meta || !meta.tracks) { return; }
-    api('GET', '/api/map/track?id=' + encodeURIComponent(id)).then(function (r) {
+    api('GET', '/api/map/track?id=' + encodeURIComponent(id), null, poll === true).then(function (r) {
       const box = $('map-info');
       if (box.hidden || box.getAttribute('data-id') !== id) { return; }     // another station meanwhile
       const pts = r.status === 200 && Array.isArray(r.data.points) ? r.data.points : [];
@@ -276,6 +280,12 @@
     m.type = 'button';
     if (it.icon) {
       const img = el('img');
+      // a symbol fetch can fail at the first opening (the browser's pre-connects meet the limit of silent
+      // connections per IP): load it once more, else the marker stays broken until a reload (APRS>WEB-8 W1)
+      img.addEventListener('error', function retry() {
+        img.removeEventListener('error', retry);
+        setTimeout(function () { img.src = img.src; }, ICON_RETRY_MS);
+      });
       img.src = '/api/map/icon?f=' + encodeURIComponent(it.icon);
       img.width = ICON_PX; img.height = ICON_PX; img.alt = '';
       m.appendChild(img);
@@ -299,11 +309,17 @@
       const group = it.kind === 'item' ? 'object' : it.kind;
       return (withIs || it.via !== 'is') && (!kind || group === kind);
     });
-    let drawn = 0;
+    const shown = [];
     list.forEach(function (it) {
       const p = screen(it.lat, it.lon);
       if (p.x < -30 || p.x > b.w + 30 || p.y < -30 || p.y > b.h + 30) { return; }
-      drawn += 1;
+      shown.push([it, p]);
+    });
+    // many markers: the labels cover each other completely - only symbols, the label on click (APRS>WEB-8 W2)
+    layer.classList.toggle('nolbl', shown.length > LABEL_MAX);
+    const drawn = shown.length;
+    shown.forEach(function (pair) {
+      const it = pair[0], p = pair[1];
       const m = marker(it, false);
       m.style.left = Math.round(p.x - ICON_PX / 2) + 'px';
       m.style.top = Math.round(p.y - ICON_PX / 2) + 'px';
@@ -372,31 +388,34 @@
   // ------------------------------------------------------------------ data
   function say(text) { $('map-status').textContent = text || ''; }
 
-  function load() {
+  function load(poll) {
     if (!shown || busy) { return; }
     busy = true;
     const bb = view ? bboxText() : '';
-    api('GET', '/api/map/items' + (bb ? '?bbox=' + bb : '')).then(function (r) {
+    api('GET', '/api/map/items' + (bb ? '?bbox=' + bb : ''), null, poll === true).then(function (r) {
       busy = false;
       if (r.status === 503) { meta = null; say('Die Karte ist gerade nicht verfügbar.'); return; }
       if (r.status !== 200) { meta = null; say('Kartendaten nicht geladen (' + r.status + ').'); return; }
       const d = r.data;
       data = { items: Array.isArray(d.items) ? d.items : [], own: d.own || null };
       meta = { enabled: d.enabled, max_age_min: d.max_age_min, truncated: d.truncated === true,
-        tiles: ['cache', 'fetch', 'folder'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '',
-        tracks: d.tracks === true };
+        tiles: ['cache', 'fetch', 'folder', 'mbtiles'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '',
+        tracks: d.tracks === true, tile_zmax: Number.isInteger(d.tile_zmax) ? d.tile_zmax : ZMAX };
       $('map-attr').textContent = meta.attribution;
       $('map-attr').hidden = !meta.attribution;
       $('map-hint').textContent = meta.tiles === 'fetch'
         ? 'Hintergrund: Kartenkacheln über PoPT; fehlende lädt der PoPT-Rechner nach und nach von OpenStreetMap. Der Browser fragt keinen fremden Server.'
         : meta.tiles === 'folder'
         ? 'Hintergrund: Kartenkacheln aus dem Ordner, den der Sysop befüllt hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
+        : meta.tiles === 'mbtiles'
+        ? 'Hintergrund: Kartenkacheln aus der MBTiles-Datei, die der Sysop hinterlegt hat; wo keine sind, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
         : meta.tiles === 'cache'
         ? 'Hintergrund: Kartenkacheln, die PoPT gespeichert hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
         : 'Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der Browser fragt keinen fremden Server.';
       if (!view) { firstView(); }
+      view.z = Math.min(view.z, zmax());
       redraw();
-      if (track && !$('map-info').hidden) { loadTrack(track.id); }        // the track grows with the station
+      if (track && !$('map-info').hidden) { loadTrack(track.id, poll); }  // the track grows with the station
     }).catch(function () { busy = false; say('Server nicht erreichbar.'); });
   }
 
@@ -416,8 +435,14 @@
   }
 
   // ------------------------------------------------------------------ interaction
+  // O3: with an offline source ('folder', 'mbtiles') no zooming past its last zoom level - only the grid there
+  function zmax() {
+    if (!meta || (meta.tiles !== 'folder' && meta.tiles !== 'mbtiles')) { return ZMAX; }
+    return Math.max(ZMIN, Math.min(ZMAX, meta.tile_zmax));
+  }
+
   function zoomAt(dz, px, py) {
-    const z = Math.max(ZMIN, Math.min(ZMAX, view.z + dz));
+    const z = Math.max(ZMIN, Math.min(zmax(), view.z + dz));
     if (z === view.z) { return; }
     const b = box();
     const here = latLonAt(px === undefined ? b.w / 2 : px, py === undefined ? b.h / 2 : py);
@@ -467,7 +492,7 @@
       shown = true;
       if (view) { redraw(); }
       load();
-      if (!timer) { timer = setInterval(function () { if (!document.hidden) { load(); } }, POLL_MS); }
+      if (!timer) { timer = setInterval(function () { if (!document.hidden) { load(true); } }, POLL_MS); }   // no activity (W-H4)
     },
     hide: function () {
       shown = false;

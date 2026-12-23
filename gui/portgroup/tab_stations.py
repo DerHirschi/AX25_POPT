@@ -1,8 +1,10 @@
 """Port group window, tab Stations (PG-3): where a station is heard, over which member it is sent and why;
-right click: always over port N (station_tx) or remove that assignment."""
+right click: always over port N (station_tx) or remove that assignment, then copy cell / row(s) (PRIO 67)."""
 import tkinter as tk
 from tkinter import ttk
 
+from gui.gui_classes.guiCL_row_menu import RowMenu
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.portgroup import model as m
 from gui.routing.common import SortableTree
 
@@ -21,6 +23,8 @@ class StationsTab(ttk.Frame):
         self.table = SortableTree(self, columns, height=14, translate=False)
         self.table.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
         self.menu = tk.Menu(self, tearoff=0)
+        # PRIO 67: the base entries (copy cell / row(s)) after the TX entries; this table has a binding of its own
+        self._base = RowMenu(self.table.tree, [], tr, bind=False)
         self.table.tree.bind('<Button-3>', self._popup)
 
     def refresh(self, group, station_tx: dict):
@@ -45,12 +49,25 @@ class StationsTab(ttk.Frame):
             out.append((tr('pg_release'), None))
         return out
 
-    def _popup(self, event):
-        iid = self.table.tree.identify_row(event.y)
-        entries = self.menu_entries(iid)
-        if not entries:
-            return
+    def build(self, iid: str, column: str = ''):
+        """ the menu of a row: TX entries of the call, then copy cell / row(s) of the base menu """
         self.menu.delete(0, tk.END)
+        entries = self.menu_entries(iid)
         for label, port_id in entries:
             self.menu.add_command(label=label, command=lambda p=port_id, c=iid: self._win.set_station_tx(c, p))
-        self.menu.tk_popup(event.x_root, event.y_root)
+        if entries:
+            self.menu.add_separator()
+        for kind, label, enabled, payload in self._base.lines(iid, column):
+            if kind == 'sep':
+                continue
+            self.menu.add_command(label=label, state=tk.NORMAL if enabled else tk.DISABLED,
+                                  command=lambda t=payload: self._base.copy(t))
+        return self.menu
+
+    def _popup(self, event):
+        iid = self.table.tree.identify_row(event.y)
+        if not iid:
+            return 'break'
+        menu = self.build(iid, self._base.column_at(event.x))
+        popup_menu(menu, event.x_root, event.y_root)
+        return 'break'              # the Treeview class menu (base entries alone) must not open as well

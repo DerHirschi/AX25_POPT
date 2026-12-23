@@ -5,14 +5,17 @@ Top: the next runs of every planner entry (beacons, APRS beacons, forward, AutoM
 only), buttons 'run now…' / 'suspend…' / 'resume' with a confirmation. Bottom: the history with a result
 filter. Reads only copies (planner.upcoming()/history()), refreshes in tasker() when the planner's generation
 changes or every gui_refresh_s (the 'in …' column), only while visible. Commands go through the planner's
-queue (never blocks the Tk thread). Rows and texts come from gui/planner/model.py. Only the two tables scroll.
+queue (never blocks the Tk thread). Rows and texts come from schedule/plan_view.py. Only the two tables scroll.
 """
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from cfg.popt_config import POPT_CFG
 from gui.guiToplevelBase import PoPTToplevel
-from gui.planner import model as m
+from gui.planner.rules_tab import RulesTab
+from schedule import rule_view as rv
+from schedule import plan_view as m
 from gui.routing.common import palette
 
 UP_WIDTHS = (95, 80, 90, 250, 150, 170, 130)
@@ -90,6 +93,57 @@ class _SuspendDialog(tk.Toplevel):
         return self.result
 
 
+class _OptionsDialog(tk.Toplevel):
+    """ B11 / A25 / U11: the planner options that had no setter (status bar field, skips in the history, history
+    file and its size, connect/command entries). Result: the options dict or None. """
+
+    def __init__(self, master, tr, options: dict):
+        super().__init__(master)
+        self.transient(master)
+        self.title(tr('pl_opt_title'))
+        self.resizable(False, False)
+        self.result = None
+        self._vars = {key: tk.BooleanVar(self, value=bool(options.get(key))) for key in m.OPTION_SWITCHES}
+        self._kb = tk.StringVar(self, value=str(options.get('history_file_max_kb', 256)))
+        body = ttk.Frame(self, padding=12)
+        body.pack(fill=tk.BOTH, expand=True)
+        for key in ('status_next', 'log_skips', 'history_file'):
+            ttk.Checkbutton(body, text=tr(f'pl_opt_{key}'), variable=self._vars[key]).pack(anchor=tk.W, pady=(0, 4))
+        row = ttk.Frame(body)
+        row.pack(anchor=tk.W, padx=(24, 0), pady=(0, 8))
+        ttk.Label(row, text=tr('pl_opt_history_kb')).pack(side=tk.LEFT)
+        self.kb_box = ttk.Spinbox(row, from_=m.OPTION_KB[0], to=m.OPTION_KB[1], increment=16, width=6,
+                                  textvariable=self._kb)
+        self.kb_box.pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Separator(body).pack(fill=tk.X, pady=(0, 8))
+        ttk.Checkbutton(body, text='⚠ ' + tr('pl_opt_cmd_enabled'), variable=self._vars['cmd_enabled']).pack(
+            anchor=tk.W)
+        ttk.Label(body, text=tr('pl_opt_cmd_warn'), wraplength=380).pack(anchor=tk.W, padx=(24, 0), pady=(2, 0))
+        foot = ttk.Frame(body)
+        foot.pack(fill=tk.X, pady=(12, 0))
+        ttk.Button(foot, text=tr('OK'), command=self._ok).pack(side=tk.RIGHT)
+        ttk.Button(foot, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
+        self.protocol('WM_DELETE_WINDOW', self.destroy)
+        self.bind('<Escape>', lambda _e: self.destroy())
+
+    def values(self) -> dict:
+        out = {key: bool(var.get()) for key, var in self._vars.items()}
+        out['history_file_max_kb'] = self._kb.get()
+        return out
+
+    def _ok(self):
+        self.result = self.values()
+        self.destroy()
+
+    def ask(self):
+        try:
+            self.grab_set()
+        except tk.TclError:     # not viewable yet (window manager): modal without grab
+            pass
+        self.wait_window(self)
+        return self.result
+
+
 class PlannerWin(PoPTToplevel):
 
     def __init__(self, root_win):
@@ -104,15 +158,35 @@ class PlannerWin(PoPTToplevel):
         self._entries = {}          # eid -> planner entry of the last refresh
         self._filter = tk.StringVar(self, value='all')
         self._note = tk.StringVar(self, value='')
+        self._kind_texts = [m.kind_filter_text(k, tr) for k in m.KIND_FILTERS]
+        self._kind = tk.StringVar(self, value=self._kind_texts[0])
+        self._show_system = tk.BooleanVar(self, value=False)     # §9.5: system jobs hidden ab Werk
+        self._cleared = None                                    # 'clear view' time (§9.4: display only)
+        self._ticking = True
 
-        panes = ttk.Panedwindow(self, orient=tk.VERTICAL)
-        panes.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
+        self.tabs = ttk.Notebook(self)                          # B2: tabs 'Plan' and 'Rules'
+        self.tabs.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
+        panes = ttk.Panedwindow(self.tabs, orient=tk.VERTICAL)
+        self.tabs.add(panes, text=tr('pl_tab_plan'))
+        get_auto = getattr(self._ph, 'get_automation', None)          # PLAN-AUTOMATION>SCHEDULER-17
+        self.rules_tab = RulesTab(self.tabs, tr, api_getter=lambda: rv.api(get_auto))
+        self.tabs.add(self.rules_tab, text=tr('pl_tab_rules'))
         top = ttk.Frame(panes)
         bottom = ttk.Frame(panes)
         panes.add(top, weight=3)
         panes.add(bottom, weight=2)
 
-        ttk.Label(top, text=tr('pl_upcoming')).pack(anchor=tk.W)
+        up_head = ttk.Frame(top)
+        up_head.pack(fill=tk.X)
+        ttk.Label(up_head, text=tr('pl_upcoming')).pack(side=tk.LEFT)
+        ttk.Checkbutton(up_head, text=tr('pl_show_system'), variable=self._show_system,
+                        command=self.refresh).pack(side=tk.RIGHT, padx=(12, 0))
+        self.kind_box = ttk.Combobox(up_head, textvariable=self._kind, values=self._kind_texts, state='readonly',
+                                     width=max(len(t) for t in self._kind_texts) + 2)
+        self.kind_box.pack(side=tk.RIGHT)
+        self.kind_box.bind('<<ComboboxSelected>>', lambda _e: self.refresh())
+        ttk.Label(up_head, text=tr('pl_f_kind')).pack(side=tk.RIGHT, padx=(0, 4))
+        self.not_running = ttk.Label(top, text='⚠ ' + tr('pl_not_running'), wraplength=900)
         frame, self.up_tree = _table(top, tr, m.UP_COLUMNS, UP_WIDTHS, 9)
         frame.pack(fill=tk.BOTH, expand=True, pady=(2, 4))
         self._up_frame = frame
@@ -122,14 +196,17 @@ class PlannerWin(PoPTToplevel):
         self.btn_trigger = ttk.Button(btns, text=tr('pl_btn_trigger'), command=self._on_trigger)
         self.btn_suspend = ttk.Button(btns, text=tr('pl_btn_suspend'), command=self._on_suspend)
         self.btn_resume = ttk.Button(btns, text=tr('pl_btn_resume'), command=self._on_resume)
-        for btn in (self.btn_trigger, self.btn_suspend, self.btn_resume):
+        self.btn_settings = ttk.Button(btns, text=tr('pl_btn_settings'), command=self._on_settings)
+        for btn in (self.btn_trigger, self.btn_suspend, self.btn_resume, self.btn_settings):
             btn.pack(side=tk.LEFT, padx=(0, 6))
         ttk.Label(btns, textvariable=self._note).pack(side=tk.LEFT, padx=(8, 0))
         self.up_tree.bind('<<TreeviewSelect>>', lambda _e: self._update_buttons())
+        self.up_tree.bind('<Double-1>', lambda _e: self._on_settings())
 
         head = ttk.Frame(bottom)
         head.pack(fill=tk.X, pady=(6, 2))
         ttk.Label(head, text=tr('pl_history')).pack(side=tk.LEFT)
+        ttk.Button(head, text=tr('pl_btn_clear_hist'), command=self._on_clear_history).pack(side=tk.LEFT, padx=(12, 0))
         for value in reversed(m.HISTORY_FILTERS):
             label = tr('pl_f_all') if value == 'all' else m.result_text(value, tr)
             ttk.Radiobutton(head, text=label, value=value, variable=self._filter,
@@ -142,6 +219,8 @@ class PlannerWin(PoPTToplevel):
         foot = ttk.Frame(self)
         foot.pack(fill=tk.X, padx=8, pady=8)
         ttk.Button(foot, text=tr('close'), command=self.destroy_win).pack(side=tk.RIGHT)
+        self.btn_options = ttk.Button(foot, text=tr('pl_btn_options'), command=self._on_options)
+        self.btn_options.pack(side=tk.LEFT)
 
         self._tags()
         self.refresh()
@@ -163,10 +242,13 @@ class PlannerWin(PoPTToplevel):
         pl = self.planner()
         now = time.time()
         entries = pl.upcoming(200, include_disabled=True, now=now) if pl is not None else []
+        entries = m.filter_entries(entries, self.kind(), self._show_system.get())
         self._entries = {e['eid']: e for e in entries}
-        rows = m.upcoming_rows(entries, now, self.tr)
+        rows = m.upcoming_rows(entries, now, self.tr, POPT_CFG.get_guiCFG_language())
         fill_keyed(self.up_tree, rows)
         self._show_empty(self.up_empty, self._up_frame, not rows)
+        self._ticking = bool(pl.is_ticking()) if pl is not None and hasattr(pl, 'is_ticking') else pl is not None
+        self._show_empty(self.not_running, self._up_frame, pl is not None and not self._ticking)
         self._refresh_history(pl, now)
         self._update_buttons()
         self._gen = pl.generation() if pl is not None else None
@@ -175,9 +257,22 @@ class PlannerWin(PoPTToplevel):
         pl = pl if pl is not None else self.planner()
         now = time.time() if now is None else now
         recs = pl.history(pl.cfg()['history_max']) if pl is not None else []
-        rows = m.history_rows(recs, now, self.tr, self._filter.get())
+        rows = m.history_rows(recs, now, self.tr, self._filter.get(), self.kind(), self._show_system.get(),
+                              self._cleared)
         fill_keyed(self.hist_tree, rows)
-        self._show_empty(self.hist_empty, self._hist_frame, not recs)
+        self._show_empty(self.hist_empty, self._hist_frame, not rows and self._filter.get() == 'all')
+
+    def kind(self) -> str:
+        try:
+            return m.KIND_FILTERS[self._kind_texts.index(self._kind.get())]
+        except ValueError:
+            return 'all'
+
+    def _on_clear_history(self):
+        """ §9.4: only the view; the planner keeps its history (file, CLI) """
+        recs = self.planner().history(1) if self.planner() is not None else []
+        self._cleared = recs[0]['ts'] if recs else time.time()
+        self._refresh_history()
 
     @staticmethod
     def _show_empty(label, table_frame, empty: bool):
@@ -188,15 +283,51 @@ class PlannerWin(PoPTToplevel):
         elif not empty and packed:
             label.pack_forget()
 
+    def show_entry(self, eid: str) -> bool:
+        """ S4e: select and show the entry eid (status bar click); clears a kind filter or shows system jobs
+        if they hide it. False if the planner has no such entry. """
+        if not eid:
+            return False
+        if eid not in self._entries:
+            self._kind.set(self._kind_texts[0])
+            if m.is_system({'eid': eid}):
+                self._show_system.set(True)
+            self.refresh()
+        if eid not in self._entries:
+            return False
+        self.up_tree.selection_set(eid)
+        self.up_tree.see(eid)
+        self._update_buttons()
+        return True
+
     def selected(self):
         sel = self.up_tree.selection()
         return self._entries.get(sel[0]) if sel else None
 
     def _update_buttons(self):
         entry = self.selected()
-        for btn, ok in ((self.btn_trigger, m.can_trigger(entry)), (self.btn_suspend, m.can_suspend(entry)),
-                        (self.btn_resume, m.can_resume(entry))):
+        run = self._ticking
+        for btn, ok in ((self.btn_trigger, run and m.can_trigger(entry)),
+                        (self.btn_suspend, run and m.can_suspend(entry)),
+                        (self.btn_resume, run and m.can_resume(entry)),
+                        (self.btn_settings, m.source_settings(entry) is not None and self._manager() is not None)):
             btn.state(['!disabled'] if ok else ['disabled'])
+
+    def _manager(self):
+        manager = getattr(self._root_win, 'toplevel_manager', None)
+        return manager if hasattr(manager, 'open_settings_window') else None
+
+    def _on_settings(self):
+        """ the settings dialog of the entry's source, on its tab (S4d; nothing is changed here) """
+        target, manager = m.source_settings(self.selected()), self._manager()
+        if target is None or manager is None:
+            return
+        win_key, tab_key = target
+        manager.open_settings_window(win_key)
+        for win in manager.get_settings_windows():
+            if type(win).__name__ == m.SETTINGS_CLASS.get(win_key) and hasattr(win, 'show_tab'):
+                win.show_tab(tab_key)
+                break
 
     # ------------------------------------------------------------ commands (through the planner queue)
     def _command(self, fnc, *args):
@@ -205,6 +336,21 @@ class PlannerWin(PoPTToplevel):
         except Exception as ex:     # noqa: BLE001 - shown, the window stays
             accepted, reason = False, f'exception: {ex!r}'
         self._note.set(m.command_note(accepted, reason, self.tr))
+        self.refresh()
+
+    def _on_options(self):
+        """ B11 / A25 / U11: local planner options; saved into planner_cfg and applied at once """
+        options = _OptionsDialog(self, self.tr, m.options_from_cfg(POPT_CFG.get_planner_cfg())).ask()
+        if options is None:
+            return
+        self.save_options(options)
+
+    def save_options(self, options: dict):
+        POPT_CFG.set_planner_cfg(m.cfg_with_options(POPT_CFG.get_planner_cfg(), options))
+        POPT_CFG.request_save()
+        tasker = getattr(self._ph, 'get_scheduled_tasker', lambda: None)() if self._ph is not None else None
+        if hasattr(tasker, 'apply_planner_cfg'):
+            tasker.apply_planner_cfg()          # planner, history file (loaded once per start) at once
         self.refresh()
 
     def _on_trigger(self):

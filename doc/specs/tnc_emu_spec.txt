@@ -90,6 +90,24 @@ oder Ergänzungen gegenüber TF.
                                                     Hostmode-Block nach dieser Zeit
   tf_defaults      dict                             Startwerte der TF-Parameter (Tab. 5)
 
+  tf_defaults (E1): In den Port-Einstellungen das Feld "TF-Startwerte",
+  Paare aus TF-Befehl und Wert ("T 30  W 10  @T3 30000"; Komma, Semikolon
+  und "=" zählen als Leerzeichen; "M -" = keine Monitor-Arten). Jeder Wert
+  wird mit dem TF-Befehl selbst geprüft, die Grenzen sind also dieselben wie
+  bei ESC/Hostmode. Was der Befehl abweisen würde, keine Zahl ist oder kein
+  Startwert ist (z. B. U), lehnt die GUI mit "nicht übernommen: ..." ab.
+  Beim Laden einer Konfiguration (Import) fallen solche Werte still weg.
+
+  Belegt (E2): Die GUI lehnt beim Speichern ab, was ein anderer PoPT-Port
+  schon nutzt: denselben TCP-Port bei überlappender Adresse (Telnet,
+  TNC-EMU-TCP-SRV, anderer TNC2-EMU; 0.0.0.0 überlappt mit jeder Adresse),
+  denselben pty_link (anderer TNC2-EMU) oder dasselbe serielle Gerät
+  (KISSSER, anderer TNC2-EMU). Meldung "schon belegt von Port n: Name".
+  AXIP (UDP) und KISS-TCP-Clients hören nicht und zählen nicht.
+  pty_link (E3): Gibt es den Pfad schon und ist er kein Link, wird er beim
+  Start nicht ersetzt; ist der nächste vorhandene Ordner nicht beschreibbar,
+  entsteht kein Link. Beides meldet die GUI schon beim Speichern.
+
   Ab Werk gibt es keinen TNC2-EMU-Port. Die Typen TNC-EMU-TCP-SRV und
   TNC-EMU-TCP-CL (reines KISS) bleiben unverändert.
   Jeder Port nimmt genau EINEN Client an. Weitere Clients werden abgewiesen
@@ -137,6 +155,10 @@ oder Ergänzungen gegenüber TF.
     Leerzeichen nach dem Befehlsbuchstaben sind erlaubt.
   - Jede andere Zeile (mit CR) sind Daten für den gewählten Kanal (S).
     Auf Kanal 0 gehen sie als UI an den Pfad aus "C" (Kanal 0).
+  - Auch eine leere Zeile (nur CR) ist Daten: Sie geht wie bei TNC2/TF als
+    einzelnes CR hinaus. Die PRIO-45-Regel "CR oder leere Zeile löst nie ein
+    Paket aus" gilt für PoPTs eigenes Terminal, nicht für den Emulator
+    (Entscheid Koordination, KOORDINATION>TNC-22 D1).
   - Echo (E=1): Zeichen ab 0x20 gehen unverändert zurück, BEL und TAB
     ebenfalls, alle anderen nicht druckbaren Zeichen als ".".
 
@@ -246,14 +268,20 @@ oder Ergänzungen gegenüber TF.
                                  INVALID EXTENDED COMMAND: K
   @S    –          –      ja     Linkzustand des Kanals (8.5 f); Kanal 0:
                                  INVALID EXTENDED COMMAND: S
-  @T2   Wert       150    –      T2 ×10 ms → Verbindungsparameter
-  @T3   Wert       18000  –      T3 ×10 ms → Verbindungsparameter
+  @T2   0…65535    150    –      T2 ×10 ms → Verbindungsparameter
+  @T3   0…65535    18000  –      T3 ×10 ms → Verbindungsparameter
   @U    0|1        0      –      UIPOLL (nur gespeichert)
   @V    0|1        0      –      Rufzeichenprüfung bei C und I (1 = nur gültige
                                  Amateurfunk-Rufzeichen)
   @x    sonst      –      –      INVALID EXTENDED COMMAND: x
 
   Bereichsfehler ergeben "INVALID VALUE: n".
+  @T2/@T3 (D5): Einheit 10 ms wie bei TF (150 = 1,5 s, 18000 = 3 min). Die
+  TF-Handbücher nennen keine Grenze; [PoPT] nimmt ein 16-Bit-Wort
+  (0…65535). Ein Wert darüber oder ein Wort, das keine Zahl ist, ergibt
+  "INVALID VALUE: <Wort>" (höchstens 12 druckbare ASCII-Zeichen), der alte
+  Wert bleibt. Ohne Wert (auch nur Leerzeichen) antwortet der Befehl mit
+  dem aktuellen Wert.
   radio_params='virtual': Der Wert wird gespeichert und angezeigt, der
   Funkport bleibt unverändert. Bei 'port' übernimmt PoPT den Wert in die
   Port-Konfiguration; das ist nur bei einem Port ohne Portgruppe zulässig.
@@ -568,9 +596,14 @@ oder Ergänzungen gegenüber TF.
               HTTP-Server tut (RFC 9112 §2.2, Review R19g TNC-S5). Kommen nur
               leere Zeilen, hält der Emulator davon höchstens die letzten 64
               Bytes zurück.
-            · Enthält eine Zeile in den ersten 4096 Bytes einen typischen
-              Header (Host:, Origin:, User-Agent:, Referer:, Sec-Fetch-…:),
-              wird ebenfalls getrennt. Das gilt nicht, wenn die Sitzung binär
+            · Steht in den ersten 4096 Bytes am Zeilenanfang (nach CR oder LF)
+              eine vollständige HTTP-Anfragezeile (Methode in Großbuchstaben,
+              Ziel, "HTTP/n" oder "HTTP/n.n"), wird ebenfalls getrennt, auch
+              wenn die Zeile über zwei Lesevorgänge verteilt ist. Kopfzeilen
+              allein (Host:, Origin:, Referer: ...) und eine Anfragezeile
+              mitten in einer Zeile lösen nichts aus: Ein Terminal-Nutzer darf
+              sie tippen, ein Browser schickt immer zuerst die Anfragezeile
+              (D2, SECURITY>TNC-6). Das gilt nicht, wenn die Sitzung binär
               beginnt (Hostmode, KISS). ESC, CR und LF gelten dabei nicht als
               binärer Anfang.
             · Gemeldet wird an Security als 'protocol_probe' (probe 'http').
@@ -711,6 +744,7 @@ oder Ergänzungen gegenüber TF.
     DISPlay              → alle Werte  Trans, T         → Transparent
     Echo ON|OFF          → E           TXdelay 0..64    → T
     FRack 1..15 (s)      → F           Unproto call [VIA d,d] → C (Kanal 0)
+    HEAderln ON|OFF      → nur TAPR (Monitorzeile, s. u.)
     KIss ON|OFF          → nur Merker  USers 0|1        → Y
     KISSM                → sofort KISS
     Monitor ON|OFF       → M IU (+S bei MCOM, +C bei MCON)
@@ -724,5 +758,12 @@ oder Ergänzungen gegenüber TF.
   - KISS ohne KISS-Teil am Port: "?KISS not available".
 
   [PoPT] Nicht umgesetzt: BEACON/BTEXT, STREAMSW (mehrere Streams), DWAIT,
-  PACTIME, CMDTIME (fest 1 s), XFLOW, die Pause nach den drei ^C. Der
-  Monitorkopf hat das TF-Format (Abschnitt 9).
+  PACTIME, CMDTIME (fest 1 s), XFLOW, die Pause nach den drei ^C.
+
+  Monitor (Fehlerjagd R42 F2): Wie ein TNC-2 und wie APRS-Programme
+  (Xastir, YAAC, UI-View) es lesen: "QUELLE>ZIEL,DIGI1*,DIGI2:Info" in einer
+  Zeile; das Info-Ende (CR/LF) ersetzt das Zeilenende des TNC. Mit HEADERLN
+  ON steht die Info in der nächsten Zeile (Kopf endet mit ":"). Rahmen
+  ohne Info: "QUELLE>ZIEL <Steuerfeld wie in Abschnitt 9>". MSTAMP hängt den
+  Zeitstempel an den Kopf (vor ":"). Vorher stand hier der TF-Kopf; damit
+  erkannte Xastir kein Paket.

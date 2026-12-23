@@ -30,7 +30,7 @@ import shutil
 import threading
 from collections import deque, namedtuple
 
-from cfg.cfg_fnc import write_file_atomic
+from cfg.cfg_fnc import CFG_SECRET_MODE, write_file_atomic
 from cfg.constant import CFG_data_path
 from cfg.default_config import getNew_aprs_runtime
 from cfg.logger_config import logger
@@ -193,7 +193,7 @@ class RuntimeFile:
         if raw is None:
             return False
         gen = self.take_thread_gen()
-        self.write_file(lambda: write_file_atomic(self.path, lambda file: file.write(raw)), gen)
+        self.write_file(lambda: write_file_atomic(self.path, lambda file: file.write(raw), mode=CFG_SECRET_MODE), gen)
         return True
 
 

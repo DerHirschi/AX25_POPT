@@ -15,10 +15,11 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.constant import SERVICE_CH_START
-from prp.prp_const import PRP_OPT_STATE_UPDATE
+from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_ADMIN
 from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
+from . import row_menu as rmenu
 from .channel_strip import ChannelStrip
 from .status_lights import StatusLights
 from .tab_overview import OverviewTab
@@ -166,6 +167,8 @@ class PRPAdminWindow(tk.Toplevel):
         self._st_tree.column('ch', width=48, anchor='e', stretch=False)
         self._st_tree.grid(row=1, column=0, sticky='ns')
         self._st_tree.bind('<<TreeviewSelect>>', self._on_station_select)
+        rmenu.attach(self._st_tree, [rmenu.show_entry(self._st_tree, 'prpa_rm_open_station'),
+                                     rmenu.name_entry(self._st_tree)])
         self._st_tree.tag_configure('none', foreground=self.pal['quiet'])
         # empty list: short text instead of an empty area (shown over the tree, same cell)
         self._st_empty = ttk.Label(side, style='PRPQuiet.TLabel', wraplength=190, justify='left',
@@ -282,6 +285,8 @@ class PRPAdminWindow(tk.Toplevel):
             else:
                 tree.insert('', 'end', iid=uid, text=text, values=(ch,), tags=(state,))
         self._stations = {uid: prp for uid, (_c, prp) in found.items()}
+        if self._prp is not None and (self._uid not in found or found[self._uid][1] is not self._prp):
+            self._poll_client()     # station gone or replaced: report its jobs ended by 'link closed' first
         if found:
             self._st_empty.grid_remove()
         else:
@@ -339,6 +344,8 @@ class PRPAdminWindow(tk.Toplevel):
             view = 'empty'
         elif not self._prp.is_handshake:
             view = 'gate'
+        elif self._client is not None and self._client.remote_too_old():
+            view = 'old'        # PRP_VER_ADMIN: it would answer no request - no tabs, say why
         else:
             view = 'tabs'
         if view == self._view:
@@ -353,6 +360,11 @@ class PRPAdminWindow(tk.Toplevel):
             self._empty_title.configure(text=tr('prpa_empty_title'))
             self._empty_text.configure(text=tr('prpa_empty_text'))
             self._empty.grid(row=0, column=0, rowspan=3, sticky='nw', pady=(4, 0))
+        elif view == 'old':
+            self._empty_title.configure(text=tr('prpa_old_title'))
+            self._empty_text.configure(text=tr('prpa_old_text').format(self._client.remote_version(),
+                                                                       PRP_VER_ADMIN))
+            self._empty.grid(row=2, column=0, sticky='nw', pady=(18, 0))
         else:
             self._empty_title.configure(text=tr('prpa_gate_title'))
             self._empty_text.configure(text=tr('prpa_gate_text'))
@@ -579,11 +591,7 @@ class PRPAdminWindow(tk.Toplevel):
         now = time.time()
         if now - self._last_station_scan >= STATION_REFRESH_S:
             self._scan_stations()
-        if self._client is not None:
-            for job in self._client.poll():
-                if job.unchanged:
-                    # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
-                    self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
+        self._poll_client()
         self._update_view()
         self._update_header()
         self._update_lights(now)
@@ -598,6 +606,13 @@ class PRPAdminWindow(tk.Toplevel):
             self._status.configure(text='')
             self._status_until = 0.0
         return False
+
+    def _poll_client(self):
+        if self._client is not None:
+            for job in self._client.poll():
+                if job.unchanged:
+                    # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
+                    self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
 
     def destroy_win(self):
         for tab, _k in self._tabs:

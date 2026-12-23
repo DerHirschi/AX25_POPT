@@ -21,6 +21,7 @@ import shlex
 
 from core.ext_process import direwolf as dw
 from core.ext_process import direwolf_conf as dwc
+from core.ext_process.direwolf_setup import default_name, port_mycall, port_tcp  # noqa: F401 (also used by the views)
 from core.ext_process import manager as em
 
 TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
@@ -63,13 +64,6 @@ def is_direwolf_cfg(cfg: dict) -> bool:
     return (cfg or {}).get('parm_PortTyp', '') == BASE_TYPE and bool((cfg or {}).get('parm_ext_instance', ''))
 
 
-def default_name(port_id) -> str:
-    try:
-        return f'dw-port{int(port_id)}'
-    except (TypeError, ValueError):
-        return 'dw-port'
-
-
 def _ext_cfgs():
     from cfg.popt_config import POPT_CFG
     return POPT_CFG.get_ext_process_cfg()
@@ -105,6 +99,7 @@ def dw_form(inst_cfg: dict) -> dict:
         restart_max=_fmt_num(cfg['restart_max']),
         restart_window=_fmt_num(cfg['restart_window']),
         stop_timeout=_fmt_num(cfg['stop_timeout']),
+        tx_confirm=cfg.get('tx_confirm') is True,    # widget: direwolf_views (TX confirmation row)
         **gen_form(cfg),
     )
 
@@ -123,21 +118,6 @@ def gen_form(cfg: dict) -> dict:
     return out
 
 
-def port_mycall(port_cfg) -> str:
-    """ MYCALL of a generated conf: the first station call of the port ('' if none) """
-    calls = (port_cfg or {}).get('parm_StationCalls') or []
-    return str(calls[0]).upper() if calls else ''
-
-
-def port_tcp(port_cfg) -> int:
-    """ KISSPORT of a generated conf: the TCP port of the PoPT port (0 if not a number) """
-    parm = tuple((port_cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
-    try:
-        return int(str(parm[1]).strip())
-    except (TypeError, ValueError):
-        return 0
-
-
 def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
     """ form['direwolf'] for a port config (a new instance name if the port has none) """
     name = (port_cfg or {}).get('parm_ext_instance', '') or default_name((port_cfg or {}).get('parm_PortNr', -1))
@@ -146,14 +126,21 @@ def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
     return dw_form(inst)
 
 
+def is_local_host(host) -> bool:
+    """ this computer: PoPT starts the managed Dire Wolf here, so only such a host reaches it """
+    h = str(host or '').strip().lower()
+    return h in ('localhost', '::1', '[::1]') or h.startswith('127.')
+
+
 def connection_values(cfg: dict, form: dict = None):
-    """ (host, port) shown when DIREWOLF is chosen: 127.0.0.1 and the KISSPORT of the conf (8001) """
+    """ (host, port) shown when DIREWOLF is chosen: 127.0.0.1 and the KISSPORT of the conf (8001).
+        A host that is not this computer (port was KISSTCP to another one) becomes 127.0.0.1 """
     parm = tuple((cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
     host, port = parm[0], parm[1]
     if not port and form and form.get('conf'):
         info, _err = dw.read_conf(form['conf'])
         port = info.kiss_port if info is not None and info.kiss_port else 0
-    return host or DEFAULT_HOST, str(port or dw.DW_DEFAULT_KISSPORT)
+    return (host if is_local_host(host) else DEFAULT_HOST), str(port or dw.DW_DEFAULT_KISSPORT)
 
 
 # ------------------------------------------------------------------ collect
@@ -228,6 +215,8 @@ def instance_from_form(form: dict, port_cfg=None):
                 break
             waits.append(val)
     inst['restart_backoff'] = waits
+    if isinstance(form.get('tx_confirm'), bool):
+        inst['tx_confirm'] = form['tx_confirm']
     mode = form.get('conf_mode', dwc.CONF_MODE_OWN)
     inst['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
     inst['gen'], gen_errors = gen_from_form(form, port_cfg, inst['conf_mode'] == dwc.CONF_MODE_POPT)
@@ -262,7 +251,7 @@ def apply_to_cfg(new: dict, form: dict, errors: list, check_files: bool = True):
     new['parm_ext_instance'] = inst['name']
     new['parm_kiss_is_on'] = True
     host, port = (tuple(new.get('parm_PortParm', ('', 0))) + ('', 0))[:2]
-    if not str(host).strip():
+    if not is_local_host(host):                 # empty or another computer: PoPT starts Dire Wolf here
         new['parm_PortParm'] = (DEFAULT_HOST, port)
 
 
@@ -288,6 +277,9 @@ def save_instance(form: dict, cfg=None, port_cfg=None) -> bool:
     if errors:
         return False
     old_list = cfg.get_ext_process_cfg()
+    old = find_instance(inst['name'], old_list)
+    if old is not None and not isinstance((form.get('direwolf') or {}).get('tx_confirm'), bool):
+        inst['tx_confirm'] = old.get('tx_confirm') is True     # R42: a stored instance keeps its switch
     new_list = merge_instance(old_list, inst)
     cfg.set_ext_process_cfg(new_list)
     stored = find_instance(inst['name'], cfg.get_ext_process_cfg())
@@ -332,9 +324,29 @@ def conf_hints(form: dict, port_cfg=None):
     hints = [('wait', 'dw_err_text', (w,)) for w in info.warnings()]
     if info.kiss_port:
         hints.append(('up', 'dw_hint_kissport', (info.kiss_port,)))
+    channels = conf_file_channels(conf)
+    if len(channels) > 1:       # Lückenprüfung L1: two channels only with an own conf; one PoPT port per channel
+        hints.append(('wait', 'dw_hint_channels', (', '.join(str(c) for c in channels),)))
     if info.gpio_pins:
         pins = ', '.join(str(p) for _c, p, _l in info.gpio_pins)
         hints.append(('wait', 'dw_hint_gpio', (pins,)))
+    return hints
+
+
+def txc_hints(form: dict, port_cfg=None):
+    """ R42 B-0141 (DEV-GUI-2): [(state tag, text key, args)] why the port's TX confirmation 'ptt'
+    (form['port_tx_confirm']) cannot work as set: Dire Wolf writes no PTT lines (switch off and no '-d o' in the
+    extra arguments; the argv as the instance would start), or the port runs KISS full duplex (spec §3.4, §6) """
+    dwf = form or {}
+    if str(dwf.get('port_tx_confirm', '') or '').strip().lower() != 'ptt':
+        return []
+    from core.ext_process.tx_confirm import has_tx_lines
+    hints = []
+    inst, _errors = instance_from_form(dwf, port_cfg)
+    if not has_tx_lines(dw.build_argv(inst)):
+        hints.append(('wait', 'dw_txc_hint_nolines', ()))
+    if (port_cfg or {}).get('parm_kiss_F_Duplex', 0):
+        hints.append(('wait', 'dw_txc_hint_duplex', ()))
     return hints
 
 
@@ -392,3 +404,20 @@ def buttons_enabled(snapshot) -> dict:
     return dict(start=state not in (em.STATE_STARTING, em.STATE_RUNNING, em.STATE_STOPPING),
                 stop=running or state in (em.STATE_CRASHED, em.STATE_FOREIGN),
                 restart=running or state in (em.STATE_CRASHED, em.STATE_GIVEN_UP, em.STATE_EXITED))
+
+
+def timing_rows(rows, form: dict) -> list:
+    """ Rows of the timing block: DCD GPIO only where GPIO exists (Linux, Lückenprüfung L2) - or when a value is
+        stored, so the check can report it and the user can clear it """
+    stored = str(form.get('g_dcd_gpio', -1)).strip() not in ('', '-1')
+    return [k for k in rows if k != 'dcd_gpio' or 'gpio' in dwc.ptt_types() or stored]
+
+
+def conf_file_channels(path: str) -> list:
+    """ radio channels of an own direwolf.conf (direwolf_conf.conf_channels), [] if it cannot be read """
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            text = f.read(256 * 1024)
+    except OSError:
+        return []
+    return sorted(dwc.conf_channels(text))

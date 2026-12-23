@@ -87,6 +87,7 @@ READY_TIMEOUT_MIN = 1.0                       # s, allowed range of ready_timeou
 READY_TIMEOUT_MAX = 120.0
 LOG_LINE_READ    = 4096                       # bytes per readline (a line without newline cannot grow)
 LOG_LINE_MAX     = 1000                       # characters kept per log line
+LISTENER_ERROR_EVERY_S = 60.0                 # a failing log/state listener: one ERROR per minute and instance
 # Level of an output line, set once when it is read (DW monitor sketch §5). Only a few general words, nothing taken
 # from the programs' own texts; a line of PoPT itself starts with POPT_PREFIX.
 LEVEL_INFO = 'info'
@@ -168,6 +169,43 @@ def check_restart_params(backoff=RESTART_BACKOFF, restart_max=RESTART_MAX, windo
     return waits, restart_max, win, stop
 
 
+def missing_file(paths) -> Optional[OSError]:
+    """ None if every path is a readable file, else the error (start not possible) """
+    for path in paths:
+        try:
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"file not found: {path}")
+            with open(path, 'rb'):
+                pass
+        except OSError as ex:
+            return ex
+    return None
+
+
+class _ErrorThrottle:
+    """ one log entry per key and period (B-0318): a listener that fails on every line must not flood the log """
+    def __init__(self, every_s: float = LISTENER_ERROR_EVERY_S):
+        self._every = float(every_s)
+        self._lock = threading.Lock()
+        self._next = {}
+        self._skipped = {}
+
+    def ready(self, key, now: float) -> int:
+        """ -1 = not now (counted); else how many were left out since the last one """
+        with self._lock:
+            if now < self._next.get(key, -math.inf):
+                self._skipped[key] = self._skipped.get(key, 0) + 1
+                return -1
+            self._next[key] = now + self._every
+            return self._skipped.pop(key, 0)
+
+
+def _log_listener_error(throttle: _ErrorThrottle, key: str, now: float, text: str):
+    skipped = throttle.ready(key, now)
+    if skipped >= 0:
+        logger.error(text + (f" ({skipped} more left out)" if skipped else ''))
+
+
 class ExtProcessSpec:
     """ What to start. Built by a profile (e.g. core/ext_process/direwolf.py) """
     def __init__(self,
@@ -186,6 +224,8 @@ class ExtProcessSpec:
                  restart_window: float = RESTART_WINDOW,
                  stop_timeout: float = STOP_TIMEOUT,
                  conf_key: str = '',
+                 need_files=(),
+                 start_fail_lines=(),
                  ):
         if not name or not isinstance(name, str):
             raise ValueError("ExtProcessSpec: name missing")
@@ -202,6 +242,13 @@ class ExtProcessSpec:
         self.restart       = bool(restart)
         self.env           = dict(env) if env else None
         self.conf_key      = str(conf_key or '')   # e.g. digest of a generated conf: change = restart
+        # files the program needs: checked before every start (a Dire Wolf without its conf runs with its own
+        # defaults: default sound card, AGW 8000 and KISS 8001 on all interfaces - measured with 1.6)
+        self.need_files    = tuple(str(f) for f in (need_files or ()))
+        # start of an output line that means 'this start failed, the program runs on uselessly' (e.g. Dire
+        # Wolf without its KISS port). Only while starting, only whole line starts: the program is ended and
+        # counts as crashed (restart with backoff)
+        self.start_fail_lines = tuple(str(t) for t in (start_fail_lines or ()) if t)
         (self.restart_backoff, self.restart_max,
          self.restart_window, self.stop_timeout) = check_restart_params(restart_backoff, restart_max,
                                                                         restart_window, stop_timeout)
@@ -210,7 +257,8 @@ class ExtProcessSpec:
         """ Everything that matters for the running program (compare old/new config) """
         return (self.name, tuple(self.argv), self.profile, self.cwd, self.ready_host, self.ready_port,
                 self.ready_timeout, self.autostart, self.restart, tuple(sorted((self.env or {}).items())),
-                self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout, self.conf_key)
+                self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout, self.conf_key,
+                self.need_files, self.start_fail_lines)
 
 
 def line_level(line: str) -> str:
@@ -258,6 +306,7 @@ class ExtProcessInstance:
         self._clock     = clock
         self._probe     = probe
         self._popen     = popen
+        self._err_throttle = _ErrorThrottle()
         self._on_log    = on_log
         self._on_state  = on_state
         self._lock      = threading.RLock()
@@ -271,6 +320,7 @@ class ExtProcessInstance:
         self._ready_warned = False
         self._stop_requested = False
         self._stop_deadline  = None
+        self._removed        = False    # remove_instance: never started again (a port init may still hold it)
         self._last_rc        = None
         self._last_error     = ''
         self._restart_times  = []         # clock() of automatic restarts in the window
@@ -370,6 +420,9 @@ class ExtProcessInstance:
     def start(self) -> str:
         """ Manual start (also leaves 'given_up'). Returns the new state. """
         with self._lock:
+            if self._removed:
+                logger.info(f"ExtProc {self.name}: removed, not started")
+                return self._state
             if self._spawning or self._state in (STATE_STARTING, STATE_RUNNING, STATE_STOPPING):
                 return self._state
             self._restart_times = []
@@ -474,7 +527,7 @@ class ExtProcessInstance:
                     self._handle_exit(rc)
                 elif st == STATE_STARTING:
                     probe_gen = self._gen
-            elif st == STATE_CRASHED and not self._spawning \
+            elif st == STATE_CRASHED and not self._spawning and not self._removed \
                     and self._next_restart_at is not None and now >= self._next_restart_at:
                 self._next_restart_at = None
                 self._restart_times.append(now)
@@ -519,7 +572,8 @@ class ExtProcessInstance:
             try:
                 self._on_state(self.name, state)
             except Exception as ex:
-                logger.error(f"ExtProc {self.name}: state listener: {ex}")
+                _log_listener_error(self._err_throttle, 'state', self._clock(),
+                                    f"ExtProc {self.name}: state listener: {ex}")
 
     def _add_log(self, line: str, gen: Optional[int] = None):
         """ gen: the process the line comes from (reader thread); a late line of an ended process keeps its own """
@@ -533,7 +587,8 @@ class ExtProcessInstance:
             try:
                 self._on_log(self.name, line)
             except Exception as ex:
-                logger.error(f"ExtProc {self.name}: log listener: {ex}")
+                _log_listener_error(self._err_throttle, 'log', self._clock(),
+                                    f"ExtProc {self.name}: log listener: {ex}")
 
     def _terminate_locked(self):
         self._stop_deadline = self._clock() + self.spec.stop_timeout
@@ -558,7 +613,10 @@ class ExtProcessInstance:
             env.update(spec.env)
             kwargs['env'] = env
         if os.name == 'nt':
-            kwargs['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+            # no console window of its own for the console program (PoPT as a windowed exe): closing that
+            # window would end the program behind PoPT's back; the output comes through the pipe anyway
+            kwargs['creationflags'] = (getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)
+                                       | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000))
         else:
             # Own session: Ctrl-C at PoPT does not hit the child, PoPT ends it in order
             kwargs['start_new_session'] = True
@@ -582,6 +640,8 @@ class ExtProcessInstance:
             foreign = bool(spec.ready_port) and self._probe(spec.ready_host, spec.ready_port)
             proc, err = None, None
             if not foreign:
+                err = missing_file(spec.need_files)
+            if not foreign and err is None:
                 try:
                     proc = self._popen(spec.argv, **self._popen_kwargs())
                 except (OSError, ValueError, subprocess.SubprocessError) as ex:
@@ -726,9 +786,18 @@ class ExtProcessInstance:
         if stream is None:
             return
         try:
+            rest = False
             for raw in iter(lambda: stream.readline(LOG_LINE_READ), b''):
+                if rest:
+                    # rest of a line longer than LOG_LINE_READ: its start is in the log, cut off ([...]); the
+                    # rest is never a line of its own (it could look like 'PTT 0 = 0', review SECURITY>DIREWOLF-1)
+                    rest = not raw.endswith(b'\n')
+                    continue
+                rest = not raw.endswith(b'\n')
                 line = raw.decode('utf-8', errors='replace').rstrip('\r\n')
                 self._add_log(line, gen)
+                if self.spec.start_fail_lines:
+                    self._check_start_fail(proc, gen, line)
         except (OSError, ValueError):
             pass
         finally:
@@ -736,6 +805,22 @@ class ExtProcessInstance:
                 stream.close()
             except OSError:
                 pass
+
+    def _check_start_fail(self, proc, gen, line: str):
+        """ A start failure line while starting: end this process; tick() then sees a crash """
+        if not line.startswith(self.spec.start_fail_lines):
+            return
+        with self._lock:
+            if self._state != STATE_STARTING or self._proc is not proc or not self._own \
+                    or (gen is not None and gen != self._gen) or proc.poll() is not None:
+                return
+            logger.error(f"ExtProc {self.name}: start failed ({line}) - ending the program")
+            self._add_log(f"[PoPT] start failed: {line} - program ended")
+            self._last_error = line
+            try:
+                _signal_group(proc, kill=False)
+            except OSError as ex:
+                logger.error(f"ExtProc {self.name}: terminate failed: {ex}")
 
     def _wait_reader(self, timeout: float):
         th = self._reader
@@ -760,6 +845,7 @@ class ExtProcessManager:
         self._instances = {}
         self._log_listeners   = []
         self._state_listeners = []
+        self._err_throttle    = _ErrorThrottle()
         self._supervisor = None
         self._supervisor_stop = threading.Event()
         # statistics window (DEV-Statistik, core/statistics/extproc_provider.py): per hour, 48 h, memory.
@@ -783,19 +869,25 @@ class ExtProcessManager:
             return inst
 
     def remove_instance(self, name: str, timeout: Optional[float] = None) -> bool:
+        """ Stops an own program (blocking) and drops the instance. It is marked first: a port init that
+            already holds it does not start it again (it would run on outside the manager, never stopped at
+            the end, P-15). An instance with the same name added in the meantime (replace_instance) stays. """
         inst = self.get_instance(name)
         if inst is None:
             return False
+        with inst._lock:
+            inst._removed = True
         inst.stop(timeout=timeout)
         with self._lock:
-            self._instances.pop(name, None)
+            if self._instances.get(name) is inst:
+                self._instances.pop(name, None)
         return True
 
     def replace_instance(self, spec: ExtProcessSpec) -> bool:
         """ New config for an instance: if it differs, an own running program is stopped
             (blocking, up to stop_timeout) and the instance replaced. True if replaced/added. """
         old = self.get_instance(spec.name)
-        if old is not None and old.spec.key() == spec.key():
+        if old is not None and old.spec.key() == spec.key() and not old._removed:
             return False
         if old is not None:
             logger.info(f"ExtProc {spec.name}: config changed, instance replaced")
@@ -1047,7 +1139,8 @@ class ExtProcessManager:
             try:
                 cb(name, line)
             except Exception as ex:
-                logger.error(f"ExtProc: log listener: {ex}")
+                _log_listener_error(self._err_throttle, 'log ' + name, self._clock(),
+                                    f"ExtProc {name}: log listener: {ex}")
 
     def _emit_state(self, name: str, state: str):
         self._stat_state(name, state)
@@ -1057,4 +1150,5 @@ class ExtProcessManager:
             try:
                 cb(name, state)
             except Exception as ex:
-                logger.error(f"ExtProc: state listener: {ex}")
+                _log_listener_error(self._err_throttle, 'state ' + name, self._clock(),
+                                    f"ExtProc {name}: state listener: {ex}")

@@ -81,6 +81,8 @@ REASON_KEYS = {
     'not enough space': 'ft_rsn_space',
     'not enough space to unpack': 'ft_rsn_space',
     'cannot store file': 'ft_rsn_store',
+    'no such upload': 'ft_rsn_upl_changed',         # share_upload.discard
+    'upload changed': 'ft_rsn_upl_changed',
     'cannot store the file': 'ft_rsn_store',
     'no file': 'ft_rsn_store',
     'write': 'ft_rsn_store',

@@ -1,0 +1,7 @@
+# Ajuda CLI PoPT (bye, pt) - linhas <= 79, ver data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short Adeus: desligar a ligação (como QUIT)
+@syntax BYE
+@see QUIT, ABBREV
+Como QUIT. B chega, no node e na caixa de correio (como no TNN, FBB,
+BPQ).

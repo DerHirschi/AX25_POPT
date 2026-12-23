@@ -1,13 +1,10 @@
 """
 L+ (LOCAL_M): local station without NET/ROM whose reachability is measured.
 
-TNN reference:
-  src/l3vc.c   local_flex_srv()  every second: start a test connect when rtt_time ran out
-               local_status()    UA (CONNT) / link reset -> RTT, disconnect;
-                                 DM (BUSYF) also counts as reachable;
-                                 FAILW (no answer, N2) -> quality 0
-  src/l3nbr.c  connbr()          test connect with our call and SSID 'TestSSID' (PARM 10)
-  include/l3local.h  MESSTIME 180 s
+TNN behaviour (TNN manual (L)INKS type L+, (P)ARMS 10 TestSSID; own captures):
+  every MESSTIME (180 s) a test connect with our call and SSID 'TestSSID' (PARM 10);
+  UA / link reset -> RTT, disconnect; DM also counts as reachable;
+  no answer (N2) -> quality 0
 
 Threads: tick() and event() run in the routing worker thread, the connect itself in
 the core thread (LinkManager request queue), the L2 callbacks come from port threads

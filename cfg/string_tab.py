@@ -32,6 +32,7 @@ from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_printer import STR_TABLE_PRINTER
+from cfg.string_tab_db import STR_TABLE_DB
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
@@ -592,18 +593,6 @@ STR_TABLE = {
         'Max 6 caratteri, solo lettere maiuscole e numeri.',
         'Макс. 6 символов, только заглавные буквы и цифры.',
         'Макс. 6 символів, тільки великі літери та цифри.'),
-
-    'del_station_hint': (
-        'Hinweis: Station erfolgreich gelöscht.',
-        'Note: Station deleted successfully.',
-        'Opmerking: Zender is succesvol verwijderd.',
-        'Note: station éffacée avec succès',
-        'Poznámka: Stanice byla úspěšně smazána.',
-        'Uwaga: Stacja została pomyślnie usunięta.',
-        'Nota: Estação eliminada com sucesso.',
-        'Nota: Stazione eliminata con successo.',
-        'Примечание: Станция успешно удалена.',
-        'Примітка: Станцію успішно видалено.'),
 
     'del_station_warning_1': (
         'Station gelöscht',
@@ -1575,7 +1564,8 @@ STR_TABLE = {
         'Suporte de links',
         'Gestore link',
         'Держатель ссылок',
-        'Тримач посилань'),
+        'Тримач посилань',
+        'Mantenedor de enlace'),
 
     'right_level_editor': (
         'Rechte-Level-Editor',
@@ -1600,7 +1590,8 @@ STR_TABLE = {
         'Eliminar QSO',
         'Elimina QSO',
         'Удалить QSO',
-        'Видалити QSO'),
+        'Видалити QSO',
+        'Borrar QSO'),
 
     'tools': (
         'Tools',
@@ -3280,13 +3271,13 @@ STR_TABLE = {
         'Port Bezeichnung für MH und Monitor( Max: 4 ):',
         'Port designation for MH and monitor (Max: 4):',
         'Poortaanduiding voor MH en monitor (Max: 4):',
-        'Port pour MH dns le moniteur (Max: 4)',
-        '',
-        '',
+        'Désignation du port pour MH et le moniteur (max. 4) :',
+        'Označení portu pro MH a monitor (max. 4):',
+        'Oznaczenie portu dla MH i monitora (maks. 4):',
         'Designação da porta para o MH e o monitor (Máx: 4)',
-        '',
-        '',
-        ''),
+        'Designazione della porta per MH e monitor (max. 4):',
+        'Обозначение порта для MH и монитора (макс. 4):',
+        'Позначення порту для MH і монітора (макс. 4):'),
 
     'port_cfg_not_init': (
         '!! Port ist nicht Initialisiert !!',
@@ -3337,17 +3328,17 @@ STR_TABLE = {
         '',
         ''),
 
-    'msg_box_mh_delete': (
+    'msg_box_mh_delete': (                  # gap audit R42 S1: PT stood in the IT place
         'MH-Liste Löschen',
         'Delete MH list',
         'Verwijder MH-lijst',
         'Effacer liste MH',
-        '',
-        '',
-        '',
+        'Smazat seznam MH',
+        'Usuń listę MH',
         'Apagar a lista de MH',
-        '',
-        ''),
+        'Elimina lista MH',
+        'Удалить список MH',
+        'Видалити список MH'),
 
     'msg_box_mh_delete_msg': (
         'Komplette MH-Liste löschen?',
@@ -3390,12 +3381,13 @@ STR_TABLE = {
         'Data',
         'Gegevens',
         'Données',
-        '',
-        '',
+        'Data',
+        'Dane',
         'Dados',
-        '',
-        '',
-        ''),
+        'Dati',
+        'Данные',
+        'Дані',
+        'Datos'),
 
     'multicast_warning': (
         'Vorsicht bei Nodenanbindungen wie TNN. Verlinkungen mehrerer Noden via Multicast kann zu Problemen führen!',
@@ -6935,6 +6927,8 @@ STR_TABLE.update(STR_TABLE_STATIONTEXT)
 STR_TABLE.update(STR_TABLE_PRINTER)
 # DEV-Scheduler (PRIO 69 S4, planner window gui/planner), see cfg/string_tab_planner.py
 STR_TABLE.update(STR_TABLE_PLANNER)
+# DEV-DB (gap audit R42 U2: settings page 'Database'), see cfg/string_tab_db.py
+STR_TABLE.update(STR_TABLE_DB)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

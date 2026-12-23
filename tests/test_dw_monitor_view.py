@@ -153,11 +153,15 @@ class TestView(_TkCase):
         view.poll()
         n = int(view.txt.index('end-1c').split('.')[0]) - 1
         self.assertLessEqual(n, dm.LINES_MIN)
+        self.assertEqual(view._menu.entrycget(0, 'label'), view._tr('dwmon_pause'))
         view.toggle_pause()
+        self.assertEqual(view._menu.entrycget(0, 'label'), view._tr('dwmon_resume'))     # Lücken-Audit K
+        self.assertEqual(view._pause_key(), 'dwmon_resume')
         self.dw1._add_log('during pause')
         view.poll()
         self.assertNotIn('during pause', view.txt.get('1.0', 'end'))
         view.toggle_pause()
+        self.assertEqual(view._menu.entrycget(0, 'label'), view._tr('dwmon_pause'))
         view.poll()
         self.assertIn('during pause', view.txt.get('1.0', 'end'))
         view.clear()

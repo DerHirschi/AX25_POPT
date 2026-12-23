@@ -1,8 +1,11 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
-""" Sketch accepted by the user 22.12. (KOORDINATION): side frame with 6 main tabs and inner tabs, Global with quick
-switches in three groups (FWD on, DX mode, block / station / sound and display). Tk part: xvfb-run -a. """
+""" Side frame (user 22.12., KOORDINATION>GUI-96/-99): one flat row of tabs with short texts and the full name as
+tooltip, only 'Post' with inner tabs (BBS, box mail), right click = pages shown; Global with quick switches in three groups (FWD on, DX mode, block / station /
+sound and display). Tk part: xvfb-run -a. """
+import os
 import inspect
 import tkinter as tk
+from tkinter import ttk
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -12,10 +15,15 @@ from gui.guiMain.frames import side_pages as sp
 
 
 class TestPages(unittest.TestCase):
-    def test_six_main_tabs_all_pages_once(self):
-        self.assertEqual([g for g, _ in sp.GROUPS], ['kanal', 'global', 'stations', 'net', 'post', 'plot'])
-        listed = [g for g, inner in sp.GROUPS if not inner] + [p for _, inner in sp.GROUPS for p in inner]
-        self.assertEqual(sorted(listed), sorted(sp.PAGES))
+    def test_flat_row_every_page_a_short_text(self):
+        self.assertEqual(set(sp.SHORT), set(sp.PAGES))
+        self.assertEqual(sp.PAGES[0], 'kanal')
+        self.assertEqual(sp.GROUPS, {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail', 'aprs')})
+        self.assertEqual(sp.main_row(), ['settings', 'connects', 'mh', 'tracer', 'routing', 'schema', 'monitor',
+                                         'post', 'prp', 'plot'])
+        self.assertEqual(sp.group_of('boxmail'), 'post')
+        self.assertIsNone(sp.group_of('mh'))
+        self.assertTrue(all(0 < len(t) <= 4 for t in sp.SHORT.values()), sp.SHORT)
 
     def test_codes_round_trip(self):
         for page in sp.PAGES:
@@ -30,11 +38,179 @@ class TestPages(unittest.TestCase):
         self.assertIsNone(sp.page_of(None))
         self.assertIsNone(sp.page_of(sp.CODE_BASE + 99))
 
-    def test_groups(self):
-        self.assertEqual(sp.group_of('mh'), 'stations')
-        self.assertEqual(sp.group_of('schema'), 'net')
-        self.assertEqual(sp.group_of('prp'), 'post')
-        self.assertEqual(sp.group_of('global'), 'global')
+    def test_hidden_pages_cleaned(self):
+        self.assertEqual(sp.hidden_pages(['prp', 'kanal', 'nix', 'mh', 'prp']), ['mh', 'prp'])
+        self.assertEqual(sp.hidden_pages(None), [])
+        self.assertEqual(sp.hidden_pages(5), [])
+
+    def test_shown_page_falls_back_to_kanal(self):
+        self.assertEqual(sp.shown_page('bbs', ['prp']), 'bbs')
+        self.assertEqual(sp.shown_page('prp', ['prp']), 'kanal')
+        self.assertEqual(sp.shown_page(None, []), 'kanal')
+
+
+def _themes(root) -> list:
+    from cfg.constant import STYLES_AWTHEMES_PATH
+    from tkinter import ttk
+    style = ttk.Style(root)
+    names = [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]
+    if os.path.isdir(STYLES_AWTHEMES_PATH):
+        try:
+            root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
+            root.tk.call('package', 'require', 'awthemes')
+            for name in ('awdark', 'awlight'):
+                root.tk.call('package', 'require', name)
+                names.append(name)
+        except tk.TclError:
+            pass
+    return names
+
+
+class TestTabRow(unittest.TestCase):
+    """ all tabs on (factory) still fit in ~425 px, in every theme, also with +10 % fonts """
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _row_width(self) -> int:
+        from tkinter import ttk
+        ttk.Style(self.root).configure(sp.TAB_STYLE + '.Tab', padding=sp.TAB_PAD)
+        nb = ttk.Notebook(self.root, style=sp.TAB_STYLE)
+        for item in sp.main_row():
+            nb.add(ttk.Frame(nb, width=1, height=1), text=sp.GROUP_SHORT.get(item) or sp.SHORT[item])
+        nb.pack()
+        self.root.update_idletasks()
+        width = nb.winfo_reqwidth()
+        nb.destroy()
+        return width
+
+    def test_fits_425(self):
+        from tkinter import font, ttk
+        base = font.nametofont('TkDefaultFont')
+        size = base.cget('size')
+        widths = {}
+        for theme in _themes(self.root):
+            ttk.Style(self.root).theme_use(theme)
+            for scale in (1.0, 1.1):
+                base.configure(size=int(round(size * scale)))
+                widths[f'{theme} x{scale}'] = self._row_width()
+            base.configure(size=size)
+        self.assertEqual({k: w for k, w in widths.items() if w > 425}, {}, widths)
+
+    def test_tab_tip_names_the_tab(self):
+        from tkinter import ttk
+        from gui.gui_classes.guiCL_tooltip import TabTip
+        nb = ttk.Notebook(self.root)
+        pages = {}
+        for page in ('kanal', 'mh'):
+            pages[page] = ttk.Frame(nb, width=50, height=20)
+            nb.add(pages[page], text=sp.SHORT[page])
+        nb.pack()
+        self.root.update()
+        tip = TabTip(nb, lambda w: {v: k for k, v in pages.items()}.get(w, '').upper())
+        tip._tab = nb.tabs()[1]
+        self.assertEqual(tip.text, 'MH')
+        tip._tab = None
+        self.assertEqual(tip.text, '')
+
+
+class TestShowHide(unittest.TestCase):
+    """ right click on the tab row: tick = shown; 'kanal' stays; a hidden page shown goes to 'kanal';
+        a saved page that is hidden falls back to 'kanal' """
+    def setUp(self):
+        from tkinter import ttk
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        side = SideTabbedFrame.__new__(SideTabbedFrame)
+        side._tabControl = ttk.Notebook(self.root)
+        side._pages, side._hidden, side._sub_nbs, side._getTabStr = {}, [], {}, lambda k: k
+        for item in sp.main_row(sp.PAGES[:-1]):
+            if item in sp.GROUPS:
+                inner = side._add_group(side._tabControl, item)
+                for page in sp.GROUPS[item]:
+                    side._add_page(inner, page, ttk.Frame(inner))
+            else:
+                side._add_page(side._tabControl, item, ttk.Frame(side._tabControl))
+        side._tabControl.pack()
+        self.side = side
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def shown(self, nb=None):
+        nb = nb or self.side._tabControl
+        return [nb.tab(t, 'text') for t in nb.tabs() if nb.tab(t, 'state') != 'hidden']
+
+    def test_hide_and_show_back_at_its_place(self):
+        self.side.show_page('mh', False)
+        self.assertNotIn(sp.SHORT['mh'], self.shown())
+        self.assertEqual(self.side.hidden_pages(), ['mh'])
+        self.side.show_page('mh', True)
+        self.assertEqual(self.shown(), [sp.GROUP_SHORT.get(i) or sp.SHORT[i] for i in sp.main_row(sp.PAGES[:-1])])
+
+    def test_status_bars_in_the_tab_menu(self):
+        """ the bars moved from the Global tab to the right-click menu of the tab row (GUI-103) """
+        bv = lambda: tk.BooleanVar(self.root)       # noqa: E731
+        self.side._root_class = SimpleNamespace(setting_stat_bar_top=bv(), setting_stat_bar_bottom=bv(),
+                                                setting_ax25_details=bv(), apply_status_bars=lambda: None,
+                                                apply_ax25_details=lambda: None)
+        menu = tk.Menu(self.root, tearoff=False)
+        bars = self.side._add_bars_menu(menu)
+        self.assertEqual([bars.entrycget(i, 'label') for i in range(bars.index('end') + 1)],
+                         ['sbar_top', 'sbar_bottom', 'gtab_ax25d_switch'])
+        self.assertEqual(menu.entrycget('end', 'label'), 'gtab_glb_bars')
+
+    def test_aprs_alarm_off_while_shown(self):
+        calls = []
+        self.side._aprs_msgs = SimpleNamespace(tasker=lambda: False)
+        alarm = {'on': True}
+        self.side._root_class = SimpleNamespace(
+            Alarm_Frame=SimpleNamespace(is_aprsMail_alarm=lambda: alarm['on']),
+            reset_aprsMail_alarm=lambda: (calls.append(1), alarm.update(on=False)))
+        self.side._update_aprs_msgs()
+        self.side._update_aprs_msgs()
+        self.assertEqual(calls, [1])
+
+    def test_post_inner_tabs(self):
+        self.assertTrue(self.side.select_page('boxmail'))
+        self.assertEqual(self.side._page_now(), 'boxmail')
+        self.side.show_page('bbs', False)
+        self.assertEqual(self.shown(self.side._sub_nbs['post']), ['Box', 'APRS'])
+        self.assertIn('Post', self.shown())
+        self.side.show_page('boxmail', False)
+        self.side.show_page('aprs', False)                      # no shown page left: the group goes too
+        self.assertNotIn('Post', self.shown())
+        self.assertEqual(self.side._page_now(), 'kanal')
+        self.side.show_page('bbs', True)
+        self.assertIn('Post', self.shown())
+        self.assertTrue(self.side.select_page('bbs'))
+        self.assertEqual(self.side._page_now(), 'bbs')
+
+    def test_kanal_cannot_be_hidden(self):
+        self.side.show_page('kanal', False)
+        self.assertEqual(self.side.hidden_pages(), [])
+
+    def test_hiding_the_page_shown_goes_to_kanal(self):
+        self.side.select_page('bbs')
+        self.side.show_page('bbs', False)
+        self.assertEqual(self.side._page_now(), 'kanal')
+
+    def test_saved_hidden_and_index(self):
+        self.side.set_hidden_pages(['prp', 'kanal'])
+        self.assertEqual(self.side.hidden_pages(), ['prp'])
+        self.side.set_tab_index(sp.code_of('prp'))
+        self.assertEqual(self.side._page_now(), 'kanal')
+        self.side.set_tab_index(sp.code_of('routing'))
+        self.assertEqual(self.side._page_now(), 'routing')
+        self.assertEqual(self.side.get_tab_index(), sp.code_of('routing'))
 
 
 class _Bbs:
@@ -83,6 +259,7 @@ class TestGlobalTab(unittest.TestCase):
         r = self.root
         self.blocked = []
         self.bbs = _Bbs(True)
+        self.frozen = []
         bv = lambda v=False: tk.BooleanVar(r, value=v)      # noqa: E731
         self.main = SimpleNamespace(
             setting_bake=bv(), setting_tracer=bv(), setting_auto_tracer=bv(), setting_dx_alarm=bv(True),
@@ -92,6 +269,7 @@ class TestGlobalTab(unittest.TestCase):
             get_tracer=lambda: False, set_dx_alarm=lambda: None, set_noty_bell_active=lambda: None,
             set_google_voice=lambda: None, apply_status_bars=lambda: None, apply_ax25_details=lambda: None,
             set_port_blocking=self.blocked.append,
+            setting_mon_freeze=bv(), mon_freeze=None, set_mon_frozen=self.frozen.append,
             get_PH_mainGUI=lambda: SimpleNamespace(
                 port_manager=SimpleNamespace(get_glb_port_blocking=lambda: self.blocked[-1] if self.blocked else 0)),
         )
@@ -108,10 +286,94 @@ class TestGlobalTab(unittest.TestCase):
         self.root.destroy()
 
     def test_three_groups_side_by_side_four_rows_at_most(self):
+        """ user 22.12. (GUI-103): the four service switches share the three groups (a fourth group did not fit);
+            RX echo and the bars left the tab """
         groups = self.tab.frame.grid_slaves(row=0)
         self.assertEqual(len(groups), 3)
         for group in groups:
             self.assertLessEqual(len(group.pack_slaves()), 4)
+        texts = [w.cget('text') for g in groups for row in g.pack_slaves() for w in row.winfo_children()
+                 if isinstance(w, ttk.Checkbutton)]
+        self.assertNotIn('RX-Echo', texts)
+        for key in ('gtab_glb_monp', 'gtab_glb_sched', 'gtab_glb_route', 'gtab_glb_rlock', 'Auto', 'Bell'):
+            self.assertIn(key, texts)
+        self.assertFalse(hasattr(self.tab, 'bars_menu'))
+
+    def test_planner_pause_uses_the_planner_api(self):
+        """ DEV-Scheduler S4d: get_scheduled_tasker().get_planner().pause_all/resume_all -> (ok, reason) """
+        calls = []
+        pl = SimpleNamespace(paused=False, is_paused_all=lambda: pl.paused)
+
+        def switch(on):
+            def fnc(by):
+                calls.append((on, by))
+                pl.paused = on
+                return True, ''
+            return fnc
+        pl.pause_all, pl.resume_all = switch(True), switch(False)
+        ph = self.main.get_PH_mainGUI()
+        ph.get_scheduled_tasker = lambda: SimpleNamespace(get_planner=lambda: pl)
+        self.main.get_PH_mainGUI = lambda: ph
+        with mock.patch.object(sg, 'dx_of', return_value=None):
+            self.tab.sync()
+            self.assertNotIn('disabled', self.tab.svc_boxes['sched'].state())
+            self.tab.svc_vars['sched'].set(True)
+            self.tab._on_service('sched')
+        self.assertEqual(calls, [(True, 'gui')])
+        self.assertEqual(self.tab.svc_boxes['sched'].cget('style'), sg.ALERT_STYLE)        # brake on: red
+        pl.pause_all = lambda by: (False, 'remote_forbidden')
+        self.assertEqual(sg.set_service(self.main, 'sched', True), 'remote_forbidden')
+
+    def test_planner_missing_disables_the_switch(self):
+        self.assertIsNone(sg.service_state(self.main, 'sched'))     # the fake core has no scheduled tasker
+        self.assertIn('disabled', self.tab.svc_boxes['sched'].state())
+        self.assertEqual(sg.set_service(self.main, 'sched', True), 'n/a')
+
+    def test_autoroute_waits_for_the_netrom_api(self):
+        engine = SimpleNamespace()
+        ph = self.main.get_PH_mainGUI()
+        ph.get_routing_engine = lambda: engine
+        self.main.get_PH_mainGUI = lambda: ph
+        self.assertIsNone(sg.service_state(self.main, 'route'))     # DEV-NetRom 289d8b36 not merged
+        engine.on = True
+        engine.autoroute_on = lambda: engine.on
+        engine.set_autoroute = lambda on, by: setattr(engine, 'on', on)
+        self.assertTrue(sg.service_state(self.main, 'route'))
+        self.assertEqual(sg.set_service(self.main, 'route', False), '')
+        self.assertFalse(engine.on)
+
+    def test_autoroute_api_is_in_the_engine(self):
+        """ gap audit R42 U1: 289d8b36 is in r42 - the switch must find the real engine API (else it stays grey) """
+        import inspect
+        from core.routing import engine as eng_mod
+        cls = [c for _n, c in inspect.getmembers(eng_mod, inspect.isclass) if hasattr(c, 'set_autoroute')]
+        self.assertTrue(cls)
+        self.assertTrue(callable(getattr(cls[0], 'autoroute_on', None)))
+        self.assertIn('by', inspect.signature(cls[0].set_autoroute).parameters)
+
+    def test_remote_lock_uses_the_security_api(self):
+        rl = mock.Mock(is_remote_locked=mock.Mock(return_value=False), set_remote_locked=mock.Mock(return_value=True),
+                       lock_state=mock.Mock(return_value={'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': ''}))
+        with mock.patch.object(sg, 'remote_lock', rl):
+            self.assertFalse(sg.service_state(self.main, 'rlock'))
+            self.assertEqual(sg.set_service(self.main, 'rlock', True), '')
+            rl.set_remote_locked.assert_called_once_with(True, by='gui')
+            self.assertIn('gtab_glb_rlock_since', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
+            rl.set_remote_locked.return_value = False           # applies, but not stored: shown as an error
+            rl.lock_state.return_value = {'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': 'not saved (OSError)'}
+            self.assertEqual(sg.set_service(self.main, 'rlock', True), 'not saved (OSError)')
+            reported = []
+            self.main.sysMsg_to_monitor = reported.append
+            self.tab.svc_vars['rlock'].set(True)
+            with mock.patch.object(sg, 'dx_of', return_value=None):
+                self.tab._on_service('rlock')
+            self.assertEqual(reported, ['gtab_glb_svc_failed'])
+            self.assertIn('gtab_glb_rlock_err', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
+
+    def test_monitor_pause_switch(self):
+        self.main.setting_mon_freeze.set(True)
+        self.tab._on_mon_pause()
+        self.assertEqual(self.frozen, [True])
 
     def test_fwd_switch(self):
         self.assertTrue(self.tab.fwd_var.get())
@@ -154,23 +416,33 @@ class TestGlobalTab(unittest.TestCase):
         self.assertEqual(opened, ['dx_mode'])
         self.assertFalse(self.tab.dx_var.get())
 
-    def test_bars_menu_has_the_three_bars(self):
-        labels = [self.tab.bars_menu.entrycget(i, 'label') for i in range(self.tab.bars_menu.index('end') + 1)]
-        self.assertEqual(labels, ['sbar_top', 'sbar_bottom', 'gtab_ax25d_switch'])
-
     def test_fits_in_every_language(self):
-        """ ~150 px high, ~425 px wide at 1280x720: no group may be cut, in no language """
+        """ ~130 px high, ~425 px wide at 1280x720: no group may be cut, in no language, no theme, +10 % fonts """
+        from tkinter import font
         from fnc.str_fnc import get_strTab
         self.root.deiconify()
-        for lang in range(11):
-            self.side._getTabStr = lambda k, lang=lang: get_strTab(k, lang)
-            frame = tk.Frame(self.root)
-            with mock.patch.object(sg, 'dx_of', return_value=None):
-                tab = sg.GlobalTab(frame, self.side, self.main)
-            self.root.update()
-            self.assertLessEqual(tab.frame.winfo_reqheight(), 130, f'language {lang}')
-            self.assertLessEqual(tab.frame.winfo_reqwidth(), 425, f'language {lang}')
-            frame.destroy()
+        bad = {}
+        fonts = [font.nametofont(n) for n in ('TkDefaultFont', 'TkTextFont', 'TkHeadingFont')]
+        sizes = [f.cget('size') for f in fonts]
+        for theme in _themes(self.root):
+            ttk.Style(self.root).theme_use(theme)
+            for scale in (1.0, 1.1):
+                for f, size in zip(fonts, sizes):
+                    f.configure(size=int(round(size * scale)))
+                for lang in range(11):
+                    self.side._getTabStr = lambda k, lang=lang: get_strTab(k, lang)
+                    frame = tk.Frame(self.root)
+                    with mock.patch.object(sg, 'dx_of', return_value=None):
+                        tab = sg.GlobalTab(frame, self.side, self.main)
+                    self.root.update()
+                    w, h = tab.frame.winfo_reqwidth(), tab.frame.winfo_reqheight()
+                    if w > 425 or h > 130:
+                        bad[f'{theme} x{scale} lang {lang}'] = (w, h)
+                    frame.destroy()
+            for f, size in zip(fonts, sizes):
+                f.configure(size=size)
+        if bad:
+            self.fail(repr(bad))
 
 
 class TestSideFrameUsesIt(unittest.TestCase):
@@ -178,7 +450,8 @@ class TestSideFrameUsesIt(unittest.TestCase):
         from gui.guiMain.frames import guiMain_TabbedSideFrame as m
         src = inspect.getsource(m)
         self.assertIn('GlobalTab(tab4_settings, self, self._root_class)', src)
-        self.assertIn('for group, inner in GROUPS:', src)
+        self.assertNotIn('ttk.Notebook(self._tabControl)', src)        # no inner notebooks (user 22.12.)
+        self.assertIn("nb.bind('<Button-3>', self._tab_menu", src)
         self.assertNotIn('.place(x=10, y=', src[src.index('# Global: quick switches'):src.index('# CH ECHO')])
 
 

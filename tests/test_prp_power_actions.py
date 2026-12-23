@@ -135,22 +135,43 @@ class TestPowerExecution(unittest.TestCase):
             AdminSystemModule._do_shutdown()
         self.assertIn('no such file', log.output[0])
 
-    def test_restart_execl_error_logged(self):
-        with mock.patch.object(prpAdminMod_system.os, 'execl', side_effect=OSError('exec format error')), \
-                self.assertLogs(LOGGER, level='ERROR') as log:
-            AdminSystemModule._do_restart()
-        self.assertIn('exec format error', log.output[0])
-
-    def test_restart_refused_when_interpreter_not_executable(self):
+    def test_restart_goes_through_core_after_tx(self):
+        """ CORE>PRP-6/-7: after the answer went out the core restarts PoPT (saving, DISC, right argv) """
         admin, root = _admin()
-        with mock.patch.object(prpAdminMod_system.os, 'access', return_value=False), \
-                self.assertLogs(LOGGER, level='ERROR'):
-            admin.execute_sub_op('u', ADMIN_SUB_OP['RESTART_POPT'], b'{}', request_seq=5)
-        resp = _last_response(root)
-        self.assertEqual(resp['json']['status'], 'error')
-        self.assertIn('restart not possible', resp['json']['reason'])
-        self.assertEqual(admin._deferred_actions, [])
+        admin.execute_sub_op('u', ADMIN_SUB_OP['RESTART_POPT'], b'{}', request_seq=5)
+        self.assertEqual(_last_response(root)['json'], {'status': 'ok', 'action': 'restart'})
+        self.assertEqual(root.port_handler.restarts, [])             # not before the answer is out
+        admin.task()
+        self.assertEqual(root.port_handler.restarts, [('prp', 'MD2SAW')])
 
+    def test_no_own_exec_left(self):
+        """ the module never execs PoPT itself any more (no save, exe argv, Windows quoting) """
+        import inspect
+        src = inspect.getsource(prpAdminMod_system)
+        for word in ('execl', 'execv', 'execve', 'os.exec'):
+            self.assertNotIn(word, src)
+
+    def test_restart_refused_without_core_way(self):
+        """ fail-closed: no core.request_restart or can_restart not True -> error answer, nothing scheduled """
+        for core in (None, object(), SimpleNamespace(request_restart=lambda **_kw: True, can_restart=False),
+                     SimpleNamespace(request_restart=lambda **_kw: True)):
+            with self.subTest(core=core):
+                admin, root = _admin()
+                root.port_handler = core
+                with self.assertLogs(LOGGER, level='ERROR'):
+                    admin.execute_sub_op('u', ADMIN_SUB_OP['RESTART_POPT'], b'{}', request_seq=5)
+                resp = _last_response(root)
+                self.assertEqual(resp['json']['status'], 'error')
+                self.assertIn('restart not possible', resp['json']['reason'])
+                self.assertEqual(admin._deferred_actions, [])
+
+    def test_core_refusal_logged(self):
+        admin, root = _admin()
+        root.port_handler.result = False
+        admin.execute_sub_op('u', ADMIN_SUB_OP['RESTART_POPT'], b'{}', request_seq=5)
+        with self.assertLogs(LOGGER, level='ERROR') as log:
+            admin.task()
+        self.assertIn('not started', log.output[0])
 
 if __name__ == '__main__':
     unittest.main()

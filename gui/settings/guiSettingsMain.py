@@ -14,9 +14,11 @@ from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
 from gui.settings.guiBeaconSettings import BeaconSettings
 from gui.settings.guiConverseSettings import ConverseSettings
+from gui.settings.guiDBSettings import DBSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
+from gui.settings import gpio_model
 from gui.settings.guiGeneralSettings import GeneralSettings
 from gui.settings.guiMCastSettings import MulticastSettings
 from gui.settings.guiPortSettings import PortSettingsWin
@@ -28,59 +30,17 @@ from gui.settings.guiWebSettings import WebSettings
 from gui.settings.guiNotifySettings import NotifySettings
 from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
-from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+from gui.settings.guiNetInventorySettings import NetInventorySettings
+from cfg.settings_page import settings_page, page_to_store
+from gui.settings import settings_nav
 
+# R41 (user 22.12.): navigation column like the statistics window instead of the side tabs (settings_nav.py)
+# the page shown last, kept over a restart (KOORDINATION 22.12.; window state, DEV-Config)
+PAGE_KEY = 'gui_parm_settings_page'
 
-
-# pages without a ScrollFrame from the window (user 22.12.: inner tabs that fit; R33: they scrolled themselves)
-OWN_SCROLL = ('general_settings', 'port')
-
-
-class _HostNotebook(ttk.Notebook):
-    """Notebook whose pages may sit in a ScrollFrame host (user report: lower fields of the settings out of
-    reach on 1536x810, no scroll bar). select/index/tab/forget accept the page itself as well as its host,
-    so code that knows only the page (tab lists, smoke) keeps working."""
-
-    def __init__(self, master, **kw):
-        super().__init__(master, **kw)
-        self._hosts = {}
-
-    def add_page(self, name: str, page_cls, owner, text: str):
-        if name in OWN_SCROLL:
-            page = page_cls(self, owner)
-            self.add(page, text=text)
-            return page
-        host = ScrollFrame(self)
-        host.inner.columnconfigure(0, weight=1)
-        host.inner.rowconfigure(0, weight=1)
-        page = page_cls(host.inner, owner)
-        page.grid(row=0, column=0, sticky='nsew')
-        self._hosts[str(page)] = host
-        self.add(host, text=text)
-        return page
-
-    def host_of(self, tab_id):
-        if tab_id is None:
-            return None
-        return self._hosts.get(str(tab_id), tab_id)
-
-    def select(self, tab_id=None):
-        return super().select(self.host_of(tab_id))
-
-    def index(self, tab_id):
-        return super().index(self.host_of(tab_id))
-
-    def tab(self, tab_id, option=None, **kw):
-        return super().tab(self.host_of(tab_id), option, **kw)
-
-    def forget(self, tab_id):
-        host = self.host_of(tab_id)
-        super().forget(host)
-        if host is not tab_id and host is not None:
-            self._hosts.pop(str(tab_id), None)
-            host.destroy()
 
 class SettingsMain(tk.Toplevel):
+
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
         win_width = 1200
@@ -127,6 +87,8 @@ class SettingsMain(tk.Toplevel):
             'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
+            'db_settings'       : DBSettings,           # DEV-DB R42 U2 (database, nightly job), local only
+            'net_inventory_settings': NetInventorySettings,   # DEV-UserDB, PRIO 63 (Lücken-Audit B7)
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire
@@ -134,8 +96,8 @@ class SettingsMain(tk.Toplevel):
             self._win_tab.update({
                 '1-Wire'        : OneWireSettings
             })
-        # GPIO
-        if self.get_GPIOfmPH():
+        # GPIO (L22: also without a device when pins are set up: the tab then says why GPIO is off)
+        if gpio_model.show_tab(self.get_GPIOfmPH(), POPT_CFG.get_gpio_cfg()):
             self._win_tab.update({
                 'GPIO'          : GPIOSettings
             })
@@ -143,32 +105,25 @@ class SettingsMain(tk.Toplevel):
         ###############################################################
 
         ###########################################
-        # Nix Tree
-        style = ttk.Style(self)
-        style.configure('lefttab.TNotebook', tabposition='wn')
-        self._tabControl = _HostNotebook(main_f, style='lefttab.TNotebook', height=580)
-        # self._tabControl.bind('<<NotebookTabChanged>>', self._tab_change)
-        self._tabControl.pack(expand=True, fill='both', padx=10, pady=10)     # R33: pages grow with the window
-        # Tab Vars
-        self._tab_list = {}
-        for strTab_name, frame in self._win_tab.items():
-            port_lable_text = f"{get_strTab(str_key=strTab_name, lang_index=self._lang).ljust(12)}"
-            tab = self._tabControl.add_page(strTab_name, frame, self, port_lable_text)
-            self._tab_list[strTab_name] = tab
-
-        ###########################################
-        # BTN
+        # BTN - packed first at the bottom: a tall page shrinks, it never pushes the buttons out of the window
         btn_frame = ttk.Frame(main_f, height=50)
-        btn_frame.pack(expand=False, fill=tk.X, padx=10, pady=10)
+        btn_frame.pack(side=tk.BOTTOM, expand=False, fill=tk.X, padx=10, pady=10)
         ok_btn = ttk.Button(btn_frame, text=' OK ', command=self._ok_btn)
         ok_btn.pack(side=tk.LEFT)
-
 
         save_btn = ttk.Button(btn_frame, text=get_strTab(str_key='save', lang_index=self._lang), command=self._save_btn)
         save_btn.pack(side=tk.LEFT)
 
         abort_btn = ttk.Button(btn_frame, text=get_strTab(str_key='cancel', lang_index=self._lang), command=self._abort_btn)
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
+
+        ###########################################
+        # navigation column + page area; a page is built when it is first shown
+        self._tab_list = {}
+        self._tabControl = settings_nav.PageStack(main_f, self._lang, on_build=self._page_built)
+        self._tabControl.pack(expand=True, fill='both', padx=10, pady=(10, 0))     # R33: pages grow with the window
+        self._add_pages()
+        self._tabControl.select(self._start_page())
 
     ################################################
     def reinit_tabs(self):
@@ -184,20 +139,29 @@ class SettingsMain(tk.Toplevel):
         for strTab_name, tab in self._tab_list.items():
             if hasattr(tab, 'destroy_win'):
                 tab.destroy_win()
-            else:
-                tab.destroy()
-            host = self._tabControl.host_of(tab)
-            if host is not tab:
-                self._tabControl.forget(tab)      # its ScrollFrame host as well
+            self._tabControl.forget(strTab_name)      # built again when shown
 
         self._tab_list = {}
-        for strTab_name, frame in self._win_tab.items():
-            port_lable_text = f"{get_strTab(str_key=strTab_name, lang_index=self._lang).ljust(12)}"
-            tab = self._tabControl.add_page(strTab_name, frame, self, port_lable_text)
-            self._tab_list[strTab_name] = tab
-
+        self._add_pages()
         if ind is not None:
             self._tabControl.select(ind)
+
+    def _add_pages(self):
+        for strTab_name, frame in self._win_tab.items():
+            self._tabControl.add_page(strTab_name, frame, self, get_strTab(str_key=strTab_name, lang_index=self._lang))
+        self._tabControl.fill()
+
+    def _page_built(self, name: str, page):
+        self._tab_list[name] = page
+
+    def _start_page(self) -> str:
+        """ the page shown last (gui_main_parm, over a restart); unknown or missing: the first """
+        return settings_page(POPT_CFG.load_guiPARM_main().get(PAGE_KEY, ''), self._tabControl.names())
+
+    def _keep_page(self):
+        current = page_to_store(self._tabControl.select() if hasattr(self._tabControl, 'names') else '')
+        if current and POPT_CFG.load_guiPARM_main().get(PAGE_KEY) != current:
+            POPT_CFG.set_guiPARM_main({PAGE_KEY: current})
 
     ################################################
 
@@ -244,18 +208,21 @@ class SettingsMain(tk.Toplevel):
         return error_tab
 
     def show_tab(self, key: str) -> bool:
-        """ bring a tab to the front (PRIO 36: web icon -> 'web_settings') """
-        tab = self._tab_list.get(key)
-        if tab is None:
+        """ bring a page to the front, built if needed (PRIO 36: web icon -> 'web_settings') """
+        if key not in self._win_tab:
             return False
-        self._tabControl.select(tab)
+        self._tabControl.select(key)
         return True
+
+    def page(self, key: str):
+        """ the page of key, built if needed (None: no such page) """
+        return self._tabControl.page(key) if key in self._win_tab else None
 
     def _show_error_tab(self, error_tab: str):
         """ Input errors: stay open, show the tab and say so in the monitor. """
-        tab = self._tab_list.get(error_tab)
-        if tab is not None:
-            self._tabControl.select(tab)
+        tab = self._tab_list.get(error_tab)         # a page with errors is built; by name if not
+        if tab is not None or error_tab in getattr(self, '_win_tab', {}):
+            self._tabControl.select(tab if tab is not None else error_tab)
         self._root_win.sysMsg_to_monitor(
             get_strTab('cfg_settings_not_saved', self._lang).format(get_strTab(error_tab, self._lang).strip()))
 
@@ -295,6 +262,7 @@ class SettingsMain(tk.Toplevel):
         return self._popt_handler
 
     def destroy_win(self):
+        self._keep_page()
         for strTab_name, tab in self._tab_list.items():
             if hasattr(tab, 'destroy_win'):
                 tab.destroy_win()

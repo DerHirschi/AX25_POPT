@@ -17,6 +17,7 @@ import functools
 import logging
 import os
 import queue
+import secrets
 import threading
 import time
 from datetime import datetime
@@ -110,6 +111,21 @@ def _busy(fallback):
                 return fallback()
         return wrapper
     return deco
+
+
+NO_PORT = -1        # NetRomL4Session without a port (outgoing circuits, unclear incoming neighbour)
+
+
+def _port_of(peer):
+    """port_id of a link, None when there is no link or no valid port id."""
+    port = getattr(peer, 'port_id', None) if peer is not None else None
+    return port if isinstance(port, int) and not isinstance(port, bool) and port >= 0 else None
+
+
+def _circuit_port(cir):
+    """Port of an incoming circuit: the link its CONREQ came over (cir.rx_peer), not the route back to the
+    origin node - that node is only as claimed as the user call. None when unclear (security bug hunt R42)."""
+    return _port_of(getattr(cir, 'rx_peer', None))
 
 
 def _incoming_alive(cir, key) -> bool:
@@ -310,7 +326,13 @@ class RoutingEngine:
 
     @staticmethod
     def peer_ident(peer) -> int:
-        return id(peer) & 0xFFFFFFFFFFFF
+        """Number in our L3RTT frames to recognise the echo of this neighbour. A random value per neighbour,
+        not id(peer): that sent a memory address of the PoPT process over the air (S1 capture review)."""
+        ident = getattr(peer, 'rtt_ident', 0)
+        if not ident:
+            ident = secrets.randbits(47) | 1
+            peer.rtt_ident = ident
+        return ident
 
     def is_local_station(self, call: str) -> bool:
         return norm_call(call) in self._local_calls
@@ -696,6 +718,21 @@ class RoutingEngine:
         from cfg.popt_config import POPT_CFG
         return ctext_hold_default(POPT_CFG.get_port_CFG_fm_id(int(port_id)) or {})
 
+    def port_typ(self, port_id) -> str:
+        """Type of a port (parm_PortTyp: 'AXIP', 'KISSTCP' ...): the running port, else its config;
+        '' unknown. Only reads, never raises."""
+        port = self.get_port(port_id)
+        typ = getattr(port, 'port_typ', '') if port is not None else ''
+        if typ:
+            return str(typ)
+        try:
+            from cfg.popt_config import POPT_CFG
+            return str((POPT_CFG.get_port_CFG_fm_id(int(port_id)) or {}).get('parm_PortTyp', '') or '')
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('port_typ', type(ex).__name__),
+                          f'Routing: type of port {port_id} unknown: {ex!r}')
+            return ''
+
     def link_max_sabm(self, conn) -> int:
         """B1, for the AX.25 connection: most SABM of one connect try. Only for a routing link we
         call (l3_link set, outgoing); 0 = the port's N2. Only reads, never raises."""
@@ -728,10 +765,24 @@ class RoutingEngine:
         self._q.put(('auto_link', conn, typ, km))
         return self
 
+    # ---- global AutoRoute switch (GUI-103) -------------------------------------------
+    def autoroute_on(self) -> bool:
+        """Global AutoRoute switch, as the running engine has it. A plain attribute read: any thread
+        (Tk polls it every second), never waits for a lock."""
+        return self.auto.on
+
+    def set_autoroute(self, on: bool, by: str = 'GUI'):
+        """Global AutoRoute switch on/off (routing['auto']['enabled'], saved like the rest of the
+        routing config, survives a restart). Off: no new auto links on any port, existing auto links
+        are removed (like port mode 0), the port modes stay stored. On: refused incoming links that
+        are still connected are decided again. Returns at once (no wait for the worker); the switch
+        reads the new state at once."""
+        self.admin.auto_enable(bool(on), by)
+
     def _auto_recheck(self):
         """Worker, after a config load: refused incoming links that are still connected are
         decided again with the new settings. TNN sends one L3RTT after the connect and waits up
-        to 180 s (l3rtt.c): the kept frame is processed now, so the neighbour gets its answer."""
+        to 180 s (TNN N+ behaviour): the kept frame is processed now, so the neighbour gets its answer."""
         for conn, pid, data, typ, km in self.auto.recheck():
             conn.l3_link = self
             if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
@@ -788,13 +839,13 @@ class RoutingEngine:
         if not self.enabled:
             return
         dest = str(frame_conf.get('to_call_str', '')).upper()
-        # l2rx.c: NET/ROM UI to "NODES" or directly to us (THENETMOD bakes to the peer call)
+        # NET/ROM UI to "NODES" or directly to us (THENETMOD bakes to the peer call)
         if dest != codec.NODES_CALL and dest != self.node_call:
             return
         self._q.put(('ui', port_id, frame_conf))
 
     def on_ip_ui(self, port_id: int, pid: int, frame_conf: dict):
-        """Port thread: UI frame with PID IP/ARP (l3misc.c L2CIP/L2CARP are not bound to a
+        """Port thread: UI frame with PID IP/ARP (TNN does not bind them to a
         neighbour). Only for our node call (IP, ARP) or QST (ARP request), fully digipeated."""
         if not self.enabled or not self.node_call:
             return
@@ -924,7 +975,11 @@ class RoutingEngine:
         self._guarded('link_fault', self.link_fault.update, self.db.peers, self.get_port, self.db.log_change,
                       bool(self.params.get('link_fault', 0)))
         self.l4.second_tick()
+        self.l4.node_gone_service()
         self.nrr.second_tick()
+        ip_second = getattr(self.ip, 'second_tick', None)
+        if ip_second is not None:
+            ip_second()                     # IP reassembly timeout (cheap with no buffers)
         self.check.tick()
         self._guarded('status_beacon', self.status_beacon.tick)
         if second % 10 == 0:
@@ -1039,7 +1094,7 @@ class RoutingEngine:
             elif pid == FLEXNET_PID and peer.typ == FLEXNET:
                 self.flex.rx(peer, data)
             elif pid in (PID_IP, PID_ARP):
-                # l3misc.c: IP/ARP on an interlink is allowed
+                # TNN: IP/ARP on an interlink is allowed
                 self.ip.rx_ax25(peer.port_id, pid, data, peer.call)
             else:
                 self.stat(f'rx_pid_{pid:02x}')
@@ -1070,7 +1125,8 @@ class RoutingEngine:
             self.l3.rx_ui_broadcast(peer, payload)
         elif kind == 'ip_ui':
             _, port_id, pid, conf = event
-            self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper())
+            self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper(),
+                            single_frame=True)
         elif kind == 'ip_kernel_rx':
             self.ip.kernel_rx(event[1])
         elif kind == 'link_up':
@@ -1121,18 +1177,18 @@ class RoutingEngine:
 
     def _auto_from_nodes(self, port_id: int, conf: dict):
         """Worker: NODES broadcast of an unknown station - autorouting (TNN L4AUTO) may add it."""
-        if not self.auto.mode(port_id):
+        if not self.auto.on or not self.auto.mode(port_id):
             return None
         call = norm_call(conf.get('from_call_str', ''))
         typ, reason, km = self.auto.decide(call, port_id, codec.NETROM_PID)
         if typ is None:
-            if reason not in ('mode', 'own'):
+            if reason not in ('mode', 'off', 'own'):
                 self.auto.refuse(call, port_id, reason, km, 'nodes')
             return None
         return self.auto.add(call, port_id, typ, km, 'nodes')
 
     def _set_peer_quality(self, call: str, port_id: int, quality: int):
-        """l3thenet.c RoutesL4Para(): QUAL=10..255 for a THENET link, out of range only
+        """TNN ROUTES L4 parameters (THENETMOD): QUAL=10..255 for a THENET link, out of range only
         repairs an unusable quality (worqua)."""
         peer = self.db.find_peer(call, port_id)
         if peer is None or peer.typ != THENET:
@@ -1193,12 +1249,13 @@ class RoutingEngine:
             if peer.typ != THENET:
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
-            peer.l3_activity = time.time()      # l3misc.c: noatou = SetL4Timeout()
+            peer.l3_activity = time.time()      # TNN: L3 traffic restarts the link inactivity timer
             if peer.demand_queue:
                 self.l3.flush_demand_queue(peer)
             if not getattr(conn, 'is_incoming_conn', False):
                 self.l3.rtt_now(peer)           # U-6a: our first L3 frame right after the UA
         self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
+        self.history.link_up(peer.call, not getattr(conn, 'is_incoming_conn', False))
 
     def _link_reset(self, conn):
         """SABM on the established interlink (l2tol3 L2MLRESF: reset, then new neighbour)."""
@@ -1206,6 +1263,9 @@ class RoutingEngine:
         if peer is None or not peer.is_up:
             return
         peer.stats['resets'] += 1
+        peer.rtt_l2_mark = None             # NR-F4: the L2 counters start again, no L3RTT progress from them
+        peer.rtt_l2_progress = 0
+        peer.l2_track = None                # NR-F5: same for the L4 frames in the L2 window
         self.db.log_change('link', f'{peer.call} port {peer.port_id} link reset')
         if peer.typ == FLEXNET:
             self.flex.link_up(peer)
@@ -1252,6 +1312,7 @@ class RoutingEngine:
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} down{" (" + reason + ")" if reason else ""}')
+        self.history.link_down(peer.call)
 
     # ================================================================ NODES UI
     def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):
@@ -1404,9 +1465,12 @@ class RoutingEngine:
                     what = 'disconnect' if kind == 'end' else kind
                     logger.error(f'Routing: L4 session {what} failed: {ex}', exc_info=True)
 
-    def _peer_port(self, call: str) -> int:
+    def _peer_port(self, call: str):
+        """Port of the link the best route to `call` leaves on; None when the engine knows no such link.
+        Never port 0 as a stand-in (security bug hunt R42: port 0 is often a radio port, and rights by port -
+        converse admin, BBS partner, C text - took a NET/ROM user from an unknown neighbour as one on that port)."""
         _node, peer, _q = self.db.iscall(call)
-        return peer.port_id if peer is not None else 0
+        return _port_of(peer)
 
     def start_downlink(self, cir, peer_call: str, digis: list, port_id: int, axip: tuple):
         """Core thread: L4 circuit -> AX.25 connection '<user> via <node>-<port>' to a local station."""
@@ -1434,11 +1498,13 @@ class RoutingEngine:
         with self.db.lock:
             if not _incoming_alive(cir, key):
                 return                      # gone before the core thread came (DISREQ, abort)
-            port_id = self._peer_port(cir.l3node)
+            port_id = _circuit_port(cir)
             user_call, local_call, origin = cir.user_call, cir.local_call, cir.origin_node
         try:
+            # unclear port: NO_PORT, the session's own 'no port' (as for outgoing circuits); it matches no port
+            # config, so every check by port (radio, BBS partner, C text, login) fails closed
             session = NetRomL4Session(self.popt, dest_call=user_call, own_call=local_call,
-                                      port_id=port_id, circuit=cir, incoming=True)
+                                      port_id=NO_PORT if port_id is None else port_id, circuit=cir, incoming=True)
             session.via_calls = [origin] if origin != user_call else []
         except Exception as ex:
             logger.error(f'Routing: cannot create L4 session: {ex}', exc_info=True)
@@ -1509,7 +1575,7 @@ class RoutingEngine:
                 return None, f'*** NET/ROM: no route to {node.call}'
             port_id = (peer or (target or {}).get('peer')).port_id
         if target is not None:
-            # FlexNet / local destination: plain AX.25 connect via the neighbour (l7conn.c conl2)
+            # FlexNet / local destination: plain AX.25 connect via the neighbour (like TNN)
             tpeer = target['peer']
             axip = self.links.resolve_axip(tpeer) if self.links.is_axip_port(port_id) else ('', 0)
             conn, msg = self.popt.connection_manager.new_outgoing_connection(

@@ -36,6 +36,23 @@ class TestResolve(unittest.TestCase):
         self.assertEqual(self.r('CHI'), ['CHIST'])
         self.assertEqual(self.r('CON'), ['CONV'])
 
+    def test_short_form_starting_the_input_wins(self):
+        """ TNN check 2026-12-22: PO = PORT, CO = CONNECT, DE = DEST, RO = ROUTES """
+        tab = {'PORT': 1, 'POPT': 4, 'POKER': 3, 'DEBUG': 3, 'DEST': 1, 'ROUTES': 1, 'ROUTING': 5,
+               'LINKS': 1, 'LINFO': 2}
+
+        def r(text):
+            return resolve_cmd(text, list(tab), tab.get)
+        self.assertEqual(r('PO'), ['PORT'])
+        self.assertEqual(r('POK'), ['POKER'])
+        self.assertEqual(r('POP'), ['POPT'])
+        self.assertEqual(r('DE'), ['DEST'])
+        self.assertEqual(r('DEB'), ['DEBUG'])
+        self.assertEqual(r('ROU'), ['ROUTES'])
+        self.assertEqual(r('ROUTI'), ['ROUTING'])
+        self.assertEqual(r('LIN'), ['LINKS', 'LINFO'])         # both short forms start LIN: still ambiguous
+        self.assertEqual(self.r('CO'), ['CONNECT'])
+
     def test_hidden_only_from_priority_length(self):
         # CONVERS (TNN host link, hidden) must not make CO/CON/CONV ambiguous or change them
         tab = dict(self.TAB, CONVERS=5)
@@ -43,7 +60,7 @@ class TestResolve(unittest.TestCase):
 
         def r(text):
             return resolve_cmd(text, list(tab), tab.get, hid)
-        self.assertEqual(r('CO'), ['CONNECT', 'CONV'])          # not in the ambiguity list
+        self.assertEqual(r('CO'), ['CONNECT'])                  # C starts CO (TNN); CONVERS never counts
         self.assertEqual(r('CON'), ['CONV'])
         self.assertEqual(r('CONV'), ['CONV'])
         self.assertEqual(r('CONVE'), ['CONVERS'])
@@ -52,17 +69,18 @@ class TestResolve(unittest.TestCase):
         self.assertEqual(resolve_cmd('CONVE', ['CONVERS'], lambda c: 0, hid), [])    # 0 = whole name
 
     def test_prefix_and_ambiguous(self):
-        self.assertEqual(self.r('CO'), ['CONNECT', 'CONV'])     # like today: ambiguous
-        self.assertEqual(self.r('M'), ['MH', 'MONITOR'])
+        self.assertEqual(self.r('M'), ['MH', 'MONITOR'])         # MH has no short form: still ambiguous
         self.assertEqual(self.r('MO'), ['MONITOR'])
         self.assertEqual(self.r('X'), [])
         self.assertEqual(self.r('CONNECTX'), [])
 
     def test_find_cmd_uses_same_rules(self):
         node, _ = make_cli('NODE', sysop=True)
-        for text, cmd in (('C', 'CONNECT'), ('N', 'NODES'), ('T', 'TNLOG'), ('PAT', 'PATH')):
+        for text, cmd in (('C', 'CONNECT'), ('N', 'NODES'), ('T', 'TALK'), ('TN', 'TNLOG'), ('PAT', 'PATH')):
             self.assertEqual(resolve(node, text), cmd)
-        self.assertIn('CONNECT CONV', resolve(node, 'CO'))
+        self.assertEqual(resolve(node, 'CO'), 'CONNECT')
+        self.assertEqual(resolve(node, 'PO'), 'PORT')
+        self.assertIn('LINFO LINKS', resolve(node, 'LIN'))
 
 
 class TestRegister(unittest.TestCase):

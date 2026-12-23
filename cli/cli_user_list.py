@@ -37,6 +37,12 @@ def base_call(call: str) -> str:
     return str(call or '').upper().split('-')[0]
 
 
+def _no_ssid0(call: str) -> str:
+    """ TNN A U1: MD2ABC-0 is MD2ABC (like MH) """
+    call = str(call or '').upper()
+    return call[:-2] if call.endswith('-0') else call
+
+
 def _calls(row) -> list:
     out = [row.get('up', '')]
     out += list(row.get('calls', ()) or ())
@@ -46,16 +52,18 @@ def _calls(row) -> list:
             out.append(part.split(':')[-1])
             if ':' in part:
                 out.append(part.split(':')[0])
-    return [str(c).upper() for c in out if c]
+    # TNN A U2: a port number in the downlink text ('1:MD2ABC', '(1)') is no call
+    return [_no_ssid0(c) for c in out if c and not str(c).isdigit()]
 
 
 def match_call(row, pattern: str) -> bool:
     """ Rufzeichen, Maske (* ?) or alias; without SSID every SSID matches. """
-    pattern = str(pattern or '').upper()
+    raw = str(pattern or '').upper()
+    pattern = _no_ssid0(raw)
     calls = _calls(row)
     if any(ch in pattern for ch in '*?'):
         return any(fnmatch.fnmatchcase(c, pattern) for c in calls)
-    if '-' in pattern:
+    if '-' in raw:                  # with SSID (also -0, TNN A U1): exactly this one
         return pattern in calls
     return any(base_call(c) == pattern for c in calls)
 

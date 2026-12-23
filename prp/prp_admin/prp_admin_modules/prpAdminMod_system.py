@@ -94,12 +94,16 @@ class AdminSystemModule(PRPAdminModuleBase):
     POWER_EXEC_TIMEOUT  = 15    # s, für reboot/poweroff selbst
 
     def _handle_restart(self, req):
-        exe = sys.executable
-        if not exe or not os.access(exe, os.X_OK):
-            reason = f"restart not possible: interpreter not executable ({exe!r})"
+        """ CORE>PRP-6/-7: the restart goes through the core (core.request_restart): normal end with saving and
+        DISC, then PoPT.py starts again (exe/script argv, Windows Popen, systemd rc 4). No own exec: without
+        the core way the answer is an error and nothing restarts (fail-closed). """
+        core = getattr(self._prp_root, 'port_handler', None)
+        if not callable(getattr(core, 'request_restart', None)) or getattr(core, 'can_restart', False) is not True:
+            reason = "restart not possible: this PoPT cannot restart itself (no core restart)"
             logger.error(f"AdminSystem [{self._uid}]: {reason}")
             return json.dumps({"status": "error", "reason": reason}).encode('utf-8')
-        self._prp_admin_root.schedule_after_tx('RESTART_POPT', self._do_restart)
+        call = str(getattr(self._prp_admin_root, 'remote_key', '') or '')
+        self._prp_admin_root.schedule_after_tx('RESTART_POPT', lambda c=core, a=call: self._do_restart(c, a))
         return json.dumps({"status": "ok", "action": "restart"}).encode('utf-8')
 
     def _handle_reboot(self, req):
@@ -198,11 +202,10 @@ class AdminSystemModule(PRPAdminModuleBase):
         return True
 
     @staticmethod
-    def _do_restart():
-        try:
-            os.execl(sys.executable, sys.executable, *sys.argv)
-        except OSError as e:
-            logger.error(f"AdminSystem: Neustart (execl {sys.executable!r}) fehlgeschlagen: {e}")
+    def _do_restart(core, call):
+        """ after the answer went out (schedule_after_tx); request_restart never raises """
+        if not core.request_restart(by='prp', call=call):
+            logger.error(f"AdminSystem: restart for {call or '?'} not started (core refused, see log)")
 
     @classmethod
     def _start_power_thread(cls, action):

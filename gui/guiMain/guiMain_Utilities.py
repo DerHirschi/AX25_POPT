@@ -1,6 +1,6 @@
 import tkinter as tk
 
-from cfg.constant import F_KEY_TAB_LINUX, F_KEY_TAB_WIN
+from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.StringVARS import replace_StringVARS
@@ -82,6 +82,14 @@ class GuiUtilities:
             open_bbs_wizard(self._root_cl)
         except Exception as ex:
             logger.error(f'BBS wizard: {ex!r}', exc_info=True)
+
+    def _open_fwd_wizard(self):
+        """ Settings > Forward partner assistant (DEV-Wizard W7); imported late like the port wizard. """
+        try:
+            from gui.wizard.fwd_app import open_fwd_wizard
+            open_fwd_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Forward wizard: {ex!r}', exc_info=True)
 
     def _open_node_wizard(self):
         """ Settings > Node assistant (DEV-Wizard W10); imported late like the port wizard. """
@@ -202,6 +210,7 @@ class GuiUtilities:
             'wizard_netrom':         self._open_netrom_wizard,
             'wizard_converse':       self._open_converse_wizard,
             'wizard_bbs':            self._open_bbs_wizard,
+            'wizard_fwd':            self._open_fwd_wizard,
             'wizard_access':         self._open_access_wizard,
             'wizard_tnn':            self._open_tnn_wizard,
             'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
@@ -289,12 +298,8 @@ class GuiUtilities:
         # lambda event: print(f"{event.keysym} - {event.keycode}\n {type(event.keysym)} - {type(event.keycode)}
         #####################
         # F-TEXT
-        if is_linux():
-            r = 13
-        else:
-            r = 11
-        for fi in range(1, r):
-            self._main_win.bind(f'<Shift-F{fi}>', self._insert_ftext)
+        for seq in ftext_binds():               # F1-F12 on every platform (P10)
+            self._main_win.bind(seq, self._insert_ftext)
         #####################
         self._main_win.bind('<F1>',             lambda event: self._root_cl.switch_channel(1))
         self._main_win.bind('<F2>',             lambda event: self._root_cl.switch_channel(2))
@@ -335,7 +340,9 @@ class GuiUtilities:
     # ===================================
     # Keybindings - Helper
     def _any_key(self, event: tk.Event):
-        if event.keycode == 104:  # Numpad Enter
+        # Numpad Enter by its keysym (P10): keycode 104 is KP_Enter only on X11 - on Windows it is Numpad 8, which
+        # sent the line instead of typing an 8. Windows reports Numpad Enter as 'Return' (the Return binding).
+        if getattr(event, 'keysym', '') == 'KP_Enter':
             self._inp_txt.insert(tk.INSERT, '\n')
             self._root_cl.snd_text(event)
 
@@ -479,15 +486,8 @@ class GuiUtilities:
         return
 
     def _insert_ftext(self, event=None):
-        # if not hasattr(event, 'keysym'):
-        if not hasattr(event, 'keycode'):
-            return
-        try:
-            if is_linux():
-                fi = int(F_KEY_TAB_LINUX[event.keycode])
-            else:
-                fi = int(F_KEY_TAB_WIN[event.keycode])
-        except (ValueError, KeyError):
+        fi = f_key_number(event, linux=is_linux())     # keysym, on every platform (P10)
+        if fi is None:
             return
         try:
             text, enc = POPT_CFG.get_f_text_fm_id(f_id=fi)

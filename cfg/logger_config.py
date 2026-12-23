@@ -16,21 +16,27 @@ log module filters on them. Logger names stay 'PoPT', 'BBS', 'PRP-Admin', 'Logbo
 """
 
 import os
+import re
+import tarfile
 import time
 import logging
 import logging.handlers
 from datetime import datetime
 
 from cfg.constant import DEBUG_LOG, CFG_logging_path, CFG_data_path, CONSOLE_LOG, BBS_DEBUG_LOG
+from cfg.log_files import (PrivateFileHandler, PrivateRotatingFileHandler, handler_at_start, open_private,
+                           secure_log_dir)
 
 lg_msg = []
 # Data
 if not os.path.exists(CFG_data_path):
     os.makedirs(CFG_data_path)
     lg_msg.append(CFG_data_path)
-# Logging
-if not os.path.exists(CFG_logging_path):
-    os.makedirs(CFG_logging_path)
+# Logging: logs hold calls and hosts - the folder 0700, every log file 0600, also those of older versions and
+# after a rotation (B-0481). Runs before the first handler opens a file; links are not followed (cfg/log_files.py).
+_log_dir_new = not os.path.lexists(CFG_logging_path)
+LOG_MODES_FIXED = secure_log_dir(CFG_logging_path)
+if _log_dir_new:
     lg_msg.append(CFG_logging_path)
 
 
@@ -89,11 +95,12 @@ def normalize_logging_cfg(cfg) -> dict:
 
 
 class _MainLogFilter(logging.Filter):
-    """ Main log: the log book, the CLI command log and the FT protocol log have own files; BBS and PRP admin only
+    """ Main log: the log book, the CLI command log, the FT protocol log and the APRS bulletin log have own files;
+    BBS and PRP admin only
     from WARNING on (their complete logs have own files). A filter on the file handler, not propagate=False: the PRP
     log stream hangs at the root logger and needs these records. """
     def filter(self, record):
-        if record.name in ('Logbook', 'CmdLog', 'FileTransfer'):
+        if record.name in ('Logbook', 'CmdLog', 'FileTransfer', 'APRSBulletins'):
             return False
         if record.name in ('BBS', 'PRP-Admin'):
             return record.levelno >= logging.WARNING
@@ -112,8 +119,9 @@ logging.getLogger("gtts").setLevel(logging.WARNING)
 logging.getLogger("urllib3").setLevel(logging.WARNING)
 logging.getLogger("PIL").setLevel(logging.WARNING)
 
-main_log_handler = logging.handlers.RotatingFileHandler(
-    f_name, mode=f_mode, maxBytes=LOG_LIMITS['max_mb'][0] * 1024 * 1024,
+# a log file that cannot be opened is named once on stderr and the start goes on (CORE>LOGS-16 E3)
+main_log_handler = handler_at_start(
+    PrivateRotatingFileHandler, f_name, mode=f_mode, maxBytes=LOG_LIMITS['max_mb'][0] * 1024 * 1024,
     backupCount=LOG_LIMITS['files'][0] - 1, encoding='utf-8')
 main_log_handler.setFormatter(_formatter())
 main_log_handler.addFilter(_MainLogFilter())
@@ -139,7 +147,10 @@ if CONSOLE_LOG:
 ###########################################
 # ############
 for el in lg_msg:
-    logger.warning(f'Directory {el} not found ! Creating new Directory.')
+    # expected on the first start (as cfg_fnc, LOGS>CONFIG-9)
+    logger.info(f'Directory {el} created (was missing)')
+if LOG_MODES_FIXED and not _log_dir_new:
+    logger.info(f'Logs: {LOG_MODES_FIXED} file(s)/folder(s) in {CFG_logging_path} set to owner-only (B-0481)')
 
 
 def write_log_banner(handler=None):
@@ -220,20 +231,16 @@ def _is_popt_log_base(base: str) -> bool:
     return any(base.startswith(p) and base[len(p):len(p) + 1].isdigit() for p in LOG_PRUNE_PREFIXES)
 
 
-def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> list:
-    """ Deletes PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) whose last change
-    is older than retention_days. Open log files are kept. Returns the deleted names. """
-    path = path or CFG_logging_path
-    days = normalize_logging_cfg({'retention_days': retention_days})['retention_days'] \
-        if retention_days is not None else LOG_LIMITS['retention_days'][0]
+def _old_log_files(path: str, days: int, now: float = None):
+    """ (names, error): PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) in path whose last change is
+    older than days; files a handler has open are left out """
     limit = (time.time() if now is None else now) - days * 86400
     keep = _open_log_files()
-    deleted = []
     try:
         names = sorted(os.listdir(path))
     except OSError as ex:
-        logger.warning(f'Logs: cannot list {path}: {ex}')
-        return deleted
+        return [], ex
+    old = []
     for name in names:
         base, _sep, suffix = name.partition('.log')
         if not _sep or not _is_popt_log_base(base) or (suffix and not suffix[1:].isdigit()):
@@ -243,13 +250,135 @@ def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> li
         full = os.path.join(path, name)
         try:
             if os.path.isfile(full) and os.path.getmtime(full) < limit:
-                os.remove(full)
-                deleted.append(name)
+                old.append(name)
+        except OSError:     # gone meanwhile: nothing to prune
+            continue
+    return old, None
+
+
+def _retention(retention_days) -> int:
+    return normalize_logging_cfg({'retention_days': retention_days})['retention_days'] \
+        if retention_days is not None else LOG_LIMITS['retention_days'][0]
+
+
+def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> list:
+    """ Deletes PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) whose last change
+    is older than retention_days. Open log files are kept. Returns the deleted names. """
+    path = path or CFG_logging_path
+    days = _retention(retention_days)
+    names, error = _old_log_files(path, days, now)
+    if error is not None:
+        logger.warning(f'Logs: cannot list {path}: {error}')
+        return []
+    deleted = []
+    for name in names:
+        try:
+            os.remove(os.path.join(path, name))
+            deleted.append(name)
         except OSError as ex:
             logger.warning(f'Logs: cannot delete {name}: {ex}')
     if deleted:
         logger.info(f'Logs: {len(deleted)} log files older than {days} days removed')
     return deleted
+
+
+# ------------------------------------------------------------------ first start after a version change (audit U-4)
+VERSION_MARK = '.popt_version'      # in the log folder: the PoPT version that pruned last
+# set by prune_logs_at_start when it packed files: (count, archive file name) for the monitor note (guiMain)
+UPGRADE_ARCHIVE = None
+
+
+def upgrade_archive_note(lang: int = 0) -> str:
+    """ monitor line after start ('' if this start packed nothing) """
+    if not UPGRADE_ARCHIVE:
+        return ''
+    from fnc.str_fnc import get_strTab
+    return get_strTab('cfg_log_upgrade_archived', lang).format(*UPGRADE_ARCHIVE)
+
+
+def _archive_name(path: str, version: str) -> str:
+    safe = re.sub(r'[^0-9A-Za-z._-]', '_', str(version)) or 'unknown'
+    name = f'archiv_{safe}.tar.gz'
+    if os.path.exists(os.path.join(path, name)):
+        name = f'archiv_{safe}_{datetime.now().strftime("%y%m%d-%H%M%S")}.tar.gz'
+    return name
+
+
+PART_SUFFIX = '.part'               # an archive is written under this suffix and renamed when complete
+
+
+def _drop_stale_parts(path: str):
+    """ a start that was killed while packing (SIGTERM, power) left archiv_*.tar.gz.part: never a valid archive """
+    try:
+        names = os.listdir(path)
+    except OSError:         # folder unreadable: the packing below reports it
+        return
+    for name in names:
+        if name.startswith('archiv_') and name.endswith('.tar.gz' + PART_SUFFIX):
+            try:
+                os.remove(os.path.join(path, name))
+                logger.info(f'Logs: incomplete archive {name} of an interrupted start removed')
+            except OSError as ex:
+                logger.warning(f'Logs: incomplete archive {name} not removed: {ex}')
+
+
+def _pack(path: str, names: list, archive: str):
+    """ tar.gz of the named files, owner-only (open_private). Written as <archive>.part and renamed when complete
+    (CORE>LOGS-14): a killed start never leaves a half archive under the real name """
+    full = os.path.join(path, archive)
+    part = full + PART_SUFFIX
+    try:
+        with open_private(part, 'wb') as out:
+            with tarfile.open(fileobj=out, mode='w:gz') as tar:
+                for name in names:
+                    tar.add(os.path.join(path, name), arcname=name, recursive=False)
+        os.replace(part, full)
+    except BaseException:
+        try:
+            os.remove(part)
+        except OSError:     # nothing written or already gone
+            pass
+        raise
+
+
+def prune_logs_at_start(retention_days=None, version: str = '', path: str = '', now: float = None) -> list:
+    """ Once per start (core). On the first start after a version change (VERSION_MARK missing or different) the
+    files the retention would delete are packed into archiv_<version>.tar.gz first - an upgrade from an old PoPT
+    never deletes the log book, BBS or admin log without a copy (audit R42 U-4, decision KOORDINATION>LOGS-27).
+    If packing fails nothing is deleted and the next start tries again. Returns the deleted names. """
+    global UPGRADE_ARCHIVE
+    path = path or CFG_logging_path
+    if not version:
+        from cfg.constant import VER
+        version = VER
+    mark = os.path.join(path, VERSION_MARK)
+    try:
+        with open(mark, encoding='utf-8') as file:
+            last = file.read().strip()
+    except OSError:         # no mark yet: a fresh data folder or a PoPT from before the mark (2.127.11 and older)
+        last = ''
+    if last != version:
+        _drop_stale_parts(path)
+        names, error = _old_log_files(path, _retention(retention_days), now)
+        if error is None and names:
+            archive = _archive_name(path, version)
+            # can take some seconds on a Pi with a big log book: say so first, it is not a hang (CORE>LOGS-14)
+            logger.info(f'Logs: first start of {version}: packing {len(names)} old log files into {archive} '
+                        f'before pruning ...')
+            try:
+                _pack(path, names, archive)
+            except Exception as ex:     # disk full, no rights: keep the files, try again at the next start
+                logger.warning(f'Logs: old log files not packed before pruning ({ex!r}), none deleted')
+                return []
+            UPGRADE_ARCHIVE = (len(names), archive)
+            logger.info(f'Logs: first start of {version} (before: {last or "unknown"}): {len(names)} old log files '
+                        f'packed into {archive} before pruning')
+        try:
+            with open_private(mark, 'w', encoding='utf-8') as file:
+                file.write(version + '\n')
+        except OSError as ex:
+            logger.warning(f'Logs: version mark not written: {ex}')
+    return prune_old_logs(retention_days, path, now)
 
 
 def tk_report_callback_exception(exc_type, exc, tb):
@@ -266,7 +395,8 @@ dt_str  = datetime.now().strftime('%y%m%d')
 # Log Book # TODO LogBook FNC
 LOG_BOOK        = logging.getLogger('Logbook')
 formatter       = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
-fileHandler     = logging.FileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler     = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}log_book{dt_str}.log', mode='a',
+                                   encoding='utf-8')
 fileHandler.setFormatter(formatter)
 LOG_BOOK.setLevel(logging.INFO)
 LOG_BOOK.addHandler(fileHandler)
@@ -279,7 +409,8 @@ if CONSOLE_LOG:
 # BBS Log #
 BBS_LOG         = logging.getLogger('BBS')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_bbs = logging.FileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler_bbs = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}bbs{dt_str}.log', mode='a',
+                                   encoding='utf-8')
 fileHandler_bbs.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -297,7 +428,8 @@ if CONSOLE_LOG:
 # PRP-Admin Log #
 PRP_ADMIN_LOG         = logging.getLogger('PRP-Admin')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_prp_admin = logging.FileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler_prp_admin = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}admin{dt_str}.log', mode='a',
+                                         encoding='utf-8')
 fileHandler_prp_admin.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -315,7 +447,8 @@ if CONSOLE_LOG:
 # Not in the main log (_MainLogFilter) and not in the PRP log stream (unknown source name there).
 CMD_LOG = logging.getLogger('CmdLog')
 if not CMD_LOG.handlers:
-    fileHandler_cmd = logging.FileHandler(f'{CFG_logging_path}cmd{dt_str}.log', mode='a', encoding='utf-8')
+    fileHandler_cmd = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}cmd{dt_str}.log', mode='a',
+                                       encoding='utf-8')
     fileHandler_cmd.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
                                                    datefmt=LOG_DATEFMT))
     CMD_LOG.setLevel(logging.INFO)
@@ -327,7 +460,7 @@ if not CMD_LOG.handlers:
 # the PRP log stream (unknown source name there). delay=True: no file until a line is written.
 FT_LOG = logging.getLogger('FileTransfer')
 if not FT_LOG.handlers:
-    fileHandler_ft = logging.handlers.RotatingFileHandler(
+    fileHandler_ft = PrivateRotatingFileHandler(
         f'{CFG_logging_path}ft{dt_str}.log', mode='a', maxBytes=5 * 1024 * 1024, backupCount=3,
         encoding='utf-8', delay=True)
     fileHandler_ft.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
@@ -336,12 +469,27 @@ if not FT_LOG.handlers:
     FT_LOG.addHandler(fileHandler_ft)
 
 ###########################################
+# APRS bulletin log (PRIO 32 E9, APRS 1.0.1 ch. 14 'Logging'): replaced and expired lines of the bulletin board,
+# written by ax25aprs/aprs_sms.py through log_helpers.safe_text (agreed with DEV-Logs, LOGS>APRS-1). Not in the
+# main log (_MainLogFilter); delay=True: no file until a line is written. No switch: a few lines a day.
+# Owner-only file, also after a rollover (PrivateRotatingFileHandler, B-0481).
+APRS_BLN_LOG = logging.getLogger('APRSBulletins')
+if not APRS_BLN_LOG.handlers:
+    fileHandler_aprs_bln = PrivateRotatingFileHandler(
+        f'{CFG_logging_path}aprs_bulletins{dt_str}.log', mode='a', maxBytes=1024 * 1024, backupCount=3,
+        encoding='utf-8', delay=True)
+    fileHandler_aprs_bln.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
+                                                        datefmt=LOG_DATEFMT))
+    APRS_BLN_LOG.setLevel(logging.INFO)
+    APRS_BLN_LOG.addHandler(fileHandler_aprs_bln)
+
+###########################################
 # NetRom Traffic Log #
 NETROM_TRAFFIC_LOG = logging.getLogger('NetRomTraffic')
 if not NETROM_TRAFFIC_LOG.handlers:
     # delay=True: the file is only created when a line is written (no empty file per day; since NET/ROM
     # phase 2 nothing writes here - DEV-NetRom may add a raw traffic log again)
-    fileHandler_netrom = logging.FileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
+    fileHandler_netrom = PrivateFileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
                                              delay=True, encoding='utf-8')
     fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)

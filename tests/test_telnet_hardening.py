@@ -84,9 +84,11 @@ class TestDecoderFuzz(unittest.TestCase):
         self.assertEqual(ed.feed(b'a\r\x00b\r\nc\n\rd\x00e\r'), [b'a', b'b', b'c', b'', b'de'])
 
     def test_very_long_line_is_cut(self):
+        # one line stays one line: cut to MAX_LINE_LEN, the rest dropped (R42 bug hunt, before: 4 lines)
         ed = LineEditor()
         lines = ed.feed(b'x' * (MAX_LINE_LEN * 3 + 5) + b'\r')
-        self.assertEqual([len(line) for line in lines], [MAX_LINE_LEN] * 3 + [5])
+        self.assertEqual([len(line) for line in lines], [MAX_LINE_LEN])
+        self.assertEqual(ed.take_cut(), 1)
 
 
 class _ServerCase(unittest.TestCase):

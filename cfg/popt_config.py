@@ -1,20 +1,23 @@
 import copy
 import functools
+import os
 import pickle
 import threading
 import time
 
+from cfg import cfg_notices
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
     getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg, \
-    getNew_APRS_srv_cfg
+    getNew_APRS_srv_cfg, getNew_BBS_FWD_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
-    save_station_CFG_to_file, is_safe_call_dirname, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
+    CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
+    load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
@@ -23,6 +26,7 @@ from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
+from cfg.route_audit_cfg import getNew_route_audit_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
@@ -30,11 +34,12 @@ from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
-from cfg.web_cfg import getNew_web_cfg, normalize_web_cfg
+from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg, normalize_web_cfg
 from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
-from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
+from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, STEPS_KEY, OBSOLETE_KEYS, all_steps, migrate_main_cfg, \
+    merge_defaults
 from cfg.cfg_backup import make_backup
 from cfg.runtime_store import RUNTIME_FILES, RuntimeFile, move_keys
 
@@ -46,6 +51,56 @@ STAT_OPTIONAL_KEYS = (STATION_TEXT_KEY, 'stat_parm_prompt', 'stat_parm_winstop')
 # Entries of conn_history kept in popt_cfg.popt; 0 = all. Autosave V2 S3 (history in the SQL DB)
 # keeps the newest 500 here for older PoPT versions.
 CONN_HIST_KEEP = 0
+
+
+def _typed_value(default, value):
+    """ (ok, value) of a stored station/port value against the type of its factory value: a value of a clearly
+    wrong type (broken file, foreign tool) is converted where the meaning is plain, else not ok. A factory value
+    None, or a type not listed, accepts anything. Bytes stay: older versions stored e.g. the KISS commands as
+    bytes, the code using them converts that format (ax25Kiss). """
+    if default is None or isinstance(value, (bytes, bytearray)):
+        return True, value
+    if isinstance(default, bool):
+        return (True, value) if isinstance(value, bool) or value in (0, 1) else (False, None)
+    if isinstance(default, (int, float)):
+        if isinstance(value, (int, float)):
+            return True, value
+        if isinstance(value, str):
+            try:
+                return True, type(default)(value.strip())
+            except ValueError:
+                return False, None
+        return False, None
+    if isinstance(default, (list, tuple)):
+        if isinstance(value, (list, tuple)):
+            return True, value
+        if isinstance(value, str):
+            return True, [value] if value.strip() else []
+        return False, None
+    if isinstance(default, dict):
+        return (True, value) if isinstance(value, dict) else (False, None)
+    if isinstance(default, str):
+        return (True, value) if isinstance(value, str) else (False, None)
+    return True, value
+
+
+def _typed_record(defaults: dict, stored: dict, what: str) -> dict:
+    """ defaults filled with the stored values; values of a wrong type converted or left at the factory value,
+    with one WARNING naming the keys (old configs hunt, KOORDINATION>CONFIG-37) """
+    replaced = []
+    for key, default in defaults.items():
+        if key not in stored:
+            continue
+        ok, value = _typed_value(default, stored[key])
+        if ok:
+            defaults[key] = value
+            if value is not stored[key] and value != stored[key]:
+                replaced.append('{}={!r}->{!r}'.format(key, stored[key], value))
+        else:
+            replaced.append('{}={!r}->factory'.format(key, stored[key]))
+    if replaced:
+        logger.warning('{}: values of a wrong type: {}'.format(what, ', '.join(replaced)[:500]))
+    return defaults
 
 
 def _valid_port_id(port_id) -> bool:
@@ -110,6 +165,7 @@ class Main_CFG:
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
+            STEPS_KEY: all_steps,               # migration steps that ran on the file (U-5)
             'first_setup': False,
             ##########################
             # Logging
@@ -127,6 +183,8 @@ class Main_CFG:
             'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
             # audit export into a file, default off (cfg/stat_audit_export_cfg.py, DEV-Statistik U8)
             'stat_audit_export': getNew_stat_audit_export_cfg,
+            # route audit thresholds + hidden suggestions (cfg/route_audit_cfg.py, DEV-Statistik PRIO 73 R6)
+            'route_audit_cfg': getNew_route_audit_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
@@ -209,6 +267,7 @@ class Main_CFG:
             'prp_cfg': getNew_PRP_cfg,
         }
         """ Main CFGs """
+        secure_cfg_files(extra=[spec[0] for spec in RUNTIME_FILES.values()])     # B-0481: older files 664 -> 600
         self._load_CFG_fm_file()        # Other Configs
         migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
         runtime_moved = self._init_runtime_files()  # runtime data in own files (Autosave V2)
@@ -260,11 +319,54 @@ class Main_CFG:
         for cfg_key in OBSOLETE_KEYS:
             self._config.pop(cfg_key, None)
 
+    def _replace_wrong_type_CFGs(self):
+        """ A section whose factory value is a dict or a list but whose stored value is of another type (broken
+        file, foreign tool) gets the factory value, with a WARNING: merge_defaults keeps a value of the wrong type
+        when the factory value is empty ({} / []), and code using the section would fail later. """
+        for cfg_key in list(self._default_cfg_tab):
+            if cfg_key not in self._config:
+                continue
+            default = self.get_default_CFG_by_key(cfg_key)
+            if isinstance(default, dict):
+                ok = isinstance(self._config[cfg_key], dict)
+            elif isinstance(default, list):
+                ok = isinstance(self._config[cfg_key], (list, tuple))
+            else:
+                continue
+            if not ok:
+                logger.warning('Main CFG: section {} has the wrong type ({}), factory value used'.format(
+                    cfg_key, type(self._config[cfg_key]).__name__))
+                self._config[cfg_key] = default
+
+    def _update_BBS_partner_CFGs(self):
+        """ Forward partners (bbs_main.fwd_bbs_cfg {call: record}) get the keys of newer PoPT versions with
+        their factory values (merge_defaults fills only the top level of bbs_main); values of a wrong type as
+        for stations and ports; an entry that is no record is left out with a WARNING. Keys that are not in
+        the factory record (runtime flags of the BBS) stay. """
+        partners = self._config.get('bbs_main', {}).get('fwd_bbs_cfg')
+        if not isinstance(partners, dict):
+            if partners is not None:
+                logger.warning('BBS CFG: forward partners have the wrong type ({}), none kept'.format(
+                    type(partners).__name__))
+            self._config['bbs_main']['fwd_bbs_cfg'] = {}
+            return
+        for call, entry in list(partners.items()):
+            if not isinstance(entry, dict):
+                logger.warning('BBS CFG: forward partner {} is no record ({!r}), left out'.format(call, entry))
+                cfg_notices.add('cfg_note_left_out', 'BBS {}'.format(call))                         # L3
+                del partners[call]
+                continue
+            merged = dict(entry)
+            merged.update(_typed_record(getNew_BBS_FWD_cfg(), entry, 'BBS CFG partner {}'.format(call)))
+            partners[call] = merged
+
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
+        self._replace_wrong_type_CFGs()
         for cfg_key, cfg in self._config.items():
             if cfg_key not in ['gui_channel_vars', 'routing', 'security']:
                 self._config[cfg_key] = merge_defaults(self.get_default_CFG_by_key(cfg_key), cfg)
+        self._update_BBS_partner_CFGs()
         self._normalize_routing_cfg()
         self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
         self._config['log_cfg'] = apply_logging_cfg(self._config.get('log_cfg', {}))
@@ -277,8 +379,9 @@ class Main_CFG:
 
     def _migrate_cli_rights(self):
         """ New CLI commands for the stored levels 'basic' and 'extended' (DEV-CLI CLI-29).
-        cli.cli_const.CLI_RIGHTS_MIGRATION = ((version, 'no_login'|'with_login', [CMD, ...]), ...),
-        append-only. Each version is applied once (key 'cli_rights'): only missing commands are
+        cli.cli_const.CLI_RIGHTS_MIGRATION = ((version, 'no_login'|'with_login', [CMD, ...][, (level, ...)]), ...),
+        append-only. The optional 4th element names the levels (default basic and extended; T1, CLI>CONFIG-13:
+        ('guest',)); a level missing in the stored table is not created. Each version is applied once (key 'cli_rights'): only missing commands are
         added, so a command the sysop removed later stays removed. The routing and security
         migrations above stay as they are. """
         from cli import cli_const
@@ -288,18 +391,21 @@ class Main_CFG:
         except (TypeError, ValueError):
             done = 0
         for entry in sorted(table, key=lambda e: e[0]):
-            version, key, cmds = entry
+            version, key, cmds = entry[:3]
             if version <= done:
                 continue
-            if key not in ('no_login', 'with_login') or isinstance(cmds, str):
+            levels = entry[3] if len(entry) > 3 else ('basic', 'extended')
+            if (key not in ('no_login', 'with_login') or isinstance(cmds, str) or isinstance(levels, str)
+                    or not levels or not all(isinstance(level, str) for level in levels)):
                 logger.warning(f"Main CFG: CLI rights v{version}: invalid entry {entry!r} - skipped")
                 done = version
                 continue
             cmds = [str(cmd) for cmd in cmds]
-            for level in ('basic', 'extended'):
+            levels = [level for level in levels if level in ('basic', 'extended') or level in self.right_level_tab]
+            for level in levels:
                 self.merge_into_right_level_tab(level, key, cmds)
             logger.info(f"Main CFG: CLI rights v{version}: {', '.join(cmds)} added to the levels "
-                        f"basic and extended ({key})")
+                        f"{', '.join(levels) or '(none stored)'} ({key})")
             done = version
         self._config['cli_rights'] = done
 
@@ -467,6 +573,26 @@ class Main_CFG:
         """ Normalized and stored. Local settings only: the remote admin never calls this. """
         self._config['web'] = normalize_web_cfg(web_cfg)
 
+    @_locked
+    def set_web_listener(self, area: str, enabled=None, port=None) -> bool:
+        """ H1 (console --web sys|bbs on|off [--web-port N], CORE>CONFIG-22): switch a web area and/or set its
+        port; None leaves a value. False (nothing changed) for an unknown area, enabled not bool or a port outside
+        web_cfg.RANGES. Local only, like set_web_cfg; host, TLS and allow_plain are not touched. """
+        if area not in WEB_AREAS:
+            return False
+        if enabled is not None and not isinstance(enabled, bool):
+            return False
+        low, high = WEB_RANGES['port']
+        if port is not None and (isinstance(port, bool) or not isinstance(port, int) or not low <= port <= high):
+            return False
+        web = self.get_web_cfg()
+        if enabled is not None:
+            web[area]['enabled'] = enabled
+        if port is not None:
+            web[area]['port'] = port
+        self.set_web_cfg(web)
+        return True
+
     # Notifications (cfg/notify_cfg.py, Headless S2, H11)
     def get_notify_cfg(self) -> dict:
         """ A normalized copy """
@@ -504,10 +630,23 @@ class Main_CFG:
         logger.info(f'Main CFG: Load from {CFG_MAIN_data_file}')
         # print(f'Main CFG: Load from {self._config_filename}')
         config: dict = load_fm_pickle_file(CFG_MAIN_data_file)
+        if config and not isinstance(config, dict):
+            # a pickle of another kind (foreign tool, wrong file): keep a copy, go on with the factory values
+            bad_copy = keep_bad_copy(CFG_data_path + CFG_MAIN_data_file)
+            logger.error('Main CFG: {} holds no config ({}), PoPT goes on with the factory values; copy: {}'.format(
+                CFG_data_path + CFG_MAIN_data_file, type(config).__name__, bad_copy))
+            cfg_notices.add('cfg_note_unreadable', CFG_data_path + CFG_MAIN_data_file, bad_copy)     # L3
+            config = None
         if config:
             self._config = dict(config)
         else:
-            logger.warning("Main CFG: MainConfig wasn't found. Generating new Default Configs !! ")
+            if os.path.exists(CFG_data_path + CFG_MAIN_data_file):
+                # empty or unreadable (reported by load_fm_pickle_file) or of another kind
+                logger.warning('Main CFG: {} holds no config, factory values used'.format(
+                    CFG_data_path + CFG_MAIN_data_file))
+            else:
+                # the expected first start (LOGS>CONFIG-11)
+                logger.info('Main CFG: no main config yet, defaults created (first start)')
             self._set_all_default_CFGs()
         """
         logger.debug('-----------------------------')
@@ -543,7 +682,7 @@ class Main_CFG:
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return False
-            write_file_atomic(CFG_data_path + CFG_MAIN_data_file, lambda file: file.write(raw))
+            write_file_atomic(CFG_data_path + CFG_MAIN_data_file, lambda file: file.write(raw), mode=CFG_SECRET_MODE)
             self._saved_gen = gen
             return True
 
@@ -654,9 +793,9 @@ class Main_CFG:
             # (S0); an older state never replaces a newer synchronous save (G1, review R17)
             for store in list(self._runtime.values()):
                 if store.path == path:
-                    store.write_file(lambda: write_file_atomic(path, write), store.take_thread_gen())
+                    store.write_file(lambda: write_file_atomic(path, write, mode=CFG_SECRET_MODE), store.take_thread_gen())
                     return
-            write_file_atomic(path, write)
+            write_file_atomic(path, write, mode=CFG_SECRET_MODE)
             return
         t_start = time.monotonic()
         with self._save_lock:
@@ -664,7 +803,7 @@ class Main_CFG:
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return
-            write_file_atomic(path, write)
+            write_file_atomic(path, write, mode=CFG_SECRET_MODE)
             self._saved_gen = gen
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
                     f'({round((time.monotonic() - t_start) * 1000)} ms)')
@@ -715,10 +854,14 @@ class Main_CFG:
     def _update_old_STAT_CFGs(self):
         new_stat_cfgs = {}
         for call, conf in self._config.get('stat_cfgs', {}).items():
-            new_conf = getNew_station_cfg()
-            new_keys = list(new_conf.keys())
-            for k in new_keys:
-                new_conf[k] = conf.get(k, new_conf.get(k, None))
+            if not isinstance(conf, dict):
+                logger.error('Station CFG {}: the file holds no station config ({}), station left out'.format(
+                    call, type(conf).__name__))
+                cfg_notices.add('cfg_note_left_out', 'Station {}'.format(call))                     # L3
+                continue
+            new_conf = _typed_record(getNew_station_cfg(), conf, 'Station CFG {}'.format(call))
+            if not isinstance(conf.get('stat_parm_Call'), str) or not conf.get('stat_parm_Call'):
+                new_conf['stat_parm_Call'] = call       # the folder name is the call
             for k in STAT_OPTIONAL_KEYS:        # keys without a default: kept when set (PLAN-WIZARD>CONFIG-6)
                 if k in conf:
                     new_conf[k] = conf[k]
@@ -754,11 +897,12 @@ class Main_CFG:
     def _update_old_PORT_CFGs(self):
         new_port_cfgs = {}
         for port_id, conf in self._config.get('port_cfgs', {}).items():
-            new_conf = getNew_port_cfg()
-            new_keys = list(new_conf.keys())
-            for k in new_keys:
-                new_conf[k] = conf.get(k, new_conf.get(k, None))
-            new_port_cfgs[port_id] = new_conf
+            if not isinstance(conf, dict):
+                logger.error('Port CFG {}: the file holds no port config ({}), port left out'.format(
+                    port_id, type(conf).__name__))
+                cfg_notices.add('cfg_note_left_out', 'Port {}'.format(port_id))                     # L3
+                continue
+            new_port_cfgs[port_id] = _typed_record(getNew_port_cfg(), conf, 'Port CFG {}'.format(port_id))
         self._config['port_cfgs'] = new_port_cfgs
 
         logger.debug(f"Port CFG: updated to current defaults{_key_list(new_port_cfgs)}")
@@ -1196,6 +1340,24 @@ class Main_CFG:
         if not port_cfg.get('parm_PortTyp', ''):
             return False
         self._config['port_cfgs'][port_id] = dict(port_cfg)
+        return True
+
+    @_locked
+    def add_station_call_to_port(self, port_id: int, call: str) -> bool:
+        """ H5 (console --add-station ... --port, CORE>CONFIG-22): call joins parm_StationCalls of an existing
+        port. False (nothing changed) if the port or the station (stat_cfgs) is missing; True if it is there now
+        (also when it was already). Written with save_PORT_CFG_to_file. """
+        if not _valid_port_id(port_id) or not isinstance(call, str):
+            return False
+        port_cfg = self._config.get('port_cfgs', {}).get(port_id)
+        if not isinstance(port_cfg, dict) or call not in self._config.get('stat_cfgs', {}):
+            return False
+        calls = list(port_cfg.get('parm_StationCalls', []) or [])
+        if call not in calls:
+            calls.append(call)
+            port_cfg = dict(port_cfg)
+            port_cfg['parm_StationCalls'] = calls
+            self._config['port_cfgs'][port_id] = port_cfg
         return True
 
     @_locked

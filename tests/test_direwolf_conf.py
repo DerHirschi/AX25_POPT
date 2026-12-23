@@ -113,9 +113,80 @@ class TestCheck(unittest.TestCase):
         errs = dwc.check_gen(gen, kiss)
         self.assertTrue(any(part in e for e in errs), (part, errs))
 
+    def test_two_devices_receive_transmit(self):
+        """ Lücken-Audit P16: 'ADEVICE 1 3' (numbers on Windows) and 'stdin plughw:1,0' (Dire Wolf sample conf) """
+        for dev in ('1 3', 'stdin plughw:1,0', 'plughw:1,0'):
+            self.assertEqual(dwc.check_gen(_gen(adevice=dev), 10093), [], dev)
+            self.assertIn(f'ADEVICE {dev}\n', dwc.build_conf(_gen(adevice=dev), 10093))
+        for dev in ('1 3 5', '1  3', ' 1', '1 ', 'USB Audio CODEC'):
+            self.assertErr(_gen(adevice=dev), 'gen.adevice')
+
+    def test_gpio_ptt_linux_only(self):
+        """ Lücken-Audit P16: GPIO PTT is not offered (and is an error) on Windows and macOS """
+        self.assertIn('gpio', dwc.ptt_types('linux'))
+        for platform in ('win32', 'darwin'):
+            self.assertNotIn('gpio', dwc.ptt_types(platform), platform)
+            self.assertIn('serial', dwc.ptt_types(platform))
+            errs = dwc.check_gen(_gen(ptt_type='gpio', ptt_gpio=17), 10093, platform=platform)
+            self.assertTrue(any('GPIO only on Linux' in e for e in errs), (platform, errs))
+        self.assertEqual(dwc.check_gen(_gen(ptt_type='gpio', ptt_gpio=17), 10093, platform='linux'), [])
+
+    def test_dcd_gpio_linux_only(self):
+        """ Lückenprüfung L2: DCD GPIO like PTT GPIO only on Linux; -1 (off) everywhere """
+        self.assertEqual(dwc.check_gen(_gen(dcd_gpio=22), 10093, platform='linux'), [])
+        for platform in ('win32', 'darwin'):
+            errs = dwc.check_gen(_gen(dcd_gpio=22), 10093, platform=platform)
+            self.assertTrue(any('gen.dcd_gpio' in e and 'Linux' in e for e in errs), (platform, errs))
+            self.assertEqual(dwc.check_gen(_gen(dcd_gpio=-1), 10093, platform=platform), [])
+        from unittest import mock
+        from gui.settings.port_settings import direwolf_model as dm
+        rows = ('dwait', 'dcd_gpio')
+        with mock.patch.object(dwc.sys, 'platform', 'win32'), mock.patch.dict('sys.modules', {'fcntl': None}):
+            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}), ['dwait'])
+            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '22'}), list(rows))     # stored: shown, reported
+        with mock.patch.object(dwc.sys, 'platform', 'linux'):
+            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}), list(rows))
+
+    def test_windows_simulated(self):
+        """ sys.platform patched (and no fcntl) at call time, as in the Windows exe """
+        from unittest import mock
+        with mock.patch.object(dwc.sys, 'platform', 'win32'), mock.patch.dict('sys.modules', {'fcntl': None}):
+            self.assertNotIn('gpio', dwc.ptt_types())
+            self.assertTrue(any('GPIO only' in e for e in dwc.check_gen(_gen(ptt_type='gpio'), 10093)))
+            self.assertEqual(dwc.check_gen(_gen(adevice='1 3', ptt_type='serial', ptt_device='COM3'), 10093), [])
+            from core.wizard import port_wizard as pw
+            self.assertEqual([c.value for c in pw.ptt_choices()], ['none', 'serial', 'cm108'])
+        from core.wizard import port_wizard as pw
+        with mock.patch.object(dwc.sys, 'platform', 'linux'):
+            self.assertIn('gpio', [c.value for c in pw.ptt_choices()])
+
+    def test_trailing_newline_is_no_valid_value(self):
+        """ '$' of a Python regex also matches before a last '\\n': 'PTT /dev/ttyUSB0\\n DTR' would put DTR on a
+            line of its own and Dire Wolf keys RTS """
+        self.assertErr(_gen(adevice='plughw:1,0\n'), 'gen.adevice')
+        self.assertErr(_gen(mycall='MD1ABC\n'), 'gen.mycall')
+        self.assertErr(_gen(ptt_type='serial', ptt_device='/dev/ttyUSB0\n', ptt_line='DTR'), 'gen.ptt_device')
+        self.assertErr(_gen(ptt_type='serial', ptt_device='COM3\n'), 'gen.ptt_device')
+        self.assertErr(_gen(ptt_type='cm108', ptt_device='/dev/hidraw0\n'), 'gen.ptt_device')
+        self.assertEqual(dwc.check_gen(_gen(ptt_type='serial', ptt_device='COM12', ptt_line='DTR'), 10093), [])
+
+    def test_macos_serial_devices(self):
+        for dev in ('/dev/cu.usbserial-A1B2', '/dev/tty.usbserial-A1B2', '/dev/cu.SLAB_USBtoUART'):
+            self.assertEqual(dwc.check_gen(_gen(ptt_type='serial', ptt_device=dev), 10093), [], dev)
+        for dev in ('/dev/cu', '/dev/cu.a b', '/dev/sda', '/dev/cu/../sda'):
+            self.assertErr(_gen(ptt_type='serial', ptt_device=dev), 'gen.ptt_device')
+
+    def test_kiss_port_range_of_direwolf(self):
+        """ Dire Wolf 1.6 takes KISSPORT 1024..49151 only, anything else silently becomes 8001 (all
+            interfaces) and PoPT waits for its port in vain (measured on ws) """
+        self.assertEqual(dwc.check_gen(_gen(), 1024), [])
+        self.assertEqual(dwc.check_gen(_gen(), 49151), [])
+        for port in (1023, 49152, 50000, 65535):
+            self.assertErr(_gen(), 'kiss_port', kiss=port)
+
     def test_errors(self):
         self.assertErr(_gen(adevice='plughw:1,0\nDIGIPEAT 0 0 x'), 'gen.adevice')
-        self.assertErr(_gen(adevice='a b'), 'gen.adevice')
+        self.assertErr(_gen(adevice='a b c'), 'gen.adevice')
         self.assertErr(_gen(arate=12345), 'gen.arate')
         self.assertErr(dwc.new_gen(), 'gen.mycall')
         self.assertErr(_gen(mycall='MD1ABC-16'), 'gen.mycall')

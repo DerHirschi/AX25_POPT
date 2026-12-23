@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import messagebox, font, filedialog
 import sys
 
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 
@@ -35,26 +36,19 @@ def save_file_dialog(data, master_win=None):
         ('All files', '*.*'),
         ('text files', '*.txt'),
     )
-    try:
-        if master_win:
-            f = filedialog.asksaveasfile(mode='w',
-                                         defaultextension=".txt",
-                                         filetypes=filetypes,
-                                         parent=master_win)
-        else:
-            f = filedialog.asksaveasfile(mode='w',
-                                         defaultextension=".txt",
-                                         filetypes=filetypes)
-    except PermissionError:
-        return False
-    if f is None:
+    kw = {'parent': master_win} if master_win else {}
+    path = filedialog.asksaveasfilename(defaultextension=".txt", filetypes=filetypes, **kw)
+    if not path:
         return DeprecationWarning
+    # UTF-8, not the platform code page: on Windows umlauts / emojis raised UnicodeEncodeError and the file
+    # stayed empty without a word (Cleanup hunt r42)
     try:
-        f.write(data)
-    except UnicodeEncodeError:
-        # FIXME Codec : UnicodeEncodeError: 'latin-1' codec can't encode characters in position 1090-1097: ordinal not in range(256)
-        pass
-    f.close()
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(str(data))
+    except (OSError, ValueError) as ex:
+        logger.error(f"Save file: {path} not written: {ex}")
+        messagebox.showerror(getTabStr('save_file_failed'), f"{path}\n{ex}", **kw)
+        return False
     return True
 
 def call_vali_warning(root_win):

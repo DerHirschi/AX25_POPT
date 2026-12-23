@@ -16,7 +16,7 @@ end; fsync every few steps made writers of PoPT wait longer, not shorter. The pa
 callback: the sleep argument of Connection.backup only applies to BUSY/LOCKED steps. Writer waits could
 not be measured reliably on the shared dev machine (stalls of seconds without any backup) - measure on a Pi.
 
-MySQL is not handled here (no backup API in the driver; a neutral export is plan step S7).
+MySQL is not handled here (no backup API in the driver): the neutral export sql_db/db_export.py (plan S7).
 No logging and no PoPT imports at module level: the offline tool (tools/popt_dbtool.py) uses this
 without starting PoPT. Callers log the returned MaintResult. No Tk. Python >= 3.8.
 """
@@ -57,8 +57,11 @@ class MaintResult:
 
     @property
     def level(self) -> str:
-        """ For an event of the S4 job: info (ok, not needed), alarm (damage found), warn (anything else). """
-        if self.ok or self.reason in ('not_needed', 'stopped'):
+        """ For an event of the S4 job: info (ok, not needed, stopped, a checkpoint a reader was in the way of), alarm
+        (damage found), warn (anything else). """
+        if self.ok:                         # CLEANUP>CORE-11: old copies that cannot be removed fill the disk
+            return 'warn' if self.details.get('rotate_failed') else 'info'
+        if self.reason in ('not_needed', 'stopped', 'busy'):
             return 'info'
         return 'alarm' if self.reason == 'check_failed' else 'warn'
 
@@ -71,6 +74,9 @@ class MaintResult:
             text += f", {self.details['size_mb']:.1f} MB"
         if self.details.get('removed'):
             text += f", {len(self.details['removed'])} old backup(s) removed"
+        if self.details.get('rotate_failed'):
+            text += (f", {self.details['rotate_failed']} old backup(s) NOT removed "
+                     f"({self.details.get('rotate_error', '')})")
         if self.details.get('error'):
             text += f": {self.details['error']}"
         return text
@@ -227,14 +233,9 @@ def list_backups(target_dir: str, kind: str = '') -> list:
     return sorted(out, reverse=True)
 
 
-def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, dry_run: bool = False) -> list:
-    """
-    Keeps the newest backup of each of the last keep_daily days and of each of the last keep_weekly
-    ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). The newest
-    backup always stays, also with 0/0 (review R17 D2). Returns the removed paths (dry_run: the paths that
-    would be removed, nothing is deleted).
-    """
-    backups = list_backups(target_dir)
+def rotation_victims(backups: list, keep_daily: int, keep_weekly: int) -> list:
+    """ backups [(time, path)] newest first -> paths to delete: the newest of each of the last keep_daily days and
+    keep_weekly ISO weeks stay, the newest one always. Also used for the neutral exports (sql_db/db_export.py). """
     keep = {backups[0][1]} if backups else set()
     for key, n in ((lambda t: t.date(), keep_daily), (lambda t: t.isocalendar()[:2], keep_weekly)):
         seen = []
@@ -246,7 +247,19 @@ def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, d
                 break
             seen.append(k)
             keep.add(path)
-    victims = [path for _ts, path in backups if path not in keep]
+    return [path for _ts, path in backups if path not in keep]
+
+
+def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, dry_run: bool = False,
+                   failed: Optional[list] = None) -> list:
+    """
+    Keeps the newest backup of each of the last keep_daily days and of each of the last keep_weekly
+    ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). The newest
+    backup always stays, also with 0/0 (review R17 D2). Returns the removed paths (dry_run: the paths that
+    would be removed, nothing is deleted). failed: a list that gets (path, reason) of every backup that could not
+    be removed (CLEANUP>CORE-11: they stayed silently and showed weeks later as no_space).
+    """
+    victims = rotation_victims(list_backups(target_dir), keep_daily, keep_weekly)
     if dry_run:
         return victims
     removed = []
@@ -254,9 +267,18 @@ def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, d
         try:
             os.remove(path)
             removed.append(path)
-        except OSError:
-            pass
+        except OSError as e:
+            if failed is not None:
+                failed.append((path, e.strerror or str(e)))
     return removed
+
+
+def rotate_details(details: dict, failed: list):
+    """ Backups the rotation could not remove -> details rotate_failed (count) and rotate_error (the first one):
+    MaintResult.level is then 'warn' although the new copy is ok. """
+    if failed:
+        details['rotate_failed'] = len(failed)
+        details['rotate_error'] = f"{os.path.basename(failed[0][0])}: {failed[0][1]}"
 
 
 class _BackupCheckError(Exception):
@@ -359,7 +381,9 @@ def backup_online(path: str, target_dir: str, step_pages: int = 1024, pause: flo
         os.replace(part, final)
         _fsync_dir(target_dir)
         details['size_mb'] = _mb(_file_size(final))
-        details['removed'] = rotate_backups(target_dir, keep_daily, keep_weekly)
+        failed = []
+        details['removed'] = rotate_backups(target_dir, keep_daily, keep_weekly, failed=failed)
+        rotate_details(details, failed)
         return MaintResult(True, 'backup', '', time.monotonic() - start, final, details)
     except (sqlite3.Error, OSError, _BackupCheckError, _Stopped) as e:
         try:

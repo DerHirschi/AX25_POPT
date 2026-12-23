@@ -3,12 +3,12 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 of the QSO window, not before wrapped continuation lines and not in text to speech. Tk part: xvfb-run -a. """
 import inspect
 import time
+import tkinter as tk
 import unittest
 from types import SimpleNamespace
 
 from gui.guiMain.frames import qso_timestamp as ts
 from test_gui_main_status_bars import _Base
-from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
 
 S = '12:34 '
 
@@ -54,30 +54,68 @@ class TestStamper(unittest.TestCase):
 
 
 class TestCheckbox(_Base):
+    """ ANSI and time per channel: in the side frame's channel tab (user 22.12., KOORDINATION>GUI-100) """
     def setUp(self):
         super().setUp()
-        self.ch_var = SimpleNamespace(timestamp_opt=False)
+        from tkinter import ttk
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        self.ch_var = SimpleNamespace(timestamp_opt=False, ansi_opt=False, rx_beep_opt=False)
+        self.gui.channel_index = 1
         self.gui.get_ch_var = lambda ch_index=None: self.ch_var
-        self.gui.qso_frame = SimpleNamespace(stamper=ts.Stamper())
-        self.bar = AX25StatusFrame(self.gui, self.root)
+        self.resets = []
+        self.gui.qso_frame = SimpleNamespace(stamper=ts.Stamper(), reset_ansi=self.resets.append)
+        side = SideTabbedFrame.__new__(SideTabbedFrame)
+        side._root_class = self.gui
+        side._ansi_var, side._ts_var = tk.BooleanVar(self.root), tk.BooleanVar(self.root)
+        side._rx_beep_var = tk.BooleanVar(self.root)
+        side._rx_beep_box = ttk.Checkbutton(self.root, variable=side._rx_beep_var, command=side._chk_rx_beep)
+        side._ansi_box = ttk.Checkbutton(self.root, variable=side._ansi_var, command=side._chk_ansi)
+        side._ts_box = ttk.Checkbutton(self.root, variable=side._ts_var, command=side._chk_timestamp)
+        self.side = side
 
     def test_box_switches_the_channel(self):
-        self.bar.ts_box_var.set(1)
-        self.bar._chk_timestamp()
+        self.side._ts_var.set(True)
+        self.side._chk_timestamp()
         self.assertTrue(self.ch_var.timestamp_opt)
-        self.bar.ts_box_var.set(0)
-        self.bar._chk_timestamp()
+        self.side._ts_var.set(False)
+        self.side._chk_timestamp()
         self.assertFalse(self.ch_var.timestamp_opt)
+        self.side._ansi_var.set(True)
+        self.side._chk_ansi()
+        self.assertTrue(self.ch_var.ansi_opt)
+        self.assertEqual(self.resets, [1])
+        self.side._rx_beep_var.set(True)
+        self.side._chk_rx_beep()
+        self.assertTrue(self.ch_var.rx_beep_opt)
 
     def test_not_on_the_monitor_channel(self):
         self.gui.channel_index = 0
-        self.bar.ts_box_var.set(1)
-        self.bar._chk_timestamp()
-        self.assertEqual(self.bar.ts_box_var.get(), 0)
+        self.side._ts_var.set(True)
+        self.side._chk_timestamp()
+        self.assertFalse(self.side._ts_var.get())
         self.assertFalse(self.ch_var.timestamp_opt)
+        self.side._rx_beep_var.set(True)
+        self.side._chk_rx_beep()
+        self.assertFalse(self.ch_var.rx_beep_opt)
+        self.side.show_channel_checks()
+        self.assertIn('disabled', self.side._ansi_box.state())
+        self.assertIn('disabled', self.side._rx_beep_box.state())
 
-    def test_box_is_shown(self):
-        self.assertTrue(self.bar.ts_box.winfo_manager())
+    def test_channel_change_shows_the_channel(self):
+        self.ch_var.timestamp_opt, self.ch_var.ansi_opt, self.ch_var.rx_beep_opt = True, False, True
+        self.assertTrue(self.side.show_channel_checks())
+        self.assertEqual((self.side._ts_var.get(), self.side._ansi_var.get(), self.side._rx_beep_var.get()),
+                         (True, False, True))
+        self.assertNotIn('disabled', self.side._ts_box.state())
+        self.assertFalse(self.side.show_channel_checks())          # nothing changed
+
+    def test_in_the_channel_tab(self):
+        # since 8f1f8494 the Kanal page is built in side_kanal.py (inner tab 'Switches')
+        from gui.guiMain.frames import guiMain_TabbedSideFrame as m, side_kanal
+        self.assertIn('build_kanal(tab1_kanal, self)', inspect.getsource(m))
+        src = inspect.getsource(side_kanal.build_kanal)
+        for box in ('_ts_box', '_ansi_box', '_rx_beep_box'):
+            self.assertIn(f"side.{box} = compact_check(switches", src)
 
 
 class TestQsoUsesIt(unittest.TestCase):

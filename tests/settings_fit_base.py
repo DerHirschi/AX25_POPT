@@ -15,6 +15,9 @@ from unittest.mock import MagicMock, patch
 # room of a page in the settings window: window minus side navigation, buttons and title (as the General test)
 ROOMS = ((1280 - 216, 720 - 110), (1536 - 216, 810 - 110))
 CALLS = ('MD1ABC', 'MD2XYZ', 'MD3QWE-7')
+# ttk themes the user can choose that every test host has (awdark/awlight need data/awthemes-10.4.0, which the
+# remote test copies leave out): KOORDINATION>GUI-2-2, the fit rule holds in every theme
+THEMES = ('default', 'clam', 'alt', 'classic')
 
 
 def all_langs() -> tuple:
@@ -23,17 +26,17 @@ def all_langs() -> tuple:
     return tuple(sorted(set(LANG_IND.values())))
 
 
-def tab_column_shift(lang, keys) -> int:
-    """ px the left tab column of the settings window is wider in lang than in German: the page room shrinks by
-    that much (the column holds get_strTab(key).ljust(12) of every page, guiSettingsMain; FR is wider, GUI>GUI-2-8).
-    Measured with the current fonts, so it follows scale_fonts and the font family. """
-    import tkinter.font as tkfont
-    from fnc.str_fnc import get_strTab
-    font = tkfont.nametofont('TkDefaultFont')
+NAV_FRAME = 32      # px around the navigation column of the settings window: gap 8, window paddings 2 x 10, borders
 
-    def widest(index):
-        return max(font.measure(get_strTab(str_key=key, lang_index=index).ljust(12)) for key in keys)
-    return max(0, widest(lang) - widest(0))
+
+def tab_column_shift(lang, keys) -> int:
+    """ px the navigation column of the settings window (gui/settings/settings_nav.py, R41: one column like the
+    statistics window) takes beyond the 216 px ROOMS assume, in language lang: the page room shrinks by that much
+    (PT/ES are wider). Measured with the current fonts, so it follows scale_fonts and the font family. """
+    import tkinter.font as tkfont
+    from gui.settings.settings_nav import nav_rows, nav_width
+    font = tkfont.nametofont('TkDefaultFont')
+    return max(0, nav_width(nav_rows(keys, lang), font) + NAV_FRAME - (1280 - ROOMS[0][0]))
 
 
 class _no_patch:
@@ -103,11 +106,24 @@ class PageFitTest(unittest.TestCase):
             top.update()
         return top, page
 
-    def misfits(self, page_cls, owner=None, prepare=None, langs=None, tab_keys=None) -> list:
+    def misfits(self, page_cls, owner=None, prepare=None, langs=None, tab_keys=None, themes=None) -> list:
         """ [(room width, tab path, (where, dx, dy))] of every cut or form scroll bar in both rooms;
         prepare(page) may fill the page first (warnings shown, long state texts);
         langs: GUI language indexes to build the page in (default: the configured one), e.g. all_langs();
-        tab_keys: the page keys of the settings window, to narrow the room by the wider tab column of a language """
+        tab_keys: the page keys of the settings window, to narrow the room by the wider tab column of a language;
+        themes: ttk themes to build the page in (default: the current one), e.g. THEMES - rows then start with the
+        theme """
+        if themes:
+            style = ttk.Style(self.root)
+            theme0 = style.theme_use()
+            rows = []
+            try:
+                for theme in [t for t in themes if t in style.theme_names()]:
+                    style.theme_use(theme)
+                    rows += [(theme,) + row for row in self.misfits(page_cls, owner, prepare, langs, tab_keys)]
+            finally:
+                style.theme_use(theme0)
+            return rows
         from cfg.popt_config import POPT_CFG
         from gui.gui_classes import guiCL_fit
         rows = []
@@ -133,12 +149,13 @@ class PageFitTest(unittest.TestCase):
     def assertFits(self, page_cls, owner=None, prepare=None, langs=None, tab_keys=None):
         self.assertEqual(self.misfits(page_cls, owner, prepare, langs, tab_keys), [])
 
-    def assertFitsWiderFonts(self, page_cls, owner=None, factor=1.1, prepare=None, langs=None, tab_keys=None):
+    def assertFitsWiderFonts(self, page_cls, owner=None, factor=1.1, prepare=None, langs=None, tab_keys=None,
+                             themes=None):
         from gui.gui_classes import guiCL_fit
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         try:
             guiCL_fit.scale_fonts(self.root, factor)
-            self.assertEqual(self.misfits(page_cls, owner, prepare, langs, tab_keys), [])
+            self.assertEqual(self.misfits(page_cls, owner, prepare, langs, tab_keys, themes), [])
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)

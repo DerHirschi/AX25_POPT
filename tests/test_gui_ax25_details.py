@@ -73,6 +73,9 @@ class TestComp(unittest.TestCase):
         self.assertEqual(det.comp_text({'state': 'err'}, tr), 'comp_err')
         # FILETRANSFER>GUI-14: a TOP request may wait for minutes - 'waiting', not the raw 'ask'
         self.assertEqual(det.comp_text({'state': 'ask'}, tr), 'comp_wait')
+        self.assertEqual(det.comp_text({'state': 'ask', 'slow': False}, tr), 'comp_wait')
+        # FILETRANSFER>GUI-16: snapshot key slow, the request waits longer than 60 s
+        self.assertEqual(det.comp_text({'state': 'ask', 'slow': True}, tr), 'comp_wait >60 s')
         self.assertEqual(det.comp_text({'state': 'tx'}, tr), 'on TX')
 
 
@@ -171,12 +174,13 @@ class TestOptionalSaved(unittest.TestCase):
     def test_main_window_saves_and_global_tab_switches(self):
         import inspect
         from gui.guiMain import guiMain
-        from gui.guiMain.frames import side_global
+        from gui.guiMain.frames import guiMain_TabbedSideFrame as side_frame
         src = inspect.getsource(guiMain)
         self.assertIn('guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())', src)
-        side = inspect.getsource(side_global)          # Global tab, menu 'Bars' (side frame R41)
-        self.assertIn('variable=self._root.setting_ax25_details', side)
-        self.assertIn('command=self._root.apply_ax25_details', side)
+        # submenu 'Bars' in the right-click menu of the side tab row (GUI-103, was in the Global tab)
+        side = inspect.getsource(side_frame.SideTabbedFrame._add_bars_menu)
+        self.assertIn('variable=root.setting_ax25_details', side)
+        self.assertIn('command=root.apply_ax25_details', side)
 
 
 

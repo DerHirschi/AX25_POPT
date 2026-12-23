@@ -1,7 +1,7 @@
 """
 Schedule dialog of beacons, APRS beacons, BBS forward and AutoMail (PRIO 69 S4c: moved from
 schedule/guiPoPT_Scheduler.py, the core package stays Tk-free, sketch S-15). Under the interval a preview
-of the next 5 runs, computed by the same PoPTSchedule the planner uses (gui/planner/model.preview_runs), so
+of the next 5 runs, computed by the same PoPTSchedule the planner uses (schedule/plan_view.preview_runs), so
 30.02. or offset 59 show at once what they do.
 """
 import copy
@@ -14,7 +14,7 @@ from cfg.logger_config import logger
 from schedule.popt_sched import getNew_schedule_config
 from fnc.str_fnc import get_strTab
 from cfg.popt_config import POPT_CFG
-from gui.planner import model as pm
+from schedule import plan_view as pm
 
 
 class PoPT_Set_Scheduler(tk.Toplevel):

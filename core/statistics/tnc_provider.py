@@ -141,16 +141,18 @@ class TncEmuStatProvider(StatProvider):
         ]
 
     def views(self):
-        return [
-            ViewDef('overview', 'stat_v_tnc_overview', [
-                PanelDef('kpi', ['ports', 'clients_now', 'channels_now', 'frames']),
-                PanelDef('bar', ['clients'], {'by_entity': True}),
-                PanelDef('timeseries', ['channels'], {'by_entity': True}),
-                PanelDef('timeseries', ['frames_in', 'frames_out', 'dropped']),
-                PanelDef('timeseries', ['bytes_rx', 'bytes_tx']),
-                PanelDef('table', ['ports']),
-            ]),
+        panels = [
+            PanelDef('kpi', ['ports', 'clients_now', 'channels_now', 'frames']),
+            PanelDef('bar', ['clients'], {'by_entity': True}),
+            PanelDef('timeseries', ['channels'], {'by_entity': True}),
+            PanelDef('timeseries', ['frames_in', 'frames_out', 'dropped']),
+            PanelDef('timeseries', ['bytes_rx', 'bytes_tx']),
+            PanelDef('table', ['ports']),
         ]
+        if not any(self._ring(port) is not None for port in self._ports().values()):
+            # no port feeds emu_hourly yet (CLEANUP>STATISTIK-11): no history charts that stay empty
+            panels = [p for p in panels if p.type != 'timeseries']
+        return [ViewDef('overview', 'stat_v_tnc_overview', panels)]
 
     def entities(self, entity_type='port', start=0.0, end=0.0):
         if entity_type != 'port':

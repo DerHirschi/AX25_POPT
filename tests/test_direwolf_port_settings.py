@@ -88,6 +88,18 @@ class TestModel(_Files):
         self.assertEqual(model.connection_values('direwolf', cfg), ('127.0.0.1', '8001'))
         self.assertEqual(dm.connection_values(cfg, dict(conf=self.conf)), ('127.0.0.1', '10095'))
 
+    def test_remote_host_becomes_local(self):
+        """ GUI-2>DIREWOLF-3: a KISSTCP port to another computer switched to DIREWOLF must reach the Dire Wolf
+            PoPT starts here, not the other host; a local host (127.x, localhost, ::1) stays """
+        cfg = port_cfg(3, 'KISSTCP', ('192.0.2.10', 10095))
+        self.assertEqual(dm.connection_values(cfg), ('127.0.0.1', '10095'))
+        for host, want in (('192.0.2.10', '127.0.0.1'), ('', '127.0.0.1'), ('localhost', 'localhost'),
+                           ('127.0.0.2', '127.0.0.2'), ('::1', '::1')):
+            new = dict(parm_PortParm=(host, 10095))
+            with patch.object(dm, 'instance_from_form', return_value=(dict(name='dw-port3'), ['stop'])):
+                dm.apply_to_cfg(new, dict(direwolf={}), [], check_files=False)
+            self.assertEqual(new['parm_PortParm'], (want, 10095), host)
+
     def test_collect_errors(self):
         cfg = port_cfg(1, 'KISSTCP', ('127.0.0.1', 10095))
         with patch.object(dm, '_ext_cfgs', return_value=[]):
@@ -123,6 +135,32 @@ class TestModel(_Files):
         self.assertTrue(dm.save_instance(form, store))
         self.assertEqual(len(store.data), 1)
 
+    def test_tx_confirm_on_for_new_instance_only(self):
+        """ R42: a NEW instance starts with '-d o' (TX confirmation), a stored one keeps its switch, also when the
+            port is saved through the form (the form has no widget for it) """
+        store = SimpleNamespace(data=[])
+        store.get_ext_process_cfg = lambda: [dict(i) for i in store.data]
+        store.set_ext_process_cfg = lambda v: setattr(store, 'data', [dict(i) for i in v])
+        new_port = port_cfg(3, 'KISSTCP', ('', 0))
+        with patch.object(dm, '_ext_cfgs', return_value=[]):
+            form = model.form_from_cfg(new_port, 'linux', [], True)
+        form['direwolf'].update(exe=self.exe, conf=self.conf)
+        dm.save_instance(form, store)
+        self.assertIs(store.data[0]['tx_confirm'], True)
+        self.assertIn('-d', dm.dw.build_argv(store.data[0]))
+        for stored in (False, True):
+            store.data = [self.inst(tx_confirm=stored)]
+            cfg = port_cfg(1, 'KISSTCP', ('127.0.0.1', 10095), parm_ext_instance='dw-port1')
+            with patch.object(dm, '_ext_cfgs', return_value=store.get_ext_process_cfg()):
+                form = model.form_from_cfg(cfg, 'linux', [], True)
+            form['direwolf']['autostart'] = True
+            self.assertTrue(dm.save_instance(form, store))
+            self.assertIs(store.data[0]['tx_confirm'], stored)
+            del form['direwolf']['tx_confirm']                  # a form without the key: the stored value stays
+            form['direwolf']['autostart'] = False
+            dm.save_instance(form, store)
+            self.assertIs(store.data[0]['tx_confirm'], stored)
+
     def test_conf_hints(self):
         hints = dm.conf_hints(dict(conf=self.conf))
         keys = [k for _t, k, _a in hints]
@@ -131,6 +169,19 @@ class TestModel(_Files):
         self.assertTrue(any('PBEACON' in a[0] for _t, k, a in hints if k == 'dw_err_text'))
         self.assertEqual(dm.conf_hints(dict(conf=''))[0][1], 'dw_hint_no_conf')
         self.assertEqual(dm.conf_hints(dict(conf=self.conf + 'x'))[0][0], 'down')
+        self.assertNotIn('dw_hint_channels', keys)                   # one channel: no hint
+
+    def test_conf_hint_two_channels(self):
+        """ Lückenprüfung L1: an own conf with ACHANNELS 2 - one PoPT port per channel """
+        two = os.path.join(self.tmp.name, 'two.conf')
+        with open(two, 'w') as f:
+            f.write('ADEVICE plughw:1,0\nACHANNELS 2\nCHANNEL 0\nMYCALL MD1ABC\nMODEM 1200\n'
+                    'CHANNEL 1\nMYCALL MD1ABC-1\nMODEM 9600\nKISSPORT 10095\nAGWPORT 0\n')
+        hints = {k: a for _t, k, a in dm.conf_hints(dict(conf=two))}
+        self.assertEqual(hints.get('dw_hint_channels'), ('0, 1',))
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            self.assertIn('0, 1', get_strTab('dw_hint_channels', lang).format('0, 1'), lang)
 
     def test_status(self):
         self.assertEqual(dm.status_of(None)[1], 'dw_st_not_loaded')
@@ -222,7 +273,7 @@ class TestStage2Model(_Files):
         self.assertIn('FULLDUP ON\n', text)
 
     def test_check_maps_gen_fields(self):
-        inst, _ = dm.instance_from_form(self.popt_form(g_adevice='a b'), self.port(calls=()))
+        inst, _ = dm.instance_from_form(self.popt_form(g_adevice='a b c'), self.port(calls=()))
         errors, _w = dm.check_instance(inst)
         fields = {f for f, _k, _a in errors}
         self.assertIn('dw_g_adevice', fields)
@@ -704,3 +755,27 @@ class TestView(_Files):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestDocSecondChannel(unittest.TestCase):
+    """ Lückenprüfung L1: the example of doc/direwolf_zweiter_kanal.md is a conf the port settings accept """
+    def test_example_conf(self):
+        import tempfile
+        from core.ext_process import direwolf_conf as dwc
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, 'doc', 'direwolf_zweiter_kanal.md'), encoding='utf-8') as f:
+            text = f.read()
+        example = text.split('```\n', 2)[1].split('```', 1)[0]
+        self.assertEqual(dwc.conf_channels(example), {0, 1})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'direwolf.conf')
+            with open(path, 'w') as f:
+                f.write(example)
+            info, err = dm.dw.read_conf(path)
+            self.assertIsNotNone(info, err)
+            self.assertEqual(info.warnings(), [])
+            self.assertEqual(info.kiss_port, 10094)
+            keys = [k for _t, k, _a in dm.conf_hints(dict(conf=path))]
+            self.assertIn('dw_hint_channels', keys)
+        for call in ('MD1ABC', 'MD1ABC-1'):
+            self.assertIn(call, example)

@@ -1,0 +1,6 @@
+# Pomoc PoPT CLI (bye, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short Do widzenia: rozłączenie (jak QUIT)
+@syntax BYE
+@see QUIT, ABBREV
+Jak QUIT. Wystarczy B, w węźle i w skrzynce (jak w TNN, FBB, BPQ).

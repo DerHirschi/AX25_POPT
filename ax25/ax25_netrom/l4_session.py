@@ -14,8 +14,30 @@ from cfg.popt_config import POPT_CFG
 # conn_disco(): text still in the session buffers (BBS 'FQ', CLI quit text) goes out first,
 # DISREQ follows. If the circuit cannot take it in this time, disconnect anyway.
 L4_DISC_FLUSH_MAX = 60.0    # s
+# Remote monitor: NET/ROM interlink call pairs kept to hide their frames; the oldest go first above this
+INTERLINKS_MAX = 256
+# Security review COMP B5 (R42, as AX25Conn RX_RAW_MAX): rx_buf_rawData (the QSO text read by the PMS forward start
+# of AutoConnTask after its connect script) keeps only its newest bytes instead of growing over the whole circuit.
+RX_RAW_MAX = 32768
 
 
+def add_rx_raw(session, data):
+    """received QSO text for the PMS forward start (AutoConnTask), only the newest RX_RAW_MAX bytes (a function, not
+    a method: test fakes of the session call receive_netrom_data unbound)"""
+    buf = session.rx_buf_rawData
+    if not isinstance(buf, bytearray):
+        buf = bytearray(buf or b'')
+    buf += data
+    over = len(buf) - RX_RAW_MAX
+    if over > 0:
+        del buf[:over]
+    session.rx_buf_rawData = buf
+
+
+
+def _why(reason: str) -> str:
+    """Tail of the end message: R42 (doc/protokolle 3.12) the node left the node table."""
+    return ': node unreachable' if reason == 'node_gone' else ''
 
 class _NetRomL3State:
     def is_state_5(self):
@@ -123,7 +145,7 @@ class NetRomL4Session:
         # Klartext für den Circuit, solange PRP aktiv ist: geht über den PRP-Sendepuffer raus, der
         # Text nur zwischen vollständigen PRP-Frames einfügt (nie mitten in einen Frame)
         self._prp_raw_out   = ByteArrayBuffer()
-        self._interlinks    = set()      # Remote-Monitor: NET/ROM-Interlinks (from, to) ausblenden
+        self._interlinks    = {}         # Remote-Monitor: NET/ROM-Interlinks (from, to) ausblenden, älteste zuerst
         self._tx_buf_protocolData = ListBuffer()
         self.rx_buf_rawData = bytearray()
         self.rx_tx_buf_guiData = ListBuffer()
@@ -320,6 +342,45 @@ class NetRomL4Session:
         return 0
 
     @property
+    def l4_unacked(self) -> int:
+        """FT-F2 over L4 (R42, DEV-FileTransfer): frames of the circuit sent and not yet acknowledged by the
+        partner's L4 (get_unACK_buff_len stays 0: nACK display and LocalConverse unchanged). 0 without circuit."""
+        cir = self._own_circuit()
+        try:
+            return max(0, int(getattr(cir, 'unacked', 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    @property
+    def rx_frame_count(self) -> int:
+        """FT-F2 over L4 (R42, DEV-FileTransfer): frames heard on the L2 link under the circuit (AX25Conn
+        rx_frame_count of the neighbour the circuit uses: every I, S, U frame, also of other circuits), so a slow
+        but living link keeps a transfer alive. Only rises: on a new link (other way, reconnect) counting goes
+        on from that link's current value. Core thread; never raises."""
+        cir = self._own_circuit()
+        peer = (getattr(cir, 'last_peer', None) or getattr(cir, 'rx_peer', None)) if cir is not None else None
+        conn = getattr(peer, 'conn', None)
+        total = getattr(self, '_rx_frames_total', 0)
+        if conn is None:
+            return total
+        try:
+            count = int(getattr(conn, 'rx_frame_count', 0) or 0)
+        except (TypeError, ValueError):
+            return total
+        if conn is getattr(self, '_rx_frames_conn', None) and count >= self._rx_frames_seen:
+            total += count - self._rx_frames_seen
+        self._rx_frames_conn, self._rx_frames_seen, self._rx_frames_total = conn, count, total
+        return total
+
+    def _own_circuit(self):
+        """The circuit while it still belongs to this session. Between the circuit's detach (slot free) and
+        on_netrom_disconnect a new circuit may take the slot: its values are not ours (review DEV-Security)."""
+        cir = self.circuit
+        if cir is None or getattr(cir, 'session', self) is not self:
+            return None
+        return cir
+
+    @property
     def get_tx_buff(self):
         return self.tx_buf_rawData.buffer_get
 
@@ -363,8 +424,11 @@ class NetRomL4Session:
         pair = (ax25frame_conf.get('from_call_str', ''), ax25frame_conf.get('to_call_str', ''))
         pid = str(ax25frame_conf.get('pid_hex', '') or '').lower()
         if pid == '0xcf' or ax25frame_conf.get('netrom_cfg'):
-            self._interlinks.add(pair)
-            self._interlinks.add(pair[::-1])
+            for key in (pair, pair[::-1]):
+                self._interlinks.pop(key, None)
+                self._interlinks[key] = True
+            while len(self._interlinks) > INTERLINKS_MAX:    # capped (review DEV-Cleanup)
+                del self._interlinks[next(iter(self._interlinks))]
             return
         if pair in self._interlinks:
             return
@@ -444,7 +508,7 @@ class NetRomL4Session:
         self.rx_pack_count += 1
         if link_done:
             self.rx_buf_last_data = bytearray(data)
-            self.rx_buf_rawData += data
+            add_rx_raw(self, data)
             self._send_gui_QSO_rx(bytes(data))
             if not self.downlink:
                 self.exec_cli(bytes(data))
@@ -464,7 +528,7 @@ class NetRomL4Session:
             if not data:
                 return
         self.rx_buf_last_data = bytearray(data)
-        self.rx_buf_rawData += data
+        add_rx_raw(self, data)
         self._send_gui_QSO_rx(bytes(data))
         if self.is_link and self.LINK_Connection is not None:
             # like AX25Conn._process_recv_data(): the partner pulls it in its _link_crone()
@@ -650,9 +714,9 @@ class NetRomL4Session:
             cm.del_link(self.uid)
         if user is None:
             return
-        # TNN global.c dmmsg / failmsg / recmsg
-        if reason in ('busy', 'failure'):
-            text = f"\r*** {'Busy from' if reason == 'busy' else 'Failure with'} {self._dest_str()}\r"
+        # texts as TNN shows them to the user (busy / failure / reconnected)
+        if reason in ('busy', 'failure', 'node_gone'):
+            text = f"\r*** {'Busy from' if reason == 'busy' else 'Failure with'} {self._dest_str()}{_why(reason)}\r"
         else:
             text = f'\r*** Reconnected to {self._node_str(user)}\r'
         try:
@@ -668,16 +732,18 @@ class NetRomL4Session:
         self._disconnected = True
         self.circuit = None
         self._bbsFwd_disc()
-        text = {'busy': 'Busy fm', 'failure': 'Failure with'}.get(reason, 'Disconnected fm')
+        text = {'busy': 'Busy fm', 'failure': 'Failure with', 'node_gone': 'Failure with'}.get(reason,
+                                                                                         'Disconnected fm')
         cm = getattr(self._popt_handler, 'connection_manager', None)
-        if reason in ('busy', 'failure') or cm is None:
+        failed = reason in ('busy', 'failure', 'node_gone')
+        if failed or cm is None:
             # a plain end is logged by connection_manager.end_connection() (log book + QSO window)
-            self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} ({self.net_label})\r')
+            self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} ({self.net_label}){_why(reason)}\r')
         if self.cli_uplink and self.is_link:
             self._return_cli_user(reason)
-        elif getattr(self, 'l2_uplink', False) and reason in ('busy', 'failure'):
+        elif getattr(self, 'l2_uplink', False) and failed:
             # L2 user bridged into NET/ROM: tell him why before his link is closed
-            self.send_to_link(f'\r*** {text} {self.to_call_str}\r'.encode('ASCII', 'ignore'))
+            self.send_to_link(f'\r*** {text} {self.to_call_str}{_why(reason)}\r'.encode('ASCII', 'ignore'))
         try:
             self.conn_cleanup()
             if cm is not None:
@@ -696,8 +762,8 @@ class NetRomL4Session:
         if hasattr(self.cli, 'cli_conn_cleanup'):
             try:
                 self.cli.cli_conn_cleanup()
-            except Exception:
-                pass
+            except Exception as ex:
+                logger.error(f'NetRomL4Session: CLI cleanup failed: {ex}', exc_info=True)
         prp_close = getattr(getattr(self, '_prp_remote', None), 'close', None)
         if callable(prp_close):
             try:

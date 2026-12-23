@@ -52,6 +52,8 @@ def fmt_value(value, unit: str, unit_cfg=None) -> str:
         return fmt_bytes(value) + '/s'
     if unit in ('percent', 'humidity'):
         return f'{value:.1f} %'
+    if unit == 'ok':                    # state: 1 = fine, 0 = not (L18 database); the tile colour says more
+        return '✔' if value else '✘'
     if unit == 'ms':
         return f'{value:.0f} ms'
     if unit == 's':

@@ -22,9 +22,14 @@
     credit: 'Icons: APRS symbol set by OH7LZB and contributors, github.com/hessu/aprs-symbols (licenses per symbol)' };
 
   function status(text) { $('status').textContent = text || ''; }
+  // browser hunt: a request the network lost (server stopped, Wi-Fi gone) - say so instead of an unhandled
+  // rejection; 'Einen Moment …' never stays for good
+  function offline() { status('Server nicht erreichbar.'); }
 
-  function api(method, path, body) {
+  // poll: a background request of the page (count, converse, map) - no activity for the idle timeout (W-H4)
+  function send(method, path, body, poll) {
     const opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (poll && method === 'GET') { opt.headers['X-Poll'] = '1'; }
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
       opt.headers['Content-Type'] = 'application/json';
@@ -32,6 +37,22 @@
     }
     return fetch(path, opt).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) { return { status: r.status, data: data }; });
+    });
+  }
+
+  // A stale token (the session ended: idle, logout or login in another tab) is no reason to fail: fetch the
+  // token of the session the browser has now and ask once more (hunt R42 W-H1). Logged out by then: 401 for
+  // everything but the routes of the login screen, so the page shows the login and keeps a draft.
+  const OPEN_ROUTES = ['/api/login', '/api/register', '/api/logout'];
+  function api(method, path, body, poll) {
+    return send(method, path, body, poll).then(function (r) {
+      if (method === 'GET' || r.status !== 403 || ['session', 'csrf'].indexOf(r.data.key) < 0) { return r; }
+      return send('GET', '/api/session').then(function (s) {
+        if (s.status !== 200) { return r; }
+        csrf = s.data.csrf || '';
+        if (!s.data.user && OPEN_ROUTES.indexOf(path) < 0) { return { status: 401, data: { error: 401 } }; }
+        return send(method, path, body);
+      });
     });
   }
 
@@ -65,20 +86,57 @@
     $('menu').setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
-  function showLogin() {
+  // Hunt R42 W-H2: a mail being written when the session ends is kept and comes back after the login of the same
+  // call (never for another call, never after a logout by click).
+  let me = '';                  // call of the logged-in user
+  let draft = null;             // { user, typ, to, at, subject, text, token }
+
+  function keepDraft() {
+    if (!me || $('compose').hidden) { return false; }
+    const d = { user: me, typ: ctyp(), to: $('c-to').value, at: $('c-at').value, subject: $('c-subj').value,
+      text: $('c-text').value, token: token };
+    if (!(d.to.trim() || d.subject.trim() || d.text.trim())) { return false; }
+    draft = d;
+    return true;
+  }
+
+  function restoreDraft() {
+    const d = draft;
+    draft = null;
+    if (!d || d.user !== me || !mailFlags.send) { return; }
+    openCompose({ typ: d.typ === 'B' && mailFlags.send_bulletins ? 'B' : 'P', to: d.to, at: d.at,
+      subject: d.subject, text: d.text });
+    token = d.token;            // the same mail: a send that did arrive is answered, not sent twice
+    status('Dein Entwurf ist wieder da.');
+  }
+
+  function showLogin(byClick) {
+    const kept = !byClick && keepDraft();
+    if (byClick) { draft = null; }
     only('login');
+    if (byClick) { status(''); }
+    else if (draft) { status('Die Sitzung ist abgelaufen – bitte neu anmelden. Deine angefangene Nachricht bleibt erhalten.'); }
+    else if (me || kept) { status('Die Sitzung ist abgelaufen – bitte neu anmelden.'); }
+    me = '';
     $('who').textContent = '';
     $('compose').hidden = true;
     $('compose-btn').hidden = true;
     mailFlags = { manage: false, send: false, send_bulletins: false };
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     convStop('');
+    clear($('conv-log'));                     // nothing of the last user stays on the page (W-H5)
+    clear($('list').tBodies[0]);
+    shown = []; sel = -1; current = null;
+    page.items = [];
+    $('q').value = '';
+    closeReader();
     $('tab-C').hidden = true;
     $('tab-M').hidden = true;
     if (window.PoptMap) { window.PoptMap.hide(); }
   }
 
   function showApp(user, state) {
+    me = user;
     $('who').textContent = user + (state === 'limited' ? ' (nur lesen, Freigabe steht aus)' : '');
     selectBox('P', '');
     loadRubrics();
@@ -90,15 +148,16 @@
       $('c-typ-b').hidden = !mailFlags.send_bulletins;
       $('tab-C').hidden = !(m.status === 200 && m.data.converse === true);
       $('tab-M').hidden = !(m.status === 200 && m.data.aprs_map === true && window.PoptMap);
-    });
-    if (!pollTimer) { pollTimer = setInterval(refreshCount, 60000); }   // no push before C2
+      restoreDraft();
+    }).catch(offline);
+    if (!pollTimer) { pollTimer = setInterval(function () { refreshCount(true); }, 60000); }   // no push before C2
   }
 
   function start() {
     api('GET', '/api/session').then(function (r) {
       csrf = r.data.csrf || '';
       if (r.data.user) {
-        api('GET', '/api/me').then(function (m) {
+        return api('GET', '/api/me').then(function (m) {
           if (m.status === 200) { showApp(m.data.user, m.data.state); } else { showLogin(); }
         });
       } else {
@@ -120,13 +179,13 @@
         status('Gerade viele Anmeldungen – bitte gleich noch einmal.');
       } else {
         status('Anmeldung fehlgeschlagen.');
-        api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
+        return api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
       }
-    });
+    }).catch(function () { status('Server nicht erreichbar.'); });
   });
 
   $('logout').addEventListener('click', function () {
-    api('POST', '/api/logout').then(function () { csrf = ''; start(); });
+    api('POST', '/api/logout').then(function () { csrf = ''; showLogin(true); start(); }).catch(offline);
   });
 
   // ------------------------------------------------------------------ account (W2)
@@ -134,6 +193,7 @@
     web_pw_short: 'Das Passwort ist zu kurz (mindestens 10 Zeichen).',
     web_pw_call: 'Das Passwort darf das Rufzeichen nicht enthalten.',
     web_pw_old: 'Das bisherige Passwort stimmt nicht.',
+    web_pw_wait: 'Zu viele falsche Versuche – bitte später noch einmal.',
     web_pw_empty: 'Bitte ein Passwort eingeben.',
     web_pw_long: 'Das Passwort ist zu lang.',
     web_pw_ctrl: 'Das Passwort enthält Steuerzeichen.',
@@ -181,7 +241,7 @@
       } else {
         status('Das hat nicht geklappt.');
       }
-    });
+    }).catch(offline);
   });
 
   $('pwbtn').addEventListener('click', function () { mark('pw'); view('pwform'); menu(false); status(''); $('pw-old').focus(); });
@@ -194,8 +254,8 @@
       $('pw-old').value = ''; $('pw-new').value = ''; $('pw-new2').value = '';
       if (r.status === 200) {
         csrf = r.data.csrf || csrf;
-        status('Passwort geändert.');
-        selectBox(box, rubric);
+        // after the list: load() clears the status line on success (hunt R42 W-H9)
+        Promise.resolve(selectBox(box, rubric)).then(function () { status('Passwort geändert.'); });
       } else if (r.status === 400) {
         status(pwError(r.data.key));
       } else if (r.status === 401) {
@@ -205,16 +265,17 @@
       } else {
         status('Das hat nicht geklappt.');
       }
-    });
+    }).catch(offline);
   });
 
   // ------------------------------------------------------------------ folders
-  function refreshCount() {
-    api('GET', '/api/newcount').then(function (r) {
+  function refreshCount(poll) {
+    api('GET', '/api/newcount', null, poll === true).then(function (r) {
       if (r.status === 401) { showLogin(); return; }
+      if (r.status !== 200) { return; }        // 429/503: keep the last count
       $('newcount').textContent = r.data.new ? String(r.data.new) : '';
       $('newcount').classList.toggle('new', !!r.data.new);
-    });
+    }).catch(function () { /* background poll: keep the last count, the next one tries again */ });
   }
 
   function mark(key) {      // highlight the current folder
@@ -239,7 +300,7 @@
     $('show').hidden = which !== 'P';
     if (which !== 'P') { $('show').value = ''; }
     closeReader();
-    load(null);
+    return load(null);
   }
 
   function loadRubrics() {
@@ -256,13 +317,18 @@
         list.appendChild(b);
       });
       if (box === 'B') { mark('B:' + rubric); }
-    });
+    }).catch(function () { /* the list stays; the next login loads it */ });
   }
 
   // ------------------------------------------------------------------ list (pages of 50, newest first)
   // The server pages by cursor (MSGID of the last row); 'back' walks the cursors seen so far. Sorting and the
   // 'unread' filter work inside the page; the search asks the server (subject).
+  // Hunt R42 W-H7: only the answer of the newest request fills the list (a slow bulletin page must not land
+  // under the title Postfach), and no second page step while one runs (double click on ›).
+  let listGen = 0;
+  let listBusy = false;
   function load(dir) {
+    if ((dir === 1 || dir === -1) && listBusy) { return Promise.resolve(); }
     if (dir === null) { page.cursors = [null]; page.offsets = [0]; page.idx = 0; page.total = null; }
     else if (dir === 1 && page.next) {
       page.offsets[page.idx + 1] = page.offsets[page.idx] + page.items.length;
@@ -282,15 +348,25 @@
       if (q) { p.set('q', q); }
       path = '/api/mail?' + p.toString();
     }
+    const gen = ++listGen;
+    listBusy = true;
     return api('GET', path).then(function (r) {
+      if (gen !== listGen) { return; }
+      listBusy = false;
       if (r.status === 401) { showLogin(); return; }
-      if (r.status !== 200) { status('Liste nicht verfügbar.'); return; }
+      if (r.status !== 200) {
+        if (dir === 1) { page.idx -= 1; }      // the step did not happen
+        status(r.status === 429 ? 'Zu viele Anfragen – bitte kurz warten.' : 'Liste nicht verfügbar.');
+        return;
+      }
       status('');
       page.items = r.data.items || [];
       page.next = r.data.next || null;
       if (page.idx === 0 && typeof r.data.total === 'number') { page.total = r.data.total; }
       render(null);
       $('list-scroll').scrollTop = 0;
+    }).catch(function () {
+      if (gen === listGen) { listBusy = false; status('Server nicht erreichbar.'); }
     });
   }
 
@@ -399,7 +475,7 @@
       if (r.status === 401) { showLogin(); return; }
       if (r.status !== 200) { status('Nachricht nicht verfügbar.'); return; }
       showMail(r.data);
-    });
+    }).catch(function () { if (gen === readGen) { offline(); } });
   }
 
   function showMail(m) {
@@ -476,7 +552,7 @@
       const rows = $('list').tBodies[0].rows;
       shown.forEach(function (m, i) { if (m === item && rows[i]) { rows[i].classList.remove('new'); } });
       refreshCount();
-    });
+    }).catch(function () { /* stays unread, marked on the next read */ });
   }
 
   function deleteCurrent() {
@@ -489,7 +565,7 @@
         refreshCount();
       } else if (r.status === 401) { showLogin(); }
       else { status(mailError(r.data.key, r.data.args) || 'Löschen hat nicht geklappt.'); }
-    });
+    }).catch(offline);
   }
 
   // ------------------------------------------------------------------ stage 3: write, answer
@@ -591,7 +667,7 @@
           el2.textContent = r.status === 429 ? '' : mailError(r.data.key, r.data.args);
           el2.className = 'wide route';
         }
-      });
+      }).catch(function () { $('c-route').textContent = ''; });
     }, 400);
   }
 
@@ -665,7 +741,11 @@
     switch (ev.key) {
       case 'j': case 'ArrowDown': ev.preventDefault(); choose(Math.min(sel + 1, shown.length - 1), true); break;
       case 'k': case 'ArrowUp': ev.preventDefault(); choose(Math.max(sel - 1, 0), true); break;
-      case 'Enter': if (sel >= 0) { ev.preventDefault(); openMail(shown[sel]); } break;
+      case 'Enter':
+        // a focused button or link keeps its own Enter (Antworten, Löschen, Abmelden ...) - hunt R42 W-H8
+        if (t && (t.tagName === 'BUTTON' || t.tagName === 'A' || t.getAttribute('role') === 'button')) { break; }
+        if (sel >= 0) { ev.preventDefault(); openMail(shown[sel]); }
+        break;
       case 'u': case 'Escape': if (reading) { ev.preventDefault(); backToList(); } menu(false); break;
       case 'n': ev.preventDefault(); load(1); break;
       case 'p': ev.preventDefault(); load(-1); break;
@@ -747,7 +827,7 @@
   function convPoll(gen) {
     if (gen !== convGen) { return; }
     const started = Date.now();
-    api('GET', '/api/conv/poll?after=' + convNext).then(function (r) {
+    api('GET', '/api/conv/poll?after=' + convNext, null, true).then(function (r) {
       if (gen !== convGen) { return; }
       if (r.status !== 200) { convStop('Verbindung verloren – neu verbinden.'); return; }
       (r.data.lines || []).forEach(function (x) { convLine(x[1]); });
@@ -766,17 +846,19 @@
         convNext = 0;
         convGen += 1;
         convState(true);
+        if (r.data.resumed) { convLine('Du warst noch im Converse – es geht weiter.', 'sys'); }
         convPoll(convGen);
       } else if (r.status === 401) {
         showLogin();
       } else {
         convLine(CONV_TEXT[r.data.key] || 'Betreten hat nicht geklappt.', 'sys');
       }
-    });
+    }).catch(offline);
   });
 
   $('conv-leave').addEventListener('click', function () {
-    api('POST', '/api/conv/leave').then(function () { convStop('Converse verlassen.'); });
+    // left here in any case: without the network the server ends the converse session itself (idle)
+    api('POST', '/api/conv/leave').catch(function () { return null; }).then(function () { convStop('Converse verlassen.'); });
   });
 
   $('conv-form').addEventListener('submit', function (ev) {
@@ -788,7 +870,7 @@
       else if (r.status === 429) { status('Zu schnell – bitte kurz warten.'); }
       else if (r.status === 400) { status('Höchstens 3 Zeilen auf einmal.'); }
       else { convStop('Verbindung verloren – neu verbinden.'); }
-    });
+    }).catch(offline);
   });
 
   showIcons();

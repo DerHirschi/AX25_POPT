@@ -1,10 +1,13 @@
+import glob
 import json
 import pickle
 import os
 import re
+import stat
 import tempfile
 import time
 
+from cfg import cfg_notices
 from cfg.constant import CFG_data_path, CFG_usertxt_path, CFG_ft_downloads, MAX_PORTS, CFG_logging_path, \
     CFG_bbs_data_path, CFG_bbs_import_path, STYLES_AWTHEMES_PATH
 from cfg.default_config import getNew_station_cfg
@@ -70,6 +73,10 @@ _UMASK = os.umask(0o022)
 os.umask(_UMASK)
 
 
+# Config files may hold passwords and tokens (B-0481): owner only, whatever the umask. Has no effect on Windows.
+CFG_SECRET_MODE = 0o600
+
+
 def write_file_atomic(path: str, write_fn, binary=True, mode=None):
     """ Writes a file via a temporary file in the same directory + os.replace().
     write_fn(file_obj) does the actual dump. If it raises (or PoPT dies while writing),
@@ -81,7 +88,8 @@ def write_file_atomic(path: str, write_fn, binary=True, mode=None):
     directory = os.path.dirname(path) or '.'
     fd, tmp_path = tempfile.mkstemp(prefix='.' + os.path.basename(path) + '.', suffix='.tmp', dir=directory)
     try:
-        with os.fdopen(fd, 'wb' if binary else 'w') as file:
+        # text: UTF-8 on every system, not the locale (cp1252 on Windows, P9)
+        with (os.fdopen(fd, 'wb') if binary else os.fdopen(fd, 'w', encoding='utf-8')) as file:
             write_fn(file)
             file.flush()
             os.fsync(file.fileno())
@@ -101,6 +109,36 @@ def write_file_atomic(path: str, write_fn, binary=True, mode=None):
         raise
 
 
+def secure_cfg_files(data_path: str = None, extra=()) -> list:
+    """ B-0481: config files written before R42 may be readable by every account (umask 002 -> 664). Sets the
+    main config, port and station configs, the given extra names (runtime files), their .bad-* copies and all
+    files of data/backup to CFG_SECRET_MODE when group or others have any access. Only POSIX; never raises.
+    Returns the paths changed. """
+    if os.name != 'posix':
+        return []
+    data_path = CFG_data_path if data_path is None else data_path
+    pattern_names = ['popt_cfg.popt*', 'port*.popt*'] + [str(name) + '*' for name in extra]
+    paths = []
+    for pattern in pattern_names:
+        paths += glob.glob(os.path.join(glob.escape(data_path), pattern))
+    paths += glob.glob(os.path.join(glob.escape(data_path + CFG_usertxt_path), '*', 'stat*.popt*'))
+    for root, _dirs, files in os.walk(os.path.join(data_path, 'backup')):
+        paths += [os.path.join(root, name) for name in files]
+    changed = []
+    for path in sorted(set(paths)):
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode) or not st.st_mode & 0o077:
+                continue
+            os.chmod(path, CFG_SECRET_MODE)
+            changed.append(path)
+        except OSError as ex:
+            logger.warning(f"Config files: could not restrict {path} to owner only: {ex!r}")
+    if changed:
+        logger.warning(f"Config files: {len(changed)} were readable by others, now owner only (mode 600)")
+    return changed
+
+
 def _replace_with_retry(src: str, dst: str):
     """ os.replace(), repeated on PermissionError (see _REPLACE_ATTEMPTS). The last error is raised. """
     for attempt in range(1, _REPLACE_ATTEMPTS + 1):
@@ -118,27 +156,78 @@ def save_to_pickle_file(filename: str, data):
     # Format unchanged (pickle protocol 2). The old file stays valid if dumping fails, so the
     # former "load the old file first and write it back on error" fallback is not needed.
     # Same exceptions handled as before; others still reach the caller (old file kept).
+    # Returns False when the file was not written (CLEANUP>CONFIG-15 NIT).
     try:
-        write_file_atomic(CFG_data_path + filename, lambda file: pickle.dump(data, file, 2))
+        write_file_atomic(CFG_data_path + filename, lambda file: pickle.dump(data, file, 2), mode=CFG_SECRET_MODE)
     except (EOFError, TypeError) as e:
         logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
+        cfg_notices.add('cfg_note_not_written', CFG_data_path + filename, type(e).__name__,
+                        throttle=('write', filename))       # L4: the user sees it
+        return False
+    return True
+
+
+# what pickle.load raises for a damaged file (ImportError: a class of another version, raised on as before)
+UNREADABLE_ERRORS = (pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError, IndexError, KeyError)
+
+
+def keep_bad_copy(path: str) -> str:
+    """ Copy of an unreadable config file before a save replaces it: <file>.bad-<time>, owner only.
+    Returns the name of the copy or a short reason why there is none. A file that stays unreadable (port and
+    station files are not rewritten) is copied once: an existing copy with the same bytes is named instead. """
+    target = '{}.bad-{}'.format(path, time.strftime('%Y%m%d-%H%M%S'))
+    try:
+        with open(path, 'rb') as file:
+            raw = file.read()
+        for old in sorted(glob.glob(glob.escape(path) + '.bad-*')):
+            with open(old, 'rb') as file:
+                if file.read() == raw:
+                    return old
+        # created owner only from the start, never through a link at the name (SECURITY>CONFIG-17 NIT)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+        fd = os.open(target, flags, CFG_SECRET_MODE)
+        with os.fdopen(fd, 'wb') as file:
+            file.write(raw)
+    except OSError as ex:
+        return f'not possible ({ex!r})'
+    return target
+
+
+def unreadable_cfg_file(path: str, err, what: str):
+    """ A config file that exists but cannot be read: never a crash, never silently gone (old configs hunt,
+    KOORDINATION>CONFIG-37). An empty file has nothing to rescue: a WARNING, no copy (CLEANUP>CONFIG-15). """
+    try:
+        if isinstance(err, EOFError) and os.path.getsize(path) == 0:
+            logger.warning('{}: {} is empty, PoPT goes on without it'.format(what, path))
+            cfg_notices.add('cfg_note_empty', path)        # L3: the user sees it
+            return
+    except OSError:
+        pass                            # size unknown: report it like a damaged file
+    copy = keep_bad_copy(path)
+    logger.error('{}: {} cannot be read ({!r}), PoPT goes on without it; copy: {}'.format(what, path, err, copy))
+    cfg_notices.add('cfg_note_unreadable', path, copy)      # L3: which file, where the copy is
 
 
 def load_fm_pickle_file(filename: str):
+    path = CFG_data_path + filename
     try:
-        with open(CFG_data_path + filename, 'rb') as inp:
+        with open(path, 'rb') as inp:
             return pickle.load(inp)
-    except (FileNotFoundError, EOFError):
+    except FileNotFoundError:
         return ''
     except ImportError:
         logger.error(
             f"CFG: Falsche Version der CFG Datei. Bitte {CFG_data_path + filename} löschen und PoPT neu starten!")
         raise
+    except UNREADABLE_ERRORS as ex:
+        unreadable_cfg_file(path, ex, 'CFG')
+        return ''
 
 def save_to_json_file(filename: str, data):
     # atomic, see save_to_pickle_file: the old file stays valid if dumping fails
     try:
-        write_file_atomic(CFG_data_path + filename, lambda file: json.dump(data, file), binary=False)
+        write_file_atomic(CFG_data_path + filename, lambda file: json.dump(data, file), binary=False,
+                          mode=CFG_SECRET_MODE)
     except Exception as e:
         logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
         raise e
@@ -170,12 +259,14 @@ def get_all_stat_CFGs():
             try:
                 with open(folder + '/stat' + call + '.popt', 'rb') as inp:
                     ret[call] = pickle.load(inp)
-            except (FileNotFoundError, EOFError):
-                pass
+            except FileNotFoundError:
+                pass                    # a folder without station file (user data only)
             except ImportError:
                 logger.error(
                     f"Station CFG: Falsche Version der CFG Datei. Bitte {folder + '/stat' + call + '.popt'} löschen und PoPT neu starten!")
                 raise
+            except UNREADABLE_ERRORS as ex:
+                unreadable_cfg_file(folder + '/stat' + call + '.popt', ex, 'Station CFG')
             """
             with open(f'{call}_stat.json', 'w') as save_file:
                 json.dump(ret[call], save_file)
@@ -195,8 +286,7 @@ def save_station_CFG_to_file(conf: dict):
     exist_userpath(conf.get('stat_parm_Call', ''))
     file = '{1}{0}/stat{0}.popt'.format(conf.get('stat_parm_Call', ''), CFG_usertxt_path)
 
-    save_to_pickle_file(file, conf)
-    return True
+    return save_to_pickle_file(file, conf)
 
 
 def del_user_data(call: str):
@@ -226,33 +316,34 @@ def exist_awthemes_path():
         return True
     return False
 
+def _make_missing_dir(path: str, log=None):
+    """ Create a missing directory: expected on the first start or after an update, so INFO (LOGS>CONFIG-9);
+    a failing makedirs raises as before. """
+    os.makedirs(path)
+    (log or logger).info(f'Directory {path} created (was missing)')
+
+
 def init_dir_struct():
     first_setup = False
     if not os.path.exists(CFG_data_path):
-        logger.warning(f'Directory {CFG_data_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_data_path)
+        _make_missing_dir(CFG_data_path)
         first_setup = True
     if not os.path.exists(CFG_data_path + CFG_usertxt_path):
-        logger.warning(f'Directory {CFG_data_path + CFG_usertxt_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_data_path + CFG_usertxt_path)
+        _make_missing_dir(CFG_data_path + CFG_usertxt_path)
         first_setup = True
     # File Transfer
     if not os.path.exists(CFG_ft_downloads):
-        logger.warning(f'Directory {CFG_ft_downloads} not found ! Creating new Directory.')
-        os.makedirs(CFG_ft_downloads)
+        _make_missing_dir(CFG_ft_downloads)
     # Logging
     if not os.path.exists(CFG_logging_path):
-        logger.warning(f'Directory {CFG_logging_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_logging_path)
+        _make_missing_dir(CFG_logging_path)
     return first_setup
 
 def init_bbs_dir():
     if not os.path.exists(CFG_bbs_data_path):
-        BBS_LOG.warning(f'Directory {CFG_bbs_data_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_bbs_data_path)
+        _make_missing_dir(CFG_bbs_data_path, BBS_LOG)
     if not os.path.exists(CFG_bbs_import_path):
-        BBS_LOG.warning(f'Directory {CFG_bbs_import_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_bbs_import_path)
+        _make_missing_dir(CFG_bbs_import_path, BBS_LOG)
 
 ###############################
 # Port CFGs
@@ -278,12 +369,14 @@ def load_all_port_cfg_fm_file():
         try:
             with open(file, 'rb') as inp:
                 ret[port_id] = pickle.load(inp)
-        except (FileNotFoundError, EOFError):
-            pass
+        except FileNotFoundError:
+            pass                        # port not configured
         except ImportError:
             logger.error(
                 f"Port CFG: Falsche Version der CFG Datei. Bitte {file} löschen und PoPT neu starten!")
             raise
+        except UNREADABLE_ERRORS as ex:
+            unreadable_cfg_file(file, ex, 'Port CFG')
         """
         with open(f'{port_id}_port.json', 'w') as save_file:
             json.dump(ret[port_id], save_file)

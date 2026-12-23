@@ -26,6 +26,7 @@ _RANGES_FALLBACK = {
     'share_gets_per_hour': (1, 1000),
     'didadit_timeout_s': (0, 3600),
     'yapp_timeout_s': (0, 3600),
+    'bin_abort_drain_s': (0, 300),
     'activity_timeout_s': (0, 86400),
     'share_upload_max_file_kb': (1, _MAX_SIZE_KB),
     'share_upload_call_kb': (1, _MAX_SIZE_KB),
@@ -128,6 +129,15 @@ _ALL = [
        'Send “BIN-TX OK” at the end when sending. Automatic: not to BBS or nodes.'),
       'choice', choices=(('auto', ('automatisch', 'automatic')), ('on', ('ein', 'on')),
                          ('off', ('aus', 'off'))), owner=_OWNER),
+    P('ft_cfg.bin_abort_drain_s', 'ft.proto', ('#BIN#/DIDADIT: Rest nach Abbruch verwerfen', '#BIN#/DIDADIT: discard rest after abort'),
+      ('Nach eigenem Abbruch eines AutoBIN-Empfangs sendet manche Gegenstelle (FBB) den Rest trotzdem. Diesen Rest '
+       '(höchstens die angekündigten Bytes) verwerfen statt im QSO anzeigen, bis „BIN-TX OK“ oder so lange Ruhe. '
+       'DIDADIT: Blöcke, die noch unterwegs sind, ohne Zeitgrenze bis Text der Gegenstelle, neue Übertragung oder '
+       'Trennen. 0 = aus.',
+       'After our own abort of an AutoBIN reception some peers (FBB) send the rest anyway. Discard it (at most the '
+       'announced bytes) instead of showing it in the QSO, until “BIN-TX OK” or this long without data. DIDADIT: '
+       'blocks still on the way, not timed, up to text of the peer, a new transfer or the disconnect. 0 = off.'),
+      'int', range=_RANGES['bin_abort_drain_s'], unit='s', owner=_OWNER),
     P('ft_cfg.yappc', 'ft.proto', ('YAPP: YappC', 'YAPP: YappC'),
       ('Als Empfänger YappC anbieten (Prüfsumme je Datenpaket).',
        'Offer YappC as receiver (checksum per data packet).'),

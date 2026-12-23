@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
 import http.client
 import json
+import math
 import threading
 import unittest
 from types import SimpleNamespace
@@ -13,8 +14,7 @@ from web import register
 from web.api_bbs import install_bbs_api
 from web.auth import Account, STATE_FULL, STATE_LIMITED, STATE_OFF, UserDBAccounts, verify_web_password
 from web.register import (CODE_ALPHABET, CODE_LEN, CODE_TTL, CONF_EXPIRED, CONF_LOCKED, CONF_LOGIN, CONF_NO,
-                          CONF_OFF, CONF_OK, MAX_CODE_TRIES, REG_BAD_CALL, REG_OFF, REG_OK, REG_OWNER, REG_PENDING,
-                          REG_WAIT,
+                          CONF_OFF, CONF_OK, MAX_CODE_TRIES, REG_BAD_CALL, REG_OFF, REG_OK, REG_OWNER, REG_WAIT,
                           START_FREE, Registrations, box_text, box_web, clean_code, confirm_code)
 from web.server import WebListener
 from tests.test_web_server import FakeSec, LOCAL, make_hook
@@ -160,13 +160,32 @@ class TestRegistrations(unittest.TestCase):
         self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_EXPIRED)
         self.assertEqual(self.acc.writes, [])
 
-    def test_wrong_codes_drop_registration(self):
+    def test_wrong_codes_slow_down_never_drop(self):
+        """ SECURITY>WEB-23 W3: wrong WEBCODEs no longer throw the owner's registration away; past
+        MAX_CODE_TRIES the call waits (no code is compared), afterwards the right code still works """
         code = self.start()
         wrong = 'A' * CODE_LEN if code != 'A' * CODE_LEN else 'C' * CODE_LEN
         for _ in range(MAX_CODE_TRIES):
             self.assertEqual(self.reg.confirm('MD1ABC', wrong), CONF_NO)
-        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)
-        self.assertEqual(self.acc.writes, [])
+        self.assertTrue(self.reg.is_open('MD1ABC'))
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)                    # waits now
+        self.assertEqual(self.sec.audits[-1][2]['why'], 'wait')
+        self.clock.t += register.CODE_WAIT_BASE + 1
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)
+        self.assertEqual(self.reg.code_wait.wait('MD1ABC'), 0.0)
+
+    def test_guessing_without_open_registration_counts(self):
+        """ W-24 NIT: codes guessed by a call without an own open registration also make it wait; the sysop's
+        cancel ends the wait (else no way to unlock it) """
+        for _ in range(MAX_CODE_TRIES):
+            self.assertEqual(self.reg.confirm('MD1ABC', 'A' * CODE_LEN), CONF_NO)
+        self.assertGreater(self.reg.code_wait.wait('MD1ABC'), 0)
+        code = self.start()
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)                    # waits
+        self.reg.cancel('MD1ABC')
+        self.assertEqual(self.reg.code_wait.wait('MD1ABC'), 0.0)
+        self.assertEqual(self.reg.confirm('MD1ABC', self.start()), CONF_OK)
+        self.assertEqual(self.reg.code_wait.wait('MD2XYZ'), 0.0)                       # counter-check
 
     def test_blocked_and_off_never_confirmed(self):
         for call in ('MD3BAD', 'MD4OFF'):
@@ -207,24 +226,99 @@ class TestRegistrations(unittest.TestCase):
         self.clock.t += 61
         self.start('MD1ABD', ip='192.0.2.20')
 
-    def test_open_code_not_replaced_from_other_ip(self):
-        code = self.start(ip='192.0.2.10')
-        self.assertEqual(self.reg.start('MD1ABC', PW2, True, '192.0.2.99')[0], REG_PENDING)
-        self.assertIn('web_register_pending', self.sec.actions())
-        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)        # the first code still works
+    def test_starts_per_ipv6_64_and_overall(self):
+        """ SECURITY>WEB-23 W2: starts count per /64; and all clients together at most START_GLOBAL per
+        START_GLOBAL_S, so many addresses cannot keep the PBKDF2 slots of the login busy """
+        for i in range(START_FREE):
+            self.start('MD1AB%d' % i, ip='2001:db8:5:6::%x' % (i + 1))
+        self.assertEqual(self.reg.start('MD1ABC', PW, True, '2001:db8:5:6::99')[0], REG_WAIT)
+        self.clock.t += register.START_MAX + 1
+        nets = ('192.0.2.%d', '198.51.100.%d', '203.0.113.%d')       # START_NET each (W-24 S2)
+        for i in range(register.START_GLOBAL):                     # the first starts left the window
+            self.start('MD2X%02d' % i, ip=nets[i % 3] % (i + 10))
+        self.assertEqual(self.reg.start('MD1ABC', PW, True, '203.0.113.7')[0], REG_WAIT)
+        self.assertEqual(self.sec.fails[-1], ('203.0.113.7', 'MD1ABC', 'register_wait'))
+        self.clock.t += register.START_GLOBAL_S + 1
+        self.start('MD1ABC', ip='203.0.113.7')
+
+    def test_one_network_gets_a_third_of_the_quota(self):
+        """ SECURITY>WEB-24 S2: one /48 (many /64 with free starts each) or /24 uses at most START_NET of the
+        global quota; other networks still start (counter-check). Logged once, audited; REG_BUSY is no start. """
+        from web.register import START_NET
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            for i in range(START_NET):
+                self.start('MD3X%02d' % i, ip='2001:db8:7:%x::1' % i)
+            self.assertEqual(self.reg.start('MD1ABC', PW, True, '2001:db8:7:ff::1')[0], REG_WAIT)
+            self.assertEqual(self.reg.start('MD1ABC', PW, True, '2001:db8:7:fe::1')[0], REG_WAIT)
+        self.assertEqual(len([ln for ln in logs.output if 'registration starts full' in ln]), 1)
+        self.assertIn('web_register_quota', self.sec.actions())
+        self.start('MD1ABC', ip='2001:db8:8::1')                       # another /48
+        self.start('MD1ABD', ip='192.0.2.10')
+        # busy (no PBKDF2 slot): not counted
+        before = len(self.reg._starts)
+        with mock.patch.object(self.reg, '_slots') as slots:
+            slots.acquire.return_value = False
+            self.assertEqual(self.reg.start('MD1ABE', PW, True, '198.51.100.3')[0], register.REG_BUSY)
+        self.assertEqual(len(self.reg._starts), before)
+
+    def test_refund_takes_back_exactly_its_own_start(self):
+        """ SECURITY>WEB-26 NIT: a busy start gives back its own entry, not the last one (another network's) """
+        mine = self.reg._global_start('198.51.100.0/24')
+        other = self.reg._global_start('203.0.113.0/24')                 # came in meanwhile
+        same = self.reg._global_start('198.51.100.0/24')                 # equal values, other start
+        self.reg._global_refund(mine)
+        self.assertEqual([list(e) for e in self.reg._starts], [other, same])
+        self.assertIs(self.reg._starts[1], same)
+        self.reg._global_refund(mine)                                    # twice: nothing more goes
+        self.assertEqual(len(self.reg._starts), 2)
+
+    def test_foreign_start_never_blocks_the_owner(self):
+        """ SECURITY>WEB-23 W3: a start for MD1ABC from a stranger leaves the owner's own start possible; both
+        codes are open, the one typed on the radio counts and ends the other one """
+        foreign = self.start(pw=PW2, ip='198.51.100.66')
+        own = self.start(ip='192.0.2.10')
+        self.assertEqual([r['ip'] for r in self.reg.list_open()], ['198.51.100.66', '192.0.2.10'])
+        self.assertEqual(self.reg.confirm('MD1ABC', own), CONF_OK)
         self.assertTrue(verify_web_password(PW, self.acc.entries['MD1ABC']['web_pw_hash']))
+        self.assertFalse(self.reg.is_open('MD1ABC'))
+        self.assertEqual(self.reg.confirm('MD1ABC', foreign), CONF_NO)
+
+    def test_per_call_one_per_client_never_pushed_out(self):
+        """ SECURITY>WEB-24 W3: starts from further clients (here 4 and more /64) never push the owner's open
+        registration out; the same client replaces its own """
+        first = self.start(ip='192.0.2.10')
+        own = self.start(ip='192.0.2.10')                             # same client: replaces its own
+        self.assertEqual(len(self.reg.list_open()), 1)
+        self.assertEqual(self.reg.confirm('MD1ABC', first), CONF_NO)
+        for n in range(8):                                            # own /64 each, below START_GLOBAL
+            self.start(pw=PW2, ip='2001:db8:%x::1' % (n + 1))
+        self.assertEqual(len(self.reg.list_open()), 9)
+        self.assertIn('192.0.2.10', [r['ip'] for r in self.reg.list_open()])
+        self.assertNotIn('web_register_replaced', self.sec.actions())
+        self.assertEqual(self.reg.confirm('MD1ABC', own), CONF_OK)  # the owner's code still counts
+
+    def test_per_call_bound_waits_never_replaces(self):
+        """ At PER_CALL a further client waits (REG_WAIT, login_fail) - the open ones stay. The bound is above
+        what the global start rate opens within a code lifetime, and below MAX_OPEN. """
+        from web.register import CODE_TTL, MAX_OPEN, PER_CALL, START_GLOBAL, START_GLOBAL_S
+        self.assertGreaterEqual(PER_CALL, START_GLOBAL * math.ceil(CODE_TTL / START_GLOBAL_S))
+        self.assertLess(PER_CALL, MAX_OPEN)
+        own = self.start(ip='192.0.2.10')
+        with mock.patch.object(register, 'PER_CALL', 3):
+            self.start(pw=PW2, ip='2001:db8:1::1')
+            self.start(pw=PW2, ip='2001:db8:2::1')
+            res = self.reg.start('MD1ABC', PW2, True, '2001:db8:3::1')
+            self.assertEqual(res[0], REG_WAIT)
+            self.assertEqual(self.sec.fails[-1], ('2001:db8:3::1', 'MD1ABC', 'register_full'))
+            self.assertEqual(len(self.reg.list_open()), 3)
+            self.start(pw=PW, ip='2001:db8:1::5')                     # a client already open replaces its own
+        self.assertEqual(self.reg.confirm('MD1ABC', own), CONF_OK)
 
     def test_other_ip_after_expiry(self):
         self.start(ip='192.0.2.10')
         self.clock.t += CODE_TTL + 1
         code = self.start(pw=PW2, ip='192.0.2.99')
         self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)
-
-    def test_pending_counts_for_the_ip(self):
-        self.start(ip='192.0.2.10')
-        for _ in range(START_FREE):
-            self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.99')[0], REG_PENDING)
-        self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.99')[0], REG_WAIT)
 
     def test_change_password(self):
         self.reg.confirm('MD1ABC', self.start())
@@ -237,6 +331,32 @@ class TestRegistrations(unittest.TestCase):
         self.assertEqual(self.changed, ['MD1ABC'])
         self.assertIn('web_pw_change', self.sec.actions())
         self.assertEqual(self.notes[-1][:2], ('MD1ABC', 'web_pw_changed'))
+
+    def test_change_password_guessing_slowed(self):
+        """ Hunt R42 W-H12: wrong old passwords count per call; past BACKOFF_FREE the change waits (no PBKDF2),
+        even with the right one, until the wait is over. The login of the owner is not touched. """
+        from web.auth import BACKOFF_BASE, BACKOFF_FREE
+        self.reg.confirm('MD1ABC', self.start())
+        for _ in range(BACKOFF_FREE):
+            self.assertEqual(self.reg.change_password('MD1ABC', 'falsch-falsch', PW2, '192.0.2.5'), 'web_pw_old')
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5'), 'web_pw_wait')
+        self.assertEqual(self.sec.fails[-1], ('192.0.2.5', 'MD1ABC', 'pw_change_wait'))
+        self.assertTrue(verify_web_password(PW, self.acc.entries['MD1ABC']['web_pw_hash']))     # unchanged
+        self.clock.t += BACKOFF_BASE + 1
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5'), '')
+        self.assertEqual(self.reg.pw_backoff.wait('MD1ABC|'), 0.0)                      # success resets
+
+    def test_thief_never_slows_the_owners_change(self):
+        """ SECURITY>WEB-24 W1: the wait counts per session. A thief with a stolen session guessing the old
+        password waits; the owner in his own session changes the password at once (and so ends the thief's). """
+        from web.auth import BACKOFF_FREE
+        self.reg.confirm('MD1ABC', self.start())
+        for _ in range(BACKOFF_FREE + 3):
+            self.reg.change_password('MD1ABC', 'falsch-falsch', PW2, '198.51.100.66', session='thief')
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '198.51.100.66', session='thief'),
+                         'web_pw_wait')                                                # counter-check
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5', session='owner'), '')
+        self.assertTrue(verify_web_password(PW2, self.acc.entries['MD1ABC']['web_pw_hash']))
 
     def test_change_password_needs_login_state(self):
         self.reg.confirm('MD1ABC', self.start())
@@ -441,6 +561,23 @@ class TestRegisterHttp(unittest.TestCase):
         self.assertEqual(self.req('GET', '/api/me', cookie=third)[0], 200)
         self.assertEqual(self.login(PW)[0], 401)
         self.assertEqual(self.login(PW2)[0], 200)
+
+    def test_password_change_thief_cannot_block_owner(self):
+        """ SECURITY>WEB-24 W1 over the API: wrong old passwords in a stolen session make only that session wait;
+        the owner's change in his own session goes through and ends the thief's session """
+        from web.auth import BACKOFF_FREE
+        reg = self.api.registrations
+        box_web('MD1ABC', reg.start('MD1ABC', PW, True, '192.0.2.1')[2])
+        _, thief, csrf_t = self.login()
+        _, owner, csrf_o = self.login()
+        for _ in range(BACKOFF_FREE):
+            self.assertEqual(self.req('POST', '/api/password', {'old': 'falsch-falsch', 'new': PW2}, thief,
+                                      csrf_t)[1]['key'], 'web_pw_old')
+        self.assertEqual(self.req('POST', '/api/password', {'old': PW, 'new': PW2}, thief, csrf_t)[1]['key'],
+                         'web_pw_wait')                                         # counter-check: the thief waits
+        status, _, _ = self.req('POST', '/api/password', {'old': PW, 'new': PW2}, owner, csrf_o)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.req('GET', '/api/me', cookie=thief)[0], 401)
 
     def test_password_change_db_not_writable_503(self):
         """ R21c NIT: a user DB write error is temporary for the user (503, old password stays), logged. """

@@ -23,6 +23,12 @@ class NullSound:
     def get_speech_engine(self) -> str:
         return 'local'
 
+    def player_available(self) -> bool:
+        return False
+
+    def speech_available(self) -> bool:
+        return False
+
     def sprech(self, text: str, wait=True):
         return False
 

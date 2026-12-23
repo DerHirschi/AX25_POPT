@@ -14,6 +14,7 @@ from ax25.ax25_l2.ax25_path import duplicate_digi, norm_digi
 from ax25.ax25_ports import ax25Port
 from ax25.ax25_ports.ax25Port import AX25Port
 from cfg.logger_config import logger
+from tests.log_assert import assert_no_logs
 
 
 class TestDuplicateDigi(unittest.TestCase):
@@ -91,7 +92,22 @@ class TestIncoming(unittest.TestCase):
 
     def test_taken_with_one_warning(self):
         with self.assertLogs(logger, 'WARNING') as cm:
+            self._rx(['MD9DIG', 'MD8XYZ', 'MD9DIG'])
+        self.assertEqual(len(cm.output), 1)
+        self.assertIn('repeats digi MD9DIG', cm.output[0])
+
+    def test_twice_in_a_row_debug_only(self):
+        # R42 (DEV-Koordination, capture 22.12.): 'MD1NOD*,MD1NOD*' is how TNN builds its onward paths
+        with assert_no_logs(self, logger, level='INFO'):
             self._rx(['MD9DIG', 'MD9DIG'])
+        with self.assertLogs(logger, 'DEBUG') as cm:
+            self._rx(['MD9DIG', 'MD9DIG'])
+        self.assertEqual(len(cm.output), 1)
+        self.assertIn('same digi MD9DIG twice in a row', cm.output[0])
+
+    def test_in_a_row_and_again_later_warns(self):
+        with self.assertLogs(logger, 'WARNING') as cm:
+            self._rx(['MD9DIG', 'MD9DIG', 'MD8XYZ', 'MD9DIG'])
         self.assertEqual(len(cm.output), 1)
         self.assertIn('repeats digi MD9DIG', cm.output[0])
 

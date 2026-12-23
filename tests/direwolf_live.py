@@ -178,14 +178,21 @@ class DireWolfNet:
         calls: one MYCALL per instance (MD<n>xxx); digi: indexes of instances that digipeat (path 'via
         <their call>' or WIDE1-1): DIGIPEAT for UI (APRS) frames, CDIGIPEAT for connected mode frames
         (SABM, I, RR ...; DIGIPEAT alone repeats no connected mode frame).
-        net.dw[i].kiss_port is the KISS TCP port of instance i. """
+        net.dw[i].kiss_port is the KISS TCP port of instance i.
+        The mixer reads the transmit FIFOs itself, only as fast as it plays them (the small full FIFO holds
+        Dire Wolf's audio write back, so its own idea of the end of sending is real, like a sound card). A
+        step that is not complete yet is waited for (TOPUP_S), never filled with silence: a gap inside a
+        transmission breaks its frame (seen under load with a separate reader thread, B lost a frame).
+        A slow host stretches the air time instead (stats: steps late, top-up waits). """
     STEP = BYTES_PER_S // 50            # 20 ms of audio
+    TOPUP_S = 0.04                      # wait for the rest of a started step (the end of a transmission: once)
 
     def __init__(self, calls=('MD1DW', 'MD9DW'), digi=(), extra_conf: str = '', extra_args=()):
         self.dir = tempfile.mkdtemp(prefix='popt_dwnet_')
         self.dw = []
         self._tx = []                   # per instance: bytes it sent and the others did not hear yet
-        self._tx_lock = threading.Lock()
+        self._fds = []                  # per instance: read end of its transmit FIFO (mixer thread only)
+        self.stats = dict(steps=0, late=0, topup=0, short=0)    # short: a step played with less than STEP
         self._threads = []
         self._closing = threading.Event()
         try:
@@ -198,8 +205,14 @@ class DireWolfNet:
                     f.write(ALSA_CONF.format(fifo=fifo))
                 env = dict(os.environ, ALSA_CONFIG_PATH=SYSTEM_ALSA_CONF + ':' + os.path.join(work, 'asound.conf'))
                 self._tx.append(bytearray())
-                # Dire Wolf opens its audio out (the FIFO) at start: the reader must be there first
-                self._start(self._read_tx, (i, fifo), f'dw-air-tx-{i}')
+                # Dire Wolf opens its audio out (the FIFO) at start: the reader must be there first. Non-blocking,
+                # so the open does not wait for the writer and an empty FIFO does not block the mixer
+                fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+                self._fds.append(fd)
+                try:
+                    fcntl.fcntl(fd, F_SETPIPE_SZ, 4096)     # small pipe: little audio in flight
+                except OSError:
+                    pass        # not Linux or not allowed: a larger pipe, sending ends up to ~0.7 s early
                 extra = extra_conf + ('DIGIPEAT 0 0 ^WIDE[12]-[12]$ ^NOALIAS$\nCDIGIPEAT 0 0\n'
                                       if i in digi else '')
                 self.dw.append(DireWolfLive(audio_out='poptair', calls=[call], env=env, workdir=work,
@@ -214,39 +227,41 @@ class DireWolfNet:
         th.start()
         self._threads.append(th)
 
-    def _read_tx(self, src: int, fifo: str):
-        """ reads the transmit audio only as fast as the mixer plays it: the full FIFO then holds Dire Wolf's
-            audio write back, so Dire Wolf's own idea of the end of sending is real (like a sound card) """
-        try:
-            with open(fifo, 'rb', buffering=0) as f:
-                try:
-                    fcntl.fcntl(f.fileno(), F_SETPIPE_SZ, 4096)     # small pipe: little audio in flight
-                except OSError:
-                    pass        # not Linux or not allowed: a larger pipe, sending ends up to ~0.7 s early
-                while not self._closing.is_set():
-                    with self._tx_lock:
-                        backlog = len(self._tx[src])
-                    if backlog >= self.STEP:
-                        time.sleep(0.005)
-                        continue
-                    data = f.read(self.STEP)
-                    if not data:
-                        return                     # Dire Wolf ended
-                    with self._tx_lock:
-                        self._tx[src] += data
-        except OSError:
-            return                                 # FIFO gone while closing
+    def _fill(self, src: int):
+        """ the transmit FIFO of src into its buffer, up to one step (non-blocking) """
+        buf = self._tx[src]
+        while len(buf) < self.STEP:
+            try:
+                data = os.read(self._fds[src], self.STEP - len(buf))
+            except BlockingIOError:
+                return                              # nothing more just now
+            except OSError:
+                return                              # closing
+            if not data:
+                return                              # no writer (not opened yet, or Dire Wolf ended)
+            buf += data
 
     def _mix(self):
         silence = bytes(self.STEP)
         nxt = time.monotonic()
         while not self._closing.is_set():
-            with self._tx_lock:
-                parts = []
-                for buf in self._tx:
-                    n = min(len(buf), self.STEP) & ~1
-                    parts.append(bytes(buf[:n]))
-                    del buf[:n]
+            for src in range(len(self._tx)):
+                self._fill(src)
+            started = [src for src, buf in enumerate(self._tx) if 0 < len(buf) < self.STEP]
+            if started:
+                self.stats['topup'] += 1
+                end = time.monotonic() + self.TOPUP_S
+                while started and time.monotonic() < end and not self._closing.is_set():
+                    time.sleep(0.002)
+                    for src in started:
+                        self._fill(src)
+                    started = [src for src in started if len(self._tx[src]) < self.STEP]
+                self.stats['short'] += len(started)     # the end of a transmission (or a very slow host)
+            parts = []
+            for buf in self._tx:
+                n = min(len(buf), self.STEP) & ~1
+                parts.append(bytes(buf[:n]))
+                del buf[:n]
             for i, dw in enumerate(self.dw):
                 heard = [p for j, p in enumerate(parts) if j != i and p]
                 out = silence if not heard else self._sum(heard)
@@ -255,14 +270,18 @@ class DireWolfNet:
                     dw.proc.stdin.flush()
                 except (OSError, ValueError):
                     continue                       # that instance is ending: the others go on
+            self.stats['steps'] += 1
             nxt += self.STEP / BYTES_PER_S
             wait = nxt - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
             else:
+                self.stats['late'] += 1
                 nxt = time.monotonic()             # fell behind (slow host): no catching up in a burst
 
     def _sum(self, parts: list) -> bytes:
+        if len(parts) == 1:                         # one sender (the usual case): as it is, padded to a step
+            return parts[0] + bytes(self.STEP - len(parts[0]))
         acc = array.array('h', bytes(self.STEP))
         for part in parts:
             samples = array.array('h', part)
@@ -274,12 +293,11 @@ class DireWolfNet:
         self._closing.set()
         for dw in self.dw:
             dw.close()
-        for i in range(len(self._tx)):
-            # a reader still waiting in open() (its Dire Wolf never opened the FIFO): a writer ends that wait
-            try:
-                os.close(os.open(os.path.join(self.dir, f'dw{i}', 'tx.raw'), os.O_WRONLY | os.O_NONBLOCK))
-            except OSError:
-                pass        # no reader waiting (already done): nothing to wake
         for th in self._threads:
             th.join(2)
+        for fd in self._fds:
+            try:
+                os.close(fd)
+            except OSError:
+                pass        # already closed
         shutil.rmtree(self.dir, ignore_errors=True)

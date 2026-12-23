@@ -16,8 +16,10 @@ from core.statistics.provider import StatProvider, log_source_error
 from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot,
                                    Table, TableDef, ViewDef)
 
-# a range ending this close to now counts as 'now' (stations heard: MH keeps only the last time)
+# a range ending this close to now counts as 'now' (stations heard: last heard time; past ranges: day masks)
 NOW_SLACK_S = 120.0
+# a run (StatUptime) counts this long past its last heartbeat (PortStatistic UPTIME_BEAT_S 60 s plus slack)
+RUN_SLACK_S = 90.0
 # radio / IP port: cfg/port_kind.py (PRIO 43, DEV-Config) - the port switch parm_port_kind wins, 'auto' derives it
 # from the type. RADIO_PORT_TYPES stays importable here (moved unchanged, KOORDINATION B-0322, Re STATISTIK>AX25-5)
 from cfg.port_kind import KIND_IP, KIND_RADIO, RADIO_PORT_TYPES, port_kind as _cfg_port_kind  # noqa: F401
@@ -38,6 +40,18 @@ def _row_dt(value):
     if isinstance(value, datetime):
         return value
     return datetime.strptime(str(value)[:19], SQL_TIME_FORMAT)
+
+
+
+def _second_pass(bucket: float, resolution: str) -> bool:
+    """ minute/hour bucket in the second pass of the repeated October hour: the database's local time texts put
+    its minutes into the first pass, so it is empty without PoPT being idle (no 0 % there) """
+    return resolution in ('minute', 'hour') and datetime.fromtimestamp(bucket).fold == 1
+
+# summed columns as (name, row index), once (was set(_COUNTERS.values()) per row)
+_SUM_COLS = tuple((name, COL[name]) for name in sorted(set(_COUNTERS.values())))
+# a database time text 'YYYY-MM-DD HH:MM:SS' decides its bucket by this prefix: one parse per bucket, not per row
+_BUCKET_PREFIX = {'minute': 16, 'hour': 13, 'day': 10}
 
 
 class PortStatProvider(StatProvider):
@@ -164,20 +178,35 @@ class PortStatProvider(StatProvider):
             return [int(e) for e in entity_ids]
         return sorted(int(p) for p in (self._get_ports() or {}).keys())
 
-    def _aggregate(self, rows, resolution):
-        """ {bucket start: {column: sum, '_minutes': rows}} """
+    @staticmethod
+    def _aggregate(rows, resolution):
+        """ {bucket start: {column: sum, '_minutes': rows}}. A year of minutes of one port is 525 600 rows: the
+        bucket of a time text is computed once per prefix (hour/day), not parsed per row (strptime was half of
+        the time; a year view did not finish on a Pi) """
         out = {}
+        by_prefix = {}
+        cut = _BUCKET_PREFIX.get(resolution)
+        time_idx = COL['time']
         for row in rows:
-            try:
-                bucket = bucket_of(_row_dt(row[COL['time']]), resolution)
-            except (TypeError, ValueError):
-                continue
-            acc = out.get(bucket)
+            value = row[time_idx]
+            key = value[:cut] if cut and isinstance(value, str) and len(value) >= 19 else None
+            acc = by_prefix.get(key) if key is not None else None
             if acc is None:
-                acc = out[bucket] = {'_minutes': 0}
+                try:
+                    bucket = bucket_of(_row_dt(value), resolution)
+                except (TypeError, ValueError):
+                    continue
+                acc = out.get(bucket)
+                if acc is None:
+                    acc = out[bucket] = dict.fromkeys((name for name, _idx in _SUM_COLS), 0)
+                    acc['_minutes'] = 0
+                if key is not None:
+                    by_prefix[key] = acc
             acc['_minutes'] += 1
-            for col_name in set(_COUNTERS.values()):
-                acc[col_name] = acc.get(col_name, 0) + (row[COL[col_name]] or 0)
+            for name, idx in _SUM_COLS:
+                val = row[idx]
+                if val:
+                    acc[name] += val
         return out
 
     def series(self, query):
@@ -186,6 +215,7 @@ class PortStatProvider(StatProvider):
         result = SeriesSet(resolution=res, buckets=buckets, source='PortStatistic')
         cover_sum = [0.0] * len(buckets)
         port_ids = self._port_ids(query.entity_ids)
+        ran = self._ran_check(query.start, query.end) if 'busy_pct' in query.metric_ids else None
         for port_id in port_ids:
             agg = self._aggregate(self._rows(port_id, query.start, query.end), res)
             baud = self._baud(port_id)
@@ -194,8 +224,10 @@ class PortStatProvider(StatProvider):
                 for bucket in buckets:
                     acc = agg.get(bucket)
                     val = self._value(metric_id, acc, bucket, res, baud)
-                    if val is None and metric_id == 'busy_pct' and agg:
-                        val = 0.0       # port active in the period: a bucket without frames is idle, not unknown
+                    if val is None and metric_id == 'busy_pct' and agg and not _second_pass(bucket, res):
+                        # port active in the period: a bucket without frames is idle - unless PoPT was off then
+                        off = ran is not None and ran(bucket, bucket + bucket_seconds(bucket, res)) is False
+                        val = None if off else 0.0
                     values.append(val)
                 result.series.append(Series(metric_id, values, entity_id=str(port_id)))
             for idx, bucket in enumerate(buckets):
@@ -206,6 +238,32 @@ class PortStatProvider(StatProvider):
             result.coverage = [round(c / len(port_ids), 4) for c in cover_sum]
         return result
 
+    def _ran_check(self, start, end):
+        """ fnc(bucket start, bucket end) -> True (PoPT ran in it), False (it was off), None (unknown: before the
+        run time was recorded) from StatUptime (written by the PortStat-Writer); None without that support """
+        mh = self._get_mh()
+        db = getattr(getattr(mh, 'port_statistic', None), '_db', None)
+        runs_of = getattr(db, 'stat_uptime_list', None)
+        if not callable(runs_of):
+            return None
+        try:
+            earlier = runs_of(until=datetime.fromtimestamp(start))
+            runs = [(_row_dt(a).timestamp(), _row_dt(b).timestamp() + RUN_SLACK_S)
+                    for a, b in (runs_of(since=datetime.fromtimestamp(start), until=datetime.fromtimestamp(end))
+                                 or ())]
+        except Exception:
+            log_source_error(self.id, 'run time')
+            return None
+        known_from = start if earlier else (min(a for a, _ in runs) if runs else None)
+        if known_from is None:
+            return None
+
+        def ran(b_start, b_end):
+            if b_end <= known_from:
+                return None
+            return any(a < b_end and b > b_start for a, b in runs)
+        return ran
+
     @staticmethod
     def _value(metric_id, acc, bucket, res, baud):
         if not acc:
@@ -213,7 +271,8 @@ class PortStatProvider(StatProvider):
         if metric_id in _COUNTERS:
             return float(acc.get(_COUNTERS[metric_id], 0))
         if metric_id == 'busy_pct':
-            capacity = baud / 8.0 * bucket_seconds(bucket, res)
+            # the repeated October hour: both passes share the first bucket (local time texts) -> its minutes count
+            capacity = baud / 8.0 * max(bucket_seconds(bucket, res), acc.get('_minutes', 0) * 60.0)
             return min(100.0, round(acc.get('DATA_W_HEADER', 0) / capacity * 100.0, 3)) if capacity else None
         if metric_id == 'rej_ratio':
             n_i = acc.get('n_I', 0)
@@ -272,8 +331,8 @@ class PortStatProvider(StatProvider):
         return _cfg_port_kind(cfg)
 
     def _port_kinds(self, start, end) -> Table:
-        """ rows radio / ip: configured ports, frames, connects in/out, stations heard (None for a range that
-        does not end now, see _conn_kpis); total row = all ports """
+        """ rows radio / ip: configured ports, frames, connects in/out, stations heard (None when the MH cannot
+        answer for the range, see _conn_kpis); total row = all ports """
         kinds = (KIND_RADIO, KIND_IP)
         sums = {k: [0, 0, None, None, None] for k in kinds}       # ports, frames, in, out, heard
         port_ids = {int(p) for p in (self._get_ports() or {})}
@@ -318,11 +377,22 @@ class PortStatProvider(StatProvider):
             return None
         return [e for e in entries if not e.get('disco') and not e.get('inter_connect')]
 
-    def _heard_by_port(self, mh, start, end):
-        """ {port_id: calls heard since start}, only for a range ending now; None otherwise """
-        if not hasattr(mh, 'heard_calls_by_port') or end < self._clock() - NOW_SLACK_S:
+    def _heard_past_days(self, mh, start, end):
+        """ {port_id: calls} of a range of whole local days that has ended (also asked just after midnight,
+        within NOW_SLACK_S), None if not such a range or the MH cannot answer """
+        if end > self._clock() or not hasattr(mh, 'heard_calls_in_days'):
             return None
+        return mh.heard_calls_in_days(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
+
+    def _heard_by_port(self, mh, start, end):
+        """ {port_id: calls heard in the range}: up to now from the last heard time; a past range of whole local
+        days (e.g. last calendar month) from the MH day masks (H2). None when the MH cannot answer. """
         try:
+            past = self._heard_past_days(mh, start, end)
+            if past is not None or end < self._clock() - NOW_SLACK_S:
+                return past
+            if not hasattr(mh, 'heard_calls_by_port'):
+                return None
             return mh.heard_calls_by_port(datetime.fromtimestamp(start))
         except Exception:
             log_source_error(self.id, 'MH heard calls')
@@ -344,8 +414,9 @@ class PortStatProvider(StatProvider):
 
     def _conn_kpis(self, start, end) -> list:
         """ Public counts only (PLAN-HEADLESS-11, KOORDINATION 21.12.): connects in/out from the connection
-        history (exact for any range); stations heard from the MH list, which keeps only the last time per
-        station - so only for a range that ends now (NOW_SLACK_S), otherwise left out. """
+        history (exact for any range); stations heard from the MH list: up to now (NOW_SLACK_S) from the last
+        heard time, for a past range of whole local days (calendar month, H2) from the MH day masks; left out
+        when the MH cannot answer (other past ranges, before the day masks started). """
         mh = self._get_mh()
         out = []
         conns = self._conn_entries(mh, start, end)
@@ -354,15 +425,21 @@ class PortStatProvider(StatProvider):
             out += [Kpi('connects_in', 'stat_k_connects_in', float(n_in), 'count', cli_label='Conn in'),
                     Kpi('connects_out', 'stat_k_connects_out', float(len(conns) - n_in), 'count',
                         cli_label='Conn out')]
-        if hasattr(mh, 'heard_calls_since') and end >= self._clock() - NOW_SLACK_S:
+        heard = None
+        try:
+            by_port = self._heard_past_days(mh, start, end)     # past whole days (H2), None if not such
+        except Exception:
+            log_source_error(self.id, 'MH heard calls')
+            by_port = None
+        if by_port is not None:
+            heard = len(set().union(*by_port.values())) if by_port else 0
+        elif end >= self._clock() - NOW_SLACK_S and hasattr(mh, 'heard_calls_since'):
             try:
                 heard = len(mh.heard_calls_since(datetime.fromtimestamp(start)))
             except Exception:
                 log_source_error(self.id, 'MH heard calls')
-                heard = None
-            if heard is not None:
-                out.append(Kpi('stations_heard', 'stat_k_stations_heard', float(heard), 'count',
-                               cli_label='Heard'))
+        if heard is not None:
+            out.append(Kpi('stations_heard', 'stat_k_stations_heard', float(heard), 'count', cli_label='Heard'))
         return out
 
     def snapshot(self):

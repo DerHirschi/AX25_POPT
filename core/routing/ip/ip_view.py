@@ -1,6 +1,6 @@
 """
-Text views of the IP tables in TheNetNode-CB format (src/l7ip.c showroute(), showarp(),
-ccpipa(), os/linux/kernelip.c ccpkif() STATUS, src/l7ccp.c 'STAT I').
+Text views of the IP tables in TheNetNode-CB format (IPR, ARP, IPA, KERNELIF STATUS, 'STAT I';
+layout as TNN shows it on the console).
 Call with engine.db.lock held.
 """
 from __future__ import annotations

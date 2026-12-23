@@ -12,7 +12,10 @@ Old behaviour, per tasker call while the pin has no error:
   alarm on,  hold == 0 (no blink):     switch on once and stay on
   alarm on,  hold > 0:                 switch on, after 'hold' seconds off, stay off while the alarm lasts
   alarm off:                           output off (hold state reset unless blinking)
-  read or write error:                 the pin task stops for good (logged)
+  read or write error:                 the pin task stops until the rules are set up again (GPIO
+                                       re-init or restart); logged, and shown to the user (L11):
+                                       GpioFollowExecutor.errors() for the GPIO table, on_error once
+                                       per pin for a system message
 """
 import logging
 import time
@@ -66,7 +69,8 @@ class GpioFollow:
     """ state of one gpio_follow action. get_val(pin) -> logical value or None, raises IOError;
     set_val(pin, value) -> truthy on success, raises IOError """
 
-    def __init__(self, action: dict, get_val, set_val, clock=time.time):
+    def __init__(self, action: dict, get_val, set_val, clock=time.time, on_error=None):
+        self._on_error = on_error       # fnc(pin, kind 'read'|'write') once, at the first error
         self._get = get_val
         self._set = set_val
         self._clock = clock
@@ -79,32 +83,39 @@ class GpioFollow:
         self._hold_timer = clock()
         self._hold_trigger = False, False
         self.error = False
+        self.error_kind = ''            # 'read' | 'write' after an error
         self.active = False
         self._write(action.get('value', False))     # init value, as GPIO_DefaultFNC_OUT._setup_gpio
 
     # ------------------------------------------------------------ hardware
+    def _failed(self, kind, text):
+        logger.error(LOG_TAG + f"pin {self.pin}: {text}")
+        first = not self.error
+        self.error, self.error_kind = True, self.error_kind or kind
+        if first and self._on_error is not None:
+            try:
+                self._on_error(self.pin, kind)
+            except Exception as ex:     # the message is extra: never break the rule tick
+                logger.error(LOG_TAG + f"pin {self.pin}: error message failed: {ex!r}")
+
     def _read(self):
         try:
             ret = self._get(self.pin)
         except IOError as ex:
-            logger.error(LOG_TAG + f"pin {self.pin}: {ex}")
-            self.error = True
+            self._failed('read', str(ex))
             return None
         if ret is None:
-            logger.error(LOG_TAG + f"pin {self.pin}: no value")
-            self.error = True
+            self._failed('read', 'no value')
         return ret
 
     def _write(self, value):
         try:
             ok = self._set(self.pin, value)
         except IOError as ex:
-            logger.error(LOG_TAG + f"pin {self.pin}: {ex}")
-            self.error = True
+            self._failed('write', str(ex))
             return
         if not ok:
-            logger.error(LOG_TAG + f"pin {self.pin}: write failed")
-            self.error = True
+            self._failed('write', 'write failed')
 
     # ------------------------------------------------------------ logic
     def tick(self):
@@ -166,6 +177,18 @@ class GpioFollowExecutor:
         self._clock = clock
         self._states = {}
         self._throttle = Throttle()
+        self.on_error = None            # fnc(pin, kind) once per pin and error (manager: system message)
+
+    def _new(self, action):
+        return GpioFollow(action, self._get, self._set, clock=self._clock, on_error=self._tell_error)
+
+    def _tell_error(self, pin, kind):
+        if self.on_error is not None:
+            self.on_error(pin, kind)
+
+    def errors(self) -> dict:
+        """ {pin: 'read' | 'write'} of the pins whose function stopped after an error (L11) """
+        return {st.pin: st.error_kind for st in list(self._states.values()) if st.error}
 
     def state(self, rule_id, pin):
         return self._states.get((rule_id, pin))
@@ -174,7 +197,7 @@ class GpioFollowExecutor:
         key = (rule.get('id'), action.get('pin'))
         st = self._states.get(key)
         if st is None:
-            st = self._states[key] = GpioFollow(action, self._get, self._set, clock=self._clock)
+            st = self._states[key] = self._new(action)
         if st.error:
             log_throttled(logger, logging.WARNING, ('gpio_follow_dead', key),
                           LOG_TAG + f"rule {key[0]!r} pin {key[1]}: stopped after an error", throttle=self._throttle)
@@ -194,4 +217,4 @@ class GpioFollowExecutor:
             for action in rule.get('actions') or []:
                 if action.get('type') == 'gpio_follow' and rule.get('enabled', True):
                     key = (rule.get('id'), action.get('pin'))
-                    self._states[key] = GpioFollow(action, self._get, self._set, clock=self._clock)
+                    self._states[key] = self._new(action)

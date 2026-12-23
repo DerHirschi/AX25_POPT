@@ -82,7 +82,9 @@ def resolve_cmd(inp: str, cmds, min_len, hidden=None) -> list:
         min_len  function name -> priority short form (0 = none)
         hidden   optional name -> bool (CliCmd.hidden)
         A command whose priority short form equals the input wins at once; otherwise every
-        command that starts with the input is a hit. Returns the hits (1 = unique).
+        command that starts with the input is a hit. Of several hits, the one whose priority short
+        form starts the input wins if it is the only such hit (TNN: PO = PORT, CO = CONNECT,
+        DE = DEST, RO = ROUTES; TNN check 2026-12-22). Returns the hits (1 = unique).
         A hidden command (e.g. CONVERS, sent by TNN on link setup) takes part only from its
         priority length on (whole name if 0) and only if no listed command matches: it never
         makes a listed command ambiguous and never shows up in an ambiguity list. """
@@ -97,4 +99,8 @@ def resolve_cmd(inp: str, cmds, min_len, hidden=None) -> list:
             return [cmd]
         if inp == cmd[:len(inp)]:
             hits.append(cmd)
+    if len(hits) > 1:
+        preferred = [cmd for cmd in hits if min_len(cmd) and inp.startswith(cmd[:min_len(cmd)])]
+        if len(preferred) == 1:
+            return preferred
     return hits or hidden_hits

@@ -333,8 +333,14 @@ class TestAprsMonitorWindow(unittest.TestCase):
         store.add_report('MD5NEW', parse_report('T#1,5'), '1', 'RF', rx_time=T0.timestamp() + 1)
         win._tick()                                                       # refreshes itself while open
         self.assertEqual(sorted(win.frame.content()['rows']), ['MD1TEL', 'MD5NEW'])
+        win.frame._draw_sig = None
+        win.frame.refresh()                                               # a draw_idle is pending now
+        idle = getattr(win.frame.canvas, '_idle_draw_id', None)
         win.destroy()
         self.assertIsNone(win._after)
+        # logscan r42: the pending draw ran after the close ('invalid command name ...idle_draw' on stderr)
+        self.assertTrue(idle)
+        self.assertNotIn(idle, self.root.tk.splitlist(self.root.tk.call('after', 'info')))
         # map: position from the user DB; unknown position -> map tab stays where it is
         db = mock.Mock()
         db.get_location.return_value = (0, 0, '')

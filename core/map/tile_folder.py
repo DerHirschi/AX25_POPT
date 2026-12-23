@@ -17,7 +17,9 @@ FOLDER_NAME = 'map_tiles_web'
 ATTRIBUTION_FILE = 'ATTRIBUTION.txt'
 ATTRIBUTION_MAX = 160           # characters shown
 EXTENSIONS = ('png', 'jpg', 'jpeg')
+ZOOM_MAX = 30                   # beyond any tile scheme; a bigger folder name is ignored
 _CTRL = re.compile(r'[\x00-\x1f\x7f]+')
+_ZOOM_DIR = re.compile(r'\A[0-9]{1,2}\Z')
 
 
 def default_root() -> str:
@@ -66,6 +68,16 @@ class TileFolder:
         text = raw.decode('utf-8', errors='replace').lstrip('﻿')
         line = next((ln for ln in text.splitlines() if ln.strip()), '')
         return _CTRL.sub(' ', line).strip()[:ATTRIBUTION_MAX]
+
+    def zoom_range(self):
+        """ (min, max) of the zoom folders <root>/<z> (plain numbers 0..ZOOM_MAX), None if there is none (O3). """
+        try:
+            names = os.listdir(self.root)
+        except OSError:
+            return None
+        zooms = [int(n) for n in names if _ZOOM_DIR.match(n) and int(n) <= ZOOM_MAX
+                 and os.path.isdir(os.path.join(self.root, n))]
+        return (min(zooms), max(zooms)) if zooms else None
 
     def exists(self) -> bool:
         return os.path.isdir(self.root)

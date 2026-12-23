@@ -1,0 +1,17 @@
+@short Zkracování příkazů
+Každý příkaz lze zkrátit, dokud zůstane jednoznačný mezi příkazy, které
+smíte použít. Některé příkazy mají pevný krátký tvar s předností, uvedený
+v závorce, např. CONNECT (C). Hodí-li se zkratka na více příkazů, PoPT je
+vypíše.
+Hodí-li se jich více a vstup začíná pevným krátkým tvarem právě jednoho
+z nich, vyhraje ten (jako TNN: PO = PORT, CO = CONNECT, DE = DEST,
+RO = ROUTES, CON = CONNECT; CONV od 4 písmen).
+Pevné krátké tvary v uzlu (jako TNN):
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Ve schránce: L seznam, R číst, S poslat, K smazat, A ALTER, B BYE jako
+u FBB a OpenBCM (CONNECT tam není).
+Nápověda ukazuje krátký tvar: ? <příkaz> nebo HELP <příkaz>.

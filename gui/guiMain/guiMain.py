@@ -7,6 +7,7 @@ from cfg.logger_config import logger, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
 
+from gui import mpl_tk  # noqa: F401 - matplotlib TkAgg backend before the first window (S0)
 from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
 from gui.guiToplevelBase import apply_theme_background
 from gui.guiMain.frames.guiMain_BwPlotFrame import BwPlotFrame
@@ -15,6 +16,7 @@ from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
+from gui.guiMain.mon_freeze import MonitorFreeze
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
@@ -55,7 +57,9 @@ def _has_shutdown_disconnect() -> bool:
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
-    def __init__(self, popt_handler: PoPTCore):
+    def __init__(self, popt_handler: PoPTCore, stop_request=None):
+        # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
+        self._stop_request = stop_request
         try:
             self._init_and_run(popt_handler)
         except BaseException:
@@ -191,16 +195,20 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_scroll_var         = tk.BooleanVar(self.main_win)
         self.mon_pid_var            = tk.StringVar(self.main_win)
         self.mon_dec_aprs_var       = tk.BooleanVar(self.main_win)
+        self.mon_aprs_sym_var       = tk.BooleanVar(self.main_win, value=True)    # GUI-103: APRS symbols
         self.mon_dec_dist_var       = tk.BooleanVar(self.main_win)
         self.mon_dec_nr_var         = tk.BooleanVar(self.main_win)
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
         all_ports = self._popt_handler.port_manager.ax25_ports
-        for port_id in all_ports:
-            self.mon_port_on_vars[port_id] = tk.BooleanVar(self.main_win)
-            self.mon_port_on_vars[port_id].set(True)
+        # also the configured ports that did not open at the start (device unplugged): their stored 'monitor off'
+        # was dropped on load and lost on the next save (bug hunt 22.12.)
+        for port_id in sorted(set(all_ports) | set(POPT_CFG.get_port_CFGs())):
+            self.mon_port_on_var(port_id)
         self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
+        self.mon_freeze             = MonitorFreeze()   # GUI-103: monitor pause without loss (not saved)
+        self.setting_mon_freeze     = tk.BooleanVar(self.main_win, value=False)
         self.mon_colors             = MonitorColors()   # G6b: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_port_var.set('0')
         ################################################
@@ -338,6 +346,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # ===============================
         # GUI Tasker
         self._GuiTasker = GuiTasker(self, )
+        self._GuiTasker.start_tk_gc()      # PRIO 28: Tk objects are freed only in the Tk thread
         self._GuiTasker.quit = self._quit
         ####################################################################
         # set Ch Btn Color
@@ -351,6 +360,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.update_qso_Vars()
         ############################
         self.monFrame.monitor_start_msg()
+        # audit R42 U-4: first start after an update packed old log files before pruning - say where they are
+        from cfg.logger_config import upgrade_archive_note
+        upgrade_note = upgrade_archive_note(POPT_CFG.get_guiCFG_language())
+        if upgrade_note:
+            self.sysMsg_to_monitor(upgrade_note)
+        # L5: a user DB file that could not be read at start (empty DB, no saving) is shown, not only logged
+        from gui.UserDB.userdb_notice import show_startup_notice
+        show_startup_notice(self, self._popt_handler.get_userDB(), POPT_CFG.get_guiCFG_language())
         ############################
         self.Pacman.update_plot_f_ch()
         ##########################################
@@ -382,6 +399,17 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     ##############################################################
     def quit_popt(self):
         self._destroy_win()
+
+    def check_stop_request(self) -> bool:
+        """ GUI tasker, Tk thread: a stop signal arrived (systemctl stop, reboot, logoff, Ctrl+C) -> close PoPT
+        like 'close window', without a question. The signal handler itself only sets the request (it may run
+        inside any Tk callback); this runs at the start of a tasker round. True = closing started. """
+        req = getattr(self, '_stop_request', None)
+        if req is None or self._quit or not req.is_set():
+            return False
+        logger.info(self._logTag + f"stop requested ({req.reason}), closing PoPT without asking")
+        self._destroy_win()
+        return True
 
     def _destroy_win(self):
         if self._quit:
@@ -433,6 +461,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_mon_encoding']      = str(self.setting_mon_encoding.get())
         guiCfg['gui_cfg_mon_scroll']        = bool(self.mon_scroll_var.get())
         guiCfg['gui_cfg_mon_dec_aprs']      = bool(self.mon_dec_aprs_var.get())
+        guiCfg['gui_cfg_mon_aprs_sym']      = bool(self.mon_aprs_sym_var.get())
         guiCfg['gui_cfg_mon_dec_nr']        = bool(self.mon_dec_nr_var.get())
         guiCfg['gui_cfg_mon_dec_hex']       = bool(self.mon_dec_hex_var.get())
         guiCfg['gui_cfg_mon_prp_dec']       = str(self.mon_prp_dec_var.get())
@@ -447,8 +476,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.dw_monitor.save(guiCfg)    # R40: pane open/height, chosen instance
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
-        except (ValueError, tk.TclError):
+        except (ValueError, TypeError, tk.TclError):
             pass
+        # user 22.12.: the tabs hidden per side frame (right click on the tab row)
+        guiCfg['gui_cfg_rtab_hidden'] = [list(getattr(side, 'hidden_pages', lambda: [])())
+                                         for side in (self.tabbed_sideFrame, self.tabbed_sideFrame2)]
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
@@ -515,6 +547,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_nr_var.set(guiCfg.get('gui_cfg_mon_dec_nr', True))
         self.mon_dec_dist_var.set(guiCfg.get('gui_cfg_mon_dec_distance', True))
         self.mon_dec_aprs_var.set(guiCfg.get('gui_cfg_mon_dec_aprs', True))
+        self.mon_aprs_sym_var.set(guiCfg.get('gui_cfg_mon_aprs_sym', True) is not False)
         # G4: monitor port on/off and filter (stored since G4; before: all ports on after a restart)
         for port_id in normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', []), self.mon_port_on_vars):
             self.mon_port_on_vars[port_id].set(False)
@@ -528,6 +561,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #self.own_qth = guiCfg.get('gui_cfg_qth', '')
         """ Tab Index / Side Frame Tabs """
         tab1_index, tab2_index = guiCfg.get('gui_cfg_rtab_index', (None, None))
+        hidden = guiCfg.get('gui_cfg_rtab_hidden') or ((), ())
+        for side, raw in zip((self.tabbed_sideFrame, self.tabbed_sideFrame2), tuple(hidden) + ((), ())):
+            if hasattr(side, 'set_hidden_pages'):
+                side.set_hidden_pages(raw)
         self.tabbed_sideFrame.set_tab_index(tab1_index)
         self.tabbed_sideFrame2.set_tab_index(tab2_index)
         self.channel_index = guiCfg.get('gui_parm_channel_index', 1)
@@ -793,26 +830,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._pre_txt_frame.update_qso_Vars()
 
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        bg      = self._get_colorMap()[1]
         ch_vars.new_data_tr = False
         ch_vars.rx_beep_tr  = False
 
         # self.main_class: gui.guiMainNew.TkMainWin
-        if ch_vars.rx_beep_opt and self.channel_index:
-            self.AX25StatusBar.rx_beep_var.set(1)
-            self.AX25StatusBar.rx_beep_box.configure(bg='green')
-        else:
-            self.AX25StatusBar.rx_beep_var.set(0)
-            self.AX25StatusBar.rx_beep_box.configure(bg=bg)
-
-        self.AX25StatusBar.ansi_var.set(1 if (getattr(ch_vars, 'ansi_opt', False) and self.channel_index) else 0)
-
-        if ch_vars.timestamp_opt and self.channel_index:
-            self.AX25StatusBar.ts_box_var.set(True)
-            #self._ts_box_box.configure(bg='green')
-        else:
-            self.AX25StatusBar.ts_box_var.set(False)
-            #self._ts_box_box.configure(bg=bg)
+        # user 22.12.: RX-BEEP, ANSI and time of the channel in the side frames' channel tab (channel change, start)
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if hasattr(side, 'show_channel_checks'):
+                side.show_channel_checks()
 
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))
@@ -840,6 +865,26 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 self.splash.add_line(text)
         except Exception as ex:
             logger.error(self._logTag + f"splash line failed: {ex!r}", exc_info=True)
+
+    def set_mon_frozen(self, on: bool, reason: str = ''):
+        """ monitor pause (Global switch, GUI-103): text and table monitor stop showing new frames, they are held;
+            on resume all of them are shown in order. reason 'full': a monitor limit was reached (hint) """
+        on = bool(on)
+        if on == self.mon_freeze.frozen:
+            self.setting_mon_freeze.set(on)
+            return
+        if on:
+            self.mon_freeze.freeze()
+            self.setting_mon_freeze.set(True)
+            self.sysMsg_to_monitor(self._getTabStr('glb_mon_pause_on'))
+            return
+        held = self.mon_freeze.thaw()
+        self.setting_mon_freeze.set(False)
+        if reason == 'full':
+            self.sysMsg_to_monitor(self._getTabStr('glb_mon_pause_full').format(len(held[0])))
+        if held[1]:
+            self.monitor_tree_update(held[1])
+        self._GuiTasker.add_tasker_q(self.monFrame.monitor_resume_task, (held[0], held[2]), False)
 
     def sysMsg_to_monitor(self, var: str):
         self.splash_line(var)                   # GUI-71: shown while the exit splash is open
@@ -910,12 +955,25 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ B-0195: quick settings 'Google voice (online)'. Switching on asks once (privacy: every spoken text
         goes to Google); the checkbox shows the engine the sound really uses. """
         want = bool(self.setting_sprech_gtts.get())
+        if want and not SOUND.is_gTTS():
+            # gap audit R42 (K): without gTTS the box went back silently - now it says why
+            self.setting_sprech_gtts.set(False)
+            messagebox.showinfo(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_missing'),
+                                parent=self.main_win)
+            return
         if want and not messagebox.askyesno(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_hint'),
                                             default='no', parent=self.main_win):
             self.setting_sprech_gtts.set(False)
             return
         engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
         self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
+
+    def hint_silent(self, title: str, text_key: str):
+        """ L21: sound or speech switched on, but nothing here can play it - the switch stays as chosen """
+        try:
+            messagebox.showinfo(title, self._getTabStr(text_key), parent=self.main_win)
+        except tk.TclError as ex:
+            logger.debug(f"GUI-Main: hint not shown: {ex}")
 
     def apply_stat_bar_size(self):
         """ user 22.12.: font size and padding of both status bars from the GUI settings, at once """
@@ -1199,6 +1257,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             SOUND.master_sprech_on = True
             self.tabbed_sideFrame.t2speech.configure(state='normal')
             self.tabbed_sideFrame2.t2speech.configure(state='normal')
+            if not SOUND.speech_available():        # gap audit R42 L21
+                self.hint_silent(self._getTabStr('gtab_glb_speech'), 'sprech_no_voice')
         else:
             SOUND.master_sprech_on = False
             self.tabbed_sideFrame.t2speech.configure(state='disabled')
@@ -1227,6 +1287,15 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return self.guiChannels.get_ch_var(ch_index=ch_index)
 
     # =====================================
+    def mon_port_on_var(self, port_id: int):
+        """ monitor on/off of a port; made on first use for a port set up or opened after the start (on, like
+        every port at the start) - before, its frames were dropped with an ERROR each until a restart """
+        var = self.mon_port_on_vars.get(port_id)
+        if var is None:
+            var = tk.BooleanVar(self.main_win, value=True)
+            self.mon_port_on_vars[port_id] = var
+        return var
+
     def get_PH_mainGUI(self):
         return self._popt_handler
 

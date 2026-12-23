@@ -1,5 +1,5 @@
 """
-Kernel interface (TheNetNode-CB os/linux/kernelip.c, command KERNELIF) – Linux TUN.
+Kernel interface (TNN command KERNELIF) – Linux TUN.
 
 PoPT does not need root: it attaches to a persistent TUN device that belongs to the PoPT
 user. The administrator creates and configures it once, e.g.

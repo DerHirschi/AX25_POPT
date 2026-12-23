@@ -33,6 +33,7 @@ GROUPS = {
     'bbs.guest': ('BBS: Gäste', 'BBS: Guests'),
     'bbs.balance': ('BBS: PN-Verteilung', 'BBS: Mail balancing'),
     'bbs.fwd': ('BBS: Forward', 'BBS: Forward'),
+    'bbs.fwdneg': ('BBS: Forward-Aushandlung', 'BBS: Forward negotiation'),
 }
 
 _OWNER = 'DEV-BBS'
@@ -80,8 +81,12 @@ _ALL = [
        'Random wait before a forward that a partner beacon starts.'),
       'list', item_type='int', max_len=2, range=RANGES['mail_beacon_fwd_delay'], unit='s', owner=_OWNER),
     P('bbs_main.fwd_bbs_cfg.*.fwd_on_beacon', _G, ('Forward auf Bake', 'Forward on beacon'),
-      ('Je Partner: Forward starten, wenn seine MAIL-Bake uns nennt. Ab Werk aus.',
-       'Per partner: start a forward when its MAIL beacon lists us. Off by default.'),
+      ('Je Partner: Forward starten, wenn seine MAIL-Bake uns nennt. Ab Werk aus. FBB nennt in der Bake nur Post '
+       'für eigene Nutzer, nie Post, die zu uns weitergeleitet werden soll: Der Anstoß hilft also nur, wenn eines '
+       'unserer Rufzeichen dort als Empfänger lokal ist. Es gelten dieselben Grenzen wie beim normalen Forward.',
+       'Per partner: start a forward when its MAIL beacon lists us. Off by default. FBB lists only mail for its own '
+       'users, never mail to be forwarded to us: so it helps only when one of our calls is a local recipient '
+       'there. The limits of the normal forward apply.'),
       'bool', owner=_OWNER),
     # passive forward (PRIO 57, bbs/bbs_passive_fwd.py); an import never switches it on
     P('bbs_main.passive_fwd', 'bbs.passive_fwd', ('Passiven Forward mithören', 'Listen to passive forward'),
@@ -114,6 +119,14 @@ _ALL = [
        'A Telnet guest without login may write a personal message to the sysop of this box, local only, with '
        "'[unverified]' before the subject. Otherwise a guest cannot send anything. Off by default."),
       'bool', owner=_OWNER),
+    # Block A A-F2: main switch for automatic calls (bbs_main.outgoing_calls_on); the windows per partner
+    # (conn_window / pn_window / bl_window, bbs/bbs_fwd_window.py) are nested values like scheduler_cfg: not here
+    P('bbs_main.auto_conn', 'bbs.fwd', ('Ausgehende Forward-Verbindungen', 'Outgoing forward connections'),
+      ('Hauptschalter für automatische Anrufe bei Forward-Partnern (Warteschlange, Zeitplan, MAIL-Bake). Aus: '
+       'Partner, die anrufen, werden weiter bedient, „FWD jetzt“ geht weiter. Ab Werk an.',
+       'Main switch for automatic calls to forward partners (queue, schedule, MAIL beacon). Off: partners that '
+       "call are still served, 'FWD now' still works. On by default."),
+      'bool', owner=_OWNER),
     # quick switch 'FWD active' (bbs_main.set_fwd_enabled, user decision 22.12.): not the PMS mode (enable_fwd);
     # off by default, local only (never taken from an import, DEV-Config)
     P('bbs_main.fwd_paused', 'bbs.fwd', ('Forward pausiert', 'Forward paused'),
@@ -136,6 +149,38 @@ _ALL = [
        'After this long without a clean forward session a taking part partner counts as down; the mail '
        'balancing then takes another one. Default 6 h.'),
       'int', range=(1, 168), unit='h', owner=_OWNER),
+    # bulletin partner groups (PRIO 58d, bbs/bbs_bl_group.py): only groups the sysop confirmed take effect;
+    # both kept local on import (cfg_transfer), never written by the remote admin
+    P('bbs_main.fwd_bbs_cfg.*.fwd_bl_group', 'bbs.balance', ('Bulletin-Gruppe', 'Bulletin group'),
+      ('Je Partner: Name einer Bulletin-Gruppe (A–Z, 0–9, _ und -, bis 16 Zeichen), leer = keine. Ein Bulletin geht '
+       'nur an das schnellste Mitglied der Gruppe; steht ein Mitglied schon im Pfad, bekommt es keins. Wirkt erst, '
+       'wenn die Gruppe bestätigt ist und mindestens zwei Partner hat.',
+       'Per partner: name of a bulletin group (A-Z, 0-9, _ and -, up to 16 characters), empty = none. A bulletin '
+       'goes only to the fastest member of the group; if a member is already in the path, none gets it. Takes '
+       'effect only when the group is confirmed and has at least two partners.'),
+      'str', max_len=16, owner=_OWNER),
+    P('bbs_main.fwd_bl_groups_ok', 'bbs.balance', ('Bestätigte Bulletin-Gruppen', 'Confirmed bulletin groups'),
+      ('Nur diese Bulletin-Gruppen wirken. Ab Werk keine. Der Import übernimmt sie nicht.',
+       'Only these bulletin groups take effect. None by default. Not taken over by an import.'),
+      'list', item_type='str', max_len=16, owner=_OWNER),
+    # FWDNEG (PRIO 58e, doc/protokolle/bbs_fwdneg.md; audit Z16, KOORDINATION>CONFIG-48). Accepting is a decision
+    # of this sysop: an import never switches it on (IMPORT_NEVER_SWITCHED_ON), the block list stays local
+    P('bbs_main.fwdneg_accept', 'bbs.fwdneg', ('Aushandlung annehmen', 'Accept the negotiation'),
+      ('Diese BBS beantwortet eine Forward-Aushandlung (FWDNEG) einer anderen PoPT-BBS: annehmen, ein '
+       'Gegenangebot oder ablehnen, nach den eigenen Einstellungen. Gespeichert wird erst mit dem Klick des '
+       'Sysops. Ab Werk aus.',
+       'This BBS answers a forward negotiation (FWDNEG) of another PoPT BBS: accept, one counter offer or '
+       "refuse, by its own settings. Nothing is saved before the sysop's click. Off by default."),
+      'bool', owner=_OWNER),
+    P('bbs_main.fwdneg_send_path', 'bbs.fwdneg', ('Weg im Angebot senden', 'Send the path in the offer'),
+      ('Das Angebot nennt den Weg (PATH), wie die Gegenseite uns erreicht; nur Rufzeichen, keine Adressen. '
+       'Ab Werk an.',
+       'The offer gives the path (PATH) the other side reaches us on; calls only, no addresses. On by default.'),
+      'bool', owner=_OWNER),
+    P('bbs_main.fwdneg_block', 'bbs.fwdneg', ('Gesperrte Rufzeichen', 'Blocked calls'),
+      ('Von diesen Stationen nimmt die BBS keine Aushandlung an. Der Import übernimmt die Liste nicht.',
+       'The BBS accepts no negotiation from these stations. Not taken over by an import.'),
+      'list', item_type='call', owner=_OWNER),
 ]
 
 

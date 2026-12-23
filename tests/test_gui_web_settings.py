@@ -1,7 +1,9 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """Settings tab "Web" (PRIO 21, B-0155): model gui/settings/web_model.py and tab guiWebSettings.py."""
 import os
+import tkinter as tk
 import unittest
+from tkinter import ttk
 from unittest.mock import patch
 
 from cfg.popt_config import Main_CFG
@@ -82,7 +84,8 @@ class TestCollect(unittest.TestCase):
 class TestChoice(unittest.TestCase):
     def test_parse_and_confirm(self):
         field = [f for f in wm.fields('bbs') if f['key'] == 'map_tiles'][0]
-        self.assertEqual([v for v, _n in wm.choice_names(field, DE)], ['off', 'cache', 'fetch', 'folder'])
+        self.assertEqual([v for v, _n in wm.choice_names(field, DE)],
+                         ['off', 'cache', 'fetch', 'folder', 'mbtiles'])
         cfg = getNew_web_cfg()
         form = wm.form_from_cfg(cfg)
         for given, want in (('cache', 'cache'), ('fetch', 'fetch'), ('bogus', 'off'), ('', 'off')):
@@ -93,6 +96,31 @@ class TestChoice(unittest.TestCase):
         self.assertTrue(wm.needs_choice_confirm('map_tiles', 'cache', 'fetch'))
         self.assertFalse(wm.needs_choice_confirm('map_tiles', 'fetch', 'fetch'))
         self.assertFalse(wm.needs_choice_confirm('map_tiles', 'off', 'cache'))
+
+
+class TestMapSourceHint(unittest.TestCase):
+    """ PRIO 66 O2: text under web.bbs.map_tiles, Tk-free; the state comes from core.map.tile_source. """
+    def hint(self, mode, info, lang=DE):
+        return wm.map_source_hint(mode, lang, info_fn=lambda _m: info)
+
+    def test_online_modes_no_hint(self):
+        for mode in ('off', 'cache', 'fetch', 'bogus'):
+            self.assertIsNone(self.hint(mode, {'exists': True, 'usable': True}), mode)
+
+    def test_states(self):
+        self.assertEqual(self.hint('mbtiles', {'exists': True, 'usable': True, 'zoom': (2, 14)}),
+                         ('up', 'Datei data/map_tiles_web.mbtiles gefunden, Zoom 2-14.'))
+        self.assertEqual(self.hint('mbtiles', {'exists': True, 'usable': True, 'zoom': None}, EN),
+                         ('up', 'file data/map_tiles_web.mbtiles found.'))
+        self.assertEqual(self.hint('mbtiles', {'exists': True, 'usable': False})[0], 'down')
+        self.assertEqual(self.hint('folder', {'exists': True, 'usable': False})[0], 'down')
+        self.assertEqual(self.hint('folder', {'exists': False})[0], 'wait')
+        self.assertEqual(self.hint('folder', None)[0], 'wait')
+
+    def test_info_throws_is_a_hint_only(self):
+        def broken(_mode):
+            raise OSError('x')
+        self.assertEqual(wm.map_source_hint('mbtiles', EN, info_fn=broken)[0], 'wait')
 
 
 class TestPlain(unittest.TestCase):
@@ -163,7 +191,10 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.root.withdraw()
         self.cfg = Main_CFG()
         self._patches = [patch('gui.settings.guiWebSettings.POPT_CFG', self.cfg),
-                         patch('gui.settings.settings_base.POPT_CFG', self.cfg)]
+                         patch('gui.settings.settings_base.POPT_CFG', self.cfg),
+                         # the accounts tab lists at once: never the user DB of the test machine
+                         patch('web.sysop_accounts.overview',
+                               return_value={'accounts': [], 'open': [], 'running': False})]
         for p in self._patches:
             p.start()
         from gui.settings.guiWebSettings import WebSettings
@@ -178,6 +209,104 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             p.stop()
         self.root.destroy()
         super().tearDown()
+
+    # ------------------------------------------------------------------ accounts (gap audit A3/A4)
+    def wait_worker(self, worker):
+        self.assertIsNotNone(worker)
+        worker.join(5)
+        for _ in range(20):
+            self.root.update()
+            self.root.after(20)
+
+    def accounts_view(self):
+        return {'running': False,
+                'accounts': [{'call': 'MD2XYZ', 'state': 'limited', 'pw_set': '2026-12-01', 'blocked': False},
+                             {'call': 'MD3BAD', 'state': 'full', 'pw_set': '', 'blocked': True}],
+                'open': [{'call': 'MD1ABC', 'minutes': 12, 'ip': '192.0.2.10'}]}
+
+    def select(self, call, kind='account'):
+        tab = self.tab
+        item = next(i for i, row in tab._acc_rows.items() if row == (kind, call))
+        tab._acc_tree.selection_set(item)
+        self.root.update()
+
+    def test_accounts_listed_and_changed(self):
+        from web import sysop_accounts as mod
+        tab = self.tab
+        with patch.object(mod, 'overview', return_value=self.accounts_view()), \
+                patch.object(mod, 'set_state', return_value=True) as set_state, \
+                patch.object(mod, 'reset', return_value=True) as reset, \
+                patch.object(mod, 'cancel_open', return_value=True) as cancel:
+            self.wait_worker(tab._acc_refresh())
+            rows = [tab._acc_tree.item(i, 'values') for i in tab._acc_tree.get_children()]
+            self.assertEqual([r[0] for r in rows], ['MD2XYZ', 'MD3BAD', 'MD1ABC'])
+            self.assertIn(tab._get('web_acc_blocked'), rows[1][1])
+            self.assertIn('192.0.2.10', rows[2][1])
+            self.assertEqual(tab._acc_info.cget('text'), tab._get('web_acc_stopped'))
+            self.assertIn('disabled', tab._acc_buttons['full'].state())            # nothing chosen yet
+            self.select('MD2XYZ')
+            self.assertNotIn('disabled', tab._acc_buttons['full'].state())
+            self.assertIn('disabled', tab._acc_buttons['cancel'].state())
+            self.wait_worker(tab._acc_set_state('full'))
+            set_state.assert_called_once_with('MD2XYZ', 'full')
+            self.assertIn('MD2XYZ', tab._acc_status.cget('text'))
+            self.select('MD2XYZ')
+            self.wait_worker(tab._acc_reset(ask=False))
+            reset.assert_called_once_with('MD2XYZ')
+            self.select('MD1ABC', 'open')
+            self.assertIsNone(tab._acc_set_state('off'))                             # open code: no account
+            self.wait_worker(tab._acc_cancel_open())
+            cancel.assert_called_once_with('MD1ABC')
+
+    def test_account_created_only_with_matching_passwords(self):
+        from web import sysop_accounts as mod
+        tab = self.tab
+        with patch.object(mod, 'overview', return_value=self.accounts_view()), \
+                patch.object(mod, 'create', return_value='') as create:
+            self.assertIsNone(tab._acc_create('md5new', 'korrekt-pferd-42', 'korrekt-pferd-43', 'full'))
+            create.assert_not_called()
+            self.assertEqual(tab._acc_status.cget('text').split(' ', 1)[1], tab._get('web_acc_mismatch'))
+            self.wait_worker(tab._acc_create(' md5new ', 'korrekt-pferd-42', 'korrekt-pferd-42', 'limited'))
+            create.assert_called_once_with('MD5NEW', 'korrekt-pferd-42', 'limited')
+        with patch.object(mod, 'overview', return_value=self.accounts_view()), \
+                patch.object(mod, 'create', return_value='web_pw_call'):
+            self.wait_worker(tab._acc_create('MD5NEW', 'xx-md5new-xx', 'xx-md5new-xx', 'full'))
+            self.assertIn(tab._get('web_acc_e_pw'), tab._acc_status.cget('text'))
+            self.assertNotIn('xx-md5new-xx', tab._acc_status.cget('text'))             # never the password
+
+    def test_account_dialog_once_stays_open_on_mismatch(self):
+        """ GUI>WEB-8 NITs: one dialog at a time (the open one comes to the front); different passwords keep it
+        open with a note and empty both fields; a failing worker leaves a WARNING without its arguments """
+        from web import sysop_accounts as mod
+        tab = self.tab
+        tab._acc_dialog()
+        win = tab._acc_win
+        tab._acc_dialog()
+        self.assertIs(tab._acc_win, win)
+        self.assertEqual(len([w for w in tab.winfo_children() if isinstance(w, tk.Toplevel)]), 1)
+
+        def walk(w):
+            for c in w.winfo_children():
+                yield c
+                yield from walk(c)
+        entries = [w for w in walk(win) if isinstance(w, ttk.Entry) and not isinstance(w, ttk.Combobox)]
+        ok = [w for w in walk(win) if isinstance(w, ttk.Button)][0]
+        entries[0].insert(0, 'MD5NEW')
+        entries[1].insert(0, 'korrekt-pferd-42')
+        entries[2].insert(0, 'korrekt-pferd-43')
+        with patch.object(mod, 'create', return_value='') as create:
+            ok.invoke()
+            create.assert_not_called()
+        self.assertTrue(win.winfo_exists())
+        self.assertEqual((entries[1].get(), entries[2].get()), ('', ''))
+        self.assertTrue(any(tab._get('web_acc_mismatch') in str(w.cget('text'))
+                            for w in walk(win) if isinstance(w, ttk.Label)))
+        win.destroy()
+        with patch.object(mod, 'create', side_effect=OSError('korrekt-pferd-42')), \
+                self.assertLogs('PoPT', level='WARNING') as logs:
+            self.wait_worker(tab._acc_create('MD5NEW', 'korrekt-pferd-42', 'korrekt-pferd-42', 'full'))
+        self.assertIn('OSError', logs.output[0])
+        self.assertNotIn('korrekt-pferd-42', '\n'.join(logs.output))
 
     def test_no_changes_and_nothing_saved(self):
         self.assertFalse(self.tab.has_changes())
@@ -260,10 +389,59 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'fetch')
 
+    def test_map_source_hint_for_offline_modes(self):
+        """ PRIO 66 O2: under the choice, whether the offline source is there and its zoom levels. """
+        from gui.settings.port_settings.common import state_text
+        label = self.tab._map_label
+        self.assertEqual(label.grid_info(), {})                    # 'off': no hint
+        infos = {'mbtiles': {'exists': True, 'usable': True, 'zoom': (3, 11)}, 'folder': {'exists': False}}
+        with patch('core.map.tile_source.source_info', side_effect=lambda mode: infos[mode]) as info, \
+                patch('gui.settings.guiWebSettings.messagebox.askyesno') as ask:
+            self._pick('MBTiles')
+            self.assertIn('3-11', label.cget('text'))
+            self.assertEqual(label.cget('text'), state_text('up', wm.map_source_hint('mbtiles', self.tab._lang, info_fn=infos.get)[1]))
+            self.assertNotEqual(label.grid_info(), {})
+            self.tab._vars['bbs']['max_conn'].set('20')            # other input: not read again
+            self.assertEqual(info.call_count, 1)
+            self._pick('Ordner' if self.tab._lang == 0 else 'folder')
+            self.assertEqual(label.cget('text'), state_text('wait', wm.map_source_hint('folder', self.tab._lang, info_fn=infos.get)[1]))
+            self._pick('gespeichert' if self.tab._lang == 0 else 'Stored')
+        ask.assert_not_called()                                    # offline sources ask nothing
+        self.assertEqual(label.grid_info(), {})
+        self.assertEqual(label.cget('text'), '')
+        self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'cache')
+
     def test_sys_switch_usable_stage_a(self):
         widget = self.tab._widgets['sys']['enabled']
         self.assertFalse(widget.instate(['disabled']))                 # SYS-Web stage A is built
         self.assertNotIn('W4', self.tab._start_labels['sys'].cget('text'))
+
+    def test_sys_stage_a_fields_greyed_out_and_login_hint(self):
+        """ gap audit A29/A27: TLS, proxy, allowed hosts do nothing in stage A (loopback only); the page says
+        where the login is set up and that every role sees the same. BBS web fields stay usable. """
+        tab = self.tab
+        for key in wm.SYS_STAGE_A_FIXED:
+            self.assertTrue(tab._widgets['sys'][key].instate(['disabled']), key)
+            self.assertFalse(tab._widgets['bbs'][key].instate(['disabled']), key)
+        self.assertTrue(tab._browse_buttons[('sys', 'tls_cert')].instate(['disabled']))
+        self.assertFalse(tab._browse_buttons[('bbs', 'tls_cert')].instate(['disabled']))
+        self.assertFalse(tab._widgets['sys']['enabled'].instate(['disabled']))
+        note = tab._sys_note.cget('text')
+        self.assertIn(tab._get('remote_rights'), note)                  # the tab the user DB window shows
+        self.assertNotIn('{}', note)
+        self.assertIn(tab._sys_login_hint(), note)
+        self.assertEqual(tab._sys_stage_info.info_text, tab._get('web_sys_stage_a'))   # behind an ⓘ (GUI-2>WEB-2)
+
+    def test_sys_stage_a_is_a_real_flag(self):
+        """ KOORDINATION>WEB-17: sys_stage_a() followed a message text (always true); now service.SYS_STAGE_A -
+        counter-check stage B """
+        from web import service
+        from unittest import mock
+        self.assertTrue(wm.sys_stage_a())
+        with mock.patch.object(service, 'SYS_STAGE_A', False):
+            self.assertFalse(wm.sys_stage_a())
+        self.assertEqual(wm.SYS_STAGE_A_FIXED, service.SYS_STAGE_A_IGNORED)
 
     def test_sys_switch_greyed_out_with_note_if_not_available(self):
         from unittest import mock

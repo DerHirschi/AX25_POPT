@@ -9,7 +9,9 @@
 #   sudo -u popt python3 -m venv /opt/popt/venv
 #   sudo -u popt /opt/popt/venv/bin/python -m pip install -r /opt/popt/requirements.txt
 #   sudo -u popt cp /opt/popt/doc/Scripts/update_popt.sh /opt/popt/update_popt.sh
-#   sudo -u popt sh -c 'cd /opt/popt && ./venv/bin/python PoPT.py --nogui --setup'      (asks on the console)
+#   sudo -u popt sh -c 'cd /opt/popt && ./venv/bin/python PoPT.py --setup --add-port'   (asks on the console)
+#   (--setup with a console tool only sets up and runs the tool, then ends; --setup with --nogui would start
+#    PoPT afterwards in the foreground. Later ports: one --add-port call each, e.g. --add-port AXIP,0.0.0.0,10093)
 #   (/opt/popt is mode 750: an admin cannot cd into it, so every step inside runs as popt)
 #   sudo cp /opt/popt/doc/Scripts/popt.service /etc/systemd/system/popt.service
 #   sudo systemctl daemon-reload
@@ -44,6 +46,9 @@
 
 [Unit]
 Description=PoPT AX.25 packet radio node (no GUI)
+# a core that cannot start (exit code 3) is not retried for ever: at most 5 starts in 5 minutes
+StartLimitIntervalSec=300
+StartLimitBurst=5
 After=network-online.target
 Wants=network-online.target
 # IP over NET/ROM (TUN), see popt-tun.service:
@@ -67,6 +72,9 @@ TimeoutStopSec=60
 KillMode=mixed
 Restart=on-failure
 RestartSec=10
+# exit code 4 = restart requested (PRP admin, core.request_restart): always start again, also if Restart= is
+# changed; PoPT does not start itself under systemd
+RestartForceExitStatus=4
 
 # Hardening
 NoNewPrivileges=yes

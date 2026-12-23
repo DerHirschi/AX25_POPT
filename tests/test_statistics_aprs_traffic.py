@@ -77,6 +77,16 @@ class TestWithRing(unittest.TestCase):
         self.assertEqual(self.prov.table('stations', H0, NOW).rows, [['MD1AAA', 2], ['MD2BBB', 1], ['MD3CCC', 1]])
         self.assertEqual(self.prov.table('digis', H0, NOW).rows, [['MD9DIG', 2], ['MD8DIG', 1]])
 
+    def test_unsent_messages(self):
+        # APRS>STATISTIK-19 (b2d5025b): 'msg:unsent' = a message that never went out
+        self.st.at(3, 'msg:unsent', 'msg:unsent')
+        res = {s.metric_id: s.values
+               for s in self.prov.series(Query(['msg_unsent'], H0, H0 + 4 * 3600, 'hour')).series}
+        self.assertEqual(res['msg_unsent'], [0.0, 0.0, None, 2.0])
+        self.assertIn('msg_unsent', {m.id for m in self.prov.metrics()})
+        bars = [p.refs for v in self.prov.views() for p in v.panels if p.type == 'bar']
+        self.assertTrue(any('msg_unsent' in refs for refs in bars))
+
     def test_tables_with_calls_are_sysop_only(self):
         public = {t.id: t.public for t in self.prov.tables()}
         self.assertEqual(public, {'types': True, 'decisions': True, 'stations': False, 'digis': False})

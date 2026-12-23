@@ -11,6 +11,7 @@ Alle Rufzeichen, Adressen und Ports sind Beispielwerte:
 | MD1BBS | die bisherige PoPT-Mailbox |
 | MD2ABC, MD3DEF | Nachbarknoten über AXIP |
 | MD4GHI | Nachbar über Funk |
+| MD2BBS | Forward-Partner (Mailbox) über AXIP |
 | 192.0.2.10 | die neue Linux-VM |
 | 198.51.100.20, 203.0.113.30 | Nachbarn im Internet |
 | 10093 | KISS-TCP-Port von Dire Wolf |
@@ -36,13 +37,28 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
 - PoPT beenden, dann das ganze Verzeichnis `data/` kopieren. Darin liegen Konfiguration
   (`popt_cfg.popt`, `port<N>.popt`), Stationen und Texte (`userdata/`), die Datenbank (`popt_db`: Mails,
   BIDs, Forward-Warteschlange, Benutzer, MH …) und `bbs/`.
+- Diese Sicherung auch vor jedem Update von PoPT anlegen und aufheben. Zurück auf eine ältere PoPT-Version nur
+  mit der Sicherung aus deren Zeit: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht
+  kennen (z. B. Routing, Schutzschicht, Rechte); nur Ports und Stationen bleiben.
 - Zusätzlich, auch im laufenden Betrieb möglich, eine Datenbankkopie:
   ```
   python3 -I tools/popt_dbtool.py backup --apply
   ```
   (legt die Kopie unter `data/backup/db/` ab; ohne `--apply` zeigt das Werkzeug nur an, was es tun würde).
-- Wer MySQL statt SQLite nutzt, sichert die Datenbank mit den Mitteln von MySQL; `popt_dbtool.py`
-  kennt nur SQLite.
+- Mit MySQL oder MariaDB sichert und prüft der Nachtlauf die Datenbank ebenso (gleiche Schalter, alle
+  Tabellen InnoDB). Von Hand, im laufenden Betrieb:
+  ```
+  python3 -I tools/popt_dbtool.py --mysql-db popt_db export --apply
+  ```
+  Das Passwort kommt aus `--mysql-password-file` oder wird abgefragt, nie auf der Befehlszeile.
+  Zurückspielen bei gestopptem PoPT in eine neue, leere Datenbank (`CREATE DATABASE popt_db_restore`,
+  GRANT wie in `doc/mysql_setup.txt`, Abschnitt 2):
+  ```
+  python3 -I tools/popt_dbtool.py --mysql-db popt_db_restore import ORDNER --apply
+  ```
+  Danach unter Einstellungen › System › Datenbank, Reiter „Speicherort“, den Datenbanknamen auf `popt_db_restore` stellen (siehe `doc/mysql_setup.txt`, Abschnitt 3); das gilt nach einem Neustart. Ein Fehler
+  macht den Import ganz rückgängig; die alte Datenbank bleibt unberührt, bis du sicher bist. Ein
+  `mariadb-dump` geht weiterhin (siehe `doc/mysql_setup.txt`, Abschnitt 5).
 
 Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem neuen System neu gesetzt.
 
@@ -53,13 +69,28 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
 1. PoPT in der gewünschten Version auf der VM installieren (eigener Benutzer, kein root).
 2. Ohne Bildschirm läuft PoPT mit `--nogui`. Die Ersteinrichtung geht auch ohne GUI:
    ```
-   python3 PoPT.py --setup --call MD1NOD --name ... --locator ... --qth ... --lang de
-   python3 PoPT.py --set-password MD1NOD --for sys --password-stdin
+   python3 PoPT.py --setup --call MD1NOD --cli NODE --name ... --locator ... --qth ... --lang de \
+                   --add-port AXIP,0.0.0.0,10094                     # wird Port 0
+   python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # gilt auch für den SYS-Login
    ```
 3. Grundaufbau der neuen Instanz: **eine** Instanz mit mehreren eigenen Stationen:
-   - MD1NOD als Node (Routing),
+   - MD1NOD als Node (Routing), angelegt mit `--setup … --cli NODE`,
    - MD1BBS als Mailbox,
    - MD1NOD-10 als Converse-Station (Abschnitt 6).
+
+   Ohne GUI kommen die weiteren Stationen und Ports so dazu (PoPT gestoppt; jeder Aufruf erledigt ein
+   Werkzeug, die Änderungen gelten mit dem nächsten Start):
+   ```
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0 --dry-run   # erst ansehen
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0
+   python3 PoPT.py --bbs-partner MD2BBS,0,203.0.113.30,10094           # Forward-Partner über AXIP
+   ```
+   Die Ports zählen ab 0: Der Port aus Schritt 2 ist Port 0, ein weiterer `--add-port` wird Port 1.
+   `--setup` mit einem Werkzeug wie `--add-port` richtet nur ein und endet; mit `--nogui` statt eines Werkzeugs
+   startet PoPT danach im Vordergrund.
+   `--add-port` meldet die Nummer („Port 0 added …“).
+   Die Converse-Station (CLI-Typ CONV) legt `--add-station` nicht an (nur NODE, BOX, SYSOP): am PC
+   einrichten und per Export/Import übertragen, siehe Punkt 4.
 4. Zwei Wege, die Mailbox-Einstellungen mitzunehmen:
    - **Konfiguration exportieren/importieren** (Menü oder `--export-cfg` / `--import-cfg`). Sinnvoll sind
      die Bereiche `stations` (mit Stationstexten), `bbs` (Box-Einstellungen und Forward-Partner) und
@@ -79,6 +110,14 @@ Der Funkport hängt an Dire Wolf auf derselben VM. PoPT verbindet sich per KISS 
 **Weg A – PoPT verwaltet Dire Wolf** (Porttyp DIREWOLF): PoPT startet, überwacht und beendet Dire Wolf
 selbst. Unter „Konfiguration“ wahlweise eigene `direwolf.conf` oder „Von PoPT erzeugen“. Die erzeugte
 Datei enthält bereits `KISSPORT 0` vor dem KISS-Port von PoPT, sodass nur dieser eine Port offen ist.
+
+Ohne GUI geht Weg A mit einem KISS-TCP-Port und `--extproc` (PoPT gestoppt, direwolf muss installiert sein):
+```
+python3 PoPT.py --add-port KISSTCP,127.0.0.1,10093                    # nach dem AXIP-Port: Port 1
+python3 PoPT.py --extproc 1 --dw-adevice plughw:1,0 --dw-ptt serial,/dev/ttyUSB0,RTS --dw-autostart
+```
+Ohne `--dw-conf` schreibt PoPT die `direwolf.conf` selbst; ohne `--dw-autostart` startet nichts Dire Wolf
+von selbst. Das Werkzeug fragt vor dem Speichern (`--yes` für Skripte).
 
 **Weg B – Dire Wolf als eigener Dienst**, PoPT-Port vom Typ KISS-TCP, Adresse `127.0.0.1`, Port `10093`.
 In der eigenen `direwolf.conf`:
@@ -115,8 +154,9 @@ die Übernahme geschieht von Hand in den genannten Fenstern.
 
 Aufruf im PoPT-Verzeichnis, mit Zuordnung TNN-Port = PoPT-Port:
 ```
-python3 -m core.routing.tnb_import /pfad/zur/kopie/tnn179.tnb 0=1 5=2
+python3 -m core.routing.tnb_import /pfad/zur/kopie/tnn179.tnb 0=1 5=0
 ```
+(hier: TNN-Port 0 = PoPT-Port 1, TNN-Port 5 = PoPT-Port 0; die PoPT-Ports zählen ab 0).
 Ohne Zuordnung behält ein TNN-Port seine Nummer und wird in der Ausgabe markiert.
 
 Die Ausgabe zeigt jede Zeile der TNB mit einer Markierung:
@@ -146,8 +186,13 @@ Port Links stehen, die Node-Station dort aber nicht eingetragen ist.
 **Bekannte Lücken** (vor dem Umstieg klären, ob sie gebraucht werden):
 - IPCONV (Converse über TCP) gibt es in PoPT nicht. Hängt etwas daran (z. B. eine Brücke zu einem
   Chat-Dienst), ist das vor dem Umstieg zu lösen.
-- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TNN-Befehle wie CQ, TALK,
-  TRACE gibt es nicht.
+- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TRACE gibt es nicht;
+  CQ gibt es seit r42. TALK (ohne `ALL`) und TIME gibt es seit r41/r42.
+- DXCLUSTER gibt es nicht als Befehl. Ersatz: ein CLI-Alias, der zum DX-Cluster connectet, z. B. als
+  Sysop `ALIAS + DXC C MD1DXC` (Rufzeichen des Clusters einsetzen). Die Nutzer tippen dann `DXC`.
+- `C!` bedeutet in PoPT etwas anderes als in TNN: In TNN ist es ein Connect ohne Reconnect (nach dem
+  Trennen geht es nicht zurück in den Knoten). In PoPT ist `C!` ein Connect genau wie angegeben, ohne
+  Wegsuche in der MH-Liste und ohne Netz-Routing. Ein Gegenstück zum TNN-`C!` gibt es nicht.
 - Der Prompt hat ein festes Format; freie Textbefehle (Datei anzeigen) gibt es nicht. Ersatz:
   Info-/Langinfo-/News-Text.
 
@@ -156,7 +201,7 @@ Port Links stehen, die Node-Station dort aber nicht eingetragen ist.
 ## 5. Stationstexte je Port
 
 Bei TNN gibt es einen C-Text je Port (`ctext.0`, `ctext.5` …). In PoPT:
-- Einstellungen › Stationen › Station MD1NOD › Reiter **„Textvarianten“**.
+- Einstellungen › Station › MD1NOD › Reiter **„Textvarianten“**.
 - Für jede TNN-Textdatei eine Variante anlegen und den Text einfügen.
 - Je Port wählen: normaler C-Text, eine Variante oder **kein** C-Text; dazu „ersetzen“ oder „anhängen“
   (anhängen wie bei TNN).
@@ -164,7 +209,7 @@ Bei TNN gibt es einen C-Text je Port (`ctext.0`, `ctext.5` …). In PoPT:
 - Die Vorschau zeigt, welcher Text bei welchem Port und zu welcher Uhrzeit gilt.
 - Gespeichert wird erst mit dem Speichern der Station.
 
-Im Betrieb zeigt der Sysop-Befehl `TEXT` die aktuelle Wahl; `TEXT VAR <Name>` oder `TEXT AUTO` schaltet um.
+Im Betrieb zeigt der Sysop-Befehl `TEXT` die aktuelle Wahl; `TEXT VAR <Name>` oder `TEXT VAR AUTO` schaltet um.
 Das gilt nach SYS oder für Benutzer mit dem Recht „station_text“.
 
 Der TNN-Textbefehl INFO entspricht dem Info-/Langinfo-Text der Station (Befehle INFO bzw. LINFO).
@@ -173,7 +218,7 @@ Der TNN-Textbefehl INFO entspricht dem Info-/Langinfo-Text der Station (Befehle 
 
 ## 6. Converse-Station und Host-Links
 
-1. **Converse-Station anlegen:** Einstellungen › Stationen › neue eigene Station **MD1NOD-10**, CLI-Typ
+1. **Converse-Station anlegen:** Einstellungen › Station › neue eigene Station **MD1NOD-10**, CLI-Typ
    **CONV**, an die gewünschten Ports hängen. Ein Connect an MD1NOD-10 führt dann direkt ins Converse,
    wie ConvSSID 10 bei TNN.
 2. **Einstellungen › Converse**, Rahmen „Host-Links“:
@@ -199,8 +244,9 @@ Datenbankdatei der alten Box. Sie ersetzt die Datenbank der neuen Instanz vollst
 Benutzerdaten, MH und Statistik. Deshalb erst ganz am Ende, unmittelbar vor dem Umschalten.
 
 Ablauf:
-1. Forward-Partner kurz vorher informieren. Auf der alten Box im Seitenreiter „BBS“ (oder mit
-   `FWDINFO STATUS ALL`) den ausgehenden Forward sperren und laufende Forwards abwarten.
+1. Forward-Partner kurz vorher informieren. Auf der alten Box im Seitenreiter „BBS“ per Rechtsklick
+   den ausgehenden Forward sperren und laufende Forwards abwarten (`FWDINFO STATUS ALL` zeigt nur an;
+   ein Befehl der Mailbox: an MD1BBS connecten, dann SYS).
 2. **Zählstand alt** festhalten:
    ```
    python3 -I tools/popt_dbtool.py info
@@ -223,8 +269,9 @@ Hinweise:
 - Die Box-Einstellungen und Forward-Partner kommen aus dem Konfigurationsexport (Abschnitt 2), nicht
   aus der Datenbank. Beides muss zusammenpassen (gleiches Box-Rufzeichen MD1BBS).
 - Neue BIDs bleiben eindeutig; die Box prüft vor jeder Vergabe gegen alle bekannten BIDs.
-- Mit MySQL wird die Datenbank mit den Mitteln von MySQL übertragen; die neue Instanz zeigt dann über
-  `db_cfg` auf diese Datenbank.
+- Mit MySQL wird die Datenbank mit `popt_dbtool.py export` / `import` übertragen (oder mit den Mitteln
+  von MySQL); die neue Instanz zeigt dann über Einstellungen › System › Datenbank auf diese Datenbank. Derselbe Weg zieht von SQLite
+  nach MySQL um und zurück (`import ORDNER --mode existing --apply`).
 
 ---
 
@@ -241,8 +288,10 @@ Der Rückweg muss vorher feststehen und geübt sein:
    die betroffenen Mails erneut anzubieten.
 5. Nachbarn und Forward-Partner informieren, dass der alte Weg wieder gilt.
 
-Ein Rückweg auf eine **ältere** PoPT-Version kann Einstellungen neuer Funktionen verlieren (z. B.
-unbekannte Porttypen). Deshalb für den Rückweg die alte Installation unverändert aufheben.
+Ein Rückweg auf eine **ältere** PoPT-Version verliert Einstellungen, die diese Version nicht kennt: Sie
+löscht solche Bereiche beim Speichern (z. B. 2.127.11: Routing, Schutzschicht, Rechte, Dateiübertragung;
+Ports und Stationen bleiben). Deshalb für den Rückweg die alte Installation unverändert aufheben und
+ihr gesichertes `data/` verwenden, nicht das der neuen Instanz.
 
 ---
 

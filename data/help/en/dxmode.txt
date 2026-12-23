@@ -1,0 +1,17 @@
+# PoPT CLI help (dxmode, en) - lines <= 79 chars, see data/help/README.txt
+@short DX mode: free the radio channel (sysop)
+@syntax DXMODE [STATUS]
+@syntax DXMODE ON [port ...] [nM]
+@syntax DXMODE OFF
+@syntax DXMODE AUTO [ON | OFF | dx,new,...]
+@see DXLIST, BEACON, PIPE
+The DX mode frees the channel when DX comes: beacons and BBS forward pause,
+NODES less often, file transfers wait (as set up). Afterwards the old state
+comes back. Without a port the configured ports or the port of the last DX
+alarm are used. nM = at most n minutes (5 to 480). If it is already on, ON
+only adds ports; the end stays. Only after SYS.
+AUTO ON/OFF: a DX alarm switches the mode on by itself, or not. AUTO with
+reasons (dx,new,back,rare,unknown,list) picks the alarms that count.
+Examples:
+  DXMODE ON 1 90M
+  DXMODE OFF

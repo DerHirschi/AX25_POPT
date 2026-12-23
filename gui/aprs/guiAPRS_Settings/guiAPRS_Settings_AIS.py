@@ -1,11 +1,28 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import coordinates_to_locator, locator_to_coordinates
 from fnc.str_fnc import get_strTab
 from ax25aprs.aprs_inventory import is_filter_limited
 from gui.gui_classes.guiCL_info import info_icon
+
+
+def _is_float(text) -> bool:
+    try:
+        float(text)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _is_int(text) -> bool:
+    try:
+        int(text)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 class APRSaisSettings(ttk.Frame):
     def _update_inv_hint(self):
@@ -124,7 +141,19 @@ class APRSaisSettings(ttk.Frame):
         ttk.Entry(lon_f, textvariable=self._ais_lon_var, width=10).grid(row=0, column=1, sticky='w')
         #######
 
+    def _warn(self, key: str, value):
+        """ Fehlerjagd r42: an invalid entry is no longer taken silently; what is saved stays as before """
+        lang = POPT_CFG.get_guiCFG_language()
+        logger.warning(f"APRS settings APRS-IS: {key}: {value!r}")
+        messagebox.showwarning(get_strTab('aprs_set_err_title', lang), get_strTab(key, lang).format(value),
+                               parent=self)
+
     def save_config(self):
+        bad_pos = [v for v in (self._ais_lat_var.get(), self._ais_lon_var.get()) if v.strip() and not _is_float(v)]
+        if bad_pos:
+            self._warn('aprs_set_err_pos', ', '.join(bad_pos))
+        if not _is_int(self._ais_port_var.get()):
+            self._warn('aprs_set_err_port', self._ais_port_var.get())
         try:
             lon = float(self._ais_lon_var.get())
         except ValueError:

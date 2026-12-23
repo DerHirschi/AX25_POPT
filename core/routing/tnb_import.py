@@ -16,6 +16,7 @@ Taken over (router):
                                                            Statusbake -> beacon.status_interval
   L4PARMS <nr|name> <value>                             -> params (admin.L4PARMS_TAB)
   BEACON <port> <min> 3 <dest>                          -> beacon.status_ports (STATUS beacon)
+  BEACON <port> <min> 2 <dest>                          -> beacon.metric_ports (METRIC beacon) and the text
   BEACON <port> = <text>, BEACON <port> <min> 0..2 <dest> -> 'beacons': proposals for PoPT beacon tasks
                                                            (schedule/tnb_beacons.py, DEV-Scheduler)
   PORT <port> ... L4AUTO=<0..4>                         -> auto.ports
@@ -304,10 +305,22 @@ def _beacon(routing, rows, num, line, args, port_map, beacons=None):
     if not args:                                # BEACON alone lists the beacons (display only)
         _row(rows, num, line, IGNORED, note='ohne bleibende Wirkung')
         return
+    metric = ''
+    if len(args) >= 4 and args[1].isdigit() and args[2].isdigit() and int(args[2]) == 2:
+        port_id, _note = _port(port_map, args[0])
+        if port_id is not None:                 # METRIC beacon of this port (TNN sends the text beacon too)
+            ports = set(routing['beacon'].get('metric_ports', []))
+            ports.add(port_id)
+            routing['beacon']['metric_ports'] = sorted(ports)
+            metric = 'METRIC-Bake (beacon.metric_ports)'
     if beacons is not None:
         port_id, note = _port(port_map, args[0])
         status, target, row_note = tnb_beacons.import_line(beacons, num, line, args, port_id, note)
-        _row(rows, num, line, status, target, row_note)
+        _row(rows, num, line, status, target, '; '.join(n for n in (row_note, metric) if n))
+        return
+    if metric:
+        _row(rows, num, line, TAKEN, 'beacon.metric_ports', f'{metric}; die Text-Bake dieses Ports von Hand '
+                                                               f'(Baken-Task)')
         return
     if args and args[0].isdigit():
         _port(port_map, args[0])                                 # port mapped to None: skipped

@@ -17,6 +17,7 @@
 import threading
 import time
 from collections import OrderedDict
+from datetime import datetime
 
 HOURS = 48
 MAX_IDS_PER_HOUR = 5000     # seen(): more distinct ids than this in one hour are counted, not stored
@@ -24,8 +25,9 @@ MAX_IDS_PER_HOUR = 5000     # seen(): more distinct ids than this in one hour ar
 
 def hour_start(ts: float) -> float:
     """ start of the local clock hour of ts (epoch seconds) """
-    lt = time.localtime(ts)
-    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, lt.tm_hour, 0, 0, 0, 0, -1))
+    # as periods.bucket_of(datetime.fromtimestamp(ts), 'hour'): fold-safe in the repeated October hour
+    # (mktime with isdst=-1 picked either pass of that hour)
+    return datetime.fromtimestamp(ts).replace(minute=0, second=0, microsecond=0).timestamp()
 
 
 class HourlyCounters:

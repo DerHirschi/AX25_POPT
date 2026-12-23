@@ -4,6 +4,7 @@ import tkinter as tk
 import unittest
 from unittest import mock
 
+from cfg.logger_config import logger as popt_logger
 from cfg.string_tab import STR_TABLE
 from gui.guiMain.guiMain_ViewMode import ViewMode, KEY_FULLSCREEN, KEY_MENUBAR
 
@@ -143,6 +144,114 @@ class TestMenubarWayBack(unittest.TestCase):
         self.root.event_generate('<Control-Key-M>', when='now')
         self.assertTrue(self.vm.menubar_var.get())
 
+
+class TestRightClickMenubar(unittest.TestCase):
+    """User report 2.127.58 (Xfce): hidden via the right-click menu, the menu bar only came back at the next change
+    of the window geometry. Showing it nudges the height by one pixel and back; all three menus, mixed with the key."""
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f'no display: {e}')
+        self.root.geometry('400x300')
+        self.menubar = tk.Menu(self.root, tearoff=False)
+        self.menubar.add_command(label='x')
+        self.root.config(menu=self.menubar)
+        self.vm = ViewMode(self.root, lambda: self.menubar)
+        from gui.guiMain.guiMain_Utilities import GuiUtilities
+        utils = mock.MagicMock()
+        utils._root_cl.view_mode = self.vm
+        utils._getTabStr = lambda key: key
+        utils._menubar_check_entries = lambda: GuiUtilities._menubar_check_entries(utils)
+        self.builders = {name: (lambda _t, f=getattr(GuiUtilities, name): f(utils))
+                         for name in ('_inp_menu_entries', '_qso_menu_entries', '_mon_menu_entries')}
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _menu(self, name):
+        """the right-click menu as it pops up now: (menu, index of the menu bar entry)"""
+        from gui.gui_classes.guiCL_object_menu import ObjectMenu
+        txt = tk.Text(self.root)
+        menu = ObjectMenu(txt, self.builders[name], lambda label: label).build()
+        last = menu.index(tk.END)
+        self.assertEqual(menu.type(last), 'checkbutton')
+        self.assertEqual(menu.entrycget(last, 'label'), 'view_menubar')
+        return menu, last
+
+    def _ticked(self, menu, index) -> bool:
+        return self.root.getboolean(self.root.globalgetvar(menu.entrycget(index, 'variable')))
+
+    def _shown(self) -> bool:
+        return str(self.root.cget('menu')) == str(self.menubar)
+
+    def _sizes(self, geometry_mock):
+        return [c.args[0] for c in geometry_mock.call_args_list if c.args]
+
+    def _wait(self, ms=150):
+        self.root.after(ms, self.root.quit)
+        self.root.mainloop()
+
+    def test_hide_and_show_again_in_each_menu(self):
+        for name in self.builders:
+            with self.subTest(name):
+                menu, last = self._menu(name)
+                self.assertTrue(self._ticked(menu, last))
+                menu.invoke(last)                              # the click: hide
+                self.assertFalse(self._shown())
+                menu, last = self._menu(name)                  # the next right click
+                self.assertFalse(self._ticked(menu, last))
+                menu.invoke(last)                              # the click: show again
+                self.assertTrue(self._shown())
+                self.assertTrue(self.vm.menubar_var.get())
+
+    def test_showing_nudges_the_layout(self):
+        menu, last = self._menu('_qso_menu_entries')
+        menu.invoke(last)                                      # hide: no nudge
+        self.root.update_idletasks()
+        width, height = self.root.winfo_width(), self.root.winfo_height()
+        with mock.patch.object(self.root, 'geometry', wraps=self.root.geometry) as geo:
+            menu.invoke(last)
+            self.assertEqual(self._sizes(geo), [f'{width}x{height + 1}'])
+            self._wait()
+            self.assertEqual(self._sizes(geo), [f'{width}x{height + 1}', f'{width}x{height}'])
+        self.assertTrue(self._shown())
+
+    def test_key_nudges_too_hide_does_not(self):
+        with mock.patch.object(self.root, 'geometry', wraps=self.root.geometry) as geo:
+            self.vm.toggle_menubar()                           # Ctrl+Shift+M: hide
+            self.assertEqual(self._sizes(geo), [])
+            self.vm.toggle_menubar()                           # Ctrl+Shift+M: show
+            self.assertEqual(len(self._sizes(geo)), 1)
+            self.vm.set_menubar(True)                          # already shown: nothing
+            self.assertEqual(len(self._sizes(geo)), 1)
+            self._wait()
+        menu, last = self._menu('_mon_menu_entries')
+        menu.invoke(last)                                      # mixed: hide with the mouse
+        self.vm.toggle_menubar()                               # back with the key
+        self.assertTrue(self._shown())
+
+    def test_no_nudge_in_full_screen_or_maximized(self):
+        self.vm.set_menubar(False)
+        self.vm.fullscreen_var.set(True)
+        with mock.patch.object(self.root, 'geometry') as geo:
+            self.vm.set_menubar(True)
+            geo.assert_not_called()
+        self.vm.fullscreen_var.set(False)
+        self.vm.set_menubar(False)
+        with mock.patch.object(self.root, 'geometry') as geo, \
+                mock.patch.object(self.root, 'wm_state', return_value='zoomed'):
+            self.vm.set_menubar(True)
+            geo.assert_not_called()
+
+    def test_failed_switch_is_logged_and_keeps_the_tick_true(self):
+        menu, last = self._menu('_qso_menu_entries')
+        with mock.patch.object(self.root, 'config', side_effect=tk.TclError('test')), \
+                self.assertLogs(popt_logger, level='WARNING'):
+            menu.invoke(last)                                  # the checkbutton flips the var first
+        self.assertTrue(self._shown())
+        self.assertTrue(self.vm.menubar_var.get())
 
 if __name__ == '__main__':
     unittest.main()

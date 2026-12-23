@@ -12,6 +12,37 @@ from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVE
 from core.rights import Right, RightsRegistry, Policy, default_registry, make_identity, with_login, CAPS
 from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
 from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
+
+
+def save_soon(user_db):
+    """ Save the user DB from a background thread, on disk within 1 s (UserDB.save_data_soon); single sysop
+        changes saved the whole DB in the GUI thread before (1.1-1.8 s per click at 12 000 entries) """
+    from UserDB.UserDBmain import save_soon as _save_soon      # late: UserDBmain imports this module
+    _save_soon(user_db)
+
+
+def _save_change(user_db, revoke: bool):
+    """ revoke=True (a change that takes a right away: password/role removed or replaced, lower level, telnet
+        access narrowed): saved at once, SECURITY>USERDB-21 - after a crash in that second the revoked access
+        must not come back. Grants go through save_soon (background, within 1 s). """
+    if revoke:
+        user_db.save_data()
+    else:
+        save_soon(user_db)
+
+
+_GUI_ROLE_RANK = {'viewer': 0, 'operator': 1, 'admin': 2}
+_TN_MODE_RANK = {'off': 0, 'password': 1, 'call': 2}       # telnet_auth.TN_ACCESS_*: how much a mode lets in
+
+
+def level_lowered(old, new) -> bool:
+    """ SECURITY>USERDB-21: new rights level below the old one (rank as cfg_transfer.RIGHT_LEVEL_RANK); an
+        unknown level on either side (custom tables, renamed levels, none before) counts as lowered """
+    from cfg.cfg_transfer import RIGHT_LEVEL_RANK
+    if old not in RIGHT_LEVEL_RANK or new not in RIGHT_LEVEL_RANK:
+        return True
+    return RIGHT_LEVEL_RANK[new] < RIGHT_LEVEL_RANK[old]
 #from prp.prp_const import PRP_NACK, PRP_OPT_STATE_UPDATE  # Für NACK-Responses
 PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
@@ -158,7 +189,7 @@ def check_gui_login(call_str: str, password: str, user_db=None, global_rights=No
     return role if verify_password(password, getattr(entry, 'gui_pw_hash', None)) else ''
 
 
-def set_gui_access(call_str: str, role: str, password: str = None, user_db=None) -> str:
+def set_gui_access(call_str: str, role: str, password: str = None, user_db=None, by: str = 'local') -> str:
     """ L20, sysop only (local): sets gui_role and, if given, the own GUI password (hash) on the base call.
     role '' removes the role and the password. '' = ok, else an error key. """
     from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password
@@ -171,21 +202,119 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None)
     entry = user_db.get_entry(_base_call_of(call_str), add_new=bool(role)) if call_str else None
     if not entry:
         return 'gui_err_call'
+    old_role, old_hash = str(getattr(entry, 'gui_role', '') or ''), getattr(entry, 'gui_pw_hash', None)
     if not role:
         entry.gui_role, entry.gui_pw_hash, entry.gui_pw_set = '', None, ''
     else:
         if password is not None:
             error = check_password_rules(password)
-            if not error and len(password) < GUI_PW_MIN_LEN:
-                error = 'gui_pw_short'
+            if error == 'tn_pw_short' or (not error and len(password) < GUI_PW_MIN_LEN):
+                error = 'gui_pw_short'          # the telnet text names the telnet minimum
+            if not error and _base_call_of(call_str) and _base_call_of(call_str) in password.upper():
+                error = 'gui_pw_call'           # like web.auth.check_web_password (SECURITY>RECHTE-9)
             if error:
                 return error
             entry.gui_pw_hash = hash_password(password, GUI_PW_ITERATIONS)
             entry.gui_pw_set = conv_time_DE_str()
         entry.gui_role = role
-    user_db.save_data()
+    revoke = bool(old_role) and (not role or _GUI_ROLE_RANK.get(role, -1) < _GUI_ROLE_RANK.get(old_role, 3)
+                                 or (password is not None and bool(old_hash)))
+    _save_change(user_db, revoke=revoke)   # revoke: at once; else background, on disk within 1 s
     logger.info(f"PoPT Rights: GUI role of {_base_call_of(call_str)}: {role or '-'}"
                 f"{' (new password)' if role and password is not None else ''}")
+    # SECURITY>RECHTE-9 (SOLL W7): service 'web_sys', never the password
+    _audit_gui_access('gui_role_set', call_str, by=by, role=role or '-')
+    if role and password is not None:
+        _audit_gui_access('gui_pw_set', call_str, by=by, role=role)
+    return ''
+
+
+def get_gui_access(call_str: str, user_db=None) -> dict:
+    """ L20 / KOORDINATION>RECHTE-18: {'call', 'role', 'pw_set', 'pw_date'} of the base call for the user DB
+    window; None without a call or entry. 'pw_set': an own GUI password (hash) is stored - without it nobody can
+    log in to System-Web with that role. Never returns the hash. """
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    base = _base_call_of(call_str) if call_str else ''
+    entry = user_db.get_entry(base, add_new=False) if base else None
+    if not entry:
+        return None
+    role = str(getattr(entry, 'gui_role', '') or '')
+    return {'call': base, 'role': role if role in GUI_ROLES else '',
+            'pw_set': bool(getattr(entry, 'gui_pw_hash', None)), 'pw_date': str(getattr(entry, 'gui_pw_set', '') or '')}
+
+
+def clear_gui_password(call_str: str, user_db=None) -> str:
+    """ Removes the own GUI password of the base call; the role stays (no System-Web login until a new
+    password is set). '' = ok, else an error key. Local only (user DB window). """
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=False) if call_str else None
+    if not entry:
+        return 'gui_err_call'
+    entry.gui_pw_hash, entry.gui_pw_set = None, ''
+    _save_change(user_db, revoke=True)     # a removal: at once (SECURITY>USERDB-21)
+    logger.info(f"PoPT Rights: GUI password of {_base_call_of(call_str)} removed")
+    _audit_gui_access('gui_pw_removed', call_str, role=str(getattr(entry, 'gui_role', '') or '-'))
+    return ''
+
+
+def _audit_gui_access(action: str, call_str: str, by: str = 'local', **detail):
+    """ one audit line (never the password); an audit error never stops the change """
+    try:
+        from core.security import get_security
+        get_security().audit('web_sys', action, call=_base_call_of(call_str), by=by, **detail)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('gui_access_audit', type(ex).__name__),
+                      f"PoPT Rights: audit of the GUI access failed ({type(ex).__name__})")
+
+
+def _factory_levels() -> tuple:
+    from cfg.default_config import getNew_RightLevelTab
+    return tuple(level for level in getNew_RightLevelTab() if level != TELNET_GUEST_LEVEL)
+
+
+# H3 (Lücken-Audit R42 Teil 4): levels a station can be given (factory; the telnet guest level is fixed and
+# belongs to no station). The sysop's own levels: known_rights_levels().
+RIGHTS_LEVELS = _factory_levels()
+
+
+def known_rights_levels() -> tuple:
+    """ Levels of the current configuration a station can be given (factory and own ones, sorted) """
+    levels = POPT_CFG.right_level_tab
+    names = levels.keys() if isinstance(levels, dict) else RIGHTS_LEVELS
+    return tuple(sorted(str(level) for level in names if level != TELNET_GUEST_LEVEL))
+
+
+def set_rights_level(call_str: str, level: str, user_db=None, by: str = 'local') -> str:
+    """ H3, sysop only (local: GUI rights tab, console --set-level): sets the rights level of exactly this
+    call (an SSID entry overrides its base call, as in the rights tab); no single rights, no TYP. The entry
+    is made if missing. '' = ok, else an error key: 'rights_err_level' (not a known level), 'rights_err_call'. """
+    level = str(level or '')
+    if level not in known_rights_levels():
+        return 'rights_err_level'
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    call = str(call_str or '').upper().strip()
+    entry = user_db.get_entry(call, add_new=True, with_ssid=True) if call else None
+    stored = getattr(user_db, 'db', {})
+    if not entry or getattr(entry, 'call_str', '') != call or stored.get(call) is not entry:
+        return 'rights_err_call'        # no valid call, or a held call (volatile entry, never saved)
+    old = getattr(entry, 'rights', None)
+    old = old if isinstance(old, str) and old else ('custom' if isinstance(old, dict) and old else '-')
+    entry.rights = level
+    # lower (or unknown) level: at once (SECURITY>USERDB-21); higher or the same: background, within 1 s
+    _save_change(user_db, revoke=level_lowered(old, level))
+    logger.info(f"PoPT Rights: level of {call}: {old} -> {level} ({by})")
+    try:
+        from core.security import get_security
+        get_security().audit('rights', 'level_set', call=call, by=by, level=level, old=old)
+    except Exception as ex:     # an audit error never stops the change (like _audit_gui_access)
+        log_throttled(logger, logging.WARNING, ('rights_level_audit', type(ex).__name__),
+                      f"PoPT Rights: audit of the level change failed ({type(ex).__name__})")
     return ''
 
 
@@ -254,6 +383,18 @@ def granted(rights: dict, is_logged_in: bool, levels: dict) -> list:
     return result
 
 
+# Global switch 'lock remote control' (core/security/remote_lock, DEV-Security; spec DEV-Rechte
+# berichte/SPEC_FERNSTEUERUNG_SPERREN.md): PRP functions refused while locked - admin, log download and the
+# remote monitors (they show other stations' traffic). cli_esc (compression of the CLI stream) stays.
+REMOTE_LOCK_PRP_FUNCTIONS = frozenset({'prp_admin', 'prp_log_dl', 'gui_rem_mon', 'cli_rem_mon', 'remote_monitor'})
+
+
+def remote_control_locked() -> bool:
+    """ True while remote control is locked; only asks core/security/remote_lock (which never raises and counts
+    an error as locked). """
+    return is_remote_locked() is not False
+
+
 class PRPRightsManager:
     """
     by Grok AI
@@ -308,7 +449,12 @@ class PRPRightsManager:
         return bool(blocked_reason(call_str, self._user_db, self._global_rights))
 
     def is_function_allowed(self, call_str: str, function: str):
-        """ PRP function (e.g. 'gui_rem_mon', 'prp_admin', a PRP state key) for the station on the PRP link. """
+        """ PRP function (e.g. 'gui_rem_mon', 'prp_admin', a PRP state key) for the station on the PRP link.
+        Remote lock: admin, log download and the remote monitors are refused (REMOTE_LOCK_PRP_FUNCTIONS). """
+        if function in REMOTE_LOCK_PRP_FUNCTIONS and remote_control_locked():
+            remote_lock_refused(f'PRP function {function}', call_str)
+            self._send_denied_response(f"Function <{function}> refused: remote control is locked")
+            return False
         if not CORE_RIGHTS:
             return self._legacy_is_function_allowed(call_str, function)
         if self._prp_root is None:
@@ -329,7 +475,11 @@ class PRPRightsManager:
     def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool, level: str = ''):
         """ CLI commands of this CLI type the station may use.
         is_auth: SYS login of this connection. level: fixed rights level of the connection instead of the
-        call's (L3: telnet guest); then a PRP login of that call elsewhere does not count. """
+        call's (L3: telnet guest); then a PRP login of that call elsewhere does not count.
+        Remote lock: no login counts (only the lists without login), whatever is_auth says. """
+        locked = remote_control_locked()
+        if locked:
+            is_auth = False
         if not CORE_RIGHTS:
             return self._legacy_get_allowed_cli_commands(call_str, cli_type, is_auth, level)
         self._predefined_levels = POPT_CFG.right_level_tab
@@ -337,6 +487,8 @@ class PRPRightsManager:
             return []
         if is_auth:
             login = 'sys'
+        elif locked:
+            login = None
         elif not level and self._prp_root is not None and self._prp_root.prp_auth.is_authenticated(call_str):
             login = 'prp'
         else:
@@ -345,7 +497,10 @@ class PRPRightsManager:
 
     def is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
         """ Function right for CLI commands (e.g. CLI_RIGHT_ROUTING_SYSOP), without PRP. is_auth: SYS login.
-        level: see get_allowed_cli_commands. """
+        level: see get_allowed_cli_commands. A right unknown to core/rights (a typo, a right never
+        registered) is refused, also through 'all' after the login (fail closed, Fehlerjagd R42). """
+        if not self._known_cli_right(right):
+            return False
         if not CORE_RIGHTS:
             return self._legacy_is_cli_right(call_str, right, is_auth, level)
         if not self.is_remote_access_allowed(call_str):
@@ -353,6 +508,20 @@ class PRPRightsManager:
         self._predefined_levels = POPT_CFG.right_level_tab
         return self._core_allowed(call_str, [right], 'ax25', 'sys' if is_auth else None, level,
                                   merge_base=False) == [right]
+
+    def _known_cli_right(self, right) -> bool:
+        """ is_cli_right: a CLI command or a function right registered in core/rights (FUNCTION_RIGHTS);
+            else False and one throttled warning per name. Errors: False. """
+        try:
+            if isinstance(right, str) and right and self._core_registry().known(right_of(right)):
+                return True
+        except Exception as ex:      # fail closed, like every other error of the rights check
+            log_throttled(logger, logging.ERROR, ('cli_right_known', type(ex).__name__),
+                          f"PoPT Rights: right lookup failed ({type(ex).__name__}), refused")
+            return False
+        log_throttled(logger, logging.WARNING, ('cli_right_unknown', str(right)[:40]),
+                      f"PoPT Rights: unknown right {str(right)[:40]!r} asked, refused (fail closed)")
+        return False
 
     # == R4: the decision through core/rights ======================================================
     def _core_registry(self) -> RightsRegistry:
@@ -551,8 +720,10 @@ class PRPRightsManager:
         # R17: stored on the base call, where get_auth_password looks first (like set_telnet_access)
         entry = self._user_db.get_entry(self._base_call(call_str), add_new=True)
         if entry:
+            replaced = bool(getattr(entry, 'auth_password', None))
             setattr(entry, 'auth_password', password)  # Neues Feld
-            self._user_db.save_data()  # Speichern
+            # a replaced password revokes the old one: at once (SECURITY>USERDB-21); a first one: background
+            _save_change(self._user_db, revoke=replaced)
             logger.info(f"PoPT Rights: Passwort für {call_str} gesetzt")
 
     def set_prp_password(self, call_str: str, password: str) -> str:
@@ -573,7 +744,7 @@ class PRPRightsManager:
         entry = self._user_db.get_entry(str(call_str).split('-')[0], add_new=False)
         if entry and getattr(entry, 'auth_password', None):
             setattr(entry, 'auth_password', None)
-            self._user_db.save_data()
+            _save_change(self._user_db, revoke=True)
             logger.info(f"PoPT Rights: PRP password of {call_str} removed")
 
     # == Telnet port access (passwords only as hash, see ax25/ax25_ports/telnet/telnet_auth.py)
@@ -583,17 +754,22 @@ class PRPRightsManager:
 
     def set_telnet_access(self, call_str: str, mode: str, password: str = None) -> str:
         """ Sysop: access mode (off/password/call), optional new password. '' = ok, else error key. """
-        from ax25.ax25_ports.telnet.telnet_auth import set_access, apply_password
+        from ax25.ax25_ports.telnet.telnet_auth import set_access, apply_password, access_state
         from fnc.str_fnc import conv_time_DE_str
         entry = self._user_db.get_entry(call_str.split('-')[0], add_new=True)
         if not entry:
             return 'tn_err_call'
+        old = access_state(entry)
         if password:
             error = apply_password(entry, password, conv_time_DE_str())
             if error:
                 return error
         set_access(entry, mode)
-        self._user_db.save_data()
+        # narrowed (off < password < call) or a password replaced: at once (SECURITY>USERDB-21)
+        new_mode = access_state(entry)['mode']
+        revoke = _TN_MODE_RANK.get(new_mode, 0) < _TN_MODE_RANK.get(old['mode'], 0) or (bool(password)
+                                                                                         and old['pw_set'])
+        _save_change(self._user_db, revoke=revoke)
         logger.info(f"PoPT Rights: Telnet access for {call_str}: {mode}{' (new password)' if password else ''}")
         return ''
 
@@ -602,7 +778,7 @@ class PRPRightsManager:
         entry = self._user_db.get_entry(call_str.split('-')[0], add_new=False)
         if entry:
             clear_password(entry)
-            self._user_db.save_data()
+            _save_change(self._user_db, revoke=True)
             logger.info(f"PoPT Rights: Telnet password of {call_str} removed")
 
     def get_sys_password(self, call_str: str):

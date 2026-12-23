@@ -8,5 +8,12 @@ Positionen in dieser Reihenfolge enthält. Andere Zeichen davor und danach
 sind erlaubt, so lässt sich die echte Antwort verstecken. PoPT meldet nicht,
 ob die Antwort stimmte; nach erfolgreichem Login stehen die Sysop-Befehle
 und die Sysop-Hilfe zur Verfügung.
-Die Station braucht ein Sysop-Passwort für dein Rufzeichen, sonst:
-'Login not allowed'.
+'Login not allowed' kommt, wenn die Station kein Sysop-Passwort für dein
+Rufzeichen hat, nach 5 Fehlversuchen auf dieser Verbindung oder für einen
+Telnet-Gast ohne Login.
+Das Passwort setzt der Sysop nur am Programm: User-DB, Basis-Rufzeichen,
+Reiter „Remote Rechte“, Feld „Zugangspasswort (für PRP-Login)“ (SYS und
+PRP haben dasselbe Passwort), ohne GUI mit PoPT.py --set-password <call>.
+Welche Befehle nach SYS gehen, bestimmt die Rechte-Stufe (Liste „Mit
+Login“, siehe HELP RIGHTS). Alle Sysop-Befehle gibt es mit der Stufe admin;
+mit guest oder basic bringt SYS kaum etwas.

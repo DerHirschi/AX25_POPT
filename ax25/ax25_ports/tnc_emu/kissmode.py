@@ -43,18 +43,19 @@ class KissHandler:
     def feed(self, data: bytes):
         for frame in self._deframer.feed(bytes(data)):
             body = frame.strip(FEND)
-            cmd = body.replace(FESC_TFEND, FEND).replace(FESC_TFESC, FESC)[:1]
-            if not cmd:
+            plain = body.replace(FESC_TFEND, FEND).replace(FESC_TFESC, FESC)   # unescaped
+            if not plain:
                 continue
-            cmd = cmd[0]
+            cmd = plain[0]
             if cmd == 0xFF:
                 if self.on_exit is not None:
                     self.on_exit()
                 return                  # the rest belongs to the next mode (TF: restart)
             low = cmd & 0x0F
             if low in KISS_PARAMS:
-                if self.on_param is not None and len(body) >= 2:
-                    self.on_param(KISS_PARAMS[low], body[1])
+                if self.on_param is not None and len(plain) >= 2:
+                    # Fehlerjagd R42 B4: the value unescaped (TXDELAY 0xC0 comes as DB DC: 219 before)
+                    self.on_param(KISS_PARAMS[low], plain[1])
                 continue
             try:
                 raw, _channel = self._kiss.decode_tnc_multi_ch(frame)

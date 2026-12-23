@@ -154,10 +154,11 @@ class TestModel(unittest.TestCase):
         return vm, changes
 
     def test_nav_requests_filters(self):
-        from gui.route_audit.model import OVERVIEW
+        from gui.route_audit.model import OVERVIEW, SUGGESTIONS
         vm, changes = self.model()
-        self.assertEqual([a['id'] for a in vm.nav()], [OVERVIEW, 'ax25_routes'])
-        self.assertEqual([(r.kind, r.provider_id) for r in vm.requests()], [('kpis', 'ax25_routes')])
+        self.assertEqual([a['id'] for a in vm.nav()], [OVERVIEW, 'ax25_routes', SUGGESTIONS])
+        self.assertEqual([(r.kind, r.provider_id) for r in vm.requests()],
+                         [('kpis', 'ax25_routes'), ('suggestions', '')])
         self.assertTrue(vm.select('ax25_routes'))
         self.assertFalse(vm.select('nothing'))
         vm.set_filter('1', 'MD1')
@@ -185,6 +186,25 @@ class TestModel(unittest.TestCase):
         self.assertNotIn('192.0.2.7', repr(named))
         self.assertEqual(named[0][3:], [1.0, None, 2, 1, 50.0, ''])
 
+    def test_suggestions_area(self):
+        from gui.route_audit.model import SUGGESTIONS
+        vm, changes = self.model()
+        self.assertTrue(vm.select(SUGGESTIONS))
+        first = vm.requests()
+        self.assertEqual([(r.kind, r.args['force'], r.args['with_hidden']) for r in first],
+                         [('suggestions', True, False)])
+        again = vm.requests()[0]
+        self.assertFalse(again.args['force'])                       # forced once, on opening
+        self.assertEqual(again.args['rev'], first[0].args['rev'])
+        vm.set_show_hidden(True)
+        vm.suggestions_changed()
+        last = vm.requests()[0]
+        self.assertTrue(last.args['with_hidden'])
+        self.assertGreater(last.args['rev'], first[0].args['rev'])  # new cache key after hide/unhide
+        vm.select_suggestion('A1|ax25|MD1AAA|P1')
+        self.assertEqual(vm.tabs(), [])
+        self.assertEqual(changes, ['area', 'filter', 'filter', 'suggestion'])
+
 
 class TestTexts(unittest.TestCase):
     def test_route_audit_texts(self):
@@ -192,7 +212,7 @@ class TestTexts(unittest.TestCase):
         from cfg.string_tab_stat import STR_TABLE_STAT
         src = ''
         for path in ('gui/route_audit/window.py', 'core/statistics/ax25_routes_provider.py',
-                     'gui/route_audit/model.py'):
+                     'gui/route_audit/model.py', 'core/route_audit/rules.py'):
             with open(path, encoding='utf-8') as file:
                 src += file.read()
         keys = set(re.findall(r"'(ra_[a-z0-9_]+)'", src))
@@ -209,6 +229,37 @@ class TestTexts(unittest.TestCase):
             self.assertEqual(len(STR_TABLE_STAT[key]), 11, key)
             for text in STR_TABLE_STAT[key]:
                 text.format(old='a', new='b', more=2, text='t')
+
+
+
+class TestDetailOneStation(unittest.TestCase):
+    """ Bug hunt many stations: route_detail built the heard map of every station (7 s per click on pi1 with
+    60 000 stations). Now only the clicked station; the result is the same as from the full map. """
+
+    def test_same_detail_as_full_map(self):
+        from unittest import mock
+        mh = FakeMH()
+        mh.path_stats = lambda: {(1, 'MD1AAA'): {'MD8DIG,MD9DIG': (NOW - timedelta(days=2), NOW, 7), '': (
+            NOW - timedelta(days=9), NOW - timedelta(days=1), 3)}, (2, 'MD2BBB'): {'': (NOW, NOW, 1)}}
+        prov = provider(mh)
+        rows = prov.routes(START, END).rows
+        self.assertTrue(rows)
+        full_heard, full_stats = Ax25RoutesProvider._heard, Ax25RoutesProvider._path_stats
+        for row in rows:
+            fast = prov.route_detail(row[0], START, END)
+            with mock.patch.object(Ax25RoutesProvider, '_heard',
+                                   lambda self, mh, stats=None, only=None: full_heard(self, mh, None)), \
+                    mock.patch.object(Ax25RoutesProvider, '_path_stats',
+                                      lambda self, mh, only=None: full_stats(self, mh)):
+                slow = prov.route_detail(row[0], START, END)
+            self.assertEqual(fast, slow, row[0])
+
+    def test_only_reads_the_station(self):
+        mh = FakeMH()
+        prov = provider(mh)
+        heard = prov._heard(mh, only=(1, 'MD1AAA'))
+        self.assertTrue(heard)
+        self.assertEqual({(k[0], k[1]) for k in heard}, {(1, 'MD1AAA')})
 
 
 if __name__ == '__main__':

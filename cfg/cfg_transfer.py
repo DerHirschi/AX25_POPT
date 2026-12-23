@@ -34,7 +34,7 @@ from collections import OrderedDict, deque
 from cfg.cfg_backup import make_backup
 from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.log_helpers import log_throttled
-from cfg.logger_config import logger
+from cfg.logger_config import logger, normalize_logging_cfg
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
@@ -75,7 +75,7 @@ SECTIONS = OrderedDict([
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
                   'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg', 'stat_audit_export')),
+                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -392,6 +392,10 @@ def loads_export(text) -> dict:
             continue
         payload = decode_value(payload)
         _check_section(name, payload)
+        # config keys a newer PoPT added to a known section: skipped like unknown sections, the rest is imported
+        for key in [k for k in payload if k not in SECTIONS[name] and not (name == 'stations' and k == 'texts')]:
+            doc['ignored'].append(f'{name}.{key}')
+            del payload[key]
         doc['sections'][name] = payload
     stripped = raw.get('stripped', {})
     if not isinstance(stripped, dict):
@@ -419,9 +423,6 @@ def load_export(filename: str) -> dict:
 def _check_section(name: str, payload):
     if not isinstance(payload, dict):
         raise TransferError('Bereich {}: ungültiger Inhalt'.format(name))
-    for key in payload:
-        if key not in SECTIONS[name] and not (name == 'stations' and key == 'texts'):
-            raise TransferError('Bereich {}: unbekannter Schlüssel {!r}'.format(name, key))
     if name == 'stations':
         stations = payload.get('stat_cfgs', {})
         if not isinstance(stations, dict) or not isinstance(payload.get('texts', {}), dict):
@@ -538,19 +539,32 @@ IMPORT_LOCAL_PATHS = {
                  ('own_call_guard', 'shared_ports')),
     # programs a remote sysop may run: a list for this machine; a foreign file must neither widen nor
     # replace it (up to '*') - CONFIG>PRP-19, SECURITY>PRP-27
-    'prp_cfg': (('admin_run_cmd_whitelist',),),
+    'prp_cfg': (('admin_run_cmd_whitelist',), ('ui_obj_bc_from',), ('ui_obj_mode',)),   # CONFIG>PRP-23
     # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
     # file (CONFIG>BBS-3)
     'bbs_main': (('web_bl_dist',),
                  # quick switch 'FWD active' (BBS>CONFIG-9, R41): the state of this BBS, a file neither pauses nor
                  # resumes its forward
-                 ('fwd_paused',)),
-    # converse protection (bans, filters, regex patterns): this host's own; a foreign file must neither bring
-    # nor lift them (SECURITY>CONVERSE-8 SOLL-2)
-    'converse': (('guard',),),
+                 ('fwd_paused',),
+                 # bulletin groups (58d, BBS>CONFIG-10): the confirmed group names and each partner's group are a
+                 # decision of this sysop; a foreign file neither confirms a group nor puts a partner into one
+                 ('fwd_bl_groups_ok',), ('fwd_bbs_cfg', '*', 'fwd_bl_group'),
+                 # FWDNEG (58e, BBS>CONFIG-11): the calls this sysop blocked for the negotiation
+                 ('fwdneg_block',)),
+    # converse protection (bans, filters, regex patterns) and roles (admins, fixed channel operators, N118): this
+    # host's own; a foreign file must neither bring nor lift them (SECURITY>CONVERSE-8 SOLL-2, -12 MUSS 2)
+    'converse': (('guard',), ('admins',), ('chanops',), ('admin_needs_sys',)),
     # TNC2-EMU symlink of the pty: a path on this computer, an import must not plant or move it
     # (SECURITY>CONFIG-11 NIT). Only this field: the other port fields move with an import (CONFIG>PRP-10).
     'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),
+    # rights block list (A23): the calls this sysop blocked; a foreign file neither empties nor fills it
+    # (SECURITY>CONFIG-22 question, decided KOORDINATION>CONFIG-49)
+    'glb_rights': (('block_list',),),
+    # web listeners (SECURITY>CONFIG-19 SOLL W6): the address a listener binds to, the certificate paths on this
+    # computer and the proxy/host trust are this host's own; a foreign file must not move or open them
+    # (port too: firewall and port forwarding are local, SECURITY>CONFIG-20)
+    'web': tuple((area, key) for area in ('bbs', 'sys')
+                 for key in ('host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
@@ -639,6 +653,30 @@ def _weaker_modes(key, old, new, rules_path, order, normalizer, weaker):
                 weaker.append(f'{path}: {before} -> {after}')
 
 
+# Rights of unknown stations (KOORDINATION>CONFIG-49): an import takes default_level, but a level above the
+# local one is an opening of the node, reported like a weaker security mode (and confirmed in a --local import).
+# Rank by the commands without login (N54/U-1: 'minimal' is the old guest, 'guest' the TNN-like read-only level;
+# a guard test checks minimal <= telnet_guest <= guest <= basic in the factory table, SECURITY>CONFIG-23).
+# Unknown (own) levels rank like 'extended' after and 0 before: a change to one counts as an opening.
+RIGHT_LEVEL_RANK = {'minimal': 0, 'telnet_guest': 1, 'guest': 2, 'basic': 3, 'extended': 4, 'admin': 5}
+_RANK_UNKNOWN = RIGHT_LEVEL_RANK['extended']
+_RIGHTS_OPEN_SWITCHES = (('remote_access_allowed', True), ('login_required_for_extended', False))
+
+
+def _rights_openings(old, new) -> list:
+    """ 'glb_rights.<key>: local -> file' for each way the file opens the node to unknown stations """
+    old = old if isinstance(old, dict) else {}
+    new = new if isinstance(new, dict) else {}
+    out = []
+    before, after = old.get('default_level'), new.get('default_level')
+    if after != before and RIGHT_LEVEL_RANK.get(after, _RANK_UNKNOWN) > RIGHT_LEVEL_RANK.get(before, 0):
+        out.append(f'glb_rights.default_level: {before} -> {after}')
+    for key, open_value in _RIGHTS_OPEN_SWITCHES:
+        if key in new and new[key] is open_value and old.get(key) is not open_value:
+            out.append(f'glb_rights.{key}: {old.get(key)} -> {new[key]}')
+    return out
+
+
 def _merge_mcast_members(old, new):
     """ MCast import in MERGE mode (decision DEV-Koordination R28, MULTICAST>CONFIG-8 b): the channel members
     are combined, never dropped. A member is in one channel only (B17): a call that is in a local channel
@@ -693,8 +731,13 @@ IMPORT_NEVER_SWITCHED_ON = {
     # guest_sp_sysop: a guest without login may write to the sysop - a decision of the sysop (BBS>CONFIG-4)
     # fwd_balance_pn: which partners take the private mail of this BBS is a decision of this sysop (58d, BBS>CONFIG-6)
     'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',),
-                 ('guest_sp_sysop',), ('fwd_bbs_cfg', '*', 'fwd_balance_pn')),
-    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
+                 ('guest_sp_sysop',), ('fwd_bbs_cfg', '*', 'fwd_balance_pn'),
+                 # FWDNEG (58e): accepting the negotiation is a decision of this sysop (BBS>CONFIG-11)
+                 ('fwdneg_accept',),
+                 # R42 block A: master switch for outgoing forward calls; a file never switches them on here
+                 ('auto_conn',)),
+    # RNR channel courtesy (R43, B-0500): PoPT then sends RNR to its peers by itself - switched on only locally
+    'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode'), ('*', 'parm_rnr_courtesy')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
     'security': (('own_call_guard', 'measure'),),
@@ -712,9 +755,10 @@ IMPORT_NEVER_SWITCHED_ON = {
     'log_cfg': (('dump_on',),),
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
-    'prp_cfg': (('ui_enabled',), ('admin_run_cmd',)),
+    'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',)),
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
-    'web': (('bbs', 'send'), ('bbs', 'send_bulletins')),
+    # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('bbs', 'enabled'), ('sys', 'enabled')),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -1005,6 +1049,245 @@ def _keep_local_fields(key, old, new, fields, defaults, kept, path):
             new[name] = copy.deepcopy(value)
 
 
+# Remote commands (PRP RUN_COMMAND, G7 of the headless gap report): even a console import with local fields
+# (V1) takes them only after a question of their own. key -> (paths kept like IMPORT_LOCAL_PATHS, switches kept
+# like IMPORT_NEVER_SWITCHED_ON).
+REMOTE_CMD_PATHS = {
+    'prp_cfg': ((('admin_run_cmd_whitelist',),), (('admin_run_cmd',),)),
+}
+LOCAL_VALUE_MAX = 80        # characters of a value shown in the local preview
+
+
+_MASKED_KEYS = frozenset(name for names in IMPORT_LOCAL_KEYS.values() for name in names)  # api_url, chat_ids
+_URL = re.compile(r'^([a-z][a-z0-9+.-]*://[^/?#]*)[/?#].*$', re.I)
+
+
+def _show_value(path, value) -> str:
+    """ a value for the local preview: secrets and notify targets masked (a Telegram api_url holds the bot
+    token, SECURITY>CONFIG-22 B), a URL only up to its host, long values cut """
+    if value is _MISSING:
+        return '-'
+    if any(_is_secret(part, None, None) or part in _MASKED_KEYS for part in path):
+        return '***' if not _is_empty_value(value) else "''"
+    if isinstance(value, str) and _URL.match(value):
+        value = _URL.sub(r'\1/...', value)
+    text = json.dumps(encode_value(value), ensure_ascii=False, default=str)
+    return text if len(text) <= LOCAL_VALUE_MAX else text[:LOCAL_VALUE_MAX - 3] + '...'
+
+
+def _value_at(data, path):
+    try:
+        return _get_path(data, path)
+    except KeyError:
+        return _MISSING
+
+
+def _local_paths(before, after, path=(), out=None, limit=500) -> list:
+    """ like _diff, but lists of the same length (program instances, beacons) by index: each field shown """
+    out = [] if out is None else out
+    if len(out) >= limit:
+        return out
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in list(before) + [k for k in after if k not in before]:
+            _local_paths(before.get(key, _MISSING), after.get(key, _MISSING), path + (key,), out, limit)
+    elif isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
+        for index, (one, two) in enumerate(zip(before, after)):
+            _local_paths(one, two, path + (index,), out, limit)
+    elif before is _MISSING or after is _MISSING or not _same_value(before, after):
+        out.append(path)
+    return out
+
+
+def _local_differences(before, after) -> list:
+    """ (path text, shown value before, shown value after) for each change from before to after """
+    return [('.'.join(str(part) for part in path), _show_value(path, _value_at(before, path)),
+             _show_value(path, _value_at(after, path))) for path in _local_paths(before, after)]
+
+
+def _is_loopback(host) -> bool:
+    text = str(host or '').strip().lower().strip('[]')
+    return text in ('', 'localhost', '::1') or text.startswith('127.')
+
+
+# warning kinds (audit 'warn' of a --local import, SECURITY>CONFIG-22 C)
+WARN_LISTENER, WARN_PROGRAM, WARN_PROTECTION, WARN_REMOTE_CMDS, WARN_TRUST = (
+    'listener', 'program', 'protection', 'remote_cmds', 'trust')
+# paths whose list widening is a trust (networks, proxies, hosts, calls that may do more)
+_TRUST_LEAVES = frozenset(('whitelist', 'trusted_proxies', 'known', 'shared_ports', 'allowed_hosts',
+                           'web_bl_dist', 'ui_obj_bc_from', 'admin_run_cmd_whitelist', 'behind_proxy'))
+
+
+def _expand(node, path, prefix=()):
+    """ (concrete path, value) for path with '*' = every key of node at that level """
+    if not path:
+        yield prefix, node
+        return
+    head, rest = path[0], path[1:]
+    if not isinstance(node, dict):
+        return
+    for key in (list(node) if head == '*' else [head] if head in node else []):
+        yield from _expand(node[key], rest, prefix + (key,))
+
+
+def _node(root, path):
+    for part in path:
+        if isinstance(root, dict) and part in root:
+            root = root[part]
+        elif isinstance(root, dict) and str(part) in {str(k) for k in root}:
+            root = next(v for k, v in root.items() if str(k) == str(part))
+        else:
+            return _MISSING
+    return root
+
+
+def _generic_warnings(old: dict, new: dict) -> list:
+    """ SOLL A (SECURITY>CONFIG-22): on the local paths and never-on switches, a switch that goes on, a list
+    that gets new elements (and on the protection layer a switch that goes off or a list that gets shorter)
+    -> [(kind, text)]. Text modes count as switches only on IMPORT_NEVER_SWITCHED_ON paths ('off' = off). """
+    out, seen = [], set()
+    rules = [(key, paths, False) for key, paths in IMPORT_LOCAL_PATHS.items()] + \
+            [(key, paths, True) for key, paths in IMPORT_NEVER_SWITCHED_ON.items()]
+
+    def is_on(value, text_mode):
+        return value is True or (text_mode and isinstance(value, str) and _switch_is_on(value))
+
+    def compare(key, parts, before, after, text_mode):
+        name = '.'.join(str(p) for p in (key,) + parts)
+        if name in seen:
+            return
+        seen.add(name)
+        trust = any(str(part) in _TRUST_LEAVES for part in parts)
+        kind = WARN_TRUST if trust else WARN_PROTECTION
+        if isinstance(after, dict):
+            old_dict = before if isinstance(before, dict) else {}
+            for sub_key, value in after.items():
+                compare(key, parts + (sub_key,), old_dict.get(sub_key, _MISSING), value, text_mode)
+            if key == 'security':
+                for sub_key, value in old_dict.items():
+                    if sub_key not in after and not _is_empty_value(value):
+                        out.append((WARN_PROTECTION, f'Protection list shortened: {name}.{sub_key}'))
+        elif is_on(after, text_mode) and not is_on(before, text_mode):
+            out.append((kind, f'Switched on: {name}'))
+        elif isinstance(after, (list, tuple)):
+            old_items = list(before) if isinstance(before, (list, tuple)) else []
+            added = [item for item in after if item not in old_items]
+            removed = [item for item in old_items if item not in after]
+            if added:
+                out.append((WARN_TRUST if key == 'security' else kind, f'List widened: {name} (+{len(added)})'))
+            if removed and key == 'security':
+                out.append((WARN_PROTECTION, f'Protection list shortened: {name} (-{len(removed)})'))
+        elif key == 'security' and before is True and after is not True:
+            out.append((WARN_PROTECTION, f'Protection off: {name}'))
+
+    for key, paths, text_mode in rules:
+        if key not in new:
+            continue
+        for path in paths:
+            for concrete, after in _expand(new[key], path):
+                compare(key, concrete, _node(old.get(key), concrete), after, text_mode)
+    return out
+
+
+def local_warning_kinds(old: dict, new: dict) -> list:
+    """ [(kind, text)] of local_warnings """
+    warnings = []
+    web = new.get('web') if isinstance(new.get('web'), dict) else None
+    for area in ('bbs', 'sys'):
+        conf = web.get(area) if web and isinstance(web.get(area), dict) else None
+        if conf and conf.get('enabled') is True and not _is_loopback(conf.get('host')):
+            warnings.append((WARN_LISTENER, 'Listener opens to the network: web {} {}:{}'.format(
+                area, conf.get('host'), conf.get('port'))))
+    srv = new.get('aprs_srv') if isinstance(new.get('aprs_srv'), dict) else None
+    if srv and srv.get('on') is True and not _is_loopback(srv.get('bind')):
+        warnings.append((WARN_LISTENER, 'Listener opens to the network: aprs_srv {}'.format(srv.get('bind'))))
+    for item in new.get('ext_process') or ():
+        if isinstance(item, dict) and item.get('autostart') is True:
+            warnings.append((WARN_PROGRAM, 'Program will be started: {} ({})'.format(item.get('exe'),
+                                                                                     item.get('name'))))
+    sec_old = old.get('security') if isinstance(old.get('security'), dict) else {}
+    sec_new = new.get('security') if isinstance(new.get('security'), dict) else None
+    if sec_new is not None:
+        for switch in ('enabled', 'tx_block', 'auto_protect'):
+            if sec_old.get(switch) is True and sec_new.get(switch) is not True:
+                warnings.append((WARN_PROTECTION, 'Protection off: security.{}'.format(switch)))
+    prp = new.get('prp_cfg') if isinstance(new.get('prp_cfg'), dict) else None
+    if prp and prp.get('admin_run_cmd') is True:
+        warnings.append((WARN_REMOTE_CMDS, 'Remote commands on: prp_cfg.admin_run_cmd (whitelist {})'.format(
+            _show_value(('admin_run_cmd_whitelist',), prp.get('admin_run_cmd_whitelist')))))
+    texts = {text for _kind, text in warnings}
+    warnings += [(kind, text) for kind, text in _generic_warnings(old, new) if text not in texts]
+    for line in _rights_openings(old.get('glb_rights'), new.get('glb_rights')):
+        warnings.append((WARN_PROTECTION, 'Node opened: ' + line))
+    return warnings
+
+
+def local_warnings(old: dict, new: dict) -> list:
+    """ Plain warnings for a console import with local fields (V1): a listener opens to the network, a
+    program starts by itself, the protection goes off or gets weaker, a switch goes on, a trust list widens,
+    the node opens to unknown stations. old/new: section payloads (_new_section). """
+    return [text for _kind, text in local_warning_kinds(old, new)]
+
+
+def _path_problem(path, device=False) -> str:
+    """ '' when path can be used: a device must exist; a file may be new but its folder must be writable """
+    text = str(path or '').strip()
+    if not text:
+        return ''
+    if os.path.exists(text):
+        return '' if os.access(text, os.W_OK) else 'not writable'
+    if device:
+        return 'missing'
+    folder = os.path.dirname(os.path.abspath(text))
+    return '' if os.path.isdir(folder) and os.access(folder, os.W_OK) else 'folder missing or not writable'
+
+
+def pipe_questions(old: dict, plain: dict, local: dict) -> list:
+    """ Pipes that need a question of their own in a console import with local fields (PLAN-HEADLESS>CONFIG-5):
+    [(pipe key, text)] for a pipe the local fields turn into a connected one (Proto/permanent on: it takes
+    connects to its own call into a local backend) or into a TCP server on a non-loopback address. plain: the
+    section of a normal import, local: with the local fields. """
+    result = []
+    pipes = local.get('pipe_cfgs') if isinstance(local.get('pipe_cfgs'), dict) else {}
+    before = plain.get('pipe_cfgs') if isinstance(plain.get('pipe_cfgs'), dict) else {}
+    for key, conf in pipes.items():
+        if not isinstance(conf, dict) or _same_value(conf, before.get(key)):
+            continue
+        was = before.get(key) if isinstance(before.get(key), dict) else {}
+        backend = conf.get('pipe_parm_backend')
+        texts = []
+        for switch in ('pipe_parm_Proto', 'pipe_parm_permanent'):
+            if conf.get(switch) is True and was.get(switch) is not True:
+                texts.append('takes connects to {} on port {} into backend {} ({})'.format(
+                    conf.get('pipe_parm_own_call') or key, conf.get('pipe_parm_port'), backend, switch))
+        address = conf.get('pipe_be_address')
+        host = address[0] if isinstance(address, (list, tuple)) and address else None
+        if backend == 'tcp-server' and host is not None and not _is_loopback(host):
+            texts.append('opens a TCP port to the network: {}:{}'.format(host, address[1] if len(address) > 1
+                                                                          else ''))
+        if texts:
+            result.append((key, 'Pipe {}: {}'.format(key, '; '.join(texts))))
+    return result
+
+
+def pipe_path_warnings(local: dict) -> list:
+    """ pipe files and serial devices of the import that cannot be used here (shown at the console only) """
+    warnings = []
+    pipes = local.get('pipe_cfgs') if isinstance(local.get('pipe_cfgs'), dict) else {}
+    for key, conf in pipes.items():
+        if not isinstance(conf, dict):
+            continue
+        paths = [('pipe_parm_pipe_tx', conf.get('pipe_parm_pipe_tx'), False),
+                 ('pipe_parm_pipe_rx', conf.get('pipe_parm_pipe_rx'), False)]
+        address = conf.get('pipe_be_address')
+        if conf.get('pipe_parm_backend') == 'serial' and isinstance(address, (list, tuple)) and address:
+            paths.append(('device', address[0], True))
+        for field, path, device in paths:
+            problem = _path_problem(path, device)
+            if problem:
+                warnings.append('Pipe {}: {} {} {}'.format(key, field, path, problem))
+    return warnings
+
+
 def _planned_port_ids(cfg, doc, names) -> set:
     """ port numbers after the import: the local ports plus those of a 'ports' section imported at the same
     time (ports are added or replaced, never removed), so that an automation rule for a port that comes with
@@ -1019,13 +1302,66 @@ def _planned_port_ids(cfg, doc, names) -> set:
     return ports
 
 
-def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None, refused=None, taken=None,
-                 port_ids=None):
+def _new_section(cfg, name, payload, *args, **kwargs):
+    """ _build_section; a broken value of the file (a list where a table belongs ...) that a normalizer cannot
+    read refuses the import of the file instead of an exception in the GUI or the console """
+    try:
+        old, new = _build_section(cfg, name, payload, *args, **kwargs)
+        if name == 'security':
+            _check_security_types(new)
+        return old, new
+    except TransferError:
+        raise
+    except (AttributeError, TypeError, ValueError, KeyError, IndexError) as ex:
+        logger.warning(f'Config import: section {name} not readable: {type(ex).__name__}')
+        raise TransferError('Bereich {}: ungültiger Inhalt ({})'.format(name, type(ex).__name__))
+
+
+def _check_security_types(new):
+    """ the security normalizer drops a list or table of the wrong type silently (CONFIG>SECURITY-24); in an
+    import that would take the local protection away without a word, so a wrong type refuses the file """
+    from core.security.config import validate_security_cfg
+    sec = new.get('security') if isinstance(new, dict) else None
+    if not isinstance(sec, dict):
+        return
+    bad = [key for key, msg in validate_security_cfg(sec) if str(msg).startswith('no ')]
+    if bad:
+        raise TransferError('Bereich security: ungültiger Inhalt ({})'.format(', '.join(sorted(set(bad)))))
+
+
+def _probe_writes(cfg, planned):
+    """ Every planned section once through the setters of a copy of cfg, before anything is written: a value
+    the normalizer of a setter cannot read refuses the import instead of stopping it half written """
+    config = getattr(cfg, '_config', None)
+    if not isinstance(config, dict):
+        return
+    probe = copy.copy(cfg)
+    probe._config = dict(config)
+    probe._config['port_cfgs'] = dict(config.get('port_cfgs', {}) or {})
+    # set_logging_cfg also sets the live log handler: only its normalizer here
+    probe.set_logging_cfg = lambda value: normalize_logging_cfg(copy.deepcopy(value))
+    for name, _old, new in planned:
+        if name == 'stations':
+            continue        # checked by loads_export; its write saves files
+        try:
+            _write_section(probe, name, copy.deepcopy(new))
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError) as ex:
+            logger.warning(f'Config import: section {name} not writable: {type(ex).__name__}')
+            raise TransferError('Bereich {}: ungültiger Inhalt ({})'.format(name, type(ex).__name__))
+
+
+def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None, refused=None, taken=None,
+                   port_ids=None, local=False, remote_cmds=False, pipes_refused=()):
     """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS / IMPORT_LOCAL_PATHS paths not
     taken from the file, weaker (list) the rule modes the file weakens (IMPORT_WEAKER_MODES), refused (list)
     the automation rules not taken ('automation_rules_cfg.rules.<id>: reason'), taken (list) the automation
     rules that are new or changed (for the audit); port_ids: the ports an automation rule may use (default:
-    the local ports, see _planned_port_ids) """
+    the local ports, see _planned_port_ids).
+    local (V1, console only, after the sysop's confirmation): the local fields, paths, keys and switches
+    (LOCAL_FIELDS, IMPORT_LOCAL_PATHS, IMPORT_LOCAL_KEYS, IMPORT_NEVER_SWITCHED_ON, program autostart) are
+    taken from the file too; web allow_plain never, and the remote commands (REMOTE_CMD_PATHS) only with
+    remote_cmds; pipes_refused: pipe keys whose local fields stay local all the same (own question per pipe,
+    PLAN-HEADLESS>CONFIG-5). """
     old = _read_section(cfg, name)
     new = {}
     for key in SECTIONS[name]:
@@ -1061,7 +1397,8 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=Non
         elif key == 'ext_process':
             # managed programs (DEV-Direwolf): merge by instance name, the file wins.
             # Imported instances never start by themselves: paths from a foreign file are checked first.
-            imported = _ext_process_no_autostart(imported)
+            if not local:
+                imported = _ext_process_no_autostart(imported)
             new[key] = _merge_by_name(old[key], imported) if mode == MODE_MERGE else imported
         elif key == 'converse' and mode == MODE_MERGE and isinstance(imported, dict):
             # host links (conversd partners) by name: the file wins, local partners stay
@@ -1095,24 +1432,37 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=Non
         _keep_local_allow_plain(old['web'], new['web'])
     if name == 'mcast' and mode == MODE_MERGE:
         _merge_mcast_members(old.get('mcast_cfg'), new.get('mcast_cfg'))
-    for key, names in IMPORT_LOCAL_KEYS.items():
+    for key, names in (() if local else IMPORT_LOCAL_KEYS.items()):
         if key in new and key in payload:
             _keep_local_keys(old.get(key), new[key], names)
-    for key, fields in LOCAL_FIELDS.items():
+    for key, fields in (() if local else LOCAL_FIELDS.items()):
         if key in new and key in payload:
             _keep_local_fields(key, old.get(key), new[key], fields, _local_field_defaults(cfg, key),
                                kept if kept is not None else [], key)
-    for key, paths in IMPORT_LOCAL_PATHS.items():
+    for key, paths in (() if local else IMPORT_LOCAL_PATHS.items()):
         if key in new and key in payload:
             _keep_local_paths(key, old.get(key), new[key], paths, kept if kept is not None else [])
     for key, (rules_path, order, normalizer) in IMPORT_WEAKER_MODES.items():
         if key in new and key in payload:
             _weaker_modes(key, old.get(key), new[key], rules_path, order, normalizer,
                           weaker if weaker is not None else [])
-    for key, paths in IMPORT_NEVER_SWITCHED_ON.items():
+    if 'glb_rights' in new and 'glb_rights' in payload and weaker is not None:
+        weaker.extend(_rights_openings(old.get('glb_rights'), new['glb_rights']))
+    for key, paths in (() if local else IMPORT_NEVER_SWITCHED_ON.items()):
         if key in new and key in payload:
             for path in paths:
                 _never_switched_on(old.get(key), new[key], path)
+    if local and pipes_refused and isinstance(new.get('pipe_cfgs'), dict) and 'pipe_cfgs' in payload:
+        refused_pipes = {k: v for k, v in new['pipe_cfgs'].items() if k in pipes_refused}
+        _keep_local_fields('pipe_cfgs', old.get('pipe_cfgs'), refused_pipes, LOCAL_FIELDS['pipe_cfgs'],
+                           _local_field_defaults(cfg, 'pipe_cfgs'), kept if kept is not None else [], 'pipe_cfgs')
+        new['pipe_cfgs'].update(refused_pipes)
+    if local and not remote_cmds:
+        for key, (local_paths, switches) in REMOTE_CMD_PATHS.items():
+            if key in new and key in payload:
+                _keep_local_paths(key, old.get(key), new[key], local_paths, kept if kept is not None else [])
+                for path in switches:
+                    _never_switched_on(old.get(key), new[key], path)
     if 'converse' in new and 'converse' in payload:
         _converse_links_never_switched_on(old.get('converse'), new['converse'])
     if 'routing' in new and 'routing' in payload:
@@ -1155,21 +1505,25 @@ def _check_modes(modes):
     return modes
 
 
-def preview_import(cfg, doc, modes=None, sections=None) -> OrderedDict:
+def preview_import(cfg, doc, modes=None, sections=None, local=False, remote_cmds=False) -> OrderedDict:
     """ Per section: mode, list of (kind, path) changes, whether a restart is needed and kept_local:
     paths of local fields (LOCAL_FIELDS, IMPORT_LOCAL_PATHS) the import does not take from the file, to
     check locally; weaker: rule modes the file weakens (taken, to check locally).
     Every section of the file is shown; sections = the ones chosen for the import (None = all): what one
     section takes depends on that choice (automation rules: ports of the same file only if 'ports' is
-    imported too, R41 / PLAN-AUTOMATION>CONFIG-9), so the preview says what apply_import will do. """
+    imported too, R41 / PLAN-AUTOMATION>CONFIG-9), so the preview says what apply_import will do.
+    local (V1): also local_changes = [(path, before, after)], what the local fields add to a normal import,
+    remote_cmd_changes = the same for the remote commands (taken only with remote_cmds), and warnings
+    (local_warnings). Values are shown with secrets masked. """
     modes = _check_modes(modes)
     result = OrderedDict()
     port_ids = _planned_port_ids(cfg, doc, list(doc['sections']) if sections is None else list(sections))
     for name, payload in doc['sections'].items():
         mode = modes.get(name, MODE_MERGE)
         kept, weaker, refused = [], [], []
-        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept, weaker,
-                                refused, port_ids=port_ids)
+        stripped = doc.get('stripped', {}).get(name, [])
+        old, new = _new_section(cfg, name, payload, mode, stripped, kept, weaker, refused, port_ids=port_ids,
+                                local=local, remote_cmds=remote_cmds)
         changes = _diff(old, new)
         result[name] = dict(
             mode=mode,
@@ -1179,6 +1533,28 @@ def preview_import(cfg, doc, modes=None, sections=None) -> OrderedDict:
             weaker=weaker,
             refused=refused,
         )
+        if local:
+            _o, plain = _new_section(cfg, name, payload, mode, stripped, port_ids=port_ids)
+            _o, no_cmds = _new_section(cfg, name, payload, mode, stripped, port_ids=port_ids, local=True)
+            _o, with_cmds = _new_section(cfg, name, payload, mode, stripped, port_ids=port_ids, local=True,
+                                         remote_cmds=True)
+            kinds = local_warning_kinds(old, new)
+            seen = {text for _kind, text in kinds}
+            # what only the remote commands would add: shown before their own question, kind remote_cmds
+            kinds += [(WARN_REMOTE_CMDS, text) for _kind, text in local_warning_kinds(old, with_cmds)
+                      if text not in seen]
+            pipe_paths = pipe_path_warnings(new)
+            local_changes = _local_differences(plain, no_cmds)
+            # a node opening is taken by a normal import too (reported), at --local it is confirmed with the rest
+            for line in _rights_openings(old.get('glb_rights'), new.get('glb_rights')):
+                path, _sep, change = line.partition(': ')
+                before, _arrow, after = change.partition(' -> ')
+                local_changes.append((path, before, after))
+            result[name].update(local_changes=local_changes,
+                                remote_cmd_changes=_local_differences(no_cmds, with_cmds),
+                                warnings=[text for _kind, text in kinds] + pipe_paths,
+                                warn_kinds=sorted({kind for kind, _text in kinds}),
+                                pipe_questions=pipe_questions(old, plain, new))
     return result
 
 
@@ -1289,7 +1665,8 @@ def _report_import(who: str, done: list, restart: bool, kept: list, weaker: list
                       f"Config import: security notice failed: {ex!r}")
 
 
-def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None, who: str = '') -> dict:
+def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None, who: str = '',
+                 local=False, remote_cmds=False, pipes_refused=()) -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
@@ -1304,6 +1681,8 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
     else it would write its old copy back. The core here knows no running objects.
     who: who imports ('GUI', 'CONSOLE <user>'; first word = origin) for the audit of the security center (C5).
+    local, remote_cmds, pipes_refused: see _new_section (V1); only the console sets them, after its own
+    questions.
     """
     modes = _check_modes(modes)
     names = list(doc['sections'].keys()) if sections is None else list(sections)
@@ -1317,8 +1696,10 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
         mode = modes.get(name, MODE_MERGE)
         old, new = _new_section(cfg, name, doc['sections'][name], mode,
                                 doc.get('stripped', {}).get(name, []), kept, weaker, refused, taken,
-                                port_ids=port_ids)
+                                port_ids=port_ids, local=local, remote_cmds=remote_cmds,
+                                pipes_refused=pipes_refused)
         planned.append((name, old, new))
+    _probe_writes(cfg, planned)
     backup_dir = make_backup() if backup and planned else ''
     restart = False
     for name, old, new in planned:

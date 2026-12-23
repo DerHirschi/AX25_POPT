@@ -6,9 +6,29 @@ from automation.rules import in_window
 from cfg.logger_config import logger
 from fnc.str_fnc import get_weekDay_fm_dt
 
+
+def wall_ts(dt: datetime) -> float:
+    """ timestamp of a local wall-clock time. A time that summer time skips (02:30 on the day the clock jumps
+    02:00 -> 03:00) gives the first valid minute after the gap (03:00, plus the seconds of dt): F4 of the bug
+    hunt R42, decision KOORDINATION>SCHEDULER-11, the same as the automation 'time' rule (da846f94) and cron.
+    Before, mktime moved it by the gap (02:30 -> 03:30). """
+    ts = dt.timestamp()
+    back = datetime.fromtimestamp(ts)
+    if (back.hour, back.minute) == (dt.hour, dt.minute):
+        return ts
+    probe = dt.replace(second=0, microsecond=0)
+    for _ in range(24 * 60):                    # gaps are 30 or 60 minutes; a day is a safe end
+        probe += timedelta(minutes=1)
+        pts = probe.timestamp()
+        pb = datetime.fromtimestamp(pts)
+        if (pb.hour, pb.minute) == (probe.hour, probe.minute):
+            return pts + dt.second
+    return ts
+
 # Search limit of the calendar part of _calc_next_run. The calendar repeats after 28 years (leap
 # days and week days), so a plan that has no date within it can never run.
 SEARCH_YEARS = 28
+CLOCK_BACK_SLACK_S = 120.0     # a clock step back by more than this recalculates the plan (NTP slews are smaller)
 # Days of each month in a leap year: 29.02. exists (in some years), 30.02. never.
 _MAX_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
@@ -52,6 +72,7 @@ class PoPTSchedule:
         self._clock = clock
         self._next_run = 0.0
         self._last_trigger = 0.0
+        self._calc_at = 0.0                 # wall clock of the last calculation (clock jump back, hunt R42)
         self._month_day_en = False
         self._month_en = False
         self._weekDay_en = False
@@ -124,8 +145,39 @@ class PoPTSchedule:
     def _selected(self, conf_k):
         return sorted((k for k, v in (self.conf.get(conf_k) or {}).items() if v), key=str)
 
+    def clock_jumped_forward(self) -> bool:
+        """ hunt R43: the planner saw the wall clock jump forward (NTP on a Pi without RTC, set by hand): a date
+        that was jumped over is not sent late; the plan starts again from now, as after a start (catching up is
+        only the planner's catchup option). Before, every beacon sent at once and a date plan twice.
+        A gate that held the plan is no jump: it keeps its one run after opening (F10). -> True if recalculated """
+        now_t = self._now()
+        if not 0 < self._next_run < now_t or self._next_run == float('inf'):
+            return False
+        self._last_trigger = 0.0
+        self._calc_next_run(initial=True)
+        return True
+
+    def check_clock_back(self, slack: float = CLOCK_BACK_SLACK_S) -> bool:
+        """ the wall clock went back (NTP, a Pi without RTC, set by hand) by more than slack since the last
+        calculation: the next run is calculated again from now, as after a restart. Before, a beacon stayed
+        silent as long as the jump (one day back = one day without a beacon). -> True if recalculated """
+        now_t = self._now()
+        if not self._calc_at or now_t >= self._calc_at - slack:
+            return False
+        logger.warning(f"Scheduler: clock went back by {int(self._calc_at - now_t)} s, next run calculated again")
+        ran = self._last_trigger
+        self._last_trigger = 0.0
+        self._calc_next_run(initial=True)
+        if ran and self._has_date_cond and abs(self._next_run - ran) < 1.0:
+            # hunt R43: the date that ran just before the jump comes again (10:00 ran, clock 10:30 -> 09:30):
+            # not twice; the next date after it
+            self._last_trigger = ran
+            self._calc_next_run(initial=False)
+        return True
+
     def _calc_next_run(self, initial=True):
         now_t = self._now()
+        self._calc_at = now_t
         rep_min = self.conf.get('repeat_min', 0)
         move = self.conf.get('move', 0)
         target_sec = self._target_second(move)
@@ -148,9 +200,14 @@ class PoPTSchedule:
                            + timedelta(minutes=1)).timestamp()
             if next_min_ts > earliest:
                 earliest = next_min_ts
-        elif initial:
+        elif not self._min_en and self._date_matches(datetime.fromtimestamp(now_t)):
+            # F2 limit: started inside an open window (hours / days, no minute raster): now + interval as before.
+            # Else every restart would send at once and all such beacons together (a burst at the start).
             earliest = now_t + max(rep_min * 60, 0)
         else:
+            # F2 (hunt R42, decision KOORDINATION>SCHEDULER-11, like cron): the first run after a start or a
+            # change is the next matching date; the interval counts from that run on. Before, it came after
+            # now + interval ('every 60 min at :00', started 10:05: 12:00 instead of 11:00).
             earliest = now_t
 
         if not self._date_possible():
@@ -180,13 +237,23 @@ class PoPTSchedule:
                 dt += timedelta(minutes=1)
                 continue
 
-            cand = dt.replace(second=target_sec)
-            if cand.timestamp() >= earliest:
-                self._next_run = cand.timestamp()
+            cand_ts = wall_ts(dt.replace(second=target_sec))
+            if cand_ts >= earliest:
+                self._next_run = cand_ts
                 return
             dt += timedelta(minutes=1)
 
         self._no_date(f'none within {SEARCH_YEARS} years')
+
+    def _date_matches(self, dt) -> bool:
+        """ dt meets the month / day / weekday / hour conditions (not the minutes) """
+        if self._month_en and not self.conf['month'].get(dt.month, False):
+            return False
+        if self._month_day_en and not self.conf['month_day'].get(dt.day, False):
+            return False
+        if self._weekDay_en and not self.conf['week_days'].get(get_weekDay_fm_dt(dt.weekday()), False):
+            return False
+        return not (self._hour_en and not self.conf['hours'].get(dt.hour, False))
 
     # Steps of the calendar search: local wall time, like the former 'dt += 1 minute'
     @staticmethod
@@ -214,12 +281,17 @@ class PoPTSchedule:
         return in_window(now, start, end, self.conf.get('window_days') or None)
 
     def is_schedule(self):
+        self.check_clock_back()
         if self._next_run <= 0:
             return False
         if self._next_run == float('inf'):
             return False
-        if self._now() >= self._next_run:
-            self._last_trigger = self._next_run
+        now_t = self._now()
+        if now_t >= self._next_run:
+            late = now_t - self._next_run
+            rep_s = self.conf.get('repeat_min', 0) * 60
+            # a run later than a whole interval counts from now: else the next date was the next minute (twice)
+            self._last_trigger = now_t if rep_s and late >= rep_s else self._next_run
             self._calc_next_run()
             return self.is_active()         # outside the time window: this run is skipped
         return False

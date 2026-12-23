@@ -234,8 +234,18 @@ class TestBasics(WebEnv):
         r = c.getresponse()
         r.read()
         self.assertEqual(r.status, 405)
+        self.assertEqual(r.getheader('Allow'), 'POST')                  # SECURITY>WEB-23 N3
         s = self.raw(b'PUT / HTTP/1.1\r\nHost: ' + self.host().encode() + b'\r\nContent-Length: 0\r\n\r\n')
         self.assertIn(b' 405 ', self.read_all(s).split(b'\r\n')[0])
+
+    def test_header_line_with_space_before_colon_refused(self):
+        """ SECURITY>WEB-23 N6: 'Forwarded : x' is no header for the parser, it and every line after it would
+        vanish unseen (also from the proxy header check) - 400 and a bad request report """
+        for line in (b'Forwarded : for=192.0.2.1', b'X-Real-IP\t: 192.0.2.1'):
+            s = self.raw(b'GET /api/health HTTP/1.1\r\nHost: ' + self.host().encode() + b'\r\n' + line +
+                         b'\r\nCookie: x=y\r\n\r\n')
+            self.assertIn(b' 400 ', self.read_all(s).split(b'\r\n')[0], line)
+        self.assertEqual([c[2]['reason'] for c in self.sec.reports('http_bad')], ['header', 'header'])
 
     def test_absolute_url_refused(self):
         s = self.raw(f'GET http://192.0.2.1/ HTTP/1.1\r\nHost: {self.host()}\r\n\r\n'.encode())
@@ -308,6 +318,85 @@ class TestCsrfAndSession(WebEnv):
         r = c.getresponse()
         self.assertEqual((r.status, json.loads(r.read())), (200, {'got': {'a': 1}}))
         self.assertEqual([c[2]['reason'] for c in self.sec.reports('http_bad')], ['csrf', 'csrf', 'csrf'])
+
+    def post(self, c, path, headers):
+        c.request('POST', path, body=b'{}', headers=dict({'Host': self.host(), 'Content-Type': 'application/json'},
+                                                         **headers))
+        r = c.getresponse()
+        return r.status, json.loads(r.read() or b'{}')
+
+    def test_ended_session_401_or_session_not_reported(self):
+        """ Hunt R42 W-H1: a POST with the cookie of a session that ended is no attack: an auth route says 401
+        (the page shows the login), any other 403 'session' (the page fetches a new token) - no http_bad. """
+        self.listener.app.route('POST', '/api/secret', lambda req: json_response({'ran': True}), auth=True)
+        c = self.conn()
+        cookie, csrf = self.session(c)
+        self.listener.sessions.drop(cookie.split('=', 1)[1])                  # idle, logout in another tab
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': csrf}), (401, {'error': 401}))
+        self.assertEqual(self.post(c, '/api/secret', {}), (401, {'error': 401}))
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie, 'X-CSRF': csrf}),
+                         (403, {'error': 403, 'key': 'session'}))
+        self.assertEqual(self.sec.reports('http_bad'), [])
+        # a live anonymous session on an auth route: 401 as well, the route never runs
+        cookie2, csrf2 = self.session(c)
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie2, 'X-CSRF': csrf2})[0], 401)
+        # a wrong token on a live session or no cookie at all: still 403 'csrf', reported
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie2, 'X-CSRF': 'nope'}),
+                         (403, {'error': 403, 'key': 'csrf'}))
+        self.assertEqual(self.post(c, '/api/echo', {})[0], 403)
+        self.assertEqual([r[2]['reason'] for r in self.sec.reports('http_bad')], ['csrf', 'csrf'])
+
+    def test_logged_in_auth_route_still_needs_csrf(self):
+        self.listener.app.route('POST', '/api/secret', lambda req: json_response({'ran': True}), auth=True)
+        c = self.conn()
+        cookie, csrf = self.session(c)
+        sess = self.listener.sessions.get(cookie.split('=', 1)[1])
+        sess.user = 'MD1ABC'
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': 'nope'}),
+                         (403, {'error': 403, 'key': 'csrf'}))
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie}), (403, {'error': 403, 'key': 'csrf'}))
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': csrf}), (200, {'ran': True}))
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': csrf,
+                                                      'Origin': 'http://attacker.example'})[0], 403)
+
+    def test_background_poll_is_no_activity(self):
+        """ Hunt R42 W-H4: GET with X-Poll: 1 (count, converse, map, sys timer) does not move the idle timeout -
+        an open tab nobody uses ends after idle_minutes, not after abs_hours. Other requests do. """
+        now = [1000.0]
+        store = self.listener.sessions
+        store._clock = lambda: now[0]
+        c = self.conn()
+        cookie, _ = self.session(c)
+        store.get(cookie.split('=', 1)[1]).user = 'MD1ABC'
+        idle = store.idle_seconds
+
+        def me(poll):
+            hdr = {'Host': self.host(), 'Cookie': cookie}
+            if poll:
+                hdr['X-Poll'] = '1'
+            c.request('GET', '/api/me', headers=hdr)
+            r = c.getresponse()
+            r.read()
+            return r.status
+        for _ in range(3):                      # real requests keep it alive far past the idle time
+            now[0] += idle * 0.6
+            self.assertEqual(me(False), 200)
+        now[0] += idle * 0.6
+        self.assertEqual(me(True), 200)         # a poll inside the idle time still works ...
+        now[0] += idle * 0.6
+        self.assertEqual(me(True), 401)         # ... but never extends it
+        self.assertEqual(me(False), 401)
+
+    def test_x_poll_only_on_get(self):
+        now = [1000.0]
+        store = self.listener.sessions
+        store._clock = lambda: now[0]
+        c = self.conn()
+        cookie, csrf = self.session(c)
+        now[0] += store.idle_seconds * 0.6
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie, 'X-CSRF': csrf, 'X-Poll': '1'})[0], 200)
+        now[0] += store.idle_seconds * 0.6
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie, 'X-CSRF': csrf})[0], 200)   # POST touched
 
     def test_origin_and_fetch_site(self):
         c = self.conn()
@@ -863,6 +952,19 @@ class TestAcceptGzip(unittest.TestCase):
 
 
 class TestIpGroup(unittest.TestCase):
+    def test_ipv4_mapped_counts_as_ipv4(self):
+        """ SECURITY>WEB-24 S1: ::ffff:a.b.c.d is that IPv4 client, not '::/64' together with every other one """
+        from web.session import ip_group, net_group
+        self.assertEqual(ip_group('::ffff:198.51.100.7'), '198.51.100.7')
+        self.assertNotEqual(ip_group('::ffff:198.51.100.7'), ip_group('::ffff:203.0.113.9'))
+        self.assertEqual(net_group('::ffff:198.51.100.7'), '198.51.100.0/24')
+        self.assertEqual(net_group('::FFFF:198.51.100.7'), net_group('198.51.100.200'))
+        # counter-check: real IPv6 stays /64 and /48, rubbish stays itself
+        self.assertEqual(ip_group('2001:db8:1:2::5'), '2001:db8:1:2::/64')
+        self.assertEqual(net_group('2001:db8:1:2::5'), '2001:db8:1::/48')
+        self.assertEqual(ip_group('::1'), '::/64')
+        self.assertEqual(ip_group('nonsense:x'), 'nonsense:x')
+
     def test_ipv6_per_64(self):
         from web.session import SessionStore, ip_group
         self.assertEqual(ip_group('2001:db8:1:2::5'), ip_group('2001:db8:1:2:ffff::9'))

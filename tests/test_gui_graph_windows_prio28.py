@@ -62,6 +62,42 @@ class TestConnPathPlots(_Tk):
         plot.destroy()
 
 
+class TestGraphsDrawWhenShown(_Tk):
+    """ Pi measurement (10 000 user DB / 5 000 MH entries): the path graph drew while the MH window opened
+        (2.3 s of 6.1 s), the Netplan graph even in its hidden tab. Both draw when first shown (<Map>). """
+    _mh = TestConnPathPlots._mh
+
+    def _check(self, cls, name):
+        frame = ttk.Frame(self.root)
+        with mock.patch.object(cls, name) as draw:
+            plot = cls(frame, SimpleNamespace(get_mh=self._mh))
+            self.root.update()
+            draw.assert_not_called()                            # not on construction
+            plot.event_generate('<Map>')
+            plot.event_generate('<Map>')                        # only the first one
+            self.root.update()
+            draw.assert_called_once_with()
+        plot.destroy()
+
+    def test_conn_path_plot(self):
+        from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
+        self._check(ConnPathsPlot, '_update_Graph')
+
+    def test_netplan_plot(self):
+        from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
+        self._check(EnhancedConnPathsPlot, '_update_graph')
+
+    def test_closed_before_the_first_draw(self):
+        from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
+        frame = ttk.Frame(self.root)
+        plot = ConnPathsPlot(frame, SimpleNamespace(get_mh=self._mh))
+        with mock.patch.object(ConnPathsPlot, '_update_Graph') as draw:
+            plot.event_generate('<Map>')
+            plot.destroy()
+            self.root.update()
+        draw.assert_not_called()
+
+
 class TestBbsFwdPathPlot(unittest.TestCase):
     def test_close_all_reaches_the_window(self):
         from gui.plots.guiBBS_fwdPath_Plot import FwdGraph

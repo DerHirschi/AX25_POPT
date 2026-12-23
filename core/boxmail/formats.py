@@ -8,7 +8,22 @@ A format knows
 The column header itself is translated by the boxes (e.g. PoPT 'box_lm_header'), so a block is recognised by the
 rule line and the form of the rows, never by the header text. """
 import re
+import unicodedata
 from typing import NamedTuple, Optional
+
+# Security hunt r42 (DEV-Security): any connected station can send a list. A longer line is no list line (PoPT rows
+# are cut to 79 characters) and is never matched, so no pattern can take quadratic time in the Tk thread; the stored
+# fields are cut, and control / bidi characters (Cc, Cf; U+202E, ESC) are removed before anything is shown.
+MAX_LINE = 256
+MAX_TITLE = 80
+MAX_RAW = 160
+MAX_FIELD = 12
+
+
+def clean(text: str, limit: int) -> str:
+    """ printable text, at most limit characters (tab -> space) """
+    text = str(text or '').replace('\t', ' ')
+    return ''.join(ch for ch in text if unicodedata.category(ch) not in ('Cc', 'Cf'))[:limit]
 
 
 class ListRow(NamedTuple):
@@ -29,20 +44,25 @@ class PoptFormat:
         end of 'R n': '--- <text> #<nr> <text> BID:<bid> ---' (translated text, same form). """
     name = 'popt'
     _RULE = re.compile(r'^=====\s+====\s+======\s+======\s+======\s+======\s+====/====\s+======\s*$')
-    _ROW = re.compile(r'^(\d{1,9})\s+(\S{1,4})\s+(\d{1,9})\s+(\S*?)\s*@(\S*)\s+(\S+)\s+(\d{4}/\d{4})(?:\s(.*))?$')
-    _END = re.compile(r'^---\s.*#(\d{1,9})\s.*\sBID:\S*\s---\s*$')
+    _ROW = re.compile(r'^(\d{1,9})\s+(\S{1,4})\s+(\d{1,9})\s+([^\s@]*)\s*@(\S*)\s+(\S+)\s+(\d{4}/\d{4})(?:\s(.*))?$')
+    _END = re.compile(r'^---\s[^#]*#(\d{1,9})\s.*\sBID:\S*\s---\s*$')
 
     def is_rule(self, line: str) -> bool:
         return bool(self._RULE.match(line))
 
     def parse_row(self, line: str) -> Optional[ListRow]:
+        if len(line) > MAX_LINE:
+            return None
         m = self._ROW.match(line.rstrip())
         if not m:
             return None
         nr, flag, size, to, at, frm, date, title = m.groups()
-        return ListRow(int(nr), flag, int(size), to, at, frm, date, (title or '').strip())
+        return ListRow(int(nr), clean(flag, MAX_FIELD), int(size), clean(to, MAX_FIELD), clean(at, MAX_FIELD),
+                       clean(frm, MAX_FIELD), date, clean((title or '').strip(), MAX_TITLE))
 
     def read_end(self, line: str) -> Optional[int]:
+        if len(line) > MAX_LINE:
+            return None
         m = self._END.match(line.strip())
         return int(m.group(1)) if m else None
 
@@ -80,6 +100,8 @@ def parse_loose(line: str) -> Optional[ListRow]:
     """ one line of an unknown list, or None when it is not clearly a list line:
         it starts with the mail number and has a date and at least one call or 'TO@BBS'.
         A field that is not clear stays empty (from: only with exactly one call outside 'TO@BBS'). """
+    if len(line) > MAX_LINE:
+        return None
     tokens = line.split()
     if len(tokens) < 3 or not _NUM.match(tokens[0]):
         return None
@@ -117,7 +139,8 @@ def parse_loose(line: str) -> Optional[ListRow]:
     date = ' '.join(tokens[date_i:date_i + 2]) if (date_i + 1 < len(tokens)
                                                   and _TIME.match(tokens[date_i + 1])) else tokens[date_i]
     title = ' '.join(tokens[last_i + 1:])
-    return ListRow(nr, '', size, to, at, frm, date, title, ' '.join(tokens))
+    return ListRow(nr, '', size, clean(to, MAX_FIELD), clean(at, MAX_FIELD), clean(frm, MAX_FIELD),
+                   clean(date, MAX_FIELD + 8), clean(title, MAX_TITLE), clean(' '.join(tokens), MAX_RAW))
 
 
 def loose_block_ok(rows) -> bool:

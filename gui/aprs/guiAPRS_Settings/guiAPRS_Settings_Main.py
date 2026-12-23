@@ -4,11 +4,13 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import lob_gen, get_strTab
+from gui.settings.settings_nav import NavNotebook
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_AIS import APRSaisSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import APRSbeaconSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Digi import APRSdigiSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_IGate import APRSigateSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Monitor import APRSmonitorSettings
+from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Msg import APRSmsgSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Server import APRSserverSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Tracer import APRStracerSettings
 
@@ -51,6 +53,7 @@ class APRSSettingsMain(tk.Toplevel):
             'igate_settings'      : APRSigateSettings,
             'aprs_digi_settings'  : APRSdigiSettings,
             'aprs_tracer_settings': APRStracerSettings,
+            'aprs_msg_settings'   : APRSmsgSettings,          # gap audit R42 U6: message path, bulletins
             'aprs_monitor_settings': APRSmonitorSettings,      # PRIO 37 T4: telemetry limits
             'aprs_srv_settings'   : APRSserverSettings,       # PRIO 74: built-in APRS server
         }
@@ -59,18 +62,17 @@ class APRSSettingsMain(tk.Toplevel):
         main_f.pack(fill='both', expand=True)
         ###########################################
         # Nix Tree
-        style = ttk.Style(self)
-        style.configure('lefttab.TNotebook', tabposition='wn')
-        self._tabControl = ttk.Notebook(main_f, style='lefttab.TNotebook')
+        # KOORDINATION>GUI-120 (user 22.12.): the left column of the settings window instead of side tabs
+        self._tabControl = NavNotebook(main_f)
         # self._tabControl.bind('<<NotebookTabChanged>>', self._tab_change)
         self._tabControl.pack(expand=True, fill='both', padx=10, pady=10)
         ###########################################
         # Tab Vars
         self._tab_list = {}
         for strTab_name, frame in self._win_tab.items():
-            tab = frame(self._tabControl, self)
+            tab = frame(self._tabControl.area, self)
             self._tab_list[strTab_name] = tab
-            port_lable_text = f"{self._getTabStr(strTab_name).ljust(12)}"
+            port_lable_text = self._getTabStr(strTab_name)
             self._tabControl.add(tab, text=port_lable_text)
 
         ###########################################
@@ -136,6 +138,14 @@ class APRSSettingsMain(tk.Toplevel):
             del self._ais_cfg['aprs_beacons'][cfg_key]
             #self._reinit_beacon_tabs()
     """
+
+    def show_tab(self, key: str) -> bool:
+        """ bring a tab to the front (PRIO 69 S4d: planner window 'Settings...'), like SettingsMain.show_tab """
+        tab = self._tab_list.get(key)
+        if tab is None:
+            return False
+        self._tabControl.select(tab)
+        return True
 
     def set_beacon_cfg(self, cfg: dict):
         if 'NOCALL' in cfg:

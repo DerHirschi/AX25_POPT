@@ -63,10 +63,8 @@ class TestDisconnectAll(_PortCase):
         from core.shutdown_disconnect import DisconnectAllStep
         return DisconnectAllStep(lambda: {PORT_ID: self.port}, get_cfg=lambda: {'disconnect_timeout': 3})
 
-    # HAERTETEST_TELNET M-3 (DEV-AX25): AX25Port._disco_now looks for conn.uid in port.connections, but
-    # incoming links are stored under the frame's addr_uid (reverse of conn.uid): nothing happens and
-    # the step waits for its time limit. Remove the marker with the fix.
-    @unittest.expectedFailure
+    # HAERTETEST_TELNET M-3: AX25Port._disco_now looked for conn.uid in port.connections, incoming links are
+    # stored under the reversed uid; fixed in da5f6771 (finds the link by object)
     def test_soft_disconnect_ends_sessions(self):
         users = [self.login(USER), self.login('MD9XYZ', mode='guest')]
         step = self.step()
@@ -86,8 +84,7 @@ class TestDisconnectAll(_PortCase):
         self.assertTrue(self.run_until(lambda: session.end_by))
         self.assertEqual(self.port.connections, {})
 
-    @unittest.expectedFailure      # M-3, see above
-    def test_force_after_limit(self):
+    def test_force_after_limit(self):           # M-3, see above
         self.login(USER)
         step = self.step()
         step.begin(PORT_ID)

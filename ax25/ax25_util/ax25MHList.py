@@ -23,11 +23,11 @@ from datetime import datetime
 from UserDB.UserDBmain import USER_DB
 from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict, write_file_atomic
 from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI, MAX_PORTS
-from core.station_alarm import StationAlarm, station_alarm_event
+from core.station_alarm import WINDOW as HEARD_DAYS, StationAlarm, days_set, mark, station_alarm_event
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.socket_fnc import check_ip_add_format
-from fnc.str_fnc import conv_time_for_sorting, conv_time_for_key
+from fnc.str_fnc import conv_time_for_key
 
 SHORT_MH_LEN = 40
 DX_HIST_MAX = 500           # DX alarm history entries kept (perma history and marked calls)
@@ -129,6 +129,8 @@ class MyHeard:
     dama_master_seen  = None    # source SSID bits '10': sent by a DAMA master
     dama_slave_n      = 0       # frames of this station to a known DAMA master
     dama_slave_seen   = None
+    # statistics H2: local days heard, [day ordinal of bit 0, mask] (bit i = day0 - i), HEARD_DAYS days kept
+    heard_days        = None
 
     def __init__(self):
         now = datetime.now()
@@ -169,6 +171,16 @@ def _time_key(value) -> datetime:
     return value if isinstance(value, datetime) else datetime.min
 
 
+def _sort_num(value) -> float:
+    """ sort key of a number field; not a number sorts lowest """
+    if isinstance(value, bool):
+        return float(value)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float('-inf')
+
+
 def count_path(ent, key: str, when, keep: int = MH_PATHS_PER_CALL):
     """ route audit E1: one frame of ent heard over path key at when; at most keep paths per entry,
     the path heard longest ago goes first """
@@ -183,6 +195,29 @@ def count_path(ent, key: str, when, keep: int = MH_PATHS_PER_CALL):
     while len(stats) >= keep:
         del stats[min(stats, key=lambda k: _time_key(stats[k][1]))]
     stats[key] = [when, when, 1]
+
+
+def mark_heard_day(ent, when: datetime):
+    """ statistics H2: ent heard on the local day of when (cheap when the bit is already set) """
+    day = when.toordinal()
+    rec = getattr(ent, 'heard_days', None)
+    if not isinstance(rec, list) or len(rec) != 2:
+        ent.heard_days = [day, 1]
+        return
+    if rec[0] == day and rec[1] & 1:
+        return
+    mark(rec, day)
+
+
+def heard_in_days(ent, first: int, last: int) -> bool:
+    """ ent heard on a local day first <= day <= last (day ordinals; False without a day mask) """
+    rec = getattr(ent, 'heard_days', None)
+    if not isinstance(rec, list) or len(rec) != 2:
+        return False
+    try:
+        return days_set(rec, first, last) > 0
+    except TypeError:
+        return False
 
 
 def _trim_to_calls(ent, keep: int = MH_MAX_TO_CALLS_PER_CALL):
@@ -229,6 +264,7 @@ class MHList:
     _session_start = 0.0
     _downtime_sec = 0.0
     station_alarm = None            # core.station_alarm.StationAlarm (created in _load_fm_cfg or on first use)
+    heard_days_since = None         # statistics H2: day ordinal the day masks started (_load_fm_cfg)
     _station_alarm_src = None
     _ssid_index = None
     _own_bases = (0.0, frozenset())
@@ -294,24 +330,53 @@ class MHList:
         try:
             with open(CFG_mh_data_file, 'rb') as inp:
                 mh_load = pickle.load(inp)
-        except (FileNotFoundError, EOFError):
-            logger.warning(f"MH: {CFG_mh_data_file} not found. Creating new MH !")
-        except (pickle.UnpicklingError, AttributeError, ImportError) as e:
-            logger.error(f"MH: {CFG_mh_data_file} unreadable ({e!r}). Creating new MH !")
+        except FileNotFoundError:
+            logger.info("MH: no MH file yet, starting empty")     # first start: expected (LOGS-4)
+        except EOFError as e:
+            if os.path.getsize(CFG_mh_data_file):
+                self._mh_file_broken(e)                 # cut off: broken, not missing
+            else:
+                logger.warning(f"MH: {CFG_mh_data_file} is empty. Creating new MH !")
+            mh_load = {}
+        except Exception as e:  # noqa: a damaged pickle raises nearly anything (UnicodeDecodeError, TypeError,
+            # ValueError, MemoryError, OverflowError ...); PoPT must start anyway
+            self._mh_file_broken(e)
+            mh_load = {}
+        if mh_load and not isinstance(mh_load, dict):
+            self._mh_file_broken(TypeError(type(mh_load).__name__))
             mh_load = {}
 
         if mh_load:
-            if type(list(mh_load.keys())[0]) is int:    # New (each Port own MH)
-                logger.info("MH: loading new MH")
-                self._load_MH_new(mh_load)
-            else:
-                # Load old MH List Format VER < '2.101.4'
-                logger.info("MH: loading old MH")
-                self._load_MH_old(mh_load)
+            try:
+                if type(list(mh_load.keys())[0]) is int:    # New (each Port own MH)
+                    logger.info("MH: loading new MH")
+                    self._load_MH_new(mh_load)
+                else:
+                    # Load old MH List Format VER < '2.101.4'
+                    logger.info("MH: loading old MH")
+                    self._load_MH_old(mh_load)
+            except Exception as e:      # noqa: content of a damaged file, see above
+                self._mh_file_broken(e)
+                self._MH_db = {}
         self._load_MH_update_ent()
         repaired = _repair_shared_containers(self._MH_db)
         if repaired:
             logger.warning(f"MH: {repaired} entries had shared route/destination data (old bug), rebuilt")
+
+    @staticmethod
+    def _mh_file_broken(err):
+        """ The MH file cannot be used: keep a copy (<file>.corrupt-<time>, never overwritten), start with an
+            empty MH. Without the copy the next save would write over the only remaining data. """
+        target = f"{CFG_mh_data_file}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+        n = 1
+        while os.path.exists(target):
+            target = f"{CFG_mh_data_file}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{n}"
+            n += 1
+        try:
+            shutil.copy2(CFG_mh_data_file, target)
+        except OSError as ex:
+            target = f'none ({ex!r})'
+        logger.error(f"MH: {CFG_mh_data_file} unreadable ({err!r}), copy: {target}. Creating new MH !")
 
     def _load_MH_old(self, mh_load):
         if not mh_load:
@@ -330,6 +395,9 @@ class MHList:
         if not mh_load:
             return
         for port in list(mh_load.keys()):
+            if not isinstance(port, int) or not isinstance(mh_load[port], dict):
+                logger.warning(f"MH: port {port!r} of {CFG_mh_data_file} has no usable entries, skipped")
+                continue
             if port not in self._MH_db.keys():
                 self._MH_db[port] = {}
             for call in list(mh_load[port].keys()):
@@ -422,6 +490,8 @@ class MHList:
         for entry in self._station_alarm().invalid:
             logger.warning(f'MH: station alarm list entry {entry!r} is not a valid call pattern, ignored')
         self._load_alarm_state()
+        if not getattr(self, 'heard_days_since', None):
+            self.heard_days_since = datetime.now().toordinal()     # H2: first day with day masks (partial)
         # time PoPT was off before this start (last save of the previous run -> start of this one)
         last_alive = mh_cfg.get('last_alive') or 0
         start = getattr(self, '_session_start', time.time())
@@ -437,11 +507,15 @@ class MHList:
     def _load_alarm_state(self):
         """ day masks of the station alarm; first start: seeded from the MH (last heard day per station) """
         path = self._alarm_state_file()
+        self.heard_days_since = None
         if os.path.exists(path):
             try:
                 with open(path, 'rb') as inp:
-                    if self.station_alarm.from_state(pickle.load(inp)):
-                        return
+                    state = pickle.load(inp)
+                if isinstance(state, dict) and isinstance(state.get('heard_days_since'), int):
+                    self.heard_days_since = state['heard_days_since']
+                if self.station_alarm.from_state(state):
+                    return
             except (OSError, pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError) as ex:
                 logger.warning(f'MH: station alarm days not readable ({ex!r}), seeded from the MH')
         heard = {}
@@ -455,6 +529,8 @@ class MHList:
 
     def _save_alarm_state(self):
         state = self._station_alarm().to_state()
+        if getattr(self, 'heard_days_since', None):
+            state['heard_days_since'] = int(self.heard_days_since)     # statistics H2, ignored by StationAlarm
         write_file_atomic(self._alarm_state_file(), lambda outp: pickle.dump(state, outp, pickle.HIGHEST_PROTOCOL))
 
     # Alarm settings for GUI/CLI (checked, effective at once, saved at once)
@@ -762,6 +838,7 @@ class MHList:
             ent.first_seen = rx_time
             ssid_calls.add(call_str)
         ent.last_seen  = rx_time
+        mark_heard_day(ent, rx_time)
         ent.own_call   = call_str
         ent.pac_n += 1
         if primary_port_id != -1:
@@ -1025,6 +1102,24 @@ class MHList:
                 out[port_id] = calls
         return out
 
+    def heard_calls_in_days(self, start: datetime, end: datetime):
+        """ statistics H2: {port_id: calls (with SSID) heard on a local day start <= day < end} for whole days
+        (start and end at local midnight), e.g. a past calendar month. None when the day masks cannot answer:
+        range not on day borders, or starting before the first whole recorded day or more than HEARD_DAYS
+        days ago. Ports without such a call are left out. Stations removed by the MH size limit are missing. """
+        since = getattr(self, 'heard_days_since', None)
+        if not since or start.time() != datetime.min.time() or end.time() != datetime.min.time():
+            return None
+        first, last = start.toordinal(), end.toordinal() - 1
+        if last < first or first <= since or first <= datetime.now().toordinal() - HEARD_DAYS:
+            return None
+        out = {}
+        for port_id, port_db in list(self._MH_db.items()):
+            calls = {call for call, ent in list(port_db.items()) if heard_in_days(ent, first, last)}
+            if calls:
+                out[port_id] = calls
+        return out
+
     def heard_calls_since(self, since: datetime) -> set:
         """ Calls (with SSID) heard on any port at or after `since` (last heard time). Only the last time is
         kept per station, so this answers 'heard since' - not 'heard within a past range'. Safe from any
@@ -1105,42 +1200,40 @@ class MHList:
             yield from list(port_db.values())
 
     def _init_short_MH(self):
-        temp = {}
-        for ent in self._iter_entries():
-            time_str = conv_time_for_sorting(ent.last_seen)
-            if time_str in temp:
-                time_str += '-1'
-            temp[time_str] = ent
-        for k in sorted(temp.keys(), reverse=True):
-            self._short_MH.appendleft(temp[k])
-            if len(self._short_MH) == SHORT_MH_LEN:
-                break
+        """ the SHORT_MH_LEN entries heard last, oldest first (equal times: all of them count) """
+        ents = sorted(self._iter_entries(), key=lambda e: _time_key(getattr(e, 'last_seen', None)))
+        self._short_MH.extend(ents[-SHORT_MH_LEN:])
 
     def get_mh_db_by_port(self, port: int):
         return self._MH_db.get(port, {})
 
     def get_sort_mh_entry(self, flag_str: str, reverse: bool):
+        """ {key: entry} ordered by flag_str; reverse False = descending (newest first for 'last').
+            Numbers sort as numbers (dist, pack, rej, port, axipfail), equal values by call; every entry is kept.
+            The keys are only unique labels ('<port>:<call>'). """
         key_fnc = {
-            'last': lambda e: conv_time_for_sorting(e.last_seen),
-            'first': lambda e: conv_time_for_sorting(e.first_seen),
-            'port': lambda e: str(e.port_id),
-            'call': lambda e: e.own_call,
-            'loc': lambda e: e.locator,
-            'dist': lambda e: str(e.distance),
-            'pack': lambda e: str(e.pac_n),
-            'rej': lambda e: str(e.rej_n),
-            'proto': lambda e: self.proto_label(e),
+            'last': lambda e: _time_key(e.last_seen),
+            'first': lambda e: _time_key(e.first_seen),
+            'port': lambda e: _sort_num(e.port_id),
+            'call': lambda e: str(e.own_call),
+            'loc': lambda e: str(e.locator),
+            'dist': lambda e: _sort_num(e.distance),
+            'pack': lambda e: _sort_num(e.pac_n),
+            'rej': lambda e: _sort_num(e.rej_n),
+            'proto': lambda e: str(self.proto_label(e)),
             'route': lambda e: str(e.route),
             'axip': lambda e: str(e.axip_add),
-            'axipfail': lambda e: str(e.axip_fail),
+            'axipfail': lambda e: _sort_num(e.axip_fail),
         }[flag_str]
-        temp = {}
-        for ent in self._iter_entries():
-            key = key_fnc(ent)
-            while key in temp:
-                key += '1'
-            temp[key] = ent
-        return {k: temp[k] for k in sorted(temp.keys(), reverse=not reverse)}
+        rows = sorted(((key_fnc(ent), str(getattr(ent, 'own_call', ''))), n, ent)
+                      for n, ent in enumerate(self._iter_entries()))
+        if not reverse:
+            rows.reverse()
+        out = {}
+        for _key, n, ent in rows:
+            label = f"{getattr(ent, 'port_id', '')}:{getattr(ent, 'own_call', '')}"
+            out[label if label not in out else f'{label}#{n}'] = ent
+        return out
 
     def get_AXIP_fm_DB_MH(self, call_str: str, param_fail=0):
         if not call_str:

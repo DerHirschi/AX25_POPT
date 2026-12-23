@@ -9,6 +9,7 @@
   "ARP",
   "ATR",
   "AXIP",
+  "BEACON",
   "BELL",
   "BIRTHDAY",
   "BWSTAT",
@@ -23,6 +24,7 @@
   "CONNECT",
   "CONV",
   "CONVERS",
+  "CQ",
   "CSTAT",
   "DEST",
   "DXLIST",
@@ -68,6 +70,7 @@
   "NEWS",
   "NODES",
   "OP",
+  "PARAMETER",
   "PARMS",
   "PATH",
   "PERSONAL",
@@ -91,6 +94,7 @@
   "SI",
   "SP",
   "SR",
+  "STAT",
   "SYS",
   "TALK",
   "TEL",
@@ -313,7 +317,11 @@
   "TEL",
   "BIRTHDAY",
   "GEB",
-  "COMP"
+  "COMP",
+  "STAT",
+  "CQ",
+  "BEACON",
+  "PARAMETER"
  ],
  "ROUTING": [
   "NODES",
@@ -388,6 +396,7 @@
   "TEL",
   "BIRTHDAY",
   "GEB",
-  "COMP"
+  "COMP",
+  "BEACON"
  ]
 }

@@ -13,6 +13,21 @@ from cfg.logger_config import logger
 
 from matplotlib.figure import Figure
 
+GRAPH_MAX_PATHS = 200       # newest paths in the graph: spring_layout and the labels grow with every station
+                            # (5 000 MH entries: 45 s to open the MH window, KOORDINATION>USERDB-26)
+
+
+def newest_paths(path_data: dict, now: datetime, max_days: int, limit: int = GRAPH_MAX_PATHS) -> list:
+    """ keys of path_data seen within max_days, newest first, at most limit """
+    rows = []
+    for k, item in path_data.items():
+        seen = item.get('lastUpdate', now)
+        seen = seen if isinstance(seen, datetime) else now
+        if (now - seen).days <= max_days:
+            rows.append((seen, k))
+    rows.sort(key=lambda row: row[0], reverse=True)
+    return [k for _seen, k in rows[:max(int(limit), 0)]]
+
 
 class ConnPathsPlot(ttk.Frame):
     def __init__(self, root_frame,  root_win):
@@ -44,7 +59,7 @@ class ConnPathsPlot(ttk.Frame):
                                 text='Refresh',
                                 command=self._refresh_btn
                                 )
-        refresh_btn.pack(side=tk.LEFT, padx=10)
+        refresh_btn.pack(side=tk.LEFT, padx=4)
         self._style_opt = {
             'Circular': nx.circular_layout,
             'Planar': nx.planar_layout,
@@ -61,19 +76,19 @@ class ConnPathsPlot(ttk.Frame):
                                      *style_opt_keys,
                                      command=self._refresh_btn
                                      )
-        style_option.pack(side=tk.LEFT, padx=10)
+        style_option.pack(side=tk.LEFT, padx=4)
 
 
         show_hops_chk = ttk.Checkbutton(btn_frame,
                                        variable=self._show_dest_var,
                                        text='Show Dest',
                                        command=self._update_Graph)
-        show_hops_chk.pack(side=tk.LEFT, padx=10)
+        show_hops_chk.pack(side=tk.LEFT, padx=4)
         filter_beacon = ttk.Checkbutton(btn_frame,
                                        variable=self._filter_beacon_var,
                                        text='Filter Beacons',
                                        command=self._update_Graph)
-        filter_beacon.pack(side=tk.LEFT, padx=10)
+        filter_beacon.pack(side=tk.LEFT, padx=4)
         # Last seen
         last_seen_days = ttk.Spinbox(btn_frame,
                                      textvariable=self._last_seen_days_var,
@@ -82,14 +97,14 @@ class ConnPathsPlot(ttk.Frame):
                                      increment=5,
                                      width=4,
                                      command=self._refresh_btn)
-        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=10)
-        last_seen_days.pack(side=tk.LEFT, padx=10)
+        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=4)
+        last_seen_days.pack(side=tk.LEFT, padx=4)
 
         show_hops_chk = ttk.Checkbutton(btn_frame,
                                        variable=self._show_last_route_var,
                                        text='last Route',
                                        command=self._update_Graph)
-        show_hops_chk.pack(side=tk.LEFT, padx=10)
+        show_hops_chk.pack(side=tk.LEFT, padx=4)
 
         port = ttk.Spinbox(btn_frame,
                            textvariable=self._port,
@@ -98,8 +113,8 @@ class ConnPathsPlot(ttk.Frame):
                            increment=1,
                            width=4,
                            command=self._update_Graph)
-        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=10)
-        port.pack(side=tk.LEFT, padx=10)
+        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=4)
+        port.pack(side=tk.LEFT, padx=4)
         #############################################################################
 
         g_frame = ttk.Frame(self)
@@ -123,6 +138,24 @@ class ConnPathsPlot(ttk.Frame):
 
         self._init_vars_fm_raw_data()
         self._g = nx.Graph()
+        # Pi measurement (10 000 user DB / 5 000 MH entries): drawing here held the opening of the MH window 2.3 s.
+        # Drawn once the plot is shown (<Map>), after the window is on screen.
+        self._drawn = False
+        self.bind('<Map>', self._on_first_map, add='+')
+
+    def _on_first_map(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        if not self._drawn:
+            self._drawn = True
+            self.after_idle(self._first_draw)
+
+    def _first_draw(self):
+        try:
+            if not self.winfo_exists():
+                return                      # closed before the first draw
+        except tk.TclError:
+            return
         self._update_Graph()
 
     def _refresh_btn(self, event=None):
@@ -134,6 +167,7 @@ class ConnPathsPlot(ttk.Frame):
         self._seed = random.randint(1, 10000)
 
     def _update_Graph(self, event=None):
+        self._drawn = True
         self._init_vars_fm_raw_data()
         self._update_Node_pos()
         if self._pos:
@@ -216,41 +250,38 @@ class ConnPathsPlot(ttk.Frame):
         # mark_edge_call = self._node_option_var.get()
         # show_all_routes = self._show_all_routes_var.get()
 
-        for k in self._path_data.keys():
+        for k in newest_paths(self._path_data, now, last_seen_var):
             # if show_all_routes or not mark_edge_call or (k == mark_edge_call and not show_all_routes):
-            seen_time = self._path_data[k].get('lastUpdate', datetime.now())
-            diff = (now - seen_time).days
-            if diff <= last_seen_var:
-                path = self._path_data[k].get('route', [])
-                weight = 1
-                if path:
-                    call1 = self._path_data[k].get('from_call', '')
-                    for station in path:
-                        # edge_color = 'white'
-                        # weight = len(route) + 1
-                        if station in self._own_calls:
-                            call1 = 'HOME'
-                        self._add_edge(call1, station, '', weight)
-                        call1 = station
-                    if add_dest:
-                        dest_call = self._path_data[k].get('dest_call', '')
-                        if filter_beacon_of_hope:
-                            if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
-                                self._add_edge(call1, dest_call, '', 1)
-                        else:
+            path = self._path_data[k].get('route', [])
+            weight = 1
+            if path:
+                call1 = self._path_data[k].get('from_call', '')
+                for station in path:
+                    # edge_color = 'white'
+                    # weight = len(route) + 1
+                    if station in self._own_calls:
+                        call1 = 'HOME'
+                    self._add_edge(call1, station, '', weight)
+                    call1 = station
+                if add_dest:
+                    dest_call = self._path_data[k].get('dest_call', '')
+                    if filter_beacon_of_hope:
+                        if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
                             self._add_edge(call1, dest_call, '', 1)
-                    self._add_edge(call1, 'HOME', '', weight)
+                    else:
+                        self._add_edge(call1, dest_call, '', 1)
+                self._add_edge(call1, 'HOME', '', weight)
 
-                else:
-                    from_call = self._path_data[k].get('from_call', '')
-                    if add_dest:
-                        dest_call = self._path_data[k].get('dest_call', '')
-                        if filter_beacon_of_hope:
-                            if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
-                                self._add_edge(from_call, dest_call, '', 1)
-                        else:
+            else:
+                from_call = self._path_data[k].get('from_call', '')
+                if add_dest:
+                    dest_call = self._path_data[k].get('dest_call', '')
+                    if filter_beacon_of_hope:
+                        if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
                             self._add_edge(from_call, dest_call, '', 1)
-                    self._add_edge(from_call, 'HOME', '', 1)
+                    else:
+                        self._add_edge(from_call, dest_call, '', 1)
+                self._add_edge(from_call, 'HOME', '', 1)
 
         if not self._pos:
             layout = self._style_opt.get(self._style_var.get(), None)

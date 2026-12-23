@@ -93,6 +93,60 @@ class _Files(unittest.TestCase):
 
 
 class TestCheckCfg(_Files):
+    @unittest.skipIf(os.name == 'nt', 'POSIX mode bits')
+    def test_world_writable_program_refused(self):
+        """ SECURITY>DIREWOLF-3: with autostart PoPT would start whatever a local user put there """
+        self.assertEqual(dw.check_instance_cfg(self.cfg())[0], [])
+        os.chmod(self.exe, 0o777)
+        errors = dw.check_instance_cfg(self.cfg())[0]
+        self.assertTrue(any('world writable' in e for e in errors), errors)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX mode bits')
+    def test_world_writable_folder_warned(self):
+        folder = os.path.dirname(self.exe)
+        try:
+            os.chmod(folder, 0o777)
+            errors, warnings, _info = dw.check_instance_cfg(self.cfg())
+            self.assertEqual(errors, [])
+            self.assertTrue(any('folder of the program' in w for w in warnings), warnings)
+            os.chmod(folder, 0o1777)            # sticky like /tmp: others cannot swap the file
+            warnings = dw.check_instance_cfg(self.cfg())[1]
+            self.assertFalse(any('folder of the program' in w for w in warnings), warnings)
+        finally:
+            os.chmod(folder, 0o700)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX mode bits')
+    def test_world_writable_link_target_folder_warned(self):
+        target_dir = os.path.join(os.path.dirname(self.exe), 'open')
+        os.mkdir(target_dir)
+        os.chmod(target_dir, 0o777)
+        target = os.path.join(target_dir, 'direwolf')
+        with open(target, 'w') as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        os.chmod(target, 0o755)
+        link = os.path.join(os.path.dirname(self.exe), 'dw-link')
+        os.symlink(target, link)
+        warnings = dw.check_instance_cfg(self.cfg(exe=link))[1]
+        self.assertTrue(any(target_dir in w for w in warnings), warnings)
+
+    def test_system_program_no_write_risk(self):
+        """ Gegenprobe: a program from the system folders is neither refused nor warned """
+        for exe in ('/usr/bin/env', '/bin/sh'):
+            if os.path.isfile(exe):
+                self.assertEqual(dw.exe_write_risk(exe), ([], []), exe)
+        self.assertEqual(dw.exe_write_risk('/no/such/dir/x', name='nt'), ([], []))     # Windows: no check
+
+    def test_name_with_trailing_newline(self):
+        errors = dw.check_instance_cfg(self.cfg(name='dw1\n'))[0]
+        self.assertTrue(any(e.startswith('name:') for e in errors), errors)
+
+    def test_own_conf_kissport_dire_wolf_rejects(self):
+        for port, bad in ((49151, False), (49152, True), (50000, True)):
+            with open(self.conf, 'w') as f:
+                f.write(f'MYCALL MD1ABC\nKISSPORT 0\nKISSPORT {port}\n')
+            errors = dw.check_instance_cfg(self.cfg())[0]
+            self.assertEqual(any(f'KISSPORT {port}' in e for e in errors), bad, (port, errors))
+
     def test_ok_with_warnings(self):
         errors, warnings, info = dw.check_instance_cfg(self.cfg())
         self.assertEqual(errors, [])
@@ -164,13 +218,24 @@ class TestCheckCfg(_Files):
 class TestSpec(_Files):
     def test_argv(self):
         argv = dw.build_argv(self.cfg(extra_args=['-q', 'd', '; rm -rf /']))
-        self.assertEqual(argv, [self.exe, '-c', self.conf, '-t', '0', '-q', 'd', '; rm -rf /'])
+        # R42: a new instance has '-d o -q d' (TX confirmation)
+        self.assertEqual(argv, [self.exe, '-c', self.conf, '-t', '0', '-d', 'o', '-q', 'd', '-q', 'd', '; rm -rf /'])
 
     def test_argv_tx_confirm(self):
-        """ R41: PTT lines only with the instance switch (factory off), and only a real bool switches it on """
-        self.assertFalse(dw.new_instance_cfg()['tx_confirm'])
-        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=True))[5:7], ['-d', 'o'])
+        """ R41: PTT lines only with the instance switch, only a real bool switches it on.
+            R42: on for a new instance """
+        self.assertIs(dw.new_instance_cfg()['tx_confirm'], True)      # R42: a new instance has it on
+        self.assertEqual(dw.build_argv(dw.new_instance_cfg(exe='dw', conf='c'))[5:9], ['-d', 'o', '-q', 'd'])
+        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=True))[5:9], ['-d', 'o', '-q', 'd'])
         self.assertNotIn('-d', dw.build_argv(self.cfg(tx_confirm='True')))
+
+    def test_argv_extra_d_o_gets_quiet_decode(self):
+        """ SECURITY>DIREWOLF-1: '-d o' in the extra arguments (the port reads its PTT lines too) gets '-q d'
+            before the extra arguments; other extra arguments get nothing """
+        argv = dw.build_argv(self.cfg(tx_confirm=False, extra_args=['-d', 'o']))
+        self.assertEqual(argv[5:], ['-q', 'd', '-d', 'o'])
+        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=False, extra_args=['-dxo']))[5:], ['-q', 'd', '-dxo'])
+        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=False, extra_args=['-d', 'x']))[5:], ['-d', 'x'])
 
     def test_spec_port_from_conf(self):
         info = dw.read_conf(self.conf)[0]
@@ -180,6 +245,9 @@ class TestSpec(_Files):
         self.assertEqual(spec.cwd, os.path.dirname(self.conf))
         self.assertTrue(spec.autostart)
         self.assertEqual(spec.profile, 'direwolf')
+        self.assertEqual(spec.need_files, (self.conf,))     # no start without the conf (default sound card)
+        self.assertEqual(spec.start_fail_lines,
+                         ('Some other application is probably already using port 10093.',))
 
     def test_spec_restart_params(self):
         spec = dw.build_spec(self.cfg(restart_backoff=[3, 9], restart_max=7, restart_window=120,
@@ -251,7 +319,7 @@ class TestFakeDirewolfRun(_Files):
             while time.monotonic() - t0 < 10 and not any(l.startswith('ARGV') for l in inst.get_log()):
                 time.sleep(0.05)
             line = [l for l in inst.get_log() if l.startswith('ARGV')][0]
-            self.assertEqual(line, f'ARGV --argv-dump|-c|{self.conf}|-t|0')
+            self.assertEqual(line, f'ARGV --argv-dump|-c|{self.conf}|-t|0|-d|o|-q|d')     # R42: new instance -d o -q d
         finally:
             mgr.shutdown(timeout=3)
 

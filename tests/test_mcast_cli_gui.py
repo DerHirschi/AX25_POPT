@@ -15,10 +15,13 @@ class TestMcastCli(McastEnv):
         self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094)},
                                    channels={0: ['MD1AAA', 'MD2BBB'], 1: []}))
 
-    def cli(self, call='MD1AAA'):
+    def cli(self, call='MD1AAA', port_id=None, axip_add=None):
+        """ connection of call; by default over the MCast port from the station's stored address """
         c, sent = make_cli('MCAST', call=call)
         c._port_handler = SimpleNamespace(get_mcast_server=lambda: self.srv)
         c._to_call_str = call
+        c._connection.port_id = self.port.port_id if port_id is None else port_id
+        c._connection.axip_add = self.srv.get_member_ip(call) if axip_add is None else axip_add
         return c
 
     def call_cmd(self, c, method, args=''):
@@ -54,13 +57,65 @@ class TestMcastCli(McastEnv):
         self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_A, 10093))
 
     def test_setaxip_without_known_address_shows_error(self):
+        """ no address known: refused like any foreign way - the answer does not tell whether one is stored """
         out = self.call_cmd(self.cli('MD7XYZ'), '_cmd_mcast_set_member_axip')
-        self.assertIn('No Address found', out)
+        self.assertIn('Only over the MCast AXIP port', out)
 
     def test_setaxip_with_args_without_known_address(self):
         """ B11 (M1): IndexError, e.g. connected via a radio port (no AXIP address known) """
         out = self.call_cmd(self.cli('MD7XYZ'), '_cmd_mcast_set_member_axip', 'localhost 10093')
-        self.assertIn('No Address found', out)
+        self.assertIn('Only over the MCast AXIP port', out)
+
+    def test_foreign_way_answer_same_with_and_without_stored_address(self):
+        """ DEV-Security NIT: over a foreign way the answer does not tell whether the call has an address """
+        known = self.call_cmd(self.cli('MD1AAA', port_id=0, axip_add=('', 0)), '_cmd_mcast_set_member_axip')
+        unknown = self.call_cmd(self.cli('MD7XYZ', port_id=0, axip_add=('', 0)), '_cmd_mcast_set_member_axip')
+        self.assertEqual(known, unknown)
+
+    def test_own_connection_check_error_refuses(self):
+        """ DEV-Security NIT: fail closed - an error in the check refuses and does not raise into the CLI """
+        c = self.cli()
+        with mock.patch.object(self.srv, 'is_own_connection', side_effect=OSError('resolver')):
+            out = self.call_cmd(c, '_cmd_mcast_set_member_axip')
+        self.assertIn('Only over the MCast AXIP port', out)
+        self.assertNotIn(IP_A, out)
+
+    def foreign_ways(self):
+        """ MD1AAA's call over radio, telnet (no AXIP address), and over the MCast port from another IP
+            (e.g. an L4 circuit of a neighbour node) """
+        return {'radio': self.cli(port_id=0, axip_add=('', 0)),
+                'telnet': self.cli(port_id=7, axip_add=()),
+                'other ip': self.cli(axip_add=(IP_D, 10093))}
+
+    def test_setaxip_over_foreign_ways_shows_no_address(self):
+        """ Bug hunt 22.12.: SETAXIP showed any member's IP to whoever connected with its call """
+        for way, c in self.foreign_ways().items():
+            with self.subTest(way=way):
+                out = self.call_cmd(c, '_cmd_mcast_set_member_axip')
+                self.assertNotIn(IP_A, out)
+                self.assertIn('Only over the MCast AXIP port', out)
+
+    def test_setaxip_over_foreign_ways_fixes_nothing(self):
+        for way, c in self.foreign_ways().items():
+            with self.subTest(way=way):
+                c._user_db = SimpleNamespace(set_AXIP=lambda *a, **kw: True)
+                out = self.call_cmd(c, '_cmd_mcast_set_member_axip', f'{IP_A} 10093')
+                self.assertIn('Only over the MCast AXIP port', out)
+                self.assertFalse(self.srv.is_fixed('MD1AAA'))
+
+    def test_ch_and_chinfo_over_foreign_ways_refused(self):
+        for way, c in self.foreign_ways().items():
+            with self.subTest(way=way):
+                self.assertIn('Only over the MCast AXIP port', self.call_cmd(c, '_cmd_mcast_move_channel', '1'))
+                self.assertEqual(self.srv.get_member_channel('MD1AAA'), 0)
+                self.assertNotIn('> MD2BBB', self.call_cmd(c, '_cmd_mcast_channel_info'))
+
+    def test_host_name_member_from_its_resolved_ip(self):
+        """ a member stored with a host name connects from the IP the name resolves to """
+        self.srv.set_member_ip('MD2BBB', ('mcast-a.example', 10094), fixed=False)
+        self.srv._set_member_timeout('MD2BBB')
+        out = self.call_cmd(self.cli('MD2BBB', axip_add=(IP_A, 10094)), '_cmd_mcast_set_member_axip')
+        self.assertIn('Address: mcast-a.example', out)
 
     def test_connect_registers(self):
         self.rx(make_frame('MD7XYZ', IP_D, 10097))
@@ -181,6 +236,39 @@ class TestMcastSettingsTab(McastEnv):
         self.assertTrue(self.gm.MulticastSettings.save_config(win))
         self.assertEqual(self.store.cfg['mcast_fixed_add'], ['MD1AAA'])
         self.assertTrue(self.srv.is_fixed('MD1AAA'))
+
+    def test_invalid_channel_id_is_an_input_error(self):
+        """ Bug hunt r42 (DEV-Cleanup, MUSS): a tab with an invalid channel id dropped the channel on OK - with its
+            members and their addresses, without a word. Now: nothing written, errors set, window stays open """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD4DDD': (IP_D, 10096)},
+                                   channels={0: ['MD1AAA'], 1: ['MD4DDD']}))
+        win = self.tab_window()
+        win._tab_list[1].get_cfg_fm_vars = lambda: {}          # 'x' typed into the channel id
+        win._tab_list[0].cfg['ch_name'] = 'Renamed'
+        calls = self.store.set_calls
+        self.assertFalse(self.gm.MulticastSettings.save_config(win))
+        self.assertTrue(win.errors)
+        self.assertEqual(self.store.set_calls, calls)
+        self.assertEqual(self.srv.get_member_channel('MD4DDD'), 1)
+        self.assertEqual(self.srv.get_member_ip('MD4DDD'), (IP_D, 10096))
+
+    def test_duplicate_channel_id_is_an_input_error(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD4DDD': (IP_D, 10096)},
+                                   channels={0: ['MD1AAA'], 1: ['MD4DDD']}))
+        win = self.tab_window()
+        win._tab_list[1].cfg['ch_id'] = 0                     # CH 1 renumbered to the id of CH 0
+        calls = self.store.set_calls
+        self.assertFalse(self.gm.MulticastSettings.save_config(win))
+        self.assertTrue(win.errors)
+        self.assertEqual(self.store.set_calls, calls)
+        self.assertEqual(self.srv.get_member_channel('MD4DDD'), 1)
+
+    def test_valid_tabs_have_no_errors(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        win._member_to_var = SimpleNamespace(get=lambda: '15')
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(win.errors, [])
 
     def test_cfg_changed_by_rx_feed_option(self):
         """ Frage 6: the channel option counts as a change; missing in old configs = off """

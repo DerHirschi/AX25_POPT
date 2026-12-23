@@ -7,16 +7,39 @@
 root is data/userdata/<OWN_CALL>/boxmail (see root_for). Every write goes through write_file_atomic; a box call that
 is not a safe directory name, or a number that is not a plain integer, is never written. """
 import json
+import logging
 import os
+import shutil
 import time
 
 from cfg.cfg_fnc import is_safe_call_dirname, write_file_atomic
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.constant import CFG_data_path, CFG_usertxt_path
 
 MAX_ROWS = 2000            # list entries per box (oldest seen go first)
 MAX_MSGS = 500             # stored mails per box (oldest stored go first)
 MAX_MSG_BYTES = 64 * 1024  # one mail
+MAX_BOXES = 50             # box folders per own call; only folders without stored mails go (security hunt r42)
 INDEX_VERSION = 1
+DIR_MODE = 0o700           # private mails: owner only (like B-0481)
+FILE_MODE = 0o600
+
+
+def _read_text(path: str) -> str:
+    """ index.json as text: UTF-8; an index written by an older PoPT on Windows (code page cp1252, P7) is read in
+    that code page instead of being thrown away - the next write stores it in UTF-8 """
+    with open(path, 'rb') as f:
+        return _read_text_bytes(f.read(), os.path.dirname(path))
+
+
+def _read_text_bytes(raw: bytes, where: str = '') -> str:
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        log_throttled(logger, logging.WARNING, ('boxmail_cp1252', where),
+                      f'Box mail: index in {where or "?"} is no UTF-8 (older PoPT on Windows), read as cp1252')
+        return raw.decode('cp1252', errors='replace')
 
 
 def root_for(own_call: str) -> str:
@@ -37,6 +60,7 @@ class BoxMailStore:
         self._root = root
         self._clock = clock
         self._cache = {}
+        self._unstored = set()      # boxes whose list could not be stored (MAX_BOXES full, gap audit R42 L30)
 
     @property
     def root(self) -> str:
@@ -70,10 +94,10 @@ class BoxMailStore:
         rows = {}
         d = self._box_dir(name)
         try:
-            with open(os.path.join(d, 'index.json'), 'r', encoding='utf-8') as f:
-                data = json.load(f)
+            data = json.loads(_read_text(os.path.join(d, 'index.json')))
             for key, row in (data.get('rows') or {}).items():
-                if str(key).isdigit() and isinstance(row, dict):
+                key = str(key)
+                if key.isascii() and key.isdigit() and isinstance(row, dict):     # not '²' (int() would raise)
                     rows[int(key)] = row
         except (OSError, ValueError, AttributeError):
             rows = {}
@@ -89,10 +113,64 @@ class BoxMailStore:
             for nr in sorted(rows, key=lambda n: (rows[n].get('seen', 0), n))[:len(rows) - MAX_ROWS]:
                 if not rows[nr].get('stored'):
                     del rows[nr]
-        os.makedirs(d, exist_ok=True)
+        if not self._ensure_dir(box):
+            return
         data = {'version': INDEX_VERSION, 'rows': {str(k): v for k, v in sorted(rows.items())}}
-        write_file_atomic(os.path.join(d, 'index.json'),
-                          lambda f: f.write(json.dumps(data, ensure_ascii=False, indent=1)), binary=False)
+        # bytes in UTF-8 (P7): in text mode Windows wrote the platform code page (cp1252), read back as UTF-8 that
+        # failed at the first umlaut and the index was lost
+        raw = json.dumps(data, ensure_ascii=False, indent=1).encode('utf-8')
+        write_file_atomic(os.path.join(d, 'index.json'), lambda f: f.write(raw), mode=FILE_MODE)
+
+    def _ensure_dir(self, box: str) -> str:
+        """ the box folder, owner only (makedirs gives only the last folder the mode). A new one may push out the
+        oldest box without stored mails; with MAX_BOXES folders that all keep mails no folder is made: '' (the list
+        stays unstored, one throttled WARNING; SECURITY>GUI-21: stored mails are never deleted automatically). """
+        d = self._box_dir(box)
+        name = _box_name(box)
+        if os.path.isdir(d):
+            self._unstored.discard(name)
+            return d
+        if not self._make_room(keep=name):
+            log_throttled(logger, logging.WARNING, ('boxmail_full', self._root),
+                          f'Box mail: {MAX_BOXES} box folders with stored mails, list of {box} not stored')
+            self._unstored.add(name)
+            return ''
+        os.makedirs(self._root, mode=DIR_MODE, exist_ok=True)
+        os.makedirs(d, mode=DIR_MODE, exist_ok=True)
+        self._unstored.discard(name)
+        return d
+
+    def is_unstored(self, box: str) -> bool:
+        """ L30: the list of this box was not stored (no room); the view says it instead of only the log """
+        return _box_name(box) in self._unstored
+
+    def _has_mails(self, box: str) -> bool:
+        try:
+            if os.listdir(os.path.join(self._root, box, 'msg')):
+                return True
+        except OSError:
+            pass
+        return any(r.get('stored') for r in self.rows(box).values())
+
+    def _make_room(self, keep: str) -> bool:
+        """ room for one more box folder: the oldest index without stored mails goes; False if there is none """
+        others = [b for b in self.boxes() if b != keep]
+        surplus = len(others) - MAX_BOXES + 1
+        if surplus <= 0:
+            return True
+        free = [b for b in others if not self._has_mails(b)]
+        if len(free) < surplus:
+            return False
+
+        def age(b):
+            try:
+                return os.path.getmtime(os.path.join(self._root, b, 'index.json'))
+            except OSError:
+                return 0.0
+        for b in sorted(free, key=age)[:surplus]:
+            shutil.rmtree(os.path.join(self._root, b), ignore_errors=True)
+            self._cache.pop(b, None)
+        return True
 
     def merge_rows(self, box: str, list_rows) -> int:
         """ the rows of one recognised list; returns how many were new """
@@ -122,8 +200,10 @@ class BoxMailStore:
         if not path:
             return False
         data = str(text).replace('\r\n', '\n').replace('\r', '\n').encode('utf-8')[:MAX_MSG_BYTES]
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_file_atomic(path, lambda f: f.write(data))
+        if not self._ensure_dir(box):
+            return False
+        os.makedirs(os.path.dirname(path), mode=DIR_MODE, exist_ok=True)
+        write_file_atomic(path, lambda f: f.write(data), mode=FILE_MODE)
         rows = self.rows(box)
         row = rows.setdefault(nr, {'flag': '', 'size': 0, 'to': '', 'at': '', 'frm': '', 'date': '', 'title': '',
                                    'seen': int(self._clock())})

@@ -11,6 +11,8 @@ STATIONS = [dict(call='MD2BOX', alias='BBS', cli='BOX', hidden=False, enabled=Tr
             dict(call='MD2OFF', alias='OFF', cli='NODE', hidden=False, enabled=False),
             dict(call='MD2NOC', alias='', cli='NO-CLI', hidden=False, enabled=True)]
 
+UNKNOWN = 'not know|Invalid command'      # the node answers like TNN (TNN B C10)
+
 
 class FakeEngine:
     """ Stands in for DEV-NetRom's engine.local_connect / local_stations (feature/netrom 53fbc874). """
@@ -125,6 +127,19 @@ class TestAliasCli(unittest.TestCase):
         for word in ('MH', 'mh', 'Mh'):
             self.assertEqual(run(c, word), 'MHLIST', word)
 
+    def test_hidden_command_beats_alias(self):
+        """ KOORDINATION>CLI-69 B4: CONVE/CONVER are CONVERS (hidden, from CONVE on), never an alias """
+        commands = {'CONV': 4, 'CONVERS': 5, 'MH': 0}
+        for word in ('CONVE', 'conver', 'CONVERS'):
+            self.assertEqual(cli_alias.check_alias(word, commands, ['CONVERS']), 'CONVERS', word)
+        self.assertEqual(cli_alias.check_alias('CONVX', commands, ['CONVERS']), '')
+        self.assertEqual(cli_alias.check_alias('M', commands, ['CONVERS']), '')     # N99 unchanged
+        self.cfg = {'NODE': {'CONVE': 'ECHO alias'}}
+        c, _ = self.cli('NODE')
+        self.assertIn('CONVERS', c.hidden_cmds())
+        self.assertFalse(c._alias_word_wins('CONVE'))
+        self.assertNotEqual(run(c, 'CONVE'), 'alias\r')
+
     def test_without_alias_m_is_unchanged(self):
         self.cfg = {'NODE': {'MAIL': 'ECHO mail'}}
         c, _ = self.cli('NODE')
@@ -198,22 +213,22 @@ class TestAliasCli(unittest.TestCase):
 
     def test_unknown_word_stays_unknown(self):
         c, _ = self.cli('NODE')
-        self.assertIn('not know', run(c, 'XYZZY'))
+        self.assertRegex(run(c, 'XYZZY'), UNKNOWN)
         self.assertEqual(self.link.calls, ['XYZZY'])     # the core says: no local station
 
     def test_local_needs_connect_right(self):
         c, _ = self.cli('NODE', allowed=['QUIT', 'BYE', 'HELP'])
-        self.assertIn('not know', run(c, 'SAW'))
+        self.assertRegex(run(c, 'SAW'), UNKNOWN)
         self.assertEqual(self.link.calls, [])
 
     def test_alias_has_users_rights(self):
         c, _ = self.cli('NODE', allowed=['QUIT', 'BYE', 'HELP'])
-        self.assertIn('not know', run(c, 'HI'))           # ECHO not allowed
+        self.assertRegex(run(c, 'HI'), UNKNOWN)           # ECHO not allowed
 
     def test_no_alias_chain(self):
         self.cfg = {'NODE': {'A1': 'A2', 'A2': 'ECHO x'}}
         c, _ = self.cli('NODE')
-        self.assertIn('not know', run(c, 'A1'))
+        self.assertRegex(run(c, 'A1'), UNKNOWN)
 
     def test_sysop_prefix(self):
         c, _ = self.cli('SYSOP')
@@ -280,7 +295,7 @@ class TestBoxAliasOnly(unittest.TestCase):
         self.assertNotIn('CONNECT', c.get_allowed_cmds())
         self.assertNotIn('C!', c.get_allowed_cmds())
         for word in ('BBS', 'MD2BOX', 'SAW'):
-            self.assertIn('not know', run(c, word))
+            self.assertRegex(run(c, word), UNKNOWN)
         self.assertEqual(self.link.calls, [])
 
     def test_sysop_alias_is_the_way_out(self):
@@ -317,7 +332,7 @@ class TestBoxAliasOnly(unittest.TestCase):
         c._port_handler.get_routing_engine.return_value = self.link
         c.change_cli_state = MagicMock()
         self.assertEqual(run(c, 'BBS'), '')                        # released by the sysop
-        self.assertIn('not know', run(c, 'SAW'))                   # no auto target without CONNECT
+        self.assertRegex(run(c, 'SAW'), UNKNOWN)                   # no auto target without CONNECT
         self.assertEqual(self.link.calls, ['MD2BOX'])
 
 
@@ -331,7 +346,7 @@ class TestWithoutLocalLink(unittest.TestCase):
             c._port_handler.get_routing_engine.return_value = engine
             c.set_parameter([b'BBS'])
             self.assertIsNone(c._connect_local())
-            self.assertIn('not know', run(c, 'BBS'))
+            self.assertRegex(run(c, 'BBS'), UNKNOWN)
 
 
 if __name__ == '__main__':

@@ -4,6 +4,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import http.client
 import json
 import unittest
+from unittest import mock
 
 from bbs.bbs_web_facade import BbsWebFacade
 from web.api_bbs import install_bbs_api
@@ -85,10 +86,10 @@ class TestMailboxApi(unittest.TestCase):
         self.sec = FakeSec()
         self.listener = WebListener('bbs', {'enabled': True, 'host': LOCAL}, security=make_hook('bbs', self.sec))
         self.listener.cfg['port'] = 0
-        install_bbs_api(self.listener,
-                        Accounts(MD1ABC=Account('MD1ABC', HASH, STATE_LIMITED, encoding='CP437'),
-                                 MD2XYZ=Account('MD2XYZ', HASH, STATE_FULL)),
-                        BbsWebFacade(self.db))
+        self.api = install_bbs_api(self.listener,
+                                   Accounts(MD1ABC=Account('MD1ABC', HASH, STATE_LIMITED, encoding='CP437'),
+                                            MD2XYZ=Account('MD2XYZ', HASH, STATE_FULL)),
+                                   BbsWebFacade(self.db))
         self.assertEqual(self.listener.start(), '')
         self.addCleanup(self.listener.stop)
         self.host = f'127.0.0.1:{self.listener.address[1]}'
@@ -161,6 +162,58 @@ class TestMailboxApi(unittest.TestCase):
         self.assertEqual([i['mid'] for i in data['items']], [self.bl])
         self.assertNotIn('new', data['items'][0])           # BL read state is not per user (B1)
         self.assertEqual(self.req('GET', '/api/rubrics', cookie=cookie)[1], {'rubrics': [{'rubric': 'ALLE', 'count': 1}]})
+
+    def test_db_reads_rate_limited_per_session(self):
+        """ SECURITY>WEB-23 W5: searches (LIKE scan under the DB lock the forward shares) and reading have a token
+        bucket per web session; a full bucket answers 429 before the DB; another session is not affected """
+        from web.api_bbs import DB_READ, DB_SCAN
+        now = [1000.0]
+        self.api._clock = lambda: now[0]
+        cookie = self.login('MD2XYZ')
+        for _ in range(DB_SCAN[2]):
+            self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=cookie)[0], 200)
+        with mock.patch.object(BbsWebFacade, 'list', side_effect=AssertionError('no DB')):
+            self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=cookie)[0], 429)
+            self.assertEqual(self.req('GET', '/api/rubrics', cookie=cookie)[0], 429)
+        self.assertEqual(self.req('GET', '/api/mail?box=B', cookie=cookie)[0], 200)      # plain pages: own bucket
+        other = self.login('MD1ABC')
+        self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=other)[0], 200)
+        now[0] += 1 / DB_SCAN[1]
+        self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=cookie)[0], 200)
+        for _ in range(DB_READ[2]):                                    # full again after the wait
+            self.assertEqual(self.req('GET', f'/api/read?box=B&mid={self.bl}', cookie=cookie)[0], 200)
+        self.assertEqual(self.req('GET', f'/api/read?box=B&mid={self.bl}', cookie=cookie)[0], 429)
+        self.assertEqual(self.req('GET', '/api/outbox', cookie=cookie)[0], 429)
+        reports = [c[1][2] for c in self.sec.calls if c[0] == 'report']
+        self.assertNotIn('http_bad', reports)                                          # 429 is no attack report
+
+    def test_db_bucket_per_user_not_per_session(self):
+        """ SECURITY>WEB-24 S3: a further session or a new login of the same user brings no fresh bucket; another
+        user keeps his own (counter-check). The new-mail counter has a loose one. """
+        from web.api_bbs import DB_COUNT, DB_SCAN
+        now = [1000.0]
+        self.api._clock = lambda: now[0]
+        first = self.login('MD2XYZ')
+        for _ in range(DB_SCAN[2]):
+            self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=first)[0], 200)
+        second = self.login('MD2XYZ')
+        self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=second)[0], 429)
+        self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=self.login('MD1ABC'))[0], 200)
+        for _ in range(DB_COUNT[2]):
+            self.assertEqual(self.req('GET', '/api/newcount', cookie=first)[0], 200)
+        self.assertEqual(self.req('GET', '/api/newcount', cookie=second)[0], 429)
+
+    def test_buckets_bounded(self):
+        from web import api_bbs
+        from types import SimpleNamespace as NS
+        now = [0.0]
+        self.api._clock = lambda: now[0]
+        with mock.patch.object(api_bbs, 'BUCKETS_MAX', 5):
+            for n in range(12):
+                now[0] += 0.1
+                self.assertTrue(self.api._bucket(NS(user='MD%dAB' % n), *api_bbs.DB_READ))
+            self.assertLessEqual(len(self.api._buckets), 5)
+            self.assertIn(('MD11AB', 'bbs_read'), self.api._buckets)          # the newest stays
 
     def test_bad_parameters(self):
         cookie = self.login('MD1ABC')

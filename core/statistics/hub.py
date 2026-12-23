@@ -49,8 +49,14 @@ DEFAULT_PROVIDERS = (
     'core.statistics.log_provider:make',        # PRIO 71 A2: warnings/errors of the log (cleaned ring)
     'core.statistics.ax25_routes_provider:make',  # PRIO 73 R1: AX.25 routes (route audit window)
     'core.routing.route_stat_provider:make',    # PRIO 73 R3: NET/ROM routes (DEV-NetRom)
+    'ax25aprs.aprs_route_provider:make',        # PRIO 73 R4: APRS routes (DEV-APRS)
+    'core.net_inventory.calls_provider:make',   # R41 S5 / D2: call audit from the network inventory (DEV-UserDB)
+    'core.statistics.db_provider:make',         # L18: database there? connection history cut without it
 )
 CACHE_MAX_AGE = 30.0
+POLL_S = 60.0          # L18: providers with poll() are asked this often while the hub is idle
+# L18: providers that watch a state on their own; the idle hub loads only these (not the whole list) for poll()
+POLL_FACTORIES = ('core.statistics.db_provider:make',)
 CACHE_MAX_KEYS = 200
 
 
@@ -69,6 +75,11 @@ class StatisticsHub:
         self._running = False
         # audit export without GUI (U8, core/statistics/audit_export.py): only with a core and if configured
         self._export = audit_export.maybe_start(self, popt_core) if popt_core is not None else None
+        self.route_audit = None             # core/route_audit/engine.RouteAuditEngine, created on first use
+        if popt_core is not None:
+            # L18 (KOORDINATION>STATISTIK-49): headless nobody asks the hub, so its thread (idle: one wake-up per
+            # POLL_S) runs from the core's start on - the database provider reports to Notify without a window
+            self._ensure_thread()
 
     # ================================================================ providers
     def register(self, provider_or_factory):
@@ -85,9 +96,14 @@ class StatisticsHub:
             raise ValueError('statistics provider without id')
         self._providers[pid] = provider
 
-    def _load_pending(self):
+    def _load_pending(self, only=None):
+        """ import and create the pending providers; only: just these factory paths (the rest stays pending) """
         with self._lock:
-            pending, self._pending = self._pending, []
+            if only is None:
+                pending, self._pending = self._pending, []
+            else:
+                pending = [p for p in self._pending if p in only]
+                self._pending = [p for p in self._pending if p not in only]
             for path in pending:
                 try:
                     mod_name, func_name = path.split(':', 1)
@@ -275,7 +291,8 @@ class StatisticsHub:
               'entities' (entity_type, start, end) | 'snapshot' |
               'audit' (start, end: events of all providers + open security notices, core/statistics/audit.py) |
               'routes' (start, end, filters) | 'route_detail' (route_id, start, end): route audit providers |
-              'conditions' (public_only): states NOW
+              'conditions' (public_only): states NOW |
+              'suggestions' (force, with_hidden): route audit suggestions (R6, core/route_audit/engine.py)
         kpis/events/conditions: provider_id '' = all providers """
         return self.lookup(kind, provider_id, callback, max_age, **args)[0]
 
@@ -334,6 +351,10 @@ class StatisticsHub:
             return self.conditions(provider_id or None, args.get('public_only', False))
         if kind == 'audit':
             return audit.collect(self, args['start'], args['end'], self.notice_counts)
+        if kind == 'suggestions':          # route audit R6 (core/route_audit/engine.py)
+            from core.route_audit.engine import get_engine
+            return get_engine(self).suggestions(force=bool(args.get('force')),
+                                                with_hidden=bool(args.get('with_hidden')))
         raise ValueError(f'unknown kind {kind!r}')
 
     def _ensure_thread(self):
@@ -353,6 +374,23 @@ class StatisticsHub:
         self._ensure_thread()
         logger.info('Statistics: hub started')
 
+    def restart_audit_export(self, timeout: float = 2.0) -> bool:
+        """ After the settings 'stat_audit_export' changed (GUI, B9): stop the running file export and start it
+        again as configured. Returns True if it runs now. Without a core (tests, tools) there is none. """
+        with self._lock:
+            old, self._export = self._export, None
+        if old is not None:
+            old.stop(timeout=timeout)
+        if self._popt is None:
+            return False
+        export = audit_export.maybe_start(self, self._popt)
+        with self._lock:
+            self._export = export
+        return export is not None
+
+    def audit_export_running(self) -> bool:
+        return self._export is not None
+
     def stop(self, timeout: float = 2.0) -> bool:
         """ Stops the hub thread; returns within timeout (True if the thread ended). """
         with self._lock:
@@ -369,9 +407,22 @@ class StatisticsHub:
         logger.info('Statistics: hub stopped')
         return True
 
+    def _poll(self):
+        """ L18: providers that watch a state (poll()) notice it without anybody looking (Notify). Loads only
+        POLL_FACTORIES: headless the other providers are not created by this """
+        self._load_pending(only=POLL_FACTORIES)
+        with self._lock:
+            provs = [p for p in self._providers.values() if callable(getattr(p, 'poll', None))]
+        for prov in provs:
+            self._call(prov, 'poll')
+
     def _worker(self):
         while self._running:
-            job = self._jobs.get()
+            try:
+                job = self._jobs.get(timeout=POLL_S)
+            except queue.Empty:
+                self._poll()
+                continue
             if job is None:
                 break
             key, kind, provider_id, args = job

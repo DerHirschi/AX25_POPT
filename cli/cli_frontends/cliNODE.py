@@ -21,7 +21,8 @@ class NodeCLI(DefaultCLI):
     can_sidestop = True
     new_aprs_msg_noty = True
     # TNN abbreviations: N = NODES, PA = PARMS (applied by DefaultCLI._register)
-    CMD_MIN_LEN = {'NAME': 2, 'PATH': 3}
+    # 'B' = BYE like TNN (TEST03 capture 22.12.: 'B' -> '73 de TEST03'), FBB and BPQ (AX25>CLI-10)
+    CMD_MIN_LEN = {'NAME': 2, 'PATH': 3, 'BYE': 1}
 
     # Extra command modules of this CLI, registered after DefaultCLI.CLI_MODULES (same format)
     NODE_MODULES = (

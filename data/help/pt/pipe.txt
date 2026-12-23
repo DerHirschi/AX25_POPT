@@ -1,0 +1,10 @@
+# Ajuda CLI PoPT (pipe, pt) - linhas <= 79, ver data/help/README.txt
+# AI-generated translation of en/pipe.txt (README.md, Supported languages)
+@short Pipes: mostrar o seu estado (sysop)
+@syntax PIPE
+@see DXMODE
+Mostra cada pipe com nome, porta, tipo, backend, estado (desligado, a
+iniciar, ativo, à espera, erro), bytes do rádio para o backend (RX) e de
+volta (TX) e indicativo de destino. Por baixo, o alvo sem endereço completo
+e o último erro, se houver.
+Só leitura; os pipes configuram-se na GUI. Só depois de SYS.

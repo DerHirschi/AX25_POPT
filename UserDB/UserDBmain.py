@@ -2,15 +2,18 @@
 TODO: Cleanup/Again/Crap/Bullshit/Kurva
 """
 # import datetime
+import atexit
 import os
 import pickle
 import functools
 import json
 import re
 import shutil
+import stat
 import threading
 import time
 import logging
+from datetime import datetime
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -27,6 +30,41 @@ HOLD_NEW_TTL = 24 * 3600         # a hold without release falls away after this 
 
 # Copy of UserDB.json as loaded at the last good start (report U1)
 CFG_user_db_json_bak = CFG_user_db_json + '.bak'
+# B-0481: the user DB holds the PRP password (plain text until O15) - its file and every copy only for the owner,
+# whatever the umask; files written before get it at load. Windows keeps its ACLs (chmod only sets read-only).
+SECRET_FILE_MODE = 0o600
+
+
+def secure_file_mode(path: str) -> bool:
+    """ chmod path to SECRET_FILE_MODE if group/others have any right; True if changed. Never raises.
+        A symlink is left alone: chmod would change its target, which may be any file (DEV-Security, B-0481). """
+    if os.name == 'nt':
+        return False
+    try:
+        st = os.lstat(path)
+        if stat.S_ISREG(st.st_mode) and st.st_mode & 0o077:
+            os.chmod(path, SECRET_FILE_MODE)
+            return True
+    except OSError:
+        pass                    # gone or not ours: nothing to tighten, the caller goes on
+    return False
+
+
+def secure_userdb_files() -> int:
+    """ B-0481, at load: UserDB.json, UserDB.popt and all copies next to them (.bak, .v1.bak, .pre_n54,
+        .corrupt-*) to 0600. Returns how many were changed. """
+    names = {CFG_user_db_json, CFG_user_db}
+    for path in (CFG_user_db_json, CFG_user_db):
+        directory, base = os.path.split(path)
+        try:
+            names.update(os.path.join(directory, n) for n in os.listdir(directory or '.')
+                         if n.startswith(base + '.'))
+        except OSError:
+            pass                # no data directory yet: only the two names themselves
+    changed = sum(1 for path in sorted(names) if os.path.isfile(path) and secure_file_mode(path))
+    if changed:
+        logger.warning(f"User-DB: {changed} file(s) of the user DB were readable by others, now owner only (0600)")
+    return changed
 # Client fields with a mutable default (module level: every class attribute is saved)
 _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 
@@ -34,6 +72,7 @@ _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 # Meant for the later sync/export too (report §6.1) - not yet used there.
 LOCAL_ONLY_FIELDS = frozenset((
     'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
+    'sys_pw_legacy_popt',
     'bbs_pw', 'bbs_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
@@ -44,7 +83,7 @@ LOCAL_ONLY_FIELDS = frozenset((
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
 # Personal fields belong to the base call (F6); the technical ones come from the exact entry.
-PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 8), ('zip', 'ZIP', 10),
+PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 10), ('zip', 'ZIP', 10),
                           ('land', 'Land', 30), ('home_bbs', 'PRmail', 64), ('http', 'HTTP', 80))
 PUBLIC_TECH_FIELDS = (('typ', 'TYP', 15), ('software', 'Software', 30))
 # Only for the sysop, never passwords, hashes or PRP secrets
@@ -64,6 +103,16 @@ def _clean_text(value, max_len: int) -> str:
 
 GAME_INVITE_LEVELS = ('off', 'online', 'pn')     # PRIO 79
 _PROFILE_ID_CHARS = frozenset('abcdefghijklmnopqrstuvwxyz0123456789.-')
+
+
+# longest value of a field a station sets itself (CLI NAME/QTH/LOC/ZIP/PRMAIL/EMAIL/WEB, #NAM# lines)
+SELF_SET_MAX = {attr: n for _key, attr, n in PUBLIC_PERSONAL_FIELDS + (SYSOP_FIELDS[0],)}
+
+
+def clean_user_field(attr: str, value) -> str:
+    """ Text a station sends for one of its own fields: printable only (no ESC, BEL, NUL ...), one line,
+        cut to the length the views show (SELF_SET_MAX, 40 for an unknown field). '' for no text. """
+    return _clean_text(value, SELF_SET_MAX.get(attr, 40))
 
 
 def valid_profile_id(value) -> bool:
@@ -138,6 +187,9 @@ class Client(object):
     software_str                        = ''
     sys_pw                              = ''                # PW für Remote Station
     sys_pw_autologin                    = False
+    # U-2 (CLI>USERDB-15, SECURITY>CLI-26): auto login may answer the old PoPT 2.127.11 prompt without a call
+    # (only together with sys_pw_autologin; the CLI checks the rest). Local only, never copied or exported.
+    sys_pw_legacy_popt                  = False
     sys_pw_parm                         = [5, 80, 'SYS']
     sys_pw_type                         = 'BAYCOM'          # login at the remote station: BAYCOM/MD5
     # BBS login of this user at our BOX (cli/cli_main/login_pw.py). Plain text: the BayCom position
@@ -181,6 +233,84 @@ class Client(object):
             setattr(self, name, list(getattr(Client, name)))
         self.meta = {}
 
+_CLASS_NAMES = {}
+
+
+SAVE_SOON_DELAY = 0.5      # save_data_soon: default wait to merge requests (seconds)
+SAVE_SOON_MAX = 1.0        # never later than this (KOORDINATION: rights changes on disk within 1 s)
+SAVE_BATCH = 500           # save_data: entries per hold of the lock
+
+
+STALE_TEMP_AGE = 60         # seconds: a temp file of write_file_atomic this old belongs to no running save
+
+
+def remove_stale_temp_files(path: str = None, now: float = None) -> int:
+    """ Bug hunt pi1 (kill while saving): every save killed in the middle left its temp file of write_file_atomic
+        ('.UserDB.json.<random>.tmp', the whole user DB, 5-16 MB) in data/ for good. Removed at load; only files
+        older than STALE_TEMP_AGE, so a save running elsewhere keeps its file. Returns the number removed. """
+    path = path or CFG_user_db_json
+    directory, base = os.path.dirname(path) or '.', os.path.basename(path)
+    now = time.time() if now is None else now
+    removed = 0
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return 0
+    for name in names:
+        if not (name.startswith('.' + base + '.') and name.endswith('.tmp')):
+            continue
+        full = os.path.join(directory, name)
+        try:
+            if now - os.path.getmtime(full) < STALE_TEMP_AGE:
+                continue
+            os.remove(full)
+            removed += 1
+        except OSError as ex:
+            logger.warning(f"User-DB: stale temp file {name} not removed: {ex}")
+    if removed:
+        logger.info(f"User-DB: removed {removed} temp file(s) of interrupted saves")
+    return removed
+
+
+def save_soon(user_db):
+    """ user_db.save_data_soon() of a real UserDB; stand-ins without it (tests, fakes) save at once as before """
+    if callable(getattr(type(user_db), 'save_data_soon', None)):
+        user_db.save_data_soon()
+    else:
+        user_db.save_data()
+
+
+def _dumps_yielding(snapshot: dict, step: int = 500) -> str:
+    """ The same text as json.dumps(snapshot) (default separators), dumped in parts of step entries with a pause
+        between them, so other threads are not stopped for the whole dump (bug hunt 12 000 entries). """
+    keys = list(snapshot)
+    parts = []
+    for i in range(0, len(keys), step):
+        text = json.dumps({k: snapshot[k] for k in keys[i:i + step]})
+        if len(text) > 2:
+            parts.append(text[1:-1])
+        time.sleep(0)
+    return '{' + ', '.join(parts) + '}'
+
+
+def _entry_snapshot(ent) -> dict:
+    """ save_data: what cfg_fnc.convert_obj_to_dict gives (attributes without '__', not callable, sorted), without
+    dir() per entry (most of the lock time at 5 000 entries, KOORDINATION>USERDB-30); lists and dicts one level
+    deeper are copied, so json.dumps can run outside the lock (writers replace or append to them: routes, meta,
+    rights; update() puts new meta lists). """
+    cls = type(ent)
+    names = _CLASS_NAMES.get(cls)
+    if names is None:
+        names = _CLASS_NAMES[cls] = frozenset(n for n in dir(cls) if '__' not in n)
+    out = {}
+    for name in sorted(names.union(n for n in ent.__dict__ if '__' not in n)):
+        value = getattr(ent, name)
+        if callable(value):
+            continue
+        out[name] = dict(value) if isinstance(value, dict) else list(value) if isinstance(value, list) else value
+    return out
+
+
 def _locked(method):
     """ U5: runs the method under UserDB._lock. Port threads, the core tasker, PRP and the GUI
     add, delete and iterate entries at the same time; without the lock save_data() could fail with
@@ -197,6 +327,12 @@ class UserDB:
         # print("User-DB Init")
         self._lock = threading.RLock()          # self.db: add/delete/iterate (U5)
         self._save_lock = threading.Lock()      # one write at a time, newest snapshot last
+        # save_data_soon (bug hunt 12 000 entries): writes from a background thread, requests merged
+        self._soon_lock = threading.Lock()
+        self._soon_pending = False
+        self._soon_running = False
+        self._soon_atexit = False
+        self.save_soon_delay = SAVE_SOON_DELAY  # seconds, at most SAVE_SOON_MAX
         self._logTag = "User-DB: "
         self._missing_profiles = set()          # PRIO 62: profile ids already warned about
         self._hold_new = {}                     # call -> [count, ts]: no new entry (Telnet guests, SECURITY SOLL-1)
@@ -216,6 +352,7 @@ class UserDB:
             'sys_pw',
             'sys_pw_parm',
             'sys_pw_autologin',
+            'sys_pw_legacy_popt',
             'sys_pw_type',
             'bbs_pw',
             'bbs_pw_type',
@@ -267,7 +404,14 @@ class UserDB:
         self.db = {
             'ALL': default_client
         }
+        broken = [k for k, v in db_load.items() if v is None or isinstance(v, (str, bytes, list, tuple, int, float))]
+        if broken:
+            # a damaged file: such an entry has no data, it would become an entry called NOCALL
+            logger.warning(f"User-DB: {len(broken)} broken entr{'y' if len(broken) == 1 else 'ies'} dropped on load: "
+                           f"{', '.join(str(k) for k in broken[:20])}{' ...' if len(broken) > 20 else ''}")
         for k in list(db_load.keys()):
+            if k in broken:
+                continue
             client_obj = Client()
             if type(db_load[k]) is dict:
                 self.db[k] = set_obj_att_fm_dict(new_obj=client_obj, input_obj=db_load[k])
@@ -292,9 +436,26 @@ class UserDB:
             #if type(db_entry.last_conn) == str:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
         self._rev = 0
-        self._migrate_meta(any(isinstance(v, dict) and 'meta' not in v for v in db_load.values()))
+        from_v1 = any(isinstance(v, dict) and 'meta' not in v for v in db_load.values())
+        if from_v1:
+            self._repair_never_connected()
+        self._migrate_meta(from_v1)
         self._apply_rights_task()
         logger.info("User-DB: Init complete")
+
+    def _repair_never_connected(self):
+        """ Upgrade from a v1 file (2.127.11 and older): their save wrote 'now' into last_conn of every entry
+            that never connected (U2), so a heard-only station showed the last save as its last connect. Both are
+            set together on a connect (ax25Connection), so Connects 0 with a last_conn means never connected. """
+        fixed = 0
+        for key, ent in self.db.items():
+            connects = getattr(ent, 'Connects', 0)
+            if key != 'ALL' and isinstance(ent.last_conn, str) and isinstance(connects, int) \
+                    and not isinstance(connects, bool) and connects == 0:
+                ent.last_conn = None
+                fixed += 1
+        if fixed:
+            logger.info(f"User-DB: last connect of {fixed} never connected entries cleared (old save, U2)")
 
     def _apply_rights_task(self):
         """ N54 (DEV-Rechte R2a): once after the config migration step 4 - known stations keep their rights.
@@ -310,6 +471,7 @@ class UserDB:
         if os.path.isfile(CFG_user_db_json) and not os.path.exists(backup):
             try:
                 shutil.copy2(CFG_user_db_json, backup)
+                secure_file_mode(backup)
             except OSError as ex:
                 logger.error(f"User-DB: N54 rights: no copy of the user DB, not changed: {ex}")
                 return
@@ -322,10 +484,26 @@ class UserDB:
                 logger.info(f"User-DB: N54 rights {kind}: {', '.join(calls)}")
         self.save_data()
         self._write_rights_report(task, report)
+        self._rights_notice(task, glb.get('default_level', ''))
         new_glb = dict(glb)
         new_glb.pop(N54_USERDB_TASK, None)
         POPT_CFG.set_global_rights(new_glb)
         POPT_CFG.request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
+
+    @staticmethod
+    def _rights_notice(task: dict, new_default: str):
+        """ U-3 (Lücken-Audit R42 Teil 6, KOORDINATION>RECHTE-22): the N54 rights change after the upgrade as a
+        notice in the monitor, not only in the log (DEV-Rechte). U-1: a closed node (old default 'guest') says
+        that it stays closed. Never breaks the load. """
+        try:
+            from cfg import cfg_notices
+            old_default = str(task.get('old_default_level', '') or '?')
+            report = os.path.join(CFG_data_path, 'rights_n54_report.txt')
+            cfg_notices.add('rights_note_n54_upgrade', old_default, new_default or '?', report)
+            if old_default == 'guest' and new_default == 'minimal':
+                cfg_notices.add('rights_note_n54_closed')
+        except Exception as ex:
+            logger.warning(f"User-DB: N54 rights notice not shown: {ex!r}")
 
     @staticmethod
     def _write_rights_report(task: dict, report: dict):
@@ -352,6 +530,8 @@ class UserDB:
     # autosave writes over the only copy of the data.
     def _load_db_file(self) -> dict:
         logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json}")
+        secure_userdb_files()
+        remove_stale_temp_files()
         try:
             with open(CFG_user_db_json, 'rb') as inp:
                 raw = inp.read()
@@ -406,7 +586,8 @@ class UserDB:
     def _write_backup(raw: bytes):
         """ Copy of the file as loaded at this start (= last known good state). """
         try:
-            write_file_atomic(CFG_user_db_json_bak, lambda file: file.write(raw), binary=True)
+            write_file_atomic(CFG_user_db_json_bak, lambda file: file.write(raw), binary=True,
+                              mode=SECRET_FILE_MODE)
         except Exception as ex:
             logger.warning(f"User-DB: Can't write backup {CFG_user_db_json_bak}: {ex}")
 
@@ -428,6 +609,7 @@ class UserDB:
             n += 1
         try:
             shutil.copy2(CFG_user_db_json, target)
+            secure_file_mode(target)
         except OSError as ex:
             logger.error(f"User-DB: Can't copy the broken {CFG_user_db_json} to {target}: {ex}")
             return ''
@@ -444,7 +626,8 @@ class UserDB:
             return {}
         except ImportError:
             logger.error(
-                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} löschen und PoPT neu starten!")
+                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} umbenennen (z. B. in "
+                f"{CFG_user_db}.alt, nicht löschen) und PoPT neu starten!")
             raise
         except Exception as ex:
             logger.error(f"User-DB: Error while loading the old format {CFG_user_db}: {ex}")
@@ -675,42 +858,40 @@ class UserDB:
 
         # self.db[to_key] = new_obj
 
+    @staticmethod
+    def _sort_key(ent, flag_str: str):
+        """ sort value of one entry for get_sort_entr(): numbers for 'dist', text 'yymmddHHMMSS' for 'last_conn'
+            ('' when never connected or unreadable, so it sorts like the old '---' below every date) """
+        if flag_str == 'dist':
+            try:
+                return float(ent.Distance)
+            except (TypeError, ValueError):
+                return -1.0
+        if flag_str == 'last_conn':
+            last = ent.last_conn
+            if last is None:
+                return ''
+            if isinstance(last, str):
+                try:
+                    return datetime.strptime(last, '%d.%m.%y %H:%M:%S').strftime('%y%m%d%H%M%S')
+                except ValueError:
+                    return ''
+            sort_str = conv_time_for_sorting(last)
+            return '' if sort_str == '---' else sort_str
+        attr = {'call': 'call_str', 'sysop': 'Sysop_Call', 'typ': 'TYP', 'loc': 'LOC', 'qth': 'QTH',
+                'land': 'Land'}[flag_str]
+        return str(getattr(ent, attr, ''))
+
     @_locked
     def get_sort_entr(self, flag_str: str, reverse: bool):
+        """ {key: entry} ordered by flag_str (call, sysop, typ, loc, qth, dist, land, last_conn); equal values
+            ordered by key. reverse False = descending (as before). Every entry is kept: the old version
+            dropped entries with equal distance and saw every last_conn as '---' (stored as text). """
         # TODO Move to UserDBtreeview
-        temp = {}
-        self.db: {str: Client}
-        for k in list(self.db.keys()):
-            flag: Client = self.db[k]
-            """ Update new Vars .. 
-            if not hasattr(flag, 'Distance'):
-                flag.Distance = 0
-            """
-            key: str = {
-                'call': str(flag.call_str),
-                'sysop': str(flag.Sysop_Call),
-                'typ': str(flag.TYP),
-                'loc': str(flag.LOC),
-                'qth': str(flag.QTH),
-                'dist': flag.Distance,
-                'land': str(flag.Land),
-                'last_conn': '---' if flag.last_conn is None else conv_time_for_sorting(flag.last_conn),
-                # 'last_seen': conv_time_for_sorting(flag.last_seen), # TODO Get from MH
-            }[flag_str]
-            while key in temp.keys():
-                if type(key) is not str:
-                    break
-                key += '1'
-            temp[key] = self.db[k]
-
-        temp_k = list(temp.keys())
-        temp_k.sort()
+        items = sorted(((self._sort_key(ent, flag_str), str(k)), k) for k, ent in self.db.items())
         if not reverse:
-            temp_k.reverse()
-        temp_ret = {}
-        for k in temp_k:
-            temp_ret[k] = temp[k]
-        return temp_ret
+            items.reverse()
+        return {k: self.db[k] for _sort, k in items}
 
     def get_qth(self, call_str):
         ent = self.get_entry(call_str, add_new=False)
@@ -1030,6 +1211,21 @@ class UserDB:
                 logger.warning(f"User-DB: system profile '{chosen}' of {call_str} not found, detecting")
         return detect(profiles, inp)
 
+    def login_profile_id(self, call_str: str, inp=None, default: str = 'bpq') -> str:
+        """ B6 (Lücken-Audit R42): id of the profile whose login forms (cli/cli_main/login_profile.login_values)
+            apply to a connection to call_str. The sysop's choice decides; else detection over inp (a
+            sysprofile_detect.DetectInput of this connection); nothing found (generic) -> default, the behaviour
+            before the profiles (bpq). Never raises. """
+        try:
+            from core.sysprofile import load_profiles
+            from UserDB.sysprofile_detect import GENERIC_ID, DetectInput
+            res = self.resolve_profile(call_str, load_profiles(), inp if inp is not None else DetectInput())
+            pid = getattr(res, 'profile_id', '')
+            return pid if valid_profile_id(pid) and pid != GENERIC_ID else default
+        except Exception as ex:     # a profile problem never stops a login: the old behaviour
+            logger.error(f"User-DB: system profile for {call_str} not resolved: {ex!r}")
+            return default
+
     ##########################################
     # A3 S0: model v2 - source and time per public field (UserDB/userdb_meta.py)
     def _migrate_meta(self, from_v1: bool):
@@ -1040,6 +1236,7 @@ class UserDB:
             if not os.path.exists(backup):
                 try:
                     shutil.copy2(CFG_user_db_json, backup)
+                    secure_file_mode(backup)
                     logger.info(f"User-DB: model v2, copy of the old file kept as {backup}")
                 except OSError as ex:
                     logger.warning(f"User-DB: model v2: no copy of the old file ({ex})")
@@ -1177,6 +1374,11 @@ class UserDB:
         return [k for _r, k in sorted(rows)]
 
     @property
+    def save_blocked(self) -> bool:
+        """ L5: the user DB file could not be read at start; nothing is saved until the next start """
+        return bool(self._save_blocked)
+
+    @property
     def current_rev(self) -> int:
         return self._rev
 
@@ -1241,26 +1443,93 @@ class UserDB:
         return True
 
     ##########################################
+    def save_data_soon(self):
+        """ Save within save_soon_delay seconds (at most SAVE_SOON_MAX = 1 s) from a background thread; requests
+            meanwhile are merged into one write. For single sysop changes from the GUI (rights, passwords, telnet
+            access): save_data in the GUI thread held it 1.1-1.8 s per click at 12 000 entries. The end of PoPT
+            saves synchronously (save_data, atexit flush_soon); errors are logged as with save_data. """
+        with self._soon_lock:
+            self._soon_pending = True
+            if not self._soon_atexit:
+                self._soon_atexit = True
+                atexit.register(self.flush_soon)
+            if self._soon_running:
+                return
+            self._soon_running = True
+        threading.Thread(target=self._soon_worker, name='UserDBSaveSoon', daemon=True).start()
+
+    def _soon_delay(self) -> float:
+        try:
+            return min(SAVE_SOON_MAX, max(0.0, float(self.save_soon_delay)))
+        except (TypeError, ValueError):
+            return SAVE_SOON_DELAY
+
+    def _soon_worker(self):
+        while True:
+            time.sleep(self._soon_delay())
+            with self._soon_lock:
+                if not self._soon_pending:
+                    self._soon_running = False
+                    return
+                self._soon_pending = False
+            try:
+                self.save_data()
+            except Exception as ex:     # save_data logs its own errors; never lose the worker state
+                logger.error(f"User-DB: background save failed: {ex}")
+
+    def flush_soon(self):
+        """ End of PoPT (atexit): a requested save_data_soon not written yet, or one the worker is writing right
+            now, is written now. SECURITY>USERDB-20 MUSS 1: the worker clears 'pending' before it writes - the
+            daemon thread would be ended in the middle of that write. save_data waits for a running write
+            (_save_lock) and then writes the newest state itself. """
+        with self._soon_lock:
+            busy = self._soon_pending or self._soon_running
+        if busy:
+            self.save_data()
+
     def save_data(self):
         # print('Save Client DB')
         logger.info('User-DB: Save User-DB')
+        soon_lock = getattr(self, '_soon_lock', None)     # absent in stand-ins built without __init__ (tests)
+        if soon_lock is not None:
+            with soon_lock:
+                self._soon_pending = False  # this write covers every change requested so far
         if self._save_blocked:
             logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
             return
         try:
             with self._save_lock:
-                # U5: snapshot (as JSON text) under the lock, the slow write outside of it
+                # U5: snapshot under the lock; json.dumps and the write outside of it (KOORDINATION>USERDB-30:
+                # dumps under the lock held port threads and the GUI 0.7 s at 5 000 entries, every autosave).
+                # Big DBs (bug hunt 12 000 entries: readers waited 0.9 s): the snapshot is taken in batches with
+                # the lock free in between, and dumped entry by entry so other threads get the GIL meanwhile
+                # (the C encoder of json keeps it for a whole dump).
                 with self._lock:
-                    ts = udb_meta.now()
-                    for k, db_entry in self.db.items():
-                        if k != 'ALL' and 'meta' in db_entry.__dict__:
-                            self._record_drift(db_entry, ts)        # A3 S0: values changed by old writers
-                        # U2: None = never connected; conv_time_DE_str(None) would store "now"
-                        if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
-                            db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
-                    data = json.dumps(cleanup_obj_dict(self.db))
+                    keys = list(self.db.keys())
+                ts = udb_meta.now()
+                snapshot = {}
+                for i in range(0, len(keys), SAVE_BATCH):
+                    with self._lock:
+                        for k in keys[i:i + SAVE_BATCH]:
+                            db_entry = self.db.get(k)
+                            if db_entry is None:
+                                continue            # deleted meanwhile
+                            if k != 'ALL' and 'meta' in db_entry.__dict__:
+                                self._record_drift(db_entry, ts)    # A3 S0: values changed by old writers
+                            # U2: None = never connected; conv_time_DE_str(None) would store "now"
+                            if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
+                                db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
+                            snapshot[k] = _entry_snapshot(db_entry)
+                    time.sleep(0)                   # let waiting threads in
+                try:
+                    data = _dumps_yielding(snapshot)
+                except (RuntimeError, ValueError):
+                    # a value deeper than the snapshot copies changed while dumping: once more, under the lock
+                    with self._lock:
+                        data = json.dumps(cleanup_obj_dict(self.db))
                 # atomic: a failing dump no longer truncates the user DB file
-                write_file_atomic(CFG_user_db_json, lambda savefile: savefile.write(data), binary=False)
+                write_file_atomic(CFG_user_db_json, lambda savefile: savefile.write(data), binary=False,
+                                  mode=SECRET_FILE_MODE)
         except FileNotFoundError as e:
             # print("ERROR SAVE ClientDB: " + str(e))
             logger.error("User-DB: Save User-DB > " + str(e))

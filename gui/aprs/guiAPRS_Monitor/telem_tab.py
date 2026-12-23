@@ -271,6 +271,18 @@ class TelemFrame(ttk.Frame):
             Tooltip(lamp, f'{name} {label}'.rstrip() + f'\n{history}')
             self.bit_labels.append(lamp)
 
+    def destroy(self):
+        # a pending draw_idle of matplotlib's TkAgg ran after the window was closed: 'invalid command name
+        # ...idle_draw' on stderr (logscan r42); cancel it like guiAPRS_wx_win.dispose
+        idle = getattr(self.canvas, '_idle_draw_id', None)
+        if idle:
+            try:
+                self.canvas.get_tk_widget().after_cancel(idle)
+            except tk.TclError:
+                pass        # Tk already shut down: nothing left to cancel
+            self.canvas._idle_draw_id = None
+        super().destroy()
+
     def content(self) -> dict:
         """ what is shown (tests) """
         return {'rows': list(self.table.tree.get_children('')), 'info': self.info_var.get(),

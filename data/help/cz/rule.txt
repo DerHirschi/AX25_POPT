@@ -1,0 +1,10 @@
+# Nápověda PoPT CLI (rule, cz) - řádky <= 79 znaků, viz data/help/README.txt
+# AI-generated translation of en/rule.txt (README.md, Supported languages)
+@short Spustit pravidla automatizace se spouštěčem CLI (sysop)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED, AUTOMATION
+RULE ukáže zapnutá vlastní pravidla se spouštěčem 'cli': příkaz, název a
+(rádio), pokud pravidlo vysílá. RULE FIRE <příkaz> je spustí; běží v
+dalším taktu, rádiové akce zůstávají za brzdou vysílání. Pravidla se
+zakládají v GUI. Jen po SYS.

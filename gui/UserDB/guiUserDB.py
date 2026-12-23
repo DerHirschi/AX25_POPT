@@ -14,8 +14,10 @@ from gui.UserDB.guiNewEntry import GUINewUserEntry
 from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
+from gui.UserDB.userdb_notice import save_blocked
+from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
 
 class UserDB(tk.Toplevel):
@@ -92,7 +94,11 @@ class UserDB(tk.Toplevel):
         self._fake_attempts_var = tk.StringVar(self, value='5')
         self._fill_char_var = tk.StringVar(self, value='80')
         self._login_cmd_var = tk.StringVar(self, value='SYS')
+        self._sys_profile_var = tk.StringVar(self, value='')     # B6: '' (shown as 'automatic') or a profile id
+        self._sys_profile_seen_var = tk.StringVar(self, value='')
         self._autoLogin_var = tk.BooleanVar(self, value=False)
+        self._autoLogin_var.trace_add('write', lambda *_: self._update_legacy_state())
+        self._legacy_popt_var = tk.BooleanVar(self, value=False)     # U-2: old PoPT 2.127.11 prompt
         # BBS login (PLAN_BBS_LOGIN S6): procedure at the remote station, BBS login of this user here
         self._sys_pw_type_var = tk.StringVar(self, value='BAYCOM')
         self._bbs_pw_type_var = tk.StringVar(self, value='OFF')
@@ -110,6 +116,10 @@ class UserDB(tk.Toplevel):
         ###############
         main_f          = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
+        if save_blocked(self._user_db):
+            # L5: the file could not be read at start - nothing here is saved until the next start
+            ttk.Label(main_f, text=self._getTabStr('userdb_save_off'), foreground='#c05000',
+                      wraplength=900).pack(fill='x', padx=10, pady=(5, 0))
 
         main_f_upper    = ttk.Frame(main_f)
         main_f_button   = ttk.Frame(main_f)
@@ -503,11 +513,22 @@ class UserDB(tk.Toplevel):
         ttk.Label(tab3, text=self._getTabStr('login_cmd')).place(x=x, y=y)
 
         ttk.Entry(tab3, textvariable=self._login_cmd_var, width=20).place(x=x + 170, y=y)
+        # B6: system profile of the remote software (login forms); 'automatic' = detection, else the sysop's choice
+        ttk.Label(tab3, text=self._getTabStr('userdb_sys_profile')).place(x=x + 400, y=y)
+        self._sys_profile_cb = ttk.Combobox(tab3, textvariable=self._sys_profile_var, state='readonly', width=14,
+                                            values=self._sys_profile_choices(''))
+        self._sys_profile_cb.place(x=x + 520, y=y - 2)
+        ttk.Label(tab3, textvariable=self._sys_profile_seen_var).place(x=x + 660, y=y)
         # AutoLogin
         x = 20
         y = 280
         ttk.Label(tab3, text="Auto Login:").place(x=x, y=y)
         ttk.Checkbutton(tab3, variable=self._autoLogin_var, ).place(x=x + 110, y=y)
+        # U-2: answer the old PoPT 2.127.11 prompt (no call in it); only with auto login (CLI checks the rest)
+        self._legacy_popt_cb = ttk.Checkbutton(tab3, variable=self._legacy_popt_var,
+                                               text=self._getTabStr('userdb_sys_pw_legacy_popt'))
+        self._legacy_popt_cb.place(x=x + 520, y=y)
+        self._update_legacy_state()
         # Procedure of the login at the remote station (BAYCOM or MD5)
         # same columns as the row below (label like 'BBS password:', selection like the password field)
         ttk.Label(tab3, text=self._getTabStr('userdb_sys_pw_type')).place(x=x + 290, y=y)
@@ -565,9 +586,9 @@ class UserDB(tk.Toplevel):
 
     ######################################################
     def _init_RClick_menu(self):
+        """ PRIO 67 stage 2 (N5): the menu only shows/copies - deleting is the button with its question """
         if self._tree:
-            txt_men = ContextMenu(self._tree)
-            txt_men.add_item(self._getTabStr('delete_selected'),  self._del_menu_cmd)
+            self._row_menu = RowMenu(self._tree, (station_monitor_entry(self._root_win, 'call'),), self._getTabStr)
 
     ######################################################
     # MAP
@@ -608,12 +629,23 @@ class UserDB(tk.Toplevel):
             logger.error("not hasattr(user_db, 'get_location')")
             return
 
-        for call, ent in user_database.items():
-            ent: Client
+        # Pi measurement (10 000 entries): every move of the map redraws every marker, a selection took 4.4 s.
+        # At most the cap of the overview (same setting), the stations connected last first; the selected
+        # station gets its marker in _draw_connection anyway.
+        newest = user_db.get_sort_entr(flag_str='last_conn', reverse=False) \
+            if hasattr(user_db, 'get_sort_entr') else user_database
+
+        def located(key):
+            ent_ = user_database.get(key)
+            if ent_ is None:
+                return None
+            lat_, lon_, _loc = user_db.get_location(ent_.call_str)
+            return (lat_, lon_) if (lat_ or lon_) else None
+        limit = ovm.norm_map_max(POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))
+        chosen, _total = ovm.pick_markers(list(newest), located, limit)
+        for key, lat, lon in chosen:
+            ent: Client = user_database[key]
             if ent.call_str in self._markers:
-                continue
-            lat, lon, loc = user_db.get_location(ent.call_str)
-            if not lat and not lon:
                 continue
 
             offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
@@ -646,14 +678,12 @@ class UserDB(tk.Toplevel):
         if not values:
             return
 
-        # Alten Pfad löschen, falls vorhanden
+        # Alten Pfad löschen, falls vorhanden. The map moves once per selection (fit_bounding_box below, or back
+        # to the own place when the station has no position): each move redraws every marker (Pi: 4.4 s).
+        had_path = bool(self._current_path)
         if self._current_path:
             self._current_path.delete()
             self._current_path = None
-            ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-            lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
-            self._map_widget.set_position(lat, lon)
-            self._map_widget.set_zoom(2)
 
         # Bestimme Indizes je nach Treeview
         call_index = 0  # mh_call
@@ -667,6 +697,10 @@ class UserDB(tk.Toplevel):
 
         target_lat, target_lon, target_loc = user_db.get_location(call)
         if not target_lat or not target_lon:
+            if had_path:                        # position unknown: the view of the last station goes
+                ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+                self._map_widget.set_position(ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0))
+                self._map_widget.set_zoom(2)
             return  # Position unbekannt
 
         # Linie zeichnen
@@ -802,6 +836,7 @@ class UserDB(tk.Toplevel):
             self._ctext_ent.insert(tk.INSERT, self.current_ent.CText)
 
             # self.sys_password_ent.delete(0.0, tk.END)
+            self._legacy_popt_var.set(getattr(self.current_ent, 'sys_pw_legacy_popt', False) is True)
             if hasattr(self.current_ent, 'sys_pw_autologin'):
                 self._autoLogin_var.set(bool(self.current_ent.sys_pw_autologin))
             else:
@@ -815,6 +850,7 @@ class UserDB(tk.Toplevel):
                 self.current_ent.sys_pw_parm.append('SYS')
             self._login_cmd_var.set(str(self.current_ent.sys_pw_parm[2]))
             self._sys_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'sys_pw_type', ''), 'BAYCOM'))
+            self._show_sys_profile()
             self._bbs_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'bbs_pw_type', '')))
             self._bbs_pw_var.set('')
             self._bbs_pw_clear = False
@@ -876,13 +912,18 @@ class UserDB(tk.Toplevel):
         self._stations_bbs_var.set(bbs_str)
         self._stations_other_var.set(other_str)
 
-    def _save_btn_cmd(self):
-        db_entry = self.current_ent
+    def _save_all(self):
+        """ the one save path of 'Save' and 'OK': rights tab (blocked, auth password, level), PRP tab, the
+            fields of the entry, then the file. OK saved only the fields before (finding CLEANUP>USERDB-5,
+            SECURITY>USERDB-18: a block set in the rights tab was dropped without a word). """
         self._rights_tab.save()
         self._prp_tab.save()
         self._save_vars()
         self._user_db.save_data()
 
+    def _save_btn_cmd(self):
+        db_entry = self.current_ent
+        self._save_all()
 
         self._root_win.ConnStatusBar.update_station_info()
         self._user_db.set_distance_for_all()
@@ -890,11 +931,48 @@ class UserDB(tk.Toplevel):
         self._draw_connection()
         #self._update_tree()
         self.current_ent = db_entry
-        if hasattr(self.current_ent, 'call_str'):
+        if save_blocked(self._user_db):
+            self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5: not 'saved'
+        elif hasattr(self.current_ent, 'call_str'):
             self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_hint').format(self.current_ent.call_str))
         if self.current_ent is None:
             return
         self._set_var_to_ent()
+
+    def _update_legacy_state(self):
+        """ U-2: the old-prompt switch counts only with auto login, so it is only active then """
+        cb = getattr(self, '_legacy_popt_cb', None)
+        if cb is not None:
+            cb.configure(state='normal' if self._autoLogin_var.get() else 'disabled')
+
+    # -- B6: system profile (UserDB.sys_profile; '' = detect)
+    def _sys_profile_choices(self, current: str) -> list:
+        """ 'automatic' first, then the profile ids (a chosen id that is gone stays in the list, not lost) """
+        try:
+            from core.sysprofile import load_profiles
+            ids = sorted({p.id for p in load_profiles()})
+        except Exception as ex:
+            logger.warning(f"User-DB window: system profiles not loaded: {ex!r}")
+            ids = []
+        if current and current not in ids:
+            ids.append(current)
+        return [self._getTabStr('userdb_sys_profile_auto')] + ids
+
+    def _show_sys_profile(self):
+        current = self._user_db.get_sys_profile(self.current_ent.call_str) \
+            if hasattr(self._user_db, 'get_sys_profile') else ''
+        if hasattr(self, '_sys_profile_cb'):
+            self._sys_profile_cb.configure(values=self._sys_profile_choices(current))
+        self._sys_profile_var.set(current or self._getTabStr('userdb_sys_profile_auto'))
+        seen = str(getattr(self.current_ent, 'sys_profile_seen', '') or '')
+        self._sys_profile_seen_var.set(self._getTabStr('userdb_sys_profile_seen').format(seen) if seen else '')
+
+    def _save_sys_profile(self):
+        value = self._sys_profile_var.get().strip()
+        if value == self._getTabStr('userdb_sys_profile_auto'):
+            value = ''
+        if hasattr(self._user_db, 'set_sys_profile'):
+            self._user_db.set_sys_profile(self.current_ent.call_str, value)
 
     def _save_bbs_pw(self):
         """ BBS login of this user (A PW / A LO). Same rules as the BOX command ALTER: BAYCOM needs at
@@ -1007,7 +1085,9 @@ class UserDB(tk.Toplevel):
             str(self._login_cmd_var.get()),
         ]
         self.current_ent.sys_pw_autologin = bool(self._autoLogin_var.get())
+        self.current_ent.sys_pw_legacy_popt = bool(self._legacy_popt_var.get())
         self.current_ent.sys_pw_type = norm_pw_type(self._sys_pw_type_var.get(), 'BAYCOM')
+        self._save_sys_profile()
         if self.current_ent.sys_pw_type == 'OFF':
             self.current_ent.sys_pw_type = 'BAYCOM'
         self._save_bbs_pw()
@@ -1023,11 +1103,7 @@ class UserDB(tk.Toplevel):
                 self._on_select_sysop()
         axip_add  = self._axip_add_var.get()
         axip_add  = axip_add.replace(' ', '')
-        axip_port = self._axip_port_var.get()
-        try:
-            axip_port = int(axip_port)
-        except ValueError:
-            axip_port = 0
+        axip_port = self._axip_port_from_var()
         self.current_ent.AXIP = (
             axip_add,
             axip_port
@@ -1039,6 +1115,25 @@ class UserDB(tk.Toplevel):
         if callable(note):
             note(self.current_ent.call_str, 'M')
         # self._root_win.gui_set_distance()
+
+    def _axip_port_from_var(self) -> int:
+        """ AXIP port of the field; empty = 0. A typo ('8093x', out of 0-65535) keeps the stored port
+            instead of overwriting it with 0 without a word (finding CLEANUP>USERDB-5 SOLL). """
+        text = str(self._axip_port_var.get()).strip()
+        if not text:
+            return 0
+        try:
+            port = int(text)
+        except ValueError:
+            port = -1
+        if 0 <= port <= 65535:
+            return port
+        old = self.current_ent.AXIP[1] if isinstance(self.current_ent.AXIP, (tuple, list)) \
+            and len(self.current_ent.AXIP) == 2 else 0
+        logger.warning(f"User-DB: AXIP port {text!r} of {self.current_ent.call_str} is no port, "
+                       f"the stored port {old} stays")
+        self._axip_port_var.set(str(old))
+        return old
 
     def _clean_ent(self):
         self.current_ent = None
@@ -1076,18 +1171,29 @@ class UserDB(tk.Toplevel):
 
         self._login_cmd_var.set('')
         self._autoLogin_var.set(False)
+        self._legacy_popt_var.set(False)
         self._sys_pw_type_var.set('BAYCOM')
+        self._sys_profile_var.set(self._getTabStr('userdb_sys_profile_auto'))
+        self._sys_profile_seen_var.set('')
         self._bbs_pw_type_var.set('OFF')
         self._bbs_pw_var.set('')
         self._bbs_pw_clear = False
         self._bbs_pw_state_var.set('')
 
     def _ok_btn_cmd(self):
-        self._save_vars()
-        self._root_win.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
+        self._save_all()
+        self._root_win.ConnStatusBar.update_station_info()
+        if save_blocked(self._user_db):
+            self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5
+        else:
+            self._root_win.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
         self.destroy_win()
 
     def _del_btn_cmd(self):
+        """ the only way to delete (N5): several selected entries -> one question for all of them """
+        if len(self._selected) > 1:
+            self._del_selected()
+            return
         if self.current_ent is not None:
             msg = AskMsg(titel=self._getTabStr('userdb_del_hint1').format(self.current_ent.call_str),
                          message=self._getTabStr('userdb_del_hint2').format(self.current_ent.call_str),
@@ -1098,7 +1204,7 @@ class UserDB(tk.Toplevel):
                 self._clean_ent()
                 self._update_tree()
 
-    def _del_menu_cmd(self):
+    def _del_selected(self):
         if not self._selected:
             return
         msg = AskMsg(

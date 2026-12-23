@@ -41,7 +41,9 @@ Only 'bbs' (B-0230, DEV-Web W2):
     map_tiles       map background: 'off' (grid only), 'cache' (tiles the GUI map already has on disk, no
                     request to any other host), 'fetch' (missing tiles are fetched by the PoPT server from the
                     tile server of the GUI map; local switch only, with a confirmation in the GUI), 'folder'
-                    (tiles the sysop put into data/map_tiles_web/<z>/<x>/<y>.png; never a request to any host)
+                    (tiles the sysop put into data/map_tiles_web/<z>/<x>/<y>.png; never a request to any host),
+                    'mbtiles' (one MBTiles file the sysop put to data/map_tiles_web.mbtiles, read only; never a
+                    request to any host)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -76,7 +78,7 @@ _COMMON_DEFAULTS = dict(
 
 # allowed values of the choice keys (anything else -> default)
 CHOICES = {
-    'map_tiles': ('off', 'cache', 'fetch', 'folder'),
+    'map_tiles': ('off', 'cache', 'fetch', 'folder', 'mbtiles'),
 }
 
 # (min, max) of the numeric keys

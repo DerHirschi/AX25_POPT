@@ -285,6 +285,45 @@ class TestSlowLink(_Base):
             with self.assertLogs('PoPT', level='WARNING'):
                 self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 70))
 
+    def test_own_unacked_l4_frames_hold_tc(self):
+        clock = Clock()
+        with ft_env(self.dl, yapp_timeout_s=60), mock.patch.object(ft_yapp, '_now', clock):
+            lb = FtLoopback()
+            self.send(lb, SI)
+            lb.rx.tx_wire = bytearray()
+            lb.rx.l4_unacked = 1                            # NET/ROM session: our frame not L4-acked yet
+            self.assertEqual(self.ticks(lb, clock, 150), b'')
+            lb.rx.l4_unacked = 0
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 70))
+
+    def test_unacked_forever_holds_tc_at_most_heard_max(self):
+        """ Security review FT-F2 S1: the peer answers RNR forever or never acknowledges (unACK stays 1):
+            before, Tc never ran; now the hold ends after HEARD_MAX Tc without YAPP bytes """
+        clock = Clock()
+        cap = 60 * ft_yapp.HEARD_MAX
+        with ft_env(self.dl, yapp_timeout_s=60), mock.patch.object(ft_yapp, '_now', clock):
+            lb = FtLoopback()
+            self.send(lb, SI)
+            lb.rx.tx_wire = bytearray()
+            lb.rx.get_unACK_buff_len = 1
+            self.assertEqual(self.ticks(lb, clock, cap - 10), b'')
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 80))
+
+    def test_acknowledged_frames_count_as_progress(self):
+        """ the link moves (unACK goes down): no limit, a slow but working link holds Tc as long as it moves """
+        clock = Clock()
+        with ft_env(self.dl, yapp_timeout_s=60), mock.patch.object(ft_yapp, '_now', clock):
+            lb = FtLoopback()
+            self.send(lb, SI)
+            lb.rx.tx_wire = bytearray()
+            for _ in range(8):                              # 8 x 50 s, far over HEARD_MAX Tc
+                lb.rx.get_unACK_buff_len = 2
+                self.assertEqual(self.ticks(lb, clock, 25), b'')
+                lb.rx.get_unACK_buff_len = 1
+                self.assertEqual(self.ticks(lb, clock, 25), b'')
+
     def test_error_names_the_peer_cancel(self):
         with ft_env(self.dl, yappc=False):
             lb = FtLoopback()
@@ -447,6 +486,82 @@ class TestResume(_Base):
         sent = b''.join(f for c, f in lb.wire_log if c == 'MD1TX')
         self.assertLess(len(sent), len(DATA) - 1000)
         self.assertEqual(self.read('r.bin'), DATA)
+
+
+
+class _Host:
+    """ engine host for the hold limits (Security review FT-F2): the link state is set by the test """
+    def __init__(self, busy=False, heard=False):
+        self.out = []
+        self.busy, self.heard = busy, heard
+
+    def send(self, data):
+        self.out.append(bytes(data))
+
+    def link_idle(self):
+        return not self.busy
+
+    def link_busy(self):
+        return self.busy
+
+    def link_heard(self):
+        return self.heard
+
+    def link_moved(self):
+        return False
+
+    def log_prefix(self):
+        return 'T'
+
+    def peer_text(self, text):
+        pass
+
+    def tx_header(self):
+        return 'a.bin', 100, None
+
+    def rx_close(self, *args):
+        pass
+
+
+class TestHoldLimits(unittest.TestCase):
+    """ Security review FT-F2 (SECURITY>FILETRANSFER-10): S2 our repeats do not reset the time without YAPP bytes,
+        S3 CW_TIMEOUT counts from our CN, no hold stretches it """
+    def run_until_done(self, eng, clock, limit):
+        """ seconds until the engine is done, None if not within limit """
+        for n in range(1, limit + 1):
+            clock.t += 1
+            eng.tick()
+            if eng.done:
+                return n
+        return None
+
+    def test_si_repeats_do_not_reset_the_quiet_time(self):
+        clock = Clock()
+        host = _Host(busy=True, heard=True)                 # our SI never acknowledged, the peer's L2 polls
+        with mock.patch.object(ft_yapp, '_now', clock):
+            eng = ft_yapp.YappEngine(host, timeout_s=60)
+            eng.start_tx()
+            with self.assertLogs('PoPT', level='WARNING'):
+                end = self.run_until_done(eng, clock, 2000)
+        tries = 1 + ft_yapp.SI_RETRIES
+        self.assertEqual(host.out.count(SI), tries)
+        self.assertIsNotNone(end)
+        # holds for HEARD_MAX Tc, then SI repeats and the abort each after Tc, then CW (<= CW_TIMEOUT)
+        bound = 60 * (ft_yapp.HEARD_MAX + tries) + ft_yapp.CW_TIMEOUT + 5
+        self.assertLessEqual(end, bound)
+
+    def test_cw_timeout_is_absolute(self):
+        clock = Clock()
+        host = _Host(busy=True, heard=True)                 # our CN not acknowledged, the peer still sends frames
+        with mock.patch.object(ft_yapp, '_now', clock):
+            eng = ft_yapp.YappEngine(host, timeout_s=600)
+            eng.start_rx()
+            eng.tick()
+            eng.abort('test')
+            with self.assertLogs('PoPT', level='WARNING'):
+                end = self.run_until_done(eng, clock, 1000)
+        self.assertIsNotNone(end)
+        self.assertLessEqual(end, ft_yapp.CW_TIMEOUT + 2)
 
 
 if __name__ == '__main__':

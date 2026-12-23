@@ -71,6 +71,9 @@ class TestCollect(unittest.TestCase):
         outs = [r for r in rows if r['state'] == 'out']
         self.assertEqual(sorted((r['target'], r['sysop_only']) for r in outs),
                          [('MD3BBS', True), ('MD5OUT', False)])
+        # TNN A U3: outgoing - Src is our call, Dst the station called (was Src = Dst = own call)
+        self.assertEqual(sorted(r['dst'] for r in outs), ['MD3BBS', 'MD5OUT'])
+        self.assertTrue(all(r['up'] != r['dst'] for r in outs))
         self.assertEqual(len(rows), 5)          # halves of pairs and local hops left out
 
     def test_cli_target_and_states(self):

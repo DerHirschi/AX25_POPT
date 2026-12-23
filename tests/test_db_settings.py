@@ -6,6 +6,7 @@ import types
 import unittest
 from unittest import mock
 
+import cfg.popt_config  # noqa: F401  (see TestDbSettings.setUp)
 from cfg_tmpdir import TmpDataDirMixin
 from sql_db import db_main
 from sql_db.db_main import SQL_Database, SQLITE_DB_FILE, db_settings
@@ -42,6 +43,10 @@ class TestDbSettings(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.fake = _FakeMySQLModule()
+        # patch.dict restores sys.modules at the end of each test: a module first imported inside a test (here
+        # cfg.popt_config) would be dropped from it but stay an attribute of its package. Python 3.8's mock then
+        # patched that old module while db_settings() imported a new one (real config: SQLite; vps only).
+        # Imported above, it is part of the saved sys.modules.
         patcher = mock.patch.dict(sys.modules, {'sql_db.my_sql': self.fake})
         patcher.start()
         self.addCleanup(patcher.stop)

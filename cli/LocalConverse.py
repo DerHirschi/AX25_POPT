@@ -12,6 +12,7 @@ import logging
 import threading
 import time
 
+from cli.cli_send import send_cli
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -19,7 +20,7 @@ from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
     MAX_HOST_LINKS, converse_local_entry
 from converse.permlinks import PermLinks, LOOP_REASON
-from converse.hostproto import PREFIX as _HOST_PREFIX
+from converse.hostproto import PREFIX as _HOST_PREFIX, STALE_REASON
 from core.shutdown_steps import ShutdownStep
 
 # Settings of converse_cfg that go into the engine limits
@@ -97,6 +98,7 @@ class LocalConverse:
         self._nodes_entry = None    # the station's NODES alias as routing 'local' entry (U2), None = off
         self._nodes_seen = False    # settings read once (the routing engine reads them itself at start)
         self._web_hostnet  = False  # web users visible in the host network (PRIO 42, default off)
+        self._admin_needs_sys = False   # N118: the admin list only with a SYS login (default off)
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
         self._learned      = {}     # partner name -> host name announced, not yet stored
@@ -121,12 +123,14 @@ class LocalConverse:
 
     ##########################################
     def add_participant(self, connection, channel: int = 0, encoding: str = 'UTF-8', sysop: bool = False,
-                        lang: int = 1) -> bool:
+                        lang: int = 1, may_admin: bool = False) -> bool:
         """ Login of a connection. False: refused (e.g. the call is already logged in).
-        lang: language index of the user (LANG_IND), for /help """
+        lang: language index of the user (LANG_IND), for /help; may_admin: the frontend proved the
+        call (no telnet guest, no call taken from text of the other side) - only then the converse
+        admin list applies (SECURITY>CONVERSE-12) """
         self._langs[connection] = lang
         def sink(data: bytes, _conn=connection):
-            _conn.send_data(data, use_prp=True)
+            send_cli(_conn, data, use_prp=True)
         self._ensure_hostname()
         ok = self._engine.login(connection,
                                 str(connection.to_call_str),
@@ -135,13 +139,97 @@ class LocalConverse:
                                 channel=channel,
                                 sysop=sysop,
                                 host=str(getattr(connection, 'my_call_str', '') or ''),
-                                on_air=self._on_air(connection))
+                                on_air=self._on_air(connection),
+                                may_admin=self._may_admin(connection, may_admin, sysop))
         if not ok:
             # set before the login (its greeting may already use /help), dropped again (review R21c)
             self._langs.pop(connection, None)
         return ok
 
     _VIRTUAL_PORT_TYPES = ('TELNET', 'TNC2-EMU', 'INTERN')     # as gui radio_ports (no gui import here)
+    try:
+        from cfg.port_kind import RADIO_PORT_TYPES as _RADIO
+    except Exception:       # noqa: BLE001 - an older cfg: the known AX.25 radio types
+        _RADIO = frozenset(('KISSSER', 'KISSTCP', '6PACK', 'AX25KERNEL', 'AGWPE-TCP'))
+    _ADMIN_PORT_TYPES = frozenset(_RADIO) - {'MESHTASTIC', 'MESHCORE'}
+    del _RADIO
+
+    def _may_admin(self, connection, proven, sysop) -> bool:
+        """ May the converse admin list apply to this login (KOORDINATION 22.12., SECURITY>CONVERSE-12)?
+        - the frontend proved the call (no telnet guest, no call from an alias/reconnect line)
+        - by call alone only over AX.25 / NET/ROM; over a virtual port (Telnet, TNC2 emulation, intern)
+          only with the verified SYS login; web, mesh and other bridges never (bridge_login)
+        - admin_needs_sys on: always only with the SYS login
+        Fail closed. """
+        try:
+            if proven is not True:
+                return False
+            if self._admin_needs_sys or not self._ax25_for_sure(connection):
+                return sysop is True
+            return True
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('converse-may-admin', type(ex).__name__),
+                          f"Converse: admin check failed ({ex!r}), no admin rights")
+            return False
+
+    def _ax25_for_sure(self, connection) -> bool:
+        """ The strict twin of _on_air for the admin question (SECURITY>CONVERSE-14 NIT): _on_air takes an
+        unclear way as 'on the air' (the safe side of the radio boundary); here unclear means 'not AX.25',
+        so only the SYS login gives admin rights. Allowed: the AX.25 radio port types of
+        cfg.port_kind.RADIO_PORT_TYPES without the meshes (MESHTASTIC, MESHCORE: a text bridge, coordinator
+        22.12.); AXIP is AX.25 over the internet, its call as claimed as over Telnet.
+        NET/ROM: the user call is what the origin node wrote into the CONREQ, it is only as good as the
+        neighbour that brought it - by call alone only when that neighbour is linked on such a radio port
+        (bug hunt 22.12.: a NET/ROM neighbour over AXIP, or one the routing engine does not know and files
+        under port 0, made any claimed call a converse admin). """
+        if getattr(connection, 'net_label', '') == 'NET/ROM':
+            return self._admin_port(self._netrom_neighbour_port(connection))
+        return self._admin_port(getattr(connection, 'port_id', None))
+
+    @staticmethod
+    def _netrom_neighbour_port(connection):
+        """ Port of the neighbour the frames of this incoming NET/ROM circuit came from (circuit.rx_peer,
+        set by the L4 at the CONREQ and on every frame); None when unclear.
+        Not the route back to circuit.l3node: l3node is the origin node the CONREQ claims, and its best
+        route may well be on a radio port while the CONREQ came over an AXIP neighbour (review of
+        d0b7b405: the origin node is as claimed as the user call). """
+        try:
+            cir = getattr(connection, 'circuit', None)
+            if cir is None or getattr(cir, 'outgoing', True) is not False:
+                return None         # no circuit, or our own outgoing one: no user call to trust
+            return getattr(getattr(cir, 'rx_peer', None), 'port_id', None)
+        except Exception:
+            return None             # unclear
+
+    def _admin_port(self, port_id) -> bool:
+        """ port_id is a running AX.25 radio port (see _ax25_for_sure); unclear = False """
+        if port_id is None or isinstance(port_id, bool) or not isinstance(port_id, int):
+            return False
+        try:
+            port = self._port_handler.get_port_by_index(port_id) if self._port_handler is not None else None
+        except Exception:
+            return False            # no running port: unclear
+        if port is None or getattr(port, 'is_virtual_port', False) is True:
+            return False
+        try:
+            from cfg.popt_config import POPT_CFG
+            typ = str((POPT_CFG.get_port_CFG_fm_id(port_id) or {}).get('parm_PortTyp', '')).upper()
+        except Exception:
+            return False            # config not readable: unclear
+        return typ in self._ADMIN_PORT_TYPES
+
+    def admin_needs_sys(self) -> bool:
+        return self._admin_needs_sys
+
+    def set_admin_needs_sys(self, on: bool, who: str = '') -> tuple:
+        """ Sysop only (converse window, Rights): stored, applies to the next login; audited """
+        def change(cfg):
+            cfg['admin_needs_sys'] = on is True
+            return True, ''
+        ok, text = self._store(change)
+        if ok:
+            self._role_audit('admin_needs_sys_on' if on is True else 'admin_needs_sys_off', who)
+        return ok, text
 
     def _on_air(self, connection) -> bool:
         """ Is the user on the air (radio boundary, PRIO 56)? NET/ROM always (the way is not known),
@@ -327,6 +415,7 @@ class LocalConverse:
         self._engine.limits.update(new)
         self._host_enabled = cfg.get('host_enabled') is True
         self._web_hostnet = cfg.get('web_hostnet') is True
+        self._admin_needs_sys = cfg.get('admin_needs_sys') is True
         try:
             self._host_ssid = min(max(int(cfg.get('host_ssid', 0)), 0), 15)
         except (TypeError, ValueError):
@@ -353,6 +442,10 @@ class LocalConverse:
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
         self._engine.guard.configure(cfg.get('guard'))
+        self._engine.set_roles(cfg.get('admins') or [],
+                               [(c.get('call'), c.get('channel')) for c in cfg.get('chanops') or []
+                                if isinstance(c, dict)],
+                               needs_sys=cfg.get('admin_needs_sys') is True)
         self._close_orphans()
         self._tcp_server_cfg(cfg)
         if self._routing_ready():
@@ -584,7 +677,7 @@ class LocalConverse:
     @staticmethod
     def _sink(connection):
         def sink(data: bytes, _conn=connection):
-            _conn.send_data(data, use_prp=False)
+            send_cli(_conn, data, use_prp=False)
         return sink
 
     def _closer(self, connection):
@@ -644,6 +737,13 @@ class LocalConverse:
                 self._permlinks.down(p, reason or 'link failure')
             else:
                 self._permlinks.failed(p, reason or 'no link')
+                if reason == STALE_REASON:
+                    self._permlinks.retry_soon(p)
+                elif sent_host and reason == 'timeout' and self._host_timeouts(p) == 1:
+                    # Converse hunt R42 round 2: after a quick restart TNN takes our SABM as a reset of
+                    # its old session and may stay silent (no PING, so no STALE_REASON): our DISC at
+                    # the timeout ends that session, the next dial works at once - after 5 s, not 90 s
+                    self._permlinks.retry_soon(p, 'no HOST answer')
             replaced = reason == 'link reorg' and p in self._tcp_pending.values()
             if reason != LOOP_REASON and not p.held and not replaced:
                 # (a link replaced by a new TCP link of the partner: no fallback way)
@@ -684,7 +784,7 @@ class LocalConverse:
         """ Dial attempts in a row (newest first) that ended without a HOST answer """
         count = 0
         for _when, event, why in reversed(p.history):
-            if event == 'connecting':
+            if event in ('connecting', 'retry soon'):
                 continue
             if event != 'failed' or why != 'timeout':
                 break
@@ -835,7 +935,7 @@ class LocalConverse:
                 if sent_at is None:
                     with self._plock:
                         self._host_wait[conn] = now
-                    conn.send_data(b'convers\r', use_prp=False)
+                    send_cli(conn, b'convers\r', use_prp=False)
                 elif self._tx_idle(conn) and now > sent_at:
                     self._ensure_hostname()
                     # what came before our /..HOST is node text; its last line has no CR (prompt)
@@ -929,6 +1029,7 @@ class LocalConverse:
         with self._plock:
             items = self._permlinks.items()
         uses_l4 = lambda p: p.mode == 'l4' or (p.mode == 'tcp' and p.cfg.get('fallback') == 'l4')
+        pong = {id(item['id']): item.get('pong_time', 0.0) for item in self._engine.link_items()}
         no_l4 = any(uses_l4(p) for p in items) and not self.l4_available()
         rows = []
         for p in items:
@@ -945,7 +1046,9 @@ class LocalConverse:
                          'no_l4': no_l4 and uses_l4(p), 'host': p.cfg.get('host', ''),
                          'addr': p.cfg.get('addr', ''), 'tcp_port': p.cfg.get('tcp_port', 0),
                          'fallback': p.cfg.get('fallback', ''), 'to_radio': p.cfg.get('to_radio', False),
-                         'way': p.way})
+                         'way': p.way,
+                         'ups_24h': sum(1 for t, e, _r in p.history if e == 'up' and now - t < 86400),
+                         'pong_time': pong.get(id(p.handle), 0.0) if p.handle is not None else 0.0})
             if rows[-1]['no_l4'] and not p.reason:
                 rows[-1]['reason'] = NO_L4_REASON       # CONV C shows it in 'Note'
         return rows
@@ -1053,6 +1156,121 @@ class LocalConverse:
         from core.security import get_security
         detail['reason'] = str(detail.get('reason', ''))[:80]
         get_security().audit('converse', action, call=str(who or ''), **detail)
+
+    ##########################################
+    # Converse window (N118): roles, kick, PING now, sysop commands. Any thread.
+    def roles(self) -> dict:
+        """ Admins and fixed channel operators as stored """
+        try:
+            from cfg.popt_config import POPT_CFG
+            cfg = POPT_CFG.get_converse_cfg()
+        except Exception as ex:
+            logger.warning(f"Converse: reading the roles failed: {ex!r}")
+            return {'admins': [], 'chanops': []}
+        return {'admins': list(cfg.get('admins') or []), 'chanops': [dict(c) for c in cfg.get('chanops') or []],
+                'admin_needs_sys': cfg.get('admin_needs_sys') is True}
+
+    def set_roles(self, admins=None, chanops=None, who: str = '') -> tuple:
+        """ Sysop only (the window asks the node sysop): stores the lists, active at once, audited """
+        from cfg.converse_cfg import normalize_admins, normalize_chanops
+        old = self.roles()
+        new_admins = normalize_admins(old['admins'] if admins is None else list(admins))
+        new_ops = normalize_chanops(old['chanops'] if chanops is None else list(chanops))
+
+        def change(cfg):
+            cfg['admins'] = new_admins
+            cfg['chanops'] = new_ops
+            return True, ''
+        ok, text = self._store(change)
+        if ok:
+            for call in sorted(set(new_admins) ^ set(old['admins'])):
+                self._role_audit('admin_add' if call in new_admins else 'admin_del', who, target=call)
+            olds = {(c['call'], c['channel']) for c in old['chanops']}
+            news = {(c['call'], c['channel']) for c in new_ops}
+            for call, channel in sorted(olds ^ news):
+                self._role_audit('chanop_add' if (call, channel) in news else 'chanop_del', who,
+                                 target=call, channel=channel)
+        return ok, text
+
+    @staticmethod
+    def _role_audit(action: str, who: str, **detail):
+        try:
+            from core.security import get_security
+            get_security().audit('converse', action, call=str(who or ''), **detail)
+        except Exception as ex:
+            logger.warning(f"Converse: audit of {action} failed: {ex!r}")
+
+    def kick_user(self, call: str, reason: str = '', who: str = '') -> tuple:
+        """ Removes a local user from the converse. Its CLI ends the session on its next cron tick, as
+        /quit does: a converse station disconnects, the converse at the node goes back to the prompt
+        (before, a user of a converse station hung: every line was swallowed, no disconnect) """
+        handle = self._engine.kick(call, reason, by=who or 'sysop')
+        if handle is None:
+            return False, 'no such local user'
+        notify = getattr(getattr(handle, 'cli', None), 'converse_kicked', None)    # bridges: no CLI
+        if callable(notify):
+            try:
+                notify()
+            except Exception as ex:     # noqa: BLE001 - the kick itself is done
+                log_throttled(logger, logging.WARNING, ('converse-kick', 'notify'),
+                              f"Converse: kick, CLI not told ({ex!r})")
+        why = ''.join(c for c in str(reason or '') if c.isprintable())[:80]     # no control chars into logs
+        self._role_audit('kick', who, target=self._engine.name_of(call), reason=why)
+        return True, 'kicked'
+
+    def ping_link(self, name: str) -> tuple:
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            handle = p.handle if p is not None else None
+        if p is None:
+            return False, 'no such partner'
+        if handle is None or not self._engine.link_ping(handle):
+            return False, 'link not up'
+        return True, 'ping sent'
+
+    def console_call(self) -> str:
+        """ The sysop at the converse window: node call without SSID (as at /who), else 'SYSOP' """
+        return base_call(self._node_call()) or 'SYSOP'
+
+    def console(self, who: str, line: str) -> tuple:
+        """ A sysop command of the window (topic, mode, invite, wall, ban, unban, say) as `who` """
+        return self._engine.console(who, line)
+
+    def set_guard_rules(self, rates: dict = None, filters: list = None, who: str = '') -> tuple:
+        """ Converse window 'Protection' (Testwache A24): rate limits (rate_host, rate_user, rate_channel,
+        rate_window) and/or the text filters; bans stay as they are (/ban, ban_set). An invalid filter
+        refuses the whole change ('invalid filter <n>'); stored, active at once, audited """
+        from cfg.converse_cfg import normalize_guard, GUARD_RANGES, GUARD_FILTERS_MAX
+        cur = self._engine.guard_state()['cfg']
+        new = dict(cur)
+        changed = []
+        for key, value in (rates or {}).items():
+            if key not in GUARD_RANGES:
+                return False, f'unknown {key}'
+            low, high = GUARD_RANGES[key]
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                return False, f'{key} {low}..{high}'
+            if new.get(key) != value:
+                new[key] = value
+                changed.append(f'{key}={value}')
+        if filters is not None:
+            filters = list(filters)
+            if len(filters) > GUARD_FILTERS_MAX:
+                return False, f'max {GUARD_FILTERS_MAX} filters'
+            for i, rule in enumerate(filters, 1):
+                if len(normalize_guard({'filters': [rule]})['filters']) != 1:
+                    return False, f'invalid filter {i}'
+            new['filters'] = normalize_guard({'filters': filters})['filters']
+            if new['filters'] != cur.get('filters'):
+                changed.append(f"filters={len(new['filters'])}")
+        if not changed:
+            return True, 'unchanged'
+        new = normalize_guard(new)
+        ok, text = self._store_guard(new)
+        if ok:
+            # the filter patterns are no user texts, but the audit keeps only what changed and the count
+            self._role_audit('conv_guard', who, change=' '.join(changed)[:200])
+        return ok, text or 'stored'
 
     def guard_state(self) -> dict:
         """ Protection: settings, bans in force, counters and the drop record (no texts) """

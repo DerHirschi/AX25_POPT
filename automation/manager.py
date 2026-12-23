@@ -6,7 +6,7 @@ alarms, sensor store) and the local action executors.
 Rules: the predefined alarm outputs of the GPIO settings (automation/gpio_actions.py, rebuilt
 when the GPIO configuration changes) plus own rules (set_user_rules; storage and editor follow).
 
-Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg, text_variant (local) and beacon, aprs_beacon,
+Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg, text_variant, dx_mode (local) and beacon, aprs_beacon,
 automail (radio, S4d; only after the send brake of the engine). connect_cmd has no executor yet
 (scheduler type CMD): the engine logs it. Radio actions use the existing configurations and the
 same gates as the scheduler (global beacon switch, enabled, own call set).
@@ -19,15 +19,20 @@ the flag; rules read it in the next tick. The constructor only builds plain obje
 always there", DEV-Core): loading rules and configuration happens in tick() under try/except.
 """
 import copy
+import json
 import logging
+import os
 import re
+import tempfile
 import time
+from collections import deque
 from datetime import datetime
 
 from automation.gpio_actions import GpioFollowExecutor, rules_from_gpio_cfg
 from automation.plan_provider import RuleProvider
-from automation.rules import Facts, RuleEngine
+from automation.rules import SYSMSG_HOLD_DEFAULT, SYSMSG_HOLD_MAX, Facts, RuleEngine
 from automation.rules_store import load_rules_cfg
+from automation.sensor_history import subfolder_ready
 from automation.sensors import STORE, TEXT
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
@@ -37,10 +42,20 @@ LOG_TAG = 'Automation: '
 VAR_SOURCE = 'rules'
 VAR_MAX_LEN = 40
 PULSE_MIN_S = 0.1
+DX_QUEUE_MAX = 32               # DX mode events between two ticks (a switch is rare)
 PULSE_MAX_S = 3600.0
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 # alarms set from outside through set_alarm (core_api); dx, conn and fwd are read from the core
 SET_ALARMS = ('pms', 'aprs', 'sysop')
+# day of the last 'time' event per rule: a restart inside the 2 min of catch-up does not run it twice
+TIME_STATE_FILE = os.path.join('automation', 'time_done.json')
+PORT_DOWN_MSG_EVERY = 900.0     # s: 'not sent, port down' at most this often per rule
+SYSMSG_HOLD_KEYS_MAX = 512      # (rule, text) entries of the sysop message hold; more: the oldest go
+BRAKE_STATE_FILE = os.path.join('automation', 'send_brake.json')     # sends of the last hour(s)
+# R43 H3 (decision Koordination 22.12.): rule id -> time its DX mode was ended by the maximum time. The rule
+# starts the mode again only after its condition was false once, also over a restart
+DX_LATCH_FILE = os.path.join('automation', 'dx_maxtime.json')
+DX_LATCH_MAX = 256
 
 
 def _popt_cfg():
@@ -59,7 +74,7 @@ class _NoGpio(IOError):
 
 class AutomationManager:
     def __init__(self, get_gpio=lambda: None, get_port_handler=lambda: None, store=STORE,
-                 clock=time.time, now=datetime.now, cfg=None):
+                 clock=time.time, now=datetime.now, cfg=None, data_dir=None):
         self._get_cfg = (lambda: cfg) if cfg is not None else _popt_cfg
         self._get_gpio = get_gpio
         self._get_ph = get_port_handler
@@ -72,10 +87,22 @@ class AutomationManager:
         self.rejected_rules = []        # [(id, reason)] of the last load, for GUI and CLI
         self._dirty = True
         self._stopped = False
+        self._data_dir = data_dir       # None: CFG_data_path (late, like core/dx_mode.py)
+        self._time_loaded = False
+        self._dx_queue = deque(maxlen=DX_QUEUE_MAX)      # DX mode events from any thread (X-G3)
+        self._dx_source = None          # the DxMode the listener is on
         self._pulses = {}               # (rule id, pin): time to switch off
+        self._port_down_said = {}       # rule id: time of the last 'not sent, port down' message
+        self.port_down_msgs = 0         # how many were given (tests, statistics)
+        self._msg_hold = {}             # (rule id, text): [time of the last message shown, suppressed since]
+        self._dx_ports = {}             # rule id: ports of the DX mode this rule started (and added since)
+        self._dx_owner = ''             # rule id whose DX mode runs now ('' none or not a rule)
+        self._dx_latch = {}             # DX_LATCH_FILE: rule id -> time the maximum time ended its mode
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
-        facts = Facts(gpio=self._fact_gpio, alarms=self._fact_alarm, sensor=self._store.value, now=now)
+        self._follow.on_error = self._gpio_error     # L11: once per pin and error, to the user
+        facts = Facts(gpio=self._fact_gpio, alarms=self._fact_alarm, sensor=self._store.value, now=now,
+                      dx_mode=self._fact_dx_mode)
         self.engine = RuleEngine([], facts=facts, clock=clock, executors={
             'gpio_follow': self._follow,
             'gpio_set': self._exec_gpio_set,
@@ -83,6 +110,7 @@ class AutomationManager:
             'var': self._exec_var,
             'sysop_msg': self._exec_sysop_msg,
             'text_variant': self._exec_text_variant,
+            'dx_mode': self._exec_dx_mode,
             'beacon': self._exec_beacon,
             'aprs_beacon': self._exec_aprs_beacon,
             'automail': self._exec_automail,
@@ -90,6 +118,8 @@ class AutomationManager:
         # PRIO 69 S3: rules with a time trigger as observe entries in the planner (display only)
         self.plan_provider = RuleProvider(self.engine.rules, clock)
         self.engine.on_result = self.plan_provider.on_result
+        self.engine.on_time_done = self._write_time_done
+        self.engine.brake.on_send = self._write_brake
 
     # ------------------------------------------------------------ rules
     def set_user_rules(self, rules):
@@ -132,12 +162,20 @@ class AutomationManager:
         self.engine.set_rules(builtin + own)       # changed/removed rules get 'off' first
         self._follow.prepare(builtin)              # init values, as the old alarm tasks did
         self._pulses = {}
+        ids = {r.get('id') for r in builtin + own}
+        self._msg_hold = {k: v for k, v in self._msg_hold.items() if k[0] in ids}
         logger.info(LOG_TAG + f"{len(builtin)} GPIO alarm rule(s), {len(own)} own rule(s)")
 
     def tick(self):
         """ core loop, 0.5 s """
         if self._stopped:
             return
+        if not self._time_loaded:
+            self._time_loaded = True
+            self.engine.load_time_done(self._read_time_done())
+            self.engine.brake.load_state(self._read_json(BRAKE_STATE_FILE, 'send brake state'))
+            self._dx_latch = {str(k): float(v) for k, v in self._read_json(DX_LATCH_FILE, 'DX latch').items()
+                              if isinstance(v, (int, float)) and not isinstance(v, bool)}
         if not self._stored_loaded:
             try:
                 self._load_stored()
@@ -154,8 +192,92 @@ class AutomationManager:
             self._plan_sync()
         elif self.plan_provider.planner is None:
             self._plan_sync()
+        self._dx_listen()
+        while self._dx_queue:
+            event = self._dx_queue.popleft()
+            self._dx_latch_on_event(event)
+            self.engine.fire_dx(event)
         self.engine.tick()
+        self._dx_latch_release()
         self._pulse_tick()
+
+    # ------------------------------------------------------------ 'time' events over a restart
+    def _state_path(self, name):
+        base = self._data_dir
+        if base is None:
+            try:
+                from cfg.constant import CFG_data_path
+                base = CFG_data_path
+            except ImportError:
+                return None
+        return os.path.join(base, name)
+
+    def _time_path(self):
+        return self._state_path(TIME_STATE_FILE)
+
+    def _read_json(self, name, what) -> dict:
+        path = self._state_path(name)
+        if path is None or not os.path.exists(path):
+            return {}
+        try:
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError) as ex:
+            logger.warning(LOG_TAG + f"{what} not read: {ex!r}")
+            return {}
+
+    def _data_ok(self) -> bool:
+        """ the core's check that the data folder is still the one PoPT started with (PoPTCore.data_dir_ok,
+        CORE>PLAN-AUTOMATION-17); True without that check (tests, older core); an error counts as 'gone' """
+        check = getattr(self._get_ph(), 'data_dir_ok', None)
+        if not callable(check):
+            return True
+        try:
+            return check() is True
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_data_ok', LOG_TAG + f"data folder check: {ex!r}",
+                          throttle=self._throttle)
+            return False
+
+    def _read_time_done(self) -> dict:
+        return self._read_json(TIME_STATE_FILE, 'time state')
+
+    def _write_json(self, name, data: dict, what):
+        """ whole file or nothing (mkstemp + os.replace) """
+        path = self._state_path(name)
+        if path is None:
+            return
+        if not self._data_ok():
+            log_throttled(logger, logging.WARNING, 'automation_data_gone',
+                          LOG_TAG + f"data folder gone or replaced - {what} not written", throttle=self._throttle)
+            return
+        tmp = None
+        try:
+            if not subfolder_ready(os.path.dirname(path)):     # never makes the data folder itself
+                raise FileNotFoundError(f"{os.path.dirname(os.path.dirname(path))} is gone")
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.state_')
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(data, f)
+            os.replace(tmp, path)
+            tmp = None
+        except OSError as ex:
+            log_throttled(logger, logging.WARNING, f'automation_state_{name}',
+                          LOG_TAG + f"{what} not written: {ex!r}", throttle=self._throttle)
+        finally:
+            if tmp is not None:
+                try:
+                    os.remove(tmp)
+                except OSError as ex:
+                    logger.debug(LOG_TAG + f"{what} temp file: {ex!r}")
+
+    def _write_time_done(self, data: dict):
+        """ engine.on_time_done: at most once per day and time rule """
+        self._write_json(TIME_STATE_FILE, data, 'time state')
+
+    def _write_brake(self, data: dict):
+        """ brake.on_send: after each radio send (at most BRAKE_GLOBAL_PER_HOUR per hour) """
+        self._write_json(BRAKE_STATE_FILE, data, 'send brake state')
 
     def _plan_sync(self):
         """ register at the planner of the scheduler tasker (once it exists), then keep it up to date """
@@ -187,6 +309,53 @@ class AutomationManager:
     def stop(self):
         """ PoPT ends: no more actions (before GPIO close, which sets the rest values) """
         self._stopped = True
+        dx, self._dx_source = self._dx_source, None
+        if dx is not None:
+            dx.remove_dx_mode_listener(self._on_dx_event)
+
+    # ------------------------------------------------------------ DX mode events (PRIO 53 X-G3)
+    def _on_dx_event(self, event):
+        """ listener of core/dx_mode.py: runs in the switching thread (tasker, GUI, CLI), only queues """
+        self._dx_queue.append(event)
+
+    def _dx_listen(self):
+        if self._dx_source is not None:
+            return
+        try:
+            dx = self._dx()
+            if dx is not None:
+                dx.add_dx_mode_listener(self._on_dx_event)
+                self._dx_source = dx
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_dx_listen', LOG_TAG + f"DX mode events: {ex!r}",
+                          throttle=self._throttle)
+
+    # ------------------------------------------------------------ GPIO pin errors (L11)
+    def gpio_errors(self) -> dict:
+        """ {pin: 'read' | 'write'}: alarm pins whose function stopped after an error (GPIO table) """
+        try:
+            return self._follow.errors()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_gpio_errors', LOG_TAG + f"GPIO errors: {ex!r}",
+                          throttle=self._throttle)
+            return {}
+
+    @staticmethod
+    def gpio_error_text(kind) -> str:
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        lang = POPT_CFG.get_guiCFG_language()
+        return get_strTab('gpio_err_read' if kind == 'read' else 'gpio_err_write', lang)
+
+    def _gpio_error(self, pin, kind):
+        """ GpioFollow stopped a pin: system message in the monitor (once per pin until the next setup) """
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        text = get_strTab('gpio_err_msg', POPT_CFG.get_guiCFG_language()).format(
+            pin=pin, err=self.gpio_error_text(kind))
+        api = getattr(self._get_ph(), 'api', None)
+        if hasattr(api, 'sysmsg_to_gui'):
+            api.sysmsg_to_gui(text)
 
     # ------------------------------------------------------------ facts
     def _gpio(self):
@@ -264,10 +433,41 @@ class AutomationManager:
         if event == 'off' and 'off' not in act:
             return
         text = var_text(act.get(event, rule.get('name', rule['id'])))
+        if not text.strip():
+            return      # an empty text ('off': '') means no message (soak run R42: empty monitor lines)
+        more = self._hold_msg(rule['id'], text, act.get('hold_s', SYSMSG_HOLD_DEFAULT))
+        if more is None:
+            return
+        if more:
+            text = f"{text} (+{more})"
         logger.info(LOG_TAG + f"rule {rule['id']!r}: {text}")
         api = getattr(self._get_ph(), 'api', None)
         if hasattr(api, 'sysmsg_to_gui'):
             api.sysmsg_to_gui(f"Automation: {text}")
+
+    def _hold_msg(self, rid, text, hold):
+        """ the same message of a rule at most every hold seconds (decision Koordination 22.12.; soak run R42: a
+        flapping trigger, e.g. connections on a busy node, filled monitor and log). None: hold it back (counted);
+        else the number held back since the last one shown, for '(+n)'. hold 0 = every message. """
+        try:
+            hold = float(hold)
+        except (TypeError, ValueError):
+            hold = SYSMSG_HOLD_DEFAULT
+        if not 0 <= hold <= SYSMSG_HOLD_MAX:        # nan, negative, too big (a rule from before the check)
+            hold = SYSMSG_HOLD_DEFAULT
+        if hold == 0:
+            return 0
+        key, now = (rid, text), self._clock()
+        entry = self._msg_hold.get(key)
+        if entry is not None and 0 <= now - entry[0] < hold:      # a clock set back counts as time over
+            entry[1] += 1
+            return None
+        if entry is None and len(self._msg_hold) >= SYSMSG_HOLD_KEYS_MAX:
+            for old in sorted(self._msg_hold, key=lambda k: self._msg_hold[k][0])[:SYSMSG_HOLD_KEYS_MAX // 2]:
+                del self._msg_hold[old]
+        more = entry[1] if entry is not None else 0
+        self._msg_hold[key] = [now, 0]
+        return more
 
     def _exec_text_variant(self, act, event, rule):
         """ P52-3: station text variant of an own station (DX mode, GPIO, sensor). 'on' sets it, 'off' ends it,
@@ -283,10 +483,149 @@ class AutomationManager:
             station_texts.set_active_variant(call, '')
             logger.info(LOG_TAG + f"rule {rule['id']!r}: {call} texts normal again")
 
+    # ------------------------------------------------------------ DX mode (PRIO 53 X-G2)
+    def _dx(self):
+        getter = getattr(self._get_ph(), 'get_dx_mode', None)
+        return getter() if callable(getter) else None
+
+    def _fact_dx_mode(self, port):
+        """ condition dx_mode: on for this port (None: on any port); None = no DX mode here """
+        dx = self._dx()
+        if dx is None:
+            return None
+        return bool(dx.active_ports()) if port is None else bool(dx.is_active(port))
+
+    def _exec_dx_mode(self, act, event, rule):
+        """ on=True starts the DX mode (by 'rule:<id>'), on 'off' of the rule it ends again only with follow and
+        only while this rule started it. on=False ends a mode a rule started, never one started by hand, CLI
+        or the DX alarm (sysop decision wins). """
+        dx = self._dx()
+        if dx is None:
+            return self._skip(rule, 'no DX mode here')
+        by = f"rule:{rule['id']}"
+        start = act.get('on', True)
+        if event == 'on' and start and rule['id'] in self._dx_latch:
+            log_throttled(logger, logging.INFO, ('dx_latch', rule['id']),
+                          LOG_TAG + f"rule {rule['id']!r}: DX mode not started again, the maximum time ended it "
+                                    f"(again after the condition was false once)", throttle=self._throttle)
+            return
+        if event == 'on' and start:
+            running = bool(dx.active_ports())
+            if not dx.start(act.get('ports') or None, by=by, max_min=act.get('max_min')):
+                self._skip(rule, 'DX mode not started (no radio port)')
+            elif str(dx.status().get('by') or '') == by:
+                self._dx_owner = rule['id']
+                # remember what this rule switched (a new mode starts the list new); ports someone else adds
+                # later are not the rule's to end
+                before = self._dx_ports.get(rule['id'], frozenset()) if running else frozenset()
+                self._dx_ports[rule['id']] = before | frozenset(dx.active_ports())
+            return
+        if event == 'off' and not (start and act.get('follow')):
+            return
+        if event not in ('on', 'off'):
+            return
+        owner = str(dx.status().get('by') or '')
+        mine = owner == by if event == 'off' else owner.startswith('rule:')
+        if not mine:
+            if owner:
+                log_throttled(logger, logging.INFO, ('dx_keep', rule['id'], owner),
+                              LOG_TAG + f"rule {rule['id']!r}: DX mode left on (started by {owner})",
+                              throttle=self._throttle)
+            return
+        started = self._dx_ports.get(owner[len('rule:'):])
+        added = set(dx.active_ports()) - set(started or ())
+        if started is not None and added:
+            # the sysop (hand, CLI, DX alarm) or another rule added ports to the mode of this rule: DxMode has no
+            # stop per port, so it stays on; the sysop decision wins (DX hunt R42, H1)
+            log_throttled(logger, logging.INFO, ('dx_keep_added', rule['id']),
+                          LOG_TAG + f"rule {rule['id']!r}: DX mode left on (port(s) "
+                                    f"{', '.join(map(str, sorted(added)))} added by someone else)",
+                          throttle=self._throttle)
+            return
+        if dx.stop(by=by, reason='rule'):
+            self._dx_ports.pop(owner[len('rule:'):], None)
+
+    def _dx_latch_on_event(self, event):
+        """ a DX mode a rule started ended by the maximum time: latch the rule (H3) """
+        if not isinstance(event, dict) or event.get('on') is not False:
+            return
+        owner, self._dx_owner = self._dx_owner, ''
+        if owner and event.get('by') == 'max_time':
+            self._dx_latch[owner] = float(self._clock())
+            while len(self._dx_latch) > DX_LATCH_MAX:
+                self._dx_latch.pop(min(self._dx_latch, key=self._dx_latch.get))
+            self._write_json(DX_LATCH_FILE, dict(self._dx_latch), 'DX latch')
+
+    def _dx_latch_release(self):
+        """ after the rules were evaluated: a latched rule whose condition is false (or that is gone) is free """
+        if not self._dx_latch:
+            return
+        free = [rid for rid in self._dx_latch if not self.engine.is_active(rid)]
+        if free:
+            for rid in free:
+                self._dx_latch.pop(rid, None)
+            self._write_json(DX_LATCH_FILE, dict(self._dx_latch), 'DX latch')
+
     # ------------------------------------------------------------ radio (after the send brake)
-    def _skip(self, rule, text):
+    def _skip(self, rule, text) -> bool:
+        """ a radio action sends nothing: logged; False tells the engine (the brake does not count it) """
         log_throttled(logger, logging.WARNING, ('radio_skip', rule['id'], text),
                       LOG_TAG + f"rule {rule['id']!r}: {text}", throttle=self._throttle)
+        return False
+
+    def _port_down_msg(self, rule, ports):
+        """ a radio action of the rule sent nothing because its port is down: tell the sysop (monitor and
+        notify), at most once per PORT_DOWN_MSG_EVERY per rule. No sending later (decision Koordination 22.12.):
+        the rule sends again at its next trigger. """
+        rid = rule.get('id', '?')
+        now = self._clock()
+        last = self._port_down_said.get(rid)
+        if last is not None and now - last < PORT_DOWN_MSG_EVERY:
+            return
+        self._port_down_said[rid] = now
+        try:
+            from cfg.popt_config import POPT_CFG
+            from fnc.str_fnc import get_strTab
+            text = get_strTab('auto_port_down_msg', POPT_CFG.get_guiCFG_language()).format(
+                rule=str(rule.get('name') or rid)[:40], ports=', '.join(map(str, sorted(ports))))
+        except Exception as ex:
+            logger.error(LOG_TAG + f"port down text: {ex!r}")
+            text = f"Rule {rid}: not sent, port {', '.join(map(str, sorted(ports)))} down."
+        self.port_down_msgs += 1
+        api = getattr(self._get_ph(), 'api', None)
+        if hasattr(api, 'sysmsg_to_gui'):
+            try:
+                api.sysmsg_to_gui(text)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, 'automation_sysmsg', LOG_TAG + f"monitor message: {ex!r}",
+                              throttle=self._throttle)
+        from core import notify
+        notify.publish('port_down', text, key=f'rule:{rid}')
+
+    def _ports_down(self, port_ids) -> set:
+        """ ports whose device is not running (being restarted, cable out): a UI frame there is dropped
+        (core_api send_UI_status 'device_down'). A port handler without the port list: nothing is down. """
+        try:
+            ports = self._get_ph().port_manager.get_all_ports() or {}
+        except AttributeError:
+            return set()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_ports', LOG_TAG + f"port list: {ex!r}",
+                          throttle=self._throttle)
+            return set()
+        return {p for p in port_ids if p in ports and getattr(ports[p], 'device_is_running', True) is False}
+
+    def _dx_quiet(self, port_ids) -> set:
+        """ ports on which the DX mode holds beacons back (dx.beacons_quiet, like the scheduler). A broken
+        DX mode must not stop the rules: then nothing is held back (logged). """
+        try:
+            dx = self._dx()
+            quiet = getattr(dx, 'beacons_quiet', None) if dx is not None else None
+            return {p for p in port_ids if quiet(p) is True} if callable(quiet) else set()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_dx_quiet', LOG_TAG + f"DX mode query: {ex!r}",
+                          throttle=self._throttle)
+            return set()
 
     def _exec_beacon(self, act, event, rule):
         if event != 'on':
@@ -301,22 +640,45 @@ class AutomationManager:
         if not conf.get('is_enabled', False) or conf.get('own_call', 'NOCALL') == 'NOCALL' \
                 or not conf.get('dest_call', ''):
             return self._skip(rule, f"beacon {want} is disabled or incomplete")
+        if self._dx_quiet([conf.get('port_id', 0)]):
+            return self._skip(rule, f"beacon {want}: DX mode on port {conf.get('port_id', 0)}")
+        if self._ports_down([conf.get('port_id', 0)]):
+            self._port_down_msg(rule, [conf.get('port_id', 0)])
+            return self._skip(rule, f"beacon {want}: port {conf.get('port_id', 0)} is down")
         from schedule.tasks.BeaconTask import BeaconTask
-        BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
+        if BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it() is False:
+            # the port refused the frame (send_UI_status not_queued / no_port, empty text): nothing went out,
+            # so the send brake does not count it and the planner says 'not sent' (bug hunt R42, soak run)
+            return self._skip(rule, f"beacon {want}: not queued on port {conf.get('port_id', 0)}")
         logger.info(LOG_TAG + f"rule {rule['id']!r}: beacon {want} sent")
 
     def _exec_aprs_beacon(self, act, event, rule):
         if event != 'on':
             return
+        cfg = self._get_cfg()
+        if not cfg.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+            return self._skip(rule, 'beacons are switched off')      # one switch for all own beacons (GUI-103)
         call = str(act.get('from_call', '')).upper()
-        conf = dict(self._get_cfg().get_APRS_beacon_cfg() or {}).get(call)
+        conf = dict(cfg.get_APRS_beacon_cfg() or {}).get(call)
         if conf is None:
             return self._skip(rule, f"APRS beacon {call} not found")
         if not conf.get('be_enabled', False) or conf.get('be_from', 'NOCALL') == 'NOCALL' \
                 or not conf.get('be_ports', []):
             return self._skip(rule, f"APRS beacon {call} is disabled or incomplete")
+        conf = copy.deepcopy(conf)
+        quiet = self._dx_quiet(conf['be_ports'])
+        if quiet:
+            conf['be_ports'] = [p for p in conf['be_ports'] if p not in quiet]
+            if not conf['be_ports']:
+                return self._skip(rule, f"APRS beacon {call}: DX mode on port(s) {', '.join(map(str, sorted(quiet)))}")
+        down = self._ports_down(conf['be_ports'])
+        if down:
+            conf['be_ports'] = [p for p in conf['be_ports'] if p not in down]
+            if not conf['be_ports']:
+                self._port_down_msg(rule, down)
+                return self._skip(rule, f"APRS beacon {call}: port(s) {', '.join(map(str, sorted(down)))} down")
         from schedule.tasks.APRSbeaconTask import APRSbeaconTask
-        APRSbeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
+        APRSbeaconTask(self._get_ph(), conf).send_it()
         logger.info(LOG_TAG + f"rule {rule['id']!r}: APRS beacon {call} sent")
 
     def _exec_automail(self, act, event, rule):

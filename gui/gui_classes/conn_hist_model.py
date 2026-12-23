@@ -98,6 +98,25 @@ class ConnHistFeed:
         return out
 
 
+def store_hint(mh, tr) -> str:
+    """ L18 (KOORDINATION>GUI-115, texts with DEV-Statistik): the history is not in the database - say it in the
+        window, not only in the log / statistics. '' when it is in the database or the state is unknown.
+        mh.conn_hist_store_state(): in_db, limit, dropped (ax25Statistics, any thread, cheap). """
+    fnc = getattr(mh, 'conn_hist_store_state', None)
+    if not callable(fnc):
+        return ''
+    try:
+        state = fnc()
+    except Exception:           # the hint must never break the window
+        return ''
+    if not isinstance(state, dict) or state.get('in_db', True):
+        return ''
+    limit, dropped = int(state.get('limit') or 0), int(state.get('dropped') or 0)
+    if dropped:
+        return tr('stat_db_conn_hist_cut').format(n=dropped, limit=limit)
+    return tr('mh_hist_no_db').format(limit=limit)
+
+
 def mh_filter(port_filter: str, typ_filter: str) -> Optional[Callable[[dict], bool]]:
     """Row filter of the MH window (port / type combo boxes); None = all rows."""
     if not port_filter and not typ_filter:

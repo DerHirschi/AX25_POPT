@@ -1,0 +1,32 @@
+# Ajuda CLI PoPT (sched, pt) - linhas <= 79, ver data/help/README.txt
+@short Planeador: próximas execuções, histórico, executar, suspender
+@syntax SCHED
+@syntax SCHED N [<n>] [<tipo>]
+@syntax SCHED H [<n>] [<tipo>] [OK|SKIP|ERR]
+@syntax SCHED I <NR>
+@syntax SCHED T <NR> [J|N]
+@syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
+@syntax SCHED R <NR>
+@syntax SCHED PAUSE|RESUME
+@see AUDIT, AUTOMATION
+Mostra as tarefas do planeador: balizas, balizas APRS, forward, AutoMail,
+regras e tarefas. A mesma lista da janela Planeador na GUI.
+SCHED mostra as próximas 10 execuções com um número. SCHED N mostra n (no
+máximo 50), SCHED H o histórico, o mais recente primeiro (no máximo 100).
+Tipo: BAKE, APRS, FWD, MAIL, REGEL, JOB, MBAKE ou CMD.
+SCHED I <nr> mostra uma entrada com plano, estado e últimas execuções.
+O número vem da última lista de SCHED ou SCHED N.
+SCHED T <nr> executa já. Isso transmite no ar, por isso vem primeiro uma
+pergunta; só SCHED T <nr> J executa. Travão de emissão e bloqueios também
+valem aqui.
+SCHED S <nr> suspende: sem duração até nova ordem, senão 1H a 168H, 1D a
+30D ou TOMORROW (até à meia-noite). SCHED R <nr> retoma.
+A suspensão dura até o PoPT reiniciar.
+Ler precisa do direito sched_view, T, S e R do direito sched_admin.
+Depois do login SYS funcionam ambos.
+SCHED PAUSE para o envio de todo o planeador (direito sched_admin).
+SCHED RESUME retoma-o; reiniciar também termina a pausa.
+Horário de verão: uma hora que a mudança salta (02:30) corre uma vez às
+03:00. Na hora repetida do outono corre só uma vez.
+Exemplo:
+  SCHED H 20 BAKE ERR

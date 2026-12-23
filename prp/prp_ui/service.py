@@ -9,6 +9,10 @@ Pair keys: data/prp_ui_keys.json (prp/prp_ui/ui_sig.py), entered locally only.
 
 Port side: AX25Port._rx_UI_handler hands every UI frame to ui_rx(); it returns at once unless the frame is
 a PRP datagram and the hub is on.
+
+Objects (spec appendix C): 'ui_obj_enabled' (off from the factory) and the other ui_obj_* keys (obj_cfg.py);
+piece store data/prp_ui_obj/; complete files go to the hand-over function of DEV-FileTransfer when it is there
+(ax25/ax25_ft/ft_handover.py handover()), else they stay in the piece store.
 """
 import logging
 import os
@@ -19,6 +23,8 @@ from cfg.constant import CFG_data_path
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT
+from prp.prp_ui.obj_cfg import obj_cfg
+from prp.prp_ui.obj_store import ObjStore, DIR_NAME
 from prp.prp_ui.ui_sig import UISigStore, FILE_NAME
 
 _HUBS = weakref.WeakKeyDictionary()     # core -> hub
@@ -32,8 +38,27 @@ def _prp_cfg() -> dict:
     return cfg if isinstance(cfg, dict) else {}
 
 
+# Gap audit A8-A11 / B3 (b), KOORDINATION>PRP-39/-40/-43: no service uses PRP over UI before R43. Until then
+# a 'ui_enabled' / 'ui_obj_enabled' = True saved before r42 counts as off (the settings show both greyed out,
+# so it could not be switched off there); the value in the file stays as it is. R43: set True.
+UI_AVAILABLE = False
+
+
 def ui_enabled() -> bool:
-    return _prp_cfg().get('ui_enabled', False) is True
+    return UI_AVAILABLE and _prp_cfg().get('ui_enabled', False) is True
+
+
+def ui_obj_enabled() -> bool:
+    return UI_AVAILABLE and _prp_cfg().get('ui_obj_enabled', False) is True
+
+
+def _file_handover():
+    """ DEV-FileTransfer's hand-over (C.10), or None while it is not built """
+    try:
+        from ax25.ax25_ft.ft_handover import handover
+    except ImportError:
+        return None
+    return handover
 
 
 def burst_cfg() -> dict:
@@ -78,12 +103,20 @@ def _make_hub(core) -> PRPDatagramHub:
         except (TypeError, ValueError, AttributeError):
             return BAUD_DEFAULT
 
+    def port_call(port_id):
+        from cfg.popt_config import POPT_CFG
+        calls = POPT_CFG.get_stationCalls_fm_port(port_id)
+        return calls[0] if calls else ''
+
     def own_calls():
         from ax25.ax25_ports.telnet.own_calls import own_station_calls
         return own_station_calls()
 
+    budget = lambda: obj_cfg(_prp_cfg())['ui_obj_store_max']     # noqa: E731
     return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
-                          own_calls=own_calls)
+                          own_calls=own_calls, obj_cfg=_prp_cfg,
+                          obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
+                          handover=_file_handover(), port_call=port_call)
 
 
 def get_hub(core, create=True):
@@ -102,7 +135,25 @@ def get_hub(core, create=True):
             except TypeError:
                 return None
             hub.start()
+            _notice_keys_unreadable(core)
         return hub
+
+
+def _notice_keys_unreadable(core):
+    """ gap audit L7: an unreadable key file switches signed UI datagrams off (ui_sig). Tell the sysop on the
+    monitor once per hub (the log line alone reached nobody); the PRP-UI settings show it too. Never raises. """
+    try:
+        if get_store().usable:
+            return
+        api = getattr(core, 'api', None)
+        if api is None or not hasattr(api, 'sysmsg_to_gui'):
+            return
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        api.sysmsg_to_gui(get_strTab('prp_ui_keys_unreadable', POPT_CFG.get_guiCFG_language()).format(FILE_NAME))
+    except Exception as ex:     # a notice must never stop the hub; logged throttled
+        log_throttled(logger, logging.WARNING, ('prp_ui_keys_notice', type(ex).__name__),
+                      f"PRP-UI: notice of the unreadable key file failed ({type(ex).__name__})")
 
 
 def stop_hub(core):
@@ -118,7 +169,7 @@ def stop_hub(core):
 def ui_rx(core, port_id, conf: dict) -> bool:
     """ port thread, every UI frame: True when the hub took it. Off: no hub is even created. """
     try:
-        if not ui_enabled():
+        if not ui_enabled() and not ui_obj_enabled():
             return False
         hub = get_hub(core)
         return bool(hub is not None and hub.rx(port_id, conf))

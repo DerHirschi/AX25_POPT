@@ -178,6 +178,13 @@ STR_TABLE_PRP.update({
                                   'Danach meldest du dich an und kannst die Station hier verwalten.',
                                   'This station speaks PRP, but the handshake is missing. Start it on the left. '
                                   'Then log in and manage the station here.'),
+    # PRP_VER_ADMIN (spec 61c2a546): {0} = version of the station, {1} = version needed
+    'prpa_old_title':          _L('Gegenstation kann keine Fernverwaltung (alte Version)',
+                                  'The other station has no remote administration (old version)'),
+    'prpa_old_text':           _L('Die Station meldet PoPT {0}. PRP-Fernverwaltung gibt es ab {1}; ältere Versionen '
+                                  'beantworten keine Anfrage. Handshake, Anmeldung und CLI gehen weiter.',
+                                  'The station reports PoPT {0}. PRP remote administration needs {1}; older versions'
+                                  ' answer no request. Handshake, login and CLI still work.'),
     'prpa_tab_overview':       _L('Übersicht', 'Overview'),
     'prpa_tab_config':         _L('Konfiguration', 'Configuration'),
     'prpa_tab_users':          _L('Benutzer', 'Users'),
@@ -342,6 +349,12 @@ STR_TABLE_PRP.update({
     # PRIO 17 P1a: remote config editor with the labels of the schema
     'prpa_ed_expert': _L('Weitere (Expertenansicht)', 'Further settings (expert view)'),
     'prpa_ed_lock_local': _L('Nur an der Station selbst einstellbar (Dateien, Geräte, Netz, Rechte).', 'Can only be set at the station itself (files, devices, network, rights).'),
+    # U1 (gap list, KOORDINATION 22.12.): routing is local only for PRP-Admin, but fully settable through the
+    # node CLI over the connection
+    'prpa_ed_routing_cli': _L('Routing (Links, Parameter, Sperren) änderst du aus der Ferne über die Knoten-CLI: '
+                              'im Verbindungsfenster mit SYS-Login, z. B. L +/-, PA, L4, ROUTING.',
+                              'Change routing (links, parameters, blocks) remotely through the node CLI: '
+                              'in the connection window with SYS login, e.g. L +/-, PA, L4, ROUTING.'),
     'prpa_ed_lock_runtime': _L('Laufzeitdaten, keine Einstellung.', 'Runtime data, not a setting.'),
     'prpa_ed_lock_allowlist': _L('Aus der Ferne nicht freigegeben.', 'Not released for remote changes.'),
     'prpa_ed_lock_list': _L('Hier lässt sich nur die ganze Liste setzen.', 'Only the whole list can be set here.'),
@@ -906,6 +919,52 @@ _TR_PRPA = {
 }
 
 _TR_PRPA.update({
+    'prpa_ed_routing_cli': ('Routing (links, parameters, blokkades) wijzig je op afstand via de node-CLI: in het '
+                            'verbindingsvenster met SYS-login, bijv. L +/-, PA, L4, ROUTING.',
+                            'Modifie le routage (liens, paramètres, blocages) à distance via la CLI du nœud : dans '
+                            'la fenêtre de connexion avec connexion SYS, p. ex. L +/-, PA, L4, ROUTING.',
+                            'Směrování (linky, parametry, blokace) měníš na dálku přes CLI uzlu: v okně spojení s '
+                            'přihlášením SYS, např. L +/-, PA, L4, ROUTING.',
+                            'Routing (łącza, parametry, blokady) zmieniasz zdalnie przez CLI węzła: w oknie '
+                            'połączenia z logowaniem SYS, np. L +/-, PA, L4, ROUTING.',
+                            'Altera o encaminhamento (ligações, parâmetros, bloqueios) remotamente pela CLI do nó: '
+                            'na janela da ligação com login SYS, p. ex. L +/-, PA, L4, ROUTING.',
+                            'Il routing (collegamenti, parametri, blocchi) si cambia da remoto con la CLI del nodo: '
+                            'nella finestra di connessione con login SYS, ad es. L +/-, PA, L4, ROUTING.',
+                            'Маршрутизацию (линки, параметры, блокировки) меняй удалённо через CLI узла: в окне '
+                            'соединения со входом SYS, напр. L +/-, PA, L4, ROUTING.',
+                            'Маршрутизацію (лінки, параметри, блокування) змінюй віддалено через CLI вузла: у вікні '
+                            "з'єднання з входом SYS, напр. L +/-, PA, L4, ROUTING.",
+                            'Cambia el enrutamiento (enlaces, parámetros, bloqueos) a distancia con la CLI del nodo:'
+                            ' en la ventana de conexión con inicio SYS, p. ej. L +/-, PA, L4, ROUTING.'),
+    'prpa_old_title': ('Tegenstation kent geen beheer op afstand (oude versie)',
+                       "La station distante n'a pas d'administration à distance (ancienne version)",
+                       'Protistanice neumí vzdálenou správu (stará verze)',
+                       'Stacja zdalna nie ma zdalnej administracji (stara wersja)',
+                       'A estação remota não tem administração remota (versão antiga)',
+                       "La stazione remota non ha l'amministrazione remota (versione vecchia)",
+                       'Удалённая станция не поддерживает удалённое управление (старая версия)',
+                       'Віддалена станція не підтримує віддалене керування (стара версія)',
+                       'La estación remota no tiene administración remota (versión antigua)'),
+    'prpa_old_text': ('Het station meldt PoPT {0}. PRP-beheer op afstand vraagt {1}; oudere versies beantwoorden '
+                      'geen verzoek. Handshake, aanmelden en CLI werken nog.',
+                      "La station annonce PoPT {0}. L'administration PRP à distance demande {1} ; les versions plus "
+                      'anciennes ne répondent à aucune demande. Handshake, connexion et CLI fonctionnent toujours.',
+                      'Stanice hlásí PoPT {0}. Vzdálená správa PRP vyžaduje {1}; starší verze na žádný požadavek '
+                      'neodpoví. Handshake, přihlášení a CLI fungují dál.',
+                      'Stacja zgłasza PoPT {0}. Zdalna administracja PRP wymaga {1}; starsze wersje nie odpowiadają '
+                      'na żadne żądanie. Handshake, logowanie i CLI działają dalej.',
+                      'A estação indica PoPT {0}. A administração remota PRP exige {1}; versões mais antigas não '
+                      'respondem a pedidos. Handshake, login e CLI continuam a funcionar.',
+                      "La stazione indica PoPT {0}. L'amministrazione remota PRP richiede {1}; le versioni più "
+                      'vecchie non rispondono alle richieste. Handshake, accesso e CLI funzionano ancora.',
+                      'Станция сообщает PoPT {0}. Удалённое управление PRP требует {1}; старые версии не отвечают на'
+                      ' запросы. Handshake, вход и CLI продолжают работать.',
+                      'Станція повідомляє PoPT {0}. Віддалене керування PRP потребує {1}; старі версії не '
+                      'відповідають на запити. Handshake, вхід і CLI працюють далі.',
+                      'La estación indica PoPT {0}. La administración remota PRP requiere {1}; las versiones '
+                      'antiguas no responden a ninguna petición. Handshake, inicio de sesión y CLI siguen '
+                      'funcionando.'),
     # Übersicht
     'prpa_ov_system': ('Station', 'Station', 'Stanice', 'Stacja', 'Estação', 'Stazione', 'Станция', 'Станція',
                        'Estación'),
@@ -2047,6 +2106,9 @@ _P3A.update({
                        'Abrir janela de administração', 'Apri finestra di amministrazione',
                        'Открыть окно администрирования', 'Відкрити вікно адміністрування',
                        'Abrir ventana de administración'),
+    # KOORDINATION>PRP-49: third inner tab of the PRP side page (admin window, CLI-ESC)
+    'prpa_ctl_tab_admin': ('Admin', 'Admin', 'Beheer', 'Admin', 'Správa', 'Administracja', 'Administração',
+                           'Amministrazione', 'Админ', 'Адмін', 'Administración'),
     'prpa_ctl_st_none': (
         'Keine PRP-Station auf diesem Kanal. Verbinde dich mit einer PoPT-Station.',
         'No PRP station on this channel. Connect to a PoPT station.',
@@ -2106,6 +2168,17 @@ _EXT = {
         'Nenhuma estação compatível com PRP nos canais 1–{}.', 'Nessuna stazione con PRP sui canali 1–{}.',
         'Нет станций с PRP на каналах 1–{}.', 'Немає станцій з PRP на каналах 1–{}.',
         'Ninguna estación compatible con PRP en los canales 1–{}.'),
+    # PRIO 67 stage 2: right-click entries of the PRP admin tables
+    'prpa_rm_open_station': ('Station öffnen', 'Open station', 'Station openen', 'Ouvrir la station', 'Otevřít stanici', 'Otwórz stację', 'Abrir estação', 'Apri stazione', 'Открыть станцию', 'Відкрити станцію', 'Abrir estación'),
+    'prpa_rm_copy_name': ('Namen kopieren', 'Copy name', 'Naam kopiëren', 'Copier le nom', 'Kopírovat název', 'Kopiuj nazwę', 'Copiar nome', 'Copia nome', 'Копировать имя', 'Копіювати назву', 'Copiar nombre'),
+    'prpa_rm_open_editor': ('Wert im Editor öffnen', 'Open value in the editor', 'Waarde in de editor openen', 'Ouvrir la valeur dans l’éditeur', 'Otevřít hodnotu v editoru', 'Otwórz wartość w edytorze', 'Abrir valor no editor', 'Apri valore nell’editor', 'Открыть значение в редакторе', 'Відкрити значення в редакторі', 'Abrir valor en el editor'),
+    'prpa_rm_copy_field': ('Feld kopieren', 'Copy field', 'Veld kopiëren', 'Copier le champ', 'Kopírovat pole', 'Kopiuj pole', 'Copiar campo', 'Copia campo', 'Копировать поле', 'Копіювати поле', 'Copiar campo'),
+    'prpa_rm_show_program': ('Programm zeigen', 'Show program', 'Programma tonen', 'Afficher le programme', 'Zobrazit program', 'Pokaż program', 'Mostrar programa', 'Mostra programma', 'Показать программу', 'Показати програму', 'Mostrar programa'),
+    'prpa_rm_show_file': ('Datei zeigen', 'Show file', 'Bestand tonen', 'Afficher le fichier', 'Zobrazit soubor', 'Pokaż plik', 'Mostrar arquivo', 'Mostra file', 'Показать файл', 'Показати файл', 'Mostrar archivo'),
+    'prpa_rm_open_folder': ('Ordner öffnen', 'Open folder', 'Map openen', 'Ouvrir le dossier', 'Otevřít složku', 'Otwórz folder', 'Abrir pasta', 'Apri cartella', 'Открыть папку', 'Відкрити теку', 'Abrir carpeta'),
+    'prpa_rm_copy_data': ('Daten kopieren', 'Copy data', 'Gegevens kopiëren', 'Copier les données', 'Kopírovat data', 'Kopiuj dane', 'Copiar dados', 'Copia dati', 'Копировать данные', 'Копіювати дані', 'Copiar datos'),
+    'prpa_rm_copy_from': ('Absender kopieren', 'Copy sender', 'Afzender kopiëren', 'Copier l’expéditeur', 'Kopírovat odesílatele', 'Kopiuj nadawcę', 'Copiar remetente', 'Copia mittente', 'Копировать отправителя', 'Копіювати відправника', 'Copiar remitente'),
+    'prpa_rm_copy_to': ('Empfänger kopieren', 'Copy recipient', 'Ontvanger kopiëren', 'Copier le destinataire', 'Kopírovat příjemce', 'Kopiuj odbiorcę', 'Copiar destinatário', 'Copia destinatario', 'Копировать получателя', 'Копіювати одержувача', 'Copiar destinatario'),
     'prpa_tab_extproc': ('Programme', 'Programs', 'Programma\'s', 'Programmes', 'Programy', 'Programy',
                          'Programas', 'Programmi', 'Программы', 'Програми', 'Programas'),
     'prpa_ext_title': ('Externe Programme', 'External programs', 'Externe programma\'s', 'Programmes externes',
@@ -2455,6 +2528,49 @@ STR_TABLE_PRP.update({
                          'Ficheiro de chaves não gravável ({}).', 'File delle chiavi non scrivibile ({}).',
                          'Файл ключей недоступен для записи ({}).', 'Файл ключів недоступний для запису ({}).',
                          'Archivo de claves no escribible ({}).'),
+    # gap audit L7: unreadable key file -> signed UI datagrams off (settings hint + monitor)
+    'prp_ui_keys_unreadable': (
+        'PRP-UI: Schlüsseldatei {} nicht lesbar. Signierte UI-Datagramme sind aus, bis die Datei repariert '
+        'oder entfernt ist (dann alle Schlüssel neu eintragen).',
+        'PRP-UI: key file {} not readable. Signed UI datagrams are off until the file is fixed or removed '
+        '(then enter all keys again).',
+        'PRP-UI: sleutelbestand {} niet leesbaar. Ondertekende UI-datagrammen staan uit tot het bestand '
+        'hersteld of verwijderd is (voer dan alle sleutels opnieuw in).',
+        'PRP-UI : fichier de clés {} illisible. Les datagrammes UI signés sont coupés jusqu\'à ce que le '
+        'fichier soit réparé ou supprimé (puis saisis à nouveau toutes les clés).',
+        'PRP-UI: soubor klíčů {} nelze přečíst. Podepsané UI datagramy jsou vypnuté, dokud soubor neopravíš '
+        'nebo neodstraníš (pak znovu zadej všechny klíče).',
+        'PRP-UI: nie można odczytać pliku kluczy {}. Podpisane datagramy UI są wyłączone, dopóki plik nie '
+        'zostanie naprawiony lub usunięty (wtedy wpisz ponownie wszystkie klucze).',
+        'PRP-UI: ficheiro de chaves {} ilegível. Os datagramas UI assinados estão desligados até o ficheiro '
+        'ser reparado ou removido (depois introduz de novo todas as chaves).',
+        'PRP-UI: file delle chiavi {} non leggibile. I datagrammi UI firmati sono spenti finché il file non '
+        'viene riparato o rimosso (poi inserisci di nuovo tutte le chiavi).',
+        'PRP-UI: файл ключей {} не читается. Подписанные UI-датаграммы выключены, пока файл не исправлен '
+        'или не удалён (затем введите все ключи заново).',
+        'PRP-UI: файл ключів {} не читається. Підписані UI-датаграми вимкнені, доки файл не виправлено '
+        'або не видалено (потім введіть усі ключі знову).',
+        'PRP-UI: archivo de claves {} no legible. Los datagramas UI firmados están apagados hasta que el '
+        'archivo se repare o se elimine (luego introduce de nuevo todas las claves).'),
+    # gap audit A8-A11: PRP over UI not usable before R43 (no service, objects off)
+    'prp_ui_r43': (
+        'Kommt mit R43: Noch nutzt kein Dienst PRP über UI, Objekte sind aus. Die Werte sind nur gespeichert.',
+        'Comes with R43: no service uses PRP over UI yet, objects are off. The values are only stored.',
+        'Komt met R43: nog geen dienst gebruikt PRP via UI, objecten staan uit. De waarden zijn alleen opgeslagen.',
+        'Arrive avec R43 : aucun service n\'utilise encore PRP via UI, les objets sont coupés. Les valeurs sont '
+        'seulement enregistrées.',
+        'Přijde s R43: PRP přes UI zatím nepoužívá žádná služba, objekty jsou vypnuté. Hodnoty jsou jen uložené.',
+        'Pojawi się w R43: żadna usługa nie używa jeszcze PRP przez UI, obiekty są wyłączone. Wartości są tylko '
+        'zapisane.',
+        'Chega com R43: nenhum serviço usa ainda PRP por UI, os objetos estão desligados. Os valores só estão '
+        'guardados.',
+        'Arriva con R43: nessun servizio usa ancora PRP via UI, gli oggetti sono spenti. I valori sono solo salvati.',
+        'Появится в R43: ни одна служба пока не использует PRP через UI, объекты выключены. Значения только '
+        'сохранены.',
+        'З\'явиться в R43: жодна служба ще не використовує PRP через UI, об\'єкти вимкнені. Значення лише '
+        'збережені.',
+        'Llega con R43: ningún servicio usa aún PRP por UI, los objetos están apagados. Los valores solo están '
+        'guardados.'),
     'prp_ui_saved': ('Schlüssel für {} gespeichert. An der Gegenstation denselben Schlüssel eintragen.',
                      'Key for {} saved. Enter the same key at the other station.',
                      'Sleutel voor {} opgeslagen. Voer dezelfde sleutel in op het andere station.',

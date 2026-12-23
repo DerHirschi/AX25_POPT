@@ -414,6 +414,141 @@ _DE_EN = {
                                'ausgefallen ist. Ab Werk aus.',
                                'If several taking part partners fit, the personal mail goes to the fastest one '
                                'that is not down. Off by default.'),
+    # PRIO 58e FWDNEG (partner tab button, code, drafts; general switches)
+    'bbs_fwdneg_btn': (
+        'Partner aushandeln …',
+        'Negotiate partner …'),
+    'bbs_fwdneg_tip': (
+        'Verbindet die BBS direkt (ohne Digis) mit einer anderen PoPT-Box und handelt den Forward aus. Das Ergebnis '
+        'ist nur ein Entwurf; gespeichert wird erst mit deinem Klick.',
+        'Connects the BBS directly (without digis) to another PoPT box and negotiates the forward. The result is only '
+        'a draft; it is stored only by your click.'),
+    'bbs_fwdneg_kind_auth': (
+        'mit S&F-Passwort aus der Benutzerdatenbank',
+        'with the S&F password from the user database'),
+    'bbs_fwdneg_kind_code': (
+        'mit Einmal-Code vom Sysop der anderen Box',
+        "with a one-time code from the other box's sysop"),
+    'bbs_fwdneg_code_btn': (
+        'Einmal-Code erzeugen …',
+        'Create one-time code …'),
+    'bbs_fwdneg_code_text': (
+        'Einmal-Code für {}: {}\nGültig 15 Minuten, nur einmal, nur für diese Box. Gib ihn dem Sysop der anderen Box '
+        'nicht über Funk.',
+        'One-time code for {}: {}\nValid 15 minutes, once, only for this box. Give it to the other sysop, not over '
+        'the air.'),
+    'bbs_fwdneg_drafts': (
+        'Ausgehandelte Entwürfe',
+        'Negotiated drafts'),
+    'bbs_fwdneg_info': (
+        'PN {} · BL {} · BIN {} · Verteiler {} · Rubriken {} · H {}',
+        'PN {} · BL {} · BIN {} · distributors {} · topics {} · H {}'),
+    'bbs_fwdneg_take': (
+        'Übernehmen …',
+        'Take …'),
+    'bbs_fwdneg_reject': (
+        'Verwerfen',
+        'Discard'),
+    'bbs_fwdneg_started': (
+        'Verbindung zu {} wird aufgebaut. Das Ergebnis kommt als Entwurf und als PN.',
+        'Connecting to {}. The result comes as a draft and as a PN.'),
+    'bbs_fwdneg_not_started': (
+        'Aushandlung nicht gestartet: {}',
+        'Negotiation not started: {}'),
+    'bbs_lbl_fwdneg_accept': (
+        'Aushandlung annehmen (andere PoPT-Boxen)',
+        'Accept negotiation (other PoPT boxes)'),
+    'bbs_tip_fwdneg_accept': (
+        'Andere PoPT-Boxen dürfen nach Anmeldung mit S&F-Passwort oder Einmal-Code einen Forward aushandeln. Das '
+        'Ergebnis ist nur ein Entwurf. Ab Werk aus.',
+        'Other PoPT boxes may negotiate a forward after logging in with the S&F password or a one-time code. The '
+        'result is only a draft. Off by default.'),
+    'bbs_lbl_fwdneg_send_path': (
+        'Eigenen Weg (PATH) im Angebot mitsenden',
+        'Send own path (PATH) in the offer'),
+    'bbs_lbl_fwdneg_block': (
+        'Für die Aushandlung gesperrt',
+        'Blocked for negotiation'),
+    'bbs_tip_fwdneg_send_path': (
+        'Die eigene Route (nur Rufzeichen) geht im Angebot an die andere Box. Aus: Die Box sieht nur deine BBS.',
+        'Your own route (calls only) goes to the other box in the offer. Off: the box only sees your BBS.'),
+    'bbs_tip_fwdneg_block': (
+        'Rufzeichen, mit denen die BBS nicht aushandelt (mit Leerzeichen oder Komma getrennt).',
+        'Calls the BBS does not negotiate with (separated by blanks or commas).'),
+    'bbs_fwdneg_no_bbs': (
+        'Die BBS läuft nicht: keine Aushandlung.',
+        'The BBS is not running: no negotiation.'),
+    'bbs_fwdneg_col_info': (
+        'Ausgehandelt',
+        'Negotiated'),
+    # Lücken-Audit R42 A18: guest SP to the sysop (help sp.txt), general tab
+    'bbs_lbl_guest_sp_sysop': (
+        'Gäste dürfen dem Sysop schreiben',
+        'Guests may write to the sysop'),
+    'bbs_tip_guest_sp_sysop': (
+        'Ein Gast ohne Anmeldung darf eine PN an den Sysop dieser Box schicken (nur lokal, wird nie geforwardet). '
+        'Ab Werk aus.',
+        'A guest without login may send one PN to the sysop of this box (local only, never forwarded). Off by '
+        'default.'),
+    # PRIO 58d bulletin partner groups (routing tab field and confirm dialog, routing_model)
+    'bbs_lbl_fwd_bl_group': ('Bulletin-Gruppe', 'Bulletin group'),
+    'bbs_tip_fwd_bl_group': ('Name einer Gruppe gleichwertiger Partner (A–Z, 0–9, _ und -, bis 16 Zeichen), leer = '
+                             'keine. Ein Bulletin geht nur an das schnellste Mitglied. Wirkt erst nach deiner '
+                             'Bestätigung und mit mindestens zwei Partnern.',
+                             'Name of a group of equal partners (A-Z, 0-9, _ and -, up to 16 characters), empty = '
+                             'none. A bulletin goes only to the fastest member. Takes effect only after you '
+                             'confirm it and with at least two partners.'),
+    'bbs_err_bl_group': ('ungültiger Gruppenname: {}', 'invalid group name: {}'),
+    'bbs_bl_group_confirm_title': ('Bulletin-Gruppen bestätigen', 'Confirm bulletin groups'),
+    'bbs_bl_group_confirm_text': ('Nur angehakte Gruppen wirken. Die Mitglieder einer Gruppe müssen sich Bulletins '
+                                  'gegenseitig weitergeben, sonst fehlen bei einigen Partnern Bulletins.',
+                                  'Only ticked groups take effect. The members of a group must pass bulletins to '
+                                  'each other, otherwise some partners miss bulletins.'),
+    'bbs_bl_group_single': ('Gruppe {} hat nur ein Mitglied und wirkt nicht.',
+                            'Group {} has only one member and has no effect.'),
+    'bbs_bl_group_warn_edge': ('Gruppe {}: {} hat in 30 Tagen kein Bulletin von einem anderen Mitglied bekommen.',
+                               'Group {}: {} got no bulletin from another member in 30 days.'),
+    # Block A time windows per partner (routing tab, bbs/bbs_fwd_window.py)
+    'bbs_lbl_conn_window': (
+        'Anruf-Zeitfenster',
+        'Call window'),
+    'bbs_lbl_pn_window': (
+        'PN-Zeitfenster',
+        'PN window'),
+    'bbs_lbl_bl_window': (
+        'Bulletin-Zeitfenster',
+        'Bulletin window'),
+    'bbs_lbl_window_from': (
+        'von',
+        'from'),
+    'bbs_lbl_window_to': (
+        'bis',
+        'to'),
+    'bbs_lbl_window_days': (
+        'Tage (keiner = alle)',
+        'Days (none = all)'),
+    'bbs_tip_fwd_window': (
+        'Leer = immer. Außerhalb des Anruf-Fensters ruft PoPT diesen Partner nicht automatisch an. Außerhalb des PN- '
+        'bzw. Bulletin-Fensters wird diese Post nicht angeboten und bleibt in der Warteschlange. Ruft der Partner '
+        'selbst an, wird er immer bedient. Von > bis geht über Mitternacht. Ortszeit.',
+        'Empty = always. Outside the call window PoPT does not call this partner automatically. Outside the PN or '
+        'bulletin window that mail is not offered and stays queued. A partner that calls us is always served. From > '
+        'to runs over midnight. Local time.'),
+    'bbs_err_window': (
+        'Zeitfenster ungültig, von und bis als HH:MM: {}',
+        'invalid time window, from and to as HH:MM: {}'),
+    'bbs_err_window_days': (
+        'Zeitfenster: ungültiger Tag: {}',
+        'time window: invalid day: {}'),
+    'bbs_window_always': (
+        'immer',
+        'always'),
+    'bbs_window_wait': (
+        'wartet auf Zeitfenster (öffnet {})',
+        'waiting for window (opens {})'),
+    'bbs_window_old': (
+        'Post für {} wartet seit über 24 h auf das Zeitfenster. Fenster prüfen.',
+        'Mail for {} has waited for its window for more than 24 h. Check the window.'),
     'bbs_lbl_fwd_balance_fail_h': ('Partner gilt als ausgefallen nach (h)', 'Partner counts as down after (h)'),
     'bbs_tip_fwd_balance_fail_h': ('Stunden ohne erfolgreiche Forward-Sitzung, 1 bis 168, ab Werk 6. Danach nimmt '
                                    'die PN-Verteilung einen anderen Partner.',
@@ -494,6 +629,8 @@ _DE_EN = {
                                  'Discard {count} mail(s)? They go to the trash and can be restored there.'),
     'bbs_hold_gui_restore_out': ('Gesendete Mails lassen sich nicht zurückholen.', 'Sent mails cannot be restored.'),
     'bbs_hold_gui_busy': ('Lade …', 'Loading …'),
+    # R41 hold log: the mail was held (action 'hold', DEV-GUI-2 GUI-2>BBS-5)
+    'bbs_hold_gui_act_hold': ('gehalten', 'held'),
 }
 
 _TR_BBS = {
@@ -2354,6 +2491,507 @@ _TR_BBS = {
         'Загрузка …',
         'Завантаження …',
         'Cargando …'),
+    # R41 hold log action 'hold' (AI translated by DEV-GUI, GUI>BBS-31)
+    'bbs_hold_gui_act_hold': (
+        'vastgehouden',
+        'retenu',
+        'zadrženo',
+        'wstrzymane',
+        'retido',
+        'trattenuto',
+        'задержано',
+        'затримано',
+        'retenido'),
+    # PRIO 58e FWDNEG (AI translated by DEV-BBS)
+    'bbs_fwdneg_btn': (
+        'Partner onderhandelen …',
+        'Négocier le partenaire …',
+        'Vyjednat partnera …',
+        'Wynegocjuj partnera …',
+        'Negociar parceiro …',
+        'Negozia partner …',
+        'Согласовать партнёра …',
+        'Узгодити партнера …',
+        'Negociar socio …'),
+    'bbs_fwdneg_tip': (
+        'Verbindt de BBS direct (zonder digi’s) met een andere PoPT-box en onderhandelt de forward. Het resultaat is '
+        'alleen een ontwerp; opgeslagen wordt pas met jouw klik.',
+        'Connecte la BBS directement (sans digis) à une autre boîte PoPT et négocie le forward. Le résultat n’est '
+        'qu’un brouillon ; il n’est enregistré que par ton clic.',
+        'Spojí BBS přímo (bez digi) s jinou schránkou PoPT a vyjedná forward. Výsledek je jen návrh; uloží se až tvým '
+        'kliknutím.',
+        'Łączy BBS bezpośrednio (bez digi) z inną skrzynką PoPT i negocjuje forward. Wynik to tylko szkic; zapisuje '
+        'się dopiero po twoim kliknięciu.',
+        'Liga a BBS diretamente (sem digis) a outra caixa PoPT e negoceia o forward. O resultado é só um rascunho; só '
+        'é guardado com o teu clique.',
+        'Collega la BBS direttamente (senza digi) a un’altra casella PoPT e negozia il forward. Il risultato è solo '
+        'una bozza; si salva solo con il tuo clic.',
+        'Соединяет BBS напрямую (без диги) с другим ящиком PoPT и согласовывает форвард. Результат — только черновик; '
+        'сохраняется лишь по твоему щелчку.',
+        'З’єднує BBS напряму (без дигі) з іншою скринькою PoPT і узгоджує форвард. Результат — лише чернетка; '
+        'зберігається тільки твоїм клацанням.',
+        'Conecta la BBS directamente (sin digis) con otro buzón PoPT y negocia el forward. El resultado es solo un '
+        'borrador; se guarda solo con tu clic.'),
+    'bbs_fwdneg_kind_auth': (
+        'met S&F-wachtwoord uit de gebruikersdatabase',
+        'avec le mot de passe S&F de la base des utilisateurs',
+        's heslem S&F z databáze uživatelů',
+        'z hasłem S&F z bazy użytkowników',
+        'com a palavra-passe S&F da base de utilizadores',
+        'con la password S&F dal database utenti',
+        'с паролем S&F из базы пользователей',
+        'з паролем S&F з бази користувачів',
+        'con la contraseña S&F de la base de usuarios'),
+    'bbs_fwdneg_kind_code': (
+        'met eenmalige code van de sysop van de andere box',
+        'avec un code à usage unique du sysop de l’autre boîte',
+        's jednorázovým kódem od sysopa druhé schránky',
+        'z kodem jednorazowym od sysopa drugiej skrzynki',
+        'com código único do sysop da outra caixa',
+        'con codice monouso del sysop dell’altra casella',
+        'с одноразовым кодом от сисопа другого ящика',
+        'з одноразовим кодом від сисопа іншої скриньки',
+        'con código de un solo uso del sysop del otro buzón'),
+    'bbs_fwdneg_code_btn': (
+        'Eenmalige code maken …',
+        'Créer un code à usage unique …',
+        'Vytvořit jednorázový kód …',
+        'Utwórz kod jednorazowy …',
+        'Criar código único …',
+        'Crea codice monouso …',
+        'Создать одноразовый код …',
+        'Створити одноразовий код …',
+        'Crear código de un solo uso …'),
+    'bbs_fwdneg_code_text': (
+        'Eenmalige code voor {}: {}\n15 minuten geldig, één keer, alleen voor deze box. Geef hem de andere sysop, '
+        'niet via de radio.',
+        'Code à usage unique pour {} : {}\nValable 15 minutes, une fois, seulement pour cette boîte. Donne-le à '
+        'l’autre sysop, pas par radio.',
+        'Jednorázový kód pro {}: {}\nPlatí 15 minut, jednou, jen pro tuto schránku. Předej ho druhému sysopovi, ne '
+        'přes rádio.',
+        'Kod jednorazowy dla {}: {}\nWażny 15 minut, raz, tylko dla tej skrzynki. Przekaż go drugiemu sysopowi, nie '
+        'przez radio.',
+        'Código único para {}: {}\nVálido 15 minutos, uma vez, só para esta caixa. Dá-o ao outro sysop, não pela '
+        'rádio.',
+        'Codice monouso per {}: {}\nValido 15 minuti, una volta, solo per questa casella. Dallo all’altro sysop, non '
+        'via radio.',
+        'Одноразовый код для {}: {}\nДействует 15 минут, один раз, только для этого ящика. Передай его другому сисопу '
+        'не по радио.',
+        'Одноразовий код для {}: {}\nДіє 15 хвилин, один раз, лише для цієї скриньки. Передай його іншому сисопу не '
+        'через радіо.',
+        'Código de un solo uso para {}: {}\nVálido 15 minutos, una vez, solo para este buzón. Dáselo al otro sysop, '
+        'no por radio.'),
+    'bbs_fwdneg_drafts': (
+        'Onderhandelde ontwerpen',
+        'Brouillons négociés',
+        'Vyjednané návrhy',
+        'Wynegocjowane szkice',
+        'Rascunhos negociados',
+        'Bozze negoziate',
+        'Согласованные черновики',
+        'Узгоджені чернетки',
+        'Borradores negociados'),
+    'bbs_fwdneg_info': (
+        'PN {} · BL {} · BIN {} · verdelers {} · rubrieken {} · H {}',
+        'PN {} · BL {} · BIN {} · distributeurs {} · rubriques {} · H {}',
+        'PN {} · BL {} · BIN {} · distributoři {} · rubriky {} · H {}',
+        'PN {} · BL {} · BIN {} · dystrybutory {} · działy {} · H {}',
+        'PN {} · BL {} · BIN {} · distribuidores {} · rubricas {} · H {}',
+        'PN {} · BL {} · BIN {} · distributori {} · rubriche {} · H {}',
+        'PN {} · BL {} · BIN {} · рассылки {} · рубрики {} · H {}',
+        'PN {} · BL {} · BIN {} · розсилки {} · рубрики {} · H {}',
+        'PN {} · BL {} · BIN {} · distribuidores {} · temas {} · H {}'),
+    'bbs_fwdneg_take': (
+        'Overnemen …',
+        'Reprendre …',
+        'Převzít …',
+        'Przejmij …',
+        'Adotar …',
+        'Adotta …',
+        'Принять …',
+        'Прийняти …',
+        'Adoptar …'),
+    'bbs_fwdneg_reject': (
+        'Verwerpen',
+        'Rejeter',
+        'Zahodit',
+        'Odrzuć',
+        'Descartar',
+        'Scarta',
+        'Отбросить',
+        'Відкинути',
+        'Descartar'),
+    'bbs_fwdneg_started': (
+        'Verbinding met {} wordt opgebouwd. Het resultaat komt als ontwerp en als PN.',
+        'Connexion à {} en cours. Le résultat arrive en brouillon et en PN.',
+        'Navazuje se spojení s {}. Výsledek přijde jako návrh a jako PN.',
+        'Łączenie z {}. Wynik przyjdzie jako szkic i jako PN.',
+        'A ligar a {}. O resultado chega como rascunho e como PN.',
+        'Connessione a {} in corso. Il risultato arriva come bozza e come PN.',
+        'Соединение с {}. Результат придёт черновиком и PN.',
+        'З’єднання з {}. Результат прийде чернеткою та PN.',
+        'Conectando con {}. El resultado llega como borrador y como PN.'),
+    'bbs_fwdneg_not_started': (
+        'Onderhandeling niet gestart: {}',
+        'Négociation non lancée : {}',
+        'Vyjednávání nespuštěno: {}',
+        'Negocjacja nie rozpoczęta: {}',
+        'Negociação não iniciada: {}',
+        'Negoziazione non avviata: {}',
+        'Согласование не запущено: {}',
+        'Узгодження не запущено: {}',
+        'Negociación no iniciada: {}'),
+    'bbs_lbl_fwdneg_accept': (
+        'Onderhandeling aannemen (andere PoPT-boxen)',
+        'Accepter la négociation (autres boîtes PoPT)',
+        'Přijímat vyjednávání (jiné schránky PoPT)',
+        'Przyjmuj negocjacje (inne skrzynki PoPT)',
+        'Aceitar negociação (outras caixas PoPT)',
+        'Accetta negoziazione (altre caselle PoPT)',
+        'Принимать согласование (другие ящики PoPT)',
+        'Приймати узгодження (інші скриньки PoPT)',
+        'Aceptar negociación (otros buzones PoPT)'),
+    'bbs_tip_fwdneg_accept': (
+        'Andere PoPT-boxen mogen na aanmelding met S&F-wachtwoord of eenmalige code een forward onderhandelen. Het '
+        'resultaat is alleen een ontwerp. Standaard uit.',
+        'D’autres boîtes PoPT peuvent négocier un forward après connexion avec le mot de passe S&F ou un code à usage '
+        'unique. Le résultat n’est qu’un brouillon. Désactivé par défaut.',
+        'Jiné schránky PoPT smí po přihlášení heslem S&F nebo jednorázovým kódem vyjednat forward. Výsledek je jen '
+        'návrh. Výchozí vypnuto.',
+        'Inne skrzynki PoPT mogą po zalogowaniu hasłem S&F lub kodem jednorazowym wynegocjować forward. Wynik to '
+        'tylko szkic. Domyślnie wyłączone.',
+        'Outras caixas PoPT podem negociar um forward depois de entrar com a palavra-passe S&F ou um código único. O '
+        'resultado é só um rascunho. Desligado por omissão.',
+        'Altre caselle PoPT possono negoziare un forward dopo l’accesso con password S&F o codice monouso. Il '
+        'risultato è solo una bozza. Spento di fabbrica.',
+        'Другие ящики PoPT могут после входа с паролем S&F или одноразовым кодом согласовать форвард. Результат — '
+        'только черновик. По умолчанию выкл.',
+        'Інші скриньки PoPT можуть після входу з паролем S&F або одноразовим кодом узгодити форвард. Результат — лише '
+        'чернетка. Типово вимкнено.',
+        'Otros buzones PoPT pueden negociar un forward tras entrar con la contraseña S&F o un código de un solo uso. '
+        'El resultado es solo un borrador. Apagado de fábrica.'),
+    'bbs_lbl_fwdneg_send_path': (
+        'Eigen pad (PATH) in het aanbod meesturen',
+        'Envoyer son propre chemin (PATH) dans l’offre',
+        'Posílat vlastní cestu (PATH) v nabídce',
+        'Wysyłaj własną ścieżkę (PATH) w ofercie',
+        'Enviar o próprio caminho (PATH) na oferta',
+        'Invia il proprio percorso (PATH) nell’offerta',
+        'Отправлять свой путь (PATH) в предложении',
+        'Надсилати власний шлях (PATH) у пропозиції',
+        'Enviar la ruta propia (PATH) en la oferta'),
+    'bbs_lbl_fwdneg_block': (
+        'Geblokkeerd voor onderhandeling',
+        'Bloqués pour la négociation',
+        'Zablokováno pro vyjednávání',
+        'Zablokowane dla negocjacji',
+        'Bloqueados para negociação',
+        'Bloccati per la negoziazione',
+        'Заблокированы для согласования',
+        'Заблоковані для узгодження',
+        'Bloqueados para negociación'),
+    # Lücken-Audit R42 A12/A16 (AI translated by DEV-BBS)
+    'bbs_tip_fwdneg_send_path': (
+        'De eigen route (alleen roepnamen) gaat in het aanbod naar de andere box. Uit: de box ziet alleen jouw BBS.',
+        'Votre propre route (indicatifs seulement) part dans l’offre vers l’autre box. Désactivé : la box ne voit '
+        'que votre BBS.',
+        'Vlastní trasa (jen značky) jde v nabídce do druhé schránky. Vypnuto: schránka vidí jen tvou BBS.',
+        'Własna trasa (tylko znaki) trafia w ofercie do drugiej skrzynki. Wyłączone: skrzynka widzi tylko twoją BBS.',
+        'A rota própria (só indicativos) vai na oferta para a outra caixa. Desligado: a caixa só vê a tua BBS.',
+        'Il proprio percorso (solo nominativi) va nell’offerta all’altra box. Spento: la box vede solo la tua BBS.',
+        'Свой маршрут (только позывные) уходит в предложении другому ящику. Выкл.: ящик видит только вашу BBS.',
+        'Власний маршрут (лише позивні) іде в пропозиції до іншої скриньки. Вимк.: скринька бачить лише вашу BBS.',
+        'La ruta propia (solo indicativos) va en la oferta al otro buzón. Apagado: el buzón solo ve tu BBS.'),
+    'bbs_tip_fwdneg_block': (
+        'Roepnamen waarmee de BBS niet onderhandelt (gescheiden door spaties of komma’s).',
+        'Indicatifs avec lesquels la BBS ne négocie pas (séparés par des espaces ou des virgules).',
+        'Značky, se kterými BBS nevyjednává (oddělené mezerami nebo čárkami).',
+        'Znaki, z którymi BBS nie negocjuje (oddzielone spacjami lub przecinkami).',
+        'Indicativos com que a BBS não negocia (separados por espaços ou vírgulas).',
+        'Nominativi con cui la BBS non negozia (separati da spazi o virgole).',
+        'Позывные, с которыми BBS не согласует (через пробел или запятую).',
+        'Позивні, з якими BBS не узгоджує (через пробіл або кому).',
+        'Indicativos con los que la BBS no negocia (separados por espacios o comas).'),
+    'bbs_fwdneg_no_bbs': (
+        'De BBS draait niet: geen onderhandeling.',
+        'La BBS ne tourne pas : pas de négociation.',
+        'BBS neběží: žádné vyjednávání.',
+        'BBS nie działa: brak negocjacji.',
+        'A BBS não está a correr: sem negociação.',
+        'La BBS non è in funzione: nessuna negoziazione.',
+        'BBS не работает: согласование невозможно.',
+        'BBS не працює: узгодження неможливе.',
+        'La BBS no está en marcha: sin negociación.'),
+    'bbs_fwdneg_col_info': (
+        'Onderhandeld',
+        'Négocié',
+        'Vyjednáno',
+        'Wynegocjowano',
+        'Negociado',
+        'Negoziato',
+        'Согласовано',
+        'Узгоджено',
+        'Negociado'),
+    # Lücken-Audit R42 A18 (AI translated by DEV-BBS)
+    'bbs_lbl_guest_sp_sysop': (
+        'Gasten mogen de sysop schrijven',
+        'Les invités peuvent écrire au sysop',
+        'Hosté smějí psát sysopovi',
+        'Goście mogą pisać do sysopa',
+        'Convidados podem escrever ao sysop',
+        'Gli ospiti possono scrivere al sysop',
+        'Гости могут писать сисопу',
+        'Гості можуть писати сисопу',
+        'Los invitados pueden escribir al sysop'),
+    'bbs_tip_guest_sp_sysop': (
+        'Een gast zonder aanmelding mag één PN naar de sysop van deze box sturen (alleen lokaal, nooit doorgestuurd). '
+        'Standaard uit.',
+        'Un invité sans connexion peut envoyer un PN au sysop de cette box (local uniquement, jamais transféré). '
+        'Désactivé par défaut.',
+        'Host bez přihlášení smí poslat jednu PN sysopovi této schránky (jen lokálně, nikdy nepřeposláno). '
+        'Ve výchozím stavu vypnuto.',
+        'Gość bez logowania może wysłać jedną PN do sysopa tej skrzynki (tylko lokalnie, nigdy nie przekazywana). '
+        'Domyślnie wyłączone.',
+        'Um convidado sem login pode enviar uma PN ao sysop desta caixa (só local, nunca reencaminhada). '
+        'Desligado por omissão.',
+        'Un ospite senza login può inviare una PN al sysop di questa box (solo locale, mai inoltrata). '
+        'Disattivato di fabbrica.',
+        'Гость без входа может отправить одно PN сисопу этого ящика (только локально, никогда не пересылается). '
+        'По умолчанию выключено.',
+        'Гість без входу може надіслати одне PN сисопу цієї скриньки (лише локально, ніколи не пересилається). '
+        'Типово вимкнено.',
+        'Un invitado sin inicio de sesión puede enviar un PN al sysop de este buzón (solo local, nunca reenviado). '
+        'Desactivado de fábrica.'),
+    # PRIO 58d bulletin partner groups (AI translated by DEV-BBS)
+    'bbs_lbl_fwd_bl_group': (
+        'Bulletingroep',
+        'Groupe de bulletins',
+        'Skupina bulletinů',
+        'Grupa biuletynów',
+        'Grupo de boletins',
+        'Gruppo di bollettini',
+        'Группа бюллетеней',
+        'Група бюлетенів',
+        'Grupo de boletines'),
+    'bbs_tip_fwd_bl_group': (
+        'Naam van een groep gelijkwaardige partners (A–Z, 0–9, _ en -, tot 16 tekens), leeg = geen. Een bulletin '
+        'gaat alleen naar het snelste lid. Werkt pas na je bevestiging en met minstens twee partners.',
+        'Nom d’un groupe de partenaires équivalents (A–Z, 0–9, _ et -, 16 caractères max.), vide = aucun. Un '
+        'bulletin ne va qu’au membre le plus rapide. Actif seulement après ta confirmation et avec au moins deux '
+        'partenaires.',
+        'Název skupiny rovnocenných partnerů (A–Z, 0–9, _ a -, až 16 znaků), prázdné = žádná. Bulletin jde jen '
+        'nejrychlejšímu členovi. Platí až po tvém potvrzení a s nejméně dvěma partnery.',
+        'Nazwa grupy równorzędnych partnerów (A–Z, 0–9, _ i -, do 16 znaków), puste = brak. Biuletyn trafia tylko '
+        'do najszybszego członka. Działa dopiero po twoim potwierdzeniu i przy co najmniej dwóch partnerach.',
+        'Nome de um grupo de parceiros equivalentes (A–Z, 0–9, _ e -, até 16 caracteres), vazio = nenhum. Um '
+        'boletim vai só para o membro mais rápido. Só atua depois da tua confirmação e com pelo menos dois '
+        'parceiros.',
+        'Nome di un gruppo di partner equivalenti (A–Z, 0–9, _ e -, fino a 16 caratteri), vuoto = nessuno. Un '
+        'bollettino va solo al membro più veloce. Vale solo dopo la tua conferma e con almeno due partner.',
+        'Имя группы равноценных партнёров (A–Z, 0–9, _ и -, до 16 знаков), пусто = нет. Бюллетень идёт только '
+        'самому быстрому участнику. Действует только после твоего подтверждения и минимум с двумя партнёрами.',
+        'Назва групи рівноцінних партнерів (A–Z, 0–9, _ і -, до 16 знаків), порожньо = немає. Бюлетень іде лише '
+        'найшвидшому учаснику. Діє лише після твого підтвердження та щонайменше з двома партнерами.',
+        'Nombre de un grupo de socios equivalentes (A–Z, 0–9, _ y -, hasta 16 caracteres), vacío = ninguno. Un '
+        'boletín va solo al miembro más rápido. Solo actúa tras tu confirmación y con al menos dos socios.'),
+    'bbs_err_bl_group': (
+        'ongeldige groepsnaam: {}',
+        'nom de groupe non valide : {}',
+        'neplatný název skupiny: {}',
+        'nieprawidłowa nazwa grupy: {}',
+        'nome de grupo inválido: {}',
+        'nome di gruppo non valido: {}',
+        'недопустимое имя группы: {}',
+        'неприпустима назва групи: {}',
+        'nombre de grupo no válido: {}'),
+    'bbs_bl_group_confirm_title': (
+        'Bulletingroepen bevestigen',
+        'Confirmer les groupes de bulletins',
+        'Potvrdit skupiny bulletinů',
+        'Potwierdź grupy biuletynów',
+        'Confirmar grupos de boletins',
+        'Conferma gruppi di bollettini',
+        'Подтвердить группы бюллетеней',
+        'Підтвердити групи бюлетенів',
+        'Confirmar grupos de boletines'),
+    'bbs_bl_group_confirm_text': (
+        'Alleen aangevinkte groepen werken. De leden van een groep moeten elkaar bulletins doorgeven, anders missen '
+        'sommige partners bulletins.',
+        'Seuls les groupes cochés sont actifs. Les membres d’un groupe doivent se transmettre les bulletins, sinon '
+        'certains partenaires en manquent.',
+        'Platí jen zaškrtnuté skupiny. Členové skupiny si musí bulletiny předávat navzájem, jinak některým '
+        'partnerům bulletiny chybí.',
+        'Działają tylko zaznaczone grupy. Członkowie grupy muszą przekazywać sobie biuletyny, inaczej niektórym '
+        'partnerom ich zabraknie.',
+        'Só os grupos marcados atuam. Os membros de um grupo têm de passar boletins entre si, senão faltam boletins '
+        'a alguns parceiros.',
+        'Valgono solo i gruppi spuntati. I membri di un gruppo devono passarsi i bollettini, altrimenti ad alcuni '
+        'partner mancano bollettini.',
+        'Действуют только отмеченные группы. Участники группы должны передавать бюллетени друг другу, иначе '
+        'некоторым партнёрам их не хватит.',
+        'Діють лише позначені групи. Учасники групи мають передавати бюлетені один одному, інакше деяким партнерам '
+        'їх бракуватиме.',
+        'Solo actúan los grupos marcados. Los miembros de un grupo deben pasarse los boletines entre sí, si no a '
+        'algunos socios les faltarán boletines.'),
+    'bbs_bl_group_single': (
+        'Groep {} heeft maar één lid en werkt niet.',
+        'Le groupe {} n’a qu’un membre et reste sans effet.',
+        'Skupina {} má jen jednoho člena a nepůsobí.',
+        'Grupa {} ma tylko jednego członka i nie działa.',
+        'O grupo {} tem só um membro e não atua.',
+        'Il gruppo {} ha un solo membro e non ha effetto.',
+        'В группе {} только один участник, она не действует.',
+        'Група {} має лише одного учасника й не діє.',
+        'El grupo {} tiene solo un miembro y no actúa.'),
+    'bbs_bl_group_warn_edge': (
+        'Groep {}: {} kreeg in 30 dagen geen bulletin van een ander lid.',
+        'Groupe {} : {} n’a reçu aucun bulletin d’un autre membre en 30 jours.',
+        'Skupina {}: {} za 30 dní nedostal žádný bulletin od jiného člena.',
+        'Grupa {}: {} przez 30 dni nie dostał biuletynu od innego członka.',
+        'Grupo {}: {} não recebeu nenhum boletim de outro membro em 30 dias.',
+        'Gruppo {}: {} non ha ricevuto bollettini da un altro membro in 30 giorni.',
+        'Группа {}: {} за 30 дней не получил ни одного бюллетеня от другого участника.',
+        'Група {}: {} за 30 днів не отримав жодного бюлетеня від іншого учасника.',
+        'Grupo {}: {} no recibió ningún boletín de otro miembro en 30 días.'),
+    # Block A time windows (AI translated by DEV-BBS)
+    'bbs_lbl_conn_window': (
+        'Belvenster',
+        'Fenêtre d’appel',
+        'Okno volání',
+        'Okno połączeń',
+        'Janela de chamada',
+        'Finestra di chiamata',
+        'Окно вызова',
+        'Вікно виклику',
+        'Ventana de llamada'),
+    'bbs_lbl_pn_window': (
+        'PN-venster',
+        'Fenêtre PN',
+        'Okno PN',
+        'Okno PN',
+        'Janela PN',
+        'Finestra PN',
+        'Окно PN',
+        'Вікно PN',
+        'Ventana PN'),
+    'bbs_lbl_bl_window': (
+        'Bulletinvenster',
+        'Fenêtre des bulletins',
+        'Okno bulletinů',
+        'Okno biuletynów',
+        'Janela de boletins',
+        'Finestra dei bollettini',
+        'Окно бюллетеней',
+        'Вікно бюлетенів',
+        'Ventana de boletines'),
+    'bbs_lbl_window_from': (
+        'van',
+        'de',
+        'od',
+        'od',
+        'de',
+        'da',
+        'с',
+        'з',
+        'desde'),
+    'bbs_lbl_window_to': (
+        'tot',
+        'à',
+        'do',
+        'do',
+        'até',
+        'a',
+        'до',
+        'до',
+        'hasta'),
+    'bbs_lbl_window_days': (
+        'Dagen (geen = alle)',
+        'Jours (aucun = tous)',
+        'Dny (žádný = všechny)',
+        'Dni (brak = wszystkie)',
+        'Dias (nenhum = todos)',
+        'Giorni (nessuno = tutti)',
+        'Дни (нет = все)',
+        'Дні (жодного = всі)',
+        'Días (ninguno = todos)'),
+    'bbs_tip_fwd_window': (
+        'Leeg = altijd. Buiten het belvenster belt PoPT deze partner niet automatisch. Buiten het PN- of '
+        'bulletinvenster wordt die post niet aangeboden en blijft in de wachtrij. Belt de partner zelf, dan wordt hij '
+        'altijd bediend. Van > tot loopt over middernacht. Lokale tijd.',
+        'Vide = toujours. Hors de la fenêtre d’appel, PoPT n’appelle pas ce partenaire automatiquement. Hors de la '
+        'fenêtre PN ou bulletins, ce courrier n’est pas proposé et reste en file. Un partenaire qui appelle est '
+        'toujours servi. De > à passe minuit. Heure locale.',
+        'Prázdné = vždy. Mimo okno volání PoPT tohoto partnera automaticky nevolá. Mimo okno PN nebo bulletinů se '
+        'tato pošta nenabízí a zůstává ve frontě. Partner, který volá sám, je obsloužen vždy. Od > do přechází přes '
+        'půlnoc. Místní čas.',
+        'Puste = zawsze. Poza oknem połączeń PoPT nie dzwoni automatycznie do tego partnera. Poza oknem PN lub '
+        'biuletynów ta poczta nie jest oferowana i zostaje w kolejce. Partner, który dzwoni sam, jest zawsze '
+        'obsłużony. Od > do przechodzi przez północ. Czas lokalny.',
+        'Vazio = sempre. Fora da janela de chamada, o PoPT não chama este parceiro automaticamente. Fora da janela PN '
+        'ou de boletins, esse correio não é oferecido e fica na fila. Um parceiro que chama é sempre atendido. De > '
+        'até passa a meia-noite. Hora local.',
+        'Vuoto = sempre. Fuori dalla finestra di chiamata PoPT non chiama questo partner automaticamente. Fuori dalla '
+        'finestra PN o bollettini quella posta non viene offerta e resta in coda. Un partner che chiama è sempre '
+        'servito. Da > a passa la mezzanotte. Ora locale.',
+        'Пусто = всегда. Вне окна вызова PoPT не вызывает этого партнёра автоматически. Вне окна PN или бюллетеней '
+        'эта почта не предлагается и остаётся в очереди. Партнёр, который вызывает сам, обслуживается всегда. С > до '
+        'переходит через полночь. Местное время.',
+        'Порожньо = завжди. Поза вікном виклику PoPT не викликає цього партнера автоматично. Поза вікном PN чи '
+        'бюлетенів ця пошта не пропонується й лишається в черзі. Партнера, що викликає сам, обслуговують завжди. З > '
+        'до переходить через північ. Місцевий час.',
+        'Vacío = siempre. Fuera de la ventana de llamada PoPT no llama a este socio automáticamente. Fuera de la '
+        'ventana PN o de boletines ese correo no se ofrece y queda en la cola. Un socio que llama siempre es '
+        'atendido. Desde > hasta pasa la medianoche. Hora local.'),
+    'bbs_err_window': (
+        'ongeldig tijdvenster, van en tot als UU:MM: {}',
+        'fenêtre horaire non valide, de et à en HH:MM : {}',
+        'neplatné časové okno, od a do jako HH:MM: {}',
+        'nieprawidłowe okno czasowe, od i do jako GG:MM: {}',
+        'janela horária inválida, de e até como HH:MM: {}',
+        'finestra oraria non valida, da e a come HH:MM: {}',
+        'недопустимое окно времени, с и до как ЧЧ:ММ: {}',
+        'неприпустиме вікно часу, з і до як ГГ:ХХ: {}',
+        'ventana horaria no válida, desde y hasta como HH:MM: {}'),
+    'bbs_err_window_days': (
+        'tijdvenster: ongeldige dag: {}',
+        'fenêtre horaire : jour non valide : {}',
+        'časové okno: neplatný den: {}',
+        'okno czasowe: nieprawidłowy dzień: {}',
+        'janela horária: dia inválido: {}',
+        'finestra oraria: giorno non valido: {}',
+        'окно времени: недопустимый день: {}',
+        'вікно часу: неприпустимий день: {}',
+        'ventana horaria: día no válido: {}'),
+    'bbs_window_always': (
+        'altijd',
+        'toujours',
+        'vždy',
+        'zawsze',
+        'sempre',
+        'sempre',
+        'всегда',
+        'завжди',
+        'siempre'),
+    'bbs_window_wait': (
+        'wacht op venster (opent {})',
+        'attend la fenêtre (ouvre {})',
+        'čeká na okno (otevře {})',
+        'czeka na okno (otwiera {})',
+        'aguarda a janela (abre {})',
+        'attende la finestra (apre {})',
+        'ждёт окна (откроется {})',
+        'чекає на вікно (відкриється {})',
+        'espera la ventana (abre {})'),
+    'bbs_window_old': (
+        'Post voor {} wacht al meer dan 24 uur op het venster. Controleer het venster.',
+        'Le courrier pour {} attend sa fenêtre depuis plus de 24 h. Vérifie la fenêtre.',
+        'Pošta pro {} čeká na okno déle než 24 h. Zkontroluj okno.',
+        'Poczta dla {} czeka na okno ponad 24 h. Sprawdź okno.',
+        'O correio para {} espera pela janela há mais de 24 h. Verifica a janela.',
+        'La posta per {} attende la finestra da oltre 24 h. Controlla la finestra.',
+        'Почта для {} ждёт окна больше 24 ч. Проверь окно.',
+        'Пошта для {} чекає на вікно понад 24 год. Перевір вікно.',
+        'El correo para {} espera la ventana desde hace más de 24 h. Revisa la ventana.'),
 }
 
 

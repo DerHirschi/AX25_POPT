@@ -43,7 +43,11 @@ class BaycomLogin(object):
     MAX_WAIT_BLOCKS = 3
 
     def __init__(self, sys_pw: str, sys_pw_parm: str, login_cmd='', pw_type=lp.PW_TYPE_BAYCOM,
-                 expected_call=None, legacy_prompt=False):
+                 expected_call=None, legacy_prompt=False, login_vals=None):
+        # login_vals: login forms of the remote station's system profile (cli/cli_main/login_profile.login_values,
+        # B6/Z2: sysop choice, else detection, else bpq): a dict, or a function giving one when the prompt
+        # comes (the detection needs the first text of the station); None = profile 'bpq' as before
+        self._login_vals = login_vals
         # legacy_prompt: also answer the old PoPT prompt 'Enter password chars>' (has no call); only for
         # the manual SYS login, never for the auto login (review R18 S-b).
         self._legacy_prompt = bool(legacy_prompt)
@@ -135,11 +139,21 @@ class BaycomLogin(object):
         self.wait_ok = True
         # command and answer form from the system profile 'bpq' (PRIO 62 SP2 b); the station's own
         # login command wins
-        values = login_values()
+        values = self.login_vals
         if values['answer_form'] == 'chars':
             return res + '\r'
         cmd = self._sys_cmd.strip() or values['cmd']
         return cmd + ' ' + res + '\r'
+
+    @property
+    def login_vals(self) -> dict:
+        """ the login forms now; anything wrong -> profile 'bpq' (the behaviour before the profiles) """
+        values = self._login_vals
+        try:
+            values = values() if callable(values) else values
+        except Exception:
+            values = None
+        return dict(values) if isinstance(values, dict) else login_values()
 
     def _step_md5(self, inp: str):
         challenge = None

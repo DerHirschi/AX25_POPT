@@ -1,5 +1,6 @@
 import logging
 import time
+from cli.cli_send import send_cli
 from datetime import datetime
 
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
@@ -10,6 +11,7 @@ from bbs.bbs_charset import display_text, display_addr
 from bbs.bbs_fnc import generate_sid, reply_subject, display_body
 from bbs.bbs_status import format_cli as format_status_cli
 from bbs import bbs_hold, bbs_hold_cli
+from bbs import bbs_fwdneg
 from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address, ROUTE_LOCAL
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
@@ -26,11 +28,29 @@ from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import zeilenumbruch, find_eol
 
 
+def body_text(body: bytes, encoding: str, errors: str = 'ignore') -> str:
+    """ R42 BBS hunt: the text of a mail for the CLI user. It was decoded with the user's encoding (default UTF-8,
+        'ignore'): the umlauts of a CP437/latin-1/cp1252 mail from another box were dropped ('Gre' for 'Grüße').
+        A text that is valid in the user's encoding stays as it was; else the charset is guessed like the
+        subject (bbs_charset.display_text). """
+    body = bytes(body or b'')
+    try:
+        return body.decode(encoding)
+    except (UnicodeDecodeError, LookupError):     # not valid in the user's charset (or unknown name): guess below
+        pass
+    try:
+        return display_text(body)
+    except (UnicodeDecodeError, LookupError):     # display_text ends in latin-1 (never fails); keep the old way
+        return body.decode(encoding, errors)
+
+
 class BoxCLI(DefaultCLI):
     cli_name            = CLI_TYP_BOX  # DON'T CHANGE!
     service_cli         = True
     prefix              = b''
     sw_id               = BBS_SW_ID
+    # 'B' = BYE as in FBB/BCM (users, scripts, forward partners in user mode); the node takes BY (TNN C12)
+    CMD_MIN_LEN = {'BYE': 1}
     can_sidestop        = True
     new_aprs_msg_noty   = True
 
@@ -119,6 +139,8 @@ class BoxCLI(DefaultCLI):
         self._user_login_passed = False     # the BBS password login of this connection was answered right
         self._hold_map          = {}        # R41: number of the last LH list -> BID
         self._hold_pending      = None      # R41: (action, bids, numbers, deadline) waiting for J/N
+        self._fwdneg            = None      # 58e: running FWDNEG negotiation (answerer side B)
+        self._fwdneg_buf        = b''
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -129,6 +151,7 @@ class BoxCLI(DefaultCLI):
         self._StateManager.add_state(8, self._s8)
         self._StateManager.add_state(9, self._s9)
         self._StateManager.add_state(self._USER_LOGIN_STATE, self._s_user_login)
+        self._StateManager.add_state(self._FWDNEG_STATE, self._s_fwdneg)
 
     ###########################################################
     # States
@@ -245,6 +268,7 @@ class BoxCLI(DefaultCLI):
     ###########################################################
     # BBS login with BayCom/MD5 password (PLAN_BBS_LOGIN S3)
     _USER_LOGIN_STATE = 15
+    _FWDNEG_STATE = 16
 
     @staticmethod
     def _is_local_link(conn) -> bool:
@@ -628,6 +652,8 @@ class BoxCLI(DefaultCLI):
 
     def _s1(self):
         """ Exec Cmds """
+        if self._fwdneg_start():
+            return ''
         if self._login_gate():
             return ''
         bbs = self._port_handler.get_bbs()
@@ -1026,7 +1052,7 @@ class BoxCLI(DefaultCLI):
                 if type(ret) is str:
                     ret = ret.encode(self._encoding[0], self._encoding[1])
                     ret = ret.replace(b'\n', b'\r')
-                self._connection.send_data(ret, use_prp=True)
+                send_cli(self._connection, ret, use_prp=True)
                 return
 
             if type(ret) is str:
@@ -1045,7 +1071,7 @@ class BoxCLI(DefaultCLI):
             )):
                 self._send_out_sidestop(ret)
                 return
-            self._connection.send_data(ret, use_prp=True)
+            send_cli(self._connection, ret, use_prp=True)
     ##############################################
     # BOX
     def _cmd_box_l_from(self):
@@ -1642,7 +1668,7 @@ class BoxCLI(DefaultCLI):
         ret += f"{str(self._getTabStr_CLI('message') + ' #').ljust(13)}: {MSGID}\r"
         ret += zeilenumbruch(f"{str(self._getTabStr_CLI('titel')).ljust(13)}: {display_text(subject)}\r\r")
         # U5 (a): a mail stored before F1 has its text in the header column (display only)
-        ret += display_body(header, msg, subject).decode(self._encoding[0], self._encoding[1])
+        ret += body_text(display_body(header, msg, subject), self._encoding[0], self._encoding[1])
         ret += self._getTabStr_CLI('box_msg_foter').format(
             MSGID, display_addr(to_call), display_addr(from_call), display_addr(BID)
         )
@@ -2098,6 +2124,75 @@ class BoxCLI(DefaultCLI):
     # Overrides
     #def _get_own_identy_str(self):
     #    return None
+
+    ###########################################################
+    # 58e FWDNEG, side B (doc/protokolle/bbs_fwdneg.md): own MD5 access, no BBS commands, no login gate
+    def _fwdneg_start(self) -> bool:
+        """ 'FWDNEG <n>' as the first line of an incoming connection: the negotiation takes the connection """
+        raw = bytes(self._raw_input or b'')
+        if self._fwdneg is not None or not raw[:7].upper() == b'FWDNEG ' or self._is_outgoing():
+            return False
+        bbs = self._port_handler.get_bbs()
+        env_fnc = getattr(bbs, 'fwdneg_env', None)
+        if not callable(env_fnc) or getattr(self._connection, 'bbs_connection', None):
+            return False
+        line = raw.split(b'\r')[0].split(b'\n')[0].decode('ASCII', 'replace')
+        via_digi = bool(getattr(self._connection, 'via_calls', None))
+        self._fwdneg = bbs_fwdneg.NegB(self._to_call.split('-')[0], env_fnc(via_digi=via_digi))
+        self.change_cli_state(self._FWDNEG_STATE)
+        self._fwdneg_send(self._fwdneg.start(line))
+        return True
+
+    def _s_fwdneg(self):
+        neg = self._fwdneg
+        if neg is None or neg.done:
+            return ''
+        self._fwdneg_buf += bytes(self._raw_input or b'')
+        if len(self._fwdneg_buf) > 4 * bbs_fwdneg.LINE_MAX * bbs_fwdneg.BLOCK_MAX:
+            self._fwdneg_buf = b''
+            self._fwdneg_send(neg.feed('\x00', time.time()))      # far too much without line end: proto
+            return ''
+        data = self._fwdneg_buf.replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        *lines, self._fwdneg_buf = data.split(b'\r')
+        out = []
+        for line in lines:
+            if not line or neg.done:
+                continue
+            try:
+                text = line.decode('ASCII')
+            except UnicodeDecodeError:
+                text = '\x00'                  # not ASCII: a broken line (proto)
+            out += neg.feed(text, time.time())
+        self._fwdneg_send(out)
+        return ''
+
+    def _fwdneg_send(self, lines: list):
+        neg = self._fwdneg
+        if lines:
+            self.send_output('\r'.join(lines) + '\r', env_vars=False)
+        for text in neg.log_lines:
+            BBS_LOG.info(self._logTag + f'FWDNEG {neg.peer}: {text}')
+        neg.log_lines.clear()
+        if not neg.done:
+            return
+        if neg.draft is not None:
+            bbs = self._port_handler.get_bbs()
+            take = getattr(bbs, 'fwdneg_draft', None)
+            if callable(take):
+                take(neg.draft)
+        self.change_cli_state(5)                # no more input
+        self._crone_state_index = 100           # Quit State
+
+    def cli_conn_cleanup(self):
+        super().cli_conn_cleanup()
+        if self._fwdneg is not None:
+            self._fwdneg.close()
+
+    def cli_cron(self):
+        super().cli_cron()
+        neg = self._fwdneg
+        if neg is not None and not neg.done:
+            self._fwdneg_send(neg.tick(time.time()))
 
     def _baycom_auto_login(self):
         return False

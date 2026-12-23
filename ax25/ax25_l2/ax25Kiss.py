@@ -82,6 +82,17 @@ KISS_PERS_K = b'\xC0\x02'
 KISS_SLOT_K = b'\xC0\x03'
 KISS_TAIL_K = b'\xC0\x04'
 KISS_DUPL_K = b'\xC0\x05'
+# R42 U2c: the command prompt a KISS TNC answers to text outside a frame (Dire Wolf on KISS TCP answers the TNC init
+# string with it, on each connect). Known and harmless: DEBUG, not 'no KISS frame'
+TNC_TEXT_PROMPT = b'cmd:'
+
+
+def is_text_prompt(inp) -> bool:
+    """ only the TNC command prompt ('cmd:') and line ends: the answer to an init string, nothing else """
+    data = bytes(inp or b'')
+    return TNC_TEXT_PROMPT in data and not data.replace(TNC_TEXT_PROMPT, b'').strip(b'\r\n \x00')
+
+
 ##############################################
 # Linux ax25Kernel-DEV Data Frame CH 0
 AX25KERNEL_DATA_FRAME_0     = lambda inp: DATA_FRAME_0 + inp
@@ -99,6 +110,7 @@ class Kiss:
         self._send_end_cmd      = port_cfg.get('parm_kiss_send_close', True)
 
         self._port_id           = port_cfg.get('parm_PortNr', -1)
+        self.no_kiss_frames     = 0     # L14: data that is no KISS frame (device not in KISS mode?), for the port
         # TNC Modes (KISS(+x-25 crc), SMACK)
         #self._multi_ch          = port_cfg.get('parm_kiss_multi_ch', False)
         self._tnc_ch            = port_cfg.get('parm_kiss_channel', 0)
@@ -203,12 +215,15 @@ class Kiss:
 
     @staticmethod
     def _build_tnc_cmds(cmd_list: list):
+        """ The CR flag gives the one CR of a command (spec foreign_protocols_kiss.md K7). The default command
+            TNC_KISS_CMD already ends in CR and is stored that way in configs: it got a second CR
+            (1B 40 4B 0D 0D, spec check S3); a CR on an empty line sends a line on air in terminal mode. """
         res = bytearray()
         for cmd, cr in cmd_list:
-            if cr:
-                res += (cmd + b'\r')
-            else:
-                res += cmd
+            cmd = bytes(cmd)
+            if cr and not cmd.endswith(b'\r'):
+                cmd += b'\r'
+            res += cmd
         return res
 
     ######################################################################
@@ -249,10 +264,14 @@ class Kiss:
 
     ######################################################################
     def _dec_tnc_emu_parameter(self, inp: bytes):
-        if not self._is_tnc_emu:
-            logger.warning(f"Kiss: TNC-CMD received (TNC-EMU) but not in TNC-EMU-MODE> {inp}")
         if not all((self._is_tnc_emu, self._is_tnc_emu_kiss)):
-            logger.warning(f"Kiss: TNC-CMD received (TNC-EMU) but not in KISS-MODE> {inp}")
+            # Fehlerjagd R42 A3: on a normal KISS port this is a TNC echoing our parameter frames (some do it
+            # for each frame sent): two unthrottled WARNINGs + INFO each time before. Nothing to do: DEBUG,
+            # one throttled line per port.
+            log_throttled(logger, logging.DEBUG, ('kiss_param_echo', self._port_id),
+                          f"Port {self._port_id}: KISS parameter frame from the TNC ignored (echo?)")
+            logger.debug(f"Port {self._port_id}: KISS parameter frame > {bytes(inp[:16]).hex()}")
+            return
 
         if inp.startswith(KISS_TXD_K):
             logger.info(f"Kiss: TNC-CMD received (TNC-EMU) TXD > {inp}")
@@ -291,8 +310,12 @@ class Kiss:
             return inp
         if inp.startswith(FEND + DATA_FRAME_0):
             return False
+        if not inp.startswith(FEND) and is_text_prompt(inp):
+            logger.debug(f"Kiss: TNC command prompt ignored > {bytes(inp[:80])}")
+            return True
         if not inp.startswith(FEND) and len(inp) > 3:
             # U2c B2: one WARNING per minute (a talking TNC or a wrong device sends a lot), bytes only at DEBUG
+            self.no_kiss_frames += 1
             log_throttled(logger, logging.WARNING, ('kiss_no_frame', id(self)),
                           f"Kiss: no KISS frame ({len(inp)} bytes) - device not in KISS mode or wrong device?")
             logger.debug(f"Kiss: NO KISS Frame > {inp[:400]}")

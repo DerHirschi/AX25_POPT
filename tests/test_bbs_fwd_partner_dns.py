@@ -131,6 +131,25 @@ class DnsCache(unittest.TestCase):
             self.wait_lookups()
             self.assertFalse(fp._same_host(HOST, IP))
 
+    def test_other_lookup_errors_are_a_failed_lookup(self):
+        """ logscan r42: getaddrinfo raising something else than OSError (ValueError for a NUL in the name, a
+        resolver returning None) ended the thread (CRITICAL) and left the host pending for good """
+        uncaught = []
+        old_hook = threading.excepthook
+        threading.excepthook = uncaught.append
+        self.addCleanup(setattr, threading, 'excepthook', old_hook)
+        for effect in (ValueError('embedded null character'), TypeError("'NoneType' object is not iterable")):
+            with self.subTest(effect=type(effect).__name__):
+                with fp._dns_lock:
+                    fp._dns_cache.clear()
+                    fp._dns_warned.clear()
+                with patch('socket.getaddrinfo', side_effect=effect), self.assertLogs('PoPT', 'WARNING'):
+                    fp._same_host(HOST, IP)
+                    self.wait_lookups()
+                self.assertEqual(uncaught, [])
+                self.assertNotIn(HOST, fp._dns_pending)                 # looked up again later
+                self.assertIn(HOST, fp._dns_cache)                       # negative entry with retry time
+
 
 if __name__ == '__main__':
     unittest.main()

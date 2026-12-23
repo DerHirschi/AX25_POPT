@@ -4,9 +4,11 @@
     TODO: Cleanup/optimising
 """
 import copy
+import logging
 import datetime
 
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, logger
+from cfg.log_helpers import log_throttled
 from ax25.ax25_netrom.ax25NetRom import NetRom_decode_UI, NetRomDecodingERROR, NetRom_decode_I
 from fnc.ax25_fnc import get_call_str, call_tuple_fm_call_str, reverse_uid
 
@@ -561,7 +563,7 @@ class PIDByte:
             #in_byte = int(in_byte, 16)
 
             bi = bin(in_byte)[2:].zfill(8)
-            if bi[2:5] in ['01', '10']:
+            if bi[2:4] in ('01', '10'):     # AX.25 2.2: yy01yyyy / yy10yyyy = AX.25 layer 3
                 self.ax25_l3(in_byte)
             else:
                 self.hex  = in_byte
@@ -637,6 +639,11 @@ class PIDByte:
 
 RBIT_EAX  = 0x40    # SSID octet of the SOURCE: cleared = frame of a modulo-128 connection (PE1CHL, EXTENDED.txt)
 RBIT_DAMA = 0x20    # SSID octet of the SOURCE: cleared = sent by a DAMA master (PE1CHL, TNN)
+# whole frame (address with 8 digis, control, PID, info): TNC finding A2 (TNC>AX25-30). The info field may be longer
+# than our N1 of 256 (Dire Wolf and others allow up to 2048), so only this marks a frame as broken
+FRAME_INFO_MAX = 2048
+FRAME_MIN = 15                                  # destination, source, control
+FRAME_MAX = 7 * 10 + 2 + 1 + FRAME_INFO_MAX     # 10 addresses, control modulo 128, PID
 _KNOWN_PIDS  = frozenset(PIDByte().pac_types.keys())
 
 
@@ -941,8 +948,10 @@ class AX25Frame:
         if self.ctl_byte.flag == 'I':
             try:
                 self._netrom_cfg = NetRom_decode_I(ax25_payload=self.payload)
+            except NetRomDecodingERROR as e:
+                e.log()
             except Exception as e:
-                NetRomDecodingERROR(ax25_frame_conf=self.get_frame_conf(), e_text=f"{e}")
+                self._netrom_decode_failed('I', e)
             return
         if self.ctl_byte.flag == 'UI':
             try:
@@ -955,8 +964,19 @@ class AX25Frame:
             except NetRomDecodingERROR:
                 return
             except Exception as e:
-                NetRomDecodingERROR(ax25_frame_conf=self.get_frame_conf(), e_text=f"{e}")
+                self._netrom_decode_failed('UI', e)
             return
+
+    def _netrom_decode_failed(self, kind: str, ex: Exception):
+        """ An unexpected error in the NET/ROM decoder (not a NetRomDecodingERROR): the frame is still shown
+            as binary, but the error must be visible (it was built and dropped before, i.e. silently lost). """
+        try:
+            call = self.from_call.call_str
+        except AttributeError:
+            call = '?'
+        log_throttled(logger, logging.WARNING, ('netrom_decode', kind, type(ex).__name__),
+                      f'NET/ROM decode ({kind}) failed fm={call} len={len(self.payload or b"")}: {ex!r}',
+                      exc_info=True)
 
     def encode_ax25frame(self, digi=False):
         # print(f'encode >>>>>> {self.digi_call}')
@@ -1053,7 +1073,8 @@ class AX25Frame:
         """
         # the reason is kept in self._validate_err; decode/encode log or raise it once
         self._validate_err = ''
-        if 256 < len(self.data_bytes) < 15:
+        if not FRAME_MIN <= len(self.data_bytes) <= FRAME_MAX:
+            # before: '256 < len < 15', never true (TNC finding A2): any length went out and came in
             self._validate_err = f'length {len(self.data_bytes)}'
             return False
         if not self.from_call.validate():
@@ -1085,16 +1106,24 @@ class AX25Frame:
         :return: bool:
         With h_bit_enc, H is also set on earlier digis that have not repeated (N4 of the digi review). The
         callers only get here with all earlier digis repeated (is_digipeated_pre_digi), so it does not happen.
+        Our call twice or more in a row ('MD1NOD,MD1NOD', TNN puts its node call so, capture 22.12.): H on all of
+        these entries at once, one transmission. Before only the first one got H: nobody repeated the second one
+        (we do not hear our own transmission), the link never came up, and a copy heard back (echo, port group)
+        was repeated again.
         """
         if h_bit_enc:
             self._set_check_h_bits(dec=False)
-        for ca in self.via_calls:
+        for ind, ca in enumerate(self.via_calls):
             """ C-Bit = H-Bit in Digi Address Space """
             if (not ca.c_bit and not ca.call_str == call) and h_bit_enc:
                 ca.c_bit = True
             if not ca.c_bit and ca.call_str == call:
                 if h_bit_enc:
                     ca.c_bit = True
+                    for nxt in self.via_calls[ind + 1:]:
+                        if nxt.call_str != call:
+                            break
+                        nxt.c_bit = True
                     self.encode_ax25frame(digi=True)    # TODO !!! Double encoding ??
                 return True
         return False

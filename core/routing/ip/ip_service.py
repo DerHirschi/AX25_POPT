@@ -12,17 +12,18 @@ from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.ip import ip_codec as c
 from core.routing.ip.ip_ax25 import Ax25IpIface
-from core.routing.ip.ip_config import DEFAULT_LIMITS, normalize_ip_cfg
+from core.routing.ip.ip_config import DEFAULT_LIMITS, AX25_MTU_MIN, normalize_ip_cfg
 from core.routing.ip.ip_inp import IpInpBinding
 from core.routing.ip.ip_kernel import KernelTun
 from core.routing.ip.ip_netrom import NetromIpIface
+from core.routing.ip.ip_reasm import Reassembly
 from core.routing.ip.ip_ping import PingService
 from core.routing.ip.ip_router import IpRouter
 from core.routing.ip.ip_tables import ArpTable, IpRouteTable, NETROM, KERNEL
 
 DLOG = get_debug_log('ip')
 
-# TNN Ip_mib order (l3ip.c), shown by STAT I
+# order as TNN shows them in STAT I (names from RFC 1213)
 MIB_NAMES = ('ipForwarding', 'ipDefaultTTL', 'ipInReceives', 'ipInHdrErrors', 'ipInAddrErrors',
              'ipForwDatagrams', 'ipInUnknownProtos', 'ipInDiscards', 'ipInDelivers', 'ipOutRequests',
              'ipOutDiscards', 'ipOutNoRoutes', 'ipReasmTimeout', 'ipReasmReqds', 'ipReasmOKs',
@@ -49,6 +50,7 @@ class IpService:
         self.netrom = NetromIpIface(self)
         self.ax25 = Ax25IpIface(self)
         self.ping = PingService(self)
+        self.reasm = Reassembly(self)
         self.kernel = None
         self._icmp_window = (0, 0)       # (second, count)
 
@@ -63,6 +65,7 @@ class IpService:
         """Engine.load_config() (worker or start, db.lock held)."""
         old_ip, old_bits = self.my_ip, self.my_bits
         self.cfg = normalize_ip_cfg(routing.get('ip', {}))
+        self.mib['ipReasmTimeout'] = self.limit('reasm_timeout')
         self.my_ip = c.ip2int(self.cfg['my_ip']) if self.cfg['my_ip'] else 0
         self.my_bits = self.cfg['my_bits'] if self.my_ip else 0
         # static entries are rebuilt from the config, automatic ones stay
@@ -102,6 +105,7 @@ class IpService:
             self.routes.add(c.ip2int(kcfg['ip']), kcfg['bits'], 0, KERNEL)
 
     def stop(self):
+        self.reasm.clear()
         if self.kernel is not None:
             self.kernel.stop()
             self.kernel = None
@@ -148,8 +152,10 @@ class IpService:
         if iface == KERNEL:
             state = self.kernel.snapshot() if self.kernel is not None else {}
             return int(state.get('mtu') or 1500)
-        port = self.engine.get_port(iface)
-        return int(getattr(port, 'parm_PacLen', 0) or 256) if port is not None else 256
+        # AX.25 port (IP-RX1, Testwache 22.12.): the peer takes only rx_max_info (factory 256, TNN 256), so
+        # datagrams are fragmented to ip.limits.ax25_mtu; 0 = no limit (one UI frame, as before)
+        limit = self.limit('ax25_mtu')
+        return max(AX25_MTU_MIN, limit) if limit else 65535
 
     # ------------------------------------------------------------------ I/O
     def send(self, iface, gateway: int, datagram: bytes, tos: int = 0) -> bool:
@@ -166,9 +172,10 @@ class IpService:
     def rx_netrom(self, origin: str, payload: bytes):
         self.netrom.rx(origin, payload)
 
-    def rx_ax25(self, port_id: int, pid: int, data: bytes, from_call: str):
+    def rx_ax25(self, port_id: int, pid: int, data: bytes, from_call: str, single_frame: bool = False):
+        """single_frame: data is the info field of one UI frame (not reassembled from PID 0x08 segments)."""
         if pid == c.PID_IP:
-            self.ax25.rx_ip(port_id, from_call, data)
+            self.ax25.rx_ip(port_id, from_call, data, single_frame)
         elif pid == c.PID_ARP:
             self.ax25.rx_arp(port_id, data)
 
@@ -184,6 +191,10 @@ class IpService:
         self.inp.node_removed(call)
 
     # ------------------------------------------------------------------ timers
+    def second_tick(self):
+        if self.reasm.buffers:
+            self.reasm.expire()
+
     def minute_tick(self):
         for entry in self.arp.minute_tick():
             # arpsrv(): with the entry its automatic /32 route goes

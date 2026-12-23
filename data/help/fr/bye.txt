@@ -1,0 +1,7 @@
+# Aide CLI PoPT (bye, fr) - lignes <= 79, voir data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short Au revoir : couper la liaison (comme QUIT)
+@syntax BYE
+@see QUIT, ABBREV
+Comme QUIT. B suffit, au node et dans la boîte aux lettres (comme TNN,
+FBB, BPQ).

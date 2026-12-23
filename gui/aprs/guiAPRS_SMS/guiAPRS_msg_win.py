@@ -19,7 +19,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_msg_store import can_resend, msg_default_path, msg_status, retry_params
+from ax25aprs.aprs_msg_side import READ_MARKS
+from ax25aprs.aprs_msg_store import bulletin_parts, can_resend, msg_default_path, msg_status, retry_params
 from ax25aprs.aprs_msg_view import bubble_routes, conversations, thread
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
@@ -28,6 +29,7 @@ from fnc.str_fnc import convert_umlaute_to_ascii, get_strTab, tk_filter_bad_char
 from gui.aprs.guiAPRS_SMS.guiAPRSnewMSG import NewMessageWindow
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema, to_map
 from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import HeadingTip, Tooltip
 from gui.routing.common import theme_background, theme_foreground
 from gui.settings.port_settings.common import is_dark
@@ -37,7 +39,7 @@ LAYOUT_KEY = 'aprs_msgwin_layout'
 SASH_RANGE = (0.08, 0.92)
 # (light, dark): selected bubble, meta line (GUI>APRS-16 item 2)
 COLORS = {'sel': ('#cfe3f0', '#2d4a5e'), 'meta': ('grey45', 'grey65'), 'over': ('#c00000', '#ff7070')}
-STATUS_TIP = {'queued': 'aprs_mw_tip_queued', 'sent': 'aprs_mw_tip_sent', 'ack': 'aprs_mw_tip_ack',
+STATUS_TIP = {'unsent': 'aprs_mw_tip_unsent', 'queued': 'aprs_mw_tip_queued', 'sent': 'aprs_mw_tip_sent', 'ack': 'aprs_mw_tip_ack',
               'rej': 'aprs_mw_tip_rej', 'timeout': 'aprs_mw_tip_timeout', 'resent': 'aprs_mw_tip_resent',
               'noack': 'aprs_mw_tip_noack', 'old': 'aprs_mw_tip_old'}
 
@@ -77,15 +79,19 @@ class APRSMessageWindow(tk.Toplevel):
         if hasattr(ph, 'api'):
             ph.api.set_aprsMailAlarm_PH(False)
         self._aprs_ais = root_win.get_AIS_mainGUI()
+        self._mark_bulletins_read()
         self.new_msg_win = None
         self._own_calls = list(POPT_CFG.get_stat_CFG_keys())
         self._conv_key = None           # (own, peer) shown in the thread
-        self._read_until = {}
+        self._read_until = READ_MARKS     # shared with the side tab 'APRS'
         self._bubbles = []
         self._sel_bubble = None
         self._refresh_job = None
         self._map = self._layer = None
+        self._closing = False
+        self.is_destroyed = False
         self._build()
+        self._row_menus()
         self._apply_theme()
         self.bind('<<ThemeChanged>>', lambda _e: self._apply_theme(), add='+')
         root_win.toplevel_manager.aprs_pn_msg_win = self
@@ -198,10 +204,7 @@ class APRSMessageWindow(tk.Toplevel):
         menu.add_command(label=_tr('aprs_mw_copy'), command=lambda: self._copy_bubble(idx))
         menu.add_command(label=_tr('aprs_mw_info'), command=lambda: messagebox.showinfo(
             title=_tr('aprs_mw_info'), message=self.bubble_info(idx) or self._bubbles[idx]['text'], parent=self))
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, event.x_root, event.y_root)
 
     def _copy_bubble(self, idx):
         self.clipboard_clear()
@@ -227,6 +230,13 @@ class APRSMessageWindow(tk.Toplevel):
         self._build_msgs(self._msg_tab)
         self._build_bulletins(self._bln_tab)
         self._build_outbox(self._out_tab)
+
+    def _row_menus(self):
+        """ PRIO 67 stage 2: show on the map, message to …, user DB (only open, gui/aprs/aprs_row_actions.py) """
+        from gui.aprs.aprs_row_actions import call_entries
+        from gui.gui_classes.guiCL_row_menu import RowMenu
+        for tree, column in ((self._conv_tree, 'peer'), (self._bln_tree, 'from'), (self._out_tree, 'addr')):
+            RowMenu(tree, call_entries(self._root_cl, column), _tr)
 
     def _build_msgs(self, tab):
         self._pw = ttk.PanedWindow(tab, orient='horizontal')
@@ -368,8 +378,18 @@ class APRSMessageWindow(tk.Toplevel):
         if self._refresh_job is None:
             self._refresh_job = self.after_idle(self._refresh)
 
+    def _mark_bulletins_read(self):
+        """ E6: the open window shows the board - its lines are read, the re-sound stops """
+        fnc = getattr(self._aprs_ais, 'bulletins_mark_read', None)
+        if callable(fnc):
+            try:
+                fnc()
+            except Exception as ex:     # core gone (closing)
+                logger.debug(f'APRS messages: bulletins not marked read: {ex!r}')
+
     def _refresh(self):
         self._refresh_job = None
+        self._mark_bulletins_read()
         pool = self._pool()
         self._fill_conversations(pool['message'])
         self._fill_thread(pool['message'])
@@ -407,7 +427,7 @@ class APRSMessageWindow(tk.Toplevel):
         if not self._conv_key:
             return
         own, peer = self._conv_key
-        self._read_until[self._conv_key] = time.time()
+        self._read_until.mark(self._conv_key)
         max_tries = retry_params()[2]
         self._bubbles = thread(messages, own, peer, self._own_calls, self._spooled(), max_tries)
         self._head_var.set(f'{own} ↔ {peer}')
@@ -480,8 +500,7 @@ class APRSMessageWindow(tk.Toplevel):
             from gui.routing.map_layer import NetworkMapLayer
             self._map = SafeTkinterMapView(root_win=self, master=self._map_f, corner_radius=0)
             self._map.pack(fill='both', expand=True)
-            ais = POPT_CFG.get_CFG_aprs_ais()
-            self._map.set_position(ais.get('ais_lat', 0.0), ais.get('ais_lon', 0.0))
+            self._map.set_position(*self.map_home())
             self._map.set_zoom(8)
             self._layer = NetworkMapLayer(self._map, map_palette())
         except Exception as ex:
@@ -489,6 +508,22 @@ class APRSMessageWindow(tk.Toplevel):
             self._map = self._layer = None
             return
         self._show_route()
+
+    @staticmethod
+    def map_home() -> tuple:
+        """ start position of the map: the own APRS position, else the own locator; (0, 0) only if neither is
+            set (the map then shows open sea, which looks like a map without tiles) """
+        ais = POPT_CFG.get_CFG_aprs_ais()
+        try:
+            lat, lon = float(ais.get('ais_lat') or 0.0), float(ais.get('ais_lon') or 0.0)
+        except (TypeError, ValueError):
+            lat = lon = 0.0
+        if (lat, lon) != (0.0, 0.0):
+            return lat, lon
+        from fnc.loc_fnc import locator_to_coordinates
+        loc = (ais.get('ais_loc') or POPT_CFG.get_guiCFG_locator() or '').strip()
+        lat, lon = locator_to_coordinates(loc) if loc else (0, 0)
+        return float(lat), float(lon)
 
     def _conv_port(self):
         """ port of the conversation: the last message received from the partner, else the last one sent """
@@ -513,19 +548,18 @@ class APRSMessageWindow(tk.Toplevel):
     def _fill_bulletins(self, bulletins=None):
         if bulletins is None:
             bulletins = self._pool()['bulletin']
-        groups = sorted({str(b.get('bln_id', '') or '')[1:] for b in bulletins
-                         if len(str(b.get('bln_id', '') or '')) > 1})
+        groups = sorted({bulletin_parts(b.get('bln_id'))[1] for b in bulletins} - {''})
         self._group_box.configure(values=[''] + groups)
         group = self._group_var.get()
         tree = self._bln_tree
         tree.delete(*tree.get_children())
         for b in sorted(bulletins, key=lambda x: (str(x.get('from', '')), str(x.get('bln_id', '')))):
-            bid = str(b.get('bln_id', '') or '')
-            if group and bid[1:] != group:
+            bid, bgroup = bulletin_parts(b.get('bln_id'))       # 'BLN3WX' -> '3', 'WX'
+            if group and bgroup != group:
                 continue
             rx = b.get('last_rx') or b.get('rx_time')
             last = rx.strftime('%d.%m. %H:%M') if hasattr(rx, 'strftime') else ''
-            tree.insert('', 'end', values=(b.get('from', ''), bid[:1], bid[1:], b.get('message_text', ''), last,
+            tree.insert('', 'end', values=(b.get('from', ''), bid, bgroup, b.get('message_text', ''), last,
                                            b.get('port_id', '')))
 
     def update_spooler_tree(self):
@@ -583,6 +617,20 @@ class APRSMessageWindow(tk.Toplevel):
         if self.new_msg_win is None:
             NewMessageWindow(self)
 
+    def new_message(self) -> bool:
+        """ side tab 'APRS', button 'New message': the new message window, empty (nothing is sent) """
+        self._btn_new_msg()
+        return self.new_msg_win is not None
+
+    def new_message_to(self, call: str) -> bool:
+        """ PRIO 67 stage 2: new message window with the recipient filled in (nothing is sent) """
+        self._btn_new_msg()
+        win = self.new_msg_win
+        if not hasattr(win, 'set_recipient'):
+            return False
+        win.set_recipient(call)
+        return True
+
     # NewMessageWindow uses these
     def get_aprs_ais(self):
         return self._aprs_ais
@@ -597,14 +645,76 @@ class APRSMessageWindow(tk.Toplevel):
             self._sender_var.set(own)
             self._refresh()
 
+    def show_conversation(self, own: str, peer: str) -> bool:
+        """ side tab 'APRS': show the conversation (own, peer); nothing is sent """
+        own, peer = str(own or ''), str(peer or '')
+        if not own or not peer:
+            return False
+        self._conv_key = (own, peer)
+        self._sel_bubble = None
+        if own in self._own_calls:
+            self._sender_var.set(own)
+        self._refresh()
+        if self._conv_tree.exists(f'{own}|{peer}'):
+            self._conv_tree.see(f'{own}|{peer}')
+        self.lift()
+        return True
+
+    # ---- MapView life cycle (GUI>APRS-22, PRIO 28 audit B2): like guiAPRSmon / routing.tab_network
+    def tasker(self) -> bool:
+        """ toplevel manager (prio tasker): the map loads its tiles here; after closing, the window waits
+            in the window GC until the tile threads are gone, then it is destroyed in the Tk thread """
+        if self._closing:
+            if not self.is_destroyed and self.all_dead():
+                self.is_destroyed = True
+                tk.Toplevel.destroy(self)
+            return True
+        if self._map is not None:
+            return bool(self._map.tasker())
+        return False
+
+    def all_dead(self) -> bool:
+        if self._map is None:
+            return True
+        return all(not thread.is_alive() for thread in self._map.get_threads())
+
+    def _stop_map(self):
+        """ no new tiles; the tile threads go to the thread GC of the main window """
+        if self._layer is not None:
+            try:
+                self._layer.clear()
+            except Exception as ex:     # canvas already gone
+                logger.debug(f'APRS messages: map layer not cleared: {ex!r}')
+        self._map.running = False
+        self._map.image_load_queue_tasks = []
+        self._map.image_load_queue_results = []
+        add = getattr(self._root_cl, 'add_thread_gc', None)
+        for thread in self._map.get_threads():
+            if callable(add):
+                add(thread)
+
     def _destroy_win(self):
+        if self._closing:
+            return
+        self._closing = True
         if hasattr(self.new_msg_win, 'destroy_win'):
             self.new_msg_win.destroy_win()
         if self._refresh_job is not None:
             self.after_cancel(self._refresh_job)
         self._save_layout()
         self._root_cl.toplevel_manager.aprs_pn_msg_win = None
-        self.destroy()
+        if self._map is None:
+            self.is_destroyed = True
+            self.destroy()
+            return
+        self._stop_map()
+        self.withdraw()
+        add = getattr(self._root_cl, 'add_win_gc', None)
+        if callable(add):
+            add(self)               # destroyed by tasker() once the tile threads are gone
+        else:
+            self.is_destroyed = True
+            self.destroy()
 
     def destroy_win(self):
         self._destroy_win()

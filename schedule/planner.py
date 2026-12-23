@@ -31,6 +31,7 @@ from typing import Callable, Optional
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from schedule.plan_brake import make_brake
 from schedule.plan_ids import conf_hash
 from schedule.plan_rules import KIND_DUE, KIND_EVENT, KIND_IMPOSSIBLE
 
@@ -49,6 +50,7 @@ OBSERVE_ONLY_KINDS = (KIND_RULE, KIND_JOB, KIND_MAILBEACON)
 REASON_SCHEDULE = 'schedule'
 REASON_WINDOW = 'window'
 REASON_SUSPENDED = 'suspended'
+REASON_PAUSED = 'paused'             # GUI-103: the whole planner held (emergency brake)
 REASON_DISABLED = 'disabled'
 REASON_UNKNOWN = 'unknown_entry'
 REASON_OBSERVE = 'observe_only'
@@ -60,8 +62,11 @@ REASON_QUEUED = 'queued'
 REASON_GATE = 'gate'
 REASON_EXCEPTION = 'exception'
 
+CLOCK_FWD_SLACK_S = 600.0           # hunt R43: wall clock ahead of the monotonic clock by more within one tick
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
+_ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
 LOCAL_ORIGINS = (None, '', 'local')
+RESUME_LOCAL = ('gui', 'local')         # resume_all: these and 'cli:<CALL>' after SYS (SECURITY>SCHEDULER-3)
 QUEUE_MAX = 500                     # commands waiting for the next tick; more are refused
 
 
@@ -80,13 +85,14 @@ def getNew_planner_cfg() -> dict:
         max_search_years=28,        # 8..28, calendar search limit
         burst_spread_s=0,           # F6: spread radio entries due at once (0..300, S7)
         gui_refresh_s=1,            # 1..10
+        status_next=False,          # S4e: 'Next: ...' in the lower status bar (DEV-GUI), off by default
         cmd_enabled=False,          # F9: connect + command entries (local only)
     )
 
 
 _LIMITS = dict(history_max=(50, 5000), history_file_max_kb=(16, 4096), catchup_max_min=(1, 1440),
                max_search_years=(8, 28), burst_spread_s=(0, 300), gui_refresh_s=(1, 10))
-_BOOLS = ('history_file', 'log_skips', 'gate_advances', 'interval_grid', 'cmd_enabled')
+_BOOLS = ('history_file', 'log_skips', 'gate_advances', 'interval_grid', 'cmd_enabled', 'status_next')
 
 
 def normalize_planner_cfg(cfg) -> dict:
@@ -172,19 +178,24 @@ class _Entry:
                     port_ids=self.port_ids, mode=self.mode, enabled=self.enabled, next_due=nxt,
                     next_kind=self.next_kind(), in_s=(nxt - now) if nxt is not None else None,
                     rule_text=self.rule.describe() if self.rule is not None else '',
+                    rule_text_en=self.rule.describe('en') if self.rule is not None else '',   # CLI>SCHEDULER-5
                     suspended_until=self.suspended_until, last_run=self.last_run, last_result=self.last_result,
                     run_count=self.run_count, skip_count=self.skip_count, error_count=self.error_count)
 
 
 class Planner:
     def __init__(self, cfg=None, clock: Callable[[], float] = time.time, is_ticking: Optional[Callable] = None,
-                 remote_brake: Optional[Callable] = None):
+                 remote_brake: Optional[Callable] = None, mono: Optional[Callable[[], float]] = None):
         """ clock: wall clock (tests: fake). is_ticking: core_tasker.is_ticking (None = always).
-        remote_brake(eid, by) -> (ok, reason, retry_in_s): SendBrake.check_remote (DEV-Plan-Automation, R7). """
+        mono: monotonic clock to see wall clock jumps (hunt R43); None = time.monotonic with the real wall clock,
+        else the fake clock itself (no jumps seen).
+        remote_brake: the send brake of remote triggers (schedule/plan_brake.py); None = RemoteBrake (fail closed,
+        R42 security MUSS), an object with peek/take, or a callable (eid, by) -> (ok, reason, retry_in_s). """
         self._lock = threading.RLock()
         self._clock = clock
+        self._mono = mono or (time.monotonic if clock is time.time else clock)
         self._is_ticking = is_ticking
-        self._remote_brake = remote_brake
+        self._remote_brake = make_brake(remote_brake, clock)
         self._cfg = normalize_planner_cfg(cfg)
         self._providers = {}
         self._entries = collections.OrderedDict()           # eid -> _Entry
@@ -195,6 +206,8 @@ class Planner:
         self._listeners = []
         self._late_max = 0.0
         self._stats = {}                                    # kind -> {ok, skipped, error}
+        self._paused_by = None                              # GUI-103: who paused all; runtime only (a restart ends it)
+        self._last_tick = None                              # (wall, monotonic) of the last tick: clock jumps
 
     # ------------------------------------------------------------------ config
     def set_cfg(self, cfg):
@@ -226,6 +239,10 @@ class Planner:
         except Exception as ex:
             log_throttled(logger, logging.ERROR, 'planner_is_ticking', LOG_TAG + f"is_ticking: {ex!r}")
             return False
+
+    def is_ticking(self) -> bool:
+        """ True while the core round runs the planner (GUI: hint 'planner not running', S4d) """
+        return self._ticking()
 
     def _command(self, fnc, *args, structural=False):
         """ -> (accepted, reason): run at once in the owner thread, else queue it for the next tick.
@@ -345,6 +362,8 @@ class Planner:
                 return False, REASON_UNKNOWN
             if entry.mode != MODE_RUN:
                 return False, REASON_OBSERVE
+            if self._paused_by is not None:
+                return False, REASON_PAUSED
             if entry.kind == KIND_CMD:
                 if not self._cfg['cmd_enabled']:
                     return False, REASON_CMD_DISABLED
@@ -365,6 +384,11 @@ class Planner:
         if not gate_ok:
             self._record(entry, now, f'manual:{by}', SKIPPED, gate_reason)
             return False, gate_reason
+        if is_remote(by, origin):
+            brake_ok, brake_reason = self._brake_take(eid, by)        # counts here, in the owner thread (R42)
+            if not brake_ok:
+                self._record(entry, now, f'manual:{by}', SKIPPED, brake_reason)
+                return False, brake_reason
         if entry.rule is not None and not getattr(entry.rule, 'self_polled', False):
             entry.rule.restart(now)                       # a self-polled action restarts its own plan
         return self._run(entry, now, f'manual:{by}', 0.0)
@@ -386,13 +410,24 @@ class Planner:
         gate_ok, gate_reason = self._gate(entry)
         if not gate_ok:
             return False, gate_reason, None
-        if self._remote_brake is not None:
-            try:
-                return tuple(self._remote_brake(eid, by))
-            except Exception as ex:
-                log_throttled(logger, logging.ERROR, 'planner_remote_brake', LOG_TAG + f"remote brake: {ex!r}")
-                return False, REASON_EXCEPTION, None
-        return True, '', None
+        try:
+            return tuple(self._remote_brake.peek(eid, by))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'planner_remote_brake', LOG_TAG + f"remote brake: {ex!r}")
+            return False, REASON_EXCEPTION, None
+
+    def _brake_take(self, eid, by):
+        """ -> (ok, reason); an error in the brake refuses (fail closed) """
+        try:
+            ok, reason, _retry = tuple(self._remote_brake.take(eid, by))[:3]
+            return bool(ok), str(reason or '')
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'planner_remote_brake', LOG_TAG + f"remote brake: {ex!r}")
+            return False, REASON_EXCEPTION
+
+    def brake_denied(self) -> int:
+        """ remote triggers refused by the send brake since start (statistics) """
+        return int(getattr(self._remote_brake, 'denied', 0))
 
     def suspend(self, eid: str, until: Optional[float] = None, by: str = 'gui'):
         """ leave out the runs of an entry until 'until' (epoch), None = until resume(). Runtime only. """
@@ -405,6 +440,8 @@ class Planner:
                 return False, REASON_UNKNOWN
             if entry.mode != MODE_RUN:
                 return False, REASON_OBSERVE
+            if entry.kind == KIND_CMD and is_remote(by):
+                return False, REASON_REMOTE_FORBIDDEN        # S1 (DEV-Security): CMD only by the local sysop
             entry.suspended_until = float('inf') if until is None else float(until)
             self._changed()
         logger.info(LOG_TAG + f"{eid} suspended by {by}")
@@ -418,11 +455,48 @@ class Planner:
             entry = self._entries.get(eid)
             if entry is None:
                 return False, REASON_UNKNOWN
+            if entry.kind == KIND_CMD and is_remote(by):
+                return False, REASON_REMOTE_FORBIDDEN        # S1: a remote admin never restarts a held CMD entry
             if entry.suspended_until is not None:
                 entry.suspended_until = None
                 self._changed()
                 logger.info(LOG_TAG + f"{eid} resumed by {by}")
         return True, ''
+
+    # ------------------------------------------------------------ GUI-103: hold everything (emergency brake)
+    def pause_all(self, by: str = 'gui'):
+        """ hold every run entry (beacons, APRS beacons, forward, AutoMail, commands): due runs are used up and
+        recorded SKIPPED 'paused', manual and remote triggers are refused. Observe entries (rules, system jobs) run
+        on their own and are not touched. Runtime only: a restart ends the pause. A remote caller may pause (it only
+        stops sending; CLI SCHED PAUSE needs SYS, CLI>SCHEDULER-10) but not resume. Any thread; takes effect at the
+        next tick. """
+        with self._lock:
+            if self._paused_by is None:
+                self._paused_by = str(by or 'gui')
+                self._changed()
+                logger.warning(LOG_TAG + f"all runs paused by {by}")
+        return True, ''
+
+    def resume_all(self, by: str = 'gui'):
+        """ only what the pause held goes on (suspended entries stay so; the held runs were used up, no catch-up
+        burst). Remote: only CLI after SYS ('cli:<CALL>', SECURITY>SCHEDULER-3); PRP, MQTT, web and other
+        origins stay refused. The CLI checks sysop_right before it calls this. """
+        by_s = str(by or '')
+        if by_s not in RESUME_LOCAL and not by_s.startswith('cli:'):      # fail closed: unknown origins refused
+            return False, REASON_REMOTE_FORBIDDEN
+        with self._lock:
+            if self._paused_by is not None:
+                self._paused_by = None
+                self._changed()
+                logger.warning(LOG_TAG + f"all runs resumed by {by}")
+        return True, ''
+
+    def is_paused_all(self) -> bool:
+        """ no lock: one attribute read (the Tk thread asks every second) """
+        return self._paused_by is not None
+
+    def paused_by(self) -> Optional[str]:
+        return self._paused_by
 
     def report(self, eid: str, result: str, reason: str = '', ts: Optional[float] = None, trigger: str = REASON_SCHEDULE):
         """ result of an observe entry (rule, system job): into the history; its next date is computed
@@ -453,6 +527,7 @@ class Planner:
         now = self._clock() if now is None else now
         with self._lock:
             entries = list(self._entries.values())
+        self._check_jump(entries, now)
         for entry in entries:
             try:
                 if entry.mode == MODE_RUN and entry.enabled:
@@ -472,18 +547,20 @@ class Planner:
         rule = entry.rule
         if rule is None:
             return
-        if getattr(rule, 'self_polled', False):
+        if getattr(rule, 'self_polled', False):         # its poll() checks a clock jump back itself
             self._tick_self_polled(entry, now)
             return
+        check = getattr(rule, 'check_clock', None)
+        if check is not None:
+            check()                                     # hunt R42: clock jump back (NTP) recalculates the plan
         due_at = rule.next_due()
         if due_at is None or now < due_at:
             return
-        if entry.suspended_until is not None:
-            if entry.suspended_until > now:
-                if rule.poll(now) is not None:
-                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_SUSPENDED)
-                return
-            entry.suspended_until = None
+        held = self._held(entry, now)
+        if held:
+            if rule.poll(now) is not None:
+                self._record(entry, now, REASON_SCHEDULE, SKIPPED, held)
+            return
         if not self._cfg['gate_advances']:
             ok, reason = self._gate(entry)
             if not ok:                                  # F10: as before, the plan waits for the gate
@@ -512,24 +589,53 @@ class Planner:
             return
         self._run(entry, now, REASON_SCHEDULE, now - due_at)
 
+    def _check_jump(self, entries, now: float):
+        """ hunt R43: the wall clock went forward by far more than the monotonic clock between two ticks (NTP
+        on a Pi without RTC, set by hand, suspend): the dates jumped over are not sent late """
+        mono = self._mono()
+        last, self._last_tick = self._last_tick, (now, mono)
+        if last is None or (now - last[0]) - (mono - last[1]) <= CLOCK_FWD_SLACK_S:
+            return
+        logger.warning(LOG_TAG + f"clock went forward by {int(now - last[0])} s: jumped-over dates are not sent")
+        for entry in entries:
+            jumped = getattr(entry.rule, 'clock_jumped', None) if entry.mode == MODE_RUN else None
+            if callable(jumped):
+                try:
+                    jumped()
+                except Exception as ex:
+                    log_throttled(logger, logging.ERROR, ('planner_jump', entry.eid),
+                                  LOG_TAG + f"clock jump {entry.title}: {ex!r}")
+        with self._lock:
+            self._changed()
+
+    def _held(self, entry: _Entry, now: float) -> str:
+        """ '' = may run; else the reason of a skipped run: paused (all) or suspended (this entry). An ended
+        suspension is cleared here. """
+        if self._paused_by is not None:
+            return REASON_PAUSED
+        if entry.suspended_until is not None:
+            if entry.suspended_until > now:
+                return REASON_SUSPENDED
+            entry.suspended_until = None
+        return ''
+
     def _tick_self_polled(self, entry: _Entry, now: float):
         """ S2 facade: the action itself decides whether it is due and gated (the old tasker start functions,
         so the send times stay exactly as before). It returns None (nothing to do), (result, reason) or
         any other value (ran). A gated run is recorded once per due date, like the F10 path above. """
         due_at = entry.rule.next_due()                   # called every round, like the old tasker
-        if entry.suspended_until is not None:
-            if entry.suspended_until > now:
-                if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
-                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_SUSPENDED)
-                return
-            entry.suspended_until = None
+        held = self._held(entry, now)
+        if held:
+            if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
+                self._record(entry, now, REASON_SCHEDULE, SKIPPED, held)
+            return
         start = time.monotonic()
         try:
             res = entry.action(entry.spec, REASON_SCHEDULE)
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
                           LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
-            self._record(entry, now, REASON_SCHEDULE, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
+            self._record(entry, now, REASON_SCHEDULE, ERROR, f'{REASON_EXCEPTION}: {type(ex).__name__}',
                          (time.monotonic() - start) * 1000.0, 0.0)
             return
         if res is None:
@@ -570,7 +676,7 @@ class Planner:
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
                           LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
-            self._record(entry, now, trigger, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
+            self._record(entry, now, trigger, ERROR, f'{REASON_EXCEPTION}: {type(ex).__name__}',
                          (time.monotonic() - start) * 1000.0, late)
             return False, REASON_EXCEPTION
         result, reason = OK, ''
@@ -587,6 +693,9 @@ class Planner:
                    port_ids=entry.port_ids, trigger=trigger, result=result, reason=reason,
                    duration_ms=round(duration_ms, 1), late_s=round(max(0.0, late), 3))
         with self._lock:
+            # a run held by the window, a pause or a suspension is recorded once per row of such skips: a 1-min
+            # beacon outside its window pushed every real record out of the history within hours (hunt R42)
+            repeat = result == SKIPPED and reason in _ROW_REASONS and entry.last_result == f'{result}: {reason}'
             if result == OK:
                 entry.run_count += 1
             elif result == SKIPPED:
@@ -599,10 +708,11 @@ class Planner:
             st = self._stats.setdefault(entry.kind, {OK: 0, SKIPPED: 0, ERROR: 0})
             st[result] = st.get(result, 0) + 1
             self._late_max = max(self._late_max, rec['late_s'])
-            if result != SKIPPED or self._cfg['log_skips']:
+            kept = result != SKIPPED or (self._cfg['log_skips'] and not repeat)
+            if kept:
                 self._history.append(rec)
             self._changed()
-            listeners = list(self._listeners)
+            listeners = list(self._listeners) if kept else []     # the history file holds what the history holds
         if result == ERROR and entry.mode == MODE_RUN and not str(reason).startswith(REASON_EXCEPTION):
             # an error answer without an exception (that path logs itself) was only in the history (log audit R39);
             # observe entries report through report(), their sources log their own errors (SCHEDULER>LOGS-1)

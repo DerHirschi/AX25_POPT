@@ -35,9 +35,11 @@ No Tk dependency, stdlib only (Python >= 3.8).
 """
 import os
 import re
+import stat
 from typing import List, Optional, Tuple
 
 from core.ext_process import direwolf_conf as dwc
+from core.ext_process.tx_confirm import has_tx_lines
 from core.ext_process.manager import (ExtProcessSpec, READY_TIMEOUT, RESTART_BACKOFF, RESTART_MAX,
                                       RESTART_WINDOW, STOP_TIMEOUT, check_ready_timeout,
                                       check_restart_params)
@@ -46,11 +48,21 @@ PROFILE = 'direwolf'
 
 DW_DEFAULT_KISSPORT = 8001
 DW_DEFAULT_AGWPORT  = 8000
+# Dire Wolf 1.6 (measured on pi1): KISS port taken by another program -> 'Bind failed with error: 98', then this
+# line with the port, and it runs on without a KISS port; PoPT would wait for ever. With the port in it a busy
+# AGW port of an own conf does not count. Only checked while starting (whole line start).
+DW_PORT_BUSY_LINE = 'Some other application is probably already using port {port}.'
 DW_BASE_ARGS        = ['-t', '0']      # no ANSI colours in the log
-# instance switch 'tx_confirm' (factory off): transmitter on/off lines ('PTT 0 = 1/0') and the frames of each
-# transmission in the log, the source of the TX confirmation (R41, core/ext_process/tx_confirm.py,
-# doc/protokolle/TX_BESTAETIGUNG.md)
-DW_TX_CONFIRM_ARGS  = ['-d', 'o']
+# instance switch 'tx_confirm': transmitter on/off lines ('PTT 0 = 1/0') and the frames of each transmission in
+# the log, the source of the TX confirmation (R41, core/ext_process/tx_confirm.py, doc/protokolle/TX_BESTAETIGUNG.md).
+# R42: on for a NEW instance (new_instance_cfg); a stored instance keeps its value (missing key = off, see
+# cfg/ext_process_cfg.py). '-d o' only adds log lines, Dire Wolf sends nothing more.
+# '-q d': no decoded APRS text in the log. Without it a station on the air can put a line like 'PTT 0 = 0' or
+# '[0L] ...' into the log (status, comment, object: shown as a line of its own, measured with 1.6) and fake the
+# end of a transmission (security review SECURITY>DIREWOLF-1). The raw packet line '[0] SRC>DST:...' stays.
+DW_QUIET_DECODE_ARGS = ['-q', 'd']
+DW_TX_CONFIRM_ARGS  = ['-d', 'o'] + DW_QUIET_DECODE_ARGS
+DW_TX_CONFIRM_NEW   = True
 
 # Keywords that make Dire Wolf send on its own (double with PoPT, risk R7)
 DW_TX_KEYWORDS = {
@@ -91,7 +103,7 @@ def new_instance_cfg(**kw) -> dict:
         stop_timeout=STOP_TIMEOUT,
         conf_mode=dwc.CONF_MODE_OWN,
         gen=dwc.new_gen(),
-        tx_confirm=False,
+        tx_confirm=DW_TX_CONFIRM_NEW,
     )
     cfg.update(kw)
     return cfg
@@ -192,11 +204,37 @@ def read_conf(path: str, max_bytes: int = 1024 * 1024) -> Tuple[Optional[Direwol
     return parse_conf(data.decode('utf-8', errors='replace')), ''
 
 
+def exe_write_risk(exe: str, name: str = os.name) -> Tuple[List[str], List[str]]:
+    """ (errors, warnings) POSIX: a program anyone may change is never started (with autostart PoPT would run
+        whatever a local user put there, DEV-Security SECURITY>DIREWOLF-3); a folder anyone may write to without
+        the sticky bit (the program could be swapped) is a warning. The link and its target are both checked.
+        Windows: mode bits say nothing about this, no check. """
+    errors, warnings = [], []
+    if name == 'nt':
+        return errors, warnings
+    try:
+        if os.stat(exe).st_mode & stat.S_IWOTH:
+            errors.append(f"exe: anyone may change the program (world writable): {exe}")
+        folders = []
+        for path in (exe, os.path.realpath(exe)):
+            folder = os.path.dirname(os.path.abspath(path))
+            if folder not in folders:
+                folders.append(folder)
+        for folder in folders:
+            mode = os.stat(folder).st_mode
+            if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+                warnings.append(f"exe: anyone may write to the folder of the program (it could be swapped): "
+                                f"{folder}")
+    except OSError as ex:
+        errors.append(f"exe: {ex}")
+    return errors, warnings
+
+
 def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], List[str], Optional[DirewolfConfInfo]]:
     """ (errors, warnings, conf info). Errors block the start. """
     errors, warnings = [], []
     name = cfg.get('name', '')
-    if not isinstance(name, str) or not NAME_RE.match(name):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         errors.append("name: only letters, digits, '_' and '-', 1-32 characters")
     if cfg.get('profile', PROFILE) != PROFILE:
         errors.append(f"profile: '{cfg.get('profile')}' is not '{PROFILE}'")
@@ -214,6 +252,10 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
             errors.append(f"exe: file not found: {exe}")
         elif not os.access(exe, os.X_OK):
             errors.append(f"exe: not executable: {exe}")
+        else:
+            err, warn = exe_write_risk(exe)
+            errors.extend(err)
+            warnings.extend(warn)
     mode = cfg.get('conf_mode', dwc.CONF_MODE_OWN)
     generated = mode == dwc.CONF_MODE_POPT
     if mode not in dwc.CONF_MODES:
@@ -255,6 +297,9 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
         info, err = read_conf(conf)
         if err:
             errors.append(err)
+        elif info.kiss_port is not None and not dwc.DW_TCP_PORT_MIN <= info.kiss_port <= dwc.DW_TCP_PORT_MAX:
+            errors.append(f"direwolf.conf: KISSPORT {info.kiss_port} - Dire Wolf takes only "
+                          f"{dwc.DW_TCP_PORT_MIN}-{dwc.DW_TCP_PORT_MAX} and opens 8001 instead")
     if info is not None:
         warnings.extend(info.warnings())
         if isinstance(kiss_port, int) and kiss_port and info.kiss_port and kiss_port != info.kiss_port:
@@ -284,9 +329,15 @@ def prepare_instance(cfg: dict, data_path: Optional[str] = None, port_cfg=None) 
 
 
 def build_argv(cfg: dict) -> List[str]:
-    """ [exe, '-c', conf, '-t', '0', ('-d', 'o' with tx_confirm), *extra_args] - one list, no shell """
-    tx = list(DW_TX_CONFIRM_ARGS) if cfg.get('tx_confirm') is True else []
-    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + tx + [str(a) for a in cfg.get('extra_args', [])]
+    """ [exe, '-c', conf, '-t', '0', ('-d', 'o', '-q', 'd' with tx_confirm), *extra_args] - one list, no shell.
+        A '-d o' in the extra arguments gets '-q d' too: PoPT reads the PTT lines of any instance that writes
+        them (has_tx_lines), so no decoded text from the air may look like one """
+    extra = [str(a) for a in cfg.get('extra_args', [])]
+    if cfg.get('tx_confirm') is True:
+        tx = list(DW_TX_CONFIRM_ARGS)
+    else:
+        tx = list(DW_QUIET_DECODE_ARGS) if has_tx_lines(extra) else []
+    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + tx + extra
 
 
 def resolve_kiss_port(cfg: dict, info: Optional[DirewolfConfInfo]) -> Optional[int]:
@@ -301,13 +352,14 @@ def resolve_kiss_port(cfg: dict, info: Optional[DirewolfConfInfo]) -> Optional[i
 def build_spec(cfg: dict, info: Optional[DirewolfConfInfo] = None) -> ExtProcessSpec:
     """ ExtProcessSpec for the manager. Call check_instance_cfg() first. """
     conf = cfg['conf']
+    port = resolve_kiss_port(cfg, info)
     return ExtProcessSpec(
         name=cfg['name'],
         argv=build_argv(cfg),
         profile=PROFILE,
         cwd=os.path.dirname(conf) or None,
         ready_host='127.0.0.1',
-        ready_port=resolve_kiss_port(cfg, info),
+        ready_port=port,
         ready_timeout=float(cfg.get('ready_timeout', READY_TIMEOUT)),
         autostart=bool(cfg.get('autostart', False)),
         restart=bool(cfg.get('restart', True)),
@@ -316,4 +368,6 @@ def build_spec(cfg: dict, info: Optional[DirewolfConfInfo] = None) -> ExtProcess
         restart_window=cfg.get('restart_window', RESTART_WINDOW),
         stop_timeout=cfg.get('stop_timeout', STOP_TIMEOUT),
         conf_key=cfg.get('_conf_key', ''),
+        need_files=(conf,),         # without it Dire Wolf starts with its defaults (default sound card)
+        start_fail_lines=(DW_PORT_BUSY_LINE.format(port=port),) if port else (),
     )

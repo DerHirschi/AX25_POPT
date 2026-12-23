@@ -30,6 +30,7 @@ LANG = os.environ.get('POPT_FUNK_LANG', '') not in ('', '0')
 SEEDS = list(range(1, 13)) if LANG else [1, 2]
 VARIANTS = [('alle', 'zeitplan'), ('versteckt', 'zeitplan'), ('digi', 'zeitplan'), ('alle', 'poisson'),
             ('versteckt', 'poisson')] if LANG else [('alle', 'zeitplan'), ('versteckt', 'zeitplan')]
+FILE_MTIME = 1797900000      # fixed mtime of the test file (invented, 2026-12)
 WORK_MAX_S = 4 * 3600.0         # virtual seconds for the work itself
 END_MAX_S = 900.0               # virtual seconds from conn_disco to both ends closed
 
@@ -153,6 +154,7 @@ def run_ft(proto, hoeren, fremd, seed, n=2500, **sim_kw):
         path = os.path.join(src_dir, 'funk.bin')
         with open(path, 'wb') as f:
             f.write(data)
+        os.utime(path, (FILE_MTIME, FILE_MTIME))     # DIDADIT/YAPP send the file time: same bytes every run
         def files():
             out = []
             for base, _d, names in os.walk(dl):
@@ -418,10 +420,46 @@ class _Base(unittest.TestCase):
                                 res.figures)
         self.assertLessEqual(res.figures['sendezeit_je_nutzbyte_ms'], MAX_AIR_MS_PER_BYTE, res.figures)
 
-    def each(self):
+    def each(self, known=()):
+        """ every variant and seed of the mode; 'known' (hoeren, fremd, seed) are left out here because a pinned
+            test of their own holds them (expectedFailure with the finding id) """
         for hoeren, fremd in VARIANTS:
             for seed in SEEDS:
-                yield hoeren, fremd, seed
+                if (hoeren, fremd, seed) not in known:
+                    yield hoeren, fremd, seed
+
+
+# long run seeds of a fixed finding, kept as a guard that runs in the short mode too
+DIDADIT_GIVES_UP = (('digi', 'zeitplan', 9),)    # long set: wanted abort on a bad channel (own test below)
+
+
+def _didadit_qso_after_abort(seed, n=6000):
+    """ what B's QSO window shows from the start of a DIDADIT transfer until both ends are gone """
+    ft_env, FileTransport = _ft()
+    tmp = tempfile.mkdtemp(prefix='funk_ft_')
+    try:
+        src, dl = os.path.join(tmp, 'src'), os.path.join(tmp, 'dl')
+        os.makedirs(src)
+        os.makedirs(dl)
+        path = os.path.join(src, 'funk.bin')
+        with open(path, 'wb') as f:
+            f.write(_rand(n, seed + 31))
+        os.utime(path, (FILE_MTIME, FILE_MTIME))
+        with ft_env(dl), FunkSim(seed=seed, hoeren='digi', fremd='zeitplan') as s:
+            s.connect()
+            a, b = s.a.conn, s.b.conn
+            t0, n0 = s.clock.now, len(b.rx_data)
+            ft = FileTransport(filename=path, protocol='DIDADIT', connection=a, tx_wait=0, direction='TX')
+            ft.ft_init()
+            a.ft_queue.append(ft)
+            s.run_until(lambda: s.clock.now > t0 + 30 and a.ft_obj is None and not a.ft_queue and b.ft_obj is None,
+                        WORK_MAX_S)
+            return bytes(b.rx_data[n0:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+BBS_F1_SEEDS = (4, 5, 11)       # FBB forward through the digi, 5 + 3 mails (BBS-F1, fixed 1a8a8498)
 
 
 class TestTextQso(_Base):
@@ -448,15 +486,35 @@ class TestFileTransfer(_Base):
     def test_yapp_over_the_digi_arrives(self):
         """ YAPP through the digi (every frame twice on air), seeds of the long run. Green on R40; on R41b (poll
             first after T1) the receiver sees no data for over 120 s in these runs and aborts on its Tc, a partial
-            file stays (seed 2: 625 of 6000 byte) - see the report FUNK_CB_2212_GRUPPE2 """
+            file stays (seed 2: 625 of 6000 byte) - see the report FUNK_CB_2212_GRUPPE2. Fixed in R41 (FT-F2,
+            feature/ft-radio-r41 d64994e3). """
         for seed in (2, 9):
             with self.subTest(seed=seed):
                 self.assertRun(run_ft('Yapp', 'digi', 'zeitplan', seed, n=6000))
 
     def test_didadit_file_arrives_unchanged(self):
-        for v in self.each():
+        for v in self.each(known=DIDADIT_GIVES_UP):
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_ft('DIDADIT', *v, n=6000 if LANG else 2500))
+
+    @unittest.skipUnless(LANG, 'seed 9 is in the long set only')
+    def test_didadit_bad_channel_receiver_gives_up(self):
+        """ known, wanted (DEV-FileTransfer 22.12., FILETRANSFER>TESTWACHE-25): digi zeitplan seed 9, 6000 octets -
+            the answers of B to A's polls are lost for 180 s over the digi; B's DIDADIT gives up in RECV after
+            HEARD_MAX timeouts without a DIDADIT byte (security review FT-F2 S1), the link lives on. The part
+            stays in the resume store for a new sending. """
+        res = run_ft('DIDADIT', 'digi', 'zeitplan', 9, n=6000)
+        ok, detail = res.ok['daten']
+        self.assertFalse(ok, 'seed 9 now arrives: take it out of DIDADIT_GIVES_UP')
+        self.assertIn(".popt-part', 4096)", detail)
+        self.assertTrue(res.ok['verbunden'][0] and res.ok['ende'][0], res.ok)
+
+    @unittest.skipUnless(LANG, 'seed 9 is in the long set only')
+    def test_didadit_after_giving_up_no_blocks_in_the_qso(self):
+        """ after B's timeout abort A's blocks still coming show up as binary in B's QSO window (1152 octets) """
+        qso = _didadit_qso_after_abort(9)
+        binary = sum(not (32 <= c < 127 or c in (9, 10, 13)) for c in qso)
+        self.assertLess(binary, 16, f'{len(qso)} octets in the QSO of B, {binary} not text: {qso[:60]!r}')
 
     def test_didadit_block_longer_than_the_timeout(self):
         """ FT-F1 as small as it gets: no loss, no foreign traffic, only the answer delay of the profile. A block
@@ -481,6 +539,14 @@ class TestBbsForward(_Base):
         for v in self.each():
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_fwd(*v, mails_a=5 if LANG else 3, mails_b=3 if LANG else 2))
+
+    # BBS-F1 (TESTWACHE 22.12., fixed by DEV-BBS 1a8a8498, R42): A's dead connection timeout (t_o_dead_conn, 5 min)
+    # ran from handing its mails to L2; on the digi they were still on the way after 5 min, A ended the forward
+    # while B's proposals were in flight (no FQ, B's mails lost). Now the timer restarts while A's L2 backlog shrinks.
+    def test_fbb_over_the_digi_ends_by_protocol(self):
+        for seed in BBS_F1_SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_fwd('digi', 'zeitplan', seed, mails_a=5, mails_b=3))
 
 
 class TestCliSession(_Base):

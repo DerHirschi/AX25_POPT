@@ -8,7 +8,7 @@ fixed per station and month, so a second run (restart, retry) never makes a seco
 What goes in is a fixed positive list of public numbers:
     station call, BBS address, PoPT version, report month;
     radio ports only (port number, type, baud, frames, load) - IP ports (AXIP, Telnet, ...) never,
-    not even as a count; connects in/out on radio ports;
+    not even as a count; connects in/out on radio ports; number of stations heard on radio ports (count only);
     BBS: number of mails, forward partners and queued mails (sums only);
     NET/ROM: number of nodes and the neighbours with quality (both are sent on the air anyway);
     a short note of the sysop.
@@ -74,6 +74,7 @@ _TXT = {
         'sec_ports': 'RADIO PORTS', 'port': 'Port', 'type': 'Type', 'baud': 'Baud', 'frames': 'Frames',
         'load': 'Load %',
         'sec_conn': 'CONNECTS (radio ports)', 'conn_in': 'incoming', 'conn_out': 'outgoing',
+        'heard': 'Stations heard',
         'sec_bbs': 'BBS', 'mails': 'Mails', 'partners': 'Forward partners', 'queued': 'Queued (now)',
         'sec_nr': 'NET/ROM (now)', 'nodes': 'Known nodes', 'neighbour': 'Neighbour', 'quality': 'Qual',
         'routes': 'Best routes', 'dest': 'Node', 'alias': 'Alias', 'via': 'via',
@@ -93,6 +94,7 @@ _TXT = {
         'sec_ports': 'FUNKPORTS', 'port': 'Port', 'type': 'Art', 'baud': 'Baud', 'frames': 'Frames',
         'load': 'Last %',
         'sec_conn': 'CONNECTS (Funkports)', 'conn_in': 'ein', 'conn_out': 'aus',
+        'heard': 'Stationen gehoert',
         'sec_bbs': 'BBS', 'mails': 'Mails', 'partners': 'Forward-Partner', 'queued': 'Wartend (jetzt)',
         'sec_nr': 'NET/ROM (jetzt)', 'nodes': 'Bekannte Knoten', 'neighbour': 'Nachbar', 'quality': 'Qual',
         'routes': 'Beste Routen', 'dest': 'Knoten', 'alias': 'Alias', 'via': 'ueber',
@@ -113,6 +115,7 @@ _TXT = {
         'sec_ports': 'RADIOPOORTEN', 'port': 'Poort', 'type': 'Soort', 'baud': 'Baud', 'frames': 'Frames',
         'load': 'Last %',
         'sec_conn': 'CONNECTS (radiopoorten)', 'conn_in': 'in', 'conn_out': 'uit',
+        'heard': 'Stations gehoord',
         'sec_bbs': 'BBS', 'mails': 'Mails', 'partners': 'Forward-partners', 'queued': 'Wachtend (nu)',
         'sec_nr': 'NET/ROM (nu)', 'nodes': 'Bekende nodes', 'neighbour': 'Buur', 'quality': 'Kwal',
         'routes': 'Beste routes', 'dest': 'Node', 'alias': 'Alias', 'via': 'via',
@@ -255,6 +258,19 @@ def collect_conn(core, start: float, end: float):
     return None
 
 
+def collect_heard(core, start: float, end: float):
+    """ number of distinct calls heard on radio ports in the month (H2: MH day masks, DEV-Statistik f3dfa7db);
+    None when the statistics cannot answer for the range (masks started later, month too old) - never 0 then """
+    hub = _stats(core)
+    if hub is None:
+        return None
+    tab = hub.table('ports', 'port_kinds', start, end)
+    for row in getattr(tab, 'rows', None) or ():
+        if row and row[0] == 'stat_kind_radio':
+            return int(row[5]) if len(row) > 5 and row[5] is not None else None
+    return None
+
+
 def collect_bbs(core, start: float, end: float):
     """ {'mails', 'partners', 'queued'} (sums only), None without BBS statistics """
     hub = _stats(core)
@@ -352,6 +368,7 @@ def collect(core, period: tuple, note: str = '', journal=None, now: float = None
         ('forward', lambda: collect_forward(core, now)),
         ('ports',   lambda: collect_ports(core, start, end)),
         ('conn',    lambda: collect_conn(core, start, end)),
+        ('heard',   lambda: collect_heard(core, start, end)),
         ('bbs',     lambda: collect_bbs(core, start, end)),
         ('netrom',  lambda: collect_netrom(core)),
     )
@@ -430,6 +447,9 @@ def _render(data: dict, t: dict, top: int) -> list:
     else:
         lines.append(f"  {t['conn_in']:<16}{_num(conn[0]):>10}")
         lines.append(f"  {t['conn_out']:<16}{_num(conn[1]):>10}")
+    heard = data.get('heard')
+    if conn is not None or heard is not None:
+        lines.append(f"  {t['heard']:<18}{_num(heard) if heard is not None else t['no_data']:>8}")
 
     _section(lines, t['sec_bbs'])
     bbs = data.get('bbs')

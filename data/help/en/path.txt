@@ -3,7 +3,7 @@
 @syntax PATH <call> [SHORT|count]
 @see MH, CONNECT
 Shows the paths over which <call> was heard, with last seen time, port and
-distance. SHORT (or BEST) shows only the best path, a number limits the
+distance. SHORT (or BEST, KURZ) shows only the best path, a number limits the
 list (default 10).
 Examples:
   PATH MD1ABC

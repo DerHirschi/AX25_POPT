@@ -176,9 +176,12 @@ class DefaultStat(object):
         if self.stat_index >= 5:
             # connected (S5-S16): link reset, not DISC (AX.25 2.0 / 2.2 SDL; TNN in its frame reject state takes
             # SABM(E) and keeps the session). Before: DISC, the session was gone (live report 21.12.)
-            self._ax25conn.link_reset_own()
-            self._change_state(2)
-            return
+            loop = getattr(self._ax25conn, 'frmr_reset_loop', None)
+            if loop is None or loop() is not True:
+                self._ax25conn.link_reset_own()
+                self._change_state(2)
+                return
+            # FRMR after every reset (live TEST03 22.12.): DISC as below, no endless resets
         if self.stat_index:
             self._ax25conn.send_DISC()
             self._ax25conn.set_T1()
@@ -207,7 +210,9 @@ class DefaultStat(object):
             self._n2_fail()
         else:
             t1 = self._ax25conn.t1
-            if time.time() > t1:
+            if time.time() > t1 and t1 and self._t1_held():
+                pass                                # TX confirmation rule 6: the T1 anchor is still at the TNC
+            elif time.time() > t1:
                 diag = self._ax25conn.__dict__.get('diag')
                 if diag is None:
                     self._t1_fail()
@@ -222,6 +227,10 @@ class DefaultStat(object):
         if self.stat_index == 0:
             self.cleanup()
         """
+
+    def _t1_held(self) -> bool:
+        hold = getattr(self._ax25conn, 't1_hold', None)     # light test doubles have none
+        return bool(callable(hold) and hold() is True)
 
     def _diag_t1(self, diag, t1):
         """ D3b: T1 ran out (t1 0 = stopped: _t1_fail is called every tick then, no event) """
@@ -284,7 +293,16 @@ class DefaultStat(object):
             R41b (AX-D3): as the reset after FRMR (link_reset_own): unacknowledged frames go out again as new ones
             after the UA, the user's data stays, no new session. Before: SABM, S2, and the UA went through
             S2 _accept, which cleared the send buffer. """
-        self._ax25conn.link_reset_own(why=f'no final after {int(self._ax25conn.n2)} polls from')
+        conn = self._ax25conn
+        start = conn.__dict__.get('_recovery_rx')
+        if start is not None and getattr(conn, 'rx_frame_count', None) == start:
+            # R42 c1 (decision DEV-Plan-Protokoll AX25-28, a PoPT deviation from 2.2 'establish data link'): not one
+            # frame of the peer since the recovery began - it is gone, a second N2 round with SABM only doubles the
+            # time. Give up as up to R41 (DISC). A peer that answered without F (AX-D3) gets the reset below
+            conn.handle_link_lost()
+            self.S1_end_connection(reconn=False)
+            return
+        conn.link_reset_own(why=f'no final after {int(conn.n2)} polls from')
         self._change_state(2)
 
     def _busy_poll(self, final_state: int, rnr: bool):
@@ -299,6 +317,7 @@ class DefaultStat(object):
             conn.send_RNR(pf_bit=True, cmd_bit=True)
         else:
             conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._recovery_begins()
         conn.n2 += 1
         conn.set_T1()
         self._change_state(final_state)
@@ -318,10 +337,18 @@ class DefaultStat(object):
             conn.send_RNR(pf_bit=True, cmd_bit=True)
         else:
             conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._recovery_begins()
         conn.n2 += 1
         conn.set_T1()
         self._change_state(final_state)
         return True
+
+    def _recovery_begins(self):
+        """ R42 c1: the first poll of a timer recovery (RC 0 -> 1) notes the peer's frame count; _n2_reset tells by it
+            whether the peer sent anything since """
+        conn = self._ax25conn
+        if not conn.n2:
+            conn._recovery_rx = getattr(conn, 'rx_frame_count', None)
 
 class S1Frei(DefaultStat):  # INIT RX
     """
@@ -483,6 +510,8 @@ class S2Aufbau(DefaultStat):  # INIT TX
             self._change_state(8 if self._ax25conn.is_RNR else 5)
             return
         self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
+        if hasattr(self._ax25conn, 'xid_setup_apply'):
+            self._ax25conn.xid_setup_apply()    # values of our XID before the connect (AX25-50), modulo 128 only
         self._accept()
         # R41c (L12, AX.25 2.2 SDL 'awaiting connection': UA -> stop T1, start T3): the first data goes right after
         # the UA. Before only a routing link (U-6a) stopped T1; on every other link S5 tx() waited for T1 of the
@@ -494,6 +523,8 @@ class S2Aufbau(DefaultStat):  # INIT TX
             self._ax25conn._own_link_reset = False
             self.S1_end_connection()            # the peer has no link any more
             return
+        if self._xid_refused('DM'):
+            return
         if self._eax_fall_back('DM'):
             return
         self._reject()
@@ -501,10 +532,34 @@ class S2Aufbau(DefaultStat):  # INIT TX
     def _rx_FRMR(self):
         if self._own_reset():
             return                              # its frame reject state: our SABM(E) goes again with T1
+        if self._xid_refused('FRMR'):
+            return
         self._eax_fall_back('FRMR')
 
     def _rx_I(self):
         pass
+
+    def _rx_XID(self):
+        """ answer to our XID before the connect (KOORDINATION>AX25-50): its values are kept, now SABME (SABM if
+            the peer offers modulo 8 only). Anything else (a command, no XID of ours open): ignored as before """
+        if not self._cmd:
+            answer = getattr(self._ax25conn, 'xid_first_answer', None)
+            if answer is not None and answer() is True:
+                self._connect_now()
+                return
+        logger.debug("XID in state 2 ignored")
+
+    def _xid_refused(self, flag: str) -> bool:
+        """ DM/FRMR to our XID before the connect: 'XID not supported', no error - connect without at once """
+        refused = getattr(self._ax25conn, 'xid_first_refused', None)
+        if refused is None or refused(flag) is not True:
+            return False
+        self._connect_now()
+        return True
+
+    def _connect_now(self):
+        self._ax25conn.send_connect()
+        self._ax25conn.set_T1()
 
     def _eax_fall_back(self, reason: str) -> bool:
         """ P3d: our SABME was refused - call again at once with SABM (eax_mode 'try') """
@@ -532,6 +587,10 @@ class S2Aufbau(DefaultStat):  # INIT TX
         pass
 
     def _t1_fail(self):
+        if not self._own_reset() and getattr(self._ax25conn, 'xid_first_t1', None) and \
+                self._ax25conn.xid_first_t1() is True:
+            self._ax25conn.set_T1()             # our XID before the connect (AX25-50); n2 counts the connect
+            return
         if self._ax25conn.n2 < self._ax25conn.parm_N2:
             self._ax25conn.send_connect()
         self._ax25conn.n2 += 1
@@ -906,9 +965,15 @@ class S7WaitForFinal(DefaultStat):
         pass
 
     def _t1_fail(self):
-        self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
-        self._ax25conn.n2 += 1
-        self._ax25conn.set_T1()
+        """ T1 ran out again while our poll is open (n2 >= 1): RR P again (2.2 'transmit enquiry'). R42: the I frame
+            with P as the second enquiry (AX25-26 b, 3205ba62) is withdrawn - in the radio model it doubled the I
+            repetitions without TX confirmation (digi/busy 379 -> 891, REJ 99 -> 245, throughput -11 %) and cost
+            more than it saved with it (179 against 114); the frame mostly still waited at the TNC or the peer
+            had it (DEV-AX25 measurement 22.12.). """
+        conn = self._ax25conn
+        conn.send_RR(pf_bit=True, cmd_bit=True)
+        conn.n2 += 1
+        conn.set_T1()
 
     def _t3_fail(self):
         pass

@@ -4,3 +4,5 @@
 Without a word: all commands with a short description. With a command:
 its help, e.g. /help join. Commands may be abbreviated (/j = /join).
 Text without / at the start goes to the current channel.
+Commands marked "sysop:" are for the node sysop and every converse
+admin of this host (converse window › Rights).

@@ -1,0 +1,13 @@
+# PoPT CLI help (stat, ua) - lines <= 79 chars, see data/help/README.txt
+@short Стан як у TNN: S P, S E, S L, S I
+@syntax STAT P|E|L|I [...]
+@see PSTAT, CSTAT, BWSTAT, IPSTAT
+Літери стану TNN. Коротка форма S.
+  S P   статистика портів (PSTAT)
+  S E   статистика з'єднань (CSTAT)
+  S L   навантаження портів (BWSTAT)
+  S I   статистика IP (IPSTAT)
+Решта йде команді: S I * це IPSTAT *. Діють права цієї команди.
+SYS, SEC і SCHED викликаються як SY, SE і SC.
+Приклад:
+  S P

@@ -34,6 +34,7 @@ from ax25aprs.aprs_srv_sec import APRSServerSecurity, address_class, network_is_
 from cfg.default_config import getNew_APRS_srv_cfg
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
+from fnc.socket_fnc import set_listen_reuse
 
 # fixed limits (SECURITY>APRS-2 MUSS-P3: no setting goes beyond them)
 MAX_CLIENTS = 16
@@ -235,7 +236,7 @@ class APRSServer:
         lsock = None
         try:
             lsock = socket.socket(family, socket.SOCK_STREAM)
-            lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            set_listen_reuse(lsock)       # Windows: exclusive, a port in use fails (P11)
             lsock.bind((bind, port))
             lsock.listen(8)
             lsock.setblocking(False)

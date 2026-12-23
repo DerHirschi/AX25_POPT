@@ -5,6 +5,7 @@ from tkinter.messagebox import showerror
 
 from ax25.ax25_l2.ax25Kiss import SMACK_MODES
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
+from ax25.ax25_ports.ax25Port_MultiCH_TNC import used_channels
 from ax25.ax25_ports.port_limits import PORT_LIMITS, KISS_DEFAULTS as KD
 
 KISS_UNIT_10MS = '×10ms'      # TXD/SLOT/TAIL go to the TNC in 10 ms steps (KISS spec)
@@ -168,16 +169,11 @@ class GuiKissSettings(tk.Toplevel):
         channel_f = ttk.Frame(kiss_ch_f)
         channel_f.pack(side='left', padx=10, pady=5)
         ttk.Label(channel_f, text='TNC-Channel:').pack(side='left')
-        ch_val = [str(x) for x in range(8)]
-        if not self._is_multiport_master():
-            master_port_cfg = self._master_cfg(self._get_multiport_master())
-            master_ch = master_port_cfg.get('parm_kiss_channel', 0)
-            ch_val.remove(str(master_ch))
-
-            own_ch_id = int(self._kiss_ch_var.get())
-            while own_ch_id == master_ch:
-                own_ch_id += 1
-            self._kiss_ch_var.set(str(own_ch_id))
+        # L10 (gap audit r42 part 2): channels the master or another slave of the same master has are not offered
+        taken = self._taken_channels()
+        ch_val = [str(x) for x in range(8) if x not in taken] or ['0']
+        if self._kiss_ch_var.get() not in ch_val:
+            self._kiss_ch_var.set(ch_val[0])
 
         ttk.Spinbox(
             channel_f,
@@ -257,6 +253,15 @@ class GuiKissSettings(tk.Toplevel):
     def _master_cfg(self, port_id) -> dict:
         src = self._src
         return src.port_cfg(port_id) if src is not None else POPT_CFG.get_port_CFG_fm_id(port_id)
+
+    def _taken_channels(self) -> dict:
+        """ L10: TNC channel -> port id of the multi channel TNC this port belongs to (master and its slaves),
+            this port left out """
+        own_id = self.port_setting.get('parm_PortNr', -1)
+        master_id = own_id if self._is_multiport_master() else self._get_multiport_master()
+        src = self._src
+        cfgs = src.port_cfgs() if src is not None else POPT_CFG.get_port_CFGs()
+        return used_channels(cfgs, master_id, exclude_port=own_id)
     def _init_kiss_cmd_frame(self, parent_f: ttk.LabelFrame, cmd_lines: list):
         entry_vars = []
 
@@ -436,8 +441,15 @@ class GuiKissSettings(tk.Toplevel):
         self.port_setting['parm_kiss_send_close'] = bool(self._kiss_send_kiss_close_var.get())
         self.port_setting['parm_set_kiss_param']  = bool(self._kiss_send_kiss_param_var.get())
 
+        channel = int(self._kiss_ch_var.get())
+        taken = self._taken_channels() if self._kiss_multi_ch_var.get() else {}
+        if channel in taken:
+            # L10: two ports on one channel of a multi channel TNC - the slave would never get a frame
+            showerror(title='KISS', message=self._getTabStr('t2e_multich_ch_taken').format(channel, taken[channel]),
+                      parent=self)
+            return
         self.port_setting['parm_kiss_multi_ch']   = bool(self._kiss_multi_ch_var.get())
-        self.port_setting['parm_kiss_channel']    = int( self._kiss_ch_var.get())
+        self.port_setting['parm_kiss_channel']    = channel
 
         self.port_setting['parm_kiss_F_Duplex']   = int( self._kiss_fduplex_var.get())
         smack = self._kiss_smack_var.get()

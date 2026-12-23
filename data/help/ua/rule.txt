@@ -1,0 +1,10 @@
+# Довідка PoPT CLI (rule, ua) - рядки <= 79 знаків, див. data/help/README.txt
+# AI-generated translation of en/rule.txt (README.md, Supported languages)
+@short Запуск правил автоматизації з CLI-тригером (сисоп)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED, AUTOMATION
+RULE показує увімкнені власні правила з тригером 'cli': команда, назва і
+(радіо), якщо правило передає в ефір. RULE FIRE <команда> запускає їх;
+вони спрацюють у наступному такті, радіо-дії залишаються за гальмом
+передачі. Правила створюються в GUI. Лише після SYS.

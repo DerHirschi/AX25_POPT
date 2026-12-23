@@ -11,7 +11,6 @@ import unittest
 from aprs_fakes import CfgStore, FakeHandler, aprs_cfg_patch, make_aprs_main
 from ax25aprs.aprs_is_override import APRS_IS
 
-TEST_PORTS = range(10093, 10103)
 
 
 class SilentServer:
@@ -19,16 +18,9 @@ class SilentServer:
 
     def __init__(self):
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        for port in TEST_PORTS:
-            try:
-                self.srv.bind(('127.0.0.1', port))
-                break
-            except OSError:
-                continue
-        else:
-            raise unittest.SkipTest('no free test port')
-        self.port = port
+        # port 0: the OS picks a free one (TESTWACHE>APRS-3: the 10093+ range is often taken on ws)
+        self.srv.bind(('127.0.0.1', 0))
+        self.port = self.srv.getsockname()[1]
         self.srv.listen(1)
         self.conn = None
         self._t = threading.Thread(target=self._accept, daemon=True)

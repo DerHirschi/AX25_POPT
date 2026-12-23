@@ -25,6 +25,7 @@ from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
+from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import attach_texts
@@ -89,6 +90,8 @@ class BBSPartnerSettings(SettingsTab):
         self._after_id = None
         self._suggest_win = None        # 58c list (one at a time)
         self._accepted = {}             # 58c: call -> kind, 'accepted' once the window saved it (MULTICAST>BBS-11)
+        self._fwdneg_win = None         # 58e window (one at a time)
+        self._fwdneg_taken = set()      # 58e: drafts taken into the editor, dropped once the window saved them
         self._vars = {}
         self._widgets = {}
         self._tips = []
@@ -123,8 +126,8 @@ class BBSPartnerSettings(SettingsTab):
         self._pms_cfg.update(new)
 
     def _tip(self, widget, key):
-        text = self._get(f'bbs_tip_{key}')
-        if text and text != f'bbs_tip_{key}':
+        text = self._get_optional(f'bbs_tip_{key}')
+        if text:
             self._tips.append(attach_texts(widget, text))
 
     # ------------------------------------------------------------------ build
@@ -170,6 +173,10 @@ class BBSPartnerSettings(SettingsTab):
         # 58c (DEV-BBS kernel): list of suggested partners; pre-fills the editor only, never saves or connects
         self._btn_suggest = ttk.Button(btns, text=self._get('bbs_btn_suggest'), command=self._suggest)
         self._btn_suggest.grid(row=2, column=0, columnspan=2, sticky='we', padx=(0, 4))
+        # 58e FWDNEG (gap audit R42 B1, BBS>GUI-43): negotiate a partner, one-time code, drafts - in a window
+        self._btn_fwdneg = ttk.Button(btns, text=self._get('bbs_fwdneg_btn'), command=self._fwdneg)
+        self._btn_fwdneg.grid(row=3, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
+        self._tips.append(attach_texts(self._btn_fwdneg, self._get('bbs_fwdneg_tip')))
         btns.columnconfigure((0, 1), weight=1)
         self._row_menu = RowMenu(tree, (
             ('action', 'bbs_p_new', lambda _v: self._new(), '#iid'),
@@ -190,18 +197,20 @@ class BBSPartnerSettings(SettingsTab):
         conn = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_conn'), padding=(8, 4))
         conn.grid(row=1, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
         conn.columnconfigure(1, weight=1)
-        row = self._entry(conn, 0, 'regio', 'bbs_lbl_regio', width=18)
+        # R42 (DEV-GUI-2, PT/IT/RU/UA/ES +10 % on pi1/vps 15-39 px too wide): start widths 13, every field grows
+        # with the column; the two columns are uniform, so this group set the width of the whole editor
+        row = self._entry(conn, 0, 'regio', 'bbs_lbl_regio', width=13, grow=True)
         ttk.Label(conn, text=self._label('bbs_lbl_port')).grid(row=row, column=0, sticky='w', pady=2)
         self._port_choice = {self._port_text(pid): str(pid) for pid in sorted(self._ports)}
         var = tk.StringVar(self)
-        combo = ttk.Combobox(conn, textvariable=var, values=list(self._port_choice), state='readonly', width=16)
-        combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        combo = ttk.Combobox(conn, textvariable=var, values=list(self._port_choice), state='readonly', width=13)
+        combo.grid(row=row, column=1, sticky='we', padx=(6, 0), pady=2)
         combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
         self._vars['port_id'], self._widgets['port_id'] = var, combo
         self._tip(combo, 'port_id')
         # +10 % fonts (DEV-GUI GUI>MULTICAST-11): smaller start width, the long fields grow with the column
-        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=18, grow=True)
-        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=18, tip='axip_add', grow=True)
+        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=13, grow=True)
+        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=13, tip='axip_add', grow=True)
         self._entry(conn, row, 'axip_port', 'bbs_lbl_axip_port', width=7, tip='axip_add')
 
         times = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_times'), padding=(8, 4))
@@ -233,10 +242,11 @@ class BBSPartnerSettings(SettingsTab):
             .grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 6))
         dialogs = ttk.Frame(fwd)
         dialogs.grid(row=row + 1, column=0, columnspan=2, sticky='w')
+        # R42 (DEV-GUI-2): one below the other - side by side they made the forward group 320-330 px in IT/RU
         self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
-        self._btn_sched.pack(side=tk.LEFT, padx=(0, 6))
+        self._btn_sched.grid(row=0, column=0, sticky='w', pady=(0, 4))
         self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
-        self._btn_script.pack(side=tk.LEFT)
+        self._btn_script.grid(row=1, column=0, sticky='w')
 
         self._err_label = ttk.Label(ed, justify='left', wraplength=700)
         self._err_label.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
@@ -547,6 +557,44 @@ class BBSPartnerSettings(SettingsTab):
         self._accepted[call] = kind
         return True
 
+    # ------------------------------------------------------------------ 58e FWDNEG
+    def _fwdneg(self):
+        if self._fwdneg_win is not None:
+            self._fwdneg_win.lift()
+            return
+        port_text = self._vars['port_id'].get() if 'port_id' in self._vars else ''
+        self._fwdneg_win = BBSFwdnegDialog(self, self._bbs_obj, self._get, self._port_choice, port_text)
+
+    def fwdneg_closed(self):
+        self._fwdneg_win = None
+
+    def take_fwdneg(self, draft: dict) -> bool:
+        """ a negotiated draft into the editor (partner_model.partner_from_draft): new partner or the agreed fields
+            of an existing one. Nothing is saved; the draft is dropped only after the window was saved. """
+        call = str((draft or {}).get('call') or '').strip().upper()
+        if not call or not self._commit():
+            return False
+        if not self._run(lambda: pm.partner_from_draft(self._pms_cfg, draft), call):
+            return False
+        self._fwdneg_taken.add(call)
+        return True
+
+    def _drop_taken_drafts(self):
+        """ after a save: drafts taken as partners are done (BBS in a thread, never the Tk thread) """
+        done = {c for c in self._fwdneg_taken if c in self._base}
+        self._fwdneg_taken = set()
+        bbs = self._bbs_obj
+        if not done or bbs is None:
+            return
+
+        def run():
+            for call in done:
+                try:
+                    bbs.drop_fwdneg_draft(call)
+                except Exception as ex:     # the partner is saved; only the draft stays in the list
+                    logger.error(f"BBS FWDNEG: draft of {call} not dropped: {ex!r}")
+        threading.Thread(target=run, name='BBS-fwdneg-drop', daemon=True).start()
+
     def _mark_accepted(self):
         """ after a save: suggestions taken as partners -> 'accepted' (DB in a thread, never the Tk thread) """
         done = {c: k for c, k in self._accepted.items() if c in self._base}
@@ -612,6 +660,7 @@ class BBSPartnerSettings(SettingsTab):
         self._base = self._partners_now()
         self._form0 = self.form_now()
         self._mark_accepted()
+        self._drop_taken_drafts()
         self.refresh_states()
 
     def error_lines(self) -> list:
@@ -627,6 +676,8 @@ class BBSPartnerSettings(SettingsTab):
             self._after_id = None
         if self._suggest_win is not None:
             self._suggest_win.close()
+        if self._fwdneg_win is not None:
+            self._fwdneg_win.close()
         if self.schedule_win is not None:
             try:
                 self.schedule_win.destroy_win()

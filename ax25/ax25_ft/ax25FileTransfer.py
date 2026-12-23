@@ -2,6 +2,7 @@ import collections
 import logging
 import hashlib
 import os
+import re
 import tempfile
 import threading
 import time
@@ -17,22 +18,104 @@ from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, pack_all
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
-    REASON_BATCH, REASON_SIZE, REASON_STORE
+    REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
+from ax25.ax25_l3.fwd_connect import fwd_state
 try:        # statistics window, provider 'filetransfer' (DEV-Statistik, core/statistics/ft_stats.py; R22c ticket)
     from core.statistics.ft_stats import FT_STATS
 except ImportError:                     # branch without the statistics part
     FT_STATS = None
 from cfg.ft_cfg import base_call, didadit_link_cfg
 from fnc.crc_fnc import get_crc
-from fnc.str_fnc import calculate_time_remaining, calculate_percentage
+from fnc.str_fnc import calculate_time_remaining, calculate_percentage, get_strTab
 
 
 PAUSE_USER = 'user'             # pause of the operator (GUI button, CLI FT P)
 PAUSE_DX = 'dx'                 # pause of the DX mode (PRIO 53): its end resumes only these
 PAUSE_ORIGINS = (PAUSE_USER, PAUSE_DX)
+
+
+def _qso_note(conn, key: str, *args):
+    """ one line in the QSO window of the link (and the logbook), in the GUI language """
+    note = getattr(conn, 'send_sys_Msg_to_gui', None)
+    if note is None:
+        return                      # no QSO window for this link (e.g. an L4 session without GUI channel)
+    from cfg.popt_config import POPT_CFG
+    note(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
+
+
+def _discard_note(conn, count: int, prefix: str):
+    """ end of a discarding: one line in the log and one in the QSO window, with the bytes discarded """
+    if not count:
+        return
+    logger.info(f"{prefix} rest of the aborted file discarded: {count} bytes")
+    _qso_note(conn, 'ft_drain_note', count)
+
+
+def _ends_discard(frame: bytes) -> bool:
+    """ the peer writes text again or starts a new transfer (#BIN#, #DIDADIT#, a frame that starts with YAPP SI;
+        SI anywhere in a frame would be in every 500th frame of binary data): no block rest """
+    return (_is_text_frame(frame) or frame.startswith(FT_RX_HEADERS[1])
+            or any(mark in frame for mark in (FT_RX_HEADERS[0], FT_RX_HEADERS[2])))
+
+
+class SessionDiscard:
+    """
+    State of a link after an aborted DIDADIT reception (FT-QSO1, Koordination R42): the blocks the peer still sends
+    until our ABORT block reaches it are discarded, not shown as QSO text - until the peer writes text, a transfer
+    starts or the link ends (the object goes with the connection). Not timed: on a bad link the rest comes one
+    frame in 20-55 s (Testwache funk sim seed 9). The connection asks ft_discard_rx() before its FT header lookup.
+    """
+
+    def __init__(self, conn, count: int = 0, prefix: str = ''):
+        self.conn = conn
+        self.count = int(count or 0)
+        self.prefix = prefix
+
+    def rx(self, frame: bytes) -> bytes:
+        if _ends_discard(frame):
+            self.end()
+            return frame
+        self.count += len(frame)
+        return b''
+
+    def end(self):
+        if getattr(self.conn, 'ft_discard', None) is self:
+            self.conn.ft_discard = None
+        _discard_note(self.conn, self.count, self.prefix)
+        self.count = 0
+
+
+def ft_discard_rx(conn, data: bytes) -> bytes:
+    """
+    RX path of a connection, before its FT header lookup: the frame, or b'' when it is a block rest of an aborted
+    DIDADIT reception (SessionDiscard). A transfer that runs (ft_obj not done, e.g. our own new one) ends the
+    discarding.
+    """
+    disc = getattr(conn, 'ft_discard', None)
+    if disc is None or not data:
+        return data
+    ft = getattr(conn, 'ft_obj', None)
+    if ft is not None and not getattr(ft, 'done', False):
+        disc.end()
+        return data
+    # also while the aborted transfer is done but not taken away yet; a frame that goes on is the caller's own
+    # object (a bytearray in AX25Conn, later steps may change it - review DEV-AX25)
+    return data if disc.rx(bytes(data)) else b''
+
+
+def _is_text_frame(frame: bytes) -> bool:
+    """
+    A frame of text (QSO), not a piece of DIDADIT blocks: no control character but CR, LF, TAB and no FEND (0xC0,
+    never in a block's inside, never in UTF-8). Binary file data and the end of a block always have one of them;
+    a piece of a plain text file may not (the discarding ends early then, the rest is QSO text as before).
+    Latin-1/CP437 text passes (high bytes but 0xC0 are allowed).
+    """
+    if not frame or b'\xc0' in frame:
+        return False
+    return all(c >= 0x20 and c != 0x7f or c in (9, 10, 13) for c in frame)
 
 
 def _now() -> float:
@@ -61,7 +144,9 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
         last_pack = b''
     combined = last_pack + data
     pos = 0
+    prev_line = b''
     for line in combined.split(b'\r'):
+        before, prev_line = prev_line, line
         line_start, line_end = pos, pos + len(line)       # line_end: index of its CR (or the end)
         pos = line_end + 1
         terminated = line_end < len(combined)
@@ -72,7 +157,7 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
             if mode in (FT_RX_HEADERS[0], FT_RX_HEADERS[2]):
                 if not terminated or line_end < len(last_pack):
                     continue
-                ret = is_autobin(line) if mode == FT_RX_HEADERS[0] else is_didadit(line)
+                ret = is_autobin(line, name_from_ready_line(before)) if mode == FT_RX_HEADERS[0] else is_didadit(line)
                 start = line_end + 1                          # first byte after the CR (DIDADIT: INFO)
             else:
                 if line_start + len(mode) <= len(last_pack):
@@ -89,13 +174,31 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
     return False
 
 
-def is_autobin(header):
-    """ a '#BIN#' header line -> FileTransport (RX; 'Bin' for '#BIN#<len>' only, else 'AutoBin') or False """
+# FBB (BGET, D <file>) names the file only in the line before its plain '#BIN#<len>' header. That line can follow
+# the prompt of the previous frame without a CR ('C:\>Ready to send ...'): searched at the end of the line part
+_READY_LINE = re.compile(rb'(?:^|[\s>])Ready to send (\S{1,255}) with AUTOBIN protocol\.?\s*$', re.IGNORECASE)
+
+
+def name_from_ready_line(line) -> str:
+    """
+    'Ready to send <name> with AUTOBIN protocol.' (FBB, the line right before '#BIN#<len>') -> the name as a safe
+    base name (sanitize_filename: no path, no drive, no control characters, length limited), '' if not such a line.
+    Text of the peer, trusted no more than a name in the header: RxFile sanitizes it again and never overwrites.
+    """
+    match = _READY_LINE.search(bytes(line or b''))
+    if match is None:
+        return ''
+    return sanitize_filename(match.group(1))
+
+
+def is_autobin(header, ready_name: str = ''):
+    """ a '#BIN#' header line -> FileTransport (RX; 'Bin' for '#BIN#<len>' only, else 'AutoBin') or False.
+        ready_name: name for a plain '#BIN#<len>' from the line before (name_from_ready_line), else '' """
     info = parse_bin_header(header)
     if info is None:
         return False
     if is_plain_bin(info):
-        new_ft_obj = FileTransport(filename='', protocol=FT_MODES[1], tx_wait=0, direction='RX')
+        new_ft_obj = FileTransport(filename=ready_name or '', protocol=FT_MODES[1], tx_wait=0, direction='RX')
         new_ft_obj.raw_data_len = info['size']
         return new_ft_obj
     try:
@@ -208,6 +311,12 @@ class FileTransport(object):
         self.rx_file_mtime = None   # RX: file date from the header (timestamp), set on the finished file
         self.rx_peer_resume = False     # RX #BIN#: sender offers resume ('$...?')
         self.rx_peer_abort = False  # RX #BIN#: the peer sent '<CR>#ABORT#<CR>' as a frame of its own
+        self.tx_unsent = None       # TX: bytes not on the link yet when an abort flushed the buffers (tx_done_bytes)
+        self.rx_drain_left = 0      # RX #BIN# after our own abort: announced bytes still to discard (_start_rx_drain)
+        self.rx_drain_dd = False    # RX DIDADIT after our own abort: blocks still on the way are discarded (_drain)
+        self.rx_drained = 0         # RX #BIN#/DIDADIT: bytes discarded after our own abort
+        self._drain_at = 0.0        # last discarded frame (or the abort): the quiet time counts from here
+        self._drain_quiet = 0       # ft_cfg bin_abort_drain_s at the abort
         self.tx_chat = collections.deque()  # TX #BIN#: 'SP\\-' chat frames of the operator, not sent yet
         self._chat_sent = False     # TX: a chat frame is in the link buffer, no file data before it is packed
         self.ft_tx_buf = bytearray()    # TX: not yet sent; consumed with del (no O(n^2) copies)
@@ -525,10 +634,19 @@ class FileTransport(object):
         return False
 
     def ft_flush_buff(self):
+        if self.dir == 'TX' and self.tx_unsent is None:
+            # what never went out: the history and the protocol log count the rest as sent otherwise
+            conn = self.connection
+            self.tx_unsent = len(self.ft_tx_buf or b'') + (int(conn.get_tx_buff_len or 0) if conn is not None else 0)
         self.ft_rx_buf = b''
         self.ft_tx_buf = bytearray()
         if self.connection is not None:
             self.connection.clear_tx_buff()
+
+    def tx_done_bytes(self) -> int:
+        """ TX: position reached in the file (with a resume offset); after an abort without what was flushed """
+        unsent = self.tx_unsent if self.tx_unsent is not None else len(self.ft_tx_buf or b'')
+        return max(0, int(self.raw_data_len or 0) - int(unsent))
 
     def ft_recover_buff(self):
         self.ft_tx_buf = bytearray(self.connection.get_tx_buff) + self.ft_tx_buf
@@ -537,7 +655,13 @@ class FileTransport(object):
     def ft_mode_wait_for_end(self):
         if self.connection is not None and (self.tx_chat or self._chat_sent):
             return                  # #BIN# chat of the operator still to go (_chat_tx)
+        if self.rx_drain_left:
+            if _now() - self._drain_at < self._drain_quiet:
+                return              # the rest of the aborted file may still come (_drain)
+            self._end_drain()
         if self.ft_can_stop():
+            if self.rx_drain_dd:
+                self._discard_on()  # DIDADIT: the link discards on, the transfer ends now
             self.ft_end()
 
     def ft_start(self):
@@ -647,18 +771,100 @@ class FileTransport(object):
                 conn.send_data(enc_nr(reason), file_trans=True)
         self.ft_end()
 
-    def ft_abort(self):
-        """ To trigger from the outside (GUI) """
+    def ft_abort(self, drain=True):
+        """ To trigger from the outside (GUI); drain: RX #BIN# discards a rest the peer sends anyway """
         if self.pause:
             self.ft_pause()
         self.param_wait = 0
         self.abort = True
         self._release_rnr()
         if self.time_start:
+            if drain:
+                self._start_rx_drain()
             self.class_protocol.exec_abort()
+            self._tx_abort_note()
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         else:
             self.ft_end()
+
+    def _start_rx_drain(self):
+        """
+        RX #BIN# aborted by us: a sender that ignores '#ABORT#' (FBB BGET, live r42) sends the rest of the
+        announced length anyway. Discard at most that rest (_drain) instead of showing binary data as QSO text
+        and looking for headers in it. Ends at 'BIN-TX OK', after the rest or bin_abort_drain_s without data.
+        Not after an abort of the peer (it stopped) and not with ft_cfg bin_abort_drain_s 0.
+        DIDADIT: the blocks already on the way (L2 buffers of the nodes, live r42: 2.5 KB over two TNN; after our
+        engine gave up on a bad link, FT-QSO1: one frame every 20-55 s until our ABORT block reaches the peer) are
+        discarded, not timed (Koordination R42): up to the first text frame of the peer, the start of a new
+        transfer or the end of the link - first here (_drain), after the end of the transfer by the link
+        (SessionDiscard, ft_discard_rx).
+        """
+        if self.dir != 'RX' or self.rx_peer_abort:
+            return
+        quiet = int(load_ft_cfg().get('bin_abort_drain_s', 0) or 0)
+        if self.param_protocol == FT_MODES[5]:
+            if quiet > 0:
+                self.rx_drain_dd = True
+            return
+        if self.param_protocol not in (FT_MODES[1], FT_MODES[2]):
+            return
+        # still to come: announced size - written (with a resume offset) - received but not written yet
+        left = int(self.raw_data_len or 0) - int(self.rx_count or 0) - len(self.ft_rx_buf or b'')
+        if quiet <= 0 or left <= 0:
+            return
+        self.rx_drain_left = left
+        self._drain_quiet = quiet
+        self._drain_at = _now()
+
+    def _drain(self, frame: bytes) -> bytes:
+        """ discards up to rx_drain_left bytes of the aborted file; returns the rest of the frame (QSO text) """
+        if self.rx_drain_dd:
+            if _ends_discard(frame):
+                self._end_drain()   # the peer writes again or starts a new transfer: the blocks are through
+                return frame
+            self.rx_drained += len(frame)
+            return b''
+        if frame.lstrip(b'\r').startswith(b'BIN-TX OK'):
+            self._end_drain()       # the closing line of the sender: it is done, the line is QSO text
+            return frame
+        n = min(len(frame), self.rx_drain_left)
+        self.rx_drain_left -= n
+        self.rx_drained += n
+        self._drain_at = _now()
+        if not self.rx_drain_left:
+            self._end_drain()
+        return frame[n:]
+
+    def _end_drain(self):
+        """ end of the discarding: one line in the log and one in the QSO window, with the bytes discarded """
+        self.rx_drain_left = 0
+        self.rx_drain_dd = False
+        _discard_note(self.connection, self.rx_drained, self.log_prefix())
+
+    def _discard_on(self):
+        """ DIDADIT RX aborted, the transfer ends: the link discards on (SessionDiscard), with the count so far """
+        self.rx_drain_dd = False
+        conn = self.connection
+        if conn is not None:
+            conn.ft_discard = SessionDiscard(conn, self.rx_drained, self.log_prefix())
+
+    def _tx_abort_note(self):
+        """
+        TX #BIN# aborted by us: a receiver that ignores '#ABORT#' (FBB BPUT, live r42) keeps waiting for the rest of
+        the announced length and takes everything typed afterwards as file data; only a disconnect helps there.
+        One QSO line with the bytes not sent tells the operator why the peer no longer answers.
+        """
+        if self.dir != 'TX' or self.param_protocol not in (FT_MODES[1], FT_MODES[2]):
+            return
+        unsent = int(self.raw_data_len or 0) - self.tx_done_bytes()
+        if unsent <= 0:
+            return
+        logger.info(f"{self.log_prefix()} aborted, {unsent} bytes not sent")
+        self._qso_note('ft_abort_tx_note', unsent)
+
+    def _qso_note(self, key: str, *args):
+        """ one line in the QSO window of the link (and the logbook), in the GUI language """
+        _qso_note(self.connection, key, *args)
 
     def ft_pause(self):
         """ toggle of the operator (GUI button, CLI FT P): True = paused now """
@@ -726,7 +932,7 @@ class FileTransport(object):
                                f"{self._load_error or 'empty file'}")
                 self.ft_end()
         if not self.done and self._timed_out():
-            self.ft_abort()
+            self.ft_abort(drain=False)      # the peer was silent for long: no rest to wait for
         if self.done:
             if self.class_protocol is not None:
                 del self.class_protocol
@@ -868,6 +1074,10 @@ class FileTransport(object):
         if self.ri_spec is not None:
             self._serve_ri()
             return True
+        if self.rx_drain_left or self.rx_drain_dd:
+            data = self._drain(bytes(data))
+            if not data:
+                return True
         if self.rx_frame is not None:
             # first frame (the one with the header): only the bytes after the header line
             # (AutoBIN) or from SI on (YAPP); text before the header is not file data
@@ -1013,8 +1223,23 @@ class FileTransport(object):
 
 def _link_busy(conn) -> bool:
     """ engine host (YAPP, DIDADIT): our bytes still wait in the link buffer or are not acknowledged yet (the peer
-        can not answer, the protocol timer does not run) """
-    return bool(conn is not None and (conn.get_tx_buff_len or getattr(conn, 'get_unACK_buff_len', 0)))
+        can not answer, the protocol timer does not run): L2 I frames (get_unACK_buff_len) or, over a NET/ROM
+        circuit, L4 frames (l4_unacked of the L4 session, FT-F2 R42) """
+    return bool(conn is not None and (conn.get_tx_buff_len or getattr(conn, 'get_unACK_buff_len', 0)
+                                      or getattr(conn, 'l4_unacked', 0)))
+
+
+def _link_moved(holder, conn) -> bool:
+    """ engine host: the peer acknowledged our frames since the last call (unacknowledged L2 or L4 frames went down).
+        Only acknowledgements count: our own repeat that L2 takes from its buffer would otherwise reset the time
+        without progress. With RNR or no N(R) forever it stays False, then the holds of the engine end after
+        HEARD_MAX Tc (Security review FT-F2 S1). """
+    if conn is None:
+        return False
+    now = (getattr(conn, 'get_unACK_buff_len', 0) or 0) + (getattr(conn, 'l4_unacked', 0) or 0)
+    last = getattr(holder, '_moved_last', None)
+    holder._moved_last = now
+    return last is not None and now < last
 
 
 def _link_heard(holder, conn) -> bool:
@@ -1242,9 +1467,14 @@ class DefaultMODE(object):
             self.file = None
 
     def finish_file(self):
-        """ complete: '<name>.part' -> '<name>' (never overwrites) """
+        """ complete: '<name>.part' -> '<name>' (never overwrites); not stored (e.g. disk full at the last
+            flush): ERROR, the partial file stays """
         if self.file is not None:
             final = self.file.finalize()
+            if not final:
+                self.e = True
+                logger.warning(f"{self.ft_root.log_prefix()} file {self._name()}: cannot store "
+                               f"({getattr(self.file, 'error', '') or 'incomplete'})")
             if final:
                 self.final_path = final     # history (ft_history): 'show file'
             if final and self.ft_root.rx_file_mtime:
@@ -1272,6 +1502,16 @@ class DefaultMODE(object):
             self.peer_abort()
             return True
         return False
+
+    def mode_tx_end_wait(self):
+        """
+        TX #BIN#, state 9: the file is in the link buffer (mode_tx_data hands it over at once), the transfer ends
+        when the buffer is empty. An '#ABORT#' of the receiver still stops it here: before, nobody read it in
+        this state and the rest of the file went out, as QSO text at the receiver (FT bug hunt r42, live).
+        """
+        if not self.abort:
+            self.check_abort()
+        self.ft_root.ft_mode_wait_for_end()
 
     def peer_abort(self):
         """ the peer aborted: stop, no '#ABORT#' back (it is gone already); RX keeps the partial file """
@@ -1314,6 +1554,19 @@ class DefaultMODE(object):
 
     def send_data(self, data):
         self.ft_root.ft_tx(data=data)
+
+    def header_lead(self) -> bytes:
+        """
+        #BIN# header: a CR before it only when our last text on the link left the line open (spec '<CR>#BIN#').
+        A BBS waiting for the header takes the empty line as input: FBB (BPUT) left the upload for its prompt
+        and read '#BIN#...' as a command (FT bug hunt r42, live against MD2BBS). Our text is known on links we
+        set up (fwd_connect notes it, at the time the header goes); on links the peer set up the CR stays (the
+        CLI prompt before a share download ends without CR).
+        """
+        conn = self.ft_root.connection
+        if conn is None or getattr(conn, 'is_incoming_conn', True):
+            return b'\r'
+        return b'\r' if fwd_state(conn).tx_tail else b''
 
     def exec_abort(self):
         pass
@@ -1399,13 +1652,12 @@ class AutoBinMODE(DefaultMODE):
             4: self.mode_tx_data_steps,
             5: self.mode_tx_end_resp,
             6: self.mode_pause,
-            9: self.ft_root.ft_mode_wait_for_end,
+            9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        # '?': we can continue where the receiver stopped (#OK#name#$n#crc)
-        # leading CR: the header starts a line at the peer even after text without CR (spec: '<CR>#BIN#')
-        self.header = b'\r' + build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+        # '?': we can continue where the receiver stopped (#OK#name#$n#crc); the leading CR: header_lead()
+        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename, resume=True)
         self.state = 0
         self.e = False
@@ -1430,7 +1682,7 @@ class AutoBinMODE(DefaultMODE):
             self.state = 1
 
     def mode_init(self):
-        self.send_data(self.header)
+        self.send_data(self.header_lead() + self.header)
         self.state = 2
 
     def _mode_init_rx(self):
@@ -1601,12 +1853,12 @@ class BinMODE(DefaultMODE):
             4: self.mode_tx_data_steps,
             5: self.mode_tx_end_resp,
             6: self.mode_pause,
-            9: self.ft_root.ft_mode_wait_for_end,
+            9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
-        # leading CR: the header starts a line at the peer even after text without CR (spec: '<CR>#BIN#')
-        self.header = b'\r' + build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
+        # the leading CR: header_lead()
+        self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename)
         self.state = 0
         self.e = False
@@ -1630,7 +1882,7 @@ class BinMODE(DefaultMODE):
             self.state = 1
 
     def mode_init(self):
-        self.send_data(self.header)
+        self.send_data(self.header_lead() + self.header)
         # self.state = 2
         if self.ft_root.stepwise:
             self.state = 4
@@ -1828,6 +2080,9 @@ class YappMODE(DefaultMODE):
     def link_heard(self) -> bool:
         return _link_heard(self, self.ft_root.connection)
 
+    def link_moved(self) -> bool:
+        return _link_moved(self, self.ft_root.connection)
+
     @property
     def engine(self):
         """ the running YappEngine (engine.error: why the transfer failed) """
@@ -2024,6 +2279,10 @@ class DidaditMODE(DefaultMODE):
             self.ft_root.can_rnr = False
             if not self.engine.ok:
                 self.abort = True
+            if self.engine.cancelled == 'local: Timeout' and self.state != 9:
+                # our engine gave up (no answer): what the peer still sends until our ABORT block reaches it
+                # are blocks, not QSO text (FT-QSO1, Testwache funk sim seed 9)
+                self.ft_root._start_rx_drain()
             self.close_file()
             self.state = 9
 
@@ -2056,6 +2315,9 @@ class DidaditMODE(DefaultMODE):
 
     def link_heard(self) -> bool:
         return _link_heard(self, self.ft_root.connection)
+
+    def link_moved(self) -> bool:
+        return _link_moved(self, self.ft_root.connection)
 
     def log_prefix(self) -> str:
         return self.ft_root.log_prefix()
@@ -2275,8 +2537,8 @@ class DidaditMODE(DefaultMODE):
             try:
                 for chunk in iter(lambda: src.read(_CHUNK), b''):
                     self._check_point()
-                    pieces = unpack.feed(chunk)
-                    for out in pieces:
+                    for out in unpack.pieces(chunk):    # one piece at a time (DEV-Cleanup r42 SOLL-1)
+                        self._check_point()
                         total += len(out)
                         if total > size:
                             return 'unpacked size differs from SIZE', ''

@@ -19,7 +19,7 @@ from ax25.ax25_netrom.codec import is_valid_call
 from core.routing.config import CTEXT_HOLD_MAX
 from core.routing.config import LINK_TYPES, LOCAL_LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, BEACON_LIMITS, \
     norm_alias
-from core.routing.constants import PARAM_LIMITS
+from core.routing.constants import PARAM_LIMITS, PARAM_ZERO_OR_MIN
 from core.routing.ip.ip_codec import ip2int, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE
 
@@ -62,13 +62,16 @@ def _ip(text):
 
 
 def validate(draft: dict, ports=None, node_stations=None, platform: str | None = None,
-             node_ports=None, own_locator: str | None = None, virtual_ports=None) -> list[Problem]:
+             node_ports=None, own_locator: str | None = None, virtual_ports=None,
+             own_calls=None) -> list[Problem]:
     """draft: routing config as the GUI holds it. ports: existing port ids (None = not checked).
     virtual_ports: ids of ports without radio (Telnet, config.virtual_port_ids(); None = not
     checked): a link there is an error, an autorouting mode there is ignored by the engine.
     node_stations: PoPT stations with CLI NODE (None = not checked).
     node_ports: ports of the node call, own_locator: locator of the station settings
-    (autorouting warnings; None = not checked)."""
+    (autorouting warnings; None = not checked).
+    own_calls: all calls of this PoPT (stations and port calls, config.get_own_calls(); None = only the node
+    call is checked): a link to one of them is an error (loop; over AXIP our call bound to a foreign address)."""
     problems = []
     add = problems.append
     virtual_ports = set(virtual_ports or ())
@@ -88,6 +91,10 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
     # ---- links ----------------------------------------------------------------
     links = [lk for lk in list(draft.get('links', []) or []) if isinstance(lk, dict)]
     link_calls = {_norm_call(lk.get('call')) for lk in links}
+    own = {_norm_call(c) for c in (own_calls or ()) if str(c or '').strip()}
+    if node_call:
+        own.add(node_call)
+    own_alias = alias.lstrip('#')
     seen = set()
     for link in links:
         call = _norm_call(link.get('call'))
@@ -95,6 +102,10 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         where = f'link {call or "?"}/{port}'
         if not call or not is_valid_call(call):
             add(Problem(ERROR, where, 'rt_val_link_call', dict(call=call)))
+        if call and call in own:
+            add(Problem(ERROR, where, 'rt_val_link_own_call', dict(call=call)))
+        elif call and own_alias and call == own_alias:
+            add(Problem(ERROR, where, 'rt_val_link_own_alias', dict(call=call)))
         if str(link.get('typ', '')).upper() not in LINK_TYPES:
             add(Problem(ERROR, where, 'rt_val_link_type', dict(typ=link.get('typ', ''))))
         if port is None or port < 0:
@@ -151,9 +162,10 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
             continue
         low, high = PARAM_LIMITS[key]
         number = _int(value)
-        if number is None or not low <= number <= high:
-            add(Problem(ERROR, f'param {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
-                                                                          value=value)))
+        floor = PARAM_ZERO_OR_MIN.get(key, 0)
+        if number is None or not low <= number <= high or 0 < number < floor:
+            add(Problem(ERROR, f'param {key}', 'rt_val_param_range',
+                        dict(name=key, low=f'{low}, {floor}' if floor else low, high=high, value=value)))
 
     # ---- route check (Phase 7) -------------------------------------------------
     check = draft.get('check', {}) if isinstance(draft.get('check'), dict) else {}
@@ -209,7 +221,8 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         if number is None or not low <= number <= high:
             add(Problem(ERROR, f'beacon {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
                                                                            value=beacon.get(key))))
-    beacon_ports = sorted({_int(p) for p in list(beacon.get('status_ports', []) or []) if _int(p) is not None})
+    beacon_ports = sorted({_int(p) for key in ('status_ports', 'metric_ports')
+                           for p in list(beacon.get(key, []) or []) if _int(p) is not None})
     for port_id in [p for p in beacon_ports if p in virtual_ports]:
         add(Problem(WARNING, 'beacon', 'rt_val_beacon_port_virtual', dict(port=port_id)))
 
@@ -302,7 +315,7 @@ def diff_configs(old: dict, new: dict, prefix: str = '') -> list[str]:
     result = []
     if isinstance(old, dict) and isinstance(new, dict):
         for key in sorted(set(old) | set(new), key=str):
-            if key in ('cli_rights', 'version'):
+            if key in ('cli_rights', 'version', 'params_rev'):
                 continue
             result += diff_configs(old.get(key), new.get(key), f'{prefix}.{key}' if prefix else str(key))
         return result

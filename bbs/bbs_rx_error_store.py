@@ -5,11 +5,13 @@ The partner already got '+' for such a mail and will not send it again: the raw 
 written to data/bbs/rx_error/ (one file per mail, size limited) and the sysop gets a PN.
 The directory is capped (number of files and bytes): the oldest files go first.
 
-No Tk, stdlib only (Python >= 3.8).
+No Tk; stdlib plus the BBS logger (Python >= 3.8).
 """
 import os
 import re
 import time
+
+from cfg.logger_config import BBS_LOG
 
 RX_ERROR_DIR        = 'data/bbs/rx_error/'
 RX_ERROR_FILE_MAX   = 512 * 1024            # bytes of raw text per file, the rest is cut (noted in the file)
@@ -59,11 +61,13 @@ def save_rx_error(raw: bytes, bid: str, partner: str, reason: str, path=RX_ERROR
             n += 1
         with open(file, 'wb') as f:
             f.write(head + raw[:file_max])
-    except Exception:
+    except Exception as ex:
+        # the caller reports 'NOT SAVED'; the reason (disk full, rights, path) belongs in the log
+        BBS_LOG.error(f'RX error store: mail {bid} from {partner} not written to {path}: {ex!r}')
         return ''
     try:
         _prune(path, max_files, max_bytes)
-    except Exception:
+    except Exception as ex:
         # BBS-13: the mail is written, a failing clean-up must not hide its file name
-        pass
+        BBS_LOG.warning(f'RX error store: clean-up of {path} failed: {ex!r}')
     return file

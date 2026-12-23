@@ -6,11 +6,14 @@ existing BOX station or a new one, e.g. MD1ABC-8; the sysop call) -> hierarchica
 forward, checked by bbs.bbs_cfg_check.check_regio) -> ports (radio/AXIP ports where the BBS station listens;
 Telnet ports carry their station in the port settings and are not offered) -> preview. No login step: every
 user sets the own login password with 'A PW' (one sentence in the preview). The done page offers the BBS
-settings for the forward partners (W7 is not built yet).
+settings and the forward partner wizard (W7).
 
 Radio rule: the BBS answers connects to its call on the chosen ports and sends nothing by itself. Forward
-connects (auto_conn) are never switched on here; when forward goes on here (it was off), auto_conn is set off,
-so configured partners are not dialled before the sysop switches it on in the BBS settings.
+connects (auto_conn, the main switch of the automatic forward calls, factory on since R42 Block A) are never
+switched on here and normally left alone: new partners (W7) never call out without their own tick. Only when forward
+goes on here (it was off), auto_conn is on and a partner already would call by itself (noConnect off: it is called
+when mail waits, with reverseFWD also by schedule; DEV-BBS BBS-8), auto_conn is set off, so it is not dialled before
+the sysop switches it on in the BBS settings. Incoming forward and 'FWD now' work with auto_conn off.
 
 Save (BBS>PLAN-WIZARD-1, BS1b): first the station (CLI type BOX) and the port assignment, then the BBS config
 through BBS.apply_cfg(cfg) of the running BBS (checks, set, save, reinit once no forward runs) or, without a
@@ -176,6 +179,17 @@ def _fwd_switched_on(state: dict, bbs_cfg: dict) -> bool:
     return state.get('kind') == KIND_FWD and not was_on
 
 
+def calling_partners(bbs_cfg: dict) -> list:
+    """ Partners that the BBS calls by itself (noConnect off), DEV-BBS BBS-8. """
+    return sorted(c for c, p in ((bbs_cfg or {}).get('fwd_bbs_cfg') or {}).items()
+                  if c != 'NOCALL' and isinstance(p, dict) and not p.get('noConnect', False))
+
+
+def guards_auto_conn(state: dict, bbs_cfg: dict) -> bool:
+    """ True: forward goes on here while auto_conn is on and partners would be called -> auto_conn off """
+    return _fwd_switched_on(state, bbs_cfg) and bool(bbs_cfg.get('auto_conn')) and bool(calling_partners(bbs_cfg))
+
+
 def plan(state: dict, bbs_cfg: dict = None, port_cfgs: dict = None, boxes=()) -> list:
     bbs_cfg = bbs_cfg or {}
     call = chosen_call(state)
@@ -198,7 +212,7 @@ def plan(state: dict, bbs_cfg: dict = None, port_cfgs: dict = None, boxes=()) ->
     out.append(Change('bbs', 'wz_ch_bb_address', new=address(state)))
     out.append(Change('bbs', 'wz_ch_bb_ports', new=', '.join(str(p) for p in after),
                       old=', '.join(str(p) for p in before) if before != after else ''))
-    if _fwd_switched_on(state, bbs_cfg) and bbs_cfg.get('auto_conn'):
+    if guards_auto_conn(state, bbs_cfg):
         out.append(Change('bbs', 'wz_ch_bb_auto_conn_off', new='✖', old='✔'))
     return out
 
@@ -209,8 +223,8 @@ def notes(state: dict, bbs_cfg: dict = None, settings_open=None) -> list:
     if state.get('kind') == KIND_FWD:
         if not (bbs_cfg.get('fwd_bbs_cfg') or {}):
             ret.append(Note('wz_note_bb_no_partner', icon='info'))
-        elif _fwd_switched_on(state, bbs_cfg) and bbs_cfg.get('auto_conn'):
-            ret.append(Note('wz_note_bb_auto_conn', icon='warn', radio=True))
+        elif guards_auto_conn(state, bbs_cfg):
+            ret.append(Note('wz_note_bb_auto_conn', (', '.join(calling_partners(bbs_cfg)),), icon='warn', radio=True))
     ret.append(Note('wz_note_bb_login', icon='info'))
     if callable(settings_open) and settings_open():
         ret.append(Note('wz_note_rn_settings_open', icon='warn'))
@@ -220,8 +234,8 @@ def notes(state: dict, bbs_cfg: dict = None, settings_open=None) -> list:
 def new_bbs_cfg(bbs_cfg: dict, state: dict) -> dict:
     """ Read-modify-write: only the fields of the wizard change. """
     new = copy.deepcopy(bbs_cfg or {})
-    if _fwd_switched_on(state, bbs_cfg or {}):
-        new['auto_conn'] = False                # radio rule: no forward connects before the sysop wants them
+    if guards_auto_conn(state, bbs_cfg or {}):
+        new['auto_conn'] = False                # radio rule: partners are not dialled before the sysop wants it
     new['user'] = chosen_call(state)
     new['sysop'] = checks.clean_call(state.get('sysop'))
     new['regio'] = norm_regio(state.get('regio', ''))

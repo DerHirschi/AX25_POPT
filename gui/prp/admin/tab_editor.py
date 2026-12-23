@@ -33,6 +33,7 @@ from .common import TabBase
 from .port_mask import PortMaskDialog, port_item_of
 from .section_mask import SectionMaskDialog, area_of, sections_of, list_tops, moved_paths
 from .theme import tr, palette, theme_bg, fmt_duration
+from . import row_menu as rmenu
 
 MODE_CONFIG = 'config'
 MODE_USERDB = 'userdb'
@@ -202,6 +203,7 @@ class EditorTab(TabBase):
         sb.grid(row=2, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=sb.set)
         self._tree.bind('<<TreeviewSelect>>', self._on_select)
+        rmenu.attach(self._tree, [rmenu.show_entry(self._tree, 'prpa_rm_open_editor'), rmenu.name_entry(self._tree)])
 
         # == Rechts: Kopf + Formular
         top = ttk.Frame(self)
@@ -454,13 +456,19 @@ class EditorTab(TabBase):
         self._mask_btn.configure(state='normal' if has_mask else 'disabled')
         value = self._get_path_value(path)
         self._rows_left = MAX_ROWS
+        start = 0
+        if self.mode == MODE_CONFIG and self._current == 'routing':
+            # U1: locked for PRP-Admin, but the node CLI sets all of it - say where
+            ttk.Label(self._form, text=tr('prpa_ed_routing_cli'), style='PRPQuiet.TLabel', wraplength=520,
+                      justify='left').grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 10))
+            start = 1
         if isinstance(value, dict):
-            row = self._build_rows(value, path, 0, 0)
+            row = self._build_rows(value, path, 0, start)
             if self._rows_left <= 0:
                 ttk.Label(self._form, text=tr('prpa_ed_rows_cut'), style='PRPQuiet.TLabel').grid(
                     row=row, column=0, columnspan=2, sticky='w', pady=(12, 0))
         else:
-            self._build_row(path.split('.')[-1], value, path.rsplit('.', 1)[0] if '.' in path else '', 0, 0)
+            self._build_row(path.split('.')[-1], value, path.rsplit('.', 1)[0] if '.' in path else '', 0, start)
         self._form.columnconfigure(1, weight=1)
         self._form.columnconfigure(3, weight=0)
         self._add_wheel(self._form)
@@ -966,6 +974,7 @@ class EditorTab(TabBase):
             tree.insert('', 'end', iid=str(i), text=r['label'],
                         values=(r['before'], r['after'], tr(_FLAG_TEXT[r['flag']])), tags=(r['flag'],))
         tree.grid(row=1, column=0, sticky='nsew')
+        rmenu.attach(tree, [rmenu.name_entry(tree, 'prpa_rm_copy_field')])
         sb = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
         sb.grid(row=1, column=1, sticky='ns')
         tree.configure(yscrollcommand=sb.set)

@@ -12,7 +12,9 @@ from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
 from sql_db.db_bbs_bid import BbsBidDBMixin
 from sql_db.db_bbs_net import BbsNetDBMixin, bbs_net_group_indexes, bbs_net_tables
+from sql_db.db_checkpoint import CheckpointMixin
 from sql_db.db_conn_hist import ConnHistDBMixin
+from sql_db.db_export import MysqlMaintMixin
 from sql_db.db_guestbook import GuestbookDBMixin
 from sql_db.db_index_build import IndexBuildMixin
 from sql_db.db_maint import sqlite_db_file
@@ -65,9 +67,35 @@ def db_settings() -> dict:
     }
 
 
+def popt_schema(mysql: bool) -> dict:
+    """
+    {table: [CREATE TABLE, CREATE INDEX ...]} of every table PoPT creates (all groups of check_tables_exists, the
+    statistics tables, popt_schema), for the given backend. The import of a neutral export creates only these
+    tables, with this DDL, never with DDL from the export (SECURITY>DB-1 M1, sql_db/db_export.py).
+    """
+    if mysql:
+        groups = (SQL_BBS_TABLES, USERDB_TABLES, APRS_TABLES, PORT_STATISTIK_TAB, CONN_HIST_TABLES, GUESTBOOK_TABLES,
+                  BBS_BID_TABLES, net_tables(True), bbs_net_tables(True), stat_tables(True), SCHEMA_TABLES)
+    else:
+        groups = (SQLITE_BBS_TABLES, SQLITE_USERDB_TABLES, SQLITE_APRS_TABLES, SQLITE_PORT_STATISTIK_TAB,
+                  SQLITE_CONN_HIST_TABLES, SQLITE_GUESTBOOK_TABLES, SQLITE_BBS_BID_TABLES, net_tables(False),
+                  bbs_net_tables(False), stat_tables(False), SCHEMA_TABLES)
+    out = {}
+    for group in groups:
+        for table, ddl in group.items():
+            out.setdefault(table, [ddl])
+    indexes = [ix for group in GROUP_INDEXES.values() for ix in group]
+    indexes += list(net_group_indexes()) + list(bbs_net_group_indexes())
+    for table, _name, sqlite_ddl, mysql_ddl in indexes:
+        ddl = mysql_ddl if mysql else sqlite_ddl
+        if ddl and table in out and ddl not in out[table]:
+            out[table].append(ddl)
+    return out
+
+
 class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
                    AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
-                   IndexBuildMixin):
+                   IndexBuildMixin, MysqlMaintMixin, CheckpointMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -86,6 +114,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                 from sql_db.my_sql import SQL_DB
             except ImportError:
                 self.MYSQL = False
+                # L13: shown to the user (db_state()['fallback'], string db_fallback_msg): the data is split now
+                self._fallback = 'mysql_connector_missing'
                 logger.warning("Database: Python mysql_connector not installed !!\n"
                                "pip install mysql-connector-python~=8.1.0")
                 logger.info("Database: fallback to SQLite")
@@ -107,12 +137,15 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         else:
             self._db_config = {'database': SQLITE_DB_FILE}
         self.db = None
+        self.init_error = ''                # why the database could not be opened (L1: shown at start by the core)
         try:
             self.db = SQL_DB(self._db_config)
             logger.info("Database: Init complete")
         except SQLConnectionError as e:
             self.error = True
+            self.init_error = str(e) or type(e).__name__
             logger.error(f"Database: Init Error ! {e or ''}")
+        self.start_checkpointer()           # SQLite: WAL checkpoints outside the commits (DB>CORE-9)
 
 
         # DEV
@@ -131,15 +164,22 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         self._bbs_trash_fwdQ()
 
     def close_db(self):
+        if not self.stop_checkpointer():
+            logger.warning(self._logTag + 'checkpoint thread still running, closing anyway')
         if not self.stop_index_build():
             logger.warning(self._logTag + 'index build still running, closing anyway')
         if self.db:
             logger.info(self._logTag + 'wird beendet')
-            self._db_commit()
-            time.sleep(0.1)
-            self._db_cleanup()
-            time.sleep(0.1)
+            try:
+                self._db_commit()
+                time.sleep(0.1)
+                self._db_cleanup()
+                time.sleep(0.1)
+            except (SQLSyntaxError, SQLConnectionError) as ex:
+                # read-only or full storage: the connections are closed all the same (bug hunt DB 22.12.)
+                logger.error(self._logTag + f'Aufräumen beim Beenden fehlgeschlagen: {ex}')
             logger.info(self._logTag + 'wird geschlossen')
+            self._close_reader()
             with self._lock:
                 if self.db:
                     self.db.close()
@@ -219,83 +259,52 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         if self.db:
             self._commit_query(query)
 
+    # columns of pms_in_msg filled from the old mail tables pms_pn_msg / pms_bl_msg (before 2.117.0)
+    OLD_MAIL_COLUMNS = ('BID', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'size', 'subject', 'header', 'msg',
+                        'path', 'time', 'rx_time', 'new', 'flag')
+
+    def _table_columns(self, table: str) -> set:
+        if self.MYSQL:
+            ret = self._run("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                            "AND table_name = %s;", (table,))
+            return {str(r[0]) for r in ret or ()}
+        return {str(r[1]) for r in self._run(f"PRAGMA table_info({table});") or ()}
+
     def update_db_tables(self):
+        """
+        DBs before 2.117.0: moves the mails of pms_pn_msg (typ 'P') and pms_bl_msg (typ 'B') into pms_in_msg,
+        oldest rx_time first, then drops the old tables.
+        Bug hunt DB migration (22.12.): the old code read the rows by position as if they began with MSGID; the old
+        tables have none, so every start with such a DB ended in an IndexError (PoPT did not start) and nothing was
+        moved. Now by column name, both tables or either one, in ONE transaction (SQLite: the copy and the DROP
+        together; MySQL commits at DROP, so a mail already moved (same BID and typ) is never copied twice).
+        """
         if not self.db:
             return
-
         if self.MYSQL:
             query = "SHOW TABLES;"
         else:
             query = "SELECT name FROM sqlite_master WHERE type ='table' AND  name NOT LIKE 'sqlite_%';"
-
-        ret = self._commit_query(query)
-        need_update = False
-        for i, tab in enumerate(ret):
-            if any((tab[0] == 'pms_pn_msg',
-                    tab[0] == 'pms_bl_msg')):
-                need_update = True
-
-        if not need_update:
+        ret = self._commit_query(query) or ()
+        names = {str(tab[0]) for tab in ret}
+        old = [(tab, typ) for tab, typ in (('pms_pn_msg', 'P'), ('pms_bl_msg', 'B')) if tab in names]
+        if not old:
             return
-
         logger.info("Database: Table pms_pn_msg and pms_bl_msg get modified")
-
-        query = "SELECT * FROM pms_pn_msg;"
-        ret = self._commit_query(query)
-        tmp = []
-        for el in list(ret):
-            new = list(el)
-            new.append('P')
-            tmp.append(new)
-        query = "SELECT * FROM pms_bl_msg;"
-        ret = self._commit_query(query)
-        for el in list(ret):
-            new = list(el)
-            new.append('B')
-            tmp.append(new)
-
-        tmp = sorted(tmp, key=lambda x: x[12], reverse=False)
-
-        for el in tmp:
-            query = ("INSERT INTO pms_in_msg (BID, "
-                     "from_call, "
-                     "from_bbs, "
-                     "to_call, "
-                     "to_bbs, "
-                     "size, "
-                     "subject, "
-                     "header, "
-                     "msg, "
-                     "path,"
-                     "time, "
-                     "rx_time,"
-                     "new,"
-                     "flag, "
-                     "typ)"
-
-                     f"VALUES ({', '.join(['%s'] * 15)});")
-            query_data = (el[1],
-                          el[2],
-                          el[3],
-                          el[4],
-                          el[5],
-                          el[6],
-                          el[7],
-                          el[8],
-                          el[9],
-                          el[10],
-                          el[11],
-                          el[12],
-                          el[13],
-                          el[14],
-                          el[15],
-                          )
-            self._commit_query_bin(query, query_data)
-
-        query = "DROP TABLE pms_pn_msg;"
-        self._commit_query(query)
-        query = "DROP TABLE pms_bl_msg;"
-        self._commit_query(query)
+        cols = ', '.join(self.OLD_MAIL_COLUMNS)
+        parts, data = [], []
+        for tab, typ in old:
+            have = self._table_columns(tab)
+            sel = ', '.join(f"o.{c}" if c in have else 'NULL' for c in self.OLD_MAIL_COLUMNS)
+            parts.append(f"SELECT {sel}, %s AS typ FROM {tab} o WHERE NOT EXISTS "
+                         f"(SELECT 1 FROM pms_in_msg i WHERE i.BID = o.BID AND i.typ = %s)")
+            data += [typ, typ]
+        with self.transaction():
+            # MySQL needs a derived table to order a UNION before the INSERT
+            self._run(f"INSERT INTO pms_in_msg ({cols}, typ) SELECT * FROM ({' UNION ALL '.join(parts)}) m "
+                      f"ORDER BY m.rx_time, m.typ DESC;", tuple(data), commit=True)
+            for tab, _typ in old:
+                self._run(f"DROP TABLE {tab};", commit=True)
         logger.info("Database: Table pms_pn_msg and pms_bl_msg get modified. Done !")
 
     def _drope_tabel(self):
@@ -438,8 +447,9 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             datetime.now(timezone.utc).strftime(SQL_TIME_FORMAT),
             msg_struc.get('message_type', ''),
         )
-        self._commit_query_bin(query, query_data)
-        return self.bbs_get_MID()
+        # the MID of THIS row (bug hunt DB 22.12.): 'last MID' read afterwards was another mail's when a second
+        # thread (GUI new mail, core system mail, forward) inserted in between
+        return self._insert(query, query_data) or 0
 
     def bbs_insert_incoming_msg_to_fwd(self, msg_struc: dict):
         # _bid = msg_struc.get('bid_mid', '')
@@ -478,8 +488,9 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             msg_struc.get('flag', 'E'),
             msg_struc.get('message_type', ''),
         )
-        self._commit_query_bin(query, query_data)
-        return self.bbs_get_MID()
+        # the MID of THIS row (bug hunt DB 22.12.): 'last MID' read afterwards was another mail's when a second
+        # thread (GUI new mail, core system mail, forward) inserted in between
+        return self._insert(query, query_data) or 0
 
     def bbs_update_out_msg(self, msg_struc: dict):
         mid = msg_struc.get('mid', '')
@@ -1007,9 +1018,11 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=1;")
         res = self._send_query_bin(query, (call,))
+        if not res:             # DB off or connection lost: _run returns None (was a TypeError for the caller)
+            return 0
         try:
             return int(res[0][1])
-        except (IndexError, ValueError):
+        except (IndexError, ValueError, TypeError):
             return 0
 
         # return self.commit_query(query)
@@ -1977,7 +1990,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         query = ("SELECT * "
                  "FROM PortStatistic "
                  "WHERE port_id=%s;")
-        ret = self._send_query_bin(query, (port_id,))
+        ret = self._read(query, (port_id,))
         if not ret:
             return []
         return ret
@@ -1996,7 +2009,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         if limit is not None:
             query += " LIMIT %s"
             params.append(limit)
-        ret = self._send_query_bin(query, tuple(params))
+        ret = self._read(query, tuple(params))
         if not ret:
             return []
         return ret

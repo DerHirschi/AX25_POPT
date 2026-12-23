@@ -149,6 +149,7 @@ class ConverseHost:
                 'lines_rx': l.lines_rx, 'lines_tx': l.lines_tx, 'bytes_rx': l.bytes_rx,
                 'bytes_tx': l.bytes_tx, 'dropped': l.dropped, 'net': l.net, 'on_air': l.on_air,
                 'users': sum(1 for r in self._remote.values() if r.link_id == l.link_id),
+                'pong_time': l.pong_time,
             } for l in self._links.values()]
 
     def dest_items(self) -> list:
@@ -475,6 +476,10 @@ class ConverseHost:
         if link.state == ST_UNKNOWN:
             if cmd == 'host':
                 self._h_host(link, hp.Args(rest))
+            elif link.outgoing and cmd is not None:
+                logger.info(f"Converse: host link {link.name or link.link_id}: '{cmd}' before the answer "
+                            f"to our HOST, the partner still holds the old link - dropped, dialing again")
+                self._link_drop(link, hp.STALE_REASON)
             return
         if cmd == 'host':
             return
@@ -925,6 +930,7 @@ class ConverseHost:
         if abs(link.rxtime) > 20001 or abs(link.txtime) > 20001:
             link.rxtime = link.txtime = 0
         link.test_next = link.test_wait + max(min(60 * link.txtime, 7200), 120)
+        link.pong_time = self._clock()
 
     def _h_rout(self, link, a):
         dest = hp.cut_name(a.lc())

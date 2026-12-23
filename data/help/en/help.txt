@@ -3,9 +3,9 @@
 @syntax HELP
 @syntax HELP <command> [<sub topic>]
 @syntax HELP INDEX
-@see ?, LANG
+@see ?, LANG, ABBREV
 HELP alone lists the commands you may use with a one-liner.
 HELP <command> shows the detail page: syntax, description, examples.
 Commands may be abbreviated like at the prompt (HELP C = HELP CONNECT).
-HELP INDEX lists all commands with a help page and further topics.
+HELP INDEX lists the commands you may use and further topics.
 ? lists the command names, ? <command> gives one line.

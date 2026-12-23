@@ -180,7 +180,7 @@ class TestGuestbookOff(GbCase):
     def test_off_commands_do_not_exist(self):
         c, sent = self.session()
         for line in (b'SHOUT hallo\r', b'GUEST\r'):
-            self.assertIn(b'does not know this command', self.run_line(c, sent, line))
+            self.assertIn(b'Invalid command. Try HELP.', self.run_line(c, sent, line))    # node: TNN text
         self.assertEqual(self.db.gb_total(), 0)
         self.assertNotIn('SHOUT', c.get_allowed_cmds())
 

@@ -64,10 +64,13 @@ header .search input { flex: 1; min-width: 6rem; }
 .content > .card.view { align-content: start; max-width: none; }
 .content > .card.view > * { max-width: 26rem; }
 .mailview { display: grid; grid-template-columns: minmax(24rem, 1fr) minmax(0, 1.2fr); min-height: 0; min-width: 0; }
-.list-pane { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; min-width: 0;
-  border-right: 1px solid var(--line); }
+.list-pane { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr);
+  min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
 .list-pane .bar { display: flex; gap: .4rem; align-items: center; padding: .35rem .6rem; border-bottom: 1px solid var(--line); }
-.list-pane select { padding: .15rem .3rem; font-size: .9rem; max-width: 11rem; }
+.list-pane select { padding: .15rem .3rem; font-size: .9rem; max-width: 11rem; min-width: 0; }
+/* browser hunt 375x812: the list column grew to the min width of its content (378 px) and pushed the date
+   column out of a phone - one column minmax(0, 1fr) above; title and selects may shrink (long rubric names) */
+.list-pane .bar #box-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroll { overflow: auto; min-height: 0; }
 table#list { width: 100%; border-collapse: collapse; table-layout: fixed; }
 table#list th { position: sticky; top: 0; z-index: 1; background: var(--bg); text-align: left; font-size: .78rem;
@@ -183,6 +186,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .map-mark .dot { width: 10px; height: 10px; margin: 7px; border-radius: 50%; background: var(--accent); }
 .map-mark .lbl { font-size: 12px; color: var(--fg); background: var(--bg); padding: 0 .2rem; border-radius: 3px;
   opacity: .85; }
+.map-marks.nolbl .map-mark:not(.own) .lbl { display: none; }
 .map-mark.own .lbl { font-weight: 700; color: var(--accent); }
 .map-info { position: absolute; right: .5rem; top: .5rem; max-width: 20rem; max-height: calc(100% - 1rem);
   overflow-y: auto; cursor: auto; user-select: text; background: var(--bg); padding: .6rem .8rem; gap: .3rem;

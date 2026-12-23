@@ -67,6 +67,9 @@ def _popt(engine_box, sessions):
     return popt
 
 
+L4_TIMEOUT_S = 900             # the engines' L4 no-activity timeout in the model (param 'timeout')
+
+
 class FunkL4:
     """
     A (node MD1AAA) and B (node MD2BBB) as NET/ROM neighbours of the given type over FunkSim.
@@ -104,7 +107,9 @@ class FunkL4:
             eng.enabled = True
             eng.node_call = call
             eng.alias = alias
-            eng.params = dict(DEFAULT_PARAMS, broadcast=1, infocast=1)
+            # L4 no-activity timeout ('Timeout', TNN ininat, factory 3600 s) short in the model: a half-open circuit
+            # after a link reset (NR-F7) is TNN-like until it runs out; the runs check that it does
+            eng.params = dict(DEFAULT_PARAMS, broadcast=1, infocast=1, timeout=L4_TIMEOUT_S)
             eng.db.set_peers([Peer(dict(call=other, port_id=0, typ=typ))])
             eng.tic10 = lambda: int(sim.clock.now * 100)
             eng.l4._rand = __import__('random').Random(sim.seed * 31 + len(self.engines))    # circuit ids: seeded
@@ -123,15 +128,28 @@ class FunkL4:
                     if self.on_incoming:
                         self.on_incoming(session)
             me._new_incoming_session = incoming
-            # the link manager would reset the L2 link (L3RTT timeout, route check): here only counted
-            me.links.disconnect = (lambda call: lambda peer, *a, **kw: self.link_resets.append(
-                (round(sim.clock.now - 1000.0, 1), call, getattr(peer, 'call', peer))))(me.node_call)
+            # the link manager resets the L2 link (L3RTT timeout, route check) as in PoPT: disconnect() queues
+            # conn_disco() for its core task (the first call waits while the TX buffer is full, the next one a
+            # second later is the hard disco), the link goes down, the engine's link manager sets up a new one
+            # (connect -> a new SABM of this station), then link up and a new L3RTT (DEV-NetRom NETROM>TESTWACHE-11).
+            # Before only counted: an engine waiting for its reset stood still (no new L3RTT, no route)
+            orig_disc = me.links.disconnect
+
+            def disconnect(peer, *a, orig_disc=orig_disc, call=me.node_call, **kw):
+                self.link_resets.append((round(sim.clock.now - 1000.0, 1), call, getattr(peer, 'call', peer)))
+                return orig_disc(peer, *a, **kw)
+            me.links.disconnect = disconnect
+            me.links._connect = (lambda st: lambda peer: self._model_connect(st))(sim.a if me is ea else sim.b)
         self._second = 0
         self._next_sec = sim.clock.now + 1.0
         self.a_session = None
         self.rx = {}            # session uid -> every byte the session got from its circuit
         self.ends = {}          # session uid -> (virtual second, reason) of on_netrom_disconnect
         self.link_resets = []   # (virtual second, engine, peer) link resets the engines asked for
+        self.link_downs = []    # (virtual second, station) the L2 link went down for the engine
+        self.link_ups = []      # (virtual second, station) the L2 link handed to the engine
+        self._handed = {}       # station name -> the conn handed to its engine
+        self._live = False      # the link managers work once up() handed the first link
 
     @staticmethod
     def _nodes_ui(me, other, payload):
@@ -166,7 +184,8 @@ class FunkL4:
             while not eng._q.empty():
                 eng._handle_timed(eng._q.get_nowait())
             eng.l4.fast_service()
-        if now >= self._next_sec:
+        sec = now >= self._next_sec
+        if sec:
             self._next_sec += 1.0
             self._second += 1
             for eng in self.engines.values():
@@ -179,6 +198,8 @@ class FunkL4:
                 if self._second % 60 == 0:
                     eng.l3.broadcast_bake()
                     eng.l3.obs_tick()
+        if self._live:
+            self._links(tick=sec)
         for eng in self.engines.values():
             eng.dispatch_sessions()
         for s in list(self.sessions.values()):
@@ -199,19 +220,56 @@ class FunkL4:
 
     # -- set up
     def up(self, max_s=900.0):
-        """ L2 link A-B, both ends handed to their engine as interlink; until A knows B as a node """
+        """ L2 link A-B, both ends handed to their engine as interlink; until A knows B as a node and B has a route
+            back to A. Only A -> B was waited for before: with the L2 jitter (R42) A's NODES reached B later, B knew A
+            without a route and dropped the CONACK / the CONREQ (as TNN); A repeated only after T1 / T3 (DEV-NetRom,
+            NETROM>TESTWACHE-7/8) """
         sim = self.sim
         if not sim.connect(max_s):
             return False
         for st in (sim.a, sim.b):
-            c = st.conn
-            c._l3_pid8 = Pid8Reassembler()
-            eng = self.engines[st.call]
-            c.set_l3_link(eng) if hasattr(c, 'set_l3_link') else setattr(c, 'l3_link', eng)
-            eng.on_l3_link_up(c)
-        ea = self.engines[CALL_A]
+            self._hand(st)
+        self._live = True
+        ea, eb = self.engines[CALL_A], self.engines[CALL_B]
         return self.run_until(lambda: ea.db.find_node(CALL_B) is not None
-                              and ea.db.find_best(CALL_B)[1] is not None, max_s)
+                              and ea.db.find_best(CALL_B)[1] is not None
+                              and eb.db.find_best(CALL_A)[1] is not None, max_s)
+
+    # -- the L2 links of the engines (link manager and connection manager of PoPT)
+    def _hand(self, st):
+        c = st.conn
+        c._l3_pid8 = Pid8Reassembler()
+        eng = self.engines[st.call]
+        c.set_l3_link(eng) if hasattr(c, 'set_l3_link') else setattr(c, 'l3_link', eng)
+        eng.on_l3_link_up(c)
+        self._handed[st.name] = c
+        self.link_ups.append((round(self.sim.clock.now - 1000.0, 1), st.name))
+
+    def _model_connect(self, st):
+        """ the link manager's connect: a new outgoing link of this station (SABM), unless one is under way """
+        c = st.conn
+        if c is not None and not c.closed and c.l3_state_id >= 2:
+            return
+        st.conn = None
+        st.make_conn(incoming=False)
+
+    def _links(self, tick):
+        for st in (self.sim.a, self.sim.b):
+            eng = self.engines[st.call]
+            handed = self._handed.get(st.name)
+            if handed is not None and (handed.closed or handed.l3_state_id in (0, 1)):
+                self._handed[st.name] = None
+                eng.on_l3_link_down(handed)
+                self.link_downs.append((round(self.sim.clock.now - 1000.0, 1), st.name))
+            c = st.conn
+            if c is not None and c.closed:
+                st.conn = None          # a new SABM of the peer makes a new link (Station.rx)
+            elif c is not None and c is not handed and c.l3_state_id == 5 and self._handed.get(st.name) is None:
+                self._hand(st)
+        for eng in self.engines.values():
+            if tick:
+                eng.links.tick()
+            eng.links.core_task()
 
     def connect(self, max_s=900.0):
         """ A's operator opens an L4 circuit to node B: (A's session, B's session) or (None, None) """
@@ -226,7 +284,7 @@ class FunkL4:
         return (session, self.b_session()) if ok else (None, None)
 
     def b_session(self):
-        for s in self.sessions.values():
+        for s in reversed(list(self.sessions.values())):      # the newest (a new circuit after a link reset)
             if s is not self.a_session and s.my_call_str.split('-')[0] == CALL_B:
                 return s
         return None

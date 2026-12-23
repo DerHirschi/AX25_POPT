@@ -1,5 +1,7 @@
+import time
 from collections import OrderedDict
 from copy import deepcopy
+from datetime import datetime
 
 from ax25aprs.aprs_dec import get_aprs_software
 from cfg.constant import APRS_MAX_OBJ_TAB
@@ -7,6 +9,43 @@ from ax25aprs.aprs_runtime import aprs_store, node_max, purge_runtime, start_ret
 from cfg.logger_config import logger
 
 APRS_MAX_IGATE_TAB = 2000       # IGate status table: stations (CORE>APRS-4 check of all APRS tables)
+# E3 (PRIO 73 R4, planung/ROUTEN_AUDIT/PLAN.md §3): heard paths per station, like E1 of the MH
+NODE_PATHS_MAX = 8              # paths per station; the one heard longest ago falls out
+PATH_IS = 'IS'                  # key of a station heard over the APRS-IS ('' = direct on RF)
+
+
+def path_key(port_id, path) -> str:
+    """ E3 key of a heard path: the digis that repeated it up to the last '*', aliases excluded
+        ('D1,D2'; '' = direct), 'IS' for the APRS-IS """
+    from ax25aprs.aprs_constant import APRS_INET_PORT_ID
+    from ax25aprs.aprs_mon_stats import _used_digis
+    if str(port_id) == APRS_INET_PORT_ID:
+        return PATH_IS
+    return ','.join(call.upper() for call in _used_digis(path))
+
+
+def epoch_of(rx_time) -> float:
+    if isinstance(rx_time, datetime):
+        return rx_time.timestamp()
+    if isinstance(rx_time, (int, float)) and not isinstance(rx_time, bool) and rx_time > 0:
+        return float(rx_time)
+    return time.time()
+
+
+def count_path(ent: dict, key: str, port_id, stamp: float, limit: int = NODE_PATHS_MAX):
+    """ Under the store lock: paths {key: [first, last, n, port]} of a node entry, at most limit """
+    paths = ent.get('paths')
+    if not isinstance(paths, dict):
+        paths = ent['paths'] = {}
+    rec = paths.get(key)
+    if isinstance(rec, list) and len(rec) >= 3:
+        rec[1] = max(rec[1], stamp)
+        rec[2] += 1
+        rec[3:] = [port_id]
+    else:
+        paths[key] = [stamp, stamp, 1, port_id]
+    while len(paths) > limit:
+        del paths[min(paths, key=lambda k: paths[k][1])]
 
 
 class APRSnodeTab:
@@ -186,6 +225,10 @@ class APRSnodeTab:
 
             aprs_object = deepcopy(self._object_tab[object_id])
 
+        try:
+            count_path(self._node_tab[node_id], path_key(port, path), port, epoch_of(rx_time))
+        except Exception as ex:     # noqa: BLE001 - the route audit must never break the receive path
+            logger.debug(f'APRS-NodeTab: path not counted: {ex!r}')
         self._node_tab.move_to_end(node_id, last=False)
         return deepcopy(self._node_tab[node_id]), aprs_object
 
@@ -255,9 +298,24 @@ class APRSnodeTab:
 
     # =======================
     def get_node_tab(self):
-        """ Snapshot (shallow copy, newest first) for displays; never the live table """
+        """ Snapshot (shallow copy, newest first) for displays; never the live table. The entries' 'paths' (E3)
+            change in place: read them through node_paths() """
         with self._store.locked():
             return OrderedDict(self._node_tab)
+
+    def node_paths(self) -> dict:
+        """ E3: {node_id: {'port_id', 'rx_time' (epoch), 'paths': {key: [first, last, n, port]}}} copied under
+            the lock (the route audit provider reads it in the statistics hub thread) """
+        out = {}
+        with self._store.locked():
+            for node_id, ent in self._node_tab.items():
+                paths = ent.get('paths')
+                if not isinstance(paths, dict) or not paths:
+                    continue
+                copy = {k: list(v) for k, v in paths.items()}
+                out[node_id] = {'port_id': ent.get('port_id', ''), 'paths': copy,
+                                'rx_time': max(v[1] for v in copy.values())}
+        return out
 
     def get_node(self, node_id: str) -> dict:
         """ Copy of one node entry ({} if unknown) """

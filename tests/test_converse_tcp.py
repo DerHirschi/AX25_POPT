@@ -1,8 +1,7 @@
 """PRIO 56 S1/S2: converse host link over TCP (cli/converse_tcp.py), config of 'tcp' partners, the radio
 boundary of the engine (internet lines stay off the air) and the fallback way of LocalConverse.
-TCP only on 127.0.0.1, test ports 10093+n, a small fake conversd in a thread. Made-up values only:
+TCP only on 127.0.0.1, ports given by the OS (port 0), a small fake conversd in a thread. Made-up values only:
 callsigns MD<n>xxx, RFC 5737 addresses in configs (never dialed)."""
-import random
 import socket
 import threading
 import time
@@ -19,7 +18,6 @@ from converse import hostproto as hp
 from converse.engine import ConverseEngine
 from test_converse_links import Clock, Wire, station, link_cfg, cfg
 
-PORT_BASE = 10093 + 60
 
 
 def wait_for(cond, timeout=5.0, step=0.02, tick=None):
@@ -41,19 +39,11 @@ class FakeConversd:
         self.answer = answer
         self.got = []
         self.conns = []
-        self.srv = None
-        for n in range(20):
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                s.bind(('127.0.0.1', PORT_BASE + n))
-            except OSError:
-                s.close()
-                continue
-            self.srv, self.port = s, PORT_BASE + n
-            break
-        if self.srv is None:
-            raise unittest.SkipTest('no free test port 10093+60..79')
+        # port 0: the OS picks a free one - a fixed range was taken by parallel suites on ws and the tests
+        # were skipped silently (KOORDINATION>CONVERSE-35)
+        self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.srv.bind(('127.0.0.1', 0))
+        self.port = self.srv.getsockname()[1]
         self.srv.listen(4)
         self.srv.settimeout(0.2)
         self._stop = False
@@ -109,21 +99,14 @@ class FakeConversd:
 
 
 def free_port() -> int:
-    """ A test port nobody listens on (refused at once). Probed with SO_REUSEADDR like the server binds:
-    ports of the tests before in TIME_WAIT are free for it (without: 'no free test port' after a few
-    runs); a port another process listens on stays busy. Random order: two suites at once on one host
-    rarely pick the same port (R40, flaky test_login_deadline). """
-    for n in random.sample(range(20, 40), 20):
-        s = socket.socket()
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            s.bind(('127.0.0.1', PORT_BASE + n))
-        except OSError:
-            continue
-        finally:
-            s.close()
-        return PORT_BASE + n
-    raise unittest.SkipTest('no free test port')
+    """ A port nobody listens on (refused at once): given by the OS (port 0) and closed again. The OS hands
+    out ports in turn, so a port just closed is not handed out again soon (KOORDINATION>CONVERSE-35). """
+    s = socket.socket()
+    try:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+    finally:
+        s.close()
 
 
 class TestConfig(unittest.TestCase):

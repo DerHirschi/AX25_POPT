@@ -1,0 +1,32 @@
+# Pomoc PoPT CLI (sched, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+@short Planer: następne uruchomienia, historia, uruchom, wstrzymaj (sysop)
+@syntax SCHED
+@syntax SCHED N [<n>] [<rodzaj>]
+@syntax SCHED H [<n>] [<rodzaj>] [OK|SKIP|ERR]
+@syntax SCHED I <NR>
+@syntax SCHED T <NR> [J|N]
+@syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
+@syntax SCHED R <NR>
+@syntax SCHED PAUSE|RESUME
+@see AUDIT, AUTOMATION
+Pokazuje zadania planera: latarnie, latarnie APRS, forward, AutoMail,
+reguły i zadania. Ta sama lista co w oknie Planer w GUI.
+SCHED pokazuje 10 następnych uruchomień z numerem. SCHED N pokazuje n
+(najwyżej 50), SCHED H historię, najnowsze najpierw (najwyżej 100).
+Rodzaj: BAKE, APRS, FWD, MAIL, REGEL, JOB, MBAKE lub CMD.
+SCHED I <nr> pokazuje pozycję z planem, stanem i ostatnimi uruchomieniami.
+Numer pochodzi z ostatniej listy SCHED lub SCHED N.
+SCHED T <nr> uruchamia od razu. To nadaje w eterze, więc najpierw pada
+pytanie; dopiero SCHED T <nr> J uruchamia. Hamulec nadawania i blokady
+obowiązują także tu.
+SCHED S <nr> wstrzymuje: bez czasu do odwołania, inaczej 1H do 168H, 1D do
+30D lub TOMORROW (do północy). SCHED R <nr> wznawia.
+Wstrzymanie trwa do restartu PoPT.
+Odczyt wymaga prawa sched_view, T, S i R prawa sched_admin.
+Po logowaniu SYS działa jedno i drugie.
+SCHED PAUSE wstrzymuje nadawanie całego planera (prawo sched_admin).
+SCHED RESUME go wznawia; restart też kończy pauzę.
+Czas letni: godzina, której przy zmianie nie ma (02:30), wykona się raz o
+03:00. W podwójnej godzinie jesienią wykona się tylko raz.
+Przykład:
+  SCHED H 20 BAKE ERR

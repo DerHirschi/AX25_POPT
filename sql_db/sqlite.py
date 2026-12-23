@@ -1,4 +1,6 @@
+import os
 import sqlite3
+import urllib.parse
 from cfg.logger_config import logger
 from cfg.constant import CFG_data_path
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError, SQLIntegrityError, SQLDataError
@@ -11,17 +13,42 @@ class SQL_DB:
         if not self.database_name:
             logger.error("SQLITE: No Database in Config")
             raise SQLConnectionError("SQLITE: No Database in Config")
+        self.path = CFG_data_path + self.database_name     # for connections of its own (checkpoint thread)
+        self.conn = None
         try:
             self.conn = sqlite3.connect(
-                CFG_data_path + self.database_name,
+                self.path,
                 check_same_thread=False,
                 timeout=10.0)
-        except sqlite3.OperationalError as e:
-            raise SQLConnectionError(f"SQLITE: {e}")
+            # the first statements read the file: a damaged file ('file is not a database') or a lock held by
+            # another program fails here, not in connect (L1: it must end as SQLConnectionError, CORE>DB-15)
+            self.conn.execute("PRAGMA journal_mode=WAL;")
+            self.conn.execute("PRAGMA busy_timeout=10000;")
+            self.conn.execute("PRAGMA synchronous=NORMAL;")
+            # a file that opens but cannot be written (read-only file or mount) fails here and not at every later
+            # write with only a log line: an already migrated DB passed the start and PoPT ran on without saving
+            # anything (bug hunt DB 22.12.). A real write is needed: BEGIN IMMEDIATE passes on a read-only file in
+            # WAL mode. The value written is the one read (PoPT does not use user_version).
+            version = self.conn.execute("PRAGMA user_version;").fetchone()[0]
+            self.conn.execute(f"PRAGMA user_version = {int(version)};")
+        except sqlite3.Error as e:
+            self.close()
+            raise SQLConnectionError(f"SQLITE: {self.path}: {e}") from e
 
-        self.conn.execute("PRAGMA journal_mode=WAL;")
-        self.conn.execute("PRAGMA busy_timeout=10000;")
-        self.conn.execute("PRAGMA synchronous=NORMAL;")
+    @classmethod
+    def reader(cls, path: str):
+        """ A second connection to the same file, read only (mode=ro): long reads run on it without the lock of
+            the writers (WAL: readers and the writer do not block each other). SQLConnectionError if it fails. """
+        obj = cls.__new__(cls)
+        obj.database_name = path
+        obj.path = path
+        try:
+            uri = 'file:' + urllib.parse.quote(os.path.abspath(path)) + '?mode=ro'
+            obj.conn = sqlite3.connect(uri, uri=True, check_same_thread=False, timeout=10.0)
+            obj.conn.execute("PRAGMA busy_timeout=10000;")
+        except sqlite3.Error as e:
+            raise SQLConnectionError(f"SQLITE reader: {e}")
+        return obj
 
     def close(self):
         if self.conn:

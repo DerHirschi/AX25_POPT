@@ -1,11 +1,11 @@
 """
-IP router (TheNetNode-CB src/l3ip.c ip_route(), ip_send(), icmp_input(), icmp_output()).
+IP router (TNN manual: (IPR)oute, IP-Router 2.; RFC 791/792/1812; netrom_popt_deviations.md 3.6).
 
 Runs in the routing worker thread (or another thread holding engine.db.lock).
 Interfaces: 'LOCAL' (own datagrams, ip_send()), NETROM, KERNEL, AX.25 port id.
 """
 from core.routing.ip import ip_codec as c
-from core.routing.ip.ip_tables import NETROM, KERNEL
+from core.routing.ip.ip_tables import KERNEL
 
 LOCAL = 'LOCAL'
 
@@ -70,7 +70,8 @@ class IpRouter:
         if c.IPLEN + len(header.options) + len(payload) <= mtu:
             svc.send(route.iface, gateway, c.build_ip(header, payload), header.tos)
             return
-        if route.iface == NETROM:
+        if route.iface != KERNEL:
+            # NET/ROM and AX.25 ports (IP-RX1): fragment to the MTU (RFC 791), with DF tell the sender
             if header.df:
                 self.icmp_output(header, payload, c.ICMP_DEST_UNREACH, c.ICMP_FRAG_NEEDED,
                                  rest=bytes([0, 0, (mtu >> 8) & 0xFF, mtu & 0xFF]))
@@ -86,14 +87,20 @@ class IpRouter:
                 svc.send(route.iface, gateway, part, header.tos)
             svc.count('ipFragCreates', len(parts))
         else:
-            # AX.25 / kernel: TNN leaves larger datagrams to the link layer
+            # kernel: the host has its own MTU (TUN)
             svc.send(route.iface, gateway, c.build_ip(header, payload), header.tos)
         svc.count('ipFragOKs')
 
     # ------------------------------------------------------------------ local delivery
     def _local(self, header: c.IpHeader, payload: bytes):
         svc = self.svc
-        if header.protocol == c.ICMP_PTCL and not header.is_fragment:
+        if header.is_fragment:
+            # IP-RX2: fragments never reach the protocol switch on their own (RFC 791, RFC 1122 3.2.2)
+            whole = svc.reasm.add(header, payload)
+            if whole is None:
+                return
+            header, payload = whole
+        if header.protocol == c.ICMP_PTCL:
             svc.count('ipInDelivers')
             self.icmp_input(header, payload)
             return

@@ -3,7 +3,8 @@ from tkinter import ttk
 
 from bbs.bbs_charset import display_text
 from bbs.bbs_constant import CR, LF
-from cfg.constant import FONT, COLOR_MAP, ENCODINGS
+from cfg.constant import FONT, COLOR_MAP
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, enc_choices
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import get_strTab, format_number
@@ -30,7 +31,7 @@ class MSG_Center_base(ttk.Frame):
         }
         self.style_name    = self._root_win.style_name
         self._get_colorMap = lambda: COLOR_MAP.get(self.style_name, ('black', '#d9d9d9'))
-        self._var_encoding = tk.StringVar(self, 'UTF-8')
+        self._var_encoding = tk.StringVar(self, ENC_AUTO)     # 'Auto' by default
 
         self._tabControl = ttk.Notebook(self)
         self._tabControl.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
@@ -148,7 +149,7 @@ class MSG_Center_base(ttk.Frame):
         f.pack(side=tk.TOP, fill=tk.BOTH, expand=False)
         size_var = tk.StringVar(self, ' Size: --- Bytes')
         ttk.Label(f, textvariable=size_var, font=(None, 7)).pack(side=tk.LEFT, fill=tk.BOTH, expand=False)
-        enc_menu = tk.OptionMenu(f, self._var_encoding, *ENCODINGS, command=callback)
+        enc_menu = tk.OptionMenu(f, self._var_encoding, *enc_choices(), command=callback)
         fg, bg = self._get_colorMap()
         enc_menu.configure(font=(None, 6), border=0, borderwidth=0, height=1,
                            fg=fg, bg=bg, relief="flat", highlightthickness=0)
@@ -206,9 +207,9 @@ class MSG_Center_base(ttk.Frame):
         if bbs_style:
             msg = msg.replace(CR + LF, LF)
             msg = msg.replace(CR, LF)
-            msg = msg.decode(enc, 'ignore')
+            msg = decode_body(msg, enc)
         else:
-            msg = msg.decode(enc, 'ignore')
+            msg = decode_body(msg, enc)
             msg = str(msg).replace(CR.decode(), LF.decode())
         return msg
 
@@ -280,7 +281,7 @@ class MSG_Center_base(ttk.Frame):
         if msg_data:
             enc = self._var_encoding.get()
             self._selected_msg[storage_key]['enc'] = enc
-            msg = msg_data.decode(enc, 'ignore')
+            msg = decode_body(msg_data, enc)
             msg = str(msg).replace(CR.decode(), LF.decode())
             text_widget.configure(state='normal')
             text_widget.delete('1.0', tk.END)
@@ -294,7 +295,7 @@ class MSG_Center_base(ttk.Frame):
             self._selected_msg[storage_key]['enc'] = enc
             msg = msg_data.replace(CR + LF, LF)
             msg = msg.replace(CR, LF)
-            msg = msg.decode(enc, 'ignore')
+            msg = decode_body(msg, enc)
             text_widget.configure(state='normal')
             text_widget.delete('1.0', tk.END)
             text_widget.insert('1.0', msg)
@@ -427,15 +428,23 @@ class MSG_Center_base(ttk.Frame):
     def on_bbsTab_select(self, event=None):
         pass
 
+    def _mark_read_fncs(self) -> dict:
+        """ tab index -> 'all read' function of this frame (PN, Bulletin); the PMS frame narrows the PNs """
+        return {
+            0: self._bbs_obj.set_all_pn_msg_notNew,
+            1: self._bbs_obj.set_all_bl_msg_notNew,
+        }
+
+    def set_all_read(self):
+        """ U9 (Lücken-Audit R42): menu 'Mark all as read' of the message center, for the shown tab """
+        self._set_all_to_oldMSG()
+
     def _set_all_to_oldMSG(self):
         try:
             ind = self._tabControl.index(self._tabControl.select())
         except tk.TclError:
             return
-        fnc = {
-            0: self._bbs_obj.set_all_pn_msg_notNew,
-            1: self._bbs_obj.set_all_bl_msg_notNew,
-        }.get(ind, None)
+        fnc = self._mark_read_fncs().get(ind, None)
         if fnc:
             fnc()
             self.on_bbsTab_select()

@@ -1,0 +1,6 @@
+# Справка PoPT CLI (bye, ru) - строки <= 79 знаков, см. data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short До свидания: разорвать связь (как QUIT)
+@syntax BYE
+@see QUIT, ABBREV
+Как QUIT. Достаточно B, на узле и в почтовом ящике (как в TNN, FBB, BPQ).

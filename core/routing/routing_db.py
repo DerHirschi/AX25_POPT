@@ -1,6 +1,6 @@
 """
 Routing database: peers (configured links), nodes and the per-peer route
-table. The model follows TheNetNode (src/l3tab.c):
+table. The model follows TheNetNode as it shows itself (foreign_protocols_netrom.md, TNN manual (R)OUTES):
 
   * every peer has one route entry per known node,
   * a route entry stores the transport time *reported by that peer*
@@ -99,6 +99,11 @@ class Peer:
         self.l3_activity = 0.0       # last L3 I-frame on the link (THENETMOD noatou / L4Timeout)
         self.demand_queue = []       # N- on demand: L3 frames until the link is up (TNN i3tolnk)
         self.l3_enq = 0              # PoPT (NR-F1): L3 frames put into the link's L2 queue (l2_queue.py)
+        self.rtt_l2_mark = None      # PoPT (NR-F4): (V(R), V(A)) of the link at the last L2 progress
+        self.rtt_l2_progress = 0     # PoPT (NR-F4): tic10 of the last L2 progress during the L3RTT measurement
+        self.rtt_deferred = False    # PoPT (NR-F4): L3RTT overdue, reset held back while L2 makes progress
+        self.l2_track = None         # PoPT (NR-F5): ((link id, V(R), V(A)), tic10) of the last L2 sample
+        self.l2_progress = 0         # PoPT (NR-F5): tic10 of the last L2 progress seen by the L4
         self.connect_tries = 0
         self.next_connect = 0.0
         self.contime = 0.0
@@ -222,7 +227,7 @@ def user_port_filter(conn):
 
 
 def _smooth(old: int, new: int) -> int:
-    """l3tab.c:smooth()"""
+    """Smoothed transport time of a route."""
     new = max(RTT_MIN, int(new))
     if new > RTT_MAX:
         return 0
@@ -337,10 +342,10 @@ class RoutingDB:
         alias = str(alias or '').strip().upper()
         if not alias:
             return None
-        for node in self.nodes.values():
-            if node.alias.upper() == alias:
-                return node
-        return None
+        # an alias used by several nodes: the lowest call, the same answer every time (CLI>NETROM-23 #7)
+        found = [node for node in self.nodes.values() if node.alias.upper() == alias]
+        return min(found, key=lambda node: (split_call(node.call)[0].ljust(6), split_call(node.call)[1])) \
+            if found else None
 
     def add_node(self, call: str) -> Node | None:
         call = norm_call(call)
@@ -493,7 +498,7 @@ class RoutingDB:
 
     def update_peer_quality(self, peer: Peer, my_quality: int = DONT_CHANGE_QUAL,
                             his_quality: int = DONT_CHANGE_QUAL):
-        """l3tab.c:update_peer_quality()"""
+        """Quality of a neighbour after a new measurement."""
         if his_quality != DONT_CHANGE_QUAL:
             peer.his_quality = _range(his_quality) if his_quality > 0 else 0
         if my_quality != DONT_CHANGE_QUAL:
@@ -524,7 +529,7 @@ class RoutingDB:
         self.drop_unreachable_nodes()
 
     def reset_peer(self, peer: Peer):
-        """l3tab.c:reset_peer() – link reset of a neighbour."""
+        """Link reset of a neighbour."""
         if peer.typ <= 1:   # INP / TNN fall back to NET/ROM until re-detected
             self.set_peer_typ(peer, NETROM)
         for entry in peer.routes.values():
@@ -552,7 +557,7 @@ class RoutingDB:
         return dropped
 
     def minute_tick(self, max_lt: int):
-        """l3misc.c:brosrv60() – route timeouts and hop limit."""
+        """Minute service: route timeouts and hop limit."""
         for peer in self.peers:
             for call, entry in peer.routes.items():
                 if entry.lt > max_lt and entry.quality:

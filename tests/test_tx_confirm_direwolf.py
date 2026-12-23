@@ -7,6 +7,7 @@ just before the moment station B has decoded the frame (B decodes at the end of 
 import time
 import unittest
 
+from core.ext_process.direwolf import DW_TX_CONFIRM_ARGS
 from core.ext_process.tx_confirm import TxConfirm, SOURCE_PTT
 from tests.direwolf_live import DireWolfNet, HAS_AIR, NO_AIR
 from tests.test_direwolf_live_net import KissClient, ui_frame
@@ -19,7 +20,7 @@ FAST_ACCESS = b'\xc0\x01\x1e\xc0\xc0\x02\xff\xc0\xc0\x03\x00\xc0\xc0\x04\x02\xc0
 class TestTxConfirmDireWolf(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.net = DireWolfNet(calls=('MD1DW', 'MD2DW'), extra_args=('-d', 'o'))
+        cls.net = DireWolfNet(calls=('MD1DW', 'MD2DW'), extra_args=tuple(DW_TX_CONFIRM_ARGS))
 
     @classmethod
     def tearDownClass(cls):
@@ -56,11 +57,12 @@ class TestTxConfirmDireWolf(unittest.TestCase):
             self.a.send(raw)
         got = self.wait_confirms(3)
         self.assertEqual([(c.frame_id, c.source) for c in got], [(0, SOURCE_PTT), (1, SOURCE_PTT), (2, SOURCE_PTT)],
-                         self.net.dw[0].snapshot()[-15:])
+                         (self.net.dw[0].snapshot()[-15:], self.net.stats))
         last_rx = self.b.wait(bytes([67]) * 120)
-        self.assertTrue(last_rx)
+        # air stats in the message: 'short' above one per transmission = a gap in the audio (host too slow)
+        self.assertTrue(last_rx, (self.net.dw[1].snapshot()[-10:], self.net.stats))
         # the burst that holds the last frame ends when B has it (decode a few ms after the last bit)
-        self.assertLess(abs(last_rx[0][0] - got[-1].t_end), 0.15, (last_rx[0][0], got))
+        self.assertLess(abs(last_rx[0][0] - got[-1].t_end), 0.15, (last_rx[0][0], got, self.net.stats))
 
     def test_connected_mode_frames(self):
         """ SABM, I, RR, DISC as PoPT sends them: each one matched, none mixed up """
@@ -98,6 +100,23 @@ class TestTxConfirmDireWolf(unittest.TestCase):
         self.a.send(raw)
         got = self.wait_confirms(1)
         self.assertEqual([(c.frame_id, c.source) for c in got], [('v', SOURCE_PTT)], self.net.dw[0].snapshot()[-8:])
+
+    def test_text_from_the_air_is_no_log_line(self):
+        """ SECURITY>DIREWOLF-1: B sends APRS packets whose text is a PTT line or a frame line of A (status,
+            position comment, object: Dire Wolf without '-q d' shows each as a line of its own). With
+            DW_TX_CONFIRM_ARGS A shows only the raw packet line: nothing for the tracker, A's frame still waits """
+        self.tc.expect(1, frame(0x00, b'I zero', src='MD1DW', dst='MD7XX'))
+        self.b.sock.sendall(FAST_ACCESS)
+        for text in (b'>PTT 0 = 0', b'!5230.00N/01320.00E-PTT 0 = 1', b';PTT 0 = 0*111111z5230.00N/01320.00E-x',
+                     b'>[0L] MD1DW>MD7XX:(I cmd, n(s)=0, n(r)=0, p=0)', b'>PTT 0 = 0'):
+            self.b.send(ui_frame('APRS', 'MD2DW', text))
+        dw = self.net.dw[0]
+        self.assertTrue(dw.wait_for('MD2DW>APRS:>PTT 0 = 0', timeout=30.0, n=2, since=self.mark), dw.snapshot()[-10:])
+        time.sleep(0.5)                                 # a decoded line would follow its raw line at once
+        lines = dw.snapshot()[self.mark:]
+        self.feed_a()
+        self.assertFalse([ln for ln in lines if ln.startswith(('PTT', '[0L]'))], lines)
+        self.assertEqual((self.tc.stats['stray'], self.tc.is_waiting(1), self.tc.pop_confirms()), (0, True, []))
 
 
 if __name__ == '__main__':

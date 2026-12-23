@@ -21,7 +21,9 @@ Triggers. A state trigger is active while it holds; an event trigger is active f
     time        {at 'HH:MM', days [0..6]}                     event, once per day
     sensor      {name, above|below, hysteresis}              state with hysteresis
     cli / mqtt  {command} / {topic}                           event, from engine.fire()
-Condition (optional, one): window, gpio_level or sensor (same fields).
+    dx_mode     {on true|false, by hand|dx_alarm|rule|cli, port}   event, DX mode switched (engine.fire_dx)
+Condition (optional, one): window, gpio_level or sensor (same fields), or
+    dx_mode     {active true|false, port}         DX mode (core/dx_mode.py) on/off, on one port or any
 Actions get 'on' when the rule becomes active, 'off' when it ends, and 'tick' every tick while
 there is a rule (only the types in TICK_ACTIONS, e.g. gpio_follow for blinking).
 
@@ -35,6 +37,7 @@ configuration can switch the brake off.
 import logging
 import math
 import re
+import threading
 import time
 from collections import deque
 from datetime import datetime
@@ -46,12 +49,16 @@ from cfg.station_text_cfg import valid_variant
 LOG_TAG = 'Automation: '
 
 STATE_TRIGGERS = ('gpio_level', 'alarm', 'window', 'sensor')
-EVENT_TRIGGERS = ('gpio_edge', 'time', 'cli', 'mqtt')
+EVENT_TRIGGERS = ('gpio_edge', 'time', 'cli', 'mqtt', 'dx_mode')
 TRIGGERS = STATE_TRIGGERS + EVENT_TRIGGERS
-CONDITIONS = ('window', 'gpio_level', 'sensor')
+CONDITIONS = ('window', 'gpio_level', 'sensor', 'dx_mode')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')
+SYSMSG_HOLD_DEFAULT = 60       # s: the same sysop message of a rule at most this often (decision Koordination 22.12.)
+SYSMSG_HOLD_MAX = 86400        # s: one day; 0 = every message
 RADIO_ACTIONS = ('beacon', 'aprs_beacon', 'automail', 'connect_cmd')
-LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish', 'text_variant')
+# dx_mode only lessens radio traffic (beacons, forward, NODES): local, no send brake (PRIO 53 X-G2)
+LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish', 'text_variant',
+                 'dx_mode')
 ACTIONS = LOCAL_ACTIONS + RADIO_ACTIONS
 TICK_ACTIONS = ('gpio_follow', 'gpio_pulse')
 
@@ -63,7 +70,13 @@ BRAKE_WARN_BELOW = 60.0         # GUI: lower only after a warning
 BRAKE_REMOTE_MIN = 60.0         # from remote: hard lower limit
 BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (review R20c)
 BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
+BRAKE_MAX_INTERVAL = 7 * 86400.0    # upper limit of min_interval_s (brake_limits)
 
+EVENTS_MAX = 64                 # events per tick (0.5 s), per kind; more are dropped (a flood from CLI/MQTT)
+TEXT_EVENT_MAX = 128            # length of the key of an event
+
+DX_MAX_MIN = (5, 480)            # same range as dx_mode_cfg max_min
+DX_BY = ('hand', 'dx_alarm', 'rule', 'cli')       # who switched the DX mode (core/dx_mode.py start/stop by)
 _HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 _VAR_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
 
@@ -103,6 +116,17 @@ def in_window(now: datetime, start: str, end: str, days=None) -> bool:
     return not days or start_day in days
 
 
+def local_time_exists(day, minute) -> bool:
+    """ False for a wall-clock time that the change to summer time skips (e.g. 02:30 on the last Sunday of
+    March in central Europe): local -> UTC -> local does not give the same time back """
+    try:
+        h, m = divmod(int(minute), 60)
+        back = time.localtime(time.mktime((day.year, day.month, day.day, h, m, 0, 0, 0, -1)))
+    except (OverflowError, ValueError, TypeError):
+        return True
+    return (back.tm_hour, back.tm_min) == (h, m)
+
+
 def brake_defaults() -> dict:
     return {'min_interval_s': BRAKE_MIN_INTERVAL, 'max_per_hour': BRAKE_PER_HOUR}
 
@@ -135,7 +159,8 @@ def _check_part(part: dict, kinds, what: str) -> list:
         errors.append(f"{what}: at must be HH:MM")
     if kind in ('window', 'time'):
         days = part.get('days')
-        if days and not all(isinstance(d, int) and 0 <= d <= 6 for d in days):
+        if days and not (isinstance(days, list) and all(isinstance(d, int) and not isinstance(d, bool)
+                                                        and 0 <= d <= 6 for d in days)):
             errors.append(f"{what}: days must be 0..6 (Monday = 0)")
     if kind == 'alarm' and part.get('alarm') not in ALARMS:
         errors.append(f"{what}: alarm must be one of {', '.join(ALARMS)}")
@@ -144,8 +169,70 @@ def _check_part(part: dict, kinds, what: str) -> list:
             errors.append(f"{what}: sensor name missing")
         if ('above' in part) == ('below' in part):
             errors.append(f"{what}: exactly one of above/below")
+    if kind == 'dx_mode' and 'by' in part and part['by'] not in DX_BY:
+        errors.append(f"{what}: by must be one of {', '.join(DX_BY)}")
+    if kind == 'dx_mode' and 'on' in part and not isinstance(part['on'], bool):
+        errors.append(f"{what}: on must be true/false")
+    if kind == 'dx_mode':
+        if 'active' in part and not isinstance(part['active'], bool):
+            errors.append(f"{what}: active must be true/false")
+        if 'port' in part and (not isinstance(part['port'], int) or isinstance(part['port'], bool)
+                               or part['port'] < 0):
+            errors.append(f"{what}: port must be a port number")
     if kind == 'cli' and not re.match(r'^[A-Za-z][A-Za-z0-9]{0,11}$', str(part.get('command', ''))):
         errors.append(f"{what}: command must be 1-12 letters/digits")
+    return errors
+
+
+def _dx_action_errors(act) -> list:
+    errors = []
+    if not isinstance(act.get('on', True), bool):
+        errors.append('on must be true (start) or false (stop)')
+    ports = act.get('ports', [])
+    if not isinstance(ports, list) or not all(isinstance(p, int) and not isinstance(p, bool) and p >= 0
+                                              for p in ports):
+        errors.append('ports must be a list of port numbers')
+    if 'max_min' in act:
+        val = act['max_min']
+        if isinstance(val, bool) or not _finite(val) or not DX_MAX_MIN[0] <= float(val) <= DX_MAX_MIN[1]:
+            errors.append(f'max_min must be {DX_MAX_MIN[0]}..{DX_MAX_MIN[1]} minutes')
+    if not isinstance(act.get('follow', False), bool):
+        errors.append('follow must be true/false')
+    return errors
+
+
+def dx_ports(rule) -> list:
+    """ ports a rule names for the DX mode (actions and condition), for the port check of rules_store """
+    ports = []
+    for act in rule.get('actions') or []:
+        if act.get('type') == 'dx_mode' and isinstance(act.get('ports'), list):
+            ports += act['ports']
+    for part in (rule.get('condition') or {}, rule.get('trigger') or {}):
+        if part.get('type') == 'dx_mode' and 'port' in part:
+            ports.append(part['port'])
+    return ports
+
+
+def _shape_errors(rule: dict) -> list:
+    """ the parts every check below relies on: objects with a text 'type' (a hostile or broken file must give
+    a reason, never an exception: one exception lost the whole rule list, GPIO alarm rules included) """
+    errors = []
+    rid = rule.get('id', '')
+    if not isinstance(rid, str) or not rid.strip():
+        errors.append('id missing (a text)')
+    trig = rule.get('trigger')
+    if not isinstance(trig, dict) or not isinstance(trig.get('type'), str):
+        errors.append('trigger must be an object with a type')
+    cond = rule.get('condition')
+    if cond and (not isinstance(cond, dict) or not isinstance(cond.get('type'), str)):
+        errors.append('condition must be an object with a type')
+    actions = rule.get('actions')
+    if actions is not None and not isinstance(actions, list):
+        errors.append('actions must be a list')
+    elif any(not isinstance(a, dict) or not isinstance(a.get('type'), str) for a in actions or []):
+        errors.append('every action must be an object with a type')
+    if rule.get('brake') is not None and not isinstance(rule.get('brake'), dict):
+        errors.append('brake must be an object')
     return errors
 
 
@@ -154,8 +241,9 @@ def validate_rule(rule: dict) -> tuple:
     errors, warnings = [], []
     if not isinstance(rule, dict):
         return ['rule is not a dict'], []
-    if not str(rule.get('id', '')).strip():
-        errors.append('id missing')
+    shape = _shape_errors(rule)
+    if shape:
+        return shape, []
     errors += _check_part(rule.get('trigger') or {}, TRIGGERS, 'trigger')
     if rule.get('condition'):
         errors += _check_part(rule['condition'], CONDITIONS, 'condition')
@@ -176,13 +264,24 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: subject missing")
         elif kind == 'var' and not _VAR_NAME.match(str(act.get('name', ''))):
             errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
+        elif kind == 'sysop_msg' and not (_finite(act.get('hold_s', 0))
+                                          and 0 <= float(act.get('hold_s', 0)) <= SYSMSG_HOLD_MAX):
+            errors.append(f"action {idx + 1}: hold_s must be 0 to {SYSMSG_HOLD_MAX} s (0 = every message)")
         elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
             errors.append(f"action {idx + 1}: seconds must be a number")
         elif kind == 'text_variant' and not str(act.get('call', '') or '').strip():
             errors.append(f"action {idx + 1}: call missing (own station)")
         elif kind == 'text_variant' and not valid_variant(act.get('variant')):
             errors.append(f"action {idx + 1}: variant must be 1-16 of a-z 0-9 _ -")
+        elif kind == 'dx_mode':
+            errors += [f"action {idx + 1}: {err}" for err in _dx_action_errors(act)]
     trig = (rule.get('trigger') or {}).get('type')
+    if trig == 'dx_mode' and any(a.get('type') == 'dx_mode' for a in actions):
+        errors.append('a rule triggered by the DX mode may not switch the DX mode (no loops)')
+    if trig in EVENT_TRIGGERS and any(a.get('type') == 'dx_mode' and a.get('on', True) is True
+                                      and a.get('follow') is True for a in actions):
+        # an event trigger is active for one tick: 'follow' would end the DX mode right after the start
+        errors.append('DX mode follow needs a state trigger (gpio_level, alarm, window, sensor)')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
     brake = dict(brake_defaults(), **(rule.get('brake') or {}))
@@ -221,11 +320,22 @@ def _num(value, default, low, high):
     return min(max(value, low), high)
 
 
+_NAME_ONLY = ('name', 'description')       # texts for people: changing them changes nothing a rule does
+
+
+def _same_work(new, old) -> bool:
+    """ True when two versions of a rule do the same (they differ in name/description at most) """
+    if new is None or old is None:
+        return False
+    return {k: v for k, v in new.items() if k not in _NAME_ONLY} == \
+        {k: v for k, v in old.items() if k not in _NAME_ONLY}
+
+
 def brake_limits(rule: dict) -> tuple:
     """ (interval s, sends per hour) of a rule, clamped to the hard limits """
     brake = rule.get('brake') or {}
     floor = BRAKE_REMOTE_MIN if rule.get('source') == 'remote' else BRAKE_HARD_MIN
-    interval = _num(brake.get('min_interval_s', BRAKE_MIN_INTERVAL), BRAKE_MIN_INTERVAL, floor, 7 * 86400.0)
+    interval = _num(brake.get('min_interval_s', BRAKE_MIN_INTERVAL), BRAKE_MIN_INTERVAL, floor, BRAKE_MAX_INTERVAL)
     per_hour = int(_num(brake.get('max_per_hour', BRAKE_PER_HOUR), BRAKE_PER_HOUR, 1, BRAKE_HARD_MAX_PER_HOUR))
     return interval, per_hour
 
@@ -241,6 +351,10 @@ class SendBrake:
         self._hist = {}             # rule id: deque of send times (last hour)
         self._global = deque()
         self.denied = 0
+        self._undo = None           # (key, previous last time, time) of the last allow(), for refund()
+        # fnc(state dict) after each allowed send, e.g. to keep it in a file, so a restart does not open the
+        # brake again (decision Koordination 22.12. b, all triggers); None = memory only
+        self.on_send = None
 
     @staticmethod
     def _trim(dq, now):
@@ -266,10 +380,80 @@ class SendBrake:
         if reason:
             self.denied += 1
             return False, reason
+        self._undo = ((rid, action_idx), self._last.get((rid, action_idx)), now)
         self._last[(rid, action_idx)] = now
         hist.append(now)
         self._global.append(now)
+        if self.on_send is not None:
+            try:
+                self.on_send(self.state())
+            except Exception as ex:         # the send itself is allowed; only the copy on disk is missing
+                logger.error(LOG_TAG + f"send brake listener: {ex!r}")
         return True, ''
+
+    def refund(self, rule: dict, action_idx: int = 0) -> bool:
+        """ the last allow() of this action sent nothing (port down, beacon switched off, ...): it does not
+        count, so the action can send as soon as it can again (bug hunt R42). Only the very last allow(). """
+        undo = self._undo
+        if undo is None or undo[0] != (rule.get('id'), action_idx):
+            return False
+        self._undo = None
+        key, prev, when = undo
+        if prev is None:
+            self._last.pop(key, None)
+        else:
+            self._last[key] = prev
+        for dq in (self._hist.get(key[0]), self._global):
+            if dq and dq[-1] == when:
+                dq.pop()
+        if self.on_send is not None:
+            try:
+                self.on_send(self.state())
+            except Exception as ex:
+                logger.error(LOG_TAG + f"send brake listener: {ex!r}")
+        return True
+
+    def state(self) -> dict:
+        """ the sends of the brake as JSON-ready data: {'last': [[rule id, action, time]], 'hist': {rule id:
+        [time]}, 'global': [time]} (wall clock, so it is still right after a restart) """
+        now = self._clock()
+        self._trim(self._global, now)
+        return {
+            'last': [[rid, idx, t] for (rid, idx), t in self._last.items() if now - t < BRAKE_MAX_INTERVAL],
+            'hist': {rid: list(dq) for rid, dq in self._hist.items() if dq and dq[-1] > now - 3600.0},
+            'global': list(self._global),
+        }
+
+    def load_state(self, data):
+        """ sends of the last run (state()); wrong entries are left out. A time in the future (clock set back)
+        counts as now: the brake stays closed rather than open. """
+        now = self._clock()
+        bad = 0
+
+        def when(val):
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or val != val:
+                return None
+            return min(float(val), now)
+
+        last, hist, glob = {}, {}, deque()
+        data = data if isinstance(data, dict) else {}
+        for item in data.get('last') or []:
+            ok = isinstance(item, (list, tuple)) and len(item) == 3 and isinstance(item[0], str) \
+                and isinstance(item[1], int) and not isinstance(item[1], bool) and when(item[2]) is not None
+            if not ok:
+                bad += 1
+                continue
+            last[(item[0], item[1])] = when(item[2])
+        for rid, times in (data.get('hist') or {}).items() if isinstance(data.get('hist'), dict) else ():
+            got = sorted(t for t in map(when, times if isinstance(times, list) else []) if t is not None)
+            if isinstance(rid, str) and got:
+                hist[rid] = deque(t for t in got if t > now - 3600.0)
+            else:
+                bad += 1
+        glob.extend(sorted(t for t in map(when, data.get('global') or []) if t is not None and t > now - 3600.0))
+        if bad:
+            logger.warning(LOG_TAG + f"send brake state: {bad} wrong entr(y/ies) left out")
+        self._last, self._hist, self._global = last, hist, glob
 
 
 # ---------------------------------------------------------------------------- facts
@@ -277,8 +461,9 @@ class Facts:
     """ what the engine may read, given from outside (S4c: GPIO snapshot, core alarms, sensor
     store). Everything optional; a missing value reads as None. """
 
-    def __init__(self, gpio=None, alarms=None, sensor=None, now=None):
+    def __init__(self, gpio=None, alarms=None, sensor=None, now=None, dx_mode=None):
         self.gpio = gpio or (lambda pin: None)            # pin -> logical level or None
+        self.dx_mode = dx_mode or (lambda port: None)     # port or None (any) -> DX mode on, None = unknown
         self.alarms = alarms or (lambda name: False)      # alarm name -> bool
         self.sensor = sensor or (lambda name: None)       # sensor name -> value or None
         self.now = now or datetime.now                    # -> local datetime
@@ -286,7 +471,7 @@ class Facts:
 
 # ---------------------------------------------------------------------------- engine
 class _RuleState:
-    __slots__ = ('active', 'trig', 'level', 'cand', 'cand_since', 'sensor_on', 'cond_sensor_on', 'time_done')
+    __slots__ = ('active', 'trig', 'level', 'cand', 'cand_since', 'sensor_on', 'cond_sensor_on')
 
     def __init__(self):
         self.active = False         # rule result (trigger and condition) of the last tick
@@ -296,7 +481,6 @@ class _RuleState:
         self.cand_since = 0.0
         self.sensor_on = False      # hysteresis state of a sensor trigger
         self.cond_sensor_on = False
-        self.time_done = None       # date of the last 'time' event
 
 
 class RuleEngine:
@@ -310,9 +494,20 @@ class RuleEngine:
         self.executors = dict(executors or {})
         self.brake = brake or SendBrake(clock=clock)
         self._throttle = Throttle()
+        # fire()/fire_dx() come from other threads (CLI, MQTT, DX mode listener, GUI), tick() from the core: the
+        # lock makes 'take the list' and 'append' atomic, so an event never lands in a list a tick already
+        # works on (bug hunt R42: it was seen by some rules only, then dropped). At most EVENTS_MAX per tick.
+        self._ev_lock = threading.Lock()
         self._events = []
+        self._dx_events = []
         self._rules = []
         self._state = {}
+        # 'time' trigger: {rule id: ['YYYY-MM-DD', minute of 'at']} of the last event. Kept apart from the rule
+        # state, so a changed rule (or, through on_time_done and load_time_done, a restart) does not run the
+        # event of the day a second time inside the 2 minutes of catch-up (bug hunt R42)
+        self._time_done = {}
+        self.on_time_done = None    # fnc(dict) after a change, e.g. to keep it in a file; None = memory only
+        self.time_exists = local_time_exists    # (date, minute) -> bool; tests replace it
         # result of an 'on' (PRIO 69 S3, planner): on_result(rule, result, reason) with result
         # 'ok' | 'skipped' | 'error'; None = nobody listens (the engine behaves the same either way)
         self.on_result = None
@@ -336,10 +531,12 @@ class RuleEngine:
         old = {r['id']: r for r in self._rules}
         for rid, rule in old.items():
             st = self._state.get(rid)
-            if st is not None and st.active and keep.get(rid) != rule:
+            if st is not None and st.active and not _same_work(keep.get(rid), rule):
                 self._run(rule, 'off')
-        # unchanged rules keep their state (edge level, hysteresis, active), changed ones start new
-        self._state = {rid: st for rid, st in self._state.items() if rid in keep and keep[rid] == old.get(rid)}
+        # unchanged rules keep their state (edge level, hysteresis, active), changed ones start new; a new name
+        # alone is no change (decision Koordination 22.12. c: no 'off' and no second 'on')
+        self._state = {rid: st for rid, st in self._state.items()
+                       if rid in keep and _same_work(keep[rid], old.get(rid))}
         self._rules = list(keep.values())
 
     def rules(self) -> list:
@@ -349,9 +546,75 @@ class RuleEngine:
         st = self._state.get(rule_id)
         return bool(st and st.active)
 
-    def fire(self, kind: str, key: str):
-        """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door') """
-        self._events.append((str(kind), str(key)))
+    def time_done(self) -> dict:
+        """ {rule id: ['YYYY-MM-DD', minute]} of the last 'time' event (a copy, JSON-ready) """
+        return {rid: list(val) for rid, val in self._time_done.items()}
+
+    def load_time_done(self, data):
+        """ days of the last 'time' events, e.g. from the file of the last run; wrong entries are left out """
+        out = {}
+        for rid, val in (data.items() if isinstance(data, dict) else ()):
+            if isinstance(rid, str) and isinstance(val, (list, tuple)) and len(val) == 2 \
+                    and isinstance(val[0], str) and isinstance(val[1], int) and not isinstance(val[1], bool):
+                out[rid] = (val[0], val[1])
+        self._time_done = out
+
+    def _due_minute(self, day, at) -> int:
+        """ 'at', or when summer time skips it that day, the first valid minute after the gap (02:30 -> 03:00):
+        it runs then, once (decision Koordination 22.12., like cron) """
+        due = at
+        try:
+            while due < 24 * 60 and not self.time_exists(day, due):
+                due += 1
+        except Exception as ex:             # a broken clock check must not stop the rules: plain 'at'
+            log_throttled(logger, logging.ERROR, 'rule_time_exists', LOG_TAG + f"local time check: {ex!r}",
+                          throttle=self._throttle)
+            return at
+        return due
+
+    def _time_event(self, rid, now_dt, at) -> bool:
+        """ 'time' trigger: True once per day, in the minute 'at' or up to 2 min later (summer time: see
+        _due_minute) """
+        minute = now_dt.hour * 60 + now_dt.minute
+        if minute < at:
+            return False
+        today = now_dt.date().isoformat()
+        if self._time_done.get(rid) == (today, at):
+            return False
+        # Prune days of rules that are gone; the rule list is short (at most 64 own rules)
+        ids = {r['id'] for r in self._rules}
+        self._time_done = {k: v for k, v in self._time_done.items() if k in ids}
+        self._time_done[rid] = (today, at)
+        if self.on_time_done is not None:
+            try:
+                self.on_time_done(self.time_done())
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, 'rule_time_done',
+                              LOG_TAG + f"time state listener: {ex!r}", throttle=self._throttle)
+        return minute < self._due_minute(now_dt.date(), at) + 2     # missed by more than 2 min (PoPT was off): skip
+
+    def fire(self, kind: str, key: str) -> bool:
+        """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door'); any thread. False: too many
+        events since the last tick, this one is dropped (logged) """
+        return self._queue(False, (str(kind), str(key)[:TEXT_EVENT_MAX]))
+
+    def fire_dx(self, event: dict) -> bool:
+        """ DX mode switched (core/dx_mode.py listener): {'on': bool, 'by': str, 'ports': [int]}; any thread """
+        return self._queue(True, dict(event))
+
+    def _queue(self, dx: bool, item) -> bool:
+        with self._ev_lock:
+            target = self._dx_events if dx else self._events
+            if len(target) >= EVENTS_MAX:
+                full = True
+            else:
+                target.append(item)
+                full = False
+        if full:
+            log_throttled(logger, logging.WARNING, 'rule_events_full',
+                          LOG_TAG + f"more than {EVENTS_MAX} events in one tick: event dropped",
+                          throttle=self._throttle)
+        return not full
 
     # ---------------------------------------------------------------- evaluation
     def _gpio(self, pin):
@@ -372,7 +635,7 @@ class RuleEngine:
         except (TypeError, ValueError):
             return False
 
-    def _trigger(self, rule, st, now_dt, now, events) -> bool:
+    def _trigger(self, rule, st, now_dt, now, events, dx_events=()) -> bool:
         trig = rule['trigger']
         kind = trig['type']
         if kind == 'gpio_level':
@@ -387,19 +650,30 @@ class RuleEngine:
         if kind == 'gpio_edge':
             return self._edge(trig, st, now)
         if kind == 'time':
-            at = parse_hhmm(trig['at'])
             days = trig.get('days')
-            today = now_dt.date()
-            minute = now_dt.hour * 60 + now_dt.minute
-            if minute >= at and st.time_done != today and (not days or now_dt.weekday() in days):
-                st.time_done = today
-                return minute < at + 2          # missed by more than 2 min (PoPT was off): skip
-            return False
+            if days and now_dt.weekday() not in days:
+                return False
+            return self._time_event(rule['id'], now_dt, parse_hhmm(trig['at']))
         if kind == 'cli':
             return ('cli', str(trig['command']).upper()) in {(k, v.upper()) for k, v in events}
         if kind == 'mqtt':
             return ('mqtt', str(trig['topic'])) in events
+        if kind == 'dx_mode':
+            return any(self._dx_match(trig, rule['id'], ev) for ev in dx_events)
         return False
+
+    @staticmethod
+    def _dx_match(trig, rid, ev) -> bool:
+        by = str(ev.get('by') or '')
+        if by == f'rule:{rid}':
+            return False                            # never its own switching
+        if bool(ev.get('on')) != trig.get('on', True):
+            return False
+        if not ev.get('ports'):
+            return False                            # start on ports already on: nothing switched
+        if 'by' in trig and by.split(':', 1)[0] != trig['by']:
+            return False
+        return 'port' not in trig or trig['port'] in (ev.get('ports') or ())
 
     def _edge(self, trig, st, now) -> bool:
         level = self._gpio(trig['pin'])
@@ -431,18 +705,25 @@ class RuleEngine:
         if kind == 'sensor':
             st.cond_sensor_on = self._sensor_state(cond, self.facts.sensor(cond['name']), st.cond_sensor_on)
             return st.cond_sensor_on
+        if kind == 'dx_mode':
+            on = self.facts.dx_mode(cond.get('port'))
+            return on is not None and on == cond.get('active', True)     # unknown: never met
         return False
 
     def tick(self):
         now = self._clock()
         now_dt = self.facts.now()
-        events, self._events = self._events, []
+        with self._ev_lock:
+            events, self._events = tuple(self._events), []
+            dx_events, self._dx_events = tuple(self._dx_events), []
         for rule in self._rules:
-            if not rule.get('enabled', True):
+            if not rule.get('enabled', True) or rule.get('imported'):
+                # an imported rule never runs, whatever 'enabled' says, until the sysop switches it on here
+                # (rules_store.switch_on removes the mark); SECURITY>CLI-28 SOLL 1: also not by RULE FIRE
                 continue
             st = self._state.setdefault(rule['id'], _RuleState())
             try:
-                trig = self._trigger(rule, st, now_dt, now, events)
+                trig = self._trigger(rule, st, now_dt, now, events, dx_events)
                 active = bool(trig) and self._condition(rule, st, now_dt)
             except Exception as ex:
                 log_throttled(logger, logging.ERROR, ('rule_eval', rule['id']),
@@ -457,7 +738,7 @@ class RuleEngine:
 
     # ---------------------------------------------------------------- actions
     def _run(self, rule, event):
-        braked, failed = False, ''
+        braked, not_sent, failed = False, False, ''
         for idx, act in enumerate(rule.get('actions') or []):
             kind = act.get('type')
             if event == 'tick' and kind not in TICK_ACTIONS:
@@ -478,14 +759,20 @@ class RuleEngine:
                               LOG_TAG + f"no executor for action {kind!r}", throttle=self._throttle)
                 continue
             try:
-                fnc(act, event, rule)
+                done = fnc(act, event, rule)
+                if done is False and kind in RADIO_ACTIONS:
+                    # nothing went out: the send does not count for the brake, the result says skipped
+                    self.brake.refund(rule, idx)
+                    not_sent = True
             except Exception as ex:
+                if kind in RADIO_ACTIONS and event == 'on':
+                    self.brake.refund(rule, idx)
                 failed = failed or f"{kind}: {type(ex).__name__}"
                 log_throttled(logger, logging.ERROR, ('rule_exec', rule['id'], kind),
                               LOG_TAG + f"rule {rule['id']!r} action {kind}: {ex}", throttle=self._throttle)
         if event == 'on' and self.on_result is not None:
-            self._tell_result(rule, 'error' if failed else 'skipped' if braked else 'ok',
-                              failed or ('send_brake' if braked else ''))
+            skipped = 'send_brake' if braked else 'not_sent' if not_sent else ''
+            self._tell_result(rule, 'error' if failed else 'skipped' if skipped else 'ok', failed or skipped)
 
     def _tell_result(self, rule, result, reason):
         try:

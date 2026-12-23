@@ -17,7 +17,7 @@ from collections import deque
 
 from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
-from core.routing.config import link_type_id, local_type_id
+from core.routing.config import link_type_id, local_type_id, link_pause_default
 from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, DEFAULT_LT, L4NOBAKE
 from core.routing.routing_db import Peer
 from ax25.ax25_netrom.codec import norm_call
@@ -25,9 +25,15 @@ from ax25.ax25_netrom.codec import norm_call
 DLOG = get_debug_log('link')
 
 RECONNECT_MIN = 30
-LOCAL_ROUTE_QUALITY = 10     # TNN l3nbr.c register_neigb() with LOCAL_ROUTEFIX
+LOCAL_ROUTE_QUALITY = 10     # TNN (LOCAL_ROUTEFIX): quality of a local route
 RECONNECT_MAX = 600
 
+
+def _count_try(engine, peer):
+    """Neighbour audit (B14): one link attempt in the routing history (engines of tests may have none)."""
+    history = getattr(engine, 'history', None)
+    if history is not None and hasattr(history, 'link_try'):
+        history.link_try(peer.call)
 
 class LinkManager:
     def __init__(self, engine):
@@ -179,11 +185,11 @@ class LinkManager:
         if peer.soll_typ in (LOCAL, LOCAL_M):
             return False
         if L4NOBAKE and peer.soll_typ == NETROM:
-            return False    # l3rtt.c L4NOBAKE: type open - wait for the neighbour's link
+            return False    # TNN (L4NOBAKE): type open - wait for the neighbour's link
         if peer.auto:
             return False    # autorouting: the neighbour connects us, never a permanent link from PoPT
         if peer.on_demand:
-            return False    # l3rtt.c THENETMOD: no permanent connect, toneig()/iscall() connect
+            return False    # TNN (THENETMOD): no permanent connect, connect on demand
         return True
 
     def connect_on_demand(self, peer):
@@ -193,6 +199,7 @@ class LinkManager:
         if not self.e.node_call:
             return
         peer.connect_tries += 1
+        _count_try(self.e, peer)
         peer.set_link_state('connecting')
         self.e.db.log_change('link', f'{peer.call}: N- link on demand')
         self._requests.append(('connect', peer))
@@ -225,7 +232,8 @@ class LinkManager:
             if now < peer.next_connect:
                 continue
             peer.connect_tries += 1
-            delay = self.retry_pause(peer.connect_tries)
+            _count_try(self.e, peer)
+            delay = self.retry_pause(peer.connect_tries, peer.port_id)
             peer.next_connect = now + delay
             if peer.soll_typ != INP:
                 self.e.l3.send_mini_beacon(peer)
@@ -234,16 +242,25 @@ class LinkManager:
             DLOG.debug('connect %s port %s try %d, next try in %d s', peer.call, peer.port_id,
                        peer.connect_tries, delay)
 
-    def retry_pause(self, tries: int) -> int:
+    def retry_pause(self, tries: int, port_id=None) -> int:
         """Pause (s) after connect try number `tries` (failed tries in a row + this one). First
         link_tries_fast tries: 30 s doubling up to RECONNECT_MAX (as before); then the pause keeps
-        doubling from RECONNECT_MAX up to link_pause_max (B1: a dead neighbour is called less often)."""
+        doubling from RECONNECT_MAX up to the longest pause (B1: a dead neighbour is called less often).
+        Never longer than the longest pause, also in the first tries."""
         fast = max(1, int(self.e.params.get('link_tries_fast', 6) or 6))
-        top = max(RECONNECT_MAX, int(self.e.params.get('link_pause_max', RECONNECT_MAX) or RECONNECT_MAX))
+        top = self.longest_pause(port_id)
         tries = max(1, int(tries))
         if tries <= fast:
-            return min(RECONNECT_MAX, RECONNECT_MIN * (2 ** min(5, tries - 1)))
+            return min(top, RECONNECT_MAX, RECONNECT_MIN * (2 ** min(5, tries - 1)))
         return min(top, RECONNECT_MAX * (2 ** min(10, tries - fast)))
+
+    def longest_pause(self, port_id=None) -> int:
+        """params link_pause_max, 0 = by the port type (config.link_pause_default)"""
+        own = int(self.e.params.get('link_pause_max', 0) or 0)
+        if own > 0:
+            return max(RECONNECT_MIN, own)
+        port_typ = getattr(self.e, 'port_typ', None)
+        return link_pause_default(port_typ(port_id) if port_typ is not None and port_id is not None else '')
 
     def heard(self, peer, what: str):
         """A frame of the neighbour arrived while its link is down (B1): it lives, the pause ends and

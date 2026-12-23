@@ -1,19 +1,20 @@
 import copy
+import os
 import tkinter as tk
+from tkinter import messagebox
 from tkinter import filedialog as fd
 from tkinter import ttk as ttk
-from tkinter import scrolledtext
+from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
 from cfg.constant import GUI_DISABLED_CLR
 from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.file_fnc import get_bin_fm_file
-from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
+from schedule.tasks.BeaconTask import BEACON_DIR, beacon_file_name, resolve_beacon_file
 
 
 class BeaconTab:
@@ -222,44 +223,19 @@ class BeaconTab:
 
     # =============================================
     def _init_r_click_menu(self):
-        txt_men = ContextMenu(self.b_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self.b_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), self._copy_select)
-        txt_men.add_item(self._getTabStr('past'), self._clipboard_past)
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), self._cut_select)
-        # Clipboard Stuff
+        """ PRIO 67 stage 2: Cut / Copy / Paste / Select all come from the class menu of every text field
+        (guiCL_text_menu); the byte counter follows a paste or cut from the menu or the keys. """
+        for seq in ('<<Paste>>', '<<Cut>>'):
+            self.b_text_ent.bind(seq, self._after_edit, add='+')
 
-    def _copy_select(self):
-        if not self.b_text_ent.tag_ranges("sel"):
-            return
-        self._root_win.clear_clipboard()
-        self._root_win.append_clipboard(self.b_text_ent.selection_get())
-        self.b_text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-
-    def _clipboard_past(self):
-        clp_brd = self._root_win.get_clipboard()
-        if clp_brd:
-            #clp_brd = zeilenumbruch(clp_brd)
-            self.b_text_ent.insert(tk.INSERT, clp_brd)
-            self._update_byte_c_var_bind()
-            self.b_text_ent.see(tk.INSERT)
-            # self._update_bytes_counter(byte_c_var, text_ent.get(0.0, tk.END)[:-1])
-
-    def _cut_select(self):
-        if self.b_text_ent.tag_ranges("sel"):
-            self._root_win.clear_clipboard()
-            self._root_win.append_clipboard(self.b_text_ent.selection_get())
-            self.b_text_ent.delete('sel.first', 'sel.last')
-            self.b_text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-            self.b_text_ent.see(tk.INSERT)
-            #self._update_byte_c_var_bind()
-            t_len = len(self.b_text_ent.get(0.0, tk.END))
-            new_text = f"{t_len}/256 Bytes"
-            self._byte_count_var.set(new_text)
-            #self._need_reinit = True
-
-        # =============================================
+    def _after_edit(self, _event=None):
+        """ after Tk's own <<Paste>> / <<Cut>> (class binding, runs after this widget binding) """
+        def update():
+            try:
+                self._update_byte_c_var_bind()
+            except tk.TclError:
+                pass                    # window closed meanwhile
+        self.b_text_ent.after_idle(update)
 
     def _update_byte_c_var_fm_text(self):
         new_text = f"{len(self.beacon.get('text', ''))}/256 Bytes"
@@ -324,16 +300,24 @@ class BeaconTab:
             ('All files', '*.*')
         )
 
+        os.makedirs(BEACON_DIR, exist_ok=True)
         filenames = fd.askopenfilenames(
             title='Open files',
-            initialdir='data/',
+            initialdir=BEACON_DIR,
             filetypes=filetypes,
             parent=self._root_win)
         # self._root.lift()
         if filenames:
-            self.be_txt_filename_var.set(filenames[0])
-            self.beacon['text_filename'] = filenames[0]
-            bin_text = get_bin_fm_file(filenames[0])
+            name, problem = beacon_file_name(filenames[0])
+            if name is None:
+                # L6: a file outside data/beacon is never sent; before, the chooser took it with a preview
+                logger.info(f"Beacon settings: file refused ({problem})")
+                messagebox.showwarning(self._getTabStr('text_fm_file'), self._getTabStr('pl_be_file_outside'),
+                                       parent=self._root_win)
+                return
+            self.be_txt_filename_var.set(name)
+            self.beacon['text_filename'] = name
+            bin_text = get_bin_fm_file(resolve_beacon_file(name)[0] or filenames[0])
             if bin_text:
                 self.beacon['text'] = str(bin_text.decode('utf-8', 'ignore'))[:256]
                 self.b_text_ent.configure(state='normal', background=GUI_DISABLED_CLR)
@@ -444,7 +428,9 @@ class BeaconSettings(ttk.Frame):
             del_btn.configure(state='disabled')
 
         ############################################
-        self.tabControl = ttk.Notebook(self, height=self.win_height - 140, width=self.win_width - 40)
+        # GUI-2>GUI-26: the per-beacon file row sat 5 px below the notebook in classic (+10 % fonts); 20 px more
+        # room inside (the page is 610 px high in the small room, the notebook ends well above)
+        self.tabControl = ttk.Notebook(self, height=self.win_height - 120, width=self.win_width - 40)
         self.tabControl.place(x=20, y=50)
         self.tab_list = []
         self._tasks = self._load_tasks()
@@ -485,7 +471,7 @@ class BeaconSettings(ttk.Frame):
         beacon = copy.deepcopy(tab.beacon)
         beacon['own_call'] = tab.from_select_var.get()
         beacon['dest_call'] = tab.call.get()
-        beacon['via_calls'] = tab.via.get().split(' ')
+        beacon['via_calls'] = tab.via.get().split()     # B1: double/trailing blanks gave empty digis
         beacon['cmd_poll'] = (bool(tab.aprs_check_var.get()), bool(tab.pool_check_var.get()))
         beacon['port_id'] = int(tab.port_select_var.get())
         sched = beacon.setdefault('scheduler_cfg', getNew_schedule_config())
@@ -527,9 +513,7 @@ class BeaconSettings(ttk.Frame):
             tab.beacon['own_call'] = tab.from_select_var.get()
             tab.beacon['dest_call'] = tab.call.get()
             if tab.beacon['own_call'] != 'NOCALL':
-                vias = tab.via.get().split(' ')
-                # vias.remove(' ')
-                tab.beacon['via_calls'] = vias
+                tab.beacon['via_calls'] = tab.via.get().split()   # B1: no empty digis from extra blanks
                 cmd_rpt = bool(tab.aprs_check_var.get())
                 poll = bool(tab.pool_check_var.get())
                 tab.beacon['cmd_poll'] = (cmd_rpt, poll)
@@ -550,7 +534,9 @@ class BeaconSettings(ttk.Frame):
                 stat_call = tab.beacon['own_call']
                 label_txt = f'{stat_call} {port_id}'
                 self.tabControl.tab(self.tab_list.index(tab), text=label_txt)
-                beacon_tasks.append(dict(tab.beacon))
+            # B3: every tab is saved, also one still on NOCALL (a draft; the planner skips it with 'nocall').
+            # Before, such a beacon vanished from the config at the next OK.
+            beacon_tasks.append(dict(tab.beacon))
         POPT_CFG.set_Beacon_tasks(beacon_tasks)
 
     def _re_init_beacons(self):

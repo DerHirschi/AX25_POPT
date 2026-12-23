@@ -155,7 +155,11 @@ class TestPortLink(unittest.TestCase):
     def test_no_autostart_port_does_not_start(self):
         # R18 D-S1: a port (e.g. imported) must not start an instance without autostart
         self._no_autostart()
-        self.assertFalse(self._wait_ok(self._cfg()))
+        with self.assertLogs(port_link.logger, 'WARNING') as cm:
+            self.assertFalse(self._wait_ok(self._cfg()))
+        # a chosen setting, announced before (PLAN-HEADLESS>DIREWOLF-3): WARNING, no ERROR
+        self.assertTrue(any('has no autostart' in r.getMessage() and r.levelname == 'WARNING' for r in cm.records))
+        self.assertFalse([r for r in cm.records if r.levelno >= 40], [r.getMessage() for r in cm.records])
         self.assertEqual(self.popen.procs, [])
         self.assertEqual(self.inst.state, m.STATE_STOPPED)
 
@@ -243,7 +247,9 @@ class TestCoreGlue(unittest.TestCase):
             pc = f.read()
         self.assertIn('ensure_ready_safe(self._popt_handler, port_id, new_cfg)', pm)
         # programs end after the ports are closed
-        self.assertLess(pc.index('self.port_manager.close_all_ports()'), pc.index('shutdown_ext_process('))
+        # close_popt runs its parts as step(...) since the restart work (R42): ports first, then the programs
+        self.assertLess(pc.index("step('ports', self.port_manager.close_all_ports)"),
+                        pc.index("step('external programs', shutdown_ext_process"))
         # instances are created before the ports
         self.assertLess(pc.index('create_ext_process('), pc.index('self.port_manager.init_port(port_id=port_id)'))
 

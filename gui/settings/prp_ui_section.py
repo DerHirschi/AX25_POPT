@@ -11,9 +11,15 @@ from tkinter import ttk
 
 from fnc.ax25_fnc import validate_ax25Call
 from prp.prp_ui.burst import MODES, DEFAULT_MODE
-from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call
+from prp.prp_ui.service import UI_AVAILABLE
+from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call, FILE_NAME
 
 MODE_KEYS = tuple(MODES)                     # passive, normal, aggressive
+# Gap audit A8-A11 (KOORDINATION>PRP-39/-40): no service uses PRP datagrams (OPT 40) yet and objects (OPT 41/42)
+# stay off until R43. Until then the section only shows what is stored, greyed out with a hint, so nothing is
+# switched on that would then drop every frame quietly. The core holds the switch (KOORDINATION>PRP-43: a value
+# saved before r42 counts as off there too). R43: set prp/prp_ui/service.UI_AVAILABLE True.
+AVAILABLE = UI_AVAILABLE
 
 
 def check_pair(own, peer, key_text):
@@ -43,8 +49,10 @@ class PRPUISection(ttk.LabelFrame):
 
         ttk.Checkbutton(self, text=get_str('prp_ui_enabled'), variable=self.enabled_var).grid(
             row=0, column=0, columnspan=4, sticky='w', padx=15, pady=(8, 2))
-        ttk.Label(self, text=get_str('prp_ui_hint'), wraplength=600).grid(
-            row=1, column=0, columnspan=4, sticky='w', padx=30, pady=(0, 6))
+        # until R43 the hint row says why everything is greyed out (A8-A11)
+        self.hint = ttk.Label(self, text=get_str('prp_ui_hint') if AVAILABLE else get_str('prp_ui_r43'),
+                              wraplength=600, foreground='' if AVAILABLE else '#b00020')
+        self.hint.grid(row=1, column=0, columnspan=4, sticky='w', padx=30, pady=(0, 6))
         ttk.Label(self, text=get_str('prp_ui_mode')).grid(row=2, column=0, sticky='w', padx=15, pady=4)
         ttk.Combobox(self, textvariable=self.mode_var, values=self._mode_texts, state='readonly',
                      width=max(len(t) for t in self._mode_texts) + 2).grid(row=2, column=1, sticky='w', pady=4)
@@ -72,7 +80,17 @@ class PRPUISection(ttk.LabelFrame):
         ttk.Button(buttons, text=get_str('prp_ui_key_remove'), command=self.remove_key).grid(row=0, column=2)
         self.msg = ttk.Label(self, text='', wraplength=600)
         self.msg.grid(row=8, column=0, columnspan=4, sticky='w', padx=15, pady=(0, 8))
+        if not AVAILABLE:
+            self._grey_out(self)
         self.refresh()
+
+    def _grey_out(self, parent):
+        """ until R43 (A8-A11): every input disabled, the list and the messages stay readable """
+        for w in parent.winfo_children():
+            if isinstance(w, (ttk.Checkbutton, ttk.Entry, ttk.Button)):     # ttk.Combobox is an Entry
+                w.state(['disabled'])
+            elif isinstance(w, ttk.Frame):
+                self._grey_out(w)
 
     # ------------------------------------------------------------------ store
     def _store(self):
@@ -87,10 +105,14 @@ class PRPUISection(ttk.LabelFrame):
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
         try:
-            pairs = self._store().pairs()
+            store = self._store()
+            pairs = store.pairs()
+            usable = store.usable
         except Exception as ex:
             self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
             return
+        if not usable:      # gap audit L7: unreadable key file, signed UI datagrams are off
+            self._say(self._get('prp_ui_keys_unreadable').format(FILE_NAME), error=True)
         for a, b in pairs:
             self.tree.insert('', 'end', values=(a, b))
 

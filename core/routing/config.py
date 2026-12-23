@@ -21,14 +21,23 @@ are ordinary entries in 'links' with typ L or L+.
 """
 from __future__ import annotations
 import copy
+import logging
 
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
 from core.routing.debug_log import getNew_debug_cfg, normalize_debug_cfg
-from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
 CFG_VERSION = 2
+logger = logging.getLogger('PoPT')
+# Revision of the params defaults. A config saved before a revision gets that revision's change once (the params are
+# saved in full, so a default the sysop never touched is a saved value too):
+#   1 (R42, dead interlink): the old defaults link_pause_max 1800 -> 0 (by the port type), link_sabm 5 -> 3; any
+#     other value was set by the sysop and stays.
+PARAMS_REV = 1
+PARAMS_REV_CHANGES = {1: dict(link_pause_max=(1800, 0), link_sabm=(5, 3))}
 LINK_TYPES = ('L', 'L+', 'N-', 'N', 'N+', 'I', 'F')
 LOCAL_LINK_TYPES = ('L', 'L+')
 
@@ -40,6 +49,7 @@ def getNew_routing_cfg() -> dict:
         node_call='',
         alias='',
         params=dict(DEFAULT_PARAMS),
+        params_rev=PARAMS_REV,
         links=[],
         local=[],
         bridge=getNew_bridge_cfg(),
@@ -53,13 +63,15 @@ def getNew_routing_cfg() -> dict:
 
 
 # ---- status beacon (TNN BEACON_STATUS, PAR Statusbake; core/routing/status_beacon.py) -----------
-# (default, low, high); status_ports: radio ports that send it, empty = off (TNN: BEACON metric 3)
+# (default, low, high); status_ports: radio ports that send it, empty = off (TNN: BEACON metric 3);
+# metric_ports: radio ports that send the METRIC beacon per L3RTT measurement (TNN: BEACON metric 2)
 BEACON_LIMITS = dict(status_interval=(300, 300, 3600))
+BEACON_PORT_KEYS = ('status_ports', 'metric_ports')
 
 
 def getNew_beacon_cfg() -> dict:
     cfg = {key: value[0] for key, value in BEACON_LIMITS.items()}
-    cfg.update(status_ports=[])
+    cfg.update({key: [] for key in BEACON_PORT_KEYS})
     return cfg
 
 
@@ -68,12 +80,13 @@ def normalize_beacon_cfg(beacon) -> dict:
     result = getNew_beacon_cfg()
     for key, (default, low, high) in BEACON_LIMITS.items():
         result[key] = max(low, min(high, _int(beacon.get(key, default), default)))
-    ports = []
-    for port_id in list(beacon.get('status_ports', []) or []):
-        port_id = _int(port_id, -1)
-        if port_id >= 0 and port_id not in ports:
-            ports.append(port_id)
-    result['status_ports'] = sorted(ports)
+    for key in BEACON_PORT_KEYS:
+        ports = []
+        for port_id in list(beacon.get(key, []) or []):
+            port_id = _int(port_id, -1)
+            if port_id >= 0 and port_id not in ports:
+                ports.append(port_id)
+        result[key] = sorted(ports)
     return result
 
 
@@ -90,8 +103,9 @@ AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1
 # IP ports 3 s, radio up to 1200 Bd 15 s, faster radio 6 s (unknown baud rate: like slow radio).
 CTEXT_HOLD_IP, CTEXT_HOLD_SLOW, CTEXT_HOLD_FAST, CTEXT_HOLD_MAX = 3, 15, 6, 60
 IP_PORT_TYPES = ('AXIP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
+# enabled: global switch (GUI-103), off = no auto links on any port; the port modes stay stored.
 # lock_export / lock_transit: new auto links are locked against all other links
-AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
+AUTO_SWITCHES = dict(enabled=True, unknown=False, lock_export=False, lock_transit=False)
 
 # Ports without a radio (Telnet port, INTERN port pair): never routing links or autorouting there.
 # Same rule as gui/routing/port_model.py: port type in the config or the running port object.
@@ -128,6 +142,12 @@ def ctext_hold_default(port_cfg) -> int:
         return CTEXT_HOLD_IP
     baud = _int(port_cfg.get('parm_baud', 0), 0)
     return CTEXT_HOLD_FAST if baud > 1200 else CTEXT_HOLD_SLOW
+
+
+def link_pause_default(port_typ) -> int:
+    """Longest pause between tries to a dead neighbour when params link_pause_max is 0: IP ports (no channel
+    time) LINK_PAUSE_IP, every other port (radio, unknown) LINK_PAUSE_RADIO."""
+    return LINK_PAUSE_IP if str(port_typ or '').upper() in IP_PORT_TYPES else LINK_PAUSE_RADIO
 
 
 def normalize_auto_cfg(auto) -> dict:
@@ -242,7 +262,7 @@ def normalize_link(entry: dict) -> dict | None:
     link['axip_ip'] = str(entry.get('axip_ip', '') or '').strip()
     link['axip_port'] = max(0, min(65535, _int(entry.get('axip_port', 0))))
     link['info'] = str(entry.get('info', '') or '')[:80]
-    # THENETMOD pp->constatus (only N-): True = link only on demand (TNN default 1)
+    # THENETMOD CONSTATUS (only N-): True = link only on demand (TNN default 1)
     link['constatus'] = bool(entry.get('constatus', True))
     # PoPT export filter: nodes whose best route runs over one of these links are never
     # announced on this link (e.g. keep a test network out of the live network)
@@ -267,7 +287,21 @@ def normalize_params(params: dict) -> dict:
             continue
         low, high = PARAM_LIMITS.get(key, (0, 1 << 30))
         result[key] = max(low, min(high, _int(value, result[key])))
+        if key in PARAM_ZERO_OR_MIN and result[key]:
+            result[key] = max(PARAM_ZERO_OR_MIN[key], result[key])
     return result
+
+
+def migrate_params(params, rev) -> dict:
+    """The old defaults of every revision after `rev` become the new ones (PARAMS_REV_CHANGES); other values stay."""
+    params = dict(params or {}) if isinstance(params, dict) else {}
+    for number in sorted(PARAMS_REV_CHANGES):
+        if number <= rev:
+            continue
+        for key, (old, new) in PARAMS_REV_CHANGES[number].items():
+            if key in params and _int(params[key], None) == old:
+                params[key] = new
+    return params
 
 
 def _migrate_v1(old: dict) -> dict:
@@ -292,16 +326,38 @@ def _migrate_v1(old: dict) -> dict:
     return new
 
 
+_V2_KEYS = ('node_call', 'alias', 'links', 'local', 'params', 'ip', 'bridge')
+
+
+def _needs_v1_migration(routing: dict) -> bool:
+    """ Only the WIP schema (routing['netrom'], no v2 keys) is migrated. A v2 config that lost its 'version'
+    (damaged or hand-edited popt_cfg.popt, Config bug hunt R42) was taken for v1 before and lost node_call,
+    alias and every link without a word; now it stays v2 and a warning says so. NETROM-91: the same for an
+    unreadable version ('x', None, '') and for an old version number next to v2 keys - only real WIP data
+    (routing['netrom']) is ever migrated. """
+    version = _int(routing.get('version'), None)
+    if version is not None and version >= CFG_VERSION:
+        return False
+    if any(key in routing for key in _V2_KEYS):
+        # once per load: the normalized config in memory carries the version from then on
+        logger.warning("Routing config: 'version' %s, taken as current (v%d), nothing migrated, nothing removed",
+                       'missing' if 'version' not in routing else f'{routing.get("version")!r} unusable',
+                       CFG_VERSION)
+        return False
+    return isinstance(routing.get('netrom'), dict)
+
+
 def normalize_routing_cfg(routing) -> dict:
     if not isinstance(routing, dict) or not routing:
         return getNew_routing_cfg()
-    if _int(routing.get('version', 1)) < CFG_VERSION:
+    if _needs_v1_migration(routing):
         routing = _migrate_v1(routing)
     result = getNew_routing_cfg()
     result['enabled'] = bool(routing.get('enabled', False))
     result['node_call'] = _norm_call(routing.get('node_call', ''))
     result['alias'] = str(routing.get('alias', '') or '').strip().upper()[:6]
-    result['params'] = normalize_params(routing.get('params', {}))
+    result['params'] = normalize_params(migrate_params(routing.get('params', {}),
+                                                       _int(routing.get('params_rev', 0), 0)))
     result['bridge'] = normalize_bridge_cfg(routing.get('bridge', {}))
     seen = set()
     for entry in list(routing.get('links', []) or []):
@@ -361,6 +417,22 @@ def get_node_stations(popt_cfg) -> list[str]:
     for call, stat_cfg in dict(popt_cfg.get_stat_CFGs()).items():
         if str(stat_cfg.get('stat_parm_cli', '')).upper() == CLI_TYP_NODE:
             result.append(_norm_call(call))
+    return sorted(result)
+
+
+def get_own_calls(popt_cfg) -> list[str]:
+    """Every call of this PoPT: station configs and the station calls of all ports (exact SSID).
+    For config_check.validate(own_calls=...): a link to one of them is refused."""
+    result = set()
+    try:
+        result.update(_norm_call(call) for call in dict(popt_cfg.get_stat_CFGs() or {}))
+    except Exception:
+        pass        # no station config (tests, early start): the port calls and the node call still count
+    try:
+        result.update(_norm_call(call) for call in (popt_cfg.get_all_stationCalls() or []))
+    except Exception:
+        pass        # no port config: the station calls and the node call still count
+    result.discard('')
     return sorted(result)
 
 

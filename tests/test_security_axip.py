@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from ax25 import crc_x25
 from ax25.ax25_ports.ax25Multicast import ax25Multicast
+from ax25.ax25_ports.mcast import limits as mcast_limits
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_AXIP import AXIP
 from core.security import install, uninstall
@@ -128,11 +129,17 @@ class TestHooks(SecurityEnv):
     def test_mcast_ip_change(self):
         mcast = ax25Multicast.__new__(ax25Multicast)
         mcast._mcast_member_add_list = {'MD2XYZ': ('198.51.100.9', 10093)}
+        # set in __init__ since 1d67eb34 (one report per call and IP in 10 minutes)
+        mcast._ip_change_limit = mcast_limits.WelcomeLimiter(interval=mcast_limits.REPORT_INTERVAL, max_per_min=20)
         mcast._report_ip_change('MD2XYZ', ('203.0.113.7', 10093))
         mcast._report_ip_change('MD2XYZ', ('198.51.100.9', 10093))     # same IP: nothing
         self.eng.pump()
         kinds = [(e['kind'], e['ip']) for e in self.eng._events]
         self.assertEqual(kinds, [('ip_change', '203.0.113.7')])
+        mcast._mcast_member_add_list = {'MD2XYZ': ('198.51.100.9', 10093)}
+        mcast._report_ip_change('MD2XYZ', ('203.0.113.7', 10093))     # same change again: once in 10 min
+        self.eng.pump()
+        self.assertEqual(len([e for e in self.eng._events if e['kind'] == 'ip_change']), 1)
 
 
 class TestRegistration(SecurityEnv):

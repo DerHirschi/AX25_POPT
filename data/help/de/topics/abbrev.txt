@@ -1,6 +1,17 @@
 @short Befehle abkürzen
 Jeder Befehl lässt sich abkürzen, solange er unter den Befehlen, die du
 benutzen darfst, eindeutig bleibt. Manche Befehle haben ein festes Kürzel,
-das vor anderen gewinnt, in Klammern gezeigt: CONNECT (C) - 'C' ist immer
-CONNECT. Passt eine Abkürzung auf mehrere Befehle, listet PoPT sie auf.
+das vor anderen gewinnt, in Klammern gezeigt, z. B. CONNECT (C). Passt
+eine Abkürzung auf mehrere Befehle, listet PoPT sie auf.
+Passen mehrere Befehle und beginnt die Eingabe mit dem festen Kürzel genau
+eines davon, gewinnt dieser (wie TNN: PO = PORT, CO = CONNECT, DE = DEST,
+RO = ROUTES, CON = CONNECT; CONV erst ab 4 Buchstaben).
+Feste Kurzformen am Node (wie TNN):
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+In der Mailbox: L Liste, R Lesen, S Senden, K Löschen, A ALTER, B BYE wie
+bei FBB und OpenBCM (dort gibt es kein CONNECT).
 Die Hilfe zeigt das Kürzel: ? <befehl> oder HELP <befehl>.

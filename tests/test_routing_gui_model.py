@@ -12,11 +12,11 @@ def snap(**over):
                     num_nodes=3, num_peers=2, last_change=0.0,
                     bridge=dict(cfg={'netrom': {'inp': False, 'flexnet': True}}, stats={'inp->netrom': 4})),
         peers=[dict(call='TEST01', alias='TEST1', port_id=2, typ='I', enabled=True, link_state='up', quality=42),
-               dict(call='CB0SAW', alias='', port_id=2, typ='I', enabled=True, link_state='up', quality=44)],
+               dict(call='MD7LNK', alias='', port_id=2, typ='I', enabled=True, link_state='up', quality=44)],
         nodes=[dict(call='TEST03', alias='TEST3', best_quality=80, best_peer='TEST01', hops=2, ip='10.91.3.1',
-                    routes=[dict(peer='TEST01', quality=80, lt=2), dict(peer='CB0SAW', quality=300, lt=5)]),
-               dict(call='DB0XYZ', alias='', best_quality=120, best_peer='CB0SAW', hops=3, ip='',
-                    routes=[dict(peer='CB0SAW', quality=120, lt=3)]),
+                    routes=[dict(peer='TEST01', quality=80, lt=2), dict(peer='MD7LNK', quality=300, lt=5)]),
+               dict(call='MD7XYA', alias='', best_quality=120, best_peer='MD7LNK', hops=3, ip='',
+                    routes=[dict(peer='MD7LNK', quality=120, lt=3)]),
                dict(call='OLD1', alias='', best_quality=0, best_peer='', hops=0, ip='', routes=[])],
         circuits=[],
         ip=dict(my_ip='10.91.4.1/24', routes=[dict(gateway='10.91.1.1', auto=True)], announcements=[
@@ -77,15 +77,15 @@ class LightsTest(unittest.TestCase):
 class NetworkTest(unittest.TestCase):
     def test_build(self):
         net = build_network(snap())
-        self.assertEqual(set(net.nodes), {'MD1TES', 'TEST01', 'CB0SAW', 'TEST03', 'DB0XYZ', 'OLD1'})
+        self.assertEqual(set(net.nodes), {'MD1TES', 'TEST01', 'MD7LNK', 'TEST03', 'MD7XYA', 'OLD1'})
         kinds = sorted((e.a, e.b, e.kind) for e in net.edges)
-        self.assertIn(('CB0SAW', 'TEST03', 'alt'), kinds)
+        self.assertIn(('MD7LNK', 'TEST03', 'alt'), kinds)
         self.assertIn(('TEST01', 'TEST03', 'best'), kinds)
         self.assertEqual(net.nodes['OLD1'].state, 'down')
 
     def test_filters(self):
-        net = build_network(snap(), flt=NetFilter(link='CB0SAW'))
-        self.assertEqual({c for c, n in net.nodes.items() if n.kind == 'dest'}, {'DB0XYZ'})
+        net = build_network(snap(), flt=NetFilter(link='MD7LNK'))
+        self.assertEqual({c for c, n in net.nodes.items() if n.kind == 'dest'}, {'MD7XYA'})
         net = build_network(snap(), flt=NetFilter(reachable='no'))
         self.assertEqual({c for c, n in net.nodes.items() if n.kind == 'dest'}, {'OLD1'})
         net = build_network(snap(), flt=NetFilter(ip_only=True, alternatives=False))

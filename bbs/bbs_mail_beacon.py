@@ -2,7 +2,8 @@
 MAIL beacon of the BBS in the format of FBB BEACONx.SYS (PRIO 9, KOORDINATION>BBS-29).
 Pure functions, no Tk, no core objects. Source: FBB 7.0.10 (DEV-BBS/fbb/fbb-7.0.10/src):
 
-    balise.c:267-270   '%<n>' at the start of a line: interval in minutes (default 15 min, init_srv.c:239)
+    balise.c:267-270   '%<n>' at the start of a line: interval in minutes (default 15 min, init_srv.c:239);
+                       '%0' = no beacon (k_tasks.c:326)
     balise.c:271-275   '!<dest> [V|VIA] <digi>...' at the start of a line: one UI path (several allowed,
                        up to 8 digis, set_beacon balise.c:128-157)
     balise.c:280-284   no '!' line: destination MAIL
@@ -22,6 +23,7 @@ PoPT on purpose: interval at least MIN_INTERVAL_MIN (review R17b), each call at 
 nothing sent for an empty list unless send_if_empty, text sent as Latin-1 (FBB sends the file's bytes).
 """
 import datetime
+import re
 import time
 
 DEFAULT_INTERVAL_MIN = 15
@@ -95,7 +97,8 @@ def parse_beacon_file(text: str) -> dict:
                     break
                 digits += char
             if digits:
-                interval = max(MIN_INTERVAL_MIN, int(digits))
+                # E6: '%0' switches the beacon off like FBB; any other value at least MIN_INTERVAL_MIN
+                interval = 0 if int(digits) == 0 else max(MIN_INTERVAL_MIN, int(digits))
             continue
         if line.startswith('!'):
             path = parse_path(line[1:])
@@ -141,7 +144,8 @@ ALT_VARS = ('O', 'R')       # %O sysop call, %R BBS address with hierarchy (vari
 
 
 def render(body: str, values: dict, now=None) -> str:
-    """ Replaces $x like FBB variable(): d T O c N E W Q; unknown -> '$x' (variable.c:611).
+    """ Replaces $x like FBB variable(): d D T H O V c N L E W Q and '$$' -> '$' (E7); unknown -> '$x'
+        (variable.c:611). E8: $D date YYMMDD, $H time HH:MM, $L number of the newest message, $V BBS call.
         '%x' like alt_variable: %% -> %, %O / %R from values['%O'] / values['%R'], others stay.
         $d / $T in UTC like the FBB beacon and the R: lines (R37, TESTBBS>BBS-25). """
     now = time.gmtime() if now is None else now
@@ -149,6 +153,9 @@ def render(body: str, values: dict, now=None) -> str:
         'd': f"{now.tm_mday:02d}-{_MONTHS[now.tm_mon - 1]}",      # variable.c:118-136
         'T': f"{now.tm_hour:02d}:{now.tm_min:02d}",               # variable.c:166-177
         'W': '\r',                                                 # variable.c:537-540
+        'D': f"{now.tm_year % 100:02d}{now.tm_mon:02d}{now.tm_mday:02d}",
+        'H': f"{now.tm_hour:02d}:{now.tm_min:02d}",
+        '$': '$',
     }
     out = ''
     i = 0
@@ -191,6 +198,8 @@ def build_beacon(cfg_text: str, calls, values: dict, rotation: CallRotation,
     """ -> (paths, [frames]) or (paths, []) if there is nothing to send.
         values: O (BBS call), c (city), N (active messages), E (version). """
     parsed = parse_beacon_file(cfg_text or DEFAULT_TEMPLATE)
+    if not parsed['interval']:              # '%0': beacon off (E6)
+        return parsed['paths'], []
     if not calls and not send_if_empty:
         return parsed['paths'], []
     values = dict(values)
@@ -274,30 +283,58 @@ _LIST_HEADS = ('MESSAGES FOR', 'MAIL FOR')
 MIN_TRIGGER_GAP = 15 * 60           # user decision F7: at least 15 min per partner
 
 
+def _head_pos(upper: str) -> int:
+    """ Position after the first list head that starts a word (M5: not 'E-MAIL FOR'), -1 if none. """
+    best = -1
+    for head in _LIST_HEADS:
+        start = 0
+        while True:
+            found = upper.find(head, start)
+            if found == -1:
+                break
+            before = upper[found - 1] if found else ' '
+            if not (before.isalnum() or before in '-_/@.'):
+                if best == -1 or found + len(head) < best:
+                    best = found + len(head)
+                break
+            start = found + 1
+    return best
+
+
 def has_call_list(text: str) -> bool:
-    """ True if the text carries a call list head ('Messages for' / 'Mail for'). """
-    upper = (text or '').upper()
-    return any(head in upper for head in _LIST_HEADS)
+    """ True if the text carries a call list head ('Messages for' / 'Mail for') at the start of a word. """
+    return _head_pos((text or '').upper()) != -1
+
+
+_CALL_WORD_RE = re.compile(r'^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$')
+
+
+def _call_word(word: str) -> str:
+    """ 'MD2ABC' / 'MD2ABC-5' -> base call, '' if the word is no call. ASCII only (SECURITY>BBS-25 S1: the
+        beacon is latin-1, '²'.isdigit() is True but int('²') raises). """
+    if not _CALL_WORD_RE.match(word or ''):
+        return ''
+    base = word.split('-')[0]
+    if any(c.isdigit() for c in base) and any(c.isalpha() for c in base):
+        return base
+    return ''
 
 
 def beacon_calls(text: str):
     """ Calls after 'Messages for' (FBB $Q, also over $W in the next line) or 'Mail for'.
-        -> sorted list, [] for ' None' or no list. Only words in call form are taken. """
+        -> sorted list, [] for ' None' or no list. M5: the list ends at the first word that is no call
+        ('73 de ...' after the list is not taken). """
     flat = ' '.join((text or '').replace('\r', '\n').split('\n'))
     upper = flat.upper()
-    pos = -1
-    for head in _LIST_HEADS:
-        found = upper.find(head)
-        if found != -1 and (pos == -1 or found < pos):
-            pos = found + len(head)
+    pos = _head_pos(upper)
     if pos == -1:
         return []
     calls = set()
     for word in upper[pos:].replace(':', ' ').replace(',', ' ').split():
-        call = word.split('-')[0]
-        if 3 <= len(call) <= 6 and call.isalnum() and any(c.isdigit() for c in call) \
-                and any(c.isalpha() for c in call):
-            calls.add(call)
+        call = _call_word(word.rstrip('.;'))
+        if not call:
+            break
+        calls.add(call)
     return sorted(calls)
 
 
@@ -336,15 +373,49 @@ class FwdTrigger:
 
 
 class BeaconWatch:
-    """ Note 'new mail for <call> at <bbs>' once per (bbs, call) until a beacon of that BBS no longer
-        lists the call (user decision F6: only own calls, only listed stations). """
-    def __init__(self):
-        self._listed = {}       # bbs -> set of own calls listed in its last beacon
+    """ Note 'new mail for <call> at <bbs>' once per (bbs, call) (user decision F6: only own calls, only listed
+        stations). M3: FBB rotates long lists (max_indic calls per beacon), so a beacon without our call does not
+        mean the mail is read. A call is forgotten only by a beacon with an empty list (' None') or when no
+        beacon of that BBS listed it for FORGET_AFTER_S. """
+    FORGET_AFTER_S = 12 * 3600
+    NOTE_GAP_S = 3600           # N1: at most one note per (bbs, call) and hour (faked empty lists in between)
+    MAX_BBS = 200               # S3: memory bound, also with mail_beacon_rx_known_only off
 
-    def on_beacon(self, bbs: str, listed_calls, own_calls):
+    def __init__(self):
+        self._listed = {}       # bbs -> {own call: time it was last listed}, never empty
+        self._noted = {}        # (bbs, call) -> time of the last note
+
+    def on_beacon(self, bbs: str, listed_calls, own_calls, now=None):
         """ -> own calls that are new in this beacon of `bbs` (to be noted now) """
+        import time as _time
+        now = _time.time() if now is None else now
         bbs = base_call(bbs)
-        mine = {base_call(c) for c in listed_calls} & {base_call(c) for c in own_calls if c}
-        new = sorted(mine - self._listed.get(bbs, set()))
-        self._listed[bbs] = mine
+        listed = {base_call(c) for c in listed_calls}
+        mine = listed & {base_call(c) for c in own_calls if c}
+        known = self._listed.get(bbs, {})
+        if not listed:
+            known = {}
+        known = {c: t for c, t in known.items() if now - t < self.FORGET_AFTER_S}
+        new = sorted(c for c in mine - set(known) if now - self._noted.get((bbs, c), -self.NOTE_GAP_S)
+                     >= self.NOTE_GAP_S)
+        for call in mine:
+            known[call] = now
+        for call in new:
+            self._noted[(bbs, call)] = now
+        if known:
+            self._listed[bbs] = known
+        else:
+            self._listed.pop(bbs, None)
+        self._bound(now)
         return new
+
+    def _bound(self, now):
+        if len(self._listed) > self.MAX_BBS:        # drop the BBS listed longest ago
+            by_age = sorted(self._listed, key=lambda b: max(self._listed[b].values()))
+            for bbs in by_age[:len(self._listed) - self.MAX_BBS]:
+                del self._listed[bbs]
+        if len(self._noted) > self.MAX_BBS:
+            self._noted = {k: t for k, t in self._noted.items() if now - t < self.NOTE_GAP_S}
+        if len(self._noted) > self.MAX_BBS:         # hard cap (SECURITY>BBS-27 NIT): drop the oldest notes
+            keep = sorted(self._noted.items(), key=lambda kv: kv[1])[-self.MAX_BBS:]
+            self._noted = dict(keep)

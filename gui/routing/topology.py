@@ -253,16 +253,69 @@ def mark_link_locks(net: Network, locks) -> Network:
 RING_LINK, RING_ANCHOR, RING_DEST = 0.38, 0.64, 0.82     # radii in the unit square
 RING_ALTERNATE = 0.08           # many destinations: every second one this much further in
 RING_DENSE = 60                 # from this many destinations on the ring
-RING_GAP = 0.035                # share of the circle between two groups ...
-RING_GAPS_MAX = 0.25            # ... but all gaps together at most this share
+RING_GAP = 0.02                 # share of the circle between two groups ...
+RING_GAPS_MAX = 0.12            # ... but all gaps together at most this share
 RING_GROUP_MIN = 3              # a group takes at least the room of this many destinations
+RING_LINK_MIN = 2 * math.pi / 18   # every link group at least this wide: link names do not overlap (NETROM-86)
+RING_PIECE = math.pi / 3        # a group wider than this gets one anchor per piece of at most this width
+RING_ARC_STEP = math.pi / 36    # arcs along the anchor circle are drawn in steps of at most 5 degrees
 
 
 @dataclass
 class RingLayout:
     pos: dict = field(default_factory=dict)         # call -> (x, y) in [-1, 1]
-    anchors: dict = field(default_factory=dict)     # link call -> (x, y) of its group anchor
+    anchors: dict = field(default_factory=dict)     # link call -> (x, y) of its group anchor (middle of the group)
     group: dict = field(default_factory=dict)       # destination call -> link call ('' = no link known)
+    anchor_of: dict = field(default_factory=dict)   # destination call -> (x, y) of its (piece) anchor
+    buses: dict = field(default_factory=dict)       # link call -> points along the anchor circle over its group
+    angle: dict = field(default_factory=dict)       # call -> angle on the ring (links: middle of the group;
+                                                    # unwrapped, increasing along the ring from -pi/2)
+    anchor_angle: dict = field(default_factory=dict)    # destination call -> angle of its anchor (unwrapped)
+
+
+def _on_circle(radius: float, at: float) -> tuple:
+    return radius * math.cos(at), radius * math.sin(at)
+
+
+def _arc(start: float, end: float, radius: float = RING_ANCHOR) -> list:
+    """points on the circle from angle start to angle end (both included), steps <= RING_ARC_STEP"""
+    steps = max(1, int(math.ceil(abs(end - start) / RING_ARC_STEP)))
+    return [_on_circle(radius, start + (end - start) * i / steps) for i in range(steps + 1)]
+
+
+def ring_path(ring: 'RingLayout', a: str, b: str) -> list:
+    """Points of a way a -> b in the schema without chords across the ring (user 22.12., NETROM-86):
+    radially in to the anchor circle, along it, radially out. A link to a destination of its own group follows
+    the group's bus (same direction as the group), other pairs take the shorter way round. The own node (centre)
+    is joined straight."""
+    if a not in ring.pos or b not in ring.pos:
+        return []
+    pa, pb = ring.pos[a], ring.pos[b]
+    if a not in ring.angle or b not in ring.angle:
+        return [pa, pb]
+    start = ring.angle[a]
+    if ring.group.get(b) == a and b in ring.anchor_angle:
+        end = ring.anchor_angle[b]
+    else:
+        end = ring.anchor_angle.get(b, ring.angle[b])
+        start = ring.anchor_angle.get(a, start)
+        diff = (end - start + math.pi) % (2 * math.pi) - math.pi
+        end = start + diff
+    return [pa] + _arc(start, end) + [pb]
+
+
+def _group_widths(weights: list, span: float, floor: list) -> list:
+    """share span by the weights, but every group with floor[i] at least RING_LINK_MIN (at most an equal share
+    of span); the group without a link has no floor"""
+    least = min(RING_LINK_MIN, span / len(weights))
+    small = set()
+    while True:
+        rest = span - least * len(small)
+        total = sum(w for i, w in enumerate(weights) if i not in small) or 1
+        grown = {i for i, w in enumerate(weights) if i not in small and floor[i] and rest * w / total < least}
+        if not grown:
+            return [least if i in small else rest * w / total for i, w in enumerate(weights)]
+        small |= grown
 
 
 def layout_ring(net: Network, last_peer: dict | None = None) -> RingLayout:
@@ -285,18 +338,28 @@ def layout_ring(net: Network, last_peer: dict | None = None) -> RingLayout:
     dests = sum(len(members) for _key, members in order)
     gap = min(RING_GAP, RING_GAPS_MAX / len(order)) if len(order) > 1 else 0.0
     span = 2 * math.pi * (1 - gap * len(order))
-    room = sum(max(RING_GROUP_MIN, len(members)) for _key, members in order)
+    widths = _group_widths([max(RING_GROUP_MIN, len(members)) for _key, members in order], span,
+                           [bool(key) for key, _members in order])
     angle = -math.pi / 2
-    for key, members in order:
-        width = span * max(RING_GROUP_MIN, len(members)) / room
+    for (key, members), width in zip(order, widths):
         mid = angle + width / 2
+        pieces = max(1, int(math.ceil(width / RING_PIECE - 1e-9)))
+        piece_at = [angle + width * (j + 0.5) / pieces for j in range(pieces)]
         if key:
-            out.pos[key] = (RING_LINK * math.cos(mid), RING_LINK * math.sin(mid))
-            out.anchors[key] = (RING_ANCHOR * math.cos(mid), RING_ANCHOR * math.sin(mid))
+            out.pos[key] = _on_circle(RING_LINK, mid)
+            out.anchors[key] = _on_circle(RING_ANCHOR, mid)
+            out.angle[key] = mid
+            out.buses[key] = _arc(piece_at[0], piece_at[-1]) if pieces > 1 else [out.anchors[key]]
         for index, call in enumerate(members):
             at = angle + width * (index + 0.5) / len(members)
             ring = RING_DEST - (RING_ALTERNATE * (index % 2) if dests > RING_DENSE else 0.0)
-            out.pos[call] = (ring * math.cos(at), ring * math.sin(at))
+            out.pos[call] = _on_circle(ring, at)
+            out.angle[call] = at
+            if key:
+                # one anchor per piece of the group; a small group has one anchor in front of its link
+                piece = piece_at[min(pieces - 1, index * pieces // len(members))] if pieces > 1 else mid
+                out.anchor_angle[call] = piece
+                out.anchor_of[call] = _on_circle(RING_ANCHOR, piece)
         angle += width + 2 * math.pi * gap
     return out
 
@@ -324,6 +387,21 @@ class LabelPlacer:
             return False
         self.boxes.append(box)
         return True
+
+
+def mark_spots(x1: float, y1: float, x2: float, y2: float, offset: float = 12.0) -> list:
+    """Candidate centres for the lock marks of the edge (x1, y1) -> (x2, y2) (own node -> link), best first: beside
+    the line (not on it, not on a name), at several places between the ends, then beyond the link on its spoke
+    (a crowded core); on the line only as last resort."""
+    length = math.hypot(x2 - x1, y2 - y1) or 1.0
+    nx, ny = -(y2 - y1) / length, (x2 - x1) / length
+    spots = []
+    for share in (0.55, 0.4, 0.7, 0.3, 0.8, 1.35, 1.6):
+        px, py = x1 + (x2 - x1) * share, y1 + (y2 - y1) * share
+        for side in (1, -1, 2, -2):
+            spots.append((px + nx * offset * side, py + ny * offset * side))
+    spots.append((x1 + (x2 - x1) * 0.55, y1 + (y2 - y1) * 0.55))
+    return spots
 
 
 def node_label(node: NetNode) -> str:

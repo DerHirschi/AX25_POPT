@@ -52,6 +52,58 @@ def lines(text):
     return [line.rstrip(' ') for line in text.split('\r')]
 
 
+class TestNodesOrderTnn(unittest.TestCase):
+    """NODES and DEST are sorted by call, not by alias (TEST02 capture 22.12.: 'N *' and 'D *')."""
+    def setUp(self):
+        eng = RoutingEngine(popt_handler=None)
+        eng.enabled = True
+        eng.node_call, eng.alias = 'TEST02', 'TEST2'
+        eng.params = dict(DEFAULT_PARAMS)
+        eng.db.max_nodes = 194
+        t1 = Peer(dict(call='TEST01', alias='TEST1', port_id=0, typ=INP))
+        nrt = Peer(dict(call='MD5NRT', alias='NRTST', port_id=0, typ=INP))
+        mdd = Peer(dict(call='MDD2DD', alias='mdd2dd', port_id=0, typ=LOCAL))
+        eng.db.set_peers([t1, nrt, mdd])
+        for peer in (t1, nrt):
+            peer._apply_type(INP)
+            peer.conn = object()
+            peer.link_state = 'up'
+            peer.quality = 2
+            peer.my_quality = peer.his_quality = 20
+        for peer, call, alias, qual in ((t1, 'TEST03', 'TEST3', 50), (nrt, 'MD5NRT', 'NRTST', 95),
+                                        (mdd, 'MDD2DD', 'mdd2dd', 10), (t1, 'TEST01', 'TEST1', 20),
+                                        (t1, 'MD2222', 'md2222', 29)):
+            node = eng.db.add_route(peer, call, qual)
+            node.alias = alias
+            eng.db.update_lt(peer, call, 1)
+        self.eng = eng
+
+    def test_nodes_star_like_tnn(self):
+        text, _ = cli_view.show_nodes(self.eng, '*')
+        self.assertEqual(lines(text)[:3], [
+            'TEST2:TEST02> Nodes (5/194):',
+            'md2222:MD2222      310/ 0  NRTST:MD5NRT      970/ 0 mdd2dd:MDD2DD      100/ 0',
+            ' TEST1:TEST01      220/ 0  TEST3:TEST03      520/ 0',
+        ])
+
+    def test_dest_like_tnn(self):
+        text, _ = cli_view.show_nodes(self.eng, '', dest=True)
+        self.assertEqual(lines(text)[:2], ['TEST2:TEST02> Destinations (5/194):', 'MDD2DD  0-0'])
+
+    def test_dest_star_lists_every_node_like_tnn(self):
+        """'D *': nodes without a destination way too, with '-/ -', by call."""
+        text, _ = cli_view.show_nodes(self.eng, '*', dest=True)
+        self.assertEqual(lines(text)[:3], [
+            'TEST2:TEST02> Destinations (5/194):',
+            'MD2222  0-0      -/ -     MD5NRT  0-0      -/ -     MDD2DD  0-0    100/ 0',
+            'TEST01  0-0      -/ -     TEST03  0-0      -/ -',
+        ])
+
+    def test_call_key_like_ax25(self):
+        keys = sorted(['MD2AA-10', 'MD2AAA', 'MD2AA-2', 'MD2AA', 'MD2AA0'], key=cli_view._call_key)
+        self.assertEqual(keys, ['MD2AA', 'MD2AA-2', 'MD2AA-10', 'MD2AA0', 'MD2AAA'])
+
+
 class TestNodesView(unittest.TestCase):
     def setUp(self):
         self.eng = tnn_like_engine()
@@ -85,6 +137,35 @@ class TestNodesView(unittest.TestCase):
         text, _ = cli_view.show_nodes(self.eng, '<TEST03')
         self.assertIn('TEST3:TEST03', text)
         self.assertNotIn('TEST2:TEST02', text)
+
+    def test_nodes_filter_names_without_wildcards(self):
+        """Handbook NODES <laufzeit> <name>: a name after a time, ':name' and 'name:' filter without '*'/'?'."""
+        text, _ = cli_view.show_nodes(self.eng, '100 MDD2DD')
+        self.assertIn('Nodes (4/12)', text)
+        self.assertIn('mdd2dd:MDD2DD', text)
+        self.assertNotIn('TEST2', text)
+        text, _ = cli_view.show_nodes(self.eng, ':TEST02')
+        self.assertIn('TEST2:TEST02', text)
+        self.assertNotIn('TEST3', text)
+        text, _ = cli_view.show_nodes(self.eng, ':TEST2')          # the call part only: no alias match
+        self.assertNotIn('TEST2:TEST02', text)
+        text, _ = cli_view.show_nodes(self.eng, 'TEST3:')
+        self.assertIn('TEST3:TEST03', text)
+        self.assertNotIn('TEST2:TEST02', text)
+        text, _ = cli_view.show_nodes(self.eng, 'TEST3:TEST03')    # copied from the list: its alias part
+        self.assertIn('TEST3:TEST03', text)
+        self.assertNotIn('TEST2:TEST02', text)
+        text, _ = cli_view.show_nodes(self.eng, '400 MDD2DD')      # time does not fit
+        self.assertNotIn('mdd2dd:MDD2DD', text)
+        text, _ = cli_view.show_nodes(self.eng, 'MDD2DD')          # a bare name stays one node
+        self.assertTrue(text.startswith('Routes to'), text)
+
+    def test_no_entry_line_stays_in_79_columns(self):
+        text, _ = cli_view.show_nodes(self.eng, 'X' * 200)
+        self.assertTrue(text.startswith('TEST1:TEST01> No entry for: XXX'), text)
+        self.assertTrue(text.endswith('...\r'), text)
+        self.assertLessEqual(max(len(line) for line in text.split('\r')), 79)
+        self.assertEqual(cli_view.show_nodes(self.eng, 'MD9ZZZ')[0], 'TEST1:TEST01> No entry for: MD9ZZZ\r')
 
     def test_hidden_node_only_with_star(self):
         self.eng.db.nodes['MDD2DD'].alias = '#hid'
@@ -357,6 +438,7 @@ class TestNodeCliCommands(unittest.TestCase):
                                  ('ROUTING', 'ALIAS XYZ', 'Routing:'),
                                  ('ROUTING', 'AUTO UNKNOWN ON', 'Autorouting:'),
                                  ('ROUTING', 'AUTO PORT 0 2', 'Autorouting:'),
+                                 ('ROUTING', 'AUTO OFF', 'Autorouting:'),
                                  ('ROUTING', 'CHECK ON', ''),
                                  ('ROUTING', 'BLOCK TEST02 TEST01', ''),
                                  ('ROUTING', 'DEBUG ALL ON', 'Debug log'),
@@ -389,6 +471,17 @@ class TestNodeCliCommands(unittest.TestCase):
         for cmd, args in (('ROUTING', 'AUTO'), ('ROUTING', 'CHECK'), ('ROUTING', 'DEBUG'), ('ROUTING', 'LOG'),
                           ('PARMS', ''), ('L4PARMS', ''), ('ROUTES', 'TEST02')):
             self.assertNotIn('Sysop login', self._run(cli, cmd, args), f'{cmd} {args}')
+
+    def test_sysop_autoroute_switch(self):
+        eng = tnn_like_engine()
+        eng.admin = MagicMock()
+        cli = make_node_cli(sysop=True, engine=eng)
+        self.assertIn('Autorouting:', self._run(cli, 'ROUTING', 'AUTO OFF'))
+        eng.admin.auto_enable.assert_called_once_with(False, 'MD8TES')
+        self._run(cli, 'ROUTING', 'AUTO ON')
+        eng.admin.auto_enable.assert_called_with(True, 'MD8TES')
+        self.assertIn('ON|OFF | PORT', self._run(cli, 'ROUTING', 'AUTO OFF X'))
+        self.assertEqual(eng.admin.auto_enable.call_count, 2)
 
     def test_sysop_changes(self):
         eng = tnn_like_engine()

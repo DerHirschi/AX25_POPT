@@ -6,7 +6,9 @@ no question). The right-click menu only opens and copies (rule N5); reading and 
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from core.boxmail.store import MAX_BOXES
 from gui.boxmail import model
+from gui.boxmail import hook
 from gui.boxmail.hook import get_hub
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -79,6 +81,15 @@ class BoxMailView(ttk.Frame):
         self._state = ttk.Label(self, wraplength=WRAP, justify='left')
         self._state.grid(row=4, column=0, columnspan=2, sticky='we', pady=(4, 0))
 
+        # KOORDINATION>GUI-107 / DOKU>GUI-6: the switch gui_parm_boxmail_on (schema 'Keep the box mail list')
+        self._on = tk.BooleanVar(self, value=hook.is_enabled())
+        self._on_box = ttk.Checkbutton(self, text=self._tr('bxm_switch'), variable=self._on, command=self._on_switch)
+        self._on_box.grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        Tooltip(self._on_box, lambda: self._tr('bxm_switch_tip'))
+
+    def _on_switch(self):
+        hook.set_enabled(self._on.get())
+
     # ------------------------------------------------------------------ data
     def _store(self):
         own, box = self._box
@@ -148,8 +159,15 @@ class BoxMailView(ttk.Frame):
             self._tree.selection_set(str(sel))
         if not self._box[1]:
             self._state.configure(text=self._tr('bxm_empty'))
+        elif not self._rows():                  # connected, nothing seen yet: say what to do (KOORDINATION>GUI-97)
+            self._state.configure(text=self._tr('bxm_none_yet').format(self._box[1]))
         else:
             self._state.configure(text=self._tr('bxm_count').format(len(rows)))
+        store = self._store()
+        if store is not None and self._box[1] and store.is_unstored(self._box[1]):
+            # gap audit R42 L30: no room for a new box folder - say it here, not only in the log
+            text = self._tr('bxm_unstored').format(MAX_BOXES)
+            self._state.configure(text=f"{self._state.cget('text')}\n{text}")
         self._update_buttons()
 
     def _update_buttons(self):

@@ -59,8 +59,8 @@ class BBS_FWD_PortSettings(SettingsTab):
                 self._tip(spin, field, f" ({low}–{high})")
 
     def _tip(self, widget, field, extra=''):
-        text = self._get(f'bbs_tip_{field}')
-        if text and text != f'bbs_tip_{field}':
+        text = self._get_optional(f'bbs_tip_{field}')
+        if text:
             self._tips.append(attach_texts(widget, text + extra))
 
     # ------------------------------------------------------------------ form

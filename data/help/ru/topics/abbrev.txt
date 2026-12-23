@@ -1,0 +1,17 @@
+@short Сокращение команд
+Любую команду можно сократить, пока она однозначна среди команд,
+доступных вам. У некоторых есть постоянная краткая форма с приоритетом,
+она указана в скобках, напр. CONNECT (C). Если сокращение подходит
+к нескольким командам, PoPT их перечисляет.
+Если подходят несколько, а ввод начинается с постоянной краткой формы
+ровно одной из них, выигрывает она (как в TNN: PO = PORT, CO = CONNECT,
+DE = DEST, RO = ROUTES, CON = CONNECT; CONV от 4 букв).
+Постоянные краткие формы в узле (как в TNN):
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+В почтовом ящике: L список, R читать, S отправить, K удалить, A ALTER,
+B BYE как в FBB и OpenBCM (CONNECT там нет).
+Справка показывает краткую форму: ? <команда> или HELP <команда>.

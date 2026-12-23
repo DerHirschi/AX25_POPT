@@ -22,7 +22,7 @@ import os as _os
 import shutil as _shutil
 import tempfile as _tempfile
 
-from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
+from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_discard_rx, ft_rx_header_lookup
 from ax25.ax25_ft import ft_history as _ft_history
 
 # every FT test imports this module: the transfer history never goes to data/ of the checkout
@@ -43,6 +43,7 @@ class FakeFtConn:
         self.tx_wire = bytearray()       # sent, not yet on the link
         self.ft_queue = []
         self.ft_obj = None
+        self.ft_discard = None          # blocks of an aborted DIDADIT reception (ax25Connection, FT-QSO1)
         self.rx_buf_last_data = b''
         self.qso_rx = b''
         self.sent_blocked = b''         # non-FT data dropped while a transfer runs
@@ -81,6 +82,9 @@ class FakeFtConn:
 
     # -- RX side, copy of ax25Connection._link_rx_data FT part
     def rx_frame(self, data: bytes):
+        data = ft_discard_rx(self, data)        # as ax25Connection, before the FT header lookup
+        if not data:
+            return
         self._ft_check_incoming_ft(data)
         if not self._ft_handle_rx(data):
             self.qso_rx += data

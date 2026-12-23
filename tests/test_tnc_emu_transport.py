@@ -10,7 +10,7 @@ from unittest import mock
 
 from ax25.ax25_ports.tnc_emu.transport import (
     TcpTransport, PtyTransport, SerialTransport, TransportError, make_transport, parse_ser_format,
-    probe_expect, whitelist_active, http_verdict, http_header_seen,
+    probe_expect, whitelist_active, http_verdict, http_request_line,
 )
 
 
@@ -221,9 +221,9 @@ class TestTcp(unittest.TestCase):
         self.assertEqual(got, b'')
         self.assertEqual(self.t.http_refused, 1)
 
-    def test_leading_cr_then_header_lines(self):
-        """ CR first must not count as binary start: the header scan stays on """
-        got = self._http_closed([b'\rFOO /x HTTP/1.1\r\nOrigin: null\r\n\r\n\x1bC MD9XYZ\r'])
+    def test_leading_cr_then_request_line(self):
+        """ CR first must not count as binary start: the scan stays on (D2: request lines at a line start) """
+        got = self._http_closed([b'\rhallo\r\nPOST /x HTTP/1.1\r\nOrigin: null\r\n\r\n\x1bC MD9XYZ\r'])
         self.assertNotIn(b'MD9XYZ', got)
         self.assertFalse(self.t.connected)
 
@@ -236,11 +236,23 @@ class TestTcp(unittest.TestCase):
         self.assertEqual(poll_until(self.t, lambda d: d.endswith(b'MD1ABC\r')), b'\r\x1bI MD1ABC\r')
         self.assertTrue(self.t.connected)
 
-    def test_header_line_closes(self):
-        """ a request whose first line is not recognised still has its header lines """
-        got = self._http_closed([b'FOO /x HTTP/1.1\r\nUser-', b'Agent: Mozilla/5.0\r\n\r\n\x1bC MD9XYZ\r'])
+    def test_later_request_line_split_over_reads_closes(self):
+        """ D2 (SECURITY>TNC-6): a request line at a line start later in the session, split over two reads """
+        got = self._http_closed([b'hallo\r', b'\nGET /ind', b'ex.html HTTP/1.1\r\n\r\n\x1bC MD9XYZ\r'])
         self.assertNotIn(b'MD9XYZ', got)
         self.assertFalse(self.t.connected)
+        self.assertEqual(self.t.http_refused, 1)
+        self.assertIn(('report', 'protocol_probe', 'http'), self.sec.calls)
+
+    def test_typed_header_words_pass(self):
+        """ D2 counter checks: header lines alone and a request line in the middle of a line do not close """
+        c = self.client()
+        poll_until(self.t, lambda d: self.t.connected)
+        text = b'hallo\rHost: x\rOrigin: y\rReferer: z\rhallo GET / HTTP/1.1\rFOO /x HTTP/1.1\r\x1bI MD1ABC\r'
+        c.sendall(text)
+        self.assertEqual(poll_until(self.t, lambda d: d.endswith(b'MD1ABC\r')), text)
+        self.assertTrue(self.t.connected)
+        self.assertEqual(self.t.http_refused, 0)
 
     def test_terminal_and_hostmode_pass(self):
         c = self.client()
@@ -251,8 +263,11 @@ class TestTcp(unittest.TestCase):
         self.assertEqual(poll_until(self.t, lambda d: d.endswith(b'MD1ABC\r')),
                          b'Good morning\r\x1bI MD1ABC\r')
         self.assertTrue(self.t.connected)
-        self.assertTrue(http_header_seen(b'x\r\n origin : y'))
-        self.assertFalse(http_header_seen(b'Hostname MD1ABC'))
+        self.assertTrue(http_request_line(b'POST /x HTTP/1.1'))
+        self.assertTrue(http_request_line(b'OPTIONS * HTTP/2'))
+        self.assertFalse(http_request_line(b'post /x HTTP/1.1'))          # methods in capitals as a browser sends
+        self.assertFalse(http_request_line(b'hallo GET / HTTP/1.1'))
+        self.assertFalse(http_request_line(b'Host: x'))
         c.close()
         poll_until(self.t, lambda d: not self.t.connected)
         c = self.client()

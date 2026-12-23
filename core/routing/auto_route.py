@@ -1,6 +1,6 @@
 """
-Autorouting: links to unknown neighbours are added at runtime (TNN PORT L4AUTO, l3misc.c
-AddLink()/UpdateLink(), l3thenet.c), with two PoPT filters (user wish 2026-12-18):
+Autorouting: links to unknown neighbours are added at runtime (TNN PORT L4AUTO, netrom_popt_deviations.md 3.5),
+with two PoPT filters (user wish 2026-12-18):
 
   - max_km:  only stations at most this far away (0 = no limit), when the distance is known
              (own locator from the station settings, locator of the station from the UserDB);
@@ -8,6 +8,8 @@ AddLink()/UpdateLink(), l3thenet.c), with two PoPT filters (user wish 2026-12-18
 
 TNN modes per port (routing['auto']['ports']):
     0 off, 1 THENET -> N-, 2 INP -> I, 3 FlexNet -> F, 4 all -> N (type is detected) / F.
+Global switch routing['auto']['enabled'] (PoPT, GUI-103): off counts like mode 0 on every port, the
+port modes stay stored for the next switch-on.
 Triggers (like TNN: a frame of an unknown station with the protocol id of the mode):
     - I-frame with PID 0xCF / 0xCE on an incoming L2 connection to the node call
       (ax25Connection -> engine.claim_auto_link(), port thread);
@@ -35,7 +37,7 @@ from ax25.ax25_netrom.codec import norm_call
 DLOG = get_debug_log('link')
 
 PID_NETROM, PID_FLEXNET = 0xCF, 0xCE
-# mode -> link type for NET/ROM frames (TNN UpdateLink(): L2CNETROM / L2CTEXNET)
+# mode -> link type for NET/ROM frames (TNN: NET/ROM or TheNet frames)
 NETROM_TYPE = {1: THENET, 2: INP, 4: NETROM}
 FLEX_MODES = (3, 4)
 MAX_REFUSED = 100
@@ -81,10 +83,15 @@ class AutoRoute:
     def mode(self, port_id: int) -> int:
         return int(self.cfg['ports'].get(int(port_id), 0))
 
+    @property
+    def on(self) -> bool:
+        """Global switch (routing['auto']['enabled']); a plain read, any thread."""
+        return bool(self.cfg.get('enabled', True))
+
     def link_type(self, port_id: int, pid: int):
         """Link type the port mode gives a frame with this PID, None = not allowed.
         Virtual ports (Telnet, no radio) never get autorouting, whatever their mode says."""
-        if int(port_id) in getattr(self.e, 'virtual_ports', ()):
+        if not self.on or int(port_id) in getattr(self.e, 'virtual_ports', ()):
             return None
         mode = self.mode(port_id)
         if pid == PID_FLEXNET:
@@ -99,7 +106,7 @@ class AutoRoute:
         call = norm_call(call)
         typ = self.link_type(port_id, pid)
         if typ is None:
-            return None, 'mode', None
+            return None, ('mode' if self.on else 'off'), None
         if not call or self.e.is_own_call(call):
             return None, 'own', None
         if (call, int(port_id)) in self.peers:
@@ -193,7 +200,8 @@ class AutoRoute:
         peer.lock_transit_all = bool(self.cfg.get('lock_transit'))
 
     def merge(self, peers: list) -> list:
-        """load_config(): keep auto links the port mode still allows and no configured link replaces."""
+        """load_config(): keep auto links the port mode still allows and no configured link replaces.
+        Global switch off: no port mode allows any, all auto links are removed (like port mode 0)."""
         configured = {(p.call, p.port_id) for p in peers}
         keep = []
         for key, peer in list(self.peers.items()):

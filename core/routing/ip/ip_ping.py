@@ -1,5 +1,5 @@
 """
-PING (TheNetNode-CB src/l7ip.c ccpping(), src/l3ip.c pingem(), icmp_input()).
+PING (TNN manual (PI)NG; RFC 792 echo).
 
 Echo request: id 0, seq 0, data = tic10 (4 bytes) + request token (4 bytes), like TNN
 (tic10 + user pointer). The reply is delivered asynchronously:

@@ -23,6 +23,21 @@ class _NoSerialError(Exception):
 
 SerialException = serial.SerialException if serial is not None else _NoSerialError
 
+WRITE_TIMEOUT_MIN_S = 3.0       # Fehlerjagd R42 A1: without write_timeout a TNC that takes no bytes (hung USB
+TTY_OUT_BUF = 4096              # serial, RTS/CTS held) blocked write() for ever: port thread and close() hung
+
+
+def tnc_write_timeout(baud) -> float:
+    """ seconds a write to a serial TNC may block before the device counts as lost: twice the time the line
+        needs for a full tty output buffer (10 bits a byte), at least WRITE_TIMEOUT_MIN_S """
+    try:
+        baud = int(baud)
+    except (TypeError, ValueError):
+        baud = 0
+    if baud <= 0:
+        return WRITE_TIMEOUT_MIN_S * 10
+    return max(WRITE_TIMEOUT_MIN_S, 2.0 * TTY_OUT_BUF * 10 / baud)
+
 
 def require_serial(log_tag: str = ''):
     """ pyserial or AX25DeviceFAIL with one clear line (throttled, the port retries) """

@@ -17,6 +17,7 @@ import time
 import unicodedata
 from datetime import datetime
 
+from cfg.log_files import open_private
 from core.statistics import audit
 from core.statistics.log_ring import get_ring, scrub
 
@@ -32,6 +33,7 @@ DEFAULTS = {
     'severities': ['alarm', 'warn'],    # events written ('info' only on request: many lines)
     'log': True,                # also write the log ring (WARNING and worse)
 }
+ROTATE_RETRY_S = 60.0           # rotation failed (Windows: file held open by an editor/scanner): append, retry then
 LIMITS = {'max_kb': (16, 65536), 'backups': (1, 9), 'period_s': (10, 3600)}
 SEV_CHAR = {'alarm': 'A', 'warn': 'W', 'info': 'I'}
 _FOLD = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss', '–': '-', '—': '-',
@@ -156,6 +158,7 @@ class AuditFileExport:
         self._stop = threading.Event()
         self._thread = None
         self.errors = 0
+        self._rotate_retry_at = 0.0     # monotonic time before which no new rotation is tried (LOGS>STATISTIK-6)
 
     # ---------------------------------------------------------------- one round
     def tick(self) -> int:
@@ -192,9 +195,16 @@ class AuditFileExport:
             folder = os.path.dirname(self.path)
             if folder:
                 os.makedirs(folder, exist_ok=True)
-            if os.path.exists(self.path) and os.path.getsize(self.path) + len(data) > self.cfg['max_kb'] * 1024:
-                self._rotate()
-            with open(self.path, 'ab') as out:
+            if (os.path.exists(self.path) and os.path.getsize(self.path) + len(data) > self.cfg['max_kb'] * 1024
+                    and time.monotonic() >= self._rotate_retry_at):
+                try:
+                    self._rotate()
+                except OSError:
+                    # a locked file (Windows: PermissionError) must not cost the block: append to the big file,
+                    # try the rotation again in ROTATE_RETRY_S (like cfg/log_files.PrivateRotatingFileHandler)
+                    self.errors += 1
+                    self._rotate_retry_at = time.monotonic() + ROTATE_RETRY_S
+            with open_private(self.path, 'ab') as out:     # owner-only (B-0481)
                 out.write(data)
         except OSError:
             self.errors += 1        # disk full / no rights: never raise in the export thread, never log (ring)

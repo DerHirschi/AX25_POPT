@@ -668,6 +668,28 @@ _TR_FT = {
         'Видалити завантаження {} від {}?',
         '¿Borrar la subida {} de {}?',
     ),
+    'ft_upl_del_fail': (
+        'Upload {} niet verwijderd: {}',
+        'Dépôt {} non supprimé : {}',
+        'Nahraný soubor {} nebyl smazán: {}',
+        'Upload {} nie został usunięty: {}',
+        'Upload {} não excluído: {}',
+        'Upload {} non eliminato: {}',
+        'Загрузка {} не удалена: {}',
+        'Завантаження {} не видалено: {}',
+        'Subida {} no borrada: {}',
+    ),
+    'ft_rsn_upl_changed': (
+        'niet meer aanwezig of gewijzigd',
+        "n'existe plus ou a été modifié",
+        'již neexistuje nebo byl změněn',
+        'już nie istnieje lub został zmieniony',
+        'já não existe ou foi alterado',
+        'non esiste più o è stato modificato',
+        'больше нет или изменён',
+        'більше немає або змінено',
+        'ya no existe o ha cambiado',
+    ),
     'ft_ask_title': (
         'Kanaal {} · {} wil een bestand verzenden',
         'Canal {} · {} veut envoyer un fichier',
@@ -777,6 +799,17 @@ _TR_FT = {
         'Не выбран подключённый канал – сначала подключитесь.',
         'Не вибрано підключений канал – спершу підключіться.',
         'Ningún canal conectado elegido – conecte primero.',
+    ),
+    'ft_send_link_gone': (
+        'De verbinding bestaat niet meer – de bestanden zijn niet verzonden.',
+        "La connexion n'existe plus – les fichiers n'ont pas été envoyés.",
+        'Spojení již neexistuje – soubory nebyly odeslány.',
+        'Połączenie już nie istnieje – pliki nie zostały wysłane.',
+        'A ligação já não existe – os ficheiros não foram enviados.',
+        'La connessione non esiste più – i file non sono stati inviati.',
+        'Соединение больше не существует – файлы не отправлены.',
+        'З’єднання більше не існує – файли не надіслано.',
+        'La conexión ya no existe – los archivos no se enviaron.',
     ),
     'ft_send_app_bind': (
         'Deze verbinding hoort bij een extern programma (TNC-emulatie). Dat programma verzendt daar de bestanden.',
@@ -1408,6 +1441,48 @@ _TR_FT = {
         'AutoBIN: строка «BIN-TX OK» в конце',
         'AutoBIN: рядок «BIN-TX OK» у кінці',
         'AutoBIN: línea "BIN-TX OK" al final',
+    ),
+    'ft_f_bin_abort_drain_s': (
+        'AutoBIN/DIDADIT: rest na eigen afbreking negeren (0 = uit)',
+        'AutoBIN/DIDADIT : ignorer le reste après sa propre annulation (0 = désactivé)',
+        'AutoBIN/DIDADIT: zahodit zbytek po vlastním přerušení (0 = vyp.)',
+        'AutoBIN/DIDADIT: odrzuć resztę po własnym przerwaniu (0 = wył.)',
+        'AutoBIN/DIDADIT: descartar o resto após cancelamento próprio (0 = desligado)',
+        'AutoBIN/DIDADIT: scarta il resto dopo la propria interruzione (0 = off)',
+        'AutoBIN/DIDADIT: отбросить остаток после своей отмены (0 = выкл.)',
+        'AutoBIN/DIDADIT: відкинути залишок після власного переривання (0 = вимк.)',
+        'AutoBIN/DIDADIT: descartar el resto tras la cancelación propia (0 = desactivado)',
+    ),
+    'ft_abort_tx_note': (
+        '*** FT: verzenden afgebroken, {} bytes niet verzonden. Antwoordt het tegenstation daarna niet meer (bijv. '
+        'FBB), dan wacht het nog op deze bytes – verbreek dan de verbinding.',
+        "*** FT : envoi annulé, {} octets non envoyés. Si la station distante ne répond plus (p. ex. FBB), elle "
+        "attend encore ces octets – coupez alors la liaison.",
+        '*** FT: odesílání přerušeno, {} bajtů neodesláno. Pokud protistanice pak neodpovídá (např. FBB), stále na '
+        'ně čeká – v tom případě odpojte spojení.',
+        '*** FT: wysyłanie przerwane, {} bajtów nie wysłano. Jeśli stacja po drugiej stronie przestaje odpowiadać '
+        '(np. FBB), nadal czeka na te bajty – wtedy rozłącz połączenie.',
+        '*** FT: envio cancelado, {} bytes não enviados. Se a estação remota deixar de responder (p. ex. FBB), '
+        'ainda espera por eles – nesse caso desligue a ligação.',
+        '*** FT: invio interrotto, {} byte non inviati. Se la stazione remota non risponde più (es. FBB), li sta '
+        'ancora aspettando – in tal caso chiudi il collegamento.',
+        '*** FT: отправка прервана, {} байт не отправлено. Если корреспондент больше не отвечает (напр. FBB), он '
+        'всё ещё ждёт их – тогда разорвите соединение.',
+        '*** FT: надсилання перервано, {} байт не надіслано. Якщо кореспондент більше не відповідає (напр. FBB), '
+        'він усе ще чекає на них – тоді розірвіть з’єднання.',
+        '*** FT: envío cancelado, {} bytes no enviados. Si la estación remota deja de responder (p. ej. FBB), '
+        'todavía los espera – entonces desconecte.',
+    ),
+    'ft_drain_note': (
+        '*** FT: rest van het afgebroken bestand genegeerd ({} bytes)',
+        '*** FT : reste du fichier annulé ignoré ({} octets)',
+        '*** FT: zbytek přerušeného souboru zahozen ({} bajtů)',
+        '*** FT: odrzucono resztę przerwanego pliku ({} bajtów)',
+        '*** FT: resto do ficheiro cancelado descartado ({} bytes)',
+        '*** FT: resto del file interrotto scartato ({} byte)',
+        '*** FT: остаток прерванного файла отброшен ({} байт)',
+        '*** FT: залишок перерваного файлу відкинуто ({} байт)',
+        '*** FT: resto del archivo cancelado descartado ({} bytes)',
     ),
     'ft_okl_auto': (
         'automatisch',

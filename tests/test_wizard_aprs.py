@@ -459,7 +459,7 @@ class TestWindow(unittest.TestCase):
 
     def test_walk(self):
         from tkinter import ttk
-        checks = [c.cget('text') for c in self._all(self.win._body, ttk.Checkbutton)]
+        checks = [str(c.cget('text')) for c in self._all(self.win._body, ttk.Checkbutton) + self._all(self.win._body, ttk.Label)]
         self.assertTrue(any('APRS-Bake' in t for t in checks), checks)
         self.win._next()
         self.assertEqual(self.run.current_step().id, 'station')
@@ -467,7 +467,7 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(self.run.current_step().id, 'symbol')
         self.win._next()
         self.assertEqual(self.run.current_step().id, 'beacon')
-        texts = [c.cget('text') for c in self._all(self.win._body, ttk.Checkbutton)]
+        texts = [str(c.cget('text')) for c in self._all(self.win._body, ttk.Checkbutton) + self._all(self.win._body, ttk.Label)]
         self.assertFalse(any('einschalten' in t for t in texts), texts)     # sends-field not on the step
         self.win._next()
         self.assertEqual(self.run.current_step().id, 'is')
@@ -477,7 +477,7 @@ class TestWindow(unittest.TestCase):
         self.win._next()
         self.win._next()
         self.assertTrue(self.run.is_preview())
-        texts = [c.cget('text') for c in self._all(self.win._body, ttk.Checkbutton)]
+        texts = [str(c.cget('text')) for c in self._all(self.win._body, ttk.Checkbutton) + self._all(self.win._body, ttk.Label)]
         self.assertTrue(any('APRS-Bake jetzt einschalten' in t for t in texts), texts)
         self.assertTrue(any('I-Gate jetzt einschalten' in t for t in texts), texts)
 

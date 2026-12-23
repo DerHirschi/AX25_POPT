@@ -1,10 +1,14 @@
-# PoPT needs Python 3.10 or higher.
-# Python 3.8/3.9: no longer supported (may run, not tested).
+# PoPT needs Python 3.8 or higher (3.10+ recommended).
+# Every line installs on Python 3.8 (requires_python from the PyPI metadata, 22.12.2026):
+#   matplotlib 3.7.x, networkx 3.1, requests 2.32.3/2.32.4 still support 3.8; pip picks the newest that fits.
+#   Pillow: 12.x needs 3.10, 11.x needs 3.9, 10.4.0 is the last release for 3.8. With 3.10+ the fixed
+#   Pillow (>=12.1.1) is required; older Pythons get the newest Pillow they can run (3.9: 11.3.x, 3.8: 10.4.0).
 pyserial~=3.4
 aprslib~=0.7.2
 matplotlib>=3.7.1
 networkx~=3.1
-pillow>=12.1.1
+pillow>=12.1.1; python_version >= "3.10"
+pillow>=10.4.0; python_version < "3.10"
 tkintermapview~=1.29
 requests>=2.32.3
 

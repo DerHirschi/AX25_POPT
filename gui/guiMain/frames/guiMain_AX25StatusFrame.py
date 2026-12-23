@@ -36,9 +36,6 @@ class AX25StatusFrame(ttk.Frame):
         self._status_t2_var     = tk.StringVar(self)
         self._status_rtt_var    = tk.StringVar(self)
         self._status_t3_var     = tk.StringVar(self)
-        self.rx_beep_var        = tk.IntVar(self)
-        self.ts_box_var         = tk.IntVar(self)
-        self.ansi_var           = tk.IntVar(self)       # G8
         # ================================
         # user 22.12.: protocol details fold out under the bar (closed by default, remembered)
         gui_parm = POPT_CFG.load_guiPARM_main()
@@ -131,7 +128,6 @@ class AX25StatusFrame(ttk.Frame):
         t2_f        = ttk.Frame(statusBa_frame, width=20)
         rtt_f       = ttk.Frame(statusBa_frame, width=20)
         t3_f        = ttk.Frame(statusBa_frame, width=20)
-        rx_beep_f   = ttk.Frame(statusBa_frame, width=50)
         # ts_f        = ttk.Frame(self, width=20)
 
         name_f.pack(side='left', expand=True)
@@ -143,7 +139,6 @@ class AX25StatusFrame(ttk.Frame):
         t2_f.pack(  side='left', expand=True)
         rtt_f.pack( side='left', expand=True)
         t3_f.pack(  side='left', expand=True)
-        rx_beep_f.pack(side='left', expand=False)
         # ts_f.pack(  side='left', expand=False)
 
         fg, bg = self._get_colorMap()
@@ -216,58 +211,8 @@ class AX25StatusFrame(ttk.Frame):
                  bg=bg,
                  foreground=fg
                  ).pack(side='left', anchor='w')
-        # Checkbox RX-BEEP
-        self.rx_beep_box = tk.Checkbutton(rx_beep_f,
-                                          text="RX-BEEP",
-                                          bg=bg,
-                                          font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                          activebackground=bg,
-                                          background=bg,
-                                          borderwidth=0,
-                                          onvalue=1, offvalue=0,
-                                          foreground=fg,
-                                          variable=self.rx_beep_var,
-                                          command=self._chk_rx_beep,
-
-                                          border=False,
-                                          relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                                          highlightthickness=0,
-                                          )
-        self.rx_beep_box.pack(side='left', anchor='w')
-        # Checkbox ANSI colours (G8, per channel)
-        self.ansi_box = tk.Checkbutton(rx_beep_f,
-                                       text="ANSI",
-                                       bg=bg,
-                                       font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                       activebackground=bg,
-                                       background=bg,
-                                       borderwidth=0,
-                                       onvalue=1, offvalue=0,
-                                       foreground=fg,
-                                       variable=self.ansi_var,
-                                       command=self._chk_ansi,
-                                       border=False,
-                                       relief="flat",
-                                       highlightthickness=0,
-                                       )
-        self.ansi_box.pack(side='left', anchor='w')
-        # Checkbox time stamps in the QSO window (per channel; the dead 'T-S' box of before, sketch 22.12.)
-        self.ts_box = tk.Checkbutton(rx_beep_f,
-                                     text=get_strTab('gtab_ts', POPT_CFG.get_guiCFG_language()),
-                                     bg=bg,
-                                     font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                     activebackground=bg,
-                                     background=bg,
-                                     borderwidth=0,
-                                     onvalue=1, offvalue=0,
-                                     foreground=fg,
-                                     variable=self.ts_box_var,
-                                     command=self._chk_timestamp,
-                                     border=False,
-                                     relief="flat",
-                                     highlightthickness=0,
-                                     )
-        self.ts_box.pack(side='left', anchor='w')
+        # RX-BEEP, ANSI and time stamps (per channel) are in the side frame's channel tab now: the bar shows values
+        # only (user 22.12., KOORDINATION>GUI-100 / GUI-102)
 
     # ===========================================
     def update_status_bar(self):
@@ -368,37 +313,3 @@ class AX25StatusFrame(ttk.Frame):
                 ret = True
         return ret
 
-    # ===========================================
-    def _chk_ansi(self):
-        ch_vars = self._gui_root.get_ch_var()
-        if not self._gui_root.channel_index:
-            self.ansi_var.set(0)
-            return
-        ch_vars.ansi_opt = bool(self.ansi_var.get())
-        qso_frame = getattr(self._gui_root, 'qso_frame', None)
-        if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
-            qso_frame.reset_ansi(self._gui_root.channel_index)       # no half sequence from before
-
-    # ===========================================
-    def _chk_timestamp(self):
-        """ time stamps before the QSO lines of this channel (not on the monitor channel 0) """
-        ch_vars = self._gui_root.get_ch_var()
-        if not self._gui_root.channel_index:
-            self.ts_box_var.set(0)
-            return
-        ch_vars.timestamp_opt = bool(self.ts_box_var.get())
-        qso_frame = getattr(self._gui_root, 'qso_frame', None)
-        if ch_vars.timestamp_opt and qso_frame is not None and hasattr(qso_frame, 'stamper'):
-            qso_frame.stamper.reset(self._gui_root.channel_index)
-
-    # ===========================================
-    def _chk_rx_beep(self):
-        rx_beep_check = self.rx_beep_var.get()
-        bg = self._get_colorMap()[1]
-        if rx_beep_check:
-            if self.rx_beep_box.cget('bg') != 'green':
-                self.rx_beep_box.configure(bg='green', activebackground='green')
-        else:
-            if self.rx_beep_box.cget('bg') != bg:
-                self.rx_beep_box.configure(bg=bg, activebackground=bg, background=bg)
-        self._gui_root.get_ch_var().rx_beep_opt = rx_beep_check

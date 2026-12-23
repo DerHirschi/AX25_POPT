@@ -17,6 +17,7 @@ WAIT_FIRST    = 9
 WAIT_LOCKED   = 3600
 WAIT_MAX      = 3 * 3600
 LOOP_REASON   = 'loop detect'
+STALE_RETRY   = 5           # s: next try after a stale host session of the partner (first try only)
 HISTORY_MAX   = 50
 
 __all__ = ['PermLinks', 'PermLink', 'normalize_link', 'base_call', 'MAX_LINKS', 'MODES', 'LOOP_REASON', 'route_ok']
@@ -158,6 +159,17 @@ class PermLinks:
         p.reason = reason
         p.statetime = self._clock()
         p.note(p.statetime, 'failed', reason)
+
+    def retry_soon(self, p, why: str = 'stale host session'):
+        """ The partner still held our old link (hostproto.STALE_REASON, or no HOST answer at all on the
+        first try): the next try comes after STALE_RETRY s instead of the doubled wait; later tries keep
+        the clock """
+        if p.tries <= 1:
+            p.retrytime = min(p.retrytime, self._clock() + STALE_RETRY)
+            # the quick try must not push the back-off one step further (due() doubles the wait)
+            if p.waittime != WAIT_FIRST:
+                p.waittime = max(75, p.waittime / 2)
+            p.note(self._clock(), 'retry soon', why)
 
     def up(self, p, handle):
         now = self._clock()

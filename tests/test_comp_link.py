@@ -513,7 +513,7 @@ class TestSnapshot(unittest.TestCase):
     def test_keys_and_percent(self):
         a = CompLink(FAMILY_SP)
         snap = a.snapshot()
-        self.assertEqual(set(snap), {'state', 'family', 'peer_can', 'error', 'saved_pct',
+        self.assertEqual(set(snap), {'state', 'family', 'peer_can', 'error', 'slow', 'saved_pct',
                                      'tx_raw', 'tx_comp', 'rx_raw', 'rx_comp'})
         self.assertEqual(snap['saved_pct'], 0)
         a.count(1000, 600, tx=True)

@@ -1,0 +1,92 @@
+"""BBS forward queue window (gui/bbs_gui/guiBBS_fwd_q.py): the buttons beside the list stay inside the window at
+1280x720 and 1536x810, also with 10 % wider fonts, in all eleven GUI languages and the built-in themes (R42 fit
+audit, DEV-GUI-2; BBS>GUI-2-12). Packed after the list they were pushed 6 px out by its fixed column widths
+(theme clam, +10 %, 1536)."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import os
+import tkinter as tk
+import tkinter.font as tkfont
+import unittest
+from tkinter import ttk
+from unittest import mock
+
+from cfg.constant import LANG_IND
+from cfg.popt_config import POPT_CFG
+
+SIZES = ((1280, 720), (1536, 810))
+THEMES = ('default', 'clam', 'alt', 'classic')     # built in; awdark/awlight need data/ (not on the test hosts)
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestFwdQueueFits(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest('Tk not available')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def setUp(self):
+        self.lang = 0
+        bbs = mock.MagicMock()
+        bbs.get_fwdPort_vars.return_value = {}
+        bbs.get_bbsQ_vars.return_value = {}
+        ph = mock.MagicMock()
+        ph.get_bbs.return_value = bbs
+        self.root_win = mock.MagicMock(main_win=self.root, style=None)
+        self.root_win.get_PH_mainGUI.return_value = ph
+        for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: self.lang),
+                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def build(self, width, height):
+        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        win = BBS_fwd_Q(self.root_win)
+        win.geometry(f'{min(1430, width)}x420+0+0')
+        for _ in range(3):
+            win.update()
+        return win
+
+    def misfits(self):
+        from gui.gui_classes import guiCL_fit
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        rows = []
+        try:
+            for theme in [t for t in THEMES if t in style.theme_names()]:
+                style.theme_use(theme)
+                for lang in range(len(LANG_IND)):
+                    self.lang = lang
+                    for width, height in SIZES:
+                        win = self.build(width, height)
+                        win._tabctl.select(0)
+                        win.update()
+                        rows += [(theme, lang, width, r) for r in guiCL_fit.overflow(win)]
+                        win.destroy()
+        finally:
+            style.theme_use(theme0)
+        return rows
+
+    def test_fits(self):
+        self.assertEqual(self.misfits(), [])
+
+    def test_fits_with_ten_percent_wider_fonts(self):
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            self.assertEqual(self.misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+
+if __name__ == '__main__':
+    unittest.main()

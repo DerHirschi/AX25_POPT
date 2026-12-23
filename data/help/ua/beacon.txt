@@ -1,0 +1,23 @@
+# Довідка PoPT CLI (beacon, ua) - рядки <= 79 знаків, див. data/help/README.txt
+# AI-generated translation of en/beacon.txt (README.md, Supported languages)
+@short Маяки як у TNN: показати; сисоп: створити, змінити, видалити
+@syntax BEACON
+@syntax BEACON <n>
+@syntax BEACON <порт> <хв> <ціль> [via ...]
+@syntax BEACON <n> TEXT <текст>
+@syntax BEACON <n> ON|OFF
+@syntax BEACON <n> DEL [Y]
+@see SCHED, MH
+BEACON показує всі маяки: порт, ціль, діги, інтервал у хвилинах, увімк/вимк
+і текст. Маяки з файлу та MH показано як (File) і (MH). BEACON <n> показує
+один маяк з повним текстом. Коротка форма BE як у TNN (дзвінок — BEL).
+Зміни потребують SYS або права beacon_sysop. Новий маяк: BEACON <порт> <хв>
+<ціль> [via ...], потім PoPT питає текст (один рядок, не більше 79 простих
+знаків; порожній скасовує). Відправник — позивний станції порту. DEL спершу
+питає, DEL Y видаляє.
+Обмеження в CLI: інтервал від 10 до 1440 хвилин, і при ON; не більше 3 маяків
+з CLI на порт. beacon_sysop діє лише для підтвердженого позивного і лише для
+маяків з CLI; маякам з GUI потрібен SYS.
+Приклади:
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF

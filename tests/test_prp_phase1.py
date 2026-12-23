@@ -215,6 +215,18 @@ class _FakeConn:
         return self.l2_empty
 
 
+class _FakeCore:
+    """ CORE>PRP-7: the restart goes through core.request_restart (records the calls) """
+    def __init__(self, result=True):
+        self.restarts = []
+        self.result = result
+        self.can_restart = True
+
+    def request_restart(self, by='', call=''):
+        self.restarts.append((by, call))
+        return self.result
+
+
 class _AdminRoot:
     def __init__(self, admin_ok=True):
         self.to_call_str = 'MD2SAW'
@@ -224,6 +236,7 @@ class _AdminRoot:
         self.prp_rights = Mock()
         self.prp_rights.is_function_allowed = Mock(return_value=admin_ok)
         self.connection = _FakeConn()
+        self.port_handler = _FakeCore()
 
     def prp_tx_reliable(self, opt_id, tx_flag, data, prio=False, pac_size=None):
         assert opt_id == PRP_OPT_PRP_ADMIN
@@ -290,7 +303,7 @@ def test_b7_non_json_payload_nacks():
 
 def test_b4_restart_runs_only_after_tx_done(monkeypatch):
     calls = []
-    monkeypatch.setattr(AdminSystemModule, '_do_restart', staticmethod(lambda: calls.append('restart')))
+    monkeypatch.setattr(AdminSystemModule, '_do_restart', staticmethod(lambda core, call: calls.append('restart')))
     admin, root = _admin()
     root.tx_busy = True
     admin.execute_sub_op('u', ADMIN_SUB_OP['RESTART_POPT'], b'{}')

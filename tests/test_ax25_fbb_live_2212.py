@@ -64,6 +64,7 @@ class _Link:
         c.own_port = SimpleNamespace(port_id=0, port_typ=port_typ)
         c.via_calls = [f'MD9DG{i}' for i in range(vias)]
         c._parm_Kiss_TXD, c._parm_Kiss_Tail = txd, tail
+        c._port_cfg['parm_T1_jitter'] = 0      # the replay times T1 exactly (R42 random part: tests/test_ax25_ht1.py)
         c._port_cfg.update(port_cfg)
         c.calc_irtt()
         c.set_T1()

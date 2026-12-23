@@ -29,9 +29,22 @@ MAX_ANON_NET = 32       # ... of one network (/24, IPv6 /48): many IPs of one ne
 MAX_USER = 8            # logged-in sessions of one account: the oldest goes (SECURITY>WEB-19 SOLL-2)
 
 
+def _unmapped(ip: str) -> str:
+    """ ::ffff:198.51.100.7 -> 198.51.100.7 (dual-stack socket or proxy): an IPv4 client counts as IPv4, never
+    with all others in '::/64' (SECURITY>WEB-24 S1) """
+    if ':' not in ip:
+        return ip
+    try:
+        mapped = ipaddress.IPv6Address(ip.split('%')[0]).ipv4_mapped
+    except ValueError:
+        return ip
+    return str(mapped) if mapped is not None else ip
+
+
 def ip_group(ip: str) -> str:
-    """ IPv6: the /64 prefix (one host usually holds a whole /64 - R20b W-N3); IPv4 unchanged. """
-    ip = str(ip or '')
+    """ IPv6: the /64 prefix (one host usually holds a whole /64 - R20b W-N3); IPv4 (also IPv4-mapped)
+    the address. """
+    ip = _unmapped(str(ip or ''))
     if ':' not in ip:
         return ip
     try:
@@ -42,8 +55,9 @@ def ip_group(ip: str) -> str:
 
 
 def net_group(ip: str) -> str:
-    """ Network of a client for the anonymous limit: IPv4 /24, IPv6 /48. Unparsable -> the value itself. """
-    ip = str(ip or '').split('%')[0]
+    """ Network of a client for the anonymous limit: IPv4 /24 (also IPv4-mapped), IPv6 /48. Unparsable -> the
+    value itself. """
+    ip = _unmapped(str(ip or '').split('%')[0])
     try:
         addr = ipaddress.ip_address(ip.split('/')[0])
     except ValueError:
@@ -130,8 +144,9 @@ class SessionStore:
             self._sessions[sess.sid_hash] = sess
         return token, sess
 
-    def get(self, token):
-        """ Session of a cookie value (touches it), None if unknown or expired. """
+    def get(self, token, touch: bool = True):
+        """ Session of a cookie value, None if unknown or expired. touch: counts as activity (idle timeout);
+        False for the background polls of the pages (hunt R42 W-H4). """
         if not isinstance(token, str) or not token or len(token) > 128:
             return None
         key = _digest(token)
@@ -143,7 +158,8 @@ class SessionStore:
             if self._expired(sess, now):
                 del self._sessions[key]
                 return None
-            sess.last_seen = now
+            if touch:
+                sess.last_seen = now
             return sess
 
     def rotate(self, token, user: str, role: str, ip: str = ''):

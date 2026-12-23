@@ -129,8 +129,11 @@ class CoreHooksTest(unittest.TestCase):
         src = inspect.getsource(popt_core)
         self.assertIn('POPT_CFG.request_save()', src)
         self.assertNotIn('POPT_CFG.save_MAIN_CFG_to_file()', src)
-        close = src[src.index('self.save_popt_data()\n'):]
-        self.assertTrue(close.split('\n')[1].strip().startswith('POPT_CFG.close_saves(timeout=10)'))
+        # close_popt (R42 ac852064, steps): the data save first, the config writer closed right after
+        save = src.index("step('save', self.save_popt_data)")
+        close = src.index("step('config writer', POPT_CFG.close_saves, timeout=10)")
+        self.assertLess(save, close)
+        self.assertEqual(src[save:close].count('\n'), 1)
 
 
 if __name__ == '__main__':

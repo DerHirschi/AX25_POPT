@@ -122,6 +122,20 @@ class StationEvalTest(unittest.TestCase):
         link = station_eval.evaluate(paths, [])['dump']['links']['P0 MD1ABC>MD1XYZ-2']
         self.assertEqual(link['tx_bytes_delta'], 800)
 
+    def test_proc_trend_from_dump(self):
+        snaps = []
+        for i, rss in enumerate((210000, 240000, 277000)):
+            s = snap(T0 + i * 3600, [fake_conn()])
+            s['proc'] = {'rss_kb': rss, 'hwm_kb': rss, 'threads': 16, 'py_threads': 9, 'fds': 23}
+            snaps.append(s)
+        snaps[1]['proc']['fds'] = '?'
+        self.write_dump(snaps)
+        res = station_eval.evaluate([self.dump], [])
+        self.assertEqual([r['rss_kb'] for r in res['dump']['proc']], [210000, 240000, 277000])
+        self.assertIsNone(res['dump']['proc'][1]['fds'])
+        text = station_eval.format_text(res)
+        self.assertIn('RSS 210000 -> 277000 kB in 2.0 h (+33500 kB/h)', text)
+
     # ---------------------------------------------------------------- station debug
     def debug_events(self):
         tag = 'P0 MD1ABC>MD1XYZ-2'
@@ -202,6 +216,82 @@ class StationEvalTest(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             rc, _ = self.run_main('--since', 'yesterday')
         self.assertEqual(rc, 2)
+
+
+MAIN_LOG = """$$$$$$$\\   $$$$$$\\     $$$$$$$\\ $$$$$$$$|
+2026-12-22 03:51:43.100 INFO     [MainThread] PoPT port_manager:88: PortManager: Port 2 disabled.
+2026-12-22 04:01:13.200 WARNING  [MainThread] PoPT core_tasker:134: Core-Tasker: overload, loop took 3.61 s, last task=_mh_task, done=4, still queued=6
+2026-12-22 04:01:13.201 WARNING  [MainThread] PoPT guiMain_Tasker:90: PH-Tasker: overload, core task took 3.61 s
+2026-12-22 04:16:04.000 WARNING  [MainThread] PoPT core_tasker:134: Core-Tasker: overload, loop took 5.75 s, last task=_mh_task, done=2, still queued=6 (+1 suppressed in 60 s)
+2026-12-22 05:02:00.000 WARNING  [PoPT-Port1] PoPT device_reopen:50: Port 1: KISS TCP to 192.0.2.7:10093 lost, pass=geheim1
+2026-12-22 05:03:00.000 ERROR    [PoPT-Port1] PoPT ax25PortHandler.tx:77: Port 1: send failed MD1ABC-3 0x1f
+Traceback (most recent call last):
+  File "x.py", line 1, in <module>
+ValueError: boom
+2026-12-22 05:04:00.000 INFO     [MainThread] PoPT core_tasker:200: Core-Tasker: Autosave all Data
+garbage
+"""
+
+
+class MainLogTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_eval_main_')
+        self.path = os.path.join(self.dir, 'popt261222-0351.log')
+        with open(self.path, 'w', encoding='utf-8') as f:
+            f.write(MAIN_LOG)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_counts_hours_overload(self):
+        main = station_eval.read_main([self.path])
+        self.assertEqual(main['levels'], {'INFO': 2, 'WARNING': 4, 'ERROR': 1})
+        self.assertEqual((main['starts'], main['tracebacks']), (1, 1))
+        self.assertEqual(main['hours'], {'2026-12-22 04': {'WARNING': 3}, '2026-12-22 05': {'WARNING': 1, 'ERROR': 1}})
+        od = main['overload']
+        self.assertEqual((od['count'], od['max_s']), (2, 5.75))
+        self.assertEqual(od['by_task']['_mh_task'], {'count': 2, 'max_s': 5.75, 'sum_s': 9.36})
+        self.assertIn('ax25PortHandler: Port N: send failed <CALL> <HEX>', main['patterns']['ERROR'])
+
+    def test_overload_slowest_format(self):
+        """ R42 (LOGS>CORE-9): 'slowest=<name> <s> s' counts the task's own time; first-round INFO lines apart """
+        with open(self.path, 'a', encoding='utf-8') as f:
+            f.write('2026-12-22 06:00:00.100 INFO     [core_tasker] PoPT core_tasker:160: Core-Tasker: overload, '
+                    'loop took 0.55 s, slowest=PoPTCoreTasker._1sec_task 0.41 s, done=22, still queued=0 '
+                    '(first round after start)\n'
+                    '2026-12-22 06:10:00.100 WARNING  [core_tasker] PoPT core_tasker:160: Core-Tasker: overload, '
+                    'loop took 2.72 s, slowest=PoPTCoreTasker._mh_task 2.5 s, done=3, still queued=4\n')
+        od = station_eval.read_main([self.path])['overload']
+        self.assertEqual((od['count'], od['max_s'], od['first']), (4, 5.75, 1))
+        self.assertEqual(od['by_task']['PoPTCoreTasker._mh_task'], {'count': 1, 'max_s': 2.5, 'sum_s': 2.5})
+        self.assertEqual(od['by_task']['PoPTCoreTasker._1sec_task']['max_s'], 0.41)
+        self.assertEqual(od['by_task']['_mh_task']['count'], 2)                    # old 'last task=' lines
+        out = station_eval.format_text(station_eval.evaluate([], [], main_paths=[self.path]))
+        self.assertIn('1 in the first round after start', out)
+
+    def test_no_ip_password_or_call_in_output(self):
+        res = station_eval.evaluate([], [], main_paths=[self.path])
+        out = station_eval.format_text(res) + station_eval.to_json(res)
+        for raw in ('192.0.2.7', '10093', 'geheim1', 'MD1ABC'):
+            self.assertNotIn(raw, out)
+        self.assertIn('KISS TCP to <IP> lost, pass=<...>', out)
+
+    def test_main_log_set_and_cli(self):
+        open(os.path.join(self.dir, 'bbs261222.log'), 'w').close()
+        self.assertEqual(station_eval.main_log_set(self.dir), [self.path])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = station_eval.main(['--logs', self.dir, '--main'])
+        self.assertEqual(rc, 0)
+        text = out.getvalue()
+        self.assertIn('Main log: 1 file(s), 7 lines, starts 1, tracebacks 1', text)
+        self.assertIn('_mh_task', text)
+        self.assertNotIn('Nothing found', text)
+
+    def test_since_until_by_hour(self):
+        main = station_eval.read_main([self.path], since=station_eval.parse_time('2026-12-22 05:00'))
+        self.assertEqual(main['levels'], {'WARNING': 1, 'ERROR': 1, 'INFO': 1})
+        self.assertEqual(main['tracebacks'], 1)
 
 
 if __name__ == '__main__':

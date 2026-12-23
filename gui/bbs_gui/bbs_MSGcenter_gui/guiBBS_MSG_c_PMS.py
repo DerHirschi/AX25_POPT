@@ -3,6 +3,7 @@ from tkinter import ttk
 
 from fnc.gui_fnc import delete_tree
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_c_base import MSG_Center_base
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO
 
 
 class MSG_Center_PMS(MSG_Center_base):
@@ -32,16 +33,23 @@ class MSG_Center_PMS(MSG_Center_base):
         }
         self._init_RClick_menu()
 
+    def _mark_read_fncs(self) -> dict:
+        # U9: the PN tab here shows only the PNs to the local sysop calls; 'all read' must not touch the others
+        return {
+            0: self._bbs_obj.set_all_pms_pn_msg_notNew,
+            1: self._bbs_obj.set_all_bl_msg_notNew,
+        }
+
     def on_bbsTab_select(self, event=None):
         try:
             ind = self._tabControl.index(self._tabControl.select())
         except (tk.TclError, AttributeError):
             return
         enc = {
-            0: self._selected_msg['P'].get('enc', 'UTF-8'),
-            1: self._selected_msg['B'].get('enc', 'UTF-8'),
-            2: self._selected_msg['O'].get('enc', 'UTF-8'),
-            3: self._selected_msg['S'].get('enc', 'UTF-8'),
+            0: self._selected_msg['P'].get('enc', ENC_AUTO),
+            1: self._selected_msg['B'].get('enc', ENC_AUTO),
+            2: self._selected_msg['O'].get('enc', ENC_AUTO),
+            3: self._selected_msg['S'].get('enc', ENC_AUTO),
         }.get(ind, 'UTF-8')
         self._var_encoding.set(enc)
         self.tree_update_task()

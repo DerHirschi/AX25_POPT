@@ -11,7 +11,9 @@ Not wired into the HTTP API yet (that is the next step, /api/conv/*); this modul
   bounded queue of the session. A full queue is never dropped silently - the session leaves the converse
   ('web queue full') and the page offers to reconnect (CONVERSE>WEB-2).
 * Long-poll: poll() waits at most POLL_WAIT seconds; at most max_users waiting polls at once, above that
-  poll() answers at once (the page polls every 2 s for that round).
+  poll() answers at once (the page polls every 2 s for that round). A waiting poll holds a connection of the
+  listener: set_wait_limits() keeps at most half of max_conn and max_conn_ip - 2 per IP waiting, so mail,
+  say and login of everybody else still get a connection (hunt R42 W-H11).
 * User texts never go to the log.
 """
 import logging
@@ -158,7 +160,16 @@ class ConvHub:
         self._lang = lang
         self._members = {}          # handle -> _Member
         self._waiting = 0
+        self._waiting_ip = {}       # ip -> waiting polls of that IP
+        self.max_wait = self.max_users
+        self.max_wait_ip = self.max_users
         self._lock = threading.Lock()
+
+    def set_wait_limits(self, max_conn: int, max_conn_ip: int):
+        """ Waiting polls hold connections of the listener: at most half of them in all, and per IP two less
+        than one IP may hold (0: polls of that IP answer at once). """
+        self.max_wait = max(1, min(self.max_users, int(max_conn) // 2))
+        self.max_wait_ip = max(0, int(max_conn_ip) - 2)
 
     # ------------------------------------------------------------------ helpers
     def _conv(self):
@@ -243,7 +254,7 @@ class ConvHub:
             self.leave(handle, GONE_CLOSED)
         return ok
 
-    def poll(self, handle, after: int = 0):
+    def poll(self, handle, after: int = 0, ip: str = ''):
         """ -> (lines [(n, text)], gone reason or '') ; waits up to poll_wait while nothing is new.
         Without a free wait slot it answers at once. """
         member = self.member(handle)
@@ -251,16 +262,23 @@ class ConvHub:
             return [], GONE_CLOSED
         member.last_poll = self._clock()
         member.queue.ack(int(after))
+        ip = ip or member.ip
         with self._lock:
-            may_wait = self._waiting < self.max_users
+            may_wait = self._waiting < self.max_wait and self._waiting_ip.get(ip, 0) < self.max_wait_ip
             if may_wait:
                 self._waiting += 1
+                self._waiting_ip[ip] = self._waiting_ip.get(ip, 0) + 1
         try:
             lines = member.queue.wait(int(after), self.poll_wait) if may_wait else member.queue.since(int(after))
         finally:
             if may_wait:
                 with self._lock:
                     self._waiting -= 1
+                    left = self._waiting_ip.get(ip, 1) - 1
+                    if left > 0:
+                        self._waiting_ip[ip] = left
+                    else:
+                        self._waiting_ip.pop(ip, None)
         member.last_poll = self._clock()
         if member.queue.overflow:
             self.leave(handle, GONE_QUEUE)

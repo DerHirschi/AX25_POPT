@@ -112,6 +112,17 @@ class TestManagedTargetFails(unittest.TestCase):
             self.assertFalse(sim.a_up())
             self.assertEqual(set(_flags(self._dm_to_a(sim))), {'DM'})
 
+    def test_digi_gives_up_before_the_caller(self):
+        """ R42 (Plan-Protokoll AX25-29, option A): caller N2 20, the digi's onward link tries at most 10 SABM, its
+            DM reaches the caller before the caller gives up by itself """
+        with DigiSim(c_present=False, n2=20) as sim:
+            self.assertTrue(sim.run_until(lambda: self._dm_to_a(sim), max_s=900))
+            to_c = [m for m in sim.mon('D1') if m.startswith(f'{CALL_A}>{CALL_C}') and m.split()[-1] in ('SABM', 'SABME')]
+            self.assertLessEqual(len(to_c), 10)
+            self.assertLess(sim.a.n2, 20)                           # the caller was still trying
+            sim.run_for(60)
+            self.assertFalse(sim.a_up())
+
     def test_target_refuses_dm_passed_on(self):
         with DigiSim(c_refuses=True) as sim:
             self.assertTrue(sim.run_until(lambda: self._dm_to_a(sim), max_s=60))

@@ -222,15 +222,20 @@ class PortManager:
         reinit_th = threading.Thread(target=self._reinit_port_th,
                                      args=(port_id, ),
                                      name=thread_name)
+        # init symbol (GUI-117): on before the thread runs (its end can not come first), off when it is done
+        self._popt_handler.api.set_diesel()
         if not self._thread_manager.add_thread(reinit_th):
             logger.error(
                 f"PortManager: Reinit Port {port_id}. Can't start Reinit Thread")
+            self._popt_handler.api.set_diesel(False)
             return
-        self._popt_handler.api.set_diesel()
 
     def _reinit_port_th(self, port_id: int):
-        with self._reinit_lock:
-            self._reinit_port(port_id)
+        try:
+            with self._reinit_lock:
+                self._reinit_port(port_id)
+        finally:
+            self._popt_handler.api.set_diesel(False)
 
     def _reinit_port(self, port_id: int):
         if getattr(self, '_closing', False):

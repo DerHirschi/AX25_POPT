@@ -17,6 +17,9 @@ Stream-Frames haben die niedrigste Priorität:
     - Die Stream-Queue ist auf stream_max_bytes begrenzt; bei Überlauf fallen die ältesten
       verwerfbaren Stream-Frames weg (veraltete Live-Daten belegen sonst nur das Band).
 """
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from classes.CLbuffers import ListBuffer, ByteArrayBuffer
 from prp.prp_const import PRP_OPT_PRP_BATCH, PRP_OPT_21, PRP_ABORT_FRAME
@@ -41,6 +44,11 @@ class PrpTxBuffer:
         self.preempt_bytes                    = 0      # verworfene, bereits gesendete Frame-Teile
         self.dropped_frames                   = 0      # wegen Überlauf verworfene Stream-Frames
         self.dropped_bytes                    = 0
+        # == Riegel (KOORDINATION>PRP-36): callable -> bool, False = the stream is not 8-bit transparent (Telnet
+        #    without BINARY both ways). Then no PRP frame goes in or out, whoever wrote it (log stream, batch,
+        #    control, admin); only the plain CLI bytes pass. None = always open (every other port).
+        self.gate                             = None
+        self.gate_dropped                     = 0      # PRP bytes dropped because the gate was closed
 
     # ======================================================================
     # Schreiben
@@ -54,9 +62,47 @@ class PrpTxBuffer:
             return False
         return True
 
+    def _gate_open(self) -> bool:
+        gate = self.gate
+        if gate is None:
+            return True
+        try:
+            return bool(gate())
+        except Exception as ex:   # fail closed (B-0318): no PRP on a stream that may not be transparent
+            log_throttled(logger, logging.WARNING, ('prp_tx_gate', type(ex).__name__),
+                          f"PRP TX: gate check failed ({type(ex).__name__}), PRP frames held back")
+            return False
+
+    def _held_back(self, n: int):
+        """ PRP data held back by the closed gate: a real PRP attempt on a stream that is not transparent
+        (Telnet without BINARY). Logged throttled; a plain text session never gets here. """
+        if n <= 0:
+            return
+        self.gate_dropped += n
+        log_throttled(logger, logging.WARNING, ('prp_tx_gate_drop', id(self)),
+                      f"PRP TX: stream not transparent (Telnet without BINARY), {n} bytes of PRP not sent")
+
+    def _drop_all_prp(self):
+        """ gate closed: every queued PRP frame and a started rest are dropped (the peer drops a cut frame by
+        its CRC/timeout); nothing is sent into a stream that is not transparent """
+        dropped = 0
+        for queue in (self._tx_buf_prp_prio_Q, self._tx_buf_prp_Q):
+            frames = queue.buffer_get_and_lock
+            dropped += sum(len(frame) for _id, frame in frames if isinstance(frame, (bytes, bytearray)))
+            queue.buffer_set_and_unlock([])
+        if self._tx_buf_prp_Rest.length:
+            dropped += self._tx_buf_prp_Rest.length
+            self._tx_buf_prp_Rest.buffer_clear()
+        self._clear_rest_meta()
+        self._held_back(dropped)
+        return dropped
+
     def write_to_buffer(self, data: tuple, prio=False, is_abort_frame=False):
         """ PRP-Frames vom PRP Encoder """
         if not self._check_data(data):
+            return False
+        if not self._gate_open():
+            self._held_back(len(data[1]) if isinstance(data[1], (bytes, bytearray)) else 0)
             return False
         if prio or is_abort_frame:  # Abort Frames immer PRIO
             # Abort Frames immer an Anfang der Q
@@ -72,6 +118,9 @@ class PrpTxBuffer:
     def insert_to_buffer(self, data: tuple, prio=False, is_abort_frame=False):
         """ PRP-Frames vom PRP Encoder (an den Anfang der Queue) """
         if not self._check_data(data):
+            return False
+        if not self._gate_open():
+            self._held_back(len(data[1]) if isinstance(data[1], (bytes, bytearray)) else 0)
             return False
         if prio or is_abort_frame:
             self._tx_buf_prp_prio_Q.buffer_insert(data)
@@ -125,6 +174,11 @@ class PrpTxBuffer:
         :return: bytearray
         """
         raw_waiting = bool(raw_buf is not None and not raw_buf.is_empty)
+        if not self._gate_open():
+            # Telnet without BINARY (also switched off in the middle of a PRP session): only the CLI text
+            if self._tx_buf_prp_Rest.length or not self._tx_buf_prp_prio_Q.is_empty or not self._tx_buf_prp_Q.is_empty:
+                self._drop_all_prp()
+            return raw_buf.buffer_read(payload_len) if raw_waiting else bytearray()
         self._preempt_if_needed(payload_len, raw_waiting)
 
         # 1. Rest + 2. Prio

@@ -26,7 +26,9 @@ LOG_TAIL_BYTES = 256 * 1024
 LOG_LINE_MAX = 400
 MH_HOUR = 3600
 BBS_STATES = ('connected', 'waiting', 'error', 'blocked', 'off', 'pms')
-SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'log')
+SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'log')
+RULE_ACTIONS_MAX = 10       # action types shown per rule
+RULE_COMMAND_ROLES = ('admin', 'operator')     # see the RULE FIRE command of a CLI rule (decision Koordination 22.12.)
 
 
 def _ts(value):
@@ -65,8 +67,9 @@ class SysFacade:
     get_stat_timer); accounts: web.auth.UserDBAccounts (list_accounts); log_path: callable -> path of the main
     log file. Everything injectable for tests. """
 
-    def __init__(self, popt_core=None, accounts=None, log_path=None, port_cfg=None, clock=time.time):
+    def __init__(self, popt_core=None, accounts=None, log_path=None, port_cfg=None, clock=time.time, rule_api=None):
         self.core = popt_core
+        self._rule_api = rule_api       # tests; else automation.rule_api.RuleApi on core.get_automation
         self._acc_src = accounts
         self._log_path = log_path or _main_log_path
         self._port_cfg = port_cfg or _port_cfg
@@ -79,11 +82,14 @@ class SysFacade:
             raise LookupError(name)
         return fn()
 
-    def section(self, name: str):
-        """ One section as dict, or None if it is not available (logged, throttled). """
+    def section(self, name: str, role: str = ''):
+        """ One section as dict, or None if it is not available (logged, throttled). role: the GUI role of the
+        session; only 'rules' uses it (no role given = the narrowest view). """
         if name not in SECTIONS:
             return None
         try:
+            if name == 'rules':
+                return self._rules(role)
             return getattr(self, '_' + name)()
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('web_sys', name, ex.__class__.__name__),
@@ -175,6 +181,50 @@ class SysFacade:
                          'last': _ts(item.get('last_ok')), 'next': _ts(item.get('next_try')),
                          'error': _mask_ips(_txt(item.get('last_err'), 80))})
         return {'items': rows}
+
+    def _rules(self, role: str = ''):
+        """ Automation rules, view only (PLAN-AUTOMATION>WEB-1 W1, stage A): what the planner list shows - name,
+        on/off, imported, builtin, trigger and action types, radio, active, the short text and the rules the last
+        load refused. Never action texts, targets or beacon keys: only list_rules() and describe() of rule_api,
+        whose texts DEV-Plan-Automation keeps free of them (their test). """
+        from automation.rule_api import RuleApi, describe
+        hide = role not in RULE_COMMAND_ROLES      # viewer, or unknown: without the command of CLI rules
+
+        def short(rule):
+            if not hide:
+                return describe(rule, 'de')
+            try:
+                return describe(rule, 'de', hide_command=True)
+            except TypeError:       # rule_api before 3f93557f: no short text rather than the command
+                return ''
+        api = self._rule_api
+        if api is None:
+            get_manager = getattr(self.core, 'get_automation', None) if self.core is not None else None
+            if not callable(get_manager):
+                raise LookupError('get_automation')
+            api = RuleApi(get_manager=get_manager)
+        refused = {}
+        for r in list(api.rejected() or [])[:LIST_MAX]:
+            if isinstance(r, dict):
+                refused.setdefault(_txt(r.get('id'), 40), _txt(r.get('reason'), 120))
+        rows = []
+        for rule in list(api.list_rules() or [])[:LIST_MAX]:
+            rid = _txt(rule.get('id'), 40)
+            # PLAN-AUTOMATION>WEB-4: a stored rule the core refused carries the reason ('' = runs); an older
+            # rule_api without the field: the reason from rejected() - a refused rule never shows as running
+            why = rule.get('rejected') if 'rejected' in rule else refused.get(rid, '')
+            rows.append({
+                'id': rid, 'name': _txt(rule.get('name'), 60),
+                'enabled': rule.get('enabled') is True, 'imported': rule.get('imported') is True,
+                'builtin': rule.get('builtin') is True, 'radio': rule.get('radio') is True,
+                'active': rule.get('active') is True, 'trigger': _txt(rule.get('trigger'), 20),
+                'actions': [_txt(a, 20) for a in list(rule.get('actions') or [])[:RULE_ACTIONS_MAX]],
+                'text': _mask_ips(_txt(short(api.get_rule(rule.get('id'))), 120)),
+                'rejected': _mask_ips(_txt(why or '', 120)),
+            })
+        listed = {r['id'] for r in rows}
+        rejected = [{'id': rid, 'reason': _mask_ips(why)} for rid, why in refused.items() if rid not in listed]
+        return {'items': rows, 'rejected': rejected}
 
     def _accounts_list(self) -> list:
         accounts = self._acc_src

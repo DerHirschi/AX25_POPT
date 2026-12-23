@@ -1,6 +1,6 @@
 """
-NET/ROM transport layer (L4) – circuits, modelled after TheNetNode-CB src/l4.c
-(l4rx, l4tx, l4rest, trasrv, chksts, takfrm, sndfrm, sconrq, sdisrq).
+NET/ROM transport layer (L4) – circuits, behaviour as TheNetNode-CB shows it on the air
+(foreign_protocols_netrom.md §2, PoPT additions in netrom_popt_deviations.md 3.8–3.12).
 
 Timers run in seconds like TNN (trasrv is called once per second, l4rest/l4tx
 on every worker loop). All methods run in the routing worker thread except
@@ -13,11 +13,11 @@ from collections import deque
 
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
-from ax25.ax25_netrom.l2_queue import l2_queue
+from ax25.ax25_netrom.l2_queue import l2_progress, l2_queue, l2_unacked
 from cfg.logger_config import logger
 from core.routing.constants import (
     DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
-    L4_MAX_TXQUEUE, L4_GONE_KEEP, L4_L2_WAIT_MAX,
+    L4_MAX_TXQUEUE, L4_GONE_KEEP, L4_L2_WAIT_MAX, L4_L2_PROGRESS, L4_NODE_GONE,
 )
 
 # circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
@@ -51,6 +51,8 @@ class Circuit:
         self.downlink = ''          # external local (L/L+) station this circuit is converted to (destca)
         self.end_cause = ''         # PoPT route check: 'node_lost' = ended because the node vanished
         self.port_ok = None         # PoPT: port filter of the user's uplink port (Telnet link_ports)
+        self.node_seen = False      # PoPT (R42): l3node was in the node table while this circuit lived
+        self.node_gone_at = 0.0     # PoPT (R42): monotonic time l3node was first missed, 0 = present
         self.stats = dict(tx_frames=0, rx_frames=0, tx_bytes=0, rx_bytes=0, retries=0, naks=0, chokes=0)
         self.clear()
 
@@ -76,11 +78,14 @@ class Circuit:
         self.rtt = 0
         self.rttvs = 0
         self.last_peer = None       # PoPT (PRIO 64 A2): neighbour of the last INFO frame
+        self.rx_peer = None         # PoPT (FT-F2, R42): neighbour the last frame of this circuit came from
         self.sent_via = {}          # PoPT (PRIO 64 A2): seq -> neighbour of the frame's first send
         self.grace_at = None        # monotonic time of the last retry grace
         self.l2_mark = {}           # PoPT (NR-F1 b): seq -> [neighbour, its L3 enqueue count after the frame,
-                                    #                        seconds waited]
+                                    #   seconds waited, (NR-F5) tic10 it was first seen in the L2 window]
         self.l2_capped = set()      # PoPT (NR-F1): seqs that hit params l4_l2_wait: their repeats run T1 at once
+        self.ack_mark = None        # PoPT (NR-F6): last INFOACK sent: (neighbour, its L3 enqueue count after
+                                    #   the ack, N(R), choke)
 
     @property
     def numtx(self) -> int:
@@ -143,15 +148,35 @@ class NetRomL4:
     def _waits_on_l2(self, cir: Circuit, seq: int) -> bool:
         """PoPT (NR-F1 b), once per second for an open frame: the frame may still wait in the L2 queue of the
         neighbour it went to. The queue is FIFO: the frame has left it once at least as many L3 frames went into
-        it after this one as it holds now (peer.l3_enq counts them, netrom_l3/flexnet_l3). Once left, the mark is
-        gone for good. Upper limit (review DEV-Plan-Protokoll): a link that keeps up but does not drain (RNR,
-        a DAMA master that does not poll) holds a frame at most params l4_l2_wait (at least L4_RETRY x T1), then its
-        T1 runs as in TNN."""
+        it after this one as it holds now (peer.l3_enq counts them, netrom_l3/flexnet_l3).
+        NR-F5 (R42): the count goes on through the L2 window (numbered I frames not yet acknowledged by L2): a frame
+        there holds its T1 too, but only while the link's L2 made progress (or the frame entered the window) within
+        L4_L2_PROGRESS s (on a slow link
+        with REJ and repeats a frame needs minutes through the window; TNN ran T1 there and ended the circuit after
+        L4_RETRY tries although L2 delivered). Without progress T1 runs this second, the mark stays. Once the frame
+        left the window (acknowledged by L2), the mark is gone for good.
+        Upper limit for queue and window together (review DEV-Plan-Protokoll): a link that keeps up but does not
+        drain (RNR, a DAMA master that does not poll) holds a frame at most params l4_l2_wait (at least L4_RETRY x
+        T1), then its T1 runs as in TNN."""
         mark = cir.l2_mark.get(seq)
         if mark is None:
             return False
         peer, count = mark[0], mark[1]
-        if getattr(peer, 'l3_enq', 0) - count < self.l2_queue(peer):
+        behind = getattr(peer, 'l3_enq', 0) - count     # L3 frames queued after this one
+        queued = self.l2_queue(peer)
+        if behind < queued:
+            waits = True                                # still in the L3 queue (NR-F1)
+        elif behind < queued + l2_unacked(peer):        # in the L2 window, not acknowledged by L2 (NR-F5)
+            tic = self.e.tic10()
+            if len(mark) < 4:
+                mark.append(tic)                        # entered the window now: counts as progress
+            last = max(l2_progress(peer, tic), mark[3])
+            if tic - last >= L4_L2_PROGRESS * 100:
+                return False                            # L2 stands still: T1 runs, the mark stays
+            waits = True
+        else:
+            waits = False
+        if waits:
             mark[2] += 1
             if mark[2] <= max(self.p.get('l4_l2_wait', L4_L2_WAIT_MAX), L4_RETRY * self._t1(cir, 0)):
                 return True
@@ -243,9 +268,30 @@ class NetRomL4:
 
     def _sndack(self, cir: Circuit):
         choke, nak = self._ack_flags(cir)
+        nr = cir.vr & 0xFF
+        if not nak and self._ack_queued(cir, nr, choke):
+            self.e.stat('l4_ack_held')
+            return
         opcode = codec.encode_opcode(codec.OP_INFO_ACK, choke=choke, nak=nak)
-        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, cir.vr & 0xFF, opcode),
-                    port_ok=cir.port_ok)
+        if self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, nr, opcode), port_ok=cir.port_ok):
+            peer = getattr(self.e.l3, 'last_l4_peer', None)
+            cir.ack_mark = None if peer is None else (peer, getattr(peer, 'l3_enq', 0), nr, choke)
+
+    def _ack_queued(self, cir: Circuit, nr: int, choke: bool) -> bool:
+        """PoPT (NR-F6, R42, not in TNN): the last INFOACK of this circuit with the same N(R) and choke flag
+        still waits unnumbered in the L2 queue of its neighbour (FIFO count as in NR-F1: fewer L3 frames went
+        into the queue after it than it holds now). A second one would say the same and only lengthen the queue:
+        on a slow link every repeat of the partner caused one more INFOACK, they piled up for minutes in front of
+        the newer ones and the partner's T1 ran out for frames that had long arrived. A new N(R), another choke
+        flag or a NAK always goes out. Only over the same neighbour (review DEV-Plan-Protokoll): after a change of
+        the route the new ack goes out on the new way."""
+        mark = cir.ack_mark
+        if mark is None or mark[2] != nr or mark[3] != choke:
+            return False
+        _node, peer, _q = self.e.db.iscall(cir.l3node, DG, cir.port_ok)
+        if peer is not mark[0]:
+            return False
+        return getattr(peer, 'l3_enq', 0) - mark[1] < self.l2_queue(peer)
 
     def _sndfrm(self, cir: Circuit, item: list):
         """sndfrm(): item = [data, more, seq, time_left, tries]"""
@@ -325,6 +371,7 @@ class NetRomL4:
         cir.outgoing = True
         cir.created = time.time()
         cir.l3node = node.call
+        cir.node_seen = True        # R42 (3.12): the node is in the table (iscall found it)
         cir.local_call = self.e.node_call
         cir.user_call = norm_call(user_call)
         cir.origin_node = self.e.node_call
@@ -365,6 +412,7 @@ class NetRomL4:
                 if partner is not None:
                     self._to_l3(origin, codec.l4_header(partner[0], partner[1], 0, 0, codec.OP_DISCONNECT_REQUEST))
             return
+        cir.rx_peer = peer
         if opcode == codec.OP_CONNECT_ACK:
             if cir.state == LINK_SETUP:
                 if not choke and data:
@@ -477,6 +525,8 @@ class NetRomL4:
         cir.part_idx, cir.part_id = idx, cid
         cir.my_id = self._rand.randrange(256)
         cir.l3node = origin
+        cir.node_seen = self._node_known(origin)
+        cir.rx_peer = peer
         cir.local_call = local_call
         cir.window = min(window, self.p['t_window'])
         cir.tranoa = self.p['timeout']
@@ -596,6 +646,8 @@ class NetRomL4:
         cir.clear()
         cir.port_ok = None
         cir.attach_pending = False
+        cir.node_seen = False
+        cir.node_gone_at = 0.0
         cir.tx_in.clear()
         session, cir.session = cir.session, None
         return session
@@ -622,11 +674,57 @@ class NetRomL4:
         return self._detach(cir)
 
     def node_lost(self, call: str):
-        """l3tol4(): destination node removed from the node table."""
+        """l3tol4(): destination node removed from the node table. PoPT (R42): with params l4_node_gone set,
+        node_gone_service() ends them after that term instead (every cause of the removal alike)."""
+        if self._node_gone_term():
+            return
         for cir in self.active():
             if cir.l3node == call:
                 cir.end_cause = 'node_lost'     # route check: no new failure signal
                 self._end(cir, 'failure')
+
+    def _node_gone_term(self) -> int:
+        try:
+            return int(self.p.get('l4_node_gone', L4_NODE_GONE))
+        except (TypeError, ValueError, AttributeError):
+            return L4_NODE_GONE     # foreign or broken params: the factory value
+
+    def _node_known(self, call: str) -> bool:
+        """R42 (3.12): call is in the node table now (foreign engines without db.nodes: no)."""
+        return call in (getattr(getattr(self.e, 'db', None), 'nodes', None) or ())
+
+    def node_gone_service(self):
+        """PoPT (R42, doc/protokolle 3.12), once per second: a circuit whose node left the node table (link loss,
+        negative INP update, obsolescence, deleted by the sysop) ends after params l4_node_gone s unless the node
+        came back (over any neighbour). DiscReq ends at once (nothing left to deliver). Nothing is sent: there is
+        no route; the ended circuit is kept for the late-frame DISREQ (3.9). 0 = off (node_lost as before)."""
+        term = self._node_gone_term()
+        nodes = getattr(getattr(self.e, 'db', None), 'nodes', None)
+        if not term or nodes is None:
+            return
+        now = time.monotonic()
+        ended = {}
+        for cir in self.active():
+            if cir.l3node in nodes:
+                cir.node_seen = True
+                cir.node_gone_at = 0.0
+                continue
+            if not cir.node_seen:
+                continue            # never known here (e.g. CONREQ of a node not in our table): L4 as before
+            if cir.state == DISC_REQUEST:
+                cir.end_cause = 'node_lost'     # route check: no new failure signal
+                self._end(cir, 'disc')
+                continue
+            if not cir.node_gone_at:
+                cir.node_gone_at = now
+                continue
+            if now - cir.node_gone_at >= term:
+                cir.end_cause = 'node_lost'
+                ended[cir.l3node] = ended.get(cir.l3node, 0) + 1
+                self.e.stat('l4_node_gone')
+                self._end(cir, 'node_gone')
+        for node, count in ended.items():
+            logger.info(f'Routing: {node} gone for {term} s, {count} circuit(s) ended')
 
     # ---- periodic --------------------------------------------------------------
     def fast_service(self):

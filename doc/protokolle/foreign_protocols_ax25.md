@@ -17,7 +17,7 @@ Code-Stelle. Erster Eintrag: Ein SABME auf einer bestehenden Verbindung bei ausg
 ignoriert statt mit DM beantwortet, damit die bestehende Verbindung der Gegenstelle nicht getrennt wird.
 
 EAX.25 (AX.25 2.2 mit Modulo 128) ist je Port in vier Stufen einstellbar; ab Werk nimmt PoPT ein SABME an, ruft
-selbst aber mit SABM. XID handelt PoPT nach eigenen SABME-Verbindungen einmal aus, SREJ beantwortet es nur, sendet
+selbst aber mit SABM. XID schickt PoPT (Schalter, ab Werk aus) vor dem eigenen SABME, nie auf einem bestehenden Link; SREJ beantwortet es nur, sendet
 es aber selbst nicht. DAMA kann PoPT als Slave und als Master, beides ist ab Werk aus; ein Master gilt für PoPT
 erst, wenn er nachweislich mit PoPT gesprochen hat. Gegen TNN, FlexNet, Dire Wolf oder Linux ist nichts davon
 gemessen, nur PoPT gegen PoPT in Simulation.
@@ -36,9 +36,10 @@ authors of other software know what to expect. The base protocol is foreign and 
 | L3 | Link reset while PoPT itself is busy | AX.25 2.2 clears the busy state | Sends RNR right after the UA | The own receive buffer is still full; the peer must not send yet. RNR is allowed at any time by the specification, so only the order differs | `ax25Connection.py` `AX25Conn.link_reset_by_peer`, called from `ax25_L3_StateTab.py` `DefaultStat._link_reset` |
 | L4 | Own I and S frames on a modulo-128 link | AX.25 2.2 does not use bit 0x40 of the source SSID byte for this | Clears bit 0x40 in the source SSID byte | TNN evaluates this bit per frame (extended-sequence-number note commonly used by TNN); with it cleared, TNN reads PoPT's frames as modulo 128 | `ax25dec_enc.py` (`RBIT_EAX`, reserved bits) |
 | L5 | XID parameter PI 2 (classes of procedures) | The example in the specification shows `00 20` | Sends `21 00`, as Dire Wolf does. PI 3 follows the specification example `86 A8 02` | The `00 20` example is a known misprint (ABM bit missing, bytes swapped) | `ax25_xid.py` |
-| L6 | XID rejected by the peer (FRMR or DM) | Nothing specified beyond falling back to 2.0 values | Keeps the link with 2.0 values and remembers the rejection per callsign; that station gets no further XID | TNN EAX stations answer XID with FRMR. TNN cannot recognise PoPT in advance, so the first XID goes out once | `ax25Connection.py` (XID negotiation), `eax_config.py` (peer memory) |
+| L6 | XID rejected by the peer (FRMR, DM or no answer) | 2.2: XID before SABME; FRMR/DM/timeout -> on without XID | Our XID goes only before the SABME (never on an established link, KOORDINATION>AX25-50 22.12.); FRMR, DM or 3 unanswered tries (at most N2) -> SABME/SABM without XID at once, remembered per callsign (no answer: only once the connect is answered); that station gets no further XID | TNN 1.79 leaves an XID before the link unanswered (live TEST03 22.12.) and went into its frame reject state on an XID after the UA (user report 22.12.: the first input was lost, link reset). TNN cannot recognise PoPT in advance, so the first XID goes out | `ax25Connection.py` (XID negotiation), `eax_config.py` (peer memory) |
 | L7 | UA in answer to SABM/SABME/DISC | F equals the P bit of the command | Fixed in round 41: F = P. Up to round 40 UA always carried F = 1 | – | `ax25Connection.py` `AX25Conn.send_UA` |
 | L8 | DAMA master port | – | EAX.25 is always `off` on a DAMA master port | With modulo 128 both reserved bits of the SSID byte would be cleared and the DAMA mark would be lost (see section 4) | `eax_config.py` (`dama_master_wanted`) |
+| L9 | FRMR again and again on an established link | AX.25 2.0/2.2: FRMR -> link reset, no limit | FRMR after 3 own link resets with no progress in between (none of our frames acknowledged, no I frame of the peer taken) ends the link with DISC; the limit is the port key `parm_frmr_resets_max` (1–20, default 3) | Live TEST03 22.12.: about one reset per second until the path was cut; a peer stuck in its frame reject state is not helped by more resets. Counted without progress, not per minute (AX-FRMR1: on a busy channel a reset cycle took over 20 s and 47 resets ran before a 60 s window caught it) | `ax25Connection.py` `frmr_reset_loop` |
 
 Not a deviation: on connection setup (link free) PoPT answers an SABME with DM when `eax_mode` is `off`, as the
 specification says.
@@ -60,6 +61,12 @@ answering every repeated I frame with REJ.
   tries the link is reset (SABM) as before. PoPT polls at most N2 + 1 times (2.2: N2), as every retry count of
   PoPT ends at n2 > N2. Up to round 40 PoPT sent all outstanding I frames again at the first
   expiry, then one at a time four times, and polled only after that. REJ and SREJ are handled as before.
+- *Every enquiry is RR P (round 42).* Every T1 expiry in timer recovery polls with RR P (RNR P while busy), as
+  2.2 "transmit enquiry"; the open I frames go again after the final, without P. The I frame with P as the second
+  enquiry (decision AX25-26 b, built in 3205ba62) is withdrawn before the release: in the radio model
+  (funk_cb_2212, 12 seeds, 10 KB) it doubled the I repetitions without TX confirmation (digi/busy channel 379 ->
+  891, REJ 99 -> 245, throughput 7.9 -> 7.0 B/s) and cost repetitions with it too (179 against 114). On a busy
+  channel the frame mostly still waited at the TNC, or the peer had it already and answered the copy with REJ.
 - *Partial acknowledgement and REJ (round 41b, AX.25 2.2).* An RR stops T1 only when nothing is left
   unacknowledged; an N(R) that acknowledges part of the frames restarts T1, the rest waits for T1 and its poll.
   Up to round 41 every RR stopped T1 and the next cron sent all open frames again at once (Testwache AX-D2; a
@@ -75,11 +82,34 @@ answering every repeated I frame with REJ.
 - *N2 polls without a final* end in a link reset (SABM) that keeps the data: open frames go out again as new
   ones from N(S) 0 after the UA, the user's send buffer stays, no new session (as the reset after FRMR). Up to
   round 41 the UA went through the connect path, which cleared the send buffer (AX-D3).
+- *Silent peer: give up after one round (round 42 c1, decision DEV-Plan-Protokoll AX25-28; a PoPT deviation from
+  2.2).* The link reset above follows only when the peer sent at least one frame on this link since the
+  recovery began (the first poll notes `rx_frame_count`): it lives but answers without F (AX-D3). Not one frame
+  of it: PoPT gives up as up to round 41 - one DISC, a message to the user and the link, no second N2 round
+  with SABM. 2.2 says 'establish data link' after N2; against a silent station that only doubles the time until
+  the user learns the link is gone (DEV-Converse: 500 s instead of 250 s with N2 20).
+- *Upper limit of T1 (round 42 c2, decision DEV-Plan-Protokoll AX25-28).* From the 4th try T1 grows to
+  T1 x (n2 + 4) / 3; the growth stops at `parm_T1_max` (port parameter, ms, 5000-300000, factory 30000), never
+  below the base (3 x SRTT, at least `parm_T1_min`): a slow link is not pushed under its answer time. Order:
+  base, growth, limit, random part (AX-HT1), EAX block. The T1 counted from the end of transmission (TX
+  confirmation) has the same limit. 2.2 grows without a limit (2^(RC+1) x SRT); the limit is PoPT's choice. With
+  c1 and N2 20 a silent peer behind a 1200 Bd digi is given up after about 560 s instead of 1145 / 2291 s.
+- *N(R) over frames not sent yet (round 42, decision DEV-Plan-Protokoll AX25-28).* 2.2: N(R) is valid in
+  V(A)..V(S), V(S) counting frames sent. PoPT counts V(S) when it builds a frame; an N(R) that would acknowledge
+  an I frame still waiting in `tx_buf_2send` (not handed to the port yet) is an invalid N(R): it goes the
+  `_nr_error` way (a single one is dropped and acknowledges nothing; NR_ERROR_IN_ROW over NR_ERROR_HOLD_S: link
+  reset). Seen in the disturbance fuzz: a late REJ of the last round of the sequence numbers acknowledged frames
+  that never went out. A frame already on the air is not covered (modulo 8 cannot tell a late copy from a
+  fresh N(R) there).
 - *T1 and T3 in the same tick.* When T1 has just polled and changed the state, the T3 check of that tick is left
   out: one poll, not two (up to round 40 also in S6 and S14–S16).
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
   (S5, S8), `DefaultStat.cron`. Tests: `tests/test_ax25_fbb_live_2212.py` (replay of the
   capture).
+
+**N(R) when sent (22.12., KOORDINATION>AX25-50).** N(R) of I, RR, RNR and REJ is V(R) at the moment the frame goes
+to the port, not when it was built (fix 665e5dfe: an I frame queued before an RR could carry an older N(R); TNN with
+modulo 128 answered FRMR 'invalid N(R)').
 
 **TX confirmation (round 41, stage 1).** Interface for the port (DEV-TNC) and the source (DEV-Direwolf, spec
 `doc/protokolle/TX_BESTAETIGUNG.md`): `AX25Conn.on_frame_transmitted(frame_id, t_end, source)`, once per written frame
@@ -90,8 +120,23 @@ from an acknowledgement after our poll, as AX.25 2.2 takes SRT only with RC = 0 
 while the poll is open (S7, S11-S13); one sample per acknowledgement,
 from the newest frame it covers; before the first sample the duration set_T1 computed), with the retry growth of set_T1, never below `parm_T1_min` or the EAX
 block. Only the frame that started T1 last (the newest queued I frame or command with P) moves it, only while T1
-runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Off by default (`parm_tx_confirm`
-'off', port side); radio behaviour changes only when a port switches it on. Tests: `tests/test_ax25_tx_confirm_r41.py`.
+runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Port switch `parm_tx_confirm`:
+from round 42 a new KISS port gets 'ptt' (`default_config.PORT_TYPE_DEFAULTS`, together with '-d o' for a new
+Dire Wolf instance, DEV-Direwolf); a saved port keeps its value, an old config without the key gets 'off'.
+Without a managed instance that writes PTT lines the port has no tracker: today's behaviour. Tests: `tests/test_ax25_tx_confirm_r41.py`.
+
+**T1 held while the frame waits at the TNC (round 42, TX_BESTAETIGUNG.md section 5 rule 6).** When T1 runs out
+(`DefaultStat.cron`, before `_t1_fail`) the link asks the port once: `port.is_frame_pending(frame_id)` for its T1
+anchor (pull, no polling of its own). True - the frame provably still waits at the TNC (written, not on the air):
+T1 again 1 s later (`TX_HOLD_STEP_S`), nothing else (no RC + 1, no poll, no state change; n2, RTT and Karn
+untouched). False, None, an error or a port without the method: today's behaviour. Only in the data phase (S5 and
+up), only for the anchor, at most 150 s per T1 start (`TX_HOLD_MAX_S`; the tracker's own limit gives 'none'
+before). The 'ptt' confirmation ends the hold (T1 from the end of transmission), 'none' ends it at the next check.
+No switch of its own: the port has a tracker only with `parm_tx_confirm` 'ptt' (new KISS ports from round 42) and
+an instance writing PTT lines.
+AX.25 2.2 has no such hold; T1 there counts from handing the frame to the physical layer, which a KISS TNC with its
+own queue does not report. Code: `ax25Connection.py` `AX25Conn.t1_hold`, `ax25_L3_StateTab.py`
+`DefaultStat._t1_held`. Tests: `tests/test_ax25_tx_confirm_r41.py` `TestHoldWhileAtTheTnc`.
 
 **Unexpected UA and SABM collision (round 41b).** A UA in the data phase (S5-S16) is ignored (logged at INFO),
 as Linux does. This is a deviation: AX.25 2.0 (2.4.6) and the 2.2 SDL (DL-ERROR C, then "establish data link") set
@@ -112,11 +157,52 @@ reset. Decision DEV-Koordination 22.12. Code: `ax25_L3_StateTab.py` `S2Aufbau._r
 `tests/test_ax25_r41c.py` (radio channel model, direct and via a repeater),
 `tests/test_node_conn_matrix_ctext_hold.py` `TestRoutingCallerFirstFrame`.
 
+**T1 jitter (R42, AX-HT1).** Every T1 start (the first one and every retry) is T1 x (1 + U(0, J)),
+J = `parm_T1_jitter` / 100 (port parameter in percent, 0-50, factory 30, 0 = off). The factor is applied on top of
+3 x SRTT, the floor `parm_T1_min` and the retry growth, so the floor still holds; the EAX block stays a lower limit;
+the TX confirmation (rule 2 via `_t1_dur`, rule 6) uses the same value; RTT and Karn are not touched (the random part
+is no sample). On a free channel T1 does not run out, so the addition only costs time when there is a loss (on
+average +15 % of one T1). Reason: two stations that do not hear each other (hidden behind a digi) and start at once
+stay in step without it: both count the same deterministic T1 from the same event (the digi's repeat) and collide at
+the digi, polls included. After every final n2 is 0 again, so a jitter on retries only lets each round start in step
+again (node e2e model, PoPT digi in L2 mode, 32 seeds: 11 get through without it; retries only 25 %: 31, median
+275 s; every start 30 %: 32, median 76 s, max 177 s). AX.25 2.2 gives T1 = 2 x SRT; the random part is PoPT's own
+choice of the time value, nothing changes on the wire but the moment. TNN randomises only the channel access
+(persistence, slot time). Source: `random.Random` per link, seeded with the CRC of the call pair (different at both
+ends; tests can set `_t1_rng`); the global generator is not used. Decision DEV-Plan-Protokoll (PLAN-PROTOKOLL>AX25-26).
+Code: `ax25Connection.py` `t1_jitter`, `AX25Conn._t1_jitter_draw`, `set_T1`. Tests: `tests/test_ax25_ht1.py`.
+
+**Managed digi: the onward setup gives up first (round 42, decision DEV-Plan-Protokoll AX25-29).** The managed
+digi sets up its onward link with at most max(3, N2 // 2) SABM; the port's N2 comes back once the link is up
+(like B1 `link_max_sabm` for routing links). PoPT's choice: the digi has to give up before a caller with the same
+N2, or its DM to the caller (S10, `digi_dm_on_fail`) never arrives. Up to round 41 it came only because the
+caller's SABM gaps grew past `last_rx_fail_sec` (60 s); with `parm_T1_max` they stay under it, both sides ran
+the full N2 and the caller ended first. Code: `ax25Digi.py` `_limit_setup_n2`. Test:
+`tests/test_ax25_digi_sim.py` `test_digi_gives_up_before_the_caller`.
+
+**Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
+later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
+tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`
+`test_everything_at_once`: AXIP, 15 % duplicates, delay 1-12 ticks, 10 % loss) gets wrong data in a few cases:
+in 600 cases 2 on round 41, 1 with round 42 without the I-frame poll (now withdrawn), 6 with it;
+also a late duplicate SABM in the data phase is a legitimate reset of the peer under 2.2 (case 72). The case is
+marked as a known limit (DEV-Testwache). Modulo 128 (SABME, section 3) practically removes this class.
+
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);
 every frame would pass that digi twice. An incoming link with such a path is accepted (the peer chose it) with one
-warning in the log. As digipeater PoPT repeats such a frame once per entry, as the path asks. Tests:
-`tests/test_ax25_path_dup_digi_r41.py`.
+warning in the log; the same digi only right after itself (the TNN pattern below) is logged at DEBUG. Tests: `tests/test_ax25_path_dup_digi_r41.py`.
+
+*Own call twice in a row (round 42, capture 22.12.).* TheNetNode puts its node call twice into the path of an
+onward link (`MD1NOD*,MD1NOD*`, both repeated; it is the sender, no digi repeated twice). PoPT answers over the
+reversed path with both entries (`MD1NOD,MD1NOD`): TNN finds its link by the address it would send itself
+(reversed, H toggled), a shortened path would not match. The MH stores the route as heard; `collapse_adjacent`
+gives the path to connect over (`MD1NOD`). As digipeater with its own call twice or more in a row PoPT sets H on
+all these entries at once and sends the frame once (before: H on the first one only - nobody repeated the second,
+the link never came up). A frame whose next entry to repeat is our call right after our own repeated entry
+(`MD2DIG*,MD2DIG`) is our own transmission heard back and is not repeated again (`repeated_by_us`). Our call twice
+but not in a row (`MD2DIG,MD4NXT,MD2DIG`) is repeated once per entry, as the path asks. Tests:
+`tests/test_ax25_dup_digi_node.py`.
 
 **Link reset (round 27), in detail:** on SABM or SABME on an existing link PoPT resets the link in every connected
 state. It sends UA, sets V(S) and V(R) to 0 and sets the modulus by the frame type (SABM: 8, SABME: 128). Then L2
@@ -144,14 +230,21 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
 - **Resequencing, modulo 128 only.** I frames that arrive ahead of the expected one are kept. When the missing
   frame arrives, PoPT delivers all of them together, so the peer only has to repeat what was really lost. With
   modulo 8 there is no resequencing, because "old" and "ahead" cannot be told apart safely.
-- **XID.** After the UA on a link PoPT set up itself with SABME, PoPT sends XID once (switch `parm_eax_xid`).
-  Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port value. PoPT keeps
-  its T1, because it computes T1 itself. PoPT answers an XID from the peer. FRMR, DM or a timeout in answer to XID
-  leave the link up with 2.0 values (see L6).
+- **XID.** On a connect PoPT makes with SABME, PoPT sends XID (command, P) before the SABME (switch `parm_eax_xid`,
+  off by default; AX.25 2.2 order), never after the UA and never on a link reset (KOORDINATION>AX25-50, 22.12.;
+  before: after the UA, which put TNN 1.79 into its frame reject state). T1 paces the tries, at most 3 and never more
+  than N2. An XID response is the answer: its values count once the UA came (modulo 128); an answer that offers
+  modulo 8 only makes PoPT call with SABM (`eax_mode` `try`). FRMR or DM: PoPT calls at once without XID; no answer:
+  after the last try. Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port
+  value. PoPT keeps its T1, because it computes T1 itself. PoPT answers an XID command from the peer on an established
+  modulo-128 link (L6 covers only PoPT's own XID). With the switch on, the first connect to a station that does not answer XID (TNN 1.79) waits up
+  to 3 × T1 before the SABME; only once per station, after that it is remembered.
 - **XID before the link** (round 40, KOORDINATION B5: in a TNN capture two stations asked by XID every 5 s for
   3 h and got no answer). An XID command to a free link is answered with an XID response carrying PoPT's values
   for the modulus the peer offered (F = P). The peer's values count for the link only if it then comes up with
-  SABME; after SABM the link keeps its 2.0 values, as with XID on a modulo-8 link. With `eax_mode` `off`, or an
+  SABME; after SABM the link keeps its 2.0 values, as with XID on a modulo-8 link. The answering side's first link
+  object ends after the answer, so the values wait per port and call for the SABME, at most 120 s
+  (`eax_config.XID_SETUP_KEEP_S`), and are taken once. With `eax_mode` `off`, or an
   XID field that does not parse, PoPT answers DM and the peer falls back to SABM. An XID response to a free link
   is ignored. On an established modulo-8 link XID stays ignored (as before). At most one answer (XID or DM) per
   station and port in `parm_eax_xid_answer_s` (default 60 s, 0 = every XID; PLAN-PROTOKOLL SOLL 1): within it

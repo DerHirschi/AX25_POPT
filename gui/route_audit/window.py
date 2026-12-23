@@ -26,12 +26,15 @@ from core.statistics.types import Kpi, Table
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.panels import KpiTiles
 from gui.plots.statistic.window import get_hub
-from gui.route_audit.model import (OVERVIEW, PERIODS, ROUTES_TAB, RouteAuditModel, export_neighbour_rows,
-                                   export_rows, hops_states, neighbour_view, path_text, route_hops)
+from core.route_audit.engine import get_engine
+from gui.route_audit.model import (OVERVIEW, PERIODS, ROUTES_TAB, SUGGESTIONS, RouteAuditModel,
+                                   export_neighbour_rows, export_rows, hops_states, neighbour_view, path_text,
+                                   route_hops)
 from gui.routing.common import SortableTree, palette
 
 POLL_MS = 100
 REFRESH_MS = 60000
+ROWS_SHOWN = 2000                   # most rows a Tk table of this window gets (newest first; bug hunt many stations)
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
@@ -46,6 +49,9 @@ NBR_COLS = (('nbr', 'ra_lb_c_nbr', 90, tk.W), ('finding', 'ra_lb_c_finding', 150
             ('pingpong', 'ra_lb_c_pingpong', 70, tk.E), ('p11', 'ra_lb_c_p11', 45, tk.E),
             ('last', 'ra_c_last', 115, tk.W))
 FINDING_TAG = {'dead': 'down', 'dead_maybe': 'wait', 'flap': 'wait', 'echo': 'wait'}
+RISK_TAG = {'high': 'down', 'medium': 'wait', 'low': ''}
+SUG_COLS = (('risk', 'ra_s_c_risk', 70, tk.W), ('kind', 'ra_s_c_kind', 70, tk.W), ('rule', 'ra_s_c_rule', 45, tk.W),
+            ('title', 'ra_s_c_title', 470, tk.W), ('since', 'ra_s_c_since', 115, tk.W))
 LOCAL_KPIS = (('dead', 'ra_k_lb_dead'), ('flap', 'ra_k_lb_flap'), ('echo', 'ra_k_lb_echo'),
               ('hops_unknown', 'ra_k_lb_hops'))
 
@@ -70,6 +76,8 @@ class RouteAuditWindow(PoPTToplevel):
         self._tables = {}                   # table id -> Table of the open area (sub tabs, findings)
         self._other_rows = []               # rows of the sub tab shown (export)
         self._other_id = ''                 # table id the sub tab tree is built for
+        self._sug = None                    # last result of hub 'suggestions' (R6)
+        self._sug_rows = []                 # [(Suggestion, hidden)] as listed
         self.model = RouteAuditModel(self._hub) if self._hub is not None else None
         self._build()
         if self.model is None:
@@ -104,9 +112,6 @@ class RouteAuditWindow(PoPTToplevel):
         ttk.Entry(bar, textvariable=self._search_var, width=14).pack(side=tk.LEFT)
         for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
             self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
-        self._calls_var = tk.BooleanVar(bar, value=False)
-        ttk.Button(bar, text=s('stat_audit_export'), command=self._export).pack(side=tk.RIGHT)
-        ttk.Checkbutton(bar, text=s('ra_export_calls'), variable=self._calls_var).pack(side=tk.RIGHT, padx=4)
 
         pane = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -121,8 +126,15 @@ class RouteAuditWindow(PoPTToplevel):
 
         self._tiles = KpiTiles(body, s)
         self._tiles.pack(fill=tk.X)
-        self._tab_bar = ttk.Frame(body)
-        self._tab_bar.pack(fill=tk.X, pady=(4, 0))
+        # sub tabs left, export right: the export sits here and not in the top bar, which was too wide at 1280 px
+        # with 10 % wider fonts (FR +37 px, GUI-2>STATISTIK-1)
+        tab_row = ttk.Frame(body)
+        tab_row.pack(fill=tk.X, pady=(4, 0))
+        self._calls_var = tk.BooleanVar(tab_row, value=False)
+        ttk.Button(tab_row, text=s('stat_audit_export'), command=self._export).pack(side=tk.RIGHT)
+        ttk.Checkbutton(tab_row, text=s('ra_export_calls'), variable=self._calls_var).pack(side=tk.RIGHT, padx=4)
+        self._tab_bar = ttk.Frame(tab_row)
+        self._tab_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self._tab_var = tk.StringVar(self._tab_bar, value=ROUTES_TAB)
         self._routes_box = ttk.Frame(body)
         self._routes_box.pack(fill=tk.BOTH, expand=True)
@@ -144,8 +156,40 @@ class RouteAuditWindow(PoPTToplevel):
         self._note = ttk.Label(self._other_box, text='', anchor=tk.W, justify=tk.LEFT)
         self._note.pack(fill=tk.X, pady=(4, 0))
         self._other = None                              # SortableTree, built per table
+        self._build_suggestions(body)
         self._status = ttk.Label(root, text='', anchor=tk.W)
-        self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
+        # packed at the bottom before the pane: the pane gives up height, the status line stays in the window
+        self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=(2, 4), before=pane)
+
+    def _build_suggestions(self, body):
+        """ area 'suggestions' (R6): list, reason/benefit/risk of the chosen one, hide; packed instead of the
+        route boxes. Read only: nothing is taken over (R7). """
+        s = self._getTabStr
+        box = self._sug_box = ttk.Frame(body)
+        top = ttk.Frame(box)
+        top.pack(fill=tk.X, pady=(4, 0))
+        ttk.Label(top, text=s('ra_s_note'), anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._hidden_var = tk.BooleanVar(top, value=False)
+        ttk.Checkbutton(top, text=s('ra_s_show_hidden'), variable=self._hidden_var,
+                        command=lambda: self.model.set_show_hidden(self._hidden_var.get())).pack(side=tk.RIGHT)
+        self._sug_tree = SortableTree(box, [(c, s(k), w, a) for c, k, w, a in SUG_COLS], height=12,
+                                      translate=False)
+        self._sug_tree.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self._sug_tree.row_menu([('copy_rows', 'rm_copy_rows')])
+        self._sug_tree.tree.bind('<<TreeviewSelect>>', self._sug_selected, add='+')
+        info = ttk.Frame(box)
+        info.pack(fill=tk.X, pady=4)
+        self._sug_info = {}
+        for row, key in enumerate(('ra_s_reason', 'ra_s_benefit', 'ra_s_c_risk')):
+            ttk.Label(info, text=s(key) + ':', anchor=tk.NW).grid(row=row, column=0, sticky=tk.NW, padx=(0, 6))
+            lbl = ttk.Label(info, text='', anchor=tk.W, justify=tk.LEFT, wraplength=760)
+            lbl.grid(row=row, column=1, sticky=tk.W)
+            self._sug_info[key] = lbl
+        info.columnconfigure(1, weight=1)
+        btns = ttk.Frame(box)
+        btns.pack(fill=tk.X)
+        self._hide_btn = ttk.Button(btns, text=s('ra_s_hide'), command=self._hide_suggestion, state=tk.DISABLED)
+        self._hide_btn.pack(side=tk.LEFT)
 
     def _fill_nav(self):
         s = self._getTabStr
@@ -196,6 +240,9 @@ class RouteAuditWindow(PoPTToplevel):
         self.model.select_route(row[COL['id']])
 
     def _model_changed(self, what):
+        if what == 'suggestion':
+            self._show_suggestion()
+            return
         if what in ('area', 'range'):
             self._clear_detail()
             self._tables = {}
@@ -219,6 +266,12 @@ class RouteAuditWindow(PoPTToplevel):
                             ).pack(side=tk.LEFT, padx=(0, 2))
 
     def _show_tab(self):
+        if self.model is not None and self.model.area == SUGGESTIONS:
+            self._routes_box.pack_forget()
+            self._other_box.pack_forget()
+            self._sug_box.pack(fill=tk.BOTH, expand=True)
+            return
+        self._sug_box.pack_forget()
         on_routes = self.model is None or self.model.tab == ROUTES_TAB
         if on_routes:
             self._other_box.pack_forget()
@@ -261,7 +314,7 @@ class RouteAuditWindow(PoPTToplevel):
         requests = m.requests()
         self._pending = len(requests)
         self._kpis = {}
-        if m.area == OVERVIEW:
+        if m.area in (OVERVIEW, SUGGESTIONS):
             self._rows = []
             self._table.set_rows([])
         inbox = self._inbox
@@ -307,8 +360,14 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _update_status(self):
         s = self._getTabStr
-        self._status.configure(text=s('stat_win_loading') if self._pending else
-                               s('ra_status').format(len(self._rows)))
+        if self._pending:
+            text = s('stat_win_loading')
+        elif self.model is not None and self.model.area == SUGGESTIONS:
+            text = f"{s('ra_k_suggestions')}: {len((self._sug or {}).get('open') or [])}"
+        else:
+            text = (s('ra_status_cut').format(ROWS_SHOWN, len(self._rows)) if len(self._rows) > ROWS_SHOWN
+                    else s('ra_status').format(len(self._rows)))
+        self._status.configure(text=text)
 
     # ================================================================ drawing
     def _show(self, req, result):
@@ -324,6 +383,10 @@ class RouteAuditWindow(PoPTToplevel):
             self._tables[req.args.get('table_id')] = result
             self._show_tiles()
             self._show_other()
+        elif req.kind == 'suggestions':
+            self._sug = result if isinstance(result, dict) else None
+            self._show_tiles()
+            self._show_suggestions()
 
     def _show_tiles(self):
         tiles = [pair for pairs in self._kpis.values() for pair in pairs]
@@ -337,7 +400,80 @@ class RouteAuditWindow(PoPTToplevel):
                     continue
                 tiles.append((m.area, Kpi(f'lb_{key}', title, counts[key],
                                           severity='warn' if counts[key] else 'ok', public=False)))
+        if m is not None and m.area in (OVERVIEW, SUGGESTIONS) and self._sug is not None:
+            n = len(self._sug.get('open') or [])
+            tiles.append((SUGGESTIONS, Kpi('suggestions', 'ra_k_suggestions', n, severity='warn' if n else 'ok',
+                                           public=False)))
         self._tiles.set_data(tiles, None, self._area_titles)
+
+    # ---------------------------------------------------------------- suggestions (R6)
+    def _sug_text(self, key, params) -> str:
+        try:
+            return self._getTabStr(key).format(**(params or {}))
+        except (KeyError, IndexError, ValueError):
+            return self._getTabStr(key)
+
+    def _show_suggestions(self):
+        s = self._getTabStr
+        res = self._sug or {}
+        pairs = [(sug, False) for sug in res.get('open') or []] + [(sug, True) for sug in res.get('hidden') or []]
+        if self._nav.exists(SUGGESTIONS):
+            self._nav.item(SUGGESTIONS, text=f"{s('ra_suggestions')} ({len(res.get('open') or [])})")
+        if self.model is None or self.model.area != SUGGESTIONS:
+            return
+        self._sug_rows = pairs
+        rows = []
+        for idx, (sug, hidden) in enumerate(pairs):
+            title = self._sug_text(sug.title_key, sug.params)
+            if hidden:
+                title += ' ' + s('ra_s_hidden_mark')
+            rows.append((idx, [s(f'ra_s_risk_{sug.risk}'), s(f'ra_kind_{sug.kind}'), sug.rule, title,
+                               _time(sug.since)], ('off',) if hidden else
+                         ((RISK_TAG[sug.risk],) if RISK_TAG.get(sug.risk) else ())))
+        self._sug_tree.set_rows(rows)
+        if not pairs:
+            self._sug_info['ra_s_reason'].configure(text=s('ra_s_none'))
+        self._show_suggestion()
+
+    def _chosen_suggestion(self):
+        sid = self.model.suggestion_id if self.model is not None else ''
+        return next(((sug, hidden) for sug, hidden in self._sug_rows if sug.id == sid), (None, False))
+
+    def _show_suggestion(self):
+        s = self._getTabStr
+        sug, hidden = self._chosen_suggestion()
+        if sug is None:
+            for key, lbl in self._sug_info.items():
+                if key != 'ra_s_reason' or self._sug_rows:
+                    lbl.configure(text='')
+            self._hide_btn.configure(state=tk.DISABLED, text=s('ra_s_hide'))
+            return
+        self._sug_info['ra_s_reason'].configure(text=self._sug_text(sug.reason_key, sug.reason_params))
+        self._sug_info['ra_s_benefit'].configure(text=s(sug.benefit_key))
+        self._sug_info['ra_s_c_risk'].configure(text=s(f'ra_s_risk_{sug.risk}'))
+        self._hide_btn.configure(state=tk.NORMAL, text=s('ra_s_unhide') if hidden else s('ra_s_hide'))
+
+    def _sug_selected(self, _event=None):
+        sel = self._sug_tree.tree.selection()
+        if self.model is None or not sel:
+            return
+        try:
+            sug, _hidden = self._sug_rows[int(sel[0])]
+        except (ValueError, IndexError):
+            return
+        self.model.select_suggestion(sug.id)
+
+    def _hide_suggestion(self):
+        sug, hidden = self._chosen_suggestion()
+        if sug is None or self._hub is None:
+            return
+        engine = get_engine(self._hub)
+        if hidden:
+            engine.unhide(sug.id)
+        else:
+            engine.hide(sug)
+        self.model.select_suggestion('')
+        self.model.suggestions_changed()
 
     def _show_other(self):
         m = self.model
@@ -381,14 +517,17 @@ class RouteAuditWindow(PoPTToplevel):
                     else:
                         cells.append(value)
                 rows.append((idx, cells, ()))
-        self._other.set_rows(rows)
+        self._other.set_rows(rows[:ROWS_SHOWN])
 
     def _show_routes(self, table):
         s = self._getTabStr
         self._rows = list(getattr(table, 'rows', None) or [])
         direct = s('ra_direct')
         rows = []
-        for idx, (row, (hops, assumed)) in enumerate(zip(self._rows, route_hops(self._rows))):
+        # rows come newest first: the Tk table gets at most ROWS_SHOWN (60 000 stations were 237 000 routes - the
+        # window hung minutes inserting them); export and the hop states still see every route
+        shown = list(zip(self._rows, route_hops(self._rows)))[:ROWS_SHOWN]
+        for idx, (row, (hops, assumed)) in enumerate(shown):
             quality = row[COL['quality']]
             tag = ()
             if row[COL['connects']] and quality is not None:
@@ -448,8 +587,8 @@ class RouteAuditWindow(PoPTToplevel):
             for row in data.rows:
                 row[-1] = stamp(row[-1])
             name, heads = 'popt_route_neighbours.csv', [k for _c, k, _w, _a in NBR_COLS]
-        elif self.model is not None and self.model.tab != ROUTES_TAB:
-            return                          # other provider tables: no export yet (calls not known to mask)
+        elif self.model is not None and (self.model.tab != ROUTES_TAB or self.model.area == SUGGESTIONS):
+            return                          # other provider tables, suggestions: no export (calls not masked)
         else:
             data = Table('routes', export_rows(self._rows, self._calls_var.get(), s('ra_direct')))
             for row in data.rows:

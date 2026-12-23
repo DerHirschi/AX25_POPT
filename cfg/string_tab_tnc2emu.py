@@ -48,8 +48,10 @@ _DE_EN = {
                          '„tnc_emu“. Es gibt keinen Login.',
                          'Other computers reach the port. This needs the active security whitelist '
                          '"tnc_emu". There is no login.'),
-    't2e_hint_pty': ('Nur der PoPT-Benutzer kann das PTY öffnen (0600). Der Gerätename steht im Logbuch.',
-                     'Only the PoPT user can open the PTY (0600). The device name is in the log book.'),
+    't2e_hint_pty': ('Nur der PoPT-Benutzer kann das PTY öffnen (0600). Der Gerätename steht nach dem Start im '
+                     'Monitor und hier.',
+                     'Only the PoPT user can open the PTY (0600). After the start the device name is shown in the '
+                     'monitor and here.'),
     't2e_hint_serial': ('Das Terminalprogramm hängt an einer seriellen Leitung (Nullmodem).',
                         'The terminal program is on a serial line (null modem).'),
     't2e_hint_bridge': ('KISS-Brücke: Das Programm sendet über den Funkport. Frames mit einem PoPT-Rufzeichen '
@@ -1348,6 +1350,327 @@ _ACKW = {
         "recepción. Solo con routing. Otros pueden así transmitir por el puerto n."),
 }
 for _key, _texts in _ACKW.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+# E1 (Lückenprüfung Einrichten): TF start values in the port settings
+_SETUP = {
+    't2e_tf_text': (
+        'TF-Startwerte:', 'TF start values:', 'TF-startwaarden:', 'Valeurs TF :',
+        'Startovní hodnoty TF:', 'Wartości startowe TF:', 'Valores iniciais TF:', 'Valori TF:',
+        'Стартовые значения TF:', 'Стартові значення TF:', 'Valores iniciales TF:'),
+    't2e_tf_hint': (
+        'TF-Befehl und Wert, z. B. „T 30  W 10  @T3 30000“. Gilt nach jedem Start des Ports; '
+        'leer = TF-Vorgaben. Grenzen wie bei den ESC-Befehlen.',
+        'TF command and value, e.g. "T 30  W 10  @T3 30000". Applies after every start of the port; '
+        'empty = TF defaults. Limits as for the ESC commands.',
+        'TF-commando en waarde, bv. "T 30  W 10  @T3 30000". Geldt na elke start van de poort; '
+        'leeg = TF-standaard. Grenzen als bij de ESC-commando\'s.',
+        'Commande TF et valeur, p. ex. « T 30  W 10  @T3 30000 ». Vaut après chaque démarrage du port ; '
+        'vide = valeurs TF par défaut. Limites comme pour les commandes ESC.',
+        'Příkaz TF a hodnota, např. „T 30  W 10  @T3 30000“. Platí po každém startu portu; '
+        'prázdné = výchozí TF. Meze jako u příkazů ESC.',
+        'Polecenie TF i wartość, np. „T 30  W 10  @T3 30000”. Obowiązuje po każdym starcie portu; '
+        'puste = domyślne TF. Granice jak dla poleceń ESC.',
+        'Comando TF e valor, p. ex. "T 30  W 10  @T3 30000". Vale após cada arranque da porta; '
+        'vazio = predefinições TF. Limites como nos comandos ESC.',
+        'Comando TF e valore, p. es. "T 30  W 10  @T3 30000". Vale dopo ogni avvio della porta; '
+        'vuoto = valori TF predefiniti. Limiti come per i comandi ESC.',
+        'Команда TF и значение, напр. «T 30  W 10  @T3 30000». Действует после каждого запуска порта; '
+        'пусто = значения TF по умолчанию. Границы как у команд ESC.',
+        'Команда TF і значення, напр. «T 30  W 10  @T3 30000». Діє після кожного запуску порту; '
+        'порожньо = типові значення TF. Межі як у команд ESC.',
+        'Comando TF y valor, p. ej. "T 30  W 10  @T3 30000". Vale tras cada arranque del puerto; '
+        'vacío = valores TF por defecto. Límites como en los comandos ESC.'),
+    't2e_err_clash': (
+        'schon belegt von Port {}', 'already used by port {}', 'al in gebruik door poort {}',
+        'déjà utilisé par le port {}', 'už používá port {}', 'już używany przez port {}',
+        'já usado pela porta {}', 'già usato dalla porta {}', 'уже занят портом {}', 'вже зайнятий портом {}',
+        'ya usado por el puerto {}'),
+    't2e_err_pty_exists': (
+        '{} gibt es schon und ist kein Link – PoPT ersetzt die Datei nicht',
+        '{} already exists and is no link – PoPT does not replace the file',
+        '{} bestaat al en is geen link – PoPT vervangt het bestand niet',
+        '{} existe déjà et n’est pas un lien – PoPT ne remplace pas le fichier',
+        '{} už existuje a není odkaz – PoPT soubor nenahradí',
+        '{} już istnieje i nie jest dowiązaniem – PoPT nie zastąpi pliku',
+        '{} já existe e não é uma ligação – o PoPT não substitui o ficheiro',
+        '{} esiste già e non è un link – PoPT non sostituisce il file',
+        '{} уже существует и не является ссылкой – PoPT не заменяет файл',
+        '{} вже існує і не є посиланням – PoPT не замінює файл',
+        '{} ya existe y no es un enlace – PoPT no reemplaza el archivo'),
+    't2e_err_pty_folder': (
+        'Ordner für {} nicht beschreibbar', 'folder of {} not writable', 'map van {} niet beschrijfbaar',
+        'dossier de {} non inscriptible', 'složka pro {} není zapisovatelná', 'folder dla {} niezapisywalny',
+        'pasta de {} sem permissão de escrita', 'cartella di {} non scrivibile', 'папка для {} недоступна для записи',
+        'тека для {} недоступна для запису', 'carpeta de {} sin permiso de escritura'),
+    't2e_err_tf': (
+        'nicht übernommen: {}', 'not taken: {}', 'niet overgenomen: {}', 'non repris : {}', 'nepřevzato: {}',
+        'nie przyjęto: {}', 'não aceite: {}', 'non accettato: {}', 'не принято: {}', 'не прийнято: {}',
+        'no aceptado: {}'),
+}
+for _key, _texts in _SETUP.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+# Gap audit r42 part 2 (KOORDINATION>TNC-19): port events the sysop must see (ax25/ax25_ports/port_notice.py),
+# DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_GAPS = {
+    't2e_sysmsg_agw_port_missing': (
+        'Port {}: Der AGW-Server bietet AGW-Port {} nicht an ({} Port(s), ab 0 gezählt). Was PoPT sendet, '
+        'geht dort verloren. AGW-Port in den Port-Einstellungen prüfen.',
+        'Port {}: the AGW server does not offer AGW port {} ({} port(s), counted from 0). What PoPT sends is '
+        'lost there. Check the AGW port in the port settings.',
+        'Poort {}: de AGW-server biedt AGW-poort {} niet aan ({} poort(en), geteld vanaf 0). Wat PoPT verstuurt, '
+        'gaat daar verloren. Controleer de AGW-poort in de poortinstellingen.',
+        'Port {} : le serveur AGW ne propose pas le port AGW {} ({} port(s), comptés à partir de 0). Ce que PoPT '
+        'envoie y est perdu. Vérifiez le port AGW dans les réglages du port.',
+        'Port {}: AGW server nenabízí AGW port {} ({} port(ů), počítáno od 0). Co PoPT odešle, se tam ztratí. '
+        'Zkontrolujte AGW port v nastavení portu.',
+        'Port {}: serwer AGW nie oferuje portu AGW {} ({} port(ów), liczone od 0). To, co wysyła PoPT, tam '
+        'przepada. Sprawdź port AGW w ustawieniach portu.',
+        'Porta {}: o servidor AGW não oferece a porta AGW {} ({} porta(s), contadas a partir de 0). O que o PoPT '
+        'envia perde-se lá. Verifique a porta AGW nas definições da porta.',
+        'Porta {}: il server AGW non offre la porta AGW {} ({} porta/e, contate da 0). Ciò che PoPT invia va '
+        'perso. Controllare la porta AGW nelle impostazioni della porta.',
+        'Порт {}: сервер AGW не предлагает AGW-порт {} ({} порт(ов), счёт с 0). Всё, что отправляет PoPT, '
+        'там теряется. Проверьте AGW-порт в настройках порта.',
+        'Порт {}: сервер AGW не пропонує AGW-порт {} ({} порт(ів), лік від 0). Усе, що надсилає PoPT, там '
+        'губиться. Перевірте AGW-порт у налаштуваннях порту.',
+        'Puerto {}: el servidor AGW no ofrece el puerto AGW {} ({} puerto(s), contados desde 0). Lo que envía '
+        'PoPT se pierde allí. Revise el puerto AGW en los ajustes del puerto.'),
+    't2e_agw_port_missing_hint': (
+        'Der Server bietet AGW-Port {} nicht an (er hat {} Port(s), ab 0 gezählt): Gesendetes geht verloren.',
+        'The server does not offer AGW port {} (it has {} port(s), counted from 0): what is sent is lost.',
+        'De server biedt AGW-poort {} niet aan (hij heeft {} poort(en), vanaf 0): verzonden data gaat verloren.',
+        'Le serveur ne propose pas le port AGW {} (il a {} port(s), à partir de 0) : ce qui est envoyé est perdu.',
+        'Server nenabízí AGW port {} (má {} port(ů), od 0): odeslaná data se ztratí.',
+        'Serwer nie oferuje portu AGW {} (ma {} port(ów), od 0): wysłane dane przepadają.',
+        'O servidor não oferece a porta AGW {} (tem {} porta(s), a partir de 0): o que é enviado perde-se.',
+        'Il server non offre la porta AGW {} (ne ha {}, contate da 0): ciò che viene inviato va perso.',
+        'Сервер не предлагает AGW-порт {} (у него {} порт(ов), с 0): отправленное теряется.',
+        'Сервер не пропонує AGW-порт {} (у нього {} порт(ів), від 0): надіслане губиться.',
+        'El servidor no ofrece el puerto AGW {} (tiene {} puerto(s), desde 0): lo enviado se pierde.'),
+    't2e_sysmsg_multich_busy': (
+        'Port {}: TNC-Kanal {} am Multi-Kanal-Master Port {} hat schon Port {}. Port nicht gestartet, '
+        'Kanal in den KISS-Einstellungen ändern.',
+        'Port {}: TNC channel {} at multi channel master port {} is taken by port {}. Port not started, '
+        'change the channel in the KISS settings.',
+        'Poort {}: TNC-kanaal {} op multikanaal-master poort {} is al bezet door poort {}. Poort niet gestart, '
+        'wijzig het kanaal in de KISS-instellingen.',
+        'Port {} : le canal TNC {} du port maître multicanal {} est déjà pris par le port {}. Port non démarré, '
+        'changez le canal dans les réglages KISS.',
+        'Port {}: TNC kanál {} na vícekanálovém master portu {} už používá port {}. Port nespuštěn, '
+        'změňte kanál v nastavení KISS.',
+        'Port {}: kanał TNC {} na wielokanałowym porcie master {} zajmuje już port {}. Port nie uruchomiony, '
+        'zmień kanał w ustawieniach KISS.',
+        'Porta {}: o canal TNC {} da porta mestre multicanal {} já está ocupado pela porta {}. Porta não '
+        'iniciada, altere o canal nas definições KISS.',
+        'Porta {}: il canale TNC {} della porta master multicanale {} è già occupato dalla porta {}. Porta non '
+        'avviata, cambiare il canale nelle impostazioni KISS.',
+        'Порт {}: канал TNC {} на многоканальном мастер-порту {} уже занят портом {}. Порт не запущен, '
+        'измените канал в настройках KISS.',
+        'Порт {}: канал TNC {} на багатоканальному майстер-порту {} уже зайнятий портом {}. Порт не запущено, '
+        'змініть канал у налаштуваннях KISS.',
+        'Puerto {}: el canal TNC {} del puerto maestro multicanal {} ya lo ocupa el puerto {}. Puerto no '
+        'iniciado, cambie el canal en los ajustes KISS.'),
+    't2e_sysmsg_multich_same': (
+        'Port {}: TNC-Kanal {} ist der Kanal des Multi-Kanal-Masters Port {}. Port nicht gestartet, '
+        'Kanal in den KISS-Einstellungen ändern.',
+        'Port {}: TNC channel {} is the channel of multi channel master port {}. Port not started, '
+        'change the channel in the KISS settings.',
+        'Poort {}: TNC-kanaal {} is het kanaal van multikanaal-master poort {}. Poort niet gestart, '
+        'wijzig het kanaal in de KISS-instellingen.',
+        'Port {} : le canal TNC {} est celui du port maître multicanal {}. Port non démarré, '
+        'changez le canal dans les réglages KISS.',
+        'Port {}: TNC kanál {} je kanál vícekanálového master portu {}. Port nespuštěn, '
+        'změňte kanál v nastavení KISS.',
+        'Port {}: kanał TNC {} to kanał wielokanałowego portu master {}. Port nie uruchomiony, '
+        'zmień kanał w ustawieniach KISS.',
+        'Porta {}: o canal TNC {} é o canal da porta mestre multicanal {}. Porta não iniciada, '
+        'altere o canal nas definições KISS.',
+        'Porta {}: il canale TNC {} è quello della porta master multicanale {}. Porta non avviata, '
+        'cambiare il canale nelle impostazioni KISS.',
+        'Порт {}: канал TNC {} — это канал многоканального мастер-порта {}. Порт не запущен, '
+        'измените канал в настройках KISS.',
+        'Порт {}: канал TNC {} — це канал багатоканального майстер-порту {}. Порт не запущено, '
+        'змініть канал у налаштуваннях KISS.',
+        'Puerto {}: el canal TNC {} es el del puerto maestro multicanal {}. Puerto no iniciado, '
+        'cambie el canal en los ajustes KISS.'),
+    't2e_multich_ch_taken': (
+        'TNC-Kanal {} hat schon Port {} an diesem Multi-Kanal-TNC. Bitte einen freien Kanal wählen.',
+        'TNC channel {} is already used by port {} on this multi channel TNC. Please choose a free channel.',
+        'TNC-kanaal {} wordt op deze multikanaal-TNC al gebruikt door poort {}. Kies een vrij kanaal.',
+        'Le canal TNC {} est déjà utilisé par le port {} sur ce TNC multicanal. Choisissez un canal libre.',
+        'TNC kanál {} už na tomto vícekanálovém TNC používá port {}. Zvolte volný kanál.',
+        'Kanał TNC {} jest już używany przez port {} na tym wielokanałowym TNC. Wybierz wolny kanał.',
+        'O canal TNC {} já é usado pela porta {} neste TNC multicanal. Escolha um canal livre.',
+        'Il canale TNC {} è già usato dalla porta {} su questo TNC multicanale. Scegliere un canale libero.',
+        'Канал TNC {} уже занят портом {} на этом многоканальном TNC. Выберите свободный канал.',
+        'Канал TNC {} уже зайнятий портом {} на цьому багатоканальному TNC. Виберіть вільний канал.',
+        'El canal TNC {} ya lo usa el puerto {} en este TNC multicanal. Elija un canal libre.'),
+    't2e_sysmsg_kiss_no_frame': (
+        'Port {}: Das Gerät sendet Daten, aber keine KISS-Frames. Ist es nicht im KISS-Modus oder ist es das '
+        'falsche Gerät? Es kommen keine Pakete an.',
+        'Port {}: the device sends data, but no KISS frames. Is it not in KISS mode, or is it the wrong device? '
+        'No packets will arrive.',
+        'Poort {}: het apparaat stuurt data, maar geen KISS-frames. Staat het niet in KISS-modus of is het het '
+        'verkeerde apparaat? Er komen geen pakketten binnen.',
+        'Port {} : l\'appareil envoie des données mais aucune trame KISS. N\'est-il pas en mode KISS ou est-ce le '
+        'mauvais appareil ? Aucun paquet n\'arrivera.',
+        'Port {}: zařízení posílá data, ale žádné KISS rámce. Není v režimu KISS, nebo je to špatné zařízení? '
+        'Žádné pakety nepřijdou.',
+        'Port {}: urządzenie wysyła dane, ale nie ramki KISS. Czy nie jest w trybie KISS albo to złe urządzenie? '
+        'Żadne pakiety nie dotrą.',
+        'Porta {}: o dispositivo envia dados, mas nenhuma trama KISS. Não está em modo KISS ou é o dispositivo '
+        'errado? Não chegarão pacotes.',
+        'Porta {}: il dispositivo invia dati ma nessun frame KISS. Non è in modalità KISS o è il dispositivo '
+        'sbagliato? Non arriveranno pacchetti.',
+        'Порт {}: устройство передаёт данные, но не кадры KISS. Оно не в режиме KISS или это не то '
+        'устройство? Пакеты не придут.',
+        'Порт {}: пристрій надсилає дані, але не кадри KISS. Він не в режимі KISS або це не той пристрій? '
+        'Пакети не надходитимуть.',
+        'Puerto {}: el dispositivo envía datos pero ninguna trama KISS. ¿No está en modo KISS o es el '
+        'dispositivo equivocado? No llegarán paquetes.'),
+    't2e_sysmsg_tnc_cmd_mode': (
+        'Port {}: Der TNC ist im Kommandomodus und der Port sendet keinen KISS-Startbefehl. Es kommen keine '
+        'Pakete an. KISS-Startbefehle oder Auto-KISS in den Port-Einstellungen prüfen.',
+        'Port {}: the TNC is in command mode and the port sends no KISS start command. No packets will arrive. '
+        'Check the KISS start commands or auto KISS in the port settings.',
+        'Poort {}: de TNC staat in commandomodus en de poort stuurt geen KISS-startcommando. Er komen geen '
+        'pakketten binnen. Controleer de KISS-startcommando\'s of auto-KISS in de poortinstellingen.',
+        'Port {} : le TNC est en mode commande et le port n\'envoie aucune commande de démarrage KISS. Aucun '
+        'paquet n\'arrivera. Vérifiez les commandes de démarrage KISS ou l\'auto-KISS dans les réglages du port.',
+        'Port {}: TNC je v příkazovém režimu a port neposílá žádný startovací příkaz KISS. Žádné pakety '
+        'nepřijdou. Zkontrolujte startovací příkazy KISS nebo auto KISS v nastavení portu.',
+        'Port {}: TNC jest w trybie poleceń, a port nie wysyła polecenia startu KISS. Żadne pakiety nie dotrą. '
+        'Sprawdź polecenia startu KISS lub auto KISS w ustawieniach portu.',
+        'Porta {}: o TNC está em modo de comando e a porta não envia comando de arranque KISS. Não chegarão '
+        'pacotes. Verifique os comandos de arranque KISS ou o auto KISS nas definições da porta.',
+        'Porta {}: il TNC è in modalità comandi e la porta non invia alcun comando di avvio KISS. Non '
+        'arriveranno pacchetti. Controllare i comandi di avvio KISS o l\'auto KISS nelle impostazioni della porta.',
+        'Порт {}: TNC в командном режиме, а порт не отправляет команду запуска KISS. Пакеты не придут. '
+        'Проверьте команды запуска KISS или авто-KISS в настройках порта.',
+        'Порт {}: TNC у командному режимі, а порт не надсилає команду запуску KISS. Пакети не надходитимуть. '
+        'Перевірте команди запуску KISS або авто-KISS у налаштуваннях порту.',
+        'Puerto {}: el TNC está en modo comando y el puerto no envía orden de arranque KISS. No llegarán '
+        'paquetes. Revise las órdenes de arranque KISS o el auto KISS en los ajustes del puerto.'),
+    't2e_sysmsg_tnc_consent': (
+        'Port {}: TNC im Kommandomodus. KISS ON würde der TNC dauerhaft speichern und braucht die Zustimmung '
+        'in den Port-Einstellungen. Nicht gesendet, es kommen keine Pakete an.',
+        'Port {}: TNC in command mode. The TNC would store KISS ON for good, which needs the consent in the port '
+        'settings. Not sent, no packets will arrive.',
+        'Poort {}: TNC in commandomodus. KISS ON zou de TNC blijvend opslaan en vereist toestemming in de '
+        'poortinstellingen. Niet verzonden, er komen geen pakketten binnen.',
+        'Port {} : TNC en mode commande. Le TNC enregistrerait KISS ON de façon permanente, ce qui demande '
+        'l\'accord dans les réglages du port. Non envoyé, aucun paquet n\'arrivera.',
+        'Port {}: TNC v příkazovém režimu. KISS ON by si TNC trvale uložil, to vyžaduje souhlas v nastavení '
+        'portu. Neodesláno, žádné pakety nepřijdou.',
+        'Port {}: TNC w trybie poleceń. KISS ON TNC zapisałby na stałe, to wymaga zgody w ustawieniach portu. '
+        'Nie wysłano, żadne pakiety nie dotrą.',
+        'Porta {}: TNC em modo de comando. O TNC guardaria KISS ON de forma permanente, o que requer o '
+        'consentimento nas definições da porta. Não enviado, não chegarão pacotes.',
+        'Porta {}: TNC in modalità comandi. Il TNC memorizzerebbe KISS ON in modo permanente, serve il consenso '
+        'nelle impostazioni della porta. Non inviato, non arriveranno pacchetti.',
+        'Порт {}: TNC в командном режиме. KISS ON TNC сохранит навсегда, для этого нужно согласие в '
+        'настройках порта. Не отправлено, пакеты не придут.',
+        'Порт {}: TNC у командному режимі. KISS ON TNC збереже назавжди, для цього потрібна згода в '
+        'налаштуваннях порту. Не надіслано, пакети не надходитимуть.',
+        'Puerto {}: TNC en modo comando. El TNC guardaría KISS ON de forma permanente, lo que requiere el '
+        'consentimiento en los ajustes del puerto. No enviado, no llegarán paquetes.'),
+    't2e_sysmsg_tnc_no_kiss': (
+        'Port {}: Auto-KISS gesendet, aber der TNC ist nicht in KISS gegangen. Es kommen keine Pakete an.',
+        'Port {}: auto KISS sent, but the TNC did not go into KISS. No packets will arrive.',
+        'Poort {}: auto-KISS verzonden, maar de TNC is niet naar KISS gegaan. Er komen geen pakketten binnen.',
+        'Port {} : auto-KISS envoyé, mais le TNC n\'est pas passé en KISS. Aucun paquet n\'arrivera.',
+        'Port {}: auto KISS odeslán, ale TNC nepřešel do KISS. Žádné pakety nepřijdou.',
+        'Port {}: auto KISS wysłano, ale TNC nie przeszedł w KISS. Żadne pakiety nie dotrą.',
+        'Porta {}: auto KISS enviado, mas o TNC não entrou em KISS. Não chegarão pacotes.',
+        'Porta {}: auto KISS inviato, ma il TNC non è passato in KISS. Non arriveranno pacchetti.',
+        'Порт {}: авто-KISS отправлен, но TNC не перешёл в KISS. Пакеты не придут.',
+        'Порт {}: авто-KISS надіслано, але TNC не перейшов у KISS. Пакети не надходитимуть.',
+        'Puerto {}: auto KISS enviado, pero el TNC no pasó a KISS. No llegarán paquetes.'),
+    't2e_sysmsg_pty_ready': (
+        'Port {}: TNC2-EMU-Gerät für das Client-Programm: {} (Link: {}).',
+        'Port {}: TNC2-EMU device for the client program: {} (link: {}).',
+        'Poort {}: TNC2-EMU-apparaat voor het clientprogramma: {} (link: {}).',
+        'Port {} : périphérique TNC2-EMU pour le programme client : {} (lien : {}).',
+        'Port {}: zařízení TNC2-EMU pro klientský program: {} (odkaz: {}).',
+        'Port {}: urządzenie TNC2-EMU dla programu klienta: {} (dowiązanie: {}).',
+        'Porta {}: dispositivo TNC2-EMU para o programa cliente: {} (ligação: {}).',
+        'Porta {}: dispositivo TNC2-EMU per il programma client: {} (link: {}).',
+        'Порт {}: устройство TNC2-EMU для клиентской программы: {} (ссылка: {}).',
+        'Порт {}: пристрій TNC2-EMU для клієнтської програми: {} (посилання: {}).',
+        'Puerto {}: dispositivo TNC2-EMU para el programa cliente: {} (enlace: {}).'),
+    't2e_sysmsg_pty_link_failed': (
+        'Port {}: TNC2-EMU-Link {} nicht angelegt ({}). Das Client-Programm muss {} öffnen oder der Link '
+        'in den Port-Einstellungen geändert werden.',
+        'Port {}: TNC2-EMU link {} not made ({}). The client program must open {}, or change the link in the '
+        'port settings.',
+        'Poort {}: TNC2-EMU-link {} niet aangemaakt ({}). Het clientprogramma moet {} openen, of wijzig de link '
+        'in de poortinstellingen.',
+        'Port {} : lien TNC2-EMU {} non créé ({}). Le programme client doit ouvrir {}, ou modifiez le lien dans '
+        'les réglages du port.',
+        'Port {}: odkaz TNC2-EMU {} nevytvořen ({}). Klientský program musí otevřít {}, nebo změňte odkaz v '
+        'nastavení portu.',
+        'Port {}: dowiązanie TNC2-EMU {} nie utworzone ({}). Program klienta musi otworzyć {} albo zmień '
+        'dowiązanie w ustawieniach portu.',
+        'Porta {}: ligação TNC2-EMU {} não criada ({}). O programa cliente tem de abrir {}, ou altere a ligação '
+        'nas definições da porta.',
+        'Porta {}: link TNC2-EMU {} non creato ({}). Il programma client deve aprire {}, oppure cambiare il link '
+        'nelle impostazioni della porta.',
+        'Порт {}: ссылка TNC2-EMU {} не создана ({}). Клиентская программа должна открыть {}, или измените '
+        'ссылку в настройках порта.',
+        'Порт {}: посилання TNC2-EMU {} не створено ({}). Клієнтська програма має відкрити {}, або змініть '
+        'посилання в налаштуваннях порту.',
+        'Puerto {}: enlace TNC2-EMU {} no creado ({}). El programa cliente debe abrir {}, o cambie el enlace en '
+        'los ajustes del puerto.'),
+    't2e_sysmsg_ser_open_failed': (
+        'Port {}: TNC2-EMU kann {} nicht öffnen, das Client-Programm bekommt keine Verbindung. Neuer Versuch '
+        'alle {:g} s.',
+        'Port {}: TNC2-EMU cannot open {}, the client program gets no connection. Next try every {:g} s.',
+        'Poort {}: TNC2-EMU kan {} niet openen, het clientprogramma krijgt geen verbinding. Nieuwe poging elke '
+        '{:g} s.',
+        'Port {} : TNC2-EMU ne peut pas ouvrir {}, le programme client n\'obtient pas de connexion. Nouvel essai '
+        'toutes les {:g} s.',
+        'Port {}: TNC2-EMU nemůže otevřít {}, klientský program nedostane spojení. Nový pokus každých {:g} s.',
+        'Port {}: TNC2-EMU nie może otworzyć {}, program klienta nie dostaje połączenia. Kolejna próba co {:g} s.',
+        'Porta {}: o TNC2-EMU não consegue abrir {}, o programa cliente não obtém ligação. Nova tentativa a '
+        'cada {:g} s.',
+        'Porta {}: TNC2-EMU non riesce ad aprire {}, il programma client non ottiene connessione. Nuovo '
+        'tentativo ogni {:g} s.',
+        'Порт {}: TNC2-EMU не может открыть {}, клиентская программа не получает соединения. Новая попытка '
+        'каждые {:g} с.',
+        'Порт {}: TNC2-EMU не може відкрити {}, клієнтська програма не отримує з\'єднання. Нова спроба '
+        'кожні {:g} с.',
+        'Puerto {}: TNC2-EMU no puede abrir {}, el programa cliente no obtiene conexión. Nuevo intento cada '
+        '{:g} s.'),
+    't2e_live_device': (
+        'Läuft: das Client-Programm öffnet {}',
+        'Running: the client program opens {}',
+        'Actief: het clientprogramma opent {}',
+        'En marche : le programme client ouvre {}',
+        'Běží: klientský program otevírá {}',
+        'Działa: program klienta otwiera {}',
+        'Em execução: o programa cliente abre {}',
+        'In funzione: il programma client apre {}',
+        'Работает: клиентская программа открывает {}',
+        'Працює: клієнтська програма відкриває {}',
+        'En marcha: el programa cliente abre {}'),
+    't2e_live_problem': (
+        'Problem: {}',
+        'Problem: {}',
+        'Probleem: {}',
+        'Problème : {}',
+        'Problém: {}',
+        'Problem: {}',
+        'Problema: {}',
+        'Problema: {}',
+        'Проблема: {}',
+        'Проблема: {}',
+        'Problema: {}'),
+}
+for _key, _texts in _GAPS.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 

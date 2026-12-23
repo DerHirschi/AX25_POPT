@@ -12,7 +12,7 @@ from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
-from ax25.ax25_l2.ax25_path import duplicate_digi
+from ax25.ax25_l2.ax25_path import collapse_adjacent, duplicate_digi, repeated_by_us
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
@@ -77,7 +77,7 @@ QUIET_FREE_PORT_TYPES = ('AXIP', 'TELNET', 'INTERN')
 NEVER_QUIET_PORT_TYPES = ('TNC2-EMU', 'MESHTASTIC', 'MESHCORE')
 QUIET_OWN_CALLS_S     = 10.0   # own station calls re-read at most this often (port thread, per frame)
 
-# TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
+# TNN link state names (as in the TNN link list); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
     1: 'DSC', 2: 'SET', 3: 'FMR', 4: 'DRQ', 5: 'IXF', 6: 'REJ', 7: 'WAK', 8: 'DBS',
     9: 'RBS', 10: 'BBS', 11: 'WDB', 12: 'WRB', 13: 'WBB', 14: 'RDB', 15: 'RRB', 16: 'RBB',
@@ -570,7 +570,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         from prp.prp_ui.service import ui_rx
         if ui_rx(self._popt_handler, self.port_id, ax25_frame_conf):
             return False
-        if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (TNN l3misc.c L2CIP / L2CARP)
+        if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (PID 0xCC / 0xCD)
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
             if engine is not None:
@@ -675,7 +675,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         return via_call
 
     ########################################################
-    # UI gateway ALIAS-n (PRIO 9 L3 (2), TNN l2misc.c gateway_ui)
+    # UI gateway ALIAS-n (PRIO 9 L3 (2), like TNN)
     def _rx_ui_gateway(self, ax25_frame) -> bool:
         """ UI frame with PID F0 whose next open digi is the routing alias with SSID n: sent again on port n
         (e.g. the MAIL beacon of a BBS on one port reaches the users of the other ports). Like TNN: n is not the
@@ -1135,10 +1135,18 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         return False
                     dup = duplicate_digi(ax25_frame.via_calls)
                     if dup:
-                        # R41 3d: accepted (the peer chose the path, we answer on it), but said once per link
-                        logger.warning(f"Port {self.port_id}: link {ax25_frame.from_call.call_str} > "
-                                       f"{ax25_frame.to_call.call_str}: the path repeats digi {dup} "
-                                       f"(every frame goes over it twice)")
+                        # R41 3d: accepted (the peer chose the path, we answer on it), said once per link. The
+                        # same digi right after itself is how TNN builds the path of its onward link (capture
+                        # 22.12., no frame goes twice): DEBUG. A digi again later in the path ('A,B,A'): WARNING
+                        loop = duplicate_digi(collapse_adjacent(ax25_frame.via_calls))
+                        if loop:
+                            logger.warning(f"Port {self.port_id}: link {ax25_frame.from_call.call_str} > "
+                                           f"{ax25_frame.to_call.call_str}: the path repeats digi {loop} "
+                                           f"(every frame goes over it twice)")
+                        else:
+                            logger.debug(f"Port {self.port_id}: link {ax25_frame.from_call.call_str} > "
+                                         f"{ax25_frame.to_call.call_str}: same digi {dup} twice in a row, "
+                                         f"as TNN builds its paths")
                     if app_binder is not None and not app_binder.attach(self.connections[uid]):
                         # not bound (e.g. the constructor took an L3 link): the emulator gives the channel
                         # back, the link ends - it must not run unbound under the CLI type TNC
@@ -1245,6 +1253,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     tmp_cfg['tx_port_rule'] = 'rx'
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
             if is_digipeated_pre_digi(ax25_conf=dict(ax25_conf), call=str(call.call_str)):
+                if repeated_by_us(ax25_conf.get('via_calls_str_c_bit', []), call.call_str):
+                    # 'MD2DIG*,MD2DIG': our own transmission heard back (we set H on both at once), not again
+                    logger.debug(self._logTag + f"DIGI {call.call_str}: {uid} repeated by us already, dropped")
+                    return True
                 # helpers called on the class: tests run this method on stand-in ports
                 if AX25Port._digi_too_many_vias(self, ax25_frame, tmp_cfg):
                     return True
@@ -1741,6 +1753,13 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return True
         return False
 
+    @staticmethod
+    def _nr_at_tx(conn, frame):
+        """ N(R) = V(R) now (AX25Conn.nr_at_tx); stand-in conns of tests without it send as built """
+        nr_at_tx = getattr(type(conn), 'nr_at_tx', None)
+        if nr_at_tx is not None and isinstance(getattr(conn, 'vr', None), int):
+            nr_at_tx(conn, frame)
+
     def _tx_connection_buf(self):
         for conn_id, conn in self.connections.items():
             if time.time() < conn.t2:
@@ -1757,6 +1776,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             for el in snd_buf:
                 # if el.digi_call and conn.is_link:
                 try:
+                    AX25Port._nr_at_tx(conn, el)
                     if conn.digi_call:
                         # TODO Just check for digi_call while encoding
                         # print(conn.digi_call)
@@ -1816,6 +1836,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             conn.REJ_is_set = conn.REJ_is_set and not any(f.ctl_byte.flag == 'REJ' for f in frames)
             for frame in frames:
                 try:
+                    AX25Port._nr_at_tx(conn, frame)
                     if conn.digi_call:
                         frame.digi_check_and_encode(call=conn.digi_call, h_bit_enc=True)
                     else:
@@ -2316,7 +2337,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                              exc_info=True)
 
     def _disco_now(self, conn, hard):
-        if getattr(conn, 'uid', None) not in self.connections:
+        # by object, not by conn.uid: an incoming link is kept under the reversed uid (CORE>AX25-37: the soft
+        # disconnect of the shutdown never found it, every link waited for disconnect_timeout, then forced)
+        if not any(link is conn for link in list(self.connections.values())):
             return
         if not hard:
             if not getattr(conn, '_await_disco', False) and conn.l3_state_id != 4:
@@ -2405,6 +2428,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             try:
                 frame.encode_ax25frame(digi=digi)
             except AX25EncodingERROR:
+                return False
+            except (UnicodeEncodeError, ValueError) as e:
+                # a call with non ASCII characters or a broken SSID (Security SOLL to validate_ax25Call): no frame,
+                # no exception into the beacon or CLI caller
+                logger.warning(f"Port {self.port_id}: UI frame to {dest_call!r} not sent, bad address: {e}")
                 return False
             self._unProto_buf.buffer_write(frame)
             sent = True

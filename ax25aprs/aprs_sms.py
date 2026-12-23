@@ -8,8 +8,9 @@ from datetime import datetime
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
+    INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_wanted, log_bulletin, \
     msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
-from ax25aprs.aprs_runtime import get_runtime, put_if_changed
+from ax25aprs.aprs_runtime import aprs_store, get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import LockedDict
@@ -29,6 +30,7 @@ class APRSsms:
         self._pool_lock         = threading.RLock()
         self._rx_lock           = threading.Lock()
         self._prune_time        = 0.0
+        self._bln_realarm_at    = 0.0     # E6: next re-sound of an unread bulletin line, 0 = none
         self._spooler_buffer    = {}
         # Q4: (own call, station) -> newest message number received from a station that uses reply-acks
         self._reply_ack_peers   = {}
@@ -47,6 +49,7 @@ class APRSsms:
             if arps_msg.get('addresse', ''):
                 arps_msg['address'] = str(arps_msg.get('addresse', ''))
                 # del arps_msg['addresse']
+        self._close_open_after_restart()
         self._prune_pool()
 
         self._callbacks = []  # Liste von Callbacks
@@ -54,6 +57,23 @@ class APRSsms:
         self._rx_seen      = {}
         self._rx_seen_purge = 0
         self._init_rx_seen()
+
+    def _close_open_after_restart(self):
+        """ Fehlerjagd r42: the spooler lives in memory only. Messages still waiting at the last end ('queued' /
+        'sent') got no further try after a restart, but kept their hourglass for ever, counted as open in the
+        statistics and could not be sent again. They are given up now, like the spooler does after its last
+        try: 'timeout' if a try went out, else 'unsent'. Nothing is sent; 'Send again' works; an ack that
+        still comes in later sets 'ack' as before. """
+        closed = 0
+        with self._pool_lock:
+            for msg in self.aprs_msg_pool['message']:
+                state = msg.get('ack_state', '')
+                if state in ('queued', 'sent') and msg.get('msgNo'):
+                    msg['ack_state'] = 'timeout' if state == 'sent' else 'unsent'
+                    msg['closed_at_start'] = True
+                    closed += 1
+        if closed:
+            logger.info(f"APRS-SMS: {closed} message(s) still open at the last end given up (no retry after a restart)")
 
     # ====================
     # RX duplicate detection (storage/notification only - ACKs are still sent for every copy)
@@ -108,14 +128,24 @@ class APRSsms:
         msg_days, msg_max, bln_days = store_limits()
         with self._pool_lock:
             self.aprs_msg_pool['message'] = prune(self.aprs_msg_pool['message'], msg_days, msg_max)
-            self.aprs_msg_pool['bulletin'] = prune(self.aprs_msg_pool['bulletin'], bln_days)
+            old = self.aprs_msg_pool['bulletin']
+            self.aprs_msg_pool['bulletin'] = prune(old, bln_days)
+            kept = {id(b) for b in self.aprs_msg_pool['bulletin']}
+            gone = [b for b in old if id(b) not in kept]
+        for line in gone:
+            log_bulletin('expired', line)
 
     def _bulletin_rx(self, pack: dict) -> str:
         """ E5: one line per sender + bulletin id; -> 'new' | 'changed' | 'same' """
         with self._pool_lock:
-            new, status = upsert_bulletin(self.aprs_msg_pool['bulletin'], pack)
+            old = self.aprs_msg_pool['bulletin']
+            new, status = upsert_bulletin(old, pack)
             if status != 'same':
                 self.aprs_msg_pool['bulletin'] = new
+            kept = {id(b) for b in new}
+            replaced = [b for b in old if id(b) not in kept]
+        for line in replaced:
+            log_bulletin('replaced', line)         # E9: the old line goes to the bulletin log
         return status
 
     # ====================
@@ -216,6 +246,7 @@ class APRSsms:
             self._flush_spooler_buff()
             self._del_spooler_tr = False
         self._spooler_task()
+        self._bulletin_realarm(now)
 
     # ====================
     def aprs_sms_rx(self, aprs_pack: dict):
@@ -277,7 +308,10 @@ class APRSsms:
             else:
                 # E1: bulletin, announcement (BLNA-Z), group bulletin (BLNnGROUP)
                 aprs_pack['bln_id'] = bulletin_id(aprs_pack)
+                own = str(aprs_pack.get('from', '')).upper() in POPT_CFG.get_stat_CFG_keys()
+                aprs_pack['unread'] = not own and bulletin_wanted(aprs_pack, bln_groups())   # E6/E7
                 if self._bulletin_rx(aprs_pack) != 'same':
+                    self._bulletin_alarm(aprs_pack)
                     self._aprs_msg_sys_new_bn(aprs_pack)
         elif 'response' in aprs_pack:
             self._handle_response(pack=aprs_pack)
@@ -412,10 +446,12 @@ class APRSsms:
         msg = zeilenumbruch_lines(msg, max_zeichen=67)
         msg_list = msg.split('\n')
 
+        all_sent = True
         for el in msg_list:
             if not el or el == '\n':
                 continue
             pack['digi'] = digi
+            pack.pop('ack_state', None)
             if with_ack:
                 pack['message_text'] = f"{el}"
                 pack['raw_message_text'] = f":{pack['addresse'].ljust(9)}:{el}" + "{" + f"{int(self._ack_counter)}"
@@ -424,12 +460,35 @@ class APRSsms:
             else:
                 pack['message_text'] = f"{el}"
                 pack['raw_message_text'] = f":{pack['addresse'].ljust(9)}:{el}"
-                self._aprs_main.send_it(dict(pack))
+                if not self._aprs_main.send_it(dict(pack)):
+                    # Fehlerjagd r42: a message without ack that did not go out is marked, not lost silently
+                    pack['ack_state'] = 'unsent'
+                    all_sent = False
+                    logger.warning(f"APRS-SMS: message to {pack.get('addresse', '')} not sent "
+                                   f"(port {pack.get('port_id', '')} not ready)")
             self._update_gui_aprs_msg_win(pack)
             if not pack.get('is_ack', False):
                 self._pool_add('message', dict(pack))
                 self._aprs_msg_sys_new_msg(dict(pack))
-        return True
+        if with_ack:
+            self._save_counter_now()
+        return all_sent
+
+    def _save_counter_now(self):
+        """ KOORDINATION (Fehlerjagd r42 b): the message number counter and the pool are written as soon as a
+        number is given out, not only at the next runtime sync (300 s). A crash in between set the counter back:
+        the next message got a number already used - the receiver takes it for a duplicate. Book-keeping only,
+        nothing is sent differently. The file is written atomically in a short thread (the GUI does not wait);
+        the store keeps an older state from replacing a newer one. """
+        self.save_runtime()
+        store = aprs_store()
+
+        def write():
+            try:
+                store.save_now()
+            except Exception as ex:     # the next runtime sync tries again (the data stays 'changed')
+                logger.error(f"APRS-SMS: message counter not saved: {ex!r}")
+        threading.Thread(target=write, name='aprs_msgno_save', daemon=True).start()
 
     def _add_to_spooler(self, pack):
         with self._spool_lock:
@@ -498,28 +557,41 @@ class APRSsms:
                 pack['send_timer'] = now + retry_interval(pack['N'], first, cap)
                 to_send.append(dict(pack, raw_message_text=self._tx_raw(pack, reply_ack)))
         for pack in given_up:
+            # Fehlerjagd r42: no try went out at all -> 'unsent', not 'timeout' (no ack is no proof here)
+            state = 'timeout' if pack.get('tx_ok', 0) else 'unsent'
             logger.info(f"APRS-SMS: message {pack.get('msgNo')} to {pack.get('addresse', '')} given up "
-                        f"after {pack.get('N')} tries")
+                        f"after {pack.get('N')} tries ({pack.get('tx_ok', 0)} sent)")
             msg = self._set_ack_state({'addresse': pack.get('from', ''), 'from': pack.get('addresse', ''),
-                                       'msgNo': pack.get('msgNo', '')}, 'timeout')
+                                       'msgNo': pack.get('msgNo', '')}, state)
             self._update_gui_aprs_msg_win(msg if msg is not None else pack)
         for pack in to_send:
-            self._aprs_main.send_it(pack)
-            if pack.get('N') == 1:
-                self._count('msg:tx')       # a message, not every try
-            msg = self._note_try(pack, now)
+            # the tries and their times stay as they were (send behaviour unchanged); only the result counts
+            sent = bool(self._aprs_main.send_it(pack))
+            if sent:
+                with self._spool_lock:
+                    entry = self._spooler_buffer.get(str(pack.get('msgNo', '')))
+                    if entry is not None:
+                        entry['tx_ok'] = entry.get('tx_ok', 0) + 1
+                if not pack.get('tx_ok', 0):
+                    self._count('msg:tx')       # a message, not every try: its first try that went out
+            else:
+                logger.debug(f"APRS-SMS: try {pack.get('N')} of message {pack.get('msgNo')} not sent")
+            msg = self._note_try(pack, now, sent)
             self._update_gui_aprs_msg_win(msg if msg is not None else pack)
 
-    def _note_try(self, pack: dict, now: float):
+    def _note_try(self, pack: dict, now: float, sent: bool = True):
         """ M2: the pool message of a spooler entry gets 'sent' and the number of tries (a final state
-        that came in meanwhile stays) -> copy of the message or None """
+        that came in meanwhile stays) -> copy of the message or None. A try that did not go out
+        (sent False) leaves the state ('queued' until one went out) and is counted in 'tx_fail'. """
         own, dest, msg_no = pack.get('from', ''), pack.get('addresse', ''), str(pack.get('msgNo', ''))
         with self._pool_lock:
             for msg in reversed(self.aprs_msg_pool['message']):
                 if msg.get('from', '') == own and msg.get('addresse', '') == dest \
                         and str(msg.get('msgNo', '')) == msg_no:
-                    if msg.get('ack_state', '') not in MSG_FINAL_STATES:
+                    if sent and msg.get('ack_state', '') not in MSG_FINAL_STATES:
                         msg['ack_state'] = 'sent'
+                    if not sent:
+                        msg['tx_fail'] = int(msg.get('tx_fail', 0) or 0) + 1
                     msg['tries'] = int(pack.get('N', 0))
                     msg['last_tx'] = now
                     return dict(msg)
@@ -596,6 +668,52 @@ class APRSsms:
     def del_pn_msg_pool(self):
         with self._pool_lock:
             self.aprs_msg_pool['message'] = []
+
+    # ====================
+    # E6 (R42 §5.1, spec ch. 14 'Alerts'): a new or replaced line alarms and is re-sounded until it is read
+    def _bulletin_alarm(self, pack: dict, now: float = None):
+        if not pack.get('unread'):
+            return              # own line, same text or a group not wanted (E7)
+        on, interval, on_is = bln_alarm_params()
+        if not on or self._port_handler is None:
+            return
+        if str(pack.get('port_id', '')) in INET_PORT_IDS and not on_is:
+            return              # heard over APRS-IS: shown as unread, no alarm unless switched on
+        pack['bln_alarm'] = True
+        api = getattr(self._port_handler, 'api', None)
+        if hasattr(api, 'set_aprsMailAlarm_PH'):
+            api.set_aprsMailAlarm_PH(True)
+        self._bln_realarm_at = ((time.time() if now is None else now) + interval) if interval else 0.0
+
+    def _bulletin_realarm(self, now: float):
+        """ tasker: sound again (GUI only: no new notification, no automation event) while a line is unread """
+        if not self._bln_realarm_at or now < self._bln_realarm_at:
+            return
+        on, interval, _on_is = bln_alarm_params()
+        if not on or not interval or not self.bulletin_unread_count(alarmed=True):
+            self._bln_realarm_at = 0.0
+            return
+        self._bln_realarm_at = now + interval
+        gui = self._port_handler.get_gui() if self._port_handler is not None else None
+        if hasattr(gui, 'set_aprsMail_alarm'):
+            gui.set_aprsMail_alarm()
+
+    def bulletin_unread_count(self, alarmed: bool = False) -> int:
+        """ unread lines; alarmed: only those that raised the alarm """
+        with self._pool_lock:
+            return sum(1 for b in self.aprs_msg_pool['bulletin']
+                       if b.get('unread') and (not alarmed or b.get('bln_alarm')))
+
+    def bulletins_mark_read(self) -> int:
+        """ the user saw the board: no line is unread, the re-sound stops; -> lines marked """
+        n = 0
+        with self._pool_lock:
+            for b in self.aprs_msg_pool['bulletin']:
+                if b.get('unread'):
+                    b['unread'] = False
+                    n += 1
+        self._bln_realarm_at = 0.0
+        return n
 
     def del_bl_msg_pool(self):
         with self._pool_lock:

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
-from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok, prop_bid_ok, BID_MAX
+from bbs.bbs_charset import cut_bytes, subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok, prop_bid_ok, BID_MAX
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -767,7 +767,7 @@ def create_bin_mail_header(title, offset="0"):
     """
     # Titel/Filename auf 80 Bytes begrenzen und in ASCII kodieren
     # O18: title.encode('ascii') raised on umlauts, the mail was never sent
-    title_bytes = subject_to_bytes(title)[:SUBJECT_MAX_BIN]
+    title_bytes = cut_bytes(subject_to_bytes(title), SUBJECT_MAX_BIN)
     # title_bytes = title[:80]
     # Offset auf 6 Bytes begrenzen und in ASCII kodieren
     offset_bytes = str(offset).encode('ascii')[:6]
@@ -843,6 +843,6 @@ def encode_fa_header(mail_content, title, offset="0"):
     BBS_LOG.info(logTag + f"  Dekomprimierte: {decompressed_size} Bytes")
     BBS_LOG.info(logTag + f"  Rate:           {compression_ratio:.2f}:1")
     BBS_LOG.info(logTag + f"  Checksum:       HEX {hex(checksum)} / INT {checksum}")
-    BBS_LOG.info(logTag + f"  Blöcke:         {len(blocks)}")
+    BBS_LOG.info(logTag + f"  Blöcke:         {-(-len(compressed_data) // 256)}")     # was the byte count
     BBS_LOG.info(logTag + f"  Gesamtlänge:    {len(bin_mail)} Bytes")
     return bin_mail

@@ -6,6 +6,7 @@ from cfg.logger_config import logger
 from cli.cli_main.login_pw import baycom_challenge, baycom_check, format_baycom_challenge
 from cli.cli_modulBase import CliModulBase
 from core.security import get_security, report_conn
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from core.security.rules import SYS_FAIL_SERIES
 
 # Per remote base call (an SSID starts no new count), over all connections (a reconnect must not reset
@@ -91,6 +92,11 @@ class BaycomLoginServer(CliModulBase):
 
     @property
     def is_auth(self):
+        # Remote lock (KOORDINATION>SECURITY-43 point 5): while it is on, a SYS login of this connection ends
+        # for good (also when the lock is lifted later: log in again)
+        if self._is_auth and is_remote_locked():
+            self._is_auth = False
+            logger.warning(f"Auth[{self._my_call_str}]: {self._to_call_str} SYS ended - remote control is locked")
         return self._is_auth
 
     # ========================================
@@ -100,6 +106,10 @@ class BaycomLoginServer(CliModulBase):
         if not self._password or self._fails >= MAX_SYS_FAILS_PER_CONN or self._call_unproven():
             # a Telnet guest only claims its call: no SYS for it (HAERTE R40 MUSS-1)
             return "\r # Error: Login not allowed!\r\r"
+        if is_remote_locked():
+            # remote lock: no challenge at all (nothing to guess, no failure counted); the real sysop learns why
+            remote_lock_refused('SYS login', self._to_call_str)
+            return "\r # Error: Remote control is locked at this station!\r\r"
         self._text_input = ''
 
         # 5 different positions, never a blank (TNN/OpenBCM); repeats only for very short passwords
@@ -152,6 +162,8 @@ class BaycomLoginServer(CliModulBase):
         # Only the first 80 characters of the answer count (TNN l7utils.c, OpenBCM). While the call is braked
         # the answer is not compared at all (silent, MUSS-1): the right one does not get in either.
         braked = not self._is_auth and _braked(self._to_call_str)
+        if is_remote_locked():                  # switched on while the challenge was open: not compared
+            braked = True
         if not braked:
             self._is_auth = bool(self._is_auth or baycom_check(self._password, self._positions, self._text_input))
         self._positions = None                  # one answer per challenge

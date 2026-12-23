@@ -1,6 +1,6 @@
 """
-IP and ARP on AX.25 ports (TheNetNode-CB src/l3ip.c l2_iface(), arp_service(), arp_send(),
-arp_request(), src/l3misc.c PID 0xCC/0xCD).
+IP and ARP on AX.25 ports, PID 0xCC/0xCD (TNN manual: (ARP), IP-Router 3./4.; RFC 826;
+netrom_popt_deviations.md 3.6).
 
 Datagrams are sent as UI frames with PID 0xCC (TNN 'DG' mode). TNN's VC mode (an AX.25
 connection as IP link) is not implemented yet: VC entries are sent as UI as well and counted
@@ -73,7 +73,13 @@ class Ax25IpIface:
             svc.log(f'ARP request {c.int2ip(address)} port {port_id}')
 
     # ------------------------------------------------------------------ RX
-    def rx_ip(self, port_id: int, from_call: str, datagram: bytes):
+    def rx_ip(self, port_id: int, from_call: str, datagram: bytes, single_frame: bool = False):
+        limit = self.svc.limit('rx_max_info') if single_frame else 0
+        if limit and len(datagram) > limit:
+            # like TNN (manual, (ARP)): longer IP frames are not taken, for FlexNet compatibility
+            self.svc.count('ax25_rx_too_long')
+            self.svc.drop('rx_too_long', f'{from_call} port {port_id}: {len(datagram)} > {limit} bytes')
+            return
         self.svc.count('ax25_rx')
         self.svc.engine.count_traffic('RX', from_call, port_id, len(datagram), 'ip')
         self.svc.router.input(datagram, port_id, from_call=from_call)

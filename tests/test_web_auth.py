@@ -171,6 +171,14 @@ class TestWebAuth(unittest.TestCase):
         self.clock.now += 11
         self.assertEqual(self.auth.login('MD1ABC', PW, ip)[0], RESULT_OK)
 
+    def test_ip_backoff_counts_per_ipv6_64(self):
+        """ SECURITY>WEB-23 W2: every address of one /64 counts for the same client (like the sessions) """
+        for n in range(20):
+            self.auth.login('MD9U%02d' % n, 'falsch-falsch', '2001:db8:1:2::%x' % (n + 1))
+        self.assertEqual(self.auth.login('MD1ABC', PW, '2001:db8:1:2::ffff')[0], RESULT_FAIL)
+        self.assertEqual(self.sec.events[-1][3], 'ip_wait')
+        self.assertEqual(self.auth.login('MD1ABC', PW, '2001:db8:1:3::1')[0], RESULT_OK)   # next /64 not
+
     def test_parallel_limit(self):
         gate = threading.Event()
         inside = []

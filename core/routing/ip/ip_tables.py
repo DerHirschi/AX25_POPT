@@ -1,6 +1,5 @@
 """
-IP route table and ARP table (TheNetNode-CB src/l7ip.c rt_add/route_find/rt_drop/rt_find,
-arp_add/find_arp/arp_drop/res_arp/arpsrv).
+IP route table and ARP table (TNN manual (IPR)oute, (ARP), IP-Router 2.–5.).
 
 Owner: the routing worker thread (readers hold engine.db.lock).
 
@@ -16,7 +15,7 @@ from core.routing.ip.ip_codec import int2ip, netmask
 NETROM = 'NETROM'
 KERNEL = 'KERNEL'
 
-ARP_TIMER_MIN = 60          # l3ip.c ARPtimer: learned AX.25 entries live 60 minutes
+ARP_TIMER_MIN = 60          # TNN manual IP-Router 4.: learned AX.25 entries live 60 minutes
 
 
 def iface_key(iface) -> str:

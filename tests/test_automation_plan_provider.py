@@ -2,6 +2,8 @@
 PRIO 69 S3: automation rules with a time trigger as observe entries in the planner
 (automation/plan_provider.py, RuleEngine.on_result, AutomationManager wiring).
 """
+import shutil
+import tempfile
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
@@ -232,7 +234,10 @@ class TestManagerWiring(unittest.TestCase):
         self.ph = SimpleNamespace(get_scheduled_tasker=lambda: _Tasker(self.planner))
 
     def manager(self, ph):
-        return AutomationManager(get_port_handler=lambda: ph, clock=self.clock, now=self.clock.dt, cfg={})
+        tmp = tempfile.mkdtemp(prefix='auto_plan_')
+        self.addCleanup(shutil.rmtree, tmp, True)
+        return AutomationManager(get_port_handler=lambda: ph, clock=self.clock, now=self.clock.dt, cfg={},
+                                 data_dir=tmp)
 
     def test_registers_and_shows_own_timed_rules(self):
         man = self.manager(self.ph)

@@ -109,3 +109,34 @@ def start_net_inventory(handler, shutdown=None):
             logger.warning(f"NetInventory: shutdown step not registered: {ex!r}")
     logger.info(f"NetInventory: started, sources {', '.join(inv.summary()['sources'])}, every {cfg['pull_s']} s")
     return inv
+
+
+def restart_net_inventory(handler, current, shutdown=None):
+    """ B7 (Lücken-Audit R42): after the settings page saved 'net_inventory'. Stops the running inventory when it
+    was switched off or its settings changed, starts it with the new settings when it is on. Returns the running
+    inventory or None. Blocks while stopping (last tick): call it outside the Tk thread. """
+    cfg = read_cfg()
+    if current is not None:
+        if cfg['enabled'] and getattr(current, 'cfg', None) == cfg and current.summary().get('running'):
+            return current
+        try:
+            current.stop()
+        except Exception as ex:
+            logger.error(f"NetInventory: stop for the new settings failed: {ex!r}")
+        if shutdown is not None:
+            try:
+                shutdown.unregister(NetInventoryShutdownStep.name)
+            except Exception as ex:     # the step only stops an inventory that is already stopped
+                logger.warning(f"NetInventory: shutdown step not removed: {ex!r}")
+        logger.info("NetInventory: stopped (settings changed)")
+    return start_net_inventory(handler, shutdown)
+
+
+_RELOAD_LOCK = threading.Lock()
+
+
+def reload_locked(handler, get_current, set_current, shutdown=None):
+    """ USERDB-38: one reload at a time. Two quick saves give two threads; the second waits and then reads
+    the inventory the first left, so there is never a second running inventory. """
+    with _RELOAD_LOCK:
+        set_current(restart_net_inventory(handler, get_current(), shutdown))

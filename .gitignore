@@ -32,3 +32,8 @@ backups/
 # runtime data
 data/bbs/
 data/popt_cfg.json
+# executable build (doc/exe_bau.md)
+/build/
+/dist/
+/PoPT.spec
+tools/exe/*.local.json

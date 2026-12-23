@@ -1,6 +1,6 @@
 """
 Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
-(TNN SYSHELP / l7showl3.c, l7ccp.c, l7cmds.c, l3thenet.c, mh.c):
+(TNN manual: (N)ODES, (R)OUTES, (L)INKS, (P)ARMS, (L3)MHEARD, (MH)EARD; TNN SYSHELP):
 
     NODES    [*|[-]<qual>|<<nbr>|mask|name:|:name]   N <node|alias> [*]  (route test)
              PoPT, sysop: N <node> VIA <neighbour>  (route test over this first hop)
@@ -67,6 +67,9 @@ class CliCmdRouting(CliModulBase):
         CliCmd('LINKS',    1, 'cmd_links',    short='Links (Sysop: L +/- TYP PORT ALIAS:CALL [Digis])',
                area='routing'),
         CliCmd('PARMS',    2, 'cmd_parms',    short='Routing Parameters (Sysop: PA <nr> <value>)', area='routing'),
+        # TNN B H2 (agreed with DEV-NetRom): TNN's name PARAMETER from PARA on; hidden, PA/PAR stay PARMS
+        CliCmd('PARAMETER', 4, 'cmd_parms',  short='Routing Parameters', area='routing', hidden=True,
+               help_key='parms'),
         CliCmd('L4PARMS',  2, 'cmd_l4parms',  short='L4 / N- Parameters (Sysop: L4 <nr> <value>)', area='routing'),
         CliCmd('L3MHEARD', 2, 'cmd_l3heard',  short='L3 MHeard (heard NET/ROM nodes)', area='routing'),
         CliCmd('ROUTING',  5, 'cmd_routing',  short='Routing status / circuits / log (PoPT)', area='routing',
@@ -176,7 +179,7 @@ class CliCmdRouting(CliModulBase):
         if session is not None:
             self._cliMain.cli_conn_cleanup()
             self._cliMain.change_cli_state(4)
-            # l7conn.c setupmsg(): NET/ROM class destination
+            # TNN connect message: NET/ROM class destination
             return f'\r{self._prefix(engine)}Interlink setup ({self._port_name(session.port_id)}) ...\r'
         if err:
             return f'\r # {err}\r'
@@ -216,7 +219,7 @@ class CliCmdRouting(CliModulBase):
         if not args:
             return '\r' + cli_view.show_routes(engine)
         if args[0] in '*+':
-            return '\r' + cli_view.show_routes(engine, printver=True)
+            return '\r' + cli_view.show_routes(engine, printver=True, only=args[1:].strip().split(' ')[0])
         words = args.split()
         call = norm_call(words[0])
         if len(words) > 1 and not self._is_sysop():
@@ -231,7 +234,7 @@ class CliCmdRouting(CliModulBase):
         return '\r' + cli_view.show_routes_via(engine, call)
 
     def _routes_l4para(self, engine, call: str, port_id: int, words: list) -> str:
-        """l3thenet.c RoutesL4Para(): QUAL=n CONSTATUS=0|1"""
+        """TNN ROUTES L4 parameters (THENETMOD): QUAL=n CONSTATUS=0|1"""
         quality = constatus = None
         tokens = ' '.join(words).replace('=', ' ').split()
         i = 0
@@ -371,8 +374,9 @@ class CliCmdRouting(CliModulBase):
     def _current_params(engine) -> dict:
         """The saved config: a change is visible before the worker thread reloaded it."""
         from cfg.popt_config import POPT_CFG
+        from core.routing.config import normalize_routing_cfg
         params = dict(engine.params)
-        params.update(POPT_CFG.get_routing_cfg().get('params', {}))
+        params.update(normalize_routing_cfg(POPT_CFG.get_routing_cfg())['params'])   # old defaults migrated
         return params
 
     # ---- L3MHEARD --------------------------------------------------------
@@ -525,7 +529,7 @@ class CliCmdRouting(CliModulBase):
     CHECK_SWITCH = {'CYCLIC': 'cyclic', 'DEMAND': 'on_demand', 'EFFECT': 'effect', 'PASSIVE': 'passive',
                     'HISTORY': 'history', 'VERIFY': 'verify', 'BACKOFF': 'backoff'}
 
-    AUTO_SYNTAX = ('Syntax: ROUTING AUTO [PORT <n> <0..4> | KM <0..20000> | UNKNOWN ON|OFF | '
+    AUTO_SYNTAX = ('Syntax: ROUTING AUTO [ON|OFF | PORT <n> <0..4> | KM <0..20000> | UNKNOWN ON|OFF | '
                    'MAX <1..100> | IDLE <min> | EXPORTLOCK ON|OFF | TRANSITLOCK ON|OFF]\r')
 
     def _auto(self, engine, words: list) -> str:
@@ -537,7 +541,10 @@ class CliCmdRouting(CliModulBase):
         if words:
             admin = engine.admin
             key = words[0]
-            if key == 'PORT' and len(words) == 3 and words[1].isdigit() and words[2] in '01234':
+            if key in ('ON', 'OFF') and len(words) == 1:
+                # global switch (GUI-103): the port modes stay stored
+                admin.auto_enable(key == 'ON', self._to_call_str)
+            elif key == 'PORT' and len(words) == 3 and words[1].isdigit() and words[2] in '01234':
                 admin.auto_set(ports={int(words[1]): int(words[2])})
             elif key == 'KM' and len(words) == 2 and words[1].isdigit():
                 admin.auto_set(max_km=int(words[1]))

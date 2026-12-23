@@ -150,9 +150,32 @@ class TestView(_Base):
         self.tk.destroy()
         super().tearDown()
 
+    def test_switch_keep_the_list(self):
+        """ KOORDINATION>GUI-107: the switch gui_parm_boxmail_on on the page, saved at once """
+        saved = []
+        with mock.patch.object(hook.POPT_CFG, 'load_guiPARM_main', return_value={'x': 1}), \
+                mock.patch.object(hook.POPT_CFG, 'save_guiPARM_main', side_effect=saved.append):
+            self.view._on.set(False)
+            self.view._on_switch()
+        self.assertEqual(saved, [{'x': 1, 'gui_parm_boxmail_on': False}])
+        self.assertEqual(self.view._on_box.cget('text'), TR('bxm_switch'))
+
     def _tick(self):
         self.view.tasker()
         self.tk.update_idletasks()
+
+    def test_unstored_list_is_said(self):
+        """ gap audit R42 L30: no room for the box folder - the page says it, not only the log """
+        from core.boxmail.store import MAX_BOXES
+        self.conns[1] = self.conn
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        self._tick()
+        self.assertNotIn(TR('bxm_unstored').format(MAX_BOXES), self.view._state.cget('text'))
+        with mock.patch.object(BoxMailStore, 'is_unstored', lambda _s, box: box == 'MD1BBS'):
+            self.view._refresh()
+        text = self.view._state.cget('text')
+        self.assertIn(TR('bxm_count').format(3), text)
+        self.assertIn(TR('bxm_unstored').format(MAX_BOXES), text)
 
     def test_list_and_read(self):
         self.conns[1] = self.conn
@@ -203,6 +226,16 @@ class TestView(_Base):
         with mock.patch('gui.boxmail.view.messagebox.askyesno', return_value=True):
             self.view._delete()
         self.assertEqual(store.read_msg('MD1BBS', 5), '')
+
+    def test_hint_while_nothing_seen(self):
+        """ KOORDINATION>GUI-97: connected to a box, no list yet -> the tab says what to do, not '0 entries' """
+        self.conns[1] = self.conn
+        self._tick()
+        self.assertIn('MD1BBS', self.view._state.cget('text'))
+        self.assertIn('L, LM', self.view._state.cget('text'))
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        self._tick()
+        self.assertEqual(self.view._state.cget('text'), TR('bxm_count').format(3))
 
     def test_fits_side_width(self):
         """ side tab width (Monitor pages are 300 px): the main frame does not scroll, only the table """

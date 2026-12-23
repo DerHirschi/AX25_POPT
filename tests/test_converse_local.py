@@ -241,6 +241,53 @@ class TestFrontend(_Base):
         with patch.object(DefaultCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
             self.assertFalse(d._sysop_login())     # the routing right alone is no converse operator
 
+    def test_admin_only_for_a_proven_call(self):
+        """ SECURITY>CONVERSE-12 MUSS 1: the admin list applies to an AX.25/NET/ROM login with a proven call;
+        never to a bridge or web user, a telnet guest, a call taken from an alias or reconnect line, nor when
+        the check itself fails """
+        from cli.cli_main.cliMain import DefaultCLI
+        self.lc.engine.set_roles(admins=['md3ccc', 'md4ddd', 'md5eee', 'md6fff', 'md7ggg', 'md8hhh'])
+        with patch.object(type(self.lc), '_ax25_for_sure', return_value=True):
+            make_conv_cli(self.lc, 7, 'MD3CCC')                 # AX.25, proven
+        guest, _ = make_conn(8, 'MD4DDD')
+        guest.fixed_rights_level = 'guest'                     # telnet guest: call only claimed
+        handler = guest.own_port.popt_handler
+        handler.get_loConverse.return_value = self.lc
+        handler.get_routing_engine.return_value = None
+        handler.userDB.get_entry.return_value = None
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
+            g = ConverseCLI(guest)
+        g._encoding = ('UTF-8', 'ignore')
+        self.assertFalse(g._call_proven())
+        self.lc.add_participant(guest, may_admin=g._call_proven())
+        alias, _ = make_conn(9, 'MD5EEE')
+        alias.call_unproven = True                             # call from an alias / reconnect line
+        alias.own_port.popt_handler.get_loConverse.return_value = self.lc
+        alias.own_port.popt_handler.get_routing_engine.return_value = None
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
+            a = ConverseCLI(alias)
+        a._encoding = ('UTF-8', 'ignore')
+        self.assertFalse(a._call_proven())
+        with patch.object(DefaultCLI, 'is_unproven_guest', side_effect=RuntimeError('x')):
+            self.assertFalse(a._call_proven())                 # fail closed
+        alias.call_unproven = False
+        alias.call_by_line = True                              # call from a 'connected to' line
+        self.assertFalse(a._call_proven())
+        alias.call_by_line = False
+        self.assertTrue(a._call_proven())
+        alias.call_unproven = True
+        with patch.object(type(self.lc), '_ax25_for_sure', return_value=False):    # Telnet user, account, no SYS
+            make_conv_cli(self.lc, 10, 'MD8HHH')
+        self.assertTrue(self.lc.bridge_login('w1', 'MD6FFF', lambda _d: None, bridge='web'))
+        self.assertTrue(self.lc.bridge_login('m1', 'MD7GGG', lambda _d: None, bridge='mesh'))
+        sysops = {u['call'].lower().split('-')[0]: u['sysop'] for u in self.lc.engine.snapshot()['users']}
+        self.assertEqual({k: sysops.get(k) for k in ('md3ccc', 'md4ddd', 'md5eee', 'md6fff', 'md7ggg', 'md8hhh')},
+                         {'md3ccc': True, 'md4ddd': False, 'md5eee': False, 'md6fff': False, 'md7ggg': False,
+                          'md8hhh': False})
+        self.lc.engine.set_roles(admins=['md4ddd', 'md6fff', 'md7ggg', 'md3ccc', 'md8hhh'])  # a change lifts none
+        sysops = {u['call'].lower().split('-')[0]: u['sysop'] for u in self.lc.engine.snapshot()['users']}
+        self.assertEqual([k for k, v in sysops.items() if v], ['md3ccc'])
+
     def test_blocked_station_never_logged_in(self):
         """ CLI>CONVERSE-10 (2): _s0 removed a blocked station before the login, which came after it """
         conn, sent = make_conn(5, 'MD9BAD')
@@ -304,6 +351,24 @@ class TestFrontend(_Base):
         self.assertEqual(self.lc.get_channel_name(0), 'Default')
         self.assertEqual(self.lc.get_channel(5).get_participant_count(), 1)
         self.assertIn(self.conn_b, self.lc.get_channel(0).get_channel_members())
+
+
+class TestKickAtTheNode(_Base):
+    def test_kicked_user_goes_back_to_the_node_prompt(self):
+        """ Converse hunt R42 round 2: a kick ends the converse at the next cron tick, not only at
+        the user's next line; a kick of a bridge user (no CLI) just works """
+        prev = self.a._prev_cli
+        self.assertEqual(self.lc.kick_user('MD1AAA', 'x', who='MD9OPR'), (True, 'kicked'))
+        self.assertIs(self.conn_a.cli, self.a)
+        self.a.cli_cron()
+        self.assertIs(self.conn_a.cli, prev)
+        self.assertIn('Converse session terminated', text(self.sent_a))
+        self.assertFalse(self.lc.is_participant(self.conn_a))
+        self.a.cli_cron()                                   # once only
+        self.assertEqual(text(self.sent_a).count('Converse session terminated'), 1)
+        self.assertTrue(self.lc.is_participant(self.conn_b))
+        with patch.object(self.b, 'converse_kicked', side_effect=RuntimeError('x')):
+            self.assertEqual(self.lc.kick_user('MD2BBB', '', who='MD9OPR'), (True, 'kicked'))
 
 
 class TestFixes(_Base):

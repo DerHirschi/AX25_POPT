@@ -17,9 +17,10 @@ A link without on_frame_transmitted (before DEV-AX25 built it) gets nothing, wit
 set as frame.tx_frame_id before the write, so the link can tell which of its frames it was: an id means exactly
 one call will come for it ('ptt' or 'none'); None means none will come (today's behaviour for that frame).
 
-Only when parm_tx_confirm == 'ptt' (default 'off'), half duplex (parm_kiss_F_Duplex off) and the instance writes
-the PTT lines. Only the frames of the port's own KISS channel (a multi channel slave writes through its master:
-no confirmation for it in stage 1). Never blocks, never sends anything extra. No Tk (Python >= 3.8).
+Only when parm_tx_confirm == 'ptt' (new KISS ports from R42; old configs without the key: 'off'), half duplex
+(parm_kiss_F_Duplex off) and the instance writes the PTT lines. Only the frames of the port's own KISS channel
+(a multi channel slave writes through its master: no confirmation for it in stage 1). Never blocks, never sends
+anything extra. No Tk (Python >= 3.8).
 """
 import itertools
 import time
@@ -76,7 +77,8 @@ class TxConfirmPortMixin:
                 logger.info(f"Port {self.port_id}: no TX confirmation (instance '{name}' not found)")
                 return
             if not has_tx_lines(getattr(inst.spec, 'argv', None)):
-                logger.info(f"Port {self.port_id}: no TX confirmation (instance '{name}' writes no PTT lines, "
+                # DEBUG (R42): 'ptt' is the default, every Dire Wolf started without -d o would log this
+                logger.debug(f"Port {self.port_id}: no TX confirmation (instance '{name}' writes no PTT lines, "
                             f"switch tx_confirm of the instance on)")
                 return
             tracker = TxConfirm(channel=int(self._port_cfg.get('parm_kiss_channel', 0) or 0),

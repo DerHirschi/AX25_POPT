@@ -1,6 +1,7 @@
 from datetime import datetime
 import logging
 import os
+import queue
 import threading
 import time
 
@@ -8,8 +9,9 @@ from cli.LocalConverse import LocalConverse
 from cli.cliMonitorManager import CliMonitorManager
 from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
+from cfg import cfg_notices
 from cfg.popt_config import POPT_CFG
-from cfg.logger_config import logger, prune_old_logs
+from cfg.logger_config import logger, prune_logs_at_start
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
 from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
@@ -20,6 +22,7 @@ from core.pipe_manager import PipeManager
 from core.port_manager import PortManager
 from core.qso_store import QsoStore
 from core.shutdown_steps import ShutdownCoordinator
+from core.conn_hist_worker import start_conn_hist_worker
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -39,6 +42,8 @@ from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
+from core.security.remote_lock import load as load_remote_lock
+from core.security.own_calls import popt_sessions as own_call_sessions
 from core.notify import create_notify, install as install_notify, uninstall as uninstall_notify
 from core.statistics.hub import StatisticsHub
 from automation.manager import AutomationManager
@@ -75,26 +80,70 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode',
+    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode', '_conn_hist_worker',
 )
+
+
+def data_dir_id():
+    """ (device, inode) of the data folder, None when it is missing: tells a renamed or replaced folder """
+    try:
+        st = os.stat(CFG_data_path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+def db_lost_text(state, lang_index=1) -> str:
+    """ L2: text for a database lost in operation (DEV-DB string key db_lost_msg, 11 languages); English
+        fallback with a DB layer/string table without it """
+    reason = str((state or {}).get('reason', '') or '?')
+    from fnc.str_fnc import get_strTab
+    text = get_strTab('db_lost_msg', lang_index, warning=False)
+    if not text or text == 'db_lost_msg' or '{}' not in text:
+        text = 'Database lost ({}): BBS mails, APRS data and statistics are no longer stored. ' \
+               'Please check the database and restart PoPT.'
+    return text.format(reason)
 
 
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
+    _autosave_thread = None     # thread 'Autosave' of the last background autosave (KOORDINATION>CORE-25)
 
     def __init__(self, gui_app=True, start_blocked=False):
         """
         gui_app: True = the GUI drives the core tasker and unblocks the ports.
                  False = own core tasker thread, ports are unblocked after the init
                  (unless start_blocked), QSO data is kept in the QSO store.
+        An exception in the init ends the parts started so far (threads, ports, ...) without saving and is
+        raised again: before, their threads kept the process alive after PoPT.py had given up (diag E2).
         """
         logger.info("PH: Init")
         for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
             setattr(self, name, None)
+        self._closing       = False
+        self._data_dir_id   = data_dir_id()
+        self._stop_request  = None          # PoPT.py: core.headless.ShutdownRequest (signals, GUI, restart)
+        self.restart_by     = ''            # request_restart(): who asked; PoPT.py starts PoPT again after the end
+        try:
+            self._init_parts(gui_app, start_blocked)
+        except Exception:
+            self._abort_init()
+            raise
+
+    def _abort_init(self):
+        """ the init failed: end what runs, save nothing (half loaded MH/User-DB/config would replace the files) """
+        logger.critical("PH: Init failed, stopping the parts started so far (nothing is saved)", exc_info=True)
+        try:
+            self.close_popt(save=False)
+        except Exception:       # noqa: close_popt guards every step; this only keeps the first error raised
+            logger.error("PH: cleanup after the failed init failed", exc_info=True)
+
+    def _init_parts(self, gui_app, start_blocked):
         self._gui_app       = bool(gui_app)
-        # log files older than the retention time (config key log_cfg) – once per start
-        prune_old_logs(POPT_CFG.get_logging_cfg().get('retention_days'))
+        # log files older than the retention time (config key log_cfg) – once per start; after a version change
+        # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
+        prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
         ###########################
         # Init SQL-DB
         logger.info("PH: Database Init")
@@ -103,8 +152,13 @@ class PoPTCore(object):
             self._init_DB()
         except SQLConnectionError:
             logger.error("PH: Database Init Error !! Can't start PoPT !")
-            # print("Database Init Error !! Can't start PoPT !")
-            raise SQLConnectionError
+            raise                       # PoPT.py shows it (L1)
+        # L2 (DB>CORE-17): DEV-DB tells once when the database is lost in operation; the listener runs under the
+        # DB lock in the thread that met the loss -> only queue it, the core tasker shows it (db_state_task)
+        self._db_lost_q = queue.SimpleQueue()
+        add_listener = getattr(self._db, 'add_state_listener', None)
+        if callable(add_listener):
+            add_listener(self._db_lost_q.put)
         # Statistics hub (core/statistics): providers load lazily, thread starts on first use
         self._statistics = StatisticsHub(self)
         ###########################
@@ -135,6 +189,8 @@ class PoPTCore(object):
         # Init MH
         self._mh            = MH(self)
         self._mh.set_DB(self._db)
+        # connection history to the database in its own thread, not in the core tasker (LOGS>CORE-6 L1)
+        self._conn_hist_worker = start_conn_hist_worker(self._mh)
         #######################################################
         self._sound             = _load_sound(self._gui_app)
         self._thread_manager    = ThreadManager(self)   # Thread GC
@@ -157,7 +213,9 @@ class PoPTCore(object):
         logger.info("PH: Security Init")
         self._security = create_security(POPT_CFG, CFG_data_path + 'security', user_db=USER_DB)
         install_security(self._security)
+        self._security.own_calls.register_sessions(own_call_sessions(self))     # PRIO 61 A4 (DEV-Security)
         self._security.start()
+        load_remote_lock()      # global switch 'lock remote control' (KOORDINATION>SECURITY-43 5): before the ports
         #######################################################
         # Notifications (core/notify, Headless S2): after security (alert callback), before the ports
         # (port watch). Off by default; an error here must not stop the core start.
@@ -218,7 +276,8 @@ class PoPTCore(object):
         try:
             self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path),
                                           history_path=os.path.join(CFG_data_path, 'automation',
-                                                                    'sensor_history.json'))
+                                                                    'sensor_history.json'),
+                                          data_ok=self.data_dir_ok)     # CORE>PLAN-AUTOMATION-17
             self._sensors.start()
         except Exception as ex:
             logger.error(f"PH: Sensors Init: {ex}")
@@ -283,76 +342,193 @@ class PoPTCore(object):
 
     #######################################################################
     # Closing
-    def close_popt(self):
-        if self._closing:
+    def _close_step(self, name: str, fnc, *args, **kwargs):
+        """ one step of close_popt: an error is logged and the next step runs. Before, one failing step (a log
+            file that cannot be flushed on a full disk, diag D) skipped the rest and the threads kept PoPT alive. """
+        try:
+            return fnc(*args, **kwargs)
+        except Exception as ex:
+            logger.error(f"PH: closing: step '{name}' failed: {ex!r}", exc_info=True)
+            return None
+
+    def _close_msg(self, text: str):
+        api = getattr(self, 'api', None)
+        if api is not None:
+            self._close_step('monitor message', api.sysmsg_to_gui, text)
+
+    def attach_stop_request(self, stop_request):
+        """ PoPT.py: the ShutdownRequest the GUI or the headless loop waits on """
+        self._stop_request = stop_request
+
+    @property
+    def can_restart(self) -> bool:
+        """ request_restart() can work now: a stop request is attached (PoPT.py) and PoPT is not ending yet.
+            For callers that answer before they ask (PRP admin: error answer instead of 'ok'). """
+        stop = getattr(self, '_stop_request', None)
+        return (stop is not None and not self.restart_by and not getattr(self, '_closing', False)
+                and not stop.is_set())
+
+    def request_restart(self, by: str = '', call: str = '') -> bool:
+        """ Normal end (data saved) and a new start of PoPT afterwards (core/restart.py; as a systemd service the
+            service manager starts it again). by: who asks ('prp', 'gui', ...), call: the station, for the audit.
+            False when PoPT cannot stop on its own (no stop request attached) or a restart is already asked for.
+            Never raises. """
+        stop = getattr(self, '_stop_request', None)
+        if stop is None:
+            logger.error(f"PH: restart by {by or '?'} refused: no stop request attached")
+            return False
+        if self.restart_by or getattr(self, '_closing', False) or stop.is_set():
+            # a second request() would end the process at once (ShutdownRequest: second signal)
+            logger.warning(f"PH: restart by {by or '?'} ignored: PoPT is already ending")
+            return False
+        self.restart_by = str(by or 'unknown')
+        try:
+            from core.security import get_security
+            get_security().audit('core', 'restart', call=str(call or ''), by=self.restart_by)
+        except Exception as ex:     # noqa: the audit never stops the restart
+            logger.error(f"PH: restart audit not written: {ex!r}")
+        logger.warning(f"PH: restart by {self.restart_by}{' (' + str(call) + ')' if call else ''}")
+        try:
+            stop.request(f'restart by {self.restart_by}')
+        except Exception as ex:     # noqa: never raise to the caller (PRP port thread)
+            logger.error(f"PH: restart request failed: {ex!r}")
+            self.restart_by = ''
+            return False
+        return True
+
+    def data_dir_ok(self) -> bool:
+        """ the data folder is still the one PoPT started with (not removed, renamed or replaced); True when that
+            is not known (core stand-ins in tests, a folder that could not be read at the start) """
+        start = getattr(self, '_data_dir_id', None)
+        return start is None or data_dir_id() == start
+
+    def close_popt(self, save=True):
+        """ save=False: nothing is written (failed init). Every step runs, also after a failing one. """
+        if getattr(self, '_closing', False):
             logger.warning("PH: close_popt already running/done")
             return
         self._closing   = True
         logger.info("PH: Closing PoPT")
+        if save and not self.data_dir_ok():
+            # diag F: the folder was renamed or removed while PoPT ran; others create a new, half 'data' then.
+            # Writing into it would leave a config without ports/stations: the next start asks for a new setup.
+            logger.critical(f"PH: the data folder {os.path.abspath(CFG_data_path)} is gone or was replaced "
+                            f"while PoPT ran - nothing is saved at the end")
+            save = False
+        step = self._close_step
         # Web first: no new web logins/requests while the rest closes (KOORDINATION>CORE-16)
-        self._stop_web()
+        step('web', self._stop_web)
         # Notifications first: the stop message goes out, closing ports are no 'port down'
         notify_hub = getattr(self, '_notify', None)
         if notify_hub is not None:
-            uninstall_notify()
-            notify_hub.stop(timeout=3.0)
+            step('notify uninstall', uninstall_notify)
+            step('notify', notify_hub.stop, timeout=3.0)
         # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
-        self._shutdown.run(port_id=None)
+        if self._shutdown is not None:
+            step('services', self._shutdown.run, port_id=None)
         # DX mode ends with PoPT (nothing stored to undo; the areas close themselves)
         if self._dx_mode is not None:
-            self._dx_mode.close()
+            step('DX mode', self._dx_mode.close)
         # self.block_all_ports(1)
         self.is_running = False
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
-        self._core_tasker.stop(timeout=5)
-        self._routing_engine.stop()
-        self._statistics.stop(timeout=2.0)
+        if self._core_tasker is not None:
+            step('core tasker', self._core_tasker.stop, timeout=5)
+        # before save_popt_data: its save_conn_hist does the last forced write itself
+        if self._conn_hist_worker is not None:
+            step('connection history', self._conn_hist_worker.stop, timeout=2.0)
+        if self._routing_engine is not None:
+            step('routing', self._routing_engine.stop)
+        if self._statistics is not None:
+            step('statistics', self._statistics.stop, timeout=2.0)
         # close_sound_PH: True = was already closed, False = closing it now
-        logger.info("PH: sound module " + ("already closed" if self.close_sound_PH() else "closing"))
-
+        if self._sound is not None:
+            step('sound', lambda: logger.info("PH: sound module " + ("already closed" if self.close_sound_PH()
+                                                                      else "closing")))
         # APRS
         logger.info("PH: Closing APRS-Client")
-        self.api.sysmsg_to_gui("Closing APRS-Client")
-        self._close_aprs_ais()
+        self._close_msg("Closing APRS-Client")
+        step('APRS', self._close_aprs_ais)
         # Rule core: no more actions before GPIO sets the rest values
         automation = getattr(self, '_automation', None)
         if automation is not None:
-            automation.stop()
+            step('automation', automation.stop)
         # Sensors (reads the GPIO snapshot: stop before GPIO)
         sensors = getattr(self, '_sensors', None)
         if sensors is not None:
-            sensors.stop()
+            step('sensors', sensors.stop)
         # GPIO
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
-            self.api.sysmsg_to_gui("Closing GPIO")
-            self._gpio.close_gpio_pins()
+            self._close_msg("Closing GPIO")
+            step('GPIO', self._gpio.close_gpio_pins)
         # Pipes
-        logger.info("PH: Closing Pipes")
-        self.pipe_manager.close_all()
+        if getattr(self, 'pipe_manager', None) is not None:
+            logger.info("PH: Closing Pipes")
+            step('pipes', self.pipe_manager.close_all)
         # Ports
-        self.port_manager.close_all_ports()
+        if getattr(self, 'port_manager', None) is not None:
+            step('ports', self.port_manager.close_all_ports)
         # Managed programs after the ports (KISS ports end cleanly first); only own ones (P-15)
-        shutdown_ext_process(getattr(self, '_ext_process', None), relinker=getattr(self, '_ext_relink', None))
+        step('external programs', shutdown_ext_process, getattr(self, '_ext_process', None),
+             relinker=getattr(self, '_ext_relink', None))
         # Security (after the ports: saves bans and statistics)
-        logger.info("PH: Closing Security")
-        self._security.stop()
-        uninstall_security()
+        if self._security is not None:
+            logger.info("PH: Closing Security")
+            step('security', self._security.stop)
+            step('security uninstall', uninstall_security)
         # BBS
         if hasattr(self._bbs, 'close'):
             logger.info("PH: Closing BBS")
-            self.api.sysmsg_to_gui("Closing BBS")
-            self._bbs.close()
+            self._close_msg("Closing BBS")
+            step('BBS', self._bbs.close)
         # Save Date
-        self.save_popt_data()
-        POPT_CFG.close_saves(timeout=10)    # K2: write pending saves, end the writer thread
+        if save:
+            step('save', self.save_popt_data)
+            step('config writer', POPT_CFG.close_saves, timeout=10)    # K2: write pending saves, end the writer
         # Closing SQL-DB
-        logger.info("PH: Closing SQL-DB")
-        self.api.sysmsg_to_gui("Closing SQL-DB")
-        self._close_DB()
-        logger.info("PH: Checking GC-Threads..")
-        self._thread_manager.wait_for_GC_threads()
+        if self._db is not None:
+            logger.info("PH: Closing SQL-DB")
+            self._close_msg("Closing SQL-DB")
+            step('database', self._close_DB)
+        if self._thread_manager is not None:
+            logger.info("PH: Checking GC-Threads..")
+            step('threads', self._thread_manager.wait_for_GC_threads)
         self._ph_end = True
+
+    def _start_autosave(self, jobs):
+        th = getattr(self, '_autosave_thread', None)
+        if th is not None and th.is_alive():
+            # the last one still writes (a slow disk): its data is at most one interval old, nothing is lost
+            log_throttled(logger, logging.WARNING, 'autosave_busy',
+                          'PH: autosave of MH/User-DB skipped, the last one is still running')
+            return
+        th = threading.Thread(target=PoPTCore._run_autosave, args=(jobs,), name='Autosave', daemon=True)
+        self._autosave_thread = th
+        th.start()
+
+    @staticmethod
+    def _run_autosave(jobs):
+        for name, fnc in jobs:
+            t0 = time.monotonic()
+            try:
+                fnc()
+            except Exception:       # noqa: one failing part must not stop the others
+                logger.exception(f"PH: autosave of {name} failed")
+                continue
+            took = time.monotonic() - t0
+            if took > 1.0:
+                logger.info(f"PH: autosave of {name} took {took:.1f} s")
+
+    def _wait_autosave(self, timeout=60.0):
+        """ end of PoPT: a running autosave writes the same files - let it finish first """
+        th = getattr(self, '_autosave_thread', None)       # core stand-ins in tests have none
+        if th is None or th is threading.current_thread() or not th.is_alive():
+            return
+        logger.info("PH: waiting for the running autosave")
+        th.join(timeout)
+        if th.is_alive():
+            logger.error(f"PH: autosave still running after {timeout:.0f} s, saving anyway")
 
     def get_ph_end(self):
         """ True when close_popt() is done """
@@ -366,12 +542,26 @@ class PoPTCore(object):
 
     #######################################################################
     # Saving Cfg/MH/Data
-    def save_popt_data(self):
+    def save_popt_data(self, background=False):
+        """ background=True: the autosave of the core tasker (KOORDINATION>CORE-25). MH and User-DB, the slow
+        parts (measured 0.3 s with default sizes, about 1.2 s with 5000 and over 4 s with 20000 User-DB
+        entries, hourly overloads of the tasker), are written by the thread 'Autosave'; both take their snapshot
+        under their own lock and write outside of it. The rest stays here (small, not checked for threads).
+        background=False (end of PoPT): everything here, after a running autosave thread. """
+        if background and not PoPTCore.data_dir_ok(self):     # class call: core stand-ins in tests
+            # the data folder is gone or replaced (diag F): a save would start a new, half data folder
+            log_throttled(logger, logging.ERROR, 'autosave_data_dir',
+                          f"PH: autosave skipped: the data folder {os.path.abspath(CFG_data_path)} is gone or was "
+                          f"replaced while PoPT ran")
+            return
         logger.info("PH: Save PoPT-Data")
+        if not background:
+            PoPTCore._wait_autosave(self)
+        slow = []
         # MH
         if self._mh:
             logger.info("PH: Save MH-Data")
-            self._mh.save_mh_data()
+            slow.append(('MH', self._mh.save_mh_data))
             logger.info("PH: Save Port Statistic-Data")
             self._mh.save_PortStat()
             self._mh.save_conn_hist()
@@ -382,7 +572,11 @@ class PoPTCore(object):
         if hasattr(self._gui, 'add_save_all_data_task'):
             gui_saves_cfg = self._gui.add_save_all_data_task() is True
 
-        USER_DB.save_data()
+        slow.append(('User-DB', USER_DB.save_data))
+        if background:
+            PoPTCore._start_autosave(self, slow)
+        else:
+            PoPTCore._run_autosave(slow)
         self._mcast_server.mcast_save_cfgs()
         if not gui_saves_cfg:
             POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
@@ -442,6 +636,13 @@ class PoPTCore(object):
                     fnc(query)
                 except Exception as ex:
                     logger.error(f"PH: DX mode: {setter} failed: {ex!r}")
+        mh = getattr(self, '_mh', None)
+        if mh is not None and hasattr(mh, 'add_station_alarm_listener'):
+            try:
+                mh.add_station_alarm_listener(dx.on_station_alarm)      # X-H: auto start only for chosen reasons
+                dx.station_alarm_on = True
+            except Exception as ex:
+                logger.error(f"PH: DX mode: station alarm listener failed: {ex!r}")
         if dx.was_active:
             logger.info("PH: DX mode was on when PoPT ended; it stays off (switch it on again by hand)")
         return dx
@@ -458,6 +659,27 @@ class PoPTCore(object):
         except Exception as ex:
             logger.error(f"PH: net inventory start failed: {ex!r}", exc_info=True)
             return None
+
+    def reload_net_inventory(self):
+        """ B7: the settings page saved 'net_inventory' - start, stop or restart it in the background (stopping
+        writes the last sightings; never in the Tk thread) """
+        def run():
+            try:
+                from core.net_inventory.runtime import reload_locked
+                reload_locked(self, lambda: self._net_inventory,
+                              lambda inv: setattr(self, '_net_inventory', inv), self._shutdown)
+            except Exception as ex:
+                logger.error(f"PH: net inventory reload failed: {ex!r}", exc_info=True)
+        thread = threading.Thread(target=run, name='NetInventoryReload', daemon=True)
+        thread.start()
+        return thread
+
+    def net_inventory_running(self) -> bool:
+        inv = self._net_inventory
+        try:
+            return bool(inv is not None and inv.summary().get('running'))
+        except Exception:       # diagnosis only: an inventory that cannot say counts as not running
+            return False
 
     def init_aprs_ais(self, aprs_obj=None):
         """ TODO self.sysmsg_to_gui( bla + StringTab ) """
@@ -635,6 +857,40 @@ class PoPTCore(object):
         """ 30 Sec Task: starts the nightly DB backup/check when due (worker thread) """
         self._db_nightjob.task()
 
+    def db_state_task(self):
+        """ Core tasker (1 s), L2: a database lost in operation -> system line in the monitor, notification
+            'database'/'db_lost' (category of DEV-Plan-Headless; a hub without it drops it) and one ERROR line """
+        q = getattr(self, '_db_lost_q', None)
+        while q is not None:
+            try:
+                state = q.get_nowait()
+            except queue.Empty:
+                return
+            text = db_lost_text(state, POPT_CFG.get_guiCFG_language())
+            logger.error(f"PH: {text}")
+            try:
+                self.api.sysmsg_to_gui(text)
+            except Exception as ex:     # the monitor may be gone (GUI closing); the log line stays
+                logger.debug(f"PH: db lost sysmsg: {ex!r}")
+            from core import notify
+            # one category 'database' for all DB cases (L2 here, L18 db_none/db_fallback/conn_hist_cut by
+            # DEV-Statistik): one switch for the user; the key tells the case
+            notify.publish('database', text, detail=f"{(state or {}).get('backend', '') or '?'}: "
+                                                    f"{(state or {}).get('reason', '') or ''}", key='db_lost')
+
+    def get_db_state(self):
+        """ L2: {'ok', 'backend', 'lost_since', 'reason', 'dropped'} of DEV-DB (any thread, no DB access), or
+            None with a DB layer without it. No caller yet (only tests): the 'database lost' alarm runs through the
+            core tasker. Meant for a status display (status block, plan view, web) when one shows the DB state. """
+        fnc = getattr(getattr(self, '_db', None), 'db_state', None)
+        if not callable(fnc):
+            return None
+        try:
+            return dict(fnc())
+        except Exception as ex:
+            logger.debug(f"PH: db_state: {ex!r}")
+            return None
+
     def get_db_nightjob(self):
         """ get_status(), add_listener(cb) - see core/db_nightjob.py """
         return self._db_nightjob
@@ -788,3 +1044,24 @@ class PoPTCore(object):
         logger.info('PH: GUI set')
         if gui is not None:
             self._gui = gui
+            self._security_load_to_monitor()
+            # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
+            # go to the monitor as system messages
+            cfg_notices.set_sink(self._show_cfg_notice)
+
+    def _security_load_to_monitor(self):
+        """ L29 (gap audit r42 part 2): stored bans / call bans / notices that could not be read at the start
+            started empty (blocked hosts come in again) - one system line in the monitor, the notice is in the
+            Security Center. Never stops the GUI start. """
+        try:
+            names = [name for name, _kind in (getattr(self._security, 'load_problems', None) or [])]
+            if names:
+                from fnc.str_fnc import get_strTab
+                self.api.sysmsg_to_gui(get_strTab('sec_sysmsg_load_failed', POPT_CFG.get_guiCFG_language())
+                                       .format(', '.join(names)))
+        except Exception as ex:
+            logger.error(f'PH: security load problems not shown in the monitor ({type(ex).__name__})')
+
+    def _show_cfg_notice(self, key: str, args: tuple):
+        from fnc.str_fnc import get_strTab
+        self.api.sysmsg_to_gui(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))

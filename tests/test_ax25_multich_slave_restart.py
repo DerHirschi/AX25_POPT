@@ -60,8 +60,11 @@ class TestSlaveRestart(unittest.TestCase):
 
     def test_running_slave_on_same_channel_still_refused(self):
         first = self.slave()
+        second = port(5, 2, master=1)
+        second.multi_ch_tnc = MultiChannelTNC(second, self.handler)
         with self.assertLogs(level='ERROR'):
-            self.slave(port_id=5)
+            # L10 (gap audit r42 part 2): refused means not started, no longer True
+            self.assertFalse(second.multi_ch_tnc.init_multi_channel_tnc())
         self.assertIs(self.table()[2], first)
 
 

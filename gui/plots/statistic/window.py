@@ -8,6 +8,7 @@
     that the window empties in the Tk thread (after() timer), so no Tk call ever leaves the Tk thread.
 """
 import gc
+import os
 import queue
 import threading
 import tkinter as tk
@@ -18,6 +19,9 @@ from cfg.logger_config import logger
 from core.statistics import audit, csv_export
 from gui.gui_classes.guiCL_bind import bind_class_owned
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.guiCL_row_menu import call_from_shown, open_station_monitor
+from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.mon_filter_model import only_call_config
 from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED_AREAS, OVERVIEW, PERIOD_NAMES,
                                        RESOLUTIONS, StatViewModel)
 from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiTiles, TablePanel
@@ -119,6 +123,7 @@ class StatWindow(PoPTToplevel):
         self._pending = 0
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
+        self._export_inbox = queue.SimpleQueue()    # (ok, path or error) from the CSV export thread
         self._poll_id = None
         self._traces = []                   # (variable, trace id), removed in destroy_win (B-0369)
         self._missed_refresh = False
@@ -143,7 +148,7 @@ class StatWindow(PoPTToplevel):
         menubar = tk.Menu(self, tearoff=False)
         data_menu = tk.Menu(menubar, tearoff=False)
         data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
-        menubar.add_cascade(label=s('data'), menu=data_menu, underline=0)
+        menubar.add_cascade(label=s('stat_menu_data'), menu=data_menu, underline=0)
         self.config(menu=menubar)
         # one ttk frame over the whole window: the paddings below show the theme background, not the
         # unthemed tk.Toplevel one (white stripes under awdark, KOORDINATION>STATISTIK-22)
@@ -157,11 +162,14 @@ class StatWindow(PoPTToplevel):
                              command=lambda n=name: self._call(self.model.set_period, n))
             btn.pack(side=tk.LEFT)
             self._period_btn[name] = btn
-        ttk.Button(bar, text='◀', width=3, command=lambda: self._call(self.model.shift, -1)).pack(
-            side=tk.LEFT, padx=(8, 0))
+        self._earlier_btn = ttk.Button(bar, text='◀', width=3, command=lambda: self._call(self.model.shift, -1))
+        self._earlier_btn.pack(side=tk.LEFT, padx=(8, 0))
+        self._earlier_tip = Tooltip(self._earlier_btn, s('stat_win_earlier'))     # symbol only (gap audit K)
         self._range_lbl = ttk.Label(bar, text='', width=36, anchor=tk.CENTER)
         self._range_lbl.pack(side=tk.LEFT)
-        ttk.Button(bar, text='▶', width=3, command=lambda: self._call(self.model.shift, 1)).pack(side=tk.LEFT)
+        self._later_btn = ttk.Button(bar, text='▶', width=3, command=lambda: self._call(self.model.shift, 1))
+        self._later_btn.pack(side=tk.LEFT)
+        self._later_tip = Tooltip(self._later_btn, s('stat_win_later'))
         self._back_btn = ttk.Button(bar, text=s('stat_win_back'), command=lambda: self._call(self.model.back))
         self._back_btn.pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT, padx=(4, 0))
@@ -195,7 +203,8 @@ class StatWindow(PoPTToplevel):
         pane.add(self.body, weight=5)
 
         self._status = ttk.Label(root, text='', anchor=tk.W)
-        self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
+        # packed at the bottom before the pane: the pane gives up height, the status line stays in the window
+        self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=(2, 4), before=pane)
 
     def _reset_port_stat(self):
         """ menu Data > delete all: the port statistics (as in the former port statistics window) """
@@ -344,7 +353,19 @@ class StatWindow(PoPTToplevel):
             except queue.Empty:
                 break
             self._on_result(gen, req, result)
+        self._export_results()
         self._poll_id = self.after(POLL_MS, self._poll)
+
+    def _export_results(self):
+        """ Tk thread: the outcome of a CSV export in the status line (CLEANUP>STATISTIK-12: a failed write
+        was only in the log) """
+        while True:
+            try:
+                ok, what = self._export_inbox.get_nowait()
+            except queue.Empty:
+                return
+            self._note = self._getTabStr('stat_export_done' if ok else 'stat_export_failed').format(what)
+            self._update_status()
 
     def _on_result(self, gen, req, result):
         if gen != self._gen or not self.winfo_exists():
@@ -378,7 +399,8 @@ class StatWindow(PoPTToplevel):
         self._area_titles = {a['id']: tr(a['title_key']) for a in self.model.nav()}
         if self.model.area == OVERVIEW:
             ttk.Label(self.body, text=tr('stat_win_kpis')).pack(anchor=tk.W, padx=6, pady=(4, 0))
-            self._tiles = KpiTiles(self.body, tr)
+            # all areas: tiles as far as they fit beside the events list, else as a list (no main scroll, GUI-2 R42)
+            self._tiles = KpiTiles(self.body, tr, max_h=self._overview_tiles_room)
             self._tiles.pack(fill=tk.X, padx=4)
             ttk.Label(self.body, text=tr('stat_win_events')).pack(anchor=tk.W, padx=6, pady=(8, 0))
             self._events = EventsPanel(self.body, tr, height=5)     # grows with the window, no main scroll
@@ -425,7 +447,7 @@ class StatWindow(PoPTToplevel):
                 if col:
                     widen()
                     row, col = row + 1, 0
-                widget = TablePanel(grid, tables[refs[0]], tr)
+                widget = TablePanel(grid, tables[refs[0]], tr, call_actions=self._call_actions())
                 widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
                 weights[row] = 1
                 row += 1
@@ -512,6 +534,18 @@ class StatWindow(PoPTToplevel):
             widget.set_data(result)
 
     # ================================================================ audit area (PRIO 71)
+    def _overview_tiles_room(self) -> int:
+        """ px left for the KPI tiles: the panel minus the other overview widgets at their requested height
+        (labels, events list with its 5 rows) """
+        used = 0
+        for child in self.body.winfo_children():
+            if child is self._tiles:
+                continue
+            pad = child.pack_info().get('pady', 0) if child.winfo_manager() == 'pack' else 0
+            parts = [int(float(p)) for p in str(pad).strip('()').replace(',', ' ').split()] or [0]
+            used += child.winfo_reqheight() + (sum(parts) if len(parts) > 1 else 2 * parts[0])
+        return self.body.winfo_height() - used - 8
+
     def _build_audit(self):
         """ filter bar, tiles, events per hour by severity, event list """
         tr = self._getTabStr
@@ -543,6 +577,8 @@ class StatWindow(PoPTToplevel):
         self._kind_box.bind('<<ComboboxSelected>>', self._audit_kind_chosen)
         self._kind_ids = ['']
         ttk.Button(bar, text=tr('stat_audit_export'), command=self._audit_export).pack(side=tk.LEFT, padx=(12, 0))
+        # B9: the running export into a file (stat_audit_export) - was not switchable anywhere
+        ttk.Button(bar, text=tr('stat_aexp_button'), command=self._audit_file_export).pack(side=tk.LEFT, padx=(6, 0))
         self._since_lbl = ttk.Label(bar, text='', anchor=tk.E)     # 'data only from …' (e.g. logs since start)
         self._since_lbl.pack(side=tk.RIGHT, padx=4)
         # removed in destroy_win: a trace holds the window in a Tcl cycle Python never collects (B-0369)
@@ -607,6 +643,22 @@ class StatWindow(PoPTToplevel):
         if 0 <= idx < len(self._kind_ids):
             self._call(self.model.set_event_filter, None, ..., None, self._kind_ids[idx])
 
+    def _call_actions(self) -> list:
+        """ PRIO 67 stage 2: row menu on call columns - monitor filter 'only this call' and the station monitor
+        (filter / show only, nothing sends, disconnects or deletes); none without the main window """
+        root = self._root_win
+        out = []
+        if hasattr(root, 'set_mon_filter') and getattr(root, 'mon_filter', None) is not None:
+            out.append(('rm_filter_call', self._filter_only_call))
+        if getattr(root, 'toplevel_manager', None) is not None:
+            out.append(('sm_menu', lambda call: open_station_monitor(root, call)))
+        return out
+
+    def _filter_only_call(self, call: str):
+        call = call_from_shown(str(call or '').strip().rstrip('*')).upper()
+        if call:
+            self._root_win.set_mon_filter(only_call_config(self._root_win.mon_filter.to_config(), call))
+
     def _audit_open(self, pid, ev):
         """ double click / row menu: the window of the area (Security Center, routing, file transfer),
         else the area in this window """
@@ -627,6 +679,20 @@ class StatWindow(PoPTToplevel):
         if area and area['available'] and area['views']:
             self._call(self.model.select, pid)
 
+    def _audit_file_export(self):
+        """ settings of the running audit export (B9); saving restarts the export through the hub """
+        from cfg.constant import CFG_logging_path
+        from cfg.popt_config import POPT_CFG
+        from core.statistics.audit_export import FILE_NAME
+        from gui.plots.statistic.audit_export_dlg import AuditExportDialog
+        dlg = getattr(self, '_aexp_dlg', None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return dlg
+        self._aexp_dlg = AuditExportDialog(self, self._getTabStr, POPT_CFG, self._hub,
+                                           path=os.path.join(CFG_logging_path, FILE_NAME))
+        return self._aexp_dlg
+
     def _audit_export(self):
         """ the filtered list (all rows, not only the shown ones) as CSV; written in a thread of its own """
         tr = self._getTabStr
@@ -637,12 +703,17 @@ class StatWindow(PoPTToplevel):
             return
         labels = {'__columns__': [tr(c) for c in audit.EXPORT_COLUMNS]}
 
+        inbox = self._export_inbox
+
         def job():
             try:
                 with open(path, 'w', newline='', encoding='utf-8') as file:
                     csv_export.write(file, table, labels=labels)
             except Exception as ex:   # noqa: BLE001 - report, the window stays usable
                 logger.error(f'Statistics window: CSV export of the events failed: {ex!r}')
+                inbox.put((False, getattr(ex, 'strerror', None) or type(ex).__name__))
+                return
+            inbox.put((True, os.path.basename(path)))
         threading.Thread(target=job, name='StatEventsCSV', daemon=True).start()
 
     def _show_audit(self):

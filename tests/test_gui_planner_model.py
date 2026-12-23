@@ -1,5 +1,5 @@
 """
-PRIO 69 S4: Tk-free model of the planner window (gui/planner/model.py) and its texts
+PRIO 69 S4: Tk-free model of the planner window (schedule/plan_view.py, was gui/planner/model.py) and its texts
 (cfg/string_tab_planner.py). G-xx in DEV-Scheduler/berichte.
 """
 import string
@@ -7,7 +7,7 @@ import unittest
 from datetime import datetime
 
 from cfg.string_tab_planner import STR_TABLE_PLANNER
-from gui.planner import model as M
+from schedule import plan_view as M
 from tests.log_assert import assert_no_logs
 from schedule import planner as P
 
@@ -164,6 +164,23 @@ class ButtonsTest(unittest.TestCase):
         self.assertEqual(M.history_rows(pl.history(10), NOW, tab_en)[0]['values'][3], 'ok')
 
 
+class PlacementTest(unittest.TestCase):
+    def test_g23_core_import_without_gui(self):
+        """ CLI>SCHEDULER-4: schedule.plan_view never pulls gui/ (matplotlib TkAgg) into the CLI/headless """
+        import subprocess
+        import sys
+        code = ("import sys, schedule.plan_view; "
+                "bad = [m for m in sys.modules if m == 'gui' or m.startswith(('gui.', 'tkinter', 'matplotlib'))]; "
+                "print(bad); sys.exit(1 if bad else 0)")
+        res = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_g24_old_name_still_works(self):
+        from gui.planner import model
+        self.assertIs(model.preview_runs, M.preview_runs)
+        self.assertIs(model.SOURCE_SETTINGS, M.SOURCE_SETTINGS)
+
+
 class PreviewTest(unittest.TestCase):
     """ S4c: schedule dialog preview, the same PoPTSchedule as the planner (local wall time) """
     NOW = datetime(2026, 12, 22, 2, 0, 10).timestamp()
@@ -194,6 +211,106 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(runs, [])
         self.assertEqual(M.preview_runs(self.conf(), self.NOW), [])          # nothing selected, no interval
         self.assertEqual(M.preview_lines([], self.NOW, tab_de), ['Kein Termin möglich – so läuft die Aufgabe nie.'])
+
+
+class RuleLangTest(unittest.TestCase):
+    def test_g25_rule_text_language(self):
+        """ CLI>SCHEDULER-5: German for lang 0, English for every other language, provider text as it is """
+        from schedule.plan_rules import IntervalRule
+        pl = P.Planner(clock=lambda: NOW)
+
+        class Prov:
+            source = 'test'
+
+            def entries(self):
+                return [dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON', title='MD1XXX', port_ids=(1,),
+                             rule=IntervalRule(1200, lambda: NOW), action=lambda s, t: (P.OK, ''))]
+        pl.register(Prov())
+        pl.tick(NOW)
+        e = pl.upcoming(5, now=NOW)[0]
+        self.assertEqual((M.rule_text(e, 0), M.rule_text(e, 1), M.rule_text(e, 'en')),
+                         ('alle 20 min', 'every 20 min', 'every 20 min'))
+        self.assertEqual(M.upcoming_rows([e], NOW, tab_en, 1)[0]['values'][5], 'every 20 min')
+        self.assertEqual(M.rule_text(dict(rule_text='täglich 03:30'), 3), 'täglich 03:30')
+
+
+class OptionsTest(unittest.TestCase):
+    def test_g26_options_round_trip(self):
+        """ B11 / A25 / U11: the dialog's options into planner_cfg; other keys stay, bad sizes keep the old one """
+        opts = M.options_from_cfg({'status_next': True, 'history_file_max_kb': 99999})
+        self.assertEqual(opts, {'status_next': True, 'log_skips': True, 'history_file': False, 'cmd_enabled': False,
+                                'history_file_max_kb': 4096})
+        cfg = M.cfg_with_options({'history_max': 900, 'gate_advances': True},
+                                 dict(opts, cmd_enabled=True, history_file_max_kb='abc'))
+        self.assertEqual((cfg['history_max'], cfg['gate_advances'], cfg['cmd_enabled'], cfg['history_file_max_kb']),
+                         (900, True, True, 256))
+        self.assertEqual(M.cfg_with_options({}, {'history_file_max_kb': 1})['history_file_max_kb'], 16)
+
+
+class FilterTest(unittest.TestCase):
+    """ S4d: kind filter, system jobs, source dialog, 'clear view' """
+    E = [dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON'), dict(eid='job:autosave', kind='JOB'),
+         dict(eid='mailbeacon:2', kind='MAIL-BEACON')]
+
+    def test_g17_filters(self):
+        self.assertEqual([e['eid'] for e in M.filter_entries(self.E, 'all', False)],
+                         ['beacon:1:MD1XXX>BEACON', 'mailbeacon:2'])            # mail beacon is not a system job
+        self.assertEqual([e['eid'] for e in M.filter_entries(self.E, 'JOB', True)], ['job:autosave'])
+        self.assertEqual(M.filter_entries(self.E, 'JOB', False), [])
+        self.assertEqual(M.kind_filter_text('all', tab_en), 'all')
+        self.assertIn('MAIL-BEACON', M.KIND_FILTERS)
+
+    def test_g18_source_settings(self):
+        self.assertEqual(M.source_settings(self.E[0]), ('all_sett', 'beacon_settings'))
+        self.assertEqual(M.source_settings(self.E[2]), ('pms_all_sett', 'mail_beacon_settings'))
+        self.assertIsNone(M.source_settings(self.E[1]))
+        self.assertIsNone(M.source_settings(None))
+        self.assertTrue(set(M.SETTINGS_CLASS) >= {w for w, _t in M.SOURCE_SETTINGS.values()})
+
+    def test_g19_history_kind_system_since(self):
+        recs = [dict(ts=NOW - 1, eid='job:autosave', kind='JOB', result=P.OK),
+                dict(ts=NOW - 2, eid='beacon:1:MD1XXX>BEACON', kind='BEACON', result=P.OK),
+                dict(ts=NOW - 3, eid='beacon:1:MD1XXX>BEACON', kind='BEACON', result=P.ERROR)]
+        self.assertEqual(len(M.history_rows(recs, NOW, tab_en, show_system=False)), 2)
+        self.assertEqual(len(M.history_rows(recs, NOW, tab_en, kind='JOB')), 1)
+        self.assertEqual(len(M.history_rows(recs, NOW, tab_en, since=NOW - 2.5)), 2)
+
+    def test_g20_texts(self):
+        for key in ('pl_f_kind', 'pl_show_system', 'pl_btn_settings', 'pl_btn_clear_hist', 'pl_not_running'):
+            self.assertEqual(len(STR_TABLE_PLANNER[key]), 11, key)
+
+
+class StatusNextTest(unittest.TestCase):
+    """ S4e: status bar text 'Next: ...' from the real planner """
+
+    def planner(self, ticking=True):
+        from schedule.plan_rules import IntervalRule
+        clock = lambda: NOW                                                     # noqa: E731
+        pl = P.Planner(clock=clock, is_ticking=lambda: ticking)
+        action = lambda spec, trigger: (P.OK, '')                               # noqa: E731
+
+        class Prov:
+            source = 'test'
+
+            def entries(self):
+                return [dict(eid='job:autosave', kind='JOB', title='Autosave', mode='observe', rule=None),
+                        dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON', title='MD1XXX', target='BEACON',
+                             port_ids=(1,), rule=IntervalRule(240, clock), action=action)]
+        pl.register(Prov())
+        pl.tick(NOW)
+        return pl
+
+    def test_g21_next_run(self):
+        text, eid = M.status_next(self.planner(), NOW, tab_en)
+        self.assertEqual((text, eid), ('Next: Beacon MD1XXX in 4 min', 'beacon:1:MD1XXX>BEACON'))
+        self.assertEqual(M.status_next(None, NOW, tab_en), ('', None))
+
+    def test_g22_not_running_and_suspended(self):
+        self.assertEqual(M.status_next(self.planner(ticking=False), NOW, tab_de), ('⚠ Planer läuft nicht', None))
+        pl = self.planner()
+        pl.suspend('beacon:1:MD1XXX>BEACON', None, 'gui')
+        pl.tick(NOW)
+        self.assertEqual(M.status_next(pl, NOW, tab_en), ('', None))
 
 
 if __name__ == '__main__':

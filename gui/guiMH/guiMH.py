@@ -11,17 +11,19 @@ from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
-from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, \
+from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, store_hint, \
     image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
+from gui.guiMH.station_alarm_fields import StationAlarmFields
 from cfg.units import distance_unit, to_display_distance
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 from gui.guiToplevelBase import PoPTToplevel
 from gui.dama.model import mh_dama_label, own_dama, port_snapshots
+from gui.dama.window import mh_menu_entry
 from gui.gui_classes.guiCL_tooltip import HeadingTip
 
 
@@ -218,8 +220,11 @@ class MHWin(PoPTToplevel):
         spin.pack(side='left', )
         self._bind_typed(spin, self._set_alarm_distance)
         if not POPT_CFG.get_guiCFG_locator():
-            # GUI-27/X10: without the own locator no distance is known, so the distance alarm never fires
-            ttk.Label(a_f4, text=self._getTabStr('dxa_no_locator'), foreground='#c05000').pack(side='left', padx=10)
+            # GUI-27/X10: without the own locator no distance is known, so the distance alarm never fires.
+            # A line of its own under the settings row: in French, Russian and Ukrainian the row was 50 px too
+            # wide at 1280x720 (KOORDINATION>USERDB-26)
+            ttk.Label(alarm_frame, text=self._getTabStr('dxa_no_locator'), foreground='#c05000').pack(
+                side='top', anchor='w', padx=30, after=alarm_f2)
 
         # ###################### Ports ############################
         lower_frame_ports = ttk.Frame(alarm_f3)
@@ -266,12 +271,19 @@ class MHWin(PoPTToplevel):
                            )
         spin.pack(side='left')
         self._bind_typed(spin, self._set_alarm_auto_reset)
+        # U5 (gap audit R42): station alarm R41 S3 - 'rarely heard' (on by default) was not switchable here
+        self._station_alarm = StationAlarmFields(alarm_f4, self._getTabStr, self.get_mh, self._apply_alarm_cfg,
+                                                 self._bind_typed)
         # ###################### Connection History ######################
         # co_frame
         co_lable_f = ttk.Frame(co_frame)
         co_tree_f  = ttk.Frame(co_frame)
         co_lable_f.pack(fill='x')
         co_tree_f.pack( fill='both', expand=True)
+        # L18 (GUI-115): history without database - a line above the table, only while it holds
+        self._co_tree_f = co_tree_f
+        self._hist_hint = ttk.Label(co_frame, foreground='#c62828', wraplength=900, justify='left')
+        self._hist_hint_text = ''
         ###
         f1 = ttk.Frame(co_lable_f)
         f2 = ttk.Frame(co_lable_f)
@@ -535,11 +547,14 @@ class MHWin(PoPTToplevel):
         # RM1 right-click menus: copy / open only, selection unchanged
         userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
+        # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
+        dama_diag = mh_menu_entry(self._root_win)
         self._row_menus = [
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
-                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call'),
+                dama_diag), self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
@@ -600,6 +615,8 @@ class MHWin(PoPTToplevel):
         if self._has_alarm_keys():
             self._alarm_autoReset_var.set(str(mh.parm_alarm_auto_reset_min))
             self._alarm_directOnly_var.set(bool(mh.parm_distance_direct_only))
+        if getattr(self, '_station_alarm', None) is not None:
+            self._station_alarm.load()
 
     def _has_alarm_keys(self) -> bool:
         """STATISTIK-9: the core knows auto acknowledge / direct only (feature/statistik 42393f22)"""
@@ -720,6 +737,18 @@ class MHWin(PoPTToplevel):
                 self._conn_his_rows.add(values, image, tags)
         if rebuild or rows:
             self._update_conn_hist_label(len(self._conn_his_rows))
+        self._show_hist_hint()
+
+    def _show_hist_hint(self):
+        text = store_hint(self.get_mh(), self._getTabStr)
+        if text == self._hist_hint_text:
+            return
+        self._hist_hint_text = text
+        if text:
+            self._hist_hint.configure(text=text)
+            self._hist_hint.pack(fill='x', padx=10, pady=(0, 2), before=self._co_tree_f)
+        else:
+            self._hist_hint.pack_forget()
 
     def _sort_conn_his(self, flag: str):
         # Thanks Grok-AI
@@ -958,37 +987,42 @@ class MHWin(PoPTToplevel):
         return default_icon
 
     def _update_map(self):
-        """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien."""
-        self._clear_map()  # Vorherige Marker und Pfade löschen
+        """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien.
+        KOORDINATION>USERDB-26: only markers that are new, gone or moved are changed. Before, every change of
+        the MH list (every 2 s with traffic, every sort) deleted and set all markers again: with 5 000 MH
+        entries seconds of a blocked GUI each time."""
         mh = self.get_mh()
-        mh_list = mh.get_sort_mh_entry(flag_str='last', reverse=False)
-        #own_lat, own_lon = POPT_CFG.get_CFG_aprs_ais().get('ais_lat', 0.0), POPT_CFG.get_CFG_aprs_ais().get('ais_lon', 0.0)
         user_db = self._get_userDB()
-        if not hasattr(user_db, 'get_location'):
+        if mh is None or not hasattr(user_db, 'get_location'):
             logger.error("not hasattr(user_db, 'get_location')")
             return
-
-        for call, ent in mh_list.items():
-            if ent.own_call in self._markers:
+        mh_list = mh.get_sort_mh_entry(flag_str='last', reverse=False)
+        port_filter = self._port_filter_var.get()
+        offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
+        want = {}
+        for ent in mh_list.values():
+            call = ent.own_call
+            if call in want or (port_filter and port_filter != str(ent.port_id)):
                 continue
-            lat, lon, loc = user_db.get_location(ent.own_call)
+            lat, lon, loc = user_db.get_location(call)
             if not lat and not lon:
                 continue
-            if self._port_filter_var.get() != str(ent.port_id) and self._port_filter_var.get():
-                continue
-            offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
             # PRIO 28: the same offset for a call every time, so refreshed markers do not jump
-            dlat, dlon = self._jitter.setdefault(ent.own_call, (random.uniform(-offset_range, offset_range),
-                                                                random.uniform(-offset_range, offset_range)))
-            lat += dlat
-            lon += dlon
-            icon = self._get_station_icon(ent.own_call)
+            dlat, dlon = self._jitter.setdefault(call, (random.uniform(-offset_range, offset_range),
+                                                        random.uniform(-offset_range, offset_range)))
+            want[call] = (lat + dlat, lon + dlon, self._get_station_icon(call))
+        for call, data in list(self._markers.items()):
+            if want.get(call) != (data['lat'], data['lon'], data.get('icon')):     # gone, moved or new type
+                data['marker'].delete()
+                del self._markers[call]
+        for call, (lat, lon, icon) in want.items():
+            if call in self._markers:
+                continue
             # Marker für die Station setzen
-            marker = self._map_widget.set_marker(lat, lon, text=ent.own_call, icon=icon)
-            self._markers[ent.own_call] = {'marker': marker, 'lat': lat, 'lon': lon}
-
-            # Route zeichnen
-            """
+            marker = self._map_widget.set_marker(lat, lon, text=call, icon=icon)
+            self._markers[call] = {'marker': marker, 'lat': lat, 'lon': lon, 'icon': icon}
+        # Route zeichnen (disabled before, kept as it was)
+        """
             route = ent.route
             if route:
                 prev_coords = (own_lat, own_lon)  # Startpunkt ist eigene Position

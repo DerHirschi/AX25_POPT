@@ -80,15 +80,61 @@ class RightsTabTest(unittest.TestCase):
         """ USERDB>RECHTE-2 (3): custom rights with mesh_console (and a name without a check box) -> load ->
         save -> still there; the function rights have a check box with their text """
         from cli.cli_const import CLI_FUNCTION_RIGHTS
-        for right, text in CLI_FUNCTION_RIGHTS.items():
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        for right in CLI_FUNCTION_RIGHTS:
             self.assertIn(right, self.tab._vars_wo)
-            self.assertEqual(self.tab._get_function_name(right), text)
+            # RECHTE-20: the text in the GUI language, like the level editor ('func_right_<key>')
+            self.assertEqual(self.tab._get_function_name(right),
+                             get_strTab('func_right_' + right, POPT_CFG.get_guiCFG_language()))
         self.base.rights = {'no_login': ['QUIT', 'mesh_console'], 'with_login': ['routing_sysop', 'XYZOTHER']}
         self.load(self.base)
         self.assertTrue(self.tab._vars_wo['mesh_console'][0].get())
         self.tab.save()
         self.assertIn('mesh_console', self.base.rights['no_login'])
         self.assertEqual(set(self.base.rights['with_login']), {'routing_sysop', 'XYZOTHER'})
+
+    def test_all_without_login_ticks_only_basic(self):
+        """ RECHTE>USERDB-2: 'admin' has 'all' without login; N54 gives without login only the no_login list of
+        'basic'. The boxes show that, so a click (-> Custom) no longer stores every function right without login. """
+        from cfg.popt_config import POPT_CFG
+        from cli.cli_const import CLI_FUNCTION_RIGHTS
+        basic = {f for f in POPT_CFG.right_level_tab['basic']['no_login'] if f != 'all'}
+        self.assertIn('all', POPT_CFG.right_level_tab['admin']['no_login'])
+        self.load(self.base)                                       # level 'admin'
+        ticked_wo = {f for f, v in self.tab._vars_wo.items() if v[0].get()}
+        self.assertEqual(ticked_wo, basic & set(self.tab._vars_wo))
+        for right in CLI_FUNCTION_RIGHTS:
+            with self.subTest(right=right):
+                self.assertFalse(self.tab._vars_wo[right][0].get())
+                self.assertTrue(self.tab._vars_w[right][0].get())   # after the login 'all' = everything
+        self.tab._level_var.set('Custom')                          # what the first click does
+        self.tab.save()
+        self.assertFalse(set(self.base.rights['no_login']) & set(CLI_FUNCTION_RIGHTS))
+        self.assertTrue(set(self.base.rights['no_login']) <= basic | {'all'})
+
+    def test_prp_admin_only_with_level_admin_or_own_rights(self):
+        """ RECHTE>USERDB-3: 'extended' has 'all' after the login, but PRP admin needs the level 'admin'
+        (_prp_admin_allowed). The boxes must not show it, else one click (-> Custom) stores prp_admin. """
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        prp = [f for f in tab_mod.PRP_ADMIN_ONLY if f in self.tab._vars_w]
+        self.assertIn('prp_admin', prp)
+        self.base.rights = 'extended'
+        self.load(self.base)
+        for f in prp:
+            with self.subTest(right=f):
+                self.assertFalse(self.tab._vars_w[f][0].get())
+                self.assertFalse(self.tab._vars_wo[f][0].get())
+        self.assertTrue(self.tab._vars_w['cli_esc'][0].get() or self.tab._vars_wo['cli_esc'][0].get())
+        self.tab._level_var.set('Custom')
+        self.tab.save()
+        self.assertFalse(set(prp) & set(self.base.rights['with_login'] + self.base.rights['no_login']))
+        self.base.rights = 'admin'                                 # the level 'admin': shown after the login
+        self.load(self.base)
+        self.assertTrue(self.tab._vars_w['prp_admin'][0].get())
+        self.base.rights = {'no_login': [], 'with_login': ['all']}  # own rights with 'all': PRP admin counts
+        self.load(self.base)
+        self.assertTrue(self.tab._vars_w['prp_admin'][0].get())
 
     def test_level_chosen_drops_hidden_custom_names(self):
         self.base.rights = {'no_login': ['QUIT'], 'with_login': ['XYZOTHER']}

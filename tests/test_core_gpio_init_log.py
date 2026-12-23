@@ -16,7 +16,7 @@ class TestGpioInitLog(unittest.TestCase):
         self.assertTrue(issubclass(exc, IOError))
 
     def test_handler_order(self):
-        src = inspect.getsource(popt_core.PoPTCore.__init__)
+        src = inspect.getsource(popt_core.PoPTCore._init_parts)     # the init body since the storage bug hunt
         i_nc, i_io = src.index('except GpioNotConfigured'), src.index('except IOError as e:')
         self.assertLess(i_nc, i_io)                         # the special case before the general one
         block = src[i_nc:i_io]

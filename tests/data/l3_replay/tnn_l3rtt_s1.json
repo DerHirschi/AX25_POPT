@@ -1,0 +1,201 @@
+{
+ "source": "S1 capture 22.12.2026 (AXIP, PoPT test instance <-> TNN 1.79 test node over 4 h): the L3RTT probes of TNN on this link. tic: TNN tic (10 ms) relative to the first probe; reported: the value TNN put in the probe (both fields were equal); echo_seen: round trip of that probe seen at the TNN host (10 ms), null = echo not in the capture. Anonymised: no calls, no addresses; the sample text has an invented alias and number in the TNN layout.",
+ "text_sample": "L3RTT:       1000        136        136 12345678901234 MD7TA  LEVEL3_V2.1 TNN179 $N\r",
+ "probes": [
+  {
+   "tic": 0,
+   "reported": 136,
+   "echo_seen": 42
+  },
+  {
+   "tic": 18100,
+   "reported": 124,
+   "echo_seen": 41
+  },
+  {
+   "tic": 25900,
+   "reported": 0,
+   "echo_seen": 60
+  },
+  {
+   "tic": 25979,
+   "reported": 120,
+   "echo_seen": 74
+  },
+  {
+   "tic": 44100,
+   "reported": 111,
+   "echo_seen": 42
+  },
+  {
+   "tic": 46200,
+   "reported": 0,
+   "echo_seen": 113
+  },
+  {
+   "tic": 46336,
+   "reported": 207,
+   "echo_seen": 108
+  },
+  {
+   "tic": 61200,
+   "reported": 0,
+   "echo_seen": 41
+  },
+  {
+   "tic": 61268,
+   "reported": 105,
+   "echo_seen": 41
+  },
+  {
+   "tic": 79400,
+   "reported": 96,
+   "echo_seen": 41
+  },
+  {
+   "tic": 97500,
+   "reported": 88,
+   "echo_seen": 41
+  },
+  {
+   "tic": 115600,
+   "reported": 81,
+   "echo_seen": 42
+  },
+  {
+   "tic": 133700,
+   "reported": 75,
+   "echo_seen": 41
+  },
+  {
+   "tic": 151800,
+   "reported": 70,
+   "echo_seen": 42
+  },
+  {
+   "tic": 169900,
+   "reported": 65,
+   "echo_seen": 41
+  },
+  {
+   "tic": 188000,
+   "reported": 61,
+   "echo_seen": 44
+  },
+  {
+   "tic": 206100,
+   "reported": 57,
+   "echo_seen": 41
+  },
+  {
+   "tic": 223300,
+   "reported": 0,
+   "echo_seen": 93
+  },
+  {
+   "tic": 223414,
+   "reported": 174,
+   "echo_seen": 107
+  },
+  {
+   "tic": 227800,
+   "reported": 0,
+   "echo_seen": 41
+  },
+  {
+   "tic": 227851,
+   "reported": 78,
+   "echo_seen": 41
+  },
+  {
+   "tic": 591000,
+   "reported": 0,
+   "echo_seen": 53
+  },
+  {
+   "tic": 591076,
+   "reported": 117,
+   "echo_seen": 74
+  },
+  {
+   "tic": 609200,
+   "reported": 109,
+   "echo_seen": null
+  },
+  {
+   "tic": 614000,
+   "reported": 0,
+   "echo_seen": 51
+  },
+  {
+   "tic": 614074,
+   "reported": 114,
+   "echo_seen": 74
+  },
+  {
+   "tic": 632200,
+   "reported": 106,
+   "echo_seen": 41
+  },
+  {
+   "tic": 668500,
+   "reported": 0,
+   "echo_seen": 114
+  },
+  {
+   "tic": 668637,
+   "reported": 207,
+   "echo_seen": 40
+  },
+  {
+   "tic": 686800,
+   "reported": 186,
+   "echo_seen": 42
+  },
+  {
+   "tic": 704900,
+   "reported": 167,
+   "echo_seen": null
+  },
+  {
+   "tic": 735100,
+   "reported": 0,
+   "echo_seen": 112
+  },
+  {
+   "tic": 735234,
+   "reported": 204,
+   "echo_seen": 107
+  },
+  {
+   "tic": 753400,
+   "reported": 187,
+   "echo_seen": 41
+  },
+  {
+   "tic": 771500,
+   "reported": 167,
+   "echo_seen": 42
+  },
+  {
+   "tic": 1392700,
+   "reported": 0,
+   "echo_seen": 111
+  },
+  {
+   "tic": 1392834,
+   "reported": 204,
+   "echo_seen": 40
+  },
+  {
+   "tic": 1410900,
+   "reported": 183,
+   "echo_seen": 42
+  },
+  {
+   "tic": 1429000,
+   "reported": 165,
+   "echo_seen": 42
+  }
+ ]
+}

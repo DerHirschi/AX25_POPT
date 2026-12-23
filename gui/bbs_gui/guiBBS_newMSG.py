@@ -6,8 +6,10 @@ from UserDB.UserDBmain import USER_DB
 from bbs.bbs_constant import GET_MSG_STRUC
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
-from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, F_KEY_TAB_LINUX, F_KEY_TAB_WIN, CLI_TYP_SYSOP
+from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
+from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from cli.StringVARS import replace_StringVARS
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
@@ -118,12 +120,8 @@ class BBS_newMSG(tk.Toplevel):
         self.bind('<Control-minus>', lambda event: self._decrease_textsize())
         #####################
         # F-TEXT
-        if is_linux():
-            r = 13
-        else:
-            r = 11
-        for fi in range(1, r):
-            self.bind(f'<Shift-F{fi}>', self._insert_ftext)
+        for seq in ftext_binds():               # F1-F12 on every platform (P10)
+            self.bind(seq, self._insert_ftext)
         #####################
         self._init_RClick_menu()
 
@@ -345,14 +343,14 @@ class BBS_newMSG(tk.Toplevel):
             if self._reply_msg['to_call'] == user_call:
                 self._from_call_var.set(self._reply_msg['to_call'])
 
-        rep_msg = self._reply_msg.get('msg', b'').decode(self._var_encoding.get(), 'ignore')
+        rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         # subject = 'RE: ' + self._reply_msg['subject']
         rep_msg = '> ' + rep_msg.replace('\r', '\n> ') + '\n'
         rep_msg = f"{self._reply_msg['time']} fm {self._reply_msg['from_call']}:\n\n" + rep_msg
         self._msg_typ_var.set(self._reply_msg['typ'])
         self._to_call_var.set(to_add)
         self._subject_var.set(self._reply_msg.get('subject', 'Re: '))
-        self._var_encoding.set(self._reply_msg.get('enc', 'UTF-8'))
+        self._var_encoding.set(out_encoding(self._reply_msg.get('enc', ENC_AUTO)))     # 'Auto' reads, never writes
         self._text.insert('1.0', rep_msg)
         self._text.focus_set()
 
@@ -364,21 +362,34 @@ class BBS_newMSG(tk.Toplevel):
         user_call = self._bbs_obj.get_pms_cfg().get('user', '')
         if self._reply_msg['from_call'] == user_call:
             self._from_call_var.set(self._reply_msg['from_call'])
-        rep_msg = self._reply_msg.get('msg', b'').decode(self._var_encoding.get(), 'ignore')
+        rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         rep_msg = rep_msg.replace('\r', '\n')
         self._msg_typ_var.set(self._reply_msg['typ'])
         self._to_call_var.set(to_add)
         self._subject_var.set(self._reply_msg['subject'])
-        self._var_encoding.set(self._reply_msg.get('enc', 'UTF-8'))
+        self._var_encoding.set(out_encoding(self._reply_msg.get('enc', ENC_AUTO)))     # 'Auto' reads, never writes
         self._text.insert('1.0', rep_msg)
         self._text.focus_set()
 
     def _btn_send_msg(self, event=None):
+        """ Cleanup hunt r42 (CLEANUP>BBS-12): a failed save or send is shown and the window stays open; the
+        draft is reused on the next click (no new draft per click); a failed CC is shown """
         if not self._save_msg():
+            messagebox.showerror(title=self._getTabStr('not_save_draft_hint1'),
+                                 message=self._getTabStr('not_save_draft_hint2'), parent=self)
             return
-        if self._send_msg():
-            self._send_msg_cc()
-            self._close()
+        sent = self._send_msg()
+        if sent is None:
+            return                      # the address check has said why already
+        if not sent:
+            messagebox.showerror(title=self._getTabStr('bbs_send_failed_title'),
+                                 message=self._getTabStr('bbs_send_failed'), parent=self)
+            return
+        if self._msg_data.get('cc_add', '') and not self._send_msg_cc():
+            messagebox.showwarning(title=self._getTabStr('bbs_send_failed_title'),
+                                   message=self._getTabStr('bbs_send_cc_failed').format(self._msg_data.get('cc_add')),
+                                   parent=self)
+        self._close()
 
     def _btn_save_msg(self, event=None):
         # self.lower()
@@ -467,6 +478,11 @@ class BBS_newMSG(tk.Toplevel):
             'message_type':  typ,
             'cc_add':        cc_add,
         })
+        # this window's own draft from an earlier click (send failed): update it
+        if getattr(self, '_draft_mid', None):
+            self._mid = self._draft_mid
+            self._msg_data['mid'] = self._draft_mid
+            return self._bbs_obj.update_msg(self._msg_data)
         # Entwurf Nachrichten
         if self._reply_msg.get('mid', ''):
             self._mid = self._reply_msg.get('mid')
@@ -477,6 +493,7 @@ class BBS_newMSG(tk.Toplevel):
         if not self._mid:
             BBS_LOG.error("PMS-newMSG: _mid")
             return False
+        self._draft_mid = self._mid         # the next click updates this draft, no new one (Cleanup hunt r42)
         return True
 
     def _send_msg_cc(self):
@@ -498,13 +515,14 @@ class BBS_newMSG(tk.Toplevel):
         if not self._mid:
             logger.error("PMS-newMSG: _mid")
             return False
-        return self._send_msg()
+        return bool(self._send_msg())
 
     def _send_msg(self):
+        """ True: queued for forward; False: not queued; None: the address check said why (warning shown) """
         if not self._mid:
             return False
         if not self._dest_call_check():
-            return False
+            return None
         home_bbs = self._home_bbs_var.get()
         if not home_bbs:
             return False
@@ -596,15 +614,8 @@ class BBS_newMSG(tk.Toplevel):
         return
 
     def _insert_ftext(self, event=None):
-        # if not hasattr(event, 'keysym'):
-        if not hasattr(event, 'keycode'):
-            return
-        try:
-            if is_linux():
-                fi = int(F_KEY_TAB_LINUX[event.keycode])
-            else:
-                fi = int(F_KEY_TAB_WIN[event.keycode])
-        except (ValueError, KeyError):
+        fi = f_key_number(event, linux=is_linux())     # keysym, on every platform (P10)
+        if fi is None:
             return
         try:
             text, enc = POPT_CFG.get_f_text_fm_id(f_id=fi)

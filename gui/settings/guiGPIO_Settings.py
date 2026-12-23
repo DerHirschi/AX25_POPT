@@ -7,6 +7,7 @@ update_gpio_tree(). On "Save"/"OK" the GPIO is re-initialised only if a pin was 
 Rows from the Tk-free model gui/settings/gpio_model.py. Class name, import path and the
 methods the pin setup window uses (get_gpio, update_gpio_tree, pin_setup_win) stay.
 """
+import sys
 import tkinter as tk
 from tkinter import ttk
 
@@ -30,7 +31,7 @@ def read_pin(pin: int):
 
 COLUMNS = (('pin', 'cfg_gpio_col_pin', 70), ('dir', 'cfg_gpio_col_dir', 100), ('pol', 'cfg_gpio_col_pol', 100),
            ('init', 'cfg_gpio_col_init', 90), ('val', 'cfg_gpio_col_val', 90), ('blink', 'cfg_gpio_col_blink', 90),
-           ('hold', 'cfg_gpio_col_hold', 90), ('fnc', 'cfg_gpio_col_fnc', 200))
+           ('hold', 'cfg_gpio_col_hold', 90), ('fnc', 'cfg_gpio_col_fnc', 200), ('err', 'gpio_col_err', 220))
 
 
 class GPIOSettings(SettingsTab):
@@ -41,6 +42,7 @@ class GPIOSettings(SettingsTab):
             raise AttributeError('GPIOSettings needs the settings window (get_GPIOfmPH)')
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
         self._gpio = root_win.get_GPIOfmPH()
+        self._root_win_ref = root_win
         self._need_reinit_gpio = False
         self._rev_ent = False
         self.pin_setup_win = None
@@ -49,10 +51,19 @@ class GPIOSettings(SettingsTab):
         buttons = ttk.Frame(self)
         buttons.grid(row=0, column=0, sticky='w')
         ttk.Button(buttons, text=self._get('cfg_gpio_update'), command=self.update_gpio_tree_view).grid(row=0, column=0)
-        ttk.Button(buttons, text=self._get('cfg_gpio_pin_setup'), command=self._open_pin_setup).grid(
-            row=0, column=1, padx=(6, 0))
-        ttk.Label(self, text=self._get('cfg_gpio_hint'), wraplength=1000, justify='left',
-                  foreground=state_color(self, 'off')).grid(row=1, column=0, sticky='w', pady=(6, 4))
+        self._setup_btn = ttk.Button(buttons, text=self._get('cfg_gpio_pin_setup'), command=self._open_pin_setup)
+        self._setup_btn.grid(row=0, column=1, padx=(6, 0))
+        if self._gpio is None:
+            # L22: pins set up, but no GPIO device (or not Linux): say why everything is off; pins only shown
+            self._setup_btn.state(['disabled'])
+            text = self._get(model.no_device_hint(sys.platform)).format(
+                n=len(model.configured_pins(POPT_CFG.get_gpio_cfg())))
+            hint = ttk.Label(self, text=text, wraplength=1000, justify='left', foreground=state_color(self, 'down'))
+        else:
+            hint = ttk.Label(self, text=self._get('cfg_gpio_hint'), wraplength=1000, justify='left',
+                             foreground=state_color(self, 'off'))
+        hint.grid(row=1, column=0, sticky='w', pady=(6, 4))
+        self._hint = hint
         body = ttk.Frame(self)
         body.grid(row=2, column=0, sticky='nsew')
         body.columnconfigure(0, weight=1)
@@ -71,13 +82,23 @@ class GPIOSettings(SettingsTab):
     # ------------------------------------------------------------------ table
     def _update_data_fm_cfg(self, event=None):
         self._tree.delete(*self._tree.get_children())
-        if self._gpio is None:
-            return
         texts = dict(**{'in': self._get('cfg_gpio_in'), 'out': self._get('cfg_gpio_out'),
                         'high': self._get('cfg_gpio_high'), 'low': self._get('cfg_gpio_low')})
-        for pin, direction, pol, init, value, blink, hold, fnc in model.rows(POPT_CFG.get_gpio_cfg(), self._read_value):
+        errors = model.pin_errors(self._get_automation)
+        err_text = {kind: self._get('gpio_err_read' if kind == 'read' else 'gpio_err_write') for kind in set(errors.values())}
+        read = self._read_value if self._gpio is not None else None      # L22: no device, nothing to read
+        for pin, direction, pol, init, value, blink, hold, fnc in model.rows(POPT_CFG.get_gpio_cfg(), read):
+            err = err_text.get(errors.get(pin), '')
             self._tree.insert('', tk.END, values=(pin, texts[direction], texts[pol], init, value or '–', blink, hold,
-                                                  fnc))
+                                                  fnc, err), tags=('gpio_err',) if err else ())
+        self._tree.tag_configure('gpio_err', foreground=state_color(self, 'down'))
+
+    def _get_automation(self):
+        """ L11: the rule core of the running PoPT (pin errors); None in tests and without a core """
+        get_ph = getattr(self._root_win_ref, 'get_PH', None)
+        ph = get_ph() if callable(get_ph) else None
+        getter = getattr(ph, 'get_automation', None)
+        return getter() if callable(getter) else None
 
     def _read_value(self, pin: int):
         """ S1: the level from the snapshot of the GPIO hardware thread (BCM number, right on
@@ -98,6 +119,8 @@ class GPIOSettings(SettingsTab):
             self._tree.move(k, '', int(index))
 
     def _select_entry(self, event=None):
+        if self._gpio is None:
+            return                          # L22: no device, the pin setup window needs one
         for selected_item in self._tree.selection():
             record = self._tree.item(selected_item)['values']
             try:
@@ -109,6 +132,8 @@ class GPIOSettings(SettingsTab):
                 self.pin_setup_win.setup_pin_btn()
 
     def _open_pin_setup(self):
+        if self._gpio is None:
+            return
         if self.pin_setup_win is None:
             self.pin_setup_win = GPIO_pinSetup(self)
 

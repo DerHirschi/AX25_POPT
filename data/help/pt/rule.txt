@@ -1,0 +1,10 @@
+# Ajuda CLI PoPT (rule, pt) - linhas <= 79, ver data/help/README.txt
+# AI-generated translation of en/rule.txt (README.md, Supported languages)
+@short Disparar regras de automação com gatilho CLI (sysop)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED, AUTOMATION
+RULE mostra as regras próprias ligadas com gatilho 'cli': comando, nome e
+(rádio) se a regra transmite. RULE FIRE <comando> dispara-as; correm no
+próximo ciclo, as ações de rádio ficam atrás do travão de envio. As
+regras criam-se na GUI. Só depois de SYS.

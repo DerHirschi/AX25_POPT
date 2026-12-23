@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | **draft – not built yet; reviewed by DEV-BBS 2026-12-22.** Spec first, by the protocol rule: code follows only after this spec and the tests of DEV-Testwache. Section 10.2 was decided by the coordination on 2026-12-22 (easy to change). Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
+| Status | **built in R42 (2026-12-22); security review DEV-Security passed (SECURITY>BBS-26).** Section 10.2 was decided by the coordination on 2026-12-22 (easy to change). Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
 | Version | protocol version 1 (`FWDNEG 1`) – document 2026-12-22, code base R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-BBS |
-| Code | none yet. Planned: `bbs/bbs_fwdneg.py` (line parser and state machine, no Tk, no network); side B in `cli/cli_frontends/cliBOX.py`, side A in `bbs/bbs_main.py` |
+| Code | `bbs/bbs_fwdneg.py` (line parser and state machine, no Tk, no network), `bbs/bbs_fwdneg_link.py` (side A on the link); side B in `cli/cli_frontends/cliBOX.py`, side A start in `bbs/bbs_main.py` (`fwdneg_start`, `_fwdneg_target`) |
 | Layer | AX.25 L7, text lines in I frames (PID 0xF0) on a normal user connection from BBS A to BBS B; also via NET/ROM nodes (L4). Not via AX.25 digipeaters. No own PID, no own port |
-| Tests | none yet, see section 9 (order to DEV-Testwache) |
+| Tests | `tests/test_proto_bbs_fwdneg.py` (DEV-Testwache, section 9.2), `tests/test_bbs_fwdneg*.py`, `tests/test_cfg_bbs_fwdneg.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -43,6 +43,10 @@ im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, n
   happens only on a button press.
 - Via digipeaters: if the connection arrives at B with an AX.25 via list (digipeaters), B refuses (`NEG NO digi`).
 - Via nodes (NET/ROM, TNN): allowed.
+- Port and destination come only from the partner config of B at A (port, destination call, AXIP address), or
+  from a port the sysop chose explicitly for this start. A never takes them from the MH list or the user DB
+  (port -1 = MH lookup is refused), and never uses an AXIP port without a fixed address in the partner config.
+  No partner config and no port: no connection (`bbs_main._fwdneg_target`).
 
 ### 2.2 Lines
 
@@ -50,7 +54,7 @@ im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, n
 - The start command is `FWDNEG <version>` (version 1: `FWDNEG 1`).
 - Every other line starts with `NEG `, then a keyword and values, separated by spaces.
 - Lists are separated by commas, without spaces.
-- A block has at most 40 lines. A block ends with `NEG END`.
+- A block has at most 40 lines. A block ends with `NEG END`. Lines with unknown keywords count towards the 40 lines.
 - Unknown keywords are ignored (for later versions).
 - Broken lines, more than 40 lines in a block, or a missing mandatory key end the negotiation with `NEG NO proto`.
 - Calls and H addresses must pass the rules of `bbs_charset.prop_addr_ok` (printable, at most 40 characters) and,
@@ -107,6 +111,10 @@ Every offer line is `NEG <key> <value>`.
   - `NEG SUMMARY A<B PN=… BL=… DIST=… TOPIC=… WINDOW=…` (what A takes from B)
   - `NEG SUMMARY B<A PN=… BL=… DIST=… TOPIC=… WINDOW=…` (what B takes from A)
 - Both lines use the same keys; an empty value means all / always.
+- Each side computes the summary itself. If the `NEG SUMMARY` of the other side differs from its own, this counts
+  as `NEG NO proto`, and no draft is made.
+- The summary has no `HADDR`. After `NEG ACCEPT`, A therefore does not learn the H address of B (see 3.3). Only a
+  counter offer (`NEG COUNTER`) carries the `HADDR` of B.
 
 ## 3. Procedures
 
@@ -117,6 +125,9 @@ Every offer line is `NEG <key> <value>`.
    (`bbs_fnc.generate_sid`, `BBS_SW_ID`). Check: the SID starts with `[PoPTBOX-` and ends with `$]`. Otherwise A
    disconnects without any further command.
 3. If B runs no PoPT BBS, or FWDNEG is off, B answers as to any unknown command. A then disconnects.
+   Until the first line that starts with `NEG `, A skips other lines (the rest of the greeting may arrive after
+   `FWDNEG` left, in further frames). If B sent such lines but no `NEG HELLO` within one step (120 s), or more
+   than 40 of them, A disconnects without a word (no `NEG NO`). A B that stays silent gets `NEG NO timeout` (4).
 
 ### 3.2 Sequence
 
@@ -133,12 +144,16 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
 ```
 
 - Version 1 allows at most one counter round.
+- In version 1, A always accepts a valid counter offer (`NEG ACCEPT`), because the sysop of A confirms the draft
+  anyway. `NEG NO` from A after `NEG COUNTER` only happens on form errors (`proto`).
 - Summary order: B sends its `NEG SUMMARY` block (two lines, `NEG END`) first, then A.
 
 ### 3.3 Result
 
 - Both sides put the result into a **draft** and send a PN to their own sysop.
 - Storing happens only by a click of the sysop of that side.
+- If B accepted the offer (`NEG ACCEPT`), the draft at A has an empty H address of B; the sysop of A fills it in
+  (2.5). After a counter offer the draft has the `HADDR` from it.
 - The draft appears in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept); section 10.2.
 
 ## 4. States
@@ -237,6 +252,10 @@ Only one of the two ways:
 
 - The negotiation sets no paths that bypass the R: path check or the heard marks (R37).
 - No encryption. The MD5 answer protects only the access.
+- Rest risk (MITM): whoever sits on the path (RF, AXIP, node) can read and change the offer, the counter offer and
+  the summary, though not the MD5 secret. Because the result is only a draft that sysop A and sysop B check and
+  store by hand (6.2), a changed field must get past both sysops. Fixed ports and addresses (2.1) keep A from being
+  diverted to a station that the MH list or the user DB only claims to be B.
 
 ## 7. Versions
 
@@ -256,7 +275,7 @@ Only one of the two ways:
 - An older PoPT without FWDNEG acts like a foreign box.
 - The FBB forward is unchanged (SID, FA/FB, FS).
 - Nodes (NET/ROM, TNN) on the way are allowed; digipeaters are not (2.1).
-- Tested peers: none (not built).
+- Tested peers: none yet over the air (unit and protocol tests only).
 
 ## 9. Examples and test order
 

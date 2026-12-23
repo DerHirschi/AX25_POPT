@@ -1,0 +1,9 @@
+# PoPT CLI help (rule, en) - lines <= 79 chars, see data/help/README.txt
+@short Fire automation rules with a CLI trigger (sysop)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED, AUTOMATION
+RULE shows the switched-on own rules with the trigger 'cli': command, name
+and (radio) if the rule sends on the air. RULE FIRE <command> fires them;
+they run in the next tick, radio actions stay behind the send brake. Rules
+are set up in the GUI (planner, automation). Only after SYS.

@@ -6,21 +6,26 @@
   const $ = function (id) { return document.getElementById(id); };
   const POLL_MS = 5000;
   const POLL_HIDDEN_MS = 30000;
-  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'log'];
+  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'log'];
   const NA = 'nicht verfügbar';
   let csrf = '';
   let current = 'overview';
   let timer = null;
   let busy = false;
+  let again = false;          // a view change while loading: load once more at the end (O-4)
   let accFilter = '';
   let logLevel = 'INFO';
   let logPaused = false;
   const cache = {};
 
   function status(text) { $('status').textContent = text || ''; }
+  // browser hunt: a request the network lost - say so instead of an unhandled rejection ('Anmeldung …' stayed)
+  function offline() { status('Server nicht erreichbar.'); }
 
-  function api(method, path, body) {
+  // poll: the timer of the page - no activity for the idle timeout of the sysop session (hunt R42 W-H4)
+  function api(method, path, body, poll) {
     const opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (poll && method === 'GET') { opt.headers['X-Poll'] = '1'; }
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
       opt.headers['Content-Type'] = 'application/json';
@@ -242,6 +247,26 @@
     fill($('secev'), ok ? d.events.map(evRow) : null, 3, 'keine Ereignisse');
   }
 
+  // automation rules, view only (stage A): switching stays in the planner of the PoPT computer
+  function renderRules(d) {
+    const items = d && d.available ? d.items : null;
+    fill($('rows-rules'), items && items.map(function (r) {
+      const st = r.rejected ? ['abgelehnt', 'bad'] : r.imported && !r.enabled ? ['importiert, aus', 'warn']
+        : r.enabled ? (r.active ? ['aktiv', ''] : ['an', '']) : ['aus', 'off'];
+      const kind = (r.builtin ? 'GPIO' : 'eigen') + (r.radio ? ' · Funk' : '');
+      // the short text under the name, both wrap: the table fits 1280 px and a phone without scrolling sideways
+      const cell = el('div');
+      cell.appendChild(el('div', r.name || r.id, 'rname'));
+      cell.appendChild(el('div', r.text, 'rtext'));
+      if (r.rejected) { cell.appendChild(el('div', 'abgelehnt: ' + r.rejected, 'rtext bad')); }
+      return row([[cell, 'wrap'], [pill(st[0], st[1]), ''], [kind, 'hide-s']]);
+    }), 3, 'keine Regeln');
+    const rej = d && d.available ? d.rejected : [];
+    $('rules-rej-card').hidden = !rej.length;
+    fill($('rows-rules-rej'), rej.map(function (r) { return row([[r.id, 'm'], r.reason]); }), 2, '');
+    if (items) { badge('n-rules', rej.length + items.filter(function (r) { return r.rejected; }).length, 'warn'); }
+  }
+
   const LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
   function renderLog(d) {
     if (logPaused) { return; }
@@ -255,16 +280,17 @@
   }
 
   const RENDER = { overview: renderOverview, ports: renderPorts, conns: renderConns, mh: renderMh, bbs: renderBbs,
-    accounts: renderAccounts, security: renderSecurity, log: renderLog };
+    accounts: renderAccounts, security: renderSecurity, rules: renderRules, log: renderLog };
   // what one view needs (the overview also fills its mini lists)
   const NEEDS = { overview: ['overview', 'ports', 'conns'], ports: ['ports'], conns: ['conns'], mh: ['mh'], bbs: ['bbs'],
-    accounts: ['accounts'], security: ['security'], log: ['log'] };
+    accounts: ['accounts'], security: ['security'], rules: ['rules'], log: ['log'] };
 
-  function load() {
-    if (busy) { return; }
+  function load(poll) {
+    if (busy) { if (poll !== true) { again = true; } return; }
     busy = true;
+    again = false;
     const want = NEEDS[current];
-    Promise.all(want.map(function (s) { return api('GET', '/api/' + s); })).then(function (res) {
+    Promise.all(want.map(function (s) { return api('GET', '/api/' + s, null, poll === true); })).then(function (res) {
       busy = false;
       if (res.some(function (r) { return r.status === 401 || r.status === 403; })) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
       res.forEach(function (r, i) {
@@ -272,11 +298,12 @@
         RENDER[want[i]](cache[want[i]]);
       });
       status('');
-    }).catch(function () { busy = false; status('Server nicht erreichbar.'); });
+      if (again) { load(); }
+    }).catch(function () { busy = false; again = false; status('Server nicht erreichbar.'); });
   }
   function schedule() {
     if (timer) { clearTimeout(timer); }
-    timer = setTimeout(function () { load(); schedule(); }, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
+    timer = setTimeout(function () { load(true); schedule(); }, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
   }
 
   function show(v) {
@@ -309,7 +336,7 @@
     shellOn(false);
     $('who').textContent = ''; $('role').textContent = '';
     status(text || '');
-    api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
+    api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; }).catch(function () { /* next login asks again */ });
   }
   function showApp(user, role) {
     shellOn(true);
@@ -321,10 +348,10 @@
     api('GET', '/api/session').then(function (r) {
       csrf = r.data.csrf || '';
       if (!r.data.user) { showLogin(); return; }
-      api('GET', '/api/me').then(function (m) {
+      return api('GET', '/api/me').then(function (m) {
         if (m.status === 200) { showApp(m.data.user, m.data.role); } else { showLogin(); }
       });
-    }).catch(function () { status('Server nicht erreichbar.'); });
+    }).catch(offline);
   }
 
   $('login').addEventListener('submit', function (ev) {
@@ -340,12 +367,12 @@
         status('Gerade viele Anmeldungen – bitte gleich noch einmal.');
       } else {
         status('Anmeldung fehlgeschlagen.');
-        api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
+        return api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
       }
-    });
+    }).catch(offline);
   });
   $('logout').addEventListener('click', function () {
-    api('POST', '/api/logout').then(function () { csrf = ''; showLogin(); });
+    api('POST', '/api/logout').then(function () { csrf = ''; showLogin(); }).catch(offline);
   });
   $('menu').addEventListener('click', function () { menu(!document.body.classList.contains('menu-open')); });
   document.querySelectorAll('[data-v]').forEach(function (b) {

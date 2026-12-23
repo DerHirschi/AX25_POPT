@@ -228,7 +228,12 @@ class FileSend(PoPTToplevel):
             objs.append(ft)
         if objs:
             self.FileOBJ = objs[-1]
-        queue_files(self.conn, objs)            # PRIO 28: the connection of the window, not the channel shown now
+        # PRIO 28: the connection of the window, not the channel shown now
+        if objs and not queue_files(self.conn, objs):
+            # the link went while the dialog was open: say so, the dialog and its file list stay
+            # (CLEANUP>FILETRANSFER-3; before, it closed without a word)
+            show_state(self._msg, 'down', self._getTabStr('ft_send_link_gone'))
+            return
         self._files.clear()
         self.destroy_win()
 

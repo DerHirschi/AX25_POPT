@@ -51,6 +51,10 @@ button.tile:hover { border-color: var(--accent); }
 .sys td.m { font-family: ui-monospace, monospace; font-size: 13.5px; }
 .sys td.num, .sys th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sys tr:last-child td { border-bottom: 0; }
+.sys td.wrap { white-space: normal; overflow-wrap: break-word; width: 100%; }
+.rname { font-family: ui-monospace, monospace; font-size: 13.5px; }
+.rtext { color: var(--mute); font-size: .85rem; }
+.rtext.bad { color: var(--bad); }
 .sys td.na { color: var(--mute); font-style: italic; white-space: normal; }
 table.ev { table-layout: fixed; }
 table.ev td:first-child { width: 4.6rem; color: var(--mute); }
@@ -92,8 +96,11 @@ svg.spark.cell { width: 8rem; height: 18px; }
   header h1 .t, header .call { display: none; }
   .tiles, .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .sview { padding: 0 .6rem .6rem; }
-  .vhead { padding: .5rem .6rem .4rem; }
-  .tabs { overflow-x: auto; flex: 1; }
+  /* browser hunt 375x812: the filter buttons got a line of their own (they were squeezed beside the title and
+     hidden), table cells narrower so ports and connections fit without scrolling sideways */
+  .vhead { padding: .5rem .6rem .4rem; flex-wrap: wrap; row-gap: .35rem; }
+  .tabs { overflow-x: auto; flex: 1 1 100%; order: 3; }
+  .sys th, .sys td { padding-left: .35rem; padding-right: .35rem; }
   .cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
   .ov .cols .stack { display: none; }
   .shell.sys .folders .foot { margin-top: .8rem; }

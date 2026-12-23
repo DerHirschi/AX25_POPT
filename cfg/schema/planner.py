@@ -82,4 +82,7 @@ ENTRIES = [
           ('Erlaubt Einträge, die eine Station connecten und dort Befehle senden. Nur lokal einstellbar; '
            'ab Werk aus.',
            'Allows entries that connect a station and send commands there. Set locally only; off by default.')),
+    _bool('status_next', 'planner', ('Nächsten Termin in der Statusleiste zeigen', 'Show the next run in the status bar'),
+          ('Zeigt unten rechts den nächsten geplanten Lauf (z. B. Bake in 4 min). Klick öffnet den Planer.',
+           'Shows the next planned run at the bottom right (e.g. beacon in 4 min). A click opens the planner.')),
 ]

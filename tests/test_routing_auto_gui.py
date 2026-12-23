@@ -181,13 +181,13 @@ if __name__ == '__main__':
 
 class TestAutoLinkOff(unittest.TestCase):
     """Automatic links in Konfiguration › Node und Links and 'Link on/off' in Betrieb › Links."""
-    PEER = dict(call='DB0NAH', alias='NAH', port_id=2, typ='N', soll_typ='I', digis=['DB0DIG'], auto=True)
+    PEER = dict(call='MD7NAA', alias='NAA', port_id=2, typ='N', soll_typ='I', digis=['MD7DIA'], auto=True)
 
     def test_link_off_is_a_disabled_configured_link(self):
         from core.routing.config import getNew_link_cfg, normalize_link
         link = normalize_link(dict(getNew_link_cfg(), **am.link_off_from_auto(self.PEER)))
-        self.assertEqual((link['call'], link['port_id'], link['typ'], link['enabled']), ('DB0NAH', 2, 'I', False))
-        self.assertEqual(link['digis'], ['DB0DIG'])
+        self.assertEqual((link['call'], link['port_id'], link['typ'], link['enabled']), ('MD7NAA', 2, 'I', False))
+        self.assertEqual(link['digis'], ['MD7DIA'])
 
     def test_link_off_stored_by_admin_wins_against_autorouting(self):
         from core.routing.config import getNew_link_cfg
@@ -197,17 +197,17 @@ class TestAutoLinkOff(unittest.TestCase):
         admin = RoutingAdmin(eng)
         admin._cfg = lambda: cfg
         admin.link_put(dict(getNew_link_cfg(), **am.link_off_from_auto(self.PEER)), None)
-        stored = [lk for lk in cfg.routing['links'] if lk['call'] == 'DB0NAH']
+        stored = [lk for lk in cfg.routing['links'] if lk['call'] == 'MD7NAA']
         self.assertEqual(len(stored), 1)
         self.assertFalse(stored[0]['enabled'])
 
     def test_config_rows_only_for_auto_links_without_entry(self):
-        peers = [self.PEER, dict(self.PEER, call='DB0CFG', auto=False), dict(self.PEER, call='DM0AUT', port_id=1)]
-        links = [dict(call='DM0AUT', port_id=1)]
+        peers = [self.PEER, dict(self.PEER, call='MD7CFA', auto=False), dict(self.PEER, call='MD7AUA', port_id=1)]
+        links = [dict(call='MD7AUA', port_id=1)]
         snap = dict(peers=peers)
-        self.assertEqual([p['call'] for p in am.auto_peers_for_config(snap, links)], ['DB0NAH'])
+        self.assertEqual([p['call'] for p in am.auto_peers_for_config(snap, links)], ['MD7NAA'])
         self.assertEqual(am.auto_peers_for_config(None, links), [])
-        self.assertEqual(am.auto_iid(self.PEER), 'auto|DB0NAH|2')
+        self.assertEqual(am.auto_iid(self.PEER), 'auto|MD7NAA|2')
 
     def test_taken_over_link_with_stale_flag_is_not_auto(self):
         # the core keeps the peer object (auto=True) when a configured link replaces the auto link;
@@ -215,7 +215,7 @@ class TestAutoLinkOff(unittest.TestCase):
         snap = dict(peers=[self.PEER], auto=dict(links=[]))
         self.assertFalse(am.is_auto_link(self.PEER, snap))
         self.assertEqual(am.auto_peers_for_config(snap, []), [])
-        snap['auto']['links'] = [dict(call='DB0NAH', port_id=2)]
+        snap['auto']['links'] = [dict(call='MD7NAA', port_id=2)]
         self.assertTrue(am.is_auto_link(self.PEER, snap))
         self.assertTrue(am.is_auto_link(self.PEER, dict(peers=[self.PEER])))     # snapshot without part
         self.assertFalse(am.is_auto_link(dict(self.PEER, auto=False), snap))

@@ -4,12 +4,14 @@ Part 1 drives the state machine with a fake Popen and a fake clock (restart
 waits, give-up, foreign instance). Part 2 starts a real fake program
 (tests/ext_process_fake.py, plain Python) - no Dire Wolf, nothing on air.
 """
+import io
 import os
 import socket
 import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 from core.ext_process import manager as m
 from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
@@ -139,6 +141,14 @@ class TestStateMachine(unittest.TestCase):
         self.assertIs(kw['shell'], False)
         self.assertEqual(self.popen.last.argv, ['/usr/bin/direwolf', '-c', '/tmp/x.conf'])
         self.assertNotIn('sudo', self.popen.last.argv)
+
+    def test_windows_no_console_window(self):
+        with mock.patch.object(m.os, 'name', 'nt'):
+            kw = self.mgr.add_instance(_spec())._popen_kwargs()
+        self.assertEqual(kw['creationflags'] & 0x08000000, 0x08000000)     # CREATE_NO_WINDOW
+        self.assertEqual(kw['creationflags'] & 0x00000200, 0x00000200)     # CREATE_NEW_PROCESS_GROUP
+        self.assertNotIn('start_new_session', kw)
+        self.assertIs(kw['shell'], False)
 
     def test_without_port_running_at_once(self):
         self.mgr.add_instance(_spec())
@@ -280,6 +290,50 @@ class TestStateMachine(unittest.TestCase):
         self.assertEqual(inst.start(), m.STATE_FAILED)
         self.assertIn('No such file', inst.snapshot()['last_error'])
         self.assertIn('start failed', inst.get_log()[-1])
+
+    def test_needed_file_missing_no_start(self):
+        """ Dire Wolf 1.6 without its conf runs with defaults (default sound card, AGW 8000 and KISS 8001
+            on all interfaces): a missing or unreadable needed file means no start at all """
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, 'dw.conf')
+            inst = self.mgr.add_instance(_spec(need_files=(conf,)))
+            self.assertEqual(inst.start(), m.STATE_FAILED)
+            self.assertEqual(self.popen.procs, [])
+            self.assertIn(conf, inst.snapshot()['last_error'])
+            self.assertIn('start failed', inst.get_log()[-1])
+            os.mkdir(conf)                      # a directory is no file either
+            self.assertEqual(inst.start(), m.STATE_FAILED)
+            self.assertEqual(self.popen.procs, [])
+            os.rmdir(conf)
+            with open(conf, 'w') as f:
+                f.write('KISSPORT 10093\n')
+            self.assertEqual(inst.start(), m.STATE_RUNNING)
+            self.assertEqual(len(self.popen.procs), 1)
+
+    def test_needed_file_gone_before_auto_restart(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, 'dw.conf')
+            with open(conf, 'w') as f:
+                f.write('KISSPORT 10093\n')
+            inst = self.mgr.add_instance(_spec(need_files=(conf,), restart_backoff=[5]))
+            inst.start()
+            os.remove(conf)
+            self.popen.last.returncode = 1
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_CRASHED)
+            self.clock.t += 5
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_FAILED)    # no endless restarts either
+            self.assertEqual(len(self.popen.procs), 1)
+            self.clock.t += 60
+            inst.tick()
+            self.assertEqual(len(self.popen.procs), 1)
+
+    def test_needed_files_in_key(self):
+        self.assertNotEqual(_spec().key(), _spec(need_files=('/tmp/x.conf',)).key())
+        self.assertEqual(_spec(need_files=['/tmp/x.conf']).need_files, ('/tmp/x.conf',))
 
     def test_stop_terminate(self):
         inst = self.mgr.add_instance(_spec())
@@ -453,6 +507,37 @@ class TestStateMachine(unittest.TestCase):
         self.mgr.add_instance(_spec())
         self.assertEqual(self.mgr.start('dw1'), m.STATE_RUNNING)
 
+    def test_listener_error_logged_once_a_minute(self):
+        """ N1 (B-0318): a listener that fails on every line logs one ERROR per minute and instance """
+        def bad(*_):
+            raise RuntimeError('x')
+        self.mgr.add_log_listener(bad)
+        self.mgr.add_instance(_spec())
+        self.mgr.add_instance(_spec(name='dw2'))
+        with mock.patch.object(m.logger, 'error') as err:
+            for _ in range(50):
+                self.mgr._emit_log('dw1', 'line')
+            self.mgr._emit_log('dw2', 'line')
+            self.assertEqual(err.call_count, 2)                     # dw1 once, dw2 once
+            self.clock.t += m.LISTENER_ERROR_EVERY_S
+            self.mgr._emit_log('dw1', 'line')
+            self.assertEqual(err.call_count, 3)
+            self.assertIn('49 more left out', err.call_args[0][0])
+
+    def test_rest_of_a_long_line_is_no_line(self):
+        """ S1 (review SECURITY>DIREWOLF-1): a line over LOG_LINE_READ bytes is cut off in the log; its rest
+            (here 'PTT 0 = 0') never comes as a line of its own, the next line does """
+        inst = self.mgr.add_instance(_spec())
+        got = []
+        self.mgr.add_log_listener(lambda n, line: got.append(line))
+        head = b'[0] MD5XYZ>APRS:'
+        cut_at_read = head + b'x' * (m.LOG_LINE_READ - len(head)) + b'PTT 0 = 0\n'     # rest = exactly the line
+        very_long = head + b'x' * (3 * m.LOG_LINE_READ) + b'PTT 0 = 0\n'
+        inst._read_output(mock.Mock(stdout=io.BytesIO(cut_at_read + very_long + b'PTT 0 = 1\n')))
+        self.assertEqual(len(got), 3, [g[:30] for g in got])
+        self.assertTrue(all(g.startswith('[0] MD5XYZ>APRS:x') and g.endswith(' [...]') for g in got[:2]))
+        self.assertEqual(got[2], 'PTT 0 = 1')
+
 
 def _free_port(start=10393):
     for port in range(start, start + 200):
@@ -562,9 +647,11 @@ class TestRealFakeProgram(unittest.TestCase):
     def test_long_output_line_bounded(self):
         inst = self._add('long', '--long', '20000')
         inst.start()
-        self.assertTrue(_wait(lambda: sum(1 for l in inst.get_log() if l.startswith('x')) >= 5))
+        self.assertTrue(_wait(lambda: any(l.startswith('x') for l in inst.get_log())))
+        time.sleep(0.3)
+        # one line, cut off: the rest of the 20000 bytes is no line of its own (S1, SECURITY>DIREWOLF-1)
         xs = [l for l in inst.get_log() if l.startswith('x')]
-        self.assertTrue(all(len(l) <= m.LOG_LINE_MAX + 6 for l in xs))
+        self.assertEqual([len(l) for l in xs], [m.LOG_LINE_MAX + len(' [...]')])
 
     def test_stop_ends_whole_process_group(self):
         if os.name == 'nt':
@@ -577,6 +664,47 @@ class TestRealFakeProgram(unittest.TestCase):
         inst.stop(timeout=3)
         # the grandchild (the real 'direwolf' behind a start script) must be gone too
         self.assertTrue(_wait(lambda: not tcp_alive(port), timeout=5))
+
+    def test_start_fail_line_ends_a_useless_start(self):
+        """ Dire Wolf with its KISS port taken runs on without it (measured): the line ends the start,
+            it counts as a crash (restart with backoff); the text inside another line does nothing """
+        port = _free_port()
+        busy = f'Some other application is probably already using port {port}.'
+        inst = self._add('busy', '--say', busy, '--say-delay', '0.3', ready_port=port, ready_timeout=10,
+                         restart_backoff=[60], start_fail_lines=(busy,))
+        inst.start()
+        self.mgr.start_supervisor(interval=0.05)
+        try:
+            self.assertTrue(_wait(lambda: inst.state == m.STATE_CRASHED, timeout=10), inst.state)
+        finally:
+            self.mgr.stop_supervisor()
+        self.assertEqual(inst.snapshot()['last_error'], busy)
+        self.assertTrue(any('start failed' in line for line in inst.get_log()))
+        inst.stop(timeout=3)
+
+        quoted = self._add('quoted', '--say', '[0.3] MD1XX>APDW16:' + busy, '--say-delay', '0.3',
+                           ready_port=port, ready_timeout=10, start_fail_lines=(busy,))
+        quoted.start()
+        self.assertTrue(_wait(lambda: any(busy in line for line in quoted.get_log())))
+        time.sleep(0.3)
+        quoted.tick()
+        self.assertEqual(quoted.state, m.STATE_STARTING)
+        quoted.stop(timeout=3)
+
+    def test_start_fail_line_when_running_does_nothing(self):
+        for attempt in range(3):
+            port = _free_port()
+            busy = f'Some other application is probably already using port {port}.'
+            inst = self._add(f'run{attempt}', '--port', str(port), '--say', busy, '--say-delay', '0.5',
+                             ready_port=port, ready_timeout=10, start_fail_lines=(busy,))
+            inst.start()
+            if self.mgr.wait_ready(f'run{attempt}', 10) and inst.state == m.STATE_RUNNING:
+                break
+            inst.stop(timeout=3)
+        self.assertTrue(_wait(lambda: any(line == busy for line in inst.get_log())))
+        time.sleep(0.3)
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_RUNNING)
 
     def test_missing_program(self):
         inst = self.mgr.add_instance(ExtProcessSpec(

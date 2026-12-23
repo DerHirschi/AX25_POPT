@@ -39,7 +39,7 @@ class BeaconTracer(ttk.Frame):
         frame_2 = ttk.Frame(upper_frame)
         frame_2.pack(side=tk.TOP, fill=tk.BOTH)
         frame_2_port = ttk.Frame(upper_frame)
-        frame_2_port.pack(side=tk.LEFT, fill=tk.BOTH, padx=10)
+        frame_2_port.pack(side=tk.LEFT, fill=tk.BOTH, padx=4)
 
         # Port
         self._be_port_var = tk.StringVar(self)
@@ -54,7 +54,7 @@ class BeaconTracer(ttk.Frame):
 
         # Station / Call
         frame_2_stat = ttk.Frame(upper_frame)
-        frame_2_stat.pack(side=tk.LEFT, fill=tk.BOTH, padx=10)
+        frame_2_stat.pack(side=tk.LEFT, fill=tk.BOTH, padx=4)
         self._be_stat_var = tk.StringVar(self)
         # options = list(PORT_HANDLER.ge)
         options = self._port_handler.api.get_stat_calls_fm_port(ais_cfg.get('be_tracer_port', 0))
@@ -69,7 +69,7 @@ class BeaconTracer(ttk.Frame):
 
         # VIA
         frame_2_via = ttk.Frame(upper_frame)
-        frame_2_via.pack(side=tk.LEFT, fill=tk.BOTH, padx=10)
+        frame_2_via.pack(side=tk.LEFT, fill=tk.BOTH, padx=4)
         self._be_via_var = tk.StringVar(self)
         path = ' '.join(ais_cfg.get('be_tracer_via', []))
         self._be_via_var.set(path)
@@ -78,7 +78,7 @@ class BeaconTracer(ttk.Frame):
 
         # WIDE
         frame_2_wide = ttk.Frame(upper_frame)
-        frame_2_wide.pack(side=tk.LEFT, fill=tk.BOTH, padx=10)
+        frame_2_wide.pack(side=tk.LEFT, fill=tk.BOTH, padx=4)
         self._be_wide_var = tk.StringVar(self)
 
         self._be_wide_var.set(str(ais_cfg.get('be_tracer_wide', 1)))
@@ -94,7 +94,7 @@ class BeaconTracer(ttk.Frame):
 
         # Interval
         frame_2_interval = ttk.Frame(upper_frame)
-        frame_2_interval.pack(side=tk.LEFT, fill=tk.BOTH, padx=10)
+        frame_2_interval.pack(side=tk.LEFT, fill=tk.BOTH, padx=4)
         self._be_interval_var = tk.StringVar(self)
 
         self._be_interval_var.set(str(ais_cfg.get('be_tracer_interval', 5)))
@@ -110,7 +110,7 @@ class BeaconTracer(ttk.Frame):
 
         # activ Checkbox
         frame_2_active = ttk.Frame(upper_frame)
-        frame_2_active.pack(side=tk.LEFT, fill=tk.BOTH, padx=10)
+        frame_2_active.pack(side=tk.LEFT, fill=tk.BOTH, padx=4)
         self._be_active_var = tk.BooleanVar(self)
         self._be_active_var.set(ais_cfg.get('be_tracer_active', False))
         ttk.Label(frame_2_active, text='Activate ').pack(side=tk.LEFT, )
@@ -119,21 +119,24 @@ class BeaconTracer(ttk.Frame):
                        command=self._chk_active
                        ).pack(side=tk.LEFT, )
 
+        # Save / Send: own row under the settings (fit: wider buttons in clam/alt, GUI-2>USERDB-7)
+        btn_row = ttk.Frame(main_f)
+        btn_row.pack(side=tk.TOP, fill=tk.X, after=upper_frame)
         # Save Button
 
         ttk.Button(
-            upper_frame,
+            btn_row,
             text='SAVE',
             command=self._save_btn
-        ).pack(side=tk.LEFT, fill=tk.BOTH, padx=20)
+        ).pack(side=tk.LEFT, fill=tk.BOTH, padx=6)
 
         # Send Button
 
         ttk.Button(
-            upper_frame,
+            btn_row,
             text='SEND',
             command=self._send_btn
-        ).pack(side=tk.LEFT, fill=tk.BOTH, padx=20)
+        ).pack(side=tk.LEFT, fill=tk.BOTH, padx=6)
         # ALARM
         frame_11_label = ttk.Frame(lower_frame)
         frame_11_label.pack(side=tk.TOP)

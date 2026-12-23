@@ -71,6 +71,28 @@ class TestBuildSnapshot(unittest.TestCase):
         self.assertEqual(item['wx'], {'temp': 3.5, 'wind': 2.0, 'gust': None, 'dir': None, 'rain_1h': None,
                                       'press': None, 'hum': 80.0})
 
+    def test_wx_with_position_wind_not_course(self):
+        # Browser check (KOORDINATION, APRS im Web): a weather report with position carries wind
+        # direction/speed (mph) in the course/speed field; aprslib reads it as course and speed (km/h).
+        import aprslib
+        pack = aprslib.parse('MD3WX>APRS:@092345z5007.57N/01253.71E_220/005g010t050r000p000h55b10150')
+        ent = _ent('MD3WX', weather=pack['weather'], symbol=('/', '_'), course=pack['course'],
+                   speed=pack['speed'])
+        item = self._snap([ent])['items'][0]
+        self.assertEqual(item['kind'], 'wx')
+        self.assertEqual((item['course'], item['speed']), (None, None))
+        self.assertEqual(item['wx']['dir'], 220.0)
+        self.assertAlmostEqual(item['wx']['wind'], 5 * 0.44704, places=2)      # 5 mph
+        self.assertAlmostEqual(item['wx']['gust'], 10 * 0.44704, places=2)
+
+    def test_wx_wind_fields_win_and_moving_station_keeps_course(self):
+        weather = {'temperature': 3.5, 'wind_speed': 2.0, 'wind_direction': 90}
+        item = self._snap([_ent('MD3WX', weather=weather, symbol=('/', '_'), course=180, speed=20.0)])['items'][0]
+        self.assertEqual((item['wx']['dir'], item['wx']['wind']), (90.0, 2.0))
+        self.assertEqual((item['course'], item['speed']), (None, None))
+        car = self._snap([_ent('MD1CAR', weather=weather, symbol=('/', '>'), course=180, speed=20.0)])['items'][0]
+        self.assertEqual((car['course'], car['speed']), (180.0, 20.0))     # not a WX symbol: a real course
+
     def test_filters_age_position_killed(self):
         nodes = [_ent('MD1OLD', age=3 * 3600), _ent('MD1NOP', pos=(0.0, 0.0)), _ent('MD1BAD', pos=(95, 8)),
                  _ent('MD1NEW', age=10)]

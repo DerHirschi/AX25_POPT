@@ -222,6 +222,76 @@ class TestPortMapsFrameToLink(unittest.TestCase):
         self.assertTrue(all(getattr(f, 'tx_conn', None) is link.c for f in taken))
 
 
+
+class TestHoldWhileAtTheTnc(Base):
+    """ section 5 rule 6 (R42, decision DEV-Plan-Protokoll 22.12.): T1 runs out while its anchor still waits at the
+        TNC (port.is_frame_pending True, pull): T1 again 1 s later, no poll, no RC + 1. Default port without the
+        method, or False/None: today's behaviour. """
+
+    def held(self, answer=True):
+        link = self.burst()
+        waiting = {link.ids('I')[-1]}
+        asked = []
+
+        def is_frame_pending(frame_id):
+            asked.append(frame_id)
+            return answer if frame_id in waiting else None
+        link.c.own_port.is_frame_pending = is_frame_pending
+        return link, waiting, asked
+
+    def test_no_poll_while_the_anchor_waits(self):
+        link, _waiting, asked = self.held()
+        link.run(10.0)
+        self.assertEqual(link.sent('RR'), [])
+        self.assertEqual((link.c.l3_state_id, link.c.n2), (5, 0))
+        self.assertEqual(set(asked), {link.ids('I')[-1]})       # only the anchor is asked
+        self.assertGreater(link.c.t1, link.clock.now)
+        self.assertLessEqual(link.c.t1 - link.clock.now, 1.0 + TICK_TOL)
+
+    def test_ptt_ends_the_hold(self):
+        """ the frame went: T1 from the end of transmission (rule 2), later its expiry polls as today """
+        link, waiting, _asked = self.held()
+        link.run(6.0)
+        waiting.clear()
+        link.confirm(link.ids('I')[-1], 0.0)
+        self.assertAlmostEqual(link.c.t1, link.clock.now + link.c._t1_dur, places=6)
+        link.run(6.0 + link.c._t1_dur + 0.2)
+        self.assertEqual(len(link.sent('RR')), 1)
+        self.assertEqual(link.c.l3_state_id, 7)
+
+    def test_none_ends_the_hold(self):
+        """ 'none' (the tracker gave up): the port answers None, T1 runs out at the next check, poll as today """
+        link, waiting, _asked = self.held()
+        link.run(6.0)
+        waiting.clear()
+        link.confirm(link.ids('I')[-1], 0.0, source='none')
+        link.run(7.1)
+        self.assertEqual(len(link.sent('RR')), 1)
+
+    def test_false_or_none_is_todays_behaviour(self):
+        for answer in (False, None):
+            with self.subTest(answer=answer):
+                link, _waiting, _asked = self.held(answer)
+                link.run(3.5)
+                self.assertEqual(len(link.sent('RR')), 1)       # the poll at 3 s, as without the method
+
+    def test_at_most_150_s_per_t1_start(self):
+        link, _waiting, _asked = self.held()
+        link.run(152.5)                                  # first hold at 3 s (T1), the limit at 153 s
+        self.assertEqual(link.sent('RR'), [])
+        link.run(154.5)
+        self.assertEqual(len(link.sent('RR')), 1)
+        self.assertEqual(link.c.n2, 1)
+
+    def test_port_error_is_todays_behaviour(self):
+        link = self.burst()
+
+        def broken(_frame_id):
+            raise RuntimeError('port gone')
+        link.c.own_port.is_frame_pending = broken
+        link.run(3.5)
+        self.assertEqual(len(link.sent('RR')), 1)
+
 TICK_TOL = 0.06
 
 if __name__ == '__main__':

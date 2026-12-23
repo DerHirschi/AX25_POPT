@@ -301,6 +301,20 @@ class TestSessionSide(unittest.TestCase):
         self.assertEqual(fake.rx_byte_count, 3)
         self.assertEqual(seen, [('gui', b'abc'), ('cli', b'abc')])
 
+    def test_rx_raw_keeps_only_the_newest_bytes(self):
+        """Security review COMP B5 (as AX25Conn): the QSO text for the PMS forward start is bounded."""
+        from ax25.ax25_netrom import l4_session as L4S
+        seen = []
+        fake = SimpleNamespace(is_link=False, LINK_Connection=None, bbs_connection=None, rx_byte_count=0,
+                               rx_pack_count=0, rx_buf_last_data=bytearray(), rx_buf_rawData=b'old',
+                               downlink=True, _send_gui_QSO_rx=seen.append, exec_cli=seen.append)
+        NetRomL4Session.receive_netrom_data(fake, b'x' * (L4S.RX_RAW_MAX - 1), link_done=True)
+        self.assertEqual(len(fake.rx_buf_rawData), L4S.RX_RAW_MAX)
+        self.assertEqual(bytes(fake.rx_buf_rawData[:2]), b'dx')     # the two oldest bytes went
+        NetRomL4Session.receive_netrom_data(fake, b'MD1ABC>\r', link_done=True)
+        self.assertEqual(len(fake.rx_buf_rawData), L4S.RX_RAW_MAX)
+        self.assertTrue(bytes(fake.rx_buf_rawData).endswith(b'MD1ABC>\r'))   # the prompt at the end stays
+
     def test_not_linked_goes_the_normal_way(self):
         fake = SimpleNamespace(is_link=False, LINK_Connection=None, bbs_connection=None, ft_obj=None,
                                _disconnected=False)

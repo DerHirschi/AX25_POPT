@@ -6,8 +6,8 @@ import unittest
 from tkinter import ttk
 from types import SimpleNamespace
 
-from ax25.ax25_ft import ft_ask
-from gui.ft import guiFileTX
+from ax25.ax25_ft import ft_ask, ft_status
+from gui.ft import guiFileTX, guiFT_Manager
 from gui.ft.guiFileTX import FileSend, queue_files
 from gui.ft.guiFT_Manager import FileTransferManager, sync_tree
 
@@ -30,6 +30,24 @@ class TestFileSend(unittest.TestCase):
         self.assertEqual(queue_files(conn_a, made), 0)          # twice: queued once
         self.assertEqual(conn_a.ft_queue, made)
 
+    def test_link_gone_keeps_the_dialog(self):
+        """ CLEANUP>FILETRANSFER-3: the connection went while the dialog was open - a message, the dialog and its
+            files stay (before: it closed without a word) """
+        made, closed, shown = [], [], []
+        win = SimpleNamespace(conn=None, _files={'i1': ('a.txt', 10)}, FileOBJ=None, _msg='msg',
+                              _new_file_obj=lambda p: made.append(SimpleNamespace(e=False, ft_init=lambda: True))
+                              or made[-1],
+                              _getTabStr=lambda key: f'<{key}>', destroy_win=lambda: closed.append(1))
+        real = guiFileTX.show_state
+        guiFileTX.show_state = lambda label, state, text: shown.append((label, state, text))
+        try:
+            FileSend._ok_btn_cmd(win)
+        finally:
+            guiFileTX.show_state = real
+        self.assertEqual(closed, [])
+        self.assertEqual(shown, [('msg', 'down', '<ft_send_link_gone>')])
+        self.assertEqual(win._files, {'i1': ('a.txt', 10)})
+
     def test_broken_file_not_queued(self):
         conn = SimpleNamespace(ft_queue=[])
         self.assertEqual(queue_files(conn, [SimpleNamespace(e=True), None]), 0)
@@ -45,6 +63,43 @@ class TestFileSend(unittest.TestCase):
         self.assertEqual(guiFileTX.file_size(__file__) > 0, True)
         self.assertIsNone(guiFileTX.file_size('/nonexistent/x'))
         self.assertIsNone(guiFileTX.file_size('/'))
+
+
+class TestDeleteUpload(unittest.TestCase):
+    """ CLEANUP>FILETRANSFER-3 NIT: a delete that fails says why (before: nothing, the row just stayed) """
+    def win(self, sel=('MD1ABC/a.bin',)):
+        calls = dict(state=[], refresh=[], sel_cleared=[])
+        tree = SimpleNamespace(selection=lambda: sel, selection_set=lambda v: calls['sel_cleared'].append(v))
+        w = SimpleNamespace(_tree_share=tree, _upl_state='upl', _getTabStr=lambda key: f'<{key}>{{}}{{}}',
+                            _refresh_share=lambda keep_msg=False: calls['refresh'].append(keep_msg))
+        return w, calls
+
+    def run_delete(self, result):
+        w, calls = self.win()
+        mgr = guiFT_Manager
+        saved = (mgr.messagebox.askyesno, mgr.share_upload.discard, mgr.show_state)
+        mgr.messagebox.askyesno = lambda *a, **kw: True
+        mgr.share_upload.discard = lambda call, name: result
+        mgr.show_state = lambda label, state, text: calls['state'].append((label, state, text))
+        try:
+            FileTransferManager._delete_upload(w)
+        finally:
+            mgr.messagebox.askyesno, mgr.share_upload.discard, mgr.show_state = saved
+        return calls
+
+    def test_failure_shows_the_reason(self):
+        calls = self.run_delete((False, 'Upload changed'))
+        self.assertEqual(calls['state'], [('upl', 'down', '<ft_upl_del_fail>a.bin<ft_rsn_upl_changed>{}{}')])
+        self.assertEqual(calls['refresh'], [True])              # the message stays over the refresh
+
+    def test_success_as_before(self):
+        calls = self.run_delete((True, ''))
+        self.assertEqual((calls['state'], calls['refresh']), ([], [False]))
+
+    def test_reasons_are_translated(self):
+        get = lambda key: f'<{key}>'
+        self.assertEqual(ft_status.reason_text('No such upload', get), '<ft_rsn_upl_changed>')
+        self.assertEqual(ft_status.reason_text('Cannot store file', get), '<ft_rsn_store>')
 
 
 class TkCase(unittest.TestCase):

@@ -1,0 +1,335 @@
+""" Converse window variant B (N118): tree navigation, link and channel pages, rights, protection, trace
+with hidden user texts, and the fit rule (every page in every GUI language at 1180x680 and 1280x720, also
+with 10 % wider fonts, no cut widget). Two real LocalConverse stations; callsigns invented (MD<n>xxx). """
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import os
+import re
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch, MagicMock
+
+from cfg.converse_cfg import normalize_converse_cfg
+from cfg.string_tab_converse import STR_TABLE_CONVERSE, _WINDOW_B
+from gui.converse_win import model
+from tests import test_converse_links as tl
+from tests.test_converse_window import _tk_root
+
+
+def tr(key):
+    return STR_TABLE_CONVERSE[key][1]
+
+
+class _Stations:
+    """ station A dialing B (test_converse_links), the converse cfg of A in a dict instead of POPT_CFG """
+
+    def setUp(self):
+        tl.TestTransport.setUp(self)
+        # A's settings as its station was built: a stored change must keep its partner
+        self.store = {'cfg': normalize_converse_cfg(
+            tl.cfg(host_links=[tl.link_cfg('md2nod', 'MD2NOD', port_id=1, via=['MD5DIG'])]))}
+        cfg_mock = MagicMock()
+        cfg_mock.get_converse_cfg.side_effect = lambda: dict(self.store['cfg'])
+        cfg_mock.set_converse_cfg.side_effect = lambda c: self.store.__setitem__('cfg', normalize_converse_cfg(c))
+        cfg_mock.get_guiCFG_language.return_value = 1
+        p = patch('cfg.popt_config.POPT_CFG', cfg_mock)
+        p.start()
+        self.addCleanup(p.stop)
+        p = patch('core.security.get_security', return_value=MagicMock())
+        p.start()
+        self.addCleanup(p.stop)
+
+    tick = tl.TestTransport.tick
+    connect = tl.TestTransport.connect
+
+    def users(self):
+        sent = []
+        self.A.lc.engine.login('ua', 'MD1AAA', sent.append, channel=5)
+        self.B.lc.engine.login('ub', 'MD2BBB', sent.append, channel=5)
+        self.wire.pump()
+        return sent
+
+
+class TestModelB(_Stations, unittest.TestCase):
+
+    def test_tree_detail_members(self):
+        self.connect()
+        self.tick(70)
+        self.users()
+        data = model.collect(self.A.lc)
+        nodes = model.tree_nodes(data, tr)
+        self.assertEqual([n[0] for n in nodes],
+                         ['links', 'link:md2nod', 'channels', 'chan:5', 'dests', 'users', 'rights', 'guard',
+                          'stats', 'trace'])
+        detail = dict(model.link_detail(data, 'md2nod', tr))
+        self.assertEqual(detail[tr('cw_col_state')], tr('cv_state_up'))
+        self.assertNotEqual(detail[tr('cw_last_pong')], '-')        # PONG seen
+        self.assertEqual(detail[tr('cw_ups_24h')], '1')
+        behind = model.behind_rows(data, 'md2nod')
+        self.assertEqual([b[0] for b in behind], ['md2nod', 'md2bbb@md2nod'])
+        self.assertEqual(model.member_rows(data, 5),
+                         [('MD1AAA', 'md1nod', '@', model.member_rows(data, 5)[0][3], ''),
+                          ('md2bbb', 'md2nod', '@', '', '')])
+        self.assertEqual(dict(model.channel_detail(data, 5, tr))[tr('cw_col_members')], '2')
+        self.assertEqual(model.link_detail(data, 'nope', tr), [])
+
+    def test_roles_and_guard_rows(self):
+        self.A.lc.set_roles(admins=['md1sys'], chanops=[{'call': 'md1ccc', 'channel': 7}], who='MD1SYS')
+        self.A.lc.set_guard_rules(rates={'rate_user': 30}, filters=[{'kind': 'word', 'value': 'spam'}])
+        self.A.lc.ban_set('call', 'md9xyz', 'test', 10, who='MD1SYS')
+        data = model.collect(self.A.lc)
+        self.assertEqual(model.admin_rows(data), [('MD1SYS',)])
+        self.assertEqual(model.chanop_rows(data), [('MD1CCC', '7')])
+        self.assertEqual(model.filter_rows(data, tr), [(tr('cw_fk_word'), 'spam', tr('cw_fd_both'), tr('cw_fa_drop'), '')])
+        self.assertEqual(model.ban_rows(data, tr), [(tr('cw_bk_call'), 'md9xyz', '10m', 'test')])
+        self.assertEqual(model.guard_rates(data)['rate_user'], 30)
+
+    def test_mask_line(self):
+        cases = (('/..CMSG md2bbb 5 hallo welt', '/..CMSG md2bbb 5 <…>'),
+                 ('/..UMSG md2bbb md1aaa geheim', '/..UMSG md2bbb md1aaa <…>'),
+                 ('/..AWAY md2bbb md2nod 1700000000 bin weg', '/..AWAY md2bbb md2nod 1700000000 <…>'),
+                 ('/..AWAY md2bbb md2nod 1700000000', '/..AWAY md2bbb md2nod 1700000000'),
+                 ('/..TOPI md2bbb md2nod 1700000000 5 Thema', '/..TOPI md2bbb md2nod 1700000000 5 <…>'),
+                 ('/..USER md2bbb md2nod 1700000000 -1 5 Name QTH', '/..USER md2bbb md2nod 1700000000 -1 5 <…>'),
+                 ('/..UADD md2bbb md2nod nick -1 ~~', '/..UADD md2bbb md2nod nick -1 ~~'),
+                 ('/..PING', '/..PING'), ('/..DEST md3nod 5 2.0', '/..DEST md3nod 5 2.0'),
+                 ('free text', 'free text'))
+        for line, want in cases:
+            self.assertEqual(model.mask_line(line), want)
+        self.assertEqual(model.TraceBuffer.text((1, 0, '>', 'md2nod', '/..CMSG a 5 x'))[-14:], '/..CMSG a 5 <…>'[-14:])
+
+    def test_converse_name(self):
+        from gui.converse_win.window import converse_name
+        self.assertEqual([converse_name(c) for c in ('MD1AAA-2', 'md2bbb', '', None)], ['md1aaa', 'md2bbb', '', ''])
+
+    def test_texts_b(self):
+        for key, row in _WINDOW_B.items():
+            self.assertEqual(len(row), 11, key)
+            self.assertTrue(all(row), key)
+            braces = len(re.findall(r'\{\}', row[0]))
+            for text in row:
+                self.assertEqual(len(re.findall(r'\{\}', text)), braces, (key, text))
+
+
+class TestWindowB(_Stations, unittest.TestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.tk_root = _tk_root()
+        self.addCleanup(self.tk_root.destroy)
+        self.manager = SimpleNamespace(converse_win=None)
+        ph = SimpleNamespace(get_loConverse=lambda: self.A.lc)
+        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
+                                        get_PH_mainGUI=lambda: ph)
+
+    def open(self):
+        from gui.converse_win.window import ConverseWin
+        win = ConverseWin(self.root_win, start=lambda target: target())
+        self.addCleanup(lambda: self.manager.converse_win and self.manager.converse_win.destroy_win())
+        return win
+
+    def pump(self, until, seconds=3.0):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.tk_root.update()
+            if until():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def done(self, win):
+        return self.pump(lambda: win._action.cget('text') not in ('', None))
+
+    def test_navigation_and_channel_actions(self):
+        self.connect()
+        self.tick(70)
+        self.users()
+        win = self.open()
+        win._refresh()
+        self.assertTrue(win._nav.exists('link:md2nod') and win._nav.exists('chan:5'))
+        win._goto('link:md2nod')
+        self.tk_root.update()
+        self.assertEqual(win._page, 'link')
+        self.assertEqual(win._link_title.cget('text'), 'md2nod')
+        self.assertEqual(len(win._history.tree.get_children()), 2)
+        self.assertEqual(len(win._behind.tree.get_children()), 2)
+        # PING now
+        win._action.configure(text='')
+        win._ping()
+        self.assertTrue(self.done(win))
+        self.assertEqual(win._action.cget('text'), tr('cw_done'))
+        # channel page: topic goes out once confirmed; the second action asks no more
+        win._goto('chan:5')
+        self.tk_root.update()
+        self.assertEqual(win._page, 'chan')
+        self.assertEqual(len(win._members.tree.get_children()), 2)
+        win._chan_text.insert(0, 'Wartung')
+        with patch('gui.converse_win.window.messagebox.askyesno', return_value=False) as ask:
+            win._set_topic()
+        self.assertEqual(ask.call_args.args[1], tr('cw_send_ask').format('topic 5 Wartung'))
+        self.assertEqual(self.A.lc.engine._channels[5].topic, '')          # refused: nothing sent
+        with patch('gui.converse_win.window.messagebox.askyesno', return_value=True) as ask:
+            win._action.configure(text='')
+            win._set_topic()
+            self.assertTrue(self.done(win))
+            self.wire.pump()
+            self.assertEqual(self.B.lc.engine._channels[5].topic, 'Wartung')
+            win._mode_entry.insert(0, '+t')
+            win._action.configure(text='')
+            win._set_mode()
+            self.assertTrue(self.done(win))
+            self.assertEqual(ask.call_count, 1)
+        self.wire.pump()
+        self.assertIn('t', self.B.lc.engine._channels[5].flags)
+        # kick: only local users
+        win._poll_result()
+        tree = win._members.tree
+        remote = [i for i in tree.get_children() if tree.set(i, 'cv_name') == 'md2bbb'][0]
+        tree.selection_set(remote)
+        win._kick_member()
+        self.assertEqual(win._action.cget('text'), tr('cw_only_local'))
+        local = [i for i in tree.get_children() if tree.set(i, 'cv_name') == 'MD1AAA'][0]
+        tree.selection_set(local)
+        with patch('gui.converse_win.window.messagebox.askyesno', return_value=True):
+            win._action.configure(text='')
+            win._kick_member()
+            self.assertTrue(self.done(win))
+        self.assertIsNone(self.A.lc.engine.find_login('md1aaa'))
+
+    def test_rights_and_protection(self):
+        win = self.open()
+        win._refresh()
+        win._goto('rights')
+        self.tk_root.update()
+        win._needs_sys.set(True)
+        win._needs_sys_switch()
+        self.assertTrue(self.pump(lambda: self.store['cfg']['admin_needs_sys'] is True))
+        win._needs_sys.set(False)
+        win._needs_sys_switch()
+        self.assertTrue(self.pump(lambda: self.store['cfg']['admin_needs_sys'] is False))
+        win._admin_call.insert(0, 'md1sys-3')
+        win._admin_add()
+        self.assertTrue(self.pump(lambda: self.store['cfg']['admins'] == ['MD1SYS']))
+        win._chanop_call.insert(0, 'x!')
+        win._chanop_add()
+        self.assertEqual(win._action.cget('text'), tr('cw_err_call'))
+        win._chanop_call.delete(0, 'end')
+        win._chanop_call.insert(0, 'md1ccc')
+        win._chanop_chan.set('7')
+        win._chanop_add()
+        self.assertTrue(self.pump(lambda: self.store['cfg']['chanops'] == [{'call': 'MD1CCC', 'channel': 7}]))
+        win._refresh()
+        self.assertEqual(len(win._admins.tree.get_children()), 1)
+        win._admins.tree.selection_set(win._admins.tree.get_children()[0])
+        win._admin_del()
+        self.assertTrue(self.pump(lambda: self.store['cfg']['admins'] == []))
+        # protection: rates, filter, ban
+        win._refresh()
+        win._rate_vars['rate_user'].set('33')
+        win._rates_apply()
+        self.assertTrue(self.pump(lambda: self.store['cfg']['guard']['rate_user'] == 33))
+        win._f_value.insert(0, 'spamwort')
+        win._filter_add()
+        self.assertTrue(self.pump(lambda: len(self.store['cfg']['guard']['filters']) == 1))
+        win._refresh()
+        self.assertEqual(win._rate_vars['rate_user'].get(), '33')
+        win._b_value.insert(0, 'md9xyz')
+        with patch('gui.converse_win.window.messagebox.askyesno', return_value=True):
+            win._ban_add()
+        self.assertTrue(self.pump(lambda: self.store['cfg']['guard']['bans']))
+        win._refresh()
+        win._bans.tree.selection_set(win._bans.tree.get_children()[0])
+        win._ban_lift()
+        self.assertTrue(self.pump(lambda: not self.store['cfg']['guard']['bans']))
+        # an invalid filter is refused with its reason
+        win._f_kind.current(1)
+        win._f_value.insert(0, '(a+)+')
+        win._action.configure(text='')
+        win._filter_add()
+        self.assertTrue(self.done(win))
+        self.assertEqual(win._action.cget('text'), tr('cw_failed').format('invalid filter 2'))
+
+    def test_trace_hides_user_texts_and_saves_hidden(self):
+        self.connect()
+        win = self.open()
+        win._refresh()
+        win._trace_on.set(True)
+        win._trace_switch()
+        self.assertTrue(self.pump(lambda: self.A.lc.engine._trace_subs))
+        self.users()
+        self.B.lc.engine.on_line('ub', b'geheimer Text')
+        self.wire.pump()
+        self.assertTrue(self.pump(lambda: '/..CMSG' in win._trace_text.get('1.0', 'end')))
+        shown = win._trace_text.get('1.0', 'end')
+        self.assertNotIn('geheimer', shown)
+        self.assertIn('/..CMSG md2bbb 5 <…>', shown)
+        win._goto('link:md2nod')
+        self.assertTrue(self.pump(lambda: '/..CMSG' in win._ltrace_text.get('1.0', 'end')))
+        path = os.path.join(tempfile.mkdtemp(), 'trace.txt')
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        with patch('gui.converse_win.window.filedialog.asksaveasfilename', return_value=path):
+            win._trace_save()
+        saved = open(path, encoding='utf-8').read()
+        self.assertIn('/..CMSG md2bbb 5 <…>', saved)
+        self.assertNotIn('geheimer', saved)
+        self.assertEqual(win._action.cget('text'), tr('cw_saved').format(path))
+
+
+class TestFitB(_Stations, unittest.TestCase):
+    """ Fit rule: no cut widget on any page and inner tab, every language, two sizes, also 10 % wider fonts """
+
+    SIZES = ((1180, 680), (1280, 720))
+
+    def setUp(self):
+        if not os.environ.get('DISPLAY'):
+            raise unittest.SkipTest('no display (use xvfb-run)')
+        super().setUp()
+        self.tk_root = _tk_root()
+        self.addCleanup(self.tk_root.destroy)
+        self.manager = SimpleNamespace(converse_win=None)
+        ph = SimpleNamespace(get_loConverse=lambda: self.A.lc)
+        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
+                                        get_PH_mainGUI=lambda: ph)
+        self.connect()
+        self.users()
+
+    def misfits(self) -> list:
+        from cfg.popt_config import POPT_CFG
+        from gui.converse_win.window import ConverseWin, PAGES
+        from gui.gui_classes import guiCL_fit
+        from tests.settings_fit_base import all_langs
+        rows = []
+        for lang in all_langs():
+            POPT_CFG.get_guiCFG_language.return_value = lang
+            win = ConverseWin(self.root_win, start=lambda target: target())
+            win._refresh()
+            win._channel = 5
+            for width, height in self.SIZES:
+                win.geometry(f'{width}x{height}+0+0')
+                for page in PAGES:
+                    win._show_page(page)
+                    for _ in range(3):
+                        win.update()
+                    for path in guiCL_fit.each_tab(win):
+                        rows += [(lang, width, page, path, r) for r in guiCL_fit.overflow(win)]
+            win.destroy_win()
+        return rows
+
+    def test_fits_all_languages(self):
+        self.assertEqual(self.misfits(), [])
+
+    def test_fits_wider_fonts(self):
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.tk_root, 1.1)
+            self.assertEqual(self.misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+
+if __name__ == '__main__':
+    unittest.main()

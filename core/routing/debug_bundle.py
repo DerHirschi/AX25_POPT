@@ -36,6 +36,7 @@ import traceback
 import zipfile
 
 from cfg.constant import VER, CFG_logging_path
+from cfg.log_files import open_private
 from cfg.log_helpers import mask_host
 from core.routing.debug_log import LOG, get as get_log
 
@@ -225,7 +226,7 @@ def create_bundle(engine, note: str = '', anonymize: bool | None = None, popt_cf
     node = re.sub(r'[^A-Za-z0-9-]', '', getattr(engine, 'node_call', '') or 'popt') or 'popt'
     path = os.path.join(out_dir, f'popt_debug_{node}_{time.strftime("%y%m%d-%H%M%S")}.zip')
     os.makedirs(out_dir, exist_ok=True)
-    with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+    with open_private(path, 'wb') as raw, zipfile.ZipFile(raw, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
         for name, text in files.items():
             zf.writestr(name, mask(text))
         left = ROUTING_LOG_MAX

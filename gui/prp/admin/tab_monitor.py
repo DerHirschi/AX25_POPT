@@ -22,6 +22,7 @@ from prp.prp_const import PRP_OPT_STATE_UPDATE
 
 from .common import TabBase, wrap_to_width
 from .theme import tr, palette, style_text, fmt_age
+from . import row_menu as rmenu
 
 HISTORY_ON_SWITCH = 400          # so viele gepufferte Pakete beim Stationswechsel anzeigen
 BATCH_MODES = ('auto', 'on', 'off')
@@ -161,6 +162,8 @@ class MonitorTab(TabBase):
             self._tree.heading(key, text=tr(head), anchor=anchor if anchor != 'e' else 'e')
             self._tree.column(key, width=width, anchor=anchor, stretch=(key == 'data'))
         self._tree.tag_configure('tx', foreground=self._pal['air'])
+        rmenu.attach(self._tree, [('copy', 'prpa_rm_copy_data', 'data'), ('copy', 'prpa_rm_copy_from', 'from'),
+                                  ('copy', 'prpa_rm_copy_to', 'to')])
         ys = ttk.Scrollbar(self._list_f, orient=tk.VERTICAL, command=self._tree.yview)
         xs = ttk.Scrollbar(self._list_f, orient=tk.HORIZONTAL, command=self._tree.xview)
         self._tree.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)

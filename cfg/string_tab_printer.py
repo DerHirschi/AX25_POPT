@@ -170,6 +170,29 @@ _ROWS = {
         'lpr/lp n\'est pas installé', 'lpr/lp není nainstalováno', 'lpr/lp nie jest zainstalowany',
         'lpr/lp não está instalado', 'lpr/lp non è installato', 'lpr/lp не установлен', 'lpr/lp не встановлено',
         'lpr/lp no está instalado'),
+    'prn_hint_lpr_unavailable': (
+        'Den Druckdienst lpr/lp gibt es auf diesem System nicht. Unter Windows bitte das Ziel „Gerät“ mit LPT1 oder '
+        '\\\\rechner\\drucker verwenden.',
+        'The print service lpr/lp does not exist on this system. On Windows, please use the target "Device" with '
+        'LPT1 or \\\\host\\printer.',
+        'De afdrukdienst lpr/lp bestaat niet op dit systeem. Gebruik onder Windows het doel „Apparaat” met LPT1 of '
+        '\\\\host\\printer.',
+        'Le service d\'impression lpr/lp n\'existe pas sur ce système. Sous Windows, utilisez la cible « Périphérique » '
+        'avec LPT1 ou \\\\hôte\\imprimante.',
+        'Tisková služba lpr/lp na tomto systému neexistuje. Ve Windows použijte cíl „Zařízení“ s LPT1 nebo '
+        '\\\\počítač\\tiskárna.',
+        'Usługa drukowania lpr/lp nie istnieje w tym systemie. W Windows użyj celu „Urządzenie” z LPT1 lub '
+        '\\\\komputer\\drukarka.',
+        'O serviço de impressão lpr/lp não existe neste sistema. No Windows, use o destino «Dispositivo» com LPT1 '
+        'ou \\\\computador\\impressora.',
+        'Il servizio di stampa lpr/lp non esiste su questo sistema. Su Windows usare la destinazione «Dispositivo» '
+        'con LPT1 o \\\\computer\\stampante.',
+        'Службы печати lpr/lp в этой системе нет. В Windows используйте цель «Устройство» с LPT1 или '
+        '\\\\компьютер\\принтер.',
+        'Служби друку lpr/lp у цій системі немає. У Windows використовуйте ціль «Пристрій» з LPT1 або '
+        '\\\\комп\'ютер\\принтер.',
+        'El servicio de impresión lpr/lp no existe en este sistema. En Windows use el destino «Dispositivo» con LPT1 '
+        'o \\\\equipo\\impresora.'),
     'prn_err_lpr_failed': (
         'Druckdienst meldet einen Fehler (siehe Log)', 'Print service reports an error (see the log)',
         'Printservice meldt een fout (zie log)', 'Le service d\'impression signale une erreur (voir le journal)',

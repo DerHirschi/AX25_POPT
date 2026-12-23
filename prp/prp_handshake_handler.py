@@ -77,7 +77,7 @@ class PRPHandshakeHandler:
 
         # Langes Format mit initialen States
         self._apply_cli_esc_option()
-        states_bytes = self._state_manager.encode_updates(self._state_manager.own)
+        states_bytes = self._state_manager.encode_updates(self._state_manager.own_public)
         data = identy_bytes + b'\x00' + states_bytes
 
         self._prp_root.prp_tx(opt_id=PRP_OPT_20, tx_flag=True, data=data, prio=True)
@@ -138,7 +138,7 @@ class PRPHandshakeHandler:
             return
 
         self._apply_cli_esc_option()
-        states_bytes = self._state_manager.encode_updates(self._state_manager.own)
+        states_bytes = self._state_manager.encode_updates(self._state_manager.own_public)
         data = identy_bytes + b'\x00' + states_bytes
         self._prp_root.prp_tx(opt_id=PRP_OPT_20, tx_flag=False, data=data, prio=True)
 
@@ -146,17 +146,20 @@ class PRPHandshakeHandler:
     # Interne Handler
     # ===================================================================
     def _handle_short_format(self, payload: bytes, is_response=False):
-        """Altes Format: Nur Station-Identität"""
+        """Altes Format: Nur Station-Identität. Bad identities come from outside: warnings throttled per uid
+        (LOGS>PRP-7)."""
         try:
             identy_str = payload.decode('ASCII')
         except UnicodeDecodeError:
-            logger.warning(f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
+            log_throttled(logger, logging.WARNING, ('prp_hs_ascii', str(self._prp_root.uid)),
+                          f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
             self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
-            logger.warning(f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
+            log_throttled(logger, logging.WARNING, ('prp_hs_identity', str(self._prp_root.uid)),
+                          f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
             self._send_response(False)
             return False
 
@@ -175,13 +178,15 @@ class PRPHandshakeHandler:
         try:
             identy_str = identy_part.decode('ASCII')
         except UnicodeDecodeError:
-            logger.warning(f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
+            log_throttled(logger, logging.WARNING, ('prp_hs_ascii', str(self._prp_root.uid)),
+                          f"PRP Handshake: identity not ASCII ({self._prp_root.uid})")
             self._send_response(False)
             return False
 
         remote_identy = get_station_id_obj(identy_str)
         if remote_identy is None:
-            logger.warning(f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
+            log_throttled(logger, logging.WARNING, ('prp_hs_identity', str(self._prp_root.uid)),
+                          f"PRP Handshake: invalid identity received ({self._prp_root.uid})")
             self._send_response(False)
             return False
 

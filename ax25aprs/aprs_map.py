@@ -30,6 +30,8 @@ MAX_AGE_RANGE = (60, 86400)         # web: 15 min .. 24 h (web.bbs.map_max_age_m
 LIMIT_RANGE = (1, 5000)
 WX_KEYS = (('temp', 'temperature'), ('wind', 'wind_speed'), ('gust', 'wind_gust'), ('dir', 'wind_direction'),
            ('rain_1h', 'rain_1h'), ('press', 'pressure'), ('hum', 'humidity'))
+KMH_PER_KNOT = 1.852                # aprslib: speed (km/h) = course/speed field (knots) * 1.852
+MS_PER_MPH = 0.44704
 
 
 def empty_snapshot(enabled: bool = False) -> dict:
@@ -101,6 +103,17 @@ def _wx(ent):
     return {key: _number(weather.get(src)) for key, src in WX_KEYS}
 
 
+def _wind_from_course(wx: dict, course, speed):
+    """ Weather report with position (APRS101 ch. 12, symbol '_'): the course/speed field holds wind
+    direction and speed in mph. aprslib reads it as course and speed (knots -> km/h), so the map showed
+    a course and a speed for a weather station and no wind. Moved into wx; returns (course, speed) = None. """
+    if wx.get('dir') is None and course is not None:
+        wx['dir'] = course
+    if wx.get('wind') is None and speed is not None:
+        wx['wind'] = round(speed / KMH_PER_KNOT * MS_PER_MPH, 2)
+    return None, None
+
+
 def make_item(ent: dict, kind: str):
     """ one copied node / object entry -> map item, or None (no position, killed object, no time) """
     pos = _position(ent)
@@ -115,6 +128,9 @@ def make_item(ent: dict, kind: str):
     wx = _wx(ent)
     if kind == 'station' and wx is not None:
         kind = 'wx'
+    course, speed = _number(ent.get('course')), _number(ent.get('speed'))
+    if wx is not None and sym[1] == '_':
+        course, speed = _wind_from_course(wx, course, speed)
     return {
         'id':       str(ent.get('node_id', '')),
         'kind':     kind,
@@ -126,8 +142,8 @@ def make_item(ent: dict, kind: str):
         'last':     last,
         'via':      'is' if ent.get('port_id') == APRS_INET_PORT_ID else 'rf',
         'reporter': str(ent['reporter']) if kind in ('object', 'item') and ent.get('reporter') else None,
-        'course':   _number(ent.get('course')),
-        'speed':    _number(ent.get('speed')),
+        'course':   course,
+        'speed':    speed,
         'alt':      _number(ent.get('altitude')),
         'wx':       wx,
         'comment':  clean_comment(ent.get('comment')),

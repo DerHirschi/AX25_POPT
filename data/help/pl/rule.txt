@@ -1,0 +1,10 @@
+# Pomoc PoPT CLI (rule, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/rule.txt (README.md, Supported languages)
+@short Wyzwalanie reguł automatyzacji z wyzwalaczem CLI (sysop)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED, AUTOMATION
+RULE pokazuje włączone własne reguły z wyzwalaczem 'cli': polecenie, nazwa
+i (radio), jeśli reguła nadaje. RULE FIRE <polecenie> je wyzwala; ruszają
+w następnym takcie, akcje radiowe zostają za hamulcem nadawania. Reguły
+tworzy się w GUI. Tylko po SYS.

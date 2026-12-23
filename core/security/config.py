@@ -113,9 +113,19 @@ def proxy_net_wide(net) -> bool:
     return net is not None and net.prefixlen < PROXY_WARN_PREFIX[net.version]
 
 
+def _as_dict(value) -> dict:
+    """ a section as stored, or {} when it is no dict (damaged file, fuzzed import: CONFIG>SECURITY-24) """
+    return value if isinstance(value, dict) else {}
+
+
+def _as_list(value) -> list:
+    """ a list of entries, or [] when it is none (a string would be taken letter by letter) """
+    return value if isinstance(value, (list, tuple)) else []
+
+
 def _norm_net_list(entries) -> list:
     ret, seen = [], set()
-    for ent in entries or []:
+    for ent in _as_list(entries):
         if isinstance(ent, str):
             ent = {'net': ent, 'note': ''}
         if not isinstance(ent, dict):
@@ -152,14 +162,14 @@ def normalize_security_cfg(cfg) -> dict:
                 new[key] = value
     new['protect'] = _norm_net_list(cfg.get('protect', []))
     whitelist = {}
-    for service, ent in (cfg.get('whitelist', {}) or {}).items():
+    for service, ent in _as_dict(cfg.get('whitelist')).items():
         if not isinstance(ent, dict):
             continue
         whitelist[str(service)] = {'enabled': bool(ent.get('enabled', False)),
                                    'nets': _norm_net_list(ent.get('nets', []))}
     new['whitelist'] = whitelist
     proxies = {}
-    for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
+    for service, nets in _as_dict(cfg.get('trusted_proxies')).items():
         nets = [ent for ent in _norm_net_list(nets) if not proxy_net_problem(ent['net'])]
         if nets:
             proxies[str(service)] = nets
@@ -167,7 +177,7 @@ def normalize_security_cfg(cfg) -> dict:
     new['own_call_guard'] = normalize_guard_cfg(cfg.get('own_call_guard'))
     new['port_allow'] = normalize_port_allow(cfg.get('port_allow', {}))
     rules = new['rules']
-    for rule_id, ent in (cfg.get('rules', {}) or {}).items():
+    for rule_id, ent in _as_dict(cfg.get('rules')).items():
         if rule_id not in RULE_DEFS or not isinstance(ent, dict):
             continue
         if ent.get('mode') in MODES:
@@ -236,24 +246,33 @@ def validate_security_cfg(cfg: dict) -> list:
             continue
         if not low <= value <= high:
             errors.append((key, f'out of range {low}..{high}'))
-    for idx, ent in enumerate(cfg.get('protect', []) or []):
+    for key, kind in (('protect', list), ('whitelist', dict), ('trusted_proxies', dict), ('rules', dict)):
+        if key in cfg and not isinstance(cfg[key], (kind, tuple) if kind is list else kind):
+            errors.append((key, f'no {kind.__name__}'))
+    for idx, ent in enumerate(_as_list(cfg.get('protect'))):
         net = ent.get('net', '') if isinstance(ent, dict) else ent
         if parse_net(net) is None:
             errors.append((f'protect[{idx}]', f'invalid network {net!r}'))
-    for service, ent in (cfg.get('whitelist', {}) or {}).items():
-        for idx, net_ent in enumerate((ent or {}).get('nets', []) or []):
+    for service, ent in _as_dict(cfg.get('whitelist')).items():
+        if not isinstance(ent, dict) or not isinstance(ent.get('nets', []), (list, tuple)):
+            errors.append((f'whitelist.{service}', 'no dict with a list nets'))
+            continue
+        for idx, net_ent in enumerate(ent.get('nets', [])):
             net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
             if parse_net(net) is None:
                 errors.append((f'whitelist.{service}[{idx}]', f'invalid network {net!r}'))
-    for service, nets in (cfg.get('trusted_proxies', {}) or {}).items():
-        for idx, net_ent in enumerate(nets or []):
+    for service, nets in _as_dict(cfg.get('trusted_proxies')).items():
+        if not isinstance(nets, (list, tuple)):
+            errors.append((f'trusted_proxies.{service}', 'no list'))
+            continue
+        for idx, net_ent in enumerate(nets):
             net = net_ent.get('net', '') if isinstance(net_ent, dict) else net_ent
             problem = proxy_net_problem(net)
             if problem:
                 errors.append((f'trusted_proxies.{service}[{idx}]', f'{problem}: {net!r}'))
     if 'port_allow' in cfg:
         errors += validate_port_allow(cfg['port_allow'])
-    for rule_id, ent in (cfg.get('rules', {}) or {}).items():
+    for rule_id, ent in _as_dict(cfg.get('rules')).items():
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))
             continue

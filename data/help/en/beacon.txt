@@ -1,0 +1,22 @@
+# PoPT CLI help (beacon, en) - lines <= 79 chars, see data/help/README.txt
+@short Beacons like TNN: show; sysop: set up, change, delete
+@syntax BEACON
+@syntax BEACON <nr>
+@syntax BEACON <port> <min> <dest> [via ...]
+@syntax BEACON <nr> TEXT <text>
+@syntax BEACON <nr> ON|OFF
+@syntax BEACON <nr> DEL [Y]
+@see SCHED, MH
+BEACON shows all beacons with port, destination, digis, interval in
+minutes, on/off and text. File and MH beacons show as (File) and (MH).
+BEACON <nr> shows one beacon with its whole text. Short form BE like TNN
+(the bell is BEL). Changes need SYS or the right beacon_sysop. A new
+beacon: BEACON <port> <min> <dest> [via ...], then PoPT asks for the text
+(one line, at most 79 plain characters; empty cancels). The sender is the
+station call of the port. DEL asks first, DEL Y deletes.
+Limits in the CLI: interval 10 to 1440 minutes, ON too; at most 3 beacons
+from the CLI per port. beacon_sysop counts only for a proven call and only
+for beacons made in the CLI; those of the GUI need SYS.
+Examples:
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF

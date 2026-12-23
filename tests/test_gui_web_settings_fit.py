@@ -7,7 +7,14 @@ run state shown, in German and English. Fields and config keys unchanged."""
 import unittest
 from unittest.mock import patch
 
-from settings_fit_base import PageFitTest, ROOMS
+from settings_fit_base import THEMES, PageFitTest, ROOMS, all_langs
+
+
+def settings_keys() -> list:
+    """ the page keys of the settings window: the room shrinks by the navigation column of each language
+    (as DEV-GUI-2 measures, GUI-2>WEB-2) """
+    from test_gui_settings_pages_fit import window_pages
+    return list(window_pages())
 
 
 def page_cls():
@@ -24,7 +31,28 @@ def warnings_on(page):
         page._run_labels[area].configure(text='Running: listening on 192.0.2.10:10093.')
 
 
+VIEW = {'running': True,
+        'accounts': [{'call': 'MD%dABC' % n, 'state': ('full', 'limited', 'off')[n % 3], 'pw_set': '2026-12-22',
+                      'blocked': n == 4} for n in range(1, 10)],
+        'open': [{'call': 'MD9XYZ', 'minutes': 30, 'ip': '2001:db8:1234:5678::1'}]}
+
+
+# title of the System-Web frame in the user DB window (cfg/string_tab_rights.py, r42 after b31ce965): the login
+# hint names it; with it the hint gets longest, so the fit is measured with it even before the merge
+SYSWEB_TITLE = ('System-Web (Sysop-Zugang)', 'System web (sysop access)', 'Systeem-web (sysop-toegang)',
+                'Web système (accès sysop)', 'Systémový web (přístup sysopa)', 'Web systemowy (dostęp sysopa)',
+                'Web do sistema (acesso sysop)', 'Web di sistema (accesso sysop)', 'Системный веб (доступ сисопа)',
+                'Системний веб (доступ сисопа)', 'Web del sistema (acceso sysop)')
+
+
 class TestWebFits(PageFitTest):
+    def setUp(self):
+        super().setUp()
+        from cfg.string_tab import STR_TABLE
+        for p in (patch('web.sysop_accounts.overview', return_value={'accounts': [], 'open': [], 'running': False}),
+                  patch.dict(STR_TABLE, {'sysweb_title': STR_TABLE.get('sysweb_title', SYSWEB_TITLE)})):
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_fits(self):
         for lang in (0, 1):
@@ -38,13 +66,25 @@ class TestWebFits(PageFitTest):
                                                 return_value=lang):
                 self.assertFitsWiderFonts(page_cls(), prepare=warnings_on)
 
+    def test_accounts_tab_fits_in_every_language(self):
+        """ gap audit A3/A4: the accounts tab (list, seven buttons, state lines) in all languages, both rooms,
+        with a full list, a long error line and 10 % wider fonts; in every ttk theme (GUI-2>WEB-1: in classic and
+        clam the seventh button was cut by up to 41 px) """
+        def filled(page):
+            warnings_on(page)
+            page._acc_show(VIEW)
+            page._acc_done('MD3QWE', 'web_pw_short')
+        with patch('web.sysop_accounts.overview', return_value=VIEW):
+            self.assertFitsWiderFonts(page_cls(), prepare=filled, langs=all_langs(), themes=THEMES,
+                                      tab_keys=settings_keys())
+
     def test_functions_on_their_own_inner_tab(self):
         from gui.settings import guiWebSettings as mod
         from gui.settings import web_model as wm
         _top, page = self.build(page_cls(), *ROOMS[0])
         self.assertEqual(list(page._inner_tabs), ['bbs'])
         inner = page._inner_tabs['bbs']
-        self.assertEqual(len(inner.tabs()), 2)
+        self.assertEqual(len(inner.tabs()), 3)          # connection, functions, accounts (A3/A4)
         funcs = inner.nametowidget(inner.tabs()[1])
         for key in mod.FUNC_KEYS:
             self.assertIn(key, [f['key'] for f in wm.fields('bbs')])

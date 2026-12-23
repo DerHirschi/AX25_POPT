@@ -2,13 +2,14 @@ import socket
 import time
 from collections import deque
 
-from ax25.ax25_ports.serial_opt import serial, require_serial    # pyserial optional (F5)
+from ax25.ax25_ports.serial_opt import serial, require_serial, tnc_write_timeout    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
 from .ax25Port import AX25Port, RX_POLL_S, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
+from .port_notice import port_sysmsg
 from .tnc_probe import TncProbe, serial_io, SILENT
 from .tx_confirm_port import TxConfirmPortMixin
 from cfg.logger_config import logger
@@ -94,7 +95,11 @@ class _KissStreamRx:
         self._kiss_rx_queue.extend(self._kiss_deframer.feed(data))
         text = self._kiss_deframer.pop_text()
         if text:
+            before = getattr(self.tnc_protocol, 'no_kiss_frames', 0)
             self.tnc_protocol.unknown_kiss_frame(text)
+            if getattr(self.tnc_protocol, 'no_kiss_frames', 0) != before:
+                # L14 (gap audit r42 part 2): the port runs, but no frame will come - the sysop sees it
+                port_sysmsg(self, 't2e_sysmsg_kiss_no_frame', self.port_id)
 
     def _kiss_next_rx(self):
         while self._kiss_rx_queue:
@@ -135,8 +140,7 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
                 self.device = serial.Serial(self._port_param[0],
                                             self._port_param[1],
                                             timeout=KISS_SER_INIT_TIMEOUT,
-                                            #write_timeout=0.3
-                                            )
+                                            write_timeout=tnc_write_timeout(self._port_param[1]))
                 self._apply_serial_lines()
                 self.device_is_running = True
             except Exception as e:
@@ -195,8 +199,10 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
         if result.auto_kiss == 'consent':
             logger.warning(self._logTag + "TNC probe: TAPR-like TNC in command mode; KISS ON is stored by the TNC "
                                           "and needs the consent in the port settings: not sent")
+            port_sysmsg(self, 't2e_sysmsg_tnc_consent', self.port_id)          # L14
         elif result.auto_kiss == 'failed':
             logger.warning(self._logTag + "TNC probe: auto KISS sent, but the TNC did not go into KISS")
+            port_sysmsg(self, 't2e_sysmsg_tnc_no_kiss', self.port_id)          # L14
         if result.back_in_kiss is False:
             logger.warning(self._logTag + "TNC probe: the TNC did not go back into KISS after the version read; "
                                           "the KISS start commands of the port follow")
@@ -204,6 +210,8 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
                 and not (self.tnc_protocol.is_enabled and self.tnc_protocol.device_start())):
             logger.warning(self._logTag + "TNC probe: the TNC is in command mode and the port sends no KISS start "
                                           "command: no frames will arrive")
+            if result.auto_kiss not in ('consent', 'failed'):      # L14: those have their own line
+                port_sysmsg(self, 't2e_sysmsg_tnc_cmd_mode', self.port_id)
 
     def _init_step_failed(self, step: str, e: Exception):
         """ R30: a failed step after the open (device lost meanwhile): one line, handle closed, AX25DeviceFAIL

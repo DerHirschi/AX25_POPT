@@ -1,0 +1,10 @@
+# PoPT CLI help (fwdneg, en) - lines <= 79 chars, see data/help/README.txt
+@short FWDNEG: two PoPT mail boxes negotiate the forward
+@see FWDINFO
+FWDNEG is a line with which another PoPT mail box negotiates a forward
+proposal with this box. For users the command means nothing. The other box
+proves itself with the S&F password or a one-time code of the sysop;
+neither goes in plain text. At the end each side has only a draft, it is
+stored only with the sysop's click.
+By default this box accepts no negotiation. Over digipeaters it is
+refused, over nodes it is allowed.

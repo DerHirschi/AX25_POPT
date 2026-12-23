@@ -1,0 +1,15 @@
+# Pomoc PoPT CLI (cq, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/cq.txt (README.md, Supported languages)
+@short Wywołanie CQ: jedna emisja na twoim porcie
+@syntax CQ [tekst]
+@see TALK, CONV, MH
+Wysyła jeden raz „CQ de <twój znak>: <tekst>” do CQ, na porcie, przez który
+jesteś połączony z tym węzłem. Nadawcą jest węzeł. Kto chce odpowiedzieć,
+łączy się z węzłem i zastaje cię przez TALK albo w CONV.
+Najwyżej 79 znaków, tylko proste znaki. Jedno CQ na znak w ciągu 5 minut, 6
+na godzinę dla całego węzła. Tylko przez radio, nie przez Telnet bez
+logowania.
+79 znaków dotyczy całego wiersza „CQ de <znak>: <tekst>”; inne znaki
+zmieniają się w '?'.
+Przykłady:
+  CQ Kto jest dziś wieczorem w CONV?

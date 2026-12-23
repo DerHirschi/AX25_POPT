@@ -19,7 +19,7 @@ import re
 from cfg.constant import LANG_IND, LANGUAGE, STYLES_AWTHEMES, STYLES_BULD_IN_LINUX, STYLES_BULD_IN_WIN
 from cfg.default_config import getNew_shutdown_cfg
 from cfg.guestbook_cfg import LIMITS as GUESTBOOK_LIMITS, normalize_guestbook_cfg
-from cfg.logger_config import LOG_LIMITS, normalize_logging_cfg
+from cfg.logger_config import DUMP_LIMITS, LOG_LIMITS, normalize_logging_cfg
 from cfg.schema.general import DISCONNECT_TIMEOUT_MAX
 from cfg.units import UNIT_SYSTEMS, WIND_UNITS, METRIC, normalize_unit_cfg
 
@@ -49,6 +49,9 @@ STAT_BAR_KEYS = tuple(key for key, _limits, _default in STAT_BAR_FIELDS.values()
 TEXT_FONT_KEY = 'gui_parm_text_font'
 AX25_DETAILS_KEY = 'gui_parm_ax25_details'     # user 22.12.: extended upper status bar (default on)
 LOG_FIELDS = tuple(LOG_LIMITS)      # retention_days, max_mb, files
+# periodic station dump (PRIO 65 D2c, audit R42 B10): switch + interval; local form only (an import never switches it
+# on, cfg_transfer) - a form without the fields keeps the stored values
+DUMP_MIN_LIMITS = tuple(DUMP_LIMITS['dump_min'][1:])
 SHUTDOWN_LIMITS = (0, DISCONNECT_TIMEOUT_MAX)   # s, 0 = hard at once (cfg/schema/general.py)
 SHUTDOWN_CFG_KEY = 'shutdown_cfg'               # = core/shutdown_disconnect.SHUTDOWN_CFG_KEY (cfg does not load core)
 # guestbook of the node CLI (DEV-CLI, config DEV-Config cfg/guestbook_cfg.py): form field -> config key
@@ -62,6 +65,7 @@ FIELD_LABELS = dict(autosave='cfg_gen_autosave_min', gui_cfg_vor_tx_col='cfg_gen
                     gb_per_day='cfg_gen_gb_per_day', gb_keep='cfg_gen_gb_keep',
                     sb_top_size='sbsz_top', sb_top_pad='sbsz_top', sb_bottom_size='sbsz_bottom',
                     sb_bottom_pad='sbsz_bottom',
+                    dump_min='cfg_gen_dump_min',
                     **{'log_' + key: 'cfg_gen_log_' + key for key in LOG_LIMITS})
 _DEFAULT_COLORS = {'gui_cfg_vor_tx_col': 'white', 'gui_cfg_vor_col': '#25db04', 'gui_cfg_vor_bg_col': 'black'}
 
@@ -136,6 +140,8 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
     form['ax25_details'] = bool(gui_cfg.get(AX25_DETAILS_KEY, True))
     for key in LOG_FIELDS:
         form['log_' + key] = str(log_cfg[key])
+    form['dump_on'] = bool(log_cfg['dump_on'])
+    form['dump_min'] = str(log_cfg['dump_min'])
     guestbook = normalize_guestbook_cfg(guestbook_cfg)
     form['gb_on'] = guestbook['on']
     for field, key in GUESTBOOK_FIELDS:
@@ -203,6 +209,9 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
     for key in LOG_FIELDS:
         _default, low, high = LOG_LIMITS[key]
         log[key] = _int_field(form, 'log_' + key, low, high, errors)
+    if 'dump_on' in form:                   # the remote form has no dump fields: the stored values stay
+        log['dump_on'] = bool(form['dump_on'])
+        log['dump_min'] = _int_field(form, 'dump_min', *DUMP_MIN_LIMITS, errors)
 
     shutdown = dict(getNew_shutdown_cfg(), **(shutdown_cfg or {}))
     if 'shutdown_timeout' in form:          # a form without the field keeps the stored value

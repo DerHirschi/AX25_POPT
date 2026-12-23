@@ -1,0 +1,17 @@
+@short Commando's afkorten
+Elk commando mag worden afgekort zolang het uniek blijft onder de
+commando's die je mag gebruiken. Sommige commando's hebben een vaste korte
+vorm die voorgaat, tussen haakjes getoond, bv. CONNECT (C). Past een
+afkorting op meerdere commando's, dan toont PoPT ze.
+Passen er meerdere en begint de invoer met de vaste korte vorm van precies
+één ervan, dan wint die (zoals TNN: PO = PORT, CO = CONNECT, DE = DEST,
+RO = ROUTES, CON = CONNECT; CONV vanaf 4 letters).
+Vaste korte vormen op de node (zoals TNN):
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+In de mailbox: L lijst, R lezen, S sturen, K wissen, A ALTER, B BYE zoals
+bij FBB en OpenBCM (CONNECT bestaat daar niet).
+De hulp toont de korte vorm: ? <commando> of HELP <commando>.

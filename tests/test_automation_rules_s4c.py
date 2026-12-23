@@ -277,7 +277,8 @@ class CoreHookTest(unittest.TestCase):
         with open('core/popt_core.py', encoding='utf-8') as fh:
             src = fh.read()
         self.assertIn('AutomationManager(get_gpio=self.get_GPIO', src)
-        self.assertLess(src.index('automation.stop()'), src.index('self._gpio.close_gpio_pins()'))
+        close = src[src.index('def close_popt'):]                      # steps since a8fdb153 (_close_step)
+        self.assertLess(close.index('automation.stop'), close.index('close_gpio_pins'))
         init = src[src.index('self._automation = AutomationManager'):]
         self.assertIn('self._automation = None', init[:400])      # init error does not stop the core
 

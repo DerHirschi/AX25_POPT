@@ -79,7 +79,7 @@ gar nicht.
 | G2 | Login | No callsign registration (`X`); not needed for raw frames. Application name and call field: `PoPT-V2`. |
 | G3 | Password | A server with password login (`P`) is not supported. |
 | G4 | Port kind | PoPT cannot see whether the server sends on radio or via IP; for the statistics the port counts as radio. |
-| G5 | Flow control | Off by default. With `parm_agw_flow` the port hands no frame to the server while the server reports `parm_agw_outstanding` frames or more still waiting on the AGW port. While blocked, PoPT asks with `y`, at most every 0.1 s; own `K` frames count as waiting until the next answer. If the server gives no answer to `y` for 5 s, PoPT switches the flow control off for this connection (one warning). T1 keeps running; a long jam ends a link after N2 × T1. With a DAMA master on the same port the master pauses too. |
+| G5 | Flow control | Off by default. With `parm_agw_flow` the port hands no frame to the server while the server reports `parm_agw_outstanding` frames or more still waiting on the AGW port. While blocked, PoPT asks with `y`, at most every 0.1 s; own `K` frames count as waiting until the next answer. A server that never answered `y` on this connection and stays silent for 5 s: PoPT switches the flow control off for this connection (one warning). A server that answered `y` before and is silent now is held: PoPT keeps the frames, asks with `y` every 1 s and sends no burst; after 60 s (`AGW_Y_HOLD_MAX_S`) the connection counts as hung, the device port opens it anew and the flow control stays on (spec finding S6, 51742feb). T1 keeps running; a long jam ends a link after N2 × T1. With a DAMA master on the same port the master pauses too. |
 | G6 | Device restart | Lost or missing server: restart with backoff as for KISS (`foreign_protocols_kiss.md`, K8/K9). A new connection starts with nothing outstanding. |
 
 ### Configuration keys (port)
@@ -100,9 +100,9 @@ The general port keys (TXD, PacLen, MaxFrame …) apply as for KISS.
   audio on stdin). OK: connect (start sequence R/G/k/g; Dire Wolf reports AGWPE version 2005.127, one port), send,
   receive (K frames incl. digipeater path), port choice `parm_agw_port` (a port not offered gives one warning),
   flow control 'y' (never more than `parm_agw_outstanding` open), restart after server restart, kill or hang in at
-  most 1.2 s, start order does not matter, 3 client places (PoPT + 2, more wait as with KISS). Limit: if the
-  server hangs while flow control is on, PoPT switches flow control off after 5 s (finding R40-A1, open with
-  DEV-TNC).
+  most 1.2 s, start order does not matter, 3 client places (PoPT + 2, more wait as with KISS). If the
+  server hangs while flow control is on, PoPT holds the frames (no burst, R40-A1) and opens the connection anew
+  after 60 s (S6); a server that never answered `y` gets the flow control switched off after 5 s (G5).
 
 ## 3. References
 

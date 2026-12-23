@@ -1,3 +1,9 @@
+"""
+MH lists of the CLI. MH [port] [n] [call*] [+] (PRIO 9 E12, like TNN 'MH [anz] [call*] [+]'): the numbers keep
+their old rule (port and count), a call filters (exact, with SSID; 'MD2*' = every call starting so), '+' gives the
+long list (LMH) with the same filters. The words may come in any order.
+"""
+import re
 from datetime import timedelta, datetime
 
 from cfg.constant import BOOL_ON_OFF
@@ -6,6 +12,39 @@ from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 from cli.cli_units import fmt_distance
 from fnc.str_fnc import get_timedelta_CLIstr, get_timedelta_str_fm_sec
+
+
+MH_PATTERN = re.compile(r'^[A-Z0-9-]{1,10}\*?$')
+
+
+def mh_filter_args(words):
+    """ raw CLI words (bytes/str) -> (numbers, pattern, long) or None for an invalid word.
+        numbers: the digit words in their order (old rule); pattern: '' or the call filter; long: '+' given """
+    numbers, pattern, long_list = [], '', False
+    for w in words:
+        w = (w.decode('latin-1') if isinstance(w, bytes) else str(w)).strip().upper()     # non-ASCII stays: refused
+        if not w:
+            continue
+        if w == '+' and not long_list:
+            long_list = True
+        elif w.isascii() and w.isdigit() and len(numbers) < 2:
+            numbers.append(w)
+        elif not pattern and MH_PATTERN.match(w) and any('A' <= ch <= 'Z' for ch in w):
+            pattern = w
+        else:
+            return None
+    return numbers, pattern, long_list
+
+
+def mh_match(pattern: str, call: str) -> bool:
+    """ '' = every call; 'MD2*' = prefix; else exact (an SSID 0 is no SSID) """
+    if not pattern:
+        return True
+    call = str(call or '').upper()
+    if pattern.endswith('*'):
+        return call.startswith(pattern[:-1])
+    norm = lambda c: c[:-2] if c.endswith('-0') else c      # noqa: E731
+    return norm(call) == norm(pattern)
 
 
 class CliCmdMyHeard(CliModulBase):
@@ -24,10 +63,31 @@ class CliCmdMyHeard(CliModulBase):
         super().__init__(cli_main=cli_main)
         self._mh = self._popt_handler.get_MH
 
+    def _port_ids(self) -> set:
+        try:
+            return {int(pid) for pid in self._popt_handler.get_all_port_ids()}
+        except (TypeError, ValueError, AttributeError):
+            return set()
+
     # ==============================
     # MH
+    def _mh_filters(self):
+        """ takes call filter and '+' out of the parameters (E12); None = invalid input """
+        args = mh_filter_args(self._parameter)
+        if args is None:
+            return None
+        numbers, pattern, long_list = args
+        self._cliMain.set_parameter([n.encode() for n in numbers])
+        return pattern, long_list
+
     def cmd_mh(self):
-        last_port_id = len(self._popt_handler.get_all_port_ids())
+        filters = self._mh_filters()
+        if filters is None:
+            return '\r # MH [port] [n] [call*] [+]\r'
+        if filters[1]:
+            return self.cmd_mhl(filters[0])
+        pattern = filters[0]
+        port_ids = self._port_ids()
         all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
@@ -36,7 +96,7 @@ class CliCmdMyHeard(CliModulBase):
         ])
 
         parm = self._parameter[0]
-        if parm < last_port_id:
+        if parm in port_ids:      # a port id, not the number of ports (ports 0, 1, 5: MH 5 = port 5)
             port = self._parameter[0]
             if self._parameter[1] == -1:
                 parm = 20
@@ -46,10 +106,10 @@ class CliCmdMyHeard(CliModulBase):
             port = self._parameter[1]
         if all_ports:
             parm, port = 20, -1
-        ret = self._get_mh_out_cli(max_ent=parm, port_id=port)
+        ret = self._get_mh_out_cli(max_ent=parm, port_id=port, pattern=pattern)
         return ret + '\r'
 
-    def _get_mh_out_cli(self, max_ent=20, port_id=-1):
+    def _get_mh_out_cli(self, max_ent=20, port_id=-1, pattern=''):
         sort_list = self._mh.get_sort_mh_entry('last', False)
         if not sort_list:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
@@ -58,7 +118,7 @@ class CliCmdMyHeard(CliModulBase):
         max_c = 0
 
         for call in list(sort_list.keys()):
-            if port_id == -1 or port_id == sort_list[call].port_id:
+            if (port_id == -1 or port_id == sort_list[call].port_id) and mh_match(pattern, sort_list[call].own_call):
                 max_c += 1
                 if max_c > max_ent:
                     break
@@ -78,8 +138,13 @@ class CliCmdMyHeard(CliModulBase):
 
     # ==============================
     # LMH
-    def cmd_mhl(self):
-        last_port_id = len(self._popt_handler.get_all_port_ids())
+    def cmd_mhl(self, pattern=None):
+        if pattern is None:                 # LMH itself: same filter words as MH ('+' changes nothing)
+            filters = self._mh_filters()
+            if filters is None:
+                return '\r # LMH [port] [n] [call*]\r'
+            pattern = filters[0]
+        port_ids = self._port_ids()
         all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
@@ -88,7 +153,7 @@ class CliCmdMyHeard(CliModulBase):
         ])
 
         parm = self._parameter[0]
-        if parm < last_port_id:
+        if parm in port_ids:      # a port id, not the number of ports (ports 0, 1, 5: MH 5 = port 5)
             port = self._parameter[0]
             if self._parameter[1] == -1:
                 parm = 10
@@ -99,11 +164,11 @@ class CliCmdMyHeard(CliModulBase):
 
         if all_ports:
             parm, port = 10, -1
-        ret = self._get_mh_long_out_cli(max_ent=parm, port_id=port)
+        ret = self._get_mh_long_out_cli(max_ent=parm, port_id=port, pattern=pattern)
 
         return ret + '\r'
 
-    def _get_mh_long_out_cli(self, max_ent=10, port_id=-1):
+    def _get_mh_long_out_cli(self, max_ent=10, port_id=-1, pattern=''):
         sort_list = self._mh.get_sort_mh_entry('last', False)
         if not sort_list:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
@@ -116,7 +181,7 @@ class CliCmdMyHeard(CliModulBase):
         """
 
         for call in list(sort_list.keys()):
-            if port_id == -1 or port_id == sort_list[call].port_id:
+            if (port_id == -1 or port_id == sort_list[call].port_id) and mh_match(pattern, sort_list[call].own_call):
                 max_c += 1
                 if max_c > max_ent:
                     break

@@ -93,12 +93,16 @@ class BBS_fwd_Q(tk.Toplevel):
             'tx_timer',
         )
 
+        # R42 fit: buttons and scrollbar are packed first (right side), the list takes the room left; packed after
+        # the list they were pushed 6 px out of the window by its fixed column widths (theme clam, +10 %)
+        btn_frame = ttk.Frame(tree_frame, width=150)
+        btn_frame.pack(side='right', fill='y', expand=False)
         self._tree = ttk.Treeview(tree_frame, columns=columns, show='tree headings')
-        self._tree.pack(side='left', fill='both', expand=True)
         # add a scrollbar
         scrollbar = ttk.Scrollbar(tree_frame, orient='vertical', command=self._tree.yview)
         self._tree.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side='left', fill='y', expand=False)
+        scrollbar.pack(side='right', fill='y', expand=False)
+        self._tree.pack(side='left', fill='both', expand=True)
 
         self._tree.heading('FWDID', text='FWD-ID', command=lambda: self._sort_entry(self._tree, 'FWDID'))
         self._tree.heading('BID', text='BID', command=lambda: self._sort_entry(self._tree, 'BID'))
@@ -124,8 +128,6 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tree.column("tx_timer", anchor='w', stretch=tk.NO, width=160)
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
         ###
-        btn_frame = ttk.Frame(tree_frame, width=150)
-        btn_frame.pack(side='left', fill='y', expand=False)
         ttk.Button(btn_frame,
                   text=self._getTabStr('start_fwd'),
                   command=self._do_fwd

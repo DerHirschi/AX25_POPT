@@ -1,9 +1,11 @@
 import time
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from fnc.gui_fnc import generate_random_hex_color
 from gui.guiMain.frames.ax25_details import comp_mark, comp_snapshot
+from gui.gui_classes.guiCL_tooltip import Tooltip
 
 
 class ChBtnFrame(ttk.Frame):
@@ -19,6 +21,7 @@ class ChBtnFrame(ttk.Frame):
         self._con_btn_dict        = {}
         self._ch_alarm            = False
         self._comp_marks          = {}      # ch -> (Label, (text, bg)) of the compression mark (sketch 22.12.)
+        self._full_text           = {}      # ch -> text the button stands for (shown shortened when narrow)
         # ================================
         self._init_ch_btn_frame()
 
@@ -36,8 +39,15 @@ class ChBtnFrame(ttk.Frame):
                                relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                                highlightthickness=0,
                                )
-            ch_btn.pack( side='left', anchor="center", expand=True, fill='x')
+            # 10 QSOs at 1280x720 (bug hunt 22.12.): packed by their text the buttons needed 700 px of 536 and
+            # the last channels were cut off. Same share for every channel; a call that does not fit is shortened.
+            ch_btn.configure(width=1, padx=1)
+            Tooltip(ch_btn, lambda ch=ch_nr: self._tip_text(ch), focus=False)     # the whole call when shortened
+            ch_btn.grid(row=0, column=ch_nr - 1, sticky='we')
+            self.columnconfigure(ch_nr - 1, weight=1, uniform='ch')
             self._con_btn_dict[ch_nr] = ch_btn, ch_text_var
+            self._full_text[ch_nr] = str(ch_nr)
+            ch_btn.bind('<Configure>', lambda _e, ch=ch_nr: self._fit_text(ch), add='+')
 
         self._con_btn_dict[1][0].configure(command=lambda: self._gui_root.switch_channel(1))
         self._con_btn_dict[2][0].configure(command=lambda: self._gui_root.switch_channel(2))
@@ -72,8 +82,7 @@ class ChBtnFrame(ttk.Frame):
                     btn_txt = 'L>' + btn_txt
                 elif is_pipe:
                     btn_txt = 'P>' + btn_txt
-                if self._con_btn_dict[i][1].get() != btn_txt:
-                    self._con_btn_dict[i][1].set(btn_txt)
+                self._show_text(i, btn_txt)
                 self._set_comp_mark(i, comp_mark(comp_snapshot(all_conn[i])))
                 if i == self._gui_root.channel_index:
                     if is_link:
@@ -113,9 +122,7 @@ class ChBtnFrame(ttk.Frame):
                                 self._con_btn_dict[i][0].configure(bg='green4')
             else:
                 self._set_comp_mark(i, None)
-                if self._con_btn_dict[i][1].get() != str(i):
-                    # self.con_btn_dict[i].configure(text=str(i))
-                    self._con_btn_dict[i][1].set(str(i))
+                self._show_text(i, str(i))
 
                 if not self._get_ch_new_data_tr(i):
                     if i == self._gui_root.channel_index:
@@ -137,6 +144,28 @@ class ChBtnFrame(ttk.Frame):
         if self._ch_btn_blink_timer < time.time():
             self._ch_btn_blink_timer = time.time() + self._parm_btn_blink_time
         self._ch_alarm = ch_alarm
+
+    # ================================ text that fits the button
+    def _show_text(self, ch: int, text: str):
+        if self._full_text.get(ch) != text:
+            self._full_text[ch] = text
+            self._fit_text(ch)
+
+    def _fit_text(self, ch: int):
+        btn, var = self._con_btn_dict[ch]
+        pad = btn.winfo_fpixels(str(btn.cget('padx'))) + btn.winfo_fpixels(str(btn.cget('bd')))
+        shown = fit_text(self._full_text.get(ch, str(ch)), tkfont.Font(font=btn.cget('font')),
+                         int(btn.winfo_width() - 2 * pad - 2))
+        if var.get() != shown:
+            var.set(shown)
+
+    def _tip_text(self, ch: int) -> str:
+        full = self._full_text.get(ch, '')
+        return full if self.shown_text(ch) != full else ''
+
+    def shown_text(self, ch: int) -> str:
+        """ what the button of a channel shows now (tests) """
+        return self._con_btn_dict[ch][1].get()
 
     def _set_comp_mark(self, ch: int, mark):
         """ the small compression mark at the right end of a channel button; a click on it opens the channel """
@@ -171,3 +200,13 @@ class ChBtnFrame(ttk.Frame):
 
     def _set_ch_new_data_tr(self, ch_id, state: bool):
         self._gui_root.get_ch_var(ch_index=ch_id).new_data_tr = state
+
+
+def fit_text(text: str, font, room: int) -> str:
+    """ text, or its start with '…' when it is wider than room px; the whole text before the first layout """
+    if room <= 1 or font.measure(text) <= room:
+        return text
+    for end in range(len(text) - 1, 0, -1):
+        if font.measure(text[:end] + '…') <= room:
+            return text[:end] + '…'
+    return text[:1]

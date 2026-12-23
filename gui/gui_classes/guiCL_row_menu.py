@@ -14,6 +14,7 @@ PRIO 67 stage 1 (user decisions via KOORDINATION):
 """
 import tkinter as tk
 
+from gui.gui_classes.guiCL_popup import popup_menu
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.row_menu_model import resolve, with_base, call_from_shown
@@ -118,10 +119,7 @@ class RowMenu:
     def _post(self, iid, column, x_root, y_root):
         self.last_iid = iid
         menu = self.build(iid, column)
-        try:
-            menu.tk_popup(x_root, y_root)
-        finally:
-            menu.grab_release()
+        popup_menu(menu, x_root, y_root)
 
     def _popup(self, event):
         iid = self._tree.identify_row(event.y)

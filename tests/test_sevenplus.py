@@ -259,6 +259,30 @@ class TestRepair(unittest.TestCase):
         r = sp.decode_mails([_join(a), _join(b)])[0]
         self.assertEqual(r.data, self.data)
 
+    def test_long_name_after_repaired_header(self):
+        """ spec 3.2 step 3/4 (S10): the long-name line before the header repair still names the file """
+        part = sp.encode(bytes(range(256)) * 2, 'pic.jpg', timestamp=0x5A3C1234)[0]
+        lines = part.split(b'\r')
+        self.assertTrue(lines[1].startswith(b'/pic.jpg/'))
+        lines[0] = lines[0][:52] + b'X' + lines[0][53:]           # inside '(7PLUS v2.2)'
+        r = sp.decode_mails([b'\r'.join(lines)])[0]
+        self.assertTrue(r.complete, r.errors)
+        self.assertGreaterEqual(r.repaired, 1)
+        self.assertEqual(r.name, 'pic.jpg')
+
+    def test_code_line_with_slash_is_no_long_name(self):
+        """ a code line that starts with '/' after a damaged header stays data """
+        for seed in range(400):
+            data = _data(1240, seed)
+            lines = _lines(sp.encode(data, 'R.BIN', timestamp=0x1234)[0])
+            if lines[1].startswith(b'/'):
+                break
+        else:
+            self.skipTest('no data line starting with /')
+        lines[0] = lines[0][:20] + b'Q' + lines[0][21:]
+        r = self._dec(lines)
+        self.assertEqual((r.data, r.name), (data, 'R.BIN'))
+
 
 class TestRepairCost(unittest.TestCase):
     """ DEV-Security review 7plus: MUSS budget per sender, SOLL-1 long header numbers, SOLL-2 device names """

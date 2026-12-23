@@ -38,6 +38,12 @@ class SettingsTab(ttk.Frame):
     def _get(self, key: str) -> str:
         return get_strTab(key, self._lang)
 
+    def _get_optional(self, key: str) -> str:
+        """ text of an optional key (a tooltip only some fields have): '' if there is none, no WARNING -
+        a missing optional key is normal, not a missing translation (logscan r42 smoke) """
+        text = get_strTab(key, self._lang, warning=False)
+        return '' if text == key else text
+
     # -------------------------------------------------------------- to override
     def save_config(self) -> bool:
         return False

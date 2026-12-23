@@ -356,15 +356,16 @@ class FileTransferManager(PoPTToplevel):
         self._hist_sig = None
         self._refresh_history()
 
-    def _refresh_share(self):
+    def _refresh_share(self, keep_msg: bool = False):
         cfg = load_ft_cfg()
         area = ShareArea()
         if cfg.get('share_enabled'):
             show_state(self._share_state, 'up', self._getTabStr('ft_share_on').format(area.root()))
         else:
             show_state(self._share_state, 'off', self._getTabStr('ft_share_off'))
-        show_state(self._upl_state, 'up' if cfg.get('share_upload_enabled') else 'off',
-                   self._getTabStr('ft_share_upl_on' if cfg.get('share_upload_enabled') else 'ft_share_upl_off'))
+        if not keep_msg:
+            show_state(self._upl_state, 'up' if cfg.get('share_upload_enabled') else 'off',
+                       self._getTabStr('ft_share_upl_on' if cfg.get('share_upload_enabled') else 'ft_share_upl_off'))
         rows = {}
         for call, e in share_upload.list_uploads():
             when = time.strftime('%d.%m. %H:%M', time.localtime(e.mtime)) if e.mtime else ''
@@ -382,7 +383,14 @@ class FileTransferManager(PoPTToplevel):
                 return
         except tk.TclError:
             return
-        share_upload.discard(call, name)
+        ok, reason = share_upload.discard(call, name)
+        if not ok:
+            # CLEANUP>FILETRANSFER-3 NIT: say why it stays (it is gone already, was swapped, cannot be deleted)
+            show_state(self._upl_state, 'down', self._getTabStr('ft_upl_del_fail').format(
+                name, ft_view.reason_text(reason, self._getTabStr)))
+            self._tree_share.selection_set(())
+            self._refresh_share(keep_msg=True)
+            return
         self._refresh_share()
 
     # ================================================================ commands (port thread applies them)
@@ -417,11 +425,10 @@ class FileTransferManager(PoPTToplevel):
     def _open_settings(self):
         manager = self._root_win.toplevel_manager
         manager.open_settings_window('all_sett')
-        try:                        # show the file transfer tab (SettingsMain._tab_list)
+        try:                        # show the file transfer page (built on first show, settings_nav R41)
             for win in manager.get_settings_windows():
-                tab = getattr(win, '_tab_list', {}).get('ft_settings')
-                if tab is not None:
-                    win._tabControl.select(tab)
+                if hasattr(win, 'show_tab'):
+                    win.show_tab('ft_settings')
         except (AttributeError, tk.TclError):
             pass
 

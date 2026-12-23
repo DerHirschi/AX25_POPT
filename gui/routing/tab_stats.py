@@ -2,7 +2,8 @@
 of data/routing as diagrams, to find errors and changes that recur at certain hours.
 
 Views: time line of one metric, hour-of-day profile (mean per hour 0-23, recurring hours
-marked) and a day x hour heat map; below the events with a filter. The files are read in
+marked) and a day x hour heat map; below the events with a filter, the nodes that flapped most and the
+availability of each link over the range (NETROM-84 K). The files are read in
 the AdminRunner thread (never in the Tk thread) and only on request (first visit, 'Load')."""
 import time
 import tkinter as tk
@@ -22,6 +23,13 @@ RANGES = (1, 7, 30, 90)
 VIEWS = ('timeline', 'profile', 'heatmap')
 EVENT_COLUMNS = [('time', 'rt_col_time', 130, tk.CENTER), ('kind', 'rt_col_kind', 70, tk.CENTER),
                  ('link', 'rt_col_link', 90), ('text', 'rt_col_content', 600)]
+# NETROM-84 K: history_stats.top_flapping / link_availability over the chosen range
+FLAP_COLUMNS = [('node', 'rt_col_dest', 130), ('flaps', 'rt_col_flaps', 70, tk.CENTER),
+                ('hours', 'rt_col_flap_hours', 120, tk.CENTER), ('link', 'rt_col_last_link', 110)]
+AVAIL_COLUMNS = [('link', 'rt_col_link', 100), ('pct', 'rt_metric_link_up_pct', 130, tk.CENTER),
+                 ('up', 'rt_col_up_min', 110, tk.CENTER), ('seen', 'rt_col_seen_min', 120, tk.CENTER),
+                 ('rtt_mean', 'rt_metric_rtt_mean', 120, tk.CENTER), ('rtt_max', 'rt_metric_rtt_max', 110, tk.CENTER),
+                 ('rtt_num', 'rt_col_rtt_num', 110, tk.CENTER)]
 BYTE_METRICS = ('overhead_bytes', 'payload_bytes')
 # R2 metrics: history_stats gives rtt_* in ms and link_up_pct in % already - only the unit is added
 UNIT_METRICS = {'rtt_mean': 'ms', 'rtt_max': 'ms', 'link_up_pct': '%'}
@@ -63,8 +71,10 @@ class StatsTab(ttk.Frame):
             ttk.Radiobutton(bar, text=s(f'rt_view_{view}'), value=view, variable=self._view,
                             command=self._draw).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text=s('rt_btn_load'), command=self.load).pack(side=tk.RIGHT)
-        self._info = ttk.Label(self, text=s('rt_stats_hint'))
+        self._info = ttk.Label(self, text=s('rt_stats_hint'), justify=tk.LEFT)
         self._info.pack(fill=tk.X, padx=6)
+        # wrap at the tab width: long hints (FR, wider fonts) must not widen the window (GUI-2>NETROM-6)
+        self._info.bind('<Configure>', lambda e: self._info.configure(wraplength=max(200, e.width - 4)))
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         chart = ttk.Frame(pane)
@@ -77,7 +87,8 @@ class StatsTab(ttk.Frame):
         # packed before the expanding canvas: a small window shrinks the plot, not the toolbar (NETROM>STATISTIK-10)
         self._toolbar.pack(side=tk.BOTTOM, anchor=tk.E, before=self._canvas.get_tk_widget())
         self._colorbar = None
-        events = ttk.Frame(pane)
+        lower = ttk.Notebook(pane)
+        events = ttk.Frame(lower)
         filt = ttk.Frame(events)
         filt.pack(fill=tk.X)
         ttk.Label(filt, text=self._getTabStr('rt_lbl_filter')).pack(side=tk.LEFT)
@@ -89,8 +100,22 @@ class StatsTab(ttk.Frame):
         self._events_info.pack(side=tk.LEFT, padx=8)
         self.events = SortableTree(events, EVENT_COLUMNS, height=5)
         self.events.pack(fill=tk.BOTH, expand=True)
+        self.events.row_menu(self.events.call_entries(window, 'link'))
+        lower.add(events, text=s('rt_sub_events'))
+        flaps = ttk.Frame(lower)
+        self._flaps_info = ttk.Label(flaps, text='')
+        self._flaps_info.pack(fill=tk.X)
+        self.flaps = SortableTree(flaps, FLAP_COLUMNS, height=5)
+        self.flaps.pack(fill=tk.BOTH, expand=True)
+        self.flaps.row_menu(self.flaps.call_entries(window, 'node'))
+        lower.add(flaps, text=s('rt_sub_flaps'))
+        avail = ttk.Frame(lower)
+        self.avail = SortableTree(avail, AVAIL_COLUMNS, height=5)
+        self.avail.pack(fill=tk.BOTH, expand=True)
+        self.avail.row_menu(self.avail.call_entries(window, 'link'))
+        lower.add(avail, text=s('rt_sub_avail'))
         pane.add(chart, weight=3)
-        pane.add(events, weight=1)
+        pane.add(lower, weight=1)
         self._apply_theme()
 
     # ------------------------------------------------------------------ data
@@ -120,6 +145,8 @@ class StatsTab(ttk.Frame):
             self._link.set(current if current in links else links[0])
             self._draw()
             self._fill_events()
+            self._fill_flaps()
+            self._fill_avail()
         self._win.submit(load_history, engine.history.path, time.time() - days * 86400, on_done=done)
 
     def _metric_changed(self):
@@ -235,6 +262,21 @@ class StatsTab(ttk.Frame):
         self._info.configure(text=text)
 
     # ------------------------------------------------------------------ events
+    def _fill_flaps(self):
+        """Nodes that flapped most in the range (history_stats.top_flapping); the rest below the list."""
+        rows = hs.top_flapping(self._hours)
+        self.flaps.set_rows([(r['node'], (r['node'], r['flaps'], r['hours'], r['link'] or '–'), ()) for r in rows])
+        rest = hs.rest_flaps(self._hours)
+        self._flaps_info.configure(text=self._getTabStr('rt_flaps_rest').format(num=rest) if rest else '')
+
+    def _fill_avail(self):
+        """Up time and L3RTT of each link in the range (history_stats.link_availability)."""
+        def num(value, fmt='{:.0f}'):
+            return '–' if value is None else fmt.format(value)
+        self.avail.set_rows([(r['link'], (r['link'], num(r['pct'], '{:.1f}'), r['up_min'], r['seen_min'],
+                                          num(r['rtt_mean']), num(r['rtt_max']), r['rtt_num']), ())
+                             for r in hs.link_availability(self._hours)])
+
     def _fill_events(self):
         events = (self._data or {}).get('events', [])
         needle = self._filter.get().strip().upper()

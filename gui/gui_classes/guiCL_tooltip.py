@@ -165,6 +165,44 @@ class HeadingTip(Tooltip):
         return self._widget.winfo_rootx() + x, self._widget.winfo_rooty(), y + 20
 
 
+class TabTip(Tooltip):
+    """ Tooltip for the tabs of a ttk.Notebook: text_of(page_widget) gives the text ('' = no tip);
+    moving to another tab shows its text (side frame, short tab texts, user 22.12.). """
+
+    def __init__(self, notebook, text_of, **kw):
+        self._text_of = text_of
+        self._tab = None
+        self._pointer = (0, 0)
+        super().__init__(notebook, self._tab_text, focus=False, **kw)
+        notebook.bind('<Motion>', self._motion, add='+')
+
+    def _tab_text(self) -> str:
+        if self._tab is None:
+            return ''
+        try:
+            return self._text_of(self._widget.nametowidget(self._tab))
+        except (tk.TclError, KeyError):
+            return ''
+
+    def _motion(self, event):
+        tab = None
+        try:
+            if self._widget.identify(event.x, event.y):           # an element of the tab row, not the page
+                tab = self._widget.tabs()[self._widget.index(f'@{event.x},{event.y}')]
+        except (tk.TclError, IndexError):
+            tab = None
+        self._pointer = (event.x, event.y)
+        if tab != self._tab:
+            self._tab = tab
+            self._hide()
+            if tab:
+                self._schedule()
+
+    def _anchor(self) -> tuple:
+        x, y = self._pointer
+        return self._widget.winfo_rootx() + x, self._widget.winfo_rooty(), y + 20
+
+
 class CellTip(Tooltip):
     """ Tooltip for the cells of a ttk.Treeview: text_of(row_iid, column_id) gives the text
     ('' = no tip for this cell); moving to another cell shows its text (PRIO 10: locks column). """

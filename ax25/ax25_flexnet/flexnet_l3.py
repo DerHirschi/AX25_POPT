@@ -1,5 +1,6 @@
 """
-FlexNet neighbour protocol (PID 0xCE), ported from TheNetNode-CB src/l3vc.c.
+FlexNet neighbour protocol (PID 0xCE), behaviour as TheNetNode-CB shows it on the air
+(spec foreign_protocols_netrom.md §6, TNN manual (L)INKS / (R)OUTES).
 
 Frames (text, first character is the type):
   0<ssid_high><softid><version>   init: highest SSID of our call range, software id
@@ -11,7 +12,7 @@ Frames (text, first character is the type):
   6<hop><qso><src ... dest>       route test (forward)
   7<hop><qso><src ... dest>       route test answer
 
-TNN-CB build options mirrored (include/allmodif.h):
+TNN-CB behaviour variants followed (names as TNN calls them):
   FLEX_TX_RTT_FIX   no second link time query directly after link setup
   FLEXTIMEFIX       a link time query may take up to 180 s before the link is dropped
   FLEX_ROUTINGFIX   only local (VC) and FlexNet (VC_FAR) destinations are reported to
@@ -36,14 +37,14 @@ TOKEN_ER_REQ = 1            # he holds it and wants it back after our reports
 TOKEN_ICH = 2               # we hold the token
 TOKEN_ICH_REQ = 3           # we asked for it
 
-FLEX_MAXTIME_DEFAULT = 30000    # 10 ms (pp->maxtime = 30000U)
+FLEX_MAXTIME_DEFAULT = 30000    # 10 ms (TNN start value of the max. destination time)
 RTT_QUERY_TIMEOUT = 18000       # 10 ms, FLEXTIMEFIX (without: 6000)
 TOKEN_WAIT = 120                # s: answer to '3+' expected within
 BROADCAST_INTERVAL = 10         # s between two report rounds
 FRAME_MAX = 256
 ENTRY_LEN = 6 + 2 + 5
 QUERY_HOPS = 20                 # '6' frames
-# route test answer when the target is only reachable by NET/ROM (DG): TNN l3vc.c writes '<tnngate> ',
+# route test answer when the target is only reachable by NET/ROM (DG): TNN writes '<tnngate> ',
 # PoPT names itself. Text only: TNN and PoPT read just the source call of a '7' frame (flex_route_reply)
 # and show the rest to the user unchanged (checked 2026-12-19).
 GATE_TEXT = '<poptgate> '
@@ -104,7 +105,7 @@ class FlexNetL3:
         return self.ssid_range()[1]
 
     def _in_own_range(self, call: str) -> bool:
-        """cmpcal(myid, call) && SSIDinrange(SSID(call))"""
+        """Our own call with an SSID inside our FlexNet SSID range."""
         base, ssid = split_call(call)
         if base != split_call(self.myid)[0]:
             return False

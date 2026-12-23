@@ -30,6 +30,23 @@ class EnhancedConnPathsPlot(ttk.Frame):
         self._pos = None
 
         self._build_gui()
+        # Netplan tab: drawn when the tab is shown first (<Map>), not while the MH window opens (Pi measurement)
+        self._drawn = False
+        self.bind('<Map>', self._on_first_map, add='+')
+
+    def _on_first_map(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        if not self._drawn:
+            self._drawn = True
+            self.after_idle(self._first_draw)
+
+    def _first_draw(self):
+        try:
+            if not self.winfo_exists():
+                return                      # closed before the first draw
+        except tk.TclError:
+            return
         self._update_graph()
 
     def _build_gui(self):
@@ -87,6 +104,7 @@ class EnhancedConnPathsPlot(ttk.Frame):
         self._update_graph()
 
     def _update_graph(self):
+        self._drawn = True
         self._ax.clear()
         self._g.clear()
 

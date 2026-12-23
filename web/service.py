@@ -30,8 +30,12 @@ from cfg.logger_config import logger
 AREAS = ('bbs', 'sys')
 SYS_AVAILABLE = True            # System-Web stage A (read only); False would grey the GUI switch out
 SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
-SYS_LOOPBACK_ONLY = ('System-Web stage A (read only) is for this computer only: loopback host, '
-                     'no behind_proxy, no allowed_hosts')
+SYS_STAGE = 'A'                 # System-Web stage: 'A' read only, this computer only; 'B' after DEV-Security
+SYS_STAGE_A = SYS_STAGE == 'A'
+SYS_LOOPBACK_ONLY = 'System-Web stage A (read only) is for this computer only: loopback host'
+# greyed out in the GUI while stage A (gui/settings/web_model.SYS_STAGE_A_FIXED): old values are ignored and
+# cleared once with a note - else a System-Web with an old behind_proxy could never start again (KOORDINATION>WEB-17)
+SYS_STAGE_A_IGNORED = ('tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
 
@@ -50,6 +54,15 @@ def _config_web_cfg() -> dict:
         logger.error(f'Web: config section web not readable: {ex}', exc_info=True)
         return {}
     return cfg if isinstance(cfg, dict) else {}
+
+
+def _config_clear(area: str, values: dict):
+    """ Writes values into section web of POPT_CFG (local settings, set_web_cfg normalizes) and asks for a save """
+    from cfg.popt_config import POPT_CFG
+    web = POPT_CFG.get_web_cfg()
+    web[area].update(values)
+    POPT_CFG.set_web_cfg(web)
+    POPT_CFG.request_save()
 
 
 def _is_loopback(host) -> bool:
@@ -73,11 +86,13 @@ class WebService:
     accounts/facade/notify/get_bbs/sys_accounts: injected in tests (None = the real ones). """
 
     def __init__(self, popt_core=None, get_cfg=None, accounts=None, facade=None, notify=None,
-                 listener_factory=None, get_bbs=None, sys_accounts=None, get_security=None):
+                 listener_factory=None, get_bbs=None, sys_accounts=None, get_security=None, clear_cfg=None):
         self.popt_core = popt_core
         self._get_security = get_security       # tests; else core.security.get_security (C5 audit)
         self._sys_accounts = sys_accounts
         self._get_cfg = get_cfg or _config_web_cfg
+        # clear_cfg(area, values): writes values into the config (stage A cleanup); only with the real config
+        self._clear_cfg = clear_cfg if clear_cfg is not None else (_config_clear if get_cfg is None else None)
         self._accounts = accounts
         self._facade = facade
         self._get_bbs = get_bbs
@@ -208,13 +223,14 @@ class WebService:
             self.problems[area] = SYS_NOT_BUILT
             logger.info(f'Web {area}: not started: {SYS_NOT_BUILT}')
             return
-        if area == 'sys' and (not _is_loopback(area_cfg.get('host')) or area_cfg.get('behind_proxy')
-                              or area_cfg.get('allowed_hosts')):
+        if area == 'sys' and SYS_STAGE_A:
             # user decision 22.12. (F5): stage A without C2 only on this computer - also not with TLS, and not
             # through a reverse proxy on this computer that forwards to the loopback port (SECURITY>WEB-15)
-            self.problems[area] = SYS_LOOPBACK_ONLY
-            logger.warning(f'Web {area}: not started: {SYS_LOOPBACK_ONLY}')
-            return
+            if not _is_loopback(area_cfg.get('host')):
+                self.problems[area] = SYS_LOOPBACK_ONLY
+                logger.warning(f'Web {area}: not started: {SYS_LOOPBACK_ONLY}')
+                return
+            area_cfg = self._stage_a_cfg(area_cfg)
         try:
             listener = self._new_listener(area, area_cfg)
             self._install(area, listener)
@@ -231,6 +247,31 @@ class WebService:
             return
         self.listeners[area] = listener
         self.problems[area] = ''
+
+    def _stage_a_cfg(self, area_cfg: dict) -> dict:
+        """ System-Web stage A: proxy, allowed hosts and TLS have no place on this computer only - old values
+        are ignored (the listener never sees them) and cleared once in the config, with a note """
+        from cfg.web_cfg import getNew_web_area_cfg
+        default = getNew_web_area_cfg('sys')
+        old = sorted(key for key in SYS_STAGE_A_IGNORED if area_cfg.get(key) and area_cfg.get(key) != default[key])
+        if not old:
+            return area_cfg
+        clean = dict(area_cfg)
+        clean.update({key: default[key] for key in SYS_STAGE_A_IGNORED})
+        logger.warning(f"Web sys: stage A runs on this computer only - old {', '.join(old)} ignored and cleared")
+        try:                            # also in the monitor, not only in the log (KOORDINATION>WEB-18)
+            from cfg import cfg_notices
+            cfg_notices.add('web_note_stage_a_cleared', ', '.join(old))
+        except Exception as ex:     # noqa: BLE001 - the log line is written
+            logger.warning(f'Web sys: monitor note not shown ({ex.__class__.__name__})')
+        self._cfg = dict(self._cfg)
+        self._cfg['sys'] = clean        # apply() sees no change from the cleared config
+        if self._clear_cfg is not None:
+            try:
+                self._clear_cfg('sys', {key: default[key] for key in SYS_STAGE_A_IGNORED})
+            except Exception as ex:     # noqa: BLE001 - ignored anyway; next start clears again
+                logger.error(f'Web sys: old stage A values not cleared in the config ({ex.__class__.__name__})')
+        return clean
 
     def stop(self):
         with self._lock:

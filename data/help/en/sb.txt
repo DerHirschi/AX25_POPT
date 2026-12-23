@@ -9,5 +9,6 @@ distribution or board of this mail box, it stays local; otherwise it is
 forwarded.
 Then PoPT asks for the title (an empty title cancels) and the text.
 End the text with /EX or Ctrl-Z on a line of its own.
+A Telnet guest without login may not send.
 Example:
   SB ALL@WW

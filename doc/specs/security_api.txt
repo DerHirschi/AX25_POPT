@@ -203,6 +203,13 @@ Grundregeln
       token, cookie, key, hash, salt oder otp werden verworfen – trotzdem nie
       Geheimnisse übergeben. Löst nie eine Ausnahme beim Aufrufer aus.
       Lesen: load_archive('audit', …) / iter_archive_newest('audit', …).
+      Ohne laufende Engine (lokale Konsolen-Werkzeuge, core/console_access
+      --set-password/--set-level): core.security.audit_file.audit_offline(
+      service, action, call='', by='console', **detail) -> bool. Gleiches
+      Satzformat (make_audit_entry) und gleiche Datei; eine ganze Zeile per
+      O_APPEND (dazu flock, wo vorhanden), daher auch neben einem laufenden
+      PoPT ohne gemischte Zeilen; 0600 bzw. Ordner 0700, kein Symlink. Wirft
+      nie; False = nicht geschrieben (ERROR gedrosselt). Kein Tageslimit.
       C1 (Security Center): Jede Änderung durch eine Person über admin/API
       schreibt selbst ein Audit. Die Funktionen nehmen who= ('GUI',
       'CLI <call>', 'PRP <call>', 'WEB <call>'; erstes Wort = Herkunft, wird
@@ -265,7 +272,24 @@ Grundregeln
       Hinweis (key own_call|<call>|<path>, ref owncall:<call>|<path>), wenn im
       Fenster count_window_s (600) MIN_COUNT Treffer kommen: direct 2, digi 2,
       connect 1. Danach höchstens einmal am Tag. Schwach (shared_ports) nie.
-      Kein Popup, kein PN, kein Ereignis, keine Sperre. Die Haken stellen nur
+      Je Hinweis ein Ereignis 'own_call_foreign' (Dienst ax25, ohne IP; Detail
+      call, path, level, n, exact; Gruppe 'calls'; nur zählen, keine Regel,
+      PRIO 61). Kein Popup, kein PN, keine Sperre.
+      A4/A5 (PRIO 61): own_calls.register_sessions(fnc), fnc() -> eigene Calls
+      der ausgehenden Sitzungen (popt_sessions: AX.25-Verbindungen aller Ports,
+      im Worker höchstens alle 2 s gelesen; L4 folgt mit O2c). Ein solcher Call
+      und seine von Nodes umgesetzte SSID (ssid_map 'both' | '15-n' | 'n+1' |
+      'off', ab Werk both) zählen nur ('own_session'), solange die Sitzung läuft
+      und own_session_grace_s (300, 0..3600) danach. Ein Fehler des Lesers
+      behält die bisher gesehenen Sitzungen mit ihrer Nachlaufzeit.
+      Einrichtungs-Hinweise: own_call_no_calls (Warnung an, kein eigener Call
+      bekannt, warn) und own_call_known_old (bekanntes Gerät ohne Ende seit 90
+      Tagen ohne Treffer, info; Bezug ist der Start der Prüfung, Treffer werden
+      nicht über einen Neustart gemerkt).
+      Popup (O3): über das Benachrichtigungs-Center, Kategorie own_call_suspect
+      (ab Werk aus) mit dem Ziel 'popup' (Stufe mittel und stark; fremde SSID
+      geht nur als own_call_check). Schwache Beobachtungen (geteilter Port)
+      melden nie. Die Haken stellen nur
       in eine Warteschlange, der Engine-Tick schreibt die Hinweise.
       Ein-Klick „bekanntes Gerät“: admin.own_call_known(call, path='', hours=0,
       note, who) -> A8-Eintrag, offene Hinweise dazu erledigt, Audit
@@ -483,3 +507,39 @@ Grundregeln
     PoPT-Security: BAN ip=… until=… rule=…
     PoPT-Security: UNBAN ip=…
   Beispiel-Filter und -Jail für fail2ban: doc/Scripts/fail2ban/
+
+8. Fernsteuerung sperren (Global-Schalter, KOORDINATION>SECURITY-43 Punkt 5)
+══════════════════════════════════════════════════════════════════════════
+  from core.security.remote_lock import is_remote_locked, set_remote_locked, lock_state, lock_generation
+
+  set_remote_locked(on, by) -> bool   nur lokal (GUI-Schalter in der Gruppe 'Dienste', DEV-GUI); wirkt
+                                      sofort, wird gespeichert (data/security/remote_lock.json, 0600);
+                                      True = gespeichert. Log (WARNING) und Audit 'remote_lock_on/off'.
+  is_remote_locked() -> bool          jeder Thread, auch Tk jede Sekunde: kein Datei-Zugriff, kein Warten.
+  lock_state() -> dict                {'locked', 'by', 'since', 'error'} für Schalter und Security Center.
+  lock_generation() -> int            zählt jedes Einschalten (und einen gesperrten Start). Ein Fernweg mit
+                                      Sitzung merkt sie sich beim Login; weicht sie ab, endet die Sitzung,
+                                      auch nach dem Entsperren (sie war vor einer Sperre offen).
+
+  Bedeutung, solange die Sperre an ist (für jede eingehende Verbindung, auch Telnet und lokale Links):
+  • CLI: kein SYS-Login (keine Challenge, Text 'Remote control is locked at this station!'); ein laufender
+    SYS-Login endet bei der nächsten Prüfung und bleibt beendet, auch wenn die Sperre wieder aus ist.
+  • CLI: jedes Sysop-Recht über cliMain.sysop_right (routing_sysop, beacon_sysop, sched_admin …) ist aus.
+  • PRP: kein neuer Login (Ablehnung 'remote control locked'), ein laufender Login zählt nicht mehr
+    (prp_auth.is_authenticated), PRP-Admin ist ganz gesperrt.
+  • SYS-Web: Login 403 ohne Passwortprüfung, /api/me und jede Sektion sofort 403; die Sitzung wird dabei
+    sofort gelöscht (Cookie abgelaufen), spätestens beim account_check. Eine Sitzung von vor einer Sperre
+    gilt auch nach dem Entsperren nicht mehr (lock_generation, Web-Durchgang r42), neu anmelden.
+    BBS-Web (Mail) bleibt.
+  • Rechteverwaltung (DEV-Rechte): rights_manager.remote_control_locked() fragt nur is_remote_locked();
+    Login zählt nicht, Funktionsrechte (auch no_login und lesende) aus, prp_log_dl und Remote-Monitore aus.
+  • Unberührt: die lokale Konsole (GUI dieser Station), normale Nutzung (Connect, Mail, Converse, CQ,
+    Nutzerbefehle der no_login-Listen), cli_esc. Künftige Fernwege mit Sysop-Macht (SYS-Web Stufe B,
+    MQTT …) müssen is_remote_locked() abfragen.
+  • Nicht zu verwechseln mit 'remote_access_allowed' der Rechteverwaltung: das sperrt die Fern-CLI für alle.
+  Ablehnungen: eine gedrosselte INFO-Zeile je (Art, Call).
+
+  Fail-closed: Eine vorhandene, aber unlesbare oder kaputte Datei zählt als GESPERRT (ERROR im Log,
+  lock_state()['error']); jeder Fehler in is_remote_locked() zählt als gesperrt. Fehlt die Datei, ist die
+  Sperre aus (Werkszustand). Scheitert das Speichern, gilt der neue Zustand sofort, aber nur bis zum
+  Neustart (ERROR, lock_state()['error']).

@@ -55,6 +55,48 @@ class TestRcOnlyWithFinal(unittest.TestCase):
         self.assertLessEqual(len(_polls(link)), 3 + 1)
 
 
+class TestEveryPollIsRR(unittest.TestCase):
+    """ R42: every enquiry in timer recovery is RR P (2.2). The I frame with P as the second enquiry (AX25-26 b,
+        3205ba62) is withdrawn: in the radio model it doubled the I repetitions; the final ends the wait, the
+        repeats after it go without P """
+
+    def _polls(self, link, mark=0):
+        return [o[1:6] for o in link.out[mark:] if o[4] and o[5]]
+
+    def test_every_poll_is_rr(self):
+        link = _three_out(self)
+        link.run(3.5)                                       # T1 (3 s floor) ran out once
+        self.assertEqual(self._polls(link), [('RR', None, 0, True, True)])
+        link.run(link.now() + link.c.t1 - link.clock.now + 0.5)     # second expiry
+        self.assertEqual(self._polls(link)[1:], [('RR', None, 0, True, True)])
+        self.assertEqual((link.c.l3_state_id, link.c.n2), (7, 2))
+        self.assertEqual(len([o for o in link.out if o[1] == 'I']), 3)     # no I frame in between
+
+    def test_the_final_ends_it_and_the_repeat_has_no_p(self):
+        link = _three_out(self)
+        link.run(3.5)
+        link.run(link.now() + link.c.t1 - link.clock.now + 0.5)
+        mark = len(link.out)
+        t = link.now() + 0.1
+        link.c.handle_rx(_frame('RR', nr=1, pf=True))                # final: frame 0 arrived, 1 and 2 not
+        self.assertEqual((link.c.l3_state_id, link.c.n2), (5, 0))
+        link.run(t + 0.5)
+        self.assertEqual([o[1:6] for o in link.out[mark:] if o[1] == 'I'],
+                         [('I', 1, 0, False, True), ('I', 2, 0, False, True)])
+
+    def test_no_i_while_the_peer_is_busy(self):
+        for state in (12, 13):
+            with self.subTest(state=state):
+                link = _three_out(self)
+                link.run(3.5)
+                link.c.change_l3_state(state)
+                if state == 13:
+                    link.c.is_RNR = True
+                mark = len(link.out)
+                link.run(link.now() + 25)
+                self.assertEqual([o for o in link.out[mark:] if o[1] == 'I'], [])
+
+
 class TestDisconnectWishKeepsT1(unittest.TestCase):
     """ R42 (Testwache AX-D1/D2 rest, radio model text seed 2): conn_disco with I frames open stopped T1; S5 took
         the stopped T1 as run out and sent every open frame again after T2, without REJ or poll """
@@ -147,6 +189,8 @@ class TestN2ResetKeepsData(unittest.TestCase):
         link = _three_out(self)
         link.c.parm_N2 = 2
         link.c.tx_raw += b'z' * 50                                          # still to send behind the window
+        link.run(3.5)                                                       # first poll
+        link.c.handle_rx(_frame('RR', nr=0))        # R42 c1: the peer is alive (answers without F), so a reset
         for _ in range(60):
             link.run(link.now() + 0.5)
             if link.c.l3_state_id == 2:

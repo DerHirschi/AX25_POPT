@@ -141,6 +141,9 @@ class ax25Multicast:
         # addresses set by the sysop or by SETAXIP: frames from another address are dropped (question 3)
         self._fixed_add: set                = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
         self._spoof_limit = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
+        # 'ip_change' of a member: once per call/IP in 10 min (a call heard alternately from two IPs reported on
+        # every frame and pushed other evidence out of the security event buffer, bug hunt 22.12.)
+        self._ip_change_limit = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
         self._spoof_last = None
         self.spoof_dropped = 0
         # counters since start for mcast_snapshot() / statistics provider 'mcast' (M4)
@@ -181,26 +184,24 @@ class ax25Multicast:
                         + (f": {', '.join(str(m) for m in members)}" if members else ''))
             for member_call in members:
                 self._mcast_member_timeout[str(member_call)] = init_to
-                if member_call in self._mcast_member_add_list:
-                    # Updating AXIP Address from UserDB
-                    if hasattr(user_db, 'get_AXIP'):
-                        user_db_add: tuple = tuple(user_db.get_AXIP(member_call))
-                        if not user_db_add:
-                            continue
-                        if not user_db_add[0]:
-                            continue
-                        mcast_add = self._mcast_member_add_list.get(member_call, ())
-                        if not mcast_add:
-                            self._update_member_ip_list(member_call, user_db_add)
-                            continue
-                        if not mcast_add[0]:
-                            self._update_member_ip_list(member_call, user_db_add)
-                            continue
-                        if user_db_add == mcast_add:
-                            continue
-                        if all((not check_ip_add_format(mcast_add[0]),
-                                check_ip_add_format(user_db_add[0]))):
-                            self._update_member_ip_list(member_call, user_db_add)
+                # address from the UserDB: fills a missing entry too (spec 3.6; before, only members that already
+                # had an entry in mcast_axip_list were looked up)
+                if not hasattr(user_db, 'get_AXIP'):
+                    continue
+                user_db_add: tuple = tuple(user_db.get_AXIP(member_call) or ())
+                if len(user_db_add) < 2 or not user_db_add[0]:
+                    continue
+                mcast_add = self._mcast_member_add_list.get(member_call, ())
+                if not mcast_add or not mcast_add[0]:
+                    self._update_member_ip_list(member_call, user_db_add)
+                    continue
+                if user_db_add == mcast_add:
+                    continue
+                # 'prefer fixed domain names' (spec 3.6): an IP is replaced by the host name of the user DB. The check
+                # was inverted: an IP was never replaced (a host name stayed only thanks to _update_member_ip_list)
+                if all((check_ip_add_format(mcast_add[0]),
+                        not check_ip_add_format(user_db_add[0]))):
+                    self._update_member_ip_list(member_call, user_db_add)
 
         logger.debug('MCast: member addresses: ' + ', '.join(
             f'{member_call}>{_fmt_add(member_add)}' for member_call, member_add in self._mcast_member_add_list.items()))
@@ -248,7 +249,8 @@ class ax25Multicast:
         call = str(POPT_CFG.get_MCast_server_call() or '')
         self._mcast_conf['mcast_server_call'] = call
         if not call:
-            logger.warning('MCast: no station with CLI type MCAST configured, multicast server inactive')
+            # normal without a multicast port: INFO (DEV-Logs LOGS>MULTICAST-1); set_mcast_port warns
+            logger.info('MCast: no station with CLI type MCAST configured, multicast server inactive')
         return call
 
     def is_active(self) -> bool:
@@ -266,6 +268,10 @@ class ax25Multicast:
             logger.error(f"MCast: set_port ! Attribut Error !")
             raise MCastInitError
         logger.info(f"MCast: Set Multicast to Port {port.port_id}")
+        if not self._mcast_server_call:
+            # a port has multicast on, but the server cannot work: worth a WARNING
+            logger.warning(f'MCast: port {port.port_id} has multicast on, but no station has CLI type MCAST: '
+                           f'multicast server inactive')
         self._mcast_port = port
         self._dup.set_window(self._get_anti_spam(port.port_id))
 
@@ -463,6 +469,9 @@ class ax25Multicast:
         )):
             logger.error(f"MCast: Attribut Error mcast_update_member_ip ")
             return
+        if str(ax25frame.from_call.call_str) == self._mcast_server_call:
+            # our own call from outside (loop over another server, or forged): never learned; mcast_rx notes it
+            return
         if self._check_dup(ax25frame):
             # a looped/duplicated frame does not move a member address
             return
@@ -565,7 +574,7 @@ class ax25Multicast:
         old_add = self._mcast_member_add_list.get(member_call, ())
         if not old_add or not axip_add or not check_ip_add_format(old_add[0]):
             return
-        if old_add[0] != axip_add[0]:
+        if old_add[0] != axip_add[0] and self._ip_change_limit.allow(member_call, axip_add[0]):
             get_security().report('mcast', axip_add[0], 'ip_change', call=member_call, old_ip=old_add[0])
 
     def _update_member_ip_list(self, member_call: str, axip_add: tuple):
@@ -614,7 +623,9 @@ class ax25Multicast:
         call = str(ax25frame.from_call.call_str)
         uid = str(ax25frame.addr_uid)
         if call == self._mcast_conf.get('mcast_server_call', ''):
-            logger.warning(f'MCast: Loop detected - mcast_rx ! {call} - {uid}')
+            # throttled: every such frame (loop, forged sender) was a WARNING line, a flood could fill the log
+            log_throttled(logger, logging.WARNING, ('mcast_loop',),
+                          f'MCast: Loop detected - frame with the server call {call} dropped')
             return
 
         if uid in self._mcast_port.connections.keys():
@@ -781,6 +792,11 @@ class ax25Multicast:
     def move_channel(self, member_call: str, channel_id: int):
         if not all((member_call, channel_id is not None)):
             return "\r # MCast: Error ! no Member-Call or Channel selected.\r"
+        if not self._get_channels_fm_member(member_call):
+            # CH is for members only (bug hunt 22.12.): before, a learned non-member could join any public channel
+            # this way, past 'registration by sysop only' and 'registration only via AXIP' (question 15)
+            logger.info(f'MCast: {member_call} (not registered) tried to change to channel {channel_id}')
+            return "\r # MCast: Error ! You are not registered.\r"
         if self._is_channel_private(channel_id=channel_id):
             return f"\r # MCast: Error ! Channel {channel_id} is Private.\r"
         if channel_id not in self._mcast_channels:
@@ -797,7 +813,8 @@ class ax25Multicast:
             return "\r # MCast: Error no Member-Call or Channel selected.\r"
         ch_id = self._get_channels_fm_member(member_call)
         if not ch_id:
-            logger.error(f"MCast: {member_call} is not in any channel")
+            # CHINFO of a non-member: user input, no program error
+            logger.info(f"MCast: CHINFO of {member_call}: not in any channel")
             return "\r # MCast: Error Member is not in any channel .\r"
         ch_id = ch_id[0]
         ch_conf = self._get_channel_conf(channel_id=ch_id)
@@ -828,6 +845,25 @@ class ax25Multicast:
             ret += f" - {self._get_channel_name(ch_id).ljust(10)} - Members: {len(self._get_channel_members_fm_ch_id(ch_id))}\r"
         ret += '\r'
         return ret
+
+    def is_own_connection(self, member_call: str, port_id, axip_add) -> bool:
+        """ Is a CLI connection really from this station? Only over the MCast port and from the IP the station is
+            heard from (bug hunt 22.12.): over L4, telnet, radio or another port anyone can use any call, and
+            SETAXIP showed the member's IP, fixed it, CH moved the member. Host names are resolved outside the lock. """
+        mcast_port_id = getattr(self._mcast_port, 'port_id', None)
+        if port_id is None or mcast_port_id is None or port_id != mcast_port_id:
+            return False
+        heard = tuple(axip_add or ())
+        if not heard or not heard[0]:
+            return False
+        with self._lock:
+            stored = tuple(self._get_member_ip(str(member_call)))
+        if not stored or not stored[0]:
+            return False
+        if stored[0] == heard[0]:
+            return True
+        ip = self._hosts.resolve(stored[0])
+        return bool(ip) and ip == heard[0]
 
     @_locked
     def get_member_ip(self, member_call: str):
@@ -1066,6 +1102,9 @@ class ax25Multicast:
         return channel.get_channel_conf()
 
     def _is_channel_private(self, channel_id: int):
+        if channel_id not in self._mcast_channels:
+            # e.g. 'CH 99' typed by a member: answered 'not exists' by the caller, no ERROR line
+            return False
         ch_conf: dict = self._get_channel_conf(channel_id)
         if not ch_conf:
             return False

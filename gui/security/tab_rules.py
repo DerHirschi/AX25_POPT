@@ -11,8 +11,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from core.security.config import parse_net, proxy_net_problem, proxy_net_wide
-from core.security.rules import MODES, KNOWN_SERVICES
+from core.security.rules import MODES, KNOWN_SERVICES, RULE_DEFS
 from gui.routing.common import SortableTree, Tooltip
+from gui.security import row_menus as rmenu
 from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import danger_frame, apply_tags
@@ -23,6 +24,7 @@ GENERAL = (     # key, type, label key
 )
 
 
+HELP_MIN_WRAP = 240    # px: the rule help wraps at least here, else at the width the editor leaves it
 SUB_TABS = ('rules', 'protect', 'system')     # sub tabs of the rules tab (B-0400: no scrolling main frame)
 
 
@@ -38,7 +40,8 @@ class RulesTab(ttk.Frame):
         self._snap = {}
         top = ttk.Frame(body)
         top.pack(fill=tk.X)
-        self._state = ttk.Label(top, text=tr('sec_rules_intro'), wraplength=560, justify=tk.LEFT)
+        # wraplength 560 -> 760: one line less above the sub tabs (R42 fit, RU with ws fonts +10 %)
+        self._state = ttk.Label(top, text=tr('sec_rules_intro'), wraplength=760, justify=tk.LEFT)
         self._state.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Button(top, text=tr('sec_btn_discard'), command=self._load).pack(side=tk.RIGHT)
         ttk.Button(top, text=tr('sec_btn_save'), command=self._save).pack(side=tk.RIGHT, padx=6)
@@ -49,11 +52,15 @@ class RulesTab(ttk.Frame):
             page = ttk.Frame(self._sub, padding=8)
             self._sub.add(page, text=tr(f'sec_rules_sub_{key}'))
             self._pages[key] = page
-        # page 1: rules and ban time side by side
-        left = ttk.Frame(self._pages['rules'])
-        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
-        ban_col = ttk.Frame(self._pages['rules'])
-        ban_col.pack(side=tk.LEFT, fill=tk.Y)
+        # page 1: rule list | ban time in one column; the rule editor below both over the full width.
+        # R42 fit (DEV-GUI-2): ban time in two columns beside list and editor was 36-109 px too wide (FR/RU/UA),
+        # below them 54 px too high (themes classic/clam, +10 % fonts); beside the list alone it fits both ways.
+        lists = ttk.Frame(self._pages['rules'])
+        lists.pack(side=tk.TOP, fill=tk.X)
+        left = ttk.Frame(lists)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, anchor='n')
+        ban_col = ttk.Frame(lists)
+        ban_col.pack(side=tk.LEFT, anchor='n', padx=(12, 0))
         # page 2: protection list | whitelist and proxies
         right = ttk.Frame(self._pages['protect'])
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
@@ -66,12 +73,19 @@ class RulesTab(ttk.Frame):
         self._rules = SortableTree(left, [
             ('rule', tr('sec_col_rule'), 200), ('mode', tr('sec_col_mode'), 110),
             ('limit', tr('sec_col_limit'), 170),
-        ], height=9, translate=False)
+        ], height=7, translate=False)      # 7 rows: as high as the ban time column beside it
         apply_tags(self._rules.tree, self)
         self._rules.pack(fill=tk.X)
         self._rules.tree.bind('<<TreeviewSelect>>', lambda _e: self._rule_selected())
-        ed = ttk.Frame(left)
-        ed.pack(fill=tk.X, pady=(6, 0))
+        self._rules.row_menu([rmenu.events_of_service(win, self._rules, 'rule', of_iid=self._rule_service)])
+        # R42 fit (ws fonts +10 %): editor and service row on the left, the help of the chosen rule beside them;
+        # below the editor it took a line even when empty and grew by several lines with a rule chosen
+        form_row = ttk.Frame(self._pages['rules'])
+        form_row.pack(side=tk.TOP, fill=tk.X, pady=(8, 0))
+        form = ttk.Frame(form_row)
+        form.pack(side=tk.LEFT, anchor='n')
+        ed = ttk.Frame(form)
+        ed.pack(fill=tk.X)
         self._mode = tk.StringVar(self)
         self._rule_vars = {k: tk.StringVar(self) for k in ('count', 'window', 'pps', 'pps_window')}
         ttk.Label(ed, text=tr('sec_col_mode')).grid(row=0, column=0, sticky='w')
@@ -89,7 +103,7 @@ class RulesTab(ttk.Frame):
             self._rule_entries[key] = (lab, ent)
         ttk.Button(ed, text=tr('sec_btn_apply_rule'), command=self._apply_rule).grid(row=3, column=3, sticky='e')
         # own values of one service (A3)
-        svc = ttk.Frame(left)
+        svc = ttk.Frame(form)
         svc.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(svc, text=tr('sec_rule_service')).pack(side=tk.LEFT)
         self._svc = tk.StringVar(self, value='web_sys')
@@ -97,8 +111,10 @@ class RulesTab(ttk.Frame):
         ttk.Button(svc, text=tr('sec_btn_rule_service_add'), command=self._service_add).pack(side=tk.LEFT)
         ttk.Button(svc, text=tr('sec_btn_rule_service_drop'), command=self._service_drop).pack(side=tk.LEFT, padx=4)
         Tooltip(svc, tr('sec_rule_service_hint'))
-        self._rule_help = ttk.Label(left, text='', wraplength=440, justify=tk.LEFT)
-        self._rule_help.pack(anchor='w', pady=(6, 0))
+        # the help takes the room the editor leaves (a fixed 540 px was 55 px too wide in UA, theme classic)
+        self._rule_help = ttk.Label(form_row, text='', wraplength=HELP_MIN_WRAP, justify=tk.LEFT)
+        self._rule_help.pack(side=tk.LEFT, anchor='n', fill=tk.X, expand=True, padx=(16, 0))
+        self._rule_help.bind('<Configure>', self._fit_help_wrap)
         # ---- ban time
         inc = ttk.LabelFrame(ban_col, text=tr('sec_bantime'), padding=6)
         inc.pack(fill=tk.X)
@@ -107,17 +123,18 @@ class RulesTab(ttk.Frame):
             var = tk.StringVar(self)
             self._general[key] = var
             lab = ttk.Label(inc, text=tr(f'sec_cfg_{key}'))
-            lab.grid(row=idx // 2, column=(idx % 2) * 2, sticky='w', pady=2)
+            lab.grid(row=idx, column=0, sticky='w', pady=1)
             ttk.Entry(inc, textvariable=var, width=8, font='TkFixedFont').grid(
-                row=idx // 2, column=(idx % 2) * 2 + 1, sticky='w', padx=(4, 14), pady=2)
+                row=idx, column=1, sticky='w', padx=(4, 0), pady=1)
             Tooltip(lab, tr(f'sec_help_{key}'))
         self._f2b = tk.BooleanVar(self)
-        ttk.Checkbutton(inc, text=tr('sec_cfg_f2b_log'), variable=self._f2b).grid(row=3, column=0, columnspan=4,
-                                                                                  sticky='w', pady=(4, 0))
+        self._f2b_widget = ttk.Checkbutton(inc, text=tr('sec_cfg_f2b_log'), variable=self._f2b)
+        self._f2b_widget.grid(row=len(GENERAL), column=0, columnspan=2, sticky='w', pady=(2, 0))
         # ---- protection list
         ttk.Label(right, text=tr('sec_protect')).pack(anchor='w')
         self._protect = SortableTree(right, [('net', tr('sec_col_net'), 170), ('kind', tr('sec_col_source'), 90),
                                              ('note', tr('sec_col_note'), 160)], height=10, translate=False)
+        self._protect.row_menu([rmenu.events_of_ip(win, self._protect, 'net')])
         apply_tags(self._protect.tree, self)
         self._protect.pack(fill=tk.X)
         prow = ttk.Frame(right)
@@ -176,11 +193,29 @@ class RulesTab(ttk.Frame):
         ttk.Checkbutton(danger, text=tr('sec_cfg_tx_block'), variable=self._tx_block).pack(anchor='w')
         self._loaded = False
 
+    def _fit_help_wrap(self, event):
+        width = max(HELP_MIN_WRAP, event.width - 4)
+        try:
+            now = int(float(str(self._rule_help.cget('wraplength'))))
+        except (ValueError, tk.TclError):
+            now = 0
+        if abs(now - width) > 2:
+            self._rule_help.configure(wraplength=width)
+
     def show_sub(self, key: str):
         """ select a sub tab: 'rules', 'protect' or 'system' (own calls, protection on/off) """
         page = self._pages.get(key)
         if page is not None:
             self._sub.select(page)
+
+    def select_item(self, key: str) -> bool:
+        """ window.show('rules', select=rule_id) (PRIO 67: rule of an event); False while not shown yet """
+        if not self._rules.tree.exists(key):
+            return False
+        self.show_sub('rules')
+        self._rules.tree.selection_set(key)
+        self._rules.tree.see(key)
+        return True
 
     def prefill(self, section: str = '', **_kw):
         """ window.show('rules', section='system') """
@@ -227,6 +262,15 @@ class RulesTab(ttk.Frame):
         if select and self._rules.tree.exists(select):
             self._rules.tree.selection_set(select)
             self._rules.tree.see(select)
+
+    @staticmethod
+    def _rule_service(iid: str) -> str:
+        """ PRIO 67: the service of a rule row ('rule@service'); a rule of one service: that one """
+        rule_id, _sep, service = str(iid).partition('@')
+        if service:
+            return service
+        services = RULE_DEFS.get(rule_id, {}).get('services') or ()
+        return services[0] if len(services) == 1 else ''
 
     def _selected_rule(self):
         """ (rule_id, service) of the selected row; service '' for the rule itself. """

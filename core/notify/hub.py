@@ -96,6 +96,15 @@ class PortWatch:
         return events
 
 
+def down_text(seconds: float) -> str:
+    """ Outage for the restart message, rounded up: '7 min', '5 h', '3 d' (no time of day) """
+    minutes = max(1, int(-(-float(seconds) // 60)))
+    if minutes < 120:
+        return f'{minutes} min'
+    hours = -(-minutes // 60)
+    return f'{hours} h' if hours < 48 else f'{-(-hours // 24)} d'
+
+
 class NotifyHub:
     def __init__(self, get_cfg, lang=lambda: 'EN', station_call=lambda: '', port_probe=None,
                  clock=time.monotonic, target_factory=make_target, status_fnc=None):
@@ -195,6 +204,7 @@ class NotifyHub:
         self.publish(category, _text(category, self._lang(), call=call, port=port, n=n), detail,
                      key=f'{category}/{call}/{path}')
 
+    restart_down_s = None           # R42 H1: seconds since the last heartbeat of a crashed run (create_notify)
     station_alarm_on = False        # True once create_notify subscribed on_station_alarm at the MH (R41 D7)
 
     def on_station_alarm(self, event: dict):
@@ -274,7 +284,12 @@ class NotifyHub:
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name='Notify', daemon=True)
         self._thread.start()
-        self.publish('station', _text('station_up', self._lang(), call=self._station_call()), key='up')
+        if self.restart_down_s is None:
+            text = _text('station_up', self._lang(), call=self._station_call())
+        else:                       # R42 H1: the previous run did not end cleanly (uptime journal)
+            text = _text('station_restart', self._lang(), call=self._station_call(),
+                         down=down_text(self.restart_down_s))
+        self.publish('station', text, key='up')
 
     def stop(self, timeout: float = 3.0):
         """ Sends the stop message and what is queued, for at most timeout seconds """

@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (fwdneg, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short FWDNEG: zwei PoPT-Mailboxen handeln den Forward aus
+@see FWDINFO
+FWDNEG ist eine Zeile, mit der eine andere PoPT-Mailbox einen Forward-
+Vorschlag mit dieser Box aushandelt. Für Benutzer hat der Befehl keine
+Bedeutung. Die andere Box weist sich mit dem S&F-Passwort oder einem
+Einmalcode des Sysops aus; beides geht nie im Klartext. Am Ende hat jede
+Seite nur einen Entwurf, gespeichert wird erst mit dem Klick des Sysops.
+Ab Werk nimmt diese Box keine Aushandlung an. Über Digipeater wird
+abgelehnt, über Knoten ist es erlaubt.

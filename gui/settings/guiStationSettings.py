@@ -1,12 +1,14 @@
 import os
 import tkinter as tk
+from types import SimpleNamespace
 from tkinter import ttk, messagebox
 from tkinter import filedialog as fd
-from tkinter import scrolledtext
+from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
 from tkinter.colorchooser import askcolor
 # Automatische Port-Erkennung
 import serial.tools.list_ports
 
+from cfg.cfg_fnc import is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.logger_config import logger
@@ -17,11 +19,12 @@ from cli import cli_prompt
 from cli import cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
-from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
 from gui.guiMsgBoxes import AskMsg, call_vali_warning
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes import guiCL_text_menu as text_menu
+from gui.gui_classes.guiCL_row_menu import mouse_buttons
 from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
 
@@ -203,13 +206,14 @@ class StatSetTab:
         tab_ctext.pack(expand=True, fill='both')
 
         c_text_frame = ttk.Frame(tab_ctext)
-        c_text_frame.pack(padx=50, pady=10)
+        c_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._c_text_ent = tk.Text(c_text_frame, font=("Courier", 12))
         self._c_text_ent.configure(width=80, height=17)
-        self._c_text_ent.pack()
+        self._c_text_ent.pack(fill='y', expand=True)
         self._c_text_ent.insert(tk.END, c_text)
         # Byte Counter
-        ttk.Label(c_text_frame, textvariable=self._c_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(c_text_frame, textvariable=self._c_text_count_var).pack(anchor='w', side='bottom', before=self._c_text_ent)
         self._update_bytes_counter(self._c_text_count_var, c_text)
 
         # ########################################################################################
@@ -219,13 +223,14 @@ class StatSetTab:
         tab_byetext.pack(expand=True, fill='both')
 
         b_text_frame = ttk.Frame(tab_byetext)
-        b_text_frame.pack(padx=50, pady=10)
+        b_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._bye_text_ent = tk.Text(b_text_frame, font=("Courier", 12))
         self._bye_text_ent.configure(width=80, height=17)
-        self._bye_text_ent.pack()
+        self._bye_text_ent.pack(fill='y', expand=True)
         self._bye_text_ent.insert(tk.END, b_text)
         # Byte Counter
-        ttk.Label(b_text_frame, textvariable=self._b_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(b_text_frame, textvariable=self._b_text_count_var).pack(anchor='w', side='bottom', before=self._bye_text_ent)
         self._update_bytes_counter(self._b_text_count_var, b_text)
         # ########################################################################################
         # ========================================================================================
@@ -234,13 +239,14 @@ class StatSetTab:
         tab_infotext.pack(expand=True, fill='both')
 
         i_text_frame = ttk.Frame(tab_infotext)
-        i_text_frame.pack(padx=50, pady=10)
+        i_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._info_text_ent = tk.scrolledtext.ScrolledText(i_text_frame, font=("Courier", 12))
         self._info_text_ent.configure(width=80 , height=17)
-        self._info_text_ent.pack()
+        self._info_text_ent.pack(fill='y', expand=True)
         self._info_text_ent.insert(tk.END, i_text)
         # Byte Counter
-        ttk.Label(i_text_frame, textvariable=self._i_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(i_text_frame, textvariable=self._i_text_count_var).pack(anchor='w', side='bottom', before=self._info_text_ent)
         self._update_bytes_counter(self._i_text_count_var, i_text)
         # ########################################################################################
         # ========================================================================================
@@ -249,13 +255,14 @@ class StatSetTab:
         tab_loinfotext.pack(expand=True, fill='both')
 
         li_text_frame = ttk.Frame(tab_loinfotext)
-        li_text_frame.pack(padx=50, pady=10)
+        li_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._long_info_text_ent = tk.scrolledtext.ScrolledText(li_text_frame, font=("Courier", 12))
         self._long_info_text_ent.configure(width=80, height=17)
-        self._long_info_text_ent.pack()
+        self._long_info_text_ent.pack(fill='y', expand=True)
         self._long_info_text_ent.insert(tk.END, li_text)
         # Byte Counter
-        ttk.Label(li_text_frame, textvariable=self._li_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(li_text_frame, textvariable=self._li_text_count_var).pack(anchor='w', side='bottom', before=self._long_info_text_ent)
         self._update_bytes_counter(self._li_text_count_var, li_text)
         # ########################################################################################
         # ========================================================================================
@@ -264,13 +271,14 @@ class StatSetTab:
         tab_akttext.pack(expand=True, fill='both')
 
         a_text_frame = ttk.Frame(tab_akttext)
-        a_text_frame.pack(padx=50, pady=10)
+        a_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._akt_info_text_ent = tk.scrolledtext.ScrolledText(a_text_frame, font=("Courier", 12))
         self._akt_info_text_ent.configure(width=80, height=17)
-        self._akt_info_text_ent.pack()
+        self._akt_info_text_ent.pack(fill='y', expand=True)
         self._akt_info_text_ent.insert(tk.END, a_text)
         # Byte Counter
-        ttk.Label(a_text_frame, textvariable=self._a_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(a_text_frame, textvariable=self._a_text_count_var).pack(anchor='w', side='bottom', before=self._akt_info_text_ent)
         self._update_bytes_counter(self._a_text_count_var, a_text)
         # ########################################################################################
         # ========================================================================================
@@ -488,78 +496,42 @@ class StatSetTab:
 
     #=============================================
     def _init_r_click_menu(self):
+        """ PRIO 67 stage 2: Cut / Copy / Paste / Select all come from the class menu of every text field
+        (guiCL_text_menu); the byte counters follow a paste or cut from the menu or the keys. The C text field
+        adds 'default text' to that menu. """
+        for text_ent, count_var in ((self._c_text_ent, self._c_text_count_var),
+                                    (self._bye_text_ent, self._b_text_count_var),
+                                    (self._info_text_ent, self._i_text_count_var),
+                                    (self._long_info_text_ent, self._li_text_count_var),
+                                    (self._akt_info_text_ent, self._a_text_count_var)):
+            for seq in ('<<Paste>>', '<<Cut>>'):
+                text_ent.bind(seq, lambda e, w=text_ent, v=count_var: self._after_edit(w, v), add='+')
+        for seq in mouse_buttons(self._c_text_ent):
+            self._c_text_ent.bind(seq, self._c_text_menu, add='+')
 
-        txt_men = ContextMenu(self._c_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda : text_widget_select_all(self._c_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda : self._copy_select(self._c_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda :self._clipboard_past(self._c_text_ent,
-                                                                               self._c_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda :self._cut_select(self._c_text_ent,
-                                                                          self._c_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('default_text'), self._set_default_c_text)
-        # B Text
-        txt_men = ContextMenu(self._bye_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._bye_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._bye_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._bye_text_ent,
-                                                                               self._b_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._bye_text_ent,
-                                                                          self._b_text_count_var))
-        # I Text
-        txt_men = ContextMenu(self._info_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._info_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._info_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._info_text_ent,
-                                                                               self._i_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._info_text_ent,
-                                                                          self._i_text_count_var))
-        # LI Text
-        txt_men = ContextMenu(self._long_info_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._long_info_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._long_info_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._long_info_text_ent,
-                                                                               self._li_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._long_info_text_ent,
-                                                                          self._li_text_count_var))
-        # A Text
-        txt_men = ContextMenu(self._akt_info_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._akt_info_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._akt_info_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._akt_info_text_ent,
-                                                                               self._a_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._akt_info_text_ent,
-                                                                          self._a_text_count_var))
+    def _after_edit(self, text_ent, count_var):
+        """ after Tk's own <<Paste>> / <<Cut>> (class binding, runs after this widget binding) """
+        def update():
+            try:
+                self._chk_umbruch(text_ent, count_var)
+            except tk.TclError:
+                pass                    # window closed meanwhile
+        text_ent.after_idle(update)
 
-    # Clipboard Stuff
-    def _copy_select(self, text_ent: tk.Text or tk.scrolledtext):
-        if not text_ent.tag_ranges("sel"):
-            return
-        self._root_win.clear_clipboard()
-        self._root_win.append_clipboard(text_ent.selection_get())
-        text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-
-    def _clipboard_past(self, text_ent: tk.Text or tk.scrolledtext, byte_c_var: tk.StringVar):
-        clp_brd = self._root_win.get_clipboard()
-        if clp_brd:
-            text_ent.insert(tk.INSERT, clp_brd)
-            self._chk_umbruch(text_ent, byte_c_var)
-            #text_ent.see(tk.INSERT)
-            #self._update_bytes_counter(byte_c_var, text_ent.get(0.0, tk.END)[:-1])
-
-    def _cut_select(self, text_ent: tk.Text or tk.scrolledtext, byte_c_var: tk.StringVar):
-        if text_ent.tag_ranges("sel"):
-            self._root_win.clear_clipboard()
-            self._root_win.append_clipboard(text_ent.selection_get())
-            text_ent.delete('sel.first', 'sel.last')
-            text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-            text_ent.see(tk.INSERT)
-            self._update_bytes_counter(byte_c_var, text_ent.get(0.0, tk.END)[:-1])
+    def _c_text_menu(self, event):
+        """ the class text menu plus 'default text' (a copy-paste-show menu: nothing is sent) """
+        widget = self._c_text_ent
+        menu = None
+        try:
+            widget.focus_set()
+            menu = text_menu.build(widget)
+            menu.add_separator()
+            menu.add_command(label=self._getTabStr('default_text'), command=self._set_default_c_text,
+                             state='normal' if text_menu.editable(widget) else 'disabled')
+            popup_menu(menu, event.x_root, event.y_root)
+        except tk.TclError:
+            pass                        # window closed while opening the menu
+        return 'break'
 
     #=============================================
     def _set_default_c_text(self):
@@ -617,6 +589,12 @@ class StatSetTab:
                       CFG_usertxt_path + \
                       self._stat_call + '/' + \
                       filename
+        # a new or renamed station has no folder yet: every text was lost until a second OK (Cleanup hunt r42)
+        if is_safe_call_dirname(str(self._stat_call)):
+            try:
+                os.makedirs(os.path.dirname(file_n), exist_ok=True)
+            except OSError as ex:
+                logger.error(f"Station settings: folder for {self._stat_call} not created: {ex}")
         out = save_str_to_file(file_n, data)
         if out:
             return out
@@ -761,6 +739,25 @@ class StatSetTab:
         """ The prompt template is one line of at most 60 characters (or empty) """
         return cli_prompt.valid_prompt(self._prompt_var.get())
 
+    def input_errors(self) -> list:
+        """ the number fields that are no whole number (field label), checked before anything is taken (Cleanup
+        hunt r42: an error in one field threw away the other, or the old pipe configuration was gone already) """
+        fields = [('Max-Pac', self._max_pac_var), ('Pac-Len', self._len_pac_var)]
+        if self._cli_select_var.get() == CLI_TYP_PIPE:
+            fields += [('TX-File Check Timer', self._loop_timer_var), ('Max Pac Delay', self._max_pac_delay_var)]
+            backend = self._backend_var.get()
+            if backend == 'serial':
+                fields.append(('Baud', self._baudrate_var))
+            elif backend in ('tcp-server', 'tcp-client') and ':' in self._addr_var.get():
+                fields.append(('Port', SimpleNamespace(get=lambda: self._addr_var.get().strip().split(':', 1)[1])))
+        bad = []
+        for label, var in fields:
+            try:
+                int(str(var.get()).strip())
+            except (ValueError, tk.TclError):
+                bad.append(label)
+        return bad
+
     def set_vars_to_cfg(self):
         # CALL
         call = self.call_var.get().upper()
@@ -772,9 +769,10 @@ class StatSetTab:
         var_maxpac = self._new_station_setting.get('stat_parm_MaxFrame', 0)
         var_paclen = self._new_station_setting.get('stat_parm_PacLen', 0)
         try:
-            # MaxPac
             var_maxpac = int(self._max_pac_var.get())
-            # PacLen
+        except ValueError:
+            pass
+        try:
             var_paclen = int(self._len_pac_var.get())
         except ValueError:
             pass
@@ -784,8 +782,7 @@ class StatSetTab:
         if cli_key not in [CLI_TYP_PIPE]:
             POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
         else:
-            # PIPE
-            POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
+            # PIPE: the old configuration goes only when the new one is built (input_errors checked before)
             new_pipe_cfg = getNew_pipe_cfg()
             new_pipe_cfg['pipe_parm_own_call']  = call
             new_pipe_cfg['pipe_parm_pipe_tx']   = str(self._tx_filename_var.get())
@@ -831,6 +828,7 @@ class StatSetTab:
             new_pipe_cfg['pipe_be_reinit_conn']      = False
             #new_pipe_cfg['pipe_parm_txt_encoder']    = self._pipe_encoding_var.get()
 
+            POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
             POPT_CFG.set_pipe_CFG(new_pipe_cfg)
 
         #######################################################
@@ -954,9 +952,20 @@ class StationSettingsWin(ttk.Frame):
                 return False
         return True
 
-    def _set_all_vars_to_cfg(self):
-        if not self._call_vali() or not self._text_vali():
-            return
+    def _number_vali(self):
+        """ no whole number in a number field: nothing is taken, the tab and the fields are shown """
+        for el in self._tab_list:
+            bad = el.input_errors()
+            if bad:
+                self._tabControl.select(self._tab_list.index(el))
+                messagebox.showerror(self._getTabStr('stat_num_err_title'),
+                                     self._getTabStr('stat_num_err').format(', '.join(bad)), parent=self)
+                return False
+        return True
+
+    def _set_all_vars_to_cfg(self) -> bool:
+        if not self._call_vali() or not self._text_vali() or not self._number_vali():
+            return False
         dbl_calls = []
         for el in self._tab_list:
             call = el.call_var.get().upper()
@@ -966,6 +975,7 @@ class StationSettingsWin(ttk.Frame):
                 dbl_calls.append(call)
             else:
                 el.call_var.set(getNew_station_cfg().get('stat_parm_Call', 'NOCALL'))
+        return True
 
     def _save_cfg_to_file(self):
         for conf in self._tab_list:
@@ -995,10 +1005,8 @@ class StationSettingsWin(ttk.Frame):
                 self._tabControl.forget(ind)
 
                 messagebox.showwarning(self._getTabStr('del_station_warning_1'), self._getTabStr('del_station_warning_2'), parent=self)
-                #self._root_win.sysMsg_to_monitor(STR_TABLE['del_station_hint'][self._lang])
         else:
             messagebox.showinfo(self._getTabStr('aborted'), self._getTabStr('lob3'), parent=self)
-            #self._root_win.sysMsg_to_monitor(STR_TABLE['hin2'][self._lang])
 
     def clear_clipboard(self):
         self.clipboard_clear()
@@ -1018,7 +1026,11 @@ class StationSettingsWin(ttk.Frame):
         return dict(POPT_CFG.get_stat_CFGs())
 
     def save_config(self):
-        self._set_all_vars_to_cfg()
+        """ errors: the settings window keeps OK from closing (K7); nothing is taken then (Cleanup hunt r42) """
+        self.errors = []
+        if not self._set_all_vars_to_cfg():
+            self.errors = ['stat_settings']
+            return False
         self._save_cfg_to_file()
         return self._old_cfg != self._get_config()
 

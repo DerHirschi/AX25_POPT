@@ -65,6 +65,15 @@ class TestLocalSpeech(unittest.TestCase):
         self.assertIn('System.Speech', self.procs[1].argv[-1])
         self.assertEqual(self.procs[1].stdin.data, b'Hallo MD1ABC')
 
+    def test_windows_reads_the_text_as_utf8(self):
+        """ P17 (platform audit R42): PowerShell reads stdin in the OEM code page - umlauts were spoken wrong. The
+            input encoding is set to UTF-8 before the text is read; the text goes as UTF-8 bytes """
+        self._speak('win32', ('powershell',), text='Grüße an MD1ÄÖÜ')
+        script = self.procs[0].argv[-1]
+        self.assertIn('[Console]::InputEncoding = [System.Text.Encoding]::UTF8', script)
+        self.assertLess(script.index('InputEncoding'), script.index('[Console]::In.ReadToEnd()'))
+        self.assertEqual(self.procs[0].stdin.data, 'Grüße an MD1ÄÖÜ'.encode('utf-8'))
+
     def test_text_cleaned_and_capped(self):
         self._speak('linux', ('espeak-ng',), text='a\r\nb\t' + 'x' * 900, lang='d;e')
         self.assertEqual(len(self.procs[0].stdin.data), speech_mod.MAX_TEXT)

@@ -21,6 +21,7 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
+from ax25.ax25_ports.port_notice import port_sysmsg
 from ax25.ax25_ports.tnc_emu.config import normalize_tnc2emu_cfg, PORT_TYPE, NOT_RADIO_TYPES
 from ax25.ax25_ports.tnc_emu.core_adapter import PoptCoreAdapter
 from ax25.ax25_ports.tnc_emu.kissmode import KissHandler, RawFeed
@@ -34,8 +35,11 @@ from cfg.constant import VER
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
+from core.statistics.hourly import HourlyCounters
 
 POLL_SEC = 0.02                 # longest wait for client bytes per loop
+HOURLY_EVERY_S = 1.0            # counters into emu_hourly at most this often (statistics provider 'tnc_emu')
+HOURLY_KEYS = ('bytes_rx', 'bytes_tx', 'frames_in', 'frames_out', 'dropped')
 
 
 class TNC2EMUPort(AX25Port):
@@ -62,6 +66,11 @@ class TNC2EMUPort(AX25Port):
         self._local_lock = threading.Lock()
         self.local_ignored = 0          # external bytes dropped while the window had the port
         self.host_tap = None            # PRIO 35d: read-only copy of the host mode traffic (window, off by default)
+        # hourly counters for core/statistics/tnc_provider (KOORDINATION>TNC-18): fed from the counters the port
+        # already keeps (port thread), clients on connect, channels in use seen per hour
+        self.emu_hourly = HourlyCounters()
+        self._hourly_last = {}
+        self._hourly_next = 0.0
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -94,6 +103,7 @@ class TNC2EMUPort(AX25Port):
         try:
             self.transport = self._transport_factory(cfg, self.port_id)
             self.transport.on_client = self._on_ext_client
+            self.transport.on_notice = self._on_transport_notice
             if isinstance(self.transport, TcpTransport):
                 self.transport.probe = self._probe
             self.transport.open()
@@ -113,6 +123,10 @@ class TNC2EMUPort(AX25Port):
         self.device_is_running = True
         LOG_BOOK.info(f'TNC2-EMU port {self.port_id}: started ({cfg["transport"]}, radio port {radio}, '
                       f'{cfg["channels"]} channels)')
+
+    def _on_transport_notice(self, key: str, *args):
+        """ L15: a transport event as one monitor line (throttled per port and event) """
+        port_sysmsg(self, key, self.port_id, *args, event=(key,) + tuple(str(a) for a in args))
 
     def _probe(self, head: bytes):
         session = self.session
@@ -221,6 +235,8 @@ class TNC2EMUPort(AX25Port):
 
     def _on_client(self, connected: bool, peer: str):
         LOG_BOOK.info(f'TNC2-EMU port {self.port_id}: client {"connected" if connected else "disconnected"} {peer}')
+        if connected:
+            self.emu_hourly.add('clients')
         if self.session is not None:
             self.session.client_connected(connected)
 
@@ -347,11 +363,38 @@ class TNC2EMUPort(AX25Port):
             frames = self.bridge.take_all()
             if frames:
                 transport.write(b''.join(self.kiss.encode(raw) for raw in frames))
+        self._feed_hourly()
         if kiss_mode == 'virtual' and self._virtual_rx:
             buf = RxBuf()
             buf.raw_data = self._virtual_rx.pop(0)
             return buf
         return None
+
+    def _feed_hourly(self, force: bool = False):
+        """ port thread: what the counters grew since the last call goes into emu_hourly (a counter that got
+            smaller started again, e.g. a new transport: taken as the new base) """
+        now = time.monotonic()
+        if not force and now < self._hourly_next:
+            return
+        self._hourly_next = now + HOURLY_EVERY_S
+        tr, kiss = self.transport, self.kiss
+        current = {
+            'bytes_rx': getattr(tr, 'rx_bytes', 0),
+            'bytes_tx': getattr(tr, 'tx_bytes', 0),
+            'frames_in': getattr(kiss, 'frames_in', 0),
+            'frames_out': getattr(kiss, 'frames_out', 0),
+            'dropped': self.bridge_dropped,
+        }
+        for key in HOURLY_KEYS:
+            value = int(current[key] or 0)
+            last = self._hourly_last.get(key, 0)
+            if value > last:
+                self.emu_hourly.add(key, value - last)
+            self._hourly_last[key] = value
+        table = getattr(self.session, 'table', None)
+        for ch in getattr(table, 'channels', ()):
+            if ch.active:
+                self.emu_hourly.seen('channels', ch.number)
 
     def _tx_device(self, frame, tnc_channel=0):
         """ Only in KISS mode 'virtual': PoPT's frames on this port go to the client. """

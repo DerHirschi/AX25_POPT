@@ -361,7 +361,11 @@ def _raw_waiting(conn) -> bool:
     waiting = getattr(conn, '_is_tx_buffer', None)
     try:
         return bool(waiting()) if callable(waiting) else False
-    except Exception:
+    except Exception as ex:
+        # the station is then taken for empty and not polled for its data: the link stalls, so say why
+        log_throttled(logger, logging.WARNING, ('dama_m_raw_waiting', type(ex).__name__),
+                      f'DAMA master: tx buffer check of {getattr(conn, "uid", "?")} failed: {ex!r}',
+                      exc_info=True)
         return False
 
 

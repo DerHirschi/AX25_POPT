@@ -1,0 +1,27 @@
+# PoPT CLI help (automation, en) - lines <= 79, see data/help/README.txt
+@short Automation: own rules, send brake and messages
+@see RULE, SCHED, BEACON, SYS
+@sysop
+Rules link a trigger (time, time window, GPIO, alarm, sensor, DX mode, CLI,
+MQTT) to actions (GPIO, variable, sysop message, beacon, APRS beacon,
+AutoMail, DX mode). They are set up on the PoPT computer in the planner
+(Network > Planner), tab "Rules".
+The same sysop message of a rule shows at most once per 60 s (per action,
+0 = every one); the next one counts those held back: "(+n)".
+Send brake: beacon, APRS beacon and AutoMail send at most every 600 s per
+action (at least 10 s), 6 times per hour per rule (1 to 60), 20 times per
+hour for all rules. It cannot be switched off and holds over a restart of
+PoPT.
+When the port of a beacon is down, PoPT does not send it later. The monitor
+and the notification (category "Port not running") say per rule at most
+every 15 minutes: not sent, port down. The planner shows "not sent". The
+send brake does not count the try.
+The sysop fires rules with the trigger CLI after SYS with RULE FIRE
+<command> (list: RULE). Imported rules never run until they are switched on
+at the PoPT computer, also not by RULE FIRE.
+Rules from a foreign configuration come in switched off and marked
+"imported", rules with a GPIO action never. They are switched on only on the
+PoPT computer in the tab "Rules", after PoPT showed what they send.
+A broken rule is refused with a reason (log), the others keep running. A
+time rule runs once a day, also over a restart; in the summer time gap at
+03:00.

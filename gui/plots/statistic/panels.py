@@ -30,6 +30,7 @@ from gui.routing.common import SortableTree, is_dark, palette, theme_background
 
 TIME_SERIES = ('timeseries', 'stacked', 'bar')
 PIE_TOP = 6
+CALL_COLUMNS = ('call', 'target')       # table columns holding a station call (PRIO 67 stage 2 row menu)
 SEVERITY_TAG = {'warn': ('wait',), 'alarm': ('down',)}     # palette tags of SortableTree
 BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this many lines are shown
 MARKS_WITH_LINES = 12       # more event marks in one chart: triangles only
@@ -497,7 +498,9 @@ class ChartPanel(ttk.Frame, _Themed):
 
 
 class TablePanel(ttk.Frame):
-    def __init__(self, master, table_def: dict, tr, height=8):
+    def __init__(self, master, table_def: dict, tr, height=8, call_actions=None):
+        """ call_actions: [(label key, callback(call))] for the row menu of a table with a call column
+        (PRIO 67 stage 2: they filter or show, nothing sends, disconnects or deletes); greyed on the total row """
         super().__init__(master)
         self._def = table_def
         cols = table_def.get('columns', [])
@@ -513,7 +516,18 @@ class TablePanel(ttk.Frame):
         ttk.Label(self, text=tr(table_def.get('title_key', ''))).pack(anchor=tk.W)
         self.tree = SortableTree(self, columns, height=height, translate=False)
         self.tree.pack(fill=tk.BOTH, expand=True)
-        self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
+        self.call_column = next((c['id'] for c in cols if c['id'] in CALL_COLUMNS), '')
+        if self.call_column and call_actions:
+            from gui.gui_classes.guiCL_row_menu import RowMenu
+            get = self.tree._getTabStr
+
+            def not_total(values):
+                return values.get('#iid') != 'total'
+            entries = [('action', key, callback, self.call_column, not_total) for key, callback in call_actions]
+            self.tree.menu = RowMenu(self.tree.tree, entries + [('sep',), ('copy_rows', 'rm_copy_rows')],
+                                     lambda key: get(key) if key.startswith(('rt_', 'rm_', 'sm_')) else key)
+        else:
+            self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
 
     def _cell(self, value, idx):
         unit = self._units[idx] if idx < len(self._units) else 'count'
@@ -541,10 +555,17 @@ class KpiTiles(ttk.Frame):
     TITLE_MAX_W = TILE_MIN_W - 20   # a longer KPI title is cut ('…', whole title as tooltip): it must not
                                     # widen every (uniform) column nor add a line (R39 smoke, PortStat +47 px)
 
-    def __init__(self, master, tr, unit_cfg=None):
+    LIST_ROW_H = 22             # px per list row (estimate for the rows that fit)
+
+    def __init__(self, master, tr, unit_cfg=None, max_h=None):
+        """ max_h() -> px the tiles may take (None: no limit). When they need more (all areas on the overview,
+        GUI-2 fit audit R42: +91 px at 1280x720), the KPIs are shown as a list that scrolls instead """
         super().__init__(master)
         self._tr = tr
         self._unit_cfg = unit_cfg
+        self._max_h = max_h
+        self._list = None                   # SortableTree in list mode
+        self._list_rows = []
         self.tiles = {}
         self.refs = None                    # view panel: KPI ids to show (None: all, overview)
         self.current = []
@@ -574,22 +595,71 @@ class KpiTiles(ttk.Frame):
 
     def _on_resize(self, event=None):
         width = event.width if event is not None else self.winfo_width()
-        if width > 1 and self._cols_for(width) != self.cols:
+        if width > 1 and (self._cols_for(width) != self.cols or self._mode_changes(width)):
             self._layout(width)
+
+    def _limit(self):
+        try:
+            return int(self._max_h()) if self._max_h is not None else None
+        except (tk.TclError, TypeError, ValueError):
+            return None
+
+    def _tiles_h(self, cols: int) -> int:
+        rows = -(-len(self._frames) // max(1, cols))
+        return rows * (max([t.winfo_reqheight() for t in self._frames] or [0]) + 4)
+
+    def _too_high(self, cols: int) -> bool:
+        limit = self._limit()
+        return bool(limit and limit > 1 and self._frames and self._tiles_h(cols) > limit)
+
+    def _mode_changes(self, width) -> bool:
+        return self._too_high(self._cols_for(width)) != (self._list is not None)
 
     def _layout(self, width=None):
         width = width or self.winfo_width()
         cols = self._cols_for(width if width > 1 else self.TILE_MIN_W * 4)
+        if self._too_high(cols):
+            self._show_list()
+            return
+        self._hide_list()
         for col in range(max(cols, self.cols)):
             self.columnconfigure(col, weight=1 if col < cols else 0, uniform='kpi' if col < cols else '')
         self.cols = cols
         for idx, tile in enumerate(self._frames):
             tile.grid(row=idx // cols, column=idx % cols, sticky='nsew', padx=3, pady=2)
 
+    def _show_list(self):
+        """ the KPIs as rows (area, KPI, value, change): a list may scroll, the window must not """
+        for tile in self._frames:
+            tile.grid_remove()
+        height = max(3, ((self._limit() or 0) - 30) // self.LIST_ROW_H)
+        if self._list is None:
+            tr = self._tr
+            self._list = SortableTree(self, [('area', tr('stat_win_ev_area'), 140),
+                                             ('kpi', tr('stat_win_kpi_name'), 260),
+                                             ('value', tr('stat_win_kpi_value'), 120, tk.E),
+                                             ('delta', tr('stat_win_kpi_delta'), 90, tk.E)],
+                                      height=height, translate=False)
+            self._list.set_rows(self._list_rows)
+        else:
+            self._list.tree.configure(height=height)
+        for col in range(self.cols):
+            self.columnconfigure(col, weight=0, uniform='')
+        self.columnconfigure(0, weight=1)
+        self.cols = 0
+        self._list.grid(row=0, column=0, sticky='nsew', padx=3, pady=2)
+
+    def _hide_list(self):
+        if self._list is not None:
+            self._list.destroy()
+            self._list = None
+
     def set_data(self, kpis, compare=None, area_titles=None):
         """ kpis/compare: [(provider id, Kpi)] """
         for child in self.winfo_children():
             child.destroy()
+        self._list = None
+        self._list_rows = []
         self.tiles = {}
         self._frames = []
         cmp_map = {(pid, k.id): k.value for pid, k in (compare or [])}
@@ -613,6 +683,8 @@ class KpiTiles(ttk.Frame):
                 ttk.Label(line, text=delta).pack(side=tk.LEFT, padx=(8, 0))
             self.tiles[(pid, kpi.id)] = value
             self._frames.append(tile)
+            self._list_rows.append((len(self._list_rows), [tile.cget('text'), title, value,
+                                                           delta if compare else ''], ()))
         self.update_idletasks()             # tile sizes for _tile_w()
         self._layout()
 
@@ -654,6 +726,9 @@ class AuditPanel(ttk.Frame):
                                         ('text', tr('stat_win_ev_text'), 460),
                                         ('entity', tr('stat_audit_c_entity'), 110)],
                                  height=height, translate=False)
+        # hint packed first at the bottom: on a short window the list gives up rows, the hint stays visible
+        self.hint = ttk.Label(self, text='', anchor=tk.W)
+        self.hint.pack(side=tk.BOTTOM, fill=tk.X)
         self.tree.pack(fill=tk.BOTH, expand=True)
         menu = [('copy_rows', 'rm_copy_rows')]
         if on_open is not None:
@@ -661,8 +736,6 @@ class AuditPanel(ttk.Frame):
         self.tree.row_menu(menu)
         if on_open is not None:
             self.tree.tree.bind('<Double-1>', self._double, add='+')
-        self.hint = ttk.Label(self, text='', anchor=tk.W)
-        self.hint.pack(fill=tk.X)
         self.shown = 0
 
     def set_data(self, events, area_titles=None, total=None):

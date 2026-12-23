@@ -1,0 +1,13 @@
+# PoPT CLI help (parms, cz) - lines <= 79 chars, see data/help/README.txt
+@short Parametry směrování
+@syntax PA
+@syntax PA ? [number|name]
+@see L4PARMS, ROUTING
+Zobrazí parametry směrování (TheNetNode PARMS)
+s číslem, názvem, hodnotou a mezemi.
+PA ? vypíše řádek na parametr, PA ? <číslo|název> jeden vysvětlí:
+význam, rozsah, výchozí hodnotu, účinek a názvy v TNN, BPQ a XRouter.
+@sysop
+PA <číslo|název> <hodnota> změní jednu hodnotu (název lze zkrátit).
+Příklad:
+  PA Min-Quality 50

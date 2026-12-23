@@ -8,11 +8,15 @@ Tk-free model of the settings page "Printer" (DEV-TNC R40 stage 1, gui/settings/
     form_from_cfg(cfg)                  start values for the widgets (str / bool)
     collect(form, old, lang) -> (new printer_cfg, errors)
     has_changes(form, cfg)
-    choice_texts(key, lang)             {shown text: value} of a choice field
+    choice_texts(key, lang, current)    {shown text: value} of a choice field (targets this system cannot use
+                                        are left out unless current, P15)
+    target_hint(target)                 text key of a hint for a target this system cannot use ('' none)
 
 Labels, help texts and choices come from the schema cfg/schema/printer.py (DE/EN), values and limits from
 cfg/printer_cfg.py. Errors: (field, string key, args) for SettingsTab.show_errors().
 """
+import sys
+
 from cfg.printer_cfg import (CHANNEL_RANGE, COLUMN_PRESETS, HEADER_LINES, LIMITS, LPR_QUEUE_RE, MIN_TEXT_COLUMNS,
                              PAGE_LINE_PRESETS, PATH_MAX, QUEUE_MAX, SEQUENCE_TEXT_MAX, normalize_printer_cfg,
                              parse_sequence)
@@ -63,8 +67,25 @@ def group_title(group: str, lang: int) -> str:
     return _text(GROUPS[group], lang)
 
 
-def choice_texts(key: str, lang: int) -> dict:
-    return {_text(names, lang): value for value, names in _ENTRY[key]['choices']}
+# P15 (platform audit r42 part 3): lpr/lp is the CUPS/BSD print service; Windows has neither, the target always
+# ended in prn_err_lpr_missing. Windows prints through the target 'device' (LPT1, \\host\printer).
+_NOT_ON = {'win32': {'lpr'}}
+
+
+def target_offered(value, platform=None) -> bool:
+    return value not in _NOT_ON.get(platform or sys.platform, ())
+
+
+def choice_texts(key: str, lang: int, current=None, platform=None) -> dict:
+    """ {shown text: value}; for 'target' without what this system cannot use - the current value stays, the
+        user must see what is set (P15) """
+    return {_text(names, lang): value for value, names in _ENTRY[key]['choices']
+            if key != 'target' or str(value) == str(current) or target_offered(value, platform)}
+
+
+def target_hint(target, platform=None) -> str:
+    """ P15: text key when the chosen target does not work on this system, else '' """
+    return '' if target_offered(target, platform) else f'prn_hint_{target}_unavailable'
 
 
 def unit(key: str) -> str:

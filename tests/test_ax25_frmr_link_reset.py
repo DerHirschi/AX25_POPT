@@ -1,6 +1,6 @@
 """
-Live report 21.12. (Koordination, anonymised): PoPT (EAX.25) connects to a TNN 1.79 node with SABME, sends XID
-after the UA; TNN answers FRMR (l2rx.c: a U frame with an I field other than FRMR -> sdfrmr(0x03), W+X) and stays
+Live report 21.12. (Koordination, anonymised): PoPT (EAX.25) connects to a TNN 1.79 node with SABME, sent XID
+after the UA (since AX25-50 22.12. only before the SABME); TNN answers FRMR (l2rx.c: a U frame with an I field other than FRMR -> sdfrmr(0x03), W+X) and stays
 in its frame reject state (l2stma.c L2SFRREJ): every further frame gets FRMR until the link is reset with SABM(E)
 (stbl08: UA, 'LINK RESET from', the session stays). PoPT took the FRMR as 'XID refused, values unchanged' and went
 on: its I frame was never acknowledged, the next FRMR made PoPT send DISC.
@@ -80,7 +80,7 @@ class _Base(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def _sim(self, xid=True):
-        sim = Sim(maxframe=7, baud=9600)
+        sim = Sim(maxframe=7, baud=9600, renew_b=True)
         sim.a._port_cfg['parm_eax_mode'] = 'try'
         sim.a._port_cfg['parm_eax_xid'] = xid
         return sim
@@ -91,37 +91,56 @@ class _Base(unittest.TestCase):
 
 
 class TestXidFrmrFromTnn(_Base):
-    def test_link_reset_and_data_goes_on(self):
+    """ KOORDINATION>AX25-50, user report 22.12. (anonymised; station PoPT r41, node TNN 1.79mh03, port with
+    parm_eax_mode), the frame sequence as the fixture of the TNN model:
+        PoPT SABME+ -> TNN UA+ ; PoPT XID+ (mod 128, k 63, N1 256, T1 8198, N2 20, REJ, half duplex) ;
+        TNN I0,0 / I0,1 (C text) ; PoPT RR2- ; PoPT XID+ after 8 s and 16 s (no answer: 'values unchanged') ;
+        PoPT I N(R) 2 N(S) 0 'h' ; RR2+ 8 s later ; TNN FRMR- 'rejected XID, ctl AF00, V(S) 2, V(R) 0, W+X' ;
+        PoPT SABME+ -> FRMR+ -> UA+ ; then the 'h' again
+    TNN takes no XID: before a link it gives no answer (live TEST03 22.12.), on the link it goes into its frame
+    reject state. Now our XID goes before the SABME only: three tries unanswered, then SABME - the link never sees
+    an XID, the first input is not lost, no link reset. """
+
+    def _tnn(self, sim):
+        """ no answer to an XID before the link (TNN 1.79, live TEST03); the frame reject model once B is there """
+        sim.chan.drop = lambda src, conf, n: src == 'A' and conf['ctl_flag'] == 'XID' and sim.b is None
+        self.assertTrue(sim.run_until(lambda: sim.b is not None))
+        return _TnnFrameReject(sim)
+
+    def test_user_report_replay(self):
         with self._sim() as sim:
-            self._up(sim)
-            tnn = _TnnFrameReject(sim)
-            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5 and tnn.frmr_sent))
+            tnn = self._tnn(sim)
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
+            sim.a.tx_raw += b'h\r'                             # the user's first input
+            self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data) == b'h\r' and not sim.a.tx_buf_unACK))
             data = _data(600, 3)
             sim.a.tx_raw += data
-            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK,
+            self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data) == b'h\r' + data and not sim.a.tx_buf_unACK,
                                           max_ticks=30000))
-            self.assertEqual(bytes(sim.b.rx_data), data)
             mon = sim.chan.mon('A')
-            # one reset after the FRMR; R41c: the first I frames may go before the FRMR comes in (no T1 left from
-            # the SABME), they go again after the reset
-            self.assertEqual(mon[:2], ['SABME+', 'XID+'])
-            self.assertEqual(mon.count('SABME+'), 2)
-            self.assertNotIn('DISC+', mon)
-            # R41c: the TNN answers every I frame that came before our reset with FRMR again (its frame reject state)
+            self.assertEqual(mon[:4], ['XID+', 'XID+', 'XID+', 'SABME+'])
+            self.assertEqual(mon.count('SABME+'), 1)            # no link reset
+            self.assertNotIn('XID+', mon[4:])
+            self.assertEqual(tnn.frmr_sent, 0)
             self.assertEqual((sim.a.l3_state_id, sim.a.modulo), (5, 128))
-            self.assertGreaterEqual(tnn.frmr_sent, 1)
             self.assertTrue(xid_refused('MD2BBB', sim.clock.time()))
-            warnings = [w for w in self.warnings if 'FRMR' in w]
-            self.assertEqual(len(warnings), 1)
-            self.assertIn('rejected XID', warnings[0])
-            self.assertIn('X: I field not allowed', warnings[0])
-            self.assertIn('link reset', warnings[0])
+            self.assertEqual([w for w in self.warnings if 'FRMR' in w], [])
+
+    def test_next_connect_without_xid(self):
+        """ the result is remembered: the next connect to that station goes with SABME at once """
+        with self._sim() as sim:
+            self._tnn(sim)
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
+        with self._sim() as sim:
+            self.assertTrue(sim.run_until(lambda: sim.b is not None and sim.a.l3_state_id == 5))
+            self.assertEqual(sim.chan.mon('A')[0], 'SABME+')
+            self.assertNotIn('XID+', sim.chan.mon())
 
     def test_no_second_session(self):
-        """ the reset is no new connect: no accept, no C text, no XID again """
+        """ a link reset after FRMR is no new connect: no accept, no C text, no XID """
         with self._sim() as sim:
-            self._up(sim)
-            _TnnFrameReject(sim)
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
+            _TnnFrameReject(sim, frmr_on_i=2)                   # on B's link object (its XID answer had its own)
             accepted = []
             real_accept = sim.a.accept_connection
 
@@ -129,11 +148,92 @@ class TestXidFrmrFromTnn(_Base):
                 accepted.append(1)
                 return real_accept(*a, **kw)
             sim.a.accept_connection = accept
+            data = _data(600, 3)
+            sim.a.tx_raw += data
             self.assertTrue(sim.run_until(lambda: sim.chan.mon('A').count('SABME+') == 2
-                                          and sim.a.l3_state_id == 5))
-            sim.run_until(lambda: False, max_ticks=sim.tick + 500)
-            self.assertEqual(accepted, [1])                     # the connect only, not the reset
-            self.assertEqual(sim.chan.mon('A').count('XID+'), 1)
+                                          and sim.a.l3_state_id == 5 and not sim.a.tx_buf_unACK, max_ticks=30000))
+            self.assertEqual(bytes(sim.b.rx_data), data)
+            self.assertEqual(accepted, [])                      # the reset only, no new session
+            self.assertEqual(sim.chan.mon('A').count('XID+'), 1)  # the one before the first SABME
+
+
+class _FrmrAfterEveryReset(_TnnFrameReject):
+    """ a peer that answers the first I frame after every UA with FRMR (live TEST03 22.12., cause: PoPT's stale N(R),
+    tests/test_ax25_nr_at_tx.py) """
+
+    def rx(self, frame):
+        if not self.frrej and frame.ctl_byte.flag == 'I':
+            self._frmr(bytes(frame.data_bytes)[14:16], 0x08)
+            self.frrej = True
+            return None
+        return super().rx(frame)
+
+
+class TestFrmrResetLoop(_Base):
+    def test_gives_up_after_three_resets(self):
+        with self._sim(xid=False) as sim:
+            self._up(sim)
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
+            peer = _FrmrAfterEveryReset(sim)
+            sim.a.tx_raw += _data(600, 3)
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id in (0, 1, 4) or sim.a.closed, max_ticks=40000))
+            mon = sim.chan.mon('A')
+            self.assertEqual(mon.count('SABME+'), 1 + ax25Connection.AX25Conn.FRMR_RESETS_MAX)
+            self.assertIn('DISC+', mon)
+            self.assertGreaterEqual(peer.frmr_sent, ax25Connection.AX25Conn.FRMR_RESETS_MAX + 1)
+            self.assertTrue([w for w in self.warnings if 'link given up' in w])
+
+    def test_progress_in_between_goes_on(self):
+        """ AX-FRMR1: a frame acknowledged after the resets clears the count, a later FRMR is one reset again """
+        with self._sim(xid=False) as sim:
+            self._up(sim)
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
+            sim.a._frmr_no_progress = ax25Connection.AX25Conn.FRMR_RESETS_MAX      # as after 3 resets
+            first = _data(100, 2)
+            sim.a.tx_raw += first
+            self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data) == first and not sim.a.tx_buf_unACK,
+                                          max_ticks=30000))
+            self.assertEqual(sim.a.__dict__.get('_frmr_no_progress'), 0)
+            sim.b.rx_data.clear()
+            _TnnFrameReject(sim, frmr_on_i=1)
+            data = _data(300, 3)
+            sim.a.tx_raw += data
+            self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data) == data and not sim.a.tx_buf_unACK,
+                                          max_ticks=30000))
+            self.assertNotIn('DISC+', sim.chan.mon('A'))
+
+
+class TestFrmrResetsWithoutProgress(unittest.TestCase):
+    """ AX-FRMR1 (TESTWACHE>AX25-15): resets are counted without progress, not per minute; limit per port """
+
+    def _conn(self, **port_cfg):
+        conn = ax25Connection.AX25Conn.__new__(ax25Connection.AX25Conn)
+        conn.uid, conn.to_call_str, conn._port_cfg = 'MD1AAA:MD2BBB', 'MD2BBB', dict(port_cfg)
+        return conn
+
+    def test_slow_resets_still_end_the_link(self):
+        """ a reset cycle of 100 s (busy channel): before, 4 FRMR never fell into 60 s and the loop ran on """
+        conn = self._conn()
+        clock = iter(range(0, 10000, 100))
+        with mock.patch.object(ax25Connection.time, 'time', side_effect=lambda: float(next(clock))), \
+                self.assertLogs('PoPT', 'WARNING'):
+            answers = [conn.frmr_reset_loop() for _ in range(4)]
+        self.assertEqual(answers, [False, False, False, True])
+
+    def test_port_limit(self):
+        for value, resets in ((1, 1), (5, 5), (0, 1), (99, 20), ('kaputt', 3), (None, 3)):
+            with self.subTest(value=value):
+                conn = self._conn(parm_frmr_resets_max=value)
+                with self.assertLogs('PoPT', 'WARNING'):
+                    answers = [conn.frmr_reset_loop() for _ in range(resets + 1)]
+                self.assertEqual(answers, [False] * resets + [True])
+
+    def test_factory_value_and_schema(self):
+        from cfg.default_config import getNew_port_cfg
+        from cfg import cfg_schema
+        self.assertEqual(getNew_port_cfg()['parm_frmr_resets_max'], ax25Connection.AX25Conn.FRMR_RESETS_MAX)
+        entry = cfg_schema.find('port_cfgs.0.parm_frmr_resets_max')
+        self.assertEqual((entry['type'], entry['range']), ('int', (1, 20)))
 
 
 class TestFrmrOnEstablishedLink(_Base):

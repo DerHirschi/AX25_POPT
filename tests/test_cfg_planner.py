@@ -16,7 +16,8 @@ from cfg_tmpdir import TmpDataDirMixin
 
 DEFAULTS = {'history_max': 500, 'history_file': False, 'history_file_max_kb': 256, 'log_skips': True,
             'gate_advances': False, 'interval_grid': False, 'catchup': 'none', 'catchup_max_min': 10,
-            'max_search_years': 28, 'burst_spread_s': 0, 'gui_refresh_s': 1, 'cmd_enabled': False}
+            'max_search_years': 28, 'burst_spread_s': 0, 'gui_refresh_s': 1, 'cmd_enabled': False,
+            'status_next': False}
 
 
 def _scheduler_planner():
@@ -36,12 +37,20 @@ class NormalizeTest(unittest.TestCase):
     @unittest.skipIf(_scheduler_planner() is None, 'schedule/planner.py of DEV-Scheduler not merged yet')
     def test_same_as_scheduler(self):
         planner = _scheduler_planner()
-        self.assertEqual(getNew_planner_cfg(), planner.getNew_planner_cfg())
+        ours, theirs = getNew_planner_cfg(), planner.getNew_planner_cfg()
+        switches = set(SWITCHES)
+        if 'status_next' not in theirs:     # S4e: until the scheduler's copy has the key (SCHEDULER>CONFIG-6)
+            ours.pop('status_next')
+            switches.discard('status_next')
+        self.assertEqual(ours, theirs)
         self.assertEqual(LIMITS, planner._LIMITS)
-        self.assertEqual(set(SWITCHES), set(planner._BOOLS))
+        self.assertEqual(switches, set(planner._BOOLS))
         for raw in ({'history_max': 9, 'burst_spread_s': 999, 'catchup': 'once', 'cmd_enabled': True},
                     {'gui_refresh_s': 10, 'max_search_years': 8, 'log_skips': False}):
-            self.assertEqual(normalize_planner_cfg(raw), planner.normalize_planner_cfg(raw))
+            ours = normalize_planner_cfg(raw)
+            if 'status_next' not in theirs:
+                ours.pop('status_next')
+            self.assertEqual(ours, planner.normalize_planner_cfg(raw))
 
     def test_config_imports_alone(self):
         # cfg.popt_config loads this module: it must not load the schedule/ax25/core packages

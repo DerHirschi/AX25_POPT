@@ -8,6 +8,8 @@ APRS messages and bulletins: store helpers (PRIO 32 M1, BESTAND_APRS_MSG §2.3).
 - message numbers in the text (E3/E4): 'text{12', 'text{12}', and the APRS 1.1 reply-ack
   'text{12}AB' (AB acknowledges our message AB)
 - sending (M2, user decisions Q2/Q3): retry schema of the spooler, default path per port
+- bulletin alarm and groups (R42 §5.1 E6/E7, spec ch. 14 'Alerts'): a new or replaced line of a wanted group
+  is unread and alarms, re-sounded until it is read; groups filter display and alarm, everything is stored
 """
 import re
 from datetime import datetime, timedelta
@@ -17,6 +19,10 @@ BULLETIN_FORMATS = ('bulletin', 'announcement', 'group-bulletin')
 MSG_KEEP_DAYS_DEFAULT = 90
 MSG_MAX_DEFAULT = 5000
 BLN_KEEP_DAYS_DEFAULT = 7
+BLN_ALARM_DEFAULT = True
+BLN_ALARM_IS_DEFAULT = False      # lines heard over APRS-IS alarm only if switched on (a wide filter floods)
+BLN_REALARM_MIN_DEFAULT = 5         # re-sound an unread line every n minutes, 0 = once
+BLN_GROUP_MAX = 5                   # spec: group name up to 5 characters
 
 # Q2: first retry after 30 s, doubling up to 480 s (30, 60, 120, 240, 480), at most 6 tries, then given up
 RETRY_FIRST_DEFAULT = 30
@@ -74,10 +80,11 @@ def retry_interval(tries: int, first: int = RETRY_FIRST_DEFAULT, cap: int = RETR
 #   sent     sent, waiting for ack / rej       ack     acknowledged       rej  rejected by the station
 #   timeout  given up after the last try       resent  sent again by the user as a new message
 #   old      stored before M2 (no status kept)
-MSG_FINAL_STATES = ('ack', 'rej', 'timeout', 'resent')
-MSG_RESEND_STATES = ('rej', 'timeout')
+#   unsent   no try went out (no APRS-IS connection, the port refused the frame) - Fehlerjagd r42
+MSG_FINAL_STATES = ('ack', 'rej', 'timeout', 'resent', 'unsent')
+MSG_RESEND_STATES = ('rej', 'timeout', 'unsent')
 MSG_STATE_SYMBOL = {'noack': '', 'queued': '⏳', 'sent': '⏳', 'ack': '✔', 'rej': '⛔', 'timeout': '❌',
-                    'resent': '↻', 'old': '✔'}
+                    'resent': '↻', 'old': '✔', 'unsent': '⚠'}
 
 
 def msg_status(msg: dict, in_spooler: bool = False) -> str:
@@ -133,6 +140,35 @@ def parse_path(text) -> list:
     for sep in ('>', ' '):
         text = str(text or '').replace(sep, ',')
     return [p.upper() for p in clean_tx_path(text.split(','))][:MSG_PATH_MAX_HOPS]
+
+
+def msg_path_check(text) -> tuple:
+    """ U6 (settings field): (hops, bad) for a path typed by the user. hops: the path as it would be used
+    (parse_path), bad: the entries that are no AX.25 call or lie beyond MSG_PATH_MAX_HOPS. '' = direct. """
+    from fnc.ax25_fnc import validate_ax25Call
+    raw = str(text or '')
+    for sep in ('>', ' '):
+        raw = raw.replace(sep, ',')
+    tokens = [t.strip() for t in raw.split(',') if t.strip()]
+    bad = [t for t in tokens if not validate_ax25Call(t.replace('*', '').upper())]
+    good = [t for t in tokens if t not in bad]
+    hops = parse_path(','.join(good))
+    bad += good[MSG_PATH_MAX_HOPS:]
+    return hops, bad
+
+
+def bln_groups_from_text(text, limit: int = 20) -> tuple:
+    """ U6 (settings field): 'wx, club' -> (['WX', 'CLUB'], bad); bad: names that never count (more than
+    BLN_GROUP_MAX characters, not letters/digits) or beyond limit. Order kept, duplicates dropped. """
+    names, bad = [], []
+    for name in str(text or '').replace(',', ' ').split():
+        name = name.strip().upper()
+        if not (len(name) <= BLN_GROUP_MAX and name.isalnum() and name.isascii()):
+            bad.append(name)
+        elif name not in names:
+            names.append(name)
+    bad += names[limit:]
+    return names[:limit], bad
 
 
 def msg_default_path(port_id, aprs_cfg=None) -> list:
@@ -191,6 +227,78 @@ def bulletin_id(pack: dict) -> str:
 
 def bulletin_key(pack: dict):
     return str(pack.get('from', '')).upper(), bulletin_id(pack)
+
+
+def bulletin_parts(bln_id) -> tuple:
+    """ 'BLN3WX' -> ('3', 'WX'); 'BLNA' -> ('A', ''); a stored id without 'BLN' is taken as it is """
+    text = str(bln_id or '').upper()
+    if text.startswith('BLN'):
+        text = text[3:]
+    return text[:1], text[1:].strip()
+
+
+def bulletin_group(pack: dict) -> str:
+    return bulletin_parts(pack.get('bln_id') or bulletin_id(pack))[1]
+
+
+def bln_groups(aprs_cfg=None) -> frozenset:
+    """ E7: wanted group names (upper case, at most 5 characters); empty = all """
+    if aprs_cfg is None:
+        from cfg.popt_config import POPT_CFG
+        aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
+    try:
+        raw = aprs_cfg.get('aprs_bln_groups', ()) or ()
+    except AttributeError:
+        return frozenset()
+    if isinstance(raw, str):
+        raw = raw.replace(',', ' ').split()
+    out = set()
+    for name in raw if isinstance(raw, (list, tuple, set, frozenset)) else ():
+        name = str(name).strip().upper()
+        if name and len(name) <= BLN_GROUP_MAX and name.isalnum():
+            out.add(name)
+    return frozenset(out)
+
+
+def bulletin_wanted(pack: dict, groups) -> bool:
+    """ general bulletins and announcements always; group bulletins if groups is empty or names them """
+    group = bulletin_group(pack)
+    return not group or not groups or group in groups
+
+
+def bln_alarm_params(aprs_cfg=None) -> tuple:
+    """ E6: (alarm on, re-sound interval in s; 0 = once, alarm for lines heard over APRS-IS) """
+    if aprs_cfg is None:
+        from cfg.popt_config import POPT_CFG
+        aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
+    try:
+        on = aprs_cfg.get('aprs_bln_alarm', BLN_ALARM_DEFAULT)
+    except AttributeError:
+        return BLN_ALARM_DEFAULT, BLN_REALARM_MIN_DEFAULT * 60, BLN_ALARM_IS_DEFAULT
+    on_is = aprs_cfg.get('aprs_bln_alarm_is', BLN_ALARM_IS_DEFAULT)
+    return (on if isinstance(on, bool) else BLN_ALARM_DEFAULT,
+            _cfg_int(aprs_cfg, 'aprs_bln_realarm_min', BLN_REALARM_MIN_DEFAULT) * 60,
+            on_is if isinstance(on_is, bool) else BLN_ALARM_IS_DEFAULT)
+
+
+def bulletin_log_line(why: str, pack: dict) -> str:
+    """ E9: one line of the bulletin log; everything from the net goes through safe_text (no control characters,
+        no line breaks, limited length; LOGS>APRS-1) """
+    from cfg.log_helpers import safe_text
+    bid, group = bulletin_parts(pack.get('bln_id') or bulletin_id(pack))
+    stamp = _last_time(pack)
+    heard = stamp.strftime('%Y-%m-%d %H:%M') if stamp else '-'
+    return (f"{why} · {safe_text(pack.get('from', ''), 12)} · BLN{safe_text(bid, 1)}{safe_text(group, 5)} · "
+            f"port {safe_text(pack.get('port_id', ''), 8)} · last {heard} · {safe_text(pack.get('message_text', ''), 67)}")
+
+
+def log_bulletin(why: str, pack: dict):
+    """ E9 (APRS 1.0.1 ch. 14 'Logging'): replaced or expired lines into data/logs/aprs_bulletins*.log """
+    import logging
+    try:
+        logging.getLogger('APRSBulletins').info(bulletin_log_line(why, pack))
+    except Exception:               # a log line must never break the receive path
+        pass
 
 
 def upsert_bulletin(bulletins: list, pack: dict, now: datetime = None):

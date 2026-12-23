@@ -93,8 +93,8 @@ _CHECK = ('Prüfung', 'Check')
 _AUTO = ('Konfiguration › Autorouting', 'Configuration › autorouting')
 _IP = ('IP', 'IP')
 _DBG = ('Debug', 'Debug')
-_NODE = ('Konfiguration › Node', 'Configuration › node')
-_BEACON = ('Konfiguration › Status-Bake', 'Configuration › status beacon')
+_NODE = ('Konfiguration › Node und Links', 'Configuration › node and links')
+_BEACON = ('Konfiguration › Parameter › Status-Bake', 'Configuration › parameters › status beacon')
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -294,8 +294,9 @@ DOC = {
         gui=_P),
     'params.l4_l2_wait': Doc(
         'l4', ('L4: höchste Wartezeit in der L2-Warteschlange', 'L4: longest wait in the L2 queue'),
-        ('So lange darf ein L4-Rahmen in der L2-Warteschlange eines Links warten, bevor sein T1 doch läuft.',
-         'How long an L4 frame may wait in the L2 queue of a link before its T1 runs anyway.'),
+        ('So lange darf ein L4-Rahmen in der L2-Warteschlange und im L2-Fenster eines Links warten, bevor sein T1 '
+         'doch läuft.',
+         'How long an L4 frame may wait in the L2 queue and the L2 window of a link before its T1 runs anyway.'),
         ('Gegen Links, die oben bleiben, aber nicht abfließen (Gegenstelle meldet dauernd busy, DAMA-Master '
          'fragt nicht ab): danach wiederholt der Circuit wie TheNetNode und scheitert nach seinen Versuchen, statt '
          'bis zum Inaktivitäts-Timeout zu hängen. Mindestens L4-Versuche × T1.',
@@ -305,6 +306,25 @@ DOC = {
         advice=('Vorgabe 600. Kleiner nur auf schnellen Links; bei 1200 Bd mit vielen Wiederholungen nicht unter '
                 '300.', 'Default 600. Smaller only on fast links; at 1200 Bd with many repeats not below 300.'),
         unit='s', origin='PoPT (NR-F1)', gui=_P),
+    'params.l4_node_gone': Doc(
+        'l4', ('L4: Frist für verlorene Knoten', 'L4: term for a node that is gone'),
+        ('Fällt der Zielknoten eines Circuits aus der Knotenliste, endet der Circuit nach dieser Zeit; 0 = aus.',
+         'When the node of a circuit leaves the node list, the circuit ends after this time; 0 = off.'),
+        ('Jede Ursache zählt: Linkabbruch, negative INP-Meldung, Veralterung, Löschen durch den Sysop. Kommt der '
+         'Knoten innerhalb der Frist über irgendeinen Nachbarn zurück, läuft der Circuit weiter. Sonst bekommt der '
+         'Nutzer „Failure … node unreachable“; gesendet wird nichts, es gibt keine Route. Ein Circuit beim '
+         'Abbau (DiscReq) endet sofort. Erlaubt sind 0 und 10 bis 3600 s.',
+         'Every cause counts: link loss, negative INP update, obsolescence, deleted by the sysop. If the node '
+         'comes back over any neighbour within the term, the circuit goes on. Otherwise the user gets '
+         '"Failure … node unreachable"; nothing is sent, there is no route. A circuit being cleared (DiscReq) '
+         'ends at once. Allowed: 0 and 10 to 3600 s.'),
+        effect=('Wie schnell ein Nutzer erfährt, dass sein Ziel weg ist, statt nach den L4-Wiederholungen.',
+                'How fast a user learns that the destination is gone, instead of after the L4 repeats.'),
+        advice=('Vorgabe 60 s: deckt einen kurzen Abbruch des eigenen Nachbarlinks mit Wiederaufbau ab. Auf '
+                'Funklinks mit langsamen Rundsprüchen höher. 0 = wie früher (nur Veralterung beendet sofort).',
+                'Default 60 s: covers a short loss of the own neighbour link and its set-up. Higher on radio '
+                'links with slow broadcasts. 0 = as before (only obsolescence ends at once).'),
+        unit='s', origin='PoPT (R42); TheNetNode beendet sofort / ends at once', gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
         ('T2 = SRTT × Faktor: so lange wartet PoPT, bevor es empfangene Frames quittiert.',
@@ -379,8 +399,10 @@ DOC = {
          'Only for routing links PoPT calls itself. When the neighbour does not answer, the try ends after '
          'this many SABM instead of N2 (up to 20). The next try follows after the pause.'),
         effect=('Weniger Funkbelegung durch einen toten Nachbarn.', 'Less channel load from a dead neighbour.'),
-        advice=('Vorgabe 5. Auf sehr gestörten Funkstrecken etwas höher.',
-                'Default 5. A little higher on very disturbed radio paths.'), origin='PoPT (B1)', gui=_P),
+        advice=('Vorgabe 3 wie TheNetNode (bis R42: 5; gespeicherte 5 wurden einmalig zu 3). Auf sehr gestörten '
+                'Funkstrecken etwas höher.',
+                'Default 3 like TheNetNode (up to R42: 5; a saved 5 became 3 once). A little higher on very disturbed '
+                'radio paths.'), origin='PoPT (B1)', gui=_P),
     'params.link_tries_fast': Doc(
         'l3', ('Linkversuche mit kurzer Pause', 'Link tries with short pause'),
         ('So viele Fehlversuche in Folge mit 30 s Pause, die sich bis 600 s verdoppelt.',
@@ -392,12 +414,23 @@ DOC = {
         advice=('Vorgabe 6.', 'Default 6.'), origin='PoPT (B1)', gui=_P),
     'params.link_pause_max': Doc(
         'l3', ('Längste Pause bei totem Link', 'Longest pause dead link'),
-        ('Längste Pause zwischen zwei Versuchen zu einem Nachbarn, der nicht antwortet.',
-         'Longest pause between two tries to a neighbour that does not answer.'),
-        ('Nach den Versuchen mit kurzer Pause verdoppelt sich die Pause von 600 s bis zu diesem Wert.',
-         'After the tries with short pause the pause doubles from 600 s up to this value.'),
-        advice=('Vorgabe 1800 s. TheNetNode ruft einen toten Nachbarn deutlich öfter an.',
-                'Default 1800 s. TheNetNode calls a dead neighbour much more often.'), unit='s',
+        ('Längste Pause zwischen zwei Versuchen zu einem Nachbarn, der nicht antwortet; 0 = je nach Port: '
+         'AXIP und TNC-Emulator über TCP 300 s, Funk 900 s.',
+         'Longest pause between two tries to a neighbour that does not answer; 0 = by the port: AXIP and TNC '
+         'emulator over TCP 300 s, radio 900 s.'),
+        ('Nach den Versuchen mit kurzer Pause verdoppelt sich die Pause von 600 s bis zu diesem Wert; ist er '
+         'kleiner, ist die Pause schon vorher nie länger. Kommen beide Seiten nach einem Ausfall des Weges '
+         'wieder, merkt PoPT das spätestens nach dieser Zeit. Erlaubt sind 0 und 120 bis 7200 s.',
+         'After the tries with short pause the pause doubles from 600 s up to this value; when it is smaller, '
+         'the pause is never longer before that either. When both sides come back after the way between them '
+         'was gone, PoPT notices it after this time at the latest. Allowed: 0 and 120 to 7200 s.'),
+        effect=('Wie schnell ein Link nach einem Ausfall wiederkommt, gegen Kanalbelegung durch einen toten '
+                'Nachbarn.',
+                'How fast a link comes back after an outage, against channel load from a dead neighbour.'),
+        advice=('Vorgabe 0. TheNetNode ruft einen toten Nachbarn etwa alle 2 min an (3 SABM). Bis R42 war die '
+                'Vorgabe 1800 s; gespeicherte 1800 s wurden einmalig zu 0.',
+                'Default 0. TheNetNode calls a dead neighbour about every 2 min (3 SABM). Up to R42 the default '
+                'was 1800 s; a saved 1800 s became 0 once.'), unit='s',
         origin='PoPT (B1)', gui=_P),
     'params.link_fault': Doc(
         'l3', ('Gestörte Links umgehen', 'Avoid disturbed links'),
@@ -680,6 +713,22 @@ DOC = {
             'Leave empty: the port decides (IP 3 s, radio up to 1200 Bd 15 s, faster 6 s). Longer only when slow '
             'neighbour nodes still get text.'),
         unit='s', gui=_AUTO),
+    'auto.enabled': Doc(
+        'auto', ('AutoRoute (Hauptschalter)', 'AutoRoute (main switch)'),
+        ('Aus: keine Auto-Links auf allen Ports; die Port-Modi bleiben gespeichert.',
+         'Off: no auto links on any port; the port modes stay stored.'),
+        ('Schaltet das Autorouting für alle Ports zugleich ab, ohne die Modi je Port zu verlieren. '
+         'Wieder eingeschaltet gelten die gespeicherten Port-Modi sofort.',
+         'Switches autorouting off for all ports at once without losing the modes per port. Switched on '
+         'again, the stored port modes apply at once.'),
+        ('Aus: bestehende Auto-Links werden entfernt (wie Port-Modus 0), neue Stationen abgewiesen. Ein: noch '
+         'verbundene abgewiesene Stationen werden neu geprüft.',
+         'Off: existing auto links are removed (like port mode 0), new stations are refused. On: refused '
+         'stations that are still connected are checked again.'),
+        ('Aus, wenn auf einen Schlag keine fremden Knoten mehr aufgenommen werden sollen.',
+         'Off when no further nodes shall be added at all, at once.'),
+        cli='ROUTING AUTO ON|OFF',
+        gui=('Hauptfenster › Schalter „AutoRoute“', 'Main window › switch "AutoRoute"')),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
         ('Stationen ohne bekannte Entfernung werden trotzdem aufgenommen.',
@@ -1043,6 +1092,47 @@ DOC = {
             'Vorgabe 16; auf langsamen Funklinks eher kleiner, damit NET/ROM-Verkehr nicht hinter IP wartet.',
             'Default 16; rather smaller on slow radio links so that NET/ROM traffic does not wait behind IP.'),
         gui=_IP),
+    'ip.limits.rx_max_info': Doc('ip', ('Längster IP-UI-Frame', 'Longest IP UI frame'),
+                                 ('Längere IP-Datagramme in einem UI-Frame werden verworfen; 0 = ohne Grenze. '
+                                  'Zusammengesetzte Datagramme auf Interlinks zählen nicht.',
+                                  'Longer IP datagrams in one UI frame are dropped; 0 = no limit. Datagrams '
+                                  'reassembled on interlinks do not count.'),
+                                 ('Wie TNN: nimmt aus Rücksicht auf FlexNet nur 256 Byte an.',
+                                  'Like TNN: takes only 256 bytes for FlexNet compatibility.'),
+        origin='TheNetNode',
+        advice=(
+            'Vorgabe 256 beibehalten; nur für Nachbarn mit größeren Frames erhöhen oder 0 setzen.',
+            'Keep the default 256; raise it or set 0 only for neighbours that send longer frames.'),
+        gui=_IP),
+    'ip.limits.ax25_mtu': Doc('ip', ('IP-MTU auf AX.25', 'IP MTU on AX.25'),
+                              ('Längere IP-Datagramme werden auf AX.25-Ports in Fragmente dieser Größe geteilt; '
+                               '0 = ungeteilt wie früher.',
+                               'Longer IP datagrams are fragmented to this size on AX.25 ports; 0 = not fragmented '
+                               'as before.'),
+                              ('Fragmente nach RFC 791; mit gesetztem DF geht ICMP „fragmentation needed“ zurück. '
+                               'Werte unter 68 gelten als 68. Gegenstellen (PoPT, TNN) nehmen ab Werk nur 256 Byte '
+                               'je UI-Frame an.',
+                               'Fragments as in RFC 791; with DF set, ICMP "fragmentation needed" goes back. Values '
+                               'below 68 count as 68. Peers (PoPT, TNN) take only 256 bytes per UI frame by default.'),
+        advice=(
+            'Vorgabe 256 beibehalten; nur erhöhen, wenn alle Gegenstellen auf dem Port längere Frames annehmen.',
+            'Keep the default 256; raise it only if every peer on the port takes longer frames.'),
+        gui=_IP),
+    'ip.limits.reasm_timeout': Doc('ip', ('Wartezeit IP-Fragmente', 'IP fragment wait'),
+                                   ('So lange wartet ein Fragment an die eigene Adresse auf die übrigen Teile.',
+                                    'How long a fragment to the own address waits for the other parts.'),
+                                   ('PoPT setzt Datagramme an die eigene Adresse zusammen (RFC 791). Fehlt nach '
+                                    'dieser Zeit noch ein Teil, wird alles verworfen; war das erste Fragment da, '
+                                    'geht ICMP „time exceeded“ (Code 1) zurück. Ein Datagramm hat höchstens '
+                                    '65535 Byte, alle Puffer zusammen höchstens 256 KiB. Steht in IPSTAT als '
+                                    'ipReasmTimeout.',
+                                    'PoPT reassembles datagrams to the own address (RFC 791). If a part is still '
+                                    'missing after this time, all is dropped; if the first fragment was there, ICMP '
+                                    '"time exceeded" (code 1) goes back. A datagram has 65535 bytes at most, all '
+                                    'buffers together 256 KiB at most. Shown in IPSTAT as ipReasmTimeout.'),
+        advice=('Vorgabe 30 s beibehalten; auf langsamen Wegen mit vielen Fragmenten länger.',
+                'Keep the default 30 s; longer on slow paths with many fragments.'),
+        gui=_IP),
     'ip.ports.*.ip': Doc('ip', ('IP auf dem Port', 'IP on the port'), ('IP-Datagramme auf diesem Port zulassen.',
                                                                       'Allow IP datagrams on this port.'),
                          ('Vorgabe an.', 'Default on.'),
@@ -1109,10 +1199,10 @@ DOC = {
     'beacon.status_interval': Doc(
         'beacon', ('Intervall', 'Interval'),
         ('Abstand der STATUS-Baken in Sekunden.', 'Interval of the STATUS beacons in seconds.'),
-        ('Gilt für alle Ports der Liste „Ports“. Die erste Bake geht ein Intervall nach dem Einschalten '
-         'hinaus.',
-         'Applies to all ports of the list "ports". The first beacon goes out one interval after switching '
-         'it on.'),
+        ('Gilt für alle Ports der Liste „Ports“. Die erste Bake geht wie bei TheNetNode gleich nach dem '
+         'Einschalten bzw. dem Start hinaus, danach im Takt.',
+         'Applies to all ports of the list "ports". As in TheNetNode the first beacon goes out right after '
+         'switching it on or the start, then at this interval.'),
         effect=(
             'Kleiner: mehr UI-Frames auf dem Kanal; je Bake ein Frame, bei vielen Nachbarn mehrere.',
             'Smaller: more UI frames on the channel; one frame per beacon, several with many neighbours.'),
@@ -1124,11 +1214,13 @@ DOC = {
         'beacon', ('Ports', 'Ports'),
         ('Funkports, auf denen die STATUS-Bake gesendet wird; leer = keine Bake.',
          'Radio ports that send the STATUS beacon; empty = no beacon.'),
-        ('Absender ist das Node-Rufzeichen, Ziel „STATUS“, ohne Digipeater, PID F0. Inhalt wie TheNetNode: '
+        ('Absender ist das Node-Rufzeichen, Ziel „STATUS“, ohne Digipeater, PID F0, wie TheNetNode als Kommando '
+         'mit gesetztem Poll-Bit. Inhalt wie TheNetNode: '
          'Links (AX.25-Verbindungen), Convers (Converse-Nutzer), Dest/Nodes, Buffers, Runtime und die Nachbarn '
          'vom Typ I, N+, N-, N und F als Rufzeichen:Laufzeit („--“ ohne Messung). „Buffers“ zählt in PoPT die '
          'L4-Verbindungen, weil es keinen Pufferspeicher wie in TheNetNode gibt. Über 256 Byte wird geteilt.',
-         'Sender is the node call, destination "STATUS", no digipeaters, PID F0. Contents like TheNetNode: '
+         'Sender is the node call, destination "STATUS", no digipeaters, PID F0, as in TheNetNode a command '
+         'with the poll bit set. Contents like TheNetNode: '
          'Links (AX.25 connections), Convers (converse users), Dest/Nodes, Buffers, Runtime and the neighbours '
          'of type I, N+, N-, N and F as call:transport time ("--" without a measurement). "Buffers" counts the '
          'L4 connections in PoPT, as there is no buffer pool like in TheNetNode. Above 256 bytes it is split.'),
@@ -1140,6 +1232,31 @@ DOC = {
             'Ab Werk leer. Nur die Ports eintragen, auf denen Nachbarn oder Auswerter die Bake erwarten.',
             'Empty by default. Enter only the ports where neighbours or monitoring tools expect the beacon.'),
         origin='TheNetNode BEACON <port> … metric 3', cli='', gui=_BEACON),
+    'beacon.metric_ports': Doc(
+        'beacon', ('METRIC-Bake', 'METRIC beacon'),
+        ('Funkports, auf denen nach jeder Laufzeitmessung (L3RTT) eines Nachbarn die METRIC-Bake gesendet wird; '
+         'leer = keine.',
+         'Radio ports that send the METRIC beacon after every transport time measurement (L3RTT) of a '
+         'neighbour; empty = none.'),
+        ('Wie TheNetNode: ein UI-Frame an „METRIC“, Absender, PID und Bits wie die STATUS-Bake. Erste Zeile: '
+         'Datum, Uhrzeit, Rufzeichen des Nachbarn und sein Port; zweite Zeile: L3RTT (diese Messung), L3SRTT '
+         '(Laufzeit für die Wege, in Klammern unsere und die vom Nachbarn gemeldete), L2SRTT (AX.25) in ms und '
+         'SUM. SUM nennt in PoPT die Bytes der L3-Frames über den Link (TheNetNode: Info-Bytes des L2-Links). '
+         'Für Auswerteskripte anderer Stationen.',
+         'As in TheNetNode: one UI frame to "METRIC", sender, PID and bits as the STATUS beacon. First line: '
+         'date, time, call of the neighbour and its port; second line: L3RTT (this measurement), L3SRTT '
+         '(transport time for the routes, in brackets ours and the one the neighbour told), L2SRTT (AX.25) in '
+         'ms and SUM. In PoPT SUM gives the bytes of the L3 frames over the link (TheNetNode: info bytes of the '
+         'L2 link). For monitoring scripts of other stations.'),
+        effect=(
+            'Je Nachbar und Messung ein UI-Frame je Port: alle 180 s, in den ersten Minuten eines neuen Links '
+            'alle 10 s.',
+            'One UI frame per neighbour, measurement and port: every 180 s, in the first minutes of a new link '
+            'every 10 s.'),
+        advice=(
+            'Ab Werk leer. Nur einschalten, wenn jemand die Werte auswertet.',
+            'Empty by default. Switch it on only if someone evaluates the values.'),
+        origin='TheNetNode BEACON <port> … metric 2', cli='', gui=_BEACON),
 
     # ---------------------------------------------------------------- diagnostics
     'debug.categories': Doc('debug', ('Ausführlich für', 'Detailed for'),
@@ -1188,16 +1305,16 @@ for _src in CLASSES:
              f'Report destinations learned over {_s[1]} to {_d[1]} neighbours.'),
             ('Aus = diese Ziele bleiben in dieser Netzart unsichtbar. Vorgabe überall an.',
              'Off = these destinations stay invisible in that network type. Default on everywhere.'),
-            gui=('Konfiguration › Export', 'Configuration › export'))
+            gui=('Konfiguration › Bridge', 'Configuration › bridge'))
 
 # Config keys with no entry: internal state, not set by the sysop.
-INTERNAL = ('version', 'cli_rights', 'migrated_from')
+INTERNAL = ('version', 'cli_rights', 'migrated_from', 'params_rev')
 
 # Fixed values (not adjustable), for the appendix of the manual: name -> (value, unit, origin, DE, EN)
 FIXED = {
     'HORIZON': ('60000', '×10 ms', 'TheNetNode HORIZONT', 'Laufzeit ab 600 s gilt als unerreichbar.',
                 'A transport time from 600 s on counts as unreachable.'),
-    'AUTOQUAL': ('10', '', 'TheNetNode global.h', 'Umrechnung NET/ROM-Qualität ↔ Laufzeit.',
+    'AUTOQUAL': ('10', '', 'TheNetNode', 'Umrechnung NET/ROM-Qualität ↔ Laufzeit.',
                  'Conversion NET/ROM quality ↔ transport time.'),
     'LEARNQUAL': ('2', '', 'TheNetNode', 'Qualität eines schnell gelernten Wegs (Fast-Learn).',
                   'Quality of a fast-learned way.'),
@@ -1222,11 +1339,26 @@ FIXED = {
                         'measured every 180 s again after that.'),
     'L3_RTT_FAST_WINDOW': ('3600', 's', 'PoPT', 'Zeitfenster für L3_RTT_FAST_MAX.',
                            'Time window of L3_RTT_FAST_MAX.'),
-    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt.',
-                       'Without a measuring answer this long: the link is reset.'),
-    'MESSTIME': ('180', 's', 'TheNetNode l3local.h', 'Abstand der Test-Connects zu L+-Stationen.',
+    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt. PoPT: nur '
+                       'wenn L2 in dieser Zeit keinen Fortschritt hatte (keine Quittung, kein neuer I-Frame).',
+                       'Without a measuring answer this long: the link is reset. PoPT: only if L2 made no '
+                       'progress within this time (no acknowledgement, no new I frame).'),
+    'L3_RTT_DEFER_MAX': ('1800', 's', 'PoPT', 'Längster Aufschub des Link-Resets bei ausbleibender Messantwort, '
+                         'solange L2 Fortschritt hat. Danach wird der Link zurückgesetzt.',
+                         'Longest deferral of the link reset for a missing measuring answer while L2 makes '
+                         'progress. Then the link is reset.'),
+    'L3_RTT_ECHO_MAX': ('10000', '×10 ms', 'TheNetNode', 'Älter darf eine Messantwort bei TheNetNode nicht sein. '
+                        'PoPT nimmt eine ältere Antwort der offenen Messung bis L3_RTT_DEFER_MAX.',
+                        'TheNetNode takes no older measuring answer. PoPT takes an older answer of the open '
+                        'measurement up to L3_RTT_DEFER_MAX.'),
+    'MESSTIME': ('180', 's', 'TheNetNode', 'Abstand der Test-Connects zu L+-Stationen.',
                  'Interval of the test connects to L+ stations.'),
     'L4_RETRY': ('3', '', 'TheNetNode', 'Versuche je L4-Frame.', 'Tries per L4 frame.'),
+    'L4_L2_PROGRESS': ('120', 's', 'PoPT', 'Ein L4-Frame im L2-Fenster (gesendet, von L2 noch nicht bestätigt) '
+                       'hält seinen T1 an, solange L2 in dieser Zeit Fortschritt hatte. Begrenzt durch '
+                       '„L4: höchste Wartezeit in der L2-Warteschlange“.',
+                       'An L4 frame in the L2 window (sent, not yet acknowledged by L2) holds its T1 while L2 '
+                       'made progress within this time. Limited by "L4: longest wait in the L2 queue".'),
     'L4_ACKDEL': ('2', 's', 'TheNetNode', 'Verzögerung der L4-Quittung.', 'Delay of the L4 acknowledgement.'),
     'L4_BSYDEL': ('180', 's', 'TheNetNode', 'Wartezeit nach einem „busy“ der Gegenseite.',
                   'Wait after a "busy" of the other side.'),

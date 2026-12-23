@@ -2,6 +2,7 @@
 import types
 import unittest
 
+from ax25.ax25_comp import comp_link, huff_comp
 from ax25.ax25_comp.conn_comp import ConnComp, allow_peer, PEER_ON, PEER_OFF
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 
@@ -88,6 +89,37 @@ class TestSp(unittest.TestCase):
         self.assertEqual(b.comp.snapshot()['state'], 'err')
         self.assertTrue(b.comp.snapshot()['peer_can'])
         self.assertTrue(any('not allowed' in n for n in b.notes))
+
+    def test_declined_peer_goes_off_and_no_garbage(self):
+        """ R42 (DEV-Koordination): we decline the peer's '//COMP 1'. The peer switched on with its line (SP has no
+            answer), so '//COMP 0' goes back packed and switches it off; what it sent packed until then arrives
+            unpacked, all after it plain. Both sides end plain, no packed byte shows on either side. """
+        a, b = Station(), Station(allowed=False)
+        a.comp.start()
+        line = b'Hallo MD2ABC, wie geht es dir heute? Hier ist das Wetter gut.\r'
+        a.send(line * 3)
+        run(a, b)
+        self.assertEqual(a.comp.snapshot()['state'], 'off')         # off again with our packed //COMP 0
+        self.assertEqual(b.text, b'//COMP 1\r' + line * 3)
+        self.assertEqual(a.text, b'//COMP 0\r')                     # unpacked by A: the line, no packed bytes
+        b.send(b'Danke, gut. 73\r')
+        a.send(b'Ebenfalls 73\r')
+        run(a, b)
+        self.assertTrue(b.text.endswith(b'Ebenfalls 73\r'))
+        self.assertTrue(a.text.endswith(b'Danke, gut. 73\r'))
+        self.assertTrue(any('not allowed' in n for n in b.notes))
+
+    def test_decline_window_ends(self):
+        now = [0.0]
+        b = Station(allowed=False)
+        b.comp = ConnComp(peer_allowed=lambda: False, notice=b.notes.append, clock=lambda: now[0])
+        b.comp.peer_offers(b'[PoPT-1.0-C$]')                         # offered: the decline is answered (Security B1)
+        b.comp.rx(b'//COMP 1\r')
+        self.assertTrue(b.comp.tx_waiting())                         # the packed //COMP 0
+        packed = huff_comp.sp_pack(b'Hallo Welt\r')
+        self.assertEqual(b.comp.rx(packed), b'Hallo Welt\r')          # in the window: unpacked
+        now[0] = comp_link.DECLINE_WINDOW + 1
+        self.assertEqual(b.comp.rx(packed), packed)                  # later: as it is
 
     def test_broken_setting_is_fail_closed(self):
         b = Station()

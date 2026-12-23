@@ -339,6 +339,7 @@ class RxFile:
         self._next_free_check = FREE_CHECK_STEP
         self.done = False
         self.error = ''             # why the last write failed (REASON_SIZE / REASON_SPACE / REASON_STORE)
+        self._lost = False          # close() could not write the last bytes: the file is not complete
 
     # -- naming
     def _candidates(self):
@@ -480,28 +481,45 @@ class RxFile:
             logger.warning(f"FT-RX: cannot truncate {self.part_path!r}: {e}")
 
     def close(self):
-        """ stop without renaming ('.popt-part' stays) """
+        """ stop without renaming ('.popt-part' stays). The reservation always goes, also when the file is
+            closed already (a failed adopt() leaves _fh None: DEV-Cleanup r42 SOLL-2) """
         if self._fh is not None:
             try:
                 self._fh.close()
-            except OSError:
-                pass
+            except OSError as e:
+                # the flush of the last buffered bytes failed (disk full at the very end, live hunt r42): the
+                # file is shorter than counted - never the final name, and a resume goes on from what is there
+                logger.warning(f"FT-RX: closing {self.part_path!r} failed, the last bytes are lost: {e}")
+                self.error = REASON_STORE
+                self._lost = True
+                try:
+                    self.received = min(self.received, os.path.getsize(self.part_path))
+                except OSError as e2:
+                    logger.warning(f"FT-RX: size of {self.part_path!r} unknown: {e2}")
+                    self.received = 0
             self._fh = None
-            with _active_lock:
-                _active_parts.discard(self.part_path)
-                _open_rx.discard(self)
+        with _active_lock:
+            _active_parts.discard(self.part_path)
+            _open_rx.discard(self)
 
     def _rename(self, final: str) -> bool:
         """ '.part' -> final without replacing anything; False if final is taken """
         try:
             # hard link + unlink: never replaces an existing file (os.rename would on POSIX)
             os.link(self.part_path, final)
-            os.unlink(self.part_path)
-            return True
         except FileExistsError:
             return False
         except OSError:
             pass
+        else:
+            # the file is complete under its name now; a '.part' that cannot go (Windows lock) only stays as a
+            # second name. Before, link and unlink shared one try: a failing unlink tried the next candidate
+            # name, one more hard link per name, finalize gave '' (CLEANUP>FILETRANSFER-3)
+            try:
+                os.unlink(self.part_path)
+            except OSError as e:
+                logger.warning(f"FT-RX: {final!r} complete, the partial file {self.part_path!r} stays: {e}")
+            return True
         # no hard links (e.g. FAT): reserve the name exclusively, then replace our own placeholder
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
         try:
@@ -524,6 +542,10 @@ class RxFile:
         self.close()
         if not self.part_path or self.done:
             return self.final_path if self.done else ''
+        if self._lost:
+            logger.warning(f"FT-RX: {self.name!r} not stored completely ({self.received} bytes on disk), "
+                           f"kept as {os.path.basename(self.part_path)!r}")
+            return ''
         if self.size is not None and self.received != self.size:
             logger.warning(f"FT-RX: {self.name!r} incomplete ({self.received}/{self.size} bytes), "
                            f"kept as {os.path.basename(self.part_path)!r}")

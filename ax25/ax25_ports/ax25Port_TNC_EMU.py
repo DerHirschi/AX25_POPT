@@ -1,10 +1,11 @@
 import socket
 import time
+from collections import deque
 
 import logging
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
-from ax25.ax25_l2.ax25Kiss import Kiss
+from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
@@ -16,7 +17,53 @@ SEC_HEAD_LEN = 8          # first bytes of a client session checked for foreign 
 # SECURITY Härte R40 MUSS-1: KISS from a client goes on air. A bind outside loopback needs an active security
 # whitelist 'tnc_emu' (same rule as the TNC2 emulator, tnc_emu/transport.py); no 'localhost' (may resolve elsewhere)
 LOCAL_BINDS = ('127.0.0.1', '::1')
-RECV_MAX = 4096           # bytes of one KISS frame at most (escaped 2 x N1 + header fits many times): more is dropped
+RECV_MAX = KissDeframer.MAX_FRAME   # bytes of one KISS frame at most (escaped 2 x N1 + header fits): more is dropped
+RECV_CHUNK = 2 * RECV_MAX  # bytes taken from the socket per read (more than one frame may hold)
+
+
+class _EmuKissRx:
+    """ Fehlerjagd R42 B6/B7: one KISS stream per connection. Before, each _rx() read byte by byte into a
+        local buffer: a pause in a frame (socket timeout) lost it, a shared FEND (C0 f1 C0 f2 C0) lost f2, and
+        EOF after half a frame was never seen (the port thread spun at 100 % CPU). Ports built with __new__ in
+        tests have no stream yet: it is made on first use. """
+    _emu_deframer = None
+    _emu_queue = None
+
+    def _emu_rx_reset(self):
+        self._emu_deframer = KissDeframer()
+        self._emu_queue = deque()
+
+    def _emu_feed(self, data: bytes):
+        if self._emu_deframer is None:
+            self._emu_rx_reset()
+        if not self.tnc_protocol.is_enabled:
+            # KISS off (S6): no framing, each read is handed on as it came
+            self._emu_queue.append(bytes(data))
+            return
+        dropped = self._emu_deframer.dropped
+        self._emu_queue.extend(self._emu_deframer.feed(data))
+        if self._emu_deframer.dropped != dropped:
+            # no frame end in sight (MUSS-1): dropped, the next FEND starts again
+            log_throttled(logger, logging.WARNING, ('tnc_emu_recv_max', self.port_id),
+                          f'Port {self.port_id}: TNC-EMU peer sent more than {RECV_MAX} bytes without a '
+                          f'KISS frame, dropped')
+        text = self._emu_deframer.pop_text()
+        if text:
+            self.tnc_protocol.unknown_kiss_frame(text)
+
+    def _emu_next(self):
+        """ the next complete frame of the stream as RxBuf, or None """
+        while self._emu_queue:
+            kiss_frame = self._emu_queue.popleft()
+            de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(kiss_frame)
+            if de_kiss_fr is not None:
+                ret = RxBuf()
+                ret.raw_data = bytes(de_kiss_fr)
+                ret.kiss_frame = bytes(kiss_frame)
+                ret.tnc_channel = int(tnc_channel)
+                return ret
+            self.tnc_protocol.unknown_kiss_frame(kiss_frame)
+        return None
 
 
 def whitelist_active(security) -> bool:
@@ -37,7 +84,7 @@ def bind_is_local(addr) -> bool:
     return bool(addr) and str(addr[0]) in LOCAL_BINDS
 
 
-class TNC_EMU_TCP_SRV(AX25Port):
+class TNC_EMU_TCP_SRV(_EmuKissRx, AX25Port):
     _sec_head = None        # first bytes of the client session (security probe), None = checked
 
     def __init__(self, port_id: int, port_handler):
@@ -130,7 +177,6 @@ class TNC_EMU_TCP_SRV(AX25Port):
 
     def _rx(self):
         #self.port_w_dog = time.time()
-        recv_buff = b''
         if self._tnc_emu_connection is None:
             try:
                 conn, address = self.device.accept()
@@ -150,6 +196,7 @@ class TNC_EMU_TCP_SRV(AX25Port):
                 return None
             self._tnc_emu_connection, self._tnc_emu_client_address = conn, address
             self._sec_head = bytearray()
+            self._emu_rx_reset()
             logger.info(f'Port {self.port_id}: TNC-EMU client connected')
             logger.debug(f'Port {self.port_id}: TNC-EMU client {fmt_addr(self._tnc_emu_client_address)}')
             self._tnc_emu_connection.settimeout(0.2)
@@ -164,52 +211,40 @@ class TNC_EMU_TCP_SRV(AX25Port):
                               f'Port {self.port_id}: TNC-EMU client {mask_host(client_ip)} banned, closing')
                 self._sec_close_client()
                 return None
-            while self._loop_is_running and self.device_is_running:
-                try:
-                    recv_buff += self._tnc_emu_connection.recv(1)
-                except socket.timeout:
-                    # if not recv_buff:
-                    return None
-                except OSError as e:
-                    self._tnc_emu_connection, self._tnc_emu_client_address = None, None
-                    raise AX25DeviceERROR(e, self)
-
-                if len(recv_buff) > RECV_MAX:
-                    # no frame end in sight (MUSS-1): drop it, the next FEND starts again
-                    log_throttled(logger, logging.WARNING, ('tnc_emu_recv_max', self.port_id),
-                                  f'Port {self.port_id}: TNC-EMU client sent {len(recv_buff)} bytes without a '
-                                  f'KISS frame, dropped')
-                    recv_buff = b''
-                    continue
-                if recv_buff:
-                    if self._sec_head is not None:
-                        self._sec_head += recv_buff[-1:]
-                        if len(self._sec_head) >= SEC_HEAD_LEN:
-                            head, self._sec_head = bytes(self._sec_head), None
-                            if not security.check_data(SEC_SERVICE, client_ip, head, 'kiss', self.port_id):
-                                log_throttled(logger, logging.WARNING, ('tnc_emu_foreign', self.port_id),
-                                              f'Port {self.port_id}: TNC-EMU client {mask_host(client_ip)}: '
-                                              f'foreign protocol, closing')
-                                self._sec_close_client()
-                                return None
-                    de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
-                    if de_kiss_fr is not None:
-                        security.count(SEC_SERVICE, client_ip, rx=len(recv_buff), port_id=self.port_id)
-                        ret = RxBuf()
-                        ret.raw_data = bytes(de_kiss_fr)
-                        ret.kiss_frame = bytes(recv_buff)
-                        ret.tnc_channel = int(tnc_channel)
-                        return ret
-                    if self.tnc_protocol.unknown_kiss_frame(recv_buff):
-                        recv_buff = b''
-
-                else:
-                    if self._tnc_emu_connection is not None:
-                        logger.info(f'Port {self.port_id}: TNC-EMU Device: Closing Client connection')
-                        self._tnc_emu_connection.close()
-                        self._tnc_emu_connection, self._tnc_emu_client_address = None, None
-                    return None
-            return None
+            if not (self._loop_is_running and self.device_is_running):
+                return None
+            ret = self._emu_next()
+            if ret is not None:
+                security.count(SEC_SERVICE, client_ip, rx=len(ret.kiss_frame), port_id=self.port_id)
+                return ret
+            try:
+                data = self._tnc_emu_connection.recv(RECV_CHUNK)
+            except socket.timeout:
+                return None
+            except OSError as e:
+                self._tnc_emu_connection, self._tnc_emu_client_address = None, None
+                self._emu_rx_reset()
+                raise AX25DeviceERROR(e, self)
+            if not data:
+                # EOF, also with half a frame waiting (B6): the client is gone, its rest is dropped
+                logger.info(f'Port {self.port_id}: TNC-EMU Device: Closing Client connection')
+                self._sec_close_client()
+                return None
+            if self._sec_head is not None:
+                self._sec_head += data
+                if len(self._sec_head) >= SEC_HEAD_LEN:
+                    head, self._sec_head = bytes(self._sec_head[:SEC_HEAD_LEN]), None
+                    if not security.check_data(SEC_SERVICE, client_ip, head, 'kiss', self.port_id):
+                        log_throttled(logger, logging.WARNING, ('tnc_emu_foreign', self.port_id),
+                                      f'Port {self.port_id}: TNC-EMU client {mask_host(client_ip)}: '
+                                      f'foreign protocol, closing')
+                        self._sec_close_client()
+                        return None
+            self._emu_feed(data)
+            ret = self._emu_next()
+            if ret is not None:
+                security.count(SEC_SERVICE, client_ip, rx=len(ret.kiss_frame), port_id=self.port_id)
+            return ret
 
     def _client_refused(self, address) -> str:
         """ '' = take the client; else why not. Fail closed: an error in the check refuses. On a bind outside
@@ -234,6 +269,7 @@ class TNC_EMU_TCP_SRV(AX25Port):
         """ Security: drop the current client connection (the server socket stays open). """
         conn = self._tnc_emu_connection
         self._tnc_emu_connection, self._tnc_emu_client_address, self._sec_head = None, None, None
+        self._emu_rx_reset()
         if conn is None:
             return
         try:
@@ -270,7 +306,7 @@ class TNC_EMU_TCP_SRV(AX25Port):
                 raise AX25DeviceFAIL
 
 
-class TNC_EMU_TCP_CL(AX25Port):
+class TNC_EMU_TCP_CL(_EmuKissRx, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -364,7 +400,6 @@ class TNC_EMU_TCP_CL(AX25Port):
 
     def _rx(self):
         #self.port_w_dog = time.time()
-        recv_buff = b''
         if self._tnc_emu_connection is None:
             try:
                 self.device.connect(self._port_param)
@@ -384,6 +419,7 @@ class TNC_EMU_TCP_CL(AX25Port):
                 return None
 
             self._tnc_emu_connection, self._tnc_emu_client_address = self.device, tuple(self._port_param)
+            self._emu_rx_reset()
             logger.info(f'Port {self.port_id}: TNC-EMU connected to server')
             logger.debug(f'Port {self.port_id}: TNC-EMU server {fmt_addr(self._tnc_emu_client_address)}')
             self.device.settimeout(0.4)
@@ -401,42 +437,35 @@ class TNC_EMU_TCP_CL(AX25Port):
                     except AX25DeviceFAIL as e:
                         raise e
 
-
-        while self._loop_is_running and self.device_is_running:
+        if not (self._loop_is_running and self.device_is_running):
+            return None
+        ret = self._emu_next()
+        if ret is not None:
+            return ret
+        try:
+            data = self.device.recv(RECV_CHUNK)
+        except socket.timeout:
+            return None
+        except ConnectionError as e:
+            log_throttled(logger, logging.WARNING, ('tnc_emu_rx', self.port_id),
+                          f"Port {self.port_id}: TNC-EMU server connection error: {e}")
+            return None
+        except OSError:
             try:
-                recv_buff += self.device.recv(1)
-            except socket.timeout:
-                # if not recv_buff:
-                return None
-            except ConnectionError as e:
-                log_throttled(logger, logging.WARNING, ('tnc_emu_rx', self.port_id),
-                              f"Port {self.port_id}: TNC-EMU server connection error: {e}")
-                return None
-            except OSError:
-                try:
-                    self.device.connect(self._port_param)
-                except OSError as e:
-                    self._tnc_emu_connection = None
-                    raise AX25DeviceERROR(e, self)
-
-            if recv_buff:
-                de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
-                if de_kiss_fr is not None:
-                    ret = RxBuf()
-                    ret.raw_data = bytes(de_kiss_fr)
-                    ret.kiss_frame = bytes(recv_buff)
-                    ret.tnc_channel = int(tnc_channel)
-                    return ret
-                if self.tnc_protocol.unknown_kiss_frame(recv_buff):
-                    recv_buff = b''
-
-            else:
-                if self._tnc_emu_connection is not None:
-                    logger.info(f'Port {self.port_id}: TNC-EMU Device: Closing Server connection')
-                    # self._tnc_emu_connection.close()
-                    self._tnc_emu_connection = None
-                return None
-        return None
+                self.device.connect(self._port_param)
+            except OSError as e:
+                self._tnc_emu_connection = None
+                raise AX25DeviceERROR(e, self)
+            return None
+        if not data:
+            # EOF, also with half a frame waiting (B6): the next _rx connects again
+            if self._tnc_emu_connection is not None:
+                logger.info(f'Port {self.port_id}: TNC-EMU Device: Closing Server connection')
+                self._tnc_emu_connection = None
+            self._emu_rx_reset()
+            return None
+        self._emu_feed(data)
+        return self._emu_next()
 
     def _tx_device(self, frame, tnc_channel=0):
         try:

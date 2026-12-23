@@ -10,13 +10,14 @@
               Shift+F10 itself)
         bind: False = no mouse bindings, the owner calls popup() from a handler of its own    menu.popup(target, x_root, y_root)      open it from code (e.g. a canvas handler of its own)
 
-One place for Button-3 (macOS: Button-2 and Ctrl+click), tk_popup and grab_release; empty entries greyed out,
+One place for Button-3 (macOS: Button-2 and Ctrl+click) and the popup (guiCL_popup.popup_menu); empty entries greyed out,
 doubled separators dropped - the same form as the table menus. Rules (N5): the menu copies, opens, filters or
 shows; it does not send, disconnect or delete (existing menus keep what they had).
 """
 import tkinter as tk
 
 from gui.gui_classes.guiCL_row_menu import mouse_buttons, MENU_KEYS, SHIFT_F10
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.row_menu_model import object_lines
 
 
@@ -86,15 +87,8 @@ class ObjectMenu:
         if menu.index(tk.END) is None:
             return None                 # nothing to show for this object
         self.is_menu_active = True
-        try:
-            menu.tk_popup(x_root, y_root)
-        except tk.TclError:
+        if not popup_menu(menu, x_root, y_root):
             self.is_menu_active = False
-        finally:
-            try:
-                menu.grab_release()
-            except tk.TclError:
-                pass                    # the menu is already gone (window closing)
         return 'break'
 
     def _on_mouse(self, event):

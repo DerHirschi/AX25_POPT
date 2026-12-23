@@ -93,8 +93,23 @@ def _as_count(value) -> Optional[int]:
 def _safe(fnc: Callable, *args):
     try:
         return fnc(*args)
-    except Exception:       # a source must never break the window; the box shows "no data"
+    except Exception as ex:     # a source must never break the window; the box shows "no data"
+        _log_source_error(fnc, ex)
         return None
+
+
+def _log_source_error(fnc: Callable, ex: Exception):
+    """ A failing source shows "no data" for good; without a log line nobody learns why (a renamed core
+        method, a KeyError in the source). Once a minute per source and error type. """
+    name = getattr(fnc, '__qualname__', None) or type(fnc).__name__
+    try:
+        import logging
+        from cfg.logger_config import logger
+        from cfg.log_helpers import log_throttled
+        log_throttled(logger, logging.WARNING, ('schema_source', name, type(ex).__name__),
+                      f'System schema: source {name} failed: {ex!r}', exc_info=True)
+    except Exception:
+        pass
 
 
 def _call(obj, name: str, *args):

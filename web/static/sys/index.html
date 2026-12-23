@@ -41,6 +41,8 @@
         <h3>Zugang</h3>
         <button type="button" data-v="accounts"><span class="i">☺</span>Web-Konten<span class="n" id="n-accounts"></span></button>
         <button type="button" data-v="security"><span class="i">⛨</span>Sicherheit<span class="n" id="n-security"></span></button>
+        <h3>Automation</h3>
+        <button type="button" data-v="rules"><span class="i">⚙</span>Regeln<span class="n" id="n-rules"></span></button>
         <h3>Diagnose</h3>
         <button type="button" data-v="log"><span class="i">≣</span>Protokoll<span class="grow"></span></button>
       </nav>
@@ -103,6 +105,15 @@
         <div class="sview one"><div class="card"><h3>Forward-Partner</h3><div class="scroll"><table><thead><tr>
           <th>BBS</th><th>Zustand</th><th class="num">Wartend</th><th>Letzte Runde</th><th class="hide-s">Nächster Versuch</th><th class="hide-s">Störung</th>
         </tr></thead><tbody id="rows-bbs"></tbody></table></div></div></div>
+      </section>
+      <section data-view="rules" class="vwrap" hidden>
+        <div class="vhead"><h2>Regeln</h2><span class="grow"></span><span class="mute">nur ansehen – schalten am PoPT-Rechner (Planer)</span></div>
+        <div class="sview one"><div class="card"><h3>Regeln der Automation</h3><div class="scroll"><table><thead><tr>
+          <th>Regel</th><th>Zustand</th><th class="hide-s">Art</th>
+        </tr></thead><tbody id="rows-rules"></tbody></table></div></div>
+        <div class="card" id="rules-rej-card" hidden><h3>Beim Laden abgelehnt</h3><div class="scroll"><table><thead><tr>
+          <th>Regel</th><th>Grund</th>
+        </tr></thead><tbody id="rows-rules-rej"></tbody></table></div></div></div>
       </section>
       <section data-view="accounts" class="vwrap" hidden>
         <div class="vhead"><h2>Web-Konten</h2>

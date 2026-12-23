@@ -60,6 +60,18 @@ def resolve_beacon_file(name):
     return None, f'outside {BEACON_DIR}'
 
 
+def beacon_file_name(path):
+    """ L6: a file the beacon may send -> (name to store, None): relative to BEACON_DIR when inside it;
+    else (None, problem text). Used when the file is chosen and in checks (beacon_api, planner gate). """
+    resolved, problem = resolve_beacon_file(path)
+    if resolved is None:
+        return None, problem or f'outside {BEACON_DIR}'
+    base = os.path.realpath(BEACON_DIR)
+    if _inside(resolved, base):
+        return os.path.relpath(resolved, base), None
+    return str(path), problem                       # older path inside data/: still read, with a warning
+
+
 def variant_filename(name: str, variant: str) -> str:
     """ P52-5: 'bake.txt' -> 'bake.<variant>.txt', 'bake' -> 'bake.<variant>' (same folder) """
     folder, base = os.path.split(str(name or ''))
@@ -86,6 +98,12 @@ def _warn_once(name, text, error):
         logger.error(msg)
     else:
         logger.warning(msg)
+
+
+def via_list(vias) -> list:
+    """ B1: the digis of a beacon without empty entries. Saved beacons from before the fix can hold '' (via
+    field split at every blank); one empty digi made the frame unsendable and the beacon stayed off silently. """
+    return [str(v).strip() for v in (vias or []) if str(v).strip()]
 
 
 class BeaconTask:
@@ -133,12 +151,12 @@ class BeaconTask:
         if not self._text:
             # print('Beacon: kein Text gesetzt!')
             logger.warning('Beacon: kein Text gesetzt!')
-            return
+            return False
         self._text = replace_StringVARS(self._text,
                                         port=self._port_handler.port_manager.get_port_by_id(self._conf.get('port_id', 0)),
                                         )
         add_str = self._conf.get('dest_call', '')
-        vias = ' '.join(self._conf.get('via_calls', []))
+        vias = ' '.join(via_list(self._conf.get('via_calls')))
         if vias:
             add_str += ' ' + vias
         ui_frame_cfg = {
@@ -149,9 +167,11 @@ class BeaconTask:
             'cmd_poll': self._conf.get('cmd_poll', (False, False)),
             'pid': self._conf.get('pid', 0xF0)
         }
-        self._port_handler.api.send_UI(ui_frame_cfg)
+        return self._port_handler.api.send_UI(ui_frame_cfg) is not False
 
     def send_it(self):
+        """ False: nothing was queued (no text, the port refused the frame); the rule core then does not count
+        the send for its send brake (bug hunt R42, port refuses frames). Other callers may ignore it. """
         beacon_fnc = {
             "Text": self._set_text,
             "File": self._set_text_fm_file,
@@ -159,7 +179,8 @@ class BeaconTask:
         }.get(self._conf.get('typ', ''), None)
         if callable(beacon_fnc):
             beacon_fnc()
-            self._send_UI()
+            return self._send_UI()
+        return False
 
     def _set_text(self):
         text = self._conf.get('text', '')

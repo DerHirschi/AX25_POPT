@@ -20,7 +20,9 @@ MIN_INCOMPLETE_LINES = 3     # an answer without end marker shorter than this ('
 READ_TIMEOUT = 180.0          # s, an 'R n' answer that takes longer is stored as incomplete
 END_SETTLE = 3.0              # s after the end marker: a later marker with the same number wins (quoted mail)
 MAX_LIST_ROWS = 2000          # rows of one list block
+MAX_REST = 2048               # text without line end kept: more is no list line (security hunt r42, DEV-Security)
 _READ_CMD = re.compile(r'^\s*[Rr]\s+(\d{1,9})\s*$')
+_WAITING = re.compile(r'(?:-->|=>|>|:|\?)\s*$')          # end of a prompt / question that waits for input
 
 
 def box_key(call: str) -> str:
@@ -78,6 +80,14 @@ class BoxMailObserver:
         ch.rest = lines.pop()
         for line in lines:
             self._line(ch, line)
+        if len(ch.rest) > MAX_REST:
+            # endless text without a line end: never kept or parsed as a whole (time and memory); a mail being
+            # read keeps it as a line (bounded by MAX_MSG_BYTES), a list ends here
+            if ch.read_nr is not None:
+                self._line(ch, ch.rest)
+            else:
+                self._close_foreign(ch)
+            ch.rest = ''
         if ch.rest and is_prompt(ch.rest):      # the prompt has no line end: it waits for input
             if ch.read_nr is not None:
                 self._read_end(ch, 'prompt')
@@ -90,6 +100,11 @@ class BoxMailObserver:
         if not text or not self._enabled():
             return
         ch = self._chan(key, own, box)
+        if _WAITING.search(ch.rest):
+            # the box waits for input after a line without line end, e.g. the page stop of a PoPT box
+            # (cli_sidestop, 20 lines by default: ' # (A)=Cancel, (R)=Read, (Return)=continue -->'); its next
+            # output starts a new line, else the first row of every further page was lost (KOORDINATION>GUI-97)
+            ch.rest = ''
         for line in str(text).replace('\r\n', '\r').replace('\n', '\r').split('\r'):
             if not line.strip():
                 continue
@@ -152,6 +167,10 @@ class BoxMailObserver:
             if len(ch.loose) < MAX_LIST_ROWS:
                 ch.loose.append(row)
             return
+        self._close_loose(ch)
+
+    def _close_foreign(self, ch: _Chan):
+        self._close_list(ch)
         self._close_loose(ch)
 
     def _read_end(self, ch: _Chan, kind: str):

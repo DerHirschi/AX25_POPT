@@ -1,0 +1,13 @@
+# PoPT CLI help (parms, it) - lines <= 79 chars, see data/help/README.txt
+@short Parametri di instradamento
+@syntax PA
+@syntax PA ? [number|name]
+@see L4PARMS, ROUTING
+Mostra i parametri di instradamento (TheNetNode PARMS)
+con numero, nome, valore e limiti.
+PA ? dà una riga per parametro, PA ? <numero|nome> ne spiega uno:
+significato, intervallo, predefinito, effetto e i nomi in TNN, BPQ, XRouter.
+@sysop
+PA <numero|nome> <valore> cambia un valore (nome abbreviabile).
+Esempio:
+  PA Min-Quality 50

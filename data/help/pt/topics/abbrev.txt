@@ -1,0 +1,17 @@
+@short Abreviar comandos
+Qualquer comando pode ser abreviado enquanto continuar único entre os
+comandos que pode usar. Alguns têm uma forma curta fixa que prevalece,
+indicada entre parênteses, p. ex. CONNECT (C). Se uma abreviatura servir
+a vários comandos, o PoPT lista-os.
+Se servirem vários e a entrada começar pela forma curta fixa de apenas
+um deles, esse ganha (como no TNN: PO = PORT, CO = CONNECT, DE = DEST,
+RO = ROUTES, CON = CONNECT; CONV a partir de 4 letras).
+Formas curtas fixas no nó (como no TNN):
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Na caixa: L listar, R ler, S enviar, K apagar, A ALTER, B BYE como no
+FBB e OpenBCM (lá não há CONNECT).
+A ajuda mostra a forma curta: ? <comando> ou HELP <comando>.

@@ -15,6 +15,7 @@ Target values (DEV-Koordination 22.12.):
 - the data arrives complete, in order and once (duplicates and reordering must not show in the data).
 Calls MD<n>xxx. Seeded (tests/proto_helpers.SEED); POPT_FUZZ_CASES scales the number of random runs.
 """
+import collections
 import unittest
 from unittest import mock
 
@@ -245,12 +246,59 @@ class TestDisturbedChannel(unittest.TestCase):
         found = self._many('ax25-dup', lambda r: dict(dup=r.choice((0.1, 0.3))))
         self.assertEqual(found, {})
     def test_everything_at_once(self):
+        # the cases 2 and 72 (known limits of modulo 8, PLAN-PROTOKOLL>TESTWACHE-3) are green on r42 d20aee7e
+        # (DEV-AX25, I poll taken back fff7342f): no exception any more. In the big fuzz (POPT_FUZZ_CASES=20000) a
+        # late duplicate SABM in the data phase (legitimate reset by 2.2, data twice to the application) is still
+        # the known limit; AX-D4 (two REJ before sending, fixed b5a25bc9) is guarded by TestTwoRejBeforeSending
         found = self._many('ax25-all', lambda r: dict(loss=0.1, dup=0.15, delay=(1, 12)))
         self.assertEqual(found, {})
+
     def test_radio_collisions(self):
         found = self._many('ax25-coll', lambda r: dict(collide=True, delay=(2, 4)),
                            ports=[p for p in PORTS if not p['axip']])
         self.assertEqual(found, {})
+
+
+class _DupRejChannel(DisturbChannel):
+    """ A's first I frame with N(S) 1 is lost; every REJ arrives twice, the copy one tick later while the station
+        still waits to send (a duplicate of the channel, as in the fuzz cases ax25-all 190, 390, 606 on r42
+        d20aee7e) """
+
+    def __init__(self, r):
+        super().__init__(r, drop=self._drop)
+        self._lost = False
+
+    def _drop(self, src, conf, n):
+        if src == 'A' and conf['ctl_flag'] == 'I' and conf['ctl_ns'] == 1 and not self._lost:
+            self._lost = True
+            return True
+        return False
+
+    def send(self, tick, src, dst, frame):
+        before = len(self.queue)
+        super().send(tick, src, dst, frame)
+        if _conf(bytes(frame.data_bytes))['ctl_flag'] == 'REJ' and len(self.queue) > before:
+            t, dst_, raw = self.queue.pop()
+            # late, together with the peer's I frames (the station waits T2 to answer them), the copy a tick later
+            self.queue += [(t + 2, dst_, raw), (t + 3, dst_, raw)]
+
+
+class TestTwoRejBeforeSending(unittest.TestCase):
+    """ AX-D4 (TESTWACHE 22.12., fuzz ax25-all on r42 d20aee7e, cases 190/390/606; fixed b5a25bc9): two REJ reach the station
+        before it sends (a duplicate, or REJ N(R)=0 and REJ N(R)=1 one after the other). Each one sets the open
+        I frames up again (go back N): the frames go out twice in one burst, the second copies are repetitions
+        without poll or REJ. One go back per burst is enough; the second REJ asks for frames already queued """
+
+    def test_open_frames_once_per_burst(self):
+        for p in PORTS:
+            with self.subTest(_desc(p, dict(paclen=64, maxframe=7))):
+                run = _Run(_DupRejChannel(rng('ax25-d4')), axip=p['axip'], baud=p['baud'], nbytes=800,
+                           paclen=64, maxframe=7)
+                self.assertTrue(run.up and run.done)
+                self.assertEqual(run.data(), [])
+                same_burst = collections.Counter((t, src, c['ctl_ns'], bytes(c['payload'] or b''))
+                                                 for t, src, c, _d in run.chan.slog if c['ctl_flag'] == 'I')
+                self.assertEqual(sorted(k[:3] for k, n in same_burst.items() if n > 1), [])
 
 
 class TestN2NotInSeconds(unittest.TestCase):

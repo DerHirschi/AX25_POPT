@@ -395,6 +395,21 @@ _DE_EN_GENERAL = {
                           'gelten je Hauptlog (eine Datei je Programmstart) und wirken sofort.',
                           'Log files older than the set days are deleted at start. Size and number apply per main '
                           'log (one per program start) and take effect at once.'),
+    'cfg_gen_dump': ('Stations-Dump', 'Station dump'),
+    'cfg_log_upgrade_archived': ('Erster Start nach dem Update: {} alte Logdateien (Logbuch, BBS, Admin …) vor dem Löschen '
+                             'gesichert in data/logs/{}',
+                             'First start after the update: {} old log files (log book, BBS, admin …) saved before '
+                             'pruning in data/logs/{}'),
+    'cfg_gen_dump_on': ('Regelmäßig in popt_dump.jsonl schreiben', 'Write popt_dump.jsonl regularly'),
+    'cfg_gen_dump_min': ('Abstand (min)', 'Interval (min)'),
+    'cfg_gen_dump_hint': ('Für Dauerläufe und Fehlersuche: In festem Abstand eine Zeile mit Ports, Verbindungen, '
+                          'Puffern und Prozesswerten (Speicher, Threads) in data/logs/popt_dump.jsonl. Ohne Adressen '
+                          'und Passwörter, nur für den Besitzer lesbar. Ab Werk aus; ein Import schaltet ihn nie ein. '
+                          'Auswertung: tools/station_eval.py.',
+                          'For long runs and debugging: at a fixed interval one line with ports, connections, buffers '
+                          'and process values (memory, threads) in data/logs/popt_dump.jsonl. No addresses or '
+                          'passwords, readable by the owner only. Off by default; an import never switches it on. '
+                          'Evaluation: tools/station_eval.py.'),
     'cfg_gen_colors': ('Farben Vorschreibfenster', 'Colours of the pre-write window'),
     'cfg_gen_color_sent': ('Gesendeter Text', 'Sent text'),
     'cfg_gen_color_typed': ('Eingegebener Text', 'Typed text'),
@@ -609,6 +624,69 @@ _TR_GENERAL = {
                           'кількість стосуються основного журналу (один на запуск) і діють одразу.',
                           'Los archivos de registro más antiguos que los días fijados se borran al iniciar. Tamaño y '
                           'número valen por registro principal (uno por arranque) y se aplican al momento.'),
+    'cfg_log_upgrade_archived': ('Eerste start na de update: {} oude logbestanden (logboek, BBS, admin …) vóór het '
+                             'opruimen bewaard in data/logs/{}',
+                             'Premier démarrage après la mise à jour : {} anciens journaux (carnet, BBS, admin …) '
+                             'sauvegardés avant le nettoyage dans data/logs/{}',
+                             'První start po aktualizaci: {} starých souborů protokolu (deník, BBS, admin …) '
+                             'uloženo před smazáním do data/logs/{}',
+                             'Pierwsze uruchomienie po aktualizacji: {} starych plików dziennika (dziennik, BBS, admin …) '
+                             'zapisano przed usunięciem w data/logs/{}',
+                             'Primeiro arranque após a atualização: {} ficheiros de registo antigos (diário, BBS, '
+                             'admin …) guardados antes da limpeza em data/logs/{}',
+                             'Primo avvio dopo l’aggiornamento: {} vecchi file di log (registro, BBS, admin …) salvati '
+                             'prima della pulizia in data/logs/{}',
+                             'Первый запуск после обновления: {} старых файлов журнала (журнал, BBS, admin …) '
+                             'сохранены перед удалением в data/logs/{}',
+                             'Перший запуск після оновлення: {} старих файлів журналу (журнал, BBS, admin …) '
+                             'збережено перед видаленням у data/logs/{}',
+                             'Primer inicio tras la actualización: {} archivos de registro antiguos (diario, BBS, '
+                             'admin …) guardados antes de borrar en data/logs/{}'),
+    'cfg_gen_dump': ('Stationsdump', 'Dump de la station', 'Výpis stanice', 'Zrzut stacji', 'Dump da estação',
+                     'Dump della stazione', 'Дамп станции', 'Дамп станції', 'Volcado de la estación'),
+    'cfg_gen_dump_on': ('Regelmatig naar popt_dump.jsonl schrijven', 'Écrire régulièrement popt_dump.jsonl',
+                        'Pravidelně zapisovat popt_dump.jsonl', 'Regularnie zapisywać popt_dump.jsonl',
+                        'Escrever regularmente popt_dump.jsonl', 'Scrivere regolarmente popt_dump.jsonl',
+                        'Регулярно писать popt_dump.jsonl', 'Регулярно записувати popt_dump.jsonl',
+                        'Escribir popt_dump.jsonl con regularidad'),
+    'cfg_gen_dump_min': ('Interval (min)', 'Intervalle (min)', 'Interval (min)', 'Odstęp (min)', 'Intervalo (min)',
+                         'Intervallo (min)', 'Интервал (мин)', 'Інтервал (хв)', 'Intervalo (min)'),
+    'cfg_gen_dump_hint': ('Voor duurtests en foutzoeken: met vaste tussenpozen een regel met poorten, verbindingen, '
+                          'buffers en proceswaarden (geheugen, threads) in data/logs/popt_dump.jsonl. Zonder adressen '
+                          'en wachtwoorden, alleen leesbaar voor de eigenaar. Standaard uit; een import zet hem nooit '
+                          'aan. Analyse: tools/station_eval.py.',
+                          'Pour les essais longs et le dépannage : à intervalle fixe, une ligne avec ports, connexions, '
+                          'tampons et valeurs du processus (mémoire, threads) dans data/logs/popt_dump.jsonl. Sans '
+                          'adresses ni mots de passe, lisible par le propriétaire seul. Désactivé par défaut ; un '
+                          'import ne l’active jamais. Analyse : tools/station_eval.py.',
+                          'Pro dlouhé běhy a hledání chyb: v pevném intervalu jeden řádek s porty, spojeními, buffery '
+                          'a hodnotami procesu (paměť, vlákna) do data/logs/popt_dump.jsonl. Bez adres a hesel, '
+                          'čitelné jen pro vlastníka. Výchozí stav vypnuto; import ho nikdy nezapne. Vyhodnocení: '
+                          'tools/station_eval.py.',
+                          'Do długich testów i szukania błędów: w stałych odstępach jeden wiersz z portami, '
+                          'połączeniami, buforami i wartościami procesu (pamięć, wątki) w data/logs/popt_dump.jsonl. '
+                          'Bez adresów i haseł, czytelny tylko dla właściciela. Domyślnie wyłączony; import nigdy go '
+                          'nie włącza. Analiza: tools/station_eval.py.',
+                          'Para testes longos e procura de erros: em intervalos fixos, uma linha com portas, ligações, '
+                          'buffers e valores do processo (memória, threads) em data/logs/popt_dump.jsonl. Sem '
+                          'endereços nem palavras-passe, legível só pelo dono. Desligado de fábrica; uma importação '
+                          'nunca o liga. Análise: tools/station_eval.py.',
+                          'Per prove lunghe e ricerca guasti: a intervallo fisso una riga con porte, connessioni, '
+                          'buffer e valori del processo (memoria, thread) in data/logs/popt_dump.jsonl. Senza indirizzi '
+                          'né password, leggibile solo dal proprietario. Spento di fabbrica; un’importazione non lo '
+                          'accende mai. Analisi: tools/station_eval.py.',
+                          'Для долгих тестов и поиска ошибок: через заданный интервал одна строка с портами, '
+                          'соединениями, буферами и данными процесса (память, потоки) в data/logs/popt_dump.jsonl. '
+                          'Без адресов и паролей, читает только владелец. По умолчанию выключен; импорт никогда его '
+                          'не включает. Анализ: tools/station_eval.py.',
+                          'Для довгих тестів і пошуку помилок: через заданий інтервал один рядок з портами, '
+                          'з’єднаннями, буферами і даними процесу (пам’ять, потоки) у data/logs/popt_dump.jsonl. Без '
+                          'адрес і паролів, читає лише власник. Типово вимкнено; імпорт ніколи його не вмикає. '
+                          'Аналіз: tools/station_eval.py.',
+                          'Para pruebas largas y búsqueda de fallos: a intervalo fijo, una línea con puertos, '
+                          'conexiones, búferes y valores del proceso (memoria, hilos) en data/logs/popt_dump.jsonl. '
+                          'Sin direcciones ni contraseñas, legible solo por el dueño. Apagado de fábrica; una '
+                          'importación nunca lo enciende. Análisis: tools/station_eval.py.'),
     'cfg_gen_colors': ('Kleuren voorschrijfvenster', 'Couleurs de la fenêtre de pré-saisie', 'Barvy okna předpisu',
                        'Kolory okna wstępnego pisania', 'Cores da janela de pré-escrita',
                        'Colori della finestra di pre-scrittura', 'Цвета окна предварительного ввода',
@@ -1121,10 +1199,116 @@ _DE_EN_SCHEMA = {
 }
 
 
+# L3/L4 (Lücken-Audit R42 Teil 2, KOORDINATION>CONFIG-42): config notices in the monitor (cfg/cfg_notices.py)
+_DE_EN_NOTE = {
+    'cfg_note_unreadable': (
+        'Konfiguration: {} ist nicht lesbar. PoPT läuft ohne sie bzw. mit Werkseinstellungen weiter; das nächste '
+        'Speichern überschreibt die alten Werte. Kopie: {}',
+        'Config: {} cannot be read. PoPT goes on without it or with the factory settings; the next save overwrites '
+        'the old values. Copy: {}'),
+    'cfg_note_empty': (
+        'Konfiguration: {} ist leer, PoPT läuft ohne sie weiter.',
+        'Config: {} is empty, PoPT goes on without it.'),
+    'cfg_note_left_out': (
+        'Konfiguration: {} ist beschädigt und fehlt (Einzelheiten im Log).',
+        'Config: {} is damaged and missing (details in the log).'),
+    'cfg_note_auto_conn_off': (
+        'BBS: „Ausgehende Verbindungen erlauben“ ist aus. Es ist jetzt der Hauptschalter für den Forward: Kein '
+        'Forward-Partner wird angerufen. Bei Bedarf in den BBS-Einstellungen einschalten.',
+        'BBS: "Allow outgoing connects" is off. It is the master switch for the forward now: no forward partner '
+        'is called. Switch it on in the BBS settings if wanted.'),
+    'cfg_note_not_written': (
+        'Einstellungen NICHT gespeichert: {} ({}). Platte voll oder keine Schreibrechte? Ohne Abhilfe sind die '
+        'Änderungen nach einem Neustart weg.',
+        'Settings NOT saved: {} ({}). Disk full or no write permission? Unless fixed, the changes are gone after '
+        'a restart.'),
+}
+# NL, FR, CZ, PL, PT, IT, RU, UA, ESP - translated by an AI agent, placeholders kept
+_TR_NOTE = {
+    'cfg_note_unreadable': (
+        'Configuratie: {} is niet leesbaar. PoPT gaat verder zonder of met de fabrieksinstellingen; de volgende '
+        'keer opslaan overschrijft de oude waarden. Kopie: {}',
+        'Configuration : {} est illisible. PoPT continue sans elle ou avec les réglages d\'usine ; la prochaine '
+        'sauvegarde écrase les anciennes valeurs. Copie : {}',
+        'Konfigurace: {} nelze přečíst. PoPT pokračuje bez ní nebo s továrním nastavením; příští uložení přepíše '
+        'staré hodnoty. Kopie: {}',
+        'Konfiguracja: {} jest nieczytelna. PoPT działa dalej bez niej lub z ustawieniami fabrycznymi; następny '
+        'zapis nadpisze stare wartości. Kopia: {}',
+        'Configuração: {} não pode ser lida. O PoPT continua sem ela ou com as definições de fábrica; a próxima '
+        'gravação substitui os valores antigos. Cópia: {}',
+        'Configurazione: {} non è leggibile. PoPT continua senza o con le impostazioni di fabbrica; il prossimo '
+        'salvataggio sovrascrive i vecchi valori. Copia: {}',
+        'Конфигурация: {} не читается. PoPT работает без неё или с заводскими настройками; следующее сохранение '
+        'перезапишет старые значения. Копия: {}',
+        'Конфігурація: {} не читається. PoPT працює без неї або із заводськими налаштуваннями; наступне '
+        'збереження перезапише старі значення. Копія: {}',
+        'Configuración: {} no se puede leer. PoPT sigue sin ella o con los ajustes de fábrica; el próximo '
+        'guardado sobrescribe los valores antiguos. Copia: {}'),
+    'cfg_note_empty': (
+        'Configuratie: {} is leeg, PoPT gaat zonder verder.',
+        'Configuration : {} est vide, PoPT continue sans elle.',
+        'Konfigurace: {} je prázdná, PoPT pokračuje bez ní.',
+        'Konfiguracja: {} jest pusta, PoPT działa dalej bez niej.',
+        'Configuração: {} está vazia, o PoPT continua sem ela.',
+        'Configurazione: {} è vuota, PoPT continua senza.',
+        'Конфигурация: {} пуста, PoPT работает без неё.',
+        'Конфігурація: {} порожня, PoPT працює без неї.',
+        'Configuración: {} está vacía, PoPT sigue sin ella.'),
+    'cfg_note_left_out': (
+        'Configuratie: {} is beschadigd en ontbreekt (details in het log).',
+        'Configuration : {} est endommagé et manque (détails dans le journal).',
+        'Konfigurace: {} je poškozen a chybí (podrobnosti v logu).',
+        'Konfiguracja: {} jest uszkodzony i brakuje go (szczegóły w logu).',
+        'Configuração: {} está danificado e falta (detalhes no registo).',
+        'Configurazione: {} è danneggiato e manca (dettagli nel log).',
+        'Конфигурация: {} повреждён и отсутствует (подробности в логе).',
+        'Конфігурація: {} пошкоджений і відсутній (подробиці в журналі).',
+        'Configuración: {} está dañado y falta (detalles en el registro).'),
+    'cfg_note_auto_conn_off': (
+        'BBS: "Uitgaande verbindingen toestaan" staat uit. Het is nu de hoofdschakelaar voor de forward: geen '
+        'forward-partner wordt gebeld. Zet het zo nodig aan in de BBS-instellingen.',
+        'BBS : « Autoriser les connexions sortantes » est désactivé. C\'est maintenant l\'interrupteur principal du '
+        'forward : aucun partenaire n\'est appelé. Activez-le au besoin dans les réglages BBS.',
+        'BBS: „Povolit odchozí spojení“ je vypnuto. Je to teď hlavní vypínač forwardu: žádný partner není '
+        'volán. V případě potřeby zapněte v nastavení BBS.',
+        'BBS: „Zezwalaj na połączenia wychodzące” jest wyłączone. To teraz główny przełącznik forwardu: żaden '
+        'partner nie jest wywoływany. W razie potrzeby włącz w ustawieniach BBS.',
+        'BBS: "Permitir ligações de saída" está desligado. Agora é o interruptor principal do forward: nenhum '
+        'parceiro é chamado. Se necessário, ligue-o nas definições da BBS.',
+        'BBS: "Consenti connessioni in uscita" è spento. Ora è l\'interruttore principale del forward: nessun '
+        'partner viene chiamato. Se serve, accenderlo nelle impostazioni BBS.',
+        'BBS: «Разрешить исходящие соединения» выключено. Теперь это главный выключатель форварда: ни один '
+        'партнёр не вызывается. При необходимости включите в настройках BBS.',
+        'BBS: «Дозволити вихідні з\'єднання» вимкнено. Тепер це головний вимикач форварду: жоден партнер не '
+        'викликається. За потреби увімкніть у налаштуваннях BBS.',
+        'BBS: "Permitir conexiones salientes" está apagado. Ahora es el interruptor principal del forward: no se '
+        'llama a ningún socio. Actívelo si hace falta en los ajustes de la BBS.'),
+    'cfg_note_not_written': (
+        'Instellingen NIET opgeslagen: {} ({}). Schijf vol of geen schrijfrechten? Zonder oplossing zijn de '
+        'wijzigingen na een herstart weg.',
+        'Réglages NON enregistrés : {} ({}). Disque plein ou pas de droit d\'écriture ? Sans correction, les '
+        'modifications sont perdues après un redémarrage.',
+        'Nastavení NEULOŽENO: {} ({}). Plný disk nebo chybí práva k zápisu? Bez nápravy budou změny po '
+        'restartu ztraceny.',
+        'Ustawienia NIE zapisane: {} ({}). Pełny dysk lub brak praw zapisu? Bez naprawy zmiany znikną po '
+        'restarcie.',
+        'Definições NÃO gravadas: {} ({}). Disco cheio ou sem permissão de escrita? Sem correção, as '
+        'alterações perdem-se após reiniciar.',
+        'Impostazioni NON salvate: {} ({}). Disco pieno o nessun permesso di scrittura? Senza rimedio le '
+        'modifiche vanno perse dopo un riavvio.',
+        'Настройки НЕ сохранены: {} ({}). Диск полон или нет прав на запись? Без исправления изменения '
+        'пропадут после перезапуска.',
+        'Налаштування НЕ збережено: {} ({}). Диск повний або немає прав на запис? Без виправлення зміни '
+        'зникнуть після перезапуску.',
+        'Ajustes NO guardados: {} ({}). ¿Disco lleno o sin permiso de escritura? Sin solución, los cambios se '
+        'pierden tras reiniciar.'),
+}
+
+
 def _build() -> dict:
     table = {}
-    translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6)
-    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6, _DE_EN_SCHEMA):
+    translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
+    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6, _DE_EN_SCHEMA, _DE_EN_NOTE):
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     return table

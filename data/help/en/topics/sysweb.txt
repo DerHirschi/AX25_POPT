@@ -1,0 +1,17 @@
+# PoPT CLI help (sysweb, en) - lines <= 79 chars, see data/help/README.txt
+@short System web: sysop login in the browser
+@see WEBUSER, WEBCODE, SYS
+The system web shows the sysop the state of the station in the browser
+(read only). It is off by default and runs only on the station's computer
+(Settings › Web › System web, default http://127.0.0.1:10082/).
+Access only at the program: user database, base call of the sysop, tab
+"Remote Rights", frame "System web (sysop access)": role admin, operator or
+viewer, then "Set password …" (10 to 128 characters, without the call, a
+password of its own). Without GUI (PoPT stopped):
+PoPT.py --set-password <call> --for web --role admin (--clear removes role
+and password). Never over radio, Telnet or web.
+Log in with call and this password. A new password or a new role ends
+running sessions. While remote control is locked, the system web refuses
+every sysop login.
+Users of the mail box use the BBS web: register there, then confirm the
+code here with WEBCODE <code>.

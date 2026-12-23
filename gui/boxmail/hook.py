@@ -13,6 +13,13 @@ def is_enabled() -> bool:
     return POPT_CFG.get_guiPARM_main_param_by_key(CFG_KEY) is not False
 
 
+def set_enabled(on: bool):
+    """ the switch on the Box mail page (KOORDINATION>GUI-107); takes effect at once, saved with the GUI config """
+    parm = POPT_CFG.load_guiPARM_main()
+    parm[CFG_KEY] = bool(on)
+    POPT_CFG.save_guiPARM_main(parm)
+
+
 class BoxMailHub:
     def __init__(self, enabled=is_enabled):
         self._stores = {}
@@ -37,11 +44,21 @@ class BoxMailHub:
             text = bytes(data).decode(enc, 'ignore')
         except LookupError:
             text = bytes(data).decode('UTF-8', 'ignore')
+        if _incoming(conn):
+            return      # only boxes we connected to: a station connecting to us is no box (security hunt r42)
         own, box, key = str(conn.my_call_str), str(conn.to_call_str), conn.ch_index
         if kind == 'RX':
             self.observer.feed_rx(key, own, box, text)
         else:
             self.observer.feed_tx(key, own, box, text)
+
+
+def _incoming(conn) -> bool:
+    flag = getattr(conn, 'is_incoming_conn', False)
+    try:
+        return bool(flag() if callable(flag) else flag)
+    except Exception:
+        return True         # unknown: not observed (fail closed, SECURITY>GUI-21)
 
 
 def get_hub(gui_root) -> BoxMailHub:
