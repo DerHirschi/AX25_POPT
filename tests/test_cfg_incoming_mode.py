@@ -1,8 +1,9 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """
 R43 (KOORDINATION>CONFIG-64, SKIZZE_R43_EINGANGSMODUS 2.1, test 5 and 8): security.incoming_mode
-('allow' | 'ignore' | 'reject' of all ports). An import never opens the station: a file 'allow' or an unknown
-value keeps a closed local mode (noted as kept), a file may close it. A console import with local fields (--local)
+('allow' | 'ignore' | 'reject' of all ports). An import never opens the station (rule: DEV-Security's
+core.security.incoming.import_mode): a file 'allow' keeps a closed local mode (noted as kept), a file may close it,
+an unknown value of the file counts as 'ignore' (fail closed). A console import with local fields (--local)
 takes the file's mode, but warns about opening and closing. The section security is local only (PRP, web).
 """
 import copy
@@ -40,8 +41,9 @@ class NeverOpens(unittest.TestCase):
         self.assertEqual(_rule('ignore', 'ignore'), ('ignore', []))
 
     def test_unknown_values(self):
-        self.assertEqual(_rule('allow', 'open'), ('allow', ['security.incoming_mode']))
-        self.assertEqual(_rule('ignore', 3), ('ignore', ['security.incoming_mode']))
+        # unknown value of the file: 'ignore' (fail closed), noted because the file's value is not taken
+        self.assertEqual(_rule('allow', 'open'), ('ignore', ['security.incoming_mode']))
+        self.assertEqual(_rule('reject', 'open'), ('ignore', ['security.incoming_mode']))
         # local mode unreadable: closed (fail closed), the file cannot open it
         self.assertEqual(_rule('x', 'allow'), ('ignore', ['security.incoming_mode']))
         # local config of an older version without the key counts as 'allow'
@@ -69,6 +71,10 @@ class LocalWarnings(unittest.TestCase):
                                       {'security': {'incoming_mode': 'allow'}})
         self.assertIn(T.WARN_PROTECTION, [kind for kind, text in kinds if 'incoming_mode' in text])
 
+    def test_ignore_reject_is_a_change(self):
+        self.assertEqual(self._texts('ignore', 'reject'),
+                         ['Incoming connections changed on all ports: security.incoming_mode ignore -> reject'])
+
     def test_counter_check_no_change_no_warning(self):
         self.assertEqual(self._texts('allow', 'allow'), [])
         self.assertEqual(self._texts('reject', 'reject'), [])
@@ -91,6 +97,13 @@ class BuildSection(TmpDataDirMixin, unittest.TestCase):
     def test_local_import_takes_the_file(self):
         # --local: the sysop confirmed the warnings, the file's mode is taken (counter-check to test_sketch_test_5)
         self.assertEqual(self._import('ignore', 'allow', local=True), ('allow', []))
+
+    def test_round_trip_with_the_normalizer(self):
+        # the key survives DEV-Security's normalizer (export -> import), a broken stored value stays closed
+        from core.security.config import normalize_security_cfg
+        self.assertEqual(normalize_security_cfg({'incoming_mode': 'reject'})['incoming_mode'], 'reject')
+        self.assertEqual(normalize_security_cfg({'incoming_mode': 'open'})['incoming_mode'], 'ignore')
+        self.assertEqual(normalize_security_cfg({})['incoming_mode'], 'allow')
 
     def test_local_only(self):
         # sketch test 8: PRP remote admin and the web cannot set any key of the section

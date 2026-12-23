@@ -823,23 +823,20 @@ def _never_switched_on(old, new, path):
 
 
 # Global incoming mode (R43, SKIZZE_R43_EINGANGSMODUS 2.1): 'allow' | 'ignore' | 'reject' of all ports. An import
-# never opens the station: a file 'allow' (or an unknown value) keeps a closed local mode; a file may close it.
-INCOMING_MODES = ('allow', 'ignore', 'reject')
-
-
+# never opens the station; the rule is DEV-Security's core.security.incoming.import_mode (an unknown value of the
+# file counts as 'ignore', fail closed).
 def _incoming_mode_never_opens(old, new, kept):
-    """ security.incoming_mode of new: the local mode stays when the file would open (allow) a closed station or
-    brings an unknown value; kept gets the path then. Closing (allow -> ignore/reject) and ignore <-> reject are
-    taken. """
+    """ security.incoming_mode of new after import_mode; kept gets the path when the file would open a closed
+    station (the local mode stays). Closing (allow -> ignore/reject) and ignore <-> reject are taken. """
     if not isinstance(new, dict) or 'incoming_mode' not in new:
         return
-    before = old.get('incoming_mode', 'allow') if isinstance(old, dict) else 'allow'
-    before = before if before in INCOMING_MODES else 'ignore'        # unreadable locally: closed (fail closed)
+    from core.security.incoming import import_mode
+    before = old.get('incoming_mode') if isinstance(old, dict) else None
     after = new['incoming_mode']
-    if after not in INCOMING_MODES or (after == 'allow' and before != 'allow'):
-        if after != before:
-            kept.append('security.incoming_mode')
-        new['incoming_mode'] = before
+    result = import_mode(before, after)
+    if result != after:
+        kept.append('security.incoming_mode')
+    new['incoming_mode'] = result
 
 
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
@@ -1263,9 +1260,10 @@ def local_warning_kinds(old: dict, new: dict) -> list:
         if mode_new == 'allow' and mode_old != 'allow':
             warnings.append((WARN_PROTECTION, 'Incoming connections opened on all ports: security.incoming_mode '
                                               '{} -> allow'.format(mode_old)))
-        elif mode_new != mode_old and mode_new in INCOMING_MODES and mode_new != 'allow':
-            warnings.append((WARN_PROTECTION, 'Incoming connections closed on all ports: security.incoming_mode '
-                                              '{} -> {}'.format(mode_old, mode_new)))
+        elif mode_new != mode_old:
+            what = 'closed on all ports' if mode_old == 'allow' else 'changed on all ports'
+            warnings.append((WARN_PROTECTION, 'Incoming connections {}: security.incoming_mode {} -> {}'.format(
+                what, mode_old, mode_new)))
     prp = new.get('prp_cfg') if isinstance(new.get('prp_cfg'), dict) else None
     if prp and prp.get('admin_run_cmd') is True:
         warnings.append((WARN_REMOTE_CMDS, 'Remote commands on: prp_cfg.admin_run_cmd (whitelist {})'.format(
