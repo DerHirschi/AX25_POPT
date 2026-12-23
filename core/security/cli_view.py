@@ -19,7 +19,7 @@ KIND_LABEL = {
     'call_not_allowed': 'not on allow list', 'own_call_foreign': 'own call foreign',
     'cmd_unknown': 'unknown command', 'cmd_denied': 'command denied',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
-    'prp_ui_bad_tag': 'PRP-UI bad tag',
+    'prp_ui_bad_tag': 'PRP-UI bad tag', 'fwd_refused': 'BBS forward refused',
 }
 CALL_STATE = {1: 'ignore', 2: 'reject'}
 
