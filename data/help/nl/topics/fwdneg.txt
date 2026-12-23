@@ -9,3 +9,6 @@ elke kant alleen een ontwerp; dat wordt pas opgeslagen na de klik van de
 sysop.
 Standaard accepteert deze box geen onderhandeling. Via digipeaters wordt
 die geweigerd, via nodes is die toegestaan.
+De weg met het S&F-wachtwoord werkt alleen als voor de andere box geen
+BBS-inlogwachtwoord is ingesteld. Anders meldt deze box zich zonder PoPT-SID en
+begint de andere box geen onderhandeling. Neem dan de eenmalige code.

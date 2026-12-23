@@ -8,3 +8,6 @@ prostý text. Na konci má každá strana jen návrh, uloží se teprve kliknut�
 sysopa.
 Ve výchozím stavu tato schránka žádné vyjednávání nepřijímá. Přes
 digipeatery je odmítnuto, přes uzly je povoleno.
+Cesta s heslem S&F funguje jen tehdy, když pro druhou schránku není nastaveno
+heslo pro přihlášení do BBS. Jinak se tato schránka přihlásí bez SID PoPT a
+druhá schránka žádné vyjednávání nezačne. Pak použijte jednorázový kód.
