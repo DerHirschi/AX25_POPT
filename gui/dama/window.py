@@ -83,9 +83,15 @@ def _table(parent, tr, cols, widths):
         width = m.column_width(width, tr(col), measure)        # R42: heading readable in every language
         tree.column(col, width=width, minwidth=min(width, 60), stretch=col == cols[-1])
     scroll = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
-    tree.configure(yscrollcommand=scroll.set)
-    tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    scroll.pack(side=tk.RIGHT, fill=tk.Y)
+    # R45 tree fit: the headings stay readable (column_width), so in long languages (PT/IT/RU/UA/ES) the columns
+    # of the Master tab are wider than the table - scroll sideways instead of cutting the right columns off
+    xscroll = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=tree.xview)
+    tree.configure(yscrollcommand=scroll.set, xscrollcommand=xscroll.set)
+    tree.grid(row=0, column=0, sticky=tk.NSEW)
+    scroll.grid(row=0, column=1, sticky=tk.NS)
+    xscroll.grid(row=1, column=0, sticky=tk.EW)
+    frame.rowconfigure(0, weight=1)
+    frame.columnconfigure(0, weight=1)
     return tree
 
 

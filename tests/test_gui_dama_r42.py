@@ -272,5 +272,40 @@ class TestFit(_Base):
                 tkfont.nametofont(name).configure(size=size)
 
 
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestTreeColumnsReachable(_Base):
+    """ R45 tree fit (DEV-GUI-2/berichte/TREE_FIT_R45.md): in PT/IT/RU/UA/ES the columns of the Master tab were
+        up to 265 px wider than the table at 1280x720 - the right columns were cut off without a way to see them.
+        Every table of the window scrolls sideways now; where the columns are wider, the scroll reaches them. """
+
+    def test_every_table_scrolls_sideways_when_wider(self):
+        clock = Clock()
+        ports = {0: Port('VHF', slave=slave_snapshot(clock)), 2: Port('NODE', master=master_snapshot(clock))}
+        wider = []
+        for lang in range(len(LANG_IND)):
+            self.LANG = lang
+            for width, height in SIZES:
+                win = self.make(ports)
+                win.geometry(f'{width}x{height}+0+0')
+                win.deiconify()
+                win.show_port(2)
+                win.tabs.select(win.master_tab)
+                for _ in range(3):
+                    win.update()
+                for tree in (win.slave_tab.tree, win.master_tab.tree, win.event_tree):
+                    self.assertTrue(str(tree.cget('xscrollcommand')), (lang, width, str(tree)))
+                tree = win.master_tab.tree
+                cols = sum(int(tree.column(c, 'width')) for c in w.MASTER_COLS)       # all shown, no #0
+                if cols > tree.winfo_width() + 4:
+                    wider.append((lang, width))
+                    first, last = tree.xview()
+                    self.assertLess(float(last) - float(first), 1.0, (lang, width))     # there is more to the right
+                    tree.xview_moveto(1.0)
+                    win.update()
+                    self.assertAlmostEqual(float(tree.xview()[1]), 1.0, places=3)        # ... and it can be reached
+                win.destroy_win()
+        self.assertTrue(wider, 'the long languages should need the scroll at 1280x720 (else the test checks nothing)')
+
+
 if __name__ == '__main__':
     unittest.main()
