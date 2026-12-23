@@ -105,9 +105,8 @@ class TestTnnLikeLinks(unittest.TestCase):
             with self.subTest(seed=seed):
                 self._check(data, set(range(6 + seed, 30 + seed)))
 
-    @unittest.expectedFailure   # TESTWACHE 23.12. (AX-L10G1): a TNN poll whose data starts with a known PID octet is
-    # not detected (rule b2 not in _KNOWN_PIDS); read modulo 128 its data is taken again (8064 of 6000 octets at A),
-    # then SABM and DISC. Same without L10 - not a regression; random binary data hits it about once in 18 polls.
+    # AX-L10G1 (Testwache 23.12., fixed in 90c28db20): a TNN poll whose data starts with a known PID octet was not
+    # detected; read modulo 128 its data was taken again (8064 of 6000 octets at A), then SABM and DISC.
     def test_binary_every_frame_starts_with_a_pid(self):
         """ worst case: every data octet is a known PID - the poll is never detected, the link must still go on """
         data = bytes([0xCF]) * 6000
