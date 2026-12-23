@@ -802,10 +802,18 @@ DOC = {
         'axip_share', ('Auffälligkeiten bis zur Sperre', 'Anomalies before the lock'),
         ('So viele Auffälligkeiten im Zeitfenster führen zur Sperre.',
          'This many anomalies within the window lead to the lock.'),
-        ('Zählen: L3RTT-Timeout, Abbrüche beider Links binnen 60 s, L3-Frames des anderen Rufzeichens auf dem '
-         'Link. Ein einzelnes down (failed) zählt nicht.',
-         'Counted: L3RTT timeout, downs of both links within 60 s, L3 frames of the other call on the link. A '
-         'single down (failed) does not count.')),
+        ('Zählen ab der Warnung: L3RTT-Timeout, Abbrüche beider Links binnen 60 s, L3-Frames des anderen '
+         'Rufzeichens auf dem Link. Gesperrt wird nur, wenn eine kreuzende Auffälligkeit (Abbrüche oder Frames) '
+         'dabei ist; L3RTT-Timeouts allein geben nur die Warnung. Ein einzelnes down (failed) zählt nicht.',
+         'Counted from the warning on: L3RTT timeout, downs of both links within 60 s, L3 frames of the other '
+         'call on the link. A lock needs one crossing anomaly (downs or frames); L3RTT timeouts alone only give '
+         'the warning. A single down (failed) does not count.')),
+    'axip_share.allow': Doc(
+        'axip_share', ('Erlaubte Adressen (Brücken)', 'Allowed addresses (bridges)'),
+        ('IP:Port-Adressen, hinter denen mehrere Knoten erlaubt sind, z. B. eine transparente AXUDP-Funkbrücke.',
+         'IP:port addresses with several nodes allowed behind them, e.g. a transparent AXUDP radio bridge.'),
+        ('Dort gibt es weder Warnung noch Sperre. CLI: ROUTING SHARE ALLOW|DENY <ip:port>.',
+         'No warning and no lock there. CLI: ROUTING SHARE ALLOW|DENY <ip:port>.')),
     'axip_share.window': Doc(
         'axip_share', ('Zeitfenster', 'Window'),
         ('Rundsendungen und Auffälligkeiten zählen so lange.', 'Broadcasts and anomalies count this long.'),

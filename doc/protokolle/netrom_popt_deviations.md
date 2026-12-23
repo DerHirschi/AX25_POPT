@@ -418,14 +418,18 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
 
 - Key: (port, IP, UDP port). A call counts only when the neighbour sends broadcasts itself: NODES UI, INP RIF or
   NODES in an I-frame, TNN BROAD, with the address of the frame or of its link. Base calls, not SSIDs. So a
-  PoPT instance with node and box on one address (the box sends none) never counts, and NAT with a changing
-  source port gives one call at several addresses, never two at one.
+  PoPT instance with node and box on one address (the box sends none) never counts. NAT without a fixed port:
+  a call whose broadcasts come from a new address lives at that one only and counts at no address as shared for
+  the window (its old public address may go to another station, carrier-grade NAT).
+- Addresses in `allow` (sysop: CLI `ROUTING SHARE ALLOW|DENY <ip:port>`, GUI field), e.g. a transparent AXUDP
+  radio bridge with several nodes: neither warning nor lock; allowing an address ends its lock.
 - Two or more base calls within `window` minutes (30): one WARNING with the address, a change log line (without
   the address) and the link row state `warn` (`share_*` fields of the peer snapshot).
 - Anomalies within the window: L3RTT timeout, downs of two links of the address within 60 s, a link-local L3
   frame (L3RTT, BROAD) of the other call on a link. A down (failed) alone does not count, and only anomalies since
-  the warning count: old ones of a node alone on a shaky path never lock without a warning first. At `anomalies` (3) the
-  auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
+  the warning count: old ones of a node alone on a shaky path never lock without a warning first. At `anomalies` (3),
+  of which at least one crossing one (downs of both links or L3 frames of the other call; L3RTT timeouts alone only
+  give the warning, they are usual on radio bridges, KOORDINATION 23.12.), the auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
   incoming one is not taken (auto: refused and ended; configured: ended when it comes up). Configured links get
   the warning only, unless `lock_fixed`.
 - Rechecks without traffic after `recheck_1` (10), `recheck_2` (30), then every `recheck_3` (120) minutes: if at
@@ -434,19 +438,16 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
   lock within 24 h of a release goes on with the next step. Release by hand: CLI `ROUTING UNLOCK <call> [port]`,
   GUI action `axip_unlock`.
 - Config `routing.axip_share`: enabled, lock, lock_fixed, anomalies, window, recheck_1..3 (limits in
-  `config.AXIP_SHARE_LIMITS`). Visible to neighbours: only the DISC of a locked link.
+  `config.AXIP_SHARE_LIMITS`), allow (list of 'ip:port', IPv6 as '[ip]:port', at most 64). Visible to neighbours: only the DISC of a locked link.
 - Not detected, on purpose (no false alarms): two programs with the same base call and other SSIDs (e.g. two
   node programs of one host as -1 and -2). A PoPT instance broadcasts under its one node call only, so it never
-  looks like two programs.
-- Rare false lock: carrier-grade NAT gives the public IP:port of station X, whose mapping ended, to station Y
-  within the window; the L3RTT timeouts of X then lock Y's auto link until the first recheck frees it.
-- Known limit: a transparent AXUDP-to-RF bridge with two RF nodes behind one address looks the same, and L3RTT
-  timeouts over RF are usual there. Such links are locked too; remedy: enter them as fixed links (warning only)
-  or switch `lock` off.
+  looks like two programs; another program with two broadcasting calls of one instance gets the warning (no
+  crossing anomalies, so no lock) and is put into `allow`.
 
 Tests: `tests/test_routing_axip_share_r48.py` (warning, lock at 3, a down alone, crossing downs, foreign L3,
-rechecks and release, relapse, by hand, auto caller refused, snapshot; configured links; counter-checks node + box,
-SSIDs, NAT source port, other UDP port, window, switched off).
+rechecks and release, relapse, by hand, auto caller refused, snapshot; configured links; bridge with L3RTT only
+(no lock) against one crossing anomaly, allowed address, allowing ends a lock, NAT call that moved; CLI ROUTING
+SHARE; counter-checks node + box, SSIDs, NAT source port, other UDP port, window, switched off).
 
 ## 4. States
 

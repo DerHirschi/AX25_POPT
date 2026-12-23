@@ -10,8 +10,11 @@ Rules (decision KOORDINATION 23.12., conditions a-c):
   box on one address never counts: the box sends none); base calls, not SSIDs; the key is (port, IP, UDP port), so
   NAT with a changing source port gives one call at several addresses, never two calls at one
 - two or more base calls at one address within the window: warning (log, change log, routing window)
-- lock only after `anomalies` (factory 3) anomalies within the window: L3RTT timeout, downs of two of the links
-  within CROSS_DOWN_S, L3 frames of the other call on a link. A plain down (failed) does not count
+- lock only after `anomalies` (factory 3) anomalies within the window and since the warning: L3RTT timeout,
+  downs of two of the links within CROSS_DOWN_S, L3 frames of the other call on a link; one of them must be a
+  crossing one (downs, frames), L3RTT timeouts alone only warn. A plain down (failed) does not count
+- a neighbour whose broadcasts come from a new address (NAT without a fixed port) never counts as shared within
+  the window; addresses in `allow` (bridges with several nodes) get neither warning nor lock
 - links entered in the config are never locked (only the warning) unless `lock_fixed`; auto links are locked
   when `lock` is on
 - locked: we set up no link, incoming ones are ended with the reason; recheck after recheck_1, recheck_2, then
@@ -28,12 +31,13 @@ from collections import deque
 
 from ax25.ax25_netrom.codec import norm_call, split_call
 from cfg.logger_config import logger
-from core.routing.config import getNew_axip_share_cfg, normalize_axip_share_cfg
+from core.routing.config import getNew_axip_share_cfg, norm_share_addr, normalize_axip_share_cfg
 
 CROSS_DOWN_S = 60           # two links of one address down within this many seconds: one anomaly
 RELAPSE_S = 24 * 3600       # a new lock within this time after a release goes on with the next step
 HINT_DE = 'zwei Node-Programme hinter derselben IP:Port – beim Sysop um getrennte UDP-Ports bitten'
 HINT_EN = 'two node programs behind the same IP:port - ask the sysop for separate UDP ports'
+CROSSING = ('cross_down', 'foreign_l3')     # a lock needs one of these; L3RTT timeouts alone only warn
 
 
 def _base(call: str) -> str:
@@ -68,12 +72,24 @@ class AxipShare:
         self._warned = {}       # key -> time of the warning of this episode
         self.locks = {}         # key -> dict(calls, since, stage, next_check, checked_from, reason)
         self._released = {}     # key -> (time, stage) of the last release (relapse)
+        self._moved = {}        # (port, base) -> time its broadcasts came from a new address (NAT, no fixed port)
+        self._allow = set()     # 'ip:port' of allowed addresses (bridges)
 
     def configure(self, cfg):
         self.cfg = normalize_axip_share_cfg(cfg)
+        self._allow = set(self.cfg['allow'])
         if not self.cfg['enabled']:
             for key in list(self.locks):
                 self._release(key, 'detection off')
+        for key in list(self.locks):
+            if self.allowed(key):
+                self._release(key, 'address allowed')
+        for key in [key for key in self._warned if self.allowed(key)]:
+            self._warned.pop(key, None)
+
+    def allowed(self, key) -> bool:
+        """the sysop allows several nodes behind this address (bridge)"""
+        return bool(key) and norm_share_addr(fmt_addr(key)) in self._allow
 
     # ---- input (worker thread) --------------------------------------------------------------------------
     def broadcast(self, call: str, port_id, axip, now: float | None = None):
@@ -83,6 +99,12 @@ class AxipShare:
             return
         now = time.time() if now is None else now
         base = _base(call)
+        old = self._addr_of.get((int(port_id), base))
+        if old is not None and old != key:
+            # NAT without a fixed port (KOORDINATION 23.12.): the address of this neighbour is not stable, it
+            # never counts as shared; it lives at one address only (its old one may go to another station)
+            self._moved[(int(port_id), base)] = now
+            self._calls.get(old, {}).pop(base, None)
         self._calls.setdefault(key, {})[base] = (norm_call(call), now)
         self._heard.setdefault(key, {})[base] = now
         self._addr_of[(int(port_id), base)] = key
@@ -128,11 +150,12 @@ class AxipShare:
 
     def _bases(self, key, now: float) -> dict:
         since = now - self._window()
-        return {base: call for base, (call, t) in self._calls.get(key, {}).items() if t >= since}
+        return {base: call for base, (call, t) in self._calls.get(key, {}).items()
+                if t >= since and self._moved.get((key[0], base), -1e18) < since}
 
     def _evaluate(self, key, now: float):
         bases = self._bases(key, now)
-        if len(bases) < 2 or key in self.locks:
+        if len(bases) < 2 or key in self.locks or self.allowed(key):
             return
         if key not in self._warned:
             self._warned[key] = now
@@ -146,6 +169,8 @@ class AxipShare:
         events = [ev for ev in self._events.get(key, ()) if ev[0] >= since]
         if len(events) < int(self.cfg['anomalies']) or not self.cfg['lock']:
             return
+        if not any(ev[1] in CROSSING for ev in events):
+            return              # KOORDINATION 23.12.: L3RTT timeouts alone only warn (radio bridges)
         peers = self.lockable(key)
         if not peers:
             return              # only configured links and lock_fixed off: the warning stays

@@ -14,6 +14,8 @@ Neu:
   Nach 3 Auffälligkeiten (L3RTT-Timeout, gleichzeitige Abbrüche, Frames des anderen Rufzeichens) werden
   Auto-Links gesperrt, mit Nachprüfung nach 10 min, 30 min, dann alle 2 h. Feste Links bekommen nur die Warnung.
   Freigabe von Hand: ROUTING UNLOCK <call>. Alles einstellbar unter routing.axip_share.
+  L3RTT-Timeouts allein sperren nicht. Adressen mit mehreren Knoten (z. B. Funkbrücken) lassen sich mit
+  ROUTING SHARE ALLOW <ip:port> freigeben.
 - Digi: „C BOX via NODE“ geht wieder, wenn Box und Node in derselben Instanz laufen. Ist das Ziel eine Station
   dieser Instanz auf dem Port, stellt der Digi lokal zu, statt weiterzusenden. Bisher trennten beide Seiten alle
   paar Sekunden („already on the sending port“).

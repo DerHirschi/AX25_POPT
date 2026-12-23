@@ -71,10 +71,29 @@ AXIP_SHARE_LIMITS = dict(anomalies=(3, 1, 20), window=(30, 5, 240),
 AXIP_SHARE_SWITCHES = dict(enabled=True, lock=True, lock_fixed=False)
 
 
+AXIP_SHARE_ALLOW_MAX = 64
+
+
 def getNew_axip_share_cfg() -> dict:
     cfg = {key: value[0] for key, value in AXIP_SHARE_LIMITS.items()}
     cfg.update(AXIP_SHARE_SWITCHES)
+    cfg['allow'] = []       # 'ip:port' of AXUDP bridges with several nodes behind them (KOORDINATION 23.12.)
     return cfg
+
+
+def norm_share_addr(text) -> str:
+    """'ip:port' (IPv6 as '[ip]:port') of an allowed AXIP address, '' when it is none"""
+    import ipaddress
+    text = str(text or '').strip()
+    host, sep, port = text.rpartition(':')
+    if not sep or not port.isdigit() or not 0 < int(port) < 65536:
+        return ''
+    host = host[1:-1] if host.startswith('[') and host.endswith(']') else host
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return ''
+    return f'[{addr}]:{int(port)}' if addr.version == 6 else f'{addr}:{int(port)}'
 
 
 def normalize_axip_share_cfg(share) -> dict:
@@ -84,6 +103,11 @@ def normalize_axip_share_cfg(share) -> dict:
         result[key] = max(low, min(high, _int(share.get(key, default), default)))
     for key, default in AXIP_SHARE_SWITCHES.items():
         result[key] = bool(share.get(key, default))
+    allow = share.get('allow', [])
+    for text in (allow if isinstance(allow, (list, tuple)) else []):
+        addr = norm_share_addr(text)
+        if addr and addr not in result['allow'] and len(result['allow']) < AXIP_SHARE_ALLOW_MAX:
+            result['allow'].append(addr)
     return result
 
 

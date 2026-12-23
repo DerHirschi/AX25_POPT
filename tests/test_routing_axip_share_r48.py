@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from core.routing.axip_share import HINT_EN
-from core.routing.config import normalize_axip_share_cfg, normalize_routing_cfg, getNew_routing_cfg
+from core.routing.config import norm_share_addr, normalize_axip_share_cfg, normalize_routing_cfg, getNew_routing_cfg
 from tests import test_routing_sim as rsim
 
 ADDR = ('192.0.2.10', 10093)
@@ -38,9 +38,11 @@ class _Base(unittest.TestCase):
         self.share.broadcast(NODE1, 0, ADDR, now)
         self.share.broadcast(call2, 0, addr2, now + 1)
 
-    def anomalies(self, num, now=T0 + 10):
+    def anomalies(self, num, now=T0 + 10, crossing=True):
+        """num anomalies, the last one a crossing one (L3 frame of the other call) unless crossing is False"""
         for i in range(num):
-            self.share.anomaly(NODE1 if i % 2 else NODE2, 0, 'l3rtt_timeout', now + i)
+            kind = 'foreign_l3' if crossing and i == num - 1 else 'l3rtt_timeout'
+            self.share.anomaly(NODE1 if i % 2 else NODE2, 0, kind, now + i)
 
     def changes(self):
         return [x for _t, k, x in self.eng.db.changes if k == 'link']
@@ -139,6 +141,53 @@ class TestDetectAndLock(_Base):
         self.assertTrue(rows[NODE1]['share_hint'])
 
 
+class TestBridgeAndNat(_Base):
+    """KOORDINATION 23.12.: L3RTT timeouts alone never lock; allowed addresses (bridges); NAT without a fixed port"""
+
+    def test_bridge_two_nodes_only_l3rtt_does_not_lock(self):
+        self.both_broadcast()
+        self.anomalies(8, crossing=False)
+        self.assertFalse(self.share.locked(self.peer(NODE1)))
+        self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], 'warn')
+
+    def test_counter_check_one_crossing_anomaly_locks(self):
+        self.both_broadcast()
+        self.anomalies(3, crossing=True)
+        self.assertTrue(self.share.locked(self.peer(NODE1)))
+
+    def test_allowed_address_neither_warns_nor_locks(self):
+        self.share.configure(dict(allow=['192.0.2.10:10093']))
+        self.both_broadcast()
+        self.anomalies(5)
+        self.assertFalse(self.share.locked(self.peer(NODE1)))
+        self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], '')
+        self.assertFalse(self.changes())
+
+    def test_allowing_ends_a_lock(self):
+        self.both_broadcast()
+        self.anomalies(3)
+        self.assertTrue(self.share.locked(self.peer(NODE1)))
+        self.share.configure(dict(allow=['192.0.2.10:10093']))
+        self.assertFalse(self.share.locked(self.peer(NODE1)))
+        self.assertTrue(any('address allowed' in x for x in self.changes()))
+
+    def test_other_address_allowed_still_locks(self):
+        self.share.configure(dict(allow=['192.0.2.10:10094']))
+        self.both_broadcast()
+        self.anomalies(3)
+        self.assertTrue(self.share.locked(self.peer(NODE1)))
+
+    def test_nat_call_that_moved_never_counts_as_shared(self):
+        # CGNAT: NODE1 gets a new source port, NODE2 gets NODE1's old public address
+        self.share.broadcast(NODE1, 0, ADDR, T0)
+        self.share.broadcast(NODE1, 0, ('192.0.2.10', 10095), T0 + 60)
+        self.share.broadcast(NODE2, 0, ADDR, T0 + 120)
+        self.share.broadcast(NODE1, 0, ADDR, T0 + 180)       # and back again: still not stable
+        self.anomalies(5, T0 + 200)
+        self.assertFalse([x for x in self.changes() if 'same AXIP address' in x])
+        self.assertFalse(self.share.locked(self.peer(NODE2)))
+
+
 class TestConfiguredLinks(_Base):
     """condition c: links in the config only get the warning, unless lock_fixed"""
     auto = False
@@ -202,9 +251,51 @@ class TestConfig(unittest.TestCase):
     def test_defaults_and_limits(self):
         cfg = normalize_routing_cfg(getNew_routing_cfg())['axip_share']
         self.assertEqual(cfg, dict(enabled=True, lock=True, lock_fixed=False, anomalies=3, window=30,
-                                   recheck_1=10, recheck_2=30, recheck_3=120))
+                                   recheck_1=10, recheck_2=30, recheck_3=120, allow=[]))
         bad = normalize_axip_share_cfg(dict(anomalies=0, window=10000, recheck_1='x', lock='yes'))
         self.assertEqual((bad['anomalies'], bad['window'], bad['recheck_1'], bad['lock']), (1, 240, 10, True))
+
+    def test_allow_list(self):
+        cfg = normalize_axip_share_cfg(dict(allow=['192.0.2.1:10093', ' 192.0.2.1:10093', 'host:1', '192.0.2.2',
+                                                   '192.0.2.3:70000', '[2001:db8::1]:10093', 5]))
+        self.assertEqual(cfg['allow'], ['192.0.2.1:10093', '[2001:db8::1]:10093'])
+        self.assertEqual(norm_share_addr('2001:db8::1:10093'), '[2001:db8::1]:10093')
+
+
+class TestShareCli(unittest.TestCase):
+    """ROUTING SHARE [ALLOW|DENY <ip:port>] (sysop) and the admin change of routing.axip_share.allow"""
+
+    def _cli(self, sysop):
+        from cli.cli_commands.cli_cmd_routing import CliCmdRouting
+        cli_ = SimpleNamespace(_is_sysop=lambda: sysop, SYSOP_REQUIRED=CliCmdRouting.SYSOP_REQUIRED,
+                               _logTag='', _to_call_str='MD5SYS')
+        stored = dict(axip_share=dict(allow=['192.0.2.9:10093']))
+
+        def change(fnc):
+            return fnc(stored)
+        from core.routing.admin import RoutingAdmin
+        admin = SimpleNamespace(_change=change)
+        admin.share_allow = lambda text, allow: RoutingAdmin.share_allow(admin, text, allow)
+        engine = SimpleNamespace(admin=admin, axip_share=SimpleNamespace(cfg=stored['axip_share']))
+        return (lambda *words: CliCmdRouting._share(cli_, engine, list(words))), stored
+
+    def test_allow_and_deny(self):
+        share, stored = self._cli(True)
+        self.assertIn('several nodes allowed', share('ALLOW', '192.0.2.10:10093'))
+        self.assertEqual(stored['axip_share']['allow'], ['192.0.2.9:10093', '192.0.2.10:10093'])
+        self.assertIn('192.0.2.10:10093', share())
+        share('deny', '192.0.2.9:10093')
+        self.assertEqual(stored['axip_share']['allow'], ['192.0.2.10:10093'])
+
+    def test_bad_address_and_not_sysop(self):
+        from core.routing.admin import AdminError
+        share, stored = self._cli(True)
+        with self.assertRaises(AdminError):
+            share('ALLOW', 'host:10093')
+        share, stored = self._cli(False)
+        self.assertIn('Sysop', share('ALLOW', '192.0.2.10:10093'))
+        self.assertIn('Sysop', share())
+        self.assertEqual(stored['axip_share']['allow'], ['192.0.2.9:10093'])
 
 
 if __name__ == '__main__':
