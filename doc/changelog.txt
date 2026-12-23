@@ -2626,6 +2626,9 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Dienst mit GUI (popt-xvfb.service): Ist das Display schon belegt, steht im Journal jetzt immer die Meldung
+  "Xvfb :42 ended (display taken?)", nie mehr ein Traceback. Die Prüfung liegt in doc/Scripts/popt_xvfb_ready.py;
+  wer die Unit schon installiert hat, übernimmt die neue ExecStartPost-Zeile.
 - DX-Modus beim Beenden: Schaltete eine Regel (oder CLI/GUI) den DX-Modus in den letzten Sekunden vor dem
   Ende von PoPT ein, ging er noch an. Der nächste Start meldete dann fälschlich „war beim Beenden an“. Nach dem
   Schließen startet der DX-Modus jetzt nicht mehr.

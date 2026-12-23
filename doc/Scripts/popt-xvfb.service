@@ -14,8 +14,11 @@
 # Needs the package with Xvfb (Debian/Raspberry Pi OS: xvfb). Look at the GUI: e.g. x11vnc -display :42 -localhost
 # (as popt), through an SSH tunnel.
 # Display number: :42, not :99 - xvfb-run and many test setups take :99 (test net R43: a foreign :99 was taken for
-# ours). Is :42 used on this computer, take a free number and change it everywhere here (X42 and :42) and in
-# popt-gui.conf (DISPLAY=:42) together. A display that is taken makes this unit fail with a clear message.
+# ours). Is :42 used on this computer, take a free number and change it everywhere here (ExecStart, the number
+# after popt_xvfb_ready.py, Description) and in popt-gui.conf (DISPLAY=:42) together. A display that is taken makes
+# this unit fail with a clear message.
+# In the journal at every start: "_XSERVTransmkdir: ERROR: euid != 0,directory /tmp/.X11-unix will not be created."
+# is harmless here (PrivateTmp, no root): Xvfb then listens on the abstract socket only, which is all PoPT needs.
 
 [Unit]
 Description=Virtual X display :42 for PoPT with GUI
@@ -31,14 +34,8 @@ Group=popt
 ExecStart=/usr/bin/Xvfb :42 -screen 0 1280x800x24 -nolisten tcp
 # Ready only when OUR Xvfb (MAINPID) holds the display socket: a foreign X server on :42 answers as well, but its
 # socket is not one of ours; our Xvfb then ends ('server already running') and this unit fails. popt.service (After=)
-# starts only once this check has passed. Waits up to 10 s.
-ExecStartPost=/opt/popt/venv/bin/python -c 'import os, sys, time; \
-  pid = os.environ.get("MAINPID", "-"); name = "@/tmp/.X11-unix/X42"; \
-  own = lambda: set(os.readlink("/proc/" + pid + "/fd/" + f) for f in os.listdir("/proc/" + pid + "/fd")); \
-  ours = lambda: set("socket:[" + w[6] + "]" for w in map(str.split, open("/proc/net/unix")) if w[-1] == name); \
-  gone = lambda: not os.path.isdir("/proc/" + pid + "/fd") and sys.exit("PoPT: Xvfb :42 ended (display taken?)"); \
-  ok = lambda: gone() or bool(own() & ours()); \
-  sys.exit(0 if any(ok() or time.sleep(0.1) for _ in range(100)) else "PoPT: Xvfb did not open display :42")'
+# starts only once this check has passed. Waits up to 10 s (popt_xvfb_ready.py, next to this file).
+ExecStartPost=/opt/popt/venv/bin/python /opt/popt/doc/Scripts/popt_xvfb_ready.py 42
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
