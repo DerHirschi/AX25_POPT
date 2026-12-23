@@ -138,10 +138,10 @@ class PinnedTest(TmpDataDirMixin, unittest.TestCase):
         win = self._win()
         icons = {call: data['marker'].icon for call, data in win._markers.items()}
         self.assertIs(self.img24['S'], icons[ents[0].call_str])
-        # pinned as it is: without an APRS symbol the default icon wins over the type icon (BBS/NODE/SYSOP),
-        # because the symbol lookup already falls back to the default (reported, USERDB>KOORDINATION)
+        # USERDB-49: without an APRS symbol the type icon (BBS/NODE/SYSOP), other types the default
+        by_typ = {'BBS': 'B', 'NODE': 'r', 'SYSOP': 'y', 'DIGI': 'X'}
         for ent in ents[1:]:
-            self.assertIs(self.img24['X'], icons[ent.call_str], ent.call_str)
+            self.assertIs(self.img24[by_typ[ent.TYP]], icons[ent.call_str], ent.call_str)
 
     def test_connection_line_frame_and_reset(self):
         self._located()

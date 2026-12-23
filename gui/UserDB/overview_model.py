@@ -75,11 +75,11 @@ TYPE_ICON_KEY = {'BBS': '/B', 'NODE': '/r', 'SYSOP': '/y'}
 
 
 def marker_icon(icons: dict, symbol, stat_typ):
-    """ marker icon from the 24 px APRS table: the symbol of the node table, else (only with no default icon in
-        the table) by station type, else the default. As before the rework: the symbol lookup falls back to the
-        default, so with a default icon the type is never asked. """
+    """ marker icon from the 24 px APRS table: the symbol of the node table, else by station type (BBS, NODE,
+        SYSOP), else the default. Before USERDB-49 the symbol lookup fell back to the default, so a station
+        without a symbol never got its type icon. """
     default = icons.get(DEFAULT_ICON_KEY, None)
-    icon = icons.get(symbol, default)
+    icon = icons.get(symbol) if symbol else None
     if icon:
         return icon
     if stat_typ:

@@ -48,7 +48,10 @@ class MapTest(unittest.TestCase):
     def test_marker_icon(self):
         table = {ovm.DEFAULT_ICON_KEY: 'X', '/B': 'B', '/r': 'r', '/y': 'y', '/S': 'S'}
         self.assertEqual('S', ovm.marker_icon(table, '/S', 'BBS'))
-        self.assertEqual('X', ovm.marker_icon(table, '', 'BBS'))     # as before: the default wins over the type
+        self.assertEqual('B', ovm.marker_icon(table, '', 'BBS'))     # USERDB-49: type icon without a symbol
+        self.assertEqual('y', ovm.marker_icon(table, '/unknown', 'SYSOP'))
+        self.assertEqual('X', ovm.marker_icon(table, '', 'DIGI'))
+        self.assertEqual('X', ovm.marker_icon(table, '', ''))
         no_default = {k: v for k, v in table.items() if k != ovm.DEFAULT_ICON_KEY}
         self.assertEqual('B', ovm.marker_icon(no_default, '', 'BBS'))
         self.assertEqual('r', ovm.marker_icon(no_default, '', 'NODE'))
