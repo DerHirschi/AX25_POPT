@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS › Forward-Warteschlange: Die Spalten passen jetzt in die Liste. Bei 1280x720 waren die rechten Spalten
+  (Größe, Flag, TX-Zeit) abgeschnitten.
 - BBS: Forward-Aushandlung (FWDNEG) jetzt auch mit BBS-Login-Passwort für die andere Box. Ist "Aushandlung
   annehmen" an, steht im Login-Gruß die PoPT-SID auf einer eigenen Zeile vor der Abfrage; antwortet die andere Box
   genau mit "FWDNEG <n>", läuft die Aushandlung statt des Logins (kein Fehllogin, kein Login, danach Trennung).

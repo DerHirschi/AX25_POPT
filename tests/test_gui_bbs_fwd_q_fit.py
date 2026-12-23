@@ -1,7 +1,8 @@
 """BBS forward queue window (gui/bbs_gui/guiBBS_fwd_q.py): the buttons beside the list stay inside the window at
 1280x720 and 1536x810, also with 10 % wider fonts, in all eleven GUI languages and the built-in themes (R42 fit
 audit, DEV-GUI-2; BBS>GUI-2-12). Packed after the list they were pushed 6 px out by its fixed column widths
-(theme clam, +10 %, 1536)."""
+(theme clam, +10 %, 1536).
+R45: the columns of the list fit it too (they were 1295 px in about 1040 px, the right ones cut off)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import os
 import tkinter as tk
@@ -69,10 +70,19 @@ class TestFwdQueueFits(unittest.TestCase):
                         win._tabctl.select(0)
                         win.update()
                         rows += [(theme, lang, width, r) for r in guiCL_fit.overflow(win)]
+                        rows += [(theme, lang, width, 'columns', r) for r in self.tree_cuts(win._tree)]
                         win.destroy()
         finally:
             style.theme_use(theme0)
         return rows
+
+    @staticmethod
+    def tree_cuts(tree):
+        # R45 (GUI-2 TREE_FIT_R45): the shown columns fit the list, it has no horizontal scroll bar; same rule as
+        # guiCL_fit.tree_cuts (#0 counts, the tree is shown), 4 px tolerance
+        total = sum(int(tree.column(col, 'width')) for col in ('#0',) + tuple(tree.cget('columns')))
+        width = tree.winfo_width()
+        return [(total, width)] if width > 1 and total - width > 4 else []
 
     def test_fits(self):
         self.assertEqual(self.misfits(), [])
