@@ -12,16 +12,16 @@ readable/writable by others, small, written after this start and holds the JSON 
 ({"by": str, "time": epoch, "pid": int}). It removes a request it takes BEFORE it releases. A refused request is
 left alone (logged): the tool counts "file gone" as taken, so it then reports "not taken" after its wait and
 removes the file itself (e.g. written by another user with sudo). A request found at the start is removed unread.
-The content is information for the log and the audit only, never a command. The tool writes the file with
-write_request() (O_EXCL, O_NOFOLLOW, 0600).
+The content is information for the log and the audit only, never a command. The tool writes the file itself
+(core/console_release: O_EXCL, O_NOFOLLOW, 0600).
 
 No Tk dependency, stdlib only, no import from core/console_* (Python >= 3.8).
 """
 import json
 import logging
 import os
+import re
 import stat
-import time
 
 from cfg.constant import CFG_data_path
 from cfg.log_helpers import Throttle, log_throttled
@@ -30,20 +30,12 @@ from cfg.logger_config import logger
 REQUEST_NAME = 'release_ports.req'
 MAX_BYTES = 512
 _O_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)       # not on Windows
+_BY_BAD = re.compile(r'[^A-Za-z0-9_-]')
 _THROTTLE = Throttle()          # a refused request stays: one log line per reason and minute, not every 2 s
 
 
 def request_path(path=None) -> str:
     return path or (CFG_data_path + REQUEST_NAME)
-
-
-def write_request(by: str = 'console', path=None) -> None:
-    """ Console tool: writes the request (0600, never over an existing file or through a link).
-        FileExistsError: a request is already pending. Other OSError: data/ not writable. """
-    line = json.dumps({'by': str(by)[:32], 'time': time.time(), 'pid': os.getpid()}) + '\n'
-    fd = os.open(request_path(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        f.write(line)
 
 
 def remove_request(path=None) -> bool:
@@ -88,8 +80,8 @@ def _read_info(path: str, st) -> dict:
         return {}
     if not isinstance(info, dict) or not isinstance(info.get('pid'), int) or not isinstance(info.get('by'), str):
         return {}
-    # only text for the log/audit: no line breaks or control characters (SECURITY>CORE-27 NIT 1)
-    by = ''.join(ch for ch in info['by'] if ch.isprintable())[:32]
+    # only text for the log/audit: letters, digits, '_' and '-', anything else '?' (SECURITY>CORE-27/28 NIT 1)
+    by = _BY_BAD.sub('?', info['by'][:32])
     return {'by': by, 'pid': info['pid'], 'time': info.get('time')}
 
 
