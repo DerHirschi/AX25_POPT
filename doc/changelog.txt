@@ -66,6 +66,8 @@ Neu:
 - Routing: Fehlte in popt_cfg.popt im Routing-Teil die Versionsnummer (beschädigte oder von Hand bearbeitete Datei),
   hielt PoPT die Einstellungen für die alte Urform und leerte Node-Rufzeichen, Alias und alle Links ohne Meldung.
   Jetzt bleiben sie erhalten, und das Log sagt, dass die Version fehlte.
+- Routing › Netz › Schema: Hinter einem Link-Nachbarn ohne sichtbares Ziel (keines bekannt oder alle durch Filter
+  oder „nur Routen über gemessene Links“ ausgeblendet) endete ein Strich im Leeren. Er entfällt jetzt.
 - Routing › Konfiguration › Routen-Audit: Die 16 Schwellen der Vorschläge im Fenster Routen-Audit (A1–A3 Connect-
   Wege, N1–N5 NET/ROM, P1/P2 APRS-Baken, Zeitraum) lassen sich jetzt einstellen. Sie gelten sofort nach dem
   Speichern; ausgeblendete Vorschläge bleiben ausgeblendet. Ein ungültiger Wert verhindert das Speichern.
