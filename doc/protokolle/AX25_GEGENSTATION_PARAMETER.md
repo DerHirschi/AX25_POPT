@@ -77,8 +77,11 @@ General rules for every time sample:
 - **Direct links only** for timers: no digipeater in the path. Via digipeaters every repeat adds the digi's
   queue, its TXDelay and its CSMA wait; such samples are not kept (they still count for `maxframe_min`,
   `paclen_min`, `modulo`, `sw`).
-- **Busy channel:** a sample is dropped when a third station was heard between the two frames that make it
-  (its CSMA wait is in the interval).
+- **Busy channel:** on a radio port (shared channel) a sample is dropped when a third station was heard between
+  the two frames that make it (its CSMA wait is in the interval). Every frame the port receives that is not of
+  this peer on this link counts, also frames of the same peer on another link; our own frames (TX echo of a TNC,
+  our digipeated frames) never count. AXIP, Telnet and other ports without a shared channel: the rule does not
+  apply.
 - **Our own sending:** a sample is dropped when we sent anything between the two frames that make it, except
   the frame the sample is about.
 - **Plausible range** per parameter (section 3.7). Outside: dropped and counted as `rejected`.
@@ -122,6 +125,11 @@ path at its usual load, not a fixed setting.
 
 - Only when the peer gives up: it sends DISC or DM or starts a link reset (SABM) after k polls without our
   final. Sample = k (number of its polls since its last frame that got our final).
+- Seen from us: a run of at least 3 polls of the peer (command, P) spaced like a timer, with no other frame of the
+  peer in between, ended by its DISC, DM or SABM(E) within the next timer interval. The peer repeating its poll
+  shows that our answers did not reach it.
+- Not a sample: a run in which we answered with RNR (we were busy): the peer got our final and polls a busy
+  station; if it then ends the link, that is its own busy limit, not N2. Equally not after our own DISC or DM.
 - Rare by nature; most records will have none. Never inferred from a link that just went quiet.
 
 ### 3.5 MaxFrame, Paclen
