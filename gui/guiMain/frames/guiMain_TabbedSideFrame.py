@@ -957,6 +957,9 @@ class SideTabbedFrame:
         if self._t2speech_var.get() != self._root_class.get_ch_var().t2speech:
             self._t2speech_var.set(self._root_class.get_ch_var().t2speech)
             ret = True
+        if self._autoscroll_var.get() != bool(self._root_class.get_ch_var().autoscroll):
+            self._autoscroll_var.set(bool(self._root_class.get_ch_var().autoscroll))
+            ret = True
         if self.show_channel_checks():      # the other side frame may have switched them
             ret = True
         return ret
@@ -1067,6 +1070,7 @@ class SideTabbedFrame:
 
     def _add_group(self, notebook, group: str):
         inner = ttk.Notebook(notebook, style=TAB_STYLE)
+        inner.bind('<<NotebookTabChanged>>', self.on_ch_stat_change, add='+')
         notebook.add(inner, text=GROUP_SHORT[group])
         self._sub_nbs[group] = inner
         return inner

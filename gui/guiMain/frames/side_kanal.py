@@ -98,7 +98,7 @@ def _build_link(left, side, tab_str, root):
     side._link_holder = _cell(left, 5, 0, ttk.Checkbutton(left, text=tab_str('linkholder'),
                                                            variable=root.link_holder_var,
                                                            command=side._chk_link_holder, state='disabled'))
-    side.t2speech = _cell(left, 6, 0, ttk.Checkbutton(left, text='Sprachausgabe', variable=side._t2speech_var,
+    side.t2speech = _cell(left, 6, 0, ttk.Checkbutton(left, text=tab_str('sprech'), variable=side._t2speech_var,
                                                        command=side._chk_t2speech))
     _cell(left, 7, 0, ttk.Checkbutton(left, text='Autoscroll', variable=side._autoscroll_var,
                                       command=side._chk_autoscroll))

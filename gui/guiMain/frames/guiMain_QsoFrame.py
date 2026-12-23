@@ -220,6 +220,13 @@ class QsoFrame(ttk.Frame):
             if conn:
                 if self._update_qso(conn):
                     tr = True
+        # H48F-GUI-1: channel 0 is no channel - nobody shows its data, the buffer must not grow
+        every = getattr(getattr(self._popt_handler, 'connection_manager', None), 'all_connections', None)
+        if callable(every):
+            for conn in every():
+                buf = getattr(conn, 'rx_tx_buf_guiData', None)
+                if not getattr(conn, 'ch_index', 0) and buf is not None and not buf.is_empty:
+                    buf.buffer_read_all()
         if tr:
             self._gui_root.ch_status_update()
             return True

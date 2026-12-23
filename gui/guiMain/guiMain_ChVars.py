@@ -25,6 +25,12 @@ class ChVars(object):
     t2speech_buf        = ''
     autoscroll          = True
     ansi_opt            = False     # G8: ANSI colours in the QSO window for this channel
+
+    def __init__(self):
+        # H48F-GUI-4: the mutable ones per channel, not one class list for all channels
+        self.output_win_tags = {}
+        self.input_win_tags  = {}
+        self.new_tags        = []
     # live_path_plot_data = {}
     # live_path_plot_last_node = 'HOME'
 
