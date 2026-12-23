@@ -98,6 +98,19 @@ class AddAndChange(Base):
         cfg = FakeCfg()
         self.assertEqual(self.run_spec(cfg, 'MD3BBS,0,box.example.net,10094'), bcp.EXIT_OK)
 
+    def test_self_loop_warned_not_refused(self):
+        # R48 (BBS-74): 127.0.0.1 with our own AXIP port is set (the sysop decides) but warned as a loop
+        cfg = FakeCfg(ports={0: {'parm_PortTyp': 'AXIP', 'parm_PortParm': ('0.0.0.0', 10093)},
+                             1: {'parm_PortTyp': 'KISSSER'}})
+        self.assertEqual(self.run_spec(cfg, 'MD3BBS,0,127.0.0.1,10093'), bcp.EXIT_OK)
+        warn = [line for line in self.out if line.startswith('Warning:')]
+        self.assertEqual(len(warn), 1, self.out)
+        self.assertIn('127.0.0.1:10093', warn[0])
+        self.assertIn('loop', warn[0])
+        self.out.clear()
+        self.assertEqual(self.run_spec(cfg, 'MD3BBS,0,192.0.2.10,10094'), bcp.EXIT_OK)
+        self.assertFalse([line for line in self.out if line.startswith('Warning:')], self.out)
+
 
 class Refused(Base):
 

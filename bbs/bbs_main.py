@@ -233,6 +233,7 @@ class BBS:
             self._build_fwd_port_vars()
             self._build_fwd_BBSq_vars()
             self._pms_cfg_hasChanged = False
+            self._self_loop_done = False         # R48: check the new partner entries again
             if not self._pms_cfg.get('enable_fwd', True):
                 BBS_LOG.info(self._logTag + "ReInit: FWD is disabled. BBS is in PMS Mode")
             BBS_LOG.info(self._logTag + 'ReInit: Auto Mail Tasks')
@@ -479,7 +480,7 @@ class BBS:
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
-                ('user_msg', self._user_msg_task))
+                ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task))
 
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop. R48: the steps after TASK_BUDGET_S wait for the next call (in turn,
@@ -1379,6 +1380,54 @@ class BBS:
     L4_HINT_FIRST = 180     # s after start: the routing table fills from the NODES broadcasts
     L4_HINT_EVERY = 600     # s: partners that become reachable later
     L4_HINT_FIELD = 'l4_hint_sent'
+
+    # R48 (KOORDINATION>BBS-74): partner entries from the time node and box were two instances point at this one
+    # (via = own call, AXIP address = this computer with our own AXIP port): the forward loops into our own digi.
+    # Checked once after start and after each reinit; logged every time, the sysop gets a PN once per finding
+    # (fingerprint in the partner entry). Nothing is changed.
+    SELF_LOOP_FIELD = 'self_loop_hint'
+
+    def _self_loop_task(self):
+        if self.__dict__.get('_self_loop_done'):
+            return
+        self._self_loop_done = True
+        self._self_loop_check()
+
+    def _self_loop_check(self) -> list:
+        """ -> base calls of the partners with a self loop finding """
+        own = [str(self._pms_cfg.get('user', '') or '')] + list(POPT_CFG.get_stat_CFG_keys() or ())
+        own_ports = bbs_cfg_check.own_axip_ports(POPT_CFG)
+        bbs_cfg = POPT_CFG.get_BBS_cfg()
+        found, changed = [], False
+        for base, cfg in dict(bbs_cfg.get('fwd_bbs_cfg', {}) or {}).items():
+            if not isinstance(cfg, dict):
+                continue
+            warns = bbs_cfg_check.self_loop_warnings(cfg, own, own_ports)
+            mark = '|'.join(sorted(f'{field}={value}' for field, _key, value in warns))
+            if warns:
+                found.append(base)
+                text = '; '.join(get_strTab(key, 1).format(value) for _f, key, value in warns)
+                logger.warning(self._logTag + f'Forward partner {base}: {text}')
+                BBS_LOG.warning(self._logTag + f'Forward partner {base}: {text}')
+            if cfg.get(self.SELF_LOOP_FIELD, '') == mark:
+                continue
+            if warns:
+                self.send_sysop_msg(
+                    topic=f'FORWARD LOOP? {base}',
+                    msg=(f"Forward partner {base} points at this PoPT itself:\r"
+                         + ''.join(f"- {get_strTab(key, 1).format(value)}\r" for _f, key, value in warns)
+                         + "Node and box run in one PoPT now. Enter the partner as described in the help "
+                           "'Forward partner when node and box run in one PoPT' (BBS settings, partner).\r"
+                           "Nothing was changed. This note comes again only if the entry changes.\r"))
+            cfg[self.SELF_LOOP_FIELD] = mark
+            live = (getattr(self, '_fwd_cfg', None) or {}).get(base)
+            if isinstance(live, dict):
+                live[self.SELF_LOOP_FIELD] = mark
+            changed = True
+        if changed:
+            POPT_CFG.set_BBS_cfg(bbs_cfg)
+            POPT_CFG.request_save()
+        return found
 
     def _l4_hint_task(self, now=None):
         now = time.time() if now is None else now

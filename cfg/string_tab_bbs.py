@@ -170,6 +170,15 @@ _DE_EN = {
     'bbs_warn_sf_pw_missing': ('Passwortschutz an, aber in der User-DB fehlt das BBS-Passwort von {}',
                                'password check on, but the user DB has no BBS password for {}'),
     'bbs_warn_sysop_is_box': ('Sysop-Rufzeichen ist das BBS-Rufzeichen: {}', 'sysop call is the BBS call: {}'),
+    # R48 (KOORDINATION>BBS-74): partner entry points at this very instance (node and box merged)
+    'bbs_warn_via_own': ('Via {} ist ein eigenes Rufzeichen: der Forward läuft in den eigenen Digi (Schleife). '
+                         'Via leeren', 'via {} is one of our own calls: the forward runs into our own digi (loop). '
+                         'Clear via'),
+    'bbs_warn_axip_self': ('AXIP-Adresse {} ist dieser Rechner mit dem eigenen AXIP-Port: Schleife. Echte Adresse '
+                           'des Partners eintragen', 'AXIP address {} is this computer with our own AXIP port: '
+                           "loop. Enter the partner's real address"),
+    'bbs_warn_axip_loopback': ('AXIP-Adresse {} ist dieser Rechner: nur richtig, wenn der Partner hier läuft',
+                               'AXIP address {} is this computer: only right if the partner runs here'),
     'bbs_warn_unknown_value': ('unbekannter Wert {} bleibt, bis du ihn änderst',
                                'unknown value {} stays until you change it'),
     # BBS settings: tooltips, tabs General and Ports (BS1)
@@ -894,6 +903,39 @@ _TR_BBS = {
                               'позывной sysop совпадает с позывным BBS: {}',
                               'позивний sysop збігається з позивним BBS: {}',
                               'el indicativo del sysop es el de la BBS: {}'),
+    'bbs_warn_via_own': (
+        'via {} is een eigen roepnaam: de forward loopt in de eigen digi (lus). Via leegmaken',
+        "via {} est un de nos indicatifs : le forward entre dans notre propre digi (boucle). Videz via",
+        'via {} je naše vlastní značka: forward vede do vlastního digi (smyčka). Vymažte via',
+        'via {} to nasz własny znak: forward trafia do własnego digi (pętla). Wyczyść via',
+        'via {} é um indicativo nosso: o forward entra no próprio digi (laço). Limpe o via',
+        'via {} è un nostro nominativo: il forward entra nel nostro digi (ciclo). Svuotare via',
+        'via {} — наш собственный позывной: форвард идёт в свой же диги (петля). Очистите via',
+        'via {} — наш власний позивний: форвард іде у власний дигі (петля). Очистіть via',
+        'via {} es un indicativo propio: el forward entra en el propio digi (bucle). Vacíe via'),
+    'bbs_warn_axip_self': (
+        'AXIP-adres {} is deze computer met onze eigen AXIP-poort: lus. Vul het echte adres van de partner in',
+        "l'adresse AXIP {} est cet ordinateur avec notre propre port AXIP : boucle. Saisissez la vraie adresse "
+        "du partenaire",
+        'AXIP adresa {} je tento počítač s naším AXIP portem: smyčka. Zadejte skutečnou adresu partnera',
+        'adres AXIP {} to ten komputer z naszym portem AXIP: pętla. Wpisz prawdziwy adres partnera',
+        'o endereço AXIP {} é este computador com a nossa porta AXIP: laço. Indique o endereço real do parceiro',
+        "l'indirizzo AXIP {} è questo computer con la nostra porta AXIP: ciclo. Inserire l'indirizzo reale del "
+        "partner",
+        'адрес AXIP {} — этот компьютер с нашим портом AXIP: петля. Введите настоящий адрес партнёра',
+        'адреса AXIP {} — цей комп’ютер з нашим портом AXIP: петля. Введіть справжню адресу партнера',
+        'la dirección AXIP {} es este ordenador con nuestro puerto AXIP: bucle. Introduzca la dirección real '
+        'del socio'),
+    'bbs_warn_axip_loopback': (
+        'AXIP-adres {} is deze computer: alleen juist als de partner hier draait',
+        "l'adresse AXIP {} est cet ordinateur : correct seulement si le partenaire tourne ici",
+        'AXIP adresa {} je tento počítač: správně jen tehdy, když partner běží zde',
+        'adres AXIP {} to ten komputer: poprawne tylko, gdy partner działa tutaj',
+        'o endereço AXIP {} é este computador: só está certo se o parceiro correr aqui',
+        "l'indirizzo AXIP {} è questo computer: giusto solo se il partner gira qui",
+        'адрес AXIP {} — этот компьютер: верно, только если партнёр работает здесь',
+        'адреса AXIP {} — цей комп’ютер: правильно, лише якщо партнер працює тут',
+        'la dirección AXIP {} es este ordenador: solo es correcto si el socio funciona aquí'),
     'bbs_warn_unknown_value': ('onbekende waarde {} blijft tot je hem wijzigt',
                                "la valeur inconnue {} reste jusqu'à ce que vous la modifiiez",
                                'neznámá hodnota {} zůstane, dokud ji nezměníte',

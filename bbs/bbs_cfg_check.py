@@ -119,10 +119,61 @@ def check_port_cfg(port_cfg: dict) -> list:
     return errors
 
 
-def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=None) -> tuple:
+LOOPBACK_NAMES = ('localhost', 'ip6-localhost', 'ip6-loopback')
+
+
+def is_loopback(host) -> bool:
+    """ 127.0.0.0/8, ::1 or a loopback name: this computer """
+    host = str(host or '').strip().lower().strip('[]')
+    return host.startswith('127.') or host in ('::1', '0:0:0:0:0:0:0:1') or host in LOOPBACK_NAMES
+
+
+def own_axip_ports(popt_cfg) -> set:
+    """ UDP ports of this instance's own AXIP ports (parm_PortParm[1]) """
+    ret = set()
+    for pcfg in (popt_cfg.get_port_CFGs() or {}).values():
+        if str((pcfg or {}).get('parm_PortTyp', '')).upper() not in AXIP_PORT_TYPES:
+            continue
+        try:
+            ret.add(int(tuple((pcfg or {}).get('parm_PortParm') or ('', 0))[1]))
+        except (TypeError, ValueError, IndexError):
+            continue
+    return ret
+
+
+def self_loop_warnings(cfg: dict, own_calls=(), own_ports=None) -> list:
+    """ R48 (KOORDINATION>BBS-74): a partner entry that points at this very instance - a via call that is one of
+        our own calls, or an AXIP address on this computer. Left over from the time node and box ran as two
+        instances; now the forward runs into our own digi and loops. Warnings, nothing is changed.
+        -> [(field, string_tab_key, value)] """
+    cfg = cfg or {}
+    own_exact = {str(c).strip().upper() for c in own_calls if c}
+    own_exact |= {c[:-2] for c in own_exact if c.endswith('-0')}
+    own_base = {c.split('-')[0] for c in own_exact}
+    out = []
+    for via in list(cfg.get('via_calls') or []):
+        via = str(via or '').strip().upper()
+        if via and (via in own_exact or via.split('-')[0] in own_base):
+            out.append(('via_calls', 'bbs_warn_via_own', via))
+    addr = tuple(cfg.get('axip_add') or ('', 0)) + ('', 0)
+    host = str(addr[0] or '').strip()
+    if host and is_loopback(host):
+        try:
+            a_port = int(addr[1])
+        except (TypeError, ValueError):
+            a_port = 0
+        if own_ports is not None and a_port in own_ports:
+            out.append(('axip_add', 'bbs_warn_axip_self', f'{host}:{a_port}'))
+        else:
+            out.append(('axip_add', 'bbs_warn_axip_loopback', f'{host}:{a_port}'))
+    return out
+
+
+def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=None, own_ports=None) -> tuple:
     """ -> (errors, warnings) of one forward partner. ports: {port_id: port type}; own_calls: base calls of this
         station (BBS call, station calls). The same ways as bbs_fwd_partner.why_not_partner, found while editing.
-        has_bbs_pw(call) -> bool (UserDB has a BBS password; the password itself never comes here). """
+        has_bbs_pw(call) -> bool (UserDB has a BBS password; the password itself never comes here).
+        own_ports: UDP ports of our own AXIP ports (own_axip_ports) for the loop warning (R48). """
     cfg = cfg or {}
     errors, warnings = [], []
     dest, err = check_call(cfg.get('dest_call', ''))
@@ -160,6 +211,7 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
         value, err = check_int(cfg.get(field, 5), *MINUTES)
         if err:
             errors.append((field, err, cfg.get(field)))
+    warnings += self_loop_warnings(cfg, own_calls, own_ports)
     return errors, warnings
 
 
@@ -234,17 +286,18 @@ def check_routing(entry: dict) -> tuple:
 
 
 # ---------------------------------------------------------------------- whole config (BS1b)
-RUNTIME_PARTNER_FIELDS = ('l4_hint_sent',)     # set by the BBS while it runs: a settings copy never resets them
+# set by the BBS while it runs: a settings copy never resets them
+RUNTIME_PARTNER_FIELDS = ('l4_hint_sent', 'self_loop_hint')
 
 
-def check_all(cfg: dict, ports: dict, own_calls=()) -> tuple:
+def check_all(cfg: dict, ports: dict, own_calls=(), own_ports=None) -> tuple:
     """ -> (errors, warnings) of a whole BBS config. Partner fields as '<call>.<field>',
         port fields as '<port_id>.<field>'. ports: {port_id: port type}. """
     cfg = cfg or {}
     errors, warnings = check_general(cfg)
     own = [cfg.get('user', '')] + list(own_calls or ())
     for call, pcfg in (cfg.get('fwd_bbs_cfg') or {}).items():
-        p_err, p_warn = check_partner(call, pcfg, ports, own)
+        p_err, p_warn = check_partner(call, pcfg, ports, own, own_ports=own_ports)
         errors += [(f'{call}.{f}', k, v) for f, k, v in p_err]
         warnings += [(f'{call}.{f}', k, v) for f, k, v in p_warn]
     for pid, pcfg in (cfg.get('fwd_port_cfg') or {}).items():
@@ -280,7 +333,7 @@ def port_kinds(popt_cfg) -> dict:
 def prepare(cfg: dict, popt_cfg) -> tuple:
     """ -> (ok, errors, warnings, new_cfg): check against the ports and calls of popt_cfg, merge runtime flags """
     new = merge_runtime(cfg, popt_cfg.get_BBS_cfg())
-    errors, warnings = check_all(new, port_types(popt_cfg), popt_cfg.get_stat_CFG_keys())
+    errors, warnings = check_all(new, port_types(popt_cfg), popt_cfg.get_stat_CFG_keys(), own_axip_ports(popt_cfg))
     return not errors, errors, warnings, new
 
 

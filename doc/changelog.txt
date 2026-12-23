@@ -7,6 +7,10 @@ Neu:
 - BBS: Die BBS bremst den Kern nicht mehr bis 2,6 s. Neue Mails werden in Häppchen von 0,25 s für den Forward
   geprüft und die Zweisekunden-Aufgaben auf mehrere Läufe verteilt. Ein Schritt über 0,3 s steht mit Namen und
   Dauer im Log.
+- BBS: Zeigt ein Forward-Partner auf diese PoPT selbst (Via ist ein eigenes Rufzeichen oder die AXIP-Adresse
+  ist dieser Rechner mit dem eigenen AXIP-Port), warnt die BBS beim Start im Log und einmal per Sysop-PN, die
+  Einstellungsprüfung und --bbs-partner ebenfalls. Typisch nach dem Zusammenlegen von Node und Box; geändert
+  wird nichts.
 - BBS: Forward-Partner, die zuerst den eigenen Node und dann per C die Box auf demselben Rechner verbinden
   (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
   konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein

@@ -149,13 +149,15 @@ def collect(pms_cfg: dict, call: str, form: dict, ports: dict = None, own_calls=
     return new, [(f'{key}.{field}', err, value) for field, err, value in errors]
 
 
-def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs_pw=None) -> list:
+def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs_pw=None, own_ports=None) -> list:
+    """ warnings of one partner (never block saving). own_ports: chk.own_axip_ports(popt_cfg), then an AXIP address
+        on this computer with our own AXIP port is named as a loop (R48), else only as 'this computer' """
     key = _key(call)
     entry = _partners(pms_cfg).get(key) or {}
     if ports is None:
         ports = {entry.get('port_id'): ''}
     return [(f'{key}.{field}', err, value)
-            for field, err, value in chk.check_partner(key, entry, ports, own_calls, has_bbs_pw)[1]]
+            for field, err, value in chk.check_partner(key, entry, ports, own_calls, has_bbs_pw, own_ports)[1]]
 
 
 def field_states(form: dict, ports: dict = None) -> dict:
