@@ -379,6 +379,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                           f"Port {getattr(self, 'port_id', '?')}: channel quiet: own calls not readable "
                           f"({type(ex).__name__}), frame counts as foreign")
         self._heard_foreign = time.monotonic()
+        # peer parameters (AX25_GEGENSTATION_PARAMETER.md 3): frames heard that are not ours - the peer's and third
+        # stations'; own frames heard back (TX echo, our digipeated copy) never count (PLAN-PROTOKOLL>AX25-66)
+        self.heard_seq = getattr(self, 'heard_seq', 0) + 1
 
     def quiet_for(self) -> float:
         """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of
@@ -433,8 +436,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     # RX Stuff
     def rx_handler(self, ax25_frame):
         """ Main RX-Handler """
-        # every frame heard on the port (peer parameters: a third station between two frames of a link, spec 3)
-        self.heard_seq = getattr(self, 'heard_seq', 0) + 1
         # print(ax25_frame.get_frame_conf())
         self._reset_ft_wait_timer(ax25_frame)
         self._dama_rx(ax25_frame)

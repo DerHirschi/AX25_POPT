@@ -185,6 +185,25 @@ class TestN2(unittest.TestCase):
         mt.at(60).rx('DISC', cmd=True, pf=True)
         self.assertEqual(mt.values('n2'), [10])
 
+    def test_busy_run_answered_with_rnr_f_no_sample(self):
+        """ PP>AX25-66 MUSS: we answered its polls with RNR F - it got our final, ending is its busy limit """
+        mt = Meter()
+        for i in range(10):
+            mt.at(5 * i).rx('RR', cmd=True, pf=True, nr=0, vr=0, busy=True)
+            mt.at(5 * i + 0.2).tx('RNR', pf=True, nr=0)
+        mt.at(50).rx('DISC', cmd=True, pf=True)
+        self.assertEqual(mt.values('n2'), [])
+
+    def test_after_our_disc_no_sample(self):
+        mt = Meter()
+        for i in range(5):
+            mt.at(5 * i).rx('RR', cmd=True, pf=True, nr=0, vr=0)
+        mt.at(21).tx('DISC', cmd=True, pf=True)
+        for i in range(4):
+            mt.at(25 + 5 * i).rx('RR', cmd=True, pf=True, nr=0, vr=0)       # its polls go on, timer spaced
+        mt.at(45).rx('DM', pf=True)
+        self.assertEqual(mt.values('n2'), [])
+
     def test_link_just_quiet_no_sample(self):
         mt = Meter()
         for i in range(10):
@@ -372,6 +391,18 @@ class TestOutbox(unittest.TestCase):
         with self.assertLogs('PoPT', level='WARNING'):
             self.assertEqual(pp.drain(Broken(), limit=2), 2)
 
+    def test_time_budget(self):
+        """ CORE>AX25-39 SOLL: a slow store (locked DB) does not hold the core tasker; the rest waits """
+        t = [0.0]
+
+        class Slow:
+            def put_link(self, rec):
+                t[0] += 0.15
+        for _ in range(5):
+            pp.submit({'call': 'MD2XYZ'})
+        self.assertEqual(pp.drain(Slow(), clock=lambda: t[0]), 2)
+        self.assertEqual(pp.pending(), 3)
+
     def test_core_tasker_task(self):
         from core.core_tasker import PoPTCoreTasker as CoreTasker
         store = _Store()
@@ -384,6 +415,41 @@ class TestOutbox(unittest.TestCase):
         pp.submit({'call': 'MD2XYZ'})
         tasker._peer_params_task()
         self.assertEqual(pp.pending(), 0)
+
+
+class TestOwnFramesNotHeard(unittest.TestCase):
+    """ PP>AX25-66 SOLL: our own frames heard back (TX echo, digipeated copy) never count as a third station """
+
+    def _port(self):
+        import time
+        port = AX25Port.__new__(AX25Port)
+        port.port_id = 0
+        port._quiet_own_calls = (time.monotonic(), frozenset({'MD1AAA'}))
+        return port
+
+    @staticmethod
+    def _frame(call):
+        return SimpleNamespace(from_call=SimpleNamespace(call_str=call))
+
+    def test_echo_not_counted_t1_sample_stays(self):
+        port = self._port()
+        t = [0.0]
+        m = pp.LinkMeter('MD2XYZ', 0, clock=lambda: t[0], wall=lambda: WALL0 + t[0],
+                         heard=lambda: getattr(port, 'heard_seq', 0))
+        for poll_t in (0, 4, 8):
+            t[0] = poll_t
+            port._note_heard(self._frame('MD2XYZ'))             # the peer's poll
+            m.rx('RR', True, True, nr=0, vr=0, busy=True)
+            t[0] = poll_t + 0.2
+            m.tx('RNR', False, True, nr=0)
+            port._note_heard(self._frame('MD1AAA'))             # our RNR heard back (TX echo)
+        self.assertEqual([s[0] for s in m.samples['t1']], [4.0, 4.0])
+        port._note_heard(self._frame('MD3CCC'))                 # a third station
+        t[0] = 12
+        port._note_heard(self._frame('MD2XYZ'))
+        m.rx('RR', True, True, nr=0, vr=0, busy=True)
+        self.assertEqual(len(m.samples['t1']), 2)
+        self.assertEqual(port.heard_seq, 5)
 
 
 class TestSwitch(unittest.TestCase):

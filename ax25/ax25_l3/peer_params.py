@@ -16,7 +16,9 @@ Estimators (spec 3), each O(1) per frame:
             (then it is its T1 repeat)
     n2      3.4: the peer ends the link (DISC, DM, SABM/SABME) right after a run of >= N2_MIN_RUN polls spaced like
             a timer (each gap <= N2_GAP_MAX_S and within N2_GAP_SPREAD of the first) with no other frame of the
-            peer in between; sample = number of those polls (a lower bound: polls lost on the way are not counted)
+            peer in between; sample = number of those polls (a lower bound: polls lost on the way are not counted).
+            Never from a run we answered with RNR F (the peer got our final: its own busy limit) and never after our
+            own DISC/DM
     maxframe_min, paclen_min (3.5): outstanding I frames of the peer for its in-sequence I frame (N(S) - our last
             N(R) sent + 1), largest I field
     modulo, dama, sw, xid (3.6): link modulus, dama_hint of the peer's frames, the first station ID/SID or a known
@@ -24,7 +26,7 @@ Estimators (spec 3), each O(1) per frame:
             the decoded XID of the peer (AX25Conn.xid_peer)
 General rules (spec 3): no timer sample on a digipeated link; a timer sample is dropped when we sent anything else
 between its two frames, or - on a radio port - when a third station was heard between them (CSMA wait in it; the
-port counts every frame it hears, AX25Port.heard_seq); out of the plausible range (spec 3.7) it is dropped.
+port counts every frame it hears except our own heard back, AX25Port._note_heard -> heard_seq); out of the plausible range (spec 3.7) it is dropped.
 Samples use the monotonic clock, time stamps in the record wall time (spec 7). No Tk, no I/O, never raises into
 the RX/TX path.
 """
@@ -46,6 +48,7 @@ N2_GAP_MAX_S = 60.0
 N2_GAP_SPREAD = 0.5             # each gap within +-50 % of the first gap of the run
 OUTBOX_MAX = 500
 DRAIN_MAX = 50                  # records per core tasker round
+DRAIN_BUDGET_S = 0.2            # ... and at most this long (a locked DB must not hold the core tasker, CORE>AX25-39)
 
 _POLL_FLAGS = ('RR', 'RNR', 'REJ', 'I')
 _NR_FLAGS = ('I', 'RR', 'RNR', 'REJ')
@@ -106,6 +109,7 @@ class LinkMeter:
         self._busy_poll = None              # (t, heard mark, tx mark) of the peer poll we answered with RNR F
         self._poll_open = None              # (t, heard mark, tx mark) of the last peer poll, not answered yet
         self._run = []                      # times of the peer's polls in a row (n2)
+        self._we_end = False
 
     # ------------------------------------------------------------------ helpers
     def _mark(self):
@@ -200,7 +204,7 @@ class LinkMeter:
 
     def _n2_end(self, now):
         run = self._run
-        if not self.direct or len(run) < N2_MIN_RUN:
+        if not self.direct or self._we_end or len(run) < N2_MIN_RUN:
             return
         gaps = [b - a for a, b in zip(run, run[1:])]
         first = gaps[0]
@@ -217,6 +221,11 @@ class LinkMeter:
             self._tx_n += 1
             if flag in _NR_FLAGS and nr is not None:
                 self._last_nr_sent = int(nr)
+            if flag == 'RNR' and pf and not cmd:
+                self._run = []          # n2 (3.4): the peer got our final, a busy run is never N2 (PP>AX25-66)
+            elif flag in ('DISC', 'DM'):
+                self._run = []
+                self._we_end = True     # the link ends from our side: its DISC/DM/UA after it is no N2
             if flag == 'RNR' and pf and not cmd and self._poll_open is not None:
                 # our busy answer to its poll: the poll may start a T1 sample (only this answer between, 3.1 a)
                 t, mark = self._poll_open
@@ -295,14 +304,16 @@ def pending() -> int:
     return len(_OUTBOX)
 
 
-def drain(store, limit: int = DRAIN_MAX) -> int:
+def drain(store, limit: int = DRAIN_MAX, budget_s: float = DRAIN_BUDGET_S, clock=time.monotonic) -> int:
     """ core tasker: write up to limit records with store.put_link(); without a store (DB off, store not started)
         they are dropped - measuring costs nothing then and the outbox never grows; so they are with the switch off
-        (records of links that were measuring when it went off). Returns records handled. """
+        (records of links that were measuring when it went off). Stops after budget_s; the rest waits for the next
+        round. Returns records handled. """
     n = 0
     put = getattr(store, 'put_link', None)
     closed = bool(getattr(store, 'closed', False)) or not enabled()     # switched off: the rest is dropped
-    while _OUTBOX and n < limit:
+    end = clock() + budget_s
+    while _OUTBOX and n < limit and (n == 0 or clock() < end):
         try:
             rec = _OUTBOX.popleft()
         except IndexError:
