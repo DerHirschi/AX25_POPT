@@ -822,6 +822,26 @@ def _never_switched_on(old, new, path):
             new[key] = _switch_kept(before, new[key])
 
 
+# Global incoming mode (R43, SKIZZE_R43_EINGANGSMODUS 2.1): 'allow' | 'ignore' | 'reject' of all ports. An import
+# never opens the station: a file 'allow' (or an unknown value) keeps a closed local mode; a file may close it.
+INCOMING_MODES = ('allow', 'ignore', 'reject')
+
+
+def _incoming_mode_never_opens(old, new, kept):
+    """ security.incoming_mode of new: the local mode stays when the file would open (allow) a closed station or
+    brings an unknown value; kept gets the path then. Closing (allow -> ignore/reject) and ignore <-> reject are
+    taken. """
+    if not isinstance(new, dict) or 'incoming_mode' not in new:
+        return
+    before = old.get('incoming_mode', 'allow') if isinstance(old, dict) else 'allow'
+    before = before if before in INCOMING_MODES else 'ignore'        # unreadable locally: closed (fail closed)
+    after = new['incoming_mode']
+    if after not in INCOMING_MODES or (after == 'allow' and before != 'allow'):
+        if after != before:
+            kept.append('security.incoming_mode')
+        new['incoming_mode'] = before
+
+
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
 
 
@@ -1239,6 +1259,13 @@ def local_warning_kinds(old: dict, new: dict) -> list:
         for switch in ('enabled', 'tx_block', 'auto_protect'):
             if sec_old.get(switch) is True and sec_new.get(switch) is not True:
                 warnings.append((WARN_PROTECTION, 'Protection off: security.{}'.format(switch)))
+        mode_old, mode_new = sec_old.get('incoming_mode', 'allow'), sec_new.get('incoming_mode', 'allow')
+        if mode_new == 'allow' and mode_old != 'allow':
+            warnings.append((WARN_PROTECTION, 'Incoming connections opened on all ports: security.incoming_mode '
+                                              '{} -> allow'.format(mode_old)))
+        elif mode_new != mode_old and mode_new in INCOMING_MODES and mode_new != 'allow':
+            warnings.append((WARN_PROTECTION, 'Incoming connections closed on all ports: security.incoming_mode '
+                                              '{} -> {}'.format(mode_old, mode_new)))
     prp = new.get('prp_cfg') if isinstance(new.get('prp_cfg'), dict) else None
     if prp and prp.get('admin_run_cmd') is True:
         warnings.append((WARN_REMOTE_CMDS, 'Remote commands on: prp_cfg.admin_run_cmd (whitelist {})'.format(
@@ -1481,6 +1508,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         if key in new and key in payload:
             for path in paths:
                 _never_switched_on(old.get(key), new[key], path)
+    if not local and 'security' in new and 'security' in payload:
+        _incoming_mode_never_opens(old.get('security'), new['security'], kept if kept is not None else [])
     if local and pipes_refused and isinstance(new.get('pipe_cfgs'), dict) and 'pipe_cfgs' in payload:
         refused_pipes = {k: v for k, v in new['pipe_cfgs'].items() if k in pipes_refused}
         _keep_local_fields('pipe_cfgs', old.get('pipe_cfgs'), refused_pipes, LOCAL_FIELDS['pipe_cfgs'],

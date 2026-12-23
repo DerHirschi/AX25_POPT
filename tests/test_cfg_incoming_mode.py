@@ -1,0 +1,101 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""
+R43 (KOORDINATION>CONFIG-64, SKIZZE_R43_EINGANGSMODUS 2.1, test 5 and 8): security.incoming_mode
+('allow' | 'ignore' | 'reject' of all ports). An import never opens the station: a file 'allow' or an unknown
+value keeps a closed local mode (noted as kept), a file may close it. A console import with local fields (--local)
+takes the file's mode, but warns about opening and closing. The section security is local only (PRP, web).
+"""
+import copy
+import unittest
+
+from cfg import cfg_transfer as T
+from cfg.popt_config import Main_CFG
+from cfg.schema import LOCAL_ONLY_SECTIONS
+from cfg_tmpdir import TmpDataDirMixin
+
+
+def _rule(before, after, with_old=True):
+    old = {'incoming_mode': before} if with_old else {}
+    new = {'incoming_mode': after}
+    kept = []
+    T._incoming_mode_never_opens(old, new, kept)
+    return new['incoming_mode'], kept
+
+
+class NeverOpens(unittest.TestCase):
+
+    def test_file_allow_keeps_a_closed_station(self):
+        self.assertEqual(_rule('ignore', 'allow'), ('ignore', ['security.incoming_mode']))
+        self.assertEqual(_rule('reject', 'allow'), ('reject', ['security.incoming_mode']))
+
+    def test_file_may_close(self):
+        self.assertEqual(_rule('allow', 'reject'), ('reject', []))
+        self.assertEqual(_rule('allow', 'ignore'), ('ignore', []))
+        self.assertEqual(_rule('ignore', 'reject'), ('reject', []))
+        self.assertEqual(_rule('reject', 'ignore'), ('ignore', []))
+
+    def test_counter_check_open_stays_open(self):
+        # an open station takes the file's 'allow' without a note; the same mode is no note either
+        self.assertEqual(_rule('allow', 'allow'), ('allow', []))
+        self.assertEqual(_rule('ignore', 'ignore'), ('ignore', []))
+
+    def test_unknown_values(self):
+        self.assertEqual(_rule('allow', 'open'), ('allow', ['security.incoming_mode']))
+        self.assertEqual(_rule('ignore', 3), ('ignore', ['security.incoming_mode']))
+        # local mode unreadable: closed (fail closed), the file cannot open it
+        self.assertEqual(_rule('x', 'allow'), ('ignore', ['security.incoming_mode']))
+        # local config of an older version without the key counts as 'allow'
+        self.assertEqual(_rule(None, 'ignore', with_old=False), ('ignore', []))
+
+    def test_file_without_the_key(self):
+        new, kept = {'enabled': True}, []
+        T._incoming_mode_never_opens({'incoming_mode': 'ignore'}, new, kept)
+        self.assertEqual((new, kept), ({'enabled': True}, []))
+
+
+class LocalWarnings(unittest.TestCase):
+
+    def _texts(self, before, after):
+        return [text for _kind, text in T.local_warning_kinds({'security': {'incoming_mode': before}},
+                                                              {'security': {'incoming_mode': after}})
+                if 'incoming_mode' in text]
+
+    def test_opening_and_closing_warn(self):
+        self.assertEqual(self._texts('ignore', 'allow'),
+                         ['Incoming connections opened on all ports: security.incoming_mode ignore -> allow'])
+        self.assertEqual(self._texts('allow', 'reject'),
+                         ['Incoming connections closed on all ports: security.incoming_mode allow -> reject'])
+        kinds = T.local_warning_kinds({'security': {'incoming_mode': 'ignore'}},
+                                      {'security': {'incoming_mode': 'allow'}})
+        self.assertIn(T.WARN_PROTECTION, [kind for kind, text in kinds if 'incoming_mode' in text])
+
+    def test_counter_check_no_change_no_warning(self):
+        self.assertEqual(self._texts('allow', 'allow'), [])
+        self.assertEqual(self._texts('reject', 'reject'), [])
+
+
+class BuildSection(TmpDataDirMixin, unittest.TestCase):
+
+    def _import(self, local_mode, file_mode, local=False):
+        cfg = Main_CFG()
+        cfg._config['security']['incoming_mode'] = local_mode
+        payload = {'security': dict(copy.deepcopy(cfg._config['security']), incoming_mode=file_mode)}
+        kept = []
+        _old, new = T._new_section(cfg, 'security', payload, T.MODE_MERGE, [], kept=kept, local=local)
+        return new['security']['incoming_mode'], kept
+
+    def test_sketch_test_5(self):
+        self.assertEqual(self._import('ignore', 'allow'), ('ignore', ['security.incoming_mode']))
+        self.assertEqual(self._import('allow', 'reject'), ('reject', []))
+
+    def test_local_import_takes_the_file(self):
+        # --local: the sysop confirmed the warnings, the file's mode is taken (counter-check to test_sketch_test_5)
+        self.assertEqual(self._import('ignore', 'allow', local=True), ('allow', []))
+
+    def test_local_only(self):
+        # sketch test 8: PRP remote admin and the web cannot set any key of the section
+        self.assertIn('security', LOCAL_ONLY_SECTIONS)
+
+
+if __name__ == '__main__':
+    unittest.main()
