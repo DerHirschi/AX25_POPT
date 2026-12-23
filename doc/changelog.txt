@@ -36,6 +36,10 @@ Neu:
 - Statistik-Fenster: Große Ansichten (z. B. 30 Tage mit vielen Ports auf einem Raspberry Pi) wurden nie fertig. Das
   Fenster lud alle 30 s neu und verwarf dabei die halb geladene Ansicht. Jetzt wartet die Aktualisierung, bis die
   Ansicht geladen ist.
+- Statistik-Fenster: Ein Diagramm mit breiter Legende (z. B. Ports › Verkehr, „Frames nach Typ“) wurde mit jedem
+  abgewählten Port schmaler, bis nur ein Streifen blieb; der Titel war links abgeschnitten, die Legende ragte über
+  den Plot und die Zeitbeschriftungen überlappten. Jetzt behält das Diagramm seine volle Breite, die Legende nimmt
+  so viele Spalten, wie in den Plot passen, und die Beschriftungen richten sich nach der echten Breite.
 - Security › Regeln › System: SSID-Umsetzung der Nodes und Nachlauf eigener Sitzungen des Eigen-Call-Wächters sind jetzt einstellbar (bisher nur per Import).
 - Port-Einstellungen: Im Port-Fenster einstellbar sind jetzt auch "Resets nach FRMR" und "T1-Halt gesamt"
   (Experten, Bestätigung), "AXIP I-Frame-Duplikate", Vollduplex und Überwachung geschlossener AXIP-Ports (AXIP),

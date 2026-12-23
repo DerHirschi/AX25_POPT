@@ -16,7 +16,7 @@ import warnings
 from datetime import datetime
 from tkinter import ttk
 
-from matplotlib.figure import Figure
+from matplotlib.figure import Figure, SubplotParams
 from matplotlib.ticker import MaxNLocator
 from matplotlib.widgets import SpanSelector
 
@@ -35,6 +35,7 @@ SEVERITY_TAG = {'warn': ('wait',), 'alarm': ('down',)}     # palette tags of Sor
 BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this many lines are shown
 MARKS_WITH_LINES = 12       # more event marks in one chart: triangles only
 METRIC_STYLES = ('-', ':', '-.')   # by_entity with several metrics: colour = entity, line style = metric
+LEGEND_NCOL = 4             # legend columns of a time chart at most (fewer when wider than the axes)
 SERIES_COLORS = ('static', 'up', 'wait', 'down', 'own', 'hidden', 'probation', 'off')
 
 
@@ -95,6 +96,7 @@ class ChartPanel(ttk.Frame, _Themed):
         self.toolbar.pack(side=tk.TOP, anchor=tk.E)
         self._view_key = None               # chart layout of the last draw: zoom is kept while it is the same
         self._tick_labels = None            # time chart: (axes, x positions, labels) for _place_ticks
+        self._legends = {}                  # axes -> (loc, ncol, most) of its legend (_fit_legend)
         self.canvas.mpl_connect('resize_event', self._resized)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.result = None
@@ -177,6 +179,8 @@ class ChartPanel(ttk.Frame, _Themed):
         views = self.toolbar.keep_view()            # the user's zoom survives a refresh of the same period
         self._tick_labels = None
         self.fig.clear()
+        self._legends = {}
+        self._reset_margins()
         ax = self.fig.add_subplot(111)
         self._style(ax)
         ax.set_title(self.title())
@@ -199,11 +203,51 @@ class ChartPanel(ttk.Frame, _Themed):
                 warnings.simplefilter('ignore', UserWarning)    # drawn before the panel has its size
                 self.fig.tight_layout()
         except (ValueError, RuntimeError):
-            pass                                    # too small: keep the default layout
+            self._reset_margins()                   # too small: the default layout, not the last one
+        self._fit_legend()
+        if self._tick_labels:
+            self._place_ticks()                     # the labels for the width after the layout
         key, self._view_key = self._view_key, self._layout_key()
         self.toolbar.reset(views if key == self._view_key else None)
         self._toolbar_mode(self.toolbar.mode_name())
         self.canvas.draw_idle()
+
+    def _reset_margins(self):
+        """ fig.clear() keeps the margins of the last tight_layout: every draw starts from the defaults, so
+        one draw never narrows the next one (user find R43: the chart got narrower with every port unticked) """
+        d = SubplotParams()
+        self.fig.subplots_adjust(left=d.left, right=d.right, bottom=d.bottom, top=d.top)
+
+    def _legend(self, ax, loc, ncol, most=None):
+        """ legend inside the axes; not part of tight_layout (a legend wider than the axes squeezed the axes
+        to a strip and pushed the title out of the figure) """
+        legend = ax.legend(fontsize=7, loc=loc, ncol=ncol, framealpha=0.5)
+        legend.get_frame().set_facecolor(self.bg)
+        for text in legend.get_texts():
+            text.set_color(self.fg)
+        legend.set_in_layout(False)
+        self._legends[ax] = (loc, ncol, most or ncol)
+        return legend
+
+    def _fit_legend(self):
+        """ after the layout and on resizing: as many legend columns (up to the first count) as fit the width
+        of the axes """
+        for ax in self.fig.axes:
+            legend = ax.get_legend()
+            if legend is None or ax not in self._legends:
+                continue
+            loc, ncol, most = self._legends[ax]
+            try:
+                renderer = self.fig.canvas.get_renderer()
+                width = ax.get_window_extent(renderer).width
+                if ncol < most:
+                    ncol = most
+                    legend = self._legend(ax, loc, ncol, most)
+                while ncol > 1 and legend.get_window_extent(renderer).width > width:
+                    ncol -= 1
+                    legend = self._legend(ax, loc, ncol, most)
+            except (AttributeError, ValueError, RuntimeError):
+                continue                            # no renderer yet: the next draw fits it
 
     def _draw_type(self, ax, result, ptype):
         if result is None:
@@ -367,10 +411,7 @@ class ChartPanel(ttk.Frame, _Themed):
         if suffix:
             ax.set_ylabel(suffix, color=self.fg, fontsize=8)
         if legend and ax.get_legend_handles_labels()[0]:
-            legend = ax.legend(fontsize=7, loc='upper left', ncol=4, framealpha=0.5)
-            legend.get_frame().set_facecolor(self.bg)
-            for text in legend.get_texts():
-                text.set_color(self.fg)
+            self._legend(ax, 'upper left', LEGEND_NCOL)
         if self._on_zoom and n > 2:
             self._selector = SpanSelector(ax, self._zoomed, 'horizontal', useblit=False, minspan=1.0,
                                           props={'alpha': 0.2, 'facecolor': self.colors[0]})
@@ -390,8 +431,11 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.set_xlim(lo, hi, emit=False)             # set_xticks may widen the view; no new xlim_changed
 
     def _resized(self, _event=None):
+        if self._legends:
+            self._fit_legend()
         if self._tick_labels:
             self._place_ticks()
+        if self._legends or self._tick_labels:
             self.canvas.draw_idle()
 
     def _max_ticks(self, ax, labels) -> int:
@@ -471,10 +515,7 @@ class ChartPanel(ttk.Frame, _Themed):
         ax.set_xticks(range(len(cols)))
         ax.set_xticklabels([c.get('cli_label') or self._tr(c.get('title_key', '')) for c in cols], fontsize=7)
         if len(rows) > 1:
-            legend = ax.legend(fontsize=7, loc='upper right', framealpha=0.5)
-            legend.get_frame().set_facecolor(self.bg)
-            for text in legend.get_texts():
-                text.set_color(self.fg)
+            self._legend(ax, 'upper right', 1)
 
     # ---------------------------------------------------------------- pie
     def _draw_pie(self, ax, table):
