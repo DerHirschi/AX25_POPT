@@ -29,6 +29,18 @@ WARN_WRAP = 900          # px: the warning line below the inner tabs
 PORT_WIDTH = 26         # chars: the port box never widens the partner row past the room (user 22.12.)
 
 
+def column_widths(cols, avail: int, least: int = 40) -> list:
+    """ widths of cols [(key, width)] scaled to avail px, none below least; pure (tests) """
+    total = sum(w for _k, w in cols)
+    if avail <= 1 or total <= 0:
+        return [w for _k, w in cols]
+    widths = [max(least, int(w * avail / total)) for _k, w in cols]
+    while sum(widths) > avail and any(w > least for w in widths):
+        i = widths.index(max(widths))               # too wide by the minimum widths: take it from the widest
+        widths[i] -= min(widths[i] - least, sum(widths) - avail)
+    return widths
+
+
 class ConverseSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
@@ -301,7 +313,18 @@ class ConverseSettings(SettingsTab):
         scroll.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=scroll.set)
         self._tree.bind('<<TreeviewSelect>>', lambda _e: self._on_select())
+        # the columns share the width of the list: with wider fonts they were 13-34 px wider than the list and
+        # the state cut off unseen (GUI-2 tree fit R45)
+        base = [(col, width) for col, _key, width in columns]
+        self._tree.bind('<Configure>', lambda e: self._fit_columns(base, e.width - 4), add='+')
         self._empty = ttk.Label(frame, text=self._get('cv_empty'), foreground=state_color(self, 'off'))
+
+    def _fit_columns(self, base, width: int):
+        try:
+            for (col, _w), new in zip(base, column_widths(base, width)):
+                self._tree.column(col, width=new)
+        except tk.TclError:
+            pass                                    # closed meanwhile
 
     # ------------------------------------------------------------------ list
     def _rows(self) -> dict:
