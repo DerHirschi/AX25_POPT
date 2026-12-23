@@ -363,6 +363,8 @@ class AxipShare:
             del self._events[key]
         for key in [key for key in self._warned if key not in self.locks and len(self._bases(key, now)) < 2]:
             del self._warned[key]           # H48-CORE-4: cause gone (second call away longer than the window)
+        for key in [key for key in self._heard if key not in self.locks]:   # H48F-CORE-5: no growth (NAT)
+            del self._heard[key]
         for key in [key for key, (t, _s) in self._released.items() if now - t >= RELAPSE_S]:
             del self._released[key]
 

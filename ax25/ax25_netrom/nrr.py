@@ -241,6 +241,10 @@ class NetRomNRR:
     def _answer(self, uid: int, entries: list, ttl: int, origin: str = ''):
         """TNN nrr2usr(): our own request came back."""
         req = self.pending.pop(uid, None)
+        if req is None:
+            # H48F-CORE-6: unknown or timed out uid - no result (before: a green 'ok' row with destination '?')
+            self.e.stat('nrr_dropped')
+            return
         text, hops = codec.format_nrr(entries, ttl, self.e.node_call)
         status = answer_status(hops, (req or {}).get('dest', ''), origin)
         if status == 'not_reached':

@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routenverfolgung: Eine NRR-Antwort ohne offene Anfrage erscheint nicht mehr als grüne Zeile mit Ziel „?“.
+  Pfade mit „?“ erzeugen im Netzinventar keine stündliche Warnung mehr.
 - AXIP-Adressprüfung: Eine Sperre trifft nur noch Links an der gesperrten Adresse. Derselbe Call von einer
   neuen Adresse (dynamische IP, NAT, eigener UDP-Port) kommt wieder hoch. Ein Link mit anderer SSID an anderer
   Adresse bleibt unberührt und wird auch nicht als gewarnt angezeigt. Ein zweiter L2-Link eines gehaltenen Calls
