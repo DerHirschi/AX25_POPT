@@ -1,0 +1,147 @@
+"""
+Release the ports of a PoPT started with --start-blocked, without GUI (R44, SKIZZE_R44_FREIGABE_START_BLOCKED,
+KOORDINATION>PLAN-HEADLESS-26).
+
+    python3 PoPT.py --release-ports            # PoPT runs (--nogui --start-blocked): asks when the station opens
+    python3 PoPT.py --release-ports --yes      # without the question (service scripts)
+
+Unlike the other console tools this one runs while PoPT runs: it needs the running PoPT (data/popt.lock held by
+another process) and writes nothing of the configuration. It only puts a request file into data/
+(REQUEST_FILE, 0600, O_EXCL, no symlink followed). The core takes it in its tasker while the start block holds
+(DEV-Core: checks owner, mode and age, deletes it, then port_manager.unblock_all_ports() and the audit line).
+After the release the saved incoming mode of the security center applies - not "open". Nothing goes over radio,
+PRP or web (the security section is LOCAL_ONLY); only who can write to data/ can release.
+
+If the core does not take the request within WAIT_S (not started with --start-blocked, ports already released,
+an older PoPT), the tool deletes it again: no request is left lying for a later start.
+
+Exit codes: 0 released, 2 not released (PoPT not running, not confirmed, not taken, data/ not writable).
+No Tk dependency, stdlib only (Python >= 3.8). Imported by PoPT.py only.
+"""
+import json
+import os
+import stat
+import sys
+import time
+
+from cfg.constant import CFG_data_path
+from cfg.logger_config import logger
+
+EXIT_OK = 0
+EXIT_ERROR = 2
+
+REQUEST_NAME = 'release_ports.req'      # agreed with DEV-Core (tasker side)
+WAIT_S = 6.0                            # the tasker looks every 2 s: three chances
+POLL_S = 0.2
+
+NOT_RUNNING = ("Ports not released: PoPT is not running on this data directory. Start it with --nogui "
+               "(without --start-blocked the ports are released at the start)")
+NOTE_OPENS = ("note: the saved incoming mode is 'allow': after the release every port takes new connections")
+NO_TERMINAL = "Ports not released: no terminal to confirm, give --yes"
+NOT_CONFIRMED = "Ports not released: not confirmed"
+PENDING = "Ports not released: a release request is already waiting (data/{}); try again in a few seconds"
+NOT_TAKEN = ("Ports not released: PoPT did not take the request within {:.0f} s (not started with "
+             "--start-blocked, ports already released, or an older PoPT). Request removed.")
+
+
+def request_path() -> str:
+    return CFG_data_path + REQUEST_NAME
+
+
+def _saved_mode() -> str:
+    """ the incoming mode saved in the configuration (what applies after the release); unreadable -> 'ignore' """
+    try:
+        from cfg.popt_config import POPT_CFG
+        from core.security.incoming import norm_mode
+        return norm_mode(POPT_CFG.get_security_cfg().get('incoming_mode'))
+    except Exception as ex:
+        logger.warning(f"Console-Release: saved incoming mode not readable: {ex!r}")
+        return 'ignore'
+
+
+def _running(lock_cls=None) -> bool:
+    """ True if another process holds data/popt.lock (the running PoPT) """
+    if lock_cls is None:
+        from core.instance_lock import InstanceLock as lock_cls
+    lock = lock_cls()
+    if lock.acquire(wait=0.0):
+        lock.release()
+        return False
+    return True
+
+
+def _confirmed(mode, yes, out, stdin, ask) -> bool:
+    """ opening the station (saved mode 'allow') needs 'y' at the terminal or --yes """
+    if yes or mode != 'allow':
+        return True
+    out(NOTE_OPENS)
+    stream = stdin if stdin is not None else sys.stdin
+    if not (hasattr(stream, 'isatty') and stream.isatty()):
+        out(NO_TERMINAL)
+        return False
+    try:
+        answer = ask("Release the ports and take new connections? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ''
+    if str(answer).strip().lower() in ('y', 'yes', 'j', 'ja'):
+        return True
+    out(NOT_CONFIRMED)
+    return False
+
+
+def write_request(path: str, by: str = 'console') -> None:
+    """ create the request: new file only (O_EXCL), never through a symlink, owner only. Raises OSError. """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        os.write(fd, (json.dumps({'by': by, 'time': int(time.time()), 'pid': os.getpid()}) + '\n').encode())
+    finally:
+        os.close(fd)
+
+
+def _remove_request(path: str) -> bool:
+    """ delete our request if it is still there (a regular file, no symlink). False: it was gone already, the core
+        took it at the last moment """
+    try:
+        if stat.S_ISREG(os.lstat(path).st_mode):
+            os.remove(path)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as ex:
+        logger.error(f"Console-Release: request {path} not removed: {ex!r}")
+        return True
+
+
+def run_release_ports(yes=False, out=print, stdin=None, ask=input, lock_cls=None, wait_s=WAIT_S,
+                      sleep=time.sleep, clock=time.monotonic) -> int:
+    if not _running(lock_cls):
+        out(NOT_RUNNING)
+        return EXIT_ERROR
+    mode = _saved_mode()
+    if not _confirmed(mode, yes, out, stdin, ask):
+        return EXIT_ERROR
+    path = request_path()
+    try:
+        write_request(path)
+    except FileExistsError:
+        out(PENDING.format(REQUEST_NAME))
+        return EXIT_ERROR
+    except OSError as ex:
+        out(f"Ports not released: data/{REQUEST_NAME} not written ({ex.strerror or ex})")
+        return EXIT_ERROR
+    deadline = clock() + max(0.0, wait_s)
+    while os.path.lexists(path):
+        if clock() >= deadline:
+            if not _remove_request(path):
+                break
+            out(NOT_TAKEN.format(wait_s))
+            if os.path.lexists(path):
+                out(f"note: data/{REQUEST_NAME} could not be removed, delete it by hand (see log)")
+            logger.warning("Console-Release: request not taken by PoPT")
+            return EXIT_ERROR
+        sleep(POLL_S)
+    out(f"Ports released: the saved incoming mode '{mode}' applies"
+        + ('' if mode == 'allow' else ' - the ports still take no new connections (security center)'))
+    logger.info(f"Console-Release: ports released by request, saved incoming mode {mode}")
+    return EXIT_OK
