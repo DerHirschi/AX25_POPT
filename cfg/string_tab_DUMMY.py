@@ -3,7 +3,7 @@
 STR_TABLE_SP = {
     'default_ctext':                "\n-= Hello $destName, =-\n-= welcome to $ownCall ($distance km), =-\n-= on Terminal-Channel $channel <> Port $portNr. =-\n-= That's your connect No. $connNr. =-\n-= $ver - Max-Frame: $parmMaxFrame - Pac-Len: $parmPacLen =-\n\n # Last Login at: $lastConnDate um: $lastConnTime\n\n",
     'default_btext':                '\n73 de $ownCall ...\n',
-    'bbs_new_user_reg0':            'Use this BBS as your home BBS? Y/N> ',
+    'bbs_new_user_reg0':            'Please choose a language.\r',
     'bbs_new_user_reg_confirm':     'Press <Enter> to confirm or re-enter to change.\r>',
     'bbs_new_user_reg1':            "\rThis is the first connection to this system.\rBefore we continue, please answer the questions. THANK YOU!\rTip: You don't have to put yourself through this, there's something called\rthe Internet.\r\rFirst Name:",
     'bbs_new_user_reg2_1':          'Is {}\rstill your current home BBS? Y/N> ',

@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS: Beim ersten Besuch kamen auf Englisch, Niederländisch, Französisch und Spanisch Heimat-BBS-Frage und
+  Sprachmenü vermischt in einer Ausgabe. Über dem Sprachmenü steht jetzt in jeder Sprache "Sprache wählen".
 - AX.25, Gegenstation: PoPT schätzt die Parameter der Gegenstation, indem es nur mithört (T1, Antwortzeit, T3, N2,
   MaxFrame und PacLen als Untergrenze, Modulo, DAMA, Software-Kennung, XID-Werte). Gesendet wird dafür nichts.
   Jede Verbindung übergibt ihre Messwerte am Ende, auf langen Verbindungen höchstens alle 10 Minuten; gespeichert

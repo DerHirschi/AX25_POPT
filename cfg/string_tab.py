@@ -172,9 +172,9 @@ STR_TABLE = {
     # BBS First user
     'bbs_new_user_reg0': (
     'Bitte Sprache wählen.\r',
-    'Use this BBS as your home BBS? Y/N> ',
-    'Deze BBS gebruiken als thuis-BBS? J/N> ',
-    'Utiliser ce BBS comme BBS domestique ? O/N> ',
+    'Please choose a language.\r',
+    'Kies een taal.\r',
+    'Veuillez choisir la langue.\r',
     'Vyberte prosím jazyk.\r',
     'Wybierz język.\r',
     'Por favor escolha a língua.\r',
