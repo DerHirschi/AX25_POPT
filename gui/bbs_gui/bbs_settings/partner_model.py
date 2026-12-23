@@ -178,6 +178,7 @@ def field_states(form: dict, ports: dict = None) -> dict:
     """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no schedule and
         no connect script. via_calls stays open with noConnect (R48, user): a stale Via must be deletable.
         fwd_via_node -> no via_calls, no AXIP address (the connect script stays).
+        axip_no_addr_strict (N148) only while the AXIP address is open and empty.
         H48-GUI-1 (Testwache): a field that still holds a value stays open until it is empty - an old Via or AXIP
         address must be deletable (help fwdnode cases 3/4), else its warning stays and it is saved unseen. """
     form = form or {}
@@ -193,10 +194,18 @@ def field_states(form: dict, ports: dict = None) -> dict:
     for key in STALE_OPEN:
         if not states[key] and _has_value(form.get(key)):
             states[key] = True
+    # N148: only an AXIP partner without address is checked by its password; with an address it means nothing
+    states['axip_no_addr_strict'] = states['axip_host'] and not str(form.get('axip_host') or '').strip()
     no_conn = bool(form.get('noConnect'))
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
     return states
+
+
+def no_addr_open(form: dict, states: dict) -> bool:
+    """ N148: an AXIP partner without address is taken without password (factory setting) - the switch
+        axip_no_addr_strict is usable and off: the editor marks it (no line, no block) """
+    return bool(states.get('axip_no_addr_strict')) and not form.get('axip_no_addr_strict')
 
 
 # ------------------------------------------------------------------------------------- R48 AXIP suggestion

@@ -76,6 +76,25 @@ def own_calls(pms_cfg: dict, popt_cfg) -> tuple:
     return tuple(c.upper() for c in calls if c)
 
 
+# R48b: hints that have no line of their own (coordinator, Security condition + user decision)
+MORE_TIP = {'fwd_in_l4': 'bbs_fwd_way_hint', 'axip_no_addr_strict': 'bbs_axip_no_addr_hint'}
+
+
+class ShownWithText(ttk.Label):
+    """ a label in a grid that takes room only while it has a text (error line of the editor) """
+
+    def configure(self, cnf=None, **kw):
+        ret = super().configure(cnf, **kw)
+        if 'text' in kw or (isinstance(cnf, dict) and 'text' in cnf):
+            if str(self.cget('text')):
+                self.grid()
+            else:
+                self.grid_remove()
+        return ret
+
+    config = configure
+
+
 class BBSPartnerSettings(SettingsTab):
     def __init__(self, tabctl, root_win, source=None, popt_cfg=None, has_bbs_pw=None, axip_lookup=None):
         SettingsTab.__init__(self, tabctl, root_win, source=source)
@@ -205,6 +224,9 @@ class BBSPartnerSettings(SettingsTab):
         head.grid(row=0, column=0, columnspan=2, sticky='we', pady=(0, 4))
         self._call_label = ttk.Label(head, font=('TkDefaultFont', 12, 'bold'))
         self._call_label.pack(side=tk.LEFT)
+        # R48b (user): incoming the SSID is not checked - said where the call is shown
+        self._tips.append(attach_texts(self._call_label, '\n'.join(
+            t for t in (self._get_optional('bbs_tip_dest_call'), self._get('bbs_tip_call_ssid_in')) if t)))
         self._state_label = ttk.Label(head)
         self._state_label.pack(side=tk.LEFT, padx=(12, 0))
 
@@ -258,22 +280,29 @@ class BBSPartnerSettings(SettingsTab):
         row = 1
         for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'), ('noConnect', 'noConnect'),
                            ('bin_mode', 'bbs_lbl_bin_mode'), ('fwd_in_l4', 'bbs_fwd_in_l4'),
+                           # N148: an AXIP partner without address only with a forward password (factory: off),
+                           # a mark while usable and off. Here, not under the address: the left column was
+                           # 11 px too high (RU/UA, +10 % fonts), this group has room since the way hint is a tooltip
+                           ('axip_no_addr_strict', 'bbs_axip_no_addr_strict'),
                            ('fwd_via_node', 'bbs_fwd_via_node'),
                            ('fwd_on_beacon', 'bbs_fwd_on_beacon'),
                            ('pn_fwd_alter_path', 'bbs_lbl_pn_fwd_alter_path')):
-            row = self._check(fwd, row, key, label)
-        ttk.Label(fwd, text=self._get('bbs_fwd_way_hint'), wraplength=HINT_WRAP, justify='left') \
-            .grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 6))
+            # R48b (coordinator, Security condition + user decision): the way hint (AXIP/L4 prove nothing) is no
+            # line of its own any more, it is in the tooltips of the L4 switch and of the AXIP address
+            row = self._check(fwd, row, key, label,
+                              more_tip=MORE_TIP.get(key, ''))
         dialogs = ttk.Frame(fwd)
-        dialogs.grid(row=row + 1, column=0, columnspan=2, sticky='w')
+        dialogs.grid(row=row, column=0, columnspan=2, sticky='w')
         # R42 (DEV-GUI-2): one below the other - side by side they made the forward group 320-330 px in IT/RU
         self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
         self._btn_sched.grid(row=0, column=0, sticky='w', pady=(0, 4))
         self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
         self._btn_script.grid(row=1, column=0, sticky='w')
 
-        self._err_label = ttk.Label(ed, justify='left', wraplength=700)
+        # R48b: only with text - empty it still took a line (the tab is tight: RU/UA, +10 % fonts, 1280x720)
+        self._err_label = ShownWithText(ed, justify='left', wraplength=700)
         self._err_label.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self._err_label.grid_remove()
         # R48 (DEV-BBS BBS>GUI-54): warnings of the partner (Via = own call, AXIP on this computer, S&F password
         # missing) never block saving. Shown beside the field: a mark on its label, the text in the label's
         # tooltip - a line below the editor made the tab 84 px too high (+10 % fonts, 1280x720)
@@ -282,6 +311,7 @@ class BBSPartnerSettings(SettingsTab):
                                None))
         for key in ('via_calls', 'axip_host', 'axip_port'):
             self._widgets[key].bind('<KeyRelease>', lambda _e: self._show_warnings(), add='+')
+        self._widgets['axip_host'].bind('<KeyRelease>', lambda _e: self._mark_no_addr(), add='+')
 
     def _label(self, label_key: str) -> str:
         """ 'Text:' - some older texts bring their colon already """
@@ -299,13 +329,17 @@ class BBSPartnerSettings(SettingsTab):
             self._tip(entry, tip or key)
         return row + 1
 
-    def _check(self, frame, row, key, label_key) -> int:
+    def _check(self, frame, row, key, label_key, more_tip='') -> int:
         var = tk.BooleanVar(self)
         widget = ttk.Checkbutton(frame, text=self._get(label_key), variable=var, command=self._update_states,
                                  style=WRAP_STYLE)
         widget.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
         self._vars[key], self._widgets[key] = var, widget
-        self._tip(widget, key)
+        if more_tip:
+            text = '\n'.join(t for t in (self._get_optional(f'bbs_tip_{key}'), self._get(more_tip)) if t)
+            self._tips.append(attach_texts(widget, text))
+        else:
+            self._tip(widget, key)
         return row + 1
 
     def _choice(self, frame, row, key, label_key, values, more_tip=''):
@@ -462,7 +496,8 @@ class BBSPartnerSettings(SettingsTab):
         self._axip_offer = dict(offer, port_id=port_id)
 
     def _axip_tip_text(self) -> str:
-        text = self._get_optional('bbs_tip_axip_add')
+        text = '\n'.join(t for t in (self._get_optional('bbs_tip_axip_add'), self._get('bbs_fwd_way_hint'),
+                                     self._get('bbs_axip_no_addr_hint')) if t)
         offer = self._axip_offer
         if not offer or 'axip_host' not in self._vars or self._vars['axip_host'].get().strip() != offer['host']:
             return text
@@ -502,7 +537,20 @@ class BBSPartnerSettings(SettingsTab):
                 widget.state(['!disabled'] if on else ['disabled'])
         for key, btn in (('schedule', self._btn_sched), ('conn_script', self._btn_script)):
             btn.state(['!disabled'] if states.get(key, True) else ['disabled'])
+        self._mark_no_addr(states)
         self._show_warnings()
+
+    def _mark_no_addr(self, states=None):
+        """ N148: the tab's warning mark (▲, as on the labels) behind the switch while an AXIP partner without
+            address is taken without password """
+        form = self.form_now()
+        if states is None:
+            states = pm.field_states(form, self._ports)
+            on = states.get('axip_no_addr_strict', True)
+            self._widgets['axip_no_addr_strict'].state(['!disabled'] if on else ['disabled'])
+        text = self._get('bbs_axip_no_addr_strict')
+        self._widgets['axip_no_addr_strict'].configure(
+            text=f"{text} {STATE_SYMBOL['wait']}" if pm.no_addr_open(form, states) else text)
 
     def _show_warnings(self):
         self._field_warn, self._via_own = {}, []

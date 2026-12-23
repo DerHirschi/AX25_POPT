@@ -659,6 +659,10 @@ _DE_EN = {
     'bbs_axip_sugg_mh': ('Vorschlag aus MH, Port {}, zuletzt gehört {} – prüfen und speichern',
                          'Suggested from MH, port {}, last heard {} - check and save'),
     'bbs_via_repair': ('reparieren', 'repair'),
+    'bbs_tip_call_ssid_in': ('SSID wird beim Eingang nicht geprüft, außer es gibt mehrere Einträge mit demselben '
+                             'Rufzeichen',
+                             'The SSID is not checked on incoming forward, unless there are several entries with '
+                             'the same call'),
     'bbs_tip_via_repair': ('Entfernt die eigenen Rufzeichen aus Via; gilt erst mit Speichern',
                            'Removes the own calls from Via; takes effect with Save'),
 }
@@ -3115,6 +3119,19 @@ _TR_BBS = {
         'Предложено из MH, порт {}, последний раз слышен {} - проверь и сохрани',
         'Запропоновано з MH, порт {}, востаннє чути {} - перевір і збережи',
         'Sugerido desde MH, puerto {}, oído por última vez {} - revisar y guardar'),
+    'bbs_tip_call_ssid_in': (
+        'De SSID wordt bij inkomende forward niet gecontroleerd, behalve als er meerdere items met dezelfde '
+        'roepnaam zijn',
+        "Le SSID n'est pas vérifié en entrée, sauf s'il y a plusieurs entrées avec le même indicatif",
+        'SSID se u příchozího forwardu nekontroluje, pokud neexistuje více záznamů se stejnou značkou',
+        'SSID nie jest sprawdzany przy przychodzącym forwardzie, chyba że jest kilka wpisów z tym samym znakiem',
+        'O SSID não é verificado na entrada, exceto se houver várias entradas com o mesmo indicativo',
+        "L'SSID non viene controllato in ingresso, salvo se ci sono più voci con lo stesso nominativo",
+        'SSID при входящем форварде не проверяется, кроме случая, когда есть несколько записей с тем же '
+        'позывным',
+        'SSID під час вхідного форварду не перевіряється, крім випадку, коли є кілька записів з тим самим '
+        'позивним',
+        'El SSID no se comprueba en la entrada, salvo que haya varias entradas con el mismo indicativo'),
     'bbs_via_repair': ('herstellen', 'réparer', 'opravit', 'napraw', 'reparar', 'ripara', 'исправить',
                        'виправити', 'reparar'),
     'bbs_tip_via_repair': (

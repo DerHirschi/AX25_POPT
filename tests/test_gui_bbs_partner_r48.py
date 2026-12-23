@@ -39,6 +39,20 @@ class TestModelRules(unittest.TestCase):
         self.assertTrue(states['conn_script'] and states['schedule'])
         self.assertTrue(pm.field_states(dict(fwd_via_node=False, port_id='3'), PORTS)['axip_host'])
 
+    def test_no_addr_strict_only_without_address(self):
+        """ N148: the switch only for an AXIP partner without address; marked while it is off """
+        ports = {0: 'AXIP', 1: 'KISSSER'}
+        empty = dict(port_id='0', axip_host='')
+        st = pm.field_states(empty, ports)
+        self.assertTrue(st['axip_no_addr_strict'])
+        self.assertTrue(pm.no_addr_open(empty, st))
+        self.assertFalse(pm.no_addr_open(dict(empty, axip_no_addr_strict=True), st))
+        for form, port_map in ((dict(port_id='0', axip_host='192.0.2.7'), ports), (dict(port_id='1'), ports),
+                               (dict(port_id='0', fwd_via_node=True), ports)):
+            st = pm.field_states(form, port_map)
+            self.assertFalse(st['axip_no_addr_strict'], form)
+            self.assertFalse(pm.no_addr_open(form, st), form)
+
     def test_collect_clears_and_sets_via_with_no_connect(self):
         cfg = {'fwd_bbs_cfg': {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0,
                                               noConnect=True, via_calls=['MD5DIG'])}}
@@ -149,6 +163,55 @@ class TestEditor(_bs3._Base):
         tab._update_states()
         self.assertFalse(tab._widgets['via_calls'].instate(['disabled']))
 
+    def test_no_addr_strict_switch(self):
+        """ N148: usable while the AXIP address is empty, ▲ while off, saved """
+        # port 3: the AXIP port of the bs3 fixture; noConnect: without an outgoing connect no address (BBS-75)
+        tab = self._tab(axip_host='', port_id=3, noConnect=True)
+        box, text = tab._widgets['axip_no_addr_strict'], tab._get('bbs_axip_no_addr_strict')
+        tab._update_states()
+        self.assertFalse(box.instate(['disabled']), 'MD2BBS is on an AXIP port')
+        self.assertTrue(str(box.cget('text')).endswith('▲'))
+        tab._vars['axip_no_addr_strict'].set(True)
+        tab._update_states()
+        self.assertEqual(str(box.cget('text')), text)
+        tab._vars['axip_host'].set('192.0.2.7')
+        tab._mark_no_addr()
+        self.assertTrue(box.instate(['disabled']))
+        tab._vars['axip_host'].set('')
+        tab._mark_no_addr()
+        self.assertFalse(box.instate(['disabled']))
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            tab.save_config()
+        self.assertEqual(tab.errors, [])
+        self.assertTrue(self.cfg['fwd_bbs_cfg']['MD2BBS']['axip_no_addr_strict'])
+        self.assertIn(tab._get('bbs_axip_no_addr_hint'), tab._axip_tip_text())
+
+    def test_way_hint_in_tooltips_not_a_line(self):
+        """ R48b (coordinator, Security + user): the way hint is no line of its own, it is in the tooltips """
+        from tkinter import ttk
+        tab = self._tab(fwd_in_l4=True)
+        hint = tab._get('bbs_fwd_way_hint')
+
+        def labels(widget):
+            for child in widget.winfo_children():
+                if isinstance(child, ttk.Label):
+                    yield str(child.cget('text'))
+                yield from labels(child)
+        self.assertFalse([t for t in labels(tab) if hint in t])
+
+        def tip_of(widget):
+            for tip, _button in tab._tips:
+                if tip is not None and tip._widget is widget:
+                    return tip.text
+            return ''
+        self.assertIn(hint, tip_of(tab._widgets['fwd_in_l4']))
+        self.assertNotIn('l4_any_ssid', tab._widgets)     # user decision R48b: no such switch
+        self.assertIn(tab._get('bbs_tip_call_ssid_in'), tip_of(tab._call_label))
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            self.assertTrue(get_strTab('bbs_tip_call_ssid_in', lang, warning=False).strip(), lang)
+        self.assertIn(hint, tab._axip_tip_text())
+
     def test_warnings_shown_never_block(self):
         """ BBS>GUI-54: Via = own call and an AXIP address on this computer are named, saving goes on """
         from gui.settings.port_settings.common import STATE_SYMBOL
@@ -231,6 +294,7 @@ class TestWindowWarnings(_bs3.TestWindow):
         from cfg.constant import LANG_IND
         from cfg.popt_config import POPT_CFG
         from gui.gui_classes.guiCL_fit import fit_report
+        from gui.settings.port_settings.common import show_state
         bad = []
         with _bs3.wider_fonts(self.root):
             for lang in sorted(LANG_IND.values()):
@@ -240,6 +304,12 @@ class TestWindowWarnings(_bs3.TestWindow):
                     self.win.update()
                     title = self.win._tab_title('fwd_settings').strip()
                     bad += [dict(r, lang=lang) for r in fit_report(self.win) if r['tab'].startswith((title,))]
+                    # R48b: also while an input error is shown (its line comes only then)
+                    show_state(self.tab._err_label, 'down', self.tab._get('bbs_err_call'))
+                    self.win.update()
+                    self.assertTrue(self.tab._err_label.grid_info())
+                    bad += [dict(r, lang=lang, err=True) for r in fit_report(self.win)
+                            if r['tab'].startswith((title,))]
         self.assertEqual(bad, [], bad)
 
 
