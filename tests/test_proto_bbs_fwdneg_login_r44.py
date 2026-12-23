@@ -7,11 +7,17 @@ Calls and passwords invented (MD<n>xxx).
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
 
-from bbs import bbs_user_login as ul
-from tests.test_bbs_fwdneg_login import Base, SID
 from tests.log_assert import assert_no_logs
+try:
+    from bbs import bbs_user_login as ul
+    from tests.test_bbs_fwdneg_login import Base, SID
+    HAVE_FL = True
+except ImportError:         # stand without R44 FWDNEG-Login (91ab6c9ba)
+    HAVE_FL = False
+    Base, SID = unittest.TestCase, ''
 
 
+@unittest.skipUnless(HAVE_FL, "R44 FWDNEG-Login not in this stand")
 class TestLineEnds(Base):
     def _negotiates(self, chunks):
         c, sent = self.box()
@@ -60,6 +66,7 @@ class TestLineEnds(Base):
         self.assertEqual(c._crone_state_index, 100)
 
 
+@unittest.skipUnless(HAVE_FL, "R44 FWDNEG-Login not in this stand")
 class TestSidAnswers(Base):
     def test_sid_answers_are_refused_not_counted(self):
         """ MUSS 2: a SID in the answer is never a login try - also alone, with BayCom blocks, lower case hex """
@@ -78,6 +85,7 @@ class TestSidAnswers(Base):
                 self.assertEqual(c._crone_state_index, 100)
 
 
+@unittest.skipUnless(HAVE_FL, "R44 FWDNEG-Login not in this stand")
 class TestAfterTheEnd(Base):
     def test_no_line_after_a_failed_negotiation(self):
         """ g: wrong password, then more lines in the same packet - nothing answered after NEG NO """
@@ -101,6 +109,7 @@ class TestAfterTheEnd(Base):
         self.assertNotIn(('bbs_login', 'login_fail'), self.kinds())
 
 
+@unittest.skipUnless(HAVE_FL, "R44 FWDNEG-Login not in this stand")
 class TestDigits(Base):
     def test_long_or_unknown_version(self):
         """ SOLL 3 lets digits through to the negotiation (91ab6c9ba: 1-5 digits): it must answer and end, never
@@ -116,6 +125,36 @@ class TestDigits(Base):
                 self.assertNotIn(('bbs_login', 'login_fail'), self.kinds())
                 self.assertFalse(c._user_login_done)
                 self.assertNotIn('Welcome', self.text(sent))
+
+
+@unittest.skipUnless(HAVE_FL, "R44 FWDNEG-Login not in this stand")
+class TestCounterChecks(Base):
+    """ Gegenproben: the same lines without the R44 conditions are login answers """
+    def test_switch_off_crlf_is_a_failed_login(self):
+        c, sent = self.box(accept=False)
+        self.feed(c, b'FWDNEG 1\r\n')
+        self.assertIsNone(c._fwdneg)
+        self.assertEqual(self.kinds(), [('bbs_login', 'login_fail')])
+
+    def test_six_digits_are_a_login_answer(self):
+        """ 91ab6c9ba takes 1-5 digits; 6 digits are a normal (failed) login answer """
+        c, sent = self.box()
+        self.feed(c, b'FWDNEG 123456\r')
+        self.assertIsNone(c._fwdneg)
+        self.assertEqual(self.kinds(), [('bbs_login', 'login_fail')])
+
+    def test_switch_off_sid_answer_still_refused(self):
+        """ MUSS 2 holds also with the switch off: a SID answer is never checked as a login """
+        c, sent = self.box(accept=False)
+        self.feed(c, b'[FBB-7.0.10-AB1FHMRX$] 0123456789abcdef0123456789abcdef\r')
+        self.assertEqual(self.kinds(), [('bbs_login', 'fwd_refused')])
+
+    def test_login_answer_over_packet_borders_is_one_try(self):
+        """ the login itself buffers a line in pieces: one wrong answer in 3 packets is one failed try, not 3 """
+        c, sent = self.box()
+        for chunk in (b'0123456789abcdef', b'0123456789abcdef', b'\r'):
+            self.feed(c, chunk)
+        self.assertEqual(self.kinds(), [('bbs_login', 'login_fail')])
 
 
 if __name__ == '__main__':
