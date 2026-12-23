@@ -330,6 +330,20 @@ class TestFitB(_Stations, unittest.TestCase):
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
 
+    def test_protection_fits_much_wider_fonts(self):
+        """ vps (DejaVu, wider than the fonts of ws) cut the last filter button in FR with 10 % wider fonts
+        (DEV-GUI, GUI>CONVERSE-9): the filter row is two rows now; checked with 20 % wider fonts """
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.tk_root, 1.2)
+            # all pages as in the other fit tests (the layout of a page alone was not settled: no cut seen)
+            self.assertEqual([r for r in self.misfits() if r[2] == 'guard'], [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
 
 if __name__ == '__main__':
     unittest.main()

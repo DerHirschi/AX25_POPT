@@ -18,6 +18,8 @@ Neu:
   gespeicherte Eingangsmodus der Sicherheit (nicht einfach „offen“). Öffnet das die Station (gespeichert „allow“),
   fragt es am Terminal nach oder braucht --yes. Nur lokal, nie über Funk, PRP oder Web; jede Freigabe steht im Audit.
   Ein Neustart von PoPT behält --start-blocked.
+- Behoben: Converse-Fenster › Schutz › Textfilter: Auf Französisch und Italienisch war bei größerer Schrift (z. B.
+  DejaVu) der Knopf „Entfernen“ abgeschnitten. Die Eingabezeile für neue Filter ist jetzt zweizeilig.
 - AX.25, Gegenstation: PoPT schätzt die Parameter der Gegenstation, indem es nur mithört (T1, Antwortzeit, T3, N2,
   MaxFrame und PacLen als Untergrenze, Modulo, DAMA, Software-Kennung, XID-Werte). Gesendet wird dafür nichts.
   Jede Verbindung übergibt ihre Messwerte am Ende, auf langen Verbindungen höchstens alle 10 Minuten; gespeichert
