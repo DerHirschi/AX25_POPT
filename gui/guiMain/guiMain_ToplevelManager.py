@@ -191,7 +191,7 @@ class ToplevelManager:
         """ Prio Tasks every Irritation. R46: one window at a time - an error in one (e.g. the MH window) skipped
             the windows after it in every round """
         tasker_ret = False
-        for attr in self.PRIO_WINDOWS:
+        for attr in ToplevelManager.PRIO_WINDOWS:
             win = getattr(self, attr, None)
             if hasattr(win, 'tasker'):
                 tasker_ret = _guarded_call(attr, win.tasker) or tasker_ret
