@@ -38,6 +38,7 @@ class _Dir(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.path = os.path.join(self._tmp.name, rr.REQUEST_NAME)
         self.start = time.time() - 5
+        rr._THROTTLE.reset()
 
 
 class TestRequestFile(_Dir):

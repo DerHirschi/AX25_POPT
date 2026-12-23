@@ -23,12 +23,13 @@ import os
 import stat
 
 from cfg.constant import CFG_data_path
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 
 REQUEST_NAME = 'release_ports.req'
 MAX_BYTES = 512
 _O_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)       # not on Windows
+_THROTTLE = Throttle()          # a refused request stays: one log line per reason and minute, not every 2 s
 
 
 def request_path(path=None) -> str:
@@ -91,15 +92,15 @@ def take_request(start_time: float, path=None):
         return None
     except OSError as ex:
         log_throttled(logger, logging.ERROR, 'release_request_stat',
-                      f"PH: release request not readable: {type(ex).__name__}")
+                      f"PH: release request not readable: {type(ex).__name__}", throttle=_THROTTLE)
         return None
     reason = _refusal(st, start_time)
     info = {} if reason else _read_info(path, st)
     if not reason and not info:
         reason = 'no valid request'
     if reason:
-        log_throttled(logger, logging.WARNING, 'release_request_refused',
-                      f"PH: release request refused ({reason}), ports stay blocked")
+        log_throttled(logger, logging.WARNING, ('release_request_refused', reason),
+                      f"PH: release request refused ({reason}), ports stay blocked", throttle=_THROTTLE)
         return None
     try:
         os.unlink(path)
@@ -107,7 +108,7 @@ def take_request(start_time: float, path=None):
         return None
     except OSError as ex:
         log_throttled(logger, logging.ERROR, 'release_request_unlink',
-                      f"PH: release request not removed, not taken: {type(ex).__name__}")
+                      f"PH: release request not removed, not taken: {type(ex).__name__}", throttle=_THROTTLE)
         return None
     return info
 
