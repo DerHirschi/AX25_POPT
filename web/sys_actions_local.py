@@ -26,6 +26,15 @@ C2 POST /api/act/web_account_down  {"target": {"call": "MD1ABC", "state": "limit
 - run: SysFacade.account_down -> Registrations.sysop_set_state(call, state, by='WEB <call>') of the running BBS
   web -> audit web_sysop_state. No PN, nothing on air. BBS web not running: done false, why 'not_running',
   nothing changed (the GUI tab stays the way then).
+
+C3 POST /api/act/login_unlock  {"target": {"service": "telnet", "call": "MD1ABC"}, "fp": "<fp>"}
+     -> {"ok": true, "unlocked": true|false}
+- Lifts the login wait of one call (LoginGuard, or a lock provider such as the BBS call lock): the call may try
+  again at once. Only through security.admin.login_unlock (no change in core/security, KOORDINATION R47).
+- fp: SysFacade.login_wait_row of GET /api/sys/security (service, call, failures); a further failure meanwhile, or
+  a wait that ran out, gives 409. Only a call gets an fp.
+- admin with sudo, like B4: it lets somebody try again sooner.
+- run: SysFacade.login_unlock -> admin.login_unlock(service, call, source='WEB <call>'), audit login_unlock.
 """
 import re
 
@@ -102,7 +111,35 @@ def account_down_action(facade) -> Action:
                   show=lambda target: 'account %s -> %s' % target)
 
 
+NAME_LOGIN_UNLOCK = 'login_unlock'
+
+
+def _clean_wait(raw):
+    if not isinstance(raw, dict) or set(raw) != {'service', 'call'}:
+        return None
+    from web.sys_facade import WAIT_CALL_RE, WAIT_SERVICE_RE
+    service, call = raw.get('service'), raw.get('call')
+    if not isinstance(service, str) or not isinstance(call, str):
+        return None
+    if not WAIT_SERVICE_RE.match(service) or not WAIT_CALL_RE.match(call):
+        return None
+    return service, call
+
+
+def login_unlock_action(facade) -> Action:
+    def fp(target):
+        fps = facade.login_wait_fps()
+        return None if fps is None else fps.get(target)
+
+    def run(target, ctx):
+        return {'unlocked': facade.login_unlock(target[0], target[1], ctx['user'])}
+
+    return Action(NAME_LOGIN_UNLOCK, 'admin', run, _clean_wait, fp, sudo=True,
+                  show=lambda target: 'login %s %s' % target)
+
+
 def register(registry, facade):
     registry.register(rule_off_action(facade))          # C1 (R47, plan A7)
     registry.register(rule_off_action(facade, True))    # C1 alarm/protection rules (SECURITY>WEB-41)
     registry.register(account_down_action(facade))      # C2 (R47, plan A5 downwards)
+    registry.register(login_unlock_action(facade))      # C3 (R47)

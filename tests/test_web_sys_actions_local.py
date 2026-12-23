@@ -6,6 +6,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import json
 import os
 import unittest
+from types import SimpleNamespace
 
 from automation.rule_api import RuleApi
 from web import register
@@ -13,7 +14,7 @@ from web.api_sys import SysApi
 from web.auth import hash_web_password
 from web.sys_actions import ACT_WINDOW, SUDO_WINDOW
 from web.register import Registrations
-from web.sys_actions_local import NAME_ACCOUNT_DOWN, NAME_RULE_OFF, NAME_RULE_OFF_GUARDED
+from web.sys_actions_local import NAME_ACCOUNT_DOWN, NAME_LOGIN_UNLOCK, NAME_RULE_OFF, NAME_RULE_OFF_GUARDED
 from web.sys_auth import SysAccounts
 from web.sys_facade import SysFacade
 from tests.test_automation_rule_api import FakeCfg, FakeManager, FakeSecurity, beacon_rule, rule
@@ -280,6 +281,117 @@ class TestAccountDown(ActHelpers, WebEnv):
         self.assertEqual(self.act(NAME_ACCOUNT_DOWN, {'call': 'MD3FUL', 'state': 'off'}, '0' * 16)[0], 409)
 
 
+class WaitSecurity:
+    """ core.security.api as C3 uses it: snapshot() with login_waits, admin.login_unlock(service, call, source) """
+    def __init__(self):
+        self.waits = [{'service': 'telnet', 'call': 'MD3ABC', 'fails': 4, 'left': 37.5},
+                      {'service': 'bbs_call', 'call': 'MD4XYZ-7', 'fails': 6, 'left': 12.0},
+                      {'service': 'telnet', 'call': '192.0.2.8', 'fails': 9, 'left': 99.0}]
+        self.calls = []
+        self.fail = None
+        self.admin = SimpleNamespace(login_unlock=self.login_unlock)
+
+    def snapshot(self):
+        return {'status': {'running': True}, 'login_waits': [dict(w) for w in self.waits]}
+
+    def login_unlock(self, service, call, source='manual'):
+        if self.fail:
+            raise self.fail
+        self.calls.append((service, call, source))
+        before = len(self.waits)
+        self.waits = [w for w in self.waits if (w['service'], w['call']) != (service, call)]
+        return len(self.waits) < before
+
+
+class WaitFacade(StubFacade):
+    def __init__(self, sec):
+        super().__init__()
+        self.real = SysFacade(popt_core=SimpleNamespace(get_security=lambda: sec))
+
+    def login_wait_fps(self):
+        return self.real.login_wait_fps()
+
+    def login_unlock(self, service, call, by_call):
+        return self.real.login_unlock(service, call, by_call)
+
+
+class TestLoginUnlock(ActHelpers, WebEnv):
+    area = 'sys'
+
+    def setUp(self):
+        super().setUp()
+        self.db = user_db()
+        self.db.db['MD6OPR'] = Entry(gui_role='operator', gui_pw_hash=hash_web_password(PW), blocked=False)
+        self.wsec = WaitSecurity()
+        self.facade = WaitFacade(self.wsec)
+        self.api = SysApi(self.listener, SysAccounts(self.db, {'block_list': []}), self.facade)
+        self.gate = self.api.actions
+        self.clock = Clock()
+        self.gate._clock = self.clock
+        self.listener.cfg['sys_actions'] = True
+
+    def rows(self):
+        return self.facade.real.section('security')['waits']
+
+    def unlock(self, service, call, fp=None, who=None):
+        cookie, csrf = who or self.login()
+        if fp is None:
+            fp = next(w['fp'] for w in self.rows() if (w['service'], w['call']) == (service, call))
+        return self.post('/api/act/' + NAME_LOGIN_UNLOCK, {'target': {'service': service, 'call': call}, 'fp': fp},
+                         cookie, csrf)
+
+    def test_admin_lifts_a_wait_through_security_admin(self):
+        self.assertEqual(self.unlock('bbs_call', 'MD4XYZ-7'), (200, {'unlocked': True, 'ok': True}))
+        self.assertEqual(self.wsec.calls, [('bbs_call', 'MD4XYZ-7', 'WEB MD1SYS')])
+        line = self.audits()[-1][2]
+        self.assertEqual((line['act'], line['result'], line['target']), (NAME_LOGIN_UNLOCK, 'ok', 'login bbs_call MD4XYZ-7'))
+
+    def test_rows_and_an_address_is_never_a_target(self):
+        rows = self.rows()
+        self.assertEqual([(w['call'], w['fails'], w['left'], bool(w['fp'])) for w in rows],
+                         [('MD3ABC', 4, 37, True), ('MD4XYZ-7', 6, 12, True), (rows[2]['call'], 9, 99, False)])
+        self.assertNotIn('192.0.2.8', json.dumps(rows))                       # masked, no fp
+        who = self.login()
+        self.assertEqual(self.post('/api/act/' + NAME_LOGIN_UNLOCK, {'target': {'service': 'telnet', 'call': '192.0.2.8'},
+                                                                       'fp': 'x'}, *who)[0], 400)
+        self.assertEqual(self.wsec.calls, [])
+
+    def test_only_admin_with_sudo(self):
+        self.assertEqual(self.unlock('telnet', 'MD3ABC', who=self.login('MD6OPR')), (403, {'error': 403, 'key': 'role'}))
+        who = self.login()
+        self.clock.now += SUDO_WINDOW + 1
+        self.assertEqual(self.unlock('telnet', 'MD3ABC', who=who), (403, {'error': 403, 'key': 'sudo'}))
+        self.assertEqual(self.wsec.calls, [])
+
+    def test_changed_or_gone_is_409(self):
+        who = self.login()
+        fp = next(w['fp'] for w in self.rows() if w['call'] == 'MD3ABC')
+        self.wsec.waits[0]['fails'] = 5                                        # failed once more meanwhile
+        self.assertEqual(self.unlock('telnet', 'MD3ABC', fp=fp, who=who), (409, {'error': 409, 'key': 'changed'}))
+        self.assertEqual(self.unlock('prp', 'MD3ABC', fp=fp, who=who)[0], 409)  # another service
+        self.wsec.waits = []                                                     # ran out
+        self.assertEqual(self.unlock('telnet', 'MD3ABC', fp=fp, who=who)[0], 409)
+        self.assertEqual(self.wsec.calls, [])
+
+    def test_targets_checked(self):
+        who = self.login()
+        for bad in ({'service': 'telnet'}, {'service': 'Telnet', 'call': 'MD3ABC'}, {'service': 'telnet', 'call': 'md3abc'},
+                    {'service': 'telnet', 'call': 'MD3ABC', 'x': 1}, {'service': 'tel net', 'call': 'MD3ABC'},
+                    {'service': 'telnet', 'call': 'MD3ABC-123'}, ['telnet', 'MD3ABC'], None, 'MD3ABC'):
+            self.assertEqual(self.post('/api/act/' + NAME_LOGIN_UNLOCK, {'target': bad, 'fp': 'x'}, *who),
+                             (400, {'error': 400, 'key': 'target'}), repr(bad)[:30])
+
+    def test_errors(self):
+        r = next(w for w in self.rows() if w['call'] == 'MD3ABC')
+        self.wsec.fail = OSError('sec')
+        self.assertEqual(self.act(NAME_LOGIN_UNLOCK, {'service': 'telnet', 'call': 'MD3ABC'}, r['fp']),
+                         (500, {'error': 500, 'key': 'action_failed'}))
+        self.facade.real = SysFacade()
+        self.assertIsNone(self.facade.real.login_wait_fps())
+        self.clock.now += ACT_WINDOW
+        self.assertEqual(self.act(NAME_LOGIN_UNLOCK, {'service': 'telnet', 'call': 'MD3ABC'}, r['fp'])[0], 409)
+
+
 class TestLocalPage(unittest.TestCase):
     ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
 
@@ -298,6 +410,9 @@ class TestLocalPage(unittest.TestCase):
         self.assertIn("act('web_account_down', { call: a.call, state: state }, a.fp,", js)
         self.assertIn("{ full: ['limited', 'off'], limited: ['off'], pending: ['off'] }[a.state] || []", js)
         self.assertIn('id="th-acc-down" hidden', html)
+        self.assertIn("act('login_unlock', { service: w.service, call: w.call }, w.fp,", js)
+        self.assertIn("if (unlock) { cells.push([w.fp ? unlockButton(w) : '', 'act']); }", js)
+        self.assertIn('id="th-unlock" hidden', html)
         self.assertNotRegex(js, r'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(')
 
 

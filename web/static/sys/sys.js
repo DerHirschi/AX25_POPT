@@ -21,6 +21,7 @@
   let bbsNext = null;
   let actions = [];           // stage B: the actions /api/me offers this role now (switch on)
   let sel = {};               // hold, P, B: selected BID -> fp of its row (kept over the poll, dropped when it changes)
+  let secMsg = 'ban-msg';     // the list of the security view whose action answered last
   let pending = null;         // an action waiting for the password (sudo window)
   let selMsg = '';            // result of the last action: stays in the action bar (the reload clears status)
   // stage B: the action of the rows of a BBS tab (B2 release held mails, B3 incoming mails to the trash)
@@ -335,7 +336,7 @@
   }
   function say(text) {                     // the result stays at its list: the next poll clears the status line
     selMsg = text; status(text); selBar();
-    if (current === 'security') { $('ban-msg').textContent = text; }
+    if (current === 'security') { $(secMsg).textContent = text; }
     if (current === 'rules') { $('rule-msg').textContent = text; }
     if (current === 'accounts') { $('acc-msg').textContent = text; }
   }
@@ -517,16 +518,42 @@
       return row(cells);
     }) : null, lift ? 5 : 4, 'keine Sperren');
     fill($('secev'), ok ? d.events.map(evRow) : null, 3, 'keine Ereignisse');
+    // C3: lift a login wait (admin, sudo); only a call row has an fp
+    const waits = ok && Array.isArray(d.waits) ? d.waits : [];
+    const unlock = actions.indexOf('login_unlock') >= 0;
+    $('waits-card').hidden = !waits.length;
+    $('th-unlock').hidden = !unlock;
+    fill($('rows-waits'), waits.map(function (w) {
+      const cells = [[w.call, 'm'], [w.service, 'hide-s'], [w.fails, 'num'], [w.left + ' s', 'num']];
+      if (unlock) { cells.push([w.fp ? unlockButton(w) : '', 'act']); }
+      return row(cells);
+    }), unlock ? 5 : 4, '');
   }
 
   function unbanButton(b, name) {
     const btn = el('button', 'Aufheben');
     btn.type = 'button';
     btn.addEventListener('click', function () {
+      secMsg = 'ban-msg';
       if (!window.confirm('Sperre für ' + name + ' aufheben?\nDie Adresse kommt sofort wieder herein. ' +
         'Das Security-System kann sie bei neuen Angriffen wieder sperren.')) { return; }
       act('sec_unban', b.id, b.fp, function (r) {
         say(r.unbanned ? 'Sperre für ' + name + ' aufgehoben.' : 'Diese Sperre war schon nicht mehr da.');
+        load();
+      });
+    });
+    return btn;
+  }
+
+  function unlockButton(w) {
+    const btn = el('button', 'Freigeben');
+    btn.type = 'button';
+    btn.addEventListener('click', function () {
+      secMsg = 'wait-msg';
+      if (!window.confirm('Login-Wartezeit für ' + w.call + ' (' + w.service + ') aufheben?\n' +
+        'Das Rufzeichen darf sofort wieder ein Passwort probieren.')) { return; }
+      act('login_unlock', { service: w.service, call: w.call }, w.fp, function (r) {
+        say(r.unlocked ? 'Wartezeit für ' + w.call + ' aufgehoben.' : 'Für ' + w.call + ' gab es keine Wartezeit mehr.');
         load();
       });
     });
@@ -627,7 +654,8 @@
   function show(v) {
     if (VIEWS.indexOf(v) < 0) { v = 'overview'; }
     if (v !== current) {                    // a waiting action and the last result belong to their view
-      sudoOff(); $('ban-msg').textContent = ''; $('rule-msg').textContent = ''; $('acc-msg').textContent = '';
+      sudoOff();
+      ['ban-msg', 'wait-msg', 'rule-msg', 'acc-msg'].forEach(function (id) { $(id).textContent = ''; });
     }
     current = v;
     document.querySelectorAll('[data-view]').forEach(function (s) { s.hidden = s.getAttribute('data-view') !== v; });

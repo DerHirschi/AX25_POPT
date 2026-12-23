@@ -43,6 +43,8 @@ RIGHTS_CALL_FIELDS = ('rights', 'custom_no_login', 'custom_with_login', 'custom_
                       'tn_pw', 'gui_role', 'gui_pw')
 RIGHTS_BOOL_FIELDS = ('custom_all', 'blocked', 'prp_pw', 'tn_pw', 'gui_pw')
 RULE_ACTIONS_MAX = 10       # action types shown per rule
+WAIT_CALL_RE = re.compile(r'[A-Z0-9]{1,6}(-[0-9]{1,2})?\Z')     # C3: a call of a login wait
+WAIT_SERVICE_RE = re.compile(r'[a-z0-9_]{1,20}\Z')
 RULE_PLAIN_ACTIONS = ('var', 'text_variant', 'dx_mode')     # C1: with the radio actions, operator may switch off
 RULE_COMMAND_ROLES = ('admin', 'operator')     # see the RULE FIRE command of a CLI rule (decision Koordination 22.12.)
 
@@ -464,7 +466,14 @@ class SysFacade:
         day = [h for h in list(snap.get('hours') or []) if _num(h.get('t')) > now - 86400]
         login_fail_24h = sum(_num(n) for h in day for k, n in (h.get('events') or {}).items()
                              if 'login_fail' in str(k))
+        waits = []
+        for w in list(snap.get('login_waits') or [])[:EVENTS_MAX]:
+            if isinstance(w, dict):
+                row = login_wait_row(w)
+                row.update(fails=_num(w.get('fails')), left=_num(w.get('left')))
+                waits.append(row)
         return {
+            'waits': waits,                                             # C3: login_unlock
             'running': bool(st.get('running')), 'enabled': bool(st.get('enabled')),
             'bans': _num(st.get('bans', len(bans))), 'login_fail_24h': login_fail_24h,
             'login_waits': len(snap.get('login_waits') or []),
@@ -509,6 +518,32 @@ class SysFacade:
         audit 'sec_unban' with who). Errors are raised (gate: 500, audit 'failed'). """
         sec = self._get('get_security')
         return bool(sec.unban(key, source='web', who='WEB ' + by_call))
+
+    def login_wait_fps(self):
+        """ Stage C3: {(service, call): fp} of the login waits the page shows; None if the security system is not
+        there (the action gives 409, nothing happens) """
+        try:
+            sec = self._get('get_security')
+            snap = sec.snapshot() if sec is not None else None
+            if not isinstance(snap, dict):
+                return None
+            out = {}
+            for w in list(snap.get('login_waits') or [])[:EVENTS_MAX]:
+                row = login_wait_row(w) if isinstance(w, dict) else None
+                if row is not None and row['fp']:
+                    out[(row['service'], row['call'])] = row['fp']
+            return out
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_waits', ex.__class__.__name__),
+                          f'Web sys: login waits not available ({ex.__class__.__name__})')
+            return None
+
+    def login_unlock(self, service: str, call: str, by_call: str) -> bool:
+        """ Stage C3: lift the login wait of a call through the security system (core.security.admin.login_unlock,
+        which audits login_unlock with who; LoginGuard or a lock provider such as the BBS call lock). Errors are
+        raised (gate: 500). """
+        sec = self._get('get_security')
+        return sec.admin.login_unlock(service, call, source='WEB ' + by_call) is True
 
     def _log(self):
         path = self._log_path()
@@ -566,6 +601,18 @@ def rule_guarded(rule) -> bool:
     if not isinstance(acts, list) or not acts:
         return True
     return not all(isinstance(a, dict) and a.get('type') in plain for a in acts)
+
+
+def login_wait_row(w) -> dict:
+    """ C3: one login wait as the page sees it. Only a call (letters, digits, '-') gets an fp: anything else in
+    the call field - an address of a lock provider, say - is masked and cannot be chosen (fail closed). """
+    service, call = _txt(w.get('service'), 20), str(w.get('call', ''))
+    ok = bool(WAIT_CALL_RE.match(call)) and bool(WAIT_SERVICE_RE.match(service))
+    fp = ''
+    if ok:
+        text = '\x1f'.join((service, call, str(w.get('fails', ''))))
+        fp = hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:16]
+    return {'service': service, 'call': call if ok else mask_host(call), 'fp': fp}
 
 
 def account_fp(acc) -> str:
