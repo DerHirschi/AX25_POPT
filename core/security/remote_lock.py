@@ -1,6 +1,7 @@
 """
 Global switch 'lock remote control for all connections' (user 22.12., KOORDINATION>SECURITY-43 point 5;
-switch in the GUI group 'Dienste' by DEV-GUI).
+switch in the main window: side bar > Global > Betrieb > 'Remote zu', gui/guiMain/frames/side_global.py; console:
+PoPT.py --remote-lock on|off).
 
     from core.security.remote_lock import is_remote_locked, set_remote_locked, lock_state
     set_remote_locked(on: bool, by: str) -> bool     persistent at once; True when it was stored on disk
@@ -60,11 +61,11 @@ def _read(path: str) -> tuple:
         return False, '', 0.0, ''
     except (OSError, ValueError) as ex:
         logger.error(f'Security: {FILE_NAME} not readable ({type(ex).__name__}) - remote control stays LOCKED '
-                     f'until the sysop sets it again (console: PoPT.py --remote-lock off|on)')
+                     f'until the sysop sets it again (side bar > Global > Betrieb, or PoPT.py --remote-lock off|on)')
         return True, 'error', time.time(), f'file not readable ({type(ex).__name__})'
     if not isinstance(data, dict) or not isinstance(data.get('locked'), bool):
         logger.error(f'Security: {FILE_NAME} has no valid state - remote control stays LOCKED until the sysop '
-                     f'sets it again (console: PoPT.py --remote-lock off|on)')
+                     f'sets it again (side bar > Global > Betrieb, or PoPT.py --remote-lock off|on)')
         return True, 'error', time.time(), 'file without a valid state'
     try:
         since = float(data.get('since') or 0.0)
