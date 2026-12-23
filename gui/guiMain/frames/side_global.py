@@ -4,12 +4,14 @@ fit, the coordinator chose three groups).
 
 Operation: FWD on (DEV-BBS set_fwd_enabled, saved), DX mode (core/dx_mode.py), block incoming connects (all ports),
            lock remote control for all connections (DEV-Security)
-Station:   beacon, tracer + auto tracer, DX alarm, AutoRoute (DEV-NetRom)
-Sound / pause: sound + bell, speech (voice in its menu), pause the monitor (no loss, gui/guiMain/mon_freeze.py),
-           pause the planner (DEV-Scheduler)
+Station:   beacon, tracer + auto tracer, DX alarm, RX echo (all ports, GUI-128)
+Sound / pause: sound + bell, speech (voice in its menu), pause the planner (DEV-Scheduler), AutoRoute (DEV-NetRom,
+           until the routing settings have its main switch, GUI-130); the monitor pause is under Monitor > Display
+           since 23.12. (GUI-129, side_monitor.py)
 A service switch whose core API is not there yet is disabled and says so in its tooltip (SERVICES). The fourth group
 'Services' of way C did not fit (427-548 px wide in the themes / languages / +10 % fonts, the tab has ~425).
-RX echo moved to the channel tab, the status bars to the right-click menu of the tab row.
+RX echo was in the channel tab 22.12.-23.12. (it is global: back here, GUI-128); the status bars are in the
+right-click menu of the tab row.
 
 The groups stand side by side, at most 4 rows each: the tab is ~130 px high at 1280x720, nothing scrolls. The symbols at the top right
 (✉⇄, DX) stay the display; these switches change things. N5: no switch sends, disconnects or deletes - FWD off ends
@@ -230,14 +232,18 @@ class GlobalTab:
         side._autotracer_chk_btn = auto
         # STATION_ALARM: switch point - becomes the station alarm (DEV-UserDB sketch v4, core DEV-Statistik)
         self._check(station, 'DX-Alarm', root.setting_dx_alarm, root.set_dx_alarm)
-        self._svc(station, 'route', 'gtab_glb_route', 'gtab_glb_route_tip')
+        # RX echo works on all ports (user 23.12., KOORDINATION>GUI-128: it stood under CH > switches). Its own row:
+        # beside the beacon the tab was up to 7 px too wide (vps, alt/classic +10 %, FR/CZ/IT)
+        self.rx_echo_box = self._check(station, 'RX-Echo', root.setting_rx_echo, side._set_rx_echo)
+        Tooltip(self.rx_echo_box, self._tr('gtab_glb_rxecho_tip'))
         # Sound and pauses
         self._pair(sound, ('Sound', root.setting_sound, side._chk_sound),
                    ('Bell', root.setting_noty_bell, root.set_noty_bell_active))
         self.speech_box = self._speech(sound)
-        self.mon_box = self._check(sound, self._tr('gtab_glb_monp'), root.setting_mon_freeze, self._on_mon_pause)
-        Tooltip(self.mon_box, self._mon_tip)
         self._svc(sound, 'sched', 'gtab_glb_sched', 'gtab_glb_sched_tip')
+        # AutoRoute: the user wants it out of the side frame (KOORDINATION>GUI-130); it stays until the routing
+        # settings have the main switch (gap rule) - meanwhile in the row the monitor pause left
+        self._svc(sound, 'route', 'gtab_glb_route', 'gtab_glb_route_tip')
         self.sync()
 
     # ---------------------------------------------------------------- building
@@ -313,12 +319,6 @@ class GlobalTab:
                 text += '\n' + self._tr('gtab_glb_rlock_err').format(st['error'])
         return text
 
-    def _mon_tip(self) -> str:
-        freeze = getattr(self._root, 'mon_freeze', None)
-        held = freeze.held if freeze is not None and freeze.frozen else 0
-        tip = self._tr('gtab_glb_monp_tip')
-        return f"{tip}\n{self._tr('gtab_glb_monp_held').format(held)}" if held else tip
-
     # ---------------------------------------------------------------- actions
     def _on_fwd(self):
         if not set_fwd(bbs_of(self._side), self.fwd_var.get()):
@@ -348,12 +348,6 @@ class GlobalTab:
         except Exception as ex:
             logger.warning(f"Global tab: {ex!r}")
 
-    def _on_mon_pause(self):
-        try:
-            self._root.set_mon_frozen(self._root.setting_mon_freeze.get())
-        except Exception as ex:
-            logger.warning(f"Global tab: monitor pause: {ex!r}")
-
     def _on_block(self):
         try:
             self._root.set_port_blocking(BLOCK_STATE if self.block_var.get() else 0)
@@ -381,6 +375,4 @@ class GlobalTab:
                 self.svc_vars[name].set(state)
             if name in ALERT_SERVICES:
                 box.configure(style=ALERT_STYLE if state else CHECK_STYLE)
-        mon = getattr(self._root, 'mon_freeze', None)
-        self.mon_box.configure(style=ALERT_STYLE if mon is not None and mon.frozen else CHECK_STYLE)
         return False

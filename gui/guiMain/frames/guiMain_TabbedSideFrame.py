@@ -18,7 +18,7 @@ from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
 from gui.gui_classes.guiCL_tooltip import TabTip
 from gui.guiMain.frames.side_kanal import build_kanal
-from gui.guiMain.frames.side_monitor import build_mon_options, build_mon_tx
+from gui.guiMain.frames.side_monitor import build_mon_options, build_mon_tx, sync_mon_pause
 from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
@@ -297,6 +297,7 @@ class SideTabbedFrame:
             'mh': self._update_side_mh,
             'tracer': self._update_side_trace,
             'global': self._global.sync,
+            'monitor': lambda: sync_mon_pause(self),
         }
 
         self._chk_mon_port()

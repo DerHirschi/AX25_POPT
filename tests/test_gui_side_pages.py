@@ -287,17 +287,29 @@ class TestGlobalTab(unittest.TestCase):
 
     def test_three_groups_side_by_side_four_rows_at_most(self):
         """ user 22.12. (GUI-103): the four service switches share the three groups (a fourth group did not fit);
-            RX echo and the bars left the tab """
+            the bars left the tab. User 23.12.: RX echo (global) back here in Station (GUI-128), the monitor pause
+            went to Monitor > Display (GUI-129) """
         groups = self.tab.frame.grid_slaves(row=0)
         self.assertEqual(len(groups), 3)
         for group in groups:
             self.assertLessEqual(len(group.pack_slaves()), 4)
         texts = [w.cget('text') for g in groups for row in g.pack_slaves() for w in row.winfo_children()
                  if isinstance(w, ttk.Checkbutton)]
-        self.assertNotIn('RX-Echo', texts)
-        for key in ('gtab_glb_monp', 'gtab_glb_sched', 'gtab_glb_route', 'gtab_glb_rlock', 'Auto', 'Bell'):
+        self.assertIn('RX-Echo', texts)
+        self.assertNotIn('gtab_glb_monp', texts)
+        for key in ('gtab_glb_sched', 'gtab_glb_route', 'gtab_glb_rlock', 'Auto', 'Bell'):
             self.assertIn(key, texts)
         self.assertFalse(hasattr(self.tab, 'bars_menu'))
+        self.assertFalse(hasattr(self.tab, 'mon_box'))
+
+    def test_rx_echo_switch_is_global(self):
+        calls = []
+        self.side._set_rx_echo = lambda *a: calls.append(self.main.setting_rx_echo.get())
+        with mock.patch.object(sg, 'dx_of', return_value=None):
+            tab = sg.GlobalTab(tk.Frame(self.root), self.side, self.main)
+        self.assertEqual(str(tab.rx_echo_box.cget('variable')), str(self.main.setting_rx_echo))
+        tab.rx_echo_box.invoke()
+        self.assertEqual(calls, [True])
 
     def test_planner_pause_uses_the_planner_api(self):
         """ DEV-Scheduler S4d: get_scheduled_tasker().get_planner().pause_all/resume_all -> (ok, reason) """
@@ -369,11 +381,6 @@ class TestGlobalTab(unittest.TestCase):
                 self.tab._on_service('rlock')
             self.assertEqual(reported, ['gtab_glb_svc_failed'])
             self.assertIn('gtab_glb_rlock_err', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
-
-    def test_monitor_pause_switch(self):
-        self.main.setting_mon_freeze.set(True)
-        self.tab._on_mon_pause()
-        self.assertEqual(self.frozen, [True])
 
     def test_fwd_switch(self):
         self.assertTrue(self.tab.fwd_var.get())

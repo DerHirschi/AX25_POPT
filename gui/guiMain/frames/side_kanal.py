@@ -100,9 +100,8 @@ def build_kanal(page, side):
     side._ts_box.grid(row=0, column=1, sticky='w', padx=(20, 0))
     side._rx_beep_box = compact_check(switches, 'RX-BEEP', side._rx_beep_var, side._chk_rx_beep)
     side._rx_beep_box.grid(row=1, column=1, sticky='w', padx=(20, 0))
-    # RX echo (all ports, from the Global tab; user 22.12., KOORDINATION>GUI-103)
-    side._rx_echo_box = compact_check(switches, 'RX-Echo', root.setting_rx_echo, side._set_rx_echo)
-    side._rx_echo_box.grid(row=2, column=1, sticky='w', padx=(20, 0))
+    # RX echo works on all ports: in the Global tab (user 23.12., KOORDINATION>GUI-128); every switch here is per
+    # channel / connection
     side._cliRemote = compact_check(switches, 'CLI/Remote', side._cliRemote_var, side._chk_cliRemote, 'disabled')
     side._cliRemote.grid(row=0, column=2, sticky='w', padx=(20, 0))
     #########################

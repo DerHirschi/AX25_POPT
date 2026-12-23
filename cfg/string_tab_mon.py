@@ -962,6 +962,11 @@ _DE_EN = {
         'Neustart gerade nicht möglich, siehe Log.',
         'Restart not possible right now, see the log.'
     ),
+    # R43 (KOORDINATION>GUI-128): RX echo in the Global tab
+    'gtab_glb_rxecho_tip': ('RX-Echo an/aus für alle Ports, nicht je Kanal: Frames von einem Funkport werden nach den '
+                            'Regeln unter Einstellungen › RX-Echo auf anderen Ports wieder gesendet.',
+                            'RX echo on/off for all ports, not per channel: frames received on a radio port are sent '
+                            'again on other ports by the rules under Settings › RX echo.'),
 }
 
 _TR_MON = {
@@ -4644,6 +4649,27 @@ _TR_MON = {
         'Перезапуск сейчас невозможен, см. журнал.',
         'Перезапуск зараз неможливий, див. журнал.',
         'Reinicio no posible ahora, ver el registro.'
+    ),
+    # R43 (KOORDINATION>GUI-128): RX echo in the Global tab
+    'gtab_glb_rxecho_tip': (
+        'RX-echo aan/uit voor alle poorten, niet per kanaal: frames van een radiopoort worden volgens de regels onder '
+        'Instellingen › RX-echo op andere poorten opnieuw verzonden.',
+        'Écho RX activé/désactivé pour tous les ports, pas par canal : les trames reçues sur un port radio sont '
+        'réémises sur d’autres ports selon les règles de Paramètres › Écho RX.',
+        'RX echo zap/vyp pro všechny porty, ne pro kanál: rámce z rádiového portu se podle pravidel v Nastavení › '
+        'RX echo znovu vyšlou na jiných portech.',
+        'Echo RX wł./wył. dla wszystkich portów, nie dla kanału: ramki z portu radiowego są ponownie wysyłane na '
+        'innych portach według reguł w Ustawienia › Echo RX.',
+        'Eco RX ligado/desligado para todas as portas, não por canal: as tramas recebidas numa porta de rádio são '
+        'reenviadas noutras portas conforme as regras em Definições › Eco RX.',
+        'Eco RX attivo/disattivo per tutte le porte, non per canale: i frame ricevuti su una porta radio vengono '
+        'ritrasmessi su altre porte secondo le regole in Impostazioni › Eco RX.',
+        'RX-эхо вкл./выкл. для всех портов, а не для канала: кадры с радиопорта повторно передаются на другие '
+        'порты по правилам в Настройки › RX-эхо.',
+        'RX-луна увімк./вимк. для всіх портів, а не для каналу: кадри з радіопорту повторно передаються на інші '
+        'порти за правилами в Налаштування › RX-луна.',
+        'Eco RX activado/desactivado para todos los puertos, no por canal: las tramas recibidas en un puerto de '
+        'radio se reenvían en otros puertos según las reglas en Ajustes › Eco RX.',
     ),
 }
 
