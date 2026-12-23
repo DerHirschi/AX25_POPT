@@ -32,6 +32,11 @@ HOLD_ACTIONS = {
     'restore': ('DL', 'H'),
 }
 HOLD_VIA = ('BOX', 'NODE', 'GUI', 'WEB', '')
+# R43 (BBS sysop web B3, decision F2): incoming mail to the trash and back, no schema change - the flag before goes
+# to pms_hold_log.reason of the 'trash' entry, 'untrash' puts it back. Held mails ('H') go through the hold actions.
+TRASH_ACTIONS = ('trash', 'untrash')
+TRASH_FLAG = 'DL'
+TRASH_SKIP_FLAGS = ('DL', 'H')
 _HOLD_TABLES = ('pms_in_hold', 'pms_hold_log')
 
 _COLS = ("m.MSGID, m.BID, m.from_call, m.from_bbs, m.to_call, m.to_bbs, m.typ, m.subject, m.size, "
@@ -174,6 +179,56 @@ class BbsHoldMixin:
                 self._run("UPDATE pms_in_msg SET flag = %s WHERE flag = %s AND BID = %s;",
                           (flag_to, flag_from, bid), commit=True)
                 for msgid, reason in rows:
+                    self._hold_log(now, bid, msgid, action, reason, by_call, via)
+                changed.append(bid)
+        return changed if self.db is not None else []
+
+    def bbs_trash_apply(self, bids, action: str, by_call: str = '', via: str = '', now=None) -> list:
+        """
+        R43: trash (any flag but 'DL'/'H' -> 'DL', the flag before is the log reason) or untrash ('DL' -> that flag,
+        only if the last log entry of the BID is 'trash'). Never deletes a row. One transaction, one log entry per
+        changed mail, like bbs_hold_apply. Returns the BIDs really changed, in the given order; [] if the DB is off.
+        ValueError for an unknown action or via.
+        """
+        if action not in TRASH_ACTIONS:
+            raise ValueError(f"bbs_trash_apply: unknown action {action!r}")
+        via = str(via or '').upper()
+        if via not in HOLD_VIA:
+            raise ValueError(f"bbs_trash_apply: unknown via {via!r}")
+        by_call = str(by_call or '').strip().upper()[:HOLD_CALL_MAX]
+        wanted = []
+        for bid in bids or ():
+            bid = str(bid or '').strip()[:HOLD_BID_MAX]
+            if bid and bid not in wanted:
+                wanted.append(bid)
+        if not wanted or not self._hold_tables():
+            return []
+        now = time.time() if now is None else float(now)
+        skip_marks, skip_data = self._in_list(list(TRASH_SKIP_FLAGS))
+        changed = []
+        with self.transaction():
+            for bid in wanted:
+                if action == 'trash':
+                    rows = self._run(f"SELECT MSGID, flag FROM pms_in_msg WHERE BID = %s AND flag NOT IN {skip_marks} "
+                                     "ORDER BY MSGID;", (bid,) + tuple(skip_data))
+                    todo = [(msgid, str(flag or '')[:HOLD_REASON_MAX], TRASH_FLAG, str(flag or ''))
+                            for msgid, flag in rows or ()]
+                else:
+                    last = self._run("SELECT action FROM pms_hold_log WHERE bid = %s ORDER BY id DESC LIMIT 1;",
+                                     (bid,))
+                    if not last or last[0][0] != 'trash':
+                        continue
+                    rows = self._run("SELECT m.MSGID, (SELECT l.reason FROM pms_hold_log l WHERE l.bid = m.BID AND "
+                                     "l.msgid = m.MSGID AND l.action = 'trash' ORDER BY l.id DESC LIMIT 1) "
+                                     "FROM pms_in_msg m WHERE m.BID = %s AND m.flag = %s ORDER BY m.MSGID;",
+                                     (bid, TRASH_FLAG))
+                    todo = [(msgid, str(flag), str(flag), TRASH_FLAG) for msgid, flag in rows or () if flag]
+                if not todo:
+                    continue
+                for msgid, reason, flag_to, flag_from in todo:
+                    # the lock of the transaction keeps a second caller out between the SELECT and this UPDATE
+                    self._run("UPDATE pms_in_msg SET flag = %s WHERE MSGID = %s AND flag = %s;",
+                              (flag_to, msgid, flag_from), commit=True)
                     self._hold_log(now, bid, msgid, action, reason, by_call, via)
                 changed.append(bid)
         return changed if self.db is not None else []

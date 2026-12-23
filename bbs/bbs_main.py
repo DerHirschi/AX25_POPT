@@ -33,6 +33,7 @@ from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
 from bbs.bbs_hold import BBSHold
+from bbs.bbs_trash import BBSMailTrash
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
@@ -778,6 +779,10 @@ class BBS:
     def get_hold(self) -> BBSHold:
         """ R41: the facade for held mails (DB calls: not from the port/RX thread) """
         return BBSHold(self.get_db)
+
+    def get_mail_trash(self) -> BBSMailTrash:
+        """ R43: incoming mails to the trash and back, with log (DB calls: not from the port/RX thread) """
+        return BBSMailTrash(self.get_db)
 
     def _30sec_task(self):
         """ Dynamic Timing """

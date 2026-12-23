@@ -57,7 +57,7 @@ PUBLIC_METHODS = [
     'bbs_in_paths_page', 'bbs_net_edges_since', 'bbs_net_edges_upsert', 'bbs_net_hint_get', 'bbs_net_hint_set',
     'bbs_net_hints', 'bbs_net_node_upsert', 'bbs_net_nodes', 'bbs_net_origins_since', 'bbs_net_origins_upsert',
     'bbs_net_prune', 'bbs_fwd_q_move', 'bbs_db_size', 'bbs_hold_apply', 'bbs_hold_counts', 'bbs_hold_get', 'bbs_hold_list',
-    'bbs_hold_log_list', 'bbs_hold_log_prune', 'mysql_check', 'mysql_export',
+    'bbs_hold_log_list', 'bbs_hold_log_prune', 'bbs_trash_apply', 'mysql_check', 'mysql_export',
     'start_checkpointer', 'stop_checkpointer', 'wal_checkpoint', 'wal_checkpoint_stats',
     'db_state', 'add_state_listener', 'remove_state_listener',     # L2: state of the connection for the user
     'net_event_add', 'net_inventory_purge', 'net_inventory_write', 'net_seen_call', 'net_link_day_add', 'net_link_upsert',
