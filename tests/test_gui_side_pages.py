@@ -297,8 +297,11 @@ class TestGlobalTab(unittest.TestCase):
                  if isinstance(w, ttk.Checkbutton)]
         self.assertIn('RX-Echo', texts)
         self.assertNotIn('gtab_glb_monp', texts)
-        for key in ('gtab_glb_sched', 'gtab_glb_route', 'gtab_glb_rlock', 'Auto', 'Bell'):
+        for key in ('gtab_glb_sched', 'gtab_glb_rlock', 'Auto', 'Bell'):
             self.assertIn(key, texts)
+        # AutoRoute left the tab (user 23.12., GUI-130/134): Routing > Configuration > Autorouting
+        self.assertNotIn('gtab_glb_route', texts)
+        self.assertNotIn('route', sg.SERVICES)
         self.assertFalse(hasattr(self.tab, 'bars_menu'))
         self.assertFalse(hasattr(self.tab, 'mon_box'))
 
@@ -341,27 +344,18 @@ class TestGlobalTab(unittest.TestCase):
         self.assertIn('disabled', self.tab.svc_boxes['sched'].state())
         self.assertEqual(sg.set_service(self.main, 'sched', True), 'n/a')
 
-    def test_autoroute_waits_for_the_netrom_api(self):
-        engine = SimpleNamespace()
-        ph = self.main.get_PH_mainGUI()
-        ph.get_routing_engine = lambda: engine
-        self.main.get_PH_mainGUI = lambda: ph
-        self.assertIsNone(sg.service_state(self.main, 'route'))     # DEV-NetRom 289d8b36 not merged
-        engine.on = True
-        engine.autoroute_on = lambda: engine.on
-        engine.set_autoroute = lambda on, by: setattr(engine, 'on', on)
-        self.assertTrue(sg.service_state(self.main, 'route'))
-        self.assertEqual(sg.set_service(self.main, 'route', False), '')
-        self.assertFalse(engine.on)
-
     def test_autoroute_api_is_in_the_engine(self):
-        """ gap audit R42 U1: 289d8b36 is in r42 - the switch must find the real engine API (else it stays grey) """
+        """ gap rule: the side frame switch is gone (GUI-134); the main switch stays reachable - the engine API and
+            the switch in Routing > Configuration > Autorouting (DEV-NetRom NETROM-97) """
         import inspect
         from core.routing import engine as eng_mod
         cls = [c for _n, c in inspect.getmembers(eng_mod, inspect.isclass) if hasattr(c, 'set_autoroute')]
         self.assertTrue(cls)
         self.assertTrue(callable(getattr(cls[0], 'autoroute_on', None)))
         self.assertIn('by', inspect.signature(cls[0].set_autoroute).parameters)
+        from gui.routing import param_tips, tab_config
+        self.assertIn('enabled', param_tips.AUTO_SWITCHES)
+        self.assertIn("rt_auto_enabled", inspect.getsource(tab_config))
 
     def test_remote_lock_uses_the_security_api(self):
         rl = mock.Mock(is_remote_locked=mock.Mock(return_value=False), set_remote_locked=mock.Mock(return_value=True),

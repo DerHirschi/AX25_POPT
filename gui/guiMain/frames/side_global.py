@@ -5,9 +5,9 @@ fit, the coordinator chose three groups).
 Operation: FWD on (DEV-BBS set_fwd_enabled, saved), DX mode (core/dx_mode.py), block incoming connects (all ports),
            lock remote control for all connections (DEV-Security)
 Station:   beacon, tracer + auto tracer, DX alarm, RX echo (all ports, GUI-128)
-Sound / pause: sound + bell, speech (voice in its menu), pause the planner (DEV-Scheduler), AutoRoute (DEV-NetRom,
-           until the routing settings have its main switch, GUI-130); the monitor pause is under Monitor > Display
-           since 23.12. (GUI-129, side_monitor.py)
+Sound / pause: sound + bell, speech (voice in its menu), pause the planner (DEV-Scheduler); the monitor pause is
+           under Monitor > Display since 23.12. (GUI-129, side_monitor.py). AutoRoute left the tab 23.12. (user,
+           GUI-130/134): its main switch is under Routing > Configuration > Autorouting (DEV-NetRom).
 A service switch whose core API is not there yet is disabled and says so in its tooltip (SERVICES). The fourth group
 'Services' of way C did not fit (427-548 px wide in the themes / languages / +10 % fonts, the tab has ~425).
 RX echo was in the channel tab 22.12.-23.12. (it is global: back here, GUI-128); the status bars are in the
@@ -112,13 +112,6 @@ def _planner(root):
         return None
 
 
-def _routing(root):
-    try:
-        return _ph(root).get_routing_engine()
-    except Exception:
-        return None
-
-
 def _sched_state(root):
     pl = _planner(root)
     return None if pl is None else pl.is_paused_all()
@@ -128,18 +121,6 @@ def _sched_set(root, on: bool):
     pl = _planner(root)
     ok, reason = (pl.pause_all if on else pl.resume_all)(by=BY)
     return '' if ok else str(reason)
-
-
-def _route_state(root):
-    eng = _routing(root)
-    if getattr(eng, 'autoroute_on', None) is None:      # DEV-NetRom 289d8b36, not in every build yet
-        return None
-    return eng.autoroute_on()
-
-
-def _route_set(root, on: bool):
-    _routing(root).set_autoroute(on, by=BY)
-    return ''
 
 
 def _rlock_state(_root):
@@ -153,11 +134,10 @@ def _rlock_set(_root, on: bool):
 
 
 BY = 'gui'
-SVC_KEYS = {'sched': 'gtab_glb_sched', 'route': 'gtab_glb_route', 'rlock': 'gtab_glb_rlock'}
+SVC_KEYS = {'sched': 'gtab_glb_sched', 'rlock': 'gtab_glb_rlock'}
 # name: (owner, state(root) -> bool | None (no API), set(root, on) -> '' or the error)
 SERVICES = {
     'sched':  ('DEV-Scheduler', _sched_state, _sched_set),
-    'route':  ('DEV-NetRom', _route_state, _route_set),
     'rlock':  ('DEV-Security', _rlock_state, _rlock_set),
 }
 
@@ -241,9 +221,6 @@ class GlobalTab:
                    ('Bell', root.setting_noty_bell, root.set_noty_bell_active))
         self.speech_box = self._speech(sound)
         self._svc(sound, 'sched', 'gtab_glb_sched', 'gtab_glb_sched_tip')
-        # AutoRoute: the user wants it out of the side frame (KOORDINATION>GUI-130); it stays until the routing
-        # settings have the main switch (gap rule) - meanwhile in the row the monitor pause left
-        self._svc(sound, 'route', 'gtab_glb_route', 'gtab_glb_route_tip')
         self.sync()
 
     # ---------------------------------------------------------------- building
