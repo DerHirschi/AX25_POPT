@@ -29,6 +29,7 @@ from gui.settings.port_settings.common import text_colors
 
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
 TREE_WIDTH = 230
+SEARCH_WINDOWS = 20            # word search: at most so many windows by itself, then the 'more' button
 REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
 TIME_FMT = '%d.%m.%y %H:%M'
 STAR, NEW_MARK = '★', '●'
@@ -142,6 +143,7 @@ class MessageCenter(PoPTToplevel):
         self._bbs_on = True
         self._tips = []
         self._write_error = ''
+        self._windows = 0
         self._build()
         self._bind_keys()
         self._refresh_tree()
@@ -196,6 +198,11 @@ class MessageCenter(PoPTToplevel):
         self._search.bind('<Return>', lambda _e: self._load_list())
         self._tips.append(Tooltip(self._search, self._getTabStr('mc_tip_search')))
         self._quick_names = {q: self._getTabStr(f'mc_q_{q}') for q in fm.QUICK_FILTERS}
+        self._body_var = tk.BooleanVar(self, False)
+        body = ttk.Checkbutton(find, text=self._getTabStr('mc_search_body'), variable=self._body_var,
+                               command=self._load_list)
+        body.pack(side=tk.LEFT, padx=(0, 8))
+        self._tips.append(Tooltip(body, self._getTabStr('mc_tip_search_body')))
         self._quick_var = tk.StringVar(self, self._quick_names['all'])
         quick = ttk.Combobox(find, textvariable=self._quick_var, state='readonly', width=14,
                              values=list(self._quick_names.values()))
@@ -350,13 +357,14 @@ class MessageCenter(PoPTToplevel):
 
     # ------------------------------------------------------------------ list
     def _query(self) -> dict:
-        return dm.search_query(self._search_var.get())
+        return dm.search_query(self._search_var.get(), body=bool(self._body_var.get()), item_id=self._item)
 
     def _load_list(self):
         if self._item in (fm.PMS_ROOT, fm.BBS_ROOT):
             return
         item, query = self._item, self._query()
         args = self._page.first_args(item, query)
+        self._windows = 0
         self._show_rows()
         self._count_label.configure(text=self._getTabStr('mc_loading'))
         self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
@@ -373,6 +381,11 @@ class MessageCenter(PoPTToplevel):
             return
         if self._page.take(None if error is not None else answer, item, query):
             self._show_rows()
+            # a word search reads bounded windows (DEV-DB): go on by itself until a page is full, then by 'more'
+            if self._page.searching and len(self._page.rows) < dm.PAGE and self._windows < SEARCH_WINDOWS:
+                self._windows += 1
+                self._count_label.configure(text=self._getTabStr('mc_loading'))
+                self._load_more()
 
     def _quick(self) -> str:
         name = self._quick_var.get()

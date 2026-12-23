@@ -80,6 +80,23 @@ class TestListArgs(unittest.TestCase):
         self.assertEqual(dm.search_query('from: x'), {'subject': 'from: x'})
         self.assertEqual(dm.search_query(''), {})
 
+    def test_search_in_text_only_in_db_folders(self):
+        q = dm.search_query('an:md1hst Kabel', body=True, item_id='rubric:TECHNIK')
+        self.assertEqual(q, {'to': 'MD1HST', 'text': 'Kabel', 'fields': ['subject', 'from', 'to', 'text']})
+        self.assertEqual(dm.search_query('Kabel', body=True, item_id='partner:MD2BBS'), {'subject': 'Kabel'})
+        self.assertEqual(dm.search_query('Kabel', body=True, item_id='trash'), {'subject': 'Kabel'})
+        self.assertEqual(dm.list_args('sent', q)['query'], q)
+
+    def test_page_knows_a_running_search(self):
+        page = dm.ListPage()
+        page.first_args('pms_in', {'text': 'x', 'fields': ['text']})
+        page.take({'items': [], 'next': 80, 'done': False, 'scanned': 200}, 'pms_in', {'text': 'x', 'fields': ['text']})
+        self.assertTrue(page.searching)
+        self.assertEqual(page.more_args()['before_id'], 80)
+        page.take({'items': [], 'next': None, 'done': True}, 'pms_in', {'text': 'x', 'fields': ['text']})
+        self.assertFalse(page.searching)
+        self.assertIsNone(page.more_args())
+
 
 class TestPaging(unittest.TestCase):
     def test_pages_and_late_answer(self):
@@ -101,8 +118,8 @@ class TestPaging(unittest.TestCase):
 
 
 class TestContract(unittest.TestCase):
-    """ the folder ids of the tree are those of DEV-BBS' facade; 'archive' waits for DEV-BBS (GUI>BBS-53) """
-    PENDING = ('archive',)
+    """ the folder ids of the tree are those of DEV-BBS' facade (BBS>GUI-64), the write actions its methods """
+    PENDING = ()
 
     def test_folder_ids_known_to_the_facade(self):
         from bbs.bbs_center_facade import FOLDER_IDS
@@ -110,6 +127,21 @@ class TestContract(unittest.TestCase):
         mine = [f for f in fm.FOLDER_IDS if f not in (fm.PMS_ROOT, fm.BBS_ROOT) and f not in self.PENDING]
         self.assertEqual([f for f in mine if f not in FOLDER_IDS], [])
         self.assertEqual([f for f in FOLDER_IDS if f not in fm.FOLDER_IDS], [])
+
+    def test_write_methods_exist(self):
+        from bbs.bbs_center_facade import BbsCenterWrite
+        from gui.msgcenter import folder_model as fm
+        from gui.msgcenter import write_model as wm
+        writer = BbsCenterWrite(lambda: None)
+        missing = [a for a in wm.METHOD if not wm.can(writer, a)]
+        self.assertEqual(missing, [fm.A_HOLD])          # BBSHold has no hold by hand: that button stays grey
+
+    def test_search_query_shape_taken_by_the_facade(self):
+        from bbs.bbs_center_facade import _query
+        q = dm.search_query('von:md2abc antenne kabel', body=True, item_id='pms_in')
+        self.assertEqual(_query(q), {'from': 'MD2ABC', 'text': 'antenne kabel',
+                                     'fields': ('subject', 'from', 'to', 'text')})
+        self.assertEqual(_query(dm.list_args('pms_in', q)['query']), _query(q))
 
 
 if __name__ == '__main__':

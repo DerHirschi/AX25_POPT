@@ -3,8 +3,9 @@ PRIO 86: what a write action of the message center asks of DEV-BBS' write facade
 write_plan() turns (action, folder, selected rows) into the calls; the window runs them in its helper thread and
 greys a button whose method the facade does not have (yet). Every call returns (ok, error text) (BBS>GUI-63).
 Delivered by DEV-BBS: set_flag(bid, mark, on) with mark I (important) or A (archive), set_new(bid, on),
-save_draft(row), save_template(row). Asked for (GUI>BBS): delete(folder, keys), restore(keys), release(bids),
-hold(bids), dequeue(fwd_ids), send_now(partner) - thin wrappers of what the old windows call today.
+save_draft(row), save_template(row), delete(folder, keys) (at most DELETE_MAX a call), restore(keys) (incoming
+only), release(bids), dequeue(fwd_ids), send_now(partner) (BBS>GUI-64). hold(bids) does not exist (BBSHold has
+no hold by hand): that button stays grey.
 """
 from typing import List, Tuple
 
@@ -21,6 +22,7 @@ METHOD = {
 # deleting and taking out of the queue cannot be undone from the center: always ask (N5); a hold mail deleted is
 # discarded (the hold facade's 'discard')
 ASK_FIRST = frozenset((fm.A_DELETE, fm.A_DEQUEUE))
+DELETE_MAX = 50                 # the facade takes at most so many keys a call
 
 
 def can(writer, action: str) -> bool:
@@ -46,9 +48,10 @@ def write_plan(action: str, item_id: str, rows: List[dict]) -> List[Tuple[str, t
         return [('set_new', (bid, on)) for bid in bids]
     if action == fm.A_DELETE:
         keys = [k for k in (dm.key_of(folder, r) for r in rows) if k not in (None, '', (None, ''))]
-        return [('delete', (folder, keys))] if keys else []
+        return [('delete', (folder, keys[i:i + DELETE_MAX])) for i in range(0, len(keys), DELETE_MAX)]
     if action == fm.A_RESTORE:
-        keys = [dm.key_of(folder, r) for r in rows if r.get('mid') is not None]
+        # only incoming mails come back; a sent one deleted has no way back (the facade says no)
+        keys = [dm.key_of(folder, r) for r in rows if r.get('mid') is not None and r.get('tag') == 'IN']
         return [('restore', (keys,))] if keys else []
     if action in (fm.A_HOLD, fm.A_RELEASE):
         return [(METHOD[action], (bids,))] if bids else []

@@ -112,15 +112,25 @@ def list_args(item_id: str, query: dict = None, before_id=None, limit: int = PAG
         args['rubric'] = item_id[len(fm.RUBRIC_PREFIX):]
     elif item_id.startswith(fm.PARTNER_PREFIX):
         args['partner'] = item_id[len(fm.PARTNER_PREFIX):]
-    query = {k: v for k, v in (query or {}).items() if k in ('subject', 'from', 'to') and str(v or '').strip()}
+    query = {k: v for k, v in (query or {}).items()
+             if k in QUERY_KEYS and v not in (None, [], ()) and not (isinstance(v, str) and not v.strip())}
     if query:
         args['query'] = query
     return args
 
 
-def search_query(text: str) -> dict:
-    """ the search field -> facade query. 'from:MD2ABC to:MD1HST rest' sets the fields; the rest is the subject
-        (stage 1 without full text, DEV-BBS) """
+QUERY_KEYS = ('subject', 'from', 'to', 'text', 'fields')
+BODY_FIELDS = ('subject', 'from', 'to', 'text')
+# folders read from the DB: only there the search of DEV-DB looks into the mail text (BBS>GUI-64); the forward
+# queue, hold and trash are filtered in memory by subject/from/to
+DB_FOLDERS = frozenset(('pms_in', 'important', 'archive', 'pms_bl', 'bbs_pn', 'bbs_bl',
+                        'outbox', 'sent', 'drafts', 'templates'))
+
+
+def search_query(text: str, body: bool = False, item_id: str = '') -> dict:
+    """ the search field -> facade query. 'from:MD2ABC to:MD1HST rest' sets the fields; the rest is the subject.
+        body (checkbox 'in text') in a DB folder: the rest goes to DEV-DB's word search over subject, from, to and
+        the mail text ({'text', 'fields'}); every word must be found """
     query, rest = {}, []
     for word in str(text or '').split():
         low = word.lower()
@@ -132,7 +142,11 @@ def search_query(text: str) -> dict:
         else:
             rest.append(word)
     if rest:
-        query['subject'] = ' '.join(rest)
+        if body and fm.folder_of(item_id) in DB_FOLDERS:
+            query['text'] = ' '.join(rest)
+            query['fields'] = list(BODY_FIELDS)
+        else:
+            query['subject'] = ' '.join(rest)
     return query
 
 
@@ -145,10 +159,11 @@ class ListPage:
         self.next = None
         self.total: Optional[int] = None
         self.failed = False
+        self.searching = False
 
     def first_args(self, item_id: str, query: dict = None) -> dict:
         self.item_id, self.query = item_id, dict(query or {})
-        self.rows, self.next, self.total, self.failed = [], None, None, False
+        self.rows, self.next, self.total, self.failed, self.searching = [], None, None, False, False
         return list_args(item_id, self.query)
 
     def more_args(self) -> Optional[dict]:
@@ -167,6 +182,7 @@ class ListPage:
             return True
         self.rows += [row_of(x) for x in answer.get('items') or []]
         self.next = answer.get('next')
+        self.searching = answer.get('done') is False       # a word search window: more to look through
         if answer.get('total') is not None:
             self.total = answer.get('total')
         return True

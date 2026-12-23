@@ -40,6 +40,12 @@ class FakeFacade:
 
     def list(self, folder, before_id=None, limit=50, rubric=None, partner=None, query=None):
         FakeFacade.calls.append(('list', folder, partner, query))
+        if query and 'text' in query:        # DEV-DB word search: bounded windows, one hit in the third
+            step = 3 if before_id is None else before_id - 1
+            hit = [{'mid': 7, 'bid': '7_MD2BBS', 'typ': 'P', 'from_call': 'MD2ABC', 'to_call': 'MD1HST',
+                    'subject': b'Kabel', 'size': 10, 'time': '2026-12-20 10:00:00'}] if step == 1 else []
+            return {'items': hit, 'next': step if step > 0 else None, 'total': None, 'done': step <= 0,
+                    'scanned': 200}
         if folder == 'pms_in':
             return {'items': [{'mid': 2, 'bid': '2_MD2BBS', 'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BBS',
                                'to_call': 'MD1HST', 'to_bbs': '', 'subject': b'Treffen', 'size': 120,
@@ -128,9 +134,21 @@ class TestWindow(_Base):
         self.pump(win)
         self.assertIn(('list', 'pms_in', None, {'from': 'MD2ABC', 'subject': 'Treffen'}), FakeFacade.calls)
 
+    def test_search_in_text_goes_on_by_itself(self):
+        win = self.open()
+        win._search_var.set('Kabel')
+        win._body_var.set(True)
+        win._load_list()
+        self.pump(win, until=lambda: not win._page.searching)
+        texts = [c for c in FakeFacade.calls if c[0] == 'list' and c[3] and 'text' in c[3]]
+        self.assertEqual(len(texts), 4)                                # windows until done, no click needed
+        self.assertEqual([win._list.item(i, 'values')[4] for i in win._list.get_children()], ['Kabel'])
+
     def test_buttons_follow_folder_and_writer(self):
         from gui.msgcenter import folder_model as fm
         win = self.open()
+        self.assertIsNotNone(win._write_facade)                        # DEV-BBS' BbsCenterWrite (BBS>GUI-64)
+        win._write_facade = None                                       # as without it: writing is grey
         acts = win.usable_actions()
         self.assertEqual(acts, {fm.A_NEW})                             # nothing selected
         win._list.selection_set('0')

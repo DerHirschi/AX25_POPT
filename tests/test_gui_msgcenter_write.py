@@ -26,7 +26,12 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(wm.write_plan(fm.A_DELETE, 'hold', [{'bid': '7_MD4BBS'}]),
                          [('delete', ('hold', ['7_MD4BBS']))])
         trash = [{'mid': 5, 'tag': 'IN'}, {'mid': 6, 'tag': 'OUT'}]
-        self.assertEqual(wm.write_plan(fm.A_RESTORE, 'trash', trash), [('restore', ([(5, 'IN'), (6, 'OUT')],))])
+        self.assertEqual(wm.write_plan(fm.A_RESTORE, 'trash', trash), [('restore', ([(5, 'IN')],))])
+        self.assertEqual(wm.write_plan(fm.A_RESTORE, 'trash', trash[1:]), [])     # sent ones have no way back
+        many = [{'mid': i} for i in range(120)]
+        plan = wm.write_plan(fm.A_DELETE, 'sent', many)
+        self.assertEqual([len(args[1]) for _n, args in plan], [50, 50, 20])         # facade: 50 a call
+        self.assertEqual(sum((args[1] for _n, args in plan), []), list(range(120)))
 
     def test_queue(self):
         rows = [{'bid': '9_MD1BBS', 'fwd_id': 9, 'partner': 'MD2BBS'}, {'bid': '8_MD1BBS', 'fwd_id': 8}]
