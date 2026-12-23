@@ -181,7 +181,7 @@ class TestAutomationWindow(unittest.TestCase):
             self.win.model.set_period('24h')
             self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
             self.assertTrue(self.pump(lambda: self.win._pending == 0))
-            self.assertEqual(sorted(self.win._ent_vars), expect[view])
+            self.assertEqual(sorted([e.id for e in self.win._entity_list]), expect[view])
             cells = ' '.join(str(v) for row in self._table_cells() for v in row)
             self.assertNotIn('stat_auto_', cells)                       # unit 'key' translated
             self.assertTrue(self.win._widgets[1].fig.axes[0].patches)   # bars per entity

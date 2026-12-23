@@ -370,12 +370,11 @@ class TestPortViewsRender(unittest.TestCase):
     def test_ports_compared_one_line_per_port_and_selection(self):
         self.win.model.select('ports', 'ports')
         self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
-        self.assertEqual(sorted(self.win._ent_vars), ['0', '1'])            # 2 ports: no preselection
+        self.assertEqual(sorted([e.id for e in self.win._entity_list]), ['0', '1'])     # 2 ports: no preselection
         self.assertIsNone(self.win.model.entities())
         lines = [ln.get_label() for ln in self.win._widgets[0].fig.axes[0].get_lines()]
         self.assertEqual(lines, ['0 DW', '1 AXIP'])
-        self.win._ent_vars['1'].set(False)
-        self.win._entities_toggled()
+        self.win._apply_entities(['0'])
         self.assertEqual(self.win.model.entities(), ['0'])
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
         self.assertEqual([ln.get_label() for ln in self.win._widgets[0].fig.axes[0].get_lines()], ['0 DW'])

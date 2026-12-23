@@ -251,7 +251,7 @@ class TestPortGroupWindow(unittest.TestCase):
             self.assertTrue(self.win.model.select('portgroup', view))
             self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
             self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertEqual(sorted(self.win._ent_vars), ['MD1AAA', 'MD2BBB', 'MD3CCC'])
+        self.assertEqual(sorted([e.id for e in self.win._entity_list]), ['MD1AAA', 'MD2BBB', 'MD3CCC'])
         widgets = self.win._widgets
         self.assertTrue(widgets[0].fig.axes[0].patches)                 # histogram bars
         tree = widgets[1].tree.tree
