@@ -86,6 +86,7 @@ class DeleteButtonTest(unittest.TestCase):
     def _win(self, selected, current='MD1ABC'):
         win = mock.Mock()
         win._selected = list(selected)
+        win._tree_keys = lambda: list(selected)         # R47 U1: the delete reads the tree selection live
         win.current_ent = mock.Mock(call_str=current) if current else None
         win._getTabStr = lambda key: key + ' {}'
         win._del_selected = lambda: gudb.UserDB._del_selected(win)

@@ -76,6 +76,7 @@ class UserDB(tk.Toplevel):
         self.current_ent        = None
         self.NewUser_ent_win    = None
         self._selected          = []
+        self._lifted_key        = None     # R47 U1: entry opened by lift(ent_key), not by the tree
 
         self._filter_var = tk.StringVar(self, value='')
         self._call_label_var = tk.StringVar(self)
@@ -531,6 +532,12 @@ class UserDB(tk.Toplevel):
     ##########################
 
     def _select_entry(self, event=None):
+        if not self._tree.selection() and self.current_ent is not None \
+                and self.current_ent.call_str == self._lifted_key:
+            # R47 U1: lift() cleared the tree selection for an entry the tree does not show; keep the form
+            self._selected = []
+            return
+        self._lifted_key = None
         self._save_vars()
         self._selected = []
         self._draw_connection()
@@ -994,9 +1001,23 @@ class UserDB(tk.Toplevel):
             self._root_win.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
         self.destroy_win()
 
+    def _tree_keys(self) -> list:
+        """ calls of the rows selected in the tree now (not a cached list) """
+        keys = []
+        for iid in self._tree.selection():
+            values = self._tree.item(iid, 'values')
+            if values:
+                keys.append(str(values[0]))
+        return keys
+
     def _del_btn_cmd(self):
-        """ the only way to delete (N5): several selected entries -> one question for all of them """
-        if len(self._selected) > 1:
+        """ the only way to delete (N5): several selected entries -> one question for all of them.
+            R47 U1: only when the shown entry is one of them; after lift(C) the form shows C and the
+            delete must not hit the rows A, B the tree had selected before """
+        keys = self._tree_keys()
+        shown = getattr(self.current_ent, 'call_str', None)
+        if len(keys) > 1 and shown in keys:
+            self._selected = keys
             self._del_selected()
             return
         if self.current_ent is not None:
@@ -1096,12 +1117,28 @@ class UserDB(tk.Toplevel):
         self._withdrawn = False
         self.deiconify()
         super().lift()
+        self._save_vars()               # R47 U1: edits of the entry shown so far are kept, as on a tree click
         if not ent_key:
             self._select_entry_fm_ch_id()
         else:
             self._select_entry_fm_key(ent_key)
+        self._sync_tree_to_current()
         self._rights_tab.on_entry_selected()
         self._prp_tab.on_entry_selected()
+        self._conn_history_tab.update_conn_his()
+
+    def _sync_tree_to_current(self):
+        """ R47 U1: the tree selection follows the entry lift() shows: its row, or none """
+        key = getattr(self.current_ent, 'call_str', None)
+        self._lifted_key = key
+        self._selected = [key] if key else []
+        rows = [iid for iid in self._tree.get_children()
+                if key and str((self._tree.item(iid, 'values') or [''])[0]) == key]
+        if rows:
+            self._tree.selection_set(rows[0])
+            self._tree.see(rows[0])
+        elif self._tree.selection():
+            self._tree.selection_remove(*self._tree.selection())
 
     def destroy_win(self):
         if self._quit:
