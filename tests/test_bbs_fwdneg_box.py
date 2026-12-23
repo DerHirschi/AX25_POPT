@@ -147,6 +147,27 @@ class TestBoxSideB(unittest.TestCase):
         self.assertIsNone(c._fwdneg)
         self.assertNotEqual(c.state_index, c._FWDNEG_STATE)
 
+    def test_n1_side_stop_of_the_entry_does_not_end_the_negotiation(self):
+        # TESTBBS>BBS-65 N1: with a side stop in the UserDB entry the pager set the state back to 1 after the first
+        # answer; the offer lines went to _s1 and the negotiation hung (only on the real box, entries have one)
+        for lines in (1, 3, 20):
+            with self.subTest(side_stop=lines):
+                c, sent = self.box()
+                c._user_db_ent.cli_sidestop = lines
+                a, wire = self.talk(c, sent)
+                self.assertEqual(a.state, fn.S_DONE, wire)
+                self.assertEqual(len(self.drafts), 1)
+                self.drafts.clear()
+                self.env['busy'].clear()
+
+    def test_n1_side_stop_from_the_first_contact_menu(self):
+        c, sent = self.box()
+        c._user_db_ent.cli_sidestop = 5
+        c.change_cli_state(9)
+        c._s9_state = 0
+        a, wire = self.talk(c, sent)
+        self.assertEqual(a.state, fn.S_DONE, wire)
+
     def test_normal_command_untouched(self):
         c, sent = self.box()
         c._raw_input = b'L\r'

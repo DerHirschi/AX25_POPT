@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS: Die Forward-Aushandlung (FWDNEG) blieb nach der ersten Antwort stehen, wenn für die andere Box im
+  Benutzerdatensatz eine Seitenlänge gesetzt war: Der Seitenumbruch schaltete die BBS zurück in den Befehlsmodus.
+  In der Aushandlung gibt es jetzt keinen Seitenumbruch mehr.
 - BBS: Beim ersten Besuch kamen auf Englisch, Niederländisch, Französisch und Spanisch Heimat-BBS-Frage und
   Sprachmenü vermischt in einer Ausgabe. Über dem Sprachmenü steht jetzt in jeder Sprache "Sprache wählen".
 - Converse-Fenster: Neue erste Seite „Netzplan“. Der eigene Host steht in der Mitte, die Partner auf einem Ring

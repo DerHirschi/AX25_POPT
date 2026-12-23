@@ -866,7 +866,6 @@ class BoxCLI(DefaultCLI):
             # TESTBBS>BBS-59 N3: a box unknown here negotiates (way b, one-time code) and answers the first
             # contact menu with 'FWDNEG <n>'. The registration did not take place: a human gets the menu later.
             self._user_db_ent.bbs_newUser = True
-            self.can_sidestop = BoxCLI.can_sidestop
             return ''
         eol = find_eol(self._raw_input)
         if self._s9_state == 0:
@@ -2148,6 +2147,9 @@ class BoxCLI(DefaultCLI):
         line = raw.split(b'\r')[0].split(b'\n')[0].decode('ASCII', 'replace')
         via_digi = bool(getattr(self._connection, 'via_calls', None))
         self._fwdneg = bbs_fwdneg.NegB(self._to_call.split('-')[0], env_fnc(via_digi=via_digi))
+        # TESTBBS>BBS-65 N1: no paging in the negotiation. BoxCLI.send_output pages in every state when the UserDB
+        # entry has a side stop, and the pager puts the state back to 1: every line after the first went to _s1.
+        self.can_sidestop = False
         self.change_cli_state(self._FWDNEG_STATE)
         self._fwdneg_send(self._fwdneg.start(line))
         return True
