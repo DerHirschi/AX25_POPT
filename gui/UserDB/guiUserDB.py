@@ -17,7 +17,6 @@ from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_notice import save_blocked
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
-from gui.settings.settings_nav import NavNotebook
 from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
 
@@ -202,9 +201,7 @@ class UserDB(tk.Toplevel):
 
         self._tree.bind('<<TreeviewSelect>>', self._select_entry)
         self._tree.column("#0", width=0, minwidth=0)
-        # GUI-121: 110 px hold the longest call with SSID (+10 % fonts); the 40 px go to the pages beside the new
-        # page column (remote rights in classic +10 % NL/FR were 25-39 px too wide)
-        self._tree.column("call", anchor='w', stretch=tk.NO, width=110)
+        self._tree.column("call", anchor='w', stretch=tk.NO, width=150)
         self._update_tree()
         """
         ents = sorted(list(self._user_db.db.keys()))
@@ -214,16 +211,14 @@ class UserDB(tk.Toplevel):
         ##################################
 
         ttk.Label(filter_f, text='Filter').pack(side='left', anchor='w', padx=5)
-        filter_ent = ttk.Entry(filter_f, textvariable=self._filter_var, width=9)    # a call with SSID (GUI-121)
+        filter_ent = ttk.Entry(filter_f, textvariable=self._filter_var, width=12)
         filter_ent.pack(side='left', anchor='w', padx=5)
         filter_ent.bind('<KeyRelease>', self._update_tree)
 
         ##################################################################
         # tabs
-        # GUI-121 (KOORDINATION, user 22.12.): seven pages - the left column of the settings window, not tabs
-        tabControl = NavNotebook(right_f_lower)
+        tabControl = ttk.Notebook(right_f_lower)
         tabControl.pack(fill='both', expand=True)
-        self._page_nav = tabControl
         tab1 = ttk.Frame(tabControl)
         tab2 = ttk.Frame(tabControl)
         tab3 = ttk.Frame(tabControl)
@@ -532,9 +527,7 @@ class UserDB(tk.Toplevel):
         # U-2: answer the old PoPT 2.127.11 prompt (no call in it); only with auto login (CLI checks the rest)
         self._legacy_popt_cb = ttk.Checkbutton(tab3, variable=self._legacy_popt_var,
                                                text=self._getTabStr('userdb_sys_pw_legacy_popt'))
-        # GUI-121: a row of its own under Auto Login (beside it the text was up to 125 px too wide in FR/PT/EN
-        # with the page column, 1280x720, +10 % fonts)
-        self._legacy_popt_cb.place(x=x + 110, y=y + 32)
+        self._legacy_popt_cb.place(x=x + 520, y=y)
         self._update_legacy_state()
         # Procedure of the login at the remote station (BAYCOM or MD5)
         # same columns as the row below (label like 'BBS password:', selection like the password field)
@@ -542,7 +535,7 @@ class UserDB(tk.Toplevel):
         ttk.Combobox(tab3, textvariable=self._sys_pw_type_var, values=['BAYCOM', 'MD5'],
                      state='readonly', width=8).place(x=x + 400, y=y - 2)
         # BBS login of this user at our BOX (password masked, never shown in clear)
-        y = 355
+        y = 320
         ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw_type')).place(x=x, y=y)
         ttk.Combobox(tab3, textvariable=self._bbs_pw_type_var, values=['OFF', 'BAYCOM', 'MD5'],
                      state='readonly', width=8).place(x=x + 170, y=y - 2)
