@@ -15,7 +15,8 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'dama_diag',                                        # menu 'Network': DAMA diagnosis (PRIO 46)
                'dx_mode',                                          # menu 'Network': DX mode (PRIO 53, optional)
                'route_audit',                                      # menu 'Network': route audit (PRIO 73)
-               'planner'}                                          # menu 'Network': planner (PRIO 69 S4)
+               'planner',                                          # menu 'Network': planner (PRIO 69 S4)
+               'restart'}                                          # menu 'Connections': restart PoPT (R43)
 LANGS = range(11)
 
 

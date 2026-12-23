@@ -949,6 +949,19 @@ _DE_EN = {
                                 'erreicht, erreicht damit diesen Dienst.',
                                 'The pipe connects to a service on this computer. Anyone who reaches the pipe '
                                 'reaches that service.'),
+    # R43 (CORE>GUI-19): menu 'Restart PoPT'
+    'restart_popt': (
+        'PoPT neu starten …',
+        'Restart PoPT …'
+    ),
+    'restart_ask': (
+        'PoPT jetzt neu starten? Offene Verbindungen werden getrennt, Daten werden gespeichert.',
+        'Restart PoPT now? Open connections are disconnected, data is saved.'
+    ),
+    'restart_failed': (
+        'Neustart gerade nicht möglich, siehe Log.',
+        'Restart not possible right now, see the log.'
+    ),
 }
 
 _TR_MON = {
@@ -4597,6 +4610,40 @@ _TR_MON = {
         'Сначала сохраните изменения на вкладке «Настройки».',
         'Спершу збережіть зміни на вкладці «Налаштування».',
         'Guarde primero los cambios en la pestaña «Ajustes».',
+    ),
+    # R43 (CORE>GUI-19): menu 'Restart PoPT'
+    'restart_popt': (
+        'PoPT herstarten …',
+        'Redémarrer PoPT …',
+        'Restartovat PoPT …',
+        'Uruchom PoPT ponownie …',
+        'Reiniciar o PoPT …',
+        'Riavvia PoPT …',
+        'Перезапустить PoPT …',
+        'Перезапустити PoPT …',
+        'Reiniciar PoPT …'
+    ),
+    'restart_ask': (
+        'PoPT nu herstarten? Open verbindingen worden verbroken, gegevens worden opgeslagen.',
+        'Redémarrer PoPT maintenant ? Les connexions ouvertes sont coupées, les données sont enregistrées.',
+        'Restartovat PoPT nyní? Otevřená spojení se odpojí, data se uloží.',
+        'Uruchomić PoPT ponownie teraz? Otwarte połączenia zostaną rozłączone, dane zostaną zapisane.',
+        'Reiniciar o PoPT agora? As ligações abertas são desligadas, os dados são guardados.',
+        'Riavviare PoPT adesso? Le connessioni aperte vengono chiuse, i dati vengono salvati.',
+        'Перезапустить PoPT сейчас? Открытые соединения будут разорваны, данные сохранены.',
+        'Перезапустити PoPT зараз? Відкриті з’єднання буде розірвано, дані збережено.',
+        '¿Reiniciar PoPT ahora? Las conexiones abiertas se cortan, los datos se guardan.'
+    ),
+    'restart_failed': (
+        'Herstarten is nu niet mogelijk, zie het log.',
+        'Redémarrage impossible pour le moment, voir le journal.',
+        'Restart teď není možný, viz log.',
+        'Ponowne uruchomienie jest teraz niemożliwe, zobacz log.',
+        'Reinício não é possível agora, veja o registo.',
+        'Riavvio non possibile ora, vedi il log.',
+        'Перезапуск сейчас невозможен, см. журнал.',
+        'Перезапуск зараз неможливий, див. журнал.',
+        'Reinicio no posible ahora, ver el registro.'
     ),
 }
 

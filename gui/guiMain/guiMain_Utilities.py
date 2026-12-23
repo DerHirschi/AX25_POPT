@@ -1,4 +1,5 @@
 import tkinter as tk
+from tkinter import messagebox
 
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from cfg.logger_config import logger
@@ -144,7 +145,37 @@ class GuiUtilities:
                         continue
                     menu.add_command(label=mb.label(key, self._getTabStr), command=actions[action],
                                      accelerator=item[2] if len(item) > 2 else '')
+                    if action == mb.RESTART:
+                        index = menu.index('end')
+                        menu.configure(postcommand=lambda m=menu, i=index: self._restart_entry_state(m, i))
             menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=0)
+
+    # ------------------------------------------------------------------ R43 (CORE>GUI-19): restart PoPT
+    def _core_can_restart(self) -> bool:
+        try:
+            return bool(getattr(self._root_cl.get_PH_mainGUI(), 'can_restart', False))
+        except Exception as ex:         # a core without the API or ending: no restart from here
+            logger.debug(f"GUI: can_restart: {ex!r}")
+            return False
+
+    def _restart_entry_state(self, menu, index):
+        """ checked when the menu opens, not when it is built """
+        try:
+            menu.entryconfigure(index, state='normal' if self._core_can_restart() else 'disabled')
+        except tk.TclError:
+            pass                        # menu gone (window closing)
+
+    def _restart_popt(self):
+        """ ask (default No), then the core ends PoPT normally and starts it again; the window closes on the
+        usual way (check_stop_request). The audit entry is written by the core. """
+        if not self._core_can_restart():
+            return
+        if not messagebox.askyesno(self._getTabStr('restart_popt').strip(' …'), self._getTabStr('restart_ask'),
+                                   default='no', parent=self._main_win):
+            return
+        if not self._root_cl.get_PH_mainGUI().request_restart(by='gui', call=''):
+            messagebox.showerror(self._getTabStr('restart_popt').strip(' …'), self._getTabStr('restart_failed'),
+                                 parent=self._main_win)
 
     def _menu_actions(self) -> dict:
         """ action id of menubar_model -> callable (every id of MENUBAR must be here, see the test) """
@@ -159,6 +190,7 @@ class GuiUtilities:
             'port_block_ignore_all': lambda: self._root_cl.set_port_blocking(1),
             'port_block_reject_all': lambda: self._root_cl.set_port_blocking(2),
             'quit':                  self._root_cl.quit_popt,
+            mb.RESTART:              self._restart_popt,                        # R43 CORE>GUI-19
             'copy':                  self._copy_select,
             'paste':                 self._clipboard_past,
             'paste_from_file':       self._insert_fm_file,

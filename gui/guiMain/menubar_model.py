@@ -12,6 +12,7 @@ A label_key starting with '=' is shown as is (names like 'Pipe-Tool').
 
 SEP = None
 CHECK_VIEW = 'check_view'
+RESTART = 'restart'         # enabled/disabled each time its menu opens (core.can_restart)
 
 # accelerators: text only; the bindings are in GuiUtilities.set_keybinds() and ViewMode.bind_keys()
 ACCEL_NEW_CONN   = 'Esc / Alt+C'
@@ -31,6 +32,7 @@ MENUBAR = (
         ('port_block_ignore_all', 'port_block_ignore_all'),
         ('port_block_reject_all', 'port_block_reject_all'),
         SEP,
+        ('restart_popt', RESTART),      # R43 (CORE>GUI-19): active only when the core can restart now
         ('quit', 'quit'),
     )),
     ('edit', (
