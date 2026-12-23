@@ -35,8 +35,8 @@ def _entry(call, pw=None):
     return SimpleNamespace(call_str=call, auth_password=pw)
 
 
-class RightsTabPasswordTest(unittest.TestCase):
-    """ A7, without Tk: load and save of the password part of the rights tab on a stand-in """
+class _TabCase(unittest.TestCase):
+    """ without Tk: the password part of the rights tab on a stand-in """
 
     def setUp(self):
         from gui.UserDB import guiUserDB_rights as mod
@@ -60,6 +60,11 @@ class RightsTabPasswordTest(unittest.TestCase):
     def _save(self, pw):
         self.tab._pw_var.get.return_value = pw
         self.mod.GUI_PRP_Rights._save_password(self.tab)
+
+
+
+class RightsTabPasswordTest(_TabCase):
+    """ A7: load and save of the password through set_prp_password """
 
     def test_shows_the_password_that_counts(self):
         self.tab._loaded_pw = self._rights().get_auth_password(self.ssid.call_str) or ''
@@ -96,6 +101,85 @@ class RightsTabPasswordTest(unittest.TestCase):
         self.assertIsNone(self.base.auth_password)
         self.assertIsNone(self._rights().get_auth_password('MD1ABC-7'))
         self.db.save_data.assert_called()
+
+
+class SsidPasswordTest(_TabCase):
+    """ SECURITY>RECHTE-24 MUSS: an older password on an SSID entry must not survive a removal or a new one """
+
+    def setUp(self):
+        super().setUp()
+        self.base.auth_password = None
+        self.ssid.auth_password = 'SSID-Altpasswort-4'
+
+    def test_emptied_also_removes_the_ssid_password(self):
+        self.tab._loaded_pw = self._rights().get_auth_password(self.ssid.call_str) or ''
+        self.assertEqual(self.tab._loaded_pw, 'SSID-Altpasswort-4')        # shown: the one that counts
+        self._save('')
+        self.assertIsNone(self.ssid.auth_password)
+        self.assertIsNone(self._rights().get_auth_password('MD1ABC-7'))      # the SSID login is closed
+        self.db.save_data.assert_called()
+
+    def test_new_one_removes_the_old_ssid_password(self):
+        other = _entry('MD1ABC-9', 'Andere-SSID-5')
+        self.db.db[other.call_str] = other
+        self.tab._loaded_pw = 'SSID-Altpasswort-4'
+        self._save('Neues-Passwort-6')
+        self.assertEqual(self.base.auth_password, 'Neues-Passwort-6')
+        self.assertIsNone(self.ssid.auth_password)
+        self.assertIsNone(other.auth_password)
+        self._rights().clear_prp_password('MD1ABC')
+        for call in ('MD1ABC', 'MD1ABC-7', 'MD1ABC-9'):
+            self.assertIsNone(self._rights().get_auth_password(call), call)    # nothing comes back
+
+    def test_has_prp_password_sees_the_ssid(self):
+        self.assertTrue(self._rights().has_prp_password('MD1ABC'))
+        self._rights().clear_prp_password('MD1ABC-7')
+        self.assertFalse(self._rights().has_prp_password('MD1ABC'))
+
+
+class PasswordAuditTest(_TabCase):
+    """ SECURITY>RECHTE-24 SOLL: a set or removed SYS/PRP password is audited - call only, never the password """
+
+    def setUp(self):
+        super().setUp()
+        self.sec = mock.Mock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _calls(self):
+        return [(c.args, c.kwargs) for c in self.sec.audit.call_args_list]
+
+    def test_gui_set_and_clear(self):
+        self.tab._loaded_pw = 'Altes-Passwort-1'
+        self._save('Neues-Passwort-2')
+        self._save('')
+        self.assertEqual(self._calls(), [(('rights', 'prp_pw_set'), {'call': 'MD1ABC', 'by': 'gui'}),
+                                         (('rights', 'prp_pw_removed'), {'call': 'MD1ABC', 'by': 'gui'})])
+
+    def test_refused_is_not_audited(self):
+        self.tab._loaded_pw = 'Altes-Passwort-1'
+        self._save('kurz')
+        self.sec.audit.assert_not_called()
+
+    def test_console_prp_and_telnet(self):
+        import core.console_access as ca
+        offline = mock.Mock(return_value=True)
+        rights = mock.Mock(spec=['set_prp_password', 'set_telnet_access'])
+        rights.set_prp_password.return_value = ''
+        rights.set_telnet_access.return_value = ''
+        watch = mock.Mock()
+        watch.return_value.not_written.return_value = []
+        with mock.patch.object(ca, '_audit_fnc', return_value=offline), \
+                mock.patch.object(ca, '_rights_manager', return_value=rights), \
+                mock.patch.object(ca, 'FileWatch', watch), mock.patch.object(ca, 'check_writable', return_value=''):
+            db = mock.Mock(_save_blocked=False)
+            self.assertEqual(ca.set_password('MD2XYZ-2', 'prp', 'Langes-Passwort-3', user_db=db), '')
+            self.assertEqual(ca.set_password('MD2XYZ', 'telnet', 'Langes-Passwort-3', user_db=db), '')
+        actions = [(c.args, c.kwargs.get('call')) for c in offline.call_args_list]
+        self.assertEqual(actions, [(('rights', 'prp_pw_set'), 'MD2XYZ'), (('rights', 'tn_pw_set'), 'MD2XYZ')])
+        for c in offline.call_args_list:
+            self.assertNotIn('Langes-Passwort-3', repr(c))
 
 
 class LabelAndHelpTest(unittest.TestCase):

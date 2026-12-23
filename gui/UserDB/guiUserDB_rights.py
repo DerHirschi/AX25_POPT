@@ -344,9 +344,9 @@ class GUI_PRP_Rights(ttk.Frame):
         call = self._current_entry.call_str
         rights = self._rights()
         if not pw:
-            rights.clear_prp_password(call)
+            rights.clear_prp_password(call, by='gui')
         else:
-            error = rights.set_prp_password(call, pw)
+            error = rights.set_prp_password(call, pw, by='gui')
             if error:
                 logger.warning(f"Rights tab: SYS/PRP password of {call} not stored: {error}")
                 messagebox.showerror(self._getTabStr('rights_pw_title'),

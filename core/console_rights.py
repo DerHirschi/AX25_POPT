@@ -108,9 +108,9 @@ def clear_password(call: str, target: str, user_db=None, notes=None) -> str:
     entry = _stored_entry(user_db, base)
     rights = _rights_manager(user_db)
     if target == TARGET_PRP:
-        if entry is None or not getattr(entry, 'auth_password', None):
+        if not rights.has_prp_password(base):         # U7: an SSID entry's counts too
             return f'{base} has no PRP password'
-        error = _write(user_db, lambda: rights.clear_prp_password(base) or '')
+        error = _write(user_db, lambda: rights.clear_prp_password(base, by='console') or '')
         if not error:
             _audit('prp_pw_removed', base, notes, service='rights')
         return error
