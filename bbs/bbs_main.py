@@ -2045,11 +2045,17 @@ class BBS:
     def _build_new_fwd_Q(self):
         self._add_tasker_q('_build_new_fwd_Q')
 
+    def _b1_ready(self):
+        """ encoder thread: a background B1 encoding is done. Queue it and look for a call right away - a call
+            waiting for it (_b1_pending) would else start only with the next 60 s check (TESTBBS>BBS-56) """
+        self._build_new_fwd_Q()
+        self._check_new_port_tasks()
+
     def _bin_encode(self, bid: str, title: str, content: bytes):
         enc = self.__dict__.get('_bin_encoder')
         if enc is None:
             enc = self._bin_encoder = BinEncoder(
-                on_ready=self._build_new_fwd_Q,
+                on_ready=self._b1_ready,
                 encode=lambda content, title: encode_fa_header(mail_content=content, title=title))
         return enc.get(bid, title, content)
 

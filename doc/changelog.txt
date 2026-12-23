@@ -53,6 +53,8 @@ Neu:
   sechs Fenster lang ab (eine Minute bei 10 s). Die verworfenen Kopien zählt der Port.
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
+- BBS-Forward: Nach der Hintergrundkodierung einer langen Mail im Binärmodus startete der wartende Anruf erst bis zu
+  einer Minute später. Jetzt startet er gleich, wenn die Kodierung fertig ist.
 - Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser
   Sicherung: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht kennen. Nach 2.127.x →
   2.127.11 → 2.127.x stehen Routing, Schutzschicht, Rechte und Dateiübertragung wieder auf Werkseinstellung, nur
