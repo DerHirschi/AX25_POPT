@@ -16,6 +16,7 @@ import ipaddress
 import threading
 import time
 
+from cfg.log_helpers import mask_host
 from cfg.logger_config import logger
 
 PERMANENT = 0.0         # 'until' of a permanent ban
@@ -357,7 +358,7 @@ class BanTable:
                         self._history[key] = {'count': int(hist.get('count', 1)),
                                               'last_end': float(hist.get('last_end', 0))}
                 except (TypeError, ValueError, AttributeError) as ex:
-                    logger.error(f'Security: bans.json: history entry {key!r} skipped: {ex}')
+                    logger.error(f'Security: bans.json: history entry {mask_host(key)} skipped: {type(ex).__name__}')
             for ban in (bans if isinstance(bans, list) else ()):
                 try:
                     if not isinstance(ban, dict) or 'until' not in ban:
@@ -376,6 +377,9 @@ class BanTable:
                         ent['evidence'] = []
                     self._bans[key] = ent
                 except (TypeError, ValueError, AttributeError) as ex:
-                    logger.error(f'Security: bans.json: entry {str(ban)[:80]!r} skipped: {ex}')
+                    # R47: the address masked like in the audit (LOG_LEITFADEN rule 7 exempts only security
+                    # events; a load error is none), no repr of the entry or its error text (both may carry it)
+                    what = mask_host(ban.get('key', '')) if isinstance(ban, dict) else type(ban).__name__
+                    logger.error(f'Security: bans.json: entry {what or "-"} skipped: {type(ex).__name__}')
             self._publish()
             self.dirty = False
