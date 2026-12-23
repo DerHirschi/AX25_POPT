@@ -13,7 +13,7 @@ from cfg.string_tab_routing import STR_TABLE_ROUTING as T
 from gui.routing import tab_trace
 from gui.routing.common import palette
 
-KEYS = ('rt_nrr_not_reached', 'rt_nrr_not_reached_at', 'rt_nrr_not_reached_line', 'rt_nrr_turn')
+KEYS = ('rt_nrr_not_reached', 'rt_nrr_not_reached_at', 'rt_nrr_not_reached_line', 'rt_nrr_turn', 'rt_nrr_missing_tip')
 LANG = 'gui.routing.tab_trace.POPT_CFG.get_guiCFG_language'
 
 
@@ -101,6 +101,23 @@ class TestTraceTab(unittest.TestCase):
     def test_ok_has_no_loop_line(self):
         tab = self.tab(_result(status='ok', turn=False))
         self.assertFalse([t for t in self.texts(tab) if 'Schleife' in t])
+
+    def test_missing_hop_has_a_tooltip(self):
+        """ NETROM-109: '?' (hop missing=True, TTL gap) explains itself; other boxes have no tip """
+        res = _result(status='ok', turn=False)
+        res['hops'].insert(2, dict(call='?', echo=False, missing=True, reason=''))
+        tab = self.tab(res)
+        c = tab._canvas
+        missing = c.find_withtag(tab_trace.MISSING_TAG)
+        self.assertEqual(len(missing), 2)                               # box and '?'
+        x1, y1, x2, y2 = c.bbox(missing[0])
+        tags = tab.path_tip.tags_at((x1 + x2) // 2, (y1 + y2) // 2 + 8)  # inside the box, beside the text
+        with mock.patch(LANG, return_value=0):
+            self.assertIn('Knoten ohne NRR-Eintrag', tab.path_tip_text(tags))
+        boxes = [i for i in c.find_all() if c.type(i) == 'rectangle' and i not in missing]
+        x1, y1, x2, y2 = c.bbox(boxes[0])
+        self.assertEqual(tab.path_tip_text(tab.path_tip.tags_at((x1 + x2) // 2, (y1 + y2) // 2)), '')
+        self.assertEqual(tab.path_tip_text(()), '')
 
     def test_line_fits_the_canvas(self):
         """ the longest language at the canvas height (130 px): the extra line stays inside """

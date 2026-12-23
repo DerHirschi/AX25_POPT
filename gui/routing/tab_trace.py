@@ -12,6 +12,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, fmt_ms, fmt_age, fmt_clock, palette, theme_background, theme_foreground
 from gui.routing.tab_nodes import ROUTE_COLUMNS
+from gui.gui_classes.guiCL_tooltip import Tooltip
 
 RESULT_COLUMNS = [('time', 'rt_col_time', 70, tk.CENTER), ('dest', 'rt_col_dest', 90),
                   ('via', 'rt_col_first_hop', 90, tk.CENTER),
@@ -25,6 +26,40 @@ STATUS_TEXT = {'not_reached': 'rt_nrr_not_reached'}
 
 def status_tag(status: str) -> str:
     return STATUS_TAG.get(status, 'down')
+
+
+MISSING_TAG = 'nrr_missing'          # canvas items of a hop '?' (NETROM-109: node without NRR entry)
+
+
+class PathTip(Tooltip):
+    """ tooltip on the path canvas: text_of(tags) of the items under the mouse ('' = no tip) """
+
+    def __init__(self, canvas, text_of, **kw):
+        self._text_of = text_of
+        self._tags = ()
+        self._pointer = (0, 0)
+        super().__init__(canvas, lambda: self._text_of(self._tags), focus=False, **kw)
+        canvas.bind('<Motion>', self._motion, add='+')
+
+    def tags_at(self, x: int, y: int) -> tuple:
+        canvas = self._widget
+        tags = set()
+        for item in canvas.find_overlapping(x - 2, y - 2, x + 2, y + 2):
+            tags.update(canvas.gettags(item))
+        return tuple(sorted(tags))
+
+    def _motion(self, event):
+        self._pointer = (event.x, event.y)
+        tags = self.tags_at(event.x, event.y)
+        if tags != self._tags:
+            self._tags = tags
+            self._hide()
+            if self._text_of(tags):
+                self._schedule()
+
+    def _anchor(self) -> tuple:
+        x, y = self._pointer
+        return self._widget.winfo_rootx() + x, self._widget.winfo_rooty() + y, 20
 
 
 def turn_hop(hops: list) -> str:
@@ -74,6 +109,7 @@ class TraceTab(ttk.Frame):
             self._canvas.configure(background=theme_background(self))
         self._canvas.pack(fill=tk.BOTH, expand=True)
         self._canvas.bind('<Configure>', lambda _e: self._draw_selected())
+        self.path_tip = PathTip(self._canvas, self.path_tip_text)
         pane.add(ways, weight=2)
         pane.add(results, weight=2)
         pane.add(path, weight=1)
@@ -125,6 +161,9 @@ class TraceTab(ttk.Frame):
             last = result_rows[-1][0]
             self.results.tree.selection_set(last)
             self.results.tree.see(last)
+
+    def path_tip_text(self, tags) -> str:
+        return self._getTabStr('rt_nrr_missing_tip') if MISSING_TAG in tags else ''
 
     def _status_text(self, status: str) -> str:
         key = STATUS_TEXT.get(status)
@@ -228,10 +267,12 @@ class TraceTab(ttk.Frame):
             if hop.get('turn'):                 # NETROM-108: here our request turned back, the destination unreached
                 color, dash = self._colors['wait'], None
                 canvas.create_text(x + box_w / 2, y + 50, text='↺ ' + self._getTabStr('rt_nrr_turn'), fill=color)
+            tags = (MISSING_TAG,) if hop.get('missing') else ()
+            # the frame is filled with the canvas colour so that the whole box (not only its line) is under the mouse
             canvas.create_rectangle(x, y, x + box_w, y + 36, outline=color, width=3 if hop.get('turn') else 2,
-                                    dash=dash)
+                                    dash=dash, tags=tags, fill=canvas.cget('background'))
             label = hop.get('call', '?') + ('*' if hop.get('echo') else '')
-            canvas.create_text(x + box_w / 2, y + 18, text=label, fill=color, font='TkFixedFont')
+            canvas.create_text(x + box_w / 2, y + 18, text=label, fill=color, font='TkFixedFont', tags=tags)
             if hop.get('reason'):
                 canvas.create_text(x + box_w / 2, y + 50, text=hop['reason'], fill=self._colors['down'])
             if index < len(hops) - 1:
