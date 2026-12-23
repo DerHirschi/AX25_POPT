@@ -124,9 +124,15 @@ class ConverseWin(PoPTToplevel):
         self._closed = False
         self._lock_img = lock_image(self)
         ttk.Style(self).configure(DANGER, foreground='#b00000')
-        self._build()
-        self._row_menus = self._call_menus()
-        self._show_page('links')
+        try:
+            self._build()
+            self._row_menus = self._call_menus()
+            self._show_page('links')
+        except Exception:
+            # R47 P2: the window registered itself already; a half built one must not stay (the next
+            # open would only lift it)
+            self.destroy_win()
+            raise
         self._after_id = self.after(50, self._refresh)
 
     ##########################################################

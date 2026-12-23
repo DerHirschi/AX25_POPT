@@ -435,6 +435,20 @@ class PipeTab:
 class PipeToolSettings(tk.Toplevel):
     def __init__(self, root):
         tk.Toplevel.__init__(self, master=root.main_win)
+        try:
+            self._build(root)
+        except Exception:
+            # R47 P2: the window registered itself first; a half built one must not stay
+            # (the next open would only lift the empty window)
+            if getattr(root.toplevel_manager, 'settings_win', None) is self:
+                root.toplevel_manager.settings_win = None
+            try:
+                self.destroy()
+            except tk.TclError:
+                pass
+            raise
+
+    def _build(self, root):
         self._gui_main        = root
         self._getTabStr   = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         root.toplevel_manager.settings_win = self
@@ -513,12 +527,17 @@ class PipeToolSettings(tk.Toplevel):
         self.tabControl = ttk.Notebook(main_f, height=self.win_height - 140, width=self.win_width - 40)
         self.tabControl.place(x=20, y=self.win_height - 550)
         self.tab_list = []
+        self._tab_no = 0                # R47 P1: running tab number; len(tab_list) repeated after a delete
         # every stored pipe of the PipeManager (SECURITY>GUI-15 MUSS-3: no old AX25Pipe objects any more)
         for pipe_cfg in self._pipe_manager().list_cfgs().values():
-            tab = PipeTab(self, pipe_cfg=pipe_cfg)
-            self.tabControl.add(tab.own_tab, text=f"{len(self.tab_list)}")
-            self.tabControl.select(len(self.tab_list))
-            self.tab_list.append(tab)
+            self._add_tab(PipeTab(self, pipe_cfg=pipe_cfg))
+
+    def _add_tab(self, tab, select=True):
+        self.tabControl.add(tab.own_tab, text=str(self._tab_no))
+        self._tab_no += 1
+        if select:
+            self.tabControl.select(tab.own_tab)
+        self.tab_list.append(tab)
 
     def _pipe_manager(self):
         return self._port_handler.pipe_manager
@@ -641,20 +660,12 @@ class PipeToolSettings(tk.Toplevel):
         pass
 
     def _new_pipe_btn_cmd(self):
-        label_txt = f"{len(self.tab_list)}"
-        tab = PipeTab(self)
-        self.tabControl.add(tab.own_tab, text=label_txt)
-        self.tabControl.select(len(self.tab_list))
-        self.tab_list.append(tab)
+        self._add_tab(PipeTab(self))
 
     def _new_pipe_on_conn(self):
         conn = self._gui_main.get_conn()
         if conn is not None:
-            label_txt = f"{len(self.tab_list)}"
-            tab = PipeTab(self, connection=conn)
-            self.tabControl.add(tab.own_tab, text=label_txt)
-            #self.tabControl.select(len(self.tab_list))
-            self.tab_list.append(tab)
+            self._add_tab(PipeTab(self, connection=conn), select=False)
 
     def _del_btn_cmd(self):
         try:
