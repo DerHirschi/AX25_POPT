@@ -39,6 +39,12 @@ class TestQuote(unittest.TestCase):
         self.assertEqual(q[0], '> Zeile 0')
         self.assertEqual(len(cm.reply_quote(long_body, max_lines=0).splitlines()), 50)   # 0: no limit
 
+    def test_keep_old_quotes_when_asked(self):
+        q = cm.reply_quote(THREAD, 'MD2ABC', cut_old=False)
+        self.assertIn('> > Passt dir Samstag?', q)
+        self.assertIn('> MD1HST schrieb:', q)
+        self.assertNotIn('73 de MD2ABC', q)                     # the signature goes anyway
+
     def test_english_head_and_empty(self):
         self.assertEqual(cm.reply_quote('ok\nOn Monday MD1HST wrote:\n> old'), '> ok\n')
         self.assertEqual(cm.reply_quote('> only a quote\n-- \nsig'), '')
@@ -62,20 +68,6 @@ class TestQuote(unittest.TestCase):
 
 
 class TestSignatures(unittest.TestCase):
-    SIGS = [{'name': 'std', 'text': '73 de MD1HST', 'default': True},
-            {'name': 'bl', 'text': 'Bulletin MD1HST', 'typ': 'B'},
-            {'name': 'club', 'text': 'Club MD1CLB', 'call': 'MD1CLB'},
-            {'name': 'club-bl', 'text': 'Club BL', 'call': 'MD1CLB', 'typ': 'B'},
-            {'name': 'spare', 'text': 'by hand only'}]
-
-    def test_pick(self):
-        pick = lambda call, typ: cm.pick_signature(self.SIGS, call, typ).get('name')
-        self.assertEqual(pick('MD1HST', 'P'), 'std')
-        self.assertEqual(pick('MD1HST', 'B'), 'bl')
-        self.assertEqual(pick('MD1CLB-2', 'P'), 'club')
-        self.assertEqual(pick('MD1CLB', 'B'), 'club-bl')
-        self.assertEqual(cm.pick_signature([{'name': 'spare', 'text': 'x'}], 'MD1HST', 'P'), {})
-
     def test_insert_replaces_never_stacks(self):
         body = cm.insert_signature('Text\n', 'sig one')
         self.assertEqual(body, 'Text\n\n-- \nsig one\n')

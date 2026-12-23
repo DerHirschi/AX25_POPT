@@ -26,15 +26,16 @@ def strip_signature(lines: list) -> list:
     return lines
 
 
-def own_text(body: str) -> list:
+def own_text(body: str, cut_old: bool = True) -> list:
     """ the lines the author of this message wrote himself: no quotes of older messages, no quote heads before
-        them, no signature; empty lines at both ends dropped """
+        them, no signature; empty lines at both ends dropped. cut_old False (DEV-Config pms_quote): older quotes
+        and their heads stay, only the signature goes """
     lines = strip_signature(str(body or '').replace('\r\n', '\n').replace('\r', '\n').split('\n'))
     out = []
     for i, line in enumerate(lines):
-        if is_quote_line(line):
+        if cut_old and is_quote_line(line):
             continue
-        if _QUOTE_HEAD.match(line) and any(is_quote_line(x) for x in lines[i + 1:i + 3]):
+        if cut_old and _QUOTE_HEAD.match(line) and any(is_quote_line(x) for x in lines[i + 1:i + 3]):
             continue
         out.append(line.rstrip())
     while out and not out[0].strip():
@@ -49,12 +50,13 @@ def own_text(body: str) -> list:
     return squeezed
 
 
-def reply_quote(body: str, author: str = '', enabled: bool = True, max_lines: int = QUOTE_MAX) -> str:
+def reply_quote(body: str, author: str = '', enabled: bool = True, max_lines: int = QUOTE_MAX,
+                cut_old: bool = True) -> str:
     """ the quote for an answer: '' when switched off; a head line naming the author, then at most max_lines
         lines of the last message ('[...]' when cut) """
     if not enabled:
         return ''
-    lines = own_text(body)
+    lines = own_text(body, cut_old)
     if not lines:
         return ''
     cut = max_lines > 0 and len(lines) > max_lines
@@ -93,28 +95,7 @@ def forward_body(msg: dict, labels: dict = None) -> str:
 
 
 # ------------------------------------------------------------------ signatures
-def pick_signature(signatures: list, call: str, typ: str) -> dict:
-    """ the signature to insert for a new message of call and typ ('P'/'B'): an entry of that call and typ, then
-        of that call, then the default one; {} when there is none. Entry: {name, text, call, typ, default}. """
-    call = str(call or '').upper().split('-')[0]
-    typ = str(typ or '').upper()
-    best, rank = {}, 0
-    for sig in signatures or []:
-        s_call = str(sig.get('call') or '').upper().split('-')[0]
-        s_typ = str(sig.get('typ') or '').upper()
-        if (s_call and s_call != call) or (s_typ and s_typ != typ):
-            continue                                    # meant for another call or type
-        if s_call or s_typ:
-            r = 2 * bool(s_call) + bool(s_typ) + 1      # call+typ 4, call 3, typ 2
-        elif sig.get('default'):
-            r = 1
-        else:
-            continue                                    # a named signature only for picking by hand
-        if r > rank:
-            best, rank = sig, r
-    return best
-
-
+# which signature: cfg/pms_compose_cfg.default_signature (DEV-Config, one place for the rule)
 def insert_signature(body: str, signature_text: str) -> str:
     """ body with the signature below '-- '; an old signature of the body is replaced, so switching the
         signature in the compose window never stacks two """
@@ -128,8 +109,9 @@ def insert_signature(body: str, signature_text: str) -> str:
     return '\n'.join(lines + ['', SIG_SEPARATOR] + text.split('\n')) + '\n'
 
 
-def reply_body(msg: dict, signature_text: str = '', quote: bool = True, max_lines: int = QUOTE_MAX) -> str:
+def reply_body(msg: dict, signature_text: str = '', quote: bool = True, max_lines: int = QUOTE_MAX,
+               cut_old: bool = True) -> str:
     """ start text of an answer: quote of the last message, an empty line to write in, the signature """
-    q = reply_quote(msg.get('body', ''), str(msg.get('from') or ''), quote, max_lines)
+    q = reply_quote(msg.get('body', ''), str(msg.get('from') or ''), quote, max_lines, cut_old)
     body = (q + '\n') if q else ''
     return insert_signature(body + '\n', signature_text) if signature_text else body + '\n'

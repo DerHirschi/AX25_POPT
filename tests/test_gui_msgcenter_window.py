@@ -190,9 +190,9 @@ class TestCompose(unittest.TestCase):
     def test_signature_and_quote_cfg(self):
         from gui.msgcenter import center_win as cw
         from gui.msgcenter import folder_model as fm
-        sigs = [{'name': 'std', 'text': '73 de MD1HST', 'default': True}]
-        with mock.patch.object(cw, 'signatures', return_value=sigs), \
-                mock.patch.object(cw, 'quote_cfg', return_value=(False, 20)):
+        sigs = {'sigs': [{'name': 'std', 'text': '73 de MD1HST'}], 'default': {'*': {'PN': 'std', 'BL': ''}}}
+        with mock.patch.object(cw, 'signature_cfg', return_value=sigs), \
+                mock.patch.object(cw, 'quote_cfg', return_value={'on': False, 'max_lines': 20, 'cut_old': True}):
             reply = cw.compose_msg(fm.A_REPLY, self.MAIL, 'MD1HST')
             new = cw.compose_msg(fm.A_NEW, {}, 'MD1HST')
             fwd = cw.compose_msg(fm.A_FORWARD, self.MAIL, 'MD1HST')
@@ -210,8 +210,10 @@ class TestCompose(unittest.TestCase):
         from gui.msgcenter import center_win as cw
         from gui.msgcenter import folder_model as fm
         mail = dict(self.MAIL, typ='B', to_call='ALLE', to_bbs='DEU')
-        with mock.patch.object(cw, 'signatures', return_value=[]):
+        sigs = {'sigs': [{'name': 'std', 'text': '73 de MD1HST'}], 'default': {'*': {'PN': 'std', 'BL': ''}}}
+        with mock.patch.object(cw, 'signature_cfg', return_value=sigs):
             msg = cw.compose_msg(fm.A_REPLY, mail, 'MD1HST')
+        self.assertNotIn('-- ', msg['msg'])                            # no BL signature set ('' = none)
         self.assertEqual((msg['typ'], msg['to_call'], msg['to_bbs']), ('B', 'ALLE', 'DEU'))
 
 

@@ -14,6 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg import pms_compose_cfg as pcc
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
@@ -66,23 +67,14 @@ def row_values(row: dict) -> tuple:
             row.get('to', ''), row.get('subject', ''), fmt_time(row), fmt_size(row.get('size')))
 
 
-def quote_cfg() -> tuple:
-    """ (enabled, max lines) of the reply quote (DEV-Config, N150 F4); default on, 20 lines """
-    getter = getattr(POPT_CFG, 'get_pms_quote_cfg', None)
-    cfg = getter() if callable(getter) else {}
-    cfg = cfg if isinstance(cfg, dict) else {}
-    try:
-        lines = int(cfg.get('max_lines', cm.QUOTE_MAX))
-    except (TypeError, ValueError):
-        lines = cm.QUOTE_MAX
-    return bool(cfg.get('enabled', True)), lines
+def quote_cfg() -> dict:
+    """ pms_quote of DEV-Config (N150 F4): {on, max_lines, cut_old}, normalised (defaults on, 20, True) """
+    return pcc.normalize_pms_quote_cfg(POPT_CFG.get_CFG_by_key(pcc.QUOTE_KEY))
 
 
-def signatures() -> list:
-    """ the PMS signatures (DEV-Config); [] until the key is there """
-    getter = getattr(POPT_CFG, 'get_pms_signatures', None)
-    sigs = getter() if callable(getter) else []
-    return list(sigs) if isinstance(sigs, (list, tuple)) else []
+def signature_cfg() -> dict:
+    """ pms_signatures of DEV-Config: {sigs: [{name, text}], default: {CALL: {PN: name, BL: name}}} """
+    return pcc.normalize_pms_signatures_cfg(POPT_CFG.get_CFG_by_key(pcc.SIG_KEY))
 
 
 def compose_msg(action: str, mail: dict, own_call: str = '') -> dict:
@@ -92,16 +84,18 @@ def compose_msg(action: str, mail: dict, own_call: str = '') -> dict:
     mail['subject'] = dm.row_of(mail)['subject']           # bytes of the DB -> text
     typ = str(mail.get('typ') or 'P').upper()[:1] or 'P'
     body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
-    sig = cm.pick_signature(signatures(), own_call or mail.get('to_call', ''), typ).get('text', '')
+    sig = pcc.default_signature(signature_cfg(), own_call or str(mail.get('to_call') or ''),
+                                'BL' if typ == 'B' else 'PN')
     base = {'flag': 'E', 'typ': typ, 'from_call': own_call, 'to_call': '', 'to_bbs': '', 'subject': '',
             'enc': mail.get('enc', 'Auto')}
     if action == fm.A_REPLY:
-        enabled, lines = quote_cfg()
+        quote = quote_cfg()
         msg = {'from': mail.get('from_call', ''), 'body': body}
         to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \
             (mail.get('from_call', ''), mail.get('from_bbs', ''))
         base.update(to_call=to_call or '', to_bbs=to_bbs or '', subject=cm.reply_subject(mail.get('subject', '')),
-                    msg=cm.reply_body(msg, sig, quote=enabled, max_lines=lines))
+                    msg=cm.reply_body(msg, sig, quote=quote['on'], max_lines=quote['max_lines'],
+                                      cut_old=quote['cut_old']))
     elif action == fm.A_FORWARD:
         head = {'from': dm.row_of(mail)['from'], 'to': dm.row_of(mail)['to'], 'time': mail.get('time', ''),
                 'subject': mail.get('subject', ''), 'body': body}
