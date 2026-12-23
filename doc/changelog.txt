@@ -91,6 +91,9 @@ Neu:
 - Routing: Fehlte in popt_cfg.popt im Routing-Teil die Versionsnummer (beschädigte oder von Hand bearbeitete Datei),
   hielt PoPT die Einstellungen für die alte Urform und leerte Node-Rufzeichen, Alias und alle Links ohne Meldung.
   Jetzt bleiben sie erhalten, und das Log sagt, dass die Version fehlte.
+- Routing › Konfiguration › Autorouting: neuer Hauptschalter „AutoRoute (alle Ports)“ (derselbe Schalter wie im
+  Seitenrahmen und ROUTING AUTO ON|OFF). Er wird mit „Speichern“ übernommen. Aus: Auto-Links werden entfernt,
+  die Port-Modi bleiben gespeichert.
 - Routing › Netz › Schema: Hinter einem Link-Nachbarn ohne sichtbares Ziel (keines bekannt oder alle durch Filter
   oder „nur Routen über gemessene Links“ ausgeblendet) endete ein Strich im Leeren. Er entfällt jetzt.
 - Routing › Konfiguration › Routen-Audit: Die 16 Schwellen der Vorschläge im Fenster Routen-Audit (A1–A3 Connect-

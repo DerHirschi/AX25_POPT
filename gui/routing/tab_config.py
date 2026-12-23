@@ -441,7 +441,13 @@ class ConfigTab(ttk.Frame):
     def _build_auto(self, frame):
         """Autorouting (TNN PORT L4AUTO): mode per port, distance filter and limits."""
         s = self._getTabStr
-        ttk.Label(frame, text=s('rt_hint_auto'), wraplength=760, justify=tk.LEFT).pack(anchor='w', padx=8, pady=(8, 4))
+        # NETROM-97: the global AutoRoute switch (routing['auto']['enabled']), saved with the draft; the engine
+        # applies it on the config load like ROUTING AUTO ON|OFF (auto links removed / refused links rechecked)
+        self._auto_enabled = tk.BooleanVar(self)
+        main = ttk.Checkbutton(frame, text=s('rt_auto_enabled'), variable=self._auto_enabled, command=self._mark)
+        main.pack(anchor='w', padx=8, pady=(8, 0))
+        param_tip(pt.auto_key('enabled'), main)
+        ttk.Label(frame, text=s('rt_hint_auto'), wraplength=760, justify=tk.LEFT).pack(anchor='w', padx=8, pady=(4, 4))
         row = ttk.Frame(frame)
         row.pack(fill=tk.X, anchor='nw', padx=4)
         ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)
@@ -529,6 +535,7 @@ class ConfigTab(ttk.Frame):
             var.set('' if own is None else str(own))
         for key, var in self._auto_vals.items():
             var.set(str(auto[key]))
+        self._auto_enabled.set(auto['enabled'])
         self._auto_unknown.set(auto['unknown'])
         for key, var in self._auto_locks.items():
             var.set(auto[key])
@@ -659,6 +666,7 @@ class ConfigTab(ttk.Frame):
                            if not (ip_var.get() and arp_var.get())}
         ip_cfg['no_ip_links'] = [self._noip.get(i) for i in self._noip.curselection()]
         values = {key: var.get().strip() for key, var in self._auto_vals.items()}
+        values['enabled'] = self._auto_enabled.get()
         values['unknown'] = self._auto_unknown.get()
         values.update({key: var.get() for key, var in self._auto_locks.items()})
         values['ctext_hold'] = {pid: var.get().strip() for pid, var in self._auto_holds.items()}

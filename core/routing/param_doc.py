@@ -733,7 +733,7 @@ DOC = {
         ('Aus, wenn auf einen Schlag keine fremden Knoten mehr aufgenommen werden sollen.',
          'Off when no further nodes shall be added at all, at once.'),
         cli='ROUTING AUTO ON|OFF',
-        gui=('Hauptfenster › Schalter „AutoRoute“', 'Main window › switch "AutoRoute"')),
+        gui=_AUTO),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
         ('Stationen ohne bekannte Entfernung werden trotzdem aufgenommen.',
