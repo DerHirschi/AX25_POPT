@@ -10,6 +10,7 @@ Session life:  accept -> (limits, ban, FailLock) -> login dialog -> auth worker 
                -> port.submit_session() -> virtual station connects the NODE station -> online
                -> client closes / PoPT disconnects / idle timeout -> logout (access log)
 """
+import hashlib
 import logging
 import math
 import queue
@@ -63,6 +64,13 @@ WAIT_SHOW_MAX = 60             # longer waits are shown without the number
 MSG_BUSY = 'Too many connections, try again later.'
 MSG_ALREADY = 'Already connected.'
 MSG_IDLE = '*** Idle timeout. Bye.'
+MSG_REVOKED = '*** Telnet access withdrawn. Bye.'
+# T7 (R42 rights hunt): an online session is checked against the telnet access of its call - every
+# ACCESS_CHECK_SEC and before input (at most every ACCESS_CHECK_INPUT_SEC). Mode off, password removed or
+# replaced, access narrowed, user DB block, call block list, guest login switched off: the session ends.
+# A check in the server catches every way the access changes (GUI, console, import, wizard, remote).
+ACCESS_CHECK_SEC = 2.0
+ACCESS_CHECK_INPUT_SEC = 0.5
 MSG_LINE_CUT = '*** Line too long, cut to {n} characters.'
 MSG_TAKEN_OVER = '*** Session taken over by a new login.'
 # Client EOF (half close, e.g. 'printf ... | nc host port', KOORDINATION 22.12. decision A): the complete lines
@@ -87,6 +95,9 @@ class TelnetSession:
         self.takeover_until = 0.0      # a new login waiting for the old session of its call to end
         self.takeover_mode = ''        # login mode to finish the wait with (a takeover: 'password')
         self.taken_over = False        # this session was ended by a new login of the same call
+        self.revoked = False           # T7: the telnet access of the call was withdrawn while online
+        self.access_fp = ''            # password logins: fingerprint of the password hash at login (T7)
+        self.access_checked = 0.0
         self.decoder = decoder
         self.editor = LineEditor()
         self.state = LOGIN
@@ -263,6 +274,25 @@ class TelnetAuthenticator:
             return 'off'
         return mode
 
+    def password_fingerprint(self, call: str) -> str:
+        """ A digest of the stored password hash ('' if none or the user DB failed): a replaced password
+        differs (T7). """
+        entry = self._entry(call)
+        pw_hash = None if entry is _DB_ERROR else getattr(entry, 'telnet_pw_hash', None)
+        if not pw_hash:
+            return ''
+        return hashlib.sha256(str(pw_hash).encode('utf-8', 'replace')).hexdigest()
+
+    def still_allowed(self, call: str, login_mode: str, fingerprint: str) -> bool:
+        """ T7: may the session that logged in with login_mode stay? A wider access keeps it (password ->
+        call), anything narrower ends it; a user DB error ends it (fail closed, B-0318). """
+        mode = self.mode_of(call)
+        if login_mode == 'password':
+            if mode == 'call':
+                return True
+            return mode == 'password' and bool(fingerprint) and self.password_fingerprint(call) == fingerprint
+        return mode == login_mode
+
     def needs_password(self, call: str) -> bool:
         return self.mode_of(call) not in ('call', 'guest')
 
@@ -360,6 +390,8 @@ class TelnetServer:
         """ Port thread: the virtual station of an online session is closed. """
         if getattr(session, 'taken_over', False):
             by = 'takeover'
+        elif getattr(session, 'revoked', False):
+            by = 'revoked'
         self.access_log.log('logout', self.port_id, session.ip, session.call,
                             dur=int(time.time() - session.since), rx=int(rx), tx=int(tx), by=str(by))
         self._log_open(session, f'Telnet port {self.port_id}: {session.call} logged out ({by})', 'logout')
@@ -615,6 +647,8 @@ class TelnetServer:
                 return
         parts, answer = session.decoder.feed_parts(data)
         session.send_raw(answer)
+        if session.state == ONLINE and not self._access_ok(session, now, ACCESS_CHECK_INPUT_SEC):
+            return                                  # access withdrawn: the input goes nowhere (T7)
         for binary, clean in parts:
             if binary and session.state == ONLINE:
                 # RFC 856: the bytes go unchanged into the link (no line editor, no CR/LF, NUL, BS/DEL rules)
@@ -798,6 +832,8 @@ class TelnetServer:
         login.queued_lines = []
         session.online_out = session.out_total
         session.queued_lines += session.editor.feed(b'')
+        session.access_fp = self.auth.password_fingerprint(call) if mode == 'password' else ''
+        session.access_checked = self._clock()
         session.decoder.allow_binary(True)        # RFC 856 from now on, never in the login dialog
         if mode == 'password':
             # only a checked password clears the brakes (FailLock, security system login_ok). A call or guest
@@ -808,6 +844,27 @@ class TelnetServer:
         self._log_open(session, f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})',
                        'login')
         self._port.submit_session(session)
+
+    def _access_ok(self, session, now: float, gap: float) -> bool:
+        """ T7: False if the access of the online session was withdrawn (then the session is ending). """
+        if session.revoked:
+            return False
+        if now - session.access_checked < gap:
+            return True
+        session.access_checked = now
+        try:
+            ok = self.auth.still_allowed(session.call, session.mode, session.access_fp)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('telnet_access_check', self.port_id, type(ex).__name__),
+                          f'Port {self.port_id}: Telnet access check failed: {ex!r}')
+            ok = False                              # fail closed (B-0318)
+        if ok:
+            return True
+        session.revoked = True
+        session.send(f'\r{MSG_REVOKED}\r'.encode())
+        logger.info(f'Telnet port {self.port_id}: {session.call}: telnet access withdrawn, session ended')
+        self._port.submit_client_closed(session)
+        return False
 
     def _pause_reading(self, session):
         if session.read_paused:
@@ -850,6 +907,7 @@ class TelnetServer:
             if session.login.state == CLOSED:
                 self._after_login_step(session)
         elif session.state == ONLINE:
+            self._access_ok(session, now, ACCESS_CHECK_SEC)
             idle = int(self._port.telnet_cfg.get('idle_timeout', 0))
             if idle and now - session.last_activity > idle:
                 session.last_activity = now
