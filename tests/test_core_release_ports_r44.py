@@ -1,12 +1,12 @@
 """
 R44 --release-ports (KOORDINATION>CORE-50, sketch SKIZZE_R44_FREIGABE_START_BLOCKED), core part of DEV-Core:
 - core/release_request: the request file is taken only if regular, own, 0600, small, newer than the start and a
-  valid JSON line; every request looked at is removed, a refused one too; one from before the start is removed.
+  valid JSON line; a taken one is removed, a refused one stays (the tool reports 'not taken' and removes it);
+  one from before the start is removed.
 - PoPTCore.release_request_task: releases the ports once while the start block holds, audit + log; without the
   start block it does not look at the file.
 - core_tasker: the 2 s round queues the task.
-- instance_lock.popt_running: True only while another holder has the lock; never creates the file or writes a PID.
-- PoPT.py: --release-ports runs the tool early, without setup and instance lock; only one console tool per call.
+- PoPT.py: --release-ports runs the tool early, without setup and instance lock, --yes passed on; one tool per call.
 Example values only.
 """
 import contextlib
@@ -22,8 +22,14 @@ from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from core import release_request as rr
-from core import instance_lock as il
 from tests.log_assert import assert_no_logs
+
+
+def write_request(path, by='console'):
+    """ as core/console_release.write_request (DEV-Plan-Headless) writes it """
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    os.write(fd, (json.dumps({'by': by, 'time': int(time.time()), 'pid': os.getpid()}) + '\n').encode())
+    os.close(fd)
 
 
 class _Dir(unittest.TestCase):
@@ -36,7 +42,7 @@ class _Dir(unittest.TestCase):
 
 class TestRequestFile(_Dir):
     def test_written_request_is_taken_once(self):
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
         info = rr.take_request(self.start, path=self.path)
         self.assertEqual(info['by'], 'console')
@@ -48,43 +54,30 @@ class TestRequestFile(_Dir):
         with assert_no_logs(self, 'PoPT'):
             self.assertIsNone(rr.take_request(self.start, path=self.path))
 
-    def test_pending_request_is_not_overwritten(self):
-        rr.write_request('console', path=self.path)
-        with self.assertRaises(FileExistsError):
-            rr.write_request('other', path=self.path)
-
     def _refused(self, reason):
         with self.assertLogs('PoPT', 'WARNING') as cm:
             self.assertIsNone(rr.take_request(self.start, path=self.path))
         self.assertIn(reason, '\n'.join(cm.output))
-        self.assertFalse(os.path.lexists(self.path))
+        self.assertTrue(os.path.lexists(self.path))         # left for the tool: it reports 'not taken'
 
     def test_older_than_start_refused(self):
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         os.utime(self.path, (self.start - 60, self.start - 60))
         self._refused('older than this start')
 
     @unittest.skipIf(os.name == 'nt', 'POSIX modes')
     def test_readable_by_others_refused(self):
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         os.chmod(self.path, 0o644)
         self._refused('readable or writable by others')
 
     @unittest.skipIf(os.name == 'nt', 'POSIX links')
     def test_link_refused_target_kept(self):
         target = os.path.join(self._tmp.name, 'target')
-        rr.write_request('console', path=target)
+        write_request(target)
         os.symlink(target, self.path)
         self._refused('not a regular file')
         self.assertTrue(os.path.exists(target))
-
-    @unittest.skipIf(os.name == 'nt', 'POSIX links')
-    def test_write_never_through_link(self):
-        target = os.path.join(self._tmp.name, 'target')
-        os.symlink(target, self.path)
-        with self.assertRaises(OSError):
-            rr.write_request('console', path=self.path)
-        self.assertFalse(os.path.exists(target))
 
     def test_not_json_refused(self):
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600)
@@ -105,14 +98,14 @@ class TestRequestFile(_Dir):
         self._refused('too big')
 
     def test_other_owner_refused(self):
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         if os.name == 'nt':
             self.skipTest('POSIX owner')
         with mock.patch.object(rr.os, 'getuid', return_value=os.getuid() + 1):
             self._refused('owned by another user')
 
     def test_discard_at_start(self):
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         with self.assertLogs('PoPT', 'WARNING'):
             self.assertTrue(rr.discard_at_start(path=self.path))
         self.assertFalse(os.path.exists(self.path))
@@ -120,7 +113,7 @@ class TestRequestFile(_Dir):
             self.assertFalse(rr.discard_at_start(path=self.path))
 
     def test_not_removable_not_taken(self):
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         with mock.patch.object(rr.os, 'unlink', side_effect=PermissionError):
             with self.assertLogs('PoPT', 'ERROR'):
                 self.assertIsNone(rr.take_request(self.start, path=self.path))
@@ -150,12 +143,12 @@ class TestCoreTask(_Dir):
 
     def test_release_once_with_audit(self):
         core = self._core(True)
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         with mock.patch.object(rr, 'request_path', lambda path=None: self.path):
             with self.assertLogs('PoPT', 'WARNING') as cm:
                 self.assertTrue(core.release_request_task())
             self.assertFalse(core.release_request_task())
-            rr.write_request('console', path=self.path)
+            write_request(self.path)
             self.assertFalse(core.release_request_task())     # released already: the file is not looked at
         core.port_manager.unblock_all_ports.assert_called_once_with()
         self.assertIn('saved incoming mode applies: ignore', '\n'.join(cm.output))
@@ -175,7 +168,7 @@ class TestCoreTask(_Dir):
 
     def test_refused_request_keeps_block(self):
         core = self._core(True)
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         os.utime(self.path, (self.start - 60, self.start - 60))
         with mock.patch.object(rr, 'request_path', lambda path=None: self.path):
             with self.assertLogs('PoPT', 'WARNING'):
@@ -183,11 +176,12 @@ class TestCoreTask(_Dir):
         core.port_manager.unblock_all_ports.assert_not_called()
         self.assertTrue(core._start_block)
         self.assertEqual(self.sec.audits, [])
+        self.assertTrue(os.path.exists(self.path))
 
     def test_audit_error_does_not_undo(self):
         core = self._core(True)
         self.sec.audit = mock.Mock(side_effect=RuntimeError('audit'))
-        rr.write_request('console', path=self.path)
+        write_request(self.path)
         with mock.patch.object(rr, 'request_path', lambda path=None: self.path):
             with self.assertLogs('PoPT', 'WARNING'):
                 self.assertTrue(core.release_request_task())
@@ -215,30 +209,6 @@ class TestTasker(unittest.TestCase):
         handler.release_request_task.assert_called_once_with()
 
 
-class TestPoptRunning(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.path = os.path.join(self._tmp.name, il.LOCK_FILE)
-
-    def test_no_file_not_running_and_not_created(self):
-        self.assertFalse(il.popt_running(self.path))
-        self.assertFalse(os.path.exists(self.path))
-
-    def test_held_by_other(self):
-        holder = il.InstanceLock(self.path)
-        self.assertTrue(holder.acquire())
-        self.addCleanup(holder.release)
-        with open(self.path, 'rb') as f:
-            before = f.read()
-        self.assertTrue(il.popt_running(self.path))
-        with open(self.path, 'rb') as f:
-            self.assertEqual(f.read(), before)                 # no PID written over the holder's
-        holder.release()
-        self.assertFalse(il.popt_running(self.path))
-        # not kept: a PoPT can take it afterwards
-        self.assertTrue(il.InstanceLock(self.path).acquire())
-
 
 class TestDispatcher(unittest.TestCase):
     def setUp(self):
@@ -252,7 +222,7 @@ class TestDispatcher(unittest.TestCase):
                 mock.patch.object(self.PoPT, 'init_dir_struct', side_effect=AssertionError('setup')), \
                 mock.patch.object(self.PoPT, '_log_start'):
             self.assertEqual(self.PoPT.main(['--release-ports']), 0)
-        fake.run_release_ports.assert_called_once_with()
+        fake.run_release_ports.assert_called_once_with(yes=False)
 
     def test_tool_exit_code_passed_on(self):
         fake = types.ModuleType('core.console_release')
@@ -260,7 +230,8 @@ class TestDispatcher(unittest.TestCase):
         with mock.patch.dict(sys.modules, {'core.console_release': fake}), \
                 mock.patch.object(self.PoPT, 'init_dir_struct', side_effect=AssertionError('setup')), \
                 mock.patch.object(self.PoPT, '_log_start'):
-            self.assertEqual(self.PoPT.main(['--release-ports', '--nogui']), 2)
+            self.assertEqual(self.PoPT.main(['--release-ports', '--nogui', '--yes']), 2)
+        fake.run_release_ports.assert_called_once_with(yes=True)
 
     def test_only_one_tool(self):
         err = io.StringIO()

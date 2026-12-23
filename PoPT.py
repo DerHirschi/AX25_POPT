@@ -31,8 +31,8 @@ def parse_args(argv=None, nogui_default=None):
                              "Release: restart without --start-blocked; then the saved incoming mode of the "
                              "security center applies. A restart of PoPT (menu, PRP, service) keeps it")
     parser.add_argument('--release-ports', action='store_true',
-                        help="console tool next to a running PoPT started with --start-blocked: release its ports "
-                             "now (no restart); then the saved incoming mode applies. Local only, nothing saved")
+                        help="release the ports of a PoPT started with --start-blocked (runs while PoPT runs; the "
+                             "saved incoming mode applies then; asks or --yes when that opens the station)")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
@@ -212,7 +212,8 @@ NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
               ('pw_for', '--for', ('set_password',)),
               ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock',
-                                    'converse_host', 'converse_listen', 'set_rights', 'default_level', 'rights_block')),
+                                    'converse_host', 'converse_listen', 'set_rights', 'default_level', 'rights_block',
+                                    'release_ports')),
               ('rights_no_login', '--no-login', ('set_rights',)),
               ('rights_with_login', '--with-login', ('set_rights',)),
               ('station_ports', '--port', ('add_station',)),
@@ -480,7 +481,7 @@ def main(argv=None, nogui=None):
     if args.release_ports:
         # R44: works NEXT to the running PoPT (it takes the request), so no setup and no instance lock
         from core.console_release import run_release_ports
-        return run_release_ports()
+        return run_release_ports(yes=args.pw_yes)
 
     # ========================================
     # Checking/Init Directory's

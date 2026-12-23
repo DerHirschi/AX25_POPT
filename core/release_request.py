@@ -8,9 +8,12 @@ ports (port_manager.unblock_all_ports). Then the saved incoming mode of the secu
 saved here. Only local: whoever may write data/ may also stop and start PoPT.
 
 Fail closed: the core takes a request only if it is a regular file (no link), owned by its own user, not
-readable/writable by others, small, written after this start and holds the JSON line of write_request(). Every
-request it looks at is removed, also a refused one; a request found at the start is removed unread. The content
-is information for the log and the audit only, never a command.
+readable/writable by others, small, written after this start and holds the JSON line of the tool
+({"by": str, "time": epoch, "pid": int}). It removes a request it takes BEFORE it releases. A refused request is
+left alone (logged): the tool counts "file gone" as taken, so it then reports "not taken" after its wait and
+removes the file itself (e.g. written by another user with sudo). A request found at the start is removed unread.
+The content is information for the log and the audit only, never a command. The tool writes the file itself
+(core/console_release.write_request: O_EXCL, O_NOFOLLOW, 0600).
 
 No Tk dependency, stdlib only, no import from core/console_* (Python >= 3.8).
 """
@@ -18,7 +21,6 @@ import json
 import logging
 import os
 import stat
-import time
 
 from cfg.constant import CFG_data_path
 from cfg.log_helpers import log_throttled
@@ -31,15 +33,6 @@ _O_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)       # not on Windows
 
 def request_path(path=None) -> str:
     return path or (CFG_data_path + REQUEST_NAME)
-
-
-def write_request(by: str = 'console', path=None) -> None:
-    """ Console tool: writes the request (0600, never over an existing file or through a link).
-        FileExistsError: a request is already pending. Other OSError: data/ not writable. """
-    line = json.dumps({'by': str(by)[:32], 'time': time.time(), 'pid': os.getpid()}) + '\n'
-    fd = os.open(request_path(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
-        f.write(line)
 
 
 def remove_request(path=None) -> bool:
@@ -89,8 +82,8 @@ def _read_info(path: str, st) -> dict:
 
 def take_request(start_time: float, path=None):
     """ Core (while the start block holds): the info dict {by, pid, time} of a valid request, else None.
-        start_time: time.time() of this PoPT start. The file is removed in every case it was found; a request
-        that cannot be removed is not taken (it would be taken again every round). """
+        start_time: time.time() of this PoPT start. A valid request is removed before the release; one that cannot
+        be removed is not taken (it would be taken again every round). A refused request stays (see module doc). """
     path = request_path(path)
     try:
         st = os.lstat(path)
@@ -104,6 +97,10 @@ def take_request(start_time: float, path=None):
     info = {} if reason else _read_info(path, st)
     if not reason and not info:
         reason = 'no valid request'
+    if reason:
+        log_throttled(logger, logging.WARNING, 'release_request_refused',
+                      f"PH: release request refused ({reason}), ports stay blocked")
+        return None
     try:
         os.unlink(path)
     except FileNotFoundError:
@@ -111,9 +108,6 @@ def take_request(start_time: float, path=None):
     except OSError as ex:
         log_throttled(logger, logging.ERROR, 'release_request_unlink',
                       f"PH: release request not removed, not taken: {type(ex).__name__}")
-        return None
-    if reason:
-        logger.warning(f"PH: release request refused ({reason}) and removed")
         return None
     return info
 
