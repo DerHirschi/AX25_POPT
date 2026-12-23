@@ -84,6 +84,11 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self._from_var = tk.StringVar(self, value='')
         self._to_var = tk.StringVar(self, value='')
         self._range_err_var = tk.StringVar(self, value='')
+        # from/to typed but not applied yet: OK applies them (jagd R48F); a box clicked afterwards wins
+        self._range_dirty = False
+        self._applying = False
+        for var in (self._from_var, self._to_var):
+            var.trace_add('write', lambda *_a: setattr(self, '_range_dirty', True))
         if not self.schedule_config:
             self.schedule_config = getNew_schedule_config()
         if not sel_frames:
@@ -206,6 +211,8 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self._state_min_frame()
         for var in [self._interval_var, self._offset_var] + [v for d in self._select_vars.values() for v in d.values()]:
             var.trace_add('write', lambda *_a: self._preview_later())
+        for var in self._select_vars.get('hours', {}).values():
+            var.trace_add('write', lambda *_a: self._applying or setattr(self, '_range_dirty', False))
         self.update_preview()
 
     # ------------------------------------------------------------ preview (S4c)
@@ -271,8 +278,13 @@ class PoPT_Set_Scheduler(tk.Toplevel):
             self._range_err_var.set(get_strTab('pl_sd_range_bad', self._lang))
             return False
         self._range_err_var.set('')
-        for hour, var in self._select_vars.get('hours', {}).items():
-            var.set(hour in hours)
+        self._applying = True
+        try:
+            for hour, var in self._select_vars.get('hours', {}).items():
+                var.set(hour in hours)
+        finally:
+            self._applying = False
+        self._range_dirty = False
         return True
 
     def _init_btn_frame(self, frame: ttk.Frame):
@@ -379,6 +391,9 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self._state_min_frame()
 
     def _ok(self):
+        # a typed 'from - to' without 'apply'/Return counts too; bad input keeps the dialog open with its error
+        if self._range_dirty and not self.apply_range():
+            return
         self._set_vars_to_conf()
         if hasattr(self._root_win, 'scheduler_config_save_task'):
             self._root_win.scheduler_config_save_task()

@@ -113,6 +113,31 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(all(isinstance(h, int) for h in hours))        # same format as before
         self.assertEqual(self.saved, [True])
 
+    def test_ok_takes_typed_range_without_apply(self):
+        """ jagd R48F (BBS hints): from/to typed, then OK alone - the range counts, not silently dropped """
+        self.win._from_var.set('22')
+        self.win._to_var.set('2')
+        self.win._ok()
+        hours = self.owner.schedule_config['hours']
+        self.assertEqual(sorted(h for h, on in hours.items() if on), [0, 1, 22, 23])
+        self.assertEqual(self.saved, [True])
+
+    def test_ok_with_bad_typed_range_stays_open(self):
+        self.win._from_var.set('8')
+        self.win._to_var.set('30')
+        self.win._ok()
+        self.assertEqual(self.saved, [])
+        self.assertEqual(self.win._range_err_var.get(), 'Stunde 0–24')
+        self.assertTrue(self.win.winfo_exists())
+
+    def test_box_clicked_after_typing_wins(self):
+        self.win._from_var.set('8')
+        self.win._to_var.set('10')
+        self.win._select_vars['hours'][15].set(True)                  # the user ticks by hand afterwards
+        self.win._ok()
+        hours = self.owner.schedule_config['hours']
+        self.assertEqual(sorted(h for h, on in hours.items() if on), [3, 15])
+
     def test_empty_is_the_whole_day(self):
         self.apply('', '')
         self.assertEqual(self.ticked(), [])
