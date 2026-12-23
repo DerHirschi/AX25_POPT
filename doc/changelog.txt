@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Einstellungen › Port › Experten-Werte: passt in Spanisch wieder ohne Überstand (1280x720, Schrift +10 %);
+  zwei spanische und eine russische EAX-Beschriftung sind kürzer und brechen nicht mehr um.
 - Einstellungen › Digipeater › Weiteres: neues Feld „Digi-SSIDs“ (z. B. 1, 7) für ein Stationsrufzeichen ohne SSID.
   Leer = jede SSID, zu der es einen Port mit derselben Nummer gibt.
 - BBS › Forward-Warteschlange: Das Fenster liest nur noch die offenen Einträge (bzw. bei "all" alle außer gelöschten)
