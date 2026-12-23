@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS: Forward-Aushandlung (FWDNEG) jetzt auch mit BBS-Login-Passwort für die andere Box. Ist "Aushandlung
+  annehmen" an, steht im Login-Gruß die PoPT-SID auf einer eigenen Zeile vor der Abfrage; antwortet die andere Box
+  genau mit "FWDNEG <n>", läuft die Aushandlung statt des Logins (kein Fehllogin, kein Login, danach Trennung).
+  Ein falsches Passwort in der Aushandlung zählt für die Login-Bremse. Neu: höchstens 30 Aushandlungen am Tag
+  insgesamt und 3 je IP-Adresse. Schalter aus: alles wie bisher.
 - BBS: Die Forward-Aushandlung (FWDNEG) blieb nach der ersten Antwort stehen, wenn für die andere Box im
   Benutzerdatensatz eine Seitenlänge gesetzt war: Der Seitenumbruch schaltete die BBS zurück in den Befehlsmodus.
   In der Aushandlung gibt es jetzt keinen Seitenumbruch mehr.

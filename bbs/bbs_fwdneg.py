@@ -23,6 +23,8 @@ BLOCK_MAX       = 40
 STEP_S          = 120
 TOTAL_S         = 600
 RATE_PER_DAY    = 3
+RATE_TOTAL_DAY  = 30          # R44 (SECURITY>BBS-33 c): all calls together per UTC day
+RATE_IP_DAY     = 3           # R44: per IP (Telnet / AXIP) and UTC day; radio has no IP
 AUTH_QUIET_S    = 3600
 CODE_LEN        = 8
 CODE_TTL_S      = 15 * 60
@@ -30,6 +32,7 @@ CODE_TTL_S      = 15 * 60
 R_OFF, R_AUTH, R_RATE, R_DIGI, R_PROTO = 'off', 'auth', 'rate', 'digi', 'proto'
 R_TIMEOUT, R_VERSION, R_BUSY, R_SYSOP = 'timeout', 'version', 'busy', 'sysop'
 REASONS = (R_OFF, R_AUTH, R_RATE, R_DIGI, R_PROTO, R_TIMEOUT, R_VERSION, R_BUSY, R_SYSOP)
+R_ERROR = 'error'               # an internal error (not a NEG NO reason, nothing is sent)
 R_FOREIGN = 'foreign'           # A only: B is no PoPT BBS or answered like to an unknown command; nothing is sent
 
 BIN_CAPS        = ('B', 'B1', 'B2')
@@ -207,22 +210,28 @@ def summary_lines(agreed: dict) -> list:
 
 # ---------------------------------------------------------------------------------------------------------- access
 class RateGuard:
-    """ at most RATE_PER_DAY attempts per call and UTC day; AUTH_QUIET_S of silence after a failed access """
+    """ at most RATE_PER_DAY attempts per call, RATE_IP_DAY per IP and RATE_TOTAL_DAY in all per UTC day;
+        AUTH_QUIET_S of silence after a failed access """
 
     def __init__(self):
         self._days = {}
         self._quiet = {}
 
-    def allow(self, call: str, now: float) -> bool:
+    def _count(self, key, day: int) -> int:
+        seen_day, count = self._days.get(key, (day, 0))
+        return count if seen_day == day else 0
+
+    def allow(self, call: str, now: float, ip: str = '') -> bool:
         if self._quiet.get(call, 0) > now:
             return False
         day = int(now // 86400)
-        seen_day, count = self._days.get(call, (day, 0))
-        if seen_day != day:
-            count = 0
-        if count >= RATE_PER_DAY:
-            return False
-        self._days[call] = (day, count + 1)
+        keys = [(call, RATE_PER_DAY), (('*',), RATE_TOTAL_DAY)]
+        if ip:
+            keys.append((('ip', str(ip)), RATE_IP_DAY))
+        if any(self._count(key, day) >= limit for key, limit in keys):
+            return False                    # nothing counted: a refused try does not use up the others
+        for key, _limit in keys:
+            self._days[key] = (day, self._count(key, day) + 1)
         if len(self._days) > 1000:          # memory bound: forget other days
             self._days = {c: v for c, v in self._days.items() if v[0] == day}
         return True
@@ -308,6 +317,11 @@ class _Neg:
             out = self._feed(line, now)
         except NegError as ex:
             return self._abort(ex.reason)
+        except Exception as ex:
+            # R44 (SECURITY>BBS-33 e): an error on the way (password lookup, code store ...) refuses and ends it,
+            # never an access; nothing is sent, the caller disconnects. Logged once per try, never the line.
+            self._log(f'internal error ({type(ex).__name__})')
+            return self._abort(R_ERROR, send=False)
         if self.state != state:
             # spec 4/5.3 (S7): 120 s per step, a block timed from its start, not from its last line
             self._step = now
@@ -340,6 +354,7 @@ class NegB(_Neg):
           rate         RateGuard
           busy         set of calls with a running negotiation (shared, the caller owns it)
           caps         B's own capabilities: new_offer() form (haddr, path, bin, pn, bl, dist, topic, window)
+          ip           optional, IP of the caller (Telnet / AXIP) for the rate per IP
           rng          optional, for the challenge """
 
     def __init__(self, peer: str, env: dict, now: float = None):
@@ -411,7 +426,7 @@ class NegB(_Neg):
             raise NegError(R_DIGI)
         if self.peer in (env.get('blocked') or ()):
             raise NegError(R_SYSOP)
-        if not env['rate'].allow(self.peer, now):
+        if not env['rate'].allow(self.peer, now, ip=env.get('ip', '')):
             raise NegError(R_RATE)
         busy = env.setdefault('busy', set())
         if self.peer in busy:
