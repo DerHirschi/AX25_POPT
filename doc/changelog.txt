@@ -257,6 +257,13 @@ Neu:
 - Port-Assistent: neue Art „TNC2-Emulator“. Ein altes TNC-Programm verbindet sich über TCP, Pseudo-Terminal oder
   seriell mit PoPT. Funkseite ist ein vorhandener Port oder „Nur intern“ (neues internes Portpaar, nichts auf Funk).
   Mit Funkport startet der Emulator erst mit Haken in der Übersicht. Prüfungen und Anlegen wie in den Port-Einstellungen.
+- Port-Assistent: neue Art „LoRa-Mesh“ für einen Meshtastic-Knoten oder MeshCore-Companion über WLAN/LAN oder USB
+  (Firmware, Adresse oder Gerät, TCP-Port). Der Port startet erst mit Haken in der Übersicht, die Textbrücke
+  (Mesh-Chat, Gast-Zugang) bleibt aus; Kanal, Grenzen und Brücke danach in den Port-Einstellungen. Ab sieben Arten
+  zeigen die Kacheln nur Bild und Titel, die Erklärung der gewählten Art steht darunter.
+- Mesh-Port-Einstellungen: In der Knotentabelle der Textbrücke ist eine Zeile ohne gültiges Rufzeichen
+  (z. B. mit Umlaut oder SSID über 15) jetzt ein Fehler im Dialog. Vorher wurde sie gespeichert und die Brücke
+  wies den Absender dann ohne Meldung ab.
 - Neustart: PoPT startet nur mit --nogui, --start-blocked und --heartbeat neu; --setup --call ... lief vorher bei jedem Neustart erneut (überschrieb Stationsdaten oder wartete am Terminal).
 - Beenden und Neustart, ACHTUNG, Funkverhalten geändert: Beim Beenden trennt PoPT eingehende AX.25-Verbindungen
   wieder sauber mit DISC und wartet auf das UA der Gegenstation. Bisher fand der Port solche Verbindungen beim
