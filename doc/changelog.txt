@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Node-CLI: Ein Nachbarknoten, den die Autoroute ablehnt, bleibt verbunden, aber seine IP-, ARP- und Segment-Frames
+  (bei abgeschaltetem Routing auch NET/ROM und FlexNet) landen nicht mehr als Befehle in der CLI. Bisher zählte das
+  Befehlsprotokoll sie als unbekannte Befehle, und die Sicherheit warnte vor Abtasten (cmd_probe). In die CLI geht
+  nur noch Text (PID F0); der Rest wird verworfen und einmal pro Minute im Log gemeldet.
 - Dateiübertragung › Datei senden: Bricht die Verbindung ab, während das Fenster offen ist, sagt das Fenster das
   sofort und sperrt OK; die Liste bleibt. Bisher hängte OK die Dateien an die tote Verbindung und schloss ohne Meldung.
 - Dateiübertragung › Datei senden: Leere Dateien kommen nicht mehr in die Liste („… ist leer“). Wird eine Datei
