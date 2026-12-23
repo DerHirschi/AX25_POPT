@@ -78,6 +78,29 @@ class TestA_NoCliOnTheOnwardLink(vn.Base):
         self.assertFalse(conn.box_fwd_onward())
         self.assertIsInstance(conn.cli, _BoxCli)
 
+    def test_own_station_links_keep_their_cli(self):
+        # SECURITY>BBS-50 SOLL A (3): an own station's connection, alone or linked as a digi / to another AX.25
+        # link, keeps its station CLI (no overreach of A)
+        conn = onward_conn()
+        self.assertFalse(conn.box_fwd_onward())
+        other = NS(uid='MD5ABC:MD2BOX', my_call_str='MD2BOX', port_id=0, is_local_link=lambda: False)
+        with assert_no_logs(self, 'PoPT', 'INFO'):
+            conn.new_link_connection(other)
+        self.assertFalse(conn.box_fwd_onward())
+        self.assertIsInstance(conn.cli, _BoxCli)
+
+    def test_sid_on_the_onward_link_takes_nothing(self):
+        # SOLL A (1): no CLI there, and the BBS refuses it as an incoming forward (B)
+        uplink = self.connect_out()[0]
+        conn = onward_conn()
+        with self.assertLogs('PoPT', 'INFO'):
+            conn.new_link_connection(uplink._wire)
+        self.assertIsInstance(conn.cli, _NoCli)
+        conn.__dict__.update(to_call_str='MD6BOX', port_id=3, axip_add=('192.0.2.7', 10093),
+                             own_port=NS(port_kind='', port_typ='AXIP'), _incoming_conn=False)
+        self.assertEqual(fp.why_not_partner(dict(dest_call='MD6BOX', port_id=3, axip_add=('', 0)), conn),
+                         'outgoing connection')
+
     def test_not_a_local_link_or_not_paired(self):
         uplink = self.connect_out()[0]
         target = uplink._wire
@@ -133,7 +156,9 @@ class TestB_OnlyIncoming(unittest.TestCase):
         self.assertEqual(fp.why_not_partner(cfg, session), 'outgoing connection')
         no_attr = NS(to_call_str='MD5BOX', port_id=3, axip_add=('192.0.2.7', 10093),
                      own_port=NS(port_kind='', port_typ='AXIP'), is_local_link=lambda: False)
-        self.assertEqual(fp.why_not_partner(self.CFG, no_attr), '')       # stand-in without the bool: as before
+        self.assertEqual(fp.why_not_partner(self.CFG, no_attr), 'outgoing connection')   # missing: fail closed
+        self.assertEqual(fp.why_not_partner(self.CFG, NS(**dict(vars(no_attr), is_incoming_conn=mock.Mock()))),
+                         'outgoing connection')                          # not True: fail closed
 
     def test_error_reading_counts_as_outgoing(self):
         class Half:

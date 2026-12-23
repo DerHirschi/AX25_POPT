@@ -191,15 +191,6 @@ def _conn_alive(conn) -> bool:
     return getattr(conn, '_disconnected', None) is False
 
 
-def _is_outgoing(conn) -> bool:
-    """ AX25Conn and NET/ROM sessions say it as a bool (is_incoming_conn); False = built by us. An error reading it
-        counts as outgoing (fail closed); an object without a bool (stand-ins) as before. """
-    try:
-        return getattr(conn, 'is_incoming_conn', None) is False
-    except Exception:          # property of a half built connection
-        return True
-
-
 def _is_incoming(conn) -> bool:
     try:
         return getattr(conn, 'is_incoming_conn', False) is True
@@ -293,9 +284,9 @@ def why_not_partner(cfg: dict, conn) -> str:
     if cfg.get(AMBIGUOUS):
         return f"several partners for {base_call(call)} ({', '.join(cfg[AMBIGUOUS])}), SSID {call} not unique"
     way = conn_way(conn)
-    if way != WAY_LOCAL and _is_outgoing(conn):
-        # H48-BBS-6 B: an outgoing connection never becomes an incoming forward (the own forward runs on the task's
-        # own session); the local link checks its origin for incoming itself
+    if way != WAY_LOCAL and not _is_incoming(conn):
+        # H48-BBS-6 B (SECURITY>BBS-50): only a connection that says is_incoming_conn True; missing, not True or an
+        # error -> refused. The own forward runs on the task's own session; the local link checks its origin itself
         return 'outgoing connection'
     # user decision (BBS-76): the base call counts on every way; the SSID is changed by digis and nodes
     if not dest or base_call(call) != base_call(dest):

@@ -21,12 +21,13 @@ class NetRomL4Session:
     def __init__(self, call, port_id=4):
         self.to_call_str, self.port_id, self.circuit = call, port_id, None
         self.own_port = SimpleNamespace(port_kind='', port_typ='')
+        self.is_incoming_conn = True
 
 
 
 def conn(call, port_id=1, kind='', typ='KISS', ip='', circuit=None, local=False):
     ret = SimpleNamespace(to_call_str=call, port_id=port_id, axip_add=(ip, 10093 if ip else 0),
-                          own_port=SimpleNamespace(port_kind=kind, port_typ=typ))
+                          own_port=SimpleNamespace(port_kind=kind, port_typ=typ), is_incoming_conn=True)
     if circuit is not None:
         ret.circuit = circuit
     if local:
@@ -93,7 +94,7 @@ class TestBoxPartner(unittest.TestCase):
         c, sent = make_cli('BOX', call=call)
         c._connection = MagicMock(**{'to_call_str': call, 'port_id': kw.get('port_id', 1),
                                      'bbs_connection': None, 'own_port.port_kind': kw.get('kind', ''),
-                                     'own_port.port_typ': 'KISS', 'axip_add': ('', 0)})
+                                     'own_port.port_typ': 'KISS', 'axip_add': ('', 0), 'is_incoming_conn': True})
         c._connection.circuit = None
         c._connection.is_local_link = None
         c._bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'fwd_bbs_cfg': CFGS}

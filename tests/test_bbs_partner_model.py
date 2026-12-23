@@ -210,6 +210,7 @@ class _Conn:
         self.axip_add = (host, 10093)
         self.circuit = object() if l4 else None
         self.is_local_link = lambda: False
+        self.is_incoming_conn = True
 
 
 class TestAgreesWithForward(unittest.TestCase):

@@ -174,6 +174,7 @@ class TestBoxLogin(unittest.TestCase):
 
     def box(self, call='MD3USR-2', entries=None):
         c, sent = make_cli('BOX', call=call)
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         c._user_db = FakeUserDB(entries if entries is not None else {'MD3USR': ent()})
         bbs = c._port_handler.get_bbs.return_value
         bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {}}
@@ -465,6 +466,7 @@ class TestAlterNotLogged(unittest.TestCase):
         """ Review R17b M2: 'A PW <password>' must not reach the command log. """
         from cli import cli_cmd_log
         c, _ = make_cli('BOX')
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         self.assertEqual(c._cmd_meta['ALTER'].log_args, 'none')
         event = cli_cmd_log.make_event(c._connection, 'BOX', 'ALTER', ['PW', 'Geheim123'], 'ok', False,
                                        c._cmd_meta['ALTER'].log_args)
@@ -489,6 +491,7 @@ def proven(**kw):
 class TestAlter(unittest.TestCase):
     def box(self, call='MD3USR-2', entries=None, telnet=True):
         c, sent = make_cli('BOX', call=call)
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         c._to_call = call.split('-')[0]
         self.db = FakeEntryDB(entries if entries is not None else {'MD3USR': proven()})
         c._user_db = self.db
@@ -636,6 +639,7 @@ class TestAlter(unittest.TestCase):
     def test_a_resolves_to_alter_in_box(self):
         from cli_fake import resolve
         c, _ = make_cli('BOX')
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         self.assertEqual(resolve(c, 'A'), 'ALTER')
 
 

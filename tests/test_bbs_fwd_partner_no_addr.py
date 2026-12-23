@@ -21,7 +21,7 @@ CFG = dict(getNew_BBS_FWD_cfg(), dest_call='MD4BOX', port_id=3, axip_add=('', 0)
 
 def axip(call='MD4BOX', ip='192.0.2.9'):
     return NS(to_call_str=call, port_id=3, axip_add=(ip, 10093), own_port=NS(port_kind='', port_typ='AXIP'),
-              is_local_link=lambda: False)
+              is_local_link=lambda: False, is_incoming_conn=True)
 
 
 class TestIncoming(unittest.TestCase):

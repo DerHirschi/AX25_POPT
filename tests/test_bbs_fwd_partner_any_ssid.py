@@ -22,7 +22,7 @@ def why(cfg, conn):
 
 def axip(call, ip='192.0.2.7'):
     return NS(to_call_str=call, port_id=3, axip_add=(ip, 10093), own_port=NS(port_kind='', port_typ='AXIP'),
-              is_local_link=lambda: False)
+              is_local_link=lambda: False, is_incoming_conn=True)
 
 
 class TestEveryWay(unittest.TestCase):

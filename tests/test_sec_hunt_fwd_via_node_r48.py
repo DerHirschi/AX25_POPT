@@ -133,10 +133,12 @@ class TestBBS75a(unittest.TestCase):
                     self.assertEqual(chk.check_partner('MD4BOX', cfg, {3: 'AXIP'}, (BOX,))[0], [])
                 cfgs = {'MD4BOX': cfg}
                 direct = NS(to_call_str='MD4BOX', port_id=3, axip_add=('192.0.2.9', 10093),
-                            own_port=NS(port_kind='', port_typ='AXIP'), is_local_link=lambda: False)
+                            own_port=NS(port_kind='', port_typ='AXIP'), is_local_link=lambda: False,
+                           is_incoming_conn=True)
                 target = ll.wired(ll.origin('MD4BOX', ip='192.0.2.9'))
                 empty = NS(to_call_str='MD4BOX', port_id=3, axip_add=('', 0),
-                           own_port=NS(port_kind='', port_typ='AXIP'), is_local_link=lambda: False)
+                           own_port=NS(port_kind='', port_typ='AXIP'), is_local_link=lambda: False,
+                           is_incoming_conn=True)
                 for conn in (direct, target, empty):
                     self.assertTrue(fp.is_partner_conn(cfgs, conn))
                     self.assertTrue(fp.axip_without_address(cfg, conn))
