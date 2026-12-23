@@ -21,3 +21,6 @@ getrennt; das Wort VIA (oder V, VI) davor ist freiwillig. Höchstens 8 Digis,
 dieser Knoten zählt mit, wenn du von hier weiter connectest. Ein Wort, das
 kein gültiges Rufzeichen ist, wird abgelehnt, nie weggelassen. Der Port
 (Nummer oder Name, siehe PORT) muss das letzte Wort sein.
+Über diesen Knoten als Digi: Ist derselbe Weg zum selben Ziel schon belegt oder
+die Grenze der Digi-Verbindungen des Ports erreicht, gibt es ein DM. Eine SSID
+des Knotens, für die er kein Digi ist, bleibt still.

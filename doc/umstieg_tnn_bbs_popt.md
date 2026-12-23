@@ -103,6 +103,30 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
 
 ---
 
+## 2a. Erster Start der neuen Version (ab 2.127.63)
+
+Beim ersten Start nach dem Update stellt PoPT einiges einmalig um und schreibt das ins Log (`data/logs/`,
+beim Dienst auch `journalctl -u popt`). Das ist erwartet, kein Fehler:
+
+- **Konfigurationsschema:** Die Konfiguration bekommt die Schema-Nummer 5 (ältere Dateien haben keine,
+  das gilt als 0). Vorher kopiert PoPT alle Konfigurationsdateien nach
+  `data/backup/<Datum-Zeit>-schema<alt>-5/` (z. B. `schema0-5`). Jeder Umstellungsschritt läuft nur einmal.
+- **Rechte (N54):** Admin-Rechte gibt es nur noch nach dem SYS-Login. Bekannte Stationen behalten ihre
+  bisherige Stufe, Unbekannte sind Gast. Vorher werden Konfiguration und UserDB gesichert (`data/backup/`,
+  `data/UserDB.json.pre_n54`); die geänderten Rufzeichen stehen im Log und in
+  `data/rights_n54_report.txt`. Die Liste danach durchsehen und bei Bedarf anpassen.
+- **Verbindungsverlauf:** Er wandert aus `popt_cfg.popt` in die Datenbank (Tabelle `conn_hist`). Vor dem
+  ersten Umzug sichert PoPT die Konfigurationsdateien noch einmal; das Log sagt „MH: Conn-History: backup
+  before the move into the database“. Ohne Datenbank bleibt der Verlauf wie bisher in der Konfiguration.
+- **Log-Archiv:** Logbuch, BBS- und Admin-Log älter als 30 Tage packt PoPT vor dem Aufräumen in
+  `data/logs/archiv_<Version>.tar.gz` (nur für den Besitzer lesbar). Lässt sich das Archiv nicht schreiben,
+  wird nichts gelöscht.
+
+Die Sicherungen in `data/backup/` sind nur für den Besitzer lesbar. Für einen Rückweg auf die alte Version
+gilt trotzdem Abschnitt 8: die eigene Sicherung aus Abschnitt 1 nehmen.
+
+---
+
 ## 3. Dire Wolf per KISS-over-TCP
 
 Der Funkport hängt an Dire Wolf auf derselben VM. PoPT verbindet sich per KISS über TCP.
@@ -236,6 +260,35 @@ Die Profile aus `profil.tab` (Spitznamen) werden nicht übernommen; die Nutzer s
 
 ---
 
+## 6a. Digipeater und AXIP (ab 2.127.63)
+
+Der Digipeater verhält sich jetzt näher an TNN. Vor dem Umstieg prüfen, ob das zur eigenen Station passt:
+
+- **Fremde SSID still:** Ein Digi für ein Rufzeichen ohne SSID (z. B. MD1NOD) reagiert nur noch auf SSIDs,
+  zu denen es einen Port mit derselben Nummer gibt oder die unter Einstellungen › Digipeater › Weiteres im
+  Feld „Digi-SSIDs“ stehen (z. B. `1, 7`). Ein Connect über eine andere SSID bekommt kein DM und wird nicht
+  digipeatet, wie bei TNN.
+- **Nur auf Ports der Station** (ab Werk aus): Der Digi arbeitet dann nur auf Ports, auf denen seine
+  Station eingetragen ist.
+- **UI-Frames kürzen** (ab Werk aus): UI-Frames behalten ihren Weg. Wer das Kürzen will, schaltet „Auch bei
+  UI-Frames kürzen“ ein; gespeicherte Einstellungen bleiben, wie sie sind. Der wirkungslose Schalter
+  „Abgearbeitete VIAs kürzen“ ist entfernt.
+- **Digi-Verbindungen höchstens** (Port-Einstellung, ab Werk 0 = ohne Grenze): Ist die Grenze erreicht,
+  bekommt ein weiterer Connect über den Digi ein DM (nur mit „DM bei Fehlschlag“, sonst keine Antwort).
+- **Kollision:** Ist die Weiterverbindung schon belegt (gleicher Anrufer, gleiches Ziel, gleicher Weg),
+  bekommt der Anrufer ein DM, wie bei TNN; die bestehende Verbindung bleibt.
+
+**AXIP-Sperre** (Einstellungen › Port › AXIP, ab Werk aus): Ist ein Nachbar nur kurz nach seiner eigenen
+Sendung erreichbar (Firewall oder NAT auf seiner Seite), sendet der Port an ihn nur noch kurz nach einem
+Frame von ihm. Connect-Versuche, Baken und Rundsprüche ins Leere werden verworfen und gezählt. Die drei
+Zeiten („nach“, „Dauer“, „Antwortfenster“) sind einstellbar. Eingehende Frames werden nie gesperrt.
+
+**Sperren im System-Web aufheben:** Im Bereich Sicherheit des System-Webs lässt sich eine **automatische**
+Sperre einzeln aufheben (nur admin, mit erneuter Passwortabfrage, steht im Audit; ab Werk aus). Eine von
+Hand gesetzte Sperre hebt nur der Sysop am Gerät auf.
+
+---
+
 ## 7. BBS-Datenbank kurz vor dem Umstieg übernehmen und abgleichen
 
 Mails, BIDs und Forward-Warteschlange liegen in der Datenbankdatei `data/popt_db`. Eine Funktion
@@ -309,6 +362,8 @@ ihr gesichertes `data/` verwenden, nicht das der neuen Instanz.
 - [ ] Routing-Prüfung ohne Warnung (Node-Station an jedem Port mit Links).
 - [ ] Connect an MD1NOD und an den Alias NOD von einem Nachbarn aus.
 - [ ] Nachbarn ohne feste AXIP-Adresse: gemeldet und erreichbar.
+- [ ] Connect über den Digi von einem Nachbarn aus; eine fremde SSID bekommt kein DM (Abschnitt 6a).
+- [ ] AXIP-Sperre nur an, wenn ein Nachbar hinter NAT ins Leere läuft; dann im Log die Warnung je Sperre.
 
 **Converse**
 - [ ] Connect an MD1NOD-10 führt ins Converse.
