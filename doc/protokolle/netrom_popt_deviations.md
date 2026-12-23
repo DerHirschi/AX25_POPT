@@ -467,9 +467,9 @@ rechecks and release, relapse, by hand, auto caller refused, snapshot; configure
 SHARE; security R48: forged UI binds nothing, no call taken into a foreign lock, lock stays and unlock hits after a
 UI from elsewhere, unlock by address, forged heard only until the trial, tables bounded; counter-checks node + box, SSIDs, NAT source port, other UDP port, window, switched off).
 
-### 3.15 Flap damping for wobbly links (NETROM-110, R49, DRAFT)
+### 3.15 Flap damping for wobbly links (NETROM-110, R49)
 
-User decision 24.12.: a link that goes down and up again and again counts worse for a while after it is back. TNN
+User decision 24.12., spec approved by KOORDINATION 24.12. (defaults, only way per destination): a link that goes down and up again and again counts worse for a while after it is back. TNN
 has no such damping (manual: nothing about it), so this is a PoPT extension, **off by default**. Code
 `core/routing/flap_damp.py` (new), config `routing.flap_damp`.
 
@@ -499,15 +499,19 @@ a destination worse or unreachable by itself.
 - AXIP share lock and link faults (`link_fault`, quality 0) come first; damping only counts for usable links.
 - Switching it off ends every damping at once; state is in memory only (a restart starts undamped).
 
-**Display.** `ROUTING FLAP` gets a block "damped links" (call, port, factor, flaps in the window, next step);
-`ROUTING LOCKS` lists damped links as a separate kind; the link row gets `flap_factor` and `flap_next` (GUI-2:
-colour/text). `routing.log` INFO on start/end of a damping (state change), no repeat per step.
+**Display.** `ROUTING FLAP` and `ROUTING FLAP DAMP` show the state and the damped links (call, port, factor, flaps in
+the window, since, next step); `ROUTING LOCKS` lists them as kind `flap` (source `flap_damp`, until = next halving)
+with the mark `Fxn` at the link (n = factor), the routing window shows the same mark in the link row and the lock
+in its tooltip / detail; the link snapshot carries `flap_factor` (1 = none) and `flap_next`. Snapshot part
+`check['flap']` = {cfg, rows}. `routing.log` INFO on start/end of a damping (state change), change log kind `flap`
+also for each doubling; no line per halving.
 
-**Setup.** Routing window, tab "Prüfung" (check): switch "Wackelnde Links dämpfen" plus the five values, without
-window scroll (GUI with DEV-GUI-2); CLI `ROUTING FLAP DAMP [ON|OFF]` (sysop); config key `routing.flap_damp`
-(schema, param_doc DE/EN).
+**Setup.** Routing window, tab "Prüfung" (check): frame "Flap-Dämpfung" next to the budget (the upper band is
+full), switch "Wackelnde Links dämpfen" (saved at once) plus the five values (apply), state line; no window
+scroll, 11 languages; CLI `ROUTING FLAP DAMP [ON|OFF]` (switch: sysop); config key `routing.flap_damp`
+(schema, param_doc DE/EN, `RoutingAdmin.flap_damp_set`).
 
-**Tests (with counter-check).** Trigger at the `flaps`-th flap, not before; halving per step to the end; a new flap
+**Tests (with counter-check, `tests/test_routing_flap_damp_r49.py`).** Trigger at the `flaps`-th flap, not before; halving per step to the end; a new flap
 doubles to the cap; only way unchanged, with an alternative the other way wins; no damping for L/L+ and
 route_quality links; lock stays 0; probation × damping capped; broadcasts carry the damped quality; off: no effect
 and running dampings end; outside the window no trigger.

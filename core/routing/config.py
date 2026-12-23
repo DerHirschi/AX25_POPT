@@ -60,7 +60,33 @@ def getNew_routing_cfg() -> dict:
         beacon=getNew_beacon_cfg(),
         route_quality={},
         axip_share=getNew_axip_share_cfg(),
+        flap_damp=getNew_flap_damp_cfg(),
     )
+
+
+# ---- flap damping for wobbly links (NETROM-110, R49, core/routing/flap_damp.py; PoPT extension, off) ----------
+# (default, low, high); window, step: minutes. Damping starts with the `flaps`-th flap within `window`; the factor
+# halves every `step` minutes without a new flap, every new flap doubles it up to factor_max.
+FLAP_DAMP_LIMITS = dict(flaps=(3, 2, 10), window=(30, 5, 240), factor=(4, 2, 16), factor_max=(16, 2, 64),
+                        step=(10, 1, 240))
+FLAP_DAMP_SWITCHES = dict(on=False)
+
+
+def getNew_flap_damp_cfg() -> dict:
+    cfg = {key: value[0] for key, value in FLAP_DAMP_LIMITS.items()}
+    cfg.update(FLAP_DAMP_SWITCHES)
+    return cfg
+
+
+def normalize_flap_damp_cfg(damp) -> dict:
+    damp = damp if isinstance(damp, dict) else {}
+    result = getNew_flap_damp_cfg()
+    for key, (default, low, high) in FLAP_DAMP_LIMITS.items():
+        result[key] = max(low, min(high, _int(damp.get(key, default), default)))
+    for key, default in FLAP_DAMP_SWITCHES.items():
+        result[key] = bool(damp.get(key, default))
+    result['factor_max'] = max(result['factor'], result['factor_max'])
+    return result
 
 
 # ---- several node programs behind one AXIP address (NETROM-107, core/routing/axip_share.py) -----------------
@@ -443,6 +469,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['beacon'] = normalize_beacon_cfg(routing.get('beacon', {}))
     result['route_quality'] = normalize_route_quality(routing.get('route_quality', {}))
     result['axip_share'] = normalize_axip_share_cfg(routing.get('axip_share', {}))
+    result['flap_damp'] = normalize_flap_damp_cfg(routing.get('flap_damp', {}))
     return result
 
 

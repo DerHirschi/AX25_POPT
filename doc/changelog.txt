@@ -3,6 +3,13 @@
 Neu:
 - QSO-Speicher: Daten von Sitzungen auf Kanal 0 (Node-Nutzer, Brücken) landen jetzt auch mit GUI im begrenzten
   QSO-Speicher, wie schon ohne GUI. Vorher wurden sie mit GUI verworfen.
+- Routing: Wackelnde Links dämpfen (PoPT-Erweiterung, ab Werk aus). Bricht ein Link in 30 min dreimal ab und
+  kommt jeweils binnen 10 min wieder, zählen die Wege über ihn danach 4× schlechter, in der Wegwahl und in den
+  eigenen Rundsendungen. Alle 10 min ohne neuen Abbruch halbiert sich der Faktor; jeder weitere Flap verdoppelt
+  ihn bis höchstens 16×. Ist der Link für ein Ziel der einzige Weg, zählt er dafür unverändert. Lokale Links
+  (L/L+) und Links mit fest eingestellter Qualität werden nie gedämpft. Einrichtung: Routing, Reiter Prüfung,
+  Rahmen „Flap-Dämpfung“, oder ROUTING FLAP DAMP ON|OFF. Anzeige in ROUTING FLAP, ROUTING LOCKS (Marke Fx4) und
+  am Link im Routing-Fenster.
 - Monitor, Farbe „Eigene PMS/BBS“: Hat die Box dasselbe Grundrufzeichen wie die eigene Station (z. B. Box -8),
   zählt nur noch genau das Box-Rufzeichen. Vorher wurde jeder eigene Verkehr in der PMS-Farbe gezeigt, und die
   TX/RX-Farben des Ports gingen verloren.

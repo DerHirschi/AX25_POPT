@@ -5,14 +5,15 @@ probably failed segments and hints (only learned destinations, unstable routes).
 Default: only watching and showing. A dead way is shown as 'dead, ignored' as long as the
 effect is off; with the effect on it is 'blocked until HH:MM' (2x, 4x ... with backoff), then
 'probation xN until HH:MM' while a released way counts worse; a suspect with a planned
-verification shows its time. Texts and tags: gui/routing/check_model.py. Every action runs in the AdminRunner
+verification shows its time. Flap damping of wobbly links (NETROM-110, off by default): frame next to the budget,
+snapshot part check['flap']. Texts and tags: gui/routing/check_model.py. Every action runs in the AdminRunner
 thread (config save) or as an NRR request (one frame, counted against the byte budget)."""
 import time
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
-from core.routing.config import CHECK_LIMITS
+from core.routing.config import CHECK_LIMITS, FLAP_DAMP_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, param_tip, fmt_age, fmt_clock, fmt_bytes
 from gui.routing.param_tips import check_key
@@ -91,6 +92,7 @@ class CheckTab(ttk.Frame):
         bud.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
         self._budget = ttk.Label(bud, text='', justify=tk.LEFT)
         self._budget.pack(anchor='nw')
+        self._build_flap(bottom)
         detail = ttk.LabelFrame(bottom, text=s('rt_check_detail'), padding=4)
         detail.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._detail = tk.Text(detail, height=4, wrap=tk.WORD, font='TkFixedFont', borderwidth=0,
@@ -135,11 +137,88 @@ class CheckTab(ttk.Frame):
         ttk.Button(lock, text=s('rt_btn_apply'), command=self._apply).grid(row=row, column=2, sticky='se',
                                                                             pady=(4, 0))
 
+    FLAP_KEYS = ('flaps', 'window', 'step', 'factor', 'factor_max')
+
+    def _build_flap(self, bottom):
+        """NETROM-110: flap damping (switch, five values in two rows, state line); next to the budget"""
+        s = self._getTabStr
+        frame = ttk.LabelFrame(bottom, text=s('rt_flap_title'), padding=4)
+        frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
+        self._flap_on = tk.BooleanVar(self)
+        button = ttk.Checkbutton(frame, text=s('rt_flap_sw_on'), variable=self._flap_on, command=self._flap_switch)
+        button.grid(row=0, column=0, columnspan=6, sticky='w')
+        param_tip('flap_damp.on', button)
+        self._flap_lim = {}
+        for index, key in enumerate(self.FLAP_KEYS):
+            _default, low, high = FLAP_DAMP_LIMITS[key]
+            row, col = 1 + index // 3, (index % 3) * 2
+            label = ttk.Label(frame, text=s(f'rt_flap_lim_{key}'))
+            label.grid(row=row, column=col, sticky='w', padx=(8 if col else 0, 0))
+            var = tk.StringVar(self)
+            box = ttk.Spinbox(frame, from_=low, to=high, textvariable=var, width=4)
+            box.grid(row=row, column=col + 1, sticky='w', padx=(4, 0), pady=1)
+            param_tip(f'flap_damp.{key}', label, box)
+            self._flap_lim[key] = var
+        ttk.Button(frame, text=s('rt_btn_apply'), command=self._flap_apply).grid(row=2, column=4, columnspan=2,
+                                                                                 sticky='e', padx=(8, 0))
+        self._flap_state = ttk.Label(frame, text='', wraplength=330, justify=tk.LEFT)
+        self._flap_state.grid(row=3, column=0, columnspan=6, sticky='w', pady=(2, 0))
+        self._flap_seen = None
+
+    def _flap_update(self, flap: dict):
+        s = self._getTabStr
+        cfg = flap.get('cfg') or {}
+        if cfg and cfg != self._flap_seen:
+            self._flap_seen = dict(cfg)
+            self._flap_on.set(bool(cfg.get('on')))
+            for key, var in self._flap_lim.items():
+                var.set(str(cfg.get(key, FLAP_DAMP_LIMITS[key][0])))
+        rows = flap.get('rows') or []
+        if not cfg.get('on'):
+            text = s('rt_flap_off')
+        elif not rows:
+            text = s('rt_flap_none')
+        else:
+            text = s('rt_flap_damped').format(links=', '.join(f"{r['call']} x{r['factor']}" for r in rows[:6])
+                                              + (' …' if len(rows) > 6 else ''))
+        self._flap_state.configure(text=text)
+
+    def _flap_switch(self):
+        engine = self._win.engine
+        if engine is None:
+            return
+
+        def done(_result, error):
+            if error is not None:
+                self._flap_seen = None
+        self._win.submit(engine.admin.flap_damp_set, done_text=self._getTabStr('rt_done_saved'), on_done=done,
+                         on=bool(self._flap_on.get()))
+
+    def _flap_apply(self):
+        engine = self._win.engine
+        if engine is None:
+            return
+        values = {}
+        for key, var in self._flap_lim.items():
+            _default, low, high = FLAP_DAMP_LIMITS[key]
+            try:
+                value = int(str(var.get()).strip())
+            except ValueError:
+                value = None
+            if value is None or not low <= value <= high:
+                self._win.set_status(self._getTabStr('rt_check_bad_value').format(
+                    name=self._getTabStr(f'rt_flap_lim_{key}'), low=low, high=high), 'down')
+                return
+            values[key] = value
+        self._flap_seen = None
+        self._win.submit(engine.admin.flap_damp_set, done_text=self._getTabStr('rt_done_saved'), **values)
+
     # ------------------------------------------------------------------ snapshot
     def update_snapshot(self, snap):
         s = self._getTabStr
         check = snap.get('check') or {}
         self._snap = check
+        self._flap_update(check.get('flap') or {})
         cfg = check.get('cfg', {})
         if cfg != self._cfg_seen:                       # only when the stored config changed
             self._cfg_seen = dict(cfg)

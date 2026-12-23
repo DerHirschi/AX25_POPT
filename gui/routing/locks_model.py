@@ -7,8 +7,8 @@ tab Check): the window only points there.
 """
 import time
 
-from core.routing.locks import (ALL, EXPORT, PENALTY, ROUTE, SRC_AUTO, SRC_CHECK, SRC_LINK_CFG, SRC_MANUAL,
-                                SRC_PROBATION, TRANSIT, for_dest, for_link)
+from core.routing.locks import (ALL, EXPORT, FLAP, PENALTY, ROUTE, SRC_AUTO, SRC_CHECK, SRC_FLAP, SRC_LINK_CFG,
+                                SRC_MANUAL, SRC_PROBATION, TRANSIT, for_dest, for_link)
 
 SOURCE_KEYS = {
     SRC_LINK_CFG: 'rtl_src_link_cfg',
@@ -16,6 +16,7 @@ SOURCE_KEYS = {
     SRC_MANUAL: 'rtl_src_manual',
     SRC_CHECK: 'rtl_src_check',
     SRC_PROBATION: 'rtl_src_probation',
+    SRC_FLAP: 'rtl_src_flap',
 }
 
 
@@ -54,6 +55,8 @@ def lock_what(entry: dict, tr) -> str:
         return tr('rtl_transit').format(link, other)
     if kind == PENALTY:
         return tr('rtl_penalty').format(entry.get('dest', ''), entry.get('via', ''), entry.get('factor', 0))
+    if kind == FLAP:
+        return tr('rtl_flap').format(link, entry.get('factor', 0))
     if kind == ROUTE:
         return tr('rtl_route').format(entry.get('dest', ''), entry.get('via', ''))
     return str(kind)
@@ -64,7 +67,7 @@ def lock_when(entry: dict, tr, now: float) -> str:
     since = entry.get('since')
     text = tr('rtl_since_start') if since is None else (tr('rtl_since').format(fmt_time(since, now)) if since else '')
     until = entry.get('until') or 0.0
-    if entry.get('source') == SRC_CHECK and until:
+    if entry.get('source') in (SRC_CHECK, SRC_FLAP) and until:
         text = (text + ', ' if text else '') + tr('rtl_until').format(fmt_time(until, now))
     return text
 
@@ -84,7 +87,7 @@ def _hint(entries: list, tr) -> list:
         out.append(tr('rtl_hint_link'))
     if any(e.get('kind') in (EXPORT, TRANSIT) and e.get('source') == SRC_AUTO for e in entries):
         out.append(tr('rtl_hint_auto'))
-    if any(e.get('kind') in (ROUTE, PENALTY) for e in entries):
+    if any(e.get('kind') in (ROUTE, PENALTY, FLAP) for e in entries):
         out.append(tr('rtl_hint_check'))
     return out
 

@@ -652,9 +652,28 @@ def show_flaps(rows: list, hours: int, rest: int = 0) -> str:
     return '\r'.join(lines) + '\r'
 
 
+def show_flap_damp(view: dict, now: float = None) -> str:
+    """NETROM-110: state of the flap damping and the damped links (ROUTING FLAP, ROUTING FLAP DAMP)"""
+    now = time.time() if now is None else now
+    cfg = (view or {}).get('cfg') or {}
+    rows = (view or {}).get('rows') or []
+    if not cfg.get('on'):
+        return 'Flap damping: off.\r'
+    lines = [f"Flap damping: on, from {cfg.get('flaps')} flaps in {cfg.get('window')} min, "
+             f"x{cfg.get('factor')} (max x{cfg.get('factor_max')}), halved every {cfg.get('step')} min."]
+    if not rows:
+        lines.append('No damped links.')
+    else:
+        lines.append('Damped link  Port Factor Flaps Since  Next step')
+        for row in rows:
+            lines.append(f"{row['call']:<12} {row['port']:>4} {'x' + str(row['factor']):>6} {row['flaps']:>5} "
+                         f"{_lock_time(row['since'], now):<6} {_lock_time(row['next'], now)}")
+    return '\r'.join(lines) + '\r'
+
+
 # ---- ROUTING LOCKS (PRIO 10: export/transit/route locks, same data as the GUI) -------
 LOCK_MARKS = ('Marks: E< gets not all nodes, E> its nodes held back, T transit lock,',
-              '       Rn blocked ways, Pn ways on probation')
+              '       Rn blocked ways, Pn ways on probation, Fxn flap-damped link')
 
 
 def _lock_time(ts, now: float) -> str:
@@ -682,6 +701,8 @@ def _lock_text(e: dict) -> str:
         return f"{e['link']} <> {e['other']}"
     if kind == 'penalty':
         return f"{e['dest']} via {e['via']} x{e.get('factor', 0)}"
+    if kind == 'flap':
+        return f"{e['link']} port {e.get('port', '')} damped x{e.get('factor', 0)}"
     return f"{e['dest']} via {e['via']}"
 
 
@@ -708,7 +729,7 @@ def show_locks(locks: dict, call: str = '', now: float = None, is_link: bool = N
     lines.append('Kind     Source    Lock                            Since        Until')
     for e in entries:
         until = ''
-        if e['source'] == 'check' and e.get('until'):
+        if e['source'] in ('check', 'flap_damp') and e.get('until'):
             until = _lock_time(e['until'], now)
             if e.get('level'):
                 until += f" ({2 ** int(e['level'])}x)"

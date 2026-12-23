@@ -54,6 +54,7 @@ from core.routing.auto_route import AutoRoute
 from core.routing.history import BestTracker, RoutingHistory
 from core.routing.link_fault import LinkFault
 from core.routing.axip_share import AxipShare, HINT_EN as AXIP_HINT
+from core.routing.flap_damp import FlapDamp
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -162,6 +163,8 @@ class RoutingEngine:
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
         self.axip_share = AxipShare(self)   # NETROM-107: several node programs behind one AXIP address
         self.axip_share.resolve = self._share_resolve
+        self.flap_damp = FlapDamp(self)     # NETROM-110: flap damping of wobbly links (off by default)
+        self.db.flap_damp = self.flap_damp
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
@@ -285,6 +288,7 @@ class RoutingEngine:
             self.virtual_ports = self._find_virtual_ports(POPT_CFG)
             self.auto.configure(routing.get('auto', {}))
             self.axip_share.configure(routing.get('axip_share', {}))
+            self.flap_damp.configure(routing.get('flap_damp', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
                 peers = self.auto.merge(peers)
@@ -980,6 +984,7 @@ class RoutingEngine:
 
     def _second_tick(self, second: int):
         self._guarded('axip_share', self._axip_share_tick)
+        self._guarded('flap_damp', self._flap_damp_tick)
         self.links.tick()
         self.auto.tick(time.time())
         self.lplus.tick()
@@ -1290,6 +1295,12 @@ class RoutingEngine:
         for peer in self.db.peers:
             peer.share = self.axip_share.snapshot(peer)
 
+    def _flap_damp_tick(self):
+        """NETROM-110: halving steps of damped links; the link rows of the snapshot get their state"""
+        self.flap_damp.tick()
+        for peer in self.db.peers:
+            peer.flap = self.flap_damp.snapshot(peer)
+
     def _share_resolve(self, port_id, host: str) -> str:
         """NETROM-107 (Testwache H48-CORE-3): IP of a link host name from the AXIP port's cache, no DNS lookup
         (worker and port thread). The port resolves it before it sends, so a standing link has it."""
@@ -1361,6 +1372,7 @@ class RoutingEngine:
                 self.l3.rtt_now(peer)           # U-6a: our first L3 frame right after the UA
         self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
         self.history.link_up(peer.call, not getattr(conn, 'is_incoming_conn', False))
+        self.flap_damp.link_up(peer)
 
     def _link_reset(self, conn):
         """SABM on the established interlink (l2tol3 L2MLRESF: reset, then new neighbour)."""
@@ -1421,6 +1433,7 @@ class RoutingEngine:
         why = ', '.join(x for x in (reason, cause or ('' if reason else 'L2 link ended')) if x)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} down ({why})')
         self.history.link_down(peer.call)
+        self.flap_damp.link_down(peer)
         self.axip_share.link_down(peer.call, peer.port_id, axip=getattr(conn, 'axip_add', None))
 
     # ================================================================ NODES UI
@@ -1871,7 +1884,7 @@ class RoutingEngine:
         if 'traffic' in parts:
             snap['traffic'] = self.traffic.snapshot()
         if 'check' in parts:
-            snap['check'] = self.check.snapshot()
+            snap['check'] = dict(self.check.snapshot(), flap=self.flap_damp.view())   # NETROM-110
         if 'auto' in parts:
             snap['auto'] = self.auto.snapshot()
         if 'locks' in parts:

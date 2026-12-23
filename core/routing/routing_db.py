@@ -56,6 +56,8 @@ class Node:
 
 # NETROM-107: fields of the AXIP address check in the link row (core/routing/axip_share.py snapshot())
 _SHARE_NONE = dict(share_state='', share_reason='', share_calls=[], share_next_check=0, share_hint='')
+# NETROM-110: flap damping in the link row (core/routing/flap_damp.py snapshot())
+_FLAP_NONE = dict(flap_factor=1, flap_next=0.0)
 
 
 class Peer:
@@ -206,6 +208,7 @@ class Peer:
             auto=self.auto, auto_km=self.auto_km, auto_source=self.auto_source,
             lock_export_all=self.lock_export_all, lock_transit_all=self.lock_transit_all,
             **dict(_SHARE_NONE, **(getattr(self, 'share', None) or {})),
+            **dict(_FLAP_NONE, **(getattr(self, 'flap', None) or {})),
         )
 
 
@@ -299,6 +302,8 @@ class RoutingDB:
         # A way released after a lock counts factor times worse (transport time), also in exports.
         self.route_penalty: dict[tuple[str, str], list] = {}
         self.change_hook = None             # callable(kind, text): history of the route check
+        # NETROM-110 (R49): flap damping of wobbly links (core/routing/flap_damp.py, set by the engine); None = off
+        self.flap_damp = None
 
     # ---- change log ----------------------------------------------------
 
@@ -481,6 +486,9 @@ class RoutingDB:
         """do_find_best_qual(): lowest transport time over usable peers.
         port_ok(port_id) -> bool (PoPT): only links on allowed ports (Telnet uplink: link_ports)."""
         best_q, best_p = 0, None
+        damp = self.flap_damp if self.flap_damp is not None and self.flap_damp.damped else None
+        usable = 0
+        damped_seen = False
         for peer in self.peers:
             if peer is notthis or not (peer.options & options):
                 continue
@@ -490,7 +498,36 @@ class RoutingDB:
             if entry is None:
                 continue
             quality = self.getquality(entry.quality, peer)
-            if quality and (not best_q or quality < best_q):
+            if not quality:
+                continue
+            usable += 1
+            if damp is not None and damp.factor(peer) > 1:
+                damped_seen = True
+            if not best_q or quality < best_q:
+                best_q, best_p = quality, peer
+        if damped_seen and usable > 1:
+            # NETROM-110: a wobbly link counts `factor` times worse, only if another usable way exists (only way:
+            # unchanged, like the probation); below HORIZON, a damped way never becomes 'unreachable'
+            best_q, best_p = self._find_best_damped(call, options, notthis, port_ok, damp)
+        return best_q, best_p
+
+    def _find_best_damped(self, call: str, options: int, notthis, port_ok, damp) -> tuple[int, Peer | None]:
+        best_q, best_p = 0, None
+        for peer in self.peers:
+            if peer is notthis or not (peer.options & options):
+                continue
+            if port_ok is not None and not port_ok(peer.port_id):
+                continue
+            entry = peer.routes.get(call)
+            if entry is None:
+                continue
+            quality = self.getquality(entry.quality, peer)
+            if not quality:
+                continue
+            factor = damp.factor(peer)
+            if factor > 1:
+                quality = min(HORIZON - 1, quality * factor)
+            if not best_q or quality < best_q:
                 best_q, best_p = quality, peer
         return best_q, best_p
 

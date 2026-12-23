@@ -192,6 +192,19 @@ class RoutingAdmin:
         self._change(fnc)
         return addr
 
+    def flap_damp_set(self, **values) -> dict:
+        """NETROM-110: routing['flap_damp'] (on, flaps, window, factor, factor_max, step); saved and applied."""
+        from core.routing.config import FLAP_DAMP_LIMITS, FLAP_DAMP_SWITCHES, normalize_flap_damp_cfg
+
+        def fnc(routing):
+            damp = normalize_flap_damp_cfg(routing.get('flap_damp', {}))
+            for key, value in values.items():
+                if key in FLAP_DAMP_LIMITS or key in FLAP_DAMP_SWITCHES:
+                    damp[key] = value
+            routing['flap_damp'] = normalize_flap_damp_cfg(damp)
+            return dict(routing['flap_damp'])
+        return self._change(fnc)
+
     def set_enabled(self, enabled: bool):
         def fnc(routing):
             routing['enabled'] = bool(enabled)
