@@ -258,6 +258,16 @@ class TestS5MaxDigiLinks(unittest.TestCase):
             self.assertFalse(sim.a_up())
             self.assertEqual(set(port._digi_connections), {'other1', 'other2'})
 
+    def test_limit_reached_no_dm_when_switched_off(self):
+        """ NETROM>AX25-39 NIT: digi_dm_on_fail off - silent like S10 and L3, still counted """
+        with DigiSim(digi_cfg=dict(digi_dm_on_fail=False)) as sim:
+            port = sim.ports[1]
+            port._port_cfg['parm_digi_max_links'] = 1
+            port._digi_connections['other1'] = _Busy()
+            sim.run_for(30)
+            self.assertEqual(sim.mon('D1'), [])
+            self.assertGreaterEqual(port.digi_snapshot()['frames']['busy'], 1)
+
     def test_below_the_limit_works(self):
         with DigiSim() as sim:
             sim.ports[1]._port_cfg['parm_digi_max_links'] = 2

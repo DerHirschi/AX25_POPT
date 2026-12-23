@@ -108,10 +108,12 @@ Neu:
 - Digipeater: UI-Frames über den verwalteten Digi behalten jetzt ab Werk ihren Weg (wie beim einfachen Digi und
   bei TNN). ACHTUNG: Bisher fielen schon wiederholte Digis aus dem Weg. Wer das Kürzen will, schaltet „UI: Weg
   kürzen“ ein; gespeicherte Einstellungen bleiben, wie sie sind. Der Schalter „Abgearbeitete VIAs kürzen“ für
-  Verbindungen ist entfernt; er hatte nie eine Wirkung.
+  Verbindungen ist entfernt; er hatte nie eine Wirkung. Bestehende Einstellungen kürzen weiter, wenn der Schalter
+  dort an ist; ausschalten in den Digipeater-Einstellungen mit „Auch bei UI-Frames kürzen“.
 - Digipeater: Neue Option „Nur auf Ports der Station“ (ab Werk aus): Der Digi arbeitet dann nur auf Ports, auf
   denen seine Station eingetragen ist. Neue Port-Einstellung „Digi-Verbindungen höchstens“ (ab Werk 0 = ohne
-  Grenze): Ist sie erreicht, bekommt ein weiterer Connect über den verwalteten Digi ein DM.
+  Grenze): Ist sie erreicht, bekommt ein weiterer Connect über den verwalteten Digi ein DM (nur mit „DM bei
+  Fehlschlag“, sonst bleibt er unbeantwortet).
 - Digipeater: Ein Digi für ein Rufzeichen ohne SSID reagiert nicht mehr auf jede SSID dieses Rufzeichens. Eine
   SSID gilt nur noch als „unser Digi“, wenn es einen Port mit dieser Nummer gibt oder sie in der neuen Liste
   „Digi-SSIDs“ steht. ACHTUNG: Ein Connect über eine andere SSID bekommt kein DM mehr von PoPT und wird nicht mehr

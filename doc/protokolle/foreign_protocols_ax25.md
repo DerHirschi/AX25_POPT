@@ -199,7 +199,8 @@ entered with SSID and the alias (exact) stay as before. Tests: `tests/test_ax25_
 - S4: `short_via_calls` is gone (defaults, GUI, digi code). It never had an effect: the onward link is built from
   the frame data copied before, and keeps the full path like TNN (T3). A stored value is ignored.
 - S5: port key `parm_digi_max_links` (0-100, default 0 = no limit). With that many managed digi links on the port a
-  new SABM gets a DM from the digi (return path, H bit up to our entry), counted as `busy`, one INFO line per minute.
+  new SABM gets a DM from the digi (return path, H bit up to our entry; only with `digi_dm_on_fail`, like S10),
+  counted as `busy`, one INFO line per minute.
   The routing digi (FlexNet path passing) is not limited by it.
 
 **Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives

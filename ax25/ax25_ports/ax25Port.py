@@ -1375,7 +1375,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         if AX25Port._digi_links_full(self):
                             # R46 S5 (B5): parm_digi_max_links reached - the caller gets a DM, counted as busy
                             AX25Port.digi_count(self, 'busy')
-                            AX25Port._digi_dm_to_caller(self, ax25_frame, str(call.call_str))
+                            if tmp_cfg.get('digi_dm_on_fail', True):        # like S10 and L3 (NETROM>AX25-39)
+                                AX25Port._digi_dm_to_caller(self, ax25_frame, str(call.call_str))
                             log_throttled(logger, logging.INFO, ('digi_busy', self.port_id),
                                           self._logTag + f"DIGI {call.call_str}: {len(self._digi_connections)} "
                                                          f"digi links (parm_digi_max_links), SABM refused")
