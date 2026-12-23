@@ -194,6 +194,62 @@ class TestCoreTask(_Dir):
         self.assertFalse(core.release_request_task())
 
 
+try:
+    import core.console_release as console_release     # DEV-Plan-Headless, feature/headless-r44-release
+except ImportError:                                      # pragma: no cover - this branch alone
+    console_release = None
+
+
+@unittest.skipUnless(console_release, 'core/console_release (tool side) not merged')
+class TestToolAndCore(_Dir):
+    """ end to end: the real tool writes, the core task takes it in its round """
+    def _run(self, core, **patches):
+        import threading
+        stop = threading.Event()
+
+        def tasker():
+            while not stop.is_set():
+                core.release_request_task()
+                stop.wait(0.05)
+        th = threading.Thread(target=tasker, daemon=True)
+        out = []
+        with mock.patch.object(rr, 'request_path', lambda path=None: self.path), \
+                mock.patch.object(console_release, 'request_path', lambda: self.path), \
+                mock.patch.object(console_release, '_running', lambda lock_cls=None: True), \
+                mock.patch.object(console_release, '_saved_mode', lambda: 'ignore'):
+            ctx = [mock.patch.object(rr.os, k, v) for k, v in patches.items()]
+            for c in ctx:
+                c.start()
+            th.start()
+            try:
+                rc = console_release.run_release_ports(out=out.append, wait_s=2.0)
+            finally:
+                stop.set()
+                th.join(2)
+                for c in ctx:
+                    c.stop()
+        return rc, '\n'.join(out)
+
+    def test_released(self):
+        core = TestCoreTask._core(self, True)
+        with self.assertLogs('PoPT', 'WARNING'):
+            rc, out = self._run(core)
+        self.assertEqual(rc, 0, out)
+        core.port_manager.unblock_all_ports.assert_called_once_with()
+        self.assertFalse(os.path.exists(self.path))
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX owner')
+    def test_other_owner_reported_not_taken(self):
+        """ e.g. the tool run with sudo: the core refuses, the tool must not say 'released' """
+        core = TestCoreTask._core(self, True)
+        with self.assertLogs('PoPT', 'WARNING'):
+            rc, out = self._run(core, getuid=lambda: os.geteuid() + 1)
+        self.assertEqual(rc, 2, out)
+        self.assertIn('did not take', out)
+        core.port_manager.unblock_all_ports.assert_not_called()
+        self.assertFalse(os.path.exists(self.path))             # the tool removed it
+
+
 class TestTasker(unittest.TestCase):
     def test_2sec_round_queues_release_task(self):
         from core.core_tasker import PoPTCoreTasker
