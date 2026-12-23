@@ -12,6 +12,7 @@ from fnc.str_fnc import conv_time_DE_str, get_strTab, lob_gen
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.UserDB.guiNewEntry import GUINewUserEntry
 from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
+from gui.UserDB.guiUserDB_peer_params import GuiPeerParams
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_notice import save_blocked
@@ -353,6 +354,11 @@ class UserDB(tk.Toplevel):
         for row, var in enumerate((self._stations_node_var, self._stations_bbs_var, self._stations_other_var)):
             ttk.Label(tab4, textvariable=var).grid(row=row, column=0, sticky='w', padx=12, pady=(12 if not row else 4,
                                                                                                4))
+        # U7-6: learned link parameters of the peer, read only (gui/UserDB/guiUserDB_peer_params.py)
+        tab4.columnconfigure(0, weight=1)
+        self._peer_params_frame = GuiPeerParams(tab4, self._get_peer_params_store,
+                                                POPT_CFG.get_guiCFG_language(), self._peer_params_learning_on)
+        self._peer_params_frame.grid(row=3, column=0, sticky='we', padx=12, pady=(10, 4))
         ################################
         #
         self._init_RClick_menu()
@@ -698,6 +704,18 @@ class UserDB(tk.Toplevel):
         self._stations_node_var.set(node_str)
         self._stations_bbs_var.set(bbs_str)
         self._stations_other_var.set(other_str)
+        frame = getattr(self, '_peer_params_frame', None)
+        if frame is not None:
+            frame.show(getattr(self.current_ent, 'call_str', ''))
+
+    def _get_peer_params_store(self):
+        """ PeerParamsStore of the core (U7-6), None without core or store """
+        get_store = getattr(self._root_win.get_PH_mainGUI(), 'get_peer_params', None)
+        return get_store() if callable(get_store) else None
+
+    @staticmethod
+    def _peer_params_learning_on() -> bool:
+        return bool(POPT_CFG.get_db_maint_cfg().get('peer_params', True))
 
     def _save_all(self):
         """ the one save path of 'Save' and 'OK': rights tab (blocked, auth password, level), PRP tab, the
