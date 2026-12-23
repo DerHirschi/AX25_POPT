@@ -724,9 +724,9 @@ class TestSysPage(unittest.TestCase):
     def test_read_only_page(self):
         js = self.read('sys.js')
         posts = set(re.findall(r"api\('POST', '([^']+)'", js))
-        # stage B (R43): /api/sudo and /api/act/<name>; the only action the page sends is B2 bbs_hold_release
+        # stage B (R43): /api/sudo and /api/act/<name>; the page sends only B2 bbs_hold_release and B3 bbs_mail_trash
         self.assertEqual(posts, {'/api/login', '/api/logout', '/api/sudo', '/api/act/'})
-        self.assertEqual(set(re.findall(r"\bact\('([a-z_]+)'", js)), {'bbs_hold_release'})
+        self.assertEqual(set(re.findall(r"\bact\('([a-z_]+)'", js)), {'bbs_hold_release', 'bbs_mail_trash'})
 
 
 if __name__ == '__main__':

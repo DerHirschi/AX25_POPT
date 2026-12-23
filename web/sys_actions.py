@@ -1,7 +1,7 @@
 """
 System-Web stage B: the frame for actions (B1; sketch DEV-Web/berichte/SKIZZE_SYSWEB_STUFE_B.md §4, §10;
 DEV-Security SECURITY>WEB-30, release KOORDINATION R43). Actions come one by one with their own release
-(build_registry): B2 bbs_hold_release (web/sys_actions_bbs.py).
+(build_registry): B2 bbs_hold_release, B3 bbs_mail_trash (web/sys_actions_bbs.py).
 
 POST /api/act/<name>   {"target": ..., "fp": "..."}   header X-Act: 1 (and X-CSRF as every POST)
      -> {"ok": true, ...} | 4xx/5xx {"error", "key"}
@@ -93,7 +93,7 @@ class ActionRegistry:
 
 def build_registry(facade) -> ActionRegistry:
     """ The actions of the running PoPT, each with its own release of DEV-Koordination:
-        B2 bbs_hold_release (R43 F3). """
+        B2 bbs_hold_release (R43 F3), B3 bbs_mail_trash (R43 F2). """
     from web import sys_actions_bbs
     registry = ActionRegistry()
     sys_actions_bbs.register(registry, facade)

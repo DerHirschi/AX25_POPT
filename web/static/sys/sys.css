@@ -93,6 +93,7 @@ svg.spark.cell { width: 8rem; height: 18px; }
 /* phone: menu, two tiles a row, overview = tiles + events */
 @media (max-width: 699px) {
   .hide-s, td.hide-s, th.hide-s { display: none; }
+  .sys td.tm { white-space: normal; }        /* B3: date over time, room for the select box */
   header h1 .t, header .call { display: none; }
   .tiles, .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .sview { padding: 0 .6rem .6rem; }

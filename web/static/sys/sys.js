@@ -20,9 +20,13 @@
   let bbsBefore = null;       // mail page: older than this mid (null = newest)
   let bbsNext = null;
   let actions = [];           // stage B: the actions /api/me offers this role now (switch on)
-  let holdSel = {};           // hold: selected BID -> fp of its row (kept over the poll, dropped when it changes)
+  let sel = {};               // hold, P, B: selected BID -> fp of its row (kept over the poll, dropped when it changes)
   let pending = null;         // an action waiting for the password (sudo window)
-  let holdMsg = '';           // result of the last hold action: stays in the action bar (the reload clears status)
+  let selMsg = '';            // result of the last action: stays in the action bar (the reload clears status)
+  // stage B: the action of the rows of a BBS tab (B2 release held mails, B3 incoming mails to the trash)
+  const SEL_ACT = { hold: ['bbs_hold_release', 'Freigeben', 'Mails auswählen, die weitergeleitet werden sollen'],
+    P: ['bbs_mail_trash', 'In den Papierkorb', 'Mails auswählen, die in den Papierkorb sollen'],
+    B: ['bbs_mail_trash', 'In den Papierkorb', 'Mails auswählen, die in den Papierkorb sollen'] };
   const HOLD_BATCH_MAX = 50;  // web/sys_actions_bbs.py
   const cache = {};
 
@@ -229,8 +233,8 @@
     partners: ['Forward-Partner', [['Partner', ''], ['Zustand', ''], ['PN/BL', 'num'], ['Zuletzt ok', ''], ['Nächster Versuch', 'hide-s'], ['Grund', 'hide-s']]],
     queue: ['Warteschlange', [['BID', 'm hide-s'], ['Partner', ''], ['Typ', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s'], ['Flag', 'hide-s']]],
     hold: ['Gehaltene Mails', [['', 'sel'], ['BID', 'm hide-s'], ['Typ', ''], ['Von → An', ''], ['Betreff', ''], ['Grund', ''], ['Seit', 'hide-s']]],
-    P: ['Persönliche Nachrichten (nur Kopfdaten)', [['Zeit', ''], ['Von', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s']]],
-    B: ['Bulletins', [['Zeit', ''], ['Von', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s']]] };
+    P: ['Persönliche Nachrichten (nur Kopfdaten)', [['', 'sel'], ['Zeit', ''], ['Von', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s']]],
+    B: ['Bulletins', [['', 'sel'], ['Zeit', ''], ['Von', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s']]] };
   function bbsPath() {
     if (bbsPart === 'P' || bbsPart === 'B') {
       return '/api/bbs/mail?typ=' + bbsPart + (bbsBefore ? '&before=' + bbsBefore : '');
@@ -245,7 +249,7 @@
     const cols = BBS_PART[bbsPart][1];
     if (bbsPart !== 'overview') {
       cols.forEach(function (c) {
-        if (c[1] === 'sel' && !canRelease()) { return; }
+        if (c[1] === 'sel' && !canAct()) { return; }
         tr.appendChild(el('th', c[0], c[1]));
       });
     }
@@ -278,32 +282,36 @@
           [bytes(m.size), 'num hide-s'], [m.flag, 'hide-s']]);
       });
     }
-    if (bbsPart === 'hold') {
+    if (SEL_ACT[bbsPart]) {
       const seen = {};
       d.items.forEach(function (m) { seen[m.bid] = m.fp; });
-      Object.keys(holdSel).forEach(function (b) { if (seen[b] !== holdSel[b]) { delete holdSel[b]; } });
+      Object.keys(sel).forEach(function (b) { if (seen[b] !== sel[b]) { delete sel[b]; } });
+    }
+    const box = function (m) {
+      if (!canAct()) { return []; }
+      const b = el('input');
+      b.type = 'checkbox';
+      b.checked = Object.prototype.hasOwnProperty.call(sel, m.bid);
+      b.setAttribute('aria-label', 'BID ' + m.bid + ' auswählen');
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); });        // not the bulletin reader
+      b.addEventListener('keydown', function (ev) { ev.stopPropagation(); });
+      b.addEventListener('change', function () {
+        selMsg = '';
+        if (b.checked) { sel[m.bid] = m.fp; } else { delete sel[m.bid]; }
+        selBar();
+      });
+      return [[b, 'sel']];
+    };
+    if (bbsPart === 'hold') {
       return d.items.filter(function (m) { return hit(m.frm, m.to); }).map(function (m) {
-        const first = [];
-        if (canRelease()) {
-          const box = el('input');
-          box.type = 'checkbox';
-          box.checked = Object.prototype.hasOwnProperty.call(holdSel, m.bid);
-          box.setAttribute('aria-label', 'BID ' + m.bid + ' auswählen');
-          box.addEventListener('change', function () {
-            holdMsg = '';
-            if (box.checked) { holdSel[m.bid] = m.fp; } else { delete holdSel[m.bid]; }
-            holdBar();
-          });
-          first.push([box, 'sel']);
-        }
-        return row(first.concat([[m.bid, 'm hide-s'], m.typ, [(m.frm || '?') + ' → ' + (m.to || '?'), 'm brk'], subj(m),
+        return row(box(m).concat([[m.bid, 'm hide-s'], m.typ, [(m.frm || '?') + ' → ' + (m.to || '?'), 'm brk'], subj(m),
           [m.reason + (m.reason_arg ? ' (' + m.reason_arg + ')' : ''), 'wrap'], [clock(m.rx_ts), 'hide-s']]));
       });
     }
     return d.items.filter(function (m) { return hit(m.from_call, m.to_call); }).map(function (m) {
       const s = subj(m);
       if (m.new) { s[0] = s[0] + ' •'; }
-      const tr = row([clock(m.rx_ts), [m.from_call, 'm'], [addr(m.to_call, m.to_bbs), 'm brk'], s, [bytes(m.size), 'num hide-s']]);
+      const tr = row(box(m).concat([[clock(m.rx_ts), 'tm'], [m.from_call, 'm'], [addr(m.to_call, m.to_bbs), 'm brk'], s, [bytes(m.size), 'num hide-s']]));
       if (bbsPart === 'B') {
         tr.className = 'click';
         tr.tabIndex = 0;
@@ -313,18 +321,19 @@
       return tr;
     });
   }
-  // ------------------------------------------------------------------ stage B2: release held mails
-  function canRelease() { return actions.indexOf('bbs_hold_release') >= 0; }
-  function holdBar() {
-    const on = bbsPart === 'hold' && canRelease();
-    $('hold-acts').hidden = !on;
+  // ------------------------------------------------------------------ stage B2/B3: release held mails, mails to the trash
+  function canAct() { return !!SEL_ACT[bbsPart] && actions.indexOf(SEL_ACT[bbsPart][0]) >= 0; }
+  function selBar() {
+    const on = canAct();
+    $('sel-acts').hidden = !on;
     if (!on) { $('sudo').hidden = true; pending = null; return; }
-    const n = Object.keys(holdSel).length;
-    $('hold-release').disabled = n === 0 || n > HOLD_BATCH_MAX;
-    $('hold-sel').textContent = n > HOLD_BATCH_MAX ? n + ' ausgewählt – höchstens ' + HOLD_BATCH_MAX + ' auf einmal' :
-      (n ? n + ' ausgewählt' : (holdMsg || 'Mails auswählen, die weitergeleitet werden sollen'));
+    const n = Object.keys(sel).length;
+    $('sel-go').disabled = n === 0 || n > HOLD_BATCH_MAX;
+    $('sel-go').textContent = SEL_ACT[bbsPart][1];
+    $('sel-n').textContent = n > HOLD_BATCH_MAX ? n + ' ausgewählt – höchstens ' + HOLD_BATCH_MAX + ' auf einmal' :
+      (n ? n + ' ausgewählt' : (selMsg || SEL_ACT[bbsPart][2]));
   }
-  function say(text) { holdMsg = text; status(text); holdBar(); }
+  function say(text) { selMsg = text; status(text); selBar(); }
   function act(name, target, fp, done) {
     status('Aktion läuft …');
     api('POST', '/api/act/' + name, { target: target, fp: fp }).then(function (r) {
@@ -343,18 +352,29 @@
         target: 'Diese Auswahl geht nicht.', act: 'Abgelehnt.', remote_lock: 'Fernsteuerung ist gesperrt.',
         action_failed: 'Fehlgeschlagen – nichts wurde als erledigt gemeldet, siehe Log.' };
       say(why[key] || ('Abgelehnt (' + r.status + ').'));
-      if (key === 'changed') { holdSel = {}; holdBar(); load(); }
+      if (key === 'changed') { sel = {}; selBar(); load(); }
     }).catch(offline);
   }
-  $('hold-release').addEventListener('click', function () {
-    const bids = Object.keys(holdSel);
+  $('sel-go').addEventListener('click', function () {
+    const bids = Object.keys(sel);
     if (!bids.length || bids.length > HOLD_BATCH_MAX) { return; }
+    const fps = bids.map(function (b) { return sel[b]; }).join(',');
+    if (bbsPart === 'P' || bbsPart === 'B') {
+      const ask = bids.length + (bids.length === 1 ? ' Mail' : ' Mails') + ' in den Papierkorb verschieben?\n' +
+        'Sie verschwinden aus der Liste, nichts wird endgültig gelöscht.\n\nBID: ' + bids.join(', ');
+      if (!window.confirm(ask)) { return; }
+      act('bbs_mail_trash', { typ: bbsPart, before: bbsBefore, bids: bids }, fps, function (d) {
+        sel = {};
+        say('Im Papierkorb: ' + d.trashed.length + (d.skipped ? ', ' + d.skipped + ' nicht verschoben (gehalten oder schon dort)' : '') + '.');
+        load();
+      });
+      return;
+    }
     const text = bids.length + (bids.length === 1 ? ' gehaltene Mail' : ' gehaltene Mails') + ' freigeben?\n' +
       'Sie gehen in die Weiterleitung und damit auf Funk. Das lässt sich nicht zurückholen.\n\nBID: ' + bids.join(', ');
     if (!window.confirm(text)) { return; }
-    const fp = bids.map(function (b) { return holdSel[b]; }).join(',');
-    act('bbs_hold_release', bids, fp, function (d) {
-      holdSel = {};
+    act('bbs_hold_release', bids, fps, function (d) {
+      sel = {};
       say('Freigegeben: ' + d.released.length + (d.skipped ? ', ' + d.skipped + ' schon nicht mehr gehalten' : '') + '.');
       load();
     });
@@ -378,9 +398,9 @@
 
   function renderBbs(d) {
     bbsHead();
-    holdBar();
+    selBar();
     const ok = d && d.available;
-    const cols = BBS_PART[bbsPart][1].length - (bbsPart === 'hold' && !canRelease() ? 1 : 0);
+    const cols = BBS_PART[bbsPart][1].length - (SEL_ACT[bbsPart] && !canAct() ? 1 : 0);
     fill($('rows-bbs'), ok ? bbsRows(d) : (d === undefined || (d && d.denied) ? [] : null), cols,
       d === undefined ? 'lädt …' : (d && d.denied ? 'nur für eine höhere Rolle' : 'keine Einträge'));
     bbsNext = ok && (bbsPart === 'P' || bbsPart === 'B') ? d.next : null;
@@ -557,8 +577,8 @@
   function showApp(user, role) {
     shellOn(true);
     actions = [];
-    holdSel = {};
-    holdMsg = '';
+    sel = {};
+    selMsg = '';
     $('mode-note').textContent = 'Nur lesen.';
     api('GET', '/api/me').then(function (m) {               // stage B: which actions this role may use now
       actions = m.status === 200 && Array.isArray(m.data.actions) ? m.data.actions : [];
@@ -619,7 +639,7 @@
   tabs('acc-tabs', function (f) { accFilter = f; renderAccounts(cache.accounts); });
   tabs('log-tabs', function (f) { logLevel = f; renderLog(cache.log); });
   tabs('bbs-tabs', function (f) {
-    bbsPart = f; bbsBefore = null; bbsNext = null;
+    bbsPart = f; bbsBefore = null; bbsNext = null; sel = {}; selMsg = '';
     delete cache.bbs;
     $('bbs-read').hidden = true;
     renderBbs(undefined);

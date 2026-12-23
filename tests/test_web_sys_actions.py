@@ -109,13 +109,14 @@ class TestSysActions(ActHelpers, WebEnv):
 
     # ------------------------------------------------------------------ 1 switch and code stage
     def test_registry_of_the_running_popt(self):
-        """ each action only with its own release: R43 B2 bbs_hold_release (admin, sudo) and nothing else """
+        """ each action only with its own release: R43 B2 bbs_hold_release (admin, sudo), B3 bbs_mail_trash (admin) """
         reg = sys_actions.build_registry(StubFacade())
-        self.assertEqual(reg.names(), ('bbs_hold_release',))
+        self.assertEqual(reg.names(), ('bbs_hold_release', 'bbs_mail_trash'))
+        self.assertEqual((reg.get('bbs_mail_trash').role, reg.get('bbs_mail_trash').sudo), ('admin', False))
         self.assertEqual((reg.get('bbs_hold_release').role, reg.get('bbs_hold_release').sudo), ('admin', True))
         api = SysApi(self.make_listener({}), SysAccounts(self.db, {'block_list': []}), StubFacade())
         self.assertEqual(sorted(p for (_m, p) in api.listener.app.routes if p.startswith('/api/act')),
-                         ['/api/act/bbs_hold_release'])
+                         ['/api/act/bbs_hold_release', '/api/act/bbs_mail_trash'])
         self.assertIn(('POST', '/api/sudo'), api.listener.app.routes)
 
     def test_switch_off_by_default_and_only_true(self):

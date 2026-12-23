@@ -190,6 +190,14 @@ class SysFacade:
         hold = self._get('get_bbs').get_hold()
         return list(hold.apply(list(bids), ACT_RELEASE, by_call, VIA_WEB) or [])
 
+    def bbs_mail_trash(self, bids, by_call: str) -> list:
+        """ Stage B3 (KOORDINATION R43, F2): incoming mails to the trash (flag DL, the row stays) through the trash
+        facade of DEV-BBS (bbs/bbs_trash.py); the DB writes pms_hold_log (trash, who, way WEB). Never a final
+        delete. -> the BIDs really moved. Errors are raised (gate: 500, audit 'failed'). """
+        from bbs.bbs_trash import ACT_TRASH, VIA_WEB
+        trash = self._get('get_bbs').get_mail_trash()
+        return list(trash.apply(list(bids), ACT_TRASH, by_call, VIA_WEB) or [])
+
     def section(self, name: str, role: str = ''):
         """ One section as dict, or None if it is not available (logged, throttled). role: the GUI role of the
         session; only 'rules' uses it (no role given = the narrowest view). """
