@@ -5,6 +5,7 @@ Neu:
   MaxFrame und PacLen als Untergrenze, Modulo, DAMA, Software-Kennung, XID-Werte). Gesendet wird dafür nichts.
   Jede Verbindung übergibt ihre Messwerte am Ende, auf langen Verbindungen höchstens alle 10 Minuten; gespeichert
   wird je Rufzeichen und Port in der PoPT-Datenbank. Aus dem QSO wird nur die Software-Kennung behalten.
+- Security: Eingangsmodus (eingehende Verbindungen aller Ports: erlauben/ignorieren/ablehnen) ist jetzt eine Einstellung des Security Centers (security.incoming_mode). Er bleibt bei Port-Reinit, beim Speichern der Port-Einstellungen und nach Neustart erhalten (WARNING im Log, Hinweis in der Lage); die Erlaubnisliste zeigt bei globaler Sperre nicht mehr „offen“. Umschalter im Reiter Rufzeichen. (R43)
 - Planer, Optionen: Neu „Nach einem Ausfall den letzten verpassten Termin einmal nachholen“ (ab Werk aus, braucht
   die Verlaufsdatei). War PoPT zu einem festen Termin (z. B. Bake zu :00) nicht an, läuft dieser Termin nach dem Start
   einmal nach, wenn er höchstens die eingestellten Minuten zurückliegt und im Verlauf kein Lauf danach steht. Je

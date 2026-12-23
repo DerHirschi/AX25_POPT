@@ -26,6 +26,7 @@ The config holds only settings; bans, history and statistics live in data/securi
                                      'per_service': {service: {same keys, each optional}}}},
       'port_allow':       {'<port_id>': {'on', 'action', 'calls', 'stations', 'digi', 'netrom'}},   # R39:
                           # allow list per port for incoming connects, off by default (port_allow.py)
+      'incoming_mode':    'allow',   # R43: all ports, incoming connects: allow | ignore | reject (incoming.py)
       'cli_rights':       0,         # once: SEC merged into the stored right levels (popt_config)
     }
 """
@@ -34,6 +35,7 @@ import ipaddress
 
 from core.security.own_calls import getNew_own_call_guard_cfg, normalize_guard_cfg
 from core.security.port_allow import normalize_port_allow, validate_port_allow
+from core.security.incoming import MODES as INCOMING_MODES, norm_mode as norm_incoming_mode
 from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
                                  MAX_RULE_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
@@ -79,6 +81,7 @@ def getNew_security_cfg() -> dict:
         'own_call_guard': getNew_own_call_guard_cfg(),
         'rules': default_rules_cfg(),
         'port_allow': {},       # R39: allow list per port (port_allow.py), nothing set = off everywhere
+        'incoming_mode': 'allow',   # R43: incoming connects of all ports: allow | ignore | reject (incoming.py)
         'cli_rights': 0,        # migration step of the CLI right levels (cfg/popt_config.py)
     }
 
@@ -176,6 +179,7 @@ def normalize_security_cfg(cfg) -> dict:
     new['trusted_proxies'] = proxies
     new['own_call_guard'] = normalize_guard_cfg(cfg.get('own_call_guard'))
     new['port_allow'] = normalize_port_allow(cfg.get('port_allow', {}))
+    new['incoming_mode'] = norm_incoming_mode(cfg.get('incoming_mode'))     # broken -> 'ignore', never open
     rules = new['rules']
     for rule_id, ent in _as_dict(cfg.get('rules')).items():
         if rule_id not in RULE_DEFS or not isinstance(ent, dict):
@@ -272,6 +276,8 @@ def validate_security_cfg(cfg: dict) -> list:
                 errors.append((f'trusted_proxies.{service}[{idx}]', f'{problem}: {net!r}'))
     if 'port_allow' in cfg:
         errors += validate_port_allow(cfg['port_allow'])
+    if 'incoming_mode' in cfg and cfg['incoming_mode'] not in INCOMING_MODES:
+        errors.append(('incoming_mode', f'one of {INCOMING_MODES}'))
     for rule_id, ent in _as_dict(cfg.get('rules')).items():
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))

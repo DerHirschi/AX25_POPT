@@ -14,6 +14,8 @@ from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from cfg.rx_echo_cfg import apply_links
 from core.ext_process.port_link import ensure_ready_safe
+from core.security import get_security
+from core.security.incoming import port_state as incoming_port_state
 from fnc.str_fnc import get_strTab
 
 # Upper limit for one port to end its thread/device (close_port)
@@ -64,7 +66,9 @@ class PortManager:
         self.rx_echo            = {}
         # saved switch (GUI: guiMain sets it again fm its var); needed without GUI too
         self.rx_echo_on         = bool(POPT_CFG.load_guiPARM_main().get('gui_cfg_rx_echo', False))
-        self._glb_port_blocking = 1
+        self._glb_port_blocking = 1     # until the release (unblock_all_ports): every port ignores new connects
+        self._ports_released    = False
+        self._incoming_warned   = False
         """ Thread Garbage Collector """
         self._thread_manager    = popt_handler.thread_manager
         # one port reinit at a time: a Multi-CH master takes its slaves along (R17 C4)
@@ -298,12 +302,15 @@ class PortManager:
                     logger.error(f'PortManager: Port {slave_id}: start failed: {ex!r}', exc_info=True)
 
     def _start_reinit_port(self, port_id: int):
-        """ After init_port() of a reinit: incoming connections on, pipes (also for Multi-CH slaves) """
+        """ After init_port() of a reinit: incoming connections as the global mode says (R43), pipes (also for
+            Multi-CH slaves) """
         if port_id not in self.ax25_ports and not self.init_port(port_id=port_id):
             return
         try:
             port = self.ax25_ports[port_id]
-            port.set_block_incoming_conn(0)
+            # R43 (SKIZZE_R43_EINGANGSMODUS): the global incoming mode, not 0 - a reinit opened a station whose
+            # sysop had set 'ignore'. Before the release this is the start block (1).
+            port.set_block_incoming_conn(getattr(self, '_glb_port_blocking', 1))
         except Exception as ex:
             logger.error(f'PortManager: port reinit failed: {ex!r}', exc_info=True)
         # pipes: init_port() has started them already (a second init made every pipe twice, pipe P1 M13)
@@ -541,10 +548,43 @@ class PortManager:
     # =================================
     # Connection Block
     def unblock_all_ports(self):
+        """ Release the ports (start, after saving the port settings): every port takes the global incoming mode of
+            the security center (R43, core/security/incoming.py) - 'allow' opens them as before, 'ignore'/'reject'
+            keep them closed. Before R43 this always opened them. """
+        sec = get_security()
+        try:
+            sec.register_incoming_applier(self.apply_incoming_state)
+        except Exception as ex:
+            logger.error(f'PortManager: incoming mode applier not registered: {ex!r}')
+        self._ports_released = True
+        self.apply_incoming_state(self._incoming_state(sec))
+
+    @staticmethod
+    def _incoming_state(sec) -> int:
+        """ Port value of the stored global mode; unreadable -> 1 ignore (B-0318: an error never opens). """
+        try:
+            return incoming_port_state(sec.incoming_mode())
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('pm_incoming_mode', type(ex).__name__),
+                          f'PortManager: incoming mode unreadable, ports ignore new connects: {ex!r}')
+            return 1
+
+    def apply_incoming_state(self, state: int):
+        """ Applier of the security API (set_incoming_mode): 0 allow, 1 ignore, 2 reject on every port. Before the
+            release of the ports only remembered - the start block stays until then. """
+        state = state if state in (0, 1, 2) else 1
+        if not self._ports_released:
+            return
         for port_id, port in self.ax25_ports.items():
             if hasattr(port, 'set_block_incoming_conn'):
-                port.set_block_incoming_conn(0)
-        self._glb_port_blocking = 0
+                port.set_block_incoming_conn(state)
+        self._glb_port_blocking = state
+        if state and not self._incoming_warned:
+            self._incoming_warned = True
+            logger.warning('PortManager: incoming connections on all ports are {} (security center, global mode) '
+                           '- the station takes no new connects'.format('ignored' if state == 1 else 'rejected'))
+        elif not state:
+            self._incoming_warned = False
 
     def block_all_ports(self, state=0):
         # 0 = unblock incoming

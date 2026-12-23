@@ -23,6 +23,8 @@ from cfg.logger_config import logger
 from core.security.bans import norm_ip, norm_target
 from core.security.config import normalize_security_cfg, validate_security_cfg, parse_net
 from core.security import port_allow as _port_allow
+from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, MODES as INCOMING_MODES
+from core.security.incoming import norm_mode as norm_incoming_mode
 from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry, NO_ALLOW_TYPES
 from core.security.rules import RULE_DEFS, MODES, rule_keys
 
@@ -163,6 +165,29 @@ class SecurityAdmin:
             ent['nets'] = [n if isinstance(n, dict) else {'net': n, 'note': ''} for n in nets]
         cfg['whitelist'][service] = ent
         return self.set_cfg(cfg, save=save, who=who, action='sec_whitelist', svc=service)
+
+    def set_incoming_mode(self, mode, save: bool = True, who: str = '') -> list:
+        """ R43: the global mode for incoming connects of all ports ('allow' | 'ignore' | 'reject', incoming.py).
+            Errors [(path, msg)], nothing changes then. Closing (ignore/reject) is saved at once, before the call
+            returns: a closed station must not come back open after a crash (Security: withdrawals synchronous);
+            opening is saved in the background like every other setting. The ports follow through the applier
+            of the API (SecurityAPI.set_incoming_mode). """
+        if mode not in INCOMING_MODES:
+            return [('incoming_mode', f'one of {INCOMING_MODES}')]
+        cfg = self.get_cfg()
+        old = norm_incoming_mode(cfg.get('incoming_mode'))
+        cfg['incoming_mode'] = mode
+        closing = mode != INCOMING_ALLOW
+        errors = self.set_cfg(cfg, save=save and not closing, who=who, action='sec_incoming_mode',
+                              old=old, new=mode)
+        if errors or not (save and closing) or self._cfg_save is None:
+            return errors
+        try:
+            self._cfg_save()
+        except Exception as ex:
+            logger.error(f'Security: saving the incoming mode {mode} failed, it holds until the next start: {ex!r}')
+            return [('incoming_mode', 'not saved')]
+        return []
 
     def port_allow_set(self, port_id, save: bool = True, who: str = '', **fields) -> list:
         """ R39: settings of the allow list of one port (on, action, calls, stations, digi, netrom; each optional).

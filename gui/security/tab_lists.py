@@ -14,6 +14,7 @@ from gui.security import row_menus as rmenu
 from gui.security.model import tr
 from gui.security.widgets import DetailText, danger_frame, apply_tags
 from gui.security.tab_allow import PortAllowPage
+from gui.security.incoming_bar import IncomingModeBar
 from core.call_pattern import is_broad, normalize_pattern
 from core.security.calls import is_pattern, norm_call
 
@@ -213,6 +214,9 @@ class CallsTab(ttk.Frame):
         self._calls = {}
         self._bans = []
         self._form_for = ''            # row the form was last filled from
+        # R43: the global mode for incoming connects of all ports (menu Connections, icon of the main window)
+        self.incoming = IncomingModeBar(self, win)
+        self.incoming.pack(fill=tk.X, pady=(0, 6))
         # R39: two sub tabs - the block list and the allow list per port (no scrolling main frame, B-0400)
         self._sub = ttk.Notebook(self)
         self._sub.pack(fill=tk.BOTH, expand=True)
@@ -287,6 +291,7 @@ class CallsTab(ttk.Frame):
         self._calls = {f"{c.get('port_id')}|{c.get('call')}": c for c in calls}
         self._bans = snap.get('bans', [])
         self._tree.set_rows(model.call_rows(calls))
+        self.incoming.update_snapshot(snap)
         self.allow.update_snapshot(snap)
         rows = model.login_wait_rows(snap)
         self._waits.set_rows(rows)
