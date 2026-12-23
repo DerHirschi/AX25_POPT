@@ -20,6 +20,9 @@ Neu:
   Ein Neustart von PoPT behält --start-blocked.
 - Behoben: Converse-Fenster › Schutz › Textfilter: Auf Französisch und Italienisch war bei größerer Schrift (z. B.
   DejaVu) der Knopf „Entfernen“ abgeschnitten. Die Eingabezeile für neue Filter ist jetzt zweizeilig.
+- Behoben: Converse-Fenster in kleiner Größe: Knopfleisten (Host-Links, Link, Mitschnitt), die Drosseln unter
+  Schutz, die Kennzahlen eines Links und die beiden Listen unter Rechte brechen jetzt um, statt rechts abgeschnitten
+  zu werden; die Statuszeile bleibt immer sichtbar. Mindestgröße 760×470 (bisher 760×440).
 - AX.25, Gegenstation: PoPT schätzt die Parameter der Gegenstation, indem es nur mithört (T1, Antwortzeit, T3, N2,
   MaxFrame und PacLen als Untergrenze, Modulo, DAMA, Software-Kennung, XID-Werte). Gesendet wird dafür nichts.
   Jede Verbindung übergibt ihre Messwerte am Ende, auf langen Verbindungen höchstens alle 10 Minuten; gespeichert

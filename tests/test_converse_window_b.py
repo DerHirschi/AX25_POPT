@@ -276,6 +276,21 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.assertEqual(win._action.cget('text'), tr('cw_saved').format(path))
 
 
+class TestFigureColumns(unittest.TestCase):
+    """ key figures: as many pairs per row as fit (minimum size of the window, KOORDINATION>CONVERSE-45) """
+
+    def test_columns(self):
+        from gui.converse_win.window import ConverseWin
+        sizes = [(100, 50)] * 6                 # each pair 100 + 6 + 50 + 16 = 172 px
+        self.assertEqual(ConverseWin.figure_columns(sizes, 600, 3), 3)
+        self.assertEqual(ConverseWin.figure_columns(sizes, 400, 3), 2)
+        self.assertEqual(ConverseWin.figure_columns(sizes, 200, 3), 1)
+        self.assertEqual(ConverseWin.figure_columns(sizes, 50, 3), 1)      # never 0
+        wide = [(100, 50), (100, 300), (100, 50), (100, 50)]               # the widest value counts per column
+        self.assertEqual(ConverseWin.figure_columns(wide, 600, 3), 2)
+        self.assertEqual(ConverseWin.figure_columns([(10, 10)], 600, 3), 3)  # fewer pairs than columns
+
+
 class TestFitB(_Stations, unittest.TestCase):
     """ Fit rule: no cut widget on any page and inner tab, every language, two sizes, also 10 % wider fonts """
 
@@ -323,6 +338,22 @@ class TestFitB(_Stations, unittest.TestCase):
         import tkinter.font as tkfont
         from gui.gui_classes import guiCL_fit
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.tk_root, 1.1)
+            self.assertEqual(self.misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+    def test_fits_the_minimum_size(self):
+        """ GUI-2 (KOORDINATION>CONVERSE-45): at its minimum size (760x440 then) with 10 % wider fonts the third
+        button of the host link list stood out of the window and the status line 12 px below it; with data
+        also rates, rights, trace bar and the key figures of a link (every language) """
+        import tkinter.font as tkfont
+        from gui.converse_win.window import MIN_SIZE
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        self.SIZES = (MIN_SIZE,)
         try:
             guiCL_fit.scale_fonts(self.tk_root, 1.1)
             self.assertEqual(self.misfits(), [])
