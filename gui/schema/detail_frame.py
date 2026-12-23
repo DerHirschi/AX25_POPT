@@ -4,8 +4,8 @@ page 'Network plan' of the converse window show the same picture with the same c
 Toolbar (- zoom + / fit, room for own controls in .bar), summary line, canvas, detail panel on the right.
 Interaction as the routing net schema: wheel and +/- zoom, drag moves, click shows the values of a box,
 double-click calls on_goto(goto tuple). The picture is a DetailView of gui/schema/detail_view.py.
-Below LABEL_MIN_WIDTH px of canvas width the lines carry no labels (they would cover boxes; the detail panel
-still has them) - user N140.
+label_min_width: below this canvas width the lines carry no labels (they would cover boxes; the detail panel
+still has them). 0 (default, D1/D2): always; LABEL_MIN_WIDTH for the converse pictures (user N140).
 """
 import tkinter as tk
 from tkinter import ttk
@@ -21,8 +21,9 @@ MARK_OF = {ACTIVE: '●', OK: '■', WARN: '◐', ERROR: '✕', OFF: '○'}     
 
 class DetailSchemaFrame(ttk.Frame):
 
-    def __init__(self, master, tr, on_goto=None, detail_width=280):
+    def __init__(self, master, tr, on_goto=None, detail_width=280, label_min_width=0):
         super().__init__(master)
+        self._label_min_width = label_min_width
         self._tr, self._on_goto, self._detail_width = tr, on_goto, detail_width
         self._view = DetailView()
         self._sig = None
@@ -115,8 +116,8 @@ class DetailSchemaFrame(ttk.Frame):
             arrow = {'a': tk.FIRST, 'b': tk.LAST}.get(e.arrow, tk.NONE)
             c.create_line(x1, y1, x2, y2, fill=col[COLOR_OF.get(e.state, 'off')], width=e.width,
                           dash=(5, 3) if e.dash else None, arrow=arrow, arrowshape=(8, 10, 3))
-            if e.label and width >= LABEL_MIN_WIDTH:
-                item = c.create_text((x1 + x2) / 2, (y1 + y2) / 2, text=e.label, fill=col[COLOR_OF.get(
+            if e.label and width >= self._label_min_width:
+                item = c.create_text((x1 + x2) / 2, (y1 + y2) / 2 - 7, text=e.label, fill=col[COLOR_OF.get(
                     e.state, 'off')], font='TkSmallCaptionFont')
                 box = c.bbox(item)
                 if box:

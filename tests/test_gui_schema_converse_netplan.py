@@ -129,10 +129,11 @@ class TestFrame(unittest.TestCase):
         self.root = tk.Tk()
         self.addCleanup(self.root.destroy)
 
-    def frame(self, width):
-        from gui.schema.detail_frame import DetailSchemaFrame
+    def frame(self, width, label_min_width=None):
+        from gui.schema.detail_frame import DetailSchemaFrame, LABEL_MIN_WIDTH
         gone = []
-        frame = DetailSchemaFrame(self.root, lambda k: k, on_goto=gone.append)
+        frame = DetailSchemaFrame(self.root, lambda k: k, on_goto=gone.append,
+                                  label_min_width=LABEL_MIN_WIDTH if label_min_width is None else label_min_width)
         frame.pack(fill='both', expand=True)
         self.root.geometry(f'{width}x500+0+0')
         _wait_canvas(self.root, frame.canvas)
@@ -154,6 +155,17 @@ class TestFrame(unittest.TestCase):
         self.assertLess(narrow.canvas.winfo_width(), LABEL_MIN_WIDTH)
         self.assertEqual(self.labels(narrow), set())
         self.assertTrue(narrow.canvas.find_withtag('n:p:md2nod'))         # the boxes are there
+        narrow.destroy()
+        # D1/D2 (default 0): labels also on a narrow canvas, as before (DEV-GUI review SOLL)
+        always, _gone = self.frame(800, label_min_width=0)
+        self.assertTrue({'L2', 'TCP'} <= self.labels(always))
+
+    def test_detail_windows_keep_their_labels(self):
+        from gui.schema import detail_win
+        from gui.schema.detail_frame import LABEL_MIN_WIDTH
+        self.assertEqual(detail_win.CircuitsDetailWin.LABEL_MIN_WIDTH, 0)
+        self.assertEqual(detail_win.McastDetailWin.LABEL_MIN_WIDTH, 0)
+        self.assertEqual(detail_win.ConverseDetailWin.LABEL_MIN_WIDTH, LABEL_MIN_WIDTH)
 
     def test_click_and_double_click(self):
         frame, gone = self.frame(1300)

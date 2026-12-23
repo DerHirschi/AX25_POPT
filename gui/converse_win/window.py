@@ -194,9 +194,9 @@ class ConverseWin(PoPTToplevel):
     def _build_schema(self, parent):
         """ Network plan (N140): the frame and the model of the detail schema D3 (gui/schema/detail_frame.py,
         detail_converse.py), a channel filter in its toolbar """
-        from gui.schema.detail_frame import DetailSchemaFrame
+        from gui.schema.detail_frame import DetailSchemaFrame, LABEL_MIN_WIDTH
         tab = ttk.Frame(parent)
-        self._schema = DetailSchemaFrame(tab, self._tr, on_goto=self._schema_goto)
+        self._schema = DetailSchemaFrame(tab, self._tr, on_goto=self._schema_goto, label_min_width=LABEL_MIN_WIDTH)
         self._schema.pack(fill='both', expand=True)
         ttk.Label(self._schema.bar, text=self._tr('cw_schema_channel')).pack(side='left')
         self._schema_chan = ttk.Combobox(self._schema.bar, width=9, state='readonly')

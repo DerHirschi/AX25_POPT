@@ -16,7 +16,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
 from gui.schema import detail_circuits, detail_converse, detail_mcast
 from gui.schema.sources import Background
-from gui.schema.detail_frame import DetailSchemaFrame
+from gui.schema.detail_frame import DetailSchemaFrame, LABEL_MIN_WIDTH
 from gui.schema.detail_view import DetailView
 
 INTERVAL_S = 2.0
@@ -38,6 +38,7 @@ def open_goto(manager, goto: tuple) -> bool:
 class SchemaDetailWin(PoPTToplevel):
     KIND = ''
     TITLE_KEY = ''
+    LABEL_MIN_WIDTH = 0         # line labels at any width (D1/D2); D3: as the converse network plan
 
     def __init__(self, root_win, source=None):
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
@@ -48,7 +49,8 @@ class SchemaDetailWin(PoPTToplevel):
         self._next = 0.0
         manager = getattr(root_win, 'toplevel_manager', None)
         # the picture: gui/schema/detail_frame.py (also the converse window's network plan)
-        self.frame = DetailSchemaFrame(self, self._tr, on_goto=lambda goto: open_goto(manager, goto))
+        self.frame = DetailSchemaFrame(self, self._tr, on_goto=lambda goto: open_goto(manager, goto),
+                                       label_min_width=self.LABEL_MIN_WIDTH)
         self.frame.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self.after(50, self.tasker)
 
@@ -99,6 +101,7 @@ class ConverseDetailWin(SchemaDetailWin):
     like the CONVERSE box), the window shows the last finished value."""
     KIND = 'converse'
     TITLE_KEY = 'sy_d_conv_title'
+    LABEL_MIN_WIDTH = LABEL_MIN_WIDTH
 
     def __init__(self, root_win, source=None):
         self._bg = Background('detail-converse', self._read)
