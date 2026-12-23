@@ -5,6 +5,7 @@ First port without GUI (Headless S0c).
     python3 PoPT.py --add-port AXIP,0.0.0.0,10093       # AXIP: bind address, UDP port
     python3 PoPT.py --add-port KISSTCP,127.0.0.1,8001   # KISS over TCP (e.g. Direwolf): host, port
     python3 PoPT.py --add-port KISSSER,/dev/ttyUSB0,9600  # KISS TNC on a serial device: device, baud
+    python3 PoPT.py --add-port 6PACK,/dev/ttyUSB0,9600    # 6PACK TNC (e.g. TNC2 with 6PACK firmware): the same
     python3 PoPT.py --add-port TELNET                   # Telnet access: 127.0.0.1, TCP port 4719
     python3 PoPT.py --add-port TELNET,0.0.0.0,10093,Telnet,MD1NOD   # bind, TCP port, name, NODE station
     python3 PoPT.py --add-port TNC2EMU,0,tcp:10095,Emu,MD2ABC       # TNC2 emulator for TF/TNC2 programs
@@ -61,6 +62,7 @@ PORT_TYPES = {
     'AXIP':    ('Bind address', '0.0.0.0', 'UDP port', ''),
     'KISSTCP': ('KISS TCP host', '127.0.0.1', 'KISS TCP port', '8001'),
     'KISSSER': ('Serial device', '/dev/ttyUSB0', 'Serial baud', '9600'),
+    '6PACK':   ('Serial device', '/dev/ttyUSB0', 'Serial baud', '9600'),      # U7-1 (DEV-AX25)
     'TELNET':  ('Bind address', '127.0.0.1', 'TCP port', '4719'),
     'MESHTASTIC': ('Meshtastic node: host or serial device', '', 'TCP port (0 = default / serial)', '4403'),
     'MESHCORE': ('MeshCore companion: host or serial device', '', 'TCP port (0 = default / serial)', '5000'),
@@ -75,6 +77,7 @@ TELNET_BIND = '127.0.0.1'       # console default (DEV-Telnet: fail closed); the
 TELNET_NAME = 'Telnet'
 TELNET_BAUD = 115200            # like the port wizard
 MESH_TYPES = ('MESHTASTIC', 'MESHCORE')
+SERIAL_TNC_TYPES = ('KISSSER', '6PACK')       # one port per serial device, whatever the protocol (U7-1)
 AXIP_BAUD = 115200      # like the GUI: AXIP timers are calculated with 115200
 
 
@@ -138,7 +141,7 @@ def parse_spec(spec: str):
         raise PortSpecError(f'{PORT_TYPES[typ][2]} must be 1..65535')
     if typ in MESH_TYPES and not 0 <= param2 <= 65535:
         raise PortSpecError('TCP port must be 0..65535')
-    if typ == 'KISSSER' and param2 <= 0:
+    if typ in ('KISSSER', '6PACK') and param2 <= 0:
         raise PortSpecError('serial baud must be > 0')
     name = parts[3] if len(parts) > 3 and parts[3] else typ
     return typ, param1, param2, name
@@ -506,8 +509,12 @@ def add_port(cfg, spec: str, out=print) -> int:
         return EXIT_ERROR
     parm = _port_parm(typ, param1, param2)
     for other_id, other in port_cfgs.items():
-        if other.get('parm_PortTyp') == typ and tuple(other.get('parm_PortParm', ())) == parm:
+        other_typ, other_parm = other.get('parm_PortTyp'), tuple(other.get('parm_PortParm', ()))
+        if other_typ == typ and other_parm == parm:
             out(f"Port not added: port {other_id} already uses {typ} {parm[0]} {parm[1]}")
+            return EXIT_ERROR
+        if typ in SERIAL_TNC_TYPES and other_typ in SERIAL_TNC_TYPES and other_parm[:1] == parm[:1]:
+            out(f"Port not added: port {other_id} ({other_typ}) already uses the serial device {parm[0]}")
             return EXIT_ERROR
     error = check_writable()
     if error:
