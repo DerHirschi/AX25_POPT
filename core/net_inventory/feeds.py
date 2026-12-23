@@ -15,6 +15,10 @@ per frame, never under a lock of the supplier, no change in MH, connection or BB
   BbsFeed   BBS partner states (handler.get_bbs().get_partner_states): a partner whose last good forward moved.
             sights typ BBS, how='fwd', software from the SID (as the forward wrote it into the User-DB);
             links 'bbs_fwd' (own BBS call -> partner, no port).
+            R: lines (R46, read only, every DB_EVERY_S): the BBS paths the forward stored (database fwdPaths)
+            give the BBS on them (how 'rline') and links 'bbs_route' (logical, not on maps); a locator in
+            fwdNodes goes to that BBS. The BBS writes fwdNodes.locator empty today: until it fills it, no
+            locator comes from there.
 
 A feed starts at its creation: older entries were delivered by the run before (or are history), only entries
 newer than the feed's start time come along. Batches stay below batch_max_items.
@@ -28,6 +32,7 @@ from core.net_inventory import catalog as cat
 BATCH_ITEMS = 1000          # sights + links per batch (catalog batch_max_items 5000 drops a bigger one whole)
 MH_SRC, CON_SRC, BBS_SRC = 'MH', 'CON', 'BBS'
 FWD_TYP = 'Task: FWD'       # cfg.constant.CLI_TYP_TASK_FWD: the connection was a forward session
+DB_EVERY_S = 600            # R: line tables (fwdPaths, fwdNodes) read at most this often: whole tables
 DIGI_TYP = 'DIGI'           # cfg.constant.CLI_TYP_DIGI: a link digipeated through PoPT (not an own connection)
 
 
@@ -41,6 +46,16 @@ def _epoch(value):
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     return None
+
+
+def _stamp(value):
+    """ lastUpdate of the BBS tables ('%Y-%m-%d %H:%M:%S' local, cfg.constant.SQL_TIME_FORMAT) -> epoch """
+    if isinstance(value, datetime):
+        return _epoch(value)
+    try:
+        return datetime.strptime(str(value), '%Y-%m-%d %H:%M:%S').timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def _base(call) -> str:
@@ -192,6 +207,9 @@ class BbsFeed(_Feed):
     def __init__(self, handler, clock=None):
         _Feed.__init__(self, handler, clock)
         self._last_ok = {}              # partner -> epoch of the last good forward delivered
+        self._paths = {}                # fwdPaths path -> lastUpdate delivered
+        self._nodes = {}                # fwdNodes node -> lastUpdate delivered
+        self._db_next = 0.0             # next read of the R: line tables
 
     def _own(self, bbs) -> str:
         try:
@@ -214,15 +232,25 @@ class BbsFeed(_Feed):
 
     def take(self) -> list:
         now = self._clock()
+        sights, links = self._partners()
+        if now >= self._db_next:
+            self._db_next = now + DB_EVERY_S
+            more = self._routes()
+            sights += more[0]
+            links += more[1]
+        return batches(self.src, now, sights, links)
+
+    def _partners(self) -> tuple:
+        """ partners whose last good forward moved: sights 'fwd', links bbs_fwd """
         bbs = self._get('get_bbs')
         states = getattr(bbs, 'get_partner_states', None) if bbs is not None else None
         if not callable(states):
-            return []
+            return [], []
         try:
             parts = states() or {}
         except Exception as ex:
             logger.debug(f"NetInventory BBS: partner states not readable: {ex!r}")
-            return []
+            return [], []
         own = self._own(bbs)
         own = '' if own == 'NOCALL' else own
         sights, links = [], []
@@ -238,7 +266,52 @@ class BbsFeed(_Feed):
             sights.append(sight)
             if own:
                 links.append(dict(a=own, b=call, kind='bbs_fwd', ts=ts, port=cat.NO_PORT))
-        return batches(self.src, now, sights, links)
+        return sights, links
+
+    def _rows(self, db, name) -> list:
+        fn = getattr(db, name, None)
+        if not callable(fn):
+            return []
+        try:
+            return list(fn() or [])
+        except Exception as ex:
+            logger.debug(f"NetInventory BBS: {name}() not readable: {ex!r}")
+            return []
+
+    def _routes(self) -> tuple:
+        """ R: lines as the BBS stored them (read only): fwdPaths rows whose lastUpdate moved give the BBS of the
+            path (how 'rline') and links bbs_route hop -> next hop in the stored order; fwdNodes rows with a
+            locator give it to that BBS. Both tables belong to DEV-BBS/DEV-DB, nothing is written there. """
+        db = self._get('get_database')
+        if db is None:
+            return [], []
+        sights, links = {}, []
+        for row in self._rows(db, 'bbs_get_fwdPaths'):
+            try:
+                path, stamp = str(row[0] or ''), _stamp(row[10])
+            except (IndexError, TypeError):
+                continue
+            if stamp is None or stamp < self.since or stamp <= self._paths.get(path, 0):
+                continue
+            self._paths[path] = stamp
+            hops = [h.strip().upper() for h in path.split('>') if h.strip()]
+            for a, b in zip(hops, hops[1:]):
+                if a != b:
+                    links.append(dict(a=a, b=b, kind='bbs_route', ts=stamp, port=cat.NO_PORT))
+            for hop in hops:
+                if stamp > sights.get(hop, {}).get('ts', 0):
+                    sights[hop] = dict(call=hop, ts=stamp, port=cat.NO_PORT, typ='BBS', how='rline')
+        for row in self._rows(db, 'fwd_node_get'):
+            try:
+                node, loc, stamp = str(row[0] or '').strip().upper(), str(row[8] or '').strip(), _stamp(row[9])
+            except (IndexError, TypeError):
+                continue
+            if not node or not loc or stamp is None or stamp < self.since or stamp <= self._nodes.get(node, 0):
+                continue
+            self._nodes[node] = stamp
+            sight = sights.setdefault(node, dict(call=node, ts=stamp, port=cat.NO_PORT, typ='BBS', how='rline'))
+            sight['loc'] = loc          # the inventory checks the locator (validate._locator)
+        return list(sights.values()), links
 
 
 def register_feeds(inventory, handler, own_node=None) -> list:

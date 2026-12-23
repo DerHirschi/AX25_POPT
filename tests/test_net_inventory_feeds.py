@@ -69,9 +69,31 @@ class FakeUDB:
         return SimpleNamespace(Software=self.soft[call]) if call in self.soft else None
 
 
+def stamp(epoch):
+    return dt(epoch).strftime('%Y-%m-%d %H:%M:%S')
+
+
+class FakeDB:
+    """ rows like sql_db: fwdPaths (path, destBBS, fromBBS, hops, R1..R6, lastUpdate),
+        fwdNodes (node, Address, R1..R6, locator, lastUpdate) """
+    def __init__(self):
+        self.paths, self.nodes, self.reads = [], [], 0
+
+    def bbs_get_fwdPaths(self):
+        self.reads += 1
+        return [(p, p.split('>')[-1], p.split('>')[0], p.count('>') + 1, '', '', '', '', '', '', stamp(t))
+                for p, t in self.paths]
+
+    def fwd_node_get(self):
+        return [(n, f'{n}.#XX.DEU.EU', '', '', '', '', '', '', loc, stamp(t)) for n, loc, t in self.nodes]
+
+
 class Handler:
     def __init__(self):
-        self.mh, self.bbs, self.udb = FakeMH(), FakeBBS(), FakeUDB()
+        self.mh, self.bbs, self.udb, self.db = FakeMH(), FakeBBS(), FakeUDB(), FakeDB()
+
+    def get_database(self):
+        return self.db
 
     def get_mh(self):
         return self.mh
@@ -194,6 +216,52 @@ class BbsFeedTest(unittest.TestCase):
         self.assertEqual((len(sights(out)), links(out), self.feed.own_calls()), (1, [], ()))
 
 
+class BbsRouteTest(unittest.TestCase):
+    """ R46: bbs_route from the stored R: line paths, locator from fwdNodes - read only """
+    def setUp(self):
+        self.h, self.clock = Handler(), Clock()
+        self.feed = feeds.BbsFeed(self.h, clock=self.clock)
+
+    def test_paths_give_routes_and_bbs(self):
+        self.h.db.paths = [('MD1BOX>MD2BOX>MD3BOX', T0 + 20), ('MD7OLD>MD8OLD', T0 - 3600)]
+        out = self.feed.take()
+        self.assertEqual([(l['a'], l['b'], l['kind'], l['port']) for l in links(out)],
+                         [('MD1BOX', 'MD2BOX', 'bbs_route', cat.NO_PORT), ('MD2BOX', 'MD3BOX', 'bbs_route', cat.NO_PORT)])
+        self.assertEqual(sorted((s['call'], s['how'], s['typ']) for s in sights(out)),
+                         [(c, 'rline', 'BBS') for c in ('MD1BOX', 'MD2BOX', 'MD3BOX')])
+        self.assertEqual(self.feed.take(), [])             # read again only after DB_EVERY_S
+        self.assertEqual(self.h.db.reads, 1)
+        self.clock.t = T0 + feeds.DB_EVERY_S
+        self.assertEqual(self.feed.take(), [])             # nothing moved
+        self.h.db.paths[0] = ('MD1BOX>MD2BOX>MD3BOX', T0 + 700)
+        self.clock.t = T0 + 2 * feeds.DB_EVERY_S
+        self.assertEqual(len(links(self.feed.take())), 2)
+
+    def test_locator_from_fwd_nodes(self):
+        self.h.db.nodes = [('MD4BOX', 'JO40AA', T0 + 5), ('MD5BOX', '', T0 + 5), ('MD6BOX', 'JO40AA', T0 - 60)]
+        out = sights(self.feed.take())
+        self.assertEqual([(s['call'], s['loc']) for s in out], [('MD4BOX', 'JO40AA')])
+
+    def test_rows_of_the_real_tables(self):
+        """ column order of sql_db fwdPaths/fwdNodes as the BBS writes them (SQLite in memory) """
+        import time
+        from db_fixtures import make_memory_db
+        db = make_memory_db(False)
+        self.h.db = db
+        feed = feeds.BbsFeed(self.h, clock=Clock(time.time() - 60))
+        db._fwd_paths_insert([('MD1BOX.#XX.DEU.EU', ''), ('MD2BOX.#YY.DEU.EU', '')])
+        db._fwd_path_node_insert([('MD2BOX.#YY.DEU.EU', '')])
+        out = feed.take()
+        self.assertEqual([(l['a'], l['b'], l['kind']) for l in links(out)], [('MD1BOX', 'MD2BOX', 'bbs_route')])
+        self.assertEqual(sorted(s['call'] for s in sights(out)), ['MD1BOX', 'MD2BOX'])
+        self.assertFalse([s for s in sights(out) if 'loc' in s])    # the BBS writes fwdNodes.locator empty
+
+    def test_without_database_or_methods(self):
+        for db in (None, object()):
+            self.h.db = db
+            self.assertEqual(feeds.BbsFeed(self.h, clock=self.clock).take(), [])
+
+
 class EndToEndTest(unittest.TestCase):
     def inventory(self, **cfg):
         self.clock = Clock()
@@ -218,6 +286,20 @@ class EndToEndTest(unittest.TestCase):
         kinds = sorted(k[2] for k in self.store.link)
         self.assertEqual(kinds, ['bbs_fwd', 'conn', 'heard'])
         self.assertEqual(sorted({k[2] for k in self.store.seen_day}), ['BBS', 'CON', 'MH'])
+        self.assertFalse([k for k in inv.counts if k.startswith('rejected')], inv.counts)
+
+    def test_route_and_locator_into_the_store(self):
+        inv = self.inventory()
+        with mock.patch('time.time', self.clock):
+            feeds.register_feeds(inv, self.h)
+        self.h.db.paths = [('MD1BOX>MD2BOX', T0 + 5)]
+        self.h.db.nodes = [('MD2BOX', 'JO40AA', T0 + 5)]
+        self.clock.t = T0 + 60
+        inv.tick()
+        self.assertEqual([k[:3] for k in self.store.link], [('MD1BOX', 'MD2BOX', 'bbs_route')])
+        self.assertEqual(self.store.station['MD2BOX']['typ'], 'BBS')
+        self.assertTrue(str(self.store.station['MD2BOX'].get('loc', '')).startswith('JO40'),
+                        self.store.station['MD2BOX'])
         self.assertFalse([k for k in inv.counts if k.startswith('rejected')], inv.counts)
 
     def test_switched_off_source_not_read(self):
