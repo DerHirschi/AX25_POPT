@@ -164,10 +164,21 @@ def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs
             for field, err, value in chk.check_partner(key, entry, ports, own_calls, has_bbs_pw, own_ports)[1]]
 
 
+STALE_OPEN = ('via_calls', 'axip_host', 'axip_port', 'bin_mode')
+
+
+def _has_value(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return bool(str(value or '').strip()) and str(value).strip() != '0'
+
+
 def field_states(form: dict, ports: dict = None) -> dict:
     """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no schedule and
         no connect script. via_calls stays open with noConnect (R48, user): a stale Via must be deletable.
-        fwd_via_node -> no via_calls, no AXIP address (the connect script stays). """
+        fwd_via_node -> no via_calls, no AXIP address (the connect script stays).
+        H48-GUI-1 (Testwache): a field that still holds a value stays open until it is empty - an old Via or AXIP
+        address must be deletable (help fwdnode cases 3/4), else its warning stays and it is saved unseen. """
     form = form or {}
     states = {f: True for f in FIELDS}
     if str(form.get('fwd_mode', 'AUTO')).upper() == 'W0RLI':
@@ -178,6 +189,9 @@ def field_states(form: dict, ports: dict = None) -> dict:
     via_node = bool(form.get('fwd_via_node'))
     states['axip_host'] = states['axip_port'] = is_axip and not via_node
     states['via_calls'] = not via_node
+    for key in STALE_OPEN:
+        if not states[key] and _has_value(form.get(key)):
+            states[key] = True
     no_conn = bool(form.get('noConnect'))
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
