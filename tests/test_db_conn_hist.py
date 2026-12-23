@@ -12,7 +12,7 @@ from sql_db import sql_str
 from sql_db.db_conn_hist import (CONN_HIST_KEEP_DAYS, CONN_HIST_TIME_FORMAT, _parse_time, _time_text,
                                  conn_hist_keep_days, conn_hist_purge_old, conn_hist_to_row)
 from sql_db.sql_Error import SQLSyntaxError
-from db_fixtures import lock_is_free, make_memory_db, make_mysql_db
+from db_fixtures import lock_is_free, make_memory_db, make_mysql_db, pace_spy
 
 T0 = datetime(2026, 12, 20, 10, 0, 0, 0)
 
@@ -271,7 +271,11 @@ class TestConnHistRetention(unittest.TestCase):
         statements = []
         orig = self.db._commit_query_bin
         self.db._commit_query_bin = lambda q, d: statements.append(q) or orig(q, d)
-        self.assertEqual(self.db.conn_hist_delete_older(T0 - timedelta(days=9, hours=12), batch=7), 20)
+        paced = pace_spy(self.db)
+        stop = lambda: False                                            # noqa: E731
+        self.assertEqual(self.db.conn_hist_delete_older(T0 - timedelta(days=9, hours=12), batch=7,
+                                                        should_stop=stop), 20)
+        self.assertEqual(paced, [(stop, True)] * 2)                     # R44: between the 3 windows, lock free
         self.assertEqual(len([q for q in statements if q.startswith('DELETE')]), 3)     # 7 + 7 + 6
         self.assertEqual(self.times()[0], T0 - timedelta(days=9))
         self.assertEqual(self.db.conn_hist_count(), 10)

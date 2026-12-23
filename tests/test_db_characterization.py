@@ -58,7 +58,7 @@ PUBLIC_METHODS = [
     'bbs_net_hints', 'bbs_net_node_upsert', 'bbs_net_nodes', 'bbs_net_origins_since', 'bbs_net_origins_upsert',
     'bbs_net_prune', 'bbs_fwd_q_move', 'bbs_db_size', 'bbs_hold_apply', 'bbs_hold_counts', 'bbs_hold_get', 'bbs_hold_list',
     'bbs_hold_log_list', 'bbs_hold_log_prune', 'bbs_trash_apply', 'mysql_check', 'mysql_export',
-    'start_checkpointer', 'stop_checkpointer', 'wal_checkpoint', 'wal_checkpoint_stats',
+    'start_checkpointer', 'stop_checkpointer', 'wal_checkpoint', 'wal_checkpoint_stats', 'wal_pace',
     'db_state', 'add_state_listener', 'remove_state_listener',     # L2: state of the connection for the user
     'stat_migrate_columns', 'stat_tx_add', 'stat_tx_sums',
     'peer_params_count', 'peer_params_delete', 'peer_params_get', 'peer_params_purge', 'peer_params_put',

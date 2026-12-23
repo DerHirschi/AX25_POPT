@@ -525,8 +525,10 @@ class NetInventoryDBMixin:
                 done = min(left, int(chunk))
                 out[t] += done
                 left -= done
-                if left > 0 and pause:
-                    time.sleep(pause)
+                if left > 0:
+                    self._pace(should_stop)     # R44: the WAL is copied back before the next portion
+                    if pause:
+                        time.sleep(pause)
         return out
 
     def net_seen_call(self, call, since=None, base=False, now=None) -> list:

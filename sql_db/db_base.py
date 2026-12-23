@@ -172,6 +172,13 @@ class DBBase:
         except Exception as e:
             logger.error(self._logTag + f"rollback failed: {e}")
 
+    def _pace(self, should_stop=None):
+        """ Between two portions of a big delete, never under the lock: waits while the WAL is big (SQLite,
+            CheckpointMixin.wal_pace, R44); nothing for MySQL or a class without the checkpoint thread. """
+        pace = getattr(self, 'wal_pace', None)
+        if pace is not None:
+            pace(should_stop)
+
     @contextmanager
     def transaction(self):
         """

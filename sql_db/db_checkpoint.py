@@ -10,11 +10,29 @@ its own, in a thread of its own, never under that lock:
 * PASSIVE: never waits for and never blocks a reader or a writer; what a reader still needs stays in the WAL and
   follows in a later round. Throttled: at most every MIN_GAP_S, when the WAL has CHECKPOINT_PAGES pages or more,
   else every IDLE_S when anything is in it.
-* RESTART when the WAL file has grown past RESTART_BYTES anyway: under steady writes a PASSIVE round never catches
-  up with the newest frame, and SQLite only starts the WAL from the beginning again after a complete checkpoint
-  (measured: 236 MB WAL in 60 s of heavy writes). RESTART right after a PASSIVE round has little left to copy; it
-  waits at most RESTART_BUSY_MS for the writers and gives up otherwise (next round).
-* TRUNCATE only on request (night job, wal_checkpoint()): waits for readers (busy timeout) and shrinks the WAL file.
+* RESTART when the WAL holds RESTART_BYTES of frames: under steady writes a PASSIVE round never catches up with
+  the newest frame, and SQLite only starts the WAL from the beginning again after a complete checkpoint (measured:
+  236 MB WAL in 60 s of heavy writes). RESTART blocks every writer until it has copied what is left (like FULL), so
+  it runs only when that is little: readers keep at most PINNED_MAX_PAGES (else a long reader is in the way and
+  RESTART would only wait for it), then up to CATCH_UP_ROUNDS more PASSIVE rounds until one had at most
+  RESTART_LEFT_PAGES new frames to copy - RESTART then copies only what came in during that short round. Past
+  RESTART_FORCE_BYTES of frames RESTART follows the catch-up rounds anyway: without it the WAL is never started
+  again while readers come and go, it only grows. RESTART waits at most RESTART_BUSY_MS for the writers and gives up otherwise (next round).
+  Bug hunt DB maintenance 22.12. (pi1): the trigger was the size of the WAL file, which never shrinks by itself -
+  after a 43 s backup every round ran RESTART, one copied for 38 s, and writers (forward, statistics, the WX
+  retention) gave up with 'database is locked'. A first fix allowed RESTART only after a PASSIVE round of at most
+  1 s - on the SD card of pi1 under load never, and the WAL grew to 17 GB until the disk was full; a second one
+  only when readers kept at most 1000 frames - under the deletes of the night job never either (2 GB, stopped).
+* TRUNCATE only on request (night job, wal_checkpoint()): waits for a round of the thread to end (two checkpoints
+  at once: the second gives up busy at once), catches up in PASSIVE first (TRUNCATE blocks the writers like
+  RESTART), then waits for readers (busy timeout) and shrinks the WAL file.
+* journal_size_limit (sqlite.py): after a RESTART the next commit shrinks a WAL file that a long reader let grow.
+* wal_pace() (R44, KOORDINATION>DB-33): the deletes of the night job (retention of WX, connection history, hold
+  log, network inventory) wrote the WAL faster than a round copies it back on an SD card. Measured on pi1 under
+  node load: WAL 594 MB, a RESTART copied for up to 66 s under the lock of the writers, writes waited up to 18.8 s
+  and one WX row was lost ('database is locked'). Now a delete waits between its portions while the WAL holds
+  PACE_BYTES of frames, until a round has copied it back and started it again (at most PACE_MAX_S per portion).
+  The four earlier tries without the pause only moved the problem (WAL up to 17 GB).
 * Safety net: if the thread is gone (crashed, not started) the WAL would grow without end; `stop()` and a failed
   start switch the main connection back to the autocheckpoint of SQLite (DEFAULT_AUTOCHECKPOINT).
 Closing PoPT: the last connection to close checkpoints and removes the WAL itself (SQLite), so close_db only stops
@@ -38,6 +56,14 @@ POLL_S = 0.5                    # the thread looks at the size of the WAL file t
 BUSY_TIMEOUT_MS = 2000          # TRUNCATE waits this long for readers / writers
 RESTART_BYTES = 16_000_000      # WAL file size from which a round ends with RESTART (so the WAL is reused)
 RESTART_BUSY_MS = 200           # RESTART waits at most this long for readers / writers
+RESTART_LEFT_PAGES = 1000       # RESTART after a PASSIVE round that had at most this many new frames to copy
+PINNED_MAX_PAGES = 25000        # frames readers may keep (short readers under load); more: a long reader (backup)
+RESTART_FORCE_BYTES = 64_000_000    # WAL frames from which RESTART follows the catch-up rounds anyway
+CATCH_UP_ROUNDS = 3             # PASSIVE rounds to catch up before RESTART / the final mode of wal_checkpoint
+CAUGHT_UP, BEHIND, BLOCKED = 'caught_up', 'behind', 'blocked'   # results of catch_up()
+PACE_BYTES = 32_000_000         # wal_pace(): a big delete waits while the WAL holds this many bytes of frames
+PACE_MAX_S = 30.0               # ... at most this long per portion, then it goes on (never stops the delete)
+JOURNAL_SIZE_LIMIT = RESTART_BYTES  # sqlite.py: a WAL file grown past it shrinks to it when the WAL starts again
 MODES = ('PASSIVE', 'FULL', 'RESTART', 'TRUNCATE')
 
 
@@ -85,6 +111,57 @@ def checkpoint(path: str, mode: str = 'PASSIVE', conn: Optional[sqlite3.Connecti
     return MaintResult(ok, 'checkpoint', '' if ok else 'busy', time.monotonic() - start, path, details)
 
 
+def _frames(details: dict):
+    """ (frames in the WAL, frames copied) of a checkpoint result; None when not in WAL mode or unknown """
+    log, done = details.get('wal_pages'), details.get('done_pages')
+    if not isinstance(log, int) or not isinstance(done, int) or log < 0 or done < 0:
+        return None
+    return log, done
+
+
+def restart_due(details: dict, page_size: int, restart_bytes: int = RESTART_BYTES,
+                pinned_max: int = PINNED_MAX_PAGES) -> bool:
+    """ After a PASSIVE round: the WAL holds restart_bytes of frames (not the file size: the file only shrinks by
+        journal_size_limit after a reset) and readers keep at most pinned_max of them. What a reader keeps is not
+        copied by RESTART either (it waits RESTART_BUSY_MS for it); the cost of RESTART are the frames added since
+        the PASSIVE round (catch_up). Under load short readers nearly always keep the frames of the last write
+        transaction (pi1: thousands while the night job deletes - 'all copied' or 'at most 1000 left' never held,
+        no RESTART, 2 GB WAL); a long reader (online backup) keeps far more, RESTART would only wait for it. """
+    frames = _frames(details)
+    return frames is not None and frames[0] * page_size >= restart_bytes and frames[0] - frames[1] <= pinned_max
+
+
+def catch_up(path: str, details: dict, conn: Optional[sqlite3.Connection] = None, rounds: int = CATCH_UP_ROUNDS,
+             left_pages: int = RESTART_LEFT_PAGES, busy_timeout_ms: int = BUSY_TIMEOUT_MS,
+             pinned_max: int = PINNED_MAX_PAGES):
+    """ PASSIVE rounds after the round of `details` until one had at most left_pages new frames to copy (frames
+        the writers added during the round before). (state, last details, rounds run); state: CAUGHT_UP, BEHIND
+        (rounds ran out: the writers add more than a round copies), BLOCKED (a round failed or a long reader keeps
+        more than pinned_max frames: RESTART would only wait for it). """
+    for done_rounds in range(1, rounds + 1):
+        before = _frames(details)
+        res = checkpoint(path, 'PASSIVE', conn=conn, busy_timeout_ms=busy_timeout_ms)
+        now = _frames(res.details) if res.ok else None
+        if before is None or now is None or now[0] - now[1] > pinned_max:
+            return BLOCKED, res.details, done_rounds
+        details = res.details
+        if now[0] - before[0] <= left_pages:        # smaller: a writer started the WAL again meanwhile
+            return CAUGHT_UP, details, done_rounds
+    return BEHIND, details, rounds
+
+
+def checkpoint_caught_up(path: str, mode: str = 'TRUNCATE', conn: Optional[sqlite3.Connection] = None,
+                         busy_timeout_ms: int = BUSY_TIMEOUT_MS) -> MaintResult:
+    """ FULL / RESTART / TRUNCATE block every writer while they copy: PASSIVE first and catch_up, so the final mode
+        finds little left. PASSIVE: one round as checkpoint(). """
+    mode = str(mode).upper()
+    if mode in MODES and mode != 'PASSIVE':
+        res = checkpoint(path, 'PASSIVE', conn=conn, busy_timeout_ms=busy_timeout_ms)
+        if res.ok:
+            catch_up(path, res.details, conn=conn, busy_timeout_ms=busy_timeout_ms)
+    return checkpoint(path, mode, conn=conn, busy_timeout_ms=busy_timeout_ms)
+
+
 class WalCheckpointer:
     """
     Thread that checkpoints `path` (PASSIVE, throttled) on its own connection. set_autocheckpoint(pages) is called
@@ -94,7 +171,9 @@ class WalCheckpointer:
 
     def __init__(self, path: str, set_autocheckpoint=None, on_error=None, pages: int = CHECKPOINT_PAGES,
                  min_gap: float = MIN_GAP_S, idle: float = IDLE_S, poll: float = POLL_S,
-                 restart_bytes: int = RESTART_BYTES):
+                 restart_bytes: int = RESTART_BYTES, restart_left: int = RESTART_LEFT_PAGES,
+                 force_bytes: int = RESTART_FORCE_BYTES, catch_up_rounds: int = CATCH_UP_ROUNDS,
+                 pinned_max: int = PINNED_MAX_PAGES):
         self.path = path
         self._set_auto = set_autocheckpoint
         self._on_error = on_error
@@ -103,12 +182,26 @@ class WalCheckpointer:
         self._idle = float(idle)
         self._poll = float(poll)
         self._restart_bytes = int(restart_bytes)
+        self._restart_left = int(restart_left)
+        self._force_bytes = int(force_bytes)
+        self._catch_up_rounds = int(catch_up_rounds)
+        self._pinned_max = int(pinned_max)
+        self._round = threading.Lock()              # one checkpoint at a time: a round or checkpoint_now()
+        self._kick = threading.Event()              # wal_pace(): next round now, without the gap / size rules
+        self._done = threading.Condition()          # notified after every round of the thread
+        self._seq = 0                               # rounds of the thread finished (under _done)
+        self.wal_frames = None                      # frames in the WAL after the last round (None: not known)
+        self.paced = 0                              # wal_pace() calls that waited
+        self.pace_seconds = 0.0                     # ... seconds waited in all
+        self.pace_timeouts = 0                      # ... gave up after max_s
         self._stop = threading.Event()
         self._thread = None
         self._conn = None
         self._page_size = 4096
         self.rounds = 0
         self.restarts = 0
+        self.forced = 0                             # RESTART past force_bytes without catching up
+        self.skipped = 0                            # RESTART due but left out (not caught up)
         self.busy_rounds = 0
         self.errors = 0
         self.last_seconds = 0.0
@@ -125,6 +218,7 @@ class WalCheckpointer:
             self._conn = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_MS / 1000.0, isolation_level=None,
                                          check_same_thread=False)
             self._page_size = int(self._conn.execute("PRAGMA page_size;").fetchone()[0]) or 4096
+            self._conn.execute(f"PRAGMA journal_size_limit={int(JOURNAL_SIZE_LIMIT)};")
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name='DB-Checkpoint', daemon=True)
             self._thread.start()
@@ -138,6 +232,7 @@ class WalCheckpointer:
     def stop(self, timeout: float = 5.0) -> bool:
         """ Ends the thread (a round in progress finishes first) and gives the checkpoints back to SQLite. """
         self._stop.set()
+        self._kick.set()
         thread, self._thread = self._thread, None
         alive = False
         if thread is not None:
@@ -149,8 +244,9 @@ class WalCheckpointer:
         return not alive
 
     def stats(self) -> dict:
-        return {'running': self.running, 'rounds': self.rounds, 'restarts': self.restarts,
-                'busy_rounds': self.busy_rounds,
+        return {'running': self.running, 'rounds': self.rounds, 'restarts': self.restarts, 'forced': self.forced,
+                'skipped': self.skipped, 'busy_rounds': self.busy_rounds, 'paced': self.paced,
+                'pace_s': round(self.pace_seconds, 1), 'pace_timeouts': self.pace_timeouts,
                 'errors': self.errors, 'last_s': round(self.last_seconds, 3), 'max_s': round(self.max_seconds, 3),
                 'wal_mb': round(wal_bytes(self.path) / 1e6, 1)}
 
@@ -180,41 +276,113 @@ class WalCheckpointer:
     def _run(self):
         last = time.monotonic()
         try:
-            while not self._stop.wait(self._poll):
-                size = wal_bytes(self.path)
-                if not size:
-                    last = time.monotonic()
-                    continue
-                since = time.monotonic() - last
-                if since < self._min_gap:
-                    continue
-                if size < self._pages * self._page_size and since < self._idle:
-                    continue
-                res = checkpoint(self.path, 'PASSIVE', conn=self._conn)
+            while not self._stop.is_set():
+                kicked = self._kick.wait(self._poll)
+                self._kick.clear()
+                if self._stop.is_set():
+                    break
+                if not kicked:
+                    size = wal_bytes(self.path)
+                    if not size:
+                        last = time.monotonic()
+                        continue
+                    since = time.monotonic() - last
+                    if since < self._min_gap:
+                        continue
+                    if size < self._pages * self._page_size and since < self._idle:
+                        continue
+                with self._round:
+                    self._one_round()
                 last = time.monotonic()
-                self.rounds += 1
-                self.last_seconds = res.seconds
-                self.max_seconds = max(self.max_seconds, res.seconds)
-                if not res.ok:
-                    self.errors += 1
-                    self._report(res.line())
-                elif res.details.get('busy'):
-                    self.busy_rounds += 1
-                elif wal_bytes(self.path) >= self._restart_bytes:
-                    res = checkpoint(self.path, 'RESTART', conn=self._conn, busy_timeout_ms=RESTART_BUSY_MS)
-                    self.restarts += 1
-                    self.max_seconds = max(self.max_seconds, res.seconds)
-                    if res.reason == 'error':
-                        self.errors += 1
-                        self._report(res.line())
-                    elif not res.ok:
-                        self.busy_rounds += 1
+                with self._done:
+                    self._seq += 1
+                    self._done.notify_all()
         finally:
             # the thread ends (stop or a crash): SQLite checkpoints in the commits again, the WAL cannot grow
             # without end
             if not self._stop.is_set():
                 self._report('checkpoint thread ended unexpectedly, SQLite checkpoints in the commits again')
                 self._autocheckpoint(DEFAULT_AUTOCHECKPOINT)
+            with self._done:
+                self._done.notify_all()             # a waiting wal_pace() returns
+
+    def pace(self, pace_bytes: int = PACE_BYTES, max_s: float = PACE_MAX_S, should_stop=None) -> float:
+        """ Between two portions of a big delete (night job): returns at once while the WAL file is smaller than
+            pace_bytes; else asks for rounds now and waits until one leaves fewer than pace_bytes of frames in the WAL
+            (a RESTART started it again), at most max_s, while should_stop() is false and the thread runs. Without
+            the pause the deletes filled the WAL faster than the thread copies it back (pi1: 594 MB), and the
+            RESTART or TRUNCATE that followed blocked every writer for up to 66 s. Seconds waited. """
+        if wal_bytes(self.path) < pace_bytes:
+            return 0.0
+        start = time.monotonic()
+        while True:
+            with self._done:
+                target = self._seq + 1              # a round that starts after this call
+                self._kick.set()
+                while self._seq < target and self.running and not self._stop.is_set():
+                    left = max_s - (time.monotonic() - start)
+                    if left <= 0:
+                        break
+                    self._done.wait(min(left, 1.0))
+            waited = time.monotonic() - start
+            frames = self.wal_frames
+            caught = self._seq >= target and frames is not None and frames * self._page_size < pace_bytes
+            if caught or not self.running or self._stop.is_set() or (should_stop is not None and should_stop()):
+                break
+            if waited >= max_s:
+                self.pace_timeouts += 1
+                break
+        self.paced += 1
+        self.pace_seconds += waited
+        return waited
+
+    def checkpoint_now(self, mode: str = 'TRUNCATE') -> MaintResult:
+        """ Night job: after a round of the thread (else SQLite gives up busy at once), caught up in PASSIVE first,
+            on a connection of its own (the busy timeout of the thread's connection stays as it is). """
+        with self._round:
+            return checkpoint_caught_up(self.path, mode)
+
+    def _one_round(self):
+        """ PASSIVE; when restart_due: catch_up, then RESTART (or past force_bytes anyway), see the module text """
+        res = checkpoint(self.path, 'PASSIVE', conn=self._conn)
+        self._count(res)
+        frames = _frames(res.details) if res.ok else None
+        self.wal_frames = None if frames is None else frames[0]
+        if not res.ok:
+            self.errors += 1
+            self._report(res.line())
+            return
+        if res.details.get('busy'):
+            self.busy_rounds += 1
+            return
+        if not restart_due(res.details, self._page_size, self._restart_bytes, self._pinned_max):
+            return
+        state, details, extra = catch_up(self.path, res.details, conn=self._conn, rounds=self._catch_up_rounds,
+                                          left_pages=self._restart_left, pinned_max=self._pinned_max)
+        self.rounds += extra
+        frames = _frames(details)
+        if frames is not None:
+            self.wal_frames = frames[0]
+        if state != CAUGHT_UP:
+            if state == BLOCKED or frames is None or frames[0] * self._page_size < self._force_bytes:
+                self.skipped += 1
+                return
+            self.forced += 1                        # BEHIND past force_bytes: else the WAL only grows
+        res = checkpoint(self.path, 'RESTART', conn=self._conn, busy_timeout_ms=RESTART_BUSY_MS)
+        self.restarts += 1
+        self.max_seconds = max(self.max_seconds, res.seconds)
+        if res.reason == 'error':
+            self.errors += 1
+            self._report(res.line())
+        elif not res.ok:
+            self.busy_rounds += 1
+        else:
+            self.wal_frames = 0                     # the next commit starts the WAL from the beginning
+
+    def _count(self, res):
+        self.rounds += 1
+        self.last_seconds = res.seconds
+        self.max_seconds = max(self.max_seconds, res.seconds)
 
 
 class CheckpointMixin:
@@ -258,11 +426,23 @@ class CheckpointMixin:
 
     def wal_checkpoint(self, mode: str = 'TRUNCATE'):
         """ Night job / shutdown: one checkpoint on a connection of its own, without the lock of the writers.
-        TRUNCATE waits up to BUSY_TIMEOUT_MS for readers and writers. MaintResult; None for MySQL / DB off. """
+        Waits for a round of the thread, catches up in PASSIVE first; TRUNCATE waits up to BUSY_TIMEOUT_MS for
+        readers and writers. MaintResult; None for MySQL / DB off. """
         path = self._sqlite_path()
         if path is None:
             return None
-        return checkpoint(path, mode)
+        cp = self._checkpointer
+        if cp is not None and cp.running:
+            return cp.checkpoint_now(mode)
+        return checkpoint_caught_up(path, mode)
+
+    def wal_pace(self, should_stop=None, pace_bytes: int = PACE_BYTES, max_s: float = PACE_MAX_S) -> float:
+        """ Big deletes between their portions (night job retention): waits while the WAL is big, see
+        WalCheckpointer.pace. Never under the lock of the writers. 0.0 at once for MySQL / no thread. """
+        cp = self._checkpointer
+        if cp is None or not cp.running:
+            return 0.0
+        return cp.pace(pace_bytes, max_s, should_stop)
 
     def wal_checkpoint_stats(self) -> Optional[dict]:
         cp = self._checkpointer

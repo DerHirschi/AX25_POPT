@@ -289,6 +289,7 @@ class ConnHistDBMixin:
             total += len(rows or ())
             if not rows or len(rows) < batch:
                 break
+            self._pace(should_stop)         # R44: the WAL is copied back before the next window
         return total
 
     def conn_hist_delete_all(self):

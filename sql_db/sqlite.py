@@ -25,6 +25,10 @@ class SQL_DB:
             self.conn.execute("PRAGMA journal_mode=WAL;")
             self.conn.execute("PRAGMA busy_timeout=10000;")
             self.conn.execute("PRAGMA synchronous=NORMAL;")
+            # a WAL file a long reader or a big delete let grow shrinks to this size when the WAL starts again
+            # (R44 KOORDINATION>DB-33: 594 MB stayed on the card until PoPT ended); same value as the RESTART
+            # threshold of sql_db/db_checkpoint (16 MB)
+            self.conn.execute("PRAGMA journal_size_limit=16000000;")
             # a file that opens but cannot be written (read-only file or mount) fails here and not at every later
             # write with only a log line: an already migrated DB passed the start and PoPT ran on without saving
             # anything (bug hunt DB 22.12.). A real write is needed: BEGIN IMMEDIATE passes on a read-only file in

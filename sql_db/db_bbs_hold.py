@@ -257,5 +257,6 @@ class BbsHoldMixin:
             deleted += len(ids)
             if len(ids) < HOLD_PRUNE_CHUNK:
                 break
+            self._pace(should_stop)         # R44: the WAL is copied back before the next portion
         self._run("DELETE FROM pms_in_hold WHERE MSGID NOT IN (SELECT MSGID FROM pms_in_msg);", commit=True)
         return deleted if self.db is not None else None
