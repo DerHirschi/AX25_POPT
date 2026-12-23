@@ -59,6 +59,9 @@ def getNew_db_maint_cfg() -> dict:
         # R43: rows of the peer parameter table at most (sql_db/db_peer_params.PEER_PARAMS_MAX, spec
         # AX25_GEGENSTATION_PARAMETER 7); the rows not seen for the longest time are evicted (KOORDINATION>CONFIG-38)
         peer_params_max=5000,
+        # R43: switch of spec AX25_GEGENSTATION_PARAMETER 5, measure the peer parameters; read by DEV-AX25
+        # (ax25/ax25_l3/peer_params.enabled) at link start and at the write (KOORDINATION>CONFIG-62)
+        peer_params=True,
     )
 
 
@@ -102,7 +105,7 @@ def normalize_db_maint_cfg(raw) -> dict:
     if not isinstance(raw, dict):
         return default
     cfg = dict(raw)
-    for key in ('backup_on', 'check_on', 'net_inventory_purge_on'):
+    for key in ('backup_on', 'check_on', 'net_inventory_purge_on', 'peer_params'):
         cfg[key] = cfg[key] if isinstance(cfg.get(key), bool) else default[key]
     time = cfg.get('time')
     cfg['time'] = time.strip() if isinstance(time, str) and _TIME_RE.match(time.strip()) else default['time']

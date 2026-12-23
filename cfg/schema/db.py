@@ -69,4 +69,14 @@ ENTRIES = [
        'PoPT keeps this many peers with their estimated AX.25 parameters; when the table is full, the one not '
        'heard for the longest time is dropped. Default 5000.'),
       'int', range=MAINT_LIMITS['peer_params_max'], owner='DEV-UserDB'),
+    # R43: read by DEV-AX25 at link start and at the write, never per frame (KOORDINATION>CONFIG-62)
+    P('db_maint_cfg.peer_params', 'db.maint',
+      ('Gegenstation-Parameter messen', 'Measure peer parameters'),
+      ('PoPT schätzt aus dem mitgehörten Verkehr je Gegenstation die AX.25-Parameter (T1, T3, N2, MaxFrame, '
+       'Paclen) und merkt sie sich; gesendet wird dafür nichts. Aus: nichts wird mehr gemessen, Gemerktes bleibt '
+       'und lässt sich in der Stationsinfo löschen. Ab Werk an.',
+       'PoPT estimates the AX.25 parameters of each peer (T1, T3, N2, MaxFrame, Paclen) from the traffic it '
+       'hears and keeps them; nothing is sent for it. Off: nothing is measured any more, what is kept stays and '
+       'can be deleted in the station info. Default on.'),
+      'bool', owner='DEV-UserDB'),
 ]
