@@ -113,6 +113,12 @@ class TestAnalyse(unittest.TestCase):
         self.assertEqual(pair(res, 'MD9BBI', 'MD2BBB')['state'], 'loop')
         self.assertFalse(br.is_loop(['MD5BBE', 'MD6BBF', 'MD1BBA'], OWN))
 
+    def test_own_call_under_the_name_of_the_bbs(self):
+        src = source()
+        src['own_call'] = src.pop('own')
+        src['paths'].append({'path': ['MD2BBB', OWN, 'MD9BBI'], 'dest': 'MD9BBI', 'seen': NOW})
+        self.assertEqual(pair(analyse(src), 'MD9BBI', 'MD2BBB')['state'], 'loop')
+
     def test_loop_flag_of_the_bbs(self):
         src = source()
         src['paths'][0]['loop'] = True                  # the BBS saw the own call (not passed on as a hop)
@@ -122,7 +128,7 @@ class TestAnalyse(unittest.TestCase):
     def test_counts_since_start(self):
         p = pair(analyse(source()), 'MD1BBA', 'MD2BBB')
         self.assertEqual((p['tries'], p['ok'], p['ok_pct'], p['mails']), (20, 19, 95, 14))
-        src = source(partners={'MD2BBB': {'configured': True}})
+        src = source(partners={'MD2BBB': {'configured': True, 'mails_48h': {'rx': None, 'tx': None}}})
         p = pair(analyse(src), 'MD1BBA', 'MD2BBB')
         self.assertEqual((p['tries'], p['ok'], p['ok_pct'], p['mails']), (None, None, None, None))
 

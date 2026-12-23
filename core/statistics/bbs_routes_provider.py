@@ -4,7 +4,7 @@
 
     One source, read only: get_source() -> dict or None (BBS off), built by DEV-BBS from what the BBS keeps
     (fwdPaths/fwdNodes of the DB, forward queue, bbs_status, connection history). Any part may be missing:
-        own       own BBS call
+        own       own BBS call ('own_call' in bbs/fwd_route_data)
         paths     [{'path': [neighbour, ..., origin], 'dest': origin, 'region': text, 'hops': n, 'seen': epoch,
                     'loop': bool (optional: the BBS saw the own call in it)}]
                   (fwdPaths: the R: lines of incoming forward mails; seen = our receive time, no run time)
@@ -110,7 +110,8 @@ def norm_partner(info: dict) -> dict:
     out['tries'] = None if runs is None else _num(runs)
     out['ok'] = None if runs is None else max(0, _num(runs) - _num(info.get('aborts')))
     mails = info.get('mails_48h')
-    out['mails'] = _num(mails.get('rx')) + _num(mails.get('tx')) if isinstance(mails, dict) else None
+    known = isinstance(mails, dict) and (mails.get('rx') is not None or mails.get('tx') is not None)
+    out['mails'] = _num(mails.get('rx')) + _num(mails.get('tx')) if known else None   # no hourly ring: unknown
     return out
 
 
@@ -139,7 +140,7 @@ def analyse(source, now: float, cfg: dict) -> dict:
     partner): the shortest path over that partner, newest 'seen' of the pair, state and why.
     cfg: core/route_audit/rules.settings() """
     source = source if isinstance(source, dict) else {}
-    own = clean(source.get('own'))
+    own = clean(source.get('own') or source.get('own_call'))    # 'own_call': name of bbs/fwd_route_data
     partners = {clean(k): norm_partner(v) for k, v in (source.get('partners') or {}).items() if isinstance(v, dict)}
     queue = {clean(k): dict(v) for k, v in (source.get('queue') or {}).items() if isinstance(v, dict)}
     regs = regions(source)
