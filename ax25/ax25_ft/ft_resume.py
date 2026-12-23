@@ -81,8 +81,10 @@ def _find_foreign(store: str, peer: str, name: str, size, protos=ADOPT_PROTOS, s
         if part == skip:
             continue
         meta = _read_meta(meta_path)
+        # the name without case: PoPT's AutoBIN sender writes it in capitals, DIDADIT keeps it (live hunt r44);
+        # a wrong match is harmless, the DIDADIT sender checks PARTMD5 of the fragment
         if meta is None or meta.get('proto') not in protos or meta.get('peer') != peer \
-                or meta.get('name') != name or meta.get('size') != size:
+                or str(meta.get('name') or '').casefold() != str(name).casefold() or meta.get('size') != size:
             continue
         with guard._active_lock:
             if part in guard._active_parts:
