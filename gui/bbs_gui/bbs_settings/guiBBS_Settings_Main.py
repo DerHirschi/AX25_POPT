@@ -137,6 +137,18 @@ class BBSSettingsMain(tk.Toplevel):
     def get_root_pms_cfg(self):
         return self._pms_cfg
 
+    def get_axip_lookup(self) -> dict:
+        """ R48: user DB and MH for the AXIP suggestion of the partner tab (read only) """
+        ret = {}
+        for key, owner, name in (('userdb', self._popt_handler, 'get_userDB'), ('mh', self._root_win, 'get_mh')):
+            get = getattr(owner, name, None)
+            if callable(get):
+                try:
+                    ret[key] = get()
+                except Exception as ex:     # not there yet (start): no suggestion from it
+                    logger.debug(f"BBS settings: {name} not readable: {ex}")
+        return ret
+
     def get_root_bbs_obj(self):
         return self._bbs_obj
 

@@ -11,6 +11,8 @@ partner and the 'NOCALL' placeholder (BS0 F3/F4).
 - New / copy / rename / delete change the partner list. The routing tab (until BS4) first writes its inputs into
   the config, then it is rebuilt (B4: inputs were lost before).
 - No password ever passes here: has_bbs_pw(call) only answers whether the user DB has one.
+- R48 (user): an empty AXIP host is filled with a suggestion (partner_model.axip_suggestion: user DB, then MH of
+  the port heard direct; never loopback). It stays a normal input; its source is in the field's tooltip.
 - 'Suggest partners...' (PRIO 58c, kernel DEV-BBS): list in guiBBS_Suggest.py; accepting pre-fills a new partner
   here, nothing is saved or connected; 'accepted' is stored only after the window saved it.
 User rule: no main-frame scrolling at 1280x720; only the list scrolls.
@@ -28,7 +30,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
 from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
-from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.gui_classes.guiCL_tooltip import Tooltip, attach_texts
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
@@ -71,7 +73,7 @@ def own_calls(pms_cfg: dict, popt_cfg) -> tuple:
 
 
 class BBSPartnerSettings(SettingsTab):
-    def __init__(self, tabctl, root_win, source=None, popt_cfg=None, has_bbs_pw=None):
+    def __init__(self, tabctl, root_win, source=None, popt_cfg=None, has_bbs_pw=None, axip_lookup=None):
         SettingsTab.__init__(self, tabctl, root_win, source=source)
         self._root_win = root_win
         self._popt_cfg = popt_cfg if popt_cfg is not None else POPT_CFG
@@ -81,6 +83,11 @@ class BBSPartnerSettings(SettingsTab):
         if has_bbs_pw is None and callable(getattr(root_win, 'get_has_bbs_pw', None)):
             has_bbs_pw = root_win.get_has_bbs_pw()
         self._has_bbs_pw = has_bbs_pw
+        # R48: dict(userdb=UserDB, mh=MHList) for the AXIP suggestion; None = no suggestion
+        if axip_lookup is None and callable(getattr(root_win, 'get_axip_lookup', None)):
+            axip_lookup = root_win.get_axip_lookup()
+        self._axip_lookup = axip_lookup or {}
+        self._axip_offer = {}           # the suggestion put into the empty host field (tooltip names the source)
         self._ports = chk.port_types(self._popt_cfg)
         self._port_names = self._read_port_names()
         self._call = ''                 # partner in the editor
@@ -205,12 +212,13 @@ class BBSPartnerSettings(SettingsTab):
         var = tk.StringVar(self)
         combo = ttk.Combobox(conn, textvariable=var, values=list(self._port_choice), state='readonly', width=13)
         combo.grid(row=row, column=1, sticky='we', padx=(6, 0), pady=2)
-        combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
+        combo.bind('<<ComboboxSelected>>', lambda _e: self._port_changed())
         self._vars['port_id'], self._widgets['port_id'] = var, combo
         self._tip(combo, 'port_id')
         # +10 % fonts (DEV-GUI GUI>MULTICAST-11): smaller start width, the long fields grow with the column
         row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=13, grow=True)
-        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=13, tip='axip_add', grow=True)
+        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=13, tip=False, grow=True)
+        self._tips.append((Tooltip(self._widgets['axip_host'], self._axip_tip_text), None))
         self._entry(conn, row, 'axip_port', 'bbs_lbl_axip_port', width=7, tip='axip_add')
 
         times = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_times'), padding=(8, 4))
@@ -262,7 +270,8 @@ class BBSPartnerSettings(SettingsTab):
         entry = ttk.Entry(frame, textvariable=var, width=width)
         entry.grid(row=row, column=1, sticky='we' if grow else 'w', padx=(6, 0), pady=2)
         self._vars[key], self._widgets[key] = var, entry
-        self._tip(entry, tip or key)
+        if tip is not False:
+            self._tip(entry, tip or key)
         return row + 1
 
     def _check(self, frame, row, key, label_key) -> int:
@@ -371,10 +380,68 @@ class BBSPartnerSettings(SettingsTab):
             else:
                 var.set(value)
         self._form0 = self.form_now()   # as the widgets show it ('no change' = this)
+        self._axip_offer = {}
+        self._offer_axip()              # after form0: a suggestion is a change the sysop saves (or deletes)
         self._err_label.configure(text='')
         self._show_pw_state()
         self._show_state_label()
         self._update_states()
+
+    # ------------------------------------------------------------------ R48 AXIP suggestion
+    def _port_changed(self):
+        self._update_states()
+        self._offer_axip()
+
+    def _mh_entries(self, port_id) -> list:
+        mh = self._axip_lookup.get('mh')
+        get = getattr(mh, 'get_mh_db_by_port', None)
+        if not callable(get):
+            return []
+        try:
+            return list((get(port_id) or {}).values())
+        except Exception as ex:          # MH changes while read: no suggestion this time
+            logger.debug(f"BBS partner: MH not readable: {ex}")
+            return []
+
+    def _userdb_axip(self, call: str):
+        get = getattr(self._axip_lookup.get('userdb'), 'get_AXIP', None)
+        if not callable(get):
+            return None
+        try:
+            return get(call)
+        except Exception as ex:          # user DB not reachable: MH only
+            logger.debug(f"BBS partner: user DB AXIP not readable: {ex}")
+            return None
+
+    def _offer_axip(self):
+        """ an empty host on an AXIP port gets the suggested address; a typed host is never replaced """
+        if not self._call or 'axip_host' not in self._vars or self._vars['axip_host'].get().strip():
+            return
+        form = self.form_now()
+        if not pm.field_states(form, self._ports).get('axip_host'):
+            return
+        port_id = pm._int(form.get('port_id'))
+        offer = pm.axip_suggestion(self._call, self._userdb_axip(self._call), self._mh_entries(port_id),
+                                   own_calls(self._pms_cfg, self._popt_cfg))
+        if not offer:
+            return
+        self._vars['axip_host'].set(offer['host'])
+        if offer.get('port') and not self._vars['axip_port'].get().strip():
+            self._vars['axip_port'].set(str(offer['port']))
+        self._axip_offer = dict(offer, port_id=port_id)
+
+    def _axip_tip_text(self) -> str:
+        text = self._get_optional('bbs_tip_axip_add')
+        offer = self._axip_offer
+        if not offer or 'axip_host' not in self._vars or self._vars['axip_host'].get().strip() != offer['host']:
+            return text
+        if offer['source'] == 'userdb':
+            src = self._get('bbs_axip_sugg_userdb')
+        else:
+            when = offer.get('when')
+            when = when.strftime('%d.%m.%y %H:%M') if hasattr(when, 'strftime') else '-'
+            src = self._get('bbs_axip_sugg_mh').format(offer.get('port_id'), when)
+        return f"{text}\n{src}" if text else src
 
     def _show_pw_state(self):
         if self._has_bbs_pw is None or not self._call:

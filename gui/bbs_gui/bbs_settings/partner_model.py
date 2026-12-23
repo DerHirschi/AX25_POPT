@@ -10,6 +10,7 @@ The rules are in bbs/bbs_cfg_check.py (check_partner); here only the form, the l
 - collect(pms_cfg, call, form, ports=None, own_calls=(), has_bbs_pw=None) -> (new_cfg, errors)
 - warnings(pms_cfg, call, ports, own_calls, has_bbs_pw) -> warnings that don't block saving
 - field_states(form, ports)                    -> {field: bool enabled} (which fields the editor greys out)
+- axip_suggestion(call, userdb_axip, mh_entries, own_calls) -> AXIP address to offer for an empty host (R48)
 - new_partner / copy_partner / rename_partner / delete_partner -> (new_cfg, error_key or '')
 - suggestion_rows(sugs)                        -> rows for the 'Suggest partners' list (PRIO 58c, see below)
 - fwdneg_rows(drafts) / partner_from_draft(pms_cfg, draft) -> FWDNEG drafts (PRIO 58e, see below)
@@ -19,6 +20,8 @@ schedule, the connect script and keys unknown to this version stay as they are. 
 has_bbs_pw(call) only answers whether the user DB holds one.
 """
 import copy
+import ipaddress
+from datetime import datetime
 
 from bbs import bbs_cfg_check as chk
 from cfg.default_config import getNew_BBS_FWD_cfg
@@ -161,8 +164,8 @@ def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs
 
 
 def field_states(form: dict, ports: dict = None) -> dict:
-    """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no via_calls
-        (schedule and connect script are greyed out by the editor with the same flag 'schedule'). """
+    """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no schedule and
+        no connect script. via_calls stays open with noConnect (R48, user): a stale Via must be deletable. """
     form = form or {}
     states = {f: True for f in FIELDS}
     if str(form.get('fwd_mode', 'AUTO')).upper() == 'W0RLI':
@@ -171,10 +174,70 @@ def field_states(form: dict, ports: dict = None) -> dict:
     is_axip = str((ports or {}).get(port, '')).upper() in chk.AXIP_PORT_TYPES
     states['axip_host'] = states['axip_port'] = is_axip
     no_conn = bool(form.get('noConnect'))
-    states['via_calls'] = not no_conn
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
     return states
+
+
+# ------------------------------------------------------------------------------------- R48 AXIP suggestion
+# An incoming AXIP partner is checked by its host (bbs_fwd_partner.why_not_partner), so the editor offers one when
+# the host is empty: first the user DB, then MH of the partner's port. Never offered: loopback / unspecified
+# addresses (old MH entries of local tests) and MH entries heard over a digipeater (their address is the last
+# hop's, e.g. a way over the own node call), and entries of an own call.
+def usable_axip_host(host) -> bool:
+    host = str(host or '').strip()
+    if not host or host.lower() in ('localhost', 'localhost.localdomain'):
+        return False
+    try:
+        ip = ipaddress.ip_address(host.strip('[]'))
+    except ValueError:
+        return True                     # a host name: the BBS resolves it
+    return not (ip.is_loopback or ip.is_unspecified)
+
+
+def _axip_pair(axip) -> tuple:
+    if not isinstance(axip, (list, tuple)) or not axip:
+        return '', 0
+    host = str(axip[0] or '').strip()
+    port = _int(axip[1]) if len(axip) > 1 else 0
+    return host, port if port and 0 < port < 65536 else 0
+
+
+def _seen(ent) -> float:
+    value = getattr(ent, 'last_seen', None)
+    if isinstance(value, datetime):
+        try:
+            return value.timestamp()
+        except (OverflowError, OSError, ValueError):
+            return 0.0
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def axip_suggestion(call: str, userdb_axip=None, mh_entries=(), own_calls=()) -> dict:
+    """ -> dict(host, port, source='userdb'|'mh', when=last heard (MH) or None), {} if there is none.
+        mh_entries: MyHeard entries of the partner's port (any SSID of the call). """
+    key = _key(call)
+    own = {_key(c) for c in own_calls or () if c}
+    if not key or key in own:
+        return {}
+    host, port = _axip_pair(userdb_axip)
+    if usable_axip_host(host):
+        return dict(host=host, port=port, source='userdb', when=None)
+    best = None
+    for ent in list(mh_entries or ()):
+        if _key(getattr(ent, 'own_call', '')) != key or list(getattr(ent, 'route', None) or ()):
+            continue
+        host, port = _axip_pair(getattr(ent, 'axip_add', None))
+        if not usable_axip_host(host):
+            continue
+        if best is None or _seen(ent) > _seen(best[0]):
+            best = (ent, host, port)
+    if best is None:
+        return {}
+    return dict(host=best[1], port=best[2], source='mh', when=getattr(best[0], 'last_seen', None))
 
 
 def new_partner(pms_cfg: dict, call: str) -> tuple:

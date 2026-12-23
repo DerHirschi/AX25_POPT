@@ -644,6 +644,11 @@ _DE_EN = {
     'bbs_hold_gui_busy': ('Lade …', 'Loading …'),
     # R41 hold log: the mail was held (action 'hold', DEV-GUI-2 GUI-2>BBS-5)
     'bbs_hold_gui_act_hold': ('gehalten', 'held'),
+    # R48 partner tab: source of the suggested AXIP address (tooltip of the host field)
+    'bbs_axip_sugg_userdb': ('Vorschlag aus der Benutzerdatenbank – prüfen und speichern',
+                             'Suggested from the user DB - check and save'),
+    'bbs_axip_sugg_mh': ('Vorschlag aus MH, Port {}, zuletzt gehört {} – prüfen und speichern',
+                         'Suggested from MH, port {}, last heard {} - check and save'),
 }
 
 _TR_BBS = {
@@ -3052,6 +3057,27 @@ _TR_BBS = {
         'Почта для {} ждёт окна больше 24 ч. Проверь окно.',
         'Пошта для {} чекає на вікно понад 24 год. Перевір вікно.',
         'El correo para {} espera la ventana desde hace más de 24 h. Revisa la ventana.'),
+    # R48 (DEV-GUI, AI translated)
+    'bbs_axip_sugg_userdb': (
+        'Voorstel uit de gebruikersdatabase - controleren en opslaan',
+        "Proposé depuis la base d'utilisateurs - vérifier et enregistrer",
+        'Návrh z databáze uživatelů - zkontrolovat a uložit',
+        'Propozycja z bazy użytkowników - sprawdź i zapisz',
+        'Sugestão da base de utilizadores - verificar e guardar',
+        'Proposta dal database utenti - controlla e salva',
+        'Предложено из базы пользователей - проверь и сохрани',
+        'Запропоновано з бази користувачів - перевір і збережи',
+        'Sugerido desde la base de usuarios - revisar y guardar'),
+    'bbs_axip_sugg_mh': (
+        'Voorstel uit MH, poort {}, laatst gehoord {} - controleren en opslaan',
+        'Proposé depuis MH, port {}, entendu le {} - vérifier et enregistrer',
+        'Návrh z MH, port {}, naposledy slyšen {} - zkontrolovat a uložit',
+        'Propozycja z MH, port {}, ostatnio słyszany {} - sprawdź i zapisz',
+        'Sugestão do MH, porta {}, ouvido por último {} - verificar e guardar',
+        'Proposta da MH, porta {}, ultimo ascolto {} - controlla e salva',
+        'Предложено из MH, порт {}, последний раз слышен {} - проверь и сохрани',
+        'Запропоновано з MH, порт {}, востаннє чути {} - перевір і збережи',
+        'Sugerido desde MH, puerto {}, oído por última vez {} - revisar y guardar'),
 }
 
 
