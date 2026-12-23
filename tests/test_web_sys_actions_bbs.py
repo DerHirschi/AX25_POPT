@@ -86,7 +86,7 @@ class TestHoldRelease(ActHelpers, WebEnv):
         self.assertEqual((status, data), (200, {'released': ['MD1AAA-1', 'MD1CCC-3'], 'skipped': 0, 'ok': True}))
         self.assertEqual(self.hold_db.calls, [(['MD1AAA-1', 'MD1CCC-3'], 'release', 'MD1SYS', 'WEB')])
         line = self.audits()[-1][2]
-        self.assertEqual((line['act'], line['result'], line['target']), (NAME_HOLD_RELEASE, 'ok', 'MD1AAA-1 MD1CCC-3'))
+        self.assertEqual((line['act'], line['result'], line['target']), (NAME_HOLD_RELEASE, 'ok', 'n=2: MD1AAA-1 MD1CCC-3'))
 
     def test_released_meanwhile_is_skipped_not_an_error(self):
         self.hold_db.held.discard('MD1BBB-2')                  # another sysop between check and run
@@ -123,6 +123,7 @@ class TestHoldRelease(ActHelpers, WebEnv):
         self.clock.now += ACT_WINDOW                                    # the bad tries counted in the rate too
         status, data = self.release(many[:HOLD_BATCH_MAX], who=who)            # 50: one call
         self.assertEqual((status, len(data['released'])), (200, HOLD_BATCH_MAX))
+        self.assertTrue(self.audits()[-1][2]['target'].startswith('n=50: MD1X0 '))   # the count survives the cut
 
     def test_changed_or_gone_is_409_and_nothing_released(self):
         who = self.login()

@@ -8,7 +8,8 @@ POST /api/act/bbs_hold_release   {"target": ["BID", ...], "fp": "<fp of row 1>,<
 
 - target: 1..HOLD_BATCH_MAX distinct BIDs (prop_bid_ok of DEV-BBS: at most 12, printable, no space). A bulk
   release is one call (SECURITY>WEB-34 1); anything else is 400.
-- fp: the fp of each row of GET /api/bbs/hold (DEV-BBS bbs_web_sysop.fp over the visible fields), joined with ','
+- fp: the fp of each row of GET /api/bbs/hold (one page, LIST_MAX rows of DEV-BBS: the page offers only the rows
+  it shows, so a BID beyond that page cannot be chosen; sent anyway it gives 409 - fail closed, SECURITY>WEB-35 2) (DEV-BBS bbs_web_sysop.fp over the visible fields), joined with ','
   in the order of target. The gate reads the hold list again: a mail released, discarded or changed meanwhile
   (or not in the list any more) gives 409 and nothing is released.
 - sudo: a released mail goes into the forward and so on air - the password at most SUDO_WINDOW old.
@@ -56,7 +57,7 @@ def hold_release_action(facade) -> Action:
         return {'released': released, 'skipped': len(target) - len(released)}
 
     return Action(NAME_HOLD_RELEASE, 'admin', run, _clean_bids, fp, sudo=True,
-                  show=lambda target: ' '.join(target))
+                  show=lambda target: 'n=%d: %s' % (len(target), ' '.join(target)))   # the count first (WEB-35 1)
 
 
 def register(registry, facade):
