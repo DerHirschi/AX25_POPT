@@ -580,12 +580,14 @@ class WizardWindow:
         box.grid(row=row, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
         bg, fg = self._colors()
         cur = self.run.get(field.key)
-        # up to 4 choices: 2 columns, picture left; more: 3 columns, picture on top (fits the window)
-        wide = len(choices) <= 4
-        cols = 2 if wide else 3
         # more than the tiles on this step (password fields, a file): smaller picture, the step must fit
         others = [f for f in self.run.current_step().fields if f is not field and not f.sends
                   and f.kind != KIND_INFO and f.is_visible(self.run.state)]
+        # up to 4 choices: 2 columns, picture left; more: 3 columns, picture on top (fits the window).
+        # Three tiles above other fields: one row of 3 (2 + 1 left the TNC2 emulator's link page 15 px too high
+        # in classic, R43 E6)
+        wide = len(choices) <= 4 and not (len(choices) == 3 and others)
+        cols = 2 if wide else 3
         pic_size = TILE_PIC - 16 if (others and wide) else (TILE_PIC if wide else TILE_PIC - 12)
         # the text column of a tile: its share of the room minus picture and paddings (fit hunt 22.12.: a
         # fixed 170 px left the help three lines high in a tile 266 px wide)
