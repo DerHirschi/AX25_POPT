@@ -19,11 +19,12 @@ User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 """
 import threading
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 
 from bbs import bbs_cfg_check as chk
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
@@ -594,8 +595,8 @@ class BBSPartnerSettings(SettingsTab):
     # ------------------------------------------------------------------ actions
     def _ask_call(self, title_key: str, initial: str = ''):
         try:
-            call = simpledialog.askstring(self._get(title_key), self._get('bbs_p_ask_call'),
-                                          initialvalue=initial, parent=self)
+            call = ask_string(self._get(title_key), self._get('bbs_p_ask_call'),
+                              initialvalue=initial, parent=self)
         except tk.TclError:
             return None
         return str(call).strip().upper() if call else None

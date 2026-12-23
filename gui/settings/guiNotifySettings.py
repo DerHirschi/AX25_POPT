@@ -11,9 +11,10 @@ channels (Telegram, PR mail) and monthly report; the long hints are ⓘ tooltips
 """
 import threading
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_info import info_icon
 from gui.guiToplevelBase import set_popt_icon
@@ -351,8 +352,8 @@ class NotifySettings(SettingsTab):
 
     def _change_token(self):
         try:
-            value = simpledialog.askstring(self._get('notify_token'), self._get('notify_token_prompt'),
-                                           show='*', parent=self)
+            value = ask_string(self._get('notify_token'), self._get('notify_token_prompt'),
+                               show='*', parent=self)
         except tk.TclError:
             return
         value = (value or '').strip()

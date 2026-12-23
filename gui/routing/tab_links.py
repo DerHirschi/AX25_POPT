@@ -1,10 +1,11 @@
 """Tab 'Links': TNN-like state of every configured link (TNN commands L + R) and link actions."""
 import tkinter as tk
-from tkinter import ttk, simpledialog, messagebox
+from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from core.routing.config import getNew_link_cfg
+from gui.gui_classes.guiCL_ask import ask_integer
 from gui.routing.status_model import link_state
 from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, source_text, lock_text, \
     link_off_from_auto, is_auto_link
@@ -296,9 +297,9 @@ class LinksTab(ttk.Frame):
         admin = self._win.admin()
         if peer is None or admin is None:
             return
-        value = simpledialog.askinteger(self._getTabStr('rt_btn_quality'),
-                                        self._getTabStr('rt_ask_quality').format(call=peer['call']),
-                                        minvalue=10, maxvalue=255, parent=self)
+        value = ask_integer(self._getTabStr('rt_btn_quality'),
+                            self._getTabStr('rt_ask_quality').format(call=peer['call']),
+                            minvalue=10, maxvalue=255, parent=self)
         if value is None:
             return
         admin.peer_l4para(peer['call'], peer['port_id'], quality=value)

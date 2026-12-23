@@ -87,7 +87,7 @@ class _Base(unittest.TestCase):
         self.addCleanup(self.tab.destroy_win)
 
     def ask(self, answer):
-        return mock.patch(f'{MOD}.simpledialog.askstring', return_value=answer)
+        return mock.patch(f'{MOD}.ask_string', return_value=answer)
 
     def yes(self, answer=True):
         return mock.patch(f'{MOD}.messagebox.askyesno', return_value=answer)
@@ -362,7 +362,7 @@ class TestWindow(unittest.TestCase):
         routing._select('MD4BBS')
         routing._texts['bl_dist_out'].insert('1.0', 'eu')
         with mock.patch.object(routing, 'save_config', wraps=routing.save_config) as save, \
-                mock.patch(f'{MOD}.simpledialog.askstring', return_value='MD6BBS'):
+                mock.patch(f'{MOD}.ask_string', return_value='MD6BBS'):
             self.tab._new()
         save.assert_called_once()
         self.assertIs(self.win._tab_list['routing_settings'], routing)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
@@ -22,6 +22,7 @@ from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
@@ -947,8 +948,8 @@ class ConfigTab(ttk.Frame):
         item = self._local_item(create=True)
         if not item:
             return
-        value = simpledialog.askstring('Alias', self._getTabStr('rt_ask_local_alias').format(call=item['call']),
-                                       initialvalue=item.get('alias', ''), parent=self)
+        value = ask_string('Alias', self._getTabStr('rt_ask_local_alias').format(call=item['call']),
+                           initialvalue=item.get('alias', ''), parent=self)
         if value is None:
             return
         value = value.strip().upper()
@@ -961,8 +962,8 @@ class ConfigTab(ttk.Frame):
 
     # ================================================================ IP tables
     def _ask(self, key: str, initial: str = ''):
-        return simpledialog.askstring(self._getTabStr('rt_cfg_ip'), self._getTabStr(key), initialvalue=initial,
-                                      parent=self)
+        return ask_string(self._getTabStr('rt_cfg_ip'), self._getTabStr(key), initialvalue=initial,
+                          parent=self)
 
     def _add_route(self):
         """Fields like TNN: IPR <dest>/<bits> + [port|K|NETROM] [gateway] [metric]."""

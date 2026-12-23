@@ -33,7 +33,7 @@ class RightLevelEditorTest(_Case):
             mock.patch.object(POPT_CFG, 'request_save'),
             mock.patch.object(editor_mod, 'USER_DB'),
             mock.patch.object(editor_mod, 'messagebox'),
-            mock.patch.object(editor_mod, 'simpledialog'),
+            mock.patch.object(editor_mod, 'ask_string'),
         ]
         mocks = [p.start() for p in patches]
         for p in patches:
@@ -70,7 +70,7 @@ class RightLevelEditorTest(_Case):
         self.select('guest')
         self.win._rename_level()
         self.msg.showerror.assert_called_once()
-        self.dialog.askstring.assert_not_called()
+        self.dialog.assert_not_called()
         self.user_db.rename_right_level.assert_not_called()
 
     def test_default_level_cannot_be_deleted(self):
@@ -80,7 +80,7 @@ class RightLevelEditorTest(_Case):
         self.assertIn('friends', self.tab_names())
 
     def test_rename_moves_default_and_saves_user_db(self):
-        self.dialog.askstring.return_value = 'pals'
+        self.dialog.return_value = 'pals'
         self.user_db.rename_right_level.return_value = ['MD1ABC', 'MD2ABC']
         self.select('friends')
         self.win._rename_level()

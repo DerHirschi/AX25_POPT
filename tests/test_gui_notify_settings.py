@@ -456,7 +456,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         ask.assert_not_called()
 
     def test_token_is_never_shown(self):
-        with patch('gui.settings.guiNotifySettings.simpledialog.askstring', return_value=TOKEN) as ask:
+        with patch('gui.settings.guiNotifySettings.ask_string', return_value=TOKEN) as ask:
             self.tab._change_token()
         self.assertEqual(ask.call_args.kwargs.get('show'), '*')
         self.assertTrue(self.tab.has_changes())
@@ -505,7 +505,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.notebook.forget(self.tab)
         self.tab.destroy()
         self.tab = self.make()
-        with patch('gui.settings.guiNotifySettings.simpledialog.askstring', return_value=TOKEN):
+        with patch('gui.settings.guiNotifySettings.ask_string', return_value=TOKEN):
             self.tab._change_token()
         self.assertTrue(self.tab.has_changes())
         self.assertFalse(self.tab.save_config())

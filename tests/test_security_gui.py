@@ -432,12 +432,12 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(tab.pending_select, '')
 
     def test_protected_ban_needs_typed_confirmation(self):
-        from tkinter import simpledialog
+        from gui.security import tab_lists
         self.eng.protect.replace([{'net': '192.0.2.0/24', 'note': 'lan'}])
         tab = self.win.tabs['bans']
         answers = ['wrong', '192.0.2.5']
-        orig = simpledialog.askstring
-        simpledialog.askstring = lambda *a, **k: answers.pop(0)
+        orig = tab_lists.ask_string
+        tab_lists.ask_string = lambda *a, **k: answers.pop(0)
         try:
             for expect in (False, True):
                 self.win.show('bans', target='192.0.2.5')
@@ -445,7 +445,7 @@ class TestWindow(unittest.TestCase):
                 self.wait(lambda: not self.win.runner.busy and self.sec.is_banned('192.0.2.5') == expect, 2)
                 self.assertEqual(self.sec.is_banned('192.0.2.5'), expect)
         finally:
-            simpledialog.askstring = orig
+            tab_lists.ask_string = orig
 
     def test_rules_save(self):
         self.win.show('rules')

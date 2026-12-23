@@ -10,11 +10,12 @@ No lock is taken here: the configuration is read once when the tab is made.
 """
 import tkinter as tk
 from datetime import datetime
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
 from cfg.station_text_cfg import PORT_NO_CTEXT, TEXT_KINDS
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings import station_text_model as M
@@ -141,8 +142,8 @@ class StationTextTab(ttk.Frame):
         self._refresh_preview_values()
 
     def _ask_name(self, initial=''):
-        return simpledialog.askstring(self._t('stx_tab'), self._t('stx_name_prompt'), initialvalue=initial,
-                                      parent=self)
+        return ask_string(self._t('stx_tab'), self._t('stx_name_prompt'), initialvalue=initial,
+                          parent=self)
 
     def _new_variant(self, name=None):
         name = self._ask_name() if name is None else name

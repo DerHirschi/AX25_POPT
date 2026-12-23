@@ -7,6 +7,12 @@ and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR
 """
 
 _DE_EN = {
+    # KOORDINATION>GUI-2-40: the own input dialog (gui/gui_classes/guiCL_ask.py)
+    'dlg_ask_int': ('Bitte eine ganze Zahl eingeben.', 'Please enter a whole number.'),
+    'dlg_ask_range': ('Erlaubt ist {low} bis {high}.', 'Allowed: {low} to {high}.'),
+    'dlg_ask_min': ('Mindestens {low}.', 'At least {low}.'),
+    'dlg_ask_max': ('Höchstens {high}.', 'At most {high}.'),
+    'dlg_ask_maxlen': ('Höchstens {n} Zeichen.', 'At most {n} characters.'),
     'monf_title': ('Monitor-Filter', 'Monitor filter'),
     'monf_edit': ('Filter …', 'Filter …'),
     'monf_enabled': ('Filter aktiv', 'Filter active'),
@@ -982,6 +988,22 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    # KOORDINATION>GUI-2-40: NL, FR, CZ, PL, PT, IT, RU, UA, ES
+    'dlg_ask_int': ('Voer een geheel getal in.', 'Veuillez saisir un nombre entier.', 'Zadejte celé číslo.',
+                    'Wpisz liczbę całkowitą.', 'Introduza um número inteiro.', 'Inserisci un numero intero.',
+                    'Введите целое число.', 'Введіть ціле число.', 'Introduce un número entero.'),
+    'dlg_ask_range': ('Toegestaan: {low} tot {high}.', 'Autorisé : de {low} à {high}.', 'Povoleno: {low} až {high}.',
+                      'Dozwolone: od {low} do {high}.', 'Permitido: {low} a {high}.', 'Consentito: da {low} a {high}.',
+                      'Допустимо: от {low} до {high}.', 'Дозволено: від {low} до {high}.',
+                      'Permitido: de {low} a {high}.'),
+    'dlg_ask_min': ('Minstens {low}.', 'Au moins {low}.', 'Nejméně {low}.', 'Co najmniej {low}.', 'Pelo menos {low}.',
+                    'Almeno {low}.', 'Не меньше {low}.', 'Не менше {low}.', 'Al menos {low}.'),
+    'dlg_ask_max': ('Hoogstens {high}.', 'Au plus {high}.', 'Nejvýše {high}.', 'Co najwyżej {high}.',
+                    'No máximo {high}.', 'Al massimo {high}.', 'Не больше {high}.', 'Не більше {high}.',
+                    'Como máximo {high}.'),
+    'dlg_ask_maxlen': ('Hoogstens {n} tekens.', 'Au plus {n} caractères.', 'Nejvýše {n} znaků.',
+                       'Co najwyżej {n} znaków.', 'No máximo {n} caracteres.', 'Al massimo {n} caratteri.',
+                       'Не больше {n} символов.', 'Не більше {n} символів.', 'Como máximo {n} caracteres.'),
     # connect dialog, R41 3a (AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_newcon_dup_digi': (
         'De digi {} staat twee keer in het pad. Elk frame zou er twee keer over gaan - corrigeer het pad.',
