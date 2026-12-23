@@ -338,21 +338,25 @@ class ConverseWin(PoPTToplevel):
         self._chan_figs.pack(fill='x', pady=(2, 4))
         self._members = self._table(tab, MEMBER_COLS, height=8)
         self._members.pack(fill='both', expand=True)
-        row = ttk.Frame(tab)
-        row.pack(fill='x', pady=(4, 0))
-        self._button(row, 'cw_give_op', self._give_op, lock=True).pack(side='left')
-        self._button(row, 'cw_kick', self._kick_member, lock=True, danger=True).pack(side='left', padx=4)
-        ttk.Label(row, text=tr('cw_mode_label')).pack(side='left', padx=(16, 4))
-        self._mode_entry = ttk.Entry(row, width=8)
+        flow = self._flow(tab, gap=4)               # wraps at the minimum size (vps DejaVu)
+        flow.frame.pack(fill='x', pady=(4, 0))
+        flow.add(self._button(flow.frame, 'cw_give_op', self._give_op, lock=True))
+        flow.add(self._button(flow.frame, 'cw_kick', self._kick_member, lock=True, danger=True))
+        mode = ttk.Frame(flow.frame)
+        ttk.Label(mode, text=tr('cw_mode_label')).pack(side='left', padx=(12, 4))
+        self._mode_entry = ttk.Entry(mode, width=8)
         self._mode_entry.pack(side='left')
-        self._button(row, 'cw_mode_set', self._set_mode, lock=True).pack(side='left', padx=4)
+        self._button(mode, 'cw_mode_set', self._set_mode, lock=True).pack(side='left', padx=4)
+        flow.add(mode)
+        flow.start()
         row = ttk.Frame(tab)
         row.pack(fill='x', pady=(4, 0))
+        # buttons first: when the width is short the text field shrinks, not the buttons
+        self._button(row, 'cw_say', self._say, lock=True).pack(side='right')
+        self._button(row, 'cw_topic_set', self._set_topic, lock=True).pack(side='right', padx=4)
         ttk.Label(row, text=tr('cw_text')).pack(side='left', padx=(0, 4))
-        self._chan_text = ttk.Entry(row)
+        self._chan_text = ttk.Entry(row, width=10)
         self._chan_text.pack(side='left', fill='x', expand=True)
-        self._button(row, 'cw_topic_set', self._set_topic, lock=True).pack(side='left', padx=4)
-        self._button(row, 'cw_say', self._say, lock=True).pack(side='left')
         return tab
 
     def _build_dests(self, parent):
@@ -442,31 +446,35 @@ class ConverseWin(PoPTToplevel):
         flow.start()
         self._filters = self._table(first, FILTER_COLS, height=7)
         self._filters.pack(fill='both', expand=True, pady=(6, 0))
-        # two rows: in one row the long choices of FR/IT cut the last button with wider fonts (vps DejaVu)
+        # two rows, the second wraps: in one row the long choices of FR/IT/PT/ES cut the last button with wider
+        # fonts (vps DejaVu)
         row = ttk.Frame(first)
         row.pack(fill='x', pady=(4, 0))
         self._f_kind = self._choice(row, FILTER_KINDS)
         self._f_value = ttk.Entry(row, width=18)
         self._f_value.pack(side='left', fill='x', expand=True, padx=4)
-        row = ttk.Frame(first)
-        row.pack(fill='x', pady=(4, 0))
-        self._f_dir = self._choice(row, FILTER_DIRS)
-        self._f_act = self._choice(row, FILTER_ACTS)
-        self._button(row, 'cw_add', self._filter_add, lock=True).pack(side='left', padx=(8, 0))
-        self._button(row, 'cw_remove', self._filter_del, lock=True).pack(side='left', padx=4)
+        flow = self._flow(first, gap=4)
+        flow.frame.pack(fill='x', pady=(4, 0))
+        self._f_dir = flow.add(self._choice(flow.frame, FILTER_DIRS, pack=False))
+        self._f_act = flow.add(self._choice(flow.frame, FILTER_ACTS, pack=False))
+        flow.add(self._button(flow.frame, 'cw_add', self._filter_add, lock=True))
+        flow.add(self._button(flow.frame, 'cw_remove', self._filter_del, lock=True))
+        flow.start()
         second = ttk.Frame(tab)
         tab.add(second, text=tr('cw_bans'))
         self._bans = self._table(second, BAN_COLS, height=9)
         self._bans.pack(fill='both', expand=True)
-        row = ttk.Frame(second)
-        row.pack(fill='x', pady=(4, 0))
-        self._b_kind = self._choice(row, BAN_KINDS)
-        self._b_value = ttk.Entry(row, width=12)
-        self._b_value.pack(side='left', padx=4)
-        ttk.Label(row, text=tr('cw_minutes')).pack(side='left', padx=(8, 4))
-        self._b_minutes = ttk.Spinbox(row, from_=0, to=525600, width=7)
+        flow = self._flow(second, gap=6)            # wraps at the minimum size (vps DejaVu)
+        flow.frame.pack(fill='x', pady=(4, 0))
+        self._b_kind = flow.add(self._choice(flow.frame, BAN_KINDS, pack=False))
+        self._b_value = flow.add(ttk.Entry(flow.frame, width=12))
+        minutes = ttk.Frame(flow.frame)
+        ttk.Label(minutes, text=tr('cw_minutes')).pack(side='left', padx=(0, 4))
+        self._b_minutes = ttk.Spinbox(minutes, from_=0, to=525600, width=7)
         self._b_minutes.set('0')
         self._b_minutes.pack(side='left')
+        flow.add(minutes)
+        flow.start()
         row2 = ttk.Frame(second)
         row2.pack(fill='x', pady=(4, 0))
         ttk.Label(row2, text=tr('cw_reason')).pack(side='left', padx=(0, 4))
@@ -477,13 +485,14 @@ class ConverseWin(PoPTToplevel):
         self._guard_tabs = tab
         return tab
 
-    def _choice(self, parent, items):
-        """ items: (value, text key); box.value() gives the chosen value """
+    def _choice(self, parent, items, pack=True):
+        """ items: (value, text key); box.value() gives the chosen value; pack=False for a FlowColumns """
         texts = [self._tr(key) for _v, key in items]
         box = ttk.Combobox(parent, state='readonly', values=texts, width=max(len(t) for t in texts) + 1)
         box.current(0)
         box.value = lambda: items[max(0, box.current())][0]
-        box.pack(side='left', padx=(0, 4))
+        if pack:
+            box.pack(side='left', padx=(0, 4))
         return box
 
     def _build_stats(self, parent):
