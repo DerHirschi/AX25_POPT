@@ -8,6 +8,15 @@ Neu:
   (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
   konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein
   Partner abgelehnt, sagt das Log, was im Partner-Eintrag fehlt (z. B. "AXIP address of ... not set").
+- Routing-Fenster, Statistik-Reiter: öffnet wieder ohne Fehler, auch mit Stunden-Daten im neuen RTT-Format
+  (4 Werte statt 3). Kaputte Einträge werden übersprungen.
+- Routing-Log: Jedes „down“ eines Links nennt jetzt den Grund, z. B. DISC oder DM vom Nachbarn, eigener DISC
+  mit Anlass (keine L3-Aktivität, Link aus, vom Sysop) oder keine Antwort auf Polls.
+- Routing: Während ein Port neu startet (z. B. geänderte AXIP-Stationsliste), wartet der Link-Aufbau auf den
+  Port. Bisher kam „refused: Error: Invalid Port“, und der Versuch zählte als Fehlversuch.
+- Routing: Ruft ein Nachbar an, während unser Link zu ihm steht, behandelt PoPT das wie einen Link-Reset. Die
+  Routen bleiben, einer der beiden L2-Links wird beendet; auf beiden Seiten derselbe. Bisher gingen die Routen
+  verloren.
 - Security: Binärdaten an der CLI (z. B. Frames eines Nachbarknotens) zählen nicht mehr als Abtasten (cmd_probe), sondern als eigene Art cmd_binary (nur erfasst, NETROM-104)
 - Node-CLI: Ein Nachbarknoten, den die Autoroute ablehnt, bleibt verbunden, aber seine IP-, ARP- und Segment-Frames
   (bei abgeschaltetem Routing auch NET/ROM und FlexNet) landen nicht mehr als Befehle in der CLI. Bisher zählte das

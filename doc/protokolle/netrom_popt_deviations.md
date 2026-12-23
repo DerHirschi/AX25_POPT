@@ -380,6 +380,34 @@ within the term, beyond the term with message and no frame, term 0, obsolescence
 DiscReq at once, Set-up with the same term, node never known, node back after the term with one DISREQ for a
 late frame, old configurations).
 
+### 3.13 Second L2 link of a neighbour, link waits for its port, down reason (NETROM-105, R47)
+
+From operation 2.127.63, about 16 AXIP links.
+
+**Second L2 link of a neighbour.** For TNN there is one L2 link per call pair: a SABM of the neighbour on a link
+that stands is a link reset (routes kept, timeout 4). PoPT can get a second L2 connection of the same neighbour
+on the same port, e.g. when both sides set up at the same time with different address fields. Before, the
+second one came up like a new neighbour and the routes over it were dropped. Now (`engine._link_up`):
+
+- A second link while the first is up counts as a link reset: routes kept, type detected again, L3RTT at once.
+- One of the two ends with an own DISC. It stays the link set up by the lower call. A link set up twice by the
+  same side keeps the new one. So both sides keep the same link (a PoPT neighbour decides the same way).
+- Frames on the second link before it ends are taken for the neighbour; the link does not move to that
+  connection (`engine._second_link`).
+- A connect after a real down is unchanged: routes new, as TNN on L2MCONNT.
+
+**Link waits for its port.** While a port restarts (e.g. its AXIP station list changed) it is out of the port
+list for a moment or its device is not up. Before, a connect then failed with `Invalid Port` and counted as a
+failed try (longer pause). Now no connect is tried and no try counted until the port runs; then the link is set
+up at once (`LinkManager.port_ready`, event `link_port_wait`).
+
+**Down reason.** Every `<call> port <n> down (...)` line of the change log says why: `DISC from neighbour`,
+`DM from neighbour`, `own DISC: <why>` (no L3 activity, link switched off, by sysop, link no longer in the config,
+node call changed, auto link no longer allowed, replaced by a second L2 link), `failed, no answer to <n> polls`,
+`busy` (DM on SABM), or `L2 link ended` when the connection does not know. Nothing changes on the wire.
+
+Tests: `tests/test_routing_live_r47.py`.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
