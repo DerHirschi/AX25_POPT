@@ -34,6 +34,9 @@ PORT_LIMITS = dict(
     parm_kiss_F_Duplex=(0, 1),
     parm_kiss_channel=(0, 15),
     parm_axip_i_dupe_s=(0, 60),       # s, AXIP I-frame duplicate filter window (R43 AX25-52, 0 = off = factory)
+    parm_axip_block_after=(5, 1440),  # min, AXIP block: finding C this long first (R46 AX25-71, factory 30)
+    parm_axip_block_for=(5, 1440),    # min, AXIP block: lasts at most this long (factory 60)
+    parm_axip_block_answer_s=(5, 300),  # s, AXIP block: frames to the peer this long after its own still go (30)
     parm_agw_port=(-1, 255),          # AGWPE (G4): -1 = TX on AGW port 0, RX from all; the port is one byte
     parm_agw_outstanding=(1, 64),     # AGWPE flow control: frames waiting at the server
     parm_dev_backoff_max=(1, 30),     # s, longest wait between two device restarts (X3b, AX25Port._backoff_max;

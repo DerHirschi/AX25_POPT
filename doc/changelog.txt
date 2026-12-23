@@ -97,6 +97,15 @@ Neu:
   UI nur einmal in n Sekunden und UI auf dem Empfangsport bei der MH-Regel; unter "Flusskontrolle" neu "RNR ab
   Frames". Die Wahl des Sende-Ports wirkt jetzt auch, wenn eine Sendeport-Regel schon über CLI oder Fernwartung
   gesetzt war (bisher blieb dann die alte Regel). Der nie benutzte Port-Schlüssel "AXIP Fehlversuche" ist entfernt.
+- AXIP: Die „AXIP-Sperre bei nur selbst sendender Gegenstelle“ wirkt jetzt (Port-Einstellung, ab Werk aus).
+  Ist eine Gegenstelle 30 min lang nur kurz nach ihrer eigenen Sendung erreichbar (Firewall oder NAT auf ihrer
+  Seite zu), sendet der Port bis zu 60 min an sie nur noch in den 30 s nach einem Frame von ihr. Connect-Versuche,
+  Baken und Rundsprüche ins Leere werden verworfen und gezählt; je Sperre eine Warnung, beim Ende eine Zeile mit der
+  Zahl. Die drei Zeiten sind einstellbar. ICMP allein sperrt nie, eingehende Frames werden nie gesperrt. Als
+  Fehlversuch zählt nur ein Ruf, der eine Antwort verlangt (Connect, Abfrage mit Poll), nie Bake oder Rundspruch;
+  für die Sperre zählen nur Frames einer laufenden Verbindung mit dieser Gegenstelle (Schutz gegen gefälschte
+  Absender). Beginn und Ende stehen auch im Security-Protokoll.
+  ACHTUNG, eingeschaltet: weniger Sendungen an diese Gegenstelle; eine echte Antwort auf ihren Ruf geht weiter raus.
 - AXIP: neuer Duplikatfilter je AXIP-Port ("AXIP I-Frame-Duplikate", 0–60 s), ab Werk aus. Eingeschaltet (z. B.
   10 s) verwirft er eine verspätete Kopie aus dem IP-Netz von einem I-Frame oder SABM, den eine Verbindung schon
   genommen hat; ohne Filter nimmt AX.25 eine solche Kopie nach dem Umlauf der Folgenummern als neue Daten, ein

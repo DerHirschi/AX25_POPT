@@ -118,6 +118,10 @@ def getNew_port_cfg():
         parm_axip_Multicast = False,    # AXIP Multicast
         parm_axip_watch = True,         # PRIO 44: detect a closed UDP port of AXIP peers (warning, log)
         parm_axip_i_dupe_s = 0,         # R43 AX25-52: drop late copies of I frames/SABM within s (0 = off, KOORD AX25-54)
+        parm_axip_watch_block = False,  # R46 AX25-71: drop unsolicited frames to a peer reachable only after its own tx
+        parm_axip_block_after = 30,     # min of that finding before the block
+        parm_axip_block_for = 60,       # min the block lasts at most
+        parm_axip_block_answer_s = 30,  # s after a frame from the peer in which frames to it still go out
         parm_Multicast_anti_spam = 2,   # AXIP Multicast Anti Spam Timer. ( Detects loops and duplicated msgs)
         # port_parm_MaxPac = 20 # Max Packets in TX Buffer (Non Prio Packets)
         # Monitor Text Color

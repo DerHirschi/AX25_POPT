@@ -93,7 +93,8 @@ class AXIP(DeviceReopenMixin, AX25Port):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
         self._axip_watch = AxipWatch(self.port_id, logger,
-                                     block=lambda: bool((self._port_cfg or {}).get('parm_axip_watch_block', False)))
+                                     block=lambda: bool((self._port_cfg or {}).get('parm_axip_watch_block', False)),
+                                     params=lambda: self._port_cfg, on_block=self._axip_block_event)
         try:
             self.init()
         except AX25DeviceFAIL:
@@ -191,7 +192,41 @@ class AXIP(DeviceReopenMixin, AX25Port):
 
     def _axip_rx_seen(self, ax25frame):
         if self._axip_watch_on and ax25frame.axip_add and ax25frame.axip_add[0]:
-            self._axip_watch.rx(ax25frame.from_call.call_str, tuple(ax25frame.axip_add))
+            self._axip_watch.rx(ax25frame.from_call.call_str, tuple(ax25frame.axip_add),
+                                linked=self._axip_linked(ax25frame))
+
+    def _axip_linked(self, ax25frame) -> bool:
+        """ R46 SECURITY>AX25-41 MUSS-2a: the frame belongs to a running L2 link of this port (before L2 sees it):
+        an I, RR, RNR or REJ on an established link whose N(R) acknowledges only frames we sent (V(S) or one not
+        acknowledged yet). A blind forger with the sender address of the peer hardly hits link and sequence numbers;
+        SABM(E), UI and frames of no link never count. Never raises """
+        try:
+            ctl = ax25frame.ctl_byte
+            if ctl.flag not in ('I', 'RR', 'RNR', 'REJ'):
+                return False
+            conn = (getattr(self, 'connections', None) or {}).get(str(ax25frame.addr_uid))
+            if conn is None or getattr(conn, 'l3_state_id', 0) < 5:
+                return False
+            nr = int(ctl.nr)
+            return nr == int(conn.vs) or nr in conn.tx_buf_unACK
+        except Exception:           # a stand-in conn or frame without these fields: not linked, never break RX
+            return False
+
+    @staticmethod
+    def _axip_wants_answer(frame) -> bool:
+        """ MUSS-1: only a frame that wants an answer starts an attempt of axip_watch: SABM(E), or an I, S, XID or
+        TEST command with P. Never UI, UA, DM, DISC, FRMR or a response """
+        ctl = getattr(frame, 'ctl_byte', None)
+        flag = getattr(ctl, 'flag', '')
+        if flag in ('SABM', 'SABME'):
+            return True
+        return bool(flag in ('I', 'RR', 'RNR', 'REJ', 'SREJ', 'XID', 'TEST') and getattr(ctl, 'pf', False)
+                    and getattr(ctl, 'cmd', False))
+
+    def _axip_block_event(self, ip, calls, what, dropped):
+        """ SOLL-1: security event 'axip_block' (recorded only), address masked by the security system """
+        get_security().report('axip', ip, 'axip_block', self.port_id, call=','.join(calls), what=what,
+                              dropped=int(dropped))
 
     def _axip_i_copy(self, ax25frame, buf) -> bool:
         """ R43 AX25-52 (foreign_protocols_axip_agwpe.md 'I-frame duplicate filter'): True - the first copy of an
@@ -233,8 +268,8 @@ class AXIP(DeviceReopenMixin, AX25Port):
 
     def axip_unreachable(self, ip: str = '', call: str = '') -> bool:
         """ PRIO 44 block query for the router (DEV-NetRom, not used yet: NETROM>AX25-19): True only with the port
-        key parm_axip_watch_block (off, not in the schema) and a peer reachable only after its own transmission
-        for a while (axip_watch finding C) """
+        key parm_axip_watch_block (off by default) and a peer reachable only after its own transmission for a while
+        (axip_watch finding C). The block itself works in _tx_device (tx_allowed, R46 AX25-71) """
         return self._axip_watch_on and self._axip_watch.unreachable(ip=ip, call=call)
 
     def axip_watch_snapshot(self) -> list:
@@ -397,6 +432,9 @@ class AXIP(DeviceReopenMixin, AX25Port):
         security = get_security()
         if not security.allow_tx('axip', axip_add):
             return
+        # R46 AX25-71: optional block of a peer reachable only after its own transmission (off by default)
+        if self._axip_watch_on and not self._axip_watch.tx_allowed(frame.axip_add):
+            return
         ###################################
         # CRC
         calc_crc = crc_x25(frame.data_bytes)
@@ -428,7 +466,7 @@ class AXIP(DeviceReopenMixin, AX25Port):
             self._axip_sock_ok('TX')
             security.count('axip', axip_add, tx=len(frame.data_bytes) + 2, port_id=self.port_id)
             if self._axip_watch_on:
-                self._axip_watch.tx(tuple(frame.axip_add))
+                self._axip_watch.tx(tuple(frame.axip_add), wants_answer=self._axip_wants_answer(frame))
         except TypeError as e:
             logger.error(f"Port {self.port_id}: AXIP TX to {fmt_addr(frame.axip_add)} failed: {e!r}")
             logger.debug(f"Port {self.port_id}: AXIP TX frame {frame.data_bytes + calc_crc!r}")

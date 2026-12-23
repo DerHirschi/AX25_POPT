@@ -65,8 +65,9 @@ class _Base(unittest.TestCase):
         snap = self.w.snapshot()
         return sorted(snap[0]['findings']) if snap else []
 
-    def attempt(self, answered=False, station_sends_after=False):
-        """ we are quiet for ATTEMPT_QUIET_S from the peer, send, and it answers or not """
+    def attempt(self, answered=False, station_sends_after=False, linked=False):
+        """ we are quiet for ATTEMPT_QUIET_S from the peer, send, and it answers or not. linked: its own frame
+            belongs to a running link (R46 MUSS-2a: only such frames confirm a failed attempt for the block) """
         self.at(aw.ATTEMPT_GAP_S + 1)
         self.w.tx(PEER)
         if answered:
@@ -76,7 +77,7 @@ class _Base(unittest.TestCase):
         self.at(aw.ATTEMPT_ANSWER_S + 1)
         if station_sends_after:
             self.at(10)
-            self.w.rx(CALL, PEER)          # e.g. its NODES broadcast: it is alive, our call did not get through
+            self.w.rx(CALL, PEER, linked=linked)   # e.g. its NODES broadcast: alive, our call did not get through
 
 
 class TestPortClosedICMP(_Base):
@@ -259,7 +260,7 @@ class TestBlock(_Base):
     def _closed(self):
         self.w.rx(CALL, PEER)
         for _ in range(aw.FAILS_NEEDED):
-            self.attempt(station_sends_after=True)
+            self.attempt(station_sends_after=True, linked=True)
 
     def test_off_by_default(self):
         self._closed()
@@ -268,7 +269,7 @@ class TestBlock(_Base):
         self.assertFalse(self.w.unreachable(call=CALL))
         self.assertFalse(any('route' in line for line in self.warnings()))
         self.assertFalse(aw.AxipWatch(0, self.logger).unreachable(ip=PEER[0]))
-        self.assertNotIn('parm_axip_watch_block', getNew_port_cfg())  # not offered yet (NETROM>AX25-19)
+        self.assertIs(getNew_port_cfg()['parm_axip_watch_block'], False)     # R46: offered, off by default
         self.assertTrue(getNew_port_cfg()['parm_axip_watch'])
 
     def test_icmp_alone_never_blocks(self):
