@@ -49,6 +49,14 @@ class TestModel(unittest.TestCase):
             else:
                 self.assertEqual(errors[0][:2], ('peer_params_max', 'db_err_range'))
 
+    def test_peer_params_switch(self):
+        """ R43 (CONFIG>DB-10): the off switch is saved as a bool, factory on """
+        self.assertIs(self.form['peer_params'], True)
+        _db, maint, errors = dm.collect(dict(self.form, peer_params=False), self.db, self.maint)
+        self.assertEqual(errors, [])
+        self.assertIs(maint['peer_params'], False)
+        self.assertEqual(maint, dict(self.maint, peer_params=False))
+
     def test_unchanged(self):
         self.assertEqual(dm.collect(self.form, self.db, self.maint), (self.db, self.maint, []))
         self.assertFalse(dm.has_changes(self.form, self.db, self.maint))
