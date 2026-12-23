@@ -578,6 +578,7 @@ class MHWin(PoPTToplevel):
         self._tasker_dict = {
             0: self._refresh_mh,            # PRIO 28: the MH table follows the MH list (was never refreshed)
             1: self._update_dx_his,         # GUI-27: new alarms appear while the tab is open
+            2: self._be_tracer.refresh,     # R46: the tracer was the state of the first opening
             3: self._update_conn_his,
         }
         #################################
@@ -1236,6 +1237,7 @@ class MHWin(PoPTToplevel):
         self._refresh_mh()                  # PRIO 28: the MH table was the state of the first opening
         self._update_conn_his()
         self._update_dx_his(force_update=True)
+        self._be_tracer.refresh()           # R46
         self.deiconify()
         super().lift()
 

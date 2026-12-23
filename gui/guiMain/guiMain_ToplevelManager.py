@@ -74,6 +74,16 @@ def _dx_mode_win(root_win):
     return DxModeWin(root_win)
 
 
+def _guarded_call(name: str, fn):
+    """ R46: one window's tasker; an error is logged (throttled) and does not stop the other windows' updates """
+    try:
+        return fn()
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, f'toplevel_tasker:{name}', f"GUI: tasker of {name} failed: {ex!r}",
+                      exc_info=True)
+        return False
+
+
 class ToplevelManager:
     def __init__(self, gui_root_cl):
         # ================================
@@ -166,85 +176,44 @@ class ToplevelManager:
         return ''
 
     # ================================
+    # windows with a tasker in tasker_prio, in this order
+    PRIO_WINDOWS = ('userDB_tree_win', 'userdb_win', 'locator_calc_window', 'aprs_mon_win',
+                    'aprs_pn_msg_win',          # APRS message window: MapView tiles (GUI>APRS-22)
+                    'mh_window',
+                    'routingTab_win',           # snapshot polling, admin results, MapView tiles
+                    'security_win',             # snapshot polling, admin results
+                    'schema_win',               # SY2 system schema (every 2 s while visible)
+                    'schema_detail_circuits', 'schema_detail_converse', 'schema_detail_mcast',   # PRIO 49
+                    'port_group_win',           # PRIO 12 (status/stations every 2 s while visible)
+                    'dama_diag_win')            # PRIO 46 (every 2 s while visible)
+
     def tasker_prio(self):
-        """ Prio Tasks every Irritation """
+        """ Prio Tasks every Irritation. R46: one window at a time - an error in one (e.g. the MH window) skipped
+            the windows after it in every round """
         tasker_ret = False
-        if hasattr(self.userDB_tree_win, 'tasker'):
-            task = self.userDB_tree_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        if hasattr(self.userdb_win, 'tasker'):
-            task = self.userdb_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        # Locator Calc Win
-        if hasattr(self.locator_calc_window, 'tasker'):
-            task = self.locator_calc_window.tasker()
-            tasker_ret = task or tasker_ret
-
-        if hasattr(self.aprs_mon_win, 'tasker'):
-            task = self.aprs_mon_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        # APRS message window: MapView tiles (GUI>APRS-22)
-        if hasattr(self.aprs_pn_msg_win, 'tasker'):
-            task = self.aprs_pn_msg_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        if hasattr(self.mh_window, 'tasker'):
-            task = self.mh_window.tasker()
-            tasker_ret = task or tasker_ret
-
-        # Routing window (snapshot polling, admin results, MapView tiles)
-        if hasattr(self.routingTab_win, 'tasker'):
-            task = self.routingTab_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        # Security window (snapshot polling, admin results)
-        if hasattr(self.security_win, 'tasker'):
-            task = self.security_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        # SY2 system schema (every 2 s while visible)
-        if hasattr(self.schema_win, 'tasker'):
-            task = self.schema_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        # PRIO 49 detail schemas (every 2 s while open)
-        for detail_win in (self.schema_detail_circuits, self.schema_detail_converse, self.schema_detail_mcast):
-            if hasattr(detail_win, 'tasker'):
-                task = detail_win.tasker()
-                tasker_ret = task or tasker_ret
-
-        # PRIO 12 port group window (status/stations every 2 s while visible)
-        if hasattr(self.port_group_win, 'tasker'):
-            task = self.port_group_win.tasker()
-            tasker_ret = task or tasker_ret
-
-        # PRIO 46 DAMA diagnosis window (every 2 s while visible)
-        if hasattr(self.dama_diag_win, 'tasker'):
-            task = self.dama_diag_win.tasker()
-            tasker_ret = task or tasker_ret
-
+        for attr in self.PRIO_WINDOWS:
+            win = getattr(self, attr, None)
+            if hasattr(win, 'tasker'):
+                tasker_ret = _guarded_call(attr, win.tasker) or tasker_ret
         return tasker_ret
 
     def tasker_025_sec(self):
-        ret = self._prp_gui_tasker()
-        ret = ret or self._dualPort_monitor_task()
-        return ret
+        # R46: both every round (was 'ret or ...': a busy PRP window skipped the dual-port monitor), each guarded
+        ret = _guarded_call('prp_admin_win', self._prp_gui_tasker)
+        return _guarded_call('dualPortMon_win', self._dualPort_monitor_task) or ret
 
     def tasker_1_sec(self):
         # TODO: Own Tasker Q
         self._station_monitors_do('tick')     # PRIO 65 D4: lines, side panel, dump result
         for settings_win in self.get_settings_windows():
             if hasattr(settings_win, 'tasker'):
-                settings_win.tasker()
+                _guarded_call(type(settings_win).__name__, settings_win.tasker)
         if hasattr(self.BBS_fwd_q_list, 'tasker'):
             # TODO 2 Sec Tasker
-            self.BBS_fwd_q_list.tasker()
+            _guarded_call('BBS_fwd_q_list', self.BBS_fwd_q_list.tasker)
         planner_win = getattr(self, 'planner_win', None)    # PRIO 69 S4: only on a new planner state / gui_refresh_s
         if hasattr(planner_win, 'tasker'):
-            planner_win.tasker()
+            _guarded_call('planner_win', planner_win.tasker)
         # APRS SMS
         #self.update_aprs_spooler_task()
 
