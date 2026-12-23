@@ -1,6 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Security: neue Ereignisart axip_block (AXIP-Senden zurückgehalten, PRIO 44 R46 von DEV-AX25): nur erfasst, Gruppe Anklopfen, Texte in allen Sprachen
 - BBS › Forward-Warteschlange: Die Spalten passen jetzt in die Liste. Bei 1280x720 waren die rechten Spalten
   (Größe, Flag, TX-Zeit) abgeschnitten.
 - BBS: Forward-Aushandlung (FWDNEG) jetzt auch mit BBS-Login-Passwort für die andere Box. Ist "Aushandlung

@@ -10,7 +10,7 @@ EVENT_GROUPS = (
     ('login', ('login_fail', 'login_fail_series', 'prp_ui_bad_tag', 'fwd_refused')),
     ('flood', ('flood',)),
     ('calls', ('call_blocked', 'call_not_allowed', 'own_call_foreign')),
-    ('knock', ('banned_hit', 'tx_blocked')),
+    ('knock', ('banned_hit', 'tx_blocked', 'axip_block')),
 )
 KIND_GROUP = {kind: group for group, kinds in EVENT_GROUPS for kind in kinds}
 GROUP_IDS = tuple(g[0] for g in EVENT_GROUPS)

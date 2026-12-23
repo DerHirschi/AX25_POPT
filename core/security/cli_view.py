@@ -20,6 +20,7 @@ KIND_LABEL = {
     'cmd_unknown': 'unknown command', 'cmd_denied': 'command denied',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
     'prp_ui_bad_tag': 'PRP-UI bad tag', 'fwd_refused': 'BBS forward refused',
+    'axip_block': 'AXIP TX held back',
 }
 CALL_STATE = {1: 'ignore', 2: 'reject'}
 
