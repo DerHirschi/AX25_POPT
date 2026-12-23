@@ -197,7 +197,7 @@ class BoxCLI(DefaultCLI):
 
             # == Hole Feature Flag's' (no F/B for a partner set to W0RLI, KOORDINATION>BBS-39)
             features_flag = bbs_fwd_w0rli.sid_features(bbs.features_flag, pms_cfg,
-                                                       pms_cfg.get('fwd_bbs_cfg', {}).get(self._to_call, {}))
+                                                       partner_cfg(pms_cfg.get('fwd_bbs_cfg', {}), self._to_call_str))
 
             # == Baue Station Identy STR
             bbs_id_flag = generate_sid(features=features_flag)
@@ -541,7 +541,8 @@ class BoxCLI(DefaultCLI):
         if getattr(self._connection, 'bbs_connection', None) or not self._is_fwd_partner():
             return ''
         try:
-            cfg = partner_cfg(self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call) or {}
+            # the full call: with several entries of one base call the SSID picks the entry (H48F-BBS-2)
+            cfg = partner_cfg(self._bbs.get_pms_cfg().get('fwd_bbs_cfg', {}), self._to_call_str) or {}
         except Exception:
             cfg = {}
         pw_type, password = bbs_fwd_pw.sf_pw_cfg(cfg, self._user_db, self._to_call)

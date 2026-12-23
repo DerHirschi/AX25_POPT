@@ -47,11 +47,13 @@ class TestModelRules(unittest.TestCase):
         self.assertTrue(st['axip_no_addr_strict'])
         self.assertTrue(pm.no_addr_open(empty, st))
         self.assertFalse(pm.no_addr_open(dict(empty, axip_no_addr_strict=True), st))
-        for form, port_map in ((dict(port_id='0', axip_host='192.0.2.7'), ports), (dict(port_id='1'), ports),
-                               (dict(port_id='0', fwd_via_node=True), ports)):
+        for form, port_map in ((dict(port_id='0', axip_host='192.0.2.7'), ports), (dict(port_id='1'), ports)):
             st = pm.field_states(form, port_map)
             self.assertFalse(st['axip_no_addr_strict'], form)
             self.assertFalse(pm.no_addr_open(form, st), form)
+        # H48F-BBS-1: over the own node without address the runtime takes the partner too - the switch stays usable
+        st = pm.field_states(dict(port_id='0', fwd_via_node=True), ports)
+        self.assertTrue(st['axip_no_addr_strict'])
 
     def test_collect_clears_and_sets_via_with_no_connect(self):
         cfg = {'fwd_bbs_cfg': {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0,

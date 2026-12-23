@@ -26,8 +26,8 @@ import threading
 import time
 from datetime import datetime
 
-from bbs.bbs_fwd_partner import axip_without_address, conn_way, partner_cfg, prime_hosts, ssid_ignored, sysop_hint, \
-    why_not_partner
+from bbs.bbs_fwd_partner import axip_without_address, conn_way, partner_cfg, partner_key, prime_hosts, ssid_ignored, \
+    sysop_hint, why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
@@ -3966,7 +3966,13 @@ class BBS:
         return sorted(str(call) for call, cfg in dict(getattr(self, '_fwd_cfg', {}) or {}).items() if cfg)
 
     def get_fwdCfg(self, fwd_bbs_call: str):
-        return self._fwd_cfg.get(fwd_bbs_call, {})
+        """ The partner entry for this call (key, base call or full call with SSID): the same entry the partner
+            check takes (bbs_fwd_partner.partner_key, H48F-BBS-2); {} if none or not unique. """
+        cfgs = self._fwd_cfg
+        if fwd_bbs_call in cfgs:            # a key as before (queue, status, scheduler)
+            return cfgs.get(fwd_bbs_call, {})
+        key, _several = partner_key(cfgs, fwd_bbs_call)
+        return cfgs.get(key, {}) if key is not None else {}
 
     def get_bbsQ_vars(self):
         return self._fwd_BBS_q

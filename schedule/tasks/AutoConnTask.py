@@ -43,19 +43,15 @@ class AutoConnTask:
                 dest_call = self._conf.get('dest_call')
                 via_calls = self._conf.get('via_calls')
             else:
-                dest_call = self._conf.get('via_calls')[0]
+                # the script starts at the first via call; without one there is nothing to connect (H48F-BBS-3)
+                dest_call = (list(self._conf.get('via_calls') or []) or [None])[0]
                 via_calls = []
+            if not dest_call:
+                connection = (False, f"connect script of {self._conf.get('dest_call', '')} without a via call "
+                                     f"and not over the own node")
+            else:
+                connection = self._outgoing(port_handler, dest_call, via_calls)
 
-            connection = port_handler.connection_manager.new_outgoing_connection(
-                dest_call=  dest_call,
-                own_call=   self._conf.get('own_call'),
-                via_calls=  via_calls,                            # Auto lookup in MH if not exclusive Mode
-                port_id=    self._conf.get('port_id', -1),        # -1 Auto lookup in MH list
-                axip_add=   self._conf.get('axip_add', ('', 0)),  # AXIP Adress
-                exclusive=  True,                                 # True = no lookup in MH list
-                link_conn=  None,                                 # Linked Connection AX25Conn
-                channel=    SERVICE_CH_START,                     # GUI Channel
-            )
 
         self._conn_script_i       = 0
         self._conn_script_w_state = False
@@ -86,7 +82,10 @@ class AutoConnTask:
             self._connection.cli_type   = f"Task: {self._conf.get('task_typ', '-')}"
             self._get_call              = lambda : self._connection.to_call_str.split('-')[0]
             # If task_typ == : ...... or dict for getting Param
-            self._conn_script_to_param  = POPT_CFG.get_BBS_FWD_cfg(self._conf.get('dest_call')).get('t_o_dead_conn', 5) * 60
+            # the partner key is the base call, dest_call may carry the SSID (H48F-BBS-4)
+            dest = str(self._conf.get('dest_call') or '')
+            fwd_cfg = POPT_CFG.get_BBS_FWD_cfg(dest) or POPT_CFG.get_BBS_FWD_cfg(dest.split('-')[0])
+            self._conn_script_to_param  = fwd_cfg.get('t_o_dead_conn', 5) * 60
             self._conn_script_to        = time.monotonic() + self._conn_script_to_param
             logger.debug("ConnTask connection: Start")
             if self._conf.get('conn_script', []):
@@ -95,6 +94,18 @@ class AutoConnTask:
                 self._set_state_exec(2)
 
             self._exec_state_tab()
+
+    def _outgoing(self, port_handler, dest_call, via_calls) -> tuple:
+        return port_handler.connection_manager.new_outgoing_connection(
+            dest_call=  dest_call,
+            own_call=   self._conf.get('own_call'),
+            via_calls=  via_calls,                            # Auto lookup in MH if not exclusive Mode
+            port_id=    self._conf.get('port_id', -1),        # -1 Auto lookup in MH list
+            axip_add=   self._conf.get('axip_add', ('', 0)),  # AXIP Adress
+            exclusive=  True,                                 # True = no lookup in MH list
+            link_conn=  None,                                 # Linked Connection AX25Conn
+            channel=    SERVICE_CH_START,                     # GUI Channel
+        )
 
     def _via_node_connect(self) -> tuple:
         """ -> (session, text) like new_outgoing_connection; (False, text) without a node """

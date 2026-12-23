@@ -207,6 +207,10 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
     for via in vias:
         if check_call(via)[1]:
             errors.append(('via_calls', 'bbs_err_call', via))
+    if cfg.get('conn_script') and not vias and not cfg.get('fwd_via_node', False):
+        # the first connect of a script goes to the first via call (AutoConnTask); without one the task never
+        # runs (H48F-BBS-3: script of help case 4 left over after 'over the own node' was turned off)
+        errors.append(('via_calls', 'bbs_err_script_no_via', ''))
     if str(cfg.get('fwd_mode', 'AUTO')).upper() not in FWD_MODES:
         errors.append(('fwd_mode', 'bbs_err_choice', cfg.get('fwd_mode')))
     if str(cfg.get('sf_pw_type', 'OFF')).upper() not in SF_PW_TYPES:

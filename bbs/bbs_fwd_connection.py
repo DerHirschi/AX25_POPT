@@ -386,7 +386,9 @@ class BBSConnection:
         ################################
 
         ################################
-        self._fwd_cfg: dict = self._bbs.get_fwdCfg(self._dest_bbs_call)
+        # the entry of the full call (SSID picks one of several with this base call), as the partner check and the
+        # S&F password challenge take it (H48F-BBS-2); a single entry is found by its base call as before
+        self._fwd_cfg: dict = self._bbs.get_fwdCfg(str(self._ax25_conn.to_call_str or self._dest_bbs_call))
         if not self._fwd_cfg:
             BBS_LOG.error(f"No fwd_cfg found for {self._dest_bbs_call}")
             logger.error(f"No fwd_cfg found for {self._dest_bbs_call}")

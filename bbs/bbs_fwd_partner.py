@@ -245,10 +245,10 @@ def _origin_way(conn) -> str:
 AMBIGUOUS = '_ambiguous_partners'
 
 
-def partner_cfg(fwd_cfgs: dict, call: str) -> dict:
-    """ The config of the partner with this base call or {}. User decision (BBS-76): the SSID of a partner does not
-        count, digis and nodes change it. Only if several entries share the base call, the exact SSID picks one;
-        without an exact match -> a marker config that why_not_partner refuses (never the first of the list). """
+def partner_key(fwd_cfgs: dict, call: str):
+    """ (key of the partner entry for this call or None, dest calls when several entries share the base call and
+        none has the exact SSID, else ()). The ONE lookup of a partner: the partner check, the S&F password
+        challenge and the forward session all take this entry (H48F-BBS-2). """
     cfgs = fwd_cfgs or {}
     want = norm_call(call)
     same = []
@@ -257,15 +257,26 @@ def partner_cfg(fwd_cfgs: dict, call: str) -> dict:
             continue
         dest = norm_call(cfg.get('dest_call', '') or key)
         if base_call(dest) == base_call(want):
-            same.append((dest, cfg))
+            same.append((dest, key))
     if len(same) > 1:
-        exact = [cfg for dest, cfg in same if dest == want]
+        exact = [key for dest, key in same if dest == want]
         if len(exact) == 1:
-            return dict(exact[0])
-        return {AMBIGUOUS: tuple(sorted(dest for dest, _c in same)), 'dest_call': base_call(want)}
+            return exact[0], ()
+        return None, tuple(sorted(dest for dest, _k in same))
     if same:
-        return dict(same[0][1])
-    return dict(cfgs.get(base_call(call), {}) or {})
+        return same[0][1], ()
+    key = base_call(call)
+    return (key, ()) if isinstance(cfgs.get(key), dict) else (None, ())
+
+
+def partner_cfg(fwd_cfgs: dict, call: str) -> dict:
+    """ The config of the partner with this base call or {}. User decision (BBS-76): the SSID of a partner does not
+        count, digis and nodes change it. Only if several entries share the base call, the exact SSID picks one;
+        without an exact match -> a marker config that why_not_partner refuses (never the first of the list). """
+    key, several = partner_key(fwd_cfgs, call)
+    if several:
+        return {AMBIGUOUS: several, 'dest_call': base_call(norm_call(call))}
+    return dict((fwd_cfgs or {}).get(key) or {}) if key is not None else {}
 
 
 def ssid_ignored(cfg: dict, conn) -> bool:

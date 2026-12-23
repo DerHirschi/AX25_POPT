@@ -194,8 +194,10 @@ def field_states(form: dict, ports: dict = None) -> dict:
     for key in STALE_OPEN:
         if not states[key] and _has_value(form.get(key)):
             states[key] = True
-    # N148: only an AXIP partner without address is checked by its password; with an address it means nothing
-    states['axip_no_addr_strict'] = states['axip_host'] and not str(form.get('axip_host') or '').strip()
+    # N148: only an AXIP partner without address is checked by its password; with an address it means nothing.
+    # Also over the own node (fwd_via_node): the runtime takes such a partner without address, the switch is the
+    # sysop's only lock there (H48F-BBS-1)
+    states['axip_no_addr_strict'] = is_axip and not str(form.get('axip_host') or '').strip()
     no_conn = bool(form.get('noConnect'))
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
