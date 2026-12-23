@@ -484,7 +484,7 @@
     fill($('rows-bans'), ok ? d.items.map(function (b) {
       const name = b.target + (b.net ? ' (Netz)' : '');
       const cells = [[name, 'm tm'], [b.reason, 'hide-s'], [b.count, 'num'], b.until ? clock(b.until) : 'dauerhaft'];
-      if (lift) { cells.push([unbanButton(b, name), 'act']); }
+      if (lift) { cells.push(b.id ? [unbanButton(b, name), 'act'] : [el('span', 'nur am Gerät', 'mute small'), 'act']); }
       return row(cells);
     }) : null, lift ? 5 : 4, 'keine Sperren');
     fill($('secev'), ok ? d.events.map(evRow) : null, 3, 'keine Ereignisse');

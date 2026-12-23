@@ -27,6 +27,7 @@ from cfg.logger_config import logger
 LIST_MAX = 500              # rows of one list
 EVENTS_MAX = 50             # security events / bans shown
 BAN_REF_LEN = 16            # hex chars of a ban id / fp (B4)
+UNBAN_SOURCE = 'auto'       # B4: only bans of this source can be lifted from the web (SECURITY>WEB-39)
 LOG_LINES = 500             # lines of the log tail
 LOG_TAIL_BYTES = 256 * 1024
 LOG_LINE_MAX = 400
@@ -408,12 +409,14 @@ class SysFacade:
         }
 
     def _ban_ref(self, ban) -> tuple:
-        """ (id, fp) of one ban row: id names the ban (address and start), fp also its end, reason and count -
+        """ (id, fp) of one ban row, (None, None) unless the security system set it itself: id names the ban (address and start), fp also its end, reason and count -
         a ban extended or hit again meanwhile has a new fp. Keyed with a secret of this process: the page cannot
         learn the address from them (it only sees mask_host). """
         def mac(*parts):
             text = '\x1f'.join(str(one) for one in parts).encode('utf-8', 'replace')
             return hmac.new(self._ban_key, text, hashlib.sha256).hexdigest()[:BAN_REF_LEN]
+        if ban.get('source') != UNBAN_SOURCE:
+            return None, None           # a manual ban only at the device (SECURITY>WEB-39 MUSS 1, fail closed)
         key, start = ban.get('key', ''), ban.get('start')
         return mac('id', key, start), mac('fp', key, start, ban.get('until'), ban.get('reason'), ban.get('count'))
 
@@ -428,8 +431,8 @@ class SysFacade:
             rows = {}
             for ban in list(snap.get('bans') or [])[:EVENTS_MAX]:
                 key = ban.get('key', '')
-                if isinstance(key, str) and key:
-                    bid, fp = self._ban_ref(ban)
+                bid, fp = self._ban_ref(ban)
+                if bid is not None and isinstance(key, str) and key:
                     rows[bid] = (fp, key)
             return rows
         except Exception as ex:

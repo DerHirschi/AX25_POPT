@@ -7,6 +7,8 @@ B4 POST /api/act/sec_unban  {"target": "<id>", "fp": "<fp>"}  -> {"ok": true, "u
 - The page never sees an address (mask_host only). id and fp come with each row of GET /api/sys/security
   (SysFacade._ban_ref: keyed hashes, the key is a secret of this process); id names the ban (address, start),
   fp also its end, reason and count.
+- Only bans the security system set itself (source 'auto', SECURITY>WEB-39 MUSS 1): a manual ban is a decision
+  of the sysop at the device; its row has no id/fp (no button) and the gate does not find it (409).
 - One ban per call. The gate reads the bans again: a ban lifted, run out, extended or hit again meanwhile, or
   not among the EVENTS_MAX rows the page shows, gives 409 and nothing happens.
 - sudo: lifting a ban lets an address in again - the password at most SUDO_WINDOW old.

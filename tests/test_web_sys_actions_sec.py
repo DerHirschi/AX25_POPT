@@ -25,9 +25,10 @@ IP_A, IP_B, NET_C = '192.0.2.17', '198.51.100.4', '203.0.113.0/24'
 class FakeSecurity:
     """ core.security.api as the facade uses it: snapshot() with the bans, unban(key, source, who) """
     def __init__(self):
-        self.bans = [{'key': IP_A, 'start': 100.0, 'until': 5000.0, 'count': 1, 'reason': 'login_fail'},
-                     {'key': IP_B, 'start': 200.0, 'until': None, 'count': 3, 'reason': 'scan'},
-                     {'key': NET_C, 'is_net': True, 'start': 300.0, 'until': 9000.0, 'count': 1, 'reason': 'net'}]
+        self.bans = [{'key': IP_A, 'start': 100.0, 'until': 5000.0, 'count': 1, 'reason': 'login_fail', 'source': 'auto'},
+                     {'key': IP_B, 'start': 200.0, 'until': None, 'count': 3, 'reason': 'scan', 'source': 'auto'},
+                     {'key': NET_C, 'is_net': True, 'start': 300.0, 'until': 9000.0, 'count': 1, 'reason': 'net',
+                      'source': 'auto'}]
         self.calls = []
         self.fail = None
         self.gone = False
@@ -104,6 +105,7 @@ class TestUnban(ActHelpers, WebEnv):
         ids = [r['id'] for r in items]
         self.assertEqual(len(set(ids)), 3)
         self.assertTrue(all(len(r['id']) == 16 and len(r['fp']) == 16 for r in items))
+        self.assertIn("b.id ? [unbanButton(b, name), 'act'] : [el('span', 'nur am Gerät'", TestUnbanPage().read('sys.js'))
         other = SysFacade(popt_core=SimpleNamespace(get_security=lambda: self.secsys))    # another process key
         self.assertNotEqual(ids, [r['id'] for r in other.section('security')['items']])
 
@@ -150,7 +152,8 @@ class TestUnban(ActHelpers, WebEnv):
         self.assertEqual(self.secsys.calls, [])
 
     def test_only_the_rows_the_page_shows(self):
-        self.secsys.bans = [{'key': '192.0.2.%d' % i, 'start': float(i), 'until': None, 'count': 1, 'reason': 'x'}
+        self.secsys.bans = [{'key': '192.0.2.%d' % i, 'start': float(i), 'until': None, 'count': 1, 'reason': 'x',
+                             'source': 'auto'}
                          for i in range(1, EVENTS_MAX + 2)]
         last = self.secsys.bans[-1]
         bid, fp = self.facade.real._ban_ref(last)
@@ -166,6 +169,30 @@ class TestUnban(ActHelpers, WebEnv):
         self.secsys.fail = OSError('sec')
         self.assertEqual(self.act(NAME_UNBAN, r['id'], r['fp']), (500, {'error': 500, 'key': 'action_failed'}))
         self.assertEqual(self.audits()[-1][2]['result'], 'failed')
+
+    def test_manual_bans_only_at_the_device(self):
+        """ SECURITY>WEB-39 MUSS 1: only source 'auto'; manual, missing or other -> no id/fp, 409 even with refs
+        computed the way the facade would """
+        def refs(ban):
+            saved = ban.get('source')
+            ban['source'] = 'auto'
+            out = self.facade.real._ban_ref(ban)
+            ban['source'] = saved
+            return out
+        who = self.login()
+        for i, source in enumerate(('manual', None, 'web', 'AUTO')):
+            ban = self.secsys.bans[1]
+            ban['source'] = source
+            if source is None:
+                del ban['source']
+            row = [r for r in self.facade.real.section('security')['items'] if r['count'] == 3][0]
+            self.assertEqual((row['id'], row['fp']), (None, None), source)    # the row stays, without a button
+            bid, fp = refs(ban)
+            self.clock.now += ACT_WINDOW
+            self.assertEqual(self.post(PATH, {'target': bid, 'fp': fp}, *who)[0], 409, source)
+        self.assertEqual(self.secsys.calls, [])
+        self.secsys.bans[1]['source'] = 'auto'                          # counter check: the same ban, auto
+        self.assertEqual(self.unban(IP_B, who=who), (200, {'unbanned': True, 'ok': True}))
 
     def test_no_security_system_is_409(self):
         self.facade.real = SysFacade()                                    # no core: ban_rows None
