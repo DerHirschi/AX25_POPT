@@ -53,10 +53,14 @@ Case 4, through the own node:
 
 No outgoing connect:
 - If only the partner calls this BBS, the entry needs no AXIP address.
-- An AXIP partner without an address is accepted by default even
-  without a password; the log then shows a WARNING. The tick "Without
-  AXIP address only with a forward password" (off by default) then asks
-  for the S&F password. It also works with "through the own node".
+- An AXIP partner without an address (also through the own node) is
+  accepted incoming from any IP. If an S&F password is set, the forward
+  session checks it; without a password the BBS log shows a warning per
+  session. The tick "Without AXIP address only with a forward password"
+  (off by default) refuses such a partner without a password. It can
+  also be set with "through the own node".
+- A connect script without via and without "through the own node" is an
+  error; the entry cannot be saved like that.
 
 In all cases:
 - After the change the log shows no loop warning at start.

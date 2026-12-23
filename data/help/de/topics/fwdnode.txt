@@ -54,10 +54,14 @@ Fall 4, über den eigenen Node:
 
 Kein ausgehender Connect:
 - Ruft nur der Partner diese Box, braucht der Eintrag keine AXIP-Adresse.
-- Ein AXIP-Partner ohne Adresse wird ab Werk auch ohne Passwort
-  angenommen; das Log zeigt dann eine WARNING. Der Haken "Ohne AXIP-
-  Adresse nur mit Forward-Passwort" (ab Werk aus) verlangt dann das
-  S&F-Passwort. Er gilt auch bei "über den eigenen Node".
+- Ein AXIP-Partner ohne Adresse (auch über den eigenen Node) wird
+  eingehend von jeder IP angenommen. Ist ein S&F-Passwort gesetzt, prüft
+  die Forward-Sitzung es; ohne Passwort steht je Sitzung eine Warnung im
+  BBS-Log. Der Haken "Ohne AXIP-Adresse nur mit Forward-Passwort" (ab
+  Werk aus) lehnt einen solchen Partner ohne Passwort ab. Er ist auch bei
+  "über den eigenen Node" bedienbar.
+- Ein Connect-Skript ohne Via und ohne "über den eigenen Node" ist ein
+  Fehler; so lässt sich der Eintrag nicht speichern.
 
 In allen Fällen:
 - Nach dem Ändern steht beim Start keine Schleifen-Warnung mehr im Log.
