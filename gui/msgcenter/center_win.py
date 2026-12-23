@@ -77,7 +77,7 @@ def signature_cfg() -> dict:
     return pcc.normalize_pms_signatures_cfg(POPT_CFG.get_CFG_by_key(pcc.SIG_KEY))
 
 
-def compose_msg(action: str, mail: dict, own_call: str = '') -> dict:
+def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '') -> dict:
     """ the dict BBS_newMSG opens as a draft (flag E): to, subject and the body ready - reply with the trimmed
         quote, forward with the head, drafts and templates as they are; the signature below '-- '. Tk-free. """
     mail = dict(mail or {})
@@ -105,7 +105,12 @@ def compose_msg(action: str, mail: dict, own_call: str = '') -> dict:
         base.update(to_call=mail.get('to_call', '') or '', to_bbs=mail.get('to_bbs', '') or '',
                     subject=mail.get('subject', '') or '', msg=body)
         if action == fm.A_EDIT and mail.get('mid'):
-            base['mid'] = mail['mid']           # the draft itself is saved again, not a copy
+            if fm.folder_of(folder) == 'templates':
+                # editing a template: 'save as template' overwrites it; 'save draft' makes a new draft and
+                # never turns the template into a draft
+                base['template_mid'] = mail['mid']
+            else:
+                base['mid'] = mail['mid']       # the draft itself is saved again, not a copy
     else:
         base['msg'] = cm.insert_signature('\n', sig) if sig else ''
     return base
@@ -513,7 +518,7 @@ class MessageCenter(PoPTToplevel):
                 pass                        # closed meanwhile: nothing to bring up
             return
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
-        msg = compose_msg(action, self._mail or {}, self._own_call())
+        msg = compose_msg(action, self._mail or {}, self._own_call(), self._item)
         BBS_newMSG(self, msg)
 
     def _write(self, action: str):

@@ -147,6 +147,12 @@ _MC = {
                            'Ищет слова и в тексте письма (медленнее, читает по частям)',
                            'Шукає слова й у тексті листа (повільніше, читає частинами)',
                            'Busca las palabras también en el texto (más lento, lee por partes)'),
+    'mc_save_template': ('Als Vorlage', 'As template', 'Als sjabloon', 'Comme modèle', 'Jako šablonu',
+                         'Jako szablon', 'Como modelo', 'Come modello', 'Как шаблон', 'Як шаблон',
+                         'Como plantilla'),
+    'mc_template_saved': ('Vorlage gespeichert', 'Template saved', 'Sjabloon opgeslagen', 'Modèle enregistré',
+                          'Šablona uložena', 'Szablon zapisany', 'Modelo guardado', 'Modello salvato',
+                          'Шаблон сохранён', 'Шаблон збережено', 'Plantilla guardada'),
     # E7 address book (DEV-UserDB data, UserDB/addressbook.py)
     'mc_ab_title': ('Adressbuch', 'Address book', 'Adresboek', "Carnet d'adresses", 'Adresář', 'Książka adresowa',
                     'Livro de endereços', 'Rubrica', 'Адресная книга', 'Адресна книга', 'Libreta de direcciones'),

@@ -109,6 +109,18 @@ def insert_signature(body: str, signature_text: str) -> str:
     return '\n'.join(lines + ['', SIG_SEPARATOR] + text.split('\n')) + '\n'
 
 
+def template_row(from_call: str, to_field: str, typ: str, subject: str, text: str, mid=None) -> dict:
+    """ the row of DEV-BBS' save_template / save_draft from the compose window's fields; the To field may carry
+        '@BBS' ('MD2ABC@MD2BBS.#HH.DEU.EU', spaces around the @ allowed) """
+    to_call, _sep, to_bbs = str(to_field or '').replace(' ', '').upper().partition('@')
+    row = {'from_call': str(from_call or '').strip().upper(), 'to_call': to_call, 'to_bbs': to_bbs,
+           'typ': str(typ or 'P').strip().upper()[:1] or 'P', 'subject': str(subject or ''),
+           'msg': str(text or '')}
+    if isinstance(mid, int) and not isinstance(mid, bool) and mid > 0:
+        row['mid'] = mid
+    return row
+
+
 def reply_body(msg: dict, signature_text: str = '', quote: bool = True, max_lines: int = QUOTE_MAX,
                cut_old: bool = True) -> str:
     """ start text of an answer: quote of the last message, an empty line to write in, the signature """
