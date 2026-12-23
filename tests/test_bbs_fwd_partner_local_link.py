@@ -84,9 +84,11 @@ class TestRefused(unittest.TestCase):
     def test_telnet_at_the_node(self):
         self.assertRefused(wired(origin('MD6BOX', kind='TELNET', typ='', ip='')), 'via TELNET')
 
-    def test_other_ssid(self):
-        # refused before the link is looked at: the call on the target is not dest_call
-        self.assertIn('is not MD7BOX-8', why(wired(origin('MD7BOX-9', port_id=1, typ='KISS', ip=''))))
+    def test_other_base_call(self):
+        # refused before the link is looked at: the call on the target is not dest_call (any SSID, BBS-76)
+        self.assertEqual(why(wired(origin('MD7BOX-9', port_id=1, typ='KISS', ip=''))), '')
+        target = wired(origin('MD7BOY-8', port_id=1, typ='KISS', ip=''))
+        self.assertIn('is not MD7BOX-8', fp.why_not_partner(CFGS['MD7BOX'], target))
 
     def test_other_call_on_the_target(self):
         self.assertRefused(wired(origin('MD6BOX-1'), call='MD6BOX'), 'other call at the node')

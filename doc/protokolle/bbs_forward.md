@@ -250,11 +250,14 @@ Before this fix the mail was dropped after `OK`. Code: `bbs/bbs_fwd_connection.p
 
 **Partner and path check:**
 
-- A partner is accepted only with the exact callsign and SSID, over the registered way: port, AXIP address or
-  Telnet.
-- NET/ROM L4 only with the partner key `fwd_in_l4` (default off). Over L4 (directly, or as the origin of a local
-  link at the own node) any SSID of the partner's base call is accepted when `l4_any_ssid` is on as well (default
-  on; nodes change the SSID of an uplink). The accept line in the log names the SSID that came (R48, BBS-76).
+- A partner is matched by its base callsign, any SSID, on every way (user decision R48, BBS-76: digis and nodes
+  change the SSID). It is accepted only over the registered way: port, AXIP address, never Telnet. The accept line
+  in the log names the SSID that came.
+- Several partner entries with the same base callsign: the exact SSID picks one; without an exact match the
+  connection is refused ("several partners ..., SSID not unique"), never the first entry of the list.
+- Local link at the own node: the link itself stays exact (node -> box chain, wired by object reference, the same
+  call at origin and target); the origin, i.e. the partner, is compared by its base callsign.
+- NET/ROM L4 only with the partner key `fwd_in_l4` (default off). An old key `l4_any_ssid` is ignored.
 - AXIP partner without an entered address (user decision N148, R48): accepted by default. A set S&F password must
   be right. Without a password every session logs a WARNING "call not checked". The partner key
   `axip_no_addr_strict` (default off) refuses such a partner unless an S&F password is set.

@@ -242,36 +242,37 @@ def _origin_way(conn) -> str:
     return WAY_PORT
 
 
+AMBIGUOUS = '_ambiguous_partners'
+
+
 def partner_cfg(fwd_cfgs: dict, call: str) -> dict:
-    """ The config of the partner with this base call or {}. """
-    return dict((fwd_cfgs or {}).get(base_call(call), {}) or {})
-
-
-def l4_any_ssid(cfg: dict) -> bool:
-    """ KOORDINATION>BBS-76: over NET/ROM the partner may come with any SSID of its base call - nodes change the
-        SSID of the uplink (TNN, NET/ROM 15-n). Only with fwd_in_l4; switch l4_any_ssid, on by default. """
-    return bool(cfg.get('fwd_in_l4', False)) and bool(cfg.get('l4_any_ssid', True))
-
-
-def _l4_way(conn, way: str) -> bool:
-    """ the way is NET/ROM L4: directly, or the origin at the node of a local link (object references) """
-    if way == WAY_L4:
-        return True
-    if way != WAY_LOCAL:
-        return False
-    try:
-        origin = local_origin(conn)[0]
-        return origin is not None and _origin_way(origin) == WAY_L4
-    except Exception:          # fail closed: the exact SSID stays; _why_not_local logs the cause of the error
-        return False
+    """ The config of the partner with this base call or {}. User decision (BBS-76): the SSID of a partner does not
+        count, digis and nodes change it. Only if several entries share the base call, the exact SSID picks one;
+        without an exact match -> a marker config that why_not_partner refuses (never the first of the list). """
+    cfgs = fwd_cfgs or {}
+    want = norm_call(call)
+    same = []
+    for key, cfg in cfgs.items():
+        if not isinstance(cfg, dict):
+            continue
+        dest = norm_call(cfg.get('dest_call', '') or key)
+        if base_call(dest) == base_call(want):
+            same.append((dest, cfg))
+    if len(same) > 1:
+        exact = [cfg for dest, cfg in same if dest == want]
+        if len(exact) == 1:
+            return dict(exact[0])
+        return {AMBIGUOUS: tuple(sorted(dest for dest, _c in same)), 'dest_call': base_call(want)}
+    if same:
+        return dict(same[0][1])
+    return dict(cfgs.get(base_call(call), {}) or {})
 
 
 def ssid_ignored(cfg: dict, conn) -> bool:
-    """ the call of conn differs from dest_call in the SSID only and the L4 way lets that pass (for the log) """
+    """ the call of conn differs from dest_call in the SSID only (for the log line that names the SSID) """
     dest = norm_call((cfg or {}).get('dest_call', ''))
     call = norm_call(getattr(conn, 'to_call_str', ''))
-    return bool(dest) and call != dest and base_call(call) == base_call(dest) and l4_any_ssid(cfg or {}) \
-        and _l4_way(conn, conn_way(conn))
+    return bool(dest) and call != dest and base_call(call) == base_call(dest)
 
 
 def why_not_partner(cfg: dict, conn) -> str:
@@ -280,10 +281,12 @@ def why_not_partner(cfg: dict, conn) -> str:
         return 'no partner'
     dest = norm_call(cfg.get('dest_call', ''))
     call = norm_call(getattr(conn, 'to_call_str', ''))
+    if cfg.get(AMBIGUOUS):
+        return f"several partners for {base_call(call)} ({', '.join(cfg[AMBIGUOUS])}), SSID {call} not unique"
     way = conn_way(conn)
-    if not dest or call != dest:
-        if not (dest and base_call(call) == base_call(dest) and l4_any_ssid(cfg) and _l4_way(conn, way)):
-            return f'call {call} is not {dest}'
+    # user decision (BBS-76): the base call counts on every way; the SSID is changed by digis and nodes
+    if not dest or base_call(call) != base_call(dest):
+        return f'call {call} is not {dest}'
     if way == WAY_LOCAL:
         return _why_not_local(cfg, conn)
     return _why_not_direct(cfg, conn, way)
@@ -375,9 +378,11 @@ def _sysop_hint(cfg: dict, conn, reason: str) -> str:
     if ': port ' in reason or reason.startswith('port '):
         came = reason.rsplit('port ', 1)[-1]
         return f"{name} came in on port {came}, forward config has port {cfg.get('port_id', '?')}"
+    if reason.startswith('several partners'):
+        return f'{name}: several forward partner entries with this call and none with this SSID - give each entry ' \
+               f'its exact SSID or keep only one (forward config)'
     if reason.startswith('call '):
-        return f"call with SSID must be {norm_call(cfg.get('dest_call', ''))} (forward config; over NET/ROM any " \
-               f"SSID only with fwd_in_l4 and l4_any_ssid)"
+        return f"call must be {base_call(cfg.get('dest_call', ''))} with any SSID (forward config)"
     if 'TELNET' in reason:
         return f'{name} came over Telnet: forward over Telnet is never accepted'
     if reason.startswith(f'way {WAY_LOCAL}'):

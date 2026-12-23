@@ -32,7 +32,7 @@ TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o
 CHOICE_FIELDS = ('port_id', 'fwd_mode', 'sf_pw_type')
 # pn_fwd_alter_path: the one routing switch the old Forward tab showed (MULTICAST>BBS-5); the lists come with BS4
 BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
-               'pn_fwd_alter_path', 'fwd_via_node', 'l4_any_ssid',
+               'pn_fwd_alter_path', 'fwd_via_node',
                'axip_no_addr_strict')
 FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS
 # not copied to a new partner: set by the running BBS for one partner only

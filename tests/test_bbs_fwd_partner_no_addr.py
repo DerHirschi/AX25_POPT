@@ -45,8 +45,9 @@ class TestIncoming(unittest.TestCase):
         self.assertTrue(fp.why_not_partner(cfg, axip(ip='192.0.2.9')))
         self.assertFalse(fp.axip_without_address(cfg, axip(ip='192.0.2.7')))
 
-    def test_call_still_exact(self):
-        self.assertTrue(fp.why_not_partner(CFG, axip('MD4BOX-3')).startswith('call '))
+    def test_base_call_still_checked(self):
+        self.assertEqual(fp.why_not_partner(CFG, axip('MD4BOX-3')), '')            # any SSID (BBS-76)
+        self.assertTrue(fp.why_not_partner(CFG, axip('MD4BOY')).startswith('call '))
 
     def test_not_axip_no_note(self):
         self.assertFalse(fp.axip_without_address(dict(CFG, fwd_in_l4=True), ll.NetRomL4Session('MD4BOX')))

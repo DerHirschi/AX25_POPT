@@ -449,15 +449,14 @@ class TestBoxLogin(unittest.TestCase):
         c._s0()
         self.assertNotIn('MD1BBS>', self.out(sent))
 
-    def test_other_ssid_of_a_partner_is_asked(self):
-        """ Rights review L7: only the exact partner call skips the login. """
-        c, sent = self.box(call='MD7BOX-5', entries={'MD7BOX': ent()})
+    def test_other_base_call_than_the_partner_is_asked(self):
+        """ Rights review L7: only the partner call skips the login; any SSID of it since BBS-76 (user). """
+        c, sent = self.box(call='MD7BOY-5', entries={'MD7BOY': ent()})
         bbs = c._port_handler.get_bbs.return_value
         bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST',
                                         'fwd_bbs_cfg': {'MD7BOX': {'dest_call': 'MD7BOX', 'port_id': 0}}}
         c._connection.circuit = None
-        with self.assertLogs('PoPT', level='WARNING'):
-            c._s0()
+        c._s0()
         self.assertEqual(c.state_index, 15)
 
 

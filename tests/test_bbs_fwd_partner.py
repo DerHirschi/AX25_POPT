@@ -37,8 +37,10 @@ def conn(call, port_id=1, kind='', typ='KISS', ip='', circuit=None, local=False)
 class TestPartnerRules(unittest.TestCase):
     def test_exact_call_and_port(self):
         self.assertTrue(fp.is_partner_conn(CFGS, conn('MD7BOX-8')))
-        self.assertFalse(fp.is_partner_conn(CFGS, conn('MD7BOX')))           # other SSID
-        self.assertFalse(fp.is_partner_conn(CFGS, conn('MD7BOX-9')))
+        # user decision BBS-76: any SSID of the base call (digis and nodes change it)
+        self.assertTrue(fp.is_partner_conn(CFGS, conn('MD7BOX')))
+        self.assertTrue(fp.is_partner_conn(CFGS, conn('MD7BOX-9')))
+        self.assertFalse(fp.is_partner_conn(CFGS, conn('MD7BOY-8')))         # other base call
         self.assertFalse(fp.is_partner_conn(CFGS, conn('MD7BOX-8', port_id=2)))   # other port
         self.assertTrue(fp.is_partner_conn(CFGS, conn('MD6BOX-0', port_id=3, typ='AXIP', ip='192.0.2.7')))
         self.assertFalse(fp.is_partner_conn(CFGS, conn('MD9XYZ')))
@@ -74,14 +76,14 @@ class TestPartnerRules(unittest.TestCase):
 
 
 class TestInitFwdConn(unittest.TestCase):
-    def test_bbs_main_refuses_wrong_ssid(self):
+    def test_bbs_main_refuses_wrong_port(self):
         from bbs.bbs_main import BBS
         bbs = BBS.__new__(BBS)
         bbs._fwd_cfg = CFGS
         bbs._logTag = 'T: '
         bbs.is_fwd_stopping = lambda port_id=None: False
         with patch('bbs.bbs_main.BBSConnection') as bc, self.assertLogs('BBS', level='WARNING'):
-            self.assertIsNone(bbs.init_fwd_conn(conn('MD7BOX-3')))
+            self.assertIsNone(bbs.init_fwd_conn(conn('MD7BOX-3', port_id=2)))
         bc.assert_not_called()
 
 
@@ -97,15 +99,16 @@ class TestBoxPartner(unittest.TestCase):
         c._bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'fwd_bbs_cfg': CFGS}
         return c
 
-    def test_partner_only_exact(self):
+    def test_partner_any_ssid_right_way(self):
         self.assertTrue(self.box('MD7BOX-8')._is_fwd_partner())
+        self.assertTrue(self.box('MD7BOX-2')._is_fwd_partner())             # user decision BBS-76
         with self.assertLogs('PoPT', level='WARNING'):
-            self.assertFalse(self.box('MD7BOX-2')._is_fwd_partner())
+            self.assertFalse(self.box('MD7BOX-2', port_id=2)._is_fwd_partner())
         with self.assertLogs('PoPT', level='WARNING'):
             self.assertFalse(self.box('MD7BOX-8', kind='TELNET')._is_fwd_partner())
 
-    def test_wrong_ssid_gets_no_forward_in_s1(self):
-        c = self.box('MD7BOX-2')
+    def test_wrong_port_gets_no_forward_in_s1(self):
+        c = self.box('MD7BOX-2', port_id=2)
         c._user_login_done = True
         c._connection.bbsFwd_start = MagicMock(return_value=True)
         c._raw_input = b'\r'

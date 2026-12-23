@@ -225,9 +225,11 @@ class TestAgreesWithForward(unittest.TestCase):
             errors, _w = chk.check_partner('MD2BBS', cfg['fwd_bbs_cfg']['MD2BBS'], PORTS, OWN)
             self.assertEqual(errors, [], extra)
             self.assertEqual(fp.why_not_partner(cfg['fwd_bbs_cfg']['MD2BBS'], conn), '', extra)
-        # an SSID that differs from the connection: refused by the forward (the editor shows the dest_call)
+        # an SSID that differs from the connection: accepted (user decision BBS-76), another base call is not
+        self.assertEqual(fp.why_not_partner(dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0),
+                                            _Conn('MD2BBS-1', 0)), '')
         self.assertTrue(fp.why_not_partner(dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0),
-                                           _Conn('MD2BBS-1', 0)))
+                                           _Conn('MD2BBT', 0)))
         # AXIP without address: the editor needs one to connect out; incoming N148 accepts it (logged), the
         # switch axip_no_addr_strict refuses it without a password
         bad = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=1, axip_add=('', 0))

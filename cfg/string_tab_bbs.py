@@ -58,8 +58,6 @@ _DE_EN = {
     'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
     # R48 (BBS-74 c): outgoing forward over the own node (fwd_via_node)
     'bbs_fwd_via_node': ('Ausgehend über den eigenen Node (C <Partner>)', 'Outgoing over the own node (C <partner>)'),
-    # BBS-76: with fwd_in_l4, any SSID of the partner's base call over NET/ROM
-    'bbs_l4_any_ssid': ('Über NET/ROM jede SSID annehmen', 'Accept any SSID over NET/ROM'),
     # N148 (user): AXIP partner without address
     'bbs_axip_no_addr_strict': ('Ohne AXIP-Adresse nur mit Forward-Passwort',
                                  'Without AXIP address only with a forward password'),
@@ -1624,11 +1622,6 @@ _TR_BBS = {
                          'Saída pelo próprio nó (C <parceiro>)', 'In uscita tramite il proprio nodo (C <partner>)',
                          'Исходящий через свой узел (C <партнёр>)', 'Вихідний через власний вузол (C <партнер>)',
                          'Saliente por el propio nodo (C <socio>)'),
-    'bbs_l4_any_ssid': ('Via NET/ROM elke SSID aannemen', 'Accepter tout SSID via NET/ROM',
-                        'Přes NET/ROM přijmout jakékoli SSID', 'Przez NET/ROM przyjmuj dowolny SSID',
-                        'Aceitar qualquer SSID por NET/ROM', 'Accetta qualsiasi SSID via NET/ROM',
-                        'Через NET/ROM принимать любой SSID', 'Через NET/ROM приймати будь-який SSID',
-                        'Aceptar cualquier SSID por NET/ROM'),
     'bbs_axip_no_addr_strict': (
         'Zonder AXIP-adres alleen met forward-wachtwoord', "Sans adresse AXIP seulement avec mot de passe de forward",
         'Bez adresy AXIP jen s heslem forwardu', 'Bez adresu AXIP tylko z hasłem forwardu',
