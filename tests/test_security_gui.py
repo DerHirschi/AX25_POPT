@@ -377,8 +377,11 @@ class TestWindow(unittest.TestCase):
         self.assertTrue(self.wait(lambda: tab._tree.tree.exists(str(nid))))
 
         def title_count():
+            # the translated title, not the English word: an earlier test of a large run may leave another
+            # language active (then the title never ended with 'Notices' once the count was 0)
             open_n = self.eng.notices.count('open')
-            return self.win._book.tab(tab, 'text').endswith(f' ({open_n})' if open_n else 'Notices')
+            want = model.tr('sec_tab_notices') + (f' ({open_n})' if open_n else '')
+            return self.win._book.tab(tab, 'text') == want
 
         self.assertTrue(self.wait(title_count))
         before = self.eng.notices.count('open')
