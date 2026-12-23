@@ -9,7 +9,7 @@ from unittest import mock
 
 from fnc.str_fnc import get_strTab
 from gui.schema import detail_converse as dv
-from gui.schema.detail_view import ACTIVE, ERROR, OFF, WARN
+from gui.schema.detail_view import ACTIVE, ERROR, WARN
 
 ROWS = [{'name': 'md2xyz', 'call': 'MD2XYZ-3', 'mode': 'l2', 'port_id': 1, 'via': [], 'state': 'up',
          'locked': False, 'reason': ''},
@@ -28,25 +28,26 @@ DATA = {'hostname': 'test01', 'partners': ROWS, 'links': LINKS, 'dests': DESTS}
 class TestModel(unittest.TestCase):
     def test_partners(self):
         view = dv.build(DATA)
-        self.assertEqual(view.nodes['own'].lines, ['test01', 'Converse'])
-        self.assertEqual(view.nodes['p:md2xyz'].lines, ['md2xyz', 'rev 3 · 2 sy_users'])
+        self.assertEqual(view.nodes['own'].lines, ['test01', 'Converse', 'cw_schema_no_users'])
+        self.assertEqual(view.nodes['p:md2xyz'].lines, ['md2xyz', '2 sy_users', 'cw_schema_no_users'])
         self.assertEqual(view.nodes['p:md2xyz'].state, ACTIVE)
         self.assertEqual(view.nodes['p:test02'].state, WARN)               # locked
-        self.assertEqual((view.nodes['p:test03'].state, view.nodes['p:test03'].lines[1]), (OFF, 'sy_conv_st_off'))
+        self.assertEqual((view.nodes['p:test03'].state, view.nodes['p:test03'].lines[1]), (ERROR, 'sy_conv_st_off'))   # N140: switched off in red
         self.assertIn('p:guest', view.nodes)                                # accepted, no configured partner
         edges = {e.b: e for e in view.edges if e.a == 'own'}
         self.assertEqual((edges['p:md2xyz'].arrow, edges['p:md2xyz'].width), ('b', 2))
         self.assertEqual((edges['p:guest'].dash, edges['p:guest'].arrow), (True, 'a'))
         self.assertIn('Refused.', view.details['p:test02'])
         self.assertIn('sy_d_conv_accepted', view.details['p:guest'])
-        self.assertEqual(view.goto['p:md2xyz'], ('converse',))
+        self.assertEqual(view.goto['p:md2xyz'], ('converse', 'md2xyz'))
+        self.assertEqual(view.goto['p:guest'], ('converse',))
 
     def test_hosts_behind_partners(self):
         view = dv.build(DATA)
         parents = {e.b: e.a for e in view.edges if e.b.startswith('d:')}
         self.assertEqual(parents, {'d:hostb': 'p:md2xyz', 'd:hostc': 'p:md2xyz', 'd:hostd': 'own'})
-        self.assertEqual(view.nodes['d:hostb'].lines, ['hostb', 'rtt 120'])
-        self.assertEqual(view.nodes['d:hostc'].state, OFF)                  # no rtt: not reachable now
+        self.assertEqual(view.nodes['d:hostb'].lines, ['hostb', 'rtt 120', 'cw_schema_no_users'])
+        self.assertEqual(view.nodes['d:hostc'].state, ERROR)                # no rtt: not reachable now (red, N140)
         self.assertEqual(view.summary, 'sy_d_conv_summary')
 
     def test_empty_no_data_and_many(self):
@@ -95,17 +96,17 @@ class TestWindow(unittest.TestCase):
             # (on a busy host one update() was sometimes not enough - flaky, KOORDINATION>CONVERSE-34)
             deadline = time.monotonic() + 10.0
             win.deiconify()
-            while (win.canvas.winfo_width() < 50 or win.canvas.winfo_height() < 50) \
+            while (win.frame.canvas.winfo_width() < 50 or win.frame.canvas.winfo_height() < 50) \
                     and time.monotonic() < deadline:
                 win.update()
                 time.sleep(0.01)
-            self.assertGreaterEqual(win.canvas.winfo_width(), 50)
+            self.assertGreaterEqual(win.frame.canvas.winfo_width(), 50)
             win._next = 0.0
             win.tasker()                    # the first get() starts the read (here at once) ...
             win._next = 0.0
             win.tasker()                    # ... and the picture follows
-            win.redraw(force=True)          # drawn at the size the canvas has now
-            self.assertTrue(win.canvas.find_withtag('n:p:md2xyz'))
+            win.frame.redraw(force=True)          # drawn at the size the canvas has now
+            self.assertTrue(win.frame.canvas.find_withtag('n:p:md2xyz'))
             win.destroy_win()
             self.assertIsNone(manager.schema_detail_converse)
         finally:

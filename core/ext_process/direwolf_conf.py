@@ -336,10 +336,17 @@ def parse_arecord(text: str) -> List[Tuple[str, str]]:
     return out
 
 
-def list_audio_devices(run=subprocess.run, which=shutil.which, timeout: float = 3.0):
-    """ (devices, error): error '' ok, 'not_found' without arecord, 'failed' on any other problem.
-        Blocks up to timeout: call from a worker thread. """
-    exe = which('arecord')
+AUDIO_LIST_TOOLS = ('arecord', 'aplay')     # capture devices (ADEVICE, first value) / playback (second value)
+
+
+def list_audio_devices(run=subprocess.run, which=shutil.which, timeout: float = 3.0, tool: str = 'arecord'):
+    """ (devices, error): error '' ok, 'not_found' without the tool, 'failed' on any other problem.
+        tool 'arecord' lists capture devices, 'aplay' playback devices (an ADEVICE with two values has the
+        output second); both print the same 'card N: ... device M:' lines. Blocks up to timeout: call from a
+        worker thread. """
+    if tool not in AUDIO_LIST_TOOLS:
+        raise ValueError(f"list_audio_devices: tool must be one of {AUDIO_LIST_TOOLS}")
+    exe = which(tool)
     if not exe:
         return [], 'not_found'
     try:

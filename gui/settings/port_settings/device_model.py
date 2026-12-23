@@ -21,7 +21,7 @@ GROUP_DEVICE = 'device'
 GROUP_TNC = 'tnc_probe'
 LINES_TYPES = ('KISSSER',)
 TNC_TYPES = ('KISSSER',)
-RECONNECT_TYPES = ('KISSTCP', 'KISSSER', 'AGWPE-TCP', 'AX25KERNEL', 'DIREWOLF')
+RECONNECT_TYPES = ('KISSTCP', 'KISSSER', '6PACK', 'AGWPE-TCP', 'AX25KERNEL', 'DIREWOLF')   # 6PACK: AX25 926683ab6
 DEFAULTS = dict(parm_serial_apply_lines=False, parm_dev_reconnect=True, parm_dev_backoff_max=30,
                 parm_tnc_probe=False, parm_tnc_probe_kiss_exit=False, parm_tnc_auto_kiss=False,
                 parm_tnc_store_ok=False)

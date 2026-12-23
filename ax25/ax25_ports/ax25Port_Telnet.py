@@ -73,6 +73,9 @@ class TelnetPort(AX25Port):
         self._stations = {}             # user call -> (VirtualStation, session)
         self._open_wait = {}            # user call -> (session, deadline): old link of the call still ending
         self._open_wait_data = {}       # user call -> [bytes]: typed while waiting, sent once the link opens
+        # user call -> (session, bytearray): input the link has no room for yet; the server gets input_done only
+        # once the link took it, so a fast client is held back by TCP instead of losing input (R42 bug hunt)
+        self._input_backlog = {}
         self._rx_frames = []
         self._next_tick = 0.0
         self._reserved = set()          # calls with a login in progress or a session
@@ -181,6 +184,7 @@ class TelnetPort(AX25Port):
             self.release_call(call)
         for call, (station, session) in list(self._stations.items()):
             self._stations.pop(call, None)
+            self._drop_backlog(call)
             self.release_call(call)
             station.disconnect()
             # the DISC must still reach the node link, else it stays and blocks this call (server restart)
@@ -328,16 +332,17 @@ class TelnetPort(AX25Port):
                 entry = self._stations.get(call)
                 waiting = self._open_wait.get(call)
                 if entry is not None and entry[1] is session:
-                    if not entry[0].send_data(data):
-                        session.send(b'\r*** Input buffer full, input dropped.\r')
-                elif waiting is not None and waiting[0] is session:
+                    self._to_station(call, session, data)       # input_done once the link took it
+                    continue
+                if waiting is not None and waiting[0] is session:
                     # the link is not open yet (old link of the call still ending): keep the input for it,
-                    # before it was dropped without a word (R42 login soak, half close)
+                    # before it was dropped without a word (R42 login soak, half close); input_done once the
+                    # link took it (_open -> _to_station)
                     kept = self._open_wait_data.setdefault(call, [])
                     if sum(len(chunk) for chunk in kept) + len(data) <= OPEN_WAIT_MAX_DATA:
                         kept.append(bytes(data))
-                    else:
-                        session.send(b'\r*** Input buffer full, input dropped.\r')
+                        continue
+                    session.send(b'\r*** Input buffer full, input dropped.\r')
                 done = getattr(session, 'input_done', None)
                 if done is not None:
                     done(len(data))           # back pressure: the server reads again (T3)
@@ -352,6 +357,41 @@ class TelnetPort(AX25Port):
                     self._open_wait_data.pop(call, None)
                     session.end('client')
                     self.release_call(call)
+
+    def _to_station(self, call: str, session, data: bytes):
+        backlog = self._input_backlog.get(call)
+        if backlog is None or backlog[0] is not session:
+            self._drop_backlog(call)
+            backlog = self._input_backlog[call] = (session, bytearray())
+        backlog[1].extend(data)
+        self._drain_input(call)
+
+    def _drain_input(self, call: str):
+        """ Port thread: move kept input into the link as far as its window buffer has room. """
+        session, buf = self._input_backlog[call]
+        entry = self._stations.get(call)
+        room = entry[0].input_room() if entry is not None and entry[1] is session else -1
+        if room < 0:
+            self._drop_backlog(call)                    # the link ends: nothing more goes to the node
+            return
+        size = min(room, len(buf))
+        if size:
+            entry[0].send_data(bytes(buf[:size]))
+            del buf[:size]
+            self._input_done(session, size)
+        if not buf:
+            self._input_backlog.pop(call, None)
+
+    def _drop_backlog(self, call: str):
+        session, buf = self._input_backlog.pop(call, (None, b''))
+        if session is not None and buf:
+            self._input_done(session, len(buf))
+
+    @staticmethod
+    def _input_done(session, size: int):
+        done = getattr(session, 'input_done', None)
+        if done is not None:
+            done(size)                                  # back pressure: the server reads again (T3)
 
     def _open(self, session):
         call = session.call
@@ -375,8 +415,7 @@ class TelnetPort(AX25Port):
         for line in getattr(session, 'queued_lines', []) or []:
             station.send_line(line)
         for chunk in self._open_wait_data.pop(call, []):
-            if not station.send_data(chunk):
-                session.send(b'\r*** Input buffer full, input dropped.\r')
+            self._to_station(call, session, chunk)      # nothing dropped; input_done once the link took it
 
     def _old_link(self, call: str, node: str) -> bool:
         """ The node still has a link with this call (the last session of the call is ending). """
@@ -397,6 +436,7 @@ class TelnetPort(AX25Port):
 
     def _station_closed(self, call: str, session, by: str):
         entry = self._stations.pop(call, None)
+        self._drop_backlog(call)
         self.release_call(call)
         station = entry[0] if entry else None
         if station is not None:
@@ -419,6 +459,8 @@ class TelnetPort(AX25Port):
             # the server loop gave up: report it like a lost device, the port loop restarts it with backoff
             raise AX25DeviceERROR(f'Telnet server: {server.failed}', self)
         self._handle_cmds()
+        for call in list(self._input_backlog):
+            self._drain_input(call)
         if self._open_wait:
             self._open_waiting()
         now = time.monotonic()

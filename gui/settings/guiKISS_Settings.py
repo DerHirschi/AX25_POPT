@@ -14,6 +14,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.settings.port_settings.model import SIXPACK_TYPE
 
 
 class GuiKissSettings(tk.Toplevel):
@@ -46,6 +47,9 @@ class GuiKissSettings(tk.Toplevel):
         self.lift()
         # ================================
         self._is_multiport_master  = lambda : self._port_sett_root.is_multiport_master()
+        # U7-1: a 6PACK port uses TXD, persistence, slot and full duplex only (DEV-AX25 AX25>GUI-2-4)
+        type_var = getattr(port_set_tab_root, '_type_var', None)
+        self._sixpack = bool(type_var is not None and type_var.get() == SIXPACK_TYPE)
         self._get_multiport_master = lambda : self._port_sett_root.get_multiport_master()
 
         # ================================
@@ -149,7 +153,7 @@ class GuiKissSettings(tk.Toplevel):
         tail_f = ttk.Frame(kiss_param_f)
         tail_f.pack(side='left', padx=10, pady=5)
         ttk.Label(tail_f, text='TAIL:').pack(side='left')
-        tail_ent = ttk.Entry(tail_f, width=3, textvariable=self._kiss_tail_var)
+        tail_ent = self._tail_ent = ttk.Entry(tail_f, width=3, textvariable=self._kiss_tail_var)
         tail_ent.pack(side='left')
         self._kiss_param_Gui_items.append(tail_ent)
         ttk.Label(tail_f, text=KISS_UNIT_10MS).pack(side='left')     # R41-3: the value is in 10 ms
@@ -175,14 +179,15 @@ class GuiKissSettings(tk.Toplevel):
         if self._kiss_ch_var.get() not in ch_val:
             self._kiss_ch_var.set(ch_val[0])
 
-        ttk.Spinbox(
+        self._channel_box = ttk.Spinbox(
             channel_f,
             values=ch_val,
             increment=1,
             width=2,
             textvariable=self._kiss_ch_var,
             #state='disabled'
-        ).pack(side='left')
+        )
+        self._channel_box.pack(side='left')
         # ================================
         multi_ch_f = ttk.Frame(kiss_ch_f)
         multi_ch_f.pack(side='left', padx=10, pady=5)
@@ -192,7 +197,10 @@ class GuiKissSettings(tk.Toplevel):
                         #state='disabled'
                         )
         multi_port_ent.pack()
-        if not self._is_multiport_master():
+        self._multi_port_ent = multi_port_ent
+        if self._sixpack:
+            multi_port_ent.configure(state="disabled")      # one TNC, channel 0 (no multiport ring for 6PACK)
+        elif not self._is_multiport_master():
             multi_port_ent.configure(state="disabled")
             self._kiss_multi_ch_var.set(True)
         # SMACK (G3): auto = TNC starts it (as before), on = PoPT starts it, off = never with CRC
@@ -202,6 +210,7 @@ class GuiKissSettings(tk.Toplevel):
         smack_box = ttk.Combobox(smack_f, values=SMACK_MODES, width=5, state='readonly',
                                  textvariable=self._kiss_smack_var)
         smack_box.pack(side='left')
+        self._smack_box = smack_box
         Tooltip(smack_box, self._getTabStr('t2e_kiss_smack_tip'))       # R34
 
         # ================================
@@ -325,6 +334,9 @@ class GuiKissSettings(tk.Toplevel):
     # ================================
     # ChkBtn
     def _set_kiss_param_ent(self):
+        if self._sixpack:
+            self._set_sixpack_ent()
+            return
         if not self._is_multiport_master():
             """ Multiport TNC Slave """
             #self._kiss_send_kiss_param_var.set(False)
@@ -379,6 +391,18 @@ class GuiKissSettings(tk.Toplevel):
             for el in self._end_cmd_vars:
                 el[3].configure(state='disabled')
 
+
+    def _set_sixpack_ent(self):
+        """ U7-1: 6PACK sends no KISS init/close/strings, has no tail, SMACK or multiport channel; TXD, PERS,
+        SLOT and full duplex are used always (the stored other values are kept, not changed) """
+        for widget in (self._kiss_init_chk, self._kiss_end_chk, self._kiss_param_chk, self._kiss_emu_chk,
+                       self._tail_ent, self._channel_box, self._multi_port_ent, self._smack_box):
+            widget.configure(state='disabled')
+        for el in self._kiss_param_Gui_items:
+            if el is not self._tail_ent:
+                el.configure(state='normal')
+        for el in self._start_cmd_vars + self._end_cmd_vars:
+            el[3].configure(state='disabled')
 
     # ================================
     # Set Hex

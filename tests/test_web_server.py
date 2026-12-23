@@ -5,6 +5,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import gzip
 import http.client
 import json
+import os
 import shutil
 import socket
 import ssl
@@ -150,12 +151,12 @@ class WebEnv(unittest.TestCase):
             pass
         return out
 
-    def session(self, c):
-        c.request('GET', '/api/session', headers={'Host': self.host()})
-        r = c.getresponse()
-        data = json.loads(r.read())
-        cookie = r.getheader('Set-Cookie').split(';')[0]
-        return cookie, data['csrf']
+    def session(self, c=None, listener=None):
+        """ A live session (as after a login) with its CSRF token. GET /api/session no longer makes anonymous
+        sessions (O-9: login token); the store makes one, as a login does. """
+        listener = listener or self.listener
+        token, sess = listener.sessions.create(ip=LOCAL)
+        return f'{listener.cookie_name}={token}', sess.csrf
 
 
 class TestBasics(WebEnv):
@@ -324,6 +325,84 @@ class TestCsrfAndSession(WebEnv):
                                                          **headers))
         r = c.getresponse()
         return r.status, json.loads(r.read() or b'{}')
+
+    def get_pre(self, c, cookie=''):
+        headers = {'Host': self.host()}
+        if cookie:
+            headers['Cookie'] = cookie
+        c.request('GET', '/api/session', headers=headers)
+        r = c.getresponse()
+        data = json.loads(r.read())
+        return data['csrf'], r.getheader('Set-Cookie') or ''
+
+    def test_login_token_without_session(self):
+        """ O-9 (1) / hunt O-1 (Sec-24: yes): GET /api/session without a session stores nothing - it hands out a
+        signed token (cookie HttpOnly SameSite=Strict and answer). A flood of them pushes out nobody. A POST
+        without login is good with header == cookie, signed here, at most PRE_TOKEN_TTL old. """
+        from web import server as srv
+        c = self.conn()
+        before = len(self.listener.sessions._sessions)
+        for _ in range(300):
+            token, set_cookie = self.get_pre(c)
+        self.assertEqual(len(self.listener.sessions._sessions), before)            # nothing stored
+        self.assertTrue(set_cookie.startswith('popt_bbs_pre=' + token + ';'))
+        for attr in ('HttpOnly', 'SameSite=Strict', 'Path=/'):
+            self.assertIn(attr, set_cookie)
+        pre = 'popt_bbs_pre=' + token
+        self.assertEqual(self.get_pre(c, pre), (token, ''))                       # the same again (other tabs)
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': pre, 'X-CSRF': token}), (200, {'got': {}}))
+        # an auth route: a login token is no login
+        self.listener.app.route('POST', '/api/secret', lambda req: json_response({'ran': True}), auth=True)
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': pre, 'X-CSRF': token})[0], 401)
+        self.assertEqual(self.sec.reports('http_bad'), [])
+        # a second tab won the cookie: both signed here -> 'session' (the page fetches anew), no attack
+        other = self.listener.new_pre_token()
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': 'popt_bbs_pre=' + other, 'X-CSRF': token}),
+                         (403, {'error': 403, 'key': 'session'}))
+        # too old -> 'session'; the page gets a new one
+        old = self.listener.new_pre_token(now=time.monotonic() - srv.PRE_TOKEN_TTL - 10)
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': 'popt_bbs_pre=' + old, 'X-CSRF': old})[1]['key'],
+                         'session')
+        self.assertNotEqual(self.get_pre(c, 'popt_bbs_pre=' + old)[0], old)
+        self.assertEqual(self.sec.reports('http_bad'), [])
+        # made up, of another listener, header missing, header made up: 403 csrf, reported
+        stamp, nonce, _mac = token.split('.')
+        alien = WebListener('bbs', {'enabled': True, 'host': LOCAL}, security=make_hook('bbs', FakeSec()))
+        for cookie_val, header in ((f'{stamp}.{nonce}.' + '0' * 32,) * 2, (alien.new_pre_token(),) * 2,
+                                   (token, ''), (token, f'{stamp}.{nonce}.' + '1' * 32), ('x', 'x')):
+            self.assertEqual(self.post(c, '/api/echo', {'Cookie': 'popt_bbs_pre=' + cookie_val, 'X-CSRF': header}),
+                             (403, {'error': 403, 'key': 'csrf'}), (cookie_val, header))
+        self.assertEqual(len(self.sec.reports('http_bad')), 5)
+
+    def test_made_up_cookies_reported_in_batches(self):
+        """ Hunt O-8 (Sec-24 NIT): the server cannot tell an ended cookie from a made-up one. One or a few stay
+        unreported (normal use, W-H1); the STALE_COOKIE_MAX-th from one IP group in the window is http_bad
+        'session_unknown', then once per batch. Other groups, a new window: from zero. Bounded. """
+        from web import server as srv
+        c = self.conn()
+        for n in range(1, srv.STALE_COOKIE_MAX):
+            self.assertEqual(self.post(c, '/api/echo', {'Cookie': 'popt_bbs=made-up-%d' % n, 'X-CSRF': 'x'})[0], 403)
+        self.assertEqual(self.sec.reports('http_bad'), [])                    # nine: still normal use
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': 'popt_bbs=made-up-x', 'X-CSRF': 'x'}),
+                         (403, {'error': 403, 'key': 'session'}))            # the page sees the same answer
+        bad = self.sec.reports('http_bad')
+        self.assertEqual([b[2]['reason'] for b in bad], ['session_unknown'])
+        for n in range(srv.STALE_COOKIE_MAX - 1):
+            self.post(c, '/api/echo', {'Cookie': 'popt_bbs=more-%d' % n, 'X-CSRF': 'x'})
+        self.assertEqual(len(self.sec.reports('http_bad')), 1)                 # one report per batch
+        self.post(c, '/api/echo', {'Cookie': 'popt_bbs=more-x', 'X-CSRF': 'x'})
+        self.assertEqual(len(self.sec.reports('http_bad')), 2)
+        lst = self.listener
+        t = 1000.0
+        for n in range(srv.STALE_COOKIE_MAX - 1):                               # another group: its own count
+            self.assertFalse(lst._stale_cookie('2001:db8:1:2::%d' % (n + 1), now=t))
+        self.assertFalse(lst._stale_cookie('2001:db8:9::1', now=t))
+        self.assertTrue(lst._stale_cookie('2001:db8:1:2::99', now=t))            # same /64
+        self.assertFalse(lst._stale_cookie('2001:db8:1:2::1', now=t + srv.STALE_COOKIE_WINDOW + 1))   # new window
+        with mock.patch.object(srv, 'STALE_GROUPS_MAX', 50):
+            for n in range(500):
+                lst._stale_cookie('198.51.%d.%d' % (n // 200, n % 200), now=t + n)
+            self.assertLessEqual(len(lst._stale), 50)
 
     def test_ended_session_401_or_session_not_reported(self):
         """ Hunt R42 W-H1: a POST with the cookie of a session that ended is no attack: an auth route says 401
@@ -660,6 +739,39 @@ class TestStartRefused(unittest.TestCase):
         self.assertTrue(listener.start().startswith('TLS'))
 
 
+    @unittest.skipUnless(os.name == 'posix', 'mode bits are POSIX only')
+    def test_sys_refuses_a_key_others_can_read(self):
+        """ SECURITY N5 (before stage B): the System-Web does not start with a TLS key that group/others may read;
+        the BBS-Web only warns (as before). chmod 600 -> starts. """
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        cert, key = os.path.join(tmp, 'c.pem'), os.path.join(tmp, 'k.pem')
+        for path in (cert, key):
+            with open(path, 'w') as f:
+                f.write('x')
+        os.chmod(key, 0o640)
+        with mock.patch.object(ssl.SSLContext, 'load_cert_chain', lambda *a, **k: None):
+            sys_web = WebListener('sys', {'enabled': True, 'host': LOCAL, 'tls_cert': cert,
+                                          'tls_key': key}, security=make_hook('sys', FakeSec()))
+            sys_web.cfg['port'] = 0
+            self.assertEqual(sys_web.start(), 'TLS key file is readable for group/others (chmod 600)')
+            self.assertIsNone(sys_web.server)
+            self.assertIsNone(sys_web.ssl_ctx)
+            bbs_web = WebListener('bbs', {'enabled': True, 'host': LOCAL, 'tls_cert': cert,
+                                          'tls_key': key}, security=make_hook('bbs', FakeSec()))
+            bbs_web.cfg['port'] = 0
+            with self.assertLogs(level='WARNING') as logs:
+                self.assertEqual(bbs_web.start(), '')
+            bbs_web.stop()
+            self.assertIn('readable for group/others', '\n'.join(logs.output))
+            os.chmod(key, 0o600)
+            sys_web = WebListener('sys', {'enabled': True, 'host': LOCAL, 'tls_cert': cert,
+                                          'tls_key': key}, security=make_hook('sys', FakeSec()))
+            sys_web.cfg['port'] = 0
+            self.assertEqual(sys_web.start(), '')
+            sys_web.stop()
+
+
 class TestLogo(WebEnv):
     """ Logo and favicon (copies in web/static/common, never a path into gui/ or data/). """
     PNG = b'\x89PNG\r\n\x1a\n'
@@ -706,7 +818,11 @@ class TestSysArea(WebEnv):
     def test_sys_listener_own_service_and_cookie(self):
         self.assertEqual(self.sec.names('register_service')[0][1][0], 'web_sys')
         c = self.conn()
-        cookie, _ = self.session(c)
+        c.request('GET', '/api/session', headers={'Host': self.host()})
+        r = c.getresponse()
+        r.read()
+        self.assertTrue(r.getheader('Set-Cookie').startswith('popt_sys_pre='))     # login token (O-9)
+        cookie, _ = self.session()
         self.assertTrue(cookie.startswith('popt_sys='))
 
 

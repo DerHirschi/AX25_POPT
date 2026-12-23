@@ -7,7 +7,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import threading
 import unittest
 
-from db_fixtures import lock_is_free, make_memory_db, make_mysql_db, make_sqlite_backend, _bare_database
+from db_fixtures import lock_is_free, make_memory_db, make_mysql_db, make_sqlite_backend, _bare_database, pace_spy
 from sql_db.db_bbs_hold import HOLD_LIST_MAX, HOLD_PRUNE_CHUNK, hold_log_keep_days
 
 T0 = 1_800_000_000.0
@@ -130,7 +130,9 @@ class HoldCases:
         self.db._hold_log(T0 - 10 * DAY, 'A00001MD1BBS', 1, 'discard', 'SIZE', 'MD1ABC', 'GUI')
         self.assertEqual(self.db.bbs_hold_log_prune(0, now=T0), 0)                         # 0 = never
         self.assertEqual(self.db.bbs_hold_log_prune(90, now=T0, should_stop=lambda: True), 0)
+        paced = pace_spy(self.db)
         self.assertEqual(self.db.bbs_hold_log_prune(90, now=T0), HOLD_PRUNE_CHUNK + 5)
+        self.assertEqual(paced, [(None, True)])                         # R44: between the 2 portions, lock free
         self.assertEqual(self.db.bbs_hold_log_prune(90, now=T0), 0)
         self.assertEqual([r[3] for r in self.db.bbs_hold_log_list()], ['discard', 'hold'])  # newest id first
 

@@ -107,14 +107,47 @@ class _OptionsDialog(tk.Toplevel):
         self._kb = tk.StringVar(self, value=str(options.get('history_file_max_kb', 256)))
         body = ttk.Frame(self, padding=12)
         body.pack(fill=tk.BOTH, expand=True)
-        for key in ('status_next', 'log_skips', 'history_file'):
+        for key in ('status_next', 'log_skips'):
             ttk.Checkbutton(body, text=tr(f'pl_opt_{key}'), variable=self._vars[key]).pack(anchor=tk.W, pady=(0, 4))
+        # R43 gap audit: history in memory (history_max)
+        self._hmax = tk.StringVar(self, value=str(options.get('history_max', 500)))
+        hrow = ttk.Frame(body)
+        hrow.pack(anchor=tk.W, pady=(0, 4))
+        ttk.Label(hrow, text=tr('pl_opt_history_max')).pack(side=tk.LEFT)
+        self.hmax_box = ttk.Spinbox(hrow, from_=m.OPTION_HISTORY_MAX[0], to=m.OPTION_HISTORY_MAX[1], increment=50,
+                                    width=6, textvariable=self._hmax)
+        self.hmax_box.pack(side=tk.LEFT, padx=(6, 4))
+        ttk.Label(hrow, text=tr('pl_opt_history_max_unit')).pack(side=tk.LEFT)
+        ttk.Checkbutton(body, text=tr('pl_opt_history_file'), variable=self._vars['history_file']).pack(
+            anchor=tk.W, pady=(0, 4))
         row = ttk.Frame(body)
         row.pack(anchor=tk.W, padx=(24, 0), pady=(0, 8))
         ttk.Label(row, text=tr('pl_opt_history_kb')).pack(side=tk.LEFT)
         self.kb_box = ttk.Spinbox(row, from_=m.OPTION_KB[0], to=m.OPTION_KB[1], increment=16, width=6,
                                   textvariable=self._kb)
         self.kb_box.pack(side=tk.LEFT, padx=(6, 0))
+        # L5: catch up a date missed while PoPT was down (needs the history file)
+        self._catchup = tk.BooleanVar(self, value=bool(options.get('catchup')))
+        self._catchup_min = tk.StringVar(self, value=str(options.get('catchup_max_min', 10)))
+        crow = ttk.Frame(body)
+        crow.pack(anchor=tk.W, padx=(24, 0), pady=(0, 8))
+        self.catchup_box = ttk.Checkbutton(crow, text=tr('pl_opt_catchup'), variable=self._catchup)
+        self.catchup_box.pack(side=tk.LEFT)
+        self.catchup_spin = ttk.Spinbox(crow, from_=m.OPTION_CATCHUP_MIN[0], to=m.OPTION_CATCHUP_MIN[1], width=5,
+                                        textvariable=self._catchup_min)
+        self.catchup_spin.pack(side=tk.LEFT, padx=(6, 4))
+        ttk.Label(crow, text=tr('pl_opt_catchup_min')).pack(side=tk.LEFT)
+        self._vars['history_file'].trace_add('write', lambda *_a: self._update_catchup())
+        self._update_catchup()
+        # R43 F6: planned radio sends per port at least burst_spread_s apart
+        self._spread = tk.StringVar(self, value=str(options.get('burst_spread_s', 0)))
+        srow = ttk.Frame(body)
+        srow.pack(anchor=tk.W, pady=(0, 8))
+        ttk.Label(srow, text=tr('pl_opt_spread')).pack(side=tk.LEFT)
+        self.spread_box = ttk.Spinbox(srow, from_=m.OPTION_SPREAD_S[0], to=m.OPTION_SPREAD_S[1], increment=10,
+                                      width=5, textvariable=self._spread)
+        self.spread_box.pack(side=tk.LEFT, padx=(6, 4))
+        ttk.Label(srow, text=tr('pl_opt_spread_unit')).pack(side=tk.LEFT)
         ttk.Separator(body).pack(fill=tk.X, pady=(0, 8))
         ttk.Checkbutton(body, text='⚠ ' + tr('pl_opt_cmd_enabled'), variable=self._vars['cmd_enabled']).pack(
             anchor=tk.W)
@@ -126,9 +159,19 @@ class _OptionsDialog(tk.Toplevel):
         self.protocol('WM_DELETE_WINDOW', self.destroy)
         self.bind('<Escape>', lambda _e: self.destroy())
 
+    def _update_catchup(self):
+        """ catch up only with the history file (it tells whether a date was missed) """
+        state = 'normal' if self._vars['history_file'].get() else 'disabled'
+        self.catchup_box.configure(state=state)
+        self.catchup_spin.configure(state=state)
+
     def values(self) -> dict:
         out = {key: bool(var.get()) for key, var in self._vars.items()}
         out['history_file_max_kb'] = self._kb.get()
+        out['catchup'] = bool(self._catchup.get())
+        out['catchup_max_min'] = self._catchup_min.get()
+        out['history_max'] = self._hmax.get()
+        out['burst_spread_s'] = self._spread.get()
         return out
 
     def _ok(self):

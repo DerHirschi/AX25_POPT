@@ -2,7 +2,9 @@
 with hidden user texts, and the fit rule (every page in every GUI language at 1180x680 and 1280x720, also
 with 10 % wider fonts, no cut widget). Two real LocalConverse stations; callsigns invented (MD<n>xxx). """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import importlib
 import os
+import sys
 import re
 import tempfile
 import time
@@ -15,6 +17,10 @@ from cfg.string_tab_converse import STR_TABLE_CONVERSE, _WINDOW_B
 from gui.converse_win import model
 from tests import test_converse_links as tl
 from tests.test_converse_window import _tk_root
+
+
+LATE_IMPORTS = ('gui.converse_win.window', 'gui.schema.detail_frame', 'gui.schema.detail_converse',
+                'gui.schema.canvas', 'gui.routing.common')
 
 
 def tr(key):
@@ -33,6 +39,11 @@ class _Stations:
         cfg_mock.get_converse_cfg.side_effect = lambda: dict(self.store['cfg'])
         cfg_mock.set_converse_cfg.side_effect = lambda c: self.store.__setitem__('cfg', normalize_converse_cfg(c))
         cfg_mock.get_guiCFG_language.return_value = 1
+        # modules that bind POPT_CFG at import and that the window imports late (the network plan page): imported
+        # here before the patch, else they keep the mock for every later test of the run (DEV-Testwache,
+        # KOORDINATION>CONVERSE-49: gui.routing.common)
+        for name in LATE_IMPORTS:
+            importlib.import_module(name)
         p = patch('cfg.popt_config.POPT_CFG', cfg_mock)
         p.start()
         self.addCleanup(p.stop)
@@ -60,7 +71,7 @@ class TestModelB(_Stations, unittest.TestCase):
         data = model.collect(self.A.lc)
         nodes = model.tree_nodes(data, tr)
         self.assertEqual([n[0] for n in nodes],
-                         ['links', 'link:md2nod', 'channels', 'chan:5', 'dests', 'users', 'rights', 'guard',
+                         ['schema', 'links', 'link:md2nod', 'channels', 'chan:5', 'dests', 'users', 'rights', 'guard',
                           'stats', 'trace'])
         detail = dict(model.link_detail(data, 'md2nod', tr))
         self.assertEqual(detail[tr('cw_col_state')], tr('cv_state_up'))
@@ -276,6 +287,68 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.assertEqual(win._action.cget('text'), tr('cw_saved').format(path))
 
 
+class TestNoMockLeak(unittest.TestCase):
+    """ KOORDINATION>CONVERSE-49: a window test run first in a process left the POPT_CFG mock in
+    gui.routing.common (imported late by the network plan page) """
+
+    def test_routing_common_keeps_the_real_config(self):
+        import cfg.popt_config as pc
+        gone = [n for n in sys.modules if n == 'gui.routing.common' or n.startswith(('gui.schema', 'gui.converse_win'))]
+        with patch.dict(sys.modules):
+            for name in gone + ['gui.routing.common']:
+                sys.modules.pop(name, None)
+            result = unittest.TestResult()
+            unittest.defaultTestLoader.loadTestsFromName('test_navigation_and_channel_actions', TestWindowB).run(result)
+            self.assertEqual(result.errors + result.failures, [])
+            self.assertIs(sys.modules['gui.routing.common'].POPT_CFG, pc.POPT_CFG)
+
+
+class TestFigureColumns(unittest.TestCase):
+    """ key figures: as many pairs per row as fit (minimum size of the window, KOORDINATION>CONVERSE-45) """
+
+    def test_columns(self):
+        from gui.converse_win.window import ConverseWin
+        sizes = [(100, 50)] * 6                 # each pair 100 + 6 + 50 + 16 = 172 px
+        self.assertEqual(ConverseWin.figure_columns(sizes, 600, 3), 3)
+        self.assertEqual(ConverseWin.figure_columns(sizes, 400, 3), 2)
+        self.assertEqual(ConverseWin.figure_columns(sizes, 200, 3), 1)
+        self.assertEqual(ConverseWin.figure_columns(sizes, 50, 3), 1)      # never 0
+        wide = [(100, 50), (100, 300), (100, 50), (100, 50)]               # the widest value counts per column
+        self.assertEqual(ConverseWin.figure_columns(wide, 600, 3), 2)
+        self.assertEqual(ConverseWin.figure_columns([(10, 10)], 600, 3), 3)  # fewer pairs than columns
+
+
+def tree_cuts(top) -> list:
+    """ ('tree', path, column sum, table width) of every shown Treeview whose columns are wider than the table
+    (GUI-2 tree fit R45: overflow() counts a Treeview as shrinkable, cut right columns were never reported) """
+    from gui.gui_classes import guiCL_fit
+    top.update_idletasks()
+    out, todo = [], [top]
+    while todo:
+        widget = todo.pop()
+        todo += widget.winfo_children()
+        if widget.winfo_class() != 'Treeview' or not widget.winfo_ismapped() or widget.cget('xscrollcommand'):
+            continue
+        cols = widget.cget('displaycolumns')
+        cols = widget.cget('columns') if not cols or cols in ('#all', ('#all',)) else cols
+        total = sum(int(widget.column(c, 'width')) for c in cols)
+        if widget.winfo_width() > 1 and total - widget.winfo_width() > guiCL_fit.TOLERANCE:
+            out.append(('tree', str(widget), total, widget.winfo_width()))
+    return out
+
+
+class TestColumnWidths(unittest.TestCase):
+    def test_widths(self):
+        from gui.converse_win.window import ConverseWin, LINK_COLS
+        self.assertEqual(ConverseWin.column_widths(LINK_COLS, 1225), [w for _k, w in LINK_COLS])
+        self.assertLessEqual(sum(ConverseWin.column_widths(LINK_COLS, 1060)), 1060)
+        small = ConverseWin.column_widths(LINK_COLS, 500)
+        self.assertLessEqual(sum(small), 500)
+        self.assertGreaterEqual(min(small), 40)
+        self.assertEqual(ConverseWin.column_widths(LINK_COLS, 2450)[0], 180)   # wider tables widen the columns
+        self.assertEqual(ConverseWin.column_widths(LINK_COLS, 0), [w for _k, w in LINK_COLS])
+
+
 class TestFitB(_Stations, unittest.TestCase):
     """ Fit rule: no cut widget on any page and inner tab, every language, two sizes, also 10 % wider fonts """
 
@@ -313,6 +386,7 @@ class TestFitB(_Stations, unittest.TestCase):
                         win.update()
                     for path in guiCL_fit.each_tab(win):
                         rows += [(lang, width, page, path, r) for r in guiCL_fit.overflow(win)]
+                        rows += [(lang, width, page, path, r) for r in tree_cuts(win)]
             win.destroy_win()
         return rows
 
@@ -326,6 +400,36 @@ class TestFitB(_Stations, unittest.TestCase):
         try:
             guiCL_fit.scale_fonts(self.tk_root, 1.1)
             self.assertEqual(self.misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+    def test_fits_the_minimum_size(self):
+        """ GUI-2 (KOORDINATION>CONVERSE-45): at its minimum size (760x440 then) with 10 % wider fonts the third
+        button of the host link list stood out of the window and the status line 12 px below it; with data
+        also rates, rights, trace bar and the key figures of a link (every language) """
+        import tkinter.font as tkfont
+        from gui.converse_win.window import MIN_SIZE
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        self.SIZES = (MIN_SIZE,)
+        try:
+            guiCL_fit.scale_fonts(self.tk_root, 1.1)
+            self.assertEqual(self.misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+    def test_protection_fits_much_wider_fonts(self):
+        """ vps (DejaVu, wider than the fonts of ws) cut the last filter button in FR with 10 % wider fonts
+        (DEV-GUI, GUI>CONVERSE-9): the filter row is two rows now; checked with 20 % wider fonts """
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.tk_root, 1.2)
+            # all pages as in the other fit tests (the layout of a page alone was not settled: no cut seen)
+            self.assertEqual([r for r in self.misfits() if r[2] == 'guard'], [])
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)

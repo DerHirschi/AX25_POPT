@@ -51,7 +51,8 @@ class SysBrakeBase(unittest.TestCase):
         srv._is_auth, srv._connection, srv._my_call_str, srv._to_call_str = False, conn, 'MD1NOD', call
         srv._text_input, srv._positions = '', None
         srv._cliMain = SimpleNamespace(state_index=1, skip_prompt=False, change_cli_state=lambda i: None,
-                                       call_unproven=lambda: unproven)
+                                       call_unproven=lambda: unproven,
+                                       rights_manager=SimpleNamespace(get_auth_password=lambda c: PW))
         return srv
 
     @staticmethod

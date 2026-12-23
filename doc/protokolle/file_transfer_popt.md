@@ -22,6 +22,13 @@ oder LinKT fehlen noch.
 
 Neu (WinSTOP, `feature/ft-winstop` 06062234): DIDADIT darf einen AutoBIN-Rest derselben Station mit gleichem Namen und gleicher Größe
 fortsetzen (Nachweis PARTMD5 beim Sender); YAPP setzt nur dieselbe Datei fort, sonst CN `resume: other file`.
+Neu (R44, `feature/ft-r44`): Beim Fortsetzen AutoBIN → DIDADIT werden die Namen so verglichen, wie der
+PoPT-AutoBIN-Sender sie schreibt (groß, `_` statt Leerzeichen, `ü` → `UE`). Der
+gesendete Dateiname ist nur der letzte Pfadteil, in NFC (macOS-Umlaute); was der Kopf nicht tragen kann, wird
+Grundbuchstabe (AutoBIN: `ü` → `ue`) oder `_`, nie `?`. Grenze YAPP: Ein Rest wird nur an seinen letzten 256 Byte
+geprüft. Empfangene Namen: kein UTF-8 → mit Bytes 0xC0–0xFF CP1252 (Windows), sonst mit Bytes 0x80–0x9F CP437 (DOS),
+sonst Latin-1; ein `:` ist nur als
+Laufwerk am Anfang (`A:`) Trenner, sonst wird es `_`.
 Neu (G2, `feature/ft-telnet-guest` 64160074): Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station.
 
 ## 1. Purpose
@@ -222,11 +229,29 @@ these). The same name with other content → new file, nothing appended. The par
 
 WinSTOP (`feature/ft-winstop` 06062234):
 
-- Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name + size. The sender
+- Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name + size; the names are
+  compared as PoPT's AutoBIN sender writes them (`autobin_name()`: ASCII with `ü` → `UE`, blank → `_`, capitals;
+  `Probe Datei.Bin` = `PROBE_DATEI.BIN`, FT-N1). The sender
   proves the content with PARTMD5. PoPT asks again for the last `didadit_resume_back` bytes (512, 0–65536) and
   answers without `COMPRESS=`. Details: `foreign_protocols_file_transfer.md` section 1.
 - YAPP: the 256 bytes that come again must equal the dropped end of the rest. Otherwise CN
   `resume: other file`, the rest is deleted and the next try starts at 0.
+- Limit (YAPP): a rest is only checked by its last 256 bytes. Another file with the same name, size and
+  DOS date (2 s steps) that differs only further up is continued and arrives wrong. YAPP has no checksum of
+  the whole file; AutoBIN (CRC in the header) and DIDADIT (PARTMD5) do not have this limit.
+
+Announced name (TX, all protocols): only the last path element, also of a Windows path. NFC (macOS writes
+umlauts decomposed). A character the header cannot carry (AutoBIN: ASCII, YAPP/DIDADIT: Latin-1) becomes its
+base letter (`é` → `e`; AutoBIN also `ä ö ü ß` → `ae oe ue ss`) or `_`, never `?`. Code: `tx_name()` /
+`autobin_name()` in `ft_bin.py`.
+
+Received name (RX, all protocols, R44): bytes that are valid UTF-8 are UTF-8. Otherwise: a byte 0xC0-0xFF in
+the name (Latin-1/CP1252 letters, `ü` = 0xFC) → CP1252 (Windows programs; `Grüße €.txt` stays right), the five
+bytes CP1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) become `_`; else a byte 0x80-0x9F (C1 controls in
+Latin-1) → CP437 (DOS programs, `M\x81ller` → `Müller`); else Latin-1. A CP437 name with a byte ≥ 0xC0
+(`ß` = 0xE1) is read as CP1252. `/` and `\` separate path elements, only the last one counts; a
+drive prefix (one letter + `:` at the start, `A:DATEI.TXT`) goes, any other `:` becomes `_`
+(`Notiz 12:30.txt` → `Notiz 12_30.txt`). Code: `decode_peer_name()` / `sanitize_filename()` in `ft_rx_guard.py`.
 
 ## 4. States
 

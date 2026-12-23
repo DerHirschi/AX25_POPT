@@ -116,6 +116,14 @@ def _entries():
             ret.append(P(f'web.{area}.{key}', group=f'web.{area}', label=label, help=help_txt, type=typ,
                          range=RANGES.get(key), unit=unit, item_type='host' if typ == 'list' else '',
                          remote=False, restart=True, owner='DEV-Web'))
+    ret.append(P('web.sys.sys_actions', group='web.sys', label=('Aktionen erlauben', 'Allow actions'),
+                 help=('System-Web Stufe B: Der Sysop darf über die Seite handeln (z. B. bannen, trennen), nicht nur '
+                       'lesen. Jede Aktion mit Rolle, Drossel, Prüfungen und Audit. Nur von diesem Rechner aus. '
+                       'Nur lokal setzbar: ein Import oder Fernzugriff schaltet das nie ein.',
+                       'System web stage B: the sysop may act over the page (e.g. ban, disconnect), not only read. '
+                       'Every action with role, rate limit, checks and audit. From this computer only. Can only '
+                       'be set locally: an import or remote access never switches this on.'),
+                 type='bool', remote=False, restart=True, owner='DEV-Web'))
     for key, label, help_txt in _BBS_FIELDS:
         ret.append(P(f'web.bbs.{key}', group='web.bbs', label=label, help=help_txt, type='bool',
                      remote=False, restart=True, owner='DEV-Web'))

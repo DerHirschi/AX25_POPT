@@ -379,6 +379,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                           f"Port {getattr(self, 'port_id', '?')}: channel quiet: own calls not readable "
                           f"({type(ex).__name__}), frame counts as foreign")
         self._heard_foreign = time.monotonic()
+        # peer parameters (AX25_GEGENSTATION_PARAMETER.md 3): frames heard that are not ours - the peer's and third
+        # stations'; own frames heard back (TX echo, our digipeated copy) never count (PLAN-PROTOKOLL>AX25-66)
+        self.heard_seq = getattr(self, 'heard_seq', 0) + 1
 
     def quiet_for(self) -> float:
         """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of
@@ -1555,6 +1558,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if buf.axip_add and buf.axip_add[0]:
                 get_security().report('axip', buf.axip_add[0], 'decode_error', port_id=self.port_id)
             return
+        if self._axip_i_copy(ax25frame, buf):
+            return                          # R43 AX25-52: a late IP copy of an I frame, before L2 sees it
         if self._rx_wants_answer(ax25frame):
             self._set_rx_digi_TXD()
         else:
@@ -1584,6 +1589,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _axip_rx_seen(self, ax25frame):
         """ PRIO 44: AXIP port notes sender call and UDP source address (axip_watch); other ports: nothing """
         return
+
+    def _axip_i_copy(self, ax25frame, buf) -> bool:
+        """ R43 AX25-52: AXIP port drops a copy of an I frame (axip_dupe); other ports: nothing """
+        return False
 
     def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the

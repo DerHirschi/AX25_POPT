@@ -13,12 +13,51 @@ Answers (receiver B):
 Abort (both sides, a frame of its own): <CR>#ABORT#<CR>
 Chat from A while sending: frames starting with 'SP\\-' are text, not file data.
 """
+import re
 import time
+import unicodedata
 
 ABORT_FRAME = b'\r#ABORT#\r'
 CHAT_PREFIX = b'SP\\-'
 CHAT_MAX_LEN = 80           # text bytes per chat frame (one line, Anhang A1.4)
 _MAX_SIZE_DIGITS = 15
+
+
+_TX_TRANSLIT = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss'}
+
+
+def tx_name(path: str, charset: str = 'latin-1') -> str:
+    """
+    The file name we announce (TX): the last path element only - also a Windows path, never the local folder.
+    NFC: macOS writes umlauts decomposed ('u' + U+0308), sent as 'u?' before. A character the header cannot
+    carry (charset) becomes its base letter ('é' -> 'e'; ASCII: 'ü' -> 'ue') or '_', never '?' - no valid
+    name on Windows (live hunt r44).
+    """
+    name = re.split(r'[\\/]', str(path or ''))[-1]
+    out = []
+    for char in unicodedata.normalize('NFC', name):
+        if _fits(char, charset):
+            out.append(char)
+            continue
+        alt = _TX_TRANSLIT.get(char) if charset == 'ascii' else None
+        if alt is None:
+            alt = ''.join(c for c in unicodedata.normalize('NFKD', char) if not unicodedata.combining(c))
+        out.append(alt if alt and _fits(alt, charset) else '_')
+    return ''.join(out)
+
+
+def _fits(text: str, charset: str) -> bool:
+    try:
+        text.encode(charset)
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def autobin_name(name: str) -> str:
+    """ the name PoPT's AutoBIN sender announces: ASCII (tx_name), '_' for a blank, capitals. ft_resume compares
+        fragments of AutoBIN and DIDADIT by it (FT-N1: 'Probe Datei.Bin' / 'PROBE_DATEI.BIN') """
+    return tx_name(name, 'ascii').replace(' ', '_').upper()
 
 
 def _digits(value: bytes, max_len: int):

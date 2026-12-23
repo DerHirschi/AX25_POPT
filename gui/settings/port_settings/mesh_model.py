@@ -13,6 +13,7 @@ from ax25.ax25_ports.mesh.config import (
     MESHCORE_PORT_TYPE, MESHCORE_CFG_KEY, MESHCORE_TCP_PORT, MESHCORE_FIXED_PORT_PARAMS,
     normalize_mesh_cfg, normalize_meshcore_cfg, validate_mesh_cfg, FLOAT_KEYS,
 )
+from ax25.ax25_ports.mesh.text_bridge import looks_like_call
 
 KIND = 'mesh'
 KIND_MESHCORE = 'meshcore'
@@ -62,7 +63,9 @@ def parse_nodes(text: str):
             bad.append(number)
             continue
         node, call = parts[0].lower(), parts[1].upper()
-        if not is_node_id(node) or len(call) > 9:
+        # a callsign as in the UserDB (MD1ABC, MD1ABC-7): anything else was stored and then refused by the
+        # bridge without a word (Lückenprüfung Meshtastic L3)
+        if not is_node_id(node) or len(call) > 9 or not looks_like_call(call):
             bad.append(number)
             continue
         nodes[node] = call

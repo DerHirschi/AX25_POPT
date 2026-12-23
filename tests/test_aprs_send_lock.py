@@ -64,12 +64,12 @@ class TestDigiSendLock(_Base):
         self.rx('MD1AAA', 'APDR16', ['MD2BBB', 'WIDE2-1'], POS)
         self.assertEqual(self.sent()[0][1], 'APZPOP MD2BBB MD9DIG*')
 
-    def test_dupe_same_path_blocked_other_path_sent(self):
-        # R2: the dupe key contains the path (A2)
+    def test_dupe_same_path_blocked_other_path_blocked(self):
+        # R2 / A2 (Fehlerjagd r42, user decision): the dupe key is source, destination and info, path ignored
         self.rx('MD1AAA', 'APRS', ['MD3CCC*', 'WIDE2-1'], '>dup')
         self.rx('MD1AAA', 'APRS', ['MD3CCC*', 'WIDE2-1'], '>dup')
         self.rx('MD1AAA', 'APRS', ['MD4DDD*', 'WIDE2-1'], '>dup')
-        self.assertEqual(len(self.port.sent), 2)
+        self.assertEqual(len(self.port.sent), 1)
 
     def test_own_station_not_digipeated(self):
         self.rx('MD9OWN', 'APDR16', ['WIDE2-2'], POS)

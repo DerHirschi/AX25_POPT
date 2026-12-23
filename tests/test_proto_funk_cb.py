@@ -511,7 +511,9 @@ class TestFileTransfer(_Base):
 
     @unittest.skipUnless(LANG, 'seed 9 is in the long set only')
     def test_didadit_after_giving_up_no_blocks_in_the_qso(self):
-        """ after B's timeout abort A's blocks still coming show up as binary in B's QSO window (1152 octets) """
+        """ FT-QSO1 (Testwache 22.12., fixed in 373335049): after B's timeout abort the rest of A's L2 buffer came
+            every 20-55 s until 1828 s and showed up as binary in B's QSO (1152 octets; 8c369a61 with a 15 s quiet
+            drain still 1024). Now the rests are discarded for the link, not timed """
         qso = _didadit_qso_after_abort(9)
         binary = sum(not (32 <= c < 127 or c in (9, 10, 13)) for c in qso)
         self.assertLess(binary, 16, f'{len(qso)} octets in the QSO of B, {binary} not text: {qso[:60]!r}')

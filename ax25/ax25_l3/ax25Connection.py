@@ -20,7 +20,9 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
-from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str
+from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
+from ax25.ax25_l3 import peer_params
+from cfg.port_kind import port_kind
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
                                      xid_setup_keep, xid_setup_take, xid_answer_due)
@@ -129,6 +131,7 @@ TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer wa
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
+MOD8_I_ON_EAX = object()     # _frame_for_modulo: a modulo-8 I frame on a modulo-128 link (spec L10)
 
 
 
@@ -1066,13 +1069,18 @@ class AX25Conn:
             return ax25_frame
         if ax25_frame.ctl_byte.flag not in _IS_FLAGS:
             return ax25_frame           # U frames have one control octet at modulo 128 too
+        raw = bytes(ax25_frame.data_bytes)
+        if mod8_i_frame_on_eax(raw, 7 * (2 + len(getattr(ax25_frame, 'via_calls', None) or [])),
+                               nr_ok=self._nr_acks_sent):
+            return MOD8_I_ON_EAX
         frame = AX25Frame()
         try:
-            frame.decode_ax25frame(bytes(ax25_frame.data_bytes), modulo=128)
+            frame.decode_ax25frame(raw, modulo=128)
         except AX25DecodingERROR as ex:
             logger.debug(f"Conn {self.uid}: modulo-128 decoding failed: {ex}")
             return None
         frame.axip_add = getattr(ax25_frame, 'axip_add', ('', 0))
+        frame.axip_i_taken = getattr(ax25_frame, 'axip_i_taken', None)     # R43 AX25-52 duplicate filter
         for attr in ('group_rx', 'rx_time'):
             if hasattr(ax25_frame, attr):
                 setattr(frame, attr, getattr(ax25_frame, attr))
@@ -1093,20 +1101,28 @@ class AX25Conn:
             ax25_frame = self._frame_for_modulo(ax25_frame)
             if ax25_frame is None:
                 return
+            if ax25_frame is MOD8_I_ON_EAX:
+                self._answer_mod8_poll()
+                return
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
         self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
         if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
             return
+        AX25Conn._pp_rx(self, ax25_frame)            # unbound like _nr_error: stand-in conns of tests
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
         self._rx_pid = int(ax25_frame.pid_byte.hex)
+        # R43 AX25-52: an AXIP port hangs a callback on the frame; called once the frame is taken as new (V(R) moves)
+        self._rx_i_taken = getattr(ax25_frame, 'axip_i_taken', None)
         # SABM on an established link = link reset by the other side (TNN L2MLRESF)
         l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
                     and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
         self._l3_state_exec.state_rx_handle(ax25_frame=ax25_frame)
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
+            AX25Conn._axip_sabm_taken(self, ax25_frame)     # unbound: stand-in conns of tests
         self.set_T3()
         if l3_reset and self.l3_state_id >= 5:
             self._l3_link_reset_event()
@@ -1121,6 +1137,96 @@ class AX25Conn:
         if over > 0:
             del buf[:over]
         self.rx_buf_rawData = buf
+
+    def _nr_acks_sent(self, nr: int) -> bool:
+        """ nr is a valid N(R) of this link: V(S) or one of our unacknowledged frames (as _nr_error) """
+        unack = getattr(self, 'tx_buf_unACK', None)
+        vs = getattr(self, 'vs', None)
+        if unack is None or vs is None:
+            return True                     # a stand-in without the send state (tests): no second sign
+        return nr == int(vs) or nr in unack
+
+    # ====== peer parameters, measured passively (AX25_GEGENSTATION_PARAMETER.md, ax25_l3/peer_params.py)
+    def _pp_meter(self):
+        """ the LinkMeter of this link, made once the link is up; None for a digi pass and before the link """
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
+        if meter is not None or getattr(self, 'digi_call', '') or getattr(self, 'is_digi', False):
+            return meter
+        try:
+            if self.l3_state_id < 5:
+                return None
+            if self.__dict__.get('_peer_meter_off') or not peer_params.enabled():
+                self._peer_meter_off = True         # switch off (spec 5): this link is not measured, asked once
+                return None
+            port = self.own_port
+            meter = peer_params.LinkMeter(self.to_call_str, self.port_id, direct=not self.via_calls,
+                                          radio=port_kind(self._port_cfg) == 'radio', modulo=self.modulo,
+                                          heard=lambda: getattr(port, 'heard_seq', 0))
+        except Exception as ex:     # noqa: stand-in conns of tests, a link without its fields: no measuring
+            logger.debug(f"peer params meter: {ex!r}")
+            return None
+        self._peer_meter = meter
+        return meter
+
+    def _pp_rx(self, ax25_frame):
+        """ a frame of the peer for this link (after the N(R) check, before the state handles it) """
+        meter = AX25Conn._pp_meter(self)
+        if meter is None:
+            return
+        try:
+            ctl = ax25_frame.ctl_byte
+            flag = ctl.flag
+            meter.modulo = self.modulo
+            meter.rx(flag, bool(ctl.cmd), bool(ctl.pf), ns=int(ctl.ns) if flag == 'I' else None,
+                     nr=int(ctl.nr) if flag in ('I', 'RR', 'RNR', 'REJ') else None,
+                     info=bytes(ax25_frame.payload) if flag == 'I' else b'', vr=int(self.vr),
+                     dama=getattr(ax25_frame, 'dama_hint', None), ours_open=bool(self.tx_buf_unACK),
+                     busy=bool(self.is_RNR))
+        except Exception as ex:     # noqa: never into the RX path
+            logger.debug(f"Conn {self.uid}: peer params rx: {ex!r}")
+            return
+        if meter.due():
+            AX25Conn._pp_flush(self)
+
+    def _pp_tx(self, frame):
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
+        if meter is None:
+            return
+        try:
+            ctl = frame.ctl_byte
+            flag = ctl.flag
+            meter.tx(flag, bool(ctl.cmd), bool(ctl.pf), ns=int(ctl.ns) if flag == 'I' else None,
+                     nr=int(ctl.nr) if flag in ('I', 'RR', 'RNR', 'REJ') else None, frame=frame)
+        except Exception as ex:     # noqa: never into the TX path
+            logger.debug(f"Conn {self.uid}: peer params tx: {ex!r}")
+
+    def _pp_flush(self, final=False):
+        """ hand the measured record to the core (outbox; written there with put_link, never here) """
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
+        if meter is None:
+            return
+        try:
+            peer_params.submit(meter.take(final=final, xid=getattr(self, 'xid_peer', None)))
+        except Exception as ex:     # noqa: never stop the link end
+            logger.debug(f"Conn {self.uid}: peer params: {ex!r}")
+
+    def _answer_mod8_poll(self):
+        """ spec L10: a modulo-8 I frame on our modulo-128 link (TNN 1.79 timer recovery poll, mod8_i_frame_on_eax).
+            Its N(S), N(R) and P bit cannot be read safely, so its data is not taken and its N(R) acknowledges
+            nothing. It is a poll: answered with REJ V(R) and F = 1 (AX.25 2.2: an I frame with P out of sequence ->
+            REJ response with F). The peer leaves its timer recovery and sends again from V(R), modulo 128. Before,
+            PoPT read it modulo 128 (wrong N(S) and N(R)) and answered REJ without F: TNN polled again every T1 and
+            never sent the frame again, the link hung until TNN gave up (live TEST02 23.12., finding M1). """
+        if self.l3_state_id < 5:
+            return
+        n = self.__dict__.get('_mod8_polls', 0) + 1
+        self._mod8_polls = n
+        log = logger.info if n == 1 else logger.debug
+        log(f"Conn {self.uid}: modulo-8 I frame from {self.to_call_str} on a modulo-128 link (poll), "
+            f"answered with REJ {self.vr} F")
+        if self.diag is not None:
+            self.diag.event('mod8_poll_rx', vr=int(self.vr), vs=int(self.vs), n=n)
+        self.send_REJ(pf_bit=True, cmd_bit=False)
 
     def _nr_error(self, ax25_frame) -> bool:
         """ N(R) error recovery (AX.25 2.2 SDL 'N(R) error recovery': establish data link; Linux
@@ -1209,6 +1315,9 @@ class AX25Conn:
                 self.__dict__.setdefault('_t2_rx_first', {})[self._ns] = time.monotonic()
             self.vr = self.seq_inc(self.vr)
             self._frmr_no_progress = 0      # progress: an I frame of the peer taken (frmr_reset_loop)
+            taken = self.__dict__.pop('_rx_i_taken', None)
+            if taken is not None:
+                taken(self._axip_copy_dropped)  # AXIP duplicate filter: only frames L2 took (PP AX25-58)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
             if self.modulo == 128:
@@ -1222,6 +1331,35 @@ class AX25Conn:
         # old copy carries an N(R) at or before V(A): delUNACK finds nothing to drop
         self.delUNACK()
         return False
+
+    def _axip_copy_dropped(self, ax25_frame) -> bool:
+        """ R43 AX25-52: the AXIP port found a copy of a frame this link took. True = drop it: only a copy the link
+        would take as new now (N(S) = V(R)) is dangerous; any other the link ignores itself (out of sequence), so it
+        passes. A dropped one may have been real new data with the same bytes (modulo 8, zero blocks): in S5 the link
+        answers with REJ, so the peer repeats at once instead of after T1 (PP AX25-58) """
+        # no exception after our own REJ (AX-DUPE4, KOORDINATION>AX25-58): a late copy with N(S) = V(R) in S6 is the
+        # very danger, Testwache 13/24 runs wrong data with it
+        if getattr(self._l3_state_exec, 'stat_index', 0) < 5 or getattr(self, 'closed', False):
+            return False
+        frame = self._frame_for_modulo(ax25_frame)
+        if frame is None or frame.ctl_byte.flag != 'I' or int(frame.ctl_byte.ns) != int(self.vr):
+            return False
+        handler = getattr(self._l3_state_exec, 'axip_copy_dropped', None)
+        if handler is not None and not getattr(self, 'REJ_is_set', False):
+            handler()
+        return True
+
+    def _axip_sabm_taken(self, ax25_frame):
+        """ R43 AX-DUPE2 (Testwache): a SABM(E) that set the link up (or reset it) is remembered by the AXIP port;
+        a late copy of it while the link runs would reset it again and bring old data twice """
+        taken = getattr(ax25_frame, 'axip_i_taken', None)
+        if taken is not None and getattr(self._l3_state_exec, 'stat_index', 0) >= 5:
+            taken(self._axip_sabm_copy)
+
+    def _axip_sabm_copy(self, _ax25_frame) -> bool:
+        """ True = drop the SABM copy: the link it set up still runs. A real reset by the peer within the window
+        loses its first SABM; the peer repeats it after T1 and that one passes (one copy per entry) """
+        return getattr(self._l3_state_exec, 'stat_index', 0) >= 5 and not getattr(self, 'closed', False)
 
     def _t2_learn_check(self):
         """ PRIO 50 F2 (port switch parm_T2_learn, off by default): the peer repeats an I frame we took while
@@ -2333,6 +2471,7 @@ class AX25Conn:
         if self.__dict__.get('_cleaned_up'):
             return      # done once already (B-0430: S0 and the port cron in the same round gave two log lines)
         self._cleaned_up = True
+        AX25Conn._pp_flush(self, final=True)
         self._link_cleanup()
         self._bbsFwd_disc()
         self._l3_link_event(up=False)
@@ -2545,6 +2684,12 @@ class AX25Conn:
             t_end = float(t_end)
         except (TypeError, ValueError):
             return
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
+        if meter is not None:
+            try:
+                meter.tx_end(frame_id, t_end)
+            except Exception as ex:     # noqa: peer params never into the TX confirmation
+                logger.debug(f"peer params tx_end: {ex!r}")
         # no end time while our poll is open (S7, S11-S13): its acknowledgement is the final and holds the wait for
         # T1 (_poll_no_sample; a 'ptt' report that comes after the poll would bring it back, Plan-Protokoll NIT)
         if self.l3_state_id not in POLL_OPEN_STATES:
@@ -2926,10 +3071,10 @@ class AX25Conn:
             its N(R) names the missing frame. Called by the port right before encoding. """
         ctl = frame.ctl_byte
         name = self._NR_AT_TX.get(ctl.flag)
-        if name is None or ctl.nr == self.vr:
-            return
-        ctl.nr = self.vr
-        getattr(ctl, name)()                    # monitor text; the octets come from enc_cbyte when encoding
+        if name is not None and ctl.nr != self.vr:
+            ctl.nr = self.vr
+            getattr(ctl, name)()                # monitor text; the octets come from enc_cbyte when encoding
+        AX25Conn._pp_tx(self, frame)            # peer parameters: the frame goes out now (unbound: stand-ins)
 
     def send_RR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()

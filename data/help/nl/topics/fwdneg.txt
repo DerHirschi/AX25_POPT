@@ -1,0 +1,14 @@
+# PoPT CLI help (fwdneg, nl) - lines <= 79 chars, see data/help/README.txt
+@short FWDNEG: twee PoPT-mailboxen onderhandelen over de forward
+@see FWDINFO
+FWDNEG is een regel waarmee een andere PoPT-mailbox met deze box over een
+forward-voorstel onderhandelt. Voor gebruikers betekent de opdracht niets.
+De andere box bewijst zich met het S&F-wachtwoord of een eenmalige code
+van de sysop; geen van beide gaat als platte tekst. Aan het einde heeft
+elke kant alleen een ontwerp; dat wordt pas opgeslagen na de klik van de
+sysop.
+Standaard accepteert deze box geen onderhandeling. Via digipeaters wordt
+die geweigerd, via nodes is die toegestaan.
+De weg met het S&F-wachtwoord werkt alleen als voor de andere box geen
+BBS-inlogwachtwoord is ingesteld. Anders meldt deze box zich zonder PoPT-SID en
+begint de andere box geen onderhandeling. Neem dan de eenmalige code.

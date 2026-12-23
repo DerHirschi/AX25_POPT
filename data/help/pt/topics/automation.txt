@@ -1,0 +1,29 @@
+# PoPT CLI help (automation, pt) - lines <= 79, see data/help/README.txt
+@short Automação: regras próprias, travão de envio e mensagens
+@see RULE, SCHED, BEACON, SYS
+@sysop
+As regras ligam um gatilho (hora, janela horária, GPIO, alarme, sensor,
+modo DX, CLI, MQTT) a ações (GPIO, variável, mensagem ao sysop, baliza,
+baliza APRS, AutoMail, modo DX). Configuram-se no computador do PoPT, no
+planeador (Rede > Planeador), separador "Regras".
+A mesma mensagem ao sysop de uma regra aparece no máximo uma vez a cada
+60 s (por ação, 0 = todas); a seguinte conta as retidas: "(+n)".
+Travão de envio: baliza, baliza APRS e AutoMail enviam no máximo a cada
+600 s por ação (pelo menos 10 s), 6 vezes por hora por regra (1 a 60) e
+20 vezes por hora para todas as regras juntas. Não pode ser desligado e
+mantém-se após um reinício do PoPT.
+Quando a porta de uma baliza está em baixo, o PoPT não a envia mais tarde.
+O monitor e a notificação (categoria "Porta parada") avisam por
+regra no máximo a cada 15 minutos: não enviada, porta em baixo. O
+planeador mostra "não enviado". O travão de envio não conta a tentativa.
+O sysop dispara as regras com gatilho CLI depois de SYS com RULE FIRE
+<comando> (lista: RULE). Regras importadas nunca correm até serem ligadas
+no computador do PoPT, nem mesmo com RULE FIRE.
+Regras de uma configuração alheia chegam desligadas e marcadas como
+"importada"; só são ligadas no computador do PoPT, no separador "Regras",
+depois de o PoPT mostrar o que enviam. Regras com ação GPIO não são adotadas de
+todo (os pinos variam de computador para computador); têm de ser criadas de
+novo no computador do PoPT.
+Uma regra com erro é recusada com o motivo (log), as outras continuam a
+correr. Uma regra de hora corre uma vez por dia, também após um reinício;
+no intervalo saltado na mudança para a hora de verão, às 03:00.

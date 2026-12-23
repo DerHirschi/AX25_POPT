@@ -115,17 +115,19 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tree.heading('flag', text='Flag', command=lambda: self._sort_entry(self._tree, 'flag'))
         self._tree.heading('tx_timer', text='TX-Time', command=lambda: self._sort_entry(self._tree, 'tx_timer'))
 
-        self._tree.column("#0", anchor='w', stretch=tk.NO, width=35)
-        self._tree.column("FWDID", anchor='w', stretch=tk.NO, width=170)
-        self._tree.column("BID", anchor='w', stretch=tk.NO, width=130)
-        self._tree.column("from", anchor='w', stretch=tk.YES, width=190)
-        self._tree.column("to", anchor='w', stretch=tk.YES, width=190)
-        self._tree.column("fwd_bbs_call", anchor='w', stretch=tk.YES, width=90)
-        self._tree.column("type", anchor='center', stretch=tk.NO, width=60)
-        self._tree.column("sub", anchor='w', stretch=tk.YES, width=150)
+        # R45 tree fit (GUI-2 TREE_FIT_R45): 990 px in all, they were 1295 px in a list of about 1040 px at
+        # 1280x720, the right columns were cut off without a scroll bar; stretch columns take the room above that
+        self._tree.column("#0", anchor='w', stretch=tk.NO, width=30)
+        self._tree.column("FWDID", anchor='w', stretch=tk.NO, width=150)
+        self._tree.column("BID", anchor='w', stretch=tk.NO, width=110)
+        self._tree.column("from", anchor='w', stretch=tk.YES, width=120)
+        self._tree.column("to", anchor='w', stretch=tk.YES, width=120)
+        self._tree.column("fwd_bbs_call", anchor='w', stretch=tk.YES, width=80)
+        self._tree.column("type", anchor='center', stretch=tk.NO, width=50)
+        self._tree.column("sub", anchor='w', stretch=tk.YES, width=100)
         self._tree.column("size", anchor='w', stretch=tk.NO, width=60)
-        self._tree.column("flag", anchor='w', stretch=tk.NO, width=60)
-        self._tree.column("tx_timer", anchor='w', stretch=tk.NO, width=160)
+        self._tree.column("flag", anchor='w', stretch=tk.NO, width=45)
+        self._tree.column("tx_timer", anchor='w', stretch=tk.NO, width=125)
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
         ###
         ttk.Button(btn_frame,

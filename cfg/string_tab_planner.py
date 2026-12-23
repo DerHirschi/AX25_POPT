@@ -461,6 +461,78 @@ _ROWS = (
      'на годину: від 1 до 60', 'por hora: 1 a 60'),
     ('rl_yes', 'ja', 'yes', 'ja', 'oui', 'ano', 'tak', 'sim', 'sì', 'да', 'так', 'sí'),
     ('rl_no', 'nein', 'no', 'nee', 'non', 'ne', 'nie', 'não', 'no', 'нет', 'ні', 'no'),
+    ('rl_mqtt_radio',
+     'MQTT darf funken',
+     'MQTT may transmit',
+     'MQTT mag zenden',
+     'MQTT peut émettre',
+     'MQTT smí vysílat',
+     'MQTT może nadawać',
+     'MQTT pode transmitir',
+     'MQTT può trasmettere',
+     'MQTT может передавать',
+     'MQTT може передавати',
+     'MQTT puede transmitir'),
+    ('rl_mqtt_radio_warn',
+     'Damit kann jeder, der auf deinem MQTT-Broker schreiben darf, über diese Regel senden lassen. Nur '
+     'einschalten, wenn der Broker abgesichert ist. Sendebremse und Sperren gelten weiter.',
+     'Anyone who may write to your MQTT broker can then make this rule transmit. Only switch it on if the '
+     'broker is secured. The send brake and blocks still apply.',
+     'Iedereen die op je MQTT-broker mag schrijven, kan deze regel dan laten zenden. Alleen inschakelen '
+     'als de broker beveiligd is. Zendrem en blokkades blijven gelden.',
+     'Toute personne pouvant écrire sur votre broker MQTT peut alors faire émettre cette règle. N’activez '
+     'que si le broker est sécurisé. Le frein d’émission et les blocages restent actifs.',
+     'Kdokoli, kdo smí zapisovat do vašeho MQTT brokeru, pak může přes toto pravidlo vysílat. Zapněte jen,'
+     ' je-li broker zabezpečený. Brzda vysílání a blokace platí dál.',
+     'Każdy, kto może pisać do twojego brokera MQTT, może wtedy wywołać nadawanie tej reguły. Włącz tylko,'
+     ' gdy broker jest zabezpieczony. Hamulec nadawania i blokady nadal obowiązują.',
+     'Qualquer pessoa que possa escrever no seu broker MQTT poderá fazer esta regra transmitir. Ative só '
+     'se o broker estiver protegido. O freio de envio e os bloqueios continuam valendo.',
+     'Chiunque possa scrivere sul tuo broker MQTT potrà far trasmettere questa regola. Attivalo solo se il'
+     ' broker è protetto. Freno di invio e blocchi restano validi.',
+     'Тогда любой, кто может писать в ваш MQTT-брокер, сможет заставить это правило передавать. Включайте,'
+     ' только если брокер защищён. Тормоз передачи и блокировки действуют.',
+     'Тоді будь-хто, хто може писати у ваш MQTT-брокер, зможе змусити це правило передавати. Вмикайте, '
+     'лише якщо брокер захищений. Гальмо передачі й блокування діють.',
+     'Cualquiera que pueda escribir en tu broker MQTT podrá hacer que esta regla transmita. Actívalo solo '
+     'si el broker está protegido. El freno de envío y los bloqueos siguen vigentes.'),
+    ('pl_tr_catchup', 'nachgeholt', 'caught up', 'ingehaald', 'rattrapé', 'dohnáno', 'nadrobione', 'recuperado',
+     'recuperato', 'наверстано', 'надолужено', 'recuperado'),
+    ('pl_opt_catchup', 'Nach einem Ausfall den letzten verpassten Termin einmal nachholen, bis',
+     'After an outage, catch up the last missed date once, up to',
+     'Na een storing de laatst gemiste termijn eenmaal inhalen, tot',
+     'Après une panne, rattraper une fois la dernière date manquée, jusqu’à',
+     'Po výpadku jednou dohnat poslední zmeškaný termín, až', 'Po awarii raz nadrobić ostatni pominięty termin, do',
+     'Após uma falha, recuperar uma vez a última data perdida, até',
+     'Dopo un’interruzione recuperare una volta l’ultima data persa, fino a',
+     'После сбоя один раз наверстать последний пропущенный срок, до',
+     'Після збою один раз надолужити останній пропущений термін, до',
+     'Tras un corte, recuperar una vez la última fecha perdida, hasta'),
+    ('pl_opt_catchup_min', 'min alt', 'min old', 'min oud', 'min', 'min staré', 'min temu', 'min', 'min', 'мин', 'хв',
+     'min'),
+    ('pl_catchup_mon', 'Planer: nachgeholt: {title} (Termin {when})', 'Planner: caught up: {title} (date {when})',
+     'Planner: ingehaald: {title} (termijn {when})', 'Planificateur : rattrapé : {title} (date {when})',
+     'Plánovač: dohnáno: {title} (termín {when})', 'Planista: nadrobione: {title} (termin {when})',
+     'Planejador: recuperado: {title} (data {when})', 'Pianificatore: recuperato: {title} (data {when})',
+     'Планировщик: наверстано: {title} (срок {when})', 'Планувальник: надолужено: {title} (термін {when})',
+     'Planificador: recuperado: {title} (fecha {when})'),
+    # R43 gap audit: planner_cfg history_max
+    ('pl_opt_history_max', 'Verlauf im Speicher:', 'History in memory:', 'Geschiedenis in geheugen:',
+     'Historique en mémoire :', 'Historie v paměti:', 'Historia w pamięci:', 'Histórico na memória:',
+     'Cronologia in memoria:', 'История в памяти:', 'Історія в пам’яті:', 'Historial en memoria:'),
+    ('pl_opt_history_max_unit', 'Einträge', 'records', 'items', 'entrées', 'záznamů', 'wpisów', 'registos', 'voci',
+     'записей', 'записів', 'entradas'),
+    # R43 F6: burst_spread_s
+    ('pl_opt_spread', 'Geplante Funk-Aussendungen je Port mindestens', 'Planned radio sends per port at least',
+     'Geplande radio-uitzendingen per poort minstens', 'Émissions radio planifiées par port au moins',
+     'Plánovaná vysílání na port nejméně', 'Planowane nadawania na port co najmniej',
+     'Emissões de rádio planeadas por porta pelo menos', 'Trasmissioni radio pianificate per porta almeno',
+     'Плановые передачи на порт с интервалом не менее', 'Планові передачі на порт з інтервалом не менше',
+     'Emisiones de radio planificadas por puerto al menos'),
+    ('pl_opt_spread_unit', 's auseinander (0 = aus)', 's apart (0 = off)', 's uit elkaar (0 = uit)',
+     's d’écart (0 = désactivé)', 's od sebe (0 = vyp.)', 's odstępu (0 = wył.)', 's de intervalo (0 = desligado)',
+     's di distanza (0 = spento)', 'с (0 = выкл.)', 'с (0 = вимк.)',
+     's de separación (0 = desactivado)'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

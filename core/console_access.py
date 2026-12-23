@@ -155,6 +155,10 @@ def set_password(call: str, target: str, password: str, user_db=None, role=None,
         _save_now(user_db)
     if not error and watch.not_written():
         error = f'{CFG_user_db_json} not written (see log)'
+    if not error:
+        # U7 (SECURITY>RECHTE-24): like --for web, --set-level and --clear - the call, never the password
+        _audit({TARGET_PRP: 'prp_pw_set', TARGET_TELNET: 'tn_pw_set'}.get(target, target + '_pw_set'),
+               base_call, notes, service='rights')
     return error
 
 
@@ -376,6 +380,9 @@ def run_set_password(call: str, target: str, from_stdin=False, out=print, role=N
         logger.error(f"Console-Access: {target} password for {_clean_call(call)} not set: {error}")
         return EXIT_ERROR
     out(f"{target} password for {_clean_call(call).split('-')[0]} set")
+    if target == TARGET_PRP:
+        # U7 A5: there is no --for sys - SYS checks this very field (auth_password) until N50 separates them
+        out("Note: this is also the SYS login password of the CLI (one password until N50)")
     for note in notes:
         out(f"Warning: {note}")
     logger.info(f"Console-Access: {target} password for {_clean_call(call).split('-')[0]} set (console)")

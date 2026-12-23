@@ -14,6 +14,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import parse_net
+from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
 from core.security.rules import ANY, RULE_DEFS, TCP_SERVICES
 from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)
 from fnc.str_fnc import get_strTab
@@ -114,8 +115,16 @@ def state_sentence(snap: dict, now=None, s=tr):
     if not st or not st.get('running', True):
         return s('sec_state_down'), 'down'
     if not st.get('enabled', True):
-        return s('sec_state_off'), 'off'
-    text, state = _state_parts(snap, st, now, s)
+        text, state = s('sec_state_off'), 'off'
+    else:
+        text, state = _state_parts(snap, st, now, s)
+    incoming = st.get('incoming_mode')
+    if incoming is not None and norm_incoming_mode(incoming) != INCOMING_ALLOW:
+        # R43: a station that takes no new connects says so first - also with the system off (a port setting)
+        text = s('sec_incoming_state_' + norm_incoming_mode(incoming)) + ' ' + text
+        state = 'busy' if state == 'ok' else state
+    if state == 'off':
+        return text, state
     failed = [str(n) for n in st.get('load_problems') or []]
     if failed:      # L29: stored bans missing since the start - never 'calm' (B-0318: an error is no all-fine)
         return s('sec_state_load_failed').format(', '.join(failed)) + ' ' + text, 'down'

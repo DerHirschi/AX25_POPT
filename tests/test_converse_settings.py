@@ -162,7 +162,8 @@ class ModelTest(unittest.TestCase):
         import re
         src = ''.join(open(os.path.join(os.path.dirname(M.__file__), f), encoding='utf-8').read()
                       for f in ('guiConverseSettings.py', 'converse_model.py'))
-        used = set(re.findall(r"'(cv_[a-z0-9_]+)'", src)) - {'cv_mode_', 'cv_state_', 'cv_fallback_'}
+        used = set(re.findall(r"'(cv_[a-z0-9_]+)'", src)) - {'cv_mode_', 'cv_state_', 'cv_fallback_', 'cv_lim_'}
+        used |= {'cv_lim_' + k for k in M.LIMIT_KEYS}
         used |= {'cv_mode_' + m for m in ('l2', 'l4', 'accept', 'tcp')}
         used |= {'cv_fallback_' + f for f in ('none', 'l2', 'l4')}
         self.assertEqual(sorted(used - set(STR_TABLE_CONVERSE)), [])
@@ -175,6 +176,42 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(len(texts), 9, key)
             for text in texts:
                 self.assertEqual(text.count('{}'), _DE_EN[key][1].count('{}'), (key, text))
+
+
+class LimitsModelTest(unittest.TestCase):
+    """ U7-8 (KOORDINATION>CONVERSE-46): the host link limits had no field, only the pickle and --set-cfg """
+
+    def test_the_keys_are_those_converse_takes_over(self):
+        from cli.LocalConverse import _HOST_LIMIT_KEYS
+        from converse.hostcmds import HOST_LIMITS
+        from cfg.converse_cfg import HOST_LIMIT_RANGES
+        self.assertEqual(sorted(M.LIMIT_KEYS), sorted(_HOST_LIMIT_KEYS))
+        for key in M.LIMIT_KEYS:
+            low, high = HOST_LIMIT_RANGES[key]
+            self.assertTrue(low <= HOST_LIMITS[key] <= high, key)
+
+    def test_form_shows_override_or_default(self):
+        form = M.form_from_cfg({'host_limits': {'dests_max': 300, 'links_max': 3}})
+        self.assertEqual(form['host_limits']['dests_max'], 300)
+        self.assertEqual(form['host_limits']['link_rate_lines'], M.limit_default('link_rate_lines'))
+        self.assertEqual(sorted(form['host_limits']), sorted(M.LIMIT_KEYS))
+
+    def test_parse_keeps_only_changed_values(self):
+        texts = {k: str(M.limit_default(k)) for k in M.LIMIT_KEYS}
+        self.assertEqual(M.parse_limits(texts), ({}, []))
+        texts.update(dests_max=' 400 ', link_rate_lines='0')
+        self.assertEqual(M.parse_limits(texts), ({'dests_max': 400, 'link_rate_lines': 0}, []))
+        texts.update(dests_max='5', link_queue='x')
+        limits, errors = M.parse_limits(texts)
+        self.assertEqual(sorted(e[0] for e in errors), ['limit_dests_max', 'limit_link_queue'])
+        self.assertIn(('limit_dests_max', 'cv_err_limit', ('cv_lim_dests_max', 10, 1000)), errors)
+
+    def test_build_cfg_keeps_other_limit_keys(self):
+        old = dict(getNew_converse_cfg(), host_limits={'links_max': 3, 'dests_max': 300})
+        cfg = M.build_cfg(old, {'host_limits': {'remote_users_max': 900}}, [])
+        self.assertEqual(cfg['host_limits'], {'links_max': 3, 'remote_users_max': 900})
+        # without the limits in values (old callers) the limits stay as they are
+        self.assertEqual(M.build_cfg(old, {}, [])['host_limits'], {'links_max': 3, 'dests_max': 300})
 
 
 class FakeConverse:
@@ -590,6 +627,26 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.conv.host_status = lambda: {'state': 'error', 'up': 0, 'active': 1, 'reason': 'no route'}
         tab._show_status()
         self.assertIn(STR_TABLE['cv_sum_error'][tab._lang].format(0, 1, 'no route'), tab._status.cget('text'))
+        tab.destroy_win()
+
+    def test_limits_apply_on_save(self):
+        """ U7-8: the limits tab writes host_limits, LocalConverse takes it over on reload """
+        tab = self._tab()
+        self.assertEqual(tab._limit_vars['dests_max'].get(), str(M.limit_default('dests_max')))
+        self.assertFalse(tab.has_changes())
+        tab._limit_vars['dests_max'].set('350')
+        self.assertTrue(tab.has_changes())
+        self.assertTrue(tab.save_config())
+        self.assertEqual(self.cfg.get_converse_cfg()['host_limits'], {'dests_max': 350})
+        self.assertEqual(self.conv.reloads, 1)
+        tab._limit_vars['dests_max'].set('5')
+        self.assertFalse(tab.save_config())
+        self.assertEqual([e[0] for e in tab.errors], ['limit_dests_max'])
+        self.assertIn(tab._get('cv_lim_dests_max'), tab._error_label.cget('text'))
+        self.assertEqual(self.cfg.get_converse_cfg()['host_limits'], {'dests_max': 350})
+        tab.reset_limits()
+        self.assertTrue(tab.save_config())
+        self.assertEqual(self.cfg.get_converse_cfg()['host_limits'], {})
         tab.destroy_win()
 
     def test_errors_keep_the_config(self):

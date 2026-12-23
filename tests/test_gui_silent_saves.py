@@ -111,14 +111,16 @@ class TestPortErrors(unittest.TestCase):
         from gui.settings import guiPortSettings as ps
         bad = SimpleNamespace(set_vars_to_cfg=lambda: False, error_lines=lambda: ['TXD'])
         good = SimpleNamespace(set_vars_to_cfg=lambda: True, need_reinit=lambda: False)
+        # _retitle_tabs: save names the tabs anew (bbbe14873, GUI-121), also when a port has an error
         win = SimpleNamespace(_tab_list={0: bad, 1: good}, _lang=0, _need_GUI_reinit=False,
-                              _popt_handler=SimpleNamespace())
+                              _popt_handler=SimpleNamespace(), _retitle_tabs=mock.Mock())
         with mock.patch.object(ps.messagebox, 'showerror'):
             ps.PortSettingsWin.save_config(win)
         self.assertEqual(len(win.errors), 1)
         win._tab_list = {1: good}
         ps.PortSettingsWin.save_config(win)
         self.assertEqual(win.errors, [])
+        self.assertEqual(win._retitle_tabs.call_count, 2)
 
 
 

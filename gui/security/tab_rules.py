@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from core.security.config import parse_net, proxy_net_problem, proxy_net_wide
+from core.security.own_calls import GUARD_RANGES, SSID_MAPS, normalize_guard_cfg
 from core.security.rules import MODES, KNOWN_SERVICES, RULE_DEFS
 from gui.routing.common import SortableTree, Tooltip
 from gui.security import row_menus as rmenu
@@ -184,6 +185,19 @@ class RulesTab(ttk.Frame):
         ttk.Checkbutton(oc, text=tr('sec_cfg_own_call_measure'), variable=self._oc_measure).pack(anchor='w')
         self._oc_warn = tk.BooleanVar(self)         # O2: notices in the Security Center (no popup, no ban)
         ttk.Checkbutton(oc, text=tr('sec_cfg_own_call_warn'), variable=self._oc_warn).pack(anchor='w')
+        # N4 (gap audit R42 follow-up): SSID rewrite of the nodes and grace of own sessions, one row
+        oc_row = ttk.Frame(oc)
+        oc_row.pack(anchor='w', pady=(2, 0))
+        ttk.Label(oc_row, text=tr('sec_cfg_own_call_ssid_map')).pack(side=tk.LEFT)
+        self._oc_map = tk.StringVar(self)
+        self._oc_map_box = ttk.Combobox(oc_row, textvariable=self._oc_map, values=self._oc_map_labels(),
+                                        state='readonly', width=16)
+        self._oc_map_box.pack(side=tk.LEFT, padx=(4, 12))
+        ttk.Label(oc_row, text=tr('sec_cfg_own_call_grace')).pack(side=tk.LEFT)
+        self._oc_grace = tk.StringVar(self)
+        self._oc_grace_box = ttk.Spinbox(oc_row, textvariable=self._oc_grace, from_=0,
+                                         to=GUARD_RANGES['own_session_grace_s'][1], increment=60, width=6)
+        self._oc_grace_box.pack(side=tk.LEFT, padx=(4, 0))
         ttk.Label(oc, text=tr('sec_own_call_hint'), wraplength=560, justify=tk.LEFT).pack(anchor='w')
         # ---- dangerous
         danger = danger_frame(system, tr('sec_danger'))
@@ -192,6 +206,11 @@ class RulesTab(ttk.Frame):
         ttk.Checkbutton(danger, text=tr('sec_cfg_enabled'), variable=self._enabled).pack(anchor='w')
         ttk.Checkbutton(danger, text=tr('sec_cfg_tx_block'), variable=self._tx_block).pack(anchor='w')
         self._loaded = False
+
+    @staticmethod
+    def _oc_map_labels() -> list:
+        """ shown labels in the order of own_calls.SSID_MAPS ('both', '15-n', 'n+1', 'off') """
+        return [tr('sec_oc_map_both'), '15−n', 'n+1', tr('sec_oc_map_off')]
 
     def _fit_help_wrap(self, event):
         width = max(HELP_MIN_WRAP, event.width - 4)
@@ -247,6 +266,9 @@ class RulesTab(ttk.Frame):
             var.set(bool(cfg.get(key)))
         self._oc_measure.set(bool((cfg.get('own_call_guard') or {}).get('measure')))
         self._oc_warn.set(bool((cfg.get('own_call_guard') or {}).get('warn')))
+        guard = normalize_guard_cfg(cfg.get('own_call_guard'))
+        self._oc_map.set(self._oc_map_labels()[SSID_MAPS.index(guard['ssid_map'])])
+        self._oc_grace.set(str(guard['own_session_grace_s']))
         self._show_rules()
         self._show_protect()
         self._wl_show()
@@ -448,9 +470,21 @@ class RulesTab(ttk.Frame):
                          (self._protect_private, 'protect_private'), (self._enabled, 'enabled'),
                          (self._tx_block, 'tx_block')):
             self._edit[key] = bool(var.get())
+        low, high = GUARD_RANGES['own_session_grace_s']
+        try:
+            grace = int(self._oc_grace.get().strip())
+        except ValueError:
+            grace = None
+        if grace is None or not low <= grace <= high:
+            self._win.set_status(tr('sec_err_oc_grace').format(high), 'login')
+            return False
+        labels = self._oc_map_labels()
         guard = dict(self._edit.get('own_call_guard') or {})
         guard['measure'] = bool(self._oc_measure.get())
         guard['warn'] = bool(self._oc_warn.get())
+        if self._oc_map.get() in labels:
+            guard['ssid_map'] = SSID_MAPS[labels.index(self._oc_map.get())]
+        guard['own_session_grace_s'] = grace
         self._edit['own_call_guard'] = guard
         return self._wl_store() and self._px_store()
 

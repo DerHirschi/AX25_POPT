@@ -363,6 +363,28 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.assertTrue(bar.status_var.get())
         self.assertEqual(len(self.calls('packets')), 4)
 
+    def test_igate_status_columns_fit_1280x720(self):
+        """ TREE_FIT_R45: the IGate status table has no x scroll bar, so its columns must fit the tab.
+        At 1280x720 the table half of the window is about 700 px wide (smoke sweep, font +10 %). """
+        tree = self.mon._igate_tab.tree
+        self.mon.deiconify()
+        self.mon.geometry('1280x720')
+        tab = tree.master
+        while not isinstance(tab.master, ttk.Notebook):
+            tab = tab.master
+        notebook = tab.master
+        paned = notebook.master.master
+        self.root.update()
+        paned.sashpos(0, 700)
+        self.root.update()
+        notebook.select(tab)                # as the smoke sweep: size first, then the tab (no stretch then)
+        self.root.update()
+        shown = ['#0'] + list(tree['columns'])
+        total = sum(int(tree.column(c, 'width')) for c in shown)
+        self.assertGreater(tree.winfo_width(), 1)
+        self.assertLess(tree.winfo_width(), 720)
+        self.assertLessEqual(total, tree.winfo_width() + 4, (total, tree.winfo_width()))
+
 
 class TestFilterBarWidth(unittest.TestCase):
     """ GUI>APRS-7 #2: the whole filter bar fits 800 px in DE/EN/NL (the other languages use EN);

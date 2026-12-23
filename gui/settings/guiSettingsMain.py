@@ -15,6 +15,7 @@ from gui.settings.gui1WireSettings import OneWireSettings
 from gui.settings.guiBeaconSettings import BeaconSettings
 from gui.settings.guiConverseSettings import ConverseSettings
 from gui.settings.guiDBSettings import DBSettings
+from gui.settings.guiDxModeSettings import DxModeSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
@@ -81,6 +82,7 @@ class SettingsMain(tk.Toplevel):
             'F-Text'            : FTextSettings,
             'MCast'             : MulticastSettings,
             'RX-Echo'           : RxEchoSettings,
+            'dx_mode_settings'  : DxModeSettings,       # R43 (PRIO 53 config gap L1), local only
             'converse_settings' : ConverseSettings,    # DEV-Converse, host links (PRIO 9)
             'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only

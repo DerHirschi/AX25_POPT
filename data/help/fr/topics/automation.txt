@@ -1,0 +1,31 @@
+# PoPT CLI help (automation, fr) - lines <= 79, see data/help/README.txt
+@short Automatisation : règles propres, frein d'émission et messages
+@see RULE, SCHED, BEACON, SYS
+@sysop
+Les règles relient un déclencheur (heure, plage horaire, GPIO, alarme,
+capteur, mode DX, CLI, MQTT) à des actions (GPIO, variable, message sysop,
+balise, balise APRS, AutoMail, mode DX). Elles se créent sur l'ordinateur
+PoPT dans le planificateur (Réseau > Planificateur), onglet "Règles".
+Le même message sysop d'une règle s'affiche au plus une fois par 60 s (par
+action, 0 = chaque fois) ; le suivant compte ceux retenus : "(+n)".
+Frein d'émission : balise, balise APRS et AutoMail émettent au plus toutes
+les 600 s par action (10 s au moins), 6 fois par heure par règle (1 à 60),
+20 fois par heure pour toutes les règles. Il ne peut pas être désactivé et
+reste valable après un redémarrage de PoPT.
+Si le port d'une balise est hors service, PoPT ne l'émet pas plus tard. Le
+moniteur et la notification (catégorie "Port arrêté") signalent par règle,
+au plus toutes les 15 minutes : non envoyé, port hors service. Le
+planificateur affiche "non envoyé". Le frein d'émission ne compte pas
+l'essai.
+Le sysop déclenche les règles à déclencheur CLI après SYS avec RULE FIRE
+<command> (liste : RULE). Les règles importées ne tournent jamais tant
+qu'elles ne sont pas activées sur l'ordinateur PoPT, pas même par
+RULE FIRE.
+Les règles d'une configuration étrangère arrivent désactivées et marquées
+"importée" ; elles ne s'activent que sur l'ordinateur PoPT dans l'onglet
+"Règles", après que PoPT a montré ce qu'elles émettent. Les règles avec une
+action GPIO ne sont pas reprises du tout (les broches diffèrent d'un ordinateur
+à l'autre) ; il faut les recréer sur l'ordinateur PoPT.
+Une règle défectueuse est refusée avec un motif (log), les autres
+continuent. Une règle horaire tourne une fois par jour, même après un
+redémarrage ; dans le trou du passage à l'heure d'été, à 03:00.

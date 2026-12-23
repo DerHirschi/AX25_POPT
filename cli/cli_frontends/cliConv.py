@@ -40,15 +40,11 @@ class ConverseCLI(DefaultCLI):
             self._add_to_converse()
 
     def init(self):
-        """ Input is resolved by the converse engine (TNN names and abbreviations).
-        This table only serves registry, rights and help of the CLI framework until the
-        TNN commands are declared there (with DEV-CLI); its entries map to TNN commands. """
-        self._command_set = {
-            'L': (0, self._cmd_list_channels,   'List available channels',  False),
-            'U': (0, self._cmd_list_users,      'List User in channel',     False),
-            'H': (0, self._cmd_help,            'Show help',                False),
-            'Q': (0, self._cmd_q,               'Quit',                     True),
-        }
+        """ No command table: every line goes to the converse engine (_s1), which resolves the TNN
+        commands (/help, /list, /who, /quit, ...) and their abbreviations itself; its help pages are
+        data/help/<lang>/converse/. The old table L/U/H/Q was never reached by input (gap audit R42,
+        KOORDINATION>CONVERSE-39, with DEV-CLI). """
+        self._command_set = {}
 
     @staticmethod
     def _channel_arg(channel) -> int:
@@ -69,15 +65,6 @@ class ConverseCLI(DefaultCLI):
         if not self._converse.on_line(self._connection, line):
             self._leave_converse(logout=False)
         return ''
-
-    def _cmd_list_channels(self):
-        return self._engine_cmd(b'/list')
-
-    def _cmd_list_users(self):
-        return self._engine_cmd(b'/who')
-
-    def _cmd_help(self):
-        return self._engine_cmd(b'/help')
 
     def _sysop_login(self) -> bool:
         """ Converse operator rights only for a node sysop logged in with SYS (TNN issyso()).

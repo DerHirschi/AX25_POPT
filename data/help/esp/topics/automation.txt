@@ -1,0 +1,30 @@
+# PoPT CLI help (automation, esp) - lines <= 79, see data/help/README.txt
+@short Automatización: reglas propias, freno de emisión y mensajes
+@see RULE, SCHED, BEACON, SYS
+@sysop
+Las reglas enlazan un disparador (hora, franja horaria, GPIO, alarma,
+sensor, modo DX, CLI, MQTT) con acciones (GPIO, variable, mensaje al
+sysop, baliza, baliza APRS, AutoMail, modo DX). Se configuran en el
+ordenador de PoPT, en el planificador (Red > Planificador), pestaña
+"Reglas".
+El mismo mensaje al sysop de una regla aparece como mucho una vez cada
+60 s (por acción, 0 = todos); el siguiente cuenta los retenidos: "(+n)".
+Freno de emisión: baliza, baliza APRS y AutoMail envían como mucho cada
+600 s por acción (como mínimo 10 s), 6 veces por hora por regla (1 a 60),
+20 veces por hora para todas las reglas. No se puede desactivar y se
+mantiene tras un reinicio de PoPT.
+Si el puerto de una baliza está caído, PoPT no la envía más tarde. El
+monitor y la notificación (categoría "Puerto detenido") avisan por regla
+como mucho cada 15 minutos: no enviado, puerto caído. El planificador
+muestra "no enviado". El freno de emisión no cuenta el intento.
+El sysop dispara las reglas con disparador CLI después de SYS con RULE FIRE
+<command> (lista: RULE). Las reglas importadas nunca se ejecutan hasta que
+se activan en el ordenador de PoPT, tampoco con RULE FIRE.
+Las reglas de una configuración ajena llegan desactivadas y marcadas como
+"importada"; solo se activan en el ordenador de PoPT, en la pestaña "Reglas",
+después de que PoPT haya mostrado lo que envían. Las reglas con acción GPIO no
+se adoptan en absoluto (los pines cambian de un ordenador a otro); hay que
+crearlas de nuevo en el ordenador de PoPT.
+Una regla defectuosa se rechaza con un motivo (log), las demás siguen
+funcionando. Una regla horaria se ejecuta una vez al día, también tras un
+reinicio; en el hueco del cambio al horario de verano, a las 03:00.

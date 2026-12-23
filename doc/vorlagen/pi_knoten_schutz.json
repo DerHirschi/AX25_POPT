@@ -1,0 +1,46 @@
+{
+ "format": "popt-config",
+ "format_version": 1,
+ "schema": 1,
+ "popt_ver": "",
+ "created": "",
+ "with_secrets": false,
+ "strip_addresses": false,
+ "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: protect: eigenes LAN statt / own LAN instead of 192.0.2.0/24. Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run --local",
+ "stripped": {},
+ "sections": {
+  "security": {
+   "security": {
+    "enabled": true,
+    "tx_block": true,
+    "protect_private": true,
+    "protect": [
+     {
+      "net": "192.0.2.0/24",
+      "note": "LAN (Beispiel / example)"
+     }
+    ],
+    "whitelist": {
+     "tnc_emu": {
+      "enabled": true,
+      "nets": [
+       {
+        "net": "127.0.0.1/32",
+        "note": "local"
+       }
+      ]
+     },
+     "pipe": {
+      "enabled": true,
+      "nets": [
+       {
+        "net": "127.0.0.1/32",
+        "note": "local"
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

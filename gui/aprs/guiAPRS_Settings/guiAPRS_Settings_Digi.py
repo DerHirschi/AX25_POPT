@@ -87,7 +87,7 @@ class APRSdigiSettings(ttk.Frame):
         f_dup = ttk.Frame(main_f)
         f_dup.grid(row=row, column=0, columnspan=2, sticky='w', padx=pad_x, pady=pad_y)
         ttk.Label(f_dup, text=self._getTabStr('digi_dup_time')).pack(side='left')
-        ttk.Spinbox(f_dup, from_=5, to=300, width=6, textvariable=self._digi_dup_time_var).pack(side='left', padx=8)
+        ttk.Spinbox(f_dup, from_=0, to=600, width=6, textvariable=self._digi_dup_time_var).pack(side='left', padx=8)
         ttk.Label(f_dup, text=self._getTabStr('seconds') or "Sekunden").pack(side='left')
         row += 1
 

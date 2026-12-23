@@ -263,12 +263,27 @@ class TestPlannerWindow(unittest.TestCase):
             dlg._vars['status_next'].set(True)
             dlg._vars['cmd_enabled'].set(True)
             dlg._kb.set('512')
+            dlg._hmax.set('1200')                                                    # R43 gap audit
             self.win.save_options(dlg.values())
             dlg.destroy()
         self.assertEqual((saved[0]['status_next'], saved[0]['cmd_enabled'], saved[0]['history_file_max_kb'],
-                          saved[0]['history_max'], saved[0]['history_file']), (True, True, 512, 800, False))
+                          saved[0]['history_max'], saved[0]['history_file']), (True, True, 512, 1200, False))
         self.assertEqual(applied, [1])
         self.assertIsNotNone(self.win.btn_options.winfo_exists())
+
+    def test_w16_catchup_option_needs_history_file(self):
+        """ L5: 'catch up' is greyed without the history file and follows its box; values go to the model """
+        dlg = w._OptionsDialog(self.win, self.win.tr, {'history_file': False, 'catchup': False})
+        self.assertEqual(str(dlg.catchup_box.cget('state')), 'disabled')
+        dlg._vars['history_file'].set(True)
+        self.assertEqual(str(dlg.catchup_box.cget('state')), 'normal')
+        dlg._catchup.set(True)
+        dlg._catchup_min.set('30')
+        vals = dlg.values()
+        self.assertEqual((vals['catchup'], vals['catchup_max_min']), (True, '30'))
+        dlg._vars['history_file'].set(False)                                     # counter-check
+        self.assertEqual(str(dlg.catchup_spin.cget('state')), 'disabled')
+        dlg.destroy()
 
 
 def m_kinds():

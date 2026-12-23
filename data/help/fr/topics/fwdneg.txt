@@ -1,0 +1,15 @@
+# PoPT CLI help (fwdneg, fr) - lines <= 79 chars, see data/help/README.txt
+@short FWDNEG : deux boîtes PoPT négocient le forward
+@see FWDINFO
+FWDNEG est une ligne par laquelle une autre boîte PoPT négocie avec cette
+boîte une proposition de forward. Pour les utilisateurs, la commande n'a
+aucun sens. L'autre boîte prouve son identité avec le mot de passe S&F ou
+un code à usage unique du sysop ; ni l'un ni l'autre ne passe en clair. À
+la fin, chaque côté n'a qu'un brouillon, enregistré seulement par le clic
+du sysop.
+Par défaut, cette boîte n'accepte aucune négociation. Via des digipeaters,
+elle est refusée ; via des noeuds, elle est permise.
+La voie avec le mot de passe S&F ne fonctionne que si aucun mot de passe de
+connexion BBS n'est défini pour l'autre boîte. Sinon cette boîte répond
+seulement avec le défi de connexion, sans SID PoPT, et l'autre boîte ne
+commence aucune négociation. Prenez alors le code à usage unique.

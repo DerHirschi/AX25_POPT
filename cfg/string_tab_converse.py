@@ -1784,6 +1784,33 @@ _WINDOW = {
 
 # Converse window variant B (N118): tree, link detail, channels, rights, protection. Order like _WINDOW.
 _WINDOW_B = {
+    # network plan (N140)
+    'cw_tab_schema': ('Netzplan', 'Network plan', 'Netwerkplan', 'Plan du réseau', 'Plán sítě', 'Plan sieci',
+                      'Plano da rede', 'Piano di rete', 'Схема сети', 'Схема мережі', 'Plano de red'),
+    'cw_schema_channel': ('Kanal:', 'Channel:', 'Kanaal:', 'Canal :', 'Kanál:', 'Kanał:', 'Canal:', 'Canale:',
+                          'Канал:', 'Канал:', 'Canal:'),
+    'cw_tip_schema_chan': ('Nur Hosts mit Nutzern in diesem Kanal hervorheben; die anderen werden grau.',
+                           'Highlight only hosts with users in this channel; the others turn grey.',
+                           'Alleen hosts met gebruikers in dit kanaal markeren; de andere worden grijs.',
+                           'Mettre en évidence les hôtes ayant des utilisateurs dans ce canal ; les autres passent en gris.',
+                           'Zvýraznit jen hosty s uživateli v tomto kanálu; ostatní zešednou.',
+                           'Wyróżnij tylko hosty z użytkownikami na tym kanale; pozostałe będą szare.',
+                           'Destacar só os hosts com utilizadores neste canal; os outros ficam a cinzento.',
+                           'Evidenzia solo gli host con utenti in questo canale; gli altri diventano grigi.',
+                           'Выделять только хосты с пользователями в этом канале; остальные станут серыми.',
+                           'Виділяти лише хости з користувачами в цьому каналі; інші стануть сірими.',
+                           'Resaltar solo los hosts con usuarios en este canal; los demás se vuelven grises.'),
+    'cw_schema_all': ('alle', 'all', 'alle', 'tous', 'vše', 'wszystkie', 'todos', 'tutti', 'все', 'усі',
+                      'todos'),
+    'cw_schema_chan_short': ('Kan.', 'Ch.', 'Kan.', 'Can.', 'Kan.', 'Kan.', 'Can.', 'Can.', 'Кан.', 'Кан.',
+                             'Can.'),
+    'cw_schema_no_users': ('keine Nutzer', 'no users', 'geen gebruikers', 'aucun utilisateur', 'žádní uživatelé',
+                           'brak użytkowników', 'sem utilizadores', 'nessun utente', 'нет пользователей',
+                           'немає користувачів', 'sin usuarios'),
+    'cw_schema_filter_sum': ('Kanal {}: {} Hosts', 'channel {}: {} hosts', 'kanaal {}: {} hosts',
+                             'canal {} : {} hôtes', 'kanál {}: {} hostů', 'kanał {}: {} hostów',
+                             'canal {}: {} hosts', 'canale {}: {} host', 'канал {}: {} хостов',
+                             'канал {}: {} хостів', 'canal {}: {} hosts'),
     'cw_node_channel': ('Kanal {}', 'Channel {}', 'Kanaal {}', 'Canal {}', 'Kanál {}', 'Kanał {}', 'Canal {}',
                         'Canale {}', 'Канал {}', 'Канал {}', 'Canal {}'),
     'cw_node_rights': ('Rechte', 'Rights', 'Rechten', 'Droits', 'Práva', 'Uprawnienia', 'Direitos', 'Diritti',
@@ -2007,11 +2034,95 @@ _WINDOW_B = {
 }
 
 
+# Settings > Converse > Limits (U7-8, KOORDINATION>CONVERSE-46): complete rows
+# DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP; DE/EN by hand, the other nine by an AI agent.
+_LIMITS = {
+    'cv_limits': ('Grenzen', 'Limits', 'Grenzen', 'Limites', 'Limity', 'Limity', 'Limites', 'Limiti',
+                  'Пределы', 'Межі', 'Límites'),
+    'cv_limits_hint': (
+        'Schutzgrenzen der Host-Links (TNN-Vorgaben). Gelten für alle Partner, nach „Speichern“ sofort. '
+        'Nur ändern, wenn ein großes Netz an eine Grenze stößt (Zähler im Converse-Fenster).',
+        'Protection limits of the host links (TNN defaults). They apply to all partners, at once after "Save". '
+        'Change them only when a large network hits a limit (counters in the converse window).',
+        'Beschermingsgrenzen van de hostlinks (TNN-standaard). Gelden voor alle partners, direct na „Opslaan”. '
+        'Alleen wijzigen als een groot net een grens raakt (tellers in het conversevenster).',
+        'Limites de protection des liens d\'hôtes (valeurs TNN). Elles valent pour tous les partenaires, dès '
+        '« Enregistrer ». À changer seulement si un grand réseau atteint une limite (compteurs dans la fenêtre '
+        'converse).',
+        'Ochranné limity hostitelských spojů (výchozí TNN). Platí pro všechny partnery, ihned po „Uložit“. '
+        'Měňte je jen tehdy, když velká síť narazí na limit (počitadla v okně converse).',
+        'Limity ochronne łączy hostów (domyślne TNN). Dotyczą wszystkich partnerów, od razu po „Zapisz”. '
+        'Zmieniaj je tylko, gdy duża sieć osiąga limit (liczniki w oknie converse).',
+        'Limites de proteção das ligações de hosts (valores TNN). Valem para todos os parceiros, logo após '
+        '«Guardar». Só alterar quando uma rede grande atinge um limite (contadores na janela converse).',
+        'Limiti di protezione dei collegamenti host (valori TNN). Valgono per tutti i partner, subito dopo '
+        '«Salva». Cambiarli solo se una rete grande raggiunge un limite (contatori nella finestra converse).',
+        'Защитные пределы хост-линков (значения TNN). Действуют для всех партнёров сразу после «Сохранить». '
+        'Меняйте их, только если большая сеть упирается в предел (счётчики в окне converse).',
+        'Захисні межі хост-лінків (значення TNN). Діють для всіх партнерів одразу після «Зберегти». '
+        'Змінюйте їх, лише якщо велика мережа впирається в межу (лічильники у вікні converse).',
+        'Límites de protección de los enlaces de hosts (valores TNN). Valen para todos los socios, nada más '
+        '«Guardar». Cámbielos solo si una red grande alcanza un límite (contadores en la ventana converse).'),
+    'cv_lim_link_rate_lines': ('Zeilen je Link und Zeitfenster (0 = aus)', 'Lines per link and window (0 = off)',
+                               'Regels per link en venster (0 = uit)', 'Lignes par lien et fenêtre (0 = off)',
+                               'Řádků na spoj a okno (0 = vyp.)', 'Wierszy na łącze i okno (0 = wył.)',
+                               'Linhas por ligação e janela (0 = off)', 'Righe per link e finestra (0 = off)',
+                               'Строк на линк за окно (0 = выкл.)', 'Рядків на лінк за вікно (0 = вимк.)',
+                               'Líneas por enlace y ventana (0 = no)'),
+    'cv_lim_link_rate_window': ('Zeitfenster (s)', 'Window (s)', 'Venster (s)', 'Fenêtre (s)', 'Okno (s)',
+                                'Okno (s)', 'Janela (s)', 'Finestra (s)', 'Окно (с)', 'Вікно (с)', 'Ventana (s)'),
+    'cv_lim_link_queue': ('Ausgabepuffer je Link (Byte)', 'Output buffer per link (bytes)',
+                          'Uitvoerbuffer per link (bytes)', 'Tampon de sortie par lien (octets)',
+                          'Výstupní buffer na spoj (B)', 'Bufor wyjścia na łącze (B)',
+                          'Buffer de saída por ligação (B)', 'Buffer di uscita per link (byte)',
+                          'Буфер вывода на линк (байт)', 'Буфер виводу на лінк (байт)',
+                          'Búfer de salida por enlace (B)'),
+    'cv_lim_dump_max': ('Zustand an neuen Nachbarn (Byte)', 'State dump to a new neighbour (bytes)',
+                        'Toestand naar nieuwe buur (bytes)', 'État vers un nouveau voisin (octets)',
+                        'Stav novému sousedovi (B)', 'Stan dla nowego sąsiada (B)',
+                        'Estado para novo vizinho (B)', 'Stato al nuovo vicino (byte)',
+                        'Состояние новому соседу (байт)', 'Стан новому сусіду (байт)',
+                        'Estado al vecino nuevo (B)'),
+    'cv_lim_remote_users_max': ('Ferne Nutzer höchstens', 'Remote users at most', 'Externe gebruikers max.',
+                                'Utilisateurs distants max.', 'Vzdálených uživatelů max.',
+                                'Zdalnych użytkowników maks.', 'Utilizadores remotos máx.',
+                                'Utenti remoti al massimo', 'Удалённых пользователей макс.',
+                                'Віддалених користувачів макс.', 'Usuarios remotos máx.'),
+    'cv_lim_dests_max': ('Ziele höchstens', 'Destinations at most', 'Bestemmingen max.', 'Destinations max.',
+                         'Cílů max.', 'Celów maks.', 'Destinos máx.', 'Destinazioni al massimo', 'Целей макс.',
+                         'Цілей макс.', 'Destinos máx.'),
+    'cv_lim_chan_per_remote': ('Kanäle je fernem Nutzer', 'Channels per remote user',
+                               'Kanalen per externe gebruiker', 'Canaux par utilisateur distant',
+                               'Kanálů na vzdáleného uživatele', 'Kanałów na zdalnego użytkownika',
+                               'Canais por utilizador remoto', 'Canali per utente remoto',
+                               'Каналов на удалённого польз.', 'Каналів на віддаленого корист.',
+                               'Canales por usuario remoto'),
+    'cv_lim_remote_members_link': ('Kanal-Mitgliedschaften je Link', 'Channel memberships per link',
+                                   'Kanaallidmaatschappen per link', 'Adhésions aux canaux par lien',
+                                   'Členství v kanálech na spoj', 'Członkostw w kanałach na łącze',
+                                   'Adesões a canais por ligação', 'Iscrizioni ai canali per link',
+                                   'Членств в каналах на линк', 'Членств у каналах на лінк',
+                                   'Membresías de canal por enlace'),
+    'cv_lim_default': ('Standard: {}', 'Default: {}', 'Standaard: {}', 'Défaut : {}', 'Výchozí: {}',
+                       'Domyślnie: {}', 'Padrão: {}', 'Predefinito: {}', 'По умолч.: {}', 'Типово: {}',
+                       'Por defecto: {}'),
+    'cv_lim_reset': ('Standardwerte', 'Defaults', 'Standaardwaarden', 'Valeurs par défaut', 'Výchozí hodnoty',
+                     'Wartości domyślne', 'Valores padrão', 'Valori predefiniti', 'По умолчанию', 'Типові значення',
+                     'Valores por defecto'),
+    'cv_err_limit': ('{}: bitte eine Zahl von {} bis {} eingeben.', '{}: please enter a number from {} to {}.',
+                     '{}: voer een getal van {} tot {} in.', '{} : saisissez un nombre de {} à {}.',
+                     '{}: zadejte číslo od {} do {}.', '{}: podaj liczbę od {} do {}.',
+                     '{}: introduza um número de {} a {}.', '{}: inserisci un numero da {} a {}.',
+                     '{}: введите число от {} до {}.', '{}: введіть число від {} до {}.',
+                     '{}: introduce un número de {} a {}.'),
+}
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
         table[key] = (de, en) + tuple(_TR_CONVERSE.get(key, (en,) * 9))
-    for key, row in list(_WINDOW.items()) + list(_WINDOW_B.items()):
+    for key, row in list(_WINDOW.items()) + list(_WINDOW_B.items()) + list(_LIMITS.items()):
         table[key] = tuple(row)
     return table
 

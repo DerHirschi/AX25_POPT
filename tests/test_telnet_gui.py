@@ -8,6 +8,11 @@ import re
 import unittest
 from types import SimpleNamespace
 
+try:      # Tk objects freed in the main thread (else a later test's thread frees them and hangs, RECHTE>TELNET-5)
+    import tk_main_thread_gc  # noqa: F401
+except ImportError:                  # tests/ not on sys.path (plain python -m unittest from the root)
+    from tests import tk_main_thread_gc  # noqa: F401
+
 from ax25.ax25_ports.telnet import telnet_auth
 from gui.UserDB import telnet_access_model as tam
 

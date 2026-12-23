@@ -1,7 +1,10 @@
+import hmac
+import logging
 import threading
 import time
 from collections import OrderedDict
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.cli_main.login_pw import baycom_challenge, baycom_check, format_baycom_challenge
 from cli.cli_modulBase import CliModulBase
@@ -80,7 +83,8 @@ def telnet_ip(conn) -> str:
 class BaycomLoginServer(CliModulBase):
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
-        self._password = self._cliMain.rights_manager.get_auth_password(self._to_call_str)
+        self._password = self._read_password()
+        self._login_password = None     # R43 C4: the password the SYS login was made with
         self._attempt_count = 0
         self._positions = None
         self._fails     = 0
@@ -97,12 +101,32 @@ class BaycomLoginServer(CliModulBase):
         if self._is_auth and is_remote_locked():
             self._is_auth = False
             logger.warning(f"Auth[{self._my_call_str}]: {self._to_call_str} SYS ended - remote control is locked")
+        if self._is_auth and getattr(self, '_login_password', None) is not None and not self._same_password():
+            # R43 C4 (rights hunt R42): the password was changed or removed since the login - the old one must
+            # not keep an open session in (fail closed: unreadable counts as changed)
+            self._is_auth = False
+            self._login_password = None
+            logger.warning(f"Auth[{self._my_call_str}]: {self._to_call_str} SYS ended - password changed")
         return self._is_auth
+
+    def _read_password(self) -> str:
+        """ the stored SYS password of the call, read now (R43 C4); '' if none or unreadable """
+        try:
+            return str(self._cliMain.rights_manager.get_auth_password(self._to_call_str) or '')
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('sys_password_read', type(ex).__name__),
+                          f"Auth[{self._my_call_str}]: password not readable ({type(ex).__name__})")
+            return ''
+
+    def _same_password(self) -> bool:
+        current = self._read_password()
+        return bool(current) and hmac.compare_digest(current.encode(), str(self._login_password).encode())
 
     # ========================================
     # CLI CMD API
     def cmd_baycomSrv_login(self):
         """Sendet eine Challenge an den Client, z.B. 'Enter password chars> 2 5 1 4 3'"""
+        self._password = self._read_password()          # R43 C4: fresh for every challenge
         if not self._password or self._fails >= MAX_SYS_FAILS_PER_CONN or self._call_unproven():
             # a Telnet guest only claims its call: no SYS for it (HAERTE R40 MUSS-1)
             return "\r # Error: Login not allowed!\r\r"
@@ -151,6 +175,7 @@ class BaycomLoginServer(CliModulBase):
             return ''
         self._attempt_count = 0
         self._is_auth = False
+        self._login_password = None
         logger.info(f"Auth[{self._my_call_str}]: {self._to_call_str} Logout.")
         return f"\r # Successfully logged out \r\r"
 
@@ -171,6 +196,7 @@ class BaycomLoginServer(CliModulBase):
             self._fails += 1
         # ==== Logging
         if not old_auth_state and self._is_auth:
+            self._login_password = self._password
             logger.info(f"Auth[{self._my_call_str}]: {self._to_call_str} has granted SYS Privileges on this Station.")
             self._report('login_ok')
             _series_reset(self._to_call_str)

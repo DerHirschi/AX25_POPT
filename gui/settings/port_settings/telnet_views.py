@@ -126,9 +126,13 @@ class TelnetLogView(_View):
         self._fail_only = tk.BooleanVar(self.frame, value=False)
         ttk.Checkbutton(bar, text=get('tn_log_fail_only'), variable=self._fail_only, command=self._show
                         ).grid(row=0, column=2, sticky='w', padx=(0, 12))
-        ttk.Button(bar, text=get('tn_log_refresh'), command=self._show_live).grid(row=0, column=3, padx=(0, 6))
-        self._load_btn = ttk.Button(bar, text=get('tn_log_load').format(FILE_DAYS), command=self._load_file)
-        self._load_btn.grid(row=0, column=4, padx=(0, 12))
+        # buttons in a line of their own: in one line with the filter the bar was up to 36 px too wide at
+        # 1280x720 with the themes and +10 % font (RU/NL/DE, GUI-2>TELNET-1)
+        buttons = ttk.Frame(bar)
+        buttons.grid(row=1, column=0, columnspan=7, sticky='w', pady=(4, 0))
+        ttk.Button(buttons, text=get('tn_log_refresh'), command=self._show_live).pack(side=tk.LEFT, padx=(0, 6))
+        self._load_btn = ttk.Button(buttons, text=get('tn_log_load').format(FILE_DAYS), command=self._load_file)
+        self._load_btn.pack(side=tk.LEFT)
         self._info = ttk.Label(self.frame, anchor='w')
         self._info.grid(row=1, column=0, sticky='we', pady=(0, 4))
 

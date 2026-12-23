@@ -370,11 +370,17 @@ class TextBridge:
 
     # ------------------------------------------------------------------ PoPT -> mesh (any thread)
     def converse_output(self, user: MeshConverseUser, data: bytes):
+        """ One converse delivery -> as few mesh packets as fit: its lines joined with '\\n' and cut into
+        chunks (Fehlerjagd R42 F3). Converse wraps at the user's width (80): one packet per screen line would
+        cost airtime and the line budget. Control characters (bell) are dropped. """
         text = bytes(data).decode('utf-8', 'replace').replace('\n', '\r')
+        lines = []
         for line in text.split('\r'):
-            line = line.strip()
+            line = ''.join(ch for ch in line if ch >= ' ' or ch == '\t').strip()
             if line:
-                self._send_text(line, user.node)
+                lines.append(line)
+        if lines:
+            self._send_text('\n'.join(lines), user.node)
 
     def send_text(self, text: str, dest: str = BROADCAST_ID) -> bool:
         """ Sysop console -> mesh. False if refused (limit, device). """
@@ -387,18 +393,18 @@ class TextBridge:
         return ok
 
     def _send_text(self, text: str, dest: str) -> bool:
-        ok = True
+        """ Text -> chunks. The first refused chunk (limit, queue full, device gone) ends the text: the rest
+        would arrive with a gap in the middle (Fehlerjagd R42 F4). """
         for chunk in split_utf8(text, self._chunk):
             if self._tx_limit.allow(dest):
                 self.stats['tx_limited'] += 1
                 return False
-            if self._send(chunk, dest):
-                self.stats['tx'] += 1
-                self._count(tx=len(chunk))
-            else:
+            if not self._send(chunk, dest):
                 self.stats['tx_failed'] += 1
-                ok = False
-        return ok
+                return False
+            self.stats['tx'] += 1
+            self._count(tx=len(chunk))
+        return True
 
     # ------------------------------------------------------------------ housekeeping (port thread)
     def tick(self):

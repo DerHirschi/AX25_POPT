@@ -43,14 +43,15 @@ class IGateTab:
         # =========================
         self._tree.column('#0', width=50, stretch=False)
         self._tree.column('node_id', width=0, stretch=False)
-        self._tree.column('call', width=100, stretch=False)
-        self._tree.column('software', width=200, stretch=True)
-        self._tree.column('msg_cnt', width=70, stretch=False)
-        self._tree.column('pkt_cnt', width=70, stretch=False)
-        self._tree.column('rf_cnt', width=70, stretch=False)
-        self._tree.column('upl_cnt', width=80, stretch=False)
-        self._tree.column('dnl_cnt', width=80, stretch=False)
-        self._tree.column('last_rx', width=80, stretch=False)
+        # Sum 635 px: fits the tab at 1280x720 (about 700 px), software takes the rest (TREE_FIT_R45)
+        self._tree.column('call', width=90, stretch=False)
+        self._tree.column('software', width=120, minwidth=80, stretch=True)
+        self._tree.column('msg_cnt', width=60, stretch=False)
+        self._tree.column('pkt_cnt', width=60, stretch=False)
+        self._tree.column('rf_cnt', width=60, stretch=False)
+        self._tree.column('upl_cnt', width=60, stretch=False)
+        self._tree.column('dnl_cnt', width=60, stretch=False)
+        self._tree.column('last_rx', width=75, stretch=False)
 
     # ==========================================================
 

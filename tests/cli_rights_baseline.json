@@ -36,7 +36,6 @@
   "GAME",
   "GEB",
   "GUEST",
-  "H",
   "HELP",
   "INFO",
   "IPADDR",
@@ -80,7 +79,6 @@
   "PORT",
   "PRMAIL",
   "PSTAT",
-  "Q",
   "QTH",
   "QUIT",
   "R",
@@ -99,7 +97,6 @@
   "TALK",
   "TEL",
   "TIME",
-  "U",
   "UDB",
   "UMLAUT",
   "USER",
@@ -113,8 +110,7 @@
   "QUIT",
   "BYE",
   "HELP",
-  "?",
-  "Q"
+  "?"
  ],
  "BOX": [
   "QUIT",
@@ -187,12 +183,7 @@
   "S",
   "COMP"
  ],
- "CONV": [
-  "L",
-  "H",
-  "Q",
-  "U"
- ],
+ "CONV": [],
  "IP": [
   "IPROUTE",
   "ARP",
@@ -377,10 +368,6 @@
   "GAME",
   "HELP",
   "?",
-  "L",
-  "U",
-  "H",
-  "Q",
   "PATH",
   "SEC",
   "SYS",

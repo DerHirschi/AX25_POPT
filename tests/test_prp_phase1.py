@@ -251,6 +251,7 @@ def _admin(logged_in=True):
     root = _AdminRoot()
     # N41: Restart/Reboot/Shutdown/RUN_COMMAND nur nach Login
     root.prp_state_manager = SimpleNamespace(get_own=lambda k: logged_in if k == 'login_ok' else None)
+    root.prp_auth = SimpleNamespace(login_valid=lambda: logged_in)     # P5/P6: the admin asks the auth handler
     return PRPAdminHandler(root), root
 
 

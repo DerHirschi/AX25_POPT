@@ -128,6 +128,21 @@ class TestWebmailPage(unittest.TestCase):
             for line, text in found:
                 self.assertRegex(text, r'\)\.catch\((offline|function)', '%s:%d' % (name, line))
 
+    def test_requests_end_after_a_timeout(self):
+        """ Hunt O-3: on a half open connection a request never ended - the System-Web stood still (busy stayed
+        true). Both pages abort every request after REQ_TIMEOUT_MS, longer than the converse poll waits. """
+        from web.conv_hub import POLL_WAIT
+        sys_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys',
+                                'sys.js')
+        with open(sys_path, encoding='utf-8') as f:
+            sys_js = f.read()
+        for name, js in (('bbs.js', self.js), ('sys.js', sys_js)):
+            ms = int(re.search(r'const REQ_TIMEOUT_MS = (\d+);', js).group(1))
+            self.assertGreater(ms, POLL_WAIT * 1000 + 5000, name)
+            self.assertEqual(js.count('fetch('), 1, name)                      # one place sends
+            self.assertIn('opt.signal = ctl.signal', js, name)
+            self.assertIn('ctl.abort()', js, name)
+
     def test_texts_only_as_text(self):
         """ Everything from the BBS came over radio: never innerHTML / insertAdjacentHTML / document.write. """
         for js in (self.js, self.map_js):

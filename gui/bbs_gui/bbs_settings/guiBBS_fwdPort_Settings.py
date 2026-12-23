@@ -27,12 +27,14 @@ class BBS_FWD_PortSettings(SettingsTab):
         self._popt_cfg = popt_cfg if popt_cfg is not None else POPT_CFG
         self._pms_cfg: dict = root_win.get_root_pms_cfg()
         types = chk.port_types(self._popt_cfg)
+        # R43 (BBS>GUI-50): factory values by port kind, incl. the 'is radio' switch (parm_port_kind)
+        self._kinds = chk.port_kinds(self._popt_cfg)
         self._names = port_names(self._popt_cfg)
-        self._form0 = pm.form_from_cfg(self._pms_cfg, types)
+        self._form0 = pm.form_from_cfg(self._pms_cfg, types, self._kinds)
         self._vars = {}
         self._tips = []
         self._build()
-        self._base = self._ports(pm.collect(self._pms_cfg, self.form_now())[0])
+        self._base = self._ports(pm.collect(self._pms_cfg, self.form_now(), self._kinds)[0])
 
     def _build(self):
         page = ttk.Frame(self, padding=(10, 8))
@@ -72,10 +74,10 @@ class BBS_FWD_PortSettings(SettingsTab):
         return dict(cfg.get('fwd_port_cfg') or {})
 
     def has_changes(self) -> bool:
-        return self._ports(pm.collect(self._pms_cfg, self.form_now())[0]) != self._base
+        return self._ports(pm.collect(self._pms_cfg, self.form_now(), self._kinds)[0]) != self._base
 
     def save_config(self) -> bool:
-        new, self.errors = pm.collect(self._pms_cfg, self.form_now())
+        new, self.errors = pm.collect(self._pms_cfg, self.form_now(), self._kinds)
         if self.errors:
             return False
         changed = self._ports(new) != self._ports(self._pms_cfg)
@@ -83,7 +85,7 @@ class BBS_FWD_PortSettings(SettingsTab):
         return changed
 
     def saved(self):
-        self._base = self._ports(pm.collect(self._pms_cfg, self.form_now())[0])
+        self._base = self._ports(pm.collect(self._pms_cfg, self.form_now(), self._kinds)[0])
 
     def error_lines(self) -> list:
         return [error_line(err, self._lang) for err in self.errors]

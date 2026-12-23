@@ -35,8 +35,10 @@ class TestDecoderSpecialCases(unittest.TestCase):
     def test_se_without_sb_is_dropped(self):
         self.assertEqual(TelnetDecoder().feed(b'A' + bytes((IAC, SE)) + b'B'), (b'AB', b''))
 
-    def test_unknown_command_byte_is_dropped_alone(self):
-        self.assertEqual(TelnetDecoder().feed(b'A' + bytes((IAC, 0)) + b'B'), (b'AB', b''))
+    def test_non_command_byte_after_iac_is_data(self):
+        # R42 (test_telnet_raw_ff_r42): IAC + a byte below 240 is no telnet command - a raw client's Latin-1 0xFF,
+        # both bytes stay data (before: both dropped)
+        self.assertEqual(TelnetDecoder().feed(b'A' + bytes((IAC, 0)) + b'B'), (b'A\xff\x00B', b''))
 
     def test_ayt_answered_nop_ignored(self):
         # AYT: answered since R42 (KOORDINATION decision B, test_telnet_ayt_r42), NOP stays without answer

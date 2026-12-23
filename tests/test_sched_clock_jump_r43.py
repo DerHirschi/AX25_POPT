@@ -3,10 +3,16 @@ J-01 forward (NTP on a Pi without RTC, suspend > 10 min): no late burst, a date 
 J-02 back 1 h: the tasker keeps ticking (before: nothing ran for an hour), the date that just ran is not repeated.
 J-03 a run late by more than an interval (< 10 min): once, not again in the next minute.
 J-04 small forward step (5 min): runs late once as before (counter-check).
-J-05 connect script timers use the monotonic clock."""
+J-05 connect script timers use the monotonic clock.
+Live probe pi1 (R43):
+J-06 an interval plan (IntervalRule, run by the planner): no late run after a jump forward, not silent for a
+     day after a jump back.
+J-07 a jump back leaves no false 'ok' record in the history (nothing was sent)."""
 import inspect
 import unittest
 
+from schedule import planner as P
+from schedule.plan_rules import IntervalRule
 from schedule.popt_sched import getNew_schedule_config as new_cfg
 from schedule.tasks import AutoConnTask
 from tests.test_schedule_golden import BerlinTZ, FakeCfg, Recorder, beacon
@@ -69,6 +75,56 @@ class ClockJumpTest(BerlinTZ):
         src = inspect.getsource(AutoConnTask)
         self.assertNotIn('time.time()', src)
         self.assertIn('time.monotonic()', src)
+
+    def test_j07_back_jump_no_false_ok(self):
+        rec = Recorder(FakeCfg([beacon('INT20', new_cfg(intervall=20))]), self.ts(2027, 3, 1, 9, 50))
+        self.addCleanup(rec.stop)
+        rec.run(60)
+        rec.clock.t -= 90000
+        with self.assertLogs('PoPT', 'WARNING'):
+            rec.run(60)
+        self.assertEqual(rec.log, [])
+        self.assertEqual(rec.tasker.planner.history(), [])                # before: one 'ok' at the jump
+
+
+class IntervalJumpTest(unittest.TestCase):
+    def setUp(self):
+        self.wall, self.mono = [1_800_000_000.0], [1000.0]
+        self.pl = P.Planner(clock=lambda: self.wall[0], mono=lambda: self.mono[0])
+        self.runs = []
+        rule = IntervalRule(3600, lambda: self.wall[0])
+
+        class Prov:
+            source = 'grid'
+
+            def entries(_s):
+                return [dict(eid='grid:1', kind=P.KIND_BEACON, title='grid', rule=rule,
+                             action=lambda spec, trig: self.runs.append(self.wall[0]) or (P.OK, ''))]
+        self.rule = rule
+        self.pl.register(Prov())
+        self.pl.tick()
+
+    def step(self, wall_by, n=1, mono_by=1.0):
+        for _ in range(n):
+            self.wall[0] += wall_by
+            self.mono[0] += mono_by
+            self.pl.tick()
+            wall_by = 1.0
+
+    def test_j06_forward_no_late_run(self):
+        self.step(600)
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.step(86400)
+        self.step(1, n=5)
+        self.assertEqual(self.runs, [])                                       # before: one at once
+        self.assertAlmostEqual(self.rule.next_due() - self.wall[0], 3600 - 5, delta=2)
+
+    def test_j06_back_not_silent(self):
+        self.step(600)
+        self.step(-90000)
+        self.assertLess(self.rule.next_due() - self.wall[0], 3601)            # before: 26 h ahead
+        self.step(3601, mono_by=3601)
+        self.assertEqual(len(self.runs), 1)
 
 
 if __name__ == '__main__':

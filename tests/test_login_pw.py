@@ -162,7 +162,9 @@ class TestSysServerChallenge(unittest.TestCase):
         from cli.cli_main.BaycomLoginServer import BaycomLoginServer
         srv = BaycomLoginServer.__new__(BaycomLoginServer)
         srv._password, srv._own_state_id, srv._fails = 'ab cdefg', 50, 0
-        srv._cliMain = SimpleNamespace(state_index=0, skip_prompt=False, change_cli_state=lambda i: None)
+        srv._my_call_str, srv._to_call_str = 'MD1NOD', 'MD2XYZ'
+        srv._cliMain = SimpleNamespace(state_index=0, skip_prompt=False, change_cli_state=lambda i: None,
+                                       rights_manager=SimpleNamespace(get_auth_password=lambda c: 'ab cdefg'))
         for _ in range(100):
             out = srv.cmd_baycomSrv_login()
             pos = [int(n) for n in out.split('> ')[1].split()]
@@ -179,7 +181,8 @@ class TestSysServerChallenge(unittest.TestCase):
         srv = mod.BaycomLoginServer.__new__(mod.BaycomLoginServer)
         srv._password, srv._own_state_id, srv._fails, srv._attempt_count = PW, 50, 0, 0
         srv._is_auth, srv._connection, srv._my_call_str, srv._to_call_str = False, None, 'MD1NOD', 'MD2XYZ'
-        srv._cliMain = SimpleNamespace(state_index=0, skip_prompt=False, change_cli_state=lambda i: None)
+        srv._cliMain = SimpleNamespace(state_index=0, skip_prompt=False, change_cli_state=lambda i: None,
+                                       rights_manager=SimpleNamespace(get_auth_password=lambda c: PW))
         with patch.object(mod, 'report_conn'):
             srv.cmd_baycomSrv_login()
             srv._text_input = 'x' * 80 + lp.baycom_expected(PW, srv._positions)

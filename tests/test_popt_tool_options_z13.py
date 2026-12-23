@@ -38,7 +38,10 @@ class TestExtraOptionsAlone(unittest.TestCase):
         (['--for', 'web'], '--for only goes with --set-password'),
         (['--yes'], '--yes only goes with --set-password or --extproc'),
         (['--port', '0'], '--port only goes with --add-station'),
-        (['--dry-run'], '--dry-run only goes with --import-cfg or --add-station'),
+        (['--dry-run'], '--dry-run only goes with --import-cfg or --add-station or --node or --node-link or '
+                        '--telnet-mode or --block or --remote-lock or --converse-host or --converse-link or '
+                        '--converse-listen or --set-cfg'),
+        (['--get-cfg', 'mh_cfg', '--dry-run'], '--dry-run: --get-cfg has no trial run'),
         (['--sections', 'ports'], '--sections only goes with --export-cfg or --import-cfg'),
         (['--replace'], '--replace only goes with --import-cfg'),
         (['--with-secrets'], '--with-secrets only goes with --export-cfg'),
@@ -53,6 +56,9 @@ class TestExtraOptionsAlone(unittest.TestCase):
         # CORE>RECHTE-1: a removal names its target, never the default --for prp
         (['--set-password', 'MD2XYZ', '--clear'], '--clear needs --for web|prp|telnet'),
         (['--set-password', 'MD2XYZ', '--clear', '--yes'], '--clear needs --for web|prp|telnet'),
+        # R43 L-R2: the lists only with --set-rights
+        (['--no-login', 'QUIT'], '--no-login only goes with --set-rights'),
+        (['--set-level', 'MD2XYZ', 'basic', '--with-login', 'SEC'], '--with-login only goes with --set-rights'),
     )
 
     def test_refused_with_hint(self):
@@ -89,7 +95,8 @@ class TestOneToolPerCall(unittest.TestCase):
         for argv in (['--set-level', 'MD2XYZ', 'admin', '--web', 'sys', 'on'],
                      ['--export-cfg', 'x.json', '--import-cfg', 'y.json'],
                      ['--add-port', '', '--bbs-partner', 'MD2BBS,0'],
-                     ['--status-report', '--notify', 'on']):
+                     ['--status-report', '--notify', 'on'],
+                     ['--set-cfg', 'mh_cfg.parm_mh_max_entries', '5000', '--get-cfg', 'mh_cfg']):
             with self.subTest(argv=argv):
                 code, err = _refused(argv)
                 self.assertEqual(code, 2)
@@ -116,15 +123,20 @@ class TestHelp(unittest.TestCase):
     """ Z15 """
     def setUp(self):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+        # wide help: argparse breaks long lines also at hyphens ('--rights- block'), which depends on the terminal
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit), \
+                mock.patch.dict(os.environ, {'COLUMNS': '1000'}):
             PoPT.parse_args(['--help'])
         self.text = ' '.join(out.getvalue().split())
 
     def test_texts(self):
         self.assertIn('--add-station: name of the new station', self.text)
         self.assertIn('with a console tool (e.g. --add-port) it only sets up', self.text)
-        self.assertIn('--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: only show '
-                      'what would change', self.text)
+        self.assertIn('--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, '
+                      '--converse-*, --set-cfg, --set-rights, --default-level, --rights-block: only show what '
+                      'would change', self.text)
+        self.assertIn('--set-cfg PATH VALUE', self.text)
+        self.assertIn('--get-cfg PATH', self.text)
         self.assertIn('factory levels:', self.text)
         self.assertIn('admin', self.text.split('factory levels:')[1][:200])
         for line in ('exit codes:', '0 done', '1 --status-report', '2 error', '3 the core could not start',

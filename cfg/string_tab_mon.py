@@ -715,6 +715,83 @@ _DE_EN = {
     'bxm_empty': ('Noch keine Liste. Verbinde zu einer Box und gib dort L, LM oder LB ein.',
                   'No list yet. Connect to a box and enter L, LM or LB there.'),
     'bxm_count': ('{} Einträge', '{} entries'),
+    # R43 (KOORDINATION>GUI-121): settings page DX mode (gui/settings/guiDxModeSettings.py)
+    'dx_mode_settings': (
+        'DX-Modus',
+        'DX mode'
+    ),
+    'dxs_tab_general': (
+        'Allgemein',
+        'General'
+    ),
+    'dxs_tab_ports': (
+        'Port-Werte',
+        'Port values'
+    ),
+    'dxs_tail_min': (
+        'Nachlauf nach DX-Alarm (min)',
+        'Tail after the DX alarm (min)'
+    ),
+    'dxs_max_min': (
+        'Höchstdauer (min)',
+        'Maximum time (min)'
+    ),
+    'dxs_nodes_factor': (
+        'NODES-Meldungen seltener (Faktor)',
+        'NODES reports less often (factor)'
+    ),
+    'dxs_beacons_off': (
+        'Baken aus (auch APRS)',
+        'Beacons off (APRS too)'
+    ),
+    'dxs_bbs_fwd_off': (
+        'BBS-Forward aus',
+        'BBS forward off'
+    ),
+    'dxs_ft_pause': (
+        'Dateiübertragungen anhalten',
+        'Pause file transfers'
+    ),
+    'dxs_text_variant': (
+        'Stationstext-Variante',
+        'Station text variant'
+    ),
+    'dxs_variant_none': (
+        '(keine)',
+        '(none)'
+    ),
+    'dxs_port': (
+        'Funk-Port',
+        'Radio port'
+    ),
+    'dxs_port_hint': (
+        'Diese Werte gelten nur, solange der DX-Modus läuft. Leeres Feld: der Port behält seinen Wert.',
+        'These values count only while the DX mode is on. Empty field: the port keeps its value.'
+    ),
+    'dxs_ports_own': (
+        'Ports mit eigenen DX-Werten: {}',
+        'Ports with own DX values: {}'
+    ),
+    'dxs_no_radio': (
+        'Keine Funk-Ports eingerichtet.',
+        'No radio ports set up.'
+    ),
+    'dxs_hint': (
+        'Ports und automatischen Start stellst du im DX-Modus-Fenster ein. Ein laufender DX-Modus nimmt neue Werte ab seinem nächsten Schritt.',
+        'Ports and the automatic start are set in the DX mode window. A running DX mode takes new values from its next step.'
+    ),
+    'dxs_err_int': (
+        '{}: ganze Zahl von {} bis {}',
+        '{}: whole number from {} to {}'
+    ),
+    'dxs_err_port': (
+        'Port {} {}: ganze Zahl von {} bis {}',
+        'Port {} {}: whole number from {} to {}'
+    ),
+    'dxs_err_variant': (
+        "Text-Variante '{}': nur a–z, 0–9, _ und -, höchstens 16 Zeichen",
+        "Text variant '{}': only a–z, 0–9, _ and -, at most 16 characters"
+    ),
     # L18 (GUI-115): MH window, connection history without database (with dropped ones: stat_db_conn_hist_cut)
     'mh_hist_no_db': ('Verbindungsverlauf ohne Datenbank: Es bleiben höchstens {limit} Einträge, ältere werden '
                       'verworfen.',
@@ -753,7 +830,6 @@ _DE_EN = {
     'gtab_side_post': ('Post', 'Mail'),
     'gtab_glb_ops': ('Betrieb', 'Operation'),
     'gtab_glb_station': ('Station', 'Station'),
-    'gtab_glb_sound': ('Ton / Anzeige', 'Sound / display'),
     'gtab_glb_fwd': ('FWD aktiv', 'FWD on'),
     'gtab_glb_fwd_tip': ('Weiterleiten der Box an alle Partner ein/aus (gespeichert). Aus: keine neuen '
                          'FWD-Sitzungen, laufende enden sauber; der Box-Status zeigt „Forward aus“.',
@@ -786,8 +862,6 @@ _DE_EN = {
                            'Attention: {}'),
     'gtab_glb_svc_failed': ('{}: nicht geschaltet ({}).',
                             '{}: not switched ({}).'),
-    'gtab_glb_svc': ('Dienste',
-                       'Services'),
     'gtab_glb_sched': ('Planer Pause',
                          'Plan pause'),
     'gtab_glb_sched_tip': ('Hält alle geplanten Aufgaben des Planers an (Notbremse); ein zweiter Klick lässt sie weiterlaufen. Gilt bis zum Neustart.',
@@ -798,10 +872,6 @@ _DE_EN = {
                             'Pauses the text and table monitor. Nothing is lost: new frames are kept and shown completely on resume.'),
     'gtab_glb_monp_held': ('{} Frames gepuffert',
                              '{} frames kept'),
-    'gtab_glb_route': ('AutoRoute',
-                         'AutoRoute'),
-    'gtab_glb_route_tip': ('Automatische NetRom-Routen an oder aus.',
-                             'Automatic NetRom routes on or off.'),
     'gtab_glb_rlock': ('Remote zu',
                          'Remote off'),
     'gtab_glb_rlock_tip': ('Sperrt die Fernsteuerung (Sysop-Befehle, Remote, PRP-Admin) für alle eingehenden Verbindungen; die lokale Bedienung bleibt.',
@@ -875,6 +945,35 @@ _DE_EN = {
                                 'erreicht, erreicht damit diesen Dienst.',
                                 'The pipe connects to a service on this computer. Anyone who reaches the pipe '
                                 'reaches that service.'),
+    # R43 (CORE>GUI-19): menu 'Restart PoPT'
+    'restart_popt': (
+        'PoPT neu starten …',
+        'Restart PoPT …'
+    ),
+    'restart_ask': (
+        'PoPT jetzt neu starten? Offene Verbindungen werden getrennt, Daten werden gespeichert.',
+        'Restart PoPT now? Open connections are disconnected, data is saved.'
+    ),
+    'restart_failed': (
+        'Neustart gerade nicht möglich, siehe Log.',
+        'Restart not possible right now, see the log.'
+    ),
+    # R43 (KOORDINATION>GUI-128): RX echo in the Global tab
+    'gtab_glb_rxecho_tip': ('RX-Echo an/aus für alle Ports, nicht je Kanal: Frames von einem Funkport werden nach den '
+                            'Regeln unter Einstellungen › RX-Echo auf anderen Ports wieder gesendet.',
+                            'RX echo on/off for all ports, not per channel: frames received on a radio port are sent '
+                            'again on other ports by the rules under Settings › RX echo.'),
+    # R43 (KOORDINATION>GUI-133): global incoming mode through the security center
+    'incoming_mode_failed': ('Eingehende Verbindungen: nicht umgestellt ({})', 'Incoming connections: not changed ({})'),
+    # R43 (N141, KOORDINATION>GUI-137): user DB window / tree look
+    'udb_info': ('Info', 'Info'),
+    'udb_conn_count': ('Verbindungen', 'Connections'),
+    'udb_net_seen': ('Im Netz gesehen', 'Seen in the net'),
+    'udb_last_conn': ('Letzte Verbindung', 'Last connection'),
+    'udb_last_edit': ('Zuletzt geändert', 'Last edited'),
+    'udb_col_type': ('Typ', 'Type'),
+    'udb_col_country': ('Land', 'Country'),
+    'udb_col_dist': ('Distanz', 'Distance'),
 }
 
 _TR_MON = {
@@ -898,8 +997,6 @@ _TR_MON = {
                      'Operación'),
     'gtab_glb_station': ('Station', 'Station', 'Stanice', 'Stacja', 'Estação', 'Stazione', 'Станция', 'Станція',
                          'Estación'),
-    'gtab_glb_sound': ('Geluid / weergave', 'Son / affichage', 'Zvuk / zobrazení', 'Dźwięk / widok',
-                       'Som / exibição', 'Suono / vista', 'Звук / вид', 'Звук / вигляд', 'Sonido / vista'),
     'gtab_glb_fwd': ('FWD aan', 'FWD actif', 'FWD zap.', 'FWD wł.', 'FWD ligado', 'FWD attivo', 'FWD вкл.',
                      'FWD увімк.', 'FWD activo'),
     'gtab_glb_fwd_tip': ('Doorsturen van de box naar alle partners aan/uit (opgeslagen). Uit: geen nieuwe '
@@ -1016,15 +1113,6 @@ _TR_MON = {
                             '{}: не переключено ({}).',
                             '{}: не перемкнено ({}).',
                             '{}: no conmutado ({}).'),
-    'gtab_glb_svc': ('Diensten',
-                       'Services',
-                       'Služby',
-                       'Usługi',
-                       'Serviços',
-                       'Servizi',
-                       'Службы',
-                       'Служби',
-                       'Servicios'),
     'gtab_glb_sched': ('Planner pauze',
                          'Pause plan.',
                          'Plán pauza',
@@ -1070,24 +1158,6 @@ _TR_MON = {
                              'Сохранено кадров: {}',
                              'Збережено кадрів: {}',
                              '{} tramas guardadas'),
-    'gtab_glb_route': ('AutoRoute',
-                         'AutoRoute',
-                         'AutoRoute',
-                         'AutoRoute',
-                         'AutoRoute',
-                         'AutoRoute',
-                         'AutoRoute',
-                         'AutoRoute',
-                         'AutoRoute'),
-    'gtab_glb_route_tip': ('Automatische NetRom-routes aan of uit.',
-                             'Routes NetRom automatiques activées ou non.',
-                             'Automatické trasy NetRom zap. nebo vyp.',
-                             'Automatyczne trasy NetRom wł. lub wył.',
-                             'Rotas NetRom automáticas ligadas ou desligadas.',
-                             'Rotte NetRom automatiche attive o no.',
-                             'Автоматические маршруты NetRom вкл. или выкл.',
-                             'Автоматичні маршрути NetRom увімк. або вимк.',
-                             'Rutas NetRom automáticas activadas o no.'),
     'gtab_glb_rlock': ('Remote uit',
                          'Remote off',
                          'Remote vyp',
@@ -1511,6 +1581,215 @@ _TR_MON = {
                      'Aún no hay lista de {}. Escribe L, LM o LB en la ventana QSO; la lista aparece aquí.'),
     'bxm_count': ('{} items', '{} entrées', 'Položek: {}', 'Pozycji: {}', '{} entradas', '{} voci',
                   'Записей: {}', 'Записів: {}', '{} entradas'),
+    'dx_mode_settings': (
+        'DX-modus',
+        'Mode DX',
+        'Režim DX',
+        'Tryb DX',
+        'Modo DX',
+        'Modalità DX',
+        'Режим DX',
+        'Режим DX',
+        'Modo DX'
+    ),
+    'dxs_tab_general': (
+        'Algemeen',
+        'Général',
+        'Obecné',
+        'Ogólne',
+        'Geral',
+        'Generale',
+        'Общие',
+        'Загальні',
+        'General'
+    ),
+    'dxs_tab_ports': (
+        'Poortwaarden',
+        'Valeurs des ports',
+        'Hodnoty portů',
+        'Wartości portów',
+        'Valores das portas',
+        'Valori delle porte',
+        'Значения портов',
+        'Значення портів',
+        'Valores de puertos'
+    ),
+    'dxs_tail_min': (
+        'Nalooptijd na DX-alarm (min)',
+        "Prolongation après l'alarme DX (min)",
+        'Doběh po DX alarmu (min)',
+        'Wybieg po alarmie DX (min)',
+        'Prolongamento após o alarme DX (min)',
+        "Coda dopo l'allarme DX (min)",
+        'Задержка после DX-тревоги (мин)',
+        'Затримка після DX-тривоги (хв)',
+        'Prolongación tras la alarma DX (min)'
+    ),
+    'dxs_max_min': (
+        'Maximale duur (min)',
+        'Durée maximale (min)',
+        'Nejdelší doba (min)',
+        'Maksymalny czas (min)',
+        'Duração máxima (min)',
+        'Durata massima (min)',
+        'Наибольшая длительность (мин)',
+        'Найбільша тривалість (хв)',
+        'Duración máxima (min)'
+    ),
+    'dxs_nodes_factor': (
+        'NODES-meldingen minder vaak (factor)',
+        'Annonces NODES moins souvent (facteur)',
+        'Hlášení NODES méně často (faktor)',
+        'Komunikaty NODES rzadziej (współczynnik)',
+        'Anúncios NODES menos frequentes (fator)',
+        'Annunci NODES meno spesso (fattore)',
+        'Сообщения NODES реже (множитель)',
+        'Повідомлення NODES рідше (множник)',
+        'Avisos NODES con menos frecuencia (factor)'
+    ),
+    'dxs_beacons_off': (
+        'Bakens uit (ook APRS)',
+        'Balises coupées (APRS aussi)',
+        'Majáky vypnout (i APRS)',
+        'Beacony wyłączone (także APRS)',
+        'Balizas desligadas (também APRS)',
+        'Beacon spenti (anche APRS)',
+        'Маяки выкл. (и APRS)',
+        'Маяки вимк. (і APRS)',
+        'Balizas apagadas (también APRS)'
+    ),
+    'dxs_bbs_fwd_off': (
+        'BBS-forward uit',
+        'Forward BBS coupé',
+        'BBS forward vypnout',
+        'Forward BBS wyłączony',
+        'Forward BBS desligado',
+        'Forward BBS spento',
+        'BBS-форвард выкл.',
+        'BBS-форвард вимк.',
+        'Forward BBS apagado'
+    ),
+    'dxs_ft_pause': (
+        'Bestandsoverdrachten pauzeren',
+        'Suspendre les transferts de fichiers',
+        'Pozastavit přenosy souborů',
+        'Wstrzymaj transfery plików',
+        'Pausar transferências de ficheiros',
+        'Sospendi i trasferimenti di file',
+        'Приостановить передачу файлов',
+        'Призупинити передачу файлів',
+        'Pausar transferencias de archivos'
+    ),
+    'dxs_text_variant': (
+        'Stationstekstvariant',
+        'Variante du texte de station',
+        'Varianta textu stanice',
+        'Wariant tekstu stacji',
+        'Variante do texto da estação',
+        'Variante del testo di stazione',
+        'Вариант текста станции',
+        'Варіант тексту станції',
+        'Variante del texto de estación'
+    ),
+    'dxs_variant_none': (
+        '(geen)',
+        '(aucune)',
+        '(žádná)',
+        '(brak)',
+        '(nenhuma)',
+        '(nessuna)',
+        '(нет)',
+        '(немає)',
+        '(ninguna)'
+    ),
+    'dxs_port': (
+        'Radiopoort',
+        'Port radio',
+        'Rádiový port',
+        'Port radiowy',
+        'Porta de rádio',
+        'Porta radio',
+        'Радиопорт',
+        'Радіопорт',
+        'Puerto de radio'
+    ),
+    'dxs_port_hint': (
+        'Deze waarden gelden alleen zolang de DX-modus aan staat. Leeg veld: de poort houdt zijn waarde.',
+        'Ces valeurs ne comptent que pendant le mode DX. Champ vide : le port garde sa valeur.',
+        'Tyto hodnoty platí jen při zapnutém režimu DX. Prázdné pole: port si ponechá svou hodnotu.',
+        'Te wartości obowiązują tylko w trybie DX. Puste pole: port zachowuje swoją wartość.',
+        'Estes valores só contam com o modo DX ligado. Campo vazio: a porta mantém o seu valor.',
+        'Questi valori valgono solo con la modalità DX attiva. Campo vuoto: la porta tiene il suo valore.',
+        'Эти значения действуют только в режиме DX. Пустое поле: порт сохраняет своё значение.',
+        'Ці значення діють лише в режимі DX. Порожнє поле: порт зберігає своє значення.',
+        'Estos valores solo cuentan con el modo DX activo. Campo vacío: el puerto conserva su valor.'
+    ),
+    'dxs_ports_own': (
+        'Poorten met eigen DX-waarden: {}',
+        'Ports avec valeurs DX propres : {}',
+        'Porty s vlastními hodnotami DX: {}',
+        'Porty z własnymi wartościami DX: {}',
+        'Portas com valores DX próprios: {}',
+        'Porte con valori DX propri: {}',
+        'Порты со своими значениями DX: {}',
+        'Порти з власними значеннями DX: {}',
+        'Puertos con valores DX propios: {}'
+    ),
+    'dxs_no_radio': (
+        'Geen radiopoorten ingericht.',
+        'Aucun port radio configuré.',
+        'Nejsou nastaveny žádné rádiové porty.',
+        'Brak skonfigurowanych portów radiowych.',
+        'Nenhuma porta de rádio configurada.',
+        'Nessuna porta radio configurata.',
+        'Радиопорты не настроены.',
+        'Радіопорти не налаштовані.',
+        'No hay puertos de radio configurados.'
+    ),
+    'dxs_hint': (
+        'Poorten en de automatische start stel je in het DX-modusvenster in. Een lopende DX-modus neemt nieuwe waarden vanaf zijn volgende stap.',
+        'Les ports et le démarrage automatique se règlent dans la fenêtre du mode DX. Un mode DX en cours prend les nouvelles valeurs à son étape suivante.',
+        'Porty a automatický start nastavíš v okně režimu DX. Běžící režim DX převezme nové hodnoty od dalšího kroku.',
+        'Porty i automatyczny start ustawiasz w oknie trybu DX. Działający tryb DX przyjmie nowe wartości od następnego kroku.',
+        'As portas e o arranque automático definem-se na janela do modo DX. Um modo DX em curso usa os novos valores a partir do passo seguinte.',
+        'Porte e avvio automatico si impostano nella finestra della modalità DX. Una modalità DX in corso usa i nuovi valori dal passo successivo.',
+        'Порты и автозапуск задаются в окне режима DX. Работающий режим DX применит новые значения со следующего шага.',
+        'Порти й автозапуск задаються у вікні режиму DX. Робочий режим DX застосує нові значення з наступного кроку.',
+        'Los puertos y el arranque automático se ajustan en la ventana del modo DX. Un modo DX en marcha usa los nuevos valores desde su siguiente paso.'
+    ),
+    'dxs_err_int': (
+        '{}: geheel getal van {} tot {}',
+        '{} : nombre entier de {} à {}',
+        '{}: celé číslo od {} do {}',
+        '{}: liczba całkowita od {} do {}',
+        '{}: número inteiro de {} a {}',
+        '{}: numero intero da {} a {}',
+        '{}: целое число от {} до {}',
+        '{}: ціле число від {} до {}',
+        '{}: número entero de {} a {}'
+    ),
+    'dxs_err_port': (
+        'Poort {} {}: geheel getal van {} tot {}',
+        'Port {} {} : nombre entier de {} à {}',
+        'Port {} {}: celé číslo od {} do {}',
+        'Port {} {}: liczba całkowita od {} do {}',
+        'Porta {} {}: número inteiro de {} a {}',
+        'Porta {} {}: numero intero da {} a {}',
+        'Порт {} {}: целое число от {} до {}',
+        'Порт {} {}: ціле число від {} до {}',
+        'Puerto {} {}: número entero de {} a {}'
+    ),
+    'dxs_err_variant': (
+        "Tekstvariant '{}': alleen a–z, 0–9, _ en -, hoogstens 16 tekens",
+        "Variante de texte '{}' : seulement a–z, 0–9, _ et -, 16 caractères au plus",
+        "Varianta textu '{}': jen a–z, 0–9, _ a -, nejvýše 16 znaků",
+        "Wariant tekstu '{}': tylko a–z, 0–9, _ i -, najwyżej 16 znaków",
+        "Variante de texto '{}': só a–z, 0–9, _ e -, no máximo 16 caracteres",
+        "Variante di testo '{}': solo a–z, 0–9, _ e -, al massimo 16 caratteri",
+        "Вариант текста '{}': только a–z, 0–9, _ и -, не более 16 символов",
+        "Варіант тексту '{}': лише a–z, 0–9, _ і -, не більше 16 символів",
+        "Variante de texto '{}': solo a–z, 0–9, _ y -, como máximo 16 caracteres"
+    ),
     'mh_hist_no_db': (
         'Verbindingshistorie zonder database: hoogstens {limit} items blijven, oudere worden verwijderd.',
         'Historique sans base de données : au plus {limit} entrées sont gardées, les plus anciennes sont supprimées.',
@@ -4326,6 +4605,82 @@ _TR_MON = {
         'Спершу збережіть зміни на вкладці «Налаштування».',
         'Guarde primero los cambios en la pestaña «Ajustes».',
     ),
+    # R43 (CORE>GUI-19): menu 'Restart PoPT'
+    'restart_popt': (
+        'PoPT herstarten …',
+        'Redémarrer PoPT …',
+        'Restartovat PoPT …',
+        'Uruchom PoPT ponownie …',
+        'Reiniciar o PoPT …',
+        'Riavvia PoPT …',
+        'Перезапустить PoPT …',
+        'Перезапустити PoPT …',
+        'Reiniciar PoPT …'
+    ),
+    'restart_ask': (
+        'PoPT nu herstarten? Open verbindingen worden verbroken, gegevens worden opgeslagen.',
+        'Redémarrer PoPT maintenant ? Les connexions ouvertes sont coupées, les données sont enregistrées.',
+        'Restartovat PoPT nyní? Otevřená spojení se odpojí, data se uloží.',
+        'Uruchomić PoPT ponownie teraz? Otwarte połączenia zostaną rozłączone, dane zostaną zapisane.',
+        'Reiniciar o PoPT agora? As ligações abertas são desligadas, os dados são guardados.',
+        'Riavviare PoPT adesso? Le connessioni aperte vengono chiuse, i dati vengono salvati.',
+        'Перезапустить PoPT сейчас? Открытые соединения будут разорваны, данные сохранены.',
+        'Перезапустити PoPT зараз? Відкриті з’єднання буде розірвано, дані збережено.',
+        '¿Reiniciar PoPT ahora? Las conexiones abiertas se cortan, los datos se guardan.'
+    ),
+    'restart_failed': (
+        'Herstarten is nu niet mogelijk, zie het log.',
+        'Redémarrage impossible pour le moment, voir le journal.',
+        'Restart teď není možný, viz log.',
+        'Ponowne uruchomienie jest teraz niemożliwe, zobacz log.',
+        'Reinício não é possível agora, veja o registo.',
+        'Riavvio non possibile ora, vedi il log.',
+        'Перезапуск сейчас невозможен, см. журнал.',
+        'Перезапуск зараз неможливий, див. журнал.',
+        'Reinicio no posible ahora, ver el registro.'
+    ),
+    # R43 (KOORDINATION>GUI-128): RX echo in the Global tab
+    'gtab_glb_rxecho_tip': (
+        'RX-echo aan/uit voor alle poorten, niet per kanaal: frames van een radiopoort worden volgens de regels onder '
+        'Instellingen › RX-echo op andere poorten opnieuw verzonden.',
+        'Écho RX activé/désactivé pour tous les ports, pas par canal : les trames reçues sur un port radio sont '
+        'réémises sur d’autres ports selon les règles de Paramètres › Écho RX.',
+        'RX echo zap/vyp pro všechny porty, ne pro kanál: rámce z rádiového portu se podle pravidel v Nastavení › '
+        'RX echo znovu vyšlou na jiných portech.',
+        'Echo RX wł./wył. dla wszystkich portów, nie dla kanału: ramki z portu radiowego są ponownie wysyłane na '
+        'innych portach według reguł w Ustawienia › Echo RX.',
+        'Eco RX ligado/desligado para todas as portas, não por canal: as tramas recebidas numa porta de rádio são '
+        'reenviadas noutras portas conforme as regras em Definições › Eco RX.',
+        'Eco RX attivo/disattivo per tutte le porte, non per canale: i frame ricevuti su una porta radio vengono '
+        'ritrasmessi su altre porte secondo le regole in Impostazioni › Eco RX.',
+        'RX-эхо вкл./выкл. для всех портов, а не для канала: кадры с радиопорта повторно передаются на другие '
+        'порты по правилам в Настройки › RX-эхо.',
+        'RX-луна увімк./вимк. для всіх портів, а не для каналу: кадри з радіопорту повторно передаються на інші '
+        'порти за правилами в Налаштування › RX-луна.',
+        'Eco RX activado/desactivado para todos los puertos, no por canal: las tramas recibidas en un puerto de '
+        'radio se reenvían en otros puertos según las reglas en Ajustes › Eco RX.',
+    ),
+    # R43 (KOORDINATION>GUI-133): global incoming mode through the security center
+    'incoming_mode_failed': (
+        'Inkomende verbindingen: niet gewijzigd ({})',
+        'Connexions entrantes : non modifié ({})',
+        'Příchozí spojení: nezměněno ({})',
+        'Połączenia przychodzące: nie zmieniono ({})',
+        'Ligações recebidas: não alterado ({})',
+        'Connessioni in arrivo: non modificato ({})',
+        'Входящие соединения: не изменено ({})',
+        'Вхідні з’єднання: не змінено ({})',
+        'Conexiones entrantes: no cambiado ({})',
+    ),
+    # R43 (N141, KOORDINATION>GUI-137): user DB window / tree look
+    'udb_info': ('Info', 'Infos', 'Informace', 'Informacje', 'Informações', 'Informazioni', 'Сведения', 'Відомості', 'Información'),
+    'udb_conn_count': ('Verbindingen', 'Connexions', 'Spojení', 'Połączenia', 'Ligações', 'Connessioni', 'Соединения', 'З’єднання', 'Conexiones'),
+    'udb_net_seen': ('Gezien in het net', 'Vu sur le réseau', 'Viděn v síti', 'Widziany w sieci', 'Visto na rede', 'Visto in rete', 'Замечен в сети', 'Помічено в мережі', 'Visto en la red'),
+    'udb_last_conn': ('Laatste verbinding', 'Dernière connexion', 'Poslední spojení', 'Ostatnie połączenie', 'Última ligação', 'Ultima connessione', 'Последнее соединение', 'Останнє з’єднання', 'Última conexión'),
+    'udb_last_edit': ('Laatst gewijzigd', 'Dernière modification', 'Naposledy změněno', 'Ostatnia zmiana', 'Última alteração', 'Ultima modifica', 'Последнее изменение', 'Остання зміна', 'Última modificación'),
+    'udb_col_type': ('Type', 'Type', 'Typ', 'Typ', 'Tipo', 'Tipo', 'Тип', 'Тип', 'Tipo'),
+    'udb_col_country': ('Land', 'Pays', 'Země', 'Kraj', 'País', 'Paese', 'Страна', 'Країна', 'País'),
+    'udb_col_dist': ('Afstand', 'Distance', 'Vzdálenost', 'Odległość', 'Distância', 'Distanza', 'Расстояние', 'Відстань', 'Distancia'),
 }
 
 

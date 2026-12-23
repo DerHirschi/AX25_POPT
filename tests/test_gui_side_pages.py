@@ -268,7 +268,7 @@ class TestGlobalTab(unittest.TestCase):
             setting_ax25_details=bv(True),
             get_tracer=lambda: False, set_dx_alarm=lambda: None, set_noty_bell_active=lambda: None,
             set_google_voice=lambda: None, apply_status_bars=lambda: None, apply_ax25_details=lambda: None,
-            set_port_blocking=self.blocked.append,
+            set_incoming_mode=self.blocked.append,
             setting_mon_freeze=bv(), mon_freeze=None, set_mon_frozen=self.frozen.append,
             get_PH_mainGUI=lambda: SimpleNamespace(
                 port_manager=SimpleNamespace(get_glb_port_blocking=lambda: self.blocked[-1] if self.blocked else 0)),
@@ -279,6 +279,11 @@ class TestGlobalTab(unittest.TestCase):
                                     _chk_sprech_on=noop)
         self.parent = tk.Frame(r, width=425, height=150)
         self.parent.pack()
+        # R43: the block switch reads the stored incoming mode of the security center - here the last one set
+        patcher = mock.patch.object(sg.incoming_mode, 'current_mode',
+                                    lambda: self.blocked[-1] if self.blocked else 'allow')
+        patcher.start()
+        self.addCleanup(patcher.stop)
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab = sg.GlobalTab(self.parent, self.side, self.main)
 
@@ -287,17 +292,32 @@ class TestGlobalTab(unittest.TestCase):
 
     def test_three_groups_side_by_side_four_rows_at_most(self):
         """ user 22.12. (GUI-103): the four service switches share the three groups (a fourth group did not fit);
-            RX echo and the bars left the tab """
+            the bars left the tab. User 23.12.: RX echo (global) back here in Station (GUI-128), the monitor pause
+            went to Monitor > Display (GUI-129) """
         groups = self.tab.frame.grid_slaves(row=0)
         self.assertEqual(len(groups), 3)
         for group in groups:
             self.assertLessEqual(len(group.pack_slaves()), 4)
         texts = [w.cget('text') for g in groups for row in g.pack_slaves() for w in row.winfo_children()
                  if isinstance(w, ttk.Checkbutton)]
-        self.assertNotIn('RX-Echo', texts)
-        for key in ('gtab_glb_monp', 'gtab_glb_sched', 'gtab_glb_route', 'gtab_glb_rlock', 'Auto', 'Bell'):
+        self.assertIn('RX-Echo', texts)
+        self.assertNotIn('gtab_glb_monp', texts)
+        for key in ('gtab_glb_sched', 'gtab_glb_rlock', 'Auto', 'Bell'):
             self.assertIn(key, texts)
+        # AutoRoute left the tab (user 23.12., GUI-130/134): Routing > Configuration > Autorouting
+        self.assertNotIn('gtab_glb_route', texts)
+        self.assertNotIn('route', sg.SERVICES)
         self.assertFalse(hasattr(self.tab, 'bars_menu'))
+        self.assertFalse(hasattr(self.tab, 'mon_box'))
+
+    def test_rx_echo_switch_is_global(self):
+        calls = []
+        self.side._set_rx_echo = lambda *a: calls.append(self.main.setting_rx_echo.get())
+        with mock.patch.object(sg, 'dx_of', return_value=None):
+            tab = sg.GlobalTab(tk.Frame(self.root), self.side, self.main)
+        self.assertEqual(str(tab.rx_echo_box.cget('variable')), str(self.main.setting_rx_echo))
+        tab.rx_echo_box.invoke()
+        self.assertEqual(calls, [True])
 
     def test_planner_pause_uses_the_planner_api(self):
         """ DEV-Scheduler S4d: get_scheduled_tasker().get_planner().pause_all/resume_all -> (ok, reason) """
@@ -329,27 +349,18 @@ class TestGlobalTab(unittest.TestCase):
         self.assertIn('disabled', self.tab.svc_boxes['sched'].state())
         self.assertEqual(sg.set_service(self.main, 'sched', True), 'n/a')
 
-    def test_autoroute_waits_for_the_netrom_api(self):
-        engine = SimpleNamespace()
-        ph = self.main.get_PH_mainGUI()
-        ph.get_routing_engine = lambda: engine
-        self.main.get_PH_mainGUI = lambda: ph
-        self.assertIsNone(sg.service_state(self.main, 'route'))     # DEV-NetRom 289d8b36 not merged
-        engine.on = True
-        engine.autoroute_on = lambda: engine.on
-        engine.set_autoroute = lambda on, by: setattr(engine, 'on', on)
-        self.assertTrue(sg.service_state(self.main, 'route'))
-        self.assertEqual(sg.set_service(self.main, 'route', False), '')
-        self.assertFalse(engine.on)
-
     def test_autoroute_api_is_in_the_engine(self):
-        """ gap audit R42 U1: 289d8b36 is in r42 - the switch must find the real engine API (else it stays grey) """
+        """ gap rule: the side frame switch is gone (GUI-134); the main switch stays reachable - the engine API and
+            the switch in Routing > Configuration > Autorouting (DEV-NetRom NETROM-97) """
         import inspect
         from core.routing import engine as eng_mod
         cls = [c for _n, c in inspect.getmembers(eng_mod, inspect.isclass) if hasattr(c, 'set_autoroute')]
         self.assertTrue(cls)
         self.assertTrue(callable(getattr(cls[0], 'autoroute_on', None)))
         self.assertIn('by', inspect.signature(cls[0].set_autoroute).parameters)
+        from gui.routing import param_tips, tab_config
+        self.assertIn('enabled', param_tips.AUTO_SWITCHES)
+        self.assertIn("rt_auto_enabled", inspect.getsource(tab_config))
 
     def test_remote_lock_uses_the_security_api(self):
         rl = mock.Mock(is_remote_locked=mock.Mock(return_value=False), set_remote_locked=mock.Mock(return_value=True),
@@ -370,11 +381,6 @@ class TestGlobalTab(unittest.TestCase):
             self.assertEqual(reported, ['gtab_glb_svc_failed'])
             self.assertIn('gtab_glb_rlock_err', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
 
-    def test_monitor_pause_switch(self):
-        self.main.setting_mon_freeze.set(True)
-        self.tab._on_mon_pause()
-        self.assertEqual(self.frozen, [True])
-
     def test_fwd_switch(self):
         self.assertTrue(self.tab.fwd_var.get())
         self.tab.fwd_var.set(False)
@@ -389,7 +395,7 @@ class TestGlobalTab(unittest.TestCase):
 
     def test_sync_follows_the_core(self):
         self.bbs.on = False
-        self.blocked.append(2)
+        self.blocked.append('reject')
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab.sync()
         self.assertFalse(self.tab.fwd_var.get())
@@ -400,11 +406,11 @@ class TestGlobalTab(unittest.TestCase):
         self.tab.block_var.set(True)
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab._on_block()
-        self.assertEqual(self.blocked, [sg.BLOCK_STATE])
+        self.assertEqual(self.blocked, ['reject'])          # R43: through the security center, not the ports
         self.tab.block_var.set(False)
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab._on_block()
-        self.assertEqual(self.blocked[-1], 0)
+        self.assertEqual(self.blocked[-1], 'allow')
 
     def test_dx_start_failure_opens_the_window(self):
         opened = []

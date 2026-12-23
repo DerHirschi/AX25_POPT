@@ -12,7 +12,7 @@ stays the authority: this only keeps the GUI from offering a field it will refus
 from cfg import cfg_schema
 from cfg.string_tab_config import STR_TABLE_CONFIG
 from prp.prp_admin.prp_admin_modules.prpAdminMod_config import (
-    _LOCAL_ONLY_FIELDS, _is_field, allowlist_areas, below_schema_leaf, protected_cfg_reason)
+    _LOCAL_ONLY_FIELDS, _is_field, allowlist_areas, below_schema_leaf, protected_cfg_reason, stat_text_target)
 
 EXPERT_GROUP = ''           # group of the fields without a schema entry
 
@@ -43,6 +43,8 @@ def lock_reason(path) -> str:
     parts = _parts(path)
     if not parts:
         return LOCK_LOCAL
+    if stat_text_target('.'.join(parts)) is not None:
+        return ''                   # B3: the five station texts of stat_cfgs (the server checks the station)
     if protected_cfg_reason('.'.join(parts)):
         return LOCK_LOCAL
     fields = _LOCAL_ONLY_FIELDS.get(parts[0])

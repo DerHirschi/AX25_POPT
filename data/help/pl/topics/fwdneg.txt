@@ -1,0 +1,14 @@
+# PoPT CLI help (fwdneg, pl) - lines <= 79 chars, see data/help/README.txt
+@short FWDNEG: dwie skrzynki PoPT negocjują forward
+@see FWDINFO
+FWDNEG to wiersz, którym inna skrzynka PoPT negocjuje z tą skrzynką
+propozycję forwardu. Dla użytkowników polecenie nic nie znaczy. Druga
+skrzynka potwierdza się hasłem S&F albo jednorazowym kodem sysopa; żadne
+z nich nie idzie otwartym tekstem. Na końcu każda strona ma tylko szkic,
+zapisuje się on dopiero po kliknięciu sysopa.
+Domyślnie ta skrzynka nie przyjmuje żadnych negocjacji. Przez digipeatery
+są odrzucane, przez węzły dozwolone.
+Droga z hasłem S&F działa tylko wtedy, gdy dla drugiej skrzynki nie ustawiono
+hasła logowania BBS. W przeciwnym razie ta skrzynka odpowiada tylko wezwaniem
+do logowania, bez SID PoPT, a druga skrzynka nie rozpoczyna negocjacji. Wtedy
+użyj kodu jednorazowego.

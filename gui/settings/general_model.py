@@ -48,6 +48,10 @@ STAT_BAR_KEYS = tuple(key for key, _limits, _default in STAT_BAR_FIELDS.values()
 # font of the text windows (sketch accepted by the user 22.12.): '' = automatic (gui/guiMain/frames/text_font.py)
 TEXT_FONT_KEY = 'gui_parm_text_font'
 AX25_DETAILS_KEY = 'gui_parm_ax25_details'     # user 22.12.: extended upper status bar (default on)
+# gap audit U7-7: size of the map tile cache (core/map/tile_disk_cache.LIMIT_KEY, cfg/schema/gui.py), 0 = off
+MAP_CACHE_KEY = 'gui_parm_map_tile_cache_mb'
+MAP_CACHE_LIMITS = (0, 100000)      # MB
+MAP_CACHE_DEFAULT = 500
 LOG_FIELDS = tuple(LOG_LIMITS)      # retention_days, max_mb, files
 # periodic station dump (PRIO 65 D2c, audit R42 B10): switch + interval; local form only (an import never switches it
 # on, cfg_transfer) - a form without the fields keeps the stored values
@@ -65,7 +69,7 @@ FIELD_LABELS = dict(autosave='cfg_gen_autosave_min', gui_cfg_vor_tx_col='cfg_gen
                     gb_per_day='cfg_gen_gb_per_day', gb_keep='cfg_gen_gb_keep',
                     sb_top_size='sbsz_top', sb_top_pad='sbsz_top', sb_bottom_size='sbsz_bottom',
                     sb_bottom_pad='sbsz_bottom',
-                    dump_min='cfg_gen_dump_min',
+                    dump_min='cfg_gen_dump_min', map_cache='cfg_gen_map_cache_mb',
                     **{'log_' + key: 'cfg_gen_log_' + key for key in LOG_LIMITS})
 _DEFAULT_COLORS = {'gui_cfg_vor_tx_col': 'white', 'gui_cfg_vor_col': '#25db04', 'gui_cfg_vor_bg_col': 'black'}
 
@@ -138,6 +142,7 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
         form[field] = str(default if value is None else value)
     form['text_font'] = str(gui_cfg.get(TEXT_FONT_KEY, '') or '').strip()
     form['ax25_details'] = bool(gui_cfg.get(AX25_DETAILS_KEY, True))
+    form['map_cache'] = str(_normalized_gui(gui_cfg, MAP_CACHE_KEY))
     for key in LOG_FIELDS:
         form['log_' + key] = str(log_cfg[key])
     form['dump_on'] = bool(log_cfg['dump_on'])
@@ -198,6 +203,10 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
         gui[AX25_DETAILS_KEY] = bool(form['ax25_details'])
     else:
         gui[AX25_DETAILS_KEY] = _normalized_gui(gui_cfg or {}, AX25_DETAILS_KEY)
+    if 'map_cache' in form:                 # a form without the field keeps the stored value (U7-7)
+        gui[MAP_CACHE_KEY] = _int_field(form, 'map_cache', MAP_CACHE_LIMITS[0], MAP_CACHE_LIMITS[1], errors)
+    else:
+        gui[MAP_CACHE_KEY] = _normalized_gui(gui_cfg or {}, MAP_CACHE_KEY)
 
     unit = dict(unit_cfg or {})
     system = form.get('unit_system', METRIC)
@@ -234,7 +243,8 @@ def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, sh
     config. """
     parts = set()
     gui_cfg = gui_cfg or {}
-    if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key) for key in GUI_KEYS + STAT_BAR_KEYS + (TEXT_FONT_KEY, AX25_DETAILS_KEY)):
+    if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key)
+           for key in GUI_KEYS + STAT_BAR_KEYS + (TEXT_FONT_KEY, AX25_DETAILS_KEY, MAP_CACHE_KEY)):
         parts.add('gui')
     if normalize_unit_cfg(result['unit']) != normalize_unit_cfg(unit_cfg):
         parts.add('unit')
@@ -260,6 +270,11 @@ def _normalized_gui(gui_cfg: dict, key: str):
         return str(value or '').strip()     # missing = automatic
     if key == AX25_DETAILS_KEY:
         return True if value is None else bool(value)       # missing = on
+    if key == MAP_CACHE_KEY:
+        try:
+            return max(0, int(value))       # as tile_disk_cache.shared_cache reads it
+        except (TypeError, ValueError):
+            return MAP_CACHE_DEFAULT        # missing or unreadable = the default
     if key == 'gui_cfg_txtWin_pos':
         try:
             return tuple(value)

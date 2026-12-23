@@ -32,6 +32,7 @@ from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
 from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
+from core.security.incoming import FAIL_MODE as INCOMING_FAIL_MODE, norm_mode as norm_incoming_mode
 from core.security.login_guard import IPLoginGuard, LoginGuard
 from core.security.notices import Notices
 from core.security.own_calls import OwnCallGuard
@@ -501,7 +502,18 @@ class SecurityEngine:
         return {'on': bool(ent.get('on')) and self._cfg['enabled'], 'action': ent.get('action', 'reject'),
                 'calls': len(ent.get('calls', [])), 'stations': list(ent.get('stations', [])),
                 'digi': bool(ent.get('digi', True)), 'netrom': bool(ent.get('netrom', False)),
-                'refused': self._allow_hits.get(int(port_id), 0)}
+                'refused': self._allow_hits.get(int(port_id), 0),
+                'global': self.incoming_mode()}     # R43: the global mode comes first (all ports)
+
+    def incoming_mode(self) -> str:
+        """ R43: the global mode for incoming connects of all ports (incoming.py). It holds whether the security
+            system is switched on or not (a port setting, no rule). Unreadable: 'ignore' (B-0318). """
+        try:
+            return norm_incoming_mode(self._cfg.get('incoming_mode'))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('sec_incoming_mode', type(ex).__name__),
+                          f'Security: incoming mode unreadable, taken as ignore: {ex!r}')
+            return INCOMING_FAIL_MODE
 
     def accept(self, service: str, ip, port_id: int = -1) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
@@ -1046,6 +1058,7 @@ class SecurityEngine:
                 'notices_open': self.notices.count('open'),
                 'load_problems': [name for name, _kind in self.load_problems],
                 **self._allow_status(),
+                'incoming_mode': self.incoming_mode(),
             },
             'bans': bans[:SNAPSHOT_BANS],
             'calls': self.calls.list(),

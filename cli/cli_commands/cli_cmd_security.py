@@ -51,24 +51,15 @@ class CliCmdSecurity(CliModulBase):
         return words
 
     def _is_sec_sysop(self) -> bool:
-        auth = getattr(self._cliMain, '_BaycomAuth_srv', None)
-        if getattr(auth, 'is_auth', False):
-            return True
-        # RECHTE>SECURITY-2: a Telnet guest only claims its call - the rights of that call (also
-        # 'security_sysop' without login) are never his; only a SYS login above proves him.
-        # No guest check available = no right (fail closed, B-0318).
-        guest = getattr(self._cliMain, 'is_unproven_guest', None)
-        try:
-            if not callable(guest) or guest():
-                return False
-        except Exception as ex:
-            logger.error(f'{self._logTag}guest check failed: {ex}')
-            return False
-        check = getattr(getattr(self._cliMain, 'rights_manager', None), 'is_cli_right', None)
+        """ SYS login or the right 'security_sysop' - through cliMain.sysop_right, the one check of the CLI
+        (rights hunt R42, DEV-Rechte): remote lock, a call blocked mid-session, a Telnet guest (RECHTE>SECURITY-2)
+        and a call only claimed by an alias / 'reconnected to' line get nothing; the fixed level counts.
+        Before, SEC asked is_cli_right itself and passed all of that by. No check available: no right. """
+        check = getattr(self._cliMain, 'sysop_right', None)
         if not callable(check):
             return False
         try:
-            return bool(check(self._connection.to_call_str, CLI_RIGHT_SECURITY_SYSOP, False))
+            return check(CLI_RIGHT_SECURITY_SYSOP) is True
         except Exception as ex:
             logger.error(f'{self._logTag}security rights check failed: {ex}')
             return False

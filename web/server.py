@@ -18,6 +18,8 @@ Refused clients of the security system get no answer, the connection is just clo
 The access log never contains query strings, cookies or bodies; hosts only masked.
 """
 import email.utils
+import hashlib
+import hmac
 import io
 import os
 import re
@@ -36,7 +38,7 @@ from cfg.logger_config import logger
 from fnc.socket_fnc import set_listen_reuse
 from web.app import App, Request, Response, error_response, json_response, REASONS
 from web.security_hook import WebSecurity
-from web.session import SessionStore
+from web.session import SessionStore, ip_group
 from web.static_files import load_area
 from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
@@ -56,6 +58,10 @@ def _silent_limit(cfg: dict) -> int:
 SEND_MIN_RATE = 2048.0            # bytes per second a reader must take at least (Slow-Read, SECURITY>WEB-19 SOLL-1)
 SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
 RECHECK_NOW_TIME = 24 * 3600.0    # after a failed session end: recheck on every request this long (B10)
+STALE_COOKIE_MAX = 10             # unknown session cookies on CSRF routes per IP group and window: then http_bad (O-8)
+STALE_COOKIE_WINDOW = 600.0       # seconds
+PRE_TOKEN_TTL = 1800.0            # seconds a login token without session is good (O-9, Sec-24: TTL 30 min)
+STALE_GROUPS_MAX = 2048           # IP groups counted at most (bounded memory)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
 # sure sign of a proxy in front; some proxies only set the host/proto ones or Via (SECURITY>WEB-16 NIT)
 PROXY_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Via')
@@ -558,6 +564,14 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         listener.security.count(self.ip, tx=len(data), packets=0)
 
 
+def key_open_to_others(path: str) -> bool:
+    """ The key file may be read or written by group or others (POSIX only: Windows has no such mode bits,
+        os.stat always says 0o666 there; the ACL of the folder protects it). """
+    if os.name != 'posix':
+        return False
+    return bool(os.stat(path).st_mode & 0o077)
+
+
 class WebListener:
     """ One area: config, security service, sessions, routes, static files, server thread. """
 
@@ -578,12 +592,16 @@ class WebListener:
         self._allowed_hosts = set()
         self.security_on = False            # real security system with enabled = True (R18 S4)
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
+        self.recheck_every = SESSION_RECHECK  # seconds between two account checks of a session; 0 = every request
         self.refuse_proxy_headers = False   # True (System-Web stage A): a request with a proxy header -> 400
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
         self.tick_hooks = []                # callables, about once a second from the reaper (PRIO 42 converse)
         self.stop_hooks = []                # callables, first thing in stop() (end long-polls, leave the converse)
         self._ticked = 0.0
         self._recheck_lock = threading.Lock()
+        self._stale = {}                    # ip group -> [count, window start] of unknown session cookies (O-8)
+        self._stale_lock = threading.Lock()
+        self._pre_key = os.urandom(32)      # login tokens without session (O-9); a restart makes old ones stale
         self._security_checked = 0.0
         self.security_headers = [
             f'Content-Security-Policy: {CSP}',
@@ -616,10 +634,15 @@ class WebListener:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 ctx.minimum_version = ssl.TLSVersion.TLSv1_2
                 ctx.load_cert_chain(self.cfg['tls_cert'], self.cfg['tls_key'])
-                self.ssl_ctx = ctx
-                if os.stat(self.cfg['tls_key']).st_mode & 0o077:
-                    logger.warning(f'Web {self.security.service}: TLS key file is readable for group/others '
-                                   f'(chmod 600)')
+                if key_open_to_others(self.cfg['tls_key']):
+                    if self.area == 'sys':
+                        # SECURITY N5 (before stage B): whoever reads the key can pose as the System-Web
+                        problem = 'TLS key file is readable for group/others (chmod 600)'
+                    else:
+                        logger.warning(f'Web {self.security.service}: TLS key file is readable for group/others '
+                                       f'(chmod 600)')
+                if not problem:
+                    self.ssl_ctx = ctx
             except (ssl.SSLError, OSError, ValueError) as ex:
                 problem = f'TLS: {ex.__class__.__name__}'
         if not problem:
@@ -738,16 +761,62 @@ class WebListener:
         return parts.scheme == scheme and self.host_allowed(parts.netloc)
 
     # ------------------------------------------------------------------ dispatch
-    def _cookie(self, headers) -> str:
+    def _cookie(self, headers, name: str = '') -> str:
         raw = headers.get('Cookie', '') or ''
+        name = name or self.cookie_name
         for part in raw.split(';'):
-            name, sep, value = part.strip().partition('=')
-            if sep and name == self.cookie_name:
+            key, sep, value = part.strip().partition('=')
+            if sep and key == name:
                 return value.strip()
         return ''
 
-    def cookie_header(self, token: str, expire: bool = False) -> tuple:
-        value = f'{self.cookie_name}={token}; Path=/; HttpOnly; SameSite=Strict'
+    # ------------------------------------------------------------------ login token without session (O-9)
+    # Hunt O-1 / Sec-24 (1): the login needed an anonymous session for its CSRF token; a flood of anonymous
+    # sessions from a few nets pushed out the one of a person typing the password. Now GET /api/session without
+    # a session hands out a signed token (time.nonce.HMAC) as cookie and in the answer, nothing is stored; a POST
+    # on a route without login (login, register) is good when the X-CSRF header equals the cookie, the HMAC is
+    # right and the token is at most PRE_TOKEN_TTL old (double submit, SameSite=Strict, Origin check before).
+    @property
+    def pre_cookie_name(self) -> str:
+        return self.cookie_name + '_pre'
+
+    def _pre_mac(self, stamp: str, nonce: str) -> str:
+        msg = f'{self.area}|{stamp}|{nonce}'.encode('ascii', 'replace')
+        return hmac.new(self._pre_key, msg, hashlib.sha256).hexdigest()[:32]
+
+    def new_pre_token(self, now: float = None) -> str:
+        stamp = str(int(time.monotonic() if now is None else now))
+        nonce = os.urandom(8).hex()
+        return f'{stamp}.{nonce}.{self._pre_mac(stamp, nonce)}'
+
+    def _pre_check(self, token: str, now: float = None) -> str:
+        """ 'ok', 'stale' (signed here, too old) or 'bad' (not signed by this listener). """
+        parts = str(token or '').split('.')
+        if len(parts) != 3:
+            return 'bad'
+        stamp, nonce, mac = parts
+        if not stamp.isdigit() or len(stamp) > 12 or len(nonce) > 32 \
+                or not hmac.compare_digest(mac.encode('ascii', 'replace'), self._pre_mac(stamp, nonce).encode()):
+            return 'bad'
+        age = (time.monotonic() if now is None else now) - int(stamp)
+        return 'ok' if -5 <= age <= PRE_TOKEN_TTL else 'stale'
+
+    def pre_token_state(self, req: Request, now: float = None) -> str:
+        """ 'ok', 'stale' (the page fetches a new one), 'none' (no token cookie) or 'bad'. Header and cookie
+            both signed here but different (two login tabs, the second one's cookie won): 'stale', no attack. """
+        cookie = self._cookie(req.headers, self.pre_cookie_name)
+        if not cookie:
+            return 'none'
+        header = req.headers.get('X-CSRF') or ''
+        state = self._pre_check(cookie, now)
+        if state != 'ok':
+            return state
+        if hmac.compare_digest(header.encode('ascii', 'replace'), cookie.encode('ascii', 'replace')):
+            return 'ok'
+        return 'stale' if self._pre_check(header, now) != 'bad' else 'bad'
+
+    def cookie_header(self, token: str, expire: bool = False, name: str = '') -> tuple:
+        value = f'{name or self.cookie_name}={token}; Path=/; HttpOnly; SameSite=Strict'
         if expire:
             value += '; Max-Age=0'
         if self.secure:
@@ -776,10 +845,25 @@ class WebListener:
             # not logged in (any more): 401 before the CSRF check - an ended session is no attack, and the page
             # shows the login (hunt R42 W-H1). Nothing runs either way.
             return error_response(401)
+        if route.csrf and not route.auth and req.session is None:
+            pre = self.pre_token_state(req)
+            if pre == 'ok':
+                return route.fn(req)            # login / register with a login token (O-9), no session needed
+            if pre == 'stale':
+                return json_response({'error': 403, 'key': 'session'}, 403)    # the page fetches a new one
+            if pre == 'bad':
+                resp = json_response({'error': 403, 'key': 'csrf'}, 403)
+                resp.reason = 'csrf'
+                return resp
         if route.csrf and req.session is None and req.cookie:
             # the cookie of a session that ended (idle, logout in another tab): the page fetches a new token
-            # and asks once more; not reported as http_bad (normal use, hunt R42 W-H1)
-            return json_response({'error': 403, 'key': 'session'}, 403)
+            # and asks once more; not reported as http_bad (normal use, hunt R42 W-H1). The server cannot tell
+            # an ended cookie from a made-up one: from STALE_COOKIE_MAX of them in STALE_COOKIE_WINDOW from one
+            # address group it is no normal use any more -> http_bad 'session_unknown' (hunt O-8, Sec-24 NIT)
+            resp = json_response({'error': 403, 'key': 'session'}, 403)
+            if self._stale_cookie(req.ip):
+                resp.reason = 'session_unknown'
+            return resp
         if route.csrf and (req.session is None or not req.session.check_csrf(req.headers.get('X-CSRF'))):
             resp = json_response({'error': 403, 'key': 'csrf'}, 403)
             resp.reason = 'csrf'
@@ -791,15 +875,32 @@ class WebListener:
             return error_response(403)
         return route.fn(req)
 
+    def _stale_cookie(self, ip: str, now: float = None) -> bool:
+        """ Count one unknown session cookie of ip's group; True at the STALE_COOKIE_MAX-th in the window and at
+        every STALE_COOKIE_MAX-th after it (one report per batch, not one per request). Bounded. """
+        now = time.monotonic() if now is None else now
+        group = ip_group(ip)
+        with self._stale_lock:
+            entry = self._stale.get(group)
+            if entry is None or now - entry[1] > STALE_COOKIE_WINDOW:
+                if entry is None and len(self._stale) >= STALE_GROUPS_MAX:
+                    old = [g for g, e in self._stale.items() if now - e[1] > STALE_COOKIE_WINDOW]
+                    for g in old or sorted(self._stale, key=lambda g: self._stale[g][1])[:len(self._stale) // 4]:
+                        del self._stale[g]
+                entry = self._stale[group] = [0, now]
+            entry[0] += 1
+            return entry[0] % STALE_COOKIE_MAX == 0
+
     def _session_still_valid(self, req: Request) -> bool:
         """ A logged-in session ends when the account is blocked or switched off (R20b W-N5): the API of
-        the area sets account_check(user, session data) -> bool; it runs at most every SESSION_RECHECK seconds. """
+        the area sets account_check(user, session data) -> bool; it runs at most every recheck_every seconds
+        (SESSION_RECHECK; System-Web: every request, N7). """
         check = self.account_check
         sess = req.session
         if check is None:
             return True
         now = time.monotonic()
-        if now - sess.data.get('checked', 0.0) < SESSION_RECHECK and not self._must_recheck(sess.user, now):
+        if now - sess.data.get('checked', 0.0) < self.recheck_every and not self._must_recheck(sess.user, now):
             return True
         try:
             ok = check(sess.user, sess.data) is True
@@ -841,11 +942,16 @@ class WebListener:
         return json_response({'ok': True, 'area': self.area})
 
     def _api_session(self, req: Request) -> Response:
-        """ CSRF token for the page; creates an anonymous session (login CSRF needs one too). """
+        """ CSRF token for the page: the one of the session, or without a session a login token (O-9) - no
+            anonymous session any more, a flood of them cannot push out anyone. """
         if req.session is not None:
             return json_response({'csrf': req.session.csrf, 'user': req.session.user})
-        token, sess = self.sessions.create(ip=req.ip)
-        return json_response({'csrf': sess.csrf, 'user': ''}, headers=[self.cookie_header(token)])
+        token = self._cookie(req.headers, self.pre_cookie_name)
+        if self._pre_check(token) == 'ok' and self._pre_check(token, time.monotonic() + 300) == 'ok':
+            return json_response({'csrf': token, 'user': ''})       # still good for 5 min: the same (other tabs)
+        token = self.new_pre_token()
+        return json_response({'csrf': token, 'user': ''},
+                             headers=[self.cookie_header(token, name=self.pre_cookie_name)])
 
     # ------------------------------------------------------------------ access log
     def access_log(self, ip: str, method: str, path: str, status: int, size: int):

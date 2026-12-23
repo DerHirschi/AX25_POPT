@@ -2,10 +2,14 @@ import copy
 import json
 import logging
 import os
+import hashlib
 import re
+import threading
+import time
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta
-from cfg.log_helpers import log_throttled
+from cfg.cfg_fnc import write_file_atomic
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import CFG_data_path, CFG_usertxt_path
@@ -71,6 +75,57 @@ def remote_view(key: str, value):
             for area, sub in value.items() if isinstance(sub, dict)}
 # PRIO 76 (SKIZZE_PRIO76 §5): PRP over UI ('ui_enabled', burst settings) is switched on locally only
 _PROTECTED_PRP_PREFIX = ('admin_run_cmd', 'ui_')
+
+
+# B3 (R43, SECURITY>PRP-42, spec prp.md section 'local only'): of the local only stat_cfgs exactly the five
+# station text files of an own station are writable remotely - not the calls, CLI type, passwords, utext or
+# the text variants. They are files (<CALL>.<suffix>), never part of the stat_cfgs dict.
+STAT_TEXT_SUFFIX = OrderedDict([
+    ('stat_parm_ctext',  '.ctx'),
+    ('stat_parm_btext',  '.btx'),
+    ('stat_parm_itext',  '.itx'),
+    ('stat_parm_litext', '.litx'),
+    ('stat_parm_atext',  '.atx'),
+])
+STAT_TEXT_MAX_CHARS = 4096
+STAT_TEXT_MAX_BYTES = 8192
+STAT_TEXT_RATE_CONN = (5, 60.0)         # writes per connection and minute
+STAT_TEXT_RATE_CALL = (20, 3600.0)      # writes per sender call and hour, over connections (MUSS 1)
+_STAT_TEXT_CALLS = {}                   # sender call -> deque of write times
+_STAT_TEXT_CALLS_MAX = 256
+_STAT_TEXT_LOCK = threading.Lock()
+
+
+def stat_text_target(key):
+    """ (station call, field) if key is exactly 'stat_cfgs.<CALL>.<one of the five text fields>', else None """
+    parts = str(key).split('.')
+    if len(parts) != 3 or parts[0] != 'stat_cfgs' or parts[2] not in STAT_TEXT_SUFFIX:
+        return None
+    return parts[1], parts[2]
+
+
+def clean_stat_text(value):
+    """ -> (text, None) or (None, reason). CRLF becomes LF first, then every control character except CR,
+    LF and TAB is refused (ESC, BEL, C1, DEL); limits on characters and UTF-8 bytes. """
+    if not isinstance(value, str):
+        return None, 'station text: expects a string'
+    text = value.replace('\r\n', '\n')
+    for ch in text:
+        code = ord(ch)
+        if (code < 32 and ch not in '\r\n\t') or 127 <= code < 160:
+            return None, 'station text: control characters are not allowed'
+    if len(text) > STAT_TEXT_MAX_CHARS:
+        return None, f'station text: at most {STAT_TEXT_MAX_CHARS} characters'
+    if len(text.encode('utf-8')) > STAT_TEXT_MAX_BYTES:
+        return None, f'station text: at most {STAT_TEXT_MAX_BYTES} bytes'
+    return text, None
+
+
+def _rate_ok(times, limit, now) -> bool:
+    count, window = limit
+    while times and now - times[0] >= window:
+        times.popleft()
+    return len(times) < count
 
 
 def protected_cfg_reason(key: str):
@@ -498,6 +553,10 @@ class AdminConfigModule(PRPAdminModuleBase):
                 refusal = self.login_refusal()
                 if refusal:
                     return refusal
+                target = stat_text_target(key)
+                if target is not None:
+                    # B3: the five station texts - own checks, everything else in stat_cfgs stays local
+                    return self._handle_stat_text_set(target[0], target[1], _cfg_decode(req.get('value')))
                 reason = protected_cfg_reason(key)
                 if reason:
                     logger.warning(f"AdminConfig: SET {key} refused: {reason}")
@@ -700,6 +759,95 @@ class AdminConfigModule(PRPAdminModuleBase):
         if not _valid_call(call):
             raise ValueError(f"invalid call '{call}'")
         return os.path.join(CFG_data_path, CFG_usertxt_path, call, f'{call}{suffix}')
+
+    # ------------------------------------------------------------------
+    # B3: station texts (R43, SECURITY>PRP-42)
+    def _stat_text_audit(self, action, station, field, **detail):
+        try:
+            core = self._core()
+            sec = core.get_security() if core is not None and hasattr(core, 'get_security') else None
+            if sec is not None:
+                sec.audit('prp', action, call=self._stat_text_sender(), station=station, field=field,
+                          **detail)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, 'prp_stat_text_audit',
+                          f"AdminConfig: station text audit failed ({type(ex).__name__})")
+
+    def _stat_text_refused(self, station, field, reason) -> bytes:
+        log_throttled(logger, logging.WARNING, ('prp_stat_text_refused', self._stat_text_sender(), reason),
+                      f"AdminConfig: station text {field} of {station} from {self._stat_text_sender()} "
+                      f"refused: {reason}")
+        self._stat_text_audit('stat_text_refused', station, field, reason=reason)
+        return self._error(reason)
+
+    def _stat_text_via(self) -> str:
+        """ ' via <masked host>' of an AXIP link for the log, else '' - never the plain address """
+        conn = getattr(self._prp_root, 'connection', None)
+        host = getattr(conn, 'axip_add', None)
+        if isinstance(host, (tuple, list)) and host and host[0]:
+            return f' via {mask_host(host[0])}'
+        return ''
+
+    def _stat_text_sender(self) -> str:
+        return str(getattr(self._prp_admin_root, 'remote_key', '') or '?')
+
+    def _stat_text_attempt(self) -> bool:
+        """ counts one attempt for this connection and the sender call; False if over a limit """
+        sender = self._stat_text_sender()
+        now = time.monotonic()
+        with _STAT_TEXT_LOCK:
+            conn_times = getattr(self._prp_admin_root, '_stat_text_times', None)
+            if conn_times is None:
+                conn_times = deque()
+                self._prp_admin_root._stat_text_times = conn_times
+            call_times = _STAT_TEXT_CALLS.get(sender)
+            if call_times is None:
+                if len(_STAT_TEXT_CALLS) >= _STAT_TEXT_CALLS_MAX:
+                    oldest = min(_STAT_TEXT_CALLS,
+                                 key=lambda c: _STAT_TEXT_CALLS[c][-1] if _STAT_TEXT_CALLS[c] else 0.0)
+                    del _STAT_TEXT_CALLS[oldest]
+                call_times = _STAT_TEXT_CALLS[sender] = deque()
+            if not _rate_ok(conn_times, STAT_TEXT_RATE_CONN, now) or not _rate_ok(call_times, STAT_TEXT_RATE_CALL,
+                                                                                    now):
+                return False
+            conn_times.append(now)
+            call_times.append(now)
+            return True
+
+    def _handle_stat_text_set(self, station, field, value) -> bytes:
+        """ B3: one station text file of an own station. Fail-closed: every check refuses with audit,
+        the old file stays; the answer never names a path. """
+        # spec c570aeb8 (2): every attempt counts, refused ones too - no unlimited probing with bad values
+        if not self._stat_text_attempt():
+            return self._stat_text_refused(station, field, 'rate')
+        if not _valid_call(station) or not POPT_CFG.get_stat_CFG_fm_call(station):
+            return self._stat_text_refused(station, field, 'station text: not an own station')
+        text, reason = clean_stat_text(value)
+        if reason:
+            return self._stat_text_refused(station, field, reason)
+        sender = self._stat_text_sender()
+        try:
+            path = self._stat_text_path(station, STAT_TEXT_SUFFIX[field])
+            if not os.path.isdir(os.path.dirname(path)):
+                return self._stat_text_refused(station, field, 'station text: no text folder for this station')
+            old = None
+            if os.path.isfile(path):
+                with open(path, 'rb') as fh:
+                    old = fh.read()
+                mode = os.stat(path).st_mode & 0o777
+                write_file_atomic(path + '.prev', lambda f, d=old: f.write(d), binary=True, mode=mode)
+            write_file_atomic(path, lambda f: f.write(text), binary=False)
+        except (OSError, ValueError) as ex:
+            log_throttled(logger, logging.ERROR, ('prp_stat_text_write', type(ex).__name__),
+                          f"AdminConfig: station text {field} of {station} not written ({type(ex).__name__})")
+            self._stat_text_audit('stat_text_refused', station, field, reason='write failed')
+            return self._error('station text: not written, the old text stays')
+        new_bytes = text.encode('utf-8')
+        self._stat_text_audit('stat_text_set', station, field, old_len=len(old) if old is not None else 0,
+                              new_len=len(new_bytes), sha256=hashlib.sha256(new_bytes).hexdigest())
+        logger.info(f"AdminConfig: station text {field} of {station} set remotely by {sender}"
+                    f"{self._stat_text_via()} ({len(text)} characters)")
+        return json.dumps({"status": "ok", "apply": "live"}).encode('utf-8')
 
     def _augment_stat_cfg(self, call, cfg_dict):
         if not isinstance(cfg_dict, dict):

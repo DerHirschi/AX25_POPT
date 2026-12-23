@@ -19,9 +19,10 @@ send brake does not count the try.
 The sysop fires rules with the trigger CLI after SYS with RULE FIRE
 <command> (list: RULE). Imported rules never run until they are switched on
 at the PoPT computer, also not by RULE FIRE.
-Rules from a foreign configuration come in switched off and marked
-"imported", rules with a GPIO action never. They are switched on only on the
-PoPT computer in the tab "Rules", after PoPT showed what they send.
+Rules from a foreign configuration come in switched off and marked "imported";
+they are switched on only on the PoPT computer in the tab "Rules", after PoPT
+showed what they send. Rules with a GPIO action are not taken over at all (the
+pins differ per computer); create them anew at the PoPT computer.
 A broken rule is refused with a reason (log), the others keep running. A
 time rule runs once a day, also over a restart; in the summer time gap at
 03:00.

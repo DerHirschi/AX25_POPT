@@ -75,7 +75,7 @@ SECTIONS = OrderedDict([
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
                   'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg')),
+                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg', 'stat_compaction')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -86,6 +86,12 @@ NOT_EXPORTED_SUBKEYS = {
     'ft_cfg': ('rx_dir',),
     'aprs_srv': ('bind', 'allow'),      # the LAN of this computer (CONFIG>APRS-7 KANN-2); import keeps them local
     'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
+}
+# Runtime fields below a sub key ('*' = every entry): never exported, an import keeps the local value
+# (IMPORT_LOCAL_PATHS). bbs_main l4_hint_sent: the BBS notes there that the sysop got its one-time hint
+# (bbs/bbs_cfg_check.RUNTIME_PARTNER_FIELDS); a copy from another host must neither set nor reset it.
+NOT_EXPORTED_PATHS = {
+    'bbs_main': (('fwd_bbs_cfg', '*', 'l4_hint_sent'),),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -275,6 +281,21 @@ def _station_text_fields(conf) -> list:
     return fields
 
 
+def _drop_path(data, path):
+    """ removes the dict key at path ('*' = every key of that dict) """
+    if not isinstance(data, dict) or not path:
+        return
+    head, rest = path[0], path[1:]
+    keys = list(data) if head == '*' else [head]
+    for key in keys:
+        if key not in data:
+            continue
+        if rest:
+            _drop_path(data[key], rest)
+        else:
+            del data[key]
+
+
 def _read_section(cfg, name: str, export: bool = False) -> dict:
     """ the config keys of section name, without runtime sub keys (export: also NOT_EXPORTED_SUBKEYS) """
     payload = {}
@@ -283,6 +304,8 @@ def _read_section(cfg, name: str, export: bool = False) -> dict:
         for sub in RUNTIME_SUBKEYS.get(key, ()) + (NOT_EXPORTED_SUBKEYS.get(key, ()) if export else ()):
             if isinstance(value, dict):
                 value.pop(sub, None)
+        for path in (NOT_EXPORTED_PATHS.get(key, ()) if export else ()):
+            _drop_path(value, path)
         payload[key] = value
     if name == 'stations':
         texts = {}
@@ -534,6 +557,8 @@ IMPORT_LOCAL_KEYS = {
 # R27): a foreign export must neither make networks trusted nor switch the protection off. Rules and
 # times may be imported; a weaker rule mode is reported (IMPORT_WEAKER_MODES).
 IMPORT_LOCAL_PATHS = {
+    # DX mode: port ids of another station mean other ports here (GUI>CONFIG-24, R43); --local takes them
+    'dx_mode_cfg': (('ports',), ('port_params',)),
     'security': (('enabled',), ('tx_block',), ('auto_protect',), ('protect_private',), ('protect',),
                  ('whitelist',), ('trusted_proxies',), ('own_call_guard', 'known'),
                  ('own_call_guard', 'shared_ports')),
@@ -550,7 +575,9 @@ IMPORT_LOCAL_PATHS = {
                  # decision of this sysop; a foreign file neither confirms a group nor puts a partner into one
                  ('fwd_bl_groups_ok',), ('fwd_bbs_cfg', '*', 'fwd_bl_group'),
                  # FWDNEG (58e, BBS>CONFIG-11): the calls this sysop blocked for the negotiation
-                 ('fwdneg_block',)),
+                 ('fwdneg_block',),
+                 # runtime flag of the running BBS, not exported (NOT_EXPORTED_PATHS)
+                 ('fwd_bbs_cfg', '*', 'l4_hint_sent')),
     # converse protection (bans, filters, regex patterns) and roles (admins, fixed channel operators, N118): this
     # host's own; a foreign file must neither bring nor lift them (SECURITY>CONVERSE-8 SOLL-2, -12 MUSS 2)
     'converse': (('guard',), ('admins',), ('chanops',), ('admin_needs_sys',)),
@@ -758,7 +785,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',)),
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
     # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
-    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('bbs', 'enabled'), ('sys', 'enabled')),
+    # System-Web actions (stage B, SECURITY>WEB-30 1): switched on only locally in the GUI
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('bbs', 'enabled'), ('sys', 'enabled'),
+            ('sys', 'sys_actions')),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -791,6 +820,23 @@ def _never_switched_on(old, new, path):
             _never_switched_on(before, new[key], rest)
         else:
             new[key] = _switch_kept(before, new[key])
+
+
+# Global incoming mode (R43, SKIZZE_R43_EINGANGSMODUS 2.1): 'allow' | 'ignore' | 'reject' of all ports. An import
+# never opens the station; the rule is DEV-Security's core.security.incoming.import_mode (an unknown value of the
+# file counts as 'ignore', fail closed).
+def _incoming_mode_never_opens(old, new, kept):
+    """ security.incoming_mode of new after import_mode; kept gets the path when the file would open a closed
+    station (the local mode stays). Closing (allow -> ignore/reject) and ignore <-> reject are taken. """
+    if not isinstance(new, dict) or 'incoming_mode' not in new:
+        return
+    from core.security.incoming import import_mode
+    before = old.get('incoming_mode') if isinstance(old, dict) else None
+    after = new['incoming_mode']
+    result = import_mode(before, after)
+    if result != after:
+        kept.append('security.incoming_mode')
+    new['incoming_mode'] = result
 
 
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
@@ -1210,6 +1256,14 @@ def local_warning_kinds(old: dict, new: dict) -> list:
         for switch in ('enabled', 'tx_block', 'auto_protect'):
             if sec_old.get(switch) is True and sec_new.get(switch) is not True:
                 warnings.append((WARN_PROTECTION, 'Protection off: security.{}'.format(switch)))
+        mode_old, mode_new = sec_old.get('incoming_mode', 'allow'), sec_new.get('incoming_mode', 'allow')
+        if mode_new == 'allow' and mode_old != 'allow':
+            warnings.append((WARN_PROTECTION, 'Incoming connections opened on all ports: security.incoming_mode '
+                                              '{} -> allow'.format(mode_old)))
+        elif mode_new != mode_old:
+            what = 'closed on all ports' if mode_old == 'allow' else 'changed on all ports'
+            warnings.append((WARN_PROTECTION, 'Incoming connections {}: security.incoming_mode {} -> {}'.format(
+                what, mode_old, mode_new)))
     prp = new.get('prp_cfg') if isinstance(new.get('prp_cfg'), dict) else None
     if prp and prp.get('admin_run_cmd') is True:
         warnings.append((WARN_REMOTE_CMDS, 'Remote commands on: prp_cfg.admin_run_cmd (whitelist {})'.format(
@@ -1452,6 +1506,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
         if key in new and key in payload:
             for path in paths:
                 _never_switched_on(old.get(key), new[key], path)
+    if not local and 'security' in new and 'security' in payload:
+        _incoming_mode_never_opens(old.get('security'), new['security'], kept if kept is not None else [])
     if local and pipes_refused and isinstance(new.get('pipe_cfgs'), dict) and 'pipe_cfgs' in payload:
         refused_pipes = {k: v for k, v in new['pipe_cfgs'].items() if k in pipes_refused}
         _keep_local_fields('pipe_cfgs', old.get('pipe_cfgs'), refused_pipes, LOCAL_FIELDS['pipe_cfgs'],
@@ -1622,6 +1678,26 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, value)
 
 
+def _reload_security(who: str, planned: list):
+    """ An import that changed the section security hands it to the running security system: the engine takes the
+    stored copy, the ports follow the incoming mode (SECURITY>CONFIG-32 SOLL 1, -34). reload_stored_cfg never writes
+    the config back (set_incoming_mode would write the engine's old copy over the import). Errors are logged, the
+    import stands. """
+    for name, old, new in planned:
+        if name != 'security' or not _diff(old, new, limit=1):
+            continue
+        try:
+            from core.security import get_security
+            errors = get_security().reload_stored_cfg(who=who)
+        except Exception as ex:
+            errors = [('security', type(ex).__name__)]
+        if errors:
+            log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'reload'),
+                          'Config import: security settings stored, effective after a restart: '
+                          f'{", ".join(str(path) for path, _msg in errors)[:120]}')
+        return
+
+
 def _report_import(who: str, done: list, restart: bool, kept: list, weaker: list, backup_dir: str,
                    refused=(), taken=()):
     """ Security center (C5, DEV-Security berichte/C5_CONFIG.md): every written import into the audit (numbers
@@ -1713,6 +1789,7 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     done = [n for n, _, _ in planned]
     if done:
         _report_import(who, done, restart, kept, weaker, backup_dir, refused=refused, taken=taken)
+        _reload_security(who, planned)
     if on_written is not None:
         for name in done:
             on_written(name)

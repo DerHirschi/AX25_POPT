@@ -580,18 +580,28 @@ class WizardWindow:
         box.grid(row=row, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
         bg, fg = self._colors()
         cur = self.run.get(field.key)
-        # up to 4 choices: 2 columns, picture left; more: 3 columns, picture on top (fits the window)
-        wide = len(choices) <= 4
-        cols = 2 if wide else 3
         # more than the tiles on this step (password fields, a file): smaller picture, the step must fit
         others = [f for f in self.run.current_step().fields if f is not field and not f.sends
                   and f.kind != KIND_INFO and f.is_visible(self.run.state)]
+        # up to 4 choices: 2 columns, picture left; more: 3 columns, picture on top (fits the window).
+        # Three tiles above other fields: one row of 3 (2 + 1 left the TNC2 emulator's link page 15 px too high
+        # in classic, R43 E6)
+        wide = len(choices) <= 4 and not (len(choices) == 3 and others)
+        cols = 2 if wide else 3
         pic_size = TILE_PIC - 16 if (others and wide) else (TILE_PIC if wide else TILE_PIC - 12)
         # the text column of a tile: its share of the room minus picture and paddings (fit hunt 22.12.: a
         # fixed 170 px left the help three lines high in a tile 266 px wide)
         # tile: padx 2 x 5 (4), border 2 x 2; wide: picture with padx 2 x 8 beside the texts, padx 8 right
         share = self._room() // cols - (10 if wide else 8) - 4
         wrap = max(120, share - pic_size - 24 if wide else share - 12)
+        # more than 6 choices (port kinds with mesh and TNC2 emulator): the tiles only show picture and title, the
+        # help of the chosen one stands once below them (7 tiles with help were up to 146 px too high)
+        brief = len(choices) > 6
+        if brief:
+            current = next((c for c in choices if c.value == cur), None)
+            ttk.Label(box, text=self._t(current.help_key) if current else '', justify='left',
+                      wraplength=max(120, self._room() - 20)).grid(
+                row=(len(choices) - 1) // cols + 1, column=0, columnspan=cols, sticky='nw', padx=6, pady=(2, 0))
         for i, choice in enumerate(choices):
             selected = choice.value == cur
             tile = tk.Frame(box, background=bg, highlightthickness=2, cursor='hand2',
@@ -604,8 +614,13 @@ class WizardWindow:
             title = ttk.Label(tile, text=('● ' if selected else '○ ') + self._t(choice.label_key),
                               font=self._font(11 if wide else 10, selected),
                               wraplength=wrap)
-            helptext = ttk.Label(tile, text=self._t(choice.help_key), wraplength=wrap, justify='left')
-            if wide:
+            helptext = None if brief else ttk.Label(tile, text=self._t(choice.help_key), wraplength=wrap,
+                                                    justify='left')
+            if brief:
+                pic.grid(row=0, column=0, padx=(6, 4), pady=4, sticky='w')
+                title.configure(wraplength=max(80, wrap - pic_size - 10))
+                title.grid(row=0, column=1, sticky='w', padx=(0, 6), pady=4)
+            elif wide:
                 pic.grid(row=0, column=0, rowspan=2, padx=8, pady=4)
                 title.grid(row=0, column=1, sticky='sw', padx=(0, 8), pady=(4, 0))
                 helptext.grid(row=1, column=1, sticky='nw', padx=(0, 8), pady=(0, 4))
@@ -615,7 +630,7 @@ class WizardWindow:
                 title.configure(wraplength=max(80, wrap - pic_size - 10))
                 title.grid(row=0, column=1, sticky='w', padx=(0, 6), pady=(6, 2))
                 helptext.grid(row=1, column=0, columnspan=2, sticky='nw', padx=6, pady=(0, 6))
-            for widget in (tile, pic, title, helptext):
+            for widget in (tile, pic, title) + ((helptext,) if helptext is not None else ()):
                 widget.bind('<Button-1>', lambda e, k=field.key, v=choice.value: self._choice_set(k, v, rerender=True))
                 widget.bind('<Double-Button-1>', lambda e: self._next())
         return box

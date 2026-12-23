@@ -46,7 +46,7 @@ def _win(pm, tabs):
         get_all_connections=lambda: {1: object()},
         connection_manager=mock.Mock())
     return types.SimpleNamespace(_tab_list=tabs, _popt_handler=handler, _need_GUI_reinit=False,
-                                 _lang=0), handler
+                                 _lang=0, _retitle_tabs=lambda: None), handler     # GUI-121: tab texts
 
 
 class TestSaveConfigT2(unittest.TestCase):

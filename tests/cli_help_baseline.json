@@ -1399,60 +1399,12 @@
   ]
  },
  "CONV": {
-  "allowed_full": [
-   "L",
-   "U",
-   "H",
-   "Q"
-  ],
-  "help": "\r=== Help ===\r /H          = Show help\r /L          = List the messages since your last L\r /Q          = Quit\r /U          = List User in channel\r\r",
-  "resolve_basic": {
-   "H": "H",
-   "HX": "\r # The system does not know this command !\r",
-   "L": "L",
-   "LX": "\r # The system does not know this command !\r",
-   "Q": "Q",
-   "QX": "\r # The system does not know this command !\r",
-   "U": "U",
-   "UX": "\r # The system does not know this command !\r"
-  },
-  "resolve_full": {
-   "H": "H",
-   "HX": "\r # The system does not know this command !\r",
-   "L": "L",
-   "LX": "\r # The system does not know this command !\r",
-   "Q": "Q",
-   "QX": "\r # The system does not know this command !\r",
-   "U": "U",
-   "UX": "\r # The system does not know this command !\r"
-  },
-  "shelp": "\r # H L Q U \r\r",
-  "table": [
-   [
-    "L",
-    0,
-    false,
-    "List available channels"
-   ],
-   [
-    "U",
-    0,
-    false,
-    "List User in channel"
-   ],
-   [
-    "H",
-    0,
-    false,
-    "Show help"
-   ],
-   [
-    "Q",
-    0,
-    true,
-    "Quit"
-   ]
-  ]
+  "allowed_full": [],
+  "help": "\r=== Help ===\r\r",
+  "resolve_basic": {},
+  "resolve_full": {},
+  "shelp": "\r # \r\r",
+  "table": []
  },
  "MCAST": {
   "allowed_full": [

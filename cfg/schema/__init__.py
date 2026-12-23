@@ -25,6 +25,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'gpio_cfg',         # pin direction and start values switch hardware (PTT, relays) (SECURITY-58 L3)
     'aprs_srv',         # built-in APRS server: listener, bind, allowed networks, password hash (PRIO 74)
     'stat_audit_export',    # audit export: writes a file on this computer (DEV-Statistik U8)
+    'stat_compaction',      # statistics retention: the disk of this computer (DEV-Statistik S2b)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
     'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
     'automation_rules_cfg',     # own rules: radio and GPIO actions, PRP/web never write them (R40)
@@ -74,6 +75,7 @@ RUNTIME_SECTIONS = frozenset((
     'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
     'cfg_steps_done',   # migration steps that ran on popt_cfg.popt (cfg/cfg_migrate.py, U-5), state
     'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state
+    'popt_ver',         # PoPT version that wrote popt_cfg.popt last (cfg/popt_config.py VERSION_KEY), state
 ))
 # Runtime sub keys inside config keys: always the local values (export leaves them out, import and remote
 # writes keep the local ones).

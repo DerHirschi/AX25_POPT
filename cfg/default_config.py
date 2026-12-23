@@ -116,8 +116,8 @@ def getNew_port_cfg():
         parm_baud = 1200,       # Baud for calculating Timer
         parm_full_duplex = False,       # Pseudo Full duplex Mode (Just for AXIP)
         parm_axip_Multicast = False,    # AXIP Multicast
-        parm_axip_fail = 30,            # AXIP Max Connection Fail
         parm_axip_watch = True,         # PRIO 44: detect a closed UDP port of AXIP peers (warning, log)
+        parm_axip_i_dupe_s = 0,         # R43 AX25-52: drop late copies of I frames/SABM within s (0 = off, KOORD AX25-54)
         parm_Multicast_anti_spam = 2,   # AXIP Multicast Anti Spam Timer. ( Detects loops and duplicated msgs)
         # port_parm_MaxPac = 20 # Max Packets in TX Buffer (Non Prio Packets)
         # Monitor Text Color
@@ -219,10 +219,16 @@ def getNew_BBS_cfg():
         #  pn_auto_send_to_regio = True    # Try to find a BBS in the Region when can't find Route
     )
 
-def getNew_BBS_Port_cfg():
+def getNew_BBS_Port_cfg(kind: str = 'radio'):
+    """ factory values of a BBS forward port. kind: the string value of cfg.port_kind ('radio' or 'ip'), set by the
+        caller - no import of cfg.port_kind here (import cycle). Radio (and no argument) stays 1 kB per 3 min, one
+        connection; an IP link (AXIP, Telnet, TNC emulators) has no send limit and 2 connections
+        (R43, TESTBBS>BBS-55) """
+    if kind == 'ip':
+        return dict(block_time=3, send_limit=0, conn_limit=2)
     return dict(
             block_time=3,  # Minutes
-            send_limit=1,  # kb
+            send_limit=1,  # kb, 0 = no limit
             conn_limit=1,  # Max Connections
             # TODO in fwd_cfg
             #  sched_bl      = 1,  # Scheduler for BL
@@ -319,6 +325,13 @@ def getNew_fwdStatistic_cfg():
                 bytes_tx        = 0,
                 connect_c       = 0,
                 connect_e       = 0,
+                # counting patch (core/statistics/bbs_provider, KOORDINATION>CONFIG-39); older configs get them
+                # with 0 from POPT_CFG.get_fwd_statistics
+                mail_rx_no      = 0,    # NO / already have
+                mail_tx_no      = 0,
+                connect_fail    = 0,    # no connection to the partner
+                sessions_fbb    = 0,
+                sessions_w0rli  = 0,
             )
 """
 def getNew_BBS_User_cfg():
@@ -593,7 +606,6 @@ def getNew_maniGUI_parm():
         gui_parm_side_pan_pos       = 300,
         gui_parm_text_pan_pos       = (300, 300),
         gui_parm_mon_pw_pos         = 200,
-        port_stat_pw_ratio          = 0.7,
         gui_aprs_text_pan_pos       = (300, 300),
         #################
         # MAin GUI width and height
@@ -741,6 +753,7 @@ def getNew_mcast_cfg():
         mcast_fixed_add=[],             # calls with a fixed address (sysop/SETAXIP)
         mcast_welcome_cooldown=10,      # minutes between welcome notices, 0 = every frame
         mcast_welcome_max_per_min=20,   # protection, 0 = off
+        mcast_member_max_pps=20,        # frames per second and member, excess dropped, 0 = off (decision A, 22.12.)
         mcast_welcome_text='',          # '' = standard text DE/EN
     )
 

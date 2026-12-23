@@ -27,7 +27,7 @@ HANDED_MAX = 256                # hashes of handed-over objects remembered (a re
 
 class StoreEntry:
     __slots__ = ('hash', 'size', 'psize', 'blhash', 'blist', 'blist_trusted', 'checked', 'kept', 'name',
-                 'sender', 'mtime', 'kind', 'comp', 'orig', 'trust', 'last', 'done')
+                 'sender', 'mtime', 'kind', 'comp', 'orig', 'trust', 'last', 'done', 'dropped')
 
     def __init__(self, hash_, size, psize, blhash):
         self.hash, self.size, self.psize, self.blhash = bytes(hash_), int(size), int(psize), bytes(blhash)
@@ -38,6 +38,7 @@ class StoreEntry:
         self.trust = ''                 # 'signed' / 'bc' once a trusted ANN was seen, else ''
         self.last = 0.0
         self.done = False               # complete and checked against HASH
+        self.dropped = False            # removed from the store (room, drop): never written again
 
     @property
     def n(self):
@@ -187,6 +188,12 @@ class ObjStore:
             self._load()
             return sum(e.stored_bytes() for e in self._entries.values())
 
+    def _alive(self, e) -> bool:
+        """ SECURITY>PRP-48 (1): only an entry the store still holds is written. _make_room may drop an entry
+        a receiver still has open; written on, its .dat/.json grew outside the budget and _load took it back
+        after a restart """
+        return self._entries is not None and self._entries.get(e.hash) is e
+
     def _make_room(self, need, keep) -> bool:
         budget = int(self._budget())
         used = sum(e.stored_bytes() for e in self._entries.values())
@@ -233,6 +240,8 @@ class ObjStore:
     def set_blist(self, e, blist: bytes, trusted: bool) -> bool:
         """ BLIST from list pieces; False when it does not match BLHASH (the caller drops the pieces) """
         with self._lock:
+            if not self._alive(e):
+                raise OSError('entry dropped from the store')
             if len(blist) != e.nb * BL_ENTRY or sha256(blist) != e.blhash:
                 return False
             e.blist = bytes(blist)
@@ -258,6 +267,8 @@ class ObjStore:
     def write_block(self, e, b: int, data: bytes, checked: bool):
         """ store a block that matched the BLIST (checked: the BLIST is trusted). OSError/MemoryError raise. """
         with self._lock:
+            if not self._alive(e):
+                raise OSError('entry dropped from the store')
             if len(data) != e.block_len(b):
                 raise ValueError('block length')
             if b in e.checked:
@@ -293,6 +304,8 @@ class ObjStore:
 
     def mark_done(self, e):
         with self._lock:
+            if not self._alive(e):
+                return                  # dropped meanwhile: nothing written back
             e.done = True
             self._save(e)
 
@@ -301,7 +314,9 @@ class ObjStore:
             self._drop(e)
 
     def _drop(self, e):
-        self._entries.pop(e.hash, None)
+        e.dropped = True
+        if self._entries is not None and self._entries.get(e.hash) is e:
+            self._entries.pop(e.hash, None)
         self._remove_files(e)
 
     def snapshot(self) -> list:

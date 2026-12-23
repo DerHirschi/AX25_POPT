@@ -1348,6 +1348,166 @@ _ACKW = {
         "Apagado por defecto; hace falta en ambos puertos. Una trama UI (PID F0) vía el alias de routing con SSID "
         "n, p. ej. la baliza MAIL de una BBS, sale de nuevo por el puerto n, como en TNN. Nunca por el puerto de "
         "recepción. Solo con routing. Otros pueden así transmitir por el puerto n."),
+    # U4 (Lücken-Audit R42): digi wait after RX, AXIP full duplex and watch, kernel foreign frames
+    't2e_grp_digi': ("Digipeater", "Digipeater", "Digipeater", "Digipeater", "Digipeater", "Digipeater",
+                     "Digipeater", "Digipeater", "Дигипитер", "Дигіпітер", "Digipeater"),
+    't2e_digi_txd_factor': ("Wartezeit (× TXD)", "Wait (× TXD)", "Wachttijd (× TXD)", "Attente (× TXD)",
+                            "Čekání (× TXD)", "Oczekiwanie (× TXD)", "Espera (× TXD)", "Attesa (× TXD)",
+                            "Ожидание (× TXD)", "Очікування (× TXD)", "Espera (× TXD)"),
+    't2e_digi_txd_factor_tip': (
+        "Nach jedem Empfang wartet der Digipeater so viele TXD, bevor er wiederholt. 0 = sofort. Ab Werk 4.",
+        "After each reception the digipeater waits this many TXD before repeating. 0 = at once. Default 4.",
+        "Na elke ontvangst wacht de digipeater zoveel TXD voordat hij herhaalt. 0 = meteen. Standaard 4.",
+        "Après chaque réception, le digipeater attend autant de TXD avant de répéter. 0 = aussitôt. Par défaut 4.",
+        "Po každém příjmu čeká digipeater tolik TXD, než zopakuje. 0 = hned. Výchozí 4.",
+        "Po każdym odbiorze digipeater czeka tyle TXD, zanim powtórzy. 0 = od razu. Domyślnie 4.",
+        "Após cada receção o digipeater espera tantos TXD antes de repetir. 0 = de imediato. Predefinição 4.",
+        "Dopo ogni ricezione il digipeater attende tanti TXD prima di ripetere. 0 = subito. Default 4.",
+        "После каждого приёма дигипитер ждёт столько TXD, прежде чем повторить. 0 = сразу. По умолчанию 4.",
+        "Після кожного прийому дигіпітер чекає стільки TXD, перш ніж повторити. 0 = одразу. Типово 4.",
+        "Tras cada recepción el digipeater espera tantos TXD antes de repetir. 0 = en el acto. Por defecto 4."),
+    't2e_full_duplex': ("Vollduplex", "Full duplex", "Volledig duplex", "Duplex intégral", "Plný duplex",
+                        "Pełny dupleks", "Duplex total", "Full duplex", "Полный дуплекс", "Повний дуплекс",
+                        "Dúplex completo"),
+    't2e_full_duplex_tip': (
+        "Ab Werk aus. An: senden, ohne auf das Ende des Empfangs zu warten; auch im XID angekündigt. Nur AXIP.",
+        "Off by default. On: send without waiting for reception to end; also announced in XID. AXIP only.",
+        "Standaard uit. Aan: zenden zonder op het einde van de ontvangst te wachten; ook in XID gemeld. Alleen AXIP.",
+        "Désactivé par défaut. Activé : émettre sans attendre la fin de la réception ; annoncé aussi dans le XID. "
+        "AXIP seulement.",
+        "Výchozí vypnuto. Zapnuto: vysílat bez čekání na konec příjmu; oznámeno i v XID. Jen AXIP.",
+        "Domyślnie wyłączone. Włączone: nadawanie bez czekania na koniec odbioru; ogłaszane też w XID. Tylko AXIP.",
+        "Desligado por predefinição. Ligado: emitir sem esperar pelo fim da receção; anunciado também no XID. "
+        "Só AXIP.",
+        "Spento per default. Acceso: trasmettere senza attendere la fine della ricezione; annunciato anche "
+        "nell'XID. Solo AXIP.",
+        "По умолчанию выкл. Вкл: передавать, не дожидаясь конца приёма; сообщается и в XID. Только AXIP.",
+        "Типово вимк. Увімк: передавати, не чекаючи кінця прийому; повідомляється і в XID. Лише AXIP.",
+        "Apagado por defecto. Encendido: transmitir sin esperar al fin de la recepción; se anuncia también en el "
+        "XID. Solo AXIP."),
+    't2e_axip_watch': ("Erreichbarkeit prüfen", "Check reachability", "Bereikbaarheid controleren",
+                       "Vérifier l'accessibilité", "Kontrolovat dosažitelnost", "Sprawdzaj osiągalność",
+                       "Verificar acessibilidade", "Verifica raggiungibilità", "Проверять доступность",
+                       "Перевіряти доступність", "Comprobar alcance"),
+    't2e_axip_watch_tip': (
+        "Ab Werk an. Warnt (je Gegenstelle höchstens einmal pro Stunde), wenn ihr UDP-Port zu ist, ihr Quellport "
+        "ständig wechselt (NAT) oder sie nur kurz nach eigenem Senden erreichbar ist (Firewall).",
+        "On by default. Warns (at most once per peer and hour) when its UDP port is closed, its source port keeps "
+        "changing (NAT) or it is only reachable shortly after its own transmission (firewall).",
+        "Standaard aan. Waarschuwt (hoogstens eens per uur per tegenstation) als zijn UDP-poort dicht is, zijn "
+        "bronpoort steeds wisselt (NAT) of hij alleen kort na eigen zenden bereikbaar is (firewall).",
+        "Activé par défaut. Avertit (au plus une fois par heure et par station) si son port UDP est fermé, si son "
+        "port source change sans cesse (NAT) ou s'il n'est joignable que peu après sa propre émission (pare-feu).",
+        "Výchozí zapnuto. Varuje (nejvýše jednou za hodinu na protistanici), když je její UDP port zavřený, "
+        "zdrojový port se stále mění (NAT) nebo je dosažitelná jen krátce po vlastním vysílání (firewall).",
+        "Domyślnie włączone. Ostrzega (najwyżej raz na godzinę na stację), gdy jej port UDP jest zamknięty, port "
+        "źródłowy ciągle się zmienia (NAT) lub jest osiągalna tylko krótko po własnym nadawaniu (zapora).",
+        "Ligado por predefinição. Avisa (no máximo uma vez por hora e estação) quando a porta UDP está fechada, a "
+        "porta de origem muda sempre (NAT) ou só é alcançável pouco após emitir (firewall).",
+        "Acceso per default. Avvisa (al massimo una volta all'ora per stazione) se la sua porta UDP è chiusa, la "
+        "porta sorgente cambia di continuo (NAT) o è raggiungibile solo poco dopo la propria trasmissione "
+        "(firewall).",
+        "По умолчанию вкл. Предупреждает (не чаще раза в час на станцию), если её UDP-порт закрыт, порт "
+        "источника постоянно меняется (NAT) или она доступна только сразу после своей передачи (файрвол).",
+        "Типово увімк. Попереджає (не частіше разу на годину на станцію), якщо її UDP-порт закритий, порт "
+        "джерела постійно змінюється (NAT) або вона досяжна лише одразу після власної передачі (файрвол).",
+        "Encendido por defecto. Avisa (como mucho una vez por hora y estación) si su puerto UDP está cerrado, su "
+        "puerto de origen cambia sin cesar (NAT) o solo es alcanzable poco después de transmitir (cortafuegos)."),
+    't2e_kernel_out': ("Fremde Sendungen", "Foreign frames", "Vreemde uitzendingen", "Trames étrangères",
+                       "Cizí vysílání", "Obce nadawanie", "Tramas alheias", "Frame altrui", "Чужие кадры",
+                       "Чужі кадри", "Tramas ajenas"),
+    't2e_kernel_out_tip': (
+        "Was andere Programme auf dem Kernel-Interface senden (z. B. beacon). Änderung öffnet den Port neu.",
+        "What other programs send on the kernel interface (e.g. beacon). A change reopens the port.",
+        "Wat andere programma's op de kernel-interface zenden (bijv. beacon). Een wijziging opent de poort opnieuw.",
+        "Ce que d'autres programmes émettent sur l'interface noyau (p. ex. beacon). Un changement rouvre le port.",
+        "Co jiné programy vysílají na rozhraní jádra (např. beacon). Změna port znovu otevře.",
+        "Co inne programy nadają na interfejsie jądra (np. beacon). Zmiana ponownie otwiera port.",
+        "O que outros programas emitem na interface do kernel (p. ex. beacon). Uma alteração reabre a porta.",
+        "Ciò che altri programmi trasmettono sull'interfaccia del kernel (p. es. beacon). Una modifica riapre la "
+        "porta.",
+        "Что другие программы передают через интерфейс ядра (напр. beacon). Изменение заново открывает порт.",
+        "Що інші програми передають через інтерфейс ядра (напр. beacon). Зміна заново відкриває порт.",
+        "Lo que otros programas transmiten por la interfaz del kernel (p. ej. beacon). Un cambio reabre el "
+        "puerto."),
+    't2e_axip_i_dupe': ("I-Duplikate", "I duplicates", "I-duplicaten", "Doublons I", "Duplikáty I",
+                        "Duplikaty I", "Duplicados I", "Duplicati I", "Дубли I", "Дублі I", "Duplicados I"),
+    't2e_axip_i_dupe_tip': (
+        "Kopie eines I-Frames von derselben Adresse binnen dieser Zeit verwerfen (verspätete IP-Duplikate). "
+        "0 = aus (ab Werk), sinnvoll 10 s.",
+        "Drop a copy of an I frame from the same address within this time (late IP copies). 0 = off (default), useful 10 s.",
+        "Kopie van een I-frame van hetzelfde adres binnen deze tijd weggooien (late IP-duplicaten). 0 = uit "
+        "(standaard), zinvol 10 s.",
+        "Rejeter une copie d'une trame I de la même adresse pendant ce délai (doublons IP tardifs). 0 = désactivé "
+        "(par défaut), utile 10 s.",
+        "Zahodit kopii rámce I ze stejné adresy během této doby (opožděné duplikáty IP). 0 = vypnuto (výchozí), vhodné 10 s.",
+        "Odrzuć kopię ramki I z tego samego adresu w tym czasie (spóźnione duplikaty IP). 0 = wyłączone "
+        "(domyślnie), sensownie 10 s.",
+        "Descartar uma cópia de uma trama I do mesmo endereço neste tempo (duplicados IP atrasados). 0 = desligado "
+        "(predefinição), útil 10 s.",
+        "Scartare una copia di un frame I dallo stesso indirizzo entro questo tempo (duplicati IP in ritardo). "
+        "0 = spento (default), utile 10 s.",
+        "Отбрасывать копию I-кадра с того же адреса в течение этого времени (запоздалые IP-дубли). 0 = выкл "
+        "(по умолчанию), разумно 10 с.",
+        "Відкидати копію I-кадру з тієї ж адреси протягом цього часу (запізнілі IP-дублі). 0 = вимк (типово), доцільно 10 с.",
+        "Descartar una copia de una trama I de la misma dirección en este tiempo (duplicados IP tardíos). "
+        "0 = apagado (por defecto), útil 10 s."),
+    't2e_frmr_resets_max': ("Resets nach FRMR", "Resets after FRMR", "Resets na FRMR", "Réinitialisations après FRMR",
+                            "Resety po FRMR", "Resety po FRMR", "Reinícios após FRMR", "Reset dopo FRMR",
+                            "Сбросы после FRMR", "Скидання після FRMR", "Reinicios tras FRMR"),
+    't2e_frmr_resets_max_tip': (
+        "So viele Link-Resets nach FRMR ohne Fortschritt dazwischen, dann gibt PoPT die Verbindung mit DISC auf. "
+        "Ab Werk 3.",
+        "This many link resets after FRMR with no progress in between, then PoPT gives the link up with DISC. "
+        "Default 3.",
+        "Zoveel link-resets na FRMR zonder voortgang ertussen, dan geeft PoPT de verbinding op met DISC. Standaard 3.",
+        "Autant de réinitialisations après FRMR sans progrès entre elles, puis PoPT abandonne la liaison par DISC. "
+        "3 par défaut.",
+        "Tolik resetů spojení po FRMR bez pokroku mezi nimi, pak PoPT spojení ukončí přes DISC. Výchozí 3.",
+        "Tyle resetów łącza po FRMR bez postępu pomiędzy, potem PoPT kończy połączenie przez DISC. Domyślnie 3.",
+        "Tantos reinícios da ligação após FRMR sem progresso entre eles, depois o PoPT desiste da ligação com DISC. "
+        "Predefinição 3.",
+        "Tanti reset del collegamento dopo FRMR senza progressi nel mezzo, poi PoPT abbandona il collegamento con "
+        "DISC. Default 3.",
+        "Столько сбросов соединения после FRMR без прогресса между ними, затем PoPT завершает соединение DISC. "
+        "По умолчанию 3.",
+        "Стільки скидань з’єднання після FRMR без поступу між ними, потім PoPT завершує з’єднання DISC. Типово 3.",
+        "Tantos reinicios del enlace tras FRMR sin progreso entre ellos, luego PoPT abandona el enlace con DISC. "
+        "Por defecto 3."),
+    't2e_t1_hold_total': ("T1-Halt gesamt", "T1 hold in total", "T1-pauze totaal", "Maintien T1 total",
+                          "Celkové držení T1", "Łączne wstrzymanie T1", "Retenção total de T1", "Blocco T1 totale",
+                          "Удержание T1 всего", "Утримання T1 загалом", "Retención total de T1"),
+    't2e_t1_hold_total_tip': (
+        "Hält der TNC einen Rahmen wegen belegtem Kanal fest, wartet T1 je Verbindung höchstens so viele Sekunden "
+        "seit die Gegenstation zuletzt zu hören war. 0 = ohne Grenze, ab Werk 300.",
+        "While the TNC holds a frame for a busy channel, T1 waits at most this many seconds per link since the peer "
+        "was last heard. 0 = no limit, default 300.",
+        "Houdt de TNC een frame vast wegens een bezet kanaal, dan wacht T1 per verbinding hoogstens zoveel seconden "
+        "sinds het tegenstation laatst gehoord werd. 0 = geen grens, standaard 300.",
+        "Si le TNC retient une trame (canal occupé), T1 attend au plus ce nombre de secondes par liaison depuis la "
+        "dernière écoute du correspondant. 0 = sans limite, 300 par défaut.",
+        "Drží-li TNC rámec kvůli obsazenému kanálu, čeká T1 na spojení nejvýše tolik sekund od posledního slyšení "
+        "protistanice. 0 = bez omezení, výchozí 300.",
+        "Gdy TNC wstrzymuje ramkę z powodu zajętego kanału, T1 czeka na połączenie najwyżej tyle sekund od ostatniego "
+        "usłyszenia stacji. 0 = bez limitu, domyślnie 300.",
+        "Enquanto o TNC retém uma trama por canal ocupado, T1 espera no máximo estes segundos por ligação desde que a "
+        "outra estação foi ouvida. 0 = sem limite, predefinição 300.",
+        "Se il TNC trattiene un frame per canale occupato, T1 attende al massimo questi secondi per collegamento "
+        "dall'ultimo ascolto della stazione. 0 = nessun limite, default 300.",
+        "Пока TNC держит кадр из-за занятого канала, T1 ждёт на соединение не более стольких секунд с последнего "
+        "приёма станции. 0 = без предела, по умолчанию 300.",
+        "Поки TNC тримає кадр через зайнятий канал, T1 чекає на з’єднання не більше стількох секунд від останнього "
+        "прийому станції. 0 = без межі, типово 300.",
+        "Mientras el TNC retiene una trama por canal ocupado, T1 espera como mucho estos segundos por enlace desde "
+        "que se oyó la otra estación. 0 = sin límite, por defecto 300."),
+    't2e_kernel_out_monitor': ("nur Monitor", "monitor only", "alleen monitor", "moniteur seulement",
+                               "jen monitor", "tylko monitor", "só monitor", "solo monitor", "только монитор",
+                               "лише монітор", "solo monitor"),
+    't2e_kernel_out_ignore': ("ignorieren", "ignore", "negeren", "ignorer", "ignorovat", "ignoruj", "ignorar",
+                              "ignora", "игнорировать", "ігнорувати", "ignorar"),
+    't2e_kernel_out_rx': ("als Empfang", "as reception", "als ontvangst", "comme réception", "jako příjem",
+                          "jako odbiór", "como receção", "come ricezione", "как приём", "як прийом",
+                          "como recepción"),
 }
 for _key, _texts in _ACKW.items():
     _DE_EN[_key] = _texts[:2]
@@ -1671,6 +1831,57 @@ _GAPS = {
         'Problema: {}'),
 }
 for _key, _texts in _GAPS.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+
+# R43 E5/E6: setup without the GUI (ax25/ax25_ports/tnc_emu/setup.py) - notes and errors for console and wizard
+_SETUP_CORE = {
+    't2e_note_tcp_port': (
+        'kein TCP-Port angegeben: PoPT nimmt {} (frei)', 'no TCP port given: PoPT takes {} (free)',
+        'geen TCP-poort opgegeven: PoPT neemt {} (vrij)', 'aucun port TCP indiqué : PoPT prend {} (libre)',
+        'TCP port nezadán: PoPT použije {} (volný)', 'nie podano portu TCP: PoPT bierze {} (wolny)',
+        'nenhuma porta TCP indicada: o PoPT usa {} (livre)', 'nessuna porta TCP indicata: PoPT usa {} (libera)',
+        'TCP-порт не указан: PoPT берёт {} (свободен)', 'TCP-порт не вказано: PoPT бере {} (вільний)',
+        'no se indicó puerto TCP: PoPT usa {} (libre)'),
+    't2e_note_pty_nolink': (
+        'kein Link-Pfad: Das Gerät (/dev/pts/N) zeigt PoPT nach dem Start; es kann sich bei jedem Start ändern',
+        'no link path: PoPT shows the device (/dev/pts/N) after the start; it may change with every start',
+        'geen linkpad: PoPT toont het apparaat (/dev/pts/N) na de start; het kan bij elke start veranderen',
+        'pas de chemin de lien : PoPT affiche le périphérique (/dev/pts/N) après le démarrage ; il peut changer',
+        'bez cesty odkazu: zařízení (/dev/pts/N) PoPT ukáže po startu; může se při každém startu změnit',
+        'brak ścieżki dowiązania: urządzenie (/dev/pts/N) PoPT pokaże po starcie; może się zmieniać',
+        'sem caminho de ligação: o PoPT mostra o dispositivo (/dev/pts/N) após o arranque; pode mudar',
+        'nessun percorso link: PoPT mostra il dispositivo (/dev/pts/N) dopo l’avvio; può cambiare',
+        'нет пути ссылки: PoPT покажет устройство (/dev/pts/N) после запуска; оно может меняться',
+        'немає шляху посилання: PoPT покаже пристрій (/dev/pts/N) після запуску; він може змінюватися',
+        'sin ruta de enlace: PoPT muestra el dispositivo (/dev/pts/N) tras el arranque; puede cambiar'),
+    't2e_note_intern': (
+        'intern: ohne Funk, PoPT legt ein INTERN-Portpaar an (Client und PoPT im selben Rechner)',
+        'intern: no radio, PoPT creates an INTERN port pair (client and PoPT on the same computer)',
+        'intern: zonder radio, PoPT maakt een INTERN-poortpaar (client en PoPT op dezelfde computer)',
+        'interne : sans radio, PoPT crée une paire de ports INTERN (client et PoPT sur le même ordinateur)',
+        'interní: bez rádia, PoPT založí pár portů INTERN (klient a PoPT na stejném počítači)',
+        'wewnętrzny: bez radia, PoPT tworzy parę portów INTERN (klient i PoPT na tym samym komputerze)',
+        'interno: sem rádio, o PoPT cria um par de portas INTERN (cliente e PoPT no mesmo computador)',
+        'interno: senza radio, PoPT crea una coppia di porte INTERN (client e PoPT sullo stesso computer)',
+        'внутренний: без радио, PoPT создаёт пару портов INTERN (клиент и PoPT на одном компьютере)',
+        'внутрішній: без радіо, PoPT створює пару портів INTERN (клієнт і PoPT на одному комп’ютері)',
+        'interno: sin radio, PoPT crea un par de puertos INTERN (cliente y PoPT en el mismo ordenador)'),
+    't2e_err_transport': (
+        'unbekannte Verbindung, erlaubt: {}', 'unknown connection, allowed: {}', 'onbekende verbinding, toegestaan: {}',
+        'connexion inconnue, autorisé : {}', 'neznámé spojení, povoleno: {}', 'nieznane połączenie, dozwolone: {}',
+        'ligação desconhecida, permitido: {}', 'connessione sconosciuta, ammesso: {}',
+        'неизвестное соединение, разрешено: {}', 'невідоме з’єднання, дозволено: {}',
+        'conexión desconocida, permitido: {}'),
+    't2e_err_start_mode': (
+        'unbekannter Startmodus, erlaubt: {}', 'unknown start mode, allowed: {}', 'onbekende startmodus, toegestaan: {}',
+        'mode de démarrage inconnu, autorisé : {}', 'neznámý režim startu, povoleno: {}',
+        'nieznany tryb startu, dozwolone: {}', 'modo de arranque desconhecido, permitido: {}',
+        'modalità di avvio sconosciuta, ammesso: {}', 'неизвестный режим запуска, разрешено: {}',
+        'невідомий режим запуску, дозволено: {}', 'modo de arranque desconocido, permitido: {}'),
+}
+for _key, _texts in _SETUP_CORE.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 

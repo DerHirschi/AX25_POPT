@@ -103,6 +103,22 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(ports['0'], [0, 'AXIP', ['0.0.0.0', 10093], ['MD1ABC'], False])
         self.assertEqual(ports['1'], [1, 'KISSTCP', ['192.0.2.20', 10094], ['MD1ABC'], True])
 
+    def test_mesh_port_without_gui(self):
+        """ Lückenprüfung Meshtastic L2: a Meshtastic node over WiFi and a MeshCore companion on USB """
+        res = _run(MAIN, self.dir, ['--nogui', '--setup', '--call', 'MD1ABC', '--lang', 'EN',
+                                    '--add-port', 'MESHTASTIC,192.0.2.30,0,Mesh'])
+        self._ok(res)
+        self.assertIn('Port 0 added: MESHTASTIC 192.0.2.30 4403', res.stdout)
+        res = _run(MAIN, self.dir, ['--nogui', '--add-port', 'MESHCORE,/dev/ttyACM0,0'])
+        self._ok(res)
+        res = _run(MAIN, self.dir, ['--nogui', '--add-port', 'MESHTASTIC,192.0.2.30,4403'])   # same node again
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        show = _run(SHOW, self.dir)
+        self._ok(show)
+        ports = _value(show.stdout, 'PORTS')
+        self.assertEqual(ports['0'], [0, 'MESHTASTIC', ['192.0.2.30', 4403], ['MD1ABC'], False])
+        self.assertEqual(ports['1'], [1, 'MESHCORE', ['/dev/ttyACM0', 0], ['MD1ABC'], False])
+
     def test_add_port_needs_station(self):
         res = _run(MAIN, self.dir, ['--nogui', '--add-port', 'AXIP,0.0.0.0,10093'])
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
@@ -141,6 +157,46 @@ class TestUnits(unittest.TestCase):
         for bad in ('', 'AXIP', 'FOO,a,1', 'AXIP,,10093', 'AXIP,0.0.0.0,x', 'KISSTCP,h,70000', 'KISSSER,d,0'):
             with self.assertRaises(PortSpecError, msg=bad):
                 parse_spec(bad)
+
+    def test_parse_spec_mesh(self):
+        """ Lückenprüfung Meshtastic L2: mesh ports without GUI """
+        from core.console_port import parse_spec, PortSpecError
+        self.assertEqual(parse_spec('meshtastic,192.0.2.30,4403'), ('MESHTASTIC', '192.0.2.30', 4403, 'MESHTASTIC'))
+        self.assertEqual(parse_spec('MESHCORE,/dev/ttyACM0,0,Core'), ('MESHCORE', '/dev/ttyACM0', 0, 'Core'))
+        for bad in ('MESHTASTIC,,4403', 'MESHTASTIC,192.0.2.30,70000', 'MESHCORE,h,-1'):
+            with self.assertRaises(PortSpecError, msg=bad):
+                parse_spec(bad)
+
+    def test_build_mesh_port_cfg(self):
+        from core.console_port import build_port_cfg
+        cfg = build_port_cfg(2, 'MESHTASTIC', '192.0.2.30', 0, 'Mesh', ['MD1ABC'])
+        self.assertEqual(cfg['parm_PortParm'], ('192.0.2.30', 4403))
+        self.assertEqual(cfg['parm_meshtastic']['conn'], 'tcp')
+        self.assertFalse(cfg['parm_meshtastic']['bridge_console'])     # no guest access by default
+        self.assertFalse(cfg['parm_meshtastic']['bridge_converse'])
+        self.assertEqual(cfg['parm_meshtastic']['bridge_nodes'], {})
+        self.assertFalse(cfg['parm_kiss_is_on'])
+        self.assertEqual(cfg['parm_MaxFrame'], 1)
+        cfg = build_port_cfg(3, 'MESHCORE', '/dev/ttyACM0', 0, 'Core', ['MD1ABC'])
+        self.assertEqual(cfg['parm_PortParm'], ('/dev/ttyACM0', 0))
+        self.assertEqual(cfg['parm_meshcore']['conn'], 'serial')
+        self.assertNotIn('parm_meshtastic', cfg)
+        self.assertEqual(build_port_cfg(4, 'MESHCORE', '192.0.2.31', 0, 'C', [])['parm_PortParm'],
+                         ('192.0.2.31', 5000))
+
+    def test_mesh_port_starts_from_the_new_cfg(self):
+        """ the port classes read what --add-port wrote (link target, fixed parameters) """
+        from ax25.ax25_ports.mesh.config import link_target, normalize_mesh_cfg
+        from core.console_port import build_port_cfg
+        cfg = build_port_cfg(2, 'MESHTASTIC', '/dev/ttyACM0', 0, 'Mesh', ['MD1ABC'])
+        self.assertEqual(link_target(normalize_mesh_cfg(cfg['parm_meshtastic']), cfg['parm_PortParm']),
+                         dict(conn='serial', device='/dev/ttyACM0'))
+
+    def test_ask_spec_mesh(self):
+        from core.console_port import ask_spec
+        answers = iter(['meshcore', '192.0.2.31', '', 'Core'])
+        spec = ask_spec(input_fnc=lambda _p: next(answers), out=lambda *_: None)
+        self.assertEqual(spec, 'MESHCORE,192.0.2.31,5000,Core')
 
     def test_free_port_id(self):
         from core.console_port import free_port_id

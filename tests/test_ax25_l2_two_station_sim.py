@@ -190,6 +190,7 @@ class Sim:
         self._renew_b = renew_b     # like the port: a frame to an ended link object makes a new one (S1)
         self._conn_kw = conn_kw
         self.tick = 0
+        self.rx_hook = None         # rx_hook(dst_name, frame, raw) -> False drops the frame before L2 (e.g. AXIP port)
         self._patches = [mock.patch.object(m, 'time', SimpleNamespace(time=self.clock.time))
                          for m in (ax25Connection, ax25_L3_StateTab, ax25RTT)]
 
@@ -223,6 +224,8 @@ class Sim:
         for dst_name, raw in [(d, r) for _t, d, r in self.chan.due(self.tick)]:
             frame = AX25Frame()
             frame.decode_ax25frame(raw)
+            if self.rx_hook is not None and not self.rx_hook(dst_name, frame, raw):
+                continue
             if dst_name == 'B' and (self.b is None or (self._renew_b and (self.b.closed or self.b.l3_state_id == 0))):
                 if not self._with_b:
                     continue

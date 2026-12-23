@@ -4,12 +4,14 @@ fit, the coordinator chose three groups).
 
 Operation: FWD on (DEV-BBS set_fwd_enabled, saved), DX mode (core/dx_mode.py), block incoming connects (all ports),
            lock remote control for all connections (DEV-Security)
-Station:   beacon, tracer + auto tracer, DX alarm, AutoRoute (DEV-NetRom)
-Sound / pause: sound + bell, speech (voice in its menu), pause the monitor (no loss, gui/guiMain/mon_freeze.py),
-           pause the planner (DEV-Scheduler)
+Station:   beacon, tracer + auto tracer, DX alarm, RX echo (all ports, GUI-128)
+Sound / pause: sound + bell, speech (voice in its menu), pause the planner (DEV-Scheduler); the monitor pause is
+           under Monitor > Display since 23.12. (GUI-129, side_monitor.py). AutoRoute left the tab 23.12. (user,
+           GUI-130/134): its main switch is under Routing > Configuration > Autorouting (DEV-NetRom).
 A service switch whose core API is not there yet is disabled and says so in its tooltip (SERVICES). The fourth group
 'Services' of way C did not fit (427-548 px wide in the themes / languages / +10 % fonts, the tab has ~425).
-RX echo moved to the channel tab, the status bars to the right-click menu of the tab row.
+RX echo was in the channel tab 22.12.-23.12. (it is global: back here, GUI-128); the status bars are in the
+right-click menu of the tab row.
 
 The groups stand side by side, at most 4 rows each: the tab is ~130 px high at 1280x720, nothing scrolls. The symbols at the top right
 (✉⇄, DX) stay the display; these switches change things. N5: no switch sends, disconnects or deletes - FWD off ends
@@ -23,6 +25,8 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from core.security import remote_lock
+from gui.guiMain import incoming_mode
+from gui.guiMain.incoming_mode import MODE_ALLOW, MODE_REJECT
 from gui.routing.common import Tooltip
 from sound.popt_sound import SOUND
 
@@ -31,7 +35,7 @@ CHECK_STYLE = 'SideGlobal.TCheckbutton'
 ALERT_STYLE = 'GlbAlert.' + CHECK_STYLE
 ALERT_SERVICES = ('sched', 'rlock')
 MENU_STYLE = 'SideGlobal.TMenubutton'
-BLOCK_STATE = 2         # the quick switch rejects incoming connects (menu Net: ignore / reject / with text)
+BLOCK_MODE = MODE_REJECT     # the quick switch rejects incoming connects (security center incoming mode, R43)
 
 
 # ===================================================================== core access (no Tk)
@@ -110,13 +114,6 @@ def _planner(root):
         return None
 
 
-def _routing(root):
-    try:
-        return _ph(root).get_routing_engine()
-    except Exception:
-        return None
-
-
 def _sched_state(root):
     pl = _planner(root)
     return None if pl is None else pl.is_paused_all()
@@ -126,18 +123,6 @@ def _sched_set(root, on: bool):
     pl = _planner(root)
     ok, reason = (pl.pause_all if on else pl.resume_all)(by=BY)
     return '' if ok else str(reason)
-
-
-def _route_state(root):
-    eng = _routing(root)
-    if getattr(eng, 'autoroute_on', None) is None:      # DEV-NetRom 289d8b36, not in every build yet
-        return None
-    return eng.autoroute_on()
-
-
-def _route_set(root, on: bool):
-    _routing(root).set_autoroute(on, by=BY)
-    return ''
 
 
 def _rlock_state(_root):
@@ -151,11 +136,10 @@ def _rlock_set(_root, on: bool):
 
 
 BY = 'gui'
-SVC_KEYS = {'sched': 'gtab_glb_sched', 'route': 'gtab_glb_route', 'rlock': 'gtab_glb_rlock'}
+SVC_KEYS = {'sched': 'gtab_glb_sched', 'rlock': 'gtab_glb_rlock'}
 # name: (owner, state(root) -> bool | None (no API), set(root, on) -> '' or the error)
 SERVICES = {
     'sched':  ('DEV-Scheduler', _sched_state, _sched_set),
-    'route':  ('DEV-NetRom', _route_state, _route_set),
     'rlock':  ('DEV-Security', _rlock_state, _rlock_set),
 }
 
@@ -181,11 +165,9 @@ def set_service(root, name, on: bool) -> str:
         return type(ex).__name__
 
 
-def block_state(root) -> int:
-    try:
-        return int(root.get_PH_mainGUI().port_manager.get_glb_port_blocking())
-    except Exception:
-        return 0
+def block_state(_root=None) -> bool:
+    """ True: the stored global incoming mode takes no new connects (security center, R43) """
+    return incoming_mode.current_mode() != MODE_ALLOW
 
 
 # ===================================================================== Tk
@@ -230,13 +212,14 @@ class GlobalTab:
         side._autotracer_chk_btn = auto
         # STATION_ALARM: switch point - becomes the station alarm (DEV-UserDB sketch v4, core DEV-Statistik)
         self._check(station, 'DX-Alarm', root.setting_dx_alarm, root.set_dx_alarm)
-        self._svc(station, 'route', 'gtab_glb_route', 'gtab_glb_route_tip')
+        # RX echo works on all ports (user 23.12., KOORDINATION>GUI-128: it stood under CH > switches). Its own row:
+        # beside the beacon the tab was up to 7 px too wide (vps, alt/classic +10 %, FR/CZ/IT)
+        self.rx_echo_box = self._check(station, 'RX-Echo', root.setting_rx_echo, side._set_rx_echo)
+        Tooltip(self.rx_echo_box, self._tr('gtab_glb_rxecho_tip'))
         # Sound and pauses
         self._pair(sound, ('Sound', root.setting_sound, side._chk_sound),
                    ('Bell', root.setting_noty_bell, root.set_noty_bell_active))
         self.speech_box = self._speech(sound)
-        self.mon_box = self._check(sound, self._tr('gtab_glb_monp'), root.setting_mon_freeze, self._on_mon_pause)
-        Tooltip(self.mon_box, self._mon_tip)
         self._svc(sound, 'sched', 'gtab_glb_sched', 'gtab_glb_sched_tip')
         self.sync()
 
@@ -313,12 +296,6 @@ class GlobalTab:
                 text += '\n' + self._tr('gtab_glb_rlock_err').format(st['error'])
         return text
 
-    def _mon_tip(self) -> str:
-        freeze = getattr(self._root, 'mon_freeze', None)
-        held = freeze.held if freeze is not None and freeze.frozen else 0
-        tip = self._tr('gtab_glb_monp_tip')
-        return f"{tip}\n{self._tr('gtab_glb_monp_held').format(held)}" if held else tip
-
     # ---------------------------------------------------------------- actions
     def _on_fwd(self):
         if not set_fwd(bbs_of(self._side), self.fwd_var.get()):
@@ -348,15 +325,9 @@ class GlobalTab:
         except Exception as ex:
             logger.warning(f"Global tab: {ex!r}")
 
-    def _on_mon_pause(self):
-        try:
-            self._root.set_mon_frozen(self._root.setting_mon_freeze.get())
-        except Exception as ex:
-            logger.warning(f"Global tab: monitor pause: {ex!r}")
-
     def _on_block(self):
         try:
-            self._root.set_port_blocking(BLOCK_STATE if self.block_var.get() else 0)
+            self._root.set_incoming_mode(BLOCK_MODE if self.block_var.get() else MODE_ALLOW)
         except Exception as ex:
             logger.warning(f"Global tab: block switch: {ex!r}")
         self.sync()
@@ -371,7 +342,7 @@ class GlobalTab:
         self.dx_box.configure(state='disabled' if dx is None else 'normal')
         if dx_active(dx) != self.dx_var.get():
             self.dx_var.set(dx_active(dx))
-        blocked = block_state(self._root) != 0
+        blocked = block_state(self._root)
         if blocked != self.block_var.get():
             self.block_var.set(blocked)
         for name, box in self.svc_boxes.items():
@@ -381,6 +352,4 @@ class GlobalTab:
                 self.svc_vars[name].set(state)
             if name in ALERT_SERVICES:
                 box.configure(style=ALERT_STYLE if state else CHECK_STYLE)
-        mon = getattr(self._root, 'mon_freeze', None)
-        self.mon_box.configure(style=ALERT_STYLE if mon is not None and mon.frozen else CHECK_STYLE)
         return False

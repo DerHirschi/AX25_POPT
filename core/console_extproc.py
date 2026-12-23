@@ -4,6 +4,7 @@ Managed Dire Wolf for a port without GUI (Lücken-Audit R42 H16, KOORDINATION>PL
     python3 PoPT.py --extproc 1                                   # Dire Wolf for KISSTCP port 1, conf by PoPT
     python3 PoPT.py --extproc 1 --dw-adevice plughw:1,0 --dw-ptt serial,/dev/ttyUSB0,RTS --dw-autostart
     python3 PoPT.py --extproc 1 --dw-exe /usr/local/bin/direwolf --dw-conf /home/pi/direwolf.conf
+    python3 PoPT.py --dw-list-devices                              # sound cards for --dw-adevice (reads only)
 
 The same instance the port wizard and the port settings make (core/ext_process/direwolf_setup, DEV-Direwolf):
 name dw-port<N>, PoPT writes the direwolf.conf (MYCALL and KISSPORT from the port) unless --dw-conf names an own
@@ -14,6 +15,12 @@ The ext_process section is local only (no PRP, no import): this console tool is 
 a program on this computer, so it asks first (terminal) or needs --yes. A console tool: runs instead of PoPT and
 exits; stop PoPT first. The change takes effect with the next start. Every change goes into the audit archive
 (audit_offline 'ext_process'/'set'). No Tk, stdlib only (Python >= 3.8).
+
+--dw-list-devices (gap K14 of the Pi node audit, R43, KOORDINATION 22.12.): the sound cards for --dw-adevice from
+'arecord -l' (and the playback devices from 'aplay -l', R43 DIREWOLF-6) through DEV-Direwolf's
+direwolf_conf.list_audio_devices (no shell, timeout). It changes no setting: no audit, and it also runs next to a
+running PoPT (PoPT.py calls it before the instance lock; only the log gets a line).
+Without arecord the hint depends on the system: alsa-utils on Linux, the device number on Windows and macOS.
 """
 import copy
 import ipaddress
@@ -98,6 +105,58 @@ def _gen_options(modem='', ptt_invert=False, dcd='') -> dict:
     if dcd != '' and dcd is not None:
         gen['dcd_gpio'] = parse_dcd(dcd)
     return gen
+
+
+LIST_NO_ARECORD = "arecord not found: install the package alsa-utils (PoPT installs nothing)"
+LIST_NOT_LINUX = ("The list works only on Linux (ALSA, 'arecord -l'); on Windows and macOS give the number of "
+                  "the device to --dw-adevice, see the Dire Wolf documentation")
+
+
+def _device_lines(devices, out):
+    width = max(len(value) for value, _label in devices)
+    for value, label in devices:
+        out(f'  {value:<{width}}  {label}')
+
+
+def run_list_devices(out=print, lister=None) -> int:
+    """ --dw-list-devices: capture devices ('arecord -l', the ADEVICE value) and playback devices ('aplay -l',
+        the second value when output goes elsewhere). 0 = listed (also none), 2 = arecord missing or failed;
+        aplay missing or failing only gives a note. """
+    if lister is None:
+        from core.ext_process.direwolf_conf import list_audio_devices as lister
+    devices, error = lister(tool='arecord')
+    if error == 'not_found':
+        out(LIST_NO_ARECORD if sys.platform.startswith('linux') else LIST_NOT_LINUX)
+        return EXIT_ERROR
+    if error:
+        out("Sound cards not listed: 'arecord -l' failed or took too long")
+        return EXIT_ERROR
+    if not devices:
+        out("No sound card for recording found ('arecord -l' lists none)")
+        return EXIT_OK
+    out('Capture (receive) - value for --dw-adevice:')
+    _device_lines(devices, out)
+    playback, play_error = lister(tool='aplay')
+    if play_error:
+        out("note: playback devices not listed ('aplay -l' missing or failed); one card usually does both")
+    elif playback:
+        out('Playback (transmit) - only needed when it is another card: second value')
+        _device_lines(playback, out)
+    out(f'Example: python3 PoPT.py --extproc PORT --dw-adevice {devices[0][0]}')
+    # never guess a pair (DIREWOLF-7): a Pi lists its headphone card 0 first, the radio card only later; the
+    # pair hint only comes when the capture card has no playback device at all, and then with a placeholder
+    card = _card(devices[0][0])
+    if playback and card is not None and all(_card(value) != card for value, _label in playback):
+        out(f"         card {card} has no playback device: give both, --dw-adevice '{devices[0][0]} plughw:X,Y' "
+            f"(X,Y from the playback list)")
+    return EXIT_OK
+
+
+def _card(value):
+    """ card number of 'plughw:C,D', else None """
+    head, _sep, rest = str(value).partition(':')
+    card = rest.split(',')[0]
+    return card if head == 'plughw' and card.isdigit() else None
 
 
 def _is_local(host) -> bool:

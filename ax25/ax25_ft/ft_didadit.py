@@ -43,6 +43,7 @@ import time
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled, safe_text
 from fnc.crc_fnc import get_crc
+from ax25.ax25_ft.ft_rx_guard import decode_peer_name
 from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, canonical, choose, enabled_types, parse_offers
 
 FEND, FESC, TFEND, TFESC = b'\xc0', b'\xdb', b'\xdc', b'\xdd'
@@ -689,7 +690,7 @@ class DidaditEngine:
             self._unexpected(typ)
 
     def _on_info(self, tags: dict):
-        name = tags.get('FILENAME', '')
+        name = decode_peer_name(tags.get('FILENAME', '').encode('latin-1'))     # parse_text: Latin-1, lossless
         md5 = tags.get('MD5', '').strip().lower()
         size = uint(tags.get('SIZE', ''))                       # None: missing, not a number or >= 4 GiB
         blocksize = uint(tags.get('BLOCKSIZE', '') or BLOCKSIZE, MAX_BLOCKSIZE * 1024) or BLOCKSIZE

@@ -1,10 +1,13 @@
 # prp/prp_state_manager.py
 import copy
 import logging
+import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_ACK, PRP_NACK, PRP_IS_ACK
+
+RIGHTS_RECHECK_S = 2.0     # s: running subscriptions are checked against lock and rights again (P3/P4)
 
 
 class PRPStateManager:
@@ -57,6 +60,7 @@ class PRPStateManager:
         self._rights_fnc   = {'log_stream': 'prp_admin'}
         # Nur für angemeldete Gegenstationen
         self._needs_login  = ('log_stream',)
+        self._rights_next  = 0.0            # recheck_rights: next check (monotonic)
 
         # =======================================================
         # Init Remote States / Bestätigt States der Gegenstation
@@ -434,6 +438,18 @@ class PRPStateManager:
         if 'cli_esc' in changed:
             self.set_remote('cli_esc', changed['cli_esc'])
 
+    def recheck_rights(self, now=None) -> dict:
+        """ P3/P4 (R43, Rechte-Fehlerjagd): a running subscription (remote monitor, CLI-ESC, log stream) is
+        checked again every RIGHTS_RECHECK_S - a remote lock, a block or a lower level ends it, not only the
+        next request. Cheap: nothing to do while none runs. """
+        now = time.monotonic() if now is None else now
+        if now < self._rights_next:
+            return {}
+        self._rights_next = now + RIGHTS_RECHECK_S
+        if not any(self._own_states.get(key) is True for key in self._check_rights):
+            return {}
+        return self.drop_unallowed()
+
     def drop_unallowed(self):
         """ R34: after the other station's logout - switch off every subscription it may no longer have
         (right only with login). B-0318 fail-closed: an error in the rights check switches it off, too.
@@ -452,7 +468,7 @@ class PRPStateManager:
                 self._own_states[key] = False
                 changed[key] = False
         if changed:
-            logger.info(f"PRP State: after logout switched off {sorted(changed)} "
+            logger.info(f"PRP State: no longer allowed (logout, lock or rights), switched off {sorted(changed)} "
                         f"({getattr(self._prp_root, 'uid', '-')})")
             self._response_state_update(changed)
         return changed

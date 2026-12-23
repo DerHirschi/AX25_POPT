@@ -125,4 +125,5 @@ class AprsWxDBMixin:
                     total += len(old)
             if not old:
                 break
+            self._pace(should_stop)         # R44: the WAL is copied back before the next window
         return total

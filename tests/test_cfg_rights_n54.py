@@ -40,7 +40,9 @@ class Step4Test(unittest.TestCase):
         self.assertEqual(glb['default_level'], 'guest')
         self.assertEqual(glb['block_list'], ['MD9BAD'])
         self.assertEqual(levels['guest']['no_login'], CLI_GUEST_CMDS)
-        self.assertEqual(levels['minimal'], {'no_login': OLD_GUEST + ['TIME', 'STAT'], 'with_login': []})
+        # the factory list, not the old guest list: 'Q' was no command (only QUIT, R42 gap audit)
+        self.assertEqual(levels['minimal'], {'no_login': [c for c in OLD_GUEST if c != 'Q'] + ['TIME', 'STAT'],
+                                             'with_login': []})
         self.assertEqual(levels['minimal']['no_login'], CLI_MINIMAL_CMDS)
         self.assertEqual(levels['telnet_guest'], {'no_login': CLI_TELNET_GUEST_CMDS, 'with_login': []})
         for name in ('guest', 'basic', 'extended', 'friends'):

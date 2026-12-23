@@ -693,6 +693,36 @@ def decode_eax_view(raw: bytes, ctl_index: int):
     return None
 
 
+def mod8_i_frame_on_eax(raw: bytes, ctl_index: int, nr_ok=None) -> bool:
+    """
+    A modulo-8 I frame on a modulo-128 link (spec foreign_protocols_ax25.md L10, live TEST02 23.12.): TNN 1.79 polls
+    in its timer recovery with its oldest unacknowledged I frame (P = 1) but builds that frame with one control octet
+    and sets bit 0x40 of the source SSID (the modulo-8 mark); the N(S) bits above bit 2 run into the N(R) field.
+    Read modulo 128 it is an I frame with a wrong N(S), a wrong N(R) and an unknown PID.
+    True only if all of it fits: I frame, source marked modulo 8, the octet after the control octet a known PID and
+    the octet where modulo 128 has its PID not. A real modulo-128 I frame always has its PID there.
+    Second sign (Testwache AX-L10G1): the data of the polled frame may itself start with a known PID octet (YAPP,
+    DIDADIT blocks: 0xCF, 0x08). Then, if nr_ok(nr) is given, the frame still counts when its N(R) read modulo 128
+    (the PID octet >> 1) is not a valid N(R) of the link: a real frame with that N(R) is an N(R) error anyway.
+    Never raises.
+    """
+    try:
+        raw = bytes(raw)
+        if ctl_index < 14 or len(raw) < ctl_index + 3:
+            return False
+        b0, b1, b2 = raw[ctl_index], raw[ctl_index + 1], raw[ctl_index + 2]
+        if b0 & 0x01 or not raw[13] & RBIT_EAX:
+            return False
+        if b1 not in _KNOWN_PIDS:
+            return False
+        if b2 not in _KNOWN_PIDS:
+            return True
+        return nr_ok is not None and not nr_ok(b1 >> 1)
+    except Exception as ex:     # noqa: called on the RX path
+        logger.debug(f'modulo-8 I frame check: {ex}')
+        return False
+
+
 class AX25Frame:
     def __init__(self, conf=None):
         if conf is None:

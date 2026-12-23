@@ -32,6 +32,7 @@ REFRESH_MS = 1000
 LOG_LINES = 300
 
 NUMBER_ROWS = ('ready_timeout', 'restart_backoff', 'restart_max', 'restart_window', 'stop_timeout')
+LOG_HEIGHT = 4          # lines asked for; the log grows with the status tab
 TIMING_ROWS = ('dwait', 'dcd_gpio')      # TXDELAY/PERSIST/SLOTTIME/TXTAIL/duplex: from the port (PRIO 39 D1)
 AUDIO_POLL_MS = 200
 
@@ -96,24 +97,14 @@ class DirewolfView:
                 row = self._build_mode(frame, row)
         checks = ttk.Frame(frame)
         checks.grid(row=row, column=0, columnspan=3, sticky='w', pady=(4, 2))
-        for col, key in enumerate(('autostart', 'restart')):
-            ttk.Checkbutton(checks, text=self._get(f'dw_{key}'),
-                            variable=self._var(frame, key, tk.BooleanVar, bool(self._form.get(key)))
-                            ).grid(row=0, column=col, sticky='w', padx=(0, 18))
+        ttk.Checkbutton(checks, text=self._get('dw_autostart'),
+                        variable=self._var(frame, 'autostart', tk.BooleanVar, bool(self._form.get('autostart')))
+                        ).grid(row=0, column=0, sticky='w', padx=(0, 18))
         # user 22.12. (settings without scroll bars): the three notes as one ⓘ tooltip (same string keys)
         note = '\n\n'.join(self._get(key) for key in ('dw_hint_save', 'dw_hint_manual', 'dw_hint_local'))
         info_icon(checks, note).grid(row=0, column=2, sticky='w')
         row += 1
         self._build_txc(frame, row)
-        row += 1
-        nums = ttk.Frame(frame)
-        nums.grid(row=row, column=0, columnspan=3, sticky='w')
-        for i, key in enumerate(NUMBER_ROWS):
-            r, c = divmod(i, 3)             # three per row (user 22.12., the program tab fits at 1280x720)
-            ttk.Label(nums, text=self._get(f'dw_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=2)
-            entry = ttk.Entry(nums, textvariable=self._var(frame, key, tk.StringVar, self._form.get(key, '')),
-                              width=14 if key == 'restart_backoff' else 6)
-            entry.grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=2)
         row += 1
         if self._gen_page is None:
             self.gen_frame = self._build_gen(frame)
@@ -216,7 +207,7 @@ class DirewolfView:
         ttk.Entry(ptt2, textvariable=self._gvar(frame, 'ptt_gpio'), width=5
                   ).grid(row=0, column=5, sticky='w', padx=(6, 12))
         ttk.Checkbutton(ptt2, text=self._get('dw_g_ptt_invert'), variable=self._gvar(frame, 'ptt_invert', tk.BooleanVar)
-                        ).grid(row=1, column=0, columnspan=4, sticky='w', pady=(2, 0))
+                        ).grid(row=0, column=6, sticky='w')
         # timing
         timing = ttk.Frame(frame)
         timing.grid(row=5, column=0, columnspan=3, sticky='w', pady=2)
@@ -227,7 +218,7 @@ class DirewolfView:
                       ).grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=1)
         self._kiss_label = ttk.Label(timing, text='', wraplength=560, justify='left')
         self._kiss_label.grid(row=1, column=0, columnspan=4, sticky='w', pady=(2, 0))
-        fec = ttk.Frame(frame)
+        fec = ttk.Frame(frame)         # own row: next to rate/modem it was up to 75 px too wide (+10 %)
         fec.grid(row=6, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(fec, text=self._get('dw_g_fx25tx') + ':').grid(row=0, column=0, sticky='w')
         ttk.Combobox(fec, textvariable=self._gvar(frame, 'fx25tx'), width=4, state='readonly',
@@ -402,12 +393,16 @@ class DirewolfView:
         # only for a Dire Wolf left over from an earlier PoPT run (PID file), local only (KOORDINATION)
         self._leftover_btn = ttk.Button(buttons, text=self._get('dw_btn_end_leftover'), command=self._end_leftover)
         self._leftover_shown = False
-        ttk.Label(frame, text=self._get('dw_log') + ':').grid(row=3, column=0, sticky='w', pady=(6, 0))
+        self._build_supervisor(frame, row=3)
+        ttk.Label(frame, text=self._get('dw_log') + ':').grid(row=5, column=0, sticky='w', pady=(6, 0))
         log_frame = ttk.Frame(frame)
-        log_frame.grid(row=4, column=0, sticky='nsew')
+        log_frame.grid(row=6, column=0, sticky='nsew')
+        frame.rowconfigure(6, weight=1)
         log_frame.columnconfigure(0, weight=1)
+        log_frame.rowconfigure(0, weight=1)
         fg, bg, cursor = text_colors(frame)
-        self._log = tk.Text(log_frame, height=10, width=44, wrap='none', fg=fg, bg=bg, insertbackground=cursor,
+        # GUI-2>DIREWOLF-4: few lines asked for, the log grows with the inner tab (classic/clam at +10 %)
+        self._log = tk.Text(log_frame, height=LOG_HEIGHT, width=44, wrap='none', fg=fg, bg=bg, insertbackground=cursor,
                             state='disabled')
         scroll = ttk.Scrollbar(log_frame, orient='vertical', command=self._log.yview)
         xscroll = ttk.Scrollbar(log_frame, orient='horizontal', command=self._log.xview)
@@ -416,6 +411,21 @@ class DirewolfView:
         scroll.grid(row=0, column=1, sticky='ns')
         xscroll.grid(row=1, column=0, sticky='we')
         return frame
+
+    def _build_supervisor(self, frame, row: int):
+        """ restart after a crash and the supervisor numbers: next to Start/Stop/Restart (GUI-2>DIREWOLF-4,
+        KOORDINATION 23.12.; on the program tab they were up to 62 px too high in classic at +10 %) """
+        ttk.Checkbutton(frame, text=self._get('dw_restart'),
+                        variable=self._var(frame, 'restart', tk.BooleanVar, bool(self._form.get('restart')))
+                        ).grid(row=row, column=0, sticky='w', pady=(6, 0))
+        nums = ttk.Frame(frame)
+        nums.grid(row=row + 1, column=0, sticky='w')
+        for i, key in enumerate(NUMBER_ROWS):
+            r, c = divmod(i, 2)            # two per row: three were 6 px too wide (vps, clam, +10 %, UA)
+            ttk.Label(nums, text=self._get(f'dw_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=2)
+            entry = ttk.Entry(nums, textvariable=self._var(frame, key, tk.StringVar, self._form.get(key, '')),
+                              width=14 if key == 'restart_backoff' else 6)
+            entry.grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=2)
 
     def _manager(self):
         get = getattr(self._tab._popt_handler, 'get_ext_process', None)

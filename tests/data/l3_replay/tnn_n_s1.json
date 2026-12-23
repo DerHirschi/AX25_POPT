@@ -1,0 +1,76 @@
+{
+ "source": "S1-N+/N/N- capture 23.12.2026 (AXIP, PoPT test instance <-> TNN 1.79 test node, link type changed on both sides: N+ 29 min, N 7 min, N- 49 min). Anonymised: invented MD7xxx calls and aliases put in place of the real ones byte for byte; TNN's layout, qualities and timing are as captured. t: seconds after the first frame of the run.",
+ "n_plus": {
+  "broad": [
+   {
+    "t": 23.0,
+    "l3": "9a886ea89c9c609866a4a8a8406102000000000542524f41449a886e9c8882604e44412020209a886e9c888260fd9a886e9c8886604e44432020209a886e9c888260fa9a886e988698606d64376c636c9a886e98869860fe9a886e9c888a606d64376e64659a886e9c888260fc"
+   },
+   {
+    "t": 613.0,
+    "l3": "9a886ea89c9c609866a4a8a8406102000000000542524f41449a886e9c8882604e44412020209a886e9c888260fd9a886e9c8886604e44432020209a886e9c888260fa9a886e988698606d64376c636c9a886e98869860fe9a886e9c888a606d64376e64659a886e9c888260fc"
+   },
+   {
+    "t": 1213.0,
+    "l3": "9a886ea89c9c609866a4a8a8406102000000000542524f41449a886e9c8882604e44412020209a886e9c888260fd9a886e9c8886604e44432020209a886e9c888260fa9a886e988698606d64376c636c9a886e98869860fe9a886e9c888a606d64376e64659a886e9c888260fc"
+   },
+   {
+    "t": 1683.0,
+    "l3": "9a886ea89c9c609866a4a8a8406102000000000542524f41449a886e9c8882604e44412020209a886e9c888260fa9a886e9c8886604e44432020209a886e9c888260f79a886e9c888a606d64376e64659a886e9c888260f9"
+   },
+   {
+    "t": 1693.0,
+    "l3": "9a886ea89c9c609866a4a8a8406102000000000542524f41449a886e9c8882604e44412020209a886e9c888260fd"
+   }
+  ],
+  "popt_rtt": {
+   "MD7NDA": 30,
+   "MD7LCL": 20,
+   "MD7NDE": 40,
+   "MD7NDC": 60
+  },
+  "tnn_link_srtt_ms": [
+   8,
+   5
+  ]
+ },
+ "n": {
+  "watched_s": 420,
+  "frames": 0,
+  "note": "neither side connects: TNN waits for the neighbour like PoPT (L4NOBAKE)"
+ },
+ "n_minus": {
+  "frames": [
+   {
+    "t": 2913.0,
+    "sender": "tnn",
+    "ctl": 19,
+    "info": "ff544e4e414c49"
+   },
+   {
+    "t": 2913.4,
+    "sender": "popt",
+    "ctl": 3,
+    "info": "ff504f50414c49"
+   },
+   {
+    "t": 2913.5,
+    "sender": "tnn",
+    "ctl": 19,
+    "info": "ff544e4e414c49"
+   },
+   {
+    "t": 4024.5,
+    "sender": "popt",
+    "ctl": 3,
+    "info": "ff504f50414c499a886ea89c9c60544e4e414c499a886ea89c9c60fb"
+   },
+   {
+    "t": 4713.0,
+    "sender": "tnn",
+    "ctl": 19,
+    "info": "ff544e4e414c499a886e988698606d64376c636c9a886e98869860fe9a886ea09ea060504f50414c499a886ea09ea060fb"
+   }
+  ]
+ }
+}

@@ -27,6 +27,7 @@ def _policy(enabled, whitelist):
 def _admin(logged_in=True):
     root = _AdminRoot()
     root.prp_state_manager = SimpleNamespace(get_own=lambda k: logged_in if k == 'login_ok' else None)
+    root.prp_auth = SimpleNamespace(login_valid=lambda: logged_in)     # P5/P6: asked instead of login_ok
     return PRPAdminHandler(root), root
 
 

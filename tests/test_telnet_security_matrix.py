@@ -273,7 +273,8 @@ class TestBbsProof(_MatrixCase):
         self.assertTrue(self.wait(lambda: len(self.port.sessions) == 2))
         modes = {s.call: s.mode for s in self.port.sessions}
         self.assertEqual(modes, {'MD2SAW': 'password', 'MD1CAL': 'call'})
-        self.assertEqual(len(self.events('login_ok')), 2)
+        # T8 (R43, SECURITY>TELNET-20): only the password login reports login_ok, the call login proves nothing
+        self.assertEqual(len(self.events('login_ok')), 1)
 
     def test_failed_password_gives_no_session(self):
         self.engine()

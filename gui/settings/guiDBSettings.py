@@ -16,6 +16,7 @@ from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 560
+TIP_WRAP = 500             # hint under a field: beside the label column (560 was 12 px too wide, clam +10 %)
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 MASK = '•'
 
@@ -103,7 +104,7 @@ class DBSettings(SettingsTab):
         tip = dm.help_text(key, self._lang)
         self._vars[key] = var
         if tip and typ in ('path', 'host', 'int'):
-            tip_label = ttk.Label(frame, text=tip, wraplength=WRAP, justify='left')
+            tip_label = ttk.Label(frame, text=tip, wraplength=TIP_WRAP, justify='left')
             tip_label.grid(row=row + 1, column=1, columnspan=2, sticky='w', padx=(6, 0))
             self._rows[key] = (label, cell, tip_label)
             return row + 2

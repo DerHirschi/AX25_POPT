@@ -30,7 +30,7 @@ from core.security import get_security
 from fnc.socket_fnc import check_ip_add_format, get_ip_by_hostname
 from fnc.str_fnc import get_strTab
 from .mcast.limits import WelcomeLimiter, PartnerCache, partner_source, learned_to_drop, REPORT_INTERVAL, \
-    WELCOME_MAX_PER_MIN, WELCOME_COOLDOWN_MIN, clamp_cooldown
+    WELCOME_MAX_PER_MIN, WELCOME_COOLDOWN_MIN, clamp_cooldown, MemberRateLimiter, MEMBER_MAX_PPS
 from .mcast.hosts import HostCache
 from .mcast.dupfilter import DupFilter, frame_key
 
@@ -122,6 +122,9 @@ class ax25Multicast:
         self._welcome = WelcomeLimiter()
         self._new_report = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
         self._brake_reported = 0.0
+        # frames per second and member (decision A, 22.12.): a flooding member is not multiplied to all members
+        self._member_rate = MemberRateLimiter()
+        self._rate_report = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
         self._partners = PartnerCache(partner_source(POPT_CFG, port_handler.get_userDB()))
         self._next_prune = 0.0
         # host name members: resolved IPs cached, no lookup per frame (question 5)
@@ -220,6 +223,9 @@ class ax25Multicast:
         self._apply_welcome_limits()
         self._mcast_member_add_list: dict = self._mcast_conf.get('mcast_axip_list', {})
         self._fixed_add = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
+        if hasattr(self._mcast_port, 'port_id'):
+            # duplicate window of the port, edited in the MCast settings (gap audit 22.12.)
+            self._dup.set_window(self._get_anti_spam(self._mcast_port.port_id))
         ##########################
         # Channel Init
         self._mcast_member_timeout = {}
@@ -638,8 +644,20 @@ class ax25Multicast:
             if self._is_spoofed(ax25frame):
                 return
             members = self._get_channel_members_fm_member_call(member_call=call)
-            if members is not None:
+            over_rate, rate_dropped = False, 0
+            # per base call: other SSIDs of the member share its limit
+            rate_call = str(getattr(ax25frame.from_call, 'call', '') or call)
+            if members is not None and not self._member_rate.allow(rate_call):
+                # over mcast_member_max_pps: dropped; reported once per call in 10 min
+                over_rate = True
+                if self._rate_report.allow(rate_call, ''):
+                    rate_dropped = self._member_rate.take_dropped(rate_call)
+            elif members is not None:
                 targets = self._get_tx_targets(frame=ax25frame, member_list=members)
+        if over_rate:
+            if rate_dropped:
+                self._report_member_rate(rate_call, ax25frame.axip_add[0] if ax25frame.axip_add else '', rate_dropped)
+            return
         if members is not None:
             # question 5: a host name member is not sent its own frame back (lookup outside of the lock)
             targets = self._without_sender(targets, tuple(ax25frame.axip_add))
@@ -888,6 +906,17 @@ class ax25Multicast:
         return True
 
     @_locked
+    def release_fixed(self, member_call: str) -> bool:
+        """ Sysop (gap L-M2): the address stays, but follows the member again (question 3); False if not fixed """
+        member_call = self._get_member_call(str(member_call))
+        if not member_call or member_call not in self._fixed_add:
+            return False
+        self._fixed_add.discard(member_call)
+        self._spoof_last = None
+        logger.info(f'MCast: address of {member_call} no longer fixed')
+        return True
+
+    @_locked
     def get_member_channel(self, member_call: str ):
         try:
             return self._get_channels_fm_member(member_call)[0]
@@ -922,6 +951,20 @@ class ax25Multicast:
         cooldown = clamp_cooldown(self._mcast_conf.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
         self._welcome.set_interval(cooldown * 60)
         self._welcome.set_max_per_min(self._mcast_conf.get('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN))
+        if hasattr(self, '_member_rate'):
+            self._member_rate.set_rate(self._mcast_conf.get('mcast_member_max_pps', MEMBER_MAX_PPS))
+
+    def _report_member_rate(self, call: str, ip: str, dropped: int):
+        """ A member sent more than mcast_member_max_pps: monitor line and security evidence (no rule) """
+        limit = self._member_rate.rate
+        get_security().report('mcast', ip, 'mcast_member_rate', call=call, dropped=dropped, limit=limit)
+        logger.warning(f'MCast: {call} over the rate limit ({limit}/s), frames dropped')
+        api = getattr(self._mcast_port_handler, 'api', None)
+        if hasattr(api, 'sysmsg_to_gui'):
+            try:
+                api.sysmsg_to_gui(f'MCast: {call} > {limit} frames/s, excess dropped')
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('mcast_rate_msg',), f'MCast: monitor message failed: {ex!r}')
 
     def _report_brake(self, ip: str):
         """ Total notice cap hit (flood, forged sender IPs?): security event once a minute """

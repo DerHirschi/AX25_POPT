@@ -110,8 +110,10 @@ class TestMultiChReinit(unittest.TestCase):
         # K2 (AX25>CORE-7, fixed in ax25Port_MultiCH_TNC 68080993): a slave restarts alone
         order = []
         master, slave = mock.Mock(), mock.Mock()
+        # R43: a reinit takes the global incoming mode (_glb_port_blocking, here 'allow' = 0), never 0 by itself
         pm = types.SimpleNamespace(_popt_handler=types.SimpleNamespace(api=mock.Mock()),
-                                   ax25_ports={0: master, 1: slave}, is_lent=lambda pid: False)
+                                   ax25_ports={0: master, 1: slave}, is_lent=lambda pid: False,
+                                   _glb_port_blocking=0)
 
         def close(pid):
             order.append(('close', pid))

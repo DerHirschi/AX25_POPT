@@ -356,6 +356,23 @@ Abweichungen stehen in Abschnitt 9.
                          die Nutzertexte aus (CMSG, UMSG, AWAY, TOPI,
                          USER, UADD, UDAT), auch beim Speichern (N118 F4).
 
+  Netzplan (N140), erste Seite des Converse-Fensters: eigener Host in der
+  Mitte, die Partner auf dem ersten Ring, dahinter die Hosts aus DEST.
+  Die Linie zum Partner trägt die Linkart (L2, L4, TCP, accept; "in" für
+  einen angenommenen Link ohne Eintrag), der Pfeil zeigt, wer gewählt
+  hat. Zustände mit Zeichen, auch ohne Farbe lesbar: verbunden grün ●,
+  verbindet gelb ◐, tot (getrennt, wartet auf den nächsten Versuch) rot ✕,
+  abgeschaltet (aus, angehalten) rot ✕ mit gestrichelter Linie. Jeder
+  Kasten zeigt die Kanäle mit Nutzern dort (nur Nummern, keine
+  Rufzeichen); der Kanalfilter graut Hosts ohne Nutzer in dem Kanal aus.
+  Zoom (Mausrad, - / +), Einpassen, Verschieben mit der Maus; ein Klick
+  zeigt die Werte rechts, ein Doppelklick auf einen Partner öffnet seine
+  Link-Seite. Unter 900 px Breite ohne Linienbeschriftung (die Linkart
+  steht dann im Detailfeld). Dasselbe Bild (gui/schema/detail_converse.py,
+  gezeichnet von gui/schema/detail_frame.py) zeigt das Detail-Schema
+  "Converse-Host-Netz" des Gesamtsystems. Ein Partner ist ein Kasten, nie
+  zusätzlich als Ziel hinter sich selbst.
+
   Converse-Fenster Variante B (N118): Baum links (Host-Links mit je einem
   Knoten pro Partner, Kanäle mit je einem Knoten pro Kanal, Ziele, Nutzer,
   Rechte, Schutz, Statistik, Mitschnitt), Einzelheiten rechts. Knöpfe mit
@@ -414,6 +431,13 @@ Abweichungen stehen in Abschnitt 9.
   remote_users_max   500      10..5000  Nutzer anderer Hosts
   dests_max          200      10..1000  bekannte Ziele
   host_timeout       60 s     10..600   Warten auf HOST
+
+  Einstellungen › Converse › Grenzen (U7-8) zeigt die Grenzen, die der
+  laufende Converse übernimmt: link_rate_lines, link_rate_window,
+  link_queue, dump_max, remote_users_max, dests_max, chan_per_remote,
+  remote_members_link (jeweils mit Standardwert). Gespeichert werden nur
+  Werte, die vom Standard abweichen; andere Schlüssel (--set-cfg)
+  bleiben erhalten.
 
   Abfragen anderer Hosts (/hosts <ziel>, /links @host) zählen zur
   Drossel des Nutzers; ungültige Hostnamen werden abgewiesen.

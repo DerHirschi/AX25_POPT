@@ -67,6 +67,28 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(_keys(out), ['wz_ck_no_station', 'wz_ck_no_port', 'wz_ck_no_locator'])
         self.assertEqual(out[1].fix, setup_check.FIX_PORT)
 
+    def test_tnc2emu_clashes(self):
+        """ DEV-TNC E4: the TNC2 emulator shares TCP ports with Telnet, devices with KISS serial ports """
+        def emu(**kw):
+            return {'parm_PortName': 'Emu', 'parm_PortTyp': 'TNC2-EMU', 'parm_StationCalls': ['MD1ABC'],
+                    'parm_tnc2emu': kw}
+        ports = {
+            0: dict(GOOD_PORTS[0]),
+            1: {'parm_PortName': 'Telnet', 'parm_PortTyp': 'TELNET', 'parm_PortParm': ('127.0.0.1', 10093),
+                'parm_telnet': {'station': 'MD2NOD'}},
+            2: emu(transport='tcp', tcp_port=10093),
+            3: {'parm_PortName': 'TNC', 'parm_PortTyp': 'KISSSER', 'parm_PortParm': ('/dev/ttyS1', 9600),
+                'parm_StationCalls': ['MD1ABC']},
+            4: emu(transport='serial', ser_dev='/dev/ttyS1'),
+            5: emu(transport='pty', pty_link='/tmp/popt-tnc'),
+            6: emu(transport='pty', pty_link='/tmp/popt-tnc'),
+            7: emu(transport='tcp', tcp_port=10095),
+            8: emu(transport='pty', pty_link=''),
+            9: emu(transport='pty', pty_link=''),
+        }
+        out = check_setup(GOOD_STATIONS, ports, [], 'JO62')
+        self.assertEqual([f.args for f in out if f.text_key == 'wz_ck_port_clash'], [(1, 2), (3, 4), (5, 6)])
+
     def test_wrong_copy_config(self):
         """ Plan S9 acceptance: station without port, Telnet 0.0.0.0 with guests, and more. """
         stations = dict(GOOD_STATIONS, MD3XYZ={'stat_parm_cli': 'USER'}, MD9MC={'stat_parm_cli': 'MCAST'})

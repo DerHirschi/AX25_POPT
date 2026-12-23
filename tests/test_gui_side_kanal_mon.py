@@ -30,6 +30,7 @@ class _Base(unittest.TestCase):
         bv = lambda v=False: tk.BooleanVar(r, value=v)      # noqa: E731
         noop = lambda *a: None                              # noqa: E731
         self.opened = []
+        self.frozen = []
         self.main = NS(link_holder_var=bv(), setting_rx_echo=bv(), guiChannels=NS(clear_channel_vars=noop),
                        ft_progress_var=sv('100 %'), ft_size_var=sv('Size: 10.000,0 / 20.000,0 kb'),
                        ft_duration_var=sv('Time: 00:00:00 / 00:00:00'), ft_bps_var=sv('BPS: 100.000'),
@@ -38,6 +39,7 @@ class _Base(unittest.TestCase):
                        mon_cmd_var=bv(), mon_poll_var=bv(), mon_scroll_var=bv(), mon_dec_aprs_var=bv(True),
                        mon_aprs_sym_var=bv(True), mon_dec_nr_var=bv(), mon_dec_dist_var=bv(), mon_dec_hex_var=bv(),
                        setting_mon_encoding=sv('Auto'), mon_prp_dec_var=sv(''),
+                       setting_mon_freeze=bv(), mon_freeze=None, set_mon_frozen=self.frozen.append,
                        mon_port_on_vars={i: bv(True) for i in range(8)},
                        toplevel_manager=NS(open_window=self.opened.append))
         self.side = NS(
@@ -74,7 +76,7 @@ class TestContent(_Base):
         nb = self.build_kanal(tk.Frame(self.root))
         self.assertEqual(len(nb.tabs()), 5)
         for name in ('_max_frame', '_pac_len', '_t2', '_t2_auto', '_rnr', '_cliRemote', '_link_holder', 't2speech',
-                     '_ansi_box', '_ts_box', '_rx_beep_box', '_rx_echo_box', 'ft_progress'):
+                     '_ansi_box', '_ts_box', '_rx_beep_box', 'ft_progress'):
             self.assertIsInstance(getattr(self.side, name), tk.Widget, name)
         # the side frame's tasker switches these (connected / not connected)
         for name in ('_max_frame', '_pac_len', '_t2', '_t2_auto', '_rnr', '_cliRemote', '_link_holder'):
@@ -89,6 +91,42 @@ class TestContent(_Base):
         self.assertEqual(len(ports), 8)
         self.assertLessEqual(max(int(w.grid_info()['row']) for w in ports), sm.PORTS_A_COLUMN - 1)
         self.assertTrue(hasattr(self.side, '_mon_filter_info_var') and hasattr(self.side, '_mon_filter_tip'))
+
+
+class TestMovedSwitches(_Base):
+    """ user 23.12.: RX echo is global and left CH > switches (GUI-128); the monitor pause came from Set > GL to
+        Monitor > Display (GUI-129), same variable and behaviour """
+    def test_rx_echo_not_in_the_channel_tab(self):
+        nb = self.build_kanal(tk.Frame(self.root))
+        texts = []
+        stack = [nb]
+        while stack:
+            w = stack.pop()
+            stack.extend(w.winfo_children())
+            if isinstance(w, ttk.Checkbutton):
+                texts.append(w.cget('text'))
+        self.assertNotIn('RX-Echo', texts)
+        self.assertFalse(hasattr(self.side, '_rx_echo_box'))
+
+    def test_monitor_pause_in_display(self):
+        nb = self.build_monitor(tk.Frame(self.root))
+        box = self.side.mon_pause_box
+        display = nb.nametowidget(nb.tabs()[1])
+        self.assertTrue(str(box).startswith(str(display)))
+        self.assertEqual(str(box.cget('variable')), str(self.main.setting_mon_freeze))
+        box.invoke()
+        self.assertEqual(self.frozen, [True])
+
+    def test_monitor_pause_tip_and_alert(self):
+        self.build_monitor(tk.Frame(self.root))
+        self.assertEqual(sm.mon_pause_tip(self.main, lambda k: k), 'gtab_glb_monp_tip')
+        self.main.mon_freeze = NS(frozen=True, held=7)
+        self.assertIn('gtab_glb_monp_held', sm.mon_pause_tip(self.main, lambda k: k))
+        sm.sync_mon_pause(self.side)
+        self.assertEqual(str(self.side.mon_pause_box.cget('style')), sm.ALERT_STYLE)
+        self.main.mon_freeze = NS(frozen=False, held=0)
+        sm.sync_mon_pause(self.side)
+        self.assertEqual(str(self.side.mon_pause_box.cget('style')), sm.CHECK_STYLE)
 
 
 class TestFits(_Base):

@@ -6,6 +6,7 @@
     Load % = bytes / (baud / 8 * seconds) per bucket. Until TX is recorded per minute (S2c) the
     history load is based on received frames only (busy_basis 'rx').
 """
+import threading
 import time
 from datetime import datetime
 
@@ -29,6 +30,9 @@ COL = {'time': 1, 'port_id': 2, 'N_pack': 3, 'DATA_W_HEADER': 26, 'DATA': 27}
 COL.update({ft: 4 + i for i, ft in enumerate(('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UA', 'UI', 'FRMR'))})
 COL.update({f'n_{ft}': 15 + i for i, ft in
             enumerate(('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UA', 'UI', 'FRMR'))})
+
+# rolled-up levels (DEV-DB stat_rows) read per resolution; minutes always come from PortStatistic
+_LEVELS_FOR = {'hour': ('hour',), 'day': ('hour', 'day')}
 
 # metric id -> row column (counters)
 _COUNTERS = {'frames': 'N_pack', 'bytes': 'DATA_W_HEADER', 'payload': 'DATA'}
@@ -54,6 +58,10 @@ _SUM_COLS = tuple((name, COL[name]) for name in sorted(set(_COUNTERS.values())))
 _BUCKET_PREFIX = {'minute': 16, 'hour': 13, 'day': 10}
 
 
+AGG_MAX_AGE = 30.0          # s: the requests of one view share the sums of a port (one DB read instead of 4-5)
+AGG_CACHE_BUCKETS = 20000   # at most this many cached buckets (about 30 days of hours for 25 ports)
+
+
 class PortStatProvider(StatProvider):
     id = 'ports'
     title_key = 'stat_area_ports'
@@ -67,6 +75,9 @@ class PortStatProvider(StatProvider):
         self._get_ports = get_ports
         self._get_port_cfgs = get_port_cfgs
         self._clock = clock
+        self._agg_lock = threading.Lock()
+        self._agg_cache = {}        # (port, start, end, resolution) -> (monotonic, {bucket: sums})
+        self._tot_cache = {}        # (port, start, end, resolution) -> (monotonic, totals)
 
     # ---------------------------------------------------------------- description
     def available(self):
@@ -111,6 +122,14 @@ class PortStatProvider(StatProvider):
                 ColumnDef('n_REJ', 'stat_c_n_rej', 'count', cli_label='REJ'),
                 ColumnDef('busy_pct', 'stat_c_busy', 'percent', cli_label='Load%'),
             ], default_sort='port', entity_type='port'),
+            # own TX per radio port (S2c, month report H2); a table of its own: CLI and the month report read the
+            # 'ports' rows by position. tx_pct None without full TX data for the range
+            TableDef('port_tx', 'stat_t_port_tx', [
+                ColumnDef('port', 'stat_c_port', 'text', cli_label='Port'),
+                ColumnDef('tx_frames', 'stat_c_tx_frames', 'count', cli_label='TX frames'),
+                ColumnDef('tx_bytes', 'stat_c_tx_bytes', 'bytes', cli_label='TX bytes'),
+                ColumnDef('tx_pct', 'stat_c_tx_pct', 'percent', cli_label='TX%'),
+            ], default_sort='port', entity_type='port'),
             # sums split into radio and IP ports, total in the total row (monthly report §3, B-0322)
             TableDef('port_kinds', 'stat_t_port_kinds', [
                 ColumnDef('kind', 'stat_c_port_kind', 'key', cli_label='Kind'),
@@ -139,6 +158,7 @@ class PortStatProvider(StatProvider):
             ViewDef('load', 'stat_v_port_load', [
                 PanelDef('timeseries', ['busy_pct'], {'by_entity': True}),
                 PanelDef('timeseries', ['bytes', 'payload']),
+                # 'port_tx' (own TX) not shown yet: empty without radio ports and before PortStatTx (R43)
             ]),
             ViewDef('quality', 'stat_v_port_quality', [
                 PanelDef('timeseries', ['rej_ratio'], {'by_entity': True}),
@@ -173,10 +193,49 @@ class PortStatProvider(StatProvider):
         return mh.PortStat_get_data_by_port_range(int(port_id), datetime.fromtimestamp(start),
                                                   datetime.fromtimestamp(end)) or []
 
+    def _rolled_rows(self, port_id: int, start: float, end: float, levels) -> list:
+        """ rows already rolled up (S2b): stat_rows('hour'/'day') of DEV-DB as dicts. stat_roll_up MOVES the rows,
+        so a time is in exactly one level - minutes, hours and days add up without counting anything twice.
+        [] without that DB support (older DB, MH test doubles). """
+        mh = self._get_mh()
+        db = getattr(getattr(mh, 'port_statistic', None), '_db', None)
+        stat_rows = getattr(db, 'stat_rows', None)
+        if not levels or not callable(stat_rows):
+            return []
+        out = []
+        for level in levels:
+            try:
+                out += stat_rows(level, port_id=int(port_id), since=datetime.fromtimestamp(start),
+                                 until=datetime.fromtimestamp(end)) or []
+            except Exception:
+                log_source_error(self.id, f'{level} rows')
+        return out
+
     def _port_ids(self, entity_ids):
         if entity_ids:
             return [int(e) for e in entity_ids]
         return sorted(int(p) for p in (self._get_ports() or {}).keys())
+
+    def _bucket_rows(self, port_id, start, end, res):
+        """ {bucket: sums} from the minute rows plus the rolled-up levels that fit the resolution: an hour row
+        cannot be split into minutes, a day row not into hours (those buckets stay empty = not covered) """
+        agg = self._aggregate(self._rows(port_id, start, end), res)
+        self._add_rolled(agg, self._rolled_rows(port_id, start, end, _LEVELS_FOR.get(res, ())), res)
+        return agg
+
+    @staticmethod
+    def _add_rolled(out, rows, resolution):
+        for row in rows:
+            try:
+                bucket = bucket_of(_row_dt(row['time']), resolution)
+            except (KeyError, TypeError, ValueError):
+                continue
+            acc = out.get(bucket)
+            if acc is None:
+                acc = out[bucket] = {'_minutes': 0}
+            acc['_minutes'] += int(row.get('minutes') or 0)
+            for col_name in set(_COUNTERS.values()):
+                acc[col_name] = acc.get(col_name, 0) + (row.get(col_name) or 0)
 
     @staticmethod
     def _aggregate(rows, resolution):
@@ -217,7 +276,7 @@ class PortStatProvider(StatProvider):
         port_ids = self._port_ids(query.entity_ids)
         ran = self._ran_check(query.start, query.end) if 'busy_pct' in query.metric_ids else None
         for port_id in port_ids:
-            agg = self._aggregate(self._rows(port_id, query.start, query.end), res)
+            agg = self._agg(port_id, query.start, query.end, res)
             baud = self._baud(port_id)
             for metric_id in query.metric_ids:
                 values = []
@@ -279,11 +338,47 @@ class PortStatProvider(StatProvider):
             return round(acc.get('n_REJ', 0) / n_i * 100.0, 3) if n_i else None
         return None
 
-    def _totals(self, port_id, start, end):
+    def _agg(self, port_id, start, end, resolution) -> dict:
+        """ _bucket_rows of a port and period, kept AGG_MAX_AGE s: a view sends 4-5 requests over the same
+        period (series, tables, totals) and each read every minute row again - 20 ports x 30 days did not finish
+        within 10 minutes on a Pi. The totals are kept per resolution: rolled-up day rows only count at 'day'.
+        Callers only read the result. """
+        key = (int(port_id), start, end, resolution)
+        now = time.monotonic()
+        with self._agg_lock:
+            for cache in (self._agg_cache, self._tot_cache):
+                for old in [k for k, (ts, _v) in cache.items() if now - ts > AGG_MAX_AGE]:
+                    del cache[old]
+            hit = self._agg_cache.get(key)
+            if hit is not None:
+                return hit[1]
+        agg = self._bucket_rows(port_id, start, end, resolution)
         tot = {'_minutes': 0}
-        for acc in self._aggregate(self._rows(port_id, start, end), 'day').values():
-            for key, val in acc.items():
-                tot[key] = tot.get(key, 0) + val
+        for acc in agg.values():
+            for name, val in acc.items():
+                tot[name] = tot.get(name, 0) + val
+        with self._agg_lock:
+            self._tot_cache[key] = (now, tot)
+            cached = sum(len(v) for _ts, v in self._agg_cache.values())
+            if cached + len(agg) <= AGG_CACHE_BUCKETS:
+                self._agg_cache[key] = (now, agg)
+        return agg
+
+    def _totals(self, port_id, start, end):
+        key = (int(port_id), start, end, 'day')
+        with self._agg_lock:
+            hit = self._tot_cache.get(key)
+            if hit is not None and time.monotonic() - hit[0] <= AGG_MAX_AGE:
+                return dict(hit[1])
+        agg = self._agg(port_id, start, end, 'day')
+        with self._agg_lock:
+            hit = self._tot_cache.get(key)
+        if hit is not None:
+            return dict(hit[1])
+        tot = {'_minutes': 0}           # dropped meanwhile: sum the sums again
+        for acc in agg.values():
+            for name, val in acc.items():
+                tot[name] = tot.get(name, 0) + val
         return tot
 
     def table(self, table_id, start, end, entity_ids=None, limit=200):
@@ -322,7 +417,54 @@ class PortStatProvider(StatProvider):
             return Table('ports', rows[:limit], total=total)
         if table_id == 'port_kinds':
             return self._port_kinds(start, end)
+        if table_id == 'port_tx':
+            return self._port_tx(start, end, entity_ids, limit)
         return None
+
+    def _port_tx(self, start, end, entity_ids, limit) -> Table:
+        """ one row per configured radio port: TX frames, bytes and % of the channel; all None without TX support
+        in the database, tx_pct None when TX of the port was not recorded before the range """
+        tx = self._tx_sums(start, end)
+        names = {e.id: e.label for e in self.entities('port')}
+        seconds = max(1.0, end - start)
+        rows = []
+        for port_id in self._port_ids(entity_ids):
+            if self.port_kind(port_id) != KIND_RADIO:
+                continue
+            frames = byt = None
+            if tx is not None:
+                byt, frames = tx[0].get(port_id, (0, 0))
+            rows.append([names.get(str(port_id), str(port_id)), frames, byt, self._tx_pct(tx, port_id, seconds)])
+        return Table('port_tx', rows[:limit])
+
+    def _tx_sums(self, start, end):
+        """ ({port_id: (tx_bytes, tx_frames)} in the range, {port_id: True if TX was recorded before start})
+        from the database (PortStatTx and the hour/day tables, DEV-DB S2c); None without that support """
+        mh = self._get_mh()
+        db = getattr(getattr(mh, 'port_statistic', None), '_db', None)
+        sums = getattr(db, 'stat_tx_sums', None)
+        if not callable(sums):
+            return None
+        try:
+            inside = sums(datetime.fromtimestamp(start), datetime.fromtimestamp(end)) or {}
+            before = sums(datetime(2000, 1, 1), datetime.fromtimestamp(start)) or {}
+        except Exception:
+            log_source_error(self.id, 'TX sums')
+            return None
+        return ({int(p): (int((v or {}).get('tx_bytes', 0) or 0), int((v or {}).get('tx_frames', 0) or 0))
+                 for p, v in inside.items()},
+                {int(p): True for p in before})
+
+    def _tx_pct(self, tx, port_id, seconds):
+        """ TX % of the channel for a radio port; None for IP ports, without TX support, or when no TX of the
+        port was recorded before the range (recording started later: 'no data', not 0) """
+        if tx is None or self.port_kind(port_id) != KIND_RADIO:
+            return None
+        inside, before = tx
+        if not before.get(int(port_id)):
+            return None
+        pct = inside.get(int(port_id), (0, 0))[0] / (self._baud(port_id) / 8.0 * seconds) * 100.0
+        return min(100.0, round(pct, 3))
 
     def port_kind(self, port_id) -> str:
         """ 'radio' or 'ip': the port switch parm_port_kind, 'auto' by the port type (cfg/port_kind.py, PRIO 43);

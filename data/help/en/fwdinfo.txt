@@ -1,7 +1,7 @@
 # PoPT CLI help (fwdinfo, en) - lines <= 79 chars, see data/help/README.txt
 @short Forward partners of the mail box
 @syntax FWDINFO [STATUS [ALL|<call>]]
-@see SP, SB
+@see SP, SB, FWDNEG
 Lists the mail boxes this mail box forwards to: call, address, locator,
 distance and QTH from the User-DB, below that mails and data RX/TX per
 partner.

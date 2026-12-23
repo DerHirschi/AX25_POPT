@@ -18,7 +18,9 @@ class TestMcastUdpStress(McastEnv):
 
     def setUp(self):
         self.m = {c: Member(c) for c in CALLS}
-        cfg = mcast_cfg(members={c: m.addr for c, m in self.m.items()})
+        # ~250 frames/s per member on purpose: the rate limit per member (mcast_member_max_pps, test_mcast_member_rate)
+        # would drop most of them and the final frame of the check; this test is about threads and duplicates
+        cfg = mcast_cfg(members={c: m.addr for c, m in self.m.items()}, mcast_member_max_pps=0)
         self.server = UdpServer(self, cfg)
         self.wake_all()
         self.errors = []
@@ -143,13 +145,16 @@ class TestMcastUdpStress(McastEnv):
         got = {call: [] for call in CALLS}
         want = {call: sorted(with_crc(ui_bytes(o, 'MD9ALL', b'final ' + o.encode())) for o in CALLS if o != call)
                 for call in CALLS}
+        # slow hosts (pi1): load frames still queued in the server may arrive now as well; only the final ones count
+        def finals(raws):
+            return [r for r in raws if b'final ' in r]
         deadline = time.time() + 10         # loaded test hosts: wait until all arrived, not a fixed time
         while time.time() < deadline and any(len(got[c]) < len(want[c]) for c in CALLS):
             for call, m in self.m.items():
-                got[call] += m.received()
+                got[call] += finals(m.received())
         time.sleep(0.2)
         for call, m in self.m.items():
-            got[call] += m.received()
+            got[call] += finals(m.received())
         self.stop.set()
         port.join(5)
         for call in CALLS:

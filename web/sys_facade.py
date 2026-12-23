@@ -13,6 +13,9 @@ Nothing here writes. Actions (stage B) come only after DEV-Security, with their 
 """
 import logging
 import os
+import platform
+import re
+import sys
 import time
 from datetime import datetime
 
@@ -25,8 +28,16 @@ LOG_LINES = 500             # lines of the log tail
 LOG_TAIL_BYTES = 256 * 1024
 LOG_LINE_MAX = 400
 MH_HOUR = 3600
-BBS_STATES = ('connected', 'waiting', 'error', 'blocked', 'off', 'pms')
-SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'log')
+SECTIONS = ('overview', 'ports', 'conns', 'mh', 'accounts', 'security', 'rules', 'rights', 'log')
+SECTION_ROLES = {'rights': 'admin'}         # least GUI role per section; the rest: every role (RECHTE>WEB-1 L-W1)
+ROLE_RANK = {'viewer': 0, 'operator': 1, 'admin': 2}
+# BBS sysop area (stage A, read): GET /api/bbs/<part>, data only from bbs/bbs_web_sysop.BbsSysopRead (DEV-BBS),
+# roles from its ROLES table; it replaces the old section 'bbs' (WEB>BBS-13)
+BBS_PARTS = ('overview', 'partners', 'queue', 'hold', 'mail', 'bulletin')
+RIGHTS_FLAGS = ('remote_locked', 'remote_access_allowed', 'login_required_for_extended')
+RIGHTS_CALL_FIELDS = ('rights', 'custom_no_login', 'custom_with_login', 'custom_all', 'blocked', 'prp_pw', 'tn_mode',
+                      'tn_pw', 'gui_role', 'gui_pw')
+RIGHTS_BOOL_FIELDS = ('custom_all', 'blocked', 'prp_pw', 'tn_pw', 'gui_pw')
 RULE_ACTIONS_MAX = 10       # action types shown per rule
 RULE_COMMAND_ROLES = ('admin', 'operator')     # see the RULE FIRE command of a CLI rule (decision Koordination 22.12.)
 
@@ -62,13 +73,52 @@ def _mask_ips(text: str) -> str:
     return mask_ips(text)
 
 
+# SECURITY N4 (before stage B): the log view masks DNS names as well. A dotted name whose last label is letters;
+# file names (server.py, popt.log) stay. Over-masking (a dotted Python name) is accepted: fail closed.
+_HOST_RE = re.compile(r'(?<![\w/\\.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z][a-z-]{0,61}[a-z]))(?![\w-])',
+                      re.IGNORECASE)
+_FILE_EXT = frozenset(('py', 'pyc', 'txt', 'log', 'json', 'cfg', 'ini', 'conf', 'html', 'htm', 'js', 'css', 'md',
+                       'pkl', 'db', 'sqlite', 'gz', 'zip', 'tar', 'xml', 'yml', 'yaml', 'pem', 'crt', 'key', 'so',
+                       'sh', 'wav', 'mp3', 'ogg', 'png', 'jpg', 'gif', 'ico', 'svg', 'bak', 'tmp', 'csv', 'exe', 'dll'))
+_SYSTEM_TEXTS = None
+
+
+def _system_texts() -> tuple:
+    """ Texts that tell about this computer: host name, kernel/platform, Python, paths (N4). Longest first. """
+    global _SYSTEM_TEXTS
+    if _SYSTEM_TEXTS is None:
+        found = set()
+        for get in (platform.platform, platform.release, platform.version, platform.node, os.getcwd,
+                    lambda: os.path.expanduser('~'), lambda: sys.version.split()[0], lambda: sys.executable,
+                    lambda: sys.prefix):
+            try:
+                text = str(get() or '').strip()
+            except Exception:
+                continue
+            if len(text) >= 3 and text not in ('/', '/usr', '/root'):
+                found.add(text)
+        _SYSTEM_TEXTS = tuple(sorted(found, key=len, reverse=True))
+    return _SYSTEM_TEXTS
+
+
+def mask_log_line(text: str) -> str:
+    """ One line of the log view: IPs and DNS names masked (mask_host), texts about this computer replaced (N4) """
+    for known in _system_texts():
+        text = text.replace(known, '…')
+    text = _HOST_RE.sub(lambda m: m.group(0) if m.group(2).lower() in _FILE_EXT else mask_host(m.group(1)), text)
+    return _mask_ips(text)
+
+
 class SysFacade:
     """ popt_core: the running core (getters get_all_ports, get_all_connections, get_mh, get_security,
     get_stat_timer); accounts: web.auth.UserDBAccounts (list_accounts); log_path: callable -> path of the main
     log file. Everything injectable for tests. """
 
-    def __init__(self, popt_core=None, accounts=None, log_path=None, port_cfg=None, clock=time.time, rule_api=None):
+    def __init__(self, popt_core=None, accounts=None, log_path=None, port_cfg=None, clock=time.time, rule_api=None,
+                 bbs_read=None, rights_source=None):
         self.core = popt_core
+        self._bbs_read = bbs_read       # tests; else bbs.bbs_web_sysop.BbsSysopRead (DEV-BBS)
+        self._rights_source = rights_source     # tests; else UserDB.rights_manager.rights_overview (DEV-Rechte)
         self._rule_api = rule_api       # tests; else automation.rule_api.RuleApi on core.get_automation
         self._acc_src = accounts
         self._log_path = log_path or _main_log_path
@@ -81,6 +131,72 @@ class SysFacade:
         if not callable(fn):
             raise LookupError(name)
         return fn()
+
+    @staticmethod
+    def allowed(name: str, role: str) -> bool:
+        """ May a session with GUI role role read the section? Unknown role: no section with a least role. """
+        need = SECTION_ROLES.get(name)
+        return need is None or ROLE_RANK.get(role, -1) >= ROLE_RANK[need]
+
+    def sections_for(self, role: str) -> list:
+        return [name for name in SECTIONS if self.allowed(name, role)]
+
+    # ------------------------------------------------------------------ BBS sysop area (DEV-BBS read facade)
+    def _bbs_reader(self):
+        if self._bbs_read is None:
+            from bbs.bbs_web_sysop import BbsSysopRead          # ImportError: the area is not available
+            self._bbs_read = BbsSysopRead(lambda: self._get('get_bbs'))
+        return self._bbs_read
+
+    @staticmethod
+    def bbs_role(part: str) -> str:
+        """ least GUI role to read part, from the ROLES table of the facade; '' = unknown (400) """
+        try:
+            from bbs.bbs_web_sysop import ROLES
+        except ImportError:
+            return 'viewer'                                     # area not there: answers 'not available'
+        role = ROLES.get((part, 'read'), '')
+        return role if role in ROLE_RANK else ''
+
+    def bbs(self, part: str, args: dict = None):
+        """ One part of the BBS area as dict, or None (not available). args: checked by api_sys. """
+        args = args or {}
+        try:
+            read = self._bbs_reader()
+            if part == 'overview':
+                return read.overview()
+            if part == 'partners':
+                return read.partners()
+            if part == 'queue':
+                return read.queue(args.get('partner', ''))
+            if part == 'hold':
+                return read.hold()
+            if part == 'mail':
+                return read.mail(args.get('typ', ''), args.get('before'), args.get('subject', ''),
+                                 args.get('to_call', ''))
+            if part == 'bulletin':
+                return read.bulletin(args.get('mid'))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_bbs', part, ex.__class__.__name__),
+                          f'Web sys: BBS {part} not available ({ex.__class__.__name__})')
+        return None
+
+    def bbs_hold_release(self, bids, by_call: str) -> list:
+        """ Stage B2 (KOORDINATION R43, F3): release held mails through the hold facade of DEV-BBS (bbs/bbs_hold.py,
+        the same way as BOX, GUI and node). The DB changes only mails still held and writes pms_hold_log (who, way
+        WEB) in the same transaction. -> the BIDs really released. Errors are raised: the action gate answers 500
+        and audits 'failed', never a half state reported as done. """
+        from bbs.bbs_hold import ACT_RELEASE, VIA_WEB
+        hold = self._get('get_bbs').get_hold()
+        return list(hold.apply(list(bids), ACT_RELEASE, by_call, VIA_WEB) or [])
+
+    def bbs_mail_trash(self, bids, by_call: str) -> list:
+        """ Stage B3 (KOORDINATION R43, F2): incoming mails to the trash (flag DL, the row stays) through the trash
+        facade of DEV-BBS (bbs/bbs_trash.py); the DB writes pms_hold_log (trash, who, way WEB). Never a final
+        delete. -> the BIDs really moved. Errors are raised (gate: 500, audit 'failed'). """
+        from bbs.bbs_trash import ACT_TRASH, VIA_WEB
+        trash = self._get('get_bbs').get_mail_trash()
+        return list(trash.apply(list(bids), ACT_TRASH, by_call, VIA_WEB) or [])
 
     def section(self, name: str, role: str = ''):
         """ One section as dict, or None if it is not available (logged, throttled). role: the GUI role of the
@@ -164,23 +280,39 @@ class SysFacade:
         rows.sort(key=lambda r: r['last'] or 0, reverse=True)
         return {'items': rows[:LIST_MAX], 'total': len(rows)}
 
-    def _bbs(self):
-        """ Forward partners from bbs.get_partner_states() (DEV-BBS BBS>WEB-9: memory only, never blocks).
-        No BBS (get_bbs() None) or no such function -> not available. """
-        bbs = self._get('get_bbs')
-        fn = getattr(bbs, 'get_partner_states', None) if bbs is not None else None
-        if not callable(fn):
-            raise LookupError('partner states')
-        raw = fn() or {}
-        rows = []
-        for call in sorted(raw)[:LIST_MAX]:
-            item = raw[call] if isinstance(raw[call], dict) else {}
-            state = str(item.get('state', '') or '')
-            rows.append({'bbs': _call(call), 'state': state if state in BBS_STATES else '',
-                         'waiting': _num(item.get('queued_pn')) + _num(item.get('queued_bl')),
-                         'last': _ts(item.get('last_ok')), 'next': _ts(item.get('next_try')),
-                         'error': _mask_ips(_txt(item.get('last_err'), 80))})
-        return {'items': rows}
+    def _rights(self):
+        """ Rights of this station, read only, admin (RECHTE>WEB-1 L-W1): UserDB.rights_manager.rights_overview
+        (DEV-Rechte: never a password, hash or IP; pw fields are bool). Only the known fields pass. """
+        source = self._rights_source
+        if source is None:
+            from UserDB.rights_manager import rights_overview as source
+        raw = source() or {}
+        if not isinstance(raw, dict):
+            raise TypeError('rights overview')
+        levels = []
+        for lv in list(raw.get('levels') or [])[:LIST_MAX]:
+            if isinstance(lv, dict):
+                levels.append({'name': _txt(lv.get('name'), 20), 'no_login': _num(lv.get('no_login')),
+                               'with_login': _num(lv.get('with_login')), 'all': lv.get('all') is True,
+                               'protected': lv.get('protected') is True})
+        calls = []
+        raw_calls = [c for c in list(raw.get('calls') or []) if isinstance(c, dict)]
+        for entry in raw_calls[:LIST_MAX]:
+            row = {'call': _call(entry.get('call'))}
+            for key in RIGHTS_CALL_FIELDS:
+                value = entry.get(key)
+                if key in RIGHTS_BOOL_FIELDS:
+                    row[key] = value is True
+                elif key in ('custom_no_login', 'custom_with_login'):
+                    row[key] = _num(value)
+                else:
+                    row[key] = _txt(value, 20)
+            calls.append(row)
+        out = {key: raw.get(key) is True for key in RIGHTS_FLAGS}
+        out.update({'default_level': _txt(raw.get('default_level'), 20), 'levels': levels,
+                    'block_list': [_call(c) for c in list(raw.get('block_list') or [])[:LIST_MAX]],
+                    'calls': calls, 'more': max(0, len(raw_calls) - LIST_MAX)})
+        return out
 
     def _rules(self, role: str = ''):
         """ Automation rules, view only (PLAN-AUTOMATION>WEB-1 W1, stage A): what the planner list shows - name,
@@ -288,7 +420,7 @@ class SysFacade:
                 if f' {name} ' in line[:60]:
                     level = name
                     break
-            rows.append({'level': level, 'text': _mask_ips(safe_text(line, LOG_LINE_MAX))})
+            rows.append({'level': level, 'text': mask_log_line(safe_text(line, LOG_LINE_MAX))})
         return {'items': rows}
 
     def _overview(self):
@@ -299,7 +431,7 @@ class SysFacade:
         mh = self.section('mh')
         accounts = self.section('accounts')
         sec = self.section('security')
-        bbs = self.section('bbs')
+        bbs = self.bbs('overview')
         return {
             'uptime': int(now - start) if start else None,
             'ports_running': _num(st.get('ports_running')), 'ports': _num(st.get('ports')),
@@ -309,8 +441,8 @@ class SysFacade:
             'accounts_waiting': None if accounts is None else
             len([a for a in accounts['items'] if a['state'] in ('pending', 'limited')]),
             'bans': None if sec is None else sec['bans'],
-            'forward_waiting': None if bbs is None else sum(r['waiting'] for r in bbs['items']),
-            'forward_errors': None if bbs is None else len([r for r in bbs['items'] if r['state'] == 'error']),
+            'forward_waiting': None if not isinstance(bbs, dict) else _num(bbs.get('queue')),
+            'forward_errors': None if not isinstance(bbs, dict) else _num(bbs.get('errors')),
             'events': [] if sec is None else sec['events'][:10],
         }
 

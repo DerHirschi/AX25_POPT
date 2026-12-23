@@ -12,6 +12,7 @@ from gui.routing.common import SortableTree, Tooltip
 from gui.security.model import tr
 from gui.security.widgets import apply_tags
 from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry, NO_ALLOW_TYPES
+from core.security.incoming import MODE_ALLOW, norm_mode
 
 ON_TAG = 'calls'                    # colour of a port that takes only its list (the text says it too)
 
@@ -118,6 +119,10 @@ class PortAllowPage(ttk.Frame):
             st = self._states.get(pid, {})
             on = bool(st.get('on'))
             state = ('● ' + tr('sec_allow_state_on')) if on else ('○ ' + tr('sec_allow_state_off'))
+            glb = norm_mode(st.get('global'))
+            if glb != MODE_ALLOW:
+                # R43: the global mode comes first - a port that takes nobody is never shown as 'open'
+                state = '■ ' + tr('sec_allow_state_global_' + glb)
             action = tr('sec_allow_reject_short') if ent['action'] == 'reject' else tr('sec_allow_ignore_short')
             rows.append((str(pid), (pid, name, typ, state, action, len(ent['calls']), st.get('refused', 0)),
                          (ON_TAG,) if on else ()))

@@ -172,20 +172,44 @@ class TestRegistrations(unittest.TestCase):
         self.assertEqual(self.sec.audits[-1][2]['why'], 'wait')
         self.clock.t += register.CODE_WAIT_BASE + 1
         self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)
-        self.assertEqual(self.reg.code_wait.wait('MD1ABC'), 0.0)
+        self.assertEqual(self.reg.code_wait.wait(('MD1ABC', '')), 0.0)
 
     def test_guessing_without_open_registration_counts(self):
         """ W-24 NIT: codes guessed by a call without an own open registration also make it wait; the sysop's
         cancel ends the wait (else no way to unlock it) """
         for _ in range(MAX_CODE_TRIES):
             self.assertEqual(self.reg.confirm('MD1ABC', 'A' * CODE_LEN), CONF_NO)
-        self.assertGreater(self.reg.code_wait.wait('MD1ABC'), 0)
+        self.assertGreater(self.reg.code_wait.wait(('MD1ABC', '')), 0)
         code = self.start()
         self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)                    # waits
         self.reg.cancel('MD1ABC')
-        self.assertEqual(self.reg.code_wait.wait('MD1ABC'), 0.0)
+        self.assertEqual(self.reg.code_wait.wait(('MD1ABC', '')), 0.0)
         self.assertEqual(self.reg.confirm('MD1ABC', self.start()), CONF_OK)
-        self.assertEqual(self.reg.code_wait.wait('MD2XYZ'), 0.0)                       # counter-check
+        self.assertEqual(self.reg.code_wait.wait(('MD2XYZ', '')), 0.0)                       # counter-check
+
+    def test_wrong_codes_lock_only_their_way_and_5_min(self):
+        """ O-9 (2) / hunt O-2 (Sec-24: yes): a stranger with the owner's call on another way (port 2, l4,
+        telnet) makes only that way wait - the owner confirms on his radio port; a wait is never longer than
+        5 min; the right code on one way ends the wait of all ways; cancel ends all. """
+        self.assertEqual(register.CODE_WAIT_MAX, 300.0)
+        code = self.start()
+        wrong = 'A' * CODE_LEN if code != 'A' * CODE_LEN else 'C' * CODE_LEN
+        for _ in range(MAX_CODE_TRIES + 20):
+            self.reg.confirm('MD1ABC', wrong, channel='port 2')
+        self.assertEqual(self.reg.confirm('MD1ABC', code, channel='port 2'), CONF_NO)     # that way waits
+        self.assertLessEqual(self.reg.code_wait.wait(('MD1ABC', 'port 2')), 300.0)
+        self.assertEqual(self.reg.code_wait.wait(('MD1ABC', 'port 1')), 0.0)
+        self.clock.t += 301
+        self.assertEqual(self.reg.code_wait.wait(('MD1ABC', 'port 2')), 0.0)              # at most 5 min
+        for _ in range(MAX_CODE_TRIES + 1):
+            self.reg.confirm('MD1ABC', wrong, channel='telnet')
+        self.assertGreater(self.reg.code_wait.wait(('MD1ABC', 'telnet')), 0)
+        self.assertEqual(self.reg.confirm('MD1ABC', code, channel='port 1'), CONF_OK)     # the owner on his port
+        self.assertEqual(self.reg.code_wait.wait(('MD1ABC', 'telnet')), 0.0)              # all ways free
+        for _ in range(MAX_CODE_TRIES + 1):
+            self.reg.confirm('MD5XYZ', wrong, channel='l4')
+        self.reg.cancel('MD5XYZ')
+        self.assertEqual(self.reg.code_wait.wait(('MD5XYZ', 'l4')), 0.0)
 
     def test_blocked_and_off_never_confirmed(self):
         for call in ('MD3BAD', 'MD4OFF'):

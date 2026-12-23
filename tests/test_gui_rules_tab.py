@@ -122,6 +122,28 @@ class RulesTabTest(unittest.TestCase):
                          ['normal', 'disabled', 'normal'])
         self.assertEqual(self.tab.tree.item('morning', 'values')[2], 'port 9 unknown')
 
+    def test_rt10_mqtt_may_transmit(self):
+        """ R43: 'MQTT may transmit' only for an MQTT trigger, warns when ticked (shows only), stored only there """
+        dlg = rt.RuleDialog(self.tab, self.tr, self.api, self.api.get_rule('morning'))
+        self.assertEqual(str(dlg.mqtt_box.cget('state')), 'disabled')                  # time trigger
+        dlg._mqtt_radio.set(True)
+        self.assertFalse(dlg.collect()[0]['mqtt_radio_ok'])                              # counter-check
+        dlg.trigger._type.set('mqtt')
+        dlg.trigger._build(None)
+        dlg.trigger._vars['topic'].set('popt/md1xxx/go')
+        self.assertEqual(str(dlg.mqtt_box.cget('state')), 'normal')
+        dlg._mqtt_radio.set(False)
+        with mock.patch.object(rt.messagebox, 'showwarning') as warn:
+            dlg.mqtt_box.invoke()
+        self.assertTrue(dlg._mqtt_radio.get())
+        self.assertIn('MQTT', warn.call_args[0][1])
+        rule, problems = dlg.collect()
+        self.assertEqual((problems, rule['mqtt_radio_ok']), ([], True))
+        with mock.patch.object(rt.messagebox, 'showwarning') as warn:
+            dlg.mqtt_box.invoke()                                                        # off: no warning
+        self.assertFalse(warn.called or dlg.collect()[0]['mqtt_radio_ok'])
+        dlg.destroy()
+
     def test_rt06_without_api(self):
         tab = rt.RulesTab(self.root, self.tr, api_getter=lambda: None)
         self.assertIn('⚠', tab.note.get())

@@ -324,11 +324,31 @@ def _forward(c, x, y, s, fg, ac):
                   arrowshape=(s * 0.10, s * 0.12, s * 0.05))
 
 
+def _emu(c, x, y, s, fg, ac):
+    """ TNC2 emulator: an old terminal at a TNC that exists only in PoPT (dashed box) """
+    w = _w(s)
+    # terminal with a prompt
+    c.create_rectangle(x + s * 0.06, y + s * 0.12, x + s * 0.52, y + s * 0.52, outline=fg, width=w)
+    c.create_line(x + s * 0.13, y + s * 0.24, x + s * 0.20, y + s * 0.30, x + s * 0.13, y + s * 0.36,
+                  fill=ac, width=w)
+    c.create_line(x + s * 0.24, y + s * 0.38, x + s * 0.36, y + s * 0.38, fill=ac, width=w)
+    c.create_line(x + s * 0.20, y + s * 0.52, x + s * 0.20, y + s * 0.60, x + s * 0.38, y + s * 0.60,
+                  x + s * 0.38, y + s * 0.52, fill=fg, width=max(1, w - 1))
+    # virtual TNC: dashed box with LEDs
+    c.create_rectangle(x + s * 0.50, y + s * 0.62, x + s * 0.94, y + s * 0.88, outline=fg, width=w, dash=(3, 2))
+    for i, col in enumerate((ac, WARN, ac)):
+        cx = x + s * (0.60 + i * 0.12)
+        c.create_oval(cx - s * 0.03, y + s * 0.72, cx + s * 0.03, y + s * 0.78, fill=col, outline=col)
+    # cable terminal -> TNC
+    c.create_line(x + s * 0.29, y + s * 0.60, x + s * 0.29, y + s * 0.75, x + s * 0.50, y + s * 0.75,
+                  fill=ac, width=w)
+
+
 _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later=_later, language=_language,
              network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
              telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock,
              aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate, converse=_converse,
-             mail=_mail, forward=_forward)
+             mail=_mail, forward=_forward, emu=_emu)
 NAMES = tuple(_DRAW)
 
 

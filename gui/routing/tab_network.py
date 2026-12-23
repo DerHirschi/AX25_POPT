@@ -309,12 +309,15 @@ class NetworkTab(ttk.Frame):
             return tuple(v for x, y in ring_path(ring, a, b) for v in (cx + x * radius, cy + y * radius))
 
         # 1 (back) per link a pale spoke to the anchor of its group and, for a wide group, a bus along the anchor
-        # circle with one visible anchor per piece; short pale lines from its anchor to every destination
+        # circle with one visible anchor per piece; short pale lines from its anchor to every destination.
+        # A link whose group shows no destination (none known, or all hidden by the filter or the options
+        # 'measured paths' / 'only routes over measured links') gets no spoke: it would end in the void
+        # (user 23.12., NETROM-96)
         sizes = {}
         for link in group.values():
             sizes[link] = sizes.get(link, 0) + 1
         for link, (ax, ay) in anchor.items():
-            if link not in xy:
+            if link not in xy or not sizes.get(link):
                 continue
             thick = 2 + int(math.log2(1 + sizes.get(link, 0)))
             canvas.create_line(*xy[link], ax, ay, fill=spoke, width=thick)

@@ -125,17 +125,17 @@ class TestWindow(unittest.TestCase):
                 # (flaky in the full suite, CORE>GUI-10). Wait for the real size, then draw.
                 for _ in range(250):
                     win.update()
-                    if win.canvas.winfo_width() >= 50 and win.canvas.winfo_height() >= 50:
+                    if win.frame.canvas.winfo_width() >= 50 and win.frame.canvas.winfo_height() >= 50:
                         break
                     time.sleep(0.02)
-                win.redraw()
-                self.assertTrue(win.canvas.find_withtag('n:m:0:MD1AAA'))
+                win.frame.redraw()
+                self.assertTrue(win.frame.canvas.find_withtag('n:m:0:MD1AAA'))
                 server.mcast_member_rows.side_effect = RuntimeError('lock')
                 win._next = 0.0
                 win.tasker()
                 win.update()
-                self.assertTrue(win.canvas.find_withtag('n:m:0:MD1AAA'))      # last picture stays
-                self.assertIn('(', win._summary.cget('text'))                  # ... marked with its time
+                self.assertTrue(win.frame.canvas.find_withtag('n:m:0:MD1AAA'))      # last picture stays
+                self.assertIn('(', win.frame._summary.cget('text'))                  # ... marked with its time
             win.destroy_win()
             self.assertIsNone(manager.schema_detail_mcast)
         finally:

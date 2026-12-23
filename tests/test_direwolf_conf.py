@@ -321,6 +321,26 @@ class TestAudio(unittest.TestCase):
             raise subprocess.TimeoutExpired(argv, 3)
         self.assertEqual(dwc.list_audio_devices(run=run, which=lambda n: '/x/arecord'), ([], 'failed'))
 
+    def test_aplay_playback_devices(self):
+        """ R43 (PLAN-HEADLESS>DIREWOLF-10): tool='aplay' lists playback devices, same line format """
+        seen = {}
+
+        def which(name):
+            seen['which'] = name
+            return '/usr/bin/' + name
+
+        def run(argv, **kw):
+            seen['argv'] = argv
+            return subprocess.CompletedProcess(argv, 0, stdout=ARECORD.replace('arecord', 'aplay').encode())
+        devs, err = dwc.list_audio_devices(run=run, which=which, tool='aplay')
+        self.assertEqual((err, len(devs)), ('', 2))
+        self.assertEqual(seen['which'], 'aplay')
+        self.assertEqual(seen['argv'], ['/usr/bin/aplay', '-l'])
+        self.assertEqual(dwc.list_audio_devices(which=lambda n: None, tool='aplay'), ([], 'not_found'))
+        for bad in ('sh', 'arecord -l', ''):
+            with self.assertRaises(ValueError):
+                dwc.list_audio_devices(run=run, which=which, tool=bad)
+
 
 class TestProfile(unittest.TestCase):
     def setUp(self):

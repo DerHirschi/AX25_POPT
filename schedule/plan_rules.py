@@ -15,14 +15,14 @@ CalendarRule is the scheduler plan of today (getNew_schedule_config) and uses Po
 with the planner's clock: the dates are the very same (S0 golden tests). DailyRule and WindowRule
 only show the next date of automation rules and system jobs (observe); they build on
 automation.rules.parse_hhmm / in_window, so there is one window logic (DEV-Plan-Automation §2.3).
-IntervalRule on a fixed grid is the option interval_grid (F5, off by default, used from S7 on).
+IntervalRule: a pure interval on a fixed grid (used by tests and providers; no planner option, R43).
 """
 import math
 from datetime import datetime, timedelta
 from typing import Optional
 
 from automation.rules import in_window, parse_hhmm
-from schedule.popt_sched import PoPTSchedule, wall_ts
+from schedule.popt_sched import CLOCK_BACK_SLACK_S, PoPTSchedule, wall_ts
 
 KIND_DUE, KIND_IMPOSSIBLE, KIND_EVENT = 'due', 'impossible', 'event'
 _WD_DE = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
@@ -103,7 +103,7 @@ class CalendarRule:
 
 
 class IntervalRule:
-    """ pure interval on a fixed grid: anchor + k * interval + offset, no drift (F5 option interval_grid) """
+    """ pure interval on a fixed grid: anchor + k * interval + offset, no drift """
 
     def __init__(self, seconds: float, clock, offset_s: float = 0.0, anchor: Optional[float] = None):
         self.seconds = max(1.0, float(seconds))
@@ -129,6 +129,23 @@ class IntervalRule:
         if now < self._next:
             return None
         self._next = self._grid_after(now)
+        return True
+
+    def check_clock(self) -> bool:
+        """ live probe R43: the clock went back: the next run lay up to the jump ahead (a day back = a day
+        without the job); the grid starts again from now. -> True if moved """
+        now = self._clock()
+        if self._next - now <= self.seconds + CLOCK_BACK_SLACK_S:
+            return False
+        self.restart(now)
+        return True
+
+    def clock_jumped(self) -> bool:
+        """ live probe R43: the planner saw the clock jump forward: the run that was jumped over is not made up """
+        now = self._clock()
+        if self._next > now:
+            return False
+        self.restart(now)
         return True
 
     def restart(self, now=None):

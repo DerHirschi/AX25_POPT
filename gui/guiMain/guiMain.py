@@ -8,6 +8,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
 
 from gui import mpl_tk  # noqa: F401 - matplotlib TkAgg backend before the first window (S0)
+from gui.guiMain import incoming_mode
 from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
 from gui.guiToplevelBase import apply_theme_background
 from gui.guiMain.frames.guiMain_BwPlotFrame import BwPlotFrame
@@ -414,7 +415,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def _destroy_win(self):
         if self._quit:
             return
-        self.set_port_blocking(1)
+        # closing: hold the ports closed for the rest of the run - on the port manager directly, NOT through the
+        # security center (a closing state must not become the stored incoming mode, R43)
+        self._block_ports_for_closing()
         # PRIO 34: no disconnect here - close_popt() runs the shutdown step 'disconnect_all'
         # (soft disconnect within the time limit, then hard); the exit splash shows its progress.
         # Only a core without that step (before DEV-Core 43fbbbb2) still gets the old hard disconnect.
@@ -1266,10 +1269,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.guiChannels.set_var_to_all_ch_param()
 
     #####################################
-    def set_port_blocking(self, state=0):
-        if hasattr(self._popt_handler, 'port_manager'):
-            if hasattr(self._popt_handler.port_manager, 'block_all_ports'):
-                self._popt_handler.port_manager.block_all_ports(state)
+    def set_incoming_mode(self, mode: str):
+        """ menu 'Connections' and the Set > GL switch: the global incoming mode of the security center (stored,
+            audited, put on the ports by the port manager; R43, SKIZZE_R43_EINGANGSMODUS 2.4) """
+        errors = incoming_mode.set_mode(mode)
+        if errors:
+            self.sysMsg_to_monitor(self._getTabStr('incoming_mode_failed').format(errors[0][1]))
+        self._GuiTasker.add_tasker_q(self._GuiTasker.check_port_blocking)
+        return not errors
+
+    def _block_ports_for_closing(self):
+        port_manager = getattr(self._popt_handler, 'port_manager', None)
+        if port_manager is not None and hasattr(port_manager, 'block_all_ports'):
+            port_manager.block_all_ports(1)
 
     # =====================================
     def get_conn(self, con_ind: int = 0):

@@ -37,6 +37,7 @@ import time
 
 from cfg.logger_config import logger
 from cfg.log_helpers import fmt_hex, safe_text
+from ax25.ax25_ft.ft_rx_guard import decode_peer_name
 
 # packet types (first byte; ACK/ENQ have a fixed second byte)
 ACK, ENQ, SOH, STX, ETX, EOT, NAK, CAN, DLE = 0x06, 0x05, 0x01, 0x02, 0x03, 0x04, 0x15, 0x18, 0x10
@@ -519,10 +520,7 @@ class YappEngine:
             return
         if date == OLD_POPT_DATE:
             date, ext = None, False     # PoPT before S3: placeholder date, broken YappC
-        try:
-            name = raw_name.decode('utf-8')
-        except UnicodeDecodeError:
-            name = raw_name.decode('latin-1')
+        name = decode_peer_name(raw_name)
         reason, offset = self.host.rx_open(name, size, date, bool(date))
         if reason is None:
             # accept question open (ft_ask): no answer to HD yet, tick opens again (state RA)

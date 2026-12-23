@@ -231,6 +231,24 @@ class TestWindow(_Base):
         self.assertIn(STR_TABLE_DAMA['dd_no_ports_hint'][1], text)
         self.assertTrue(win.none_label.winfo_ismapped())
         self.assertTrue(win.settings_btn.winfo_ismapped())
+        self.assertFalse(win.port_list.winfo_ismapped())        # R45: the hint in place of the empty list
+
+    def test_list_back_when_a_dama_port_comes(self):
+        ports = {1: Port('HF')}
+        win = self.make(ports)
+        win.deiconify()
+        win.update()
+        ports[0] = Port('VHF', slave=slave_snapshot(Clock()))
+        win.refresh()
+        win.update()
+        self.assertTrue(win.port_list.winfo_ismapped())
+        self.assertFalse(win.none_label.winfo_ismapped())
+        self.assertEqual(win.port_list.size(), 1)
+        del ports[0]
+        win.refresh()
+        win.update()
+        self.assertTrue(win.none_label.winfo_ismapped())
+        self.assertFalse(win.port_list.winfo_ismapped())
 
 
 SIZES = ((1280, 720), (1536, 810))
@@ -270,6 +288,76 @@ class TestFit(_Base):
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestMinSize(_Base):
+    """ R45 (GUI-2>AX25-9): nothing cut at the window's own minimum size, 11 languages, +10 % fonts """
+
+    def test_min_size_fits_with_ten_percent_wider_fonts(self):
+        from gui.gui_classes import guiCL_fit
+        clock = Clock()
+        ports = {0: Port('VHF', slave=slave_snapshot(clock)), 2: Port('NODE', master=master_snapshot(clock))}
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        style = ttk.Style(self.tk_root)
+        old_theme = style.theme_use()
+        rows = []
+        try:
+            guiCL_fit.scale_fonts(self.tk_root, 1.1)
+            for theme in ('default', 'clam', 'alt', 'classic'):
+                style.theme_use(theme)
+                for data in ({}, ports):                    # empty state (hint text) and DAMA ports
+                    for lang in range(len(LANG_IND)):
+                        self.LANG = lang
+                        win = self.make(data)
+                        width, height = (int(v) for v in win.minsize())
+                        win.geometry(f'{width}x{height}+0+0')
+                        win.deiconify()
+                        for _ in range(3):
+                            win.update()
+                        for path in guiCL_fit.each_tab(win):
+                            rows += [(theme, bool(data), lang, path, r) for r in guiCL_fit.overflow(win)]
+                        win.destroy_win()
+        finally:
+            style.theme_use(old_theme)
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+        self.assertEqual(rows, [])
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestTreeColumnsReachable(_Base):
+    """ R45 tree fit (DEV-GUI-2/berichte/TREE_FIT_R45.md): in PT/IT/RU/UA/ES the columns of the Master tab were
+        up to 265 px wider than the table at 1280x720 - the right columns were cut off without a way to see them.
+        Every table of the window scrolls sideways now; where the columns are wider, the scroll reaches them. """
+
+    def test_every_table_scrolls_sideways_when_wider(self):
+        clock = Clock()
+        ports = {0: Port('VHF', slave=slave_snapshot(clock)), 2: Port('NODE', master=master_snapshot(clock))}
+        wider = []
+        for lang in range(len(LANG_IND)):
+            self.LANG = lang
+            for width, height in SIZES:
+                win = self.make(ports)
+                win.geometry(f'{width}x{height}+0+0')
+                win.deiconify()
+                win.show_port(2)
+                win.tabs.select(win.master_tab)
+                for _ in range(3):
+                    win.update()
+                for tree in (win.slave_tab.tree, win.master_tab.tree, win.event_tree):
+                    self.assertTrue(str(tree.cget('xscrollcommand')), (lang, width, str(tree)))
+                tree = win.master_tab.tree
+                cols = sum(int(tree.column(c, 'width')) for c in w.MASTER_COLS)       # all shown, no #0
+                if cols > tree.winfo_width() + 4:
+                    wider.append((lang, width))
+                    first, last = tree.xview()
+                    self.assertLess(float(last) - float(first), 1.0, (lang, width))     # there is more to the right
+                    tree.xview_moveto(1.0)
+                    win.update()
+                    self.assertAlmostEqual(float(tree.xview()[1]), 1.0, places=3)        # ... and it can be reached
+                win.destroy_win()
+        self.assertTrue(wider, 'the long languages should need the scroll at 1280x720 (else the test checks nothing)')
 
 
 if __name__ == '__main__':

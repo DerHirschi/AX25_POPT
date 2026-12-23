@@ -203,6 +203,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.stat_compaction"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.web"
     },
     {
@@ -780,6 +784,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "web.static_files"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_actions"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_actions_bbs"
     },
     {
       "optionDest": "hiddenimports",

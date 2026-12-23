@@ -8,6 +8,10 @@ A key missing in _TR_RIGHTS falls back to the English text.
 """
 
 _DE_EN = {
+    # ------------------------------------------------------------ U7 A7 SYS/PRP password in the rights tab
+    'rights_pw_title': ('SYS-/PRP-Passwort', 'SYS/PRP password'),
+    'rights_pw_refused': ('Das Passwort wurde nicht gespeichert: {}. Das bisherige gilt weiter.',
+                          'The password was not stored: {}. The previous one still applies.'),
     # ------------------------------------------------------------ A23 rights block list (glb_rights)
     'rights_block_list': ('Rechte-Sperre (Fernzugriff, PRP, Telnet, Web):',
         'Rights block (remote access, PRP, telnet, web):'),
@@ -243,6 +247,19 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_RIGHTS = {
+    'rights_pw_title': ('SYS-/PRP-wachtwoord', 'Mot de passe SYS/PRP', 'Heslo SYS/PRP', 'Hasło SYS/PRP',
+                        'Senha SYS/PRP', 'Password SYS/PRP', 'Пароль SYS/PRP', 'Пароль SYS/PRP', 'Contraseña SYS/PRP'),
+    'rights_pw_refused': (
+        'Het wachtwoord is niet opgeslagen: {}. Het vorige blijft gelden.',
+        'Le mot de passe n’a pas été enregistré : {}. L’ancien reste valable.',
+        'Heslo nebylo uloženo: {}. Dosavadní platí dál.',
+        'Hasło nie zostało zapisane: {}. Dotychczasowe nadal obowiązuje.',
+        'A senha não foi guardada: {}. A anterior continua válida.',
+        'La password non è stata salvata: {}. Resta valida quella precedente.',
+        'Пароль не сохранён: {}. Прежний продолжает действовать.',
+        'Пароль не збережено: {}. Попередній діє далі.',
+        'La contraseña no se guardó: {}. La anterior sigue vigente.',
+    ),
     'rights_block_list': (
         'Rechtenblokkade (externe toegang, PRP, telnet, web):',
         'Blocage des droits (accès distant, PRP, telnet, web) :',

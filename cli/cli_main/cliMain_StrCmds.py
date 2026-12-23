@@ -1,8 +1,15 @@
+import logging
 from datetime import datetime, timedelta
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_modulBase import CliModulBase
+
+
+# string commands that write the user DB: only with the right of the matching command (R43 C2, rights hunt R42:
+# a station on 'minimal' or a blocked call set name, QTH and locator without any check)
+STR_CMD_RIGHT = {b'#NAM#': 'NAME', b'#QTH#': 'QTH', b'#LOC#': 'LOC'}
 
 
 class CliStrCommands(CliModulBase):
@@ -26,11 +33,25 @@ class CliStrCommands(CliModulBase):
         for li in inp_lines:
             for str_cmd, cmd_fnc in self._str_cmd_exec.items():
                 if li.startswith(str_cmd):
+                    if not self._str_cmd_allowed(str_cmd):
+                        return ''          # automatic exchange between stations: no answer, nothing stored
                     self._cliMain.set_parameter([li[len(str_cmd):]])
                     ret = cmd_fnc()
                     return ret
         self._cliMain.new_last_line = inp_lines[-1]
         return ret
+
+    def _str_cmd_allowed(self, str_cmd: bytes) -> bool:
+        """ STR_CMD_RIGHT: the command must be in get_allowed_cmds(); an error refuses (fail closed) """
+        need = STR_CMD_RIGHT.get(str_cmd)
+        if need is None:
+            return True
+        try:
+            return need in self._cliMain.get_allowed_cmds()
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('cli_str_cmd_right', type(ex).__name__),
+                          f'{self._logTag}{str_cmd.decode()} right check failed: {type(ex).__name__}')
+            return False
 
     # =========================================
     # CMDS

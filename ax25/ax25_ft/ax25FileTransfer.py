@@ -15,10 +15,11 @@ from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr, ET as YAPP_ET
 from ax25.ax25_ft.ft_didadit import DidaditEngine
 from ax25.ax25_ft import ft_compress
 from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, pack_all
+from ax25.ax25_ft.ft_bin import tx_name, autobin_name
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
-    REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename
+    REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename, decode_peer_name
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
@@ -201,10 +202,7 @@ def is_autobin(header, ready_name: str = ''):
         new_ft_obj = FileTransport(filename=ready_name or '', protocol=FT_MODES[1], tx_wait=0, direction='RX')
         new_ft_obj.raw_data_len = info['size']
         return new_ft_obj
-    try:
-        filename = info['name'].decode('utf-8')
-    except UnicodeDecodeError:
-        filename = info['name'].decode('latin-1')
+    filename = decode_peer_name(info['name'])
     new_ft_obj = FileTransport(filename=filename, protocol=FT_MODES[2], tx_wait=0, direction='RX')
     new_ft_obj.raw_data_len = info['size']
     new_ft_obj.raw_data_crc = info['crc'] or 0
@@ -1256,7 +1254,7 @@ class DefaultMODE(object):
         self.ft_root: FileTransport = ft_root
         self.connection = ft_root.connection
         self.ft_root.ft_tx_buf = bytearray(self.ft_root.raw_data)
-        self.filename = self.ft_root.param_filename.split('/')[-1]
+        self.filename = tx_name(self.ft_root.param_filename)
         self.state_tab = {}
         self.state = 0
         self.header = b''
@@ -1655,7 +1653,7 @@ class AutoBinMODE(DefaultMODE):
             9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
-        self.filename = self.filename.replace(' ', '_').upper()
+        self.filename = autobin_name(self.filename)
         # '?': we can continue where the receiver stopped (#OK#name#$n#crc); the leading CR: header_lead()
         self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename, resume=True)
@@ -1856,7 +1854,7 @@ class BinMODE(DefaultMODE):
             9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
-        self.filename = self.filename.replace(' ', '_').upper()
+        self.filename = autobin_name(self.filename)
         # the leading CR: header_lead()
         self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename)

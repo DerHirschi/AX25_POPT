@@ -165,6 +165,16 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(doc['popt_ver'], '9.9.9')
         self.assertEqual(list(doc['sections']), list(T.SECTIONS))
 
+    def test_l4_hint_sent_not_exported(self):
+        from cfg.default_config import getNew_BBS_FWD_cfg
+        bbs = self.cfg.get_CFG_by_key('bbs_main')
+        bbs['fwd_bbs_cfg'] = {'MD2BBS': dict(getNew_BBS_FWD_cfg(), l4_hint_sent=True)}
+        self.cfg.set_CFG_by_key('bbs_main', bbs)
+        partner = T.build_export(self.cfg, sections=['bbs'])['sections']['bbs']['bbs_main']['fwd_bbs_cfg']['MD2BBS']
+        self.assertNotIn('l4_hint_sent', partner)
+        self.assertIn('port_id', partner)
+        self.assertIs(self.cfg.get_CFG_by_key('bbs_main')['fwd_bbs_cfg']['MD2BBS']['l4_hint_sent'], True)
+
     def test_text_is_utf8_json(self):
         text = T.dumps_export(T.build_export(self.cfg))
         json.loads(text)
@@ -534,6 +544,22 @@ class SecurityImportTest(unittest.TestCase):
             T._keep_local_paths('bbs_main', old, new, T.IMPORT_LOCAL_PATHS['bbs_main'], kept)
             self.assertEqual((new['fwd_paused'], new['user'], kept), (local, 'MD2BBS', ['bbs_main.fwd_paused']))
 
+    def test_l4_hint_sent_runtime_only(self):
+        # KOORDINATION>CONFIG-53 (gap list): the one-time hint flag of the running BBS is neither exported nor
+        # taken from a file; the BBS keeps its own list of such fields
+        from bbs.bbs_cfg_check import RUNTIME_PARTNER_FIELDS
+        self.assertEqual({p[-1] for p in T.NOT_EXPORTED_PATHS['bbs_main']}, set(RUNTIME_PARTNER_FIELDS))
+        old = {'user': 'MD1BBS', 'fwd_bbs_cfg': {'MD2BBS': {'l4_hint_sent': True, 'port_id': 1}}}
+        new = {'user': 'MD1BBS', 'fwd_bbs_cfg': {'MD2BBS': {'l4_hint_sent': False, 'port_id': 2},
+                                                 'MD3BBS': {'l4_hint_sent': True, 'port_id': 3}}}
+        T._keep_local_paths('bbs_main', old, new, T.IMPORT_LOCAL_PATHS['bbs_main'], [])
+        self.assertIs(new['fwd_bbs_cfg']['MD2BBS']['l4_hint_sent'], True)       # local value stays
+        self.assertEqual(new['fwd_bbs_cfg']['MD2BBS']['port_id'], 2)            # the rest comes from the file
+        self.assertNotEqual(new['fwd_bbs_cfg']['MD3BBS'].get('l4_hint_sent'), True)   # a file never sets it
+        data = {'fwd_bbs_cfg': {'MD2BBS': {'l4_hint_sent': True, 'port_id': 1}}, 'user': 'MD1BBS'}
+        T._drop_path(data, ('fwd_bbs_cfg', '*', 'l4_hint_sent'))
+        self.assertEqual(data, {'fwd_bbs_cfg': {'MD2BBS': {'port_id': 1}}, 'user': 'MD1BBS'})
+
     def weaker(self, old, new):
         weaker = []
         rules_path, order, normalizer = T.IMPORT_WEAKER_MODES['security']
@@ -828,6 +854,28 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         T._probe_writes(self.dst, [(section, {}, new)])
         self.assertEqual(logger_config.main_log_handler.maxBytes, before_log)
         self.assertEqual(self.dst._config, before_cfg)
+
+    def test_dx_mode_ports_stay_local(self):
+        # GUI>CONFIG-24 (R43): port ids of the file's station mean other ports here
+        src_dx = dict(self.src.get_dx_mode_cfg(), ports=[1], port_params={1: {'paclen': 64}}, tail_min=33)
+        self.src.set_dx_mode_cfg(src_dx)
+        self.dst.set_dx_mode_cfg(dict(self.dst.get_dx_mode_cfg(), ports=[0], port_params={0: {'maxframe': 2}}))
+        section = next(name for name, keys in T.SECTIONS.items() if 'dx_mode_cfg' in keys)
+        for local in (False, True):
+            with self.subTest(local=local):
+                dst_before = self.dst.get_dx_mode_cfg()
+                doc = T.loads_export(T.dumps_export(T.build_export(self.src, sections=[section])))
+                result = T.apply_import(self.dst, doc, modes={section: T.MODE_REPLACE}, sections=[section],
+                                        backup=False, local=local)
+                dx = self.dst.get_dx_mode_cfg()
+                self.assertEqual(dx['tail_min'], 33)
+                if local:
+                    self.assertEqual((dx['ports'], dx['port_params']), ([1], {1: {'paclen': 64}}))
+                else:
+                    self.assertEqual((dx['ports'], dx['port_params']),
+                                     (dst_before['ports'], dst_before['port_params']))
+                    self.assertIn('dx_mode_cfg.ports', result['kept_local'])
+                    self.assertIn('dx_mode_cfg.port_params', result['kept_local'])
 
     def test_run_cmd_whitelist_stays_local(self):
         # CONFIG>PRP-19 / SECURITY>PRP-27: the list of programs is never taken from the file, in no mode

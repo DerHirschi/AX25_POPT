@@ -27,7 +27,13 @@ def parse_args(argv=None, nogui_default=None):
     parser.add_argument('--nogui', action='store_true', default=nogui_default,
                         help=f"run the core without GUI (server). Also: environment {ENV_NOGUI}=1")
     parser.add_argument('--start-blocked', action='store_true',
-                        help="without GUI: keep incoming connections blocked after the start")
+                        help="without GUI: all ports ignore incoming connections for this run (not saved). "
+                             "Release: restart without --start-blocked; then the saved incoming mode of the "
+                             "security center applies. A restart of PoPT (menu, PRP, service) keeps it")
+    parser.add_argument('--release-ports', action='store_true',
+                        help="release the ports of a PoPT started with --start-blocked (runs while PoPT runs; the "
+                             "saved incoming mode applies then; asks or --yes when that opens the station). "
+                             "Windows: whoever may write data/ can release")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
@@ -47,23 +53,32 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true',
-                       help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: "
-                            "only show what would change (the other tools have no trial run and refuse it)")
+                       help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, "
+                            "--converse-*, --set-cfg, --set-rights, --default-level, --rights-block: only show what "
+                            "would change (the other tools have no trial run and refuse it)")
     tools.add_argument('--local', action='store_true',
                        help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
+    tools.add_argument('--get-cfg', metavar='PATH', default=None,
+                       help="show one setting or a part of the configuration as JSON (secrets masked), "
+                            "e.g. port_cfgs.0.parm_T1_hold_total")
+    tools.add_argument('--set-cfg', nargs=2, metavar=('PATH', 'VALUE'), default=None,
+                       help="change one setting that has no field of its own here, checked like in the settings "
+                            "(not: local only sections, secrets, listeners, programs, paths); a list as JSON or "
+                            "a,b,c; shows old -> new")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
     tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default=None,
-                       help="--set-password: PRP-Admin login (default), Telnet port login or System-Web login "
-                            "(with --role)")
+                       help="--set-password: PRP-Admin and SYS login (default; one password until N50), Telnet "
+                            "port login or System-Web login (with --role)")
     tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
                        help="--set-password --for web: System-Web role of CALL (default: the role it has)")
     tools.add_argument('--clear', dest='pw_clear', action='store_true',
                        help="--set-password CALL --for web|prp|telnet --clear: remove the password (web: and the "
                             "role; telnet: access off); asks")
     tools.add_argument('--yes', dest='pw_yes', action='store_true',
-                       help="--clear/--extproc and openings (--telnet-mode call, --block off, --remote-lock off) "
-                            "without asking")
+                       help="--clear/--extproc and openings (--telnet-mode call, --block off, --remote-lock off, "
+                            "--converse-listen/--converse-host with an open bind, new rights, a higher default level, "
+                            "--rights-block remove) without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--add-station', metavar='CALL', default=None,
@@ -78,6 +93,17 @@ def parse_args(argv=None, nogui_default=None):
                        help="Telnet access mode of CALL (password: needs a Telnet password) [--dry-run]")
     tools.add_argument('--block', nargs=2, metavar=('CALL', 'on|off'), default=None,
                        help="block CALL (no remote access, as in the rights tab; never an own call) [--dry-run]")
+    tools.add_argument('--set-rights', metavar='CALL', default=None,
+                       help="own rights of exactly this call (as 'Custom' in the rights tab) with --no-login and/or "
+                            "--with-login; a new right asks first (or --yes)")
+    tools.add_argument('--no-login', dest='rights_no_login', metavar='A,B', default=None,
+                       help="--set-rights: rights without login (CLI commands, functions; '-' none)")
+    tools.add_argument('--with-login', dest='rights_with_login', metavar='A,B', default=None,
+                       help="--set-rights: rights only after the SYS/PRP login ('-' none)")
+    tools.add_argument('--default-level', metavar='LEVEL', default=None,
+                       help="level of every station without own rights; a higher one asks first (or --yes)")
+    tools.add_argument('--rights-block', nargs=2, metavar=('CALL[,CALL]', 'add|remove'), default=None,
+                       help="rights block list (remote access, PRP, telnet, web); never an own call; remove asks")
     tools.add_argument('--remote-lock', choices=('on', 'off'), default=None,
                        help="lock remote control for all connections (SYS/PRP login, sysop rights) [--dry-run]")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
@@ -100,15 +126,38 @@ def parse_args(argv=None, nogui_default=None):
                             "on an AXIP port; del: CALL,PORT removes the link of that call on that port, whatever its type)")
     tools.add_argument('--node-qual', metavar='Q', default=None,
                        help="--node-link add with TYPE N-: fixed quality 10-255")
+    tools.add_argument('--converse-host', metavar='on|off', choices=('on', 'off'), default=None,
+                       help="switch the converse host links on or off (with the next start; local only)")
+    tools.add_argument('--converse-link', nargs=2, metavar=('add|del', 'SPEC'), default=None,
+                       help="add or remove a converse host link: add NAME,CALL,l2|l4|accept[,PORT], "
+                            "NAME,[CALL],accept,[PORT],HOST or NAME,[CALL],tcp,HOST,TCP_PORT[,PORT]; del NAME")
+    tools.add_argument('--converse-via', metavar='DIGI[,DIGI]', default=None,
+                       help="--converse-link add with mode l2 (or tcp with --converse-fallback l2): digipeaters")
+    tools.add_argument('--converse-fallback', metavar='l2|l4', choices=('l2', 'l4'), default=None,
+                       help="--converse-link add with mode tcp: dialed when TCP fails")
+    tools.add_argument('--converse-to-radio', action='store_true',
+                       help="--converse-link add with mode tcp (or accept with HOST): lines of this partner may "
+                            "go to radio")
+    tools.add_argument('--converse-listen', metavar='on|off', choices=('on', 'off'), default=None,
+                       help="switch the converse TCP server for host links on or off (default 127.0.0.1:3600)")
+    tools.add_argument('--converse-bind', metavar='IP', default=None, help="--converse-listen: bind address")
+    tools.add_argument('--converse-port', type=int, metavar='N', default=None,
+                       help="--converse-listen: TCP port (1-65535)")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
-                            "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
+                            "KISSSER,/dev/ttyUSB0,9600 | MESHTASTIC,host|device,4403 | MESHCORE,host|device,5000 | "
+                            "TELNET[,HOST,PORT] | TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEV[:BAUD]"
+                            "[,NAME[,CALL]] (without value: asks)")
     dw = parser.add_argument_group('Dire Wolf started by PoPT (run instead of PoPT and exit; stop PoPT first)')
     dw.add_argument('--extproc', metavar='PORT', default=None,
                     help="Dire Wolf for this KISSTCP port (asks; local only). Without --dw-conf PoPT writes the conf")
     dw.add_argument('--dw-exe', metavar='PATH', default='', help="--extproc: direwolf program (default: from PATH)")
     dw.add_argument('--dw-conf', metavar='FILE', default='', help="--extproc: own direwolf.conf instead")
-    dw.add_argument('--dw-adevice', metavar='DEV', default='', help="--extproc: sound card, e.g. plughw:1,0")
+    dw.add_argument('--dw-adevice', metavar='DEV', default='',
+                    help="--extproc: sound card, e.g. plughw:1,0 (list: --dw-list-devices)")
+    dw.add_argument('--dw-list-devices', action='store_true',
+                    help="list the sound cards for --dw-adevice ('arecord -l', 'aplay -l'; no instance lock: "
+                         "also while PoPT runs)")
     dw.add_argument('--dw-ptt', metavar='SPEC', default='',
                     help="--extproc: none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]")
     dw.add_argument('--dw-modem', metavar='BAUD', default='',
@@ -150,26 +199,39 @@ EXIT_CODES_HELP = """exit codes:
 # console tools: only one per call (audit R42 Z14). The notification options are one tool together.
 TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_password', '--set-password'),
          ('add_port', '--add-port'), ('add_station', '--add-station'), ('set_level', '--set-level'),
-         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'), ('node', '--node'),
+         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'),
+         ('dw_list_devices', '--dw-list-devices'), ('release_ports', '--release-ports'), ('node', '--node'),
          ('node_link', '--node-link'),
          ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
+         ('converse_host', '--converse-host'), ('converse_link', '--converse-link'),
+         ('converse_listen', '--converse-listen'),
+         ('set_rights', '--set-rights'), ('default_level', '--default-level'), ('rights_block', '--rights-block'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
-         ('notify_test', '--notify-test'))
+         ('notify_test', '--notify-test'), ('get_cfg', '--get-cfg'), ('set_cfg', '--set-cfg'))
 NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 # extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
-              ('pw_for', '--for', ('set_password',)), ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block',
-                                                                        'remote_lock')),
+              ('pw_for', '--for', ('set_password',)),
+              ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock',
+                                    'converse_host', 'converse_listen', 'set_rights', 'default_level', 'rights_block',
+                                    'release_ports')),
+              ('rights_no_login', '--no-login', ('set_rights',)),
+              ('rights_with_login', '--with-login', ('set_rights',)),
               ('station_ports', '--port', ('add_station',)),
               ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
-                                        'remote_lock')),
+                                        'remote_lock', 'converse_host', 'converse_link', 'converse_listen',
+                                        'set_cfg', 'set_rights', 'default_level', 'rights_block')),
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
               ('web_port', '--web-port', ('web',)), ('web_host', '--web-host', ('web',)),
               ('web_tls', '--web-tls', ('web',)), ('local', '--local', ('import_cfg',)),
               ('node_call', '--node-call', ('node',)), ('node_alias', '--node-alias', ('node',)),
-              ('node_qual', '--node-qual', ('node_link',)))
+              ('node_qual', '--node-qual', ('node_link',)), ('converse_via', '--converse-via', ('converse_link',)),
+              ('converse_fallback', '--converse-fallback', ('converse_link',)),
+              ('converse_to_radio', '--converse-to-radio', ('converse_link',)),
+              ('converse_bind', '--converse-bind', ('converse_listen',)),
+              ('converse_port', '--converse-port', ('converse_listen',)))
 
 
 def _level_names() -> str:
@@ -182,7 +244,8 @@ def _level_names() -> str:
 
 def _given(args, dest) -> bool:
     value = getattr(args, dest, None)
-    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual'):
+    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual',
+                'converse_bind', 'converse_port', 'get_cfg'):
         return value is not None
     return bool(value)
 
@@ -232,6 +295,10 @@ def has_console_tool(args):
                 or args.web_host is not None or args.web_tls is not None
                 or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
+                or args.dw_list_devices or args.release_ports
+                or args.converse_host or args.converse_link or args.converse_listen
+                or args.get_cfg is not None or args.set_cfg
+                or args.set_rights or args.default_level or args.rights_block
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -243,6 +310,11 @@ def run_console_tools(args):
             return import_cfg(POPT_CFG, args.import_cfg, sections=args.sections, replace=args.replace,
                               dry_run=args.dry_run, local=args.local)
         return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
+    if args.get_cfg is not None or args.set_cfg:
+        from core.console_cfg import get_cfg, set_cfg
+        if args.set_cfg:
+            return set_cfg(POPT_CFG, args.set_cfg[0], args.set_cfg[1], dry_run=args.dry_run)
+        return get_cfg(POPT_CFG, args.get_cfg)
     if args.set_password:
         from core.console_access import run_clear_web, run_set_password
         if args.pw_clear:
@@ -266,6 +338,15 @@ def run_console_tools(args):
     if args.set_level:
         from core.console_access import run_set_level
         return run_set_level(*args.set_level)
+    if args.set_rights or args.default_level or args.rights_block:
+        # L-R2/L-R4 (DEV-Rechte, R43): local only, saved at once, the module audits each change
+        from core import console_rights
+        if args.set_rights:
+            return console_rights.run_set_rights(args.set_rights, args.rights_no_login, args.rights_with_login,
+                                                 dry_run=args.dry_run, yes=args.pw_yes)
+        if args.default_level:
+            return console_rights.run_default_level(args.default_level, dry_run=args.dry_run, yes=args.pw_yes)
+        return console_rights.run_rights_block(*args.rights_block, dry_run=args.dry_run, yes=args.pw_yes)
     if args.telnet_mode or args.block or args.remote_lock:
         # L-R1/L-R3 (DEV-Rechte): local only, saved at once, the module audits each change
         from core import console_rights
@@ -297,6 +378,17 @@ def run_console_tools(args):
         from core.console_node import run_node_link
         return run_node_link(POPT_CFG, args.node_link[0], args.node_link[1], qual=args.node_qual,
                              dry_run=args.dry_run)
+    if args.converse_host or args.converse_link or args.converse_listen:
+        # K2 (Pi node audit, R43): local only, the module checks and audits
+        from core import console_converse as cc
+        if args.converse_host:
+            return cc.run_host(POPT_CFG, args.converse_host, dry_run=args.dry_run, yes=args.pw_yes)
+        if args.converse_link:
+            return cc.run_link(POPT_CFG, args.converse_link[0], args.converse_link[1], via=args.converse_via,
+                               fallback=args.converse_fallback, to_radio=args.converse_to_radio,
+                               dry_run=args.dry_run)
+        return cc.run_listen(POPT_CFG, args.converse_listen, bind=args.converse_bind, port=args.converse_port,
+                             dry_run=args.dry_run, yes=args.pw_yes)
     if args.extproc is not None:
         from core.console_extproc import run_extproc
         return run_extproc(POPT_CFG, args.extproc, exe=args.dw_exe, conf=args.dw_conf, adevice=args.dw_adevice,
@@ -381,6 +473,16 @@ def main(argv=None, nogui=None):
         print(text, file=sys.stderr)
         logger.error(text)
         return 2
+
+    if args.dw_list_devices:
+        # K14: reads 'arecord -l', no setup and no instance lock (also while PoPT runs; the log line is written)
+        from core.console_extproc import run_list_devices
+        return run_list_devices()
+
+    if args.release_ports:
+        # R44: works NEXT to the running PoPT (it takes the request), so no setup and no instance lock
+        from core.console_release import run_release_ports
+        return run_release_ports(yes=args.pw_yes)
 
     # ========================================
     # Checking/Init Directory's

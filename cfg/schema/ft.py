@@ -110,8 +110,9 @@ _ALL = [
       'int', range=_RANGES['rx_part_max'], owner=_OWNER),
     P('ft_cfg.rx_resume', 'ft.rx', ('Abgebrochene fortsetzen', 'Resume aborted transfers'),
       ('Eine abgebrochene Übertragung dort fortsetzen, wo sie stehen blieb (gleiche Station, Name, '
-       'Größe, Datum und Prüfsumme).',
-       'Continue an aborted transfer where it stopped (same station, name, size, date and checksum).'),
+       'Größe, Datum und Prüfsumme). Fortsetzen bei YAPP prüft nur das Ende.',
+       'Continue an aborted transfer where it stopped (same station, name, size, date and checksum). '
+       'With YAPP, resuming checks only the end.'),
       'bool', owner=_OWNER),
     P('ft_cfg.rx_dir', 'ft.rx', ('Zielordner', 'Target folder'),
       ('Ordner für empfangene Dateien. Leer = ft_downloads im PoPT-Ordner. Wird nicht exportiert.',

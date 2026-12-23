@@ -9,6 +9,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
     security_level, web_problems
+from gui.guiMain.incoming_mode import tip_key
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -260,6 +261,9 @@ class AlarmIconFrame(tk.Frame):
         icon_tab = self._status_frame.icon_tab
         icon_tab['conn_block'].icon.bind(
             '<Button-1>', lambda event: self._toplevel_manager.open_BlockList_win())
+        # R43: the global incoming mode of the security center as a sentence (the click opens its tab)
+        self._incoming_mode = 'allow'
+        Tooltip(icon_tab['conn_block'].icon, self._conn_block_tip)
         icon_tab['dx_alarm'].icon.bind(
             '<Button-1>', lambda event: self._toplevel_manager.open_MH_win())
         icon_tab['tracer'].icon.bind(
@@ -494,11 +498,16 @@ class AlarmIconFrame(tk.Frame):
 
     ###################################
     #
-    def set_PortBlocking(self, set_on=True):
+    def set_PortBlocking(self, set_on=True, mode=None):
+        if mode is not None:
+            self._incoming_mode = mode          # the tooltip says it (R43, SKIZZE_R43_EINGANGSMODUS)
         if self._glb_port_blocking == set_on:
             return
         self._status_frame.set_icon_state('conn_block', set_on)
         self._glb_port_blocking = set_on
+
+    def _conn_block_tip(self) -> str:
+        return self._tr(tip_key(self._incoming_mode))
 
     def set_PortBlocking_warning(self):
         if self._glb_port_blocking:

@@ -61,7 +61,9 @@ class TestSanitizeFilename(unittest.TestCase):
         self.assertEqual(sanitize_filename('a\u200bb'), 'ab')
         self.assertEqual(sanitize_filename('Bücher.txt'), 'Bücher.txt')
         self.assertEqual(sanitize_filename(b'caf\xc3\xa9.txt'), 'café.txt')
-        self.assertEqual(sanitize_filename(b'bad\xff.txt'), 'bad_.txt')
+        # not UTF-8, no byte 0x80-0x9F: Latin-1 as in the protocols (R44 decode_peer_name; before: '_')
+        self.assertEqual(sanitize_filename(b'bad\xff.txt'), 'bad\xff.txt')
+        self.assertEqual(sanitize_filename(b'bad\x81.txt'), 'bad\xfc.txt')        # CP437 'ü'
 
     def test_too_long(self):
         got = sanitize_filename('a' * 300 + '.txt')

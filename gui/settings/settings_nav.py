@@ -17,7 +17,7 @@ from fnc.str_fnc import get_strTab
 # (group id, page keys) - the order of the old side tabs stays recognisable
 GROUPS = (
     ('station', ('general_settings', 'prp_settings', 'stat_settings')),
-    ('radio', ('port', 'beacon_settings', 'Digipeater', 'MCast', 'RX-Echo')),
+    ('radio', ('port', 'beacon_settings', 'Digipeater', 'MCast', 'RX-Echo', 'dx_mode_settings')),
     ('services', ('F-Text', 'converse_settings', 'web_settings', 'notify_settings', 'ft_settings',
                   'printer_settings', 'net_inventory_settings')),
     ('display', ('cfg_monc_tab',)),
@@ -118,10 +118,12 @@ class NavNotebook(ttk.Frame):
     """ KOORDINATION>GUI-120 (user 22.12.): the PMS/BBS and APRS settings windows had a ttk.Notebook with
     tabposition='wn' - side tabs of different widths, ragged. This is the same left column as the settings window
     (PageStack) without groups, with the part of the ttk.Notebook API those windows and their tests use:
-        add(page, text=)            pages are built by the caller with .area as master (all at once, as before)
+        add(page, text=)            pages are built by the caller with this widget or .area as master (Tk lets a
+                                    widget be shown in a descendant of its parent: pack(in_=area))
         select()                    path name of the shown page ('' none) - nametowidget(select()) works
         select(page | index)        show it; <<NotebookTabChanged>> on this widget as before
-        tabs(), index(page|'end'), tab(page, 'text')
+        tabs(), index(page|'end'), tab(page, 'text'), tab(page, text=...), forget(page)
+    GUI-121: also the station texts, port settings (one row per port, rows come and go) and the user DB window.
     """
 
     FIT_TABS = True                       # guiCL_fit.each_tab walks it like a notebook
@@ -130,25 +132,47 @@ class NavNotebook(ttk.Frame):
         super().__init__(master, **kw)
         self._pages = []                  # [(page, text)] in add order
         self._current = None
-        self.columnconfigure(1, weight=1)
-        self.rowconfigure(0, weight=1)
+        # pack, not grid, here and in the area: old pages pack themselves into their notebook before add()
+        # (ttk.Notebook ignores that, a grid master would refuse it); add() takes them out again
         self._nav = ttk.Treeview(self, show='tree', selectmode='browse', style='SettingsNav.Treeview')
-        self._nav.grid(row=0, column=0, sticky='ns', padx=(0, 8))
+        self._nav.pack(side='left', fill='y', padx=(0, 8))
         self._nav.bind('<<TreeviewSelect>>', self._nav_selected)
         self.area = ttk.Frame(self)
-        self.area.grid(row=0, column=1, sticky='nsew')
-        self.area.columnconfigure(0, weight=1)
-        self.area.rowconfigure(0, weight=1)
+        self.area.pack(side='left', fill='both', expand=True)
 
     def add(self, page, text: str = ''):
         text = str(text).strip()
+        if page.winfo_manager() == 'pack':
+            page.pack_forget()
+        elif page.winfo_manager() == 'grid':
+            page.grid_forget()
         self._pages.append((page, text))
         self._nav.insert('', tk.END, iid=str(page), text=PAGE_PREFIX + text)
-        fit_nav(self._nav, [(False, t) for _p, t in self._pages])
+        self._fit()
         if self._current is None:
             self._show(page)
             self._nav.selection_set(str(page))
             self._nav.focus(str(page))
+
+    def _fit(self):
+        fit_nav(self._nav, [(False, t) for _p, t in self._pages])
+
+    def forget(self, tab_id):
+        """ take the page out of the column (not destroyed, like ttk.Notebook.forget); the shown page goes to
+        its neighbour """
+        page = self._page_of(tab_id)
+        if page is None:
+            raise tk.TclError(f'no page {tab_id!r}')
+        i = self.index(page)
+        del self._pages[i]
+        if self._nav.exists(str(page)):
+            self._nav.delete(str(page))
+        page.pack_forget()
+        self._fit()
+        if page is self._current:
+            self._current = None
+            if self._pages:
+                self.select(min(i, len(self._pages) - 1))
 
     def _page_of(self, tab_id):
         if isinstance(tab_id, int):
@@ -164,13 +188,22 @@ class NavNotebook(ttk.Frame):
     def index(self, tab_id) -> int:
         if tab_id == 'end':
             return len(self._pages)
+        if tab_id == 'current':
+            tab_id = self._current
         page = self._page_of(tab_id)
         if page is None:
             raise tk.TclError(f'no page {tab_id!r}')
         return [p for p, _t in self._pages].index(page)
 
     def tab(self, tab_id, option=None, **kw):
-        text = self._pages[self.index(tab_id)][1]
+        i = self.index(tab_id)
+        if 'text' in kw:                                # rename (port settings: the port's name changed)
+            page = self._pages[i][0]
+            self._pages[i] = (page, str(kw['text']).strip())
+            self._nav.item(str(page), text=PAGE_PREFIX + self._pages[i][1])
+            self._fit()
+            return None
+        text = self._pages[i][1]
         if option == 'text':
             return text
         if option == 'state':
@@ -199,9 +232,11 @@ class NavNotebook(ttk.Frame):
     def _show(self, page):
         if page is self._current:
             return
-        for shown in list(self.area.grid_slaves()):
-            shown.grid_remove()
-        page.grid(row=0, column=0, sticky='nsew')
+        if self._current is not None:
+            self._current.pack_forget()
+        page.pack(in_=self.area, fill='both', expand=True)
+        if page.master is self:
+            page.lift(self.area)            # a sibling of the area: on top of it, else it hides behind
         self._current = page
         self.event_generate('<<NotebookTabChanged>>')
 

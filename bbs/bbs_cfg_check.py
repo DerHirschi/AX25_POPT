@@ -7,6 +7,7 @@ import copy
 
 from bbs.bbs_fwd_pw import SF_PW_TYPES
 from bbs.bbs_fwd_w0rli import FWD_MODES
+from cfg.port_kind import port_kind
 from fnc.ax25_fnc import validate_ax25Call
 
 # last part of a hierarchical address: continent (the usual FBB/OpenBCM set, plus WW for world wide)
@@ -269,6 +270,11 @@ def merge_runtime(new_cfg: dict, live_cfg: dict) -> dict:
 
 def port_types(popt_cfg) -> dict:
     return {pid: str((pcfg or {}).get('parm_PortTyp', '')) for pid, pcfg in popt_cfg.get_port_CFGs().items()}
+
+
+def port_kinds(popt_cfg) -> dict:
+    """ {port_id: 'radio'|'ip'} (cfg.port_kind, incl. the 'is radio' switch) for the factory values of a port """
+    return {pid: port_kind(pcfg) for pid, pcfg in popt_cfg.get_port_CFGs().items()}
 
 
 def prepare(cfg: dict, popt_cfg) -> tuple:

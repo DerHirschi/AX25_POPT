@@ -1,0 +1,21 @@
+{
+ "format": "popt-config",
+ "format_version": 1,
+ "schema": 1,
+ "popt_ver": "",
+ "created": "",
+ "with_secrets": false,
+ "strip_addresses": false,
+ "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: ais_call, ais_loc, ais_filter; ais_active nach Pruefung / after checking: true. Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run --local",
+ "stripped": {},
+ "sections": {
+  "aprs": {
+   "aprs_ais": {
+    "ais_call": "MD1ABC",
+    "ais_loc": "JO31AA",
+    "ais_filter": "m/50",
+    "ais_active": false
+   }
+  }
+ }
+}

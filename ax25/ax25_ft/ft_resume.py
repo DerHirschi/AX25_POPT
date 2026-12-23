@@ -20,6 +20,7 @@ import time
 from ax25.ax25_ft import ft_rx_guard as guard
 from ax25.ax25_ft.ft_rx_guard import PART_EXT, STORE_DIR, META_EXT, REASON_SIZE, REASON_SPACE, REASON_STORE
 from cfg.ft_cfg import base_call
+from ax25.ax25_ft.ft_bin import autobin_name
 from cfg.logger_config import logger
 from fnc.crc_fnc import get_crc
 
@@ -75,14 +76,17 @@ def _find_foreign(store: str, peer: str, name: str, size, protos=ADOPT_PROTOS, s
         return None
     best = None
     peer = base_call(peer or '')
+    want = autobin_name(str(name))
     for fn in metas:
         meta_path = os.path.join(store, fn)
         part = meta_path[:-len(META_EXT)] + PART_EXT
         if part == skip:
             continue
         meta = _read_meta(meta_path)
+        # the name as PoPT's AutoBIN sender writes it ('Probe Datei.Bin' -> 'PROBE_DATEI.BIN', 'ü' -> 'UE'; live
+        # hunt r44, FT-N1); a wrong match is harmless, the DIDADIT sender checks PARTMD5 of the fragment
         if meta is None or meta.get('proto') not in protos or meta.get('peer') != peer \
-                or meta.get('name') != name or meta.get('size') != size:
+                or autobin_name(str(meta.get('name') or '')) != want or meta.get('size') != size:
             continue
         with guard._active_lock:
             if part in guard._active_parts:

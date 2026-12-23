@@ -184,6 +184,15 @@ class PoPTCoreTasker:
             log_throttled(logger, logging.ERROR, ('core_tasker_exc', name),
                           f"Core-Tasker: task '{name}' failed: {ex!r}", exc_info=True)
 
+    def _peer_params_task(self):
+        """ peer parameters (AX25_GEGENSTATION_PARAMETER.md 5): write the records the links handed over
+            (ax25_l3/peer_params outbox) with the store of DEV-UserDB; without a store they are dropped """
+        from ax25.ax25_l3.peer_params import drain, pending
+        if not pending():
+            return
+        get_store = getattr(self._popt_handler, 'get_peer_params', None)
+        drain(get_store() if callable(get_store) else None)
+
     # ===================================
     def _prio_task(self):
         """ 0.1 Sec (Mainloop Speed) """
@@ -210,6 +219,7 @@ class PoPTCoreTasker:
         if time.monotonic() > self._task_timer_1sec:
             """"""
             self._add_task_to_q(self._port_watchdog_task)
+            self._add_task_to_q(self._peer_params_task)
             self._add_task_to_q(self._mh_task)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
             self._add_task_to_q(self._CliMon_manager_task)
@@ -230,6 +240,8 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._bbs().main_cron)
             """AutoSave"""
             self._add_task_to_q(self._save_all_data_task)
+            """R44 --release-ports (only while the start block holds)"""
+            self._add_task_to_q(self._release_request_task)
             """"""
             self._task_timer_2sec = time.monotonic() + 2
             return True
@@ -248,6 +260,12 @@ class PoPTCoreTasker:
             self._task_timer_30sec = time.monotonic() + 30
             return True
         return False
+
+    def _release_request_task(self):
+        """ R44 --release-ports: popt_core.release_request_task (returns at once without the start block) """
+        fnc = getattr(self._popt_handler, 'release_request_task', None)
+        if callable(fnc):
+            fnc()
 
     def _db_state_task(self):
         """ L2: a database lost in operation -> monitor line and notification (popt_core.db_state_task) """

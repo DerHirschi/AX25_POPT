@@ -19,7 +19,7 @@ from web.auth import STATE_FULL, hash_web_password
 from web.server import WebListener
 from web.service import WebService
 from web.sys_auth import SysAccounts
-from web.sys_facade import LOG_LINES, SECTIONS, SysFacade
+from web.sys_facade import LIST_MAX, LOG_LINES, SECTIONS, SysFacade
 from tests.test_web_server import FakeSec, LOCAL, WebEnv, make_hook
 
 PW = 'Sysop-Test-Pw-1'
@@ -99,12 +99,25 @@ class TestSysAccounts(unittest.TestCase):
 
 
 class StubFacade:
+    allowed = staticmethod(SysFacade.allowed)
+    sections_for = SysFacade.sections_for
+
     def __init__(self):
         self.data = {name: {'items': [], 'name': name} for name in SECTIONS}
+        self.bbs_roles = {'overview': 'viewer', 'partners': 'viewer', 'queue': 'viewer', 'hold': 'operator',
+                          'mail': 'viewer', 'bulletin': 'viewer'}
+        self.bbs_calls = []
 
     def section(self, name, role=''):
         self.role = role
         return self.data.get(name)
+
+    def bbs_role(self, part):
+        return self.bbs_roles.get(part, '')
+
+    def bbs(self, part, args=None):
+        self.bbs_calls.append((part, args))
+        return None if part == 'partners' else {'items': [], 'part': part}
 
 
 class TestSysApi(WebEnv):
@@ -141,6 +154,7 @@ class TestSysApi(WebEnv):
         self.assertEqual((data['user'], data['role']), ('MD1SYS', 'admin'))
         status, me, _ = self.request('GET', '/api/me', cookie=cookie)
         self.assertEqual((status, me['role'], me['sections']), (200, 'admin', list(SECTIONS)))
+        self.assertIn('rights', SECTIONS)
         for name in SECTIONS:
             status, got, _ = self.request('GET', '/api/' + name, cookie=cookie)
             self.assertEqual((status, got['available'], got['name']), (200, True, name))
@@ -160,9 +174,58 @@ class TestSysApi(WebEnv):
             self.assertEqual(self.request('GET', '/api/' + name, cookie=cookie)[0], 401)
 
     def test_section_not_available(self):
-        self.facade.data['bbs'] = None
+        self.facade.data['rules'] = None
         _status, _data, cookie = self.login()
-        self.assertEqual(self.request('GET', '/api/bbs', cookie=cookie)[1], {'available': False})
+        self.assertEqual(self.request('GET', '/api/rules', cookie=cookie)[1], {'available': False})
+        self.assertEqual(self.request('GET', '/api/bbs', cookie=cookie)[0], 404)       # old section: gone
+
+    def test_rights_only_for_admin(self):
+        """ RECHTE>WEB-1 L-W1: the section 'rights' only for admin - viewer and operator get 403 'role' (the page
+        keeps the session), /api/me leaves it out; the facade is never asked. """
+        self.db.db['MD6OPR'] = Entry(gui_role='operator', gui_pw_hash=hash_web_password(PW), blocked=False)
+        for call, role in (('MD2VWR', 'viewer'), ('MD6OPR', 'operator')):
+            _status, _data, cookie = self.login(call)
+            self.facade.role = None
+            self.assertEqual(self.request('GET', '/api/rights', cookie=cookie)[:2],
+                             (403, {'error': 403, 'key': 'role'}), call)
+            self.assertIsNone(self.facade.role)
+            me = self.request('GET', '/api/me', cookie=cookie)[1]
+            self.assertEqual((me['role'], 'rights' in me['sections']), (role, False))
+            self.assertEqual(self.request('GET', '/api/overview', cookie=cookie)[0], 200)      # session stays
+        _status, _data, cookie = self.login()
+        self.assertEqual(self.request('GET', '/api/rights', cookie=cookie)[1]['name'], 'rights')
+
+    def test_bbs_area_roles_and_arguments(self):
+        """ R43 BBS sysop stage A: GET /api/bbs/<part> - role from the ROLES table of DEV-BBS (unknown part 400,
+        higher role 403 'role'), arguments checked here (only the names of the part, each once, calls A-Z0-9-/,
+        positive numbers, typ P|B, subject printable <= 40) - a bad one is 400 and nothing is read. """
+        _status, _data, cookie = self.login('MD2VWR')
+        get = lambda path: self.request('GET', path, cookie=cookie)[:2]     # noqa: E731
+        self.assertEqual(get('/api/bbs/overview'), (200, {'items': [], 'part': 'overview', 'available': True}))
+        self.assertEqual(get('/api/bbs/partners'), (200, {'available': False}))
+        self.assertEqual(get('/api/bbs/hold'), (403, {'error': 403, 'key': 'role'}))      # viewer < operator
+        self.facade.bbs_roles.pop('queue')
+        self.assertEqual(get('/api/bbs/queue'), (400, {'error': 400, 'key': 'part'}))
+        self.facade.bbs_roles['queue'] = 'viewer'
+        self.assertEqual(get('/api/bbs/nope')[0], 404)
+        self.facade.bbs_calls.clear()
+        good = (('/api/bbs/queue?partner=md7nod', ('queue', {'partner': 'MD7NOD'})),
+                ('/api/bbs/mail?typ=B&before=12&subject=Contest&to_call=all',
+                 ('mail', {'typ': 'B', 'before': 12, 'subject': 'Contest', 'to_call': 'ALL'})),
+                ('/api/bbs/mail?typ=P', ('mail', {'typ': 'P'})),
+                ('/api/bbs/bulletin?mid=7', ('bulletin', {'mid': 7})))
+        for path, call in good:
+            self.assertEqual(get(path)[0], 200, path)
+        self.assertEqual(self.facade.bbs_calls, [c for _p, c in good])
+        self.facade.bbs_calls.clear()
+        for path in ('/api/bbs/mail', '/api/bbs/mail?typ=X', '/api/bbs/mail?typ=P&typ=B', '/api/bbs/mail?typ=B&before=0',
+                     '/api/bbs/mail?typ=B&before=-1', '/api/bbs/mail?typ=B&before=1e3', '/api/bbs/mail?typ=B&x=1',
+                     '/api/bbs/mail?typ=B&subject=' + 'a' * 41, '/api/bbs/mail?typ=B&subject=%1b%5b2J',
+                     '/api/bbs/mail?typ=B&to_call=MD1%3CB', '/api/bbs/queue?partner=MD7NOD%40X',
+                     '/api/bbs/queue?partner=' + 'A' * 13, '/api/bbs/bulletin', '/api/bbs/bulletin?mid=abc',
+                     '/api/bbs/overview?x=1', '/api/bbs/mail?typ=B&subject=' + 'x' * 300):
+            self.assertEqual(get(path), (400, {'error': 400, 'key': 'args'}), path)
+        self.assertEqual(self.facade.bbs_calls, [])                                   # nothing was read
 
     def test_nothing_writes(self):
         _status, _data, cookie = self.login()
@@ -185,6 +248,24 @@ class TestSysApi(WebEnv):
         self.db.db['MD1SYS'].gui_pw_hash = hash_web_password('Other-Test-Pw-1')
         self.listener.recheck_user('MD1SYS')
         self.assertEqual(self.request('GET', '/api/overview', cookie=cookie)[0], 401)
+
+    def test_every_change_reaches_the_session_at_once(self):
+        """ SECURITY N7 (before stage B): role taken, role lowered, password changed, station blocked - the next
+        request of the sysop session is 401, without recheck_user (no hook in the UserDB needed). The BBS-Web
+        keeps SESSION_RECHECK. """
+        from web.server import SESSION_RECHECK
+        self.assertEqual(self.listener.recheck_every, 0.0)
+        self.assertEqual(SESSION_RECHECK, 60.0)
+        for change in (lambda e: setattr(e, 'gui_role', ''), lambda e: setattr(e, 'gui_role', 'viewer'),
+                       lambda e: setattr(e, 'gui_pw_hash', hash_web_password('Other-Test-Pw-1')),
+                       lambda e: setattr(e, 'blocked', True)):
+            entry = self.db.db['MD1SYS']
+            saved = (entry.gui_role, entry.gui_pw_hash, entry.blocked)
+            _status, _data, cookie = self.login()
+            self.assertEqual(self.request('GET', '/api/overview', cookie=cookie)[0], 200)
+            change(entry)
+            self.assertEqual(self.request('GET', '/api/overview', cookie=cookie)[0], 401)
+            entry.gui_role, entry.gui_pw_hash, entry.blocked = saved
 
     def test_recheck_throws_session_ends(self):
         """ B-0318: the account check throws -> the session ends (server fail closed, logged). """
@@ -329,25 +410,108 @@ class TestSysFacade(unittest.TestCase):
         self.assertEqual(len(items), LOG_LINES)
         self.assertTrue(items[-1]['text'].endswith(f'line {LOG_LINES + 49}'))
 
-    def test_bbs_partner_states(self):
-        self.core.get_bbs = lambda: SimpleNamespace(get_partner_states=lambda: {
-            'MD7NOD': {'state': 'connected', 'queued_pn': 2, 'queued_bl': 1, 'last_ok': self.now - 60,
-                       'next_try': None, 'last_err': ''},
-            'MD8FAR': {'state': 'error', 'queued_pn': 4, 'queued_bl': 0, 'last_ok': None,
-                       'next_try': self.now + 300, 'last_err': 'refused by 192.0.2.9'},
-            'MD9ODD': {'state': '<b>x</b>'}})
-        rows = self.f.section('bbs')['items']
-        self.assertEqual([(r['bbs'], r['state'], r['waiting']) for r in rows],
-                         [('MD7NOD', 'connected', 3), ('MD8FAR', 'error', 4), ('MD9ODD', '', 0)])
-        self.assertNotIn('192.0.2.9', rows[1]['error'])
+    def test_log_hides_host_names_and_this_computer(self):
+        """ SECURITY N4 (before stage B): the log view masks DNS names (mask_host, as IPs) and replaces host name,
+        platform/kernel, Python and paths of this computer; file names and calls stay readable. """
+        import os
+        import platform
+        import sys
+        from cfg.log_helpers import mask_host
+        with open(self.log, 'a', encoding='utf-8') as f:
+            f.write('2026-12-22 01:00:03.000 INFO     [MainThread] PoPT logger_config:179: PoPT 2.1, Python %s, %s, '
+                    'pid 3, cwd %s\n' % (sys.version.split()[0], platform.platform(), os.getcwd()))
+            f.write('2026-12-22 01:00:04.000 WARNING  [MainThread] PoPT tls:9: peer node.example.org:443 refused, '
+                    'mail to op@mail.example.net, host %s, see web/server.py and popt.log, MD3ABC-7 ok, e.g. 1.5 s\n'
+                    % platform.node())
+        sysinfo, warn = [i['text'] for i in self.f.section('log')['items'][-2:]]
+        for secret in (platform.platform(), os.getcwd(), sys.version.split()[0]):
+            self.assertNotIn(secret, sysinfo)
+        self.assertIn('cwd …', sysinfo)
+        for secret in ('node.example.org', 'mail.example.net', platform.node()):
+            self.assertNotIn(secret, warn)
+        self.assertIn(mask_host('node.example.org') + ':443', warn)            # same mask as in the logs
+        for kept in ('web/server.py', 'popt.log', 'MD3ABC-7', 'e.g. 1.5 s'):
+            self.assertIn(kept, warn)
+
+    def test_bbs_area_from_the_read_facade(self):
+        """ R43 BBS sysop stage A: the parts come only from the read facade of DEV-BBS (bbs_web_sysop), with the
+        checked arguments; the overview tile counts its queue and errors. A throwing reader: None, logged. """
+        calls = []
+
+        class Reader:
+            def overview(self):
+                return {'queue': 7, 'errors': 1}
+
+            def partners(self):
+                return {'items': [{'call': 'MD7NOD'}], 'more': 0}
+
+            def queue(self, partner):
+                calls.append(('queue', partner))
+                return {'items': [], 'total': 0}
+
+            def hold(self):
+                raise RuntimeError('192.0.2.9')
+
+            def mail(self, typ, before, subject, to_call):
+                calls.append(('mail', typ, before, subject, to_call))
+                return {'items': [], 'next': None}
+
+            def bulletin(self, mid):
+                calls.append(('bulletin', mid))
+                return None
+        self.f._bbs_read = Reader()
         o = self.f.section('overview')
         self.assertEqual((o['forward_waiting'], o['forward_errors']), (7, 1))
+        self.assertEqual(self.f.bbs('partners')['items'][0]['call'], 'MD7NOD')
+        self.f.bbs('queue', {'partner': 'MD7NOD'})
+        self.f.bbs('mail', {'typ': 'P', 'before': 9})
+        self.assertIsNone(self.f.bbs('bulletin', {'mid': 3}))
+        self.assertEqual(calls, [('queue', 'MD7NOD'), ('mail', 'P', 9, '', ''), ('bulletin', 3)])
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertIsNone(self.f.bbs('hold'))
+        self.assertNotIn('192.0.2.9', '\n'.join(logs.output))
+        self.assertIsNone(self.f.bbs('nope'))
+        self.assertNotIn('bbs', SECTIONS)                       # the old section is gone (WEB>BBS-13)
 
-    def test_bbs_calls_printable_ascii_only(self):
-        """ BBS>WEB-10: call fields with ESC or bidi characters reach the page as '?' """
-        self.core.get_bbs = lambda: SimpleNamespace(get_partner_states=lambda: {'MD7\x1b[2J': {'state': 'idle'},
-                                                                              'MD8\u202eX': {'state': 'idle'}})
-        self.assertEqual(sorted(r['bbs'] for r in self.f.section('bbs')['items']), ['MD7?[2J', 'MD8?X'])
+    def test_bbs_area_without_facade_not_available(self):
+        """ The BBS module missing or no running BBS: every part None (fail closed), the overview tile '–'. """
+        self.core.get_bbs = lambda: None
+        self.assertIsNone(self.f.bbs('overview'))
+        self.assertIsNone(self.f.section('overview')['forward_waiting'])
+
+    def test_rights_overview_only_known_fields(self):
+        """ RECHTE>WEB-1 L-W1: rights_overview of DEV-Rechte, only the known fields pass (a hash the source would
+        add never reaches the page), types forced, texts cleaned, at most LIST_MAX calls. """
+        from web import sys_facade
+        raw = {'default_level': 'user', 'remote_locked': True, 'remote_access_allowed': 1,
+               'login_required_for_extended': False, 'block_list': ['MD9BAD', 'MD\x1b[2J'],
+               'levels': [{'name': 'user', 'no_login': 4, 'with_login': 7, 'all': False, 'protected': True,
+                           'secret': 'x'}],
+               'calls': [{'call': 'MD1SYS', 'rights': 'custom', 'custom_no_login': 2, 'custom_with_login': 3,
+                          'custom_all': False, 'blocked': False, 'prp_pw': True, 'tn_mode': 'password',
+                          'tn_pw': True, 'gui_role': 'admin', 'gui_pw': True, 'gui_pw_hash': 'pbkdf2$secret',
+                          'ip': '192.0.2.4'}, 'broken'] + [{'call': 'MD%dX' % i} for i in range(LIST_MAX + 5)]}
+        self.f._rights_source = lambda: raw
+        got = self.f.section('rights')
+        self.assertEqual(got['default_level'], 'user')
+        self.assertEqual((got['remote_locked'], got['remote_access_allowed']), (True, False))     # 1 is not True
+        self.assertEqual(got['block_list'], ['MD9BAD', 'MD?[2J'])
+        self.assertEqual(got['levels'], [{'name': 'user', 'no_login': 4, 'with_login': 7, 'all': False,
+                                          'protected': True}])
+        first = got['calls'][0]
+        self.assertEqual(set(first), {'call'} | set(sys_facade.RIGHTS_CALL_FIELDS))
+        self.assertEqual((first['rights'], first['custom_with_login'], first['tn_mode'], first['gui_pw']),
+                         ('custom', 3, 'password', True))
+        self.assertNotIn('secret', json.dumps(got))
+        self.assertNotIn('192.0.2.4', json.dumps(got))
+        self.assertEqual((len(got['calls']), got['more']), (LIST_MAX, 6))
+        self.f._rights_source = lambda: ['no dict']
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(self.f.section('rights'))
+        self.assertFalse(SysFacade.allowed('rights', 'operator'))
+        self.assertFalse(SysFacade.allowed('rights', ''))
+        self.assertTrue(SysFacade.allowed('rights', 'admin'))
+        self.assertTrue(SysFacade.allowed('log', 'viewer'))
 
     def test_mh_only_by_get_mh(self):
         """ CORE>WEB-3: on PoPTCore the old MH name is a property (not callable); the facade asks get_mh() only.
@@ -355,11 +519,6 @@ class TestSysFacade(unittest.TestCase):
         self.assertIsNotNone(self.f.section('mh'))                      # FakeCore has get_mh()
         self.f.core = SimpleNamespace(get_all_ports=self.core.get_all_ports, get_all_connections=lambda: {})
         self.assertIsNone(self.f.section('mh'))                         # (logged throttled - no assert here)
-
-    def test_bbs_missing_not_available(self):
-        self.assertIsNone(self.f.section('bbs'))                    # BBS object without get_partner_states
-        self.core.get_bbs = lambda: None                            # no BBS at all
-        self.assertIsNone(self.f.section('bbs'))
 
     def test_overview(self):
         o = self.f.section('overview')
@@ -383,7 +542,7 @@ class TestSysFacade(unittest.TestCase):
     def test_no_core_nothing_available(self):
         f = SysFacade(None, Accounts(), log_path=lambda: '')
         with self.assertLogs('PoPT', level='ERROR'):
-            for name in ('ports', 'conns', 'mh', 'security', 'log', 'bbs'):
+            for name in ('ports', 'conns', 'mh', 'security', 'log'):
                 self.assertIsNone(f.section(name), name)
 
     def test_network_text_is_cleaned(self):
@@ -553,10 +712,21 @@ class TestSysPage(unittest.TestCase):
         self.assertNotRegex(js, r'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(')
         self.assertNotRegex(js, r'https?://(?!www\.w3\.org/2000/svg)')     # nothing from outside
 
+    def test_private_subject_and_rights_nav(self):
+        """ R43: a hidden PN subject (subject_hidden, SECURITY>BBS-29) shows '(privat)'; the rights entry is hidden
+        unless the role is admin (the server says 403 'role' anyway); a 403 'role' never ends the session. """
+        js = self.read('sys.js')
+        self.assertIn("r.subject_hidden ? ['(privat)'", js)
+        self.assertIn("$('nav-rights').hidden = role !== 'admin'", js)
+        self.assertIn("r.data.key === 'role'", js)
+        self.assertRegex(self.read('index.html'), r'id="nav-rights" hidden')
+
     def test_read_only_page(self):
         js = self.read('sys.js')
         posts = set(re.findall(r"api\('POST', '([^']+)'", js))
-        self.assertEqual(posts, {'/api/login', '/api/logout'})
+        # stage B (R43): /api/sudo and /api/act/<name>; the page sends only B2 bbs_hold_release and B3 bbs_mail_trash
+        self.assertEqual(posts, {'/api/login', '/api/logout', '/api/sudo', '/api/act/'})
+        self.assertEqual(set(re.findall(r"\bact\('([a-z_]+)'", js)), {'bbs_hold_release', 'bbs_mail_trash'})
 
 
 if __name__ == '__main__':

@@ -11,6 +11,7 @@ import gc
 import os
 import queue
 import threading
+import time
 import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
@@ -28,10 +29,13 @@ from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiT
 from gui.routing.common import palette, theme_background
 
 REFRESH_MS = 30000          # preset periods follow the clock
+PENDING_MAX_S = 600.0       # a load still running holds the refresh back at most this long (a lost answer)
 POLL_MS = 100               # results from the hub thread
 DEFAULT_ENTITIES = 5        # more entities than this and none chosen: the provider's first ones are preselected
 ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
 TIME_FMT = '%d.%m.%Y %H:%M'
+RANGE_FMT = '%d.%m.%y %H:%M'     # period bar: two-digit year, the bar fits classic on DejaVu (GUI-2, R43)
+RANGE_WIDTH = 33                 # characters of the period label (longest: '{} bis {}' with RANGE_FMT)
 AUDIT_COLORS = {'alarm': 'down', 'warn': 'wait', 'info': 'static'}     # palette names of the severities
 
 
@@ -121,6 +125,7 @@ class StatWindow(PoPTToplevel):
         self._ent_vars = {}
         self._ent_defaulted = set()         # views whose default selection was set once
         self._pending = 0
+        self._reload_t = 0.0
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
         self._export_inbox = queue.SimpleQueue()    # (ok, path or error) from the CSV export thread
@@ -147,6 +152,8 @@ class StatWindow(PoPTToplevel):
         s = self._getTabStr
         menubar = tk.Menu(self, tearoff=False)
         data_menu = tk.Menu(menubar, tearoff=False)
+        data_menu.add_command(label=s('stat_ret_menu'), command=self._retention)      # S2b: night job compaction
+        data_menu.add_separator()
         data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
         menubar.add_cascade(label=s('stat_menu_data'), menu=data_menu, underline=0)
         self.config(menu=menubar)
@@ -165,7 +172,7 @@ class StatWindow(PoPTToplevel):
         self._earlier_btn = ttk.Button(bar, text='◀', width=3, command=lambda: self._call(self.model.shift, -1))
         self._earlier_btn.pack(side=tk.LEFT, padx=(8, 0))
         self._earlier_tip = Tooltip(self._earlier_btn, s('stat_win_earlier'))     # symbol only (gap audit K)
-        self._range_lbl = ttk.Label(bar, text='', width=36, anchor=tk.CENTER)
+        self._range_lbl = ttk.Label(bar, text='', width=RANGE_WIDTH, anchor=tk.CENTER)
         self._range_lbl.pack(side=tk.LEFT)
         self._later_btn = ttk.Button(bar, text='▶', width=3, command=lambda: self._call(self.model.shift, 1))
         self._later_btn.pack(side=tk.LEFT)
@@ -262,7 +269,7 @@ class StatWindow(PoPTToplevel):
     def _sync_bar(self):
         m = self.model
         self._range_lbl.configure(text=self._getTabStr('stat_win_from_to').format(
-            datetime.fromtimestamp(m.start).strftime(TIME_FMT), datetime.fromtimestamp(m.end).strftime(TIME_FMT)))
+            datetime.fromtimestamp(m.start).strftime(RANGE_FMT), datetime.fromtimestamp(m.end).strftime(RANGE_FMT)))
         for name, btn in self._period_btn.items():
             btn.state(['pressed'] if name == m.period_name else ['!pressed'])
         self._back_btn.state(['!disabled'] if m.can_back else ['disabled'])
@@ -305,7 +312,7 @@ class StatWindow(PoPTToplevel):
             try:
                 if self._iconic():
                     self._missed_refresh = True     # minimised: no queries, see _on_map
-                elif self.model.period_name:
+                elif self.model.period_name and not self._loading():
                     self.model.refresh()        # -> 'range' change -> reload
             except Exception as ex:
                 # PRIO 28 (DEV-GUI review round 2): an error must not end the refresh silently
@@ -318,9 +325,16 @@ class StatWindow(PoPTToplevel):
         self._after_ids.append(after_id)
 
     # ================================================================ data
+    def _loading(self) -> bool:
+        """ the last load still waits for answers: the refresh waits too. Refreshing then dropped the answers
+        (new generation) and queued the whole view again - a view slower than REFRESH_MS (20 ports x 30 days on
+        a Pi) never showed and the hub queue grew. """
+        return bool(self._pending) and time.monotonic() - self._reload_t < PENDING_MAX_S
+
     def _reload(self):
         if self.model is None:
             return
+        self._reload_t = time.monotonic()
         self._gen += 1
         gen = self._gen
         self._results = {}
@@ -679,6 +693,17 @@ class StatWindow(PoPTToplevel):
         if area and area['available'] and area['views']:
             self._call(self.model.select, pid)
 
+    def _retention(self):
+        """ retention of the port statistic (S2b, POPT_CFG 'stat_compaction') """
+        from cfg.popt_config import POPT_CFG
+        from gui.plots.statistic.retention_dlg import RetentionDialog
+        dlg = getattr(self, '_ret_dlg', None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return dlg
+        self._ret_dlg = RetentionDialog(self, self._getTabStr, POPT_CFG)
+        return self._ret_dlg
+
     def _audit_file_export(self):
         """ settings of the running audit export (B9); saving restarts the export through the hub """
         from cfg.constant import CFG_logging_path
@@ -807,6 +832,7 @@ class StatWindow(PoPTToplevel):
             self._poll_id = None
         self._gen += 1                      # late hub results are dropped
         self._pending = 0
+        self._reload_t = 0.0
         for var, trace_id in self._traces:
             try:
                 var.trace_remove('write', trace_id)

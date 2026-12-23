@@ -101,6 +101,10 @@ The login itself: after the connect the BBS sends the challenge as a prompt line
   also over Telnet.
 - Configured forward partners get no user login; for them the S&F password of section 4 applies.
 - A BBS that answers the challenge with its SID is not counted as a failed login; it is refused as a forward.
+  This holds also with an S&F answer behind the SID: such a line is never checked against the login password.
+- With FWDNEG on ("Aushandlung annehmen", R44), the PoPT SID comes on its own line before the challenge, and the
+  answer `FWDNEG <n>` (exactly so) starts the forward negotiation instead of the login; B disconnects after it. A
+  failed access there counts as a failed login (`bbs_fwdneg.md` 3.1, 6.3).
 - The sysop at the terminal and the loopback path are never asked and never locked.
 - The **first** password can only be set by a user whose call is proven: over Telnet with their own Telnet password
   (also via NODE → BBS). Otherwise the sysop sets it in the User DB editor. Changing a stored password or the

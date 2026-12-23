@@ -58,11 +58,15 @@ class ConverseSettings(SettingsTab):
         partner_tab.rowconfigure(1, weight=1)
         self._inner.add(node_tab, text=f" {self._get('cv_local')} ")
         self._inner.add(partner_tab, text=f" {self._get('cv_partner')} ")
+        limits_tab = ttk.Frame(self._inner, padding=(4, 6))
+        limits_tab.columnconfigure(0, weight=1)
+        self._inner.add(limits_tab, text=f" {self._get('cv_limits')} ")
 
         self._build_local(node_tab, form)
         self._build_hosts(node_tab, form)
         self._build_editor(partner_tab)
         self._build_list(partner_tab)
+        self._build_limits(limits_tab, form)
         self._build_status()
         error_label = ttk.Label(self, anchor='w', justify='left')
         error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
@@ -175,6 +179,29 @@ class ConverseSettings(SettingsTab):
         self._web_hostnet = tk.BooleanVar(self, form['web_hostnet'])
         ttk.Checkbutton(frame, text=self._get('cv_web_hostnet'), variable=self._web_hostnet).grid(
             row=5, column=0, columnspan=4, pady=(4, 4), sticky='w')
+
+    def _build_limits(self, parent, form):
+        """ U7-8: the host link limits (host_limits), each with its built-in value beside it """
+        hint = ttk.Label(parent, text=self._get('cv_limits_hint'), anchor='w', justify='left', wraplength=600)
+        hint.grid(row=0, column=0, sticky='we')
+        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)))
+        grid = ttk.Frame(parent)
+        grid.grid(row=1, column=0, sticky='w', pady=(6, 0))
+        self._limit_vars = {}
+        for row, key in enumerate(model.LIMIT_KEYS):
+            low, high = model.HOST_LIMIT_RANGES[key]
+            ttk.Label(grid, text=self._get('cv_lim_' + key)).grid(row=row, column=0, sticky='w', padx=(0, 8), pady=1)
+            var = tk.StringVar(self, str(form['host_limits'][key]))
+            ttk.Spinbox(grid, from_=low, to=high, width=9, textvariable=var).grid(row=row, column=1, sticky='w')
+            ttk.Label(grid, text=self._get('cv_lim_default').format(model.limit_default(key))).grid(
+                row=row, column=2, sticky='w', padx=(8, 0))
+            self._limit_vars[key] = var
+        ttk.Button(parent, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
+            row=2, column=0, sticky='w', pady=(6, 0))
+
+    def reset_limits(self):
+        for key, var in self._limit_vars.items():
+            var.set(str(model.limit_default(key)))
 
     def _build_status(self):
         """ state and warning line below both inner tabs: they change at run time and stay visible
@@ -498,7 +525,7 @@ class ConverseSettings(SettingsTab):
 
     # ------------------------------------------------------------------ settings window
     def _form_values(self):
-        return model.parse_main({
+        values, errors = model.parse_main({
             'rate_lines': self._rate_lines.get(), 'rate_window': self._rate_window.get(),
             'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
             'station_call': '' if self._station.get() == self._station_none else self._station.get(),
@@ -506,6 +533,10 @@ class ConverseSettings(SettingsTab):
             'web_hostnet': bool(self._web_hostnet.get()), 'nodes_alias': self._nodes_alias.get(),
             'tcp_listen': bool(self._tcp_listen.get()), 'tcp_bind': self._tcp_bind.get(),
             'tcp_listen_port': self._tcp_port.get()})
+        values['host_limits'], limit_errors = model.parse_limits({k: v.get() for k, v in self._limit_vars.items()})
+        # the field name in front of the range (label keys are translated here, the model has no texts)
+        errors += [(field, key, (self._get(args[0]),) + tuple(args[1:])) for field, key, args in limit_errors]
+        return values, errors
 
     def has_changes(self) -> bool:
         values, errors = self._form_values()

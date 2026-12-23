@@ -1,7 +1,10 @@
 import copy
 import functools
+import glob
 import os
 import pickle
+import re
+import shutil
 import threading
 import time
 
@@ -14,7 +17,7 @@ from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
-from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
+from cfg.constant import VER, CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
     CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
     load_all_port_cfg_fm_file, save_all_port_cfg_to_file
@@ -26,6 +29,7 @@ from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
+from cfg.stat_compaction_cfg import getNew_stat_compaction_cfg
 from cfg.route_audit_cfg import getNew_route_audit_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
@@ -118,6 +122,11 @@ def _cfg_sizes(cfg: dict) -> str:
     return ', '.join(parts)
 
 
+VERSION_KEY = 'popt_ver'           # PoPT version that wrote popt_cfg.popt last (R43)
+VERSION_COPY_TAG = '.bak-'          # popt_cfg.popt.bak-<version>: copy before another version saves
+VERSION_COPIES = 3
+
+
 def _locked(method):
     """ Run a Main_CFG method under self._cfg_lock (RLock: locked methods may call each other).
     For every public method that writes into self._config (tests/test_popt_config_lock.py). """
@@ -160,12 +169,14 @@ class Main_CFG:
         self._bg_gen = 0                        # number of the newest snapshot given to the writer
         self._writer = None                     # BackgroundFileWriter, created by the first request_save()
         self._writer_closed = False             # after close_saves() every save is synchronous
+        self._saves_discarded = False           # after discard_saves() nothing is written any more
         self._runtime = {}                      # name -> RuntimeFile (Autosave V2, cfg/runtime_store.py)
         self._move_backup = ''                  # backup dir of this start before data moved (backup_before_move)
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
             STEPS_KEY: all_steps,               # migration steps that ran on the file (U-5)
+            VERSION_KEY: '',                    # PoPT version that wrote the file last (set at every start, R43)
             'first_setup': False,
             ##########################
             # Logging
@@ -183,6 +194,8 @@ class Main_CFG:
             'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
             # audit export into a file, default off (cfg/stat_audit_export_cfg.py, DEV-Statistik U8)
             'stat_audit_export': getNew_stat_audit_export_cfg,
+            # statistics retention, local (cfg/stat_compaction_cfg.py, DEV-Statistik S2b)
+            'stat_compaction': getNew_stat_compaction_cfg,
             # route audit thresholds + hidden suggestions (cfg/route_audit_cfg.py, DEV-Statistik PRIO 73 R6)
             'route_audit_cfg': getNew_route_audit_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
@@ -269,6 +282,7 @@ class Main_CFG:
         """ Main CFGs """
         secure_cfg_files(extra=[spec[0] for spec in RUNTIME_FILES.values()])     # B-0481: older files 664 -> 600
         self._load_CFG_fm_file()        # Other Configs
+        self._copy_on_version_change()  # popt_cfg.popt.bak-<old version> before anything is saved (R43)
         migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
         runtime_moved = self._init_runtime_files()  # runtime data in own files (Autosave V2)
         self._set_all_default_CFGs()
@@ -656,6 +670,27 @@ class Main_CFG:
         logger.debug('-----------------------------')
         """
 
+    def _copy_on_version_change(self):
+        """ Another PoPT version wrote the main config (VERSION_KEY; missing = before R43, or an older PoPT that
+        dropped it): copy the file to popt_cfg.popt.bak-<that version> before the first save of this version,
+        keep the newest VERSION_COPIES copies. Only a copy: going back to an older PoPT means putting it back by
+        hand (an older PoPT drops the settings it does not know when it saves). """
+        old = self._config.get(VERSION_KEY) if self._config else None
+        path = CFG_data_path + CFG_MAIN_data_file
+        if self._config and old != VER and os.path.isfile(path):
+            name = re.sub(r'[^A-Za-z0-9._-]', '_', str(old))[:40] if old else 'old'
+            copy_path = f'{path}{VERSION_COPY_TAG}{name}'
+            try:
+                shutil.copy2(path, copy_path)       # keeps mode 600 (secrets in the file)
+                logger.info(f'Main CFG: written by PoPT {old or "(older)"}, now {VER}: copy {copy_path}')
+                copies = sorted((p for p in glob.glob(glob.escape(path + VERSION_COPY_TAG) + '*') if os.path.isfile(p)),
+                                key=os.path.getmtime, reverse=True)
+                for extra in copies[VERSION_COPIES:]:
+                    os.remove(extra)
+            except OSError as ex:
+                logger.warning(f'Main CFG: copy of {path} before the version change not made: {ex!r}')
+        self._config[VERSION_KEY] = VER
+
     def dump_main_bytes(self) -> bytes:
         """ Main config as the bytes of its file (pickle protocol 2), taken under the lock, so it
         is consistent while other threads change the config. Fast; the slow writing can be done
@@ -679,6 +714,8 @@ class Main_CFG:
         """ Write a snapshot of _dump_snapshot() atomically. An older snapshot never replaces a
         newer one in the file (two threads saving at once). Returns True if written. """
         with self._save_lock:
+            if self._saves_discarded:
+                return False
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return False
@@ -740,6 +777,8 @@ class Main_CFG:
                 logger.error(f'Runtime data {store.name}: save not requested: {ex!r}', exc_info=True)
 
     def _save_runtime_now(self) -> bool:
+        if self._saves_discarded:
+            return False
         ok = True
         for store in list(self._runtime.values()):
             try:
@@ -788,6 +827,8 @@ class Main_CFG:
         """ write_fn of the writer thread. The writer keeps only the newest bytes, so they belong
         to the newest submitted snapshot (or an older one that is replaced right after). An older
         state never replaces a newer, synchronously saved one (_saved_gen). """
+        if self._saves_discarded:
+            return
         if path != CFG_data_path + CFG_MAIN_data_file:
             # runtime data file (Autosave V2): bytes made by the producer in this thread just before
             # (S0); an older state never replaces a newer synchronous save (G1, review R17)
@@ -807,6 +848,18 @@ class Main_CFG:
             self._saved_gen = gen
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
                     f'({round((time.monotonic() - t_start) * 1000)} ms)')
+
+    def discard_saves(self, timeout: float = 5.0) -> list:
+        """ At a shutdown without a usable data folder (gone or replaced since the start, CORE>CONFIG-25): drop the
+        pending saves, end the writer thread and write nothing any more, so no half new data folder appears.
+        A write running right now ends first (at most timeout). Returns the dropped paths. """
+        with self._bg_lock:
+            self._writer_closed = True
+            self._saves_discarded = True        # no _save_lock: a write hanging on a lost disk must not block here
+            writer = self._writer
+        dropped = writer.discard(timeout) if writer is not None else []
+        logger.warning(f'Main CFG: saves discarded, nothing written ({len(dropped)} pending)')
+        return dropped
 
     def flush_saves(self, timeout: float = 5.0) -> bool:
         """ Wait until requested saves are written. True if nothing is left. """
@@ -1487,7 +1540,13 @@ class Main_CFG:
         return copy.deepcopy(self._config.get('bbs_main', getNew_BBS_cfg()).get('auto_mail_tasks', []))
 
     def get_fwd_statistics(self, bbs_call: str):
-        return self._config.get('bbs_fwd_statistics', {}).get(bbs_call, getNew_fwdStatistic_cfg())
+        """ A copy with every counter of getNew_fwdStatistic_cfg: a counter added later (KOORDINATION>CONFIG-39)
+        starts at 0 for a stored statistic of an older version; stored keys of other versions stay. """
+        stat = getNew_fwdStatistic_cfg()
+        stored = self._config.get('bbs_fwd_statistics', {}).get(bbs_call)
+        if isinstance(stored, dict):
+            stat.update(copy.deepcopy(stored))
+        return stat
 
     @_locked
     def set_fwd_statistics(self, bbs_call: str, stat_dict: dict):

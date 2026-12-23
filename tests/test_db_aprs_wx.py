@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from db_fixtures import lock_is_free, make_memory_db, make_mysql_db
+from db_fixtures import lock_is_free, make_memory_db, make_mysql_db, pace_spy
 from sql_db import db_aprs_wx
 from sql_db.db_aprs_wx import WX_SERIES_COLS, WX_STATION_COLS, wx_cutoff
 
@@ -73,7 +73,10 @@ class TestWxQueries(unittest.TestCase):
 
     def test_delete_older_in_windows(self):
         cut = NOW - timedelta(hours=15)
+        paced = pace_spy(self.db)
         self.assertEqual(self.db.aprsWX_delete_older(cut, batch=2), 4)    # 50, 30, 20 h and MD2WX 40 h
+        self.assertTrue(paced)                                          # R44: between the windows, lock free
+        self.assertEqual(set(paced), {(None, True)})
         self.assertEqual(n_rows(self.db), 4)
         self.assertEqual(self.db.aprsWX_delete_older(cut, batch=2), 0)
         self.assertEqual(self.db.aprsWX_delete_older(None), 0)

@@ -9,7 +9,7 @@ CLI_DEF_CMD_ALL = ['?', 'ATR', 'AXIP', 'BELL', 'BWSTAT', 'BYE', 'C!', 'CH', 'CHI
                    'PORT',
                    'PRMAIL', 'PSTAT', 'QTH', 'QUIT', 'R', 'RTT', 'SB', 'SETAXIP', 'SP', 'SR', 'UMLAUT', 'USER', 'VERSION', 'WEB', 'WX', 'ZIP']
 """
-CLI_DEF_CMD_BASIC = ['QUIT', 'BYE', 'HELP', '?', 'Q']
+CLI_DEF_CMD_BASIC = ['QUIT', 'BYE', 'HELP', '?']
 # Level 'minimal' (restricted stations, the old 'guest'): quit/help plus TIME and STAT, which TNN gives to
 # everybody (KOORDINATION>RECHTE-22 T1; no TALK/CQ/BEACON - they send). DEV-Rechte.
 CLI_MINIMAL_CMDS = CLI_DEF_CMD_BASIC + ['TIME', 'STAT']
@@ -69,7 +69,7 @@ CLI_FUNCTION_RIGHTS = {
     'beacon_sysop':           'Baken setzen und ändern ohne SYS (beacon_sysop)',
 }
 
-CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
+CLI_DEF_CMD_CONV  = []     # the converse engine reads every line itself (TNN names, R42 gap audit)
 
 CLI_DEF_CMD_SYSOP = ['QUIT',
                                'BYE',
@@ -127,7 +127,6 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                                'GAME',
                                'HELP',
                                '?',
-                                'L', 'U', 'H', 'Q', # Converse,
                                 # === Path  
                                 'PATH',
                      # ==== AUTH
@@ -408,7 +407,7 @@ CLI_DEF_CMD_ALL = sorted(CLI_DEF_CMD_ALL)
 # Reading and using the node: yes. Changing the station's state, sending on the air/net, C!, AXIP: no.
 # Changes inside a listed command (routing, IP, ALIAS, DXLIST reset ...) still need the SYS login.
 CLI_GUEST_CMDS = [
-    'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'SYS', 'LOGOUT', 'VERSION', 'POPT',
+    'QUIT', 'BYE', 'HELP', '?', 'ECHO', 'SYS', 'LOGOUT', 'VERSION', 'POPT',
     # information, statistics
     'INFO', 'LINFO', 'NEWS', 'USER', 'UDB', 'PATH', 'PORT', 'PSTAT', 'BWSTAT', 'RTT', 'CSTAT', 'CHIST',
     'LCSTATUS', 'MH', 'LMH', 'DXLIST', 'WX', 'ATR',
@@ -419,7 +418,7 @@ CLI_GUEST_CMDS = [
     'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT', 'KERNELIF',
     # connect (not C!), converse, channels, monitor
-    'CONNECT', 'CONV', 'CONVERS', 'L', 'H', 'U', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
+    'CONNECT', 'CONV', 'CONVERS', 'L', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
     # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
     # L18 fix (first password only with a proven call) - until then the sysop sets it
     'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
@@ -434,7 +433,7 @@ CLI_GUEST_CMDS = [
 # R-M2, KOORDINATION>CLI-55 (A)): minimal plus the read-only node information. No CONNECT (no way onto the
 # air), no MONITOR, no mailbox, no converse/channels, nothing that stores a profile for the claimed call.
 CLI_TELNET_GUEST_CMDS = [
-    'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
+    'QUIT', 'BYE', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
     'TIME', 'STAT',     # T1 / KOORDINATION>CLI-74: read only; TALK, CQ, BEACON blocked by tag (core/rights)
     'INFO', 'LINFO', 'NEWS', 'PORT', 'PSTAT', 'BWSTAT', 'MH', 'LMH', 'DXLIST', 'WX',
     'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',

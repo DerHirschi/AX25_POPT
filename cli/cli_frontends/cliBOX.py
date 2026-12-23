@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 from cli.cli_send import send_cli
 from datetime import datetime
@@ -7,7 +8,7 @@ from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
-from bbs.bbs_charset import display_text, display_addr
+from bbs.bbs_charset import display_text, display_addr, subject_from_bytes
 from bbs.bbs_fnc import generate_sid, reply_subject, display_body
 from bbs.bbs_status import format_cli as format_status_cli
 from bbs import bbs_hold, bbs_hold_cli
@@ -26,6 +27,9 @@ from cli.cli_commands.cli_cmd_userDB import GUEST_NO_USERDB_TEXT
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import zeilenumbruch, find_eol
+
+# R44: the one answer to the BBS login challenge that goes to FWDNEG (bbs_fwdneg.md 2.2, PLAN-PROTOKOLL>BBS-2 SOLL 3)
+_FWDNEG_LINE_RE = re.compile(rb'FWDNEG [0-9]{1,5}')
 
 
 def body_text(body: bytes, encoding: str, errors: str = 'ignore') -> str:
@@ -315,16 +319,19 @@ class BoxCLI(DefaultCLI):
             return ips.pop() if len(ips) == 1 else ''
         return conn_ip(origin)
 
-    def _report_login(self, kind: str, pw_type: str):
+    def _report_login(self, kind: str, pw_type: str, via: str = ''):
         """ To the security system: base call (an SSID must not start a new count) and the IP of the
-            user's own connection, also behind NODE -> BBS (review R19d). Never the answer. """
+            user's own connection, also behind NODE -> BBS (review R19d). Never the answer.
+            via 'fwdneg': a failed FWDNEG access, it counts for the BBS login brake (SECURITY>BBS-33 b). """
         port_id = getattr(self._connection, 'port_id', -1)
         try:
             port_id = int(port_id)
         except (TypeError, ValueError):
             port_id = -1
-        get_security().report('bbs_login', self._origin_ip(), kind, port_id=port_id,
-                              call=bbs_user_login.base_call(self._to_call), method=pw_type)
+        detail = dict(call=bbs_user_login.base_call(self._to_call), method=pw_type)
+        if via:
+            detail['via'] = via
+        get_security().report('bbs_login', self._origin_ip(), kind, port_id=port_id, **detail)
 
     @staticmethod
     def _login_guard_on() -> bool:
@@ -607,15 +614,25 @@ class BoxCLI(DefaultCLI):
         self._user_login_done = False
         self.can_sidestop = False
         self.change_cli_state(self._USER_LOGIN_STATE)
-        self.send_output(self._user_login.challenge(), env_vars=False)
+        challenge = self._user_login.challenge()
+        if self._fwdneg_accept_on():
+            # R44 (bbs_fwdneg.md 3.1, PLAN-PROTOKOLL>BBS-2 MUSS 1): another PoPT box starts FWDNEG only after our
+            # SID. The SID of the normal greeting alone on the first line, the challenge unchanged on its own
+            # line: on one line OpenBCM/PoPT would read it as an S&F password challenge.
+            challenge = self._bbs.bbs_id_flag.decode('ASCII', 'ignore') + '\r' + challenge
+        self.send_output(challenge, env_vars=False)
         return True
 
     def _s_user_login(self):
         if self._user_login is None or not self._raw_input:
             return ''
         if self._input_has_bbs_sid():
-            # a BBS answers the login challenge with its SID: no login try (no fail count, no lock)
+            # a BBS answers the login challenge with its SID: no login try (no fail count, no lock), also with
+            # an S&F answer behind it (PLAN-PROTOKOLL>BBS-2 MUSS 2); counted for the security log (SECURITY>BBS-34)
+            self._report_login('fwd_refused', self._user_login.pw_type)
             return self._refuse_fwd()
+        if self._fwdneg_at_login():
+            return ''
         res = self._user_login.feed(self._raw_input.decode(self._encoding[0], 'ignore'))
         if res is None:
             return ''
@@ -734,7 +751,10 @@ class BoxCLI(DefaultCLI):
         if self._send_msg_state == 0:
             # Save Subject Text
             lines = self._input.split(eol)
-            subject = lines[0].decode(self._encoding[0], 'ignore')[:79]   # B0.11: keep umlauts
+            # B0.11 / TESTBBS>BBS-57 U1: the subject is stored byte exact like a received one (subject_from_bytes),
+            # sent unchanged and shown by display_text; decoding it in the user's charset here lost UTF-8 and
+            # latin-1 titles ('?' at the partner) and rewrote cp437 ones to latin-1
+            subject = subject_from_bytes(lines[0])[:79]
             if not subject:
                 # Nachricht fuer {} anulliert.
                 self._send_msg_state = 0
@@ -859,6 +879,11 @@ class BoxCLI(DefaultCLI):
             # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
             # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
             return self._refuse_fwd()
+        if self._s9_state == 0 and self._fwdneg_start():
+            # TESTBBS>BBS-59 N3: a box unknown here negotiates (way b, one-time code) and answers the first
+            # contact menu with 'FWDNEG <n>'. bbs_newUser stays cleared: set again, every try of the same box sent
+            # the sysop the 'first connection' PN once more (TESTBBS>BBS-63). No paging: see _fwdneg_start (N1).
+            return ''
         eol = find_eol(self._raw_input)
         if self._s9_state == 0:
             # Language
@@ -2127,6 +2152,50 @@ class BoxCLI(DefaultCLI):
 
     ###########################################################
     # 58e FWDNEG, side B (doc/protokolle/bbs_fwdneg.md): own MD5 access, no BBS commands, no login gate
+    def _fwdneg_accept_on(self) -> bool:
+        """ the switch 'Aushandlung annehmen' (fwdneg_accept, off by default) """
+        try:
+            return bool(self._bbs.get_pms_cfg().get('fwdneg_accept', False))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_fwdneg_accept', type(ex).__name__),
+                          self._logTag + f"FWDNEG: switch not readable ({type(ex).__name__}), taken as off")
+            return False
+
+    def _fwdneg_at_login(self) -> bool:
+        """ R44 (KOORDINATION>BBS-66): the answer to the BBS login challenge is exactly 'FWDNEG <digits>' and
+            'Aushandlung annehmen' is on: the negotiation takes the connection, no login try, no fail count.
+            It is no login either: no login_ok, the login stays closed, after it B disconnects (SECURITY>BBS-33
+            d, g). Switch off or any other line ('FWDNEG 1 x', 'FWDNEGX'): a normal login answer. An error on
+            this path refuses and disconnects, never 'on to the login' (e). True: the input is taken. """
+        # TESTWACHE>BBS-9 FL1: the line, not the frame - over node chains and Telnet it comes in pieces or with
+        # further lines in one frame. The login buffers the piece without line end; look at buffer + input.
+        held = str(getattr(self._user_login, '_buffer', '') or '').encode('latin-1', 'replace')
+        data = (held + bytes(self._raw_input or b'')).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        if b'\r' not in data:
+            return False                        # no line end yet: the login keeps buffering it
+        line, rest = data.split(b'\r', 1)
+        if not _FWDNEG_LINE_RE.fullmatch(line):
+            return False                        # any other line: a login answer
+        if not self._fwdneg_accept_on():
+            return False
+        self._user_login = None
+        try:
+            self._raw_input = line + b'\r'
+            started = self._fwdneg_start()
+            if started and rest:
+                self._raw_input = rest          # further NEG lines of the same frame
+                self._s_fwdneg()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_fwdneg_login', type(ex).__name__),
+                          self._logTag + f"FWDNEG at the login of {self._to_call_str} failed ({type(ex).__name__})")
+            started = False
+        if not started:
+            if self._fwdneg is not None:
+                self._fwdneg.close()
+            self._fwdneg = None
+            self._user_login_quit(self._getTabStr_CLI('bbs_login_error'))
+        return True
+
     def _fwdneg_start(self) -> bool:
         """ 'FWDNEG <n>' as the first line of an incoming connection: the negotiation takes the connection """
         raw = bytes(self._raw_input or b'')
@@ -2138,7 +2207,19 @@ class BoxCLI(DefaultCLI):
             return False
         line = raw.split(b'\r')[0].split(b'\n')[0].decode('ASCII', 'replace')
         via_digi = bool(getattr(self._connection, 'via_calls', None))
-        self._fwdneg = bbs_fwdneg.NegB(self._to_call.split('-')[0], env_fnc(via_digi=via_digi))
+        env = env_fnc(via_digi=via_digi)
+        try:
+            # rate per IP only for Telnet, the user's own TCP connection (SECURITY>BBS-35 SOLL 1): behind one AXIP
+            # address there are often many stations (a node), 3 a day would lock all partners behind it
+            env['ip'] = str(self._origin_ip() or '') if self._origin_kind() == 'TELNET' else ''
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('bbs_fwdneg_ip', type(ex).__name__),
+                          self._logTag + f"FWDNEG: caller IP not known ({type(ex).__name__}), rate per call only")
+            env['ip'] = ''
+        self._fwdneg = bbs_fwdneg.NegB(self._to_call.split('-')[0], env)
+        # TESTBBS>BBS-65 N1: no paging in the negotiation. BoxCLI.send_output pages in every state when the UserDB
+        # entry has a side stop, and the pager puts the state back to 1: every line after the first went to _s1.
+        self.can_sidestop = False
         self.change_cli_state(self._FWDNEG_STATE)
         self._fwdneg_send(self._fwdneg.start(line))
         return True
@@ -2175,6 +2256,9 @@ class BoxCLI(DefaultCLI):
         neg.log_lines.clear()
         if not neg.done:
             return
+        if neg.reason == bbs_fwdneg.R_AUTH:
+            # a failed access counts for the BBS login brake of this call (and IP), no way around it (SECURITY>BBS-33 b)
+            self._report_login('login_fail', 'FWDNEG', via='fwdneg')
         if neg.draft is not None:
             bbs = self._port_handler.get_bbs()
             take = getattr(bbs, 'fwdneg_draft', None)

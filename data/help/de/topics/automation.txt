@@ -20,8 +20,10 @@ Regeln mit dem Auslöser CLI löst der Sysop nach SYS mit RULE FIRE <Befehl>
 aus (Liste: RULE). Importierte Regeln laufen nie, bis sie am PoPT-Rechner
 eingeschaltet sind, auch nicht über RULE FIRE.
 Regeln aus einer fremden Konfiguration kommen ausgeschaltet und als
-„importiert“ markiert, Regeln mit GPIO-Aktion nie. Eingeschaltet werden sie
-nur im Reiter „Regeln“, nachdem PoPT gezeigt hat, was sie senden.
+„importiert“ markiert; eingeschaltet werden sie nur im Reiter „Regeln“, nachdem
+PoPT gezeigt hat, was sie senden. Regeln mit GPIO-Aktion werden gar nicht
+übernommen (die Pins sind an jedem Rechner anders); sie müssen am PoPT-Rechner
+neu angelegt werden.
 Eine fehlerhafte Regel wird mit Grund abgelehnt (Log), die anderen laufen
 weiter. Eine Uhrzeit-Regel läuft einmal am Tag, auch über einen Neustart;
 in der Lücke beim Wechsel auf Sommerzeit um 03:00.

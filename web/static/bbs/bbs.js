@@ -21,6 +21,8 @@
   const ICONS = { P: '/icon_in.png', O: '/icon_out.png',
     credit: 'Icons: APRS symbol set by OH7LZB and contributors, github.com/hessu/aprs-symbols (licenses per symbol)' };
 
+  // longer than the converse poll waits on the server (web/conv_hub.py POLL_WAIT 20 s)
+  const REQ_TIMEOUT_MS = 30000;
   function status(text) { $('status').textContent = text || ''; }
   // browser hunt: a request the network lost (server stopped, Wi-Fi gone) - say so instead of an unhandled
   // rejection; 'Einen Moment …' never stays for good
@@ -35,9 +37,19 @@
       opt.headers['Content-Type'] = 'application/json';
       opt.body = JSON.stringify(body || {});
     }
+    // hunt O-3: a half open connection (Wi-Fi gone, NAT dropped) never answers - after REQ_TIMEOUT_MS the request
+    // ends as a network error, the .catch of the caller frees the page (busy) and says so
+    let ctl = null;
+    let stop = null;
+    if (typeof AbortController === 'function') {
+      ctl = new AbortController();
+      opt.signal = ctl.signal;
+      stop = setTimeout(function () { ctl.abort(); }, REQ_TIMEOUT_MS);
+    }
+    const done = function () { if (stop) { clearTimeout(stop); } };
     return fetch(path, opt).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (data) { return { status: r.status, data: data }; });
-    });
+      return r.json().catch(function () { return {}; }).then(function (data) { done(); return { status: r.status, data: data }; });
+    }, function (err) { done(); throw err; });
   }
 
   // A stale token (the session ended: idle, logout or login in another tab) is no reason to fail: fetch the

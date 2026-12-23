@@ -137,7 +137,28 @@ class TestResponses(unittest.TestCase):
 
     def test_cut_utf8_does_not_raise(self):
         text = 'MD3AAA: ä'.encode('utf-8')[:-1]
-        self.assertEqual(mp.parse_message(channel_text_v3(text))['text'], '�')
+        self.assertEqual(mp.parse_message(channel_text_v3(text))['text'], '')
+
+    def test_umlaut_cut_by_the_firmware_is_dropped(self):
+        """ Fehlerjagd R42 F2: a text cut inside an umlaut or emoji ends without a replacement character. """
+        for full in ('MD2XYZ: Grüße', 'MD2XYZ: Gruß 😀', 'MD2XYZ: €'):
+            data = full.encode('utf-8')
+            for cut in range(len('MD2XYZ: ') + 1, len(data) + 1):
+                text = mp.parse_message(channel_text_v3(data[:cut]))['text']
+                self.assertNotIn('\ufffd', text, (full, cut))
+                self.assertTrue(full[len('MD2XYZ: '):].startswith(text), (full, cut, text))
+
+    def test_bad_bytes_inside_the_text_stay_visible(self):
+        text = mp.parse_message(channel_text_v3(b'MD2XYZ: a\xffb\xc3'))['text']
+        self.assertEqual(text, 'a\ufffdb')
+
+    def test_trim_utf8_tail(self):
+        self.assertEqual(mp.trim_utf8_tail(b''), b'')
+        self.assertEqual(mp.trim_utf8_tail(b'abc'), b'abc')
+        self.assertEqual(mp.trim_utf8_tail('aä'.encode()), 'aä'.encode())
+        self.assertEqual(mp.trim_utf8_tail('a😀'.encode()[:-1]), b'a')
+        self.assertEqual(mp.trim_utf8_tail('a😀'.encode()[:-3]), b'a')
+        self.assertEqual(mp.trim_utf8_tail(b'\x80\x80\x80\x80'), b'\x80\x80\x80\x80')
 
     def test_channel_data(self):
         msg = mp.parse_message(channel_data(b'\xf5\x11payload', channel=2))

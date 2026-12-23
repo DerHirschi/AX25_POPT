@@ -23,6 +23,7 @@ from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
+from gui.settings.port_settings import link_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -41,6 +42,7 @@ FIELD_LABELS.update(mesh_model.FIELD_LABELS)
 FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 FIELD_LABELS.update(TNC2EMU_LABELS)
 FIELD_LABELS.update(agw_model.FIELD_LABELS)
+FIELD_LABELS.update(link_model.FIELD_LABELS)
 FIELD_LABELS.update(device_model.FIELD_LABELS)
 FIELD_LABELS.update(protocol_model.FIELD_LABELS)
 
@@ -71,6 +73,8 @@ def _platform() -> str:
 
 
 EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
+TN_WRAP = 360             # px: hints on the Telnet pages wrap here (two columns at 1280x720, themes +10 %, GUI-2>TELNET-1)
+TN_LABEL_WRAP = 300       # px: labels of the Telnet limits wrap here (RU; less: too high in clam)
 # room the protocol box takes around its expert groups (padding and border of the LabelFrame)
 _PROTO_PAD = 30
 
@@ -335,7 +339,7 @@ class PortSetTab:
             p1_key, p2_key = model.PARAM_LABELS.get(kind, ('', ''))
             ttk.Label(frame, text=self._label(p1_key)).grid(row=0, column=0, sticky='w', pady=3)
             p1 = self._var('param1', tk.StringVar, self._form['param1'])
-            if kind == 'serial' and _platform() == 'windows':
+            if kind in ('serial', 'sixpack') and _platform() == 'windows':
                 widget = ttk.Combobox(frame, textvariable=p1, width=8, values=[f'COM{x}' for x in range(1, 100)])
             else:
                 widget = ttk.Entry(frame, textvariable=p1, width=28 if kind in ('tcp', 'axip') else 18)
@@ -389,7 +393,43 @@ class PortSetTab:
             self._build_device(frame).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if device_model.GROUP_TNC in groups:
             self._build_tnc_probe(frame).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if groups & {link_model.GROUP_AXIP, link_model.GROUP_KERNEL}:
+            self._build_link(frame, groups).grid(row=6, column=0, columnspan=4, sticky='w', pady=(4, 0))
         return frame
+
+    def _link_form(self) -> dict:
+        return self._form.setdefault('link', link_model.form_of(self.port_setting))
+
+    def _build_link(self, parent, groups):
+        """ U4: AXIP full duplex and watch, kernel foreign frames (values: link_model) """
+        form = self._link_form()
+        row = ttk.Frame(parent)
+        if link_model.GROUP_AXIP in groups:
+            for col, (field, _key) in enumerate(link_model.BOOL_FIELDS):
+                box = ttk.Checkbutton(row, text=self._get(link_model.FIELD_LABELS[field]),
+                                      variable=self._var(field, tk.BooleanVar, form[field]))
+                box.grid(row=0, column=col, sticky='w', padx=(0, 18))
+                Tooltip(box, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+            field = link_model.DUPE_FIELD[0]
+            label = ttk.Label(row, text=self._get(link_model.FIELD_LABELS[field]))
+            label.grid(row=0, column=2, sticky='w', padx=(0, 6))
+            entry = ttk.Entry(row, width=4, textvariable=self._var(field, tk.StringVar, form[field]))
+            entry.grid(row=0, column=3, sticky='w')
+            ttk.Label(row, text='s').grid(row=0, column=4, sticky='w', padx=(3, 0))
+            for widget in (label, entry):
+                Tooltip(widget, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+        if link_model.GROUP_KERNEL in groups:
+            field = link_model.KERNEL_FIELD[0]
+            ttk.Label(row, text=self._get(link_model.FIELD_LABELS[field])).grid(row=0, column=0, sticky='w',
+                                                                                padx=(0, 6))
+            self._kernel_out_names = [(mode, self._get(label)) for mode, label in link_model.MODE_LABELS.items()]
+            var = self._var(field, tk.StringVar, dict(self._kernel_out_names)[form[field]])
+            box = ttk.Combobox(row, textvariable=var, state='readonly', width=16,
+                               values=[text for _mode, text in self._kernel_out_names])
+            box.grid(row=0, column=1, sticky='w')
+            box.bind('<<ComboboxSelected>>', self.set_need_reinit)
+            Tooltip(box, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+        return row
 
     def _device_form(self) -> dict:
         return self._form.setdefault('device', device_model.form_of(self.port_setting))
@@ -665,7 +705,8 @@ class PortSetTab:
                                                ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
                                                ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER),
                                                ('t2e_grp_ack', protocol_model.EXPERT_ACK),
-                                               ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
+                                               ('t2e_grp_gateway', protocol_model.EXPERT_GW),
+                                               ('t2e_grp_digi', protocol_model.EXPERT_DIGI))):
             sub = self._proto_flow.add(ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2)))
             # R42 fit: two columns were up to 60 px too high at 1280x720 (themes classic/clam, +10 %), three were
             # too wide in PL/RU/UA (up to 1173 px): labels wrap at EXPERT_LABEL_WRAP, rows 1 px apart, and
@@ -836,7 +877,7 @@ class PortSetTab:
         inner.bind('<<NotebookTabChanged>>', self._on_inner_tab, add='+')
 
         left, right = settings
-        self._build_conn(left, groups).grid(row=0, column=0, sticky='we', pady=(0, 6))
+        self._build_conn(left, groups).grid(row=0, column=0, sticky='we', pady=(0, 4))
         self._build_telnet_access(left).grid(row=1, column=0, sticky='we')
         self._build_telnet_banner(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
         self._build_colors(right).grid(row=1, column=0, sticky='we')
@@ -846,7 +887,7 @@ class PortSetTab:
         self._build_telnet_links(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
         fixed = ', '.join(f"{key.replace('parm_', '')} {FIXED_PORT_PARAMS[key]}"
                           for key in ('parm_PacLen', 'parm_MaxFrame', 'parm_TXD'))
-        ttk.Label(right, text=self._get('tn_fixed_hint').format(fixed), wraplength=480, justify='left'
+        ttk.Label(right, text=self._get('tn_fixed_hint').format(fixed), wraplength=TN_WRAP, justify='left'
                   ).grid(row=1, column=0, sticky='w')
 
     def _two_columns(self, notebook, title_key):
@@ -885,13 +926,14 @@ class PortSetTab:
     def _build_telnet_access(self, parent):
         tn = self._form['telnet']
         self._tn_flag_boxes = {}
-        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_access'), padding=(10, 6))
+        # compact (padding 4, no gap between the flags): 10 px too high in clam at 1280x720 (GUI-2>TELNET-1)
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_access'), padding=(10, 4))
         frame.columnconfigure(1, weight=1)
         nodes = model.node_stations(self._all_stat_cfgs)
         station = tn['station']
-        ttk.Label(frame, text=self._label('tn_station')).grid(row=0, column=0, sticky='w', pady=3)
+        ttk.Label(frame, text=self._label('tn_station')).grid(row=0, column=0, sticky='w', pady=2)
         ttk.Combobox(frame, textvariable=self._var('tn_station', tk.StringVar, station), values=nodes,
-                     state='readonly', width=12).grid(row=0, column=1, sticky='w', padx=(6, 0), pady=3)
+                     state='readonly', width=12).grid(row=0, column=1, sticky='w', padx=(6, 0), pady=2)
         row = 1
         if not nodes:
             hint = ttk.Label(frame, wraplength=440, justify='left')
@@ -902,7 +944,7 @@ class PortSetTab:
         # NL/FR/PT/IT/RU/ES (KOORDINATION 22.12., test_telnet_settings_fit_langs)
         for key in model.TELNET_FLAGS:
             line = ttk.Frame(frame)
-            line.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+            line.grid(row=row, column=0, columnspan=2, sticky='w')
             box = ttk.Checkbutton(line, variable=self._var(f'tn_{key}', tk.BooleanVar, tn[key]))
             box.pack(side=tk.LEFT, anchor='n')
             text = ttk.Label(line, text=self._get(f'tn_{key}'), wraplength=400, justify=tk.LEFT)
@@ -927,13 +969,14 @@ class PortSetTab:
         frame = ttk.LabelFrame(parent, text=self._get('tn_grp_limits'), padding=(10, 6))
         for row, key in enumerate(model.LIMIT_KEYS):
             _default, low, high = TELNET_LIMITS[key]
-            ttk.Label(frame, text=self._label(f'tn_lim_{key}')).grid(row=row, column=0, sticky='w', pady=2)
+            ttk.Label(frame, text=self._label(f'tn_lim_{key}'), wraplength=TN_LABEL_WRAP, justify='left'
+                      ).grid(row=row, column=0, sticky='w', pady=2)
             ttk.Spinbox(frame, from_=low, to=high, width=7, textvariable=self._var(f'tn_{key}', tk.StringVar, tn[key])
                         ).grid(row=row, column=1, sticky='w', padx=(6, 6), pady=2)
             unit = model.LIMIT_UNITS.get(key)
             if unit:
                 ttk.Label(frame, text=self._get(unit)).grid(row=row, column=2, sticky='w')
-        ttk.Label(frame, text=self._get('tn_lock_hint'), wraplength=420, justify='left'
+        ttk.Label(frame, text=self._get('tn_lock_hint'), wraplength=TN_WRAP, justify='left'
                   ).grid(row=len(model.LIMIT_KEYS), column=0, columnspan=3, sticky='w', pady=(6, 0))
         return frame
 
@@ -967,9 +1010,9 @@ class PortSetTab:
             guest_box.grid(row=row, column=col + 1, sticky='w', padx=(0, 16), pady=1)
             self._guest_boxes[port_id] = guest_box
         if not choices:
-            ttk.Label(ports, text=self._get('tn_link_no_ports'), wraplength=400, justify='left'
+            ttk.Label(ports, text=self._get('tn_link_no_ports'), wraplength=TN_WRAP, justify='left'
                       ).grid(row=0, column=0, sticky='w')
-        self._guest_hint = ttk.Label(frame, wraplength=440, justify='left')
+        self._guest_hint = ttk.Label(frame, wraplength=TN_WRAP, justify='left')
         self._guest_hint.grid(row=3, column=0, sticky='w', pady=(6, 0))
         self._link_mode_changed()
         return frame
@@ -1067,6 +1110,16 @@ class PortSetTab:
                 device[name] = bool(self._vars[name].get())
         if 'dev_backoff' in self._vars:
             device['dev_backoff'] = self._vars['dev_backoff'].get()
+        link = self._link_form()
+        for field, _key in link_model.BOOL_FIELDS:
+            if field in self._vars:
+                link[field] = bool(self._vars[field].get())
+        if link_model.DUPE_FIELD[0] in self._vars:
+            link[link_model.DUPE_FIELD[0]] = self._vars[link_model.DUPE_FIELD[0]].get()
+        field = link_model.KERNEL_FIELD[0]
+        if field in self._vars:
+            by_text = {text: mode for mode, text in getattr(self, '_kernel_out_names', ())}
+            link[field] = by_text.get(self._vars[field].get(), link.get(field))
 
     def _type_defaults(self):
         """ U2c B3: a NEW port takes the factory values of the chosen type; R42 B-0141: the TX confirmation of

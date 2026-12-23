@@ -93,15 +93,35 @@ svg.spark.cell { width: 8rem; height: 18px; }
 /* phone: menu, two tiles a row, overview = tiles + events */
 @media (max-width: 699px) {
   .hide-s, td.hide-s, th.hide-s { display: none; }
+  .sys td.tm { white-space: normal; }        /* B3: date over time, room for the select box */
   header h1 .t, header .call { display: none; }
   .tiles, .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .sview { padding: 0 .6rem .6rem; }
   /* browser hunt 375x812: the filter buttons got a line of their own (they were squeezed beside the title and
      hidden), table cells narrower so ports and connections fit without scrolling sideways */
   .vhead { padding: .5rem .6rem .4rem; flex-wrap: wrap; row-gap: .35rem; }
-  .tabs { overflow-x: auto; flex: 1 1 100%; order: 3; }
+  .tabs { overflow-x: auto; flex: 1 1 100%; order: 3; flex-wrap: wrap; row-gap: .25rem; }   /* six BBS tabs (R43) */
   .sys th, .sys td { padding-left: .35rem; padding-right: .35rem; }
   .cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
   .ov .cols .stack { display: none; }
   .shell.sys .folders .foot { margin-top: .8rem; }
 }
+
+/* BBS area (R43 stage A): paging and readable bulletins */
+.sys p.more { margin: .4rem 0 0; text-align: center; }
+.sys p.more button[hidden] { display: none; }
+.sys tr.click { cursor: pointer; }
+.sys tr.click:hover td { background: var(--hover, rgba(127, 127, 127, .08)); }
+.sys #bbs-read pre { max-height: 60vh; }
+.sys td.priv { font-style: italic; color: var(--mute); }
+/* 'call@bbs' is one word, 'from → to' may wrap at the arrow (never inside an address): the hold table fits a phone,
+   and next to the 100 % subject cell the column keeps the width of its longest address (R43) */
+.sys td.brk { white-space: normal; }
+/* rights: station facts and levels as tall as they are, the call list takes the rest */
+.sview.rights { grid-template-rows: auto minmax(0, 1fr) auto; }
+/* stage B2: actions below a list (release held mails) and the password for the sudo window */
+.sys .acts { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .45rem .8rem;
+  border-top: 1px solid var(--line); }
+.sys .acts[hidden] { display: none; }
+.sys .acts label { font-size: .88rem; }
+.sys th.sel, .sys td.sel { width: 1.6rem; padding-right: 0; }

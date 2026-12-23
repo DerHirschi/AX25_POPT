@@ -453,6 +453,9 @@ class MHWin(PoPTToplevel):
         tree_frame    = ttk.Frame(mh_frame)
         filter_frame.pack(fill='x',    expand=False)
         tree_frame.pack(  fill='both', expand=True)
+        # gap audit R43 (STATISTIK-52): the MH limits (mh_cfg) had no local field
+        ttk.Button(filter_frame, text=self._getTabStr('mh_lim_button'), command=self._mh_limits).pack(
+            side='right', padx=4, pady=2)
 
 
         # #### MH-TREE
@@ -667,6 +670,16 @@ class MHWin(PoPTToplevel):
         """GUI-27: a Spinbox command only runs for the arrows - typed values count too."""
         for seq in ('<KeyRelease>', '<FocusOut>', '<Return>', '<KP_Enter>'):
             spin.bind(seq, setter, add='+')
+
+    def _mh_limits(self):
+        """ MH limits (mh_cfg parm_mh_max_*): one dialog; the MH takes saved values over at its next run """
+        from gui.guiMH.mh_limits_dlg import MHLimitsDialog
+        dlg = getattr(self, '_mh_lim_dlg', None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return dlg
+        self._mh_lim_dlg = MHLimitsDialog(self, self._getTabStr, POPT_CFG)
+        return self._mh_lim_dlg
 
     def _apply_alarm_cfg(self, cfg: dict) -> bool:
         """GUI-27: through MHList.set_alarm_cfg (DEV-Statistik: checks, applies and stores at once);

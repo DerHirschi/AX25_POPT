@@ -1,0 +1,30 @@
+# PoPT CLI help (automation, it) - lines <= 79, see data/help/README.txt
+@short Automazione: regole proprie, freno di invio e messaggi
+@see RULE, SCHED, BEACON, SYS
+@sysop
+Le regole collegano un trigger (orario, finestra oraria, GPIO, allarme,
+sensore, modo DX, CLI, MQTT) ad azioni (GPIO, variabile, messaggio al
+sysop, beacon, beacon APRS, AutoMail, modo DX). Si creano sul computer PoPT
+nel pianificatore (Rete > Pianificatore), scheda "Regole".
+Lo stesso messaggio al sysop di una regola appare al massimo una volta ogni
+60 s (per azione, 0 = ognuno); il successivo indica quanti ne sono stati
+trattenuti: "(+n)".
+Freno di invio: beacon, beacon APRS e AutoMail trasmettono per azione al
+massimo ogni 600 s (almeno 10 s), 6 volte all'ora per regola (da 1 a 60),
+20 volte all'ora per tutte le regole. Non si può disattivare e vale anche
+dopo un riavvio di PoPT.
+Se la porta di un beacon è ferma, PoPT non lo trasmette dopo. Il monitor e
+la notifica (categoria "Porta ferma") segnalano per regola al massimo
+ogni 15 minuti: non inviato, porta ferma. Il pianificatore mostra
+"non inviato". Il freno di invio non conta il tentativo.
+Il sysop attiva le regole con trigger CLI dopo SYS con RULE FIRE <command>
+(elenco: RULE). Le regole importate non girano mai finché non vengono
+attivate sul computer PoPT, nemmeno con RULE FIRE.
+Le regole da una configurazione estranea arrivano disattivate e marcate
+"importata"; si attivano solo sul computer PoPT nella scheda "Regole", dopo che
+PoPT ha mostrato cosa trasmettono. Le regole con un'azione GPIO non vengono
+riprese affatto (i pin cambiano da computer a computer); vanno create di nuovo
+sul computer PoPT.
+Una regola difettosa viene rifiutata con un motivo (log), le altre
+continuano. Una regola a orario gira una volta al giorno, anche dopo un
+riavvio; nel salto dell'ora legale alle 03:00.

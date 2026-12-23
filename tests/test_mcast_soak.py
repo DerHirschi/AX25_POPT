@@ -52,7 +52,8 @@ class Mesh:
         srv = env.srv
         # server clocks -> virtual time
         srv._dup._clock = self.clock.time
-        for lim in (srv._welcome, srv._new_report, srv._spoof_limit):
+        for lim in (srv._welcome, srv._new_report, srv._spoof_limit, srv._ip_change_limit,
+                    srv._member_rate, srv._rate_report):
             lim._clock = self.clock.time
         self._patches = [mock.patch.object(mcast_mod, 'time', SimpleNamespace(time=self.clock.time))]
         env.port.tx_multicast = self._srv_tx

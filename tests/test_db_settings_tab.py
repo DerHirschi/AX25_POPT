@@ -38,6 +38,25 @@ class TestModel(unittest.TestCase):
         for key in keys:
             self.assertTrue(dm.label(key, 0) and dm.label(key, 1), key)
 
+    def test_peer_params_max(self):
+        """ R43 (CONFIG>DB-9): range 100..50000 from MAINT_LIMITS, saved as a number """
+        for text, ok in (('99', False), ('100', True), ('50000', True), ('50001', False), ('x', False)):
+            form = dict(self.form, peer_params_max=text)
+            _db, maint, errors = dm.collect(form, self.db, self.maint)
+            self.assertEqual(not errors, ok, text)
+            if ok:
+                self.assertEqual(maint['peer_params_max'], int(text))
+            else:
+                self.assertEqual(errors[0][:2], ('peer_params_max', 'db_err_range'))
+
+    def test_peer_params_switch(self):
+        """ R43 (CONFIG>DB-10): the off switch is saved as a bool, factory on """
+        self.assertIs(self.form['peer_params'], True)
+        _db, maint, errors = dm.collect(dict(self.form, peer_params=False), self.db, self.maint)
+        self.assertEqual(errors, [])
+        self.assertIs(maint['peer_params'], False)
+        self.assertEqual(maint, dict(self.maint, peer_params=False))
+
     def test_unchanged(self):
         self.assertEqual(dm.collect(self.form, self.db, self.maint), (self.db, self.maint, []))
         self.assertFalse(dm.has_changes(self.form, self.db, self.maint))
@@ -224,10 +243,10 @@ class TestFit(PageFitTest):
             page._vars['backend'].set(text)
             for key in ('host', 'name', 'user'):
                 page._vars[key].set('')
-            for key in ('time', 'keep_daily', 'keep_weekly', 'conn_hist_keep_days'):
+            for key in ('time', 'keep_daily', 'keep_weekly', 'conn_hist_keep_days', 'peer_params_max'):
                 page._vars[key].set('x' * 30)
             page.save_config()
-            assert len(page.errors) >= 6
+            assert len(page.errors) >= 7
         self.assertFits(DBSettings, prepare=prepare, langs=all_langs())
 
 

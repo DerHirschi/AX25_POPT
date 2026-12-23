@@ -61,4 +61,22 @@ ENTRIES = [
       ('Ältere Einträge im Protokoll der gehaltenen Mails löscht der Nachtjob, 0 = nie löschen. Ab Werk 90.',
        'The nightly job deletes older entries of the log of held mails, 0 = never delete. Default 90.'),
       'int', range=MAINT_LIMITS['bbs_hold_log_keep_days'], unit='d', owner='DEV-DB'),
+    # R43: passed on to put_link by DEV-UserDB (sql_db/db_peer_params, KOORDINATION>CONFIG-38)
+    P('db_maint_cfg.peer_params_max', 'db.maint',
+      ('Gegenstation-Parameter höchstens (Einträge)', 'Peer parameters at most (entries)'),
+      ('So viele Gegenstationen merkt sich PoPT mit ihren geschätzten AX.25-Parametern; ist die Tabelle voll, '
+       'fällt die am längsten nicht gehörte heraus. Ab Werk 5000.',
+       'PoPT keeps this many peers with their estimated AX.25 parameters; when the table is full, the one not '
+       'heard for the longest time is dropped. Default 5000.'),
+      'int', range=MAINT_LIMITS['peer_params_max'], owner='DEV-UserDB'),
+    # R43: read by DEV-AX25 at link start and at the write, never per frame (KOORDINATION>CONFIG-62)
+    P('db_maint_cfg.peer_params', 'db.maint',
+      ('Gegenstation-Parameter messen', 'Measure peer parameters'),
+      ('PoPT schätzt aus dem mitgehörten Verkehr je Gegenstation die AX.25-Parameter (T1, T3, N2, MaxFrame, '
+       'Paclen) und merkt sie sich; gesendet wird dafür nichts. Aus: nichts wird mehr gemessen, Gemerktes bleibt '
+       'und lässt sich in der Stationsinfo löschen. Ab Werk an.',
+       'PoPT estimates the AX.25 parameters of each peer (T1, T3, N2, MaxFrame, Paclen) from the traffic it '
+       'hears and keeps them; nothing is sent for it. Off: nothing is measured any more, what is kept stays and '
+       'can be deleted in the station info. Default on.'),
+      'bool', owner='DEV-UserDB'),
 ]

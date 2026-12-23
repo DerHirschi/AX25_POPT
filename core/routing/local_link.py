@@ -84,6 +84,25 @@ def user_chain(conn) -> tuple:
     return chain or (norm_call(getattr(conn, 'my_call_str', '')),)
 
 
+def call_unproven(conn) -> bool:
+    """C5 (rights bug hunt R42, CORE>NETROM-13): the user's call is only claimed on `conn` - taken over from an
+    alias or a 'reconnected to' line (conn.call_unproven), or so its CLI says (Telnet guest without login; a
+    passed BBS login proves it). It must stay unproven at the station behind a local link: no SYS auto login,
+    no CLI right of its level, no user DB writes. Fail closed: an error or a CLI answer that is no bool counts as
+    unproven (B-0318; SECURITY>NETROM-12 NIT)."""
+    try:
+        if getattr(conn, 'call_unproven', False) is True:
+            return True
+        check = getattr(getattr(conn, 'cli', None), 'call_unproven', None)
+        if callable(check):
+            answer = check()
+            return answer if isinstance(answer, bool) else True
+        return False
+    except Exception as ex:
+        logger.error(f'Local link: call proof of the user unknown, taken as unproven: {type(ex).__name__}')
+        return True
+
+
 def connect(engine, conn, dest: str):
     """CLI (user connection `conn`, any thread): link the user to the local station `dest`.
     Returns (uplink session, '') when linked, (None, text) when `dest` is a local station
@@ -115,10 +134,12 @@ def connect(engine, conn, dest: str):
     from UserDB.rights_manager import fixed_rights_level
     popt = engine.popt
     port_id = int(getattr(conn, 'port_id', -1))
+    unproven = call_unproven(conn)
     try:
-        # L3: a guest stays a guest (fixed level set before the station CLI is built)
+        # L3: a guest stays a guest (fixed level set before the station CLI is built); C5: an unproven call stays
+        # unproven, also over further local links (the target is the conn of the next hop)
         target = LocalLinkSession(popt, dest_call=user, own_call=st['call'], port_id=port_id, incoming=True,
-                                  fixed_rights_level=fixed_rights_level(conn))
+                                  fixed_rights_level=fixed_rights_level(conn), call_unproven=unproven)
         uplink = LocalLinkSession(popt, dest_call=st['call'], own_call=user, port_id=port_id)
     except Exception as ex:
         logger.error(f'Local link {user}>{st["call"]}: cannot create session: {ex}', exc_info=True)

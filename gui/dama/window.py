@@ -17,6 +17,7 @@ from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor
 from gui.routing.common import theme_background, theme_foreground
 
 TICK = 2.0
+MIN_SIZE = (760, 460)     # R45 (GUI-2>AX25-9): at 760x420 with +10 % fonts up to 30 px height were missing
 SLAVE_COLS = ('dd_c_call', 'dd_c_last', 'dd_c_polls', 'dd_c_proof', 'dd_c_active', 'dd_c_why')
 MASTER_COLS = ('dd_c_call', 'dd_c_state', 'dd_c_prio', 'dd_c_polls', 'dd_c_tries', 'dd_c_frames', 'dd_c_violations',
                'dd_c_next')
@@ -83,9 +84,15 @@ def _table(parent, tr, cols, widths):
         width = m.column_width(width, tr(col), measure)        # R42: heading readable in every language
         tree.column(col, width=width, minwidth=min(width, 60), stretch=col == cols[-1])
     scroll = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
-    tree.configure(yscrollcommand=scroll.set)
-    tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    scroll.pack(side=tk.RIGHT, fill=tk.Y)
+    # R45 tree fit: the headings stay readable (column_width), so in long languages (PT/IT/RU/UA/ES) the columns
+    # of the Master tab are wider than the table - scroll sideways instead of cutting the right columns off
+    xscroll = ttk.Scrollbar(frame, orient=tk.HORIZONTAL, command=tree.xview)
+    tree.configure(yscrollcommand=scroll.set, xscrollcommand=xscroll.set)
+    tree.grid(row=0, column=0, sticky=tk.NSEW)
+    scroll.grid(row=0, column=1, sticky=tk.NS)
+    xscroll.grid(row=1, column=0, sticky=tk.EW)
+    frame.rowconfigure(0, weight=1)
+    frame.columnconfigure(0, weight=1)
     return tree
 
 
@@ -160,7 +167,7 @@ class DamaDiagWin(PoPTToplevel):
         super().__init__(root_win, size=(1000, 560), manager_attr='dama_diag_win')
         self.tr = self._getTabStr
         self.title(self.tr('dd_title'))
-        self.minsize(760, 420)
+        self.minsize(*MIN_SIZE)
         self.protocol("WM_DELETE_WINDOW", self.destroy_win)
         self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
         self._next = 0.0
@@ -255,7 +262,12 @@ class DamaDiagWin(PoPTToplevel):
                 self.port_list.selection_set(index)
         if ids:
             self.none_label.pack_forget()
-        else:
+            if not self.port_list.winfo_manager():
+                self.port_list.pack(fill=tk.Y, expand=True, pady=4)
+        elif not self.none_label.winfo_manager():
+            # R45 (GUI-2>AX25-9): the hint in place of the empty list - list and hint one below the other did
+            # not fit the minimum size with +10 % fonts (button row cut by up to 34 px)
+            self.port_list.pack_forget()
             self.none_label.pack(anchor=tk.W, pady=4)
 
     def _on_select(self):

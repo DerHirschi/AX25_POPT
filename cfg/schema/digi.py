@@ -13,6 +13,7 @@ from cfg.schema import P
 # tests/test_cfg_schema.py checks both are equal). AX.25: at most 8 repeaters in the address field.
 DIGI_MAX_VIAS = 8
 RNR_FRAMES_FACTOR_MAX = 10      # B-0273, field range of the digi tab
+UI_DUPE_SEC_MAX = 600           # R43 gap audit: field range of the digi tab (ui_dupe_sec)
 
 GROUPS = {
     'digi': ('Digipeater', 'Digipeater'),
@@ -41,5 +42,24 @@ _ALL = [
        'TX port rule "MH": UI frames (no target to look up) go out on the port they were received on. '
        'Off: they are not repeated.'),
       'bool', owner=_OWNER),
+    # R43 gap audit (KOORDINATION>AX25-60): the PRIO 38 D5 keys
+    P(_DIGI + 'tx_port_rule', 'digi', ('Sendeport-Regel', 'TX port rule'),
+      ('Leer: aus den beiden alten Schaltern (SSID vor MH). ssid = SSID des Digi-Rufzeichens ist die Portnummer, '
+       'mh = Port aus der MH-Liste, rx = Empfangsport.',
+       'Empty: from the two old switches (SSID before MH). ssid = SSID of the digi callsign is the port number, '
+       'mh = port from the MH list, rx = receiving port.'),
+      'choice', choices=(('', ('alte Schalter', 'old switches')), ('ssid', ('SSID = Port', 'SSID = port')),
+                         ('mh', ('MH-Liste', 'MH list')), ('rx', ('Empfangsport', 'Receiving port'))),
+      owner=_OWNER),
+    P(_DIGI + 'digi_alias', 'digi', ('Digi-Alias', 'Digi alias'),
+      ('Zusätzliches Rufzeichen (genau, mit SSID), für das dieser Digi auch wiederholt. Leer = keins.',
+       'Extra callsign (exact, with SSID) this digi also repeats for. Empty = none.'),
+      'str', max_len=9, owner=_OWNER),
+    P(_DIGI + 'ui_dupe_sec', 'digi', ('UI-Duplikate (s)', 'UI duplicates (s)'),
+      ('Dasselbe UI-Frame wird in dieser Zeit nur einmal wiederholt, z. B. wenn es über einen zweiten Digi noch '
+       'einmal ankommt. 0 = aus.',
+       'The same UI frame is repeated only once within this time, e.g. when it comes in again from another '
+       'digi. 0 = off.'),
+      'int', range=(0, UI_DUPE_SEC_MAX), owner=_OWNER),
 ]
 ENTRIES = [entry for entry in _ALL if entry['path'].split('.')[-1] in _KEYS]

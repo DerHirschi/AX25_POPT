@@ -60,7 +60,7 @@ class TestNavNotebook(unittest.TestCase):
         nb, pages = self.nb, self.pages
         nb.select(pages[1])
         self.root.update()
-        self.assertEqual(nb.area.grid_slaves(), [pages[1]])
+        self.assertEqual(nb.area.pack_slaves(), [pages[1]])
         self.assertEqual(nb._nav.selection(), (str(pages[1]),))
         nb.select(2)
         self.root.update()
@@ -78,6 +78,32 @@ class TestNavNotebook(unittest.TestCase):
         font = tkfont.nametofont(ttk.Style(nav).lookup('Treeview', 'font') or 'TkDefaultFont')
         self.assertGreaterEqual(width, font.measure('    A much longer page title'))
         self.assertEqual(int(nav.cget('height')), 3)
+
+    def test_forget_rename_current(self):
+        """ GUI-121: pages come and go (port settings) and are renamed """
+        nb, pages = self.nb, self.pages
+        nb.select(pages[1])
+        self.assertEqual(nb.index('current'), 1)
+        nb.tab(pages[1], text='  Renamed ')
+        self.assertEqual(nb.tab(pages[1], 'text'), 'Renamed')
+        self.assertEqual(nb._nav.item(str(pages[1]), 'text').strip(), 'Renamed')
+        nb.forget(pages[1])
+        self.root.update()
+        self.assertEqual(nb.tabs(), (str(pages[0]), str(pages[2])))
+        self.assertIs(nb.nametowidget(nb.select()), pages[2])         # the neighbour is shown
+        self.assertEqual(nb.area.pack_slaves(), [pages[2]])
+        self.assertTrue(pages[1].winfo_exists())                      # like ttk.Notebook.forget: not destroyed
+        self.assertEqual(int(nb._nav.cget('height')), 2)
+
+    def test_page_packed_by_its_maker_before_add(self):
+        """ old pages pack themselves into the notebook first (ttk.Notebook ignores it): no grid/pack clash """
+        page = ttk.Frame(self.nb)
+        page.pack(expand=True, fill='both')
+        self.nb.add(page, text='late')
+        self.nb.select(page)
+        self.root.update()
+        self.assertEqual(self.nb.area.pack_slaves(), [page])
+        self.assertEqual(str(page.pack_info()['in']), str(self.nb.area))      # the root is withdrawn: not mapped
 
     def test_fit_walker_walks_it(self):
         from gui.gui_classes import guiCL_fit

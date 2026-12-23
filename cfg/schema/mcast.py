@@ -15,6 +15,8 @@ from cfg.schema import P
 WELCOME_COOLDOWN_MAX = 1440
 # the server cuts the welcome UI frame at 256 bytes (ax25Multicast._send_UI_to_user, MULTICAST>CONFIG-5)
 WELCOME_TEXT_MAX = 256
+# = ax25/ax25_ports/mcast/limits.MEMBER_MAX_PPS_MAX (tests/test_mcast_member_rate.py checks both are equal)
+MEMBER_MAX_PPS_MAX = 1000
 
 GROUPS = {
     'mcast': ('MCast-Server', 'MCast server'),
@@ -46,6 +48,12 @@ ENTRIES = [
     P('mcast_cfg.mcast_welcome_max_per_min', 'mcast', ('Willkommen: Höchstzahl', 'Welcome: maximum'),
       ('Willkommenstexte insgesamt je Minute (Schutz), 0 = aus.', 'Welcome texts in total per minute (protection), 0 = off.'),
       'int', range=(0, 1000), unit='1/min', owner=_OWNER),
+    P('mcast_cfg.mcast_member_max_pps', 'mcast', ('Ratenlimit je Teilnehmer', 'Rate limit per member'),
+      ('Höchstens so viele Rahmen je Sekunde nimmt der Server von einem Teilnehmer an und verteilt sie; der Rest wird '
+       'verworfen und gemeldet. 0 = aus.',
+       'The server accepts and forwards at most this many frames per second from one member; the rest is dropped '
+       'and reported. 0 = off.'),
+      'int', range=(0, MEMBER_MAX_PPS_MAX), unit='1/s', owner=_OWNER),
     P('mcast_cfg.mcast_welcome_text', 'mcast', ('Willkommenstext', 'Welcome text'),
       ('Leer = Standardtext DE/EN. Variablen: $serverCall, $destCall, $ownCall und die Baken-Variablen. '
        'Nach dem Ersetzen geht höchstens ein UI-Frame mit 256 Byte raus, der Rest wird abgeschnitten.',

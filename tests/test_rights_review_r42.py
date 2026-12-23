@@ -94,15 +94,23 @@ class RemotePortKeysTest(unittest.TestCase):
                     self.assertNotIn(key, text, f'{name}: {key}')
 
     def test_system_web_only_reads(self):
-        """ System-Web stage A: besides login/logout only GET routes (nothing changes a port) """
+        """ System-Web: besides login/logout only GET routes - and since stage B (Web B1-B3) the sudo route and one
+        POST route per registered action, each sysop only. That they answer 404 while the GUI switch is off is
+        test_web_sys_actions' part (SECURITY>RECHTE-22). """
         from types import SimpleNamespace
         from web import api_sys
+        from web.sys_actions import build_registry
         routes = []
-        app = SimpleNamespace(route=lambda method, path, fnc, **_kw: routes.append((method, path)))
-        listener = SimpleNamespace(app=app, security=None)
-        api_sys.install_sys_api(listener, accounts=object(), facade=object())
+        app = SimpleNamespace(route=lambda method, path, fnc, **kw: routes.append((method, path, kw.get('role'))))
+        listener = SimpleNamespace(app=app, security=None, cfg={})
+        api = api_sys.install_sys_api(listener, accounts=object(), facade=object())
         self.assertTrue(routes)
-        self.assertEqual({path for method, path in routes if method != 'GET'}, {'/api/login', '/api/logout'})
+        actions = {'/api/act/' + name for name in build_registry(getattr(api, 'facade', object())).names()}
+        writes = {path: role for method, path, role in routes if method != 'GET'}
+        self.assertEqual(set(writes), {'/api/login', '/api/logout', '/api/sudo'} | actions)
+        for path, role in writes.items():
+            if path not in ('/api/login', '/api/logout'):
+                self.assertEqual(role, api_sys.ROLE_SYSOP, path)       # no change without a sysop session
 
     def test_prp_admin_never_without_access_port_protection(self):
         from prp.prp_admin import port_guard

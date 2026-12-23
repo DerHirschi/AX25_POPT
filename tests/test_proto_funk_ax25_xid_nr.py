@@ -74,7 +74,7 @@ def _sim(seed, hoeren='alle', mode='try', xid=True, maxframe=3, fremd='zeitplan'
     eax_peers_clear()                   # per run: what a station refused is kept module-wide
     if xid_answers_clear is not None:
         xid_answers_clear()
-    s = FunkSim(seed=seed, hoeren=hoeren, fremd=fremd, peer='popt', maxframe=maxframe, **kw)
+    s = FunkSim(seed=seed, hoeren=hoeren, fremd=fremd, peer='popt', fremd_typen=True, maxframe=maxframe, **kw)
     s.b.renew = True
     _cfg_a(s.a.conn, mode, xid)
     return s

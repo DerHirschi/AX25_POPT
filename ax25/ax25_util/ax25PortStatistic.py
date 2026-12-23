@@ -164,6 +164,18 @@ class PortStatistic:
             counter = self._port_bytes.setdefault(int(port_id), [0, 0, 0, 0])
             counter[1 if tx else 0] += int(size)
             counter[3 if tx else 2] += 1
+        if tx:
+            self._add_tx_to_minute(int(port_id), int(size))
+
+    def _add_tx_to_minute(self, port_id: int, size: int):
+        """ own TX into the minute row of the port (S2c: tx_bytes/tx_frames, PortStatTx of DEV-DB) """
+        with self._lock:
+            self._check_minute()
+            stat = self._stat_buf.get(port_id)
+            if stat is None:
+                stat = self._stat_buf[port_id] = get_port_stat_struct()
+            stat['tx_bytes'] = stat.get('tx_bytes', 0) + size
+            stat['tx_frames'] = stat.get('tx_frames', 0) + 1
 
     # ---- output ---------------------------------------------------------------
     def get_port_byte_counters(self) -> dict:
@@ -253,7 +265,8 @@ class PortStatistic:
                 return
 
     def stop_writer(self, timeout: float = 2.0) -> bool:
-        """ Ends the writer after writing what is queued (tests, rebuild of the MH). True if no writer runs. """
+        """ Test helper: ends the writer after writing what is queued. True if no writer runs. Not called in operation:
+        the writer ends by itself after WRITER_IDLE_S without work (CLEANUP>AX25-12). """
         self.flush_pending()
         with self._kick_lock:
             writer, self._writer = self._writer, None
@@ -298,6 +311,13 @@ class PortStatistic:
                 if not db:
                     continue
                 try:
+                    if not row.get('N_pack'):
+                        # only own TX in this minute: no empty RX row (it would count as a minute with data)
+                        add = getattr(db, 'stat_tx_add', None)
+                        if callable(add) and (row.get('tx_bytes') or row.get('tx_frames')):
+                            add(row.get('time'), row['port_id'], row.get('tx_bytes', 0), row.get('tx_frames', 0))
+                            written += 1
+                        continue
                     db.PortStat_insert_data(row)
                     written += 1
                 except Exception:
@@ -306,6 +326,7 @@ class PortStatistic:
         return written
 
     def pending_rows(self) -> int:
+        """ test helper (writer tests): minute rows still waiting for the PortStat-Writer """
         return len(self._pending)
 
     def get_data_by_port(self, port_id: int):

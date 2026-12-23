@@ -39,6 +39,7 @@ class _Core:
 def _admin(mgr=None, logged_in=True, admin_ok=True):
     root = _AdminRoot(admin_ok=admin_ok)
     root.prp_state_manager = SimpleNamespace(get_own=lambda k: logged_in if k == 'login_ok' else None)
+    root.prp_auth = SimpleNamespace(login_valid=lambda: logged_in)     # P5/P6: asked instead of login_ok
     root.port_handler = _Core(mgr)
     return PRPAdminHandler(root), root
 

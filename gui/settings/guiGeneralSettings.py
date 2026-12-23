@@ -67,6 +67,7 @@ class GeneralSettings(SettingsTab):
         save = page('gtab_save')
         self._build_autosave(save, form)
         self._build_shutdown(save, form)
+        self._build_map_cache(save, form)
         self._build_guestbook(page('cfg_gen_guestbook'), form)
         self._build_logs(page('cfg_gen_logs'), form)
         error_label = ttk.Label(self, anchor='w', justify='left')
@@ -225,6 +226,14 @@ class GeneralSettings(SettingsTab):
                     textvariable=self._var('autosave', form['autosave'])).grid(row=0, column=1, sticky='w', pady=2)
         self._hint(frame, 1, 'cfg_gen_autosave_hint')
 
+    def _build_map_cache(self, parent, form):
+        """ gap audit U7-7: size of the map tile cache, 0 = off """
+        frame = self._group(parent, 2, 'cfg_gen_map_cache')
+        self._label(frame, 0, 'cfg_gen_map_cache_mb')
+        ttk.Spinbox(frame, from_=model.MAP_CACHE_LIMITS[0], to=model.MAP_CACHE_LIMITS[1], increment=100, width=7,
+                    textvariable=self._var('map_cache', form['map_cache'])).grid(row=0, column=1, sticky='w', pady=2)
+        self._hint(frame, 1, 'cfg_gen_map_cache_hint')
+
     def _build_shutdown(self, parent, form):
         frame = self._group(parent, 1, 'cfg_gen_shutdown')
         self._label(frame, 0, 'cfg_gen_shutdown_timeout')
@@ -344,6 +353,7 @@ class GeneralSettings(SettingsTab):
         parts = model.changed_parts(result, *current)
         if 'gui' in parts:
             POPT_CFG.set_guiPARM_main(result['gui'])
+            self._keep_map_cache(result['gui'])
             self._apply_autosave()
             self._apply_stat_bars()
             self._apply_text_font()
@@ -379,6 +389,17 @@ class GeneralSettings(SettingsTab):
         apply = getattr(get_main() if get_main else None, 'apply_ax25_details', None)
         if apply is not None:
             apply(on)
+
+    @staticmethod
+    def _keep_map_cache(gui: dict):
+        """ U7-7: set_guiPARM_main takes only keys the stored part has; a config from before the cache had none """
+        value = gui.get(model.MAP_CACHE_KEY)
+        if value is None:
+            return
+        parm = POPT_CFG.load_guiPARM_main()
+        if parm.get(model.MAP_CACHE_KEY) != value:
+            parm[model.MAP_CACHE_KEY] = value
+            POPT_CFG.save_guiPARM_main(parm)
 
     def _apply_autosave(self):
         try:

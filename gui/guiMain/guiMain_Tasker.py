@@ -9,6 +9,7 @@ from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
+from gui.guiMain import incoming_mode
 from gui.guiMain import tasker_profile
 from gui.guiMain.tk_gc import MainThreadGC
 from gui import guiNotifyPopup
@@ -368,12 +369,19 @@ class GuiTasker:
         )
 
     def _check_port_blocking_task(self):
-        if hasattr(self._popt_handler, 'port_manager'):
-            if hasattr(self._popt_handler.port_manager, 'get_glb_port_blocking'):
-                if not self._popt_handler.port_manager.get_glb_port_blocking():
-                    self._Alarm_Frame.set_PortBlocking(set_on=False)
-                else:
-                    self._Alarm_Frame.set_PortBlocking(set_on=True)
+        """ the icon follows the stored incoming mode of the security center (R43) and a moment's hold of the
+            ports without one (start until the release, --start-blocked, closing) """
+        port_manager = getattr(self._popt_handler, 'port_manager', None)
+        try:
+            port_state = int(port_manager.get_glb_port_blocking()) if port_manager is not None else 0
+        except (AttributeError, TypeError, ValueError):
+            port_state = 0
+        mode = incoming_mode.current_mode()
+        self._Alarm_Frame.set_PortBlocking(set_on=incoming_mode.icon_on(mode, port_state), mode=mode)
+
+    def check_port_blocking(self):
+        """ at once after a change in the menu / switch (the tasker round would show it a second later) """
+        self._check_port_blocking_task()
 
     ######################################################################
     def _monitor_task(self):

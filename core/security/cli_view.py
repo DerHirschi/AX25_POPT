@@ -19,7 +19,7 @@ KIND_LABEL = {
     'call_not_allowed': 'not on allow list', 'own_call_foreign': 'own call foreign',
     'cmd_unknown': 'unknown command', 'cmd_denied': 'command denied',
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
-    'prp_ui_bad_tag': 'PRP-UI bad tag',
+    'prp_ui_bad_tag': 'PRP-UI bad tag', 'fwd_refused': 'BBS forward refused',
 }
 CALL_STATE = {1: 'ignore', 2: 'reject'}
 
@@ -113,6 +113,11 @@ FOOTER = 'SEC BANS|CALLS|EV|TRAFFIC|RULES|WAITS|NOTICES  sysop: BAN|CALL|ACK  SE
 
 
 # ---------------------------------------------------------------------- views
+# R43: global mode of all ports (shown only; set locally in the security center, menu or icon)
+_INCOMING_TEXT = {'allow': 'all ports take new connects', 'ignore': 'ALL PORTS IGNORE new connects',
+                  'reject': 'ALL PORTS REJECT new connects (DM)'}
+
+
 def show_overview(snap: dict, now=None) -> str:
     now = now or time.time()
     st = snap.get('status', {})
@@ -128,6 +133,7 @@ def show_overview(snap: dict, now=None) -> str:
         f"   alerts 24h: {st.get('alerts_24h', 0)}",
         f"Blocked 24h: {st.get('banned_hits_24h', 0)} packets from banned IPs,"
         f" {st.get('tx_blocked_24h', 0)} sends suppressed",
+        f"Incoming   : {_INCOMING_TEXT.get(st.get('incoming_mode', 'allow'), 'unknown - taken as ignore')}",
     ]
     blocks = [('PoPT Security', lines), ('Services', _services_rows(snap))]
     bans = snap.get('bans', [])[:5]
@@ -228,13 +234,19 @@ def show_allow(port_allow: dict, state_of, port_id=None) -> str:
     usage = 'sysop: SEC ALLOW <port> ON|OFF|DM|IGNORE|DIGI ON|OFF|NETROM ON|OFF|ADD <call>|DEL <call>'
     if port_id is None:
         if not port_allow:
+            glb = state_of(0).get('global', 'allow') if callable(state_of) else 'allow'
+            if glb != 'allow':
+                return f'\r # No allow list set; {_INCOMING_TEXT.get(glb, glb)} (global mode)\r # ' + usage + '\r'
             return '\r # No allow list set (all ports open)\r # ' + usage + '\r'
         cols = [('Port', 4, 'r'), ('State', 9, 'l'), ('Action', 6, 'l'), ('Calls', 5, 'r'), ('Digi', 4, 'l'),
                 ('L4', 3, 'l'), ('Refused', 7, 'r'), ('Stations', 26, 'l')]
         rows = []
         for key in sorted(port_allow, key=int):
             ent, st = port_allow[key], state_of(int(key))
-            rows.append([key, 'list only' if st.get('on') else 'open', 'DM' if ent['action'] == 'reject' else
+            state = 'list only' if st.get('on') else 'open'
+            if st.get('global', 'allow') != 'allow':
+                state = 'ALL ' + ('DM' if st['global'] == 'reject' else 'IGN')     # R43: the global mode first
+            rows.append([key, state, 'DM' if ent['action'] == 'reject' else
                          'ignore', str(len(ent['calls'])), 'yes' if ent['digi'] else 'no',
                          'yes' if ent['netrom'] else 'no', str(st.get('refused', 0)),
                          ','.join(ent['stations']) or 'all'])

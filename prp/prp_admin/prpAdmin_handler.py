@@ -246,13 +246,14 @@ class PRPAdminHandler:
 
     @property
     def remote_logged_in(self) -> bool:
-        """ Server: die Gegenstation hat sich auf dieser Verbindung angemeldet (Challenge/Response) """
-        sm = getattr(self._prp_root, 'prp_state_manager', None)
-        if sm is None:
-            return False
+        """ Server: die Gegenstation hat sich auf dieser Verbindung angemeldet (Challenge/Response) und der
+        Login gilt noch (P5/P6, SECURITY>PRP-51: über prp_auth.login_valid, nie login_ok direkt). """
+        auth = getattr(self._prp_root, 'prp_auth', None)
         try:
-            return bool(sm.get_own('login_ok'))
-        except (AttributeError, KeyError):
+            return auth is not None and auth.login_valid() is True
+        except Exception as ex:     # B-0318 fail-closed: not logged in
+            log_throttled(logger, logging.WARNING, ('prp_admin_login', self.uid),
+                          f"PRP Admin [{self.uid}]: login check failed, not logged in: {ex!r}")
             return False
 
     @property
@@ -526,6 +527,20 @@ class PRPAdminHandler:
             logger.warning(f"PRP Admin [{self.uid}]: {a['name']} not done: {reason} before the answer got through")
         return len(dropped)
 
+    def _deferred_refusal(self) -> str:
+        """ P9: a deferred action (restart, reboot, shutdown: all need admin and login) runs only if the lock,
+        the admin right and the login still allow it when it is due. '' = allowed. Error -> refused (B-0318). """
+        try:
+            if not self.has_admin_access:
+                return 'remote lock or admin right gone since the request'
+            if not self.remote_logged_in:
+                return 'login ended since the request'
+        except Exception as ex:     # fail-closed: not done
+            log_throttled(logger, logging.ERROR, ('prp_admin_deferred_check', self.uid),
+                          f"PRP Admin [{self.uid}]: check before a deferred action failed: {ex!r}")
+            return 'check failed'
+        return ''
+
     def _is_tx_done(self):
         if self._prp_root.is_tx_buffer():
             return False
@@ -554,6 +569,11 @@ class PRPAdminHandler:
                 return
             self._deferred_actions = [a for a in self._deferred_actions if a not in due]
         for a in due:
+            refusal = self._deferred_refusal()
+            if refusal:
+                # P9 (R43): lock, rights or login changed while the answer was on its way - not done
+                logger.warning(f"PRP Admin [{self.uid}]: {a['name']} not done: {refusal}")
+                continue
             logger.warning(f"PRP Admin [{self.uid}]: Führe {a['name']} aus "
                            f"({'TX fertig' if tx_done else 'Timeout'})")
             try:

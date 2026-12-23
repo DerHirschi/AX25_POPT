@@ -37,11 +37,16 @@ class TestConverseFits(PageFitTest):
             with self.subTest(lang=lang), patch(LANG, return_value=lang):
                 self.assertFitsWiderFonts(page_cls(), prepare=long_warning)
 
+    def test_fits_in_every_language(self):
+        """ U7-8: the limits tab (third inner tab) has the longest labels; every language, 10 % wider fonts """
+        from settings_fit_base import all_langs
+        self.assertFitsWiderFonts(page_cls(), prepare=long_warning, langs=all_langs())
+
     def test_inner_tabs_and_state_line_outside(self):
         _top, page = self.build(page_cls(), *ROOMS[0])
         inner = page._inner
         self.assertEqual([inner.tab(t, 'text').strip() for t in inner.tabs()],
-                         [page._get('cv_local'), page._get('cv_partner')])
+                         [page._get('cv_local'), page._get('cv_partner'), page._get('cv_limits')])
         # the state and warning stay visible whatever inner tab is shown
         for tab in inner.tabs():
             inner.select(tab)

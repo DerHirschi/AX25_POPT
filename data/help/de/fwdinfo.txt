@@ -1,7 +1,7 @@
 # PoPT CLI-Hilfe (fwdinfo, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
 @short Forward-Partner der Mailbox
 @syntax FWDINFO [STATUS [ALL|<Rufzeichen>]]
-@see SP, SB
+@see SP, SB, FWDNEG
 Listet die Mailboxen, zu denen diese Mailbox weiterleitet: Rufzeichen,
 Adresse, Locator, Entfernung und QTH aus der User-DB, darunter Mails und
 Daten RX/TX je Partner.

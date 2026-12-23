@@ -177,5 +177,14 @@ class MainCfgDbTest(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn(TEST_PASS, '\n'.join(logs.output))
 
 
+
+class MaintTimeTest(unittest.TestCase):
+    def test_valid_maint_time(self):
+        for text, ok in (('03:30', True), (' 23:59 ', True), ('00:00', True), ('24:00', False), ('3:30', False),
+                         ('03:60', False), ('', False), (None, False), (330, False)):
+            with self.subTest(text=text):
+                self.assertIs(db_cfg.valid_maint_time(text), ok)
+
+
 if __name__ == '__main__':
     unittest.main()

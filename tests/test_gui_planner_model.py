@@ -239,11 +239,14 @@ class OptionsTest(unittest.TestCase):
         """ B11 / A25 / U11: the dialog's options into planner_cfg; other keys stay, bad sizes keep the old one """
         opts = M.options_from_cfg({'status_next': True, 'history_file_max_kb': 99999})
         self.assertEqual(opts, {'status_next': True, 'log_skips': True, 'history_file': False, 'cmd_enabled': False,
-                                'history_file_max_kb': 4096})
+                                'history_file_max_kb': 4096, 'catchup': False, 'catchup_max_min': 10,     # + L5
+                                'history_max': 500, 'burst_spread_s': 0})                               # + R43
         cfg = M.cfg_with_options({'history_max': 900, 'gate_advances': True},
-                                 dict(opts, cmd_enabled=True, history_file_max_kb='abc'))
+                                 dict(opts, cmd_enabled=True, history_file_max_kb='abc', history_max='x'))
         self.assertEqual((cfg['history_max'], cfg['gate_advances'], cfg['cmd_enabled'], cfg['history_file_max_kb']),
-                         (900, True, True, 256))
+                         (900, True, True, 256))                                # a bad number keeps the old one
+        self.assertEqual(M.cfg_with_options({}, {'history_max': '1200'})['history_max'], 1200)
+        self.assertEqual(M.cfg_with_options({}, {'history_max': 9})['history_max'], 50)
         self.assertEqual(M.cfg_with_options({}, {'history_file_max_kb': 1})['history_file_max_kb'], 16)
 
 

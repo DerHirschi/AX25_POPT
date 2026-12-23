@@ -21,6 +21,7 @@ Reasons are short ASCII texts for '#NO#<reason>' / YAPP NR; they must not start 
 spoofed on L2. What it does prevent: a peer naming another call in the data stream.
 """
 import os
+import re
 import shutil
 import threading
 import time
@@ -76,23 +77,48 @@ def _cut_utf8(text: str, max_bytes: int) -> str:
     return raw[:max_bytes].decode('utf-8', 'ignore')
 
 
+def decode_peer_name(raw) -> str:
+    """
+    File name bytes of a peer -> str (coordination decision R44, refined):
+    - valid UTF-8: UTF-8;
+    - a byte 0xC0-0xFF in it (the letters of Latin-1/CP1252, 'ü' = 0xFC): CP1252 of Windows programs,
+      'Grüße €.txt' stays right; the five bytes CP1252 leaves undefined become '_';
+    - else bytes 0x80-0x9F (C1 controls in Latin-1, never meant in a name): CP437 of DOS programs,
+      'M\\x81ller' -> 'Müller';
+    - else Latin-1.
+    """
+    raw = bytes(raw)
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        pass        # not UTF-8: one of the 8-bit code pages below
+    if any(b >= 0xC0 for b in raw):
+        return raw.decode('cp1252', 'replace').replace('\ufffd', '_')
+    if any(0x80 <= b <= 0x9F for b in raw):
+        return raw.decode('cp437')
+    return raw.decode('latin-1')
+
+
+_DRIVE = re.compile(r'^[A-Za-z]:')
+
+
 def sanitize_filename(name) -> str:
     """
     A file name from a peer -> a safe base name, '' if nothing usable is left.
-    Rules: last path element (/, \\ and drive ':' are separators), NFKC (fullwidth '／' -> '/'),
+    Rules: last path element (/ and \\ are separators, a drive prefix 'A:' at the start goes; any other ':'
+    becomes '_', 'Notiz 12:30.txt' -> 'Notiz 12_30.txt', R44), NFKC (fullwidth '／' -> '/'),
     no control/format/unassigned characters, none of <>:"/\\|?* (and slash look-alikes),
     no leading/trailing dots or blanks, Windows reserved names prefixed with '_',
     at most MAX_NAME_BYTES UTF-8 bytes (the extension is kept).
     Note: 'unassigned' depends on the Unicode version of the Python in use.
     """
     if isinstance(name, (bytes, bytearray)):
-        name = bytes(name).decode('utf-8', 'replace')
+        name = decode_peer_name(name)
     if not isinstance(name, str):
         return ''
     name = unicodedata.normalize('NFKC', name)
-    for sep in ('\\', ':'):
-        name = name.replace(sep, '/')
-    name = name.split('/')[-1]
+    name = _DRIVE.sub('', name.lstrip(' '))
+    name = name.replace('\\', '/').split('/')[-1]
     out = []
     for char in name:
         if char in _BAD_CHARS or char in _SLASH_LOOKALIKES or char == '�':

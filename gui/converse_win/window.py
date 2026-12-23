@@ -16,6 +16,8 @@ from tkinter import ttk, messagebox, filedialog
 
 from gui.converse_win import model
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 2000
@@ -46,10 +48,12 @@ FILTER_DIRS  = (('both', 'cw_fd_both'), ('from_net', 'cw_fd_from_net'), ('to_net
                 ('all', 'cw_fd_all'))
 FILTER_ACTS  = (('drop', 'cw_fa_drop'), ('count', 'cw_fa_count'))
 BAN_KINDS    = (('call', 'cw_bk_call'), ('host', 'cw_bk_host'), ('channel', 'cw_bk_channel'))
-PAGES = ('links', 'link', 'channels', 'chan', 'dests', 'users', 'rights', 'guard', 'stats', 'trace')
-TREE_KEYS = ('cw_tab_links', 'cw_channels', 'cw_tab_dests', 'cw_local_users', 'cw_node_rights', 'cw_node_guard',
+PAGES = ('schema', 'links', 'link', 'channels', 'chan', 'dests', 'users', 'rights', 'guard', 'stats', 'trace')
+TREE_KEYS = ('cw_tab_schema', 'cw_tab_links', 'cw_channels', 'cw_tab_dests', 'cw_local_users', 'cw_node_rights', 'cw_node_guard',
              'cw_tab_stats', 'cw_tab_trace')
 CHANNEL_SAMPLE = 32767
+# 470: the link page with its key figures in one column and 10 % wider fonts (GUI-2, KOORDINATION>CONVERSE-45)
+MIN_SIZE = (760, 470)
 
 
 def lock_image(master):
@@ -71,7 +75,7 @@ class ConverseWin(PoPTToplevel):
         a read (tests: at once; default: a daemon thread) """
         tr = root_win_tr()
         super().__init__(root_win, title=tr('cw_title'), size=(1180, 680), manager_attr='converse_win')
-        self.minsize(760, 440)
+        self.minsize(*MIN_SIZE)
         self._tr = tr
         self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
         self._root_win = root_win
@@ -105,6 +109,9 @@ class ConverseWin(PoPTToplevel):
         return get() if callable(get) else None
 
     def _build(self):
+        # the status line first: when the height is short the tables shrink, the status line is never cut
+        bottom = ttk.Frame(self)
+        bottom.pack(side='bottom', fill='x', padx=6, pady=(0, 4))
         outer = ttk.Frame(self)
         outer.pack(fill='both', expand=True, padx=4, pady=4)
         self._nav = ttk.Treeview(outer, show='tree', selectmode='browse')
@@ -116,8 +123,6 @@ class ConverseWin(PoPTToplevel):
         self._pages = {}
         for name in PAGES:
             self._pages[name] = getattr(self, f'_build_{name}')(self._body)
-        bottom = ttk.Frame(self)
-        bottom.pack(fill='x', padx=6, pady=(0, 4))
         self._state = ttk.Label(bottom, anchor='w')
         self._state.pack(side='left')
         self._action = ttk.Label(bottom, anchor='w')
@@ -157,22 +162,84 @@ class ConverseWin(PoPTToplevel):
         tree.configure(yscrollcommand=bar.set)
         bar.pack(side='right', fill='y')
         tree.pack(side='left', fill='both', expand=True)
+        # the columns share the width of the table: at 1280x720 the 12 columns of the host links (1225 px) were
+        # 152-168 px wider than the table and the right ones cut off unseen (GUI-2 tree fit R45)
+        tree.bind('<Configure>', lambda e: self._fit_columns(tree, cols, e.width - 4), add='+')   # border
         frame.tree = tree
         return frame
+
+    @staticmethod
+    def column_widths(cols, avail: int, least: int = 40) -> list:
+        """ widths of cols [(key, width)] scaled to avail px, none below least; pure (tests) """
+        total = sum(w for _k, w in cols)
+        if avail <= 1 or total <= 0:
+            return [w for _k, w in cols]
+        widths = [max(least, int(w * avail / total)) for _k, w in cols]
+        while sum(widths) > avail and any(w > least for w in widths):
+            i = widths.index(max(widths))           # too wide by the minimum widths: take it from the widest
+            widths[i] -= min(widths[i] - least, sum(widths) - avail)
+        return widths
+
+    @staticmethod
+    def _fit_columns(tree, cols, width: int):
+        try:
+            for (key, _w), new in zip(cols, ConverseWin.column_widths(cols, width)):
+                tree.column(key, width=new)
+        except tk.TclError:
+            pass                                    # closed meanwhile
 
     def _button(self, parent, key, command, lock=False, danger=False):
         kw = dict(image=self._lock_img, compound='left') if lock else {}
         return ttk.Button(parent, text=self._tr(key), command=command, style=DANGER if danger else 'TButton', **kw)
 
     @staticmethod
+    def _flow(parent, gap=6):
+        """ FlowColumns whose groups wrap with the width (minimum size, KOORDINATION>CONVERSE-45);
+        make the groups as children of flow.frame, add() them, then call flow.start() """
+        flow = FlowColumns(parent, gap=gap, vgap=2)
+        flow.frame.bind('<Configure>', lambda e: flow.reflow(e.width), add='+')
+        flow.start = lambda: flow.reflow(10 ** 4)
+        return flow
+
+    @staticmethod
     def _figures(parent, columns=3):
-        """ Frame for (label, value) pairs in `columns` pairs per row """
+        """ Frame for (label, value) pairs in at most `columns` pairs per row: fewer when the width is short
+        (minimum size of the window, GUI-2 / KOORDINATION>CONVERSE-45) """
         frame = ttk.Frame(parent)
         frame.cells = []
-        frame.columns = columns
+        frame.columns = frame.max_columns = columns
         for c in range(columns):
             frame.columnconfigure(2 * c + 1, weight=1)
+        frame.bind('<Configure>', lambda e: ConverseWin._fit_figures(frame, e.width), add='+')
         return frame
+
+    @staticmethod
+    def figure_columns(sizes, avail: int, most: int) -> int:
+        """ Pairs per row: the most (up to `most`) whose widest name and value per column fit avail.
+        sizes: [(name px, value px)] in order; pure (tests) """
+        for cols in range(most, 1, -1):
+            need = sum(max(n for n, _v in sizes[c::cols]) + 6 + max(v for _n, v in sizes[c::cols]) + 16
+                       for c in range(min(cols, len(sizes))))
+            if need <= avail:
+                return cols
+        return 1
+
+    @staticmethod
+    def _grid_figures(frame):
+        for i, (name, value) in enumerate(frame.cells):
+            row, col = divmod(i, frame.columns)
+            name.grid(row=row, column=2 * col, sticky='w', padx=(0, 6))
+            value.grid(row=row, column=2 * col + 1, sticky='w', padx=(0, 16))
+
+    @staticmethod
+    def _fit_figures(frame, width: int):
+        if width <= 1 or not frame.cells:
+            return
+        sizes = [(n.winfo_reqwidth(), v.winfo_reqwidth()) for n, v in frame.cells]
+        cols = ConverseWin.figure_columns(sizes, width, frame.max_columns)
+        if cols != frame.columns:
+            frame.columns = cols
+            ConverseWin._grid_figures(frame)
 
     @staticmethod
     def _set_figures(frame, pairs):
@@ -188,19 +255,62 @@ class ConverseWin(PoPTToplevel):
             label, text = pairs[i] if i < len(pairs) else ('', '')
             name.configure(text=f'{label}:' if label else '')
             value.configure(text=text)
+        if frame.columns < frame.max_columns:
+            frame.columns = frame.max_columns       # longer or shorter texts: fit again from the most
+            ConverseWin._grid_figures(frame)
+        ConverseWin._fit_figures(frame, frame.winfo_width())
 
     # B0: all links
+    def _build_schema(self, parent):
+        """ Network plan (N140): the frame and the model of the detail schema D3 (gui/schema/detail_frame.py,
+        detail_converse.py), a channel filter in its toolbar """
+        from gui.schema.detail_frame import DetailSchemaFrame, LABEL_MIN_WIDTH
+        tab = ttk.Frame(parent)
+        self._schema = DetailSchemaFrame(tab, self._tr, on_goto=self._schema_goto, label_min_width=LABEL_MIN_WIDTH)
+        self._schema.pack(fill='both', expand=True)
+        ttk.Label(self._schema.bar, text=self._tr('cw_schema_channel')).pack(side='left')
+        self._schema_chan = ttk.Combobox(self._schema.bar, width=9, state='readonly')
+        self._schema_chan.pack(side='left', padx=(4, 0))
+        self._schema_chan.bind('<<ComboboxSelected>>', lambda _e: self._show_schema())
+        Tooltip(self._schema_chan, lambda: self._tr('cw_tip_schema_chan'))
+        return tab
+
+    def _schema_goto(self, goto):
+        """ double-click on a partner: its link page """
+        if goto and goto[0] == 'converse' and len(goto) > 1:
+            self._goto(f'link:{goto[1]}')
+
+    def _show_schema(self):
+        from gui.schema import detail_converse
+        data, tr = self._data, self._tr
+        snap = (data or {}).get('snapshot', {})
+        numbers = sorted({c['number'] for c in snap.get('channels', [])})
+        values = [tr('cw_schema_all')] + [str(n) for n in numbers]
+        if tuple(self._schema_chan.cget('values') or ()) != tuple(values):
+            self._schema_chan.configure(values=values)
+        if self._schema_chan.get() not in values:
+            self._schema_chan.set(values[0])
+        pick = self._schema_chan.get()
+        channel = int(pick) if pick.isdigit() else None
+        src = None if not data else {
+            'hostname': data['status'].get('hostname', ''), 'partners': data['rows'],
+            'links': snap.get('links'), 'dests': snap.get('dests'),
+            'users': snap.get('users'), 'remote_users': snap.get('remote_users')}
+        self._schema.set_view(detail_converse.build(src, tr, channel=channel))
+
     def _build_links(self, parent):
         tab = ttk.Frame(parent)
         self._links = self._table(tab, LINK_COLS, height=9)
         self._links.pack(fill='both', expand=True)
         self._links.tree.bind('<<TreeviewSelect>>', self._on_select)
         self._links.tree.bind('<Double-1>', lambda _e: self._goto(f'link:{self._selected}'))
-        buttons = ttk.Frame(tab)
-        buttons.pack(fill='x', pady=(4, 4))
-        self._button(buttons, 'cw_reconnect', self._reconnect, lock=True).pack(side='left')
-        self._button(buttons, 'cw_disconnect', self._disconnect, lock=True, danger=True).pack(side='left', padx=4)
-        self._button(buttons, 'cw_restart', self._restart, lock=True, danger=True).pack(side='left', padx=(12, 0))
+        # the buttons wrap at the minimum size instead of being cut (long texts, e.g. PL /restart; GUI-2)
+        flow = self._flow(tab)
+        flow.frame.pack(fill='x', pady=(4, 4))
+        flow.add(self._button(flow.frame, 'cw_reconnect', self._reconnect, lock=True))
+        flow.add(self._button(flow.frame, 'cw_disconnect', self._disconnect, lock=True, danger=True))
+        flow.add(self._button(flow.frame, 'cw_restart', self._restart, lock=True, danger=True))
+        flow.start()
         self._conds = self._table(tab, COND_COLS, height=5, title_key='cw_problems')
         self._conds.pack(fill='both', expand=True)
         return tab
@@ -212,11 +322,12 @@ class ConverseWin(PoPTToplevel):
         self._link_title.pack(fill='x')
         self._link_figs = self._figures(tab)
         self._link_figs.pack(fill='x', pady=(2, 4))
-        buttons = ttk.Frame(tab)
-        buttons.pack(fill='x', pady=(0, 4))
-        self._button(buttons, 'cw_reconnect', self._reconnect, lock=True).pack(side='left')
-        self._button(buttons, 'cw_disconnect', self._disconnect, lock=True, danger=True).pack(side='left', padx=4)
-        self._button(buttons, 'cw_ping_now', self._ping, lock=True).pack(side='left', padx=(12, 0))
+        flow = self._flow(tab)
+        flow.frame.pack(fill='x', pady=(0, 4))
+        flow.add(self._button(flow.frame, 'cw_reconnect', self._reconnect, lock=True))
+        flow.add(self._button(flow.frame, 'cw_disconnect', self._disconnect, lock=True, danger=True))
+        flow.add(self._button(flow.frame, 'cw_ping_now', self._ping, lock=True))
+        flow.start()
         sub = ttk.Notebook(tab)
         sub.pack(fill='both', expand=True)
         box = ttk.Frame(sub)
@@ -250,21 +361,25 @@ class ConverseWin(PoPTToplevel):
         self._chan_figs.pack(fill='x', pady=(2, 4))
         self._members = self._table(tab, MEMBER_COLS, height=8)
         self._members.pack(fill='both', expand=True)
-        row = ttk.Frame(tab)
-        row.pack(fill='x', pady=(4, 0))
-        self._button(row, 'cw_give_op', self._give_op, lock=True).pack(side='left')
-        self._button(row, 'cw_kick', self._kick_member, lock=True, danger=True).pack(side='left', padx=4)
-        ttk.Label(row, text=tr('cw_mode_label')).pack(side='left', padx=(16, 4))
-        self._mode_entry = ttk.Entry(row, width=8)
+        flow = self._flow(tab, gap=4)               # wraps at the minimum size (vps DejaVu)
+        flow.frame.pack(fill='x', pady=(4, 0))
+        flow.add(self._button(flow.frame, 'cw_give_op', self._give_op, lock=True))
+        flow.add(self._button(flow.frame, 'cw_kick', self._kick_member, lock=True, danger=True))
+        mode = ttk.Frame(flow.frame)
+        ttk.Label(mode, text=tr('cw_mode_label')).pack(side='left', padx=(12, 4))
+        self._mode_entry = ttk.Entry(mode, width=8)
         self._mode_entry.pack(side='left')
-        self._button(row, 'cw_mode_set', self._set_mode, lock=True).pack(side='left', padx=4)
+        self._button(mode, 'cw_mode_set', self._set_mode, lock=True).pack(side='left', padx=4)
+        flow.add(mode)
+        flow.start()
         row = ttk.Frame(tab)
         row.pack(fill='x', pady=(4, 0))
+        # buttons first: when the width is short the text field shrinks, not the buttons
+        self._button(row, 'cw_say', self._say, lock=True).pack(side='right')
+        self._button(row, 'cw_topic_set', self._set_topic, lock=True).pack(side='right', padx=4)
         ttk.Label(row, text=tr('cw_text')).pack(side='left', padx=(0, 4))
-        self._chan_text = ttk.Entry(row)
+        self._chan_text = ttk.Entry(row, width=10)
         self._chan_text.pack(side='left', fill='x', expand=True)
-        self._button(row, 'cw_topic_set', self._set_topic, lock=True).pack(side='left', padx=4)
-        self._button(row, 'cw_say', self._say, lock=True).pack(side='left')
         return tab
 
     def _build_dests(self, parent):
@@ -288,11 +403,13 @@ class ConverseWin(PoPTToplevel):
     def _build_rights(self, parent):
         tr = self._tr
         tab = ttk.Frame(parent)
-        ttk.Label(tab, text=tr('cw_rights_hint'), anchor='w', wraplength=700, justify='left').pack(fill='x')
+        hint = ttk.Label(tab, text=tr('cw_rights_hint'), anchor='w', wraplength=700, justify='left')
+        hint.pack(fill='x')
+        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, min(700, e.width - 8))))
         cols = ttk.Frame(tab)
         cols.pack(fill='both', expand=True, pady=(6, 0))
         left = ttk.Frame(cols)
-        left.pack(side='left', fill='both', expand=True, padx=(0, 8))
+        left.grid(row=0, column=0, sticky='nsew')
         self._admins = self._table(left, ADMIN_COLS, height=10, title_key='cw_admins')
         self._admins.pack(fill='both', expand=True)
         row = ttk.Frame(left)
@@ -305,7 +422,6 @@ class ConverseWin(PoPTToplevel):
         ttk.Checkbutton(left, text=self._tr('cw_admin_needs_sys'), variable=self._needs_sys, image=self._lock_img,
                         compound='left', command=self._needs_sys_switch).pack(anchor='w', pady=(4, 0))
         right = ttk.Frame(cols)
-        right.pack(side='left', fill='both', expand=True)
         self._chanops = self._table(right, CHANOP_COLS, height=10, title_key='cw_chanops')
         self._chanops.pack(fill='both', expand=True)
         row = ttk.Frame(right)
@@ -317,6 +433,18 @@ class ConverseWin(PoPTToplevel):
         self._chanop_chan.pack(side='left', padx=4)
         self._button(row, 'cw_add', self._chanop_add, lock=True).pack(side='left')
         self._button(row, 'cw_remove', self._chanop_del, lock=True).pack(side='left', padx=4)
+        # the two lists side by side while both fit, else the operators below the admins (minimum size)
+        cols.columnconfigure(0, weight=1)
+
+        def place(event=None):
+            width = event.width if event is not None else 10 ** 4
+            fits = width >= left.winfo_reqwidth() + right.winfo_reqwidth() + 8
+            side_by_side(left, right, fits)
+            cols.columnconfigure(1, weight=1 if fits else 0)
+            cols.rowconfigure(0, weight=1)
+            cols.rowconfigure(1, weight=0 if fits else 1)
+        cols.bind('<Configure>', place, add='+')
+        place()
         return tab
 
     # Protection (A24): rates, filters, bans
@@ -327,37 +455,49 @@ class ConverseWin(PoPTToplevel):
         tab.add(first, text=tr('cw_filters'))
         rates = ttk.LabelFrame(first, text=tr('cw_rates'))
         rates.pack(fill='x')
+        flow = self._flow(rates, gap=10)
+        flow.frame.pack(fill='x', padx=6, pady=4)
         self._rate_vars = {}
-        for i, key in enumerate(model.RATE_KEYS):
-            ttk.Label(rates, text=tr(f'cw_{key}')).grid(row=0, column=2 * i, sticky='w', padx=(6, 4), pady=4)
+        for key in model.RATE_KEYS:
+            pair = ttk.Frame(flow.frame)
+            ttk.Label(pair, text=tr(f'cw_{key}')).pack(side='left', padx=(0, 4))
             var = tk.StringVar()
-            ttk.Spinbox(rates, from_=0, to=2000, width=6, textvariable=var).grid(row=0, column=2 * i + 1, sticky='w')
+            ttk.Spinbox(pair, from_=0, to=2000, width=6, textvariable=var).pack(side='left')
             self._rate_vars[key] = var
-        self._button(rates, 'cw_apply', self._rates_apply, lock=True).grid(row=0, column=8, padx=8)
+            flow.add(pair)
+        flow.add(self._button(flow.frame, 'cw_apply', self._rates_apply, lock=True))
+        flow.start()
         self._filters = self._table(first, FILTER_COLS, height=7)
         self._filters.pack(fill='both', expand=True, pady=(6, 0))
+        # two rows, the second wraps: in one row the long choices of FR/IT/PT/ES cut the last button with wider
+        # fonts (vps DejaVu)
         row = ttk.Frame(first)
         row.pack(fill='x', pady=(4, 0))
         self._f_kind = self._choice(row, FILTER_KINDS)
         self._f_value = ttk.Entry(row, width=18)
-        self._f_value.pack(side='left', padx=4)
-        self._f_dir = self._choice(row, FILTER_DIRS)
-        self._f_act = self._choice(row, FILTER_ACTS)
-        self._button(row, 'cw_add', self._filter_add, lock=True).pack(side='left', padx=(8, 0))
-        self._button(row, 'cw_remove', self._filter_del, lock=True).pack(side='left', padx=4)
+        self._f_value.pack(side='left', fill='x', expand=True, padx=4)
+        flow = self._flow(first, gap=4)
+        flow.frame.pack(fill='x', pady=(4, 0))
+        self._f_dir = flow.add(self._choice(flow.frame, FILTER_DIRS, pack=False))
+        self._f_act = flow.add(self._choice(flow.frame, FILTER_ACTS, pack=False))
+        flow.add(self._button(flow.frame, 'cw_add', self._filter_add, lock=True))
+        flow.add(self._button(flow.frame, 'cw_remove', self._filter_del, lock=True))
+        flow.start()
         second = ttk.Frame(tab)
         tab.add(second, text=tr('cw_bans'))
         self._bans = self._table(second, BAN_COLS, height=9)
         self._bans.pack(fill='both', expand=True)
-        row = ttk.Frame(second)
-        row.pack(fill='x', pady=(4, 0))
-        self._b_kind = self._choice(row, BAN_KINDS)
-        self._b_value = ttk.Entry(row, width=12)
-        self._b_value.pack(side='left', padx=4)
-        ttk.Label(row, text=tr('cw_minutes')).pack(side='left', padx=(8, 4))
-        self._b_minutes = ttk.Spinbox(row, from_=0, to=525600, width=7)
+        flow = self._flow(second, gap=6)            # wraps at the minimum size (vps DejaVu)
+        flow.frame.pack(fill='x', pady=(4, 0))
+        self._b_kind = flow.add(self._choice(flow.frame, BAN_KINDS, pack=False))
+        self._b_value = flow.add(ttk.Entry(flow.frame, width=12))
+        minutes = ttk.Frame(flow.frame)
+        ttk.Label(minutes, text=tr('cw_minutes')).pack(side='left', padx=(0, 4))
+        self._b_minutes = ttk.Spinbox(minutes, from_=0, to=525600, width=7)
         self._b_minutes.set('0')
         self._b_minutes.pack(side='left')
+        flow.add(minutes)
+        flow.start()
         row2 = ttk.Frame(second)
         row2.pack(fill='x', pady=(4, 0))
         ttk.Label(row2, text=tr('cw_reason')).pack(side='left', padx=(0, 4))
@@ -368,13 +508,14 @@ class ConverseWin(PoPTToplevel):
         self._guard_tabs = tab
         return tab
 
-    def _choice(self, parent, items):
-        """ items: (value, text key); box.value() gives the chosen value """
+    def _choice(self, parent, items, pack=True):
+        """ items: (value, text key); box.value() gives the chosen value; pack=False for a FlowColumns """
         texts = [self._tr(key) for _v, key in items]
         box = ttk.Combobox(parent, state='readonly', values=texts, width=max(len(t) for t in texts) + 1)
         box.current(0)
         box.value = lambda: items[max(0, box.current())][0]
-        box.pack(side='left', padx=(0, 4))
+        if pack:
+            box.pack(side='left', padx=(0, 4))
         return box
 
     def _build_stats(self, parent):
@@ -387,21 +528,24 @@ class ConverseWin(PoPTToplevel):
     def _build_trace(self, parent):
         tr = self._tr
         tab = ttk.Frame(parent)
-        row = ttk.Frame(tab)
-        row.pack(fill='x')
+        flow = self._flow(tab, gap=12)
+        flow.frame.pack(fill='x')
+        row = flow.frame
         self._trace_on = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row, text=tr('cw_trace_on'), variable=self._trace_on,
-                        command=self._trace_switch).pack(side='left')
-        ttk.Label(row, text=tr('cw_trace_link')).pack(side='left', padx=(16, 4))
-        self._trace_link = ttk.Combobox(row, state='readonly', width=14, values=[tr('cw_trace_all')])
+        flow.add(ttk.Checkbutton(row, text=tr('cw_trace_on'), variable=self._trace_on, command=self._trace_switch))
+        pick = ttk.Frame(row)
+        ttk.Label(pick, text=tr('cw_trace_link')).pack(side='left', padx=(0, 4))
+        self._trace_link = ttk.Combobox(pick, state='readonly', width=14, values=[tr('cw_trace_all')])
         self._trace_link.current(0)
         self._trace_link.bind('<<ComboboxSelected>>', lambda _e: self._trace_redraw())
         self._trace_link.pack(side='left')
+        flow.add(pick)
         self._trace_pause = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row, text=tr('cw_trace_pause'), variable=self._trace_pause,
-                        command=self._trace_redraw).pack(side='left', padx=(16, 0))
-        ttk.Button(row, text=tr('cw_trace_clear'), command=self._trace_clear).pack(side='left', padx=(16, 0))
-        ttk.Button(row, text=tr('cw_trace_save'), command=self._trace_save).pack(side='left', padx=(8, 0))
+        flow.add(ttk.Checkbutton(row, text=tr('cw_trace_pause'), variable=self._trace_pause,
+                                 command=self._trace_redraw))
+        flow.add(ttk.Button(row, text=tr('cw_trace_clear'), command=self._trace_clear))
+        flow.add(ttk.Button(row, text=tr('cw_trace_save'), command=self._trace_save))
+        flow.start()
         hint = ttk.Label(tab, text=tr('cw_trace_hint_b'), anchor='w', justify='left')
         hint.pack(fill='x', pady=(4, 4))
         hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)))
@@ -549,7 +693,9 @@ class ConverseWin(PoPTToplevel):
             self._nav.column('#0', width=need)
 
     def _show_current(self):
-        if self._page == 'link':
+        if self._page == 'schema':
+            self._show_schema()
+        elif self._page == 'link':
             self._show_link()
         elif self._page == 'chan':
             self._show_chan()

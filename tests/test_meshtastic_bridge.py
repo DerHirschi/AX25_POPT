@@ -366,6 +366,29 @@ class TestConverse(BridgeCase):
         self.assertGreater(len(self.sent), 1)
         self.assertTrue(all(len(payload) <= CHUNK for payload, _dest in self.sent))
 
+    def test_wrapped_converse_text_needs_few_packets(self):
+        """ Fehlerjagd R42 F3: Converse wraps a long line at 80 columns; the mesh gets it in as few packets
+        as the chunk size allows, not one packet per screen line. Umlauts stay whole. """
+        bridge = self.make(bridge_total_lines=100)
+        local, _out = self.local_user()
+        bridge.on_text(text_pkt('hi', direct=True))
+        self.sent.clear()
+        message = ' '.join(['Grüße', 'aus', 'Köln', 'über', 'Funk'] * 12)       # 300 characters
+        self.engine.on_line(local, message.encode('utf-8'))
+        self.assertLessEqual(len(self.sent), 2)         # 4 screen lines before the fix
+        self.assertTrue(all(len(payload) <= CHUNK for payload, _dest in self.sent))
+        text = '\n'.join(payload.decode('utf-8') for payload, _dest in self.sent)
+        self.assertEqual(' '.join(text.split()).split(': ', 1)[1], message)
+        self.assertTrue(all(dest == PHONE for _payload, dest in self.sent))
+
+    def test_converse_output_without_control_characters(self):
+        bridge = self.make()
+        bridge.on_text(text_pkt('hi', direct=True))
+        self.sent.clear()
+        user = bridge._users[PHONE]
+        bridge.converse_output(user, b'\x07<*MD5LOC*>: hallo\r\r  zweite Zeile \r')
+        self.assertEqual(self.sent, [(b'<*MD5LOC*>: hallo\nzweite Zeile', PHONE)])
+
     def test_tx_limit(self):
         bridge = self.make(bridge_total_lines=3)
         local, _out = self.local_user()
@@ -405,6 +428,19 @@ class TestConverse(BridgeCase):
         bridge.on_text(text_pkt('hi', direct=True))
         self.assertEqual(self.engine.user_count(), 0)
         self.assertEqual(len(self.log.lines()), 1)
+
+    def test_long_text_stops_at_the_first_refused_chunk(self):
+        """ Fehlerjagd R42 F4: a full TX queue in the middle of a long text must not leave a gap: the text
+        ends at the refused chunk, nothing after it is sent. """
+        bridge = self.make(bridge_total_lines=100)
+        accepted = []
+        answers = iter([True, False] + [True] * 10)
+        bridge._send = lambda payload, dest: next(answers) and (accepted.append(bytes(payload)) or True)
+        text = ' '.join(['Grüße'] * 150)                 # 6 chunks of up to 200 bytes
+        self.assertFalse(bridge.send_text(text))
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual((bridge.stats['tx'], bridge.stats['tx_failed']), (1, 1))
+        self.assertEqual(self.log.lines(), [])
 
     def test_sysop_send_text(self):
         bridge = self.make()

@@ -47,13 +47,28 @@ def _port_label(port_id, cfg) -> tuple:
 
 
 def _addr_key(cfg):
-    """ What two ports must not share: (kind, value) or None. """
+    """ What two ports must not share: (kind, value) or None. TCP servers share one kind (Telnet, KISS TCP
+    server, TNC2 emulator), so do serial devices (KISS serial port, TNC2 emulator) - DEV-TNC E4. """
     typ = cfg.get('parm_PortTyp', '')
     parm = tuple(cfg.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
-    if typ in ('AXIP', 'TELNET'):
+    if typ == 'AXIP':
         return typ, checks.to_int(parm[1])
-    if typ in ('KISSSER', 'AX25KERNEL'):
+    if typ in ('TELNET', 'TNC-EMU-TCP-SRV'):
+        return 'TCP', checks.to_int(parm[1])
+    if typ == 'KISSSER':
+        return 'SERIAL', str(parm[0])
+    if typ == 'AX25KERNEL':
         return typ, str(parm[0])
+    if typ == 'TNC2-EMU':
+        emu = cfg.get('parm_tnc2emu') or {}
+        transport = emu.get('transport', 'tcp')
+        if transport == 'tcp':
+            return 'TCP', checks.to_int(emu.get('tcp_port', 10093))
+        if transport == 'serial':
+            return 'SERIAL', str(emu.get('ser_dev', '') or '')
+        if transport == 'pty':
+            return 'PTY', str(emu.get('pty_link', '') or '')
+        return None
     if typ == 'KISSTCP':
         host = str(parm[0]).strip().lower()
         return typ, ('localhost' if host in LOCAL_BINDS else host, checks.to_int(parm[1]))

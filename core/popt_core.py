@@ -21,6 +21,7 @@ from core.core_tasker import PoPTCoreTasker
 from core.pipe_manager import PipeManager
 from core.port_manager import PortManager
 from core.qso_store import QsoStore
+from core import release_request
 from core.shutdown_steps import ShutdownCoordinator
 from core.conn_hist_worker import start_conn_hist_worker
 from core.thread_manager import ThreadManager
@@ -80,7 +81,7 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode', '_conn_hist_worker',
+    '_core_tasker', '_qso_store', '_net_inventory', '_peer_params', '_dx_mode', '_conn_hist_worker',
 )
 
 
@@ -109,6 +110,8 @@ class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
     _autosave_thread = None     # thread 'Autosave' of the last background autosave (KOORDINATION>CORE-25)
+    _start_block = False        # R44: started with --start-blocked without GUI and not released yet
+    _start_wall = float('inf')  # time.time() of this start (release requests written before it are refused)
 
     def __init__(self, gui_app=True, start_blocked=False):
         """
@@ -252,6 +255,9 @@ class PoPTCore(object):
         self._routing_engine.start()
         # Net inventory (PRIO 63 B2, DEV-UserDB): needs the running engine; off by default (None)
         self._net_inventory = self._start_net_inventory()
+        # Peer station parameters (AX25_GEGENSTATION_PARAMETER.md, DEV-UserDB, R43): store over the DB, limit
+        # db_maint_cfg.peer_params_max, closed by its shutdown step before the DB
+        self._peer_params = self._start_peer_params()
 
         #######################################################
         # BBS
@@ -295,9 +301,15 @@ class PoPTCore(object):
 
         #######################################################
         # Without GUI nobody unblocks the ports (GUI: guiMain after set_gui)
+        # R44 --release-ports: a request from before this start is never taken
+        release_request.discard_at_start()
+        self._start_block = bool(start_blocked and not gui_app)
+        self._start_wall = time.time()
         if not gui_app:
             if start_blocked:
-                logger.info("PH: no GUI, ports stay blocked (start_blocked)")
+                logger.info("PH: no GUI, ports blocked for this run (--start-blocked, not saved): "
+                            "start without it to release (the saved incoming mode applies then); a restart of "
+                            "PoPT (menu, PRP, service) keeps --start-blocked")
             else:
                 logger.info("PH: no GUI, unblocking ports")
                 self.port_manager.unblock_all_ports()
@@ -367,6 +379,33 @@ class PoPTCore(object):
         stop = getattr(self, '_stop_request', None)
         return (stop is not None and not self.restart_by and not getattr(self, '_closing', False)
                 and not stop.is_set())
+
+    def release_request_task(self) -> bool:
+        """ Core tasker, every 2 s (R44 --release-ports, KOORDINATION>CORE-50): while the start block of
+            --start-blocked holds, a valid request of the console tool releases the ports; then the saved incoming
+            mode of the security center applies (nothing saved). Returns at once without the start block, no
+            file access. True if the ports were released. A later restart keeps --start-blocked (decision R44). """
+        if not self._start_block:
+            return False
+        info = release_request.take_request(self._start_wall)
+        if info is None:
+            return False
+        self._start_block = False
+        self.port_manager.unblock_all_ports()
+        mode = '?'
+        try:
+            mode = str(self.get_security().incoming_mode())
+        except Exception as ex:     # noqa: the mode is only named
+            logger.error(f"PH: saved incoming mode unknown: {ex!r}")
+        logger.warning(f"PH: ports released by --release-ports ({info.get('by', '')}, PID {info.get('pid')}); "
+                       f"saved incoming mode applies: {mode}")
+        try:
+            # SECURITY>CORE-27 MUSS 3: service 'port' like port_add; opened = the saved mode lets new links in
+            self.get_security().audit('port', 'ports_release', by=info.get('by', ''), mode=mode,
+                                      opened=(mode == 'allow'), pid=info.get('pid'))
+        except Exception as ex:     # noqa: the audit never undoes the release
+            logger.error(f"PH: release audit not written: {ex!r}")
+        return True
 
     def request_restart(self, by: str = '', call: str = '') -> bool:
         """ Normal end (data saved) and a new start of PoPT afterwards (core/restart.py; as a systemd service the
@@ -659,6 +698,19 @@ class PoPTCore(object):
         except Exception as ex:
             logger.error(f"PH: net inventory start failed: {ex!r}", exc_info=True)
             return None
+
+    def _start_peer_params(self):
+        """ UserDB/peer_params.start_peer_params; None on error, never stops the core start """
+        try:
+            from UserDB.peer_params import start_peer_params
+            return start_peer_params(self, self._shutdown)
+        except Exception as ex:
+            logger.error(f"PH: peer params start failed: {ex!r}")
+            return None
+
+    def get_peer_params(self):
+        """ PeerParamsStore of the running PoPT, or None (start failed); its reads give None without DB """
+        return getattr(self, '_peer_params', None)
 
     def reload_net_inventory(self):
         """ B7: the settings page saved 'net_inventory' - start, stop or restart it in the background (stopping

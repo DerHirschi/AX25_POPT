@@ -247,9 +247,7 @@ ENTRIES = [
                 'default applies (as before). On: the DTR, RTS and XON/XOFF values are set when the port opens. '
                 'On macOS they are always set.')),
     # == AXIP
-    _port_int('parm_axip_fail', 'ax25.axip', ('AXIP Fehlversuche', 'AXIP failures'),
-              ('Fehlversuche bis eine AXIP-Gegenstelle als nicht erreichbar gilt.',
-               'Failures until an AXIP peer counts as unreachable.'), ''),
+    # parm_axip_fail gone (R43 gap audit, KOORDINATION>AX25-60): no code ever read it; reachability is parm_axip_watch
     _port_bool('parm_axip_watch', 'ax25.axip', ('AXIP-Erreichbarkeit prüfen', 'Check AXIP reachability'),
                ('Ab Werk an. Warnt (gedrosselt, je Gegenstelle einmal pro Stunde), wenn der UDP-Port einer '
                 'Gegenstelle zu ist (ICMP), ihr Quellport ständig wechselt (NAT) oder sie nur kurz nach eigenem Senden '
@@ -257,6 +255,14 @@ ENTRIES = [
                 'On by default. Warns (throttled, once per peer and hour) when the UDP port of a peer is closed '
                 '(ICMP), its source port keeps changing (NAT) or it is only reachable shortly after its own '
                 'transmission (firewall). Missing frames alone trigger nothing.')),
+    _port_int('parm_axip_i_dupe_s', 'ax25.axip', ('AXIP I-Frame-Duplikate', 'AXIP I-frame duplicates'),
+              ('Eine Kopie eines I-Frames oder SABM, die von derselben Adresse binnen dieser Zeit noch einmal kommt, '
+               'wird verworfen (verspätete IP-Duplikate würden nach dem Umlauf der Folgenummern als neue Daten '
+               'genommen). 0 = aus (ab Werk), sinnvoll 10 s.',
+               'A copy of an I frame or SABM that comes again from the same address within this time is dropped (late '
+               'IP copies would be taken as new data once the sequence numbers have wrapped). 0 = off (default), '
+               'useful 10 s.'),
+              's'),
     # == AGWPE (PRIO 39 G4/G6, driver DEV-TNC)
     _port_int('parm_agw_port', 'ax25.agwpe', ('AGW-Port', 'AGW port'),
               ('-1: senden auf AGW-Port 0, Frames aller AGW-Ports annehmen (wie bisher). Ab 0: senden auf diesem '

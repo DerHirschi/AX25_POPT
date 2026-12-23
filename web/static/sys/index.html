@@ -41,12 +41,13 @@
         <h3>Zugang</h3>
         <button type="button" data-v="accounts"><span class="i">☺</span>Web-Konten<span class="n" id="n-accounts"></span></button>
         <button type="button" data-v="security"><span class="i">⛨</span>Sicherheit<span class="n" id="n-security"></span></button>
+        <button type="button" data-v="rights" id="nav-rights" hidden><span class="i">⚿</span>Rechte<span class="grow"></span></button>
         <h3>Automation</h3>
         <button type="button" data-v="rules"><span class="i">⚙</span>Regeln<span class="n" id="n-rules"></span></button>
         <h3>Diagnose</h3>
         <button type="button" data-v="log"><span class="i">≣</span>Protokoll<span class="grow"></span></button>
       </nav>
-      <p class="foot mute">Nur lesen (Stufe A). Aktionen folgen nach der Prüfung durch DEV-Security.<br>Daten: alle 5 s.</p>
+      <p class="foot mute"><span id="mode-note">Nur lesen.</span><br>Daten: alle 5 s.</p>
     </aside>
 
     <div class="content">
@@ -101,10 +102,39 @@
         </tr></thead><tbody id="rows-mh"></tbody></table></div></div></div>
       </section>
       <section data-view="bbs" class="vwrap" hidden>
-        <div class="vhead"><h2>BBS &amp; Forward</h2></div>
-        <div class="sview one"><div class="card"><h3>Forward-Partner</h3><div class="scroll"><table><thead><tr>
-          <th>BBS</th><th>Zustand</th><th class="num">Wartend</th><th>Letzte Runde</th><th class="hide-s">Nächster Versuch</th><th class="hide-s">Störung</th>
-        </tr></thead><tbody id="rows-bbs"></tbody></table></div></div></div>
+        <div class="vhead"><h2>BBS &amp; Forward</h2>
+          <div class="tabs" id="bbs-tabs">
+            <button type="button" data-f="overview" class="cur">Übersicht</button>
+            <button type="button" data-f="partners">Partner</button>
+            <button type="button" data-f="queue">Warteschlange</button>
+            <button type="button" data-f="hold">Hold</button>
+            <button type="button" data-f="P">PN</button>
+            <button type="button" data-f="B">Bulletins</button>
+          </div>
+          <span class="grow"></span><input id="bbs-q" type="search" placeholder="Rufzeichen …" size="12" maxlength="12" class="hide-s" aria-label="Rufzeichen filtern"></div>
+        <div class="sview one">
+          <div class="card"><h3 id="bbs-title">Übersicht<span class="grow"></span><span class="mute small" id="bbs-note"></span></h3><div class="scroll"><table><thead><tr id="bbs-head"></tr></thead><tbody id="rows-bbs"></tbody></table>
+            <p class="more"><button type="button" id="bbs-more" hidden>Ältere laden</button></p></div>
+            <div class="acts" id="sel-acts" hidden><button type="button" id="sel-go" disabled>Freigeben</button>
+              <span class="mute small" id="sel-n"></span></div>
+            <form class="acts" id="sudo" hidden><label for="sudo-pw">Passwort zur Bestätigung</label>
+              <input id="sudo-pw" type="password" autocomplete="current-password" maxlength="128" size="14" required>
+              <button type="submit">Bestätigen</button><button type="button" class="link" id="sudo-cancel">Abbrechen</button></form></div>
+          <div class="card" id="bbs-read" hidden><h3><span id="bbs-read-title"></span><span class="grow"></span><button type="button" class="link" id="bbs-read-close">schließen</button></h3>
+            <p class="mute small" id="bbs-read-meta"></p><div class="scroll"><pre class="mail wrap" id="bbs-read-body"></pre></div></div>
+        </div>
+      </section>
+      <section data-view="rights" class="vwrap" hidden>
+        <div class="vhead"><h2>Rechte</h2><span class="grow"></span><input id="rights-q" type="search" placeholder="Rufzeichen …" size="12" maxlength="12" aria-label="Rufzeichen filtern"></div>
+        <div class="sview rights">
+          <div class="card"><h3>Station<span class="grow"></span><span class="mute small">nur ansehen – ändern in der GUI (UserDB) oder an der Konsole</span></h3><div class="scroll"><table><tbody id="rows-rights-base"></tbody></table></div></div>
+          <div class="card"><h3>Rufzeichen mit eigenen Einstellungen<span class="grow"></span><span class="mute small" id="rights-n"></span></h3><div class="scroll"><table><thead><tr>
+            <th>Call</th><th>Rechte</th><th>Sperre</th><th class="hide-s">PRP</th><th class="hide-s">Telnet</th><th>System-Web</th>
+          </tr></thead><tbody id="rows-rights"></tbody></table></div></div>
+          <div class="card"><h3>Stufen</h3><div class="scroll"><table><thead><tr>
+            <th>Stufe</th><th class="num">ohne Login</th><th class="num">mit Login</th><th>alles</th><th class="hide-s">geschützt</th>
+          </tr></thead><tbody id="rows-levels"></tbody></table></div></div>
+        </div>
       </section>
       <section data-view="rules" class="vwrap" hidden>
         <div class="vhead"><h2>Regeln</h2><span class="grow"></span><span class="mute">nur ansehen – schalten am PoPT-Rechner (Planer)</span></div>

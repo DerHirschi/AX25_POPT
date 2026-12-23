@@ -23,6 +23,8 @@
 # Check the hardening:  systemd-analyze security popt
 # Log: journalctl -u popt (console output) and /opt/popt/data/logs/
 # Stop: systemctl stop popt sends SIGTERM -> PoPT saves its data (also the security store) and closes the ports.
+# Restart: sudo systemctl restart popt (the same stop, then a new start). PoPT itself restarts only from the
+#   GUI menu or by PRP admin; as a service it then ends with exit code 4 and systemd starts it again.
 #
 # Rights:
 #   * KISS TNC on a serial port: group dialout (set below).
@@ -34,6 +36,8 @@
 #     without root) and enable the Wants=/After= lines below. PoPT needs no CAP_NET_ADMIN.
 #   * PRP reboot/shutdown via sudo cannot work here (NoNewPrivileges); PoPT answers with an error.
 #   * PoPT below /home: set ProtectHome=read-only and add the folder to ReadWritePaths.
+# PoPT WITH GUI on a computer without a screen: never xvfb-run in ExecStart ('systemctl stop' took the display away
+#   before the GUI had saved). Use popt-xvfb.service and the drop-in popt-gui.conf (install: see popt-xvfb.service).
 # Not set on purpose:
 #   ProtectClock (implies DeviceAllow=char-rtc and so blocks KISS tty, /dev/net/tun, /dev/gpiomem),
 #   PrivateDevices (same devices), DeviceAllow/DevicePolicy, ProtectKernelTunables (sysfs GPIO writes),

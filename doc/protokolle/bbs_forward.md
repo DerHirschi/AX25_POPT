@@ -68,6 +68,8 @@ flags    = [ "B" ] [ "F" ] "M" "H"    ; the "$" follows as the last character be
   set. An empty first line does not count; PoPT keeps waiting for the SID.
 - Normal users get the SID line of the box first, then the C text, as with FBB. So a foreign box that arrives as
   a user can still send its SID. Then follow the user prompt and, on first contact, the language menu.
+- A user with a BBS login password gets the login challenge instead of the C text, without a SID. Only with FWDNEG
+  on does the SID line come first, on its own line (R44, `bbs_fwdneg.md` 3.1).
 - As the calling box (auto forward): after the SID of the peer (`bbs/bbs_fwd_connection.py`).
 
 ### 2.2 Flags

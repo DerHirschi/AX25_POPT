@@ -5,15 +5,46 @@ Data (DEV-Converse, all public already): LocalConverse.link_rows() (configured p
 snapshot()['links'] (running host links: peer = partner name, host, rev, users, lines) and snapshot()['dests']
 (known converse hosts: name, rtt, via = name of the link). Own host in the middle, the partners on the first ring,
 the hosts behind each partner on the second ring. Host names and numbers only, no user calls.
+Also the page 'Network plan' of the converse window (N140, KOORDINATION>CONVERSE-44), one model for both:
+the kind of link on its line (L2, L4, TCP, accept; 'in' for an accepted link without an entry), per host the
+channels with users there (snapshot()['users'] / ['remote_users']: only host -> channels), an optional channel
+filter (hosts without users in it grey, their lines keep their state). Switched off (off, held) and dead
+(idle: waiting for the next try) partners in red; switched off with a dashed line. A partner is one box, never
+once more as a destination behind itself.
 """
 import math
 from typing import Optional
 
 from gui.schema.detail_view import ACTIVE, ERROR, OFF, WARN, DetailEdge, DetailNode, DetailView
 
-PARTNER_STATE = {'up': ACTIVE, 'connecting': WARN, 'idle': ERROR, 'off': OFF, 'held': OFF}
+# user N140: switched off and dead in red; off/held dashed, dead (idle, retrying) solid
+PARTNER_STATE = {'up': ACTIVE, 'connecting': WARN, 'idle': ERROR, 'off': ERROR, 'held': ERROR}
+SWITCHED_OFF = ('off', 'held')
+MODE_LABEL = {'l2': 'L2', 'l4': 'L4', 'tcp': 'TCP', 'accept': 'accept'}
 R_PARTNER, R_DEST = 0.27, 0.46
 MAX_DESTS = 60                          # more would only be a cloud; the rest is counted in the summary
+
+
+def host_channels(data: dict) -> dict:
+    """ host name -> set of channels with users there (own users under the own host name). Counts only,
+    never user calls in the picture. """
+    out = {}
+    own = str(data.get('hostname') or '')
+    for u in data.get('users') or ():
+        if isinstance(u, dict):
+            out.setdefault(own, set()).update(u.get('channels') or ([u['channel']] if 'channel' in u else []))
+    for r in data.get('remote_users') or ():
+        if isinstance(r, dict):
+            out.setdefault(str(r.get('host') or ''), set()).update(r.get('channels') or ())
+    return out
+
+
+def _chan_line(chans, tr) -> str:
+    if not chans:
+        return tr('cw_schema_no_users')
+    shown = sorted(chans)
+    text = ' · '.join(str(c) for c in shown[:5]) + (' …' if len(shown) > 5 else '')
+    return f"{tr('cw_schema_chan_short')} {text}"
 
 
 def _ring(angle: float, radius: float):
@@ -66,7 +97,7 @@ def _partner_detail(row: Optional[dict], link: Optional[dict], tr) -> str:
     return '\n'.join(lines)
 
 
-def build(data: Optional[dict], tr=lambda k: k) -> DetailView:
+def build(data: Optional[dict], tr=lambda k: k, channel=None) -> DetailView:
     view = DetailView(tr('sy_d_conv_title'))
     if not isinstance(data, dict):
         view.empty = tr('sy_no_data')
@@ -77,26 +108,41 @@ def build(data: Optional[dict], tr=lambda k: k) -> DetailView:
         view.empty = tr('sy_conv_none')
         return view
     own = str(data.get('hostname') or '?')
-    view.add(DetailNode('own', [own, 'Converse'], ACTIVE, 0.5, 0.5, kind='own'))
+    chans = host_channels(data)
+
+    def dim(host, state):
+        """ channel filter: a host without users in the channel is drawn grey (its line keeps its state) """
+        return OFF if channel is not None and channel not in chans.get(host, ()) else state
+    view.add(DetailNode('own', [own, 'Converse', _chan_line(chans.get(own), tr)], dim(own, ACTIVE), 0.5, 0.5,
+                        kind='own'))
     angle_of, node_of = {}, {}
     for index, (row, link) in enumerate(items):
         name = str(row.get('name')) if row is not None else link_name(link)
         nid = f'p:{name}'
         angle = 2 * math.pi * index / max(1, len(items)) - math.pi / 2
         state = _partner_state(row, link)
+        host = str(link.get('host') or name) if link is not None else name
         if link is not None:
-            sub = f"rev {link.get('rev', '')} · {link.get('users', 0)} {tr('sy_users')}"
+            sub = f"{link.get('users', 0)} {tr('sy_users')}"
+            third = _chan_line(chans.get(host), tr)
         else:
             sub = tr(f"sy_conv_st_{row.get('state')}") if row.get('state') in PARTNER_STATE else str(row.get('state'))
+            third = str(row.get('call') or '')
         x, y = _ring(angle, R_PARTNER)
-        view.add(DetailNode(nid, [name, sub], state, x, y, kind='link'), _partner_detail(row, link, tr))
-        view.edges.append(DetailEdge('own', nid, '', state, width=2 if link is not None else 1, dash=row is None,
+        view.add(DetailNode(nid, [name, sub, third], dim(host, state) if link is not None else state, x, y,
+                            kind='link'), _partner_detail(row, link, tr))
+        label = MODE_LABEL.get(row.get('mode'), str(row.get('mode') or '')) if row is not None else 'in'
+        off = row is not None and row.get('state') in SWITCHED_OFF
+        view.edges.append(DetailEdge('own', nid, label, state, width=2 if link is not None else 1,
+                                     dash=row is None or off,
                                      arrow=('b' if link.get('outgoing') else 'a') if link is not None else ''))
-        view.goto[nid] = ('converse',)
+        view.goto[nid] = ('converse', name) if row is not None else ('converse',)
         angle_of[nid] = angle
         for key in {name, link_name(link) if link is not None else ''} - {''}:
             node_of[key] = nid
     groups = {}
+    # a partner is its own box already: not once more as a destination (it is in DEST too)
+    dests = [d for d in dests if str(d.get('name')) not in node_of and str(d.get('name')) != own]
     for dest in dests[:MAX_DESTS]:
         groups.setdefault(node_of.get(str(dest.get('via') or ''), 'own'), []).append(dest)
     sector = 2 * math.pi / max(1, len(items))
@@ -109,12 +155,16 @@ def build(data: Optional[dict], tr=lambda k: k) -> DetailView:
             nid = f"d:{dest.get('name')}"
             rtt = dest.get('rtt')
             x, y = _ring(angle, R_DEST)
-            view.add(DetailNode(nid, [str(dest.get('name')), f'rtt {rtt}' if rtt else '–'],
-                                ACTIVE if rtt else OFF, x, y),
+            dname = str(dest.get('name'))
+            view.add(DetailNode(nid, [dname, f'rtt {rtt}' if rtt else '–', _chan_line(chans.get(dname), tr)],
+                                dim(dname, ACTIVE if rtt else ERROR), x, y),
                      f"via {dest.get('via', '') or '-'}  rev {dest.get('rev', '')}  rtt {rtt if rtt else '-'}")
-            view.edges.append(DetailEdge(parent, nid, '', ACTIVE if rtt else OFF, dash=parent == 'own'))
+            view.edges.append(DetailEdge(parent, nid, '', ACTIVE if rtt else ERROR, dash=parent == 'own'))
     up = sum(1 for row, link in items if link is not None)
     view.summary = tr('sy_d_conv_summary').format(up, len(items), len(dests))
+    if channel is not None:
+        view.summary += '  ·  ' + tr('cw_schema_filter_sum').format(
+            channel, sum(1 for h, cs in chans.items() if channel in cs))
     if len(dests) > MAX_DESTS:
         view.summary += f'  (+{len(dests) - MAX_DESTS})'
     return view

@@ -15,8 +15,8 @@ from cfg.schema import LOCAL_FIELDS, LOCAL_ONLY_SECTIONS
 from cfg_tmpdir import TmpDataDirMixin
 
 DEFAULTS = {'history_max': 500, 'history_file': False, 'history_file_max_kb': 256, 'log_skips': True,
-            'gate_advances': False, 'interval_grid': False, 'catchup': 'none', 'catchup_max_min': 10,
-            'max_search_years': 28, 'burst_spread_s': 0, 'gui_refresh_s': 1, 'cmd_enabled': False,
+            'gate_advances': False, 'catchup': 'none', 'catchup_max_min': 10,
+            'burst_spread_s': 0, 'gui_refresh_s': 1, 'cmd_enabled': False,
             'status_next': False}
 
 
@@ -46,7 +46,7 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(LIMITS, planner._LIMITS)
         self.assertEqual(switches, set(planner._BOOLS))
         for raw in ({'history_max': 9, 'burst_spread_s': 999, 'catchup': 'once', 'cmd_enabled': True},
-                    {'gui_refresh_s': 10, 'max_search_years': 8, 'log_skips': False}):
+                    {'gui_refresh_s': 10, 'log_skips': False}):
             ours = normalize_planner_cfg(raw)
             if 'status_next' not in theirs:
                 ours.pop('status_next')
@@ -77,9 +77,16 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual({key: got[key] for key in LIMITS}, {key: high for key, (_, high) in LIMITS.items()})
 
     def test_values(self):
-        raw = {'catchup': 'once', 'cmd_enabled': True, 'history_max': 1000, 'interval_grid': True}
+        raw = {'catchup': 'once', 'cmd_enabled': True, 'history_max': 1000}
         got = normalize_planner_cfg(raw)
         self.assertEqual({k: got[k] for k in raw}, raw)
+
+    def test_removed_keys_dropped(self):
+        """ R43: interval_grid and max_search_years had no reader; an old config loses them """
+        got = normalize_planner_cfg({'interval_grid': True, 'max_search_years': 20, 'history_max': 700})
+        self.assertNotIn('interval_grid', got)
+        self.assertNotIn('max_search_years', got)
+        self.assertEqual(got['history_max'], 700)
 
 
 class MainCfgTest(TmpDataDirMixin, unittest.TestCase):

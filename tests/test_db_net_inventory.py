@@ -9,7 +9,7 @@ from unittest import mock
 
 from sql_db import db_net_inventory
 from sql_db.db_net_inventory import NET_TABLES, net_table_ddl
-from db_fixtures import lock_is_free, make_memory_db, make_mysql_db
+from db_fixtures import lock_is_free, make_memory_db, make_mysql_db, pace_spy
 
 T0 = 1798000000                 # 2026-12-23 ... UTC
 DAY = '2026-12-23'
@@ -173,9 +173,11 @@ class NetCases:
                               [dict(ts=T0, callsign='MD3NEW', kind='new_station')])
         self.db.net_seen_day_add([dict(day=d, callsign='MD1OLD', src='NR', port_id=-1, n=1, first_ts=T0,
                                        last_ts=T0) for d in ('2026-12-21', '2026-12-22', '2026-12-23')])
+        paced = pace_spy(self.db)
         res = self.db.net_inventory_purge({'net_event': T0, 'net_station': T0, 'net_seen_day': T0}, chunk=10,
                                           pause=0)
         self.assertEqual(res, {'net_event': 25, 'net_seen_day': 2, 'net_station': 1})
+        self.assertEqual(paced, [(None, True)] * 2)                     # R44: 10 + 10 + 5 events, lock free
         self.assertEqual(sorted(self.db.net_station_get(['MD1OLD', 'MD2OLD', 'MD3NEW'])), ['MD2OLD', 'MD3NEW'])
         stops = iter([False, True])
         self.db.net_event_add([dict(ts=T0 - 10 - i, callsign='MD1OLD', kind='typ_change') for i in range(25)])

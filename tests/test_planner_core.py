@@ -76,8 +76,9 @@ class _Base(unittest.TestCase):
 class CfgTest(unittest.TestCase):
     def test_p06_limits(self):
         with self.assertLogs('PoPT', 'WARNING'):
-            cfg = P.normalize_planner_cfg({'history_max': 49, 'max_search_years': 99, 'gui_refresh_s': 'x'})
-        self.assertEqual((cfg['history_max'], cfg['max_search_years'], cfg['gui_refresh_s']), (50, 28, 1))
+            cfg = P.normalize_planner_cfg({'history_max': 49, 'burst_spread_s': 999, 'gui_refresh_s': 'x'})
+        self.assertEqual((cfg['history_max'], cfg['burst_spread_s'], cfg['gui_refresh_s']), (50, 300, 1))
+        self.assertNotIn('max_search_years', cfg)                       # R43: removed (no reader)
         self.assertEqual(P.normalize_planner_cfg({'history_max': 5001})['history_max'], 5000)
         self.assertEqual(P.normalize_planner_cfg(None), P.getNew_planner_cfg())
         self.assertFalse(P.getNew_planner_cfg()['gate_advances'])

@@ -62,7 +62,11 @@ REASON_QUEUED = 'queued'
 REASON_GATE = 'gate'
 REASON_EXCEPTION = 'exception'
 
+TRIGGER_CATCHUP = 'catchup'
+CATCHUP_BY = 'catchup:planner'      # caller name for the send brake
+CATCHUP_SCAN_S = 120.0              # L5: only entries seen in the first 2 min after the start are caught up
 CLOCK_FWD_SLACK_S = 600.0           # hunt R43: wall clock ahead of the monotonic clock by more within one tick
+CATCHUP_SPREAD_MIN_S = 30.0         # L5: gap between two caught-up runs when burst_spread_s is 0 (default)
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
 _ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
 LOCAL_ORIGINS = (None, '', 'local')
@@ -79,10 +83,8 @@ def getNew_planner_cfg() -> dict:
         history_file_max_kb=256,    # rotation limit of the history file (16..4096)
         log_skips=True,             # skipped runs into the history (False: counters only)
         gate_advances=False,        # F10: a closed gate moves the plan on (False = as before)
-        interval_grid=False,        # F5: intervals on a fixed grid (S7)
         catchup='none',             # F4: 'none' | 'once' (S7)
         catchup_max_min=10,         # 1..1440
-        max_search_years=28,        # 8..28, calendar search limit
         burst_spread_s=0,           # F6: spread radio entries due at once (0..300, S7)
         gui_refresh_s=1,            # 1..10
         status_next=False,          # S4e: 'Next: ...' in the lower status bar (DEV-GUI), off by default
@@ -91,8 +93,9 @@ def getNew_planner_cfg() -> dict:
 
 
 _LIMITS = dict(history_max=(50, 5000), history_file_max_kb=(16, 4096), catchup_max_min=(1, 1440),
-               max_search_years=(8, 28), burst_spread_s=(0, 300), gui_refresh_s=(1, 10))
-_BOOLS = ('history_file', 'log_skips', 'gate_advances', 'interval_grid', 'cmd_enabled', 'status_next')
+               burst_spread_s=(0, 300), gui_refresh_s=(1, 10))
+_BOOLS = ('history_file', 'log_skips', 'gate_advances', 'cmd_enabled', 'status_next')     # R43: interval_grid,
+                                                                    # max_search_years gone (no reader)
 
 
 def normalize_planner_cfg(cfg) -> dict:
@@ -207,7 +210,14 @@ class Planner:
         self._late_max = 0.0
         self._stats = {}                                    # kind -> {ok, skipped, error}
         self._paused_by = None                              # GUI-103: who paused all; runtime only (a restart ends it)
+        self._start_mono = self._mono()                      # L5 catchup: only right after the start (a clock
+                                                            # jump must not stretch the window, hunt R43)
+        self._catchup_seen = set()                          # eids looked at (once per start)
+        self._catchup_q = []                                # [run_at, eid, missed_ts], by run_at
+        self._catchup_last = -CATCHUP_SPREAD_MIN_S * 1e6    # run time of the last catchup (spread)
+        self.on_catchup = None                              # callable(title, missed_ts): the monitor line
         self._last_tick = None                              # (wall, monotonic) of the last tick: clock jumps
+        self._port_last = {}                                # F6: port id -> monotonic time of the last planned send
 
     # ------------------------------------------------------------------ config
     def set_cfg(self, cfg):
@@ -528,6 +538,10 @@ class Planner:
         with self._lock:
             entries = list(self._entries.values())
         self._check_jump(entries, now)
+        try:
+            self._catchup(entries, now)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'planner_catchup', LOG_TAG + f"catchup: {ex!r}", exc_info=True)
         for entry in entries:
             try:
                 if entry.mode == MODE_RUN and entry.enabled:
@@ -569,6 +583,8 @@ class Planner:
                     self._record(entry, now, REASON_SCHEDULE, SKIPPED, reason)
                 return
             entry.blocked_due = None
+            if self._spread_wait(entry):
+                return                                  # F6: stays due until the port's gap has passed
             res = rule.poll(now)
             if res is None:
                 return
@@ -577,6 +593,8 @@ class Planner:
                 return
             self._run(entry, now, REASON_SCHEDULE, now - due_at)
             return
+        if self._spread_wait(entry):
+            return                                      # F6 (also with gate_advances): stays due, the gap first
         res = rule.poll(now)
         if res is None:
             return
@@ -608,6 +626,58 @@ class Planner:
         with self._lock:
             self._changed()
 
+    # ------------------------------------------------------------------ L5 catchup
+    def _catchup(self, entries, now: float):
+        """ L5 (decision KOORDINATION R43): with catchup 'once' and the history file on, a calendar date (minute
+        raster) missed while PoPT was down runs once right after the start, if it is at most catchup_max_min
+        old and the history holds no record since it. At most one catchup per entry; several are spread by
+        burst_spread_s; radio entries go through the send brake. Off by default. """
+        cfg = self._cfg
+        early = self._mono() - self._start_mono <= CATCHUP_SCAN_S
+        if cfg['catchup'] == 'once' and cfg['history_file'] and early:
+            span = cfg['catchup_max_min'] * 60.0
+            for entry in entries:
+                if entry.eid in self._catchup_seen or entry.mode != MODE_RUN or not entry.enabled:
+                    continue
+                self._catchup_seen.add(entry.eid)
+                sched = getattr(entry.rule, '_sched', None)
+                finder = getattr(sched, 'last_date_before', None)
+                missed = finder(now, span) if callable(finder) else None
+                if missed is None or self._ran_since(entry.eid, missed):
+                    continue
+                gap = max(float(cfg['burst_spread_s']), CATCHUP_SPREAD_MIN_S)
+                base = self._catchup_q[-1][0] + gap if self._catchup_q else self._catchup_last + gap
+                self._catchup_q.append([max(now, base), entry.eid, missed])
+        while self._catchup_q and self._catchup_q[0][0] <= now:
+            _run_at, eid, missed = self._catchup_q.pop(0)
+            self._catchup_last = now
+            with self._lock:
+                entry = self._entries.get(eid)
+            if entry is not None and entry.enabled and entry.mode == MODE_RUN:
+                self._catchup_run(entry, now, missed)
+
+    def _ran_since(self, eid: str, ts: float) -> bool:
+        with self._lock:
+            return any(r.get('eid') == eid and float(r.get('ts') or 0) >= ts - 1.0 for r in self._history)
+
+    def _catchup_run(self, entry: _Entry, now: float, missed: float):
+        held = self._held(entry, now)
+        if held:
+            self._record(entry, now, TRIGGER_CATCHUP, SKIPPED, held)
+            return
+        ok, reason = self._gate(entry)
+        if ok and entry.port_ids:                           # radio: through the send brake
+            ok, reason = self._brake_take(entry.eid, CATCHUP_BY)
+        if not ok:
+            self._record(entry, now, TRIGGER_CATCHUP, SKIPPED, reason)
+            return
+        done, _reason = self._run(entry, now, TRIGGER_CATCHUP, now - missed)
+        if done and callable(self.on_catchup):
+            try:
+                self.on_catchup(entry.title, missed)
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, 'planner_catchup_note', LOG_TAG + f"catchup note: {ex!r}")
+
     def _held(self, entry: _Entry, now: float) -> str:
         """ '' = may run; else the reason of a skipped run: paused (all) or suspended (this entry). An ended
         suspension is cleared here. """
@@ -629,6 +699,8 @@ class Planner:
             if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
                 self._record(entry, now, REASON_SCHEDULE, SKIPPED, held)
             return
+        if due_at is not None and now >= due_at and self._spread_wait(entry):
+            return                                      # F6: the port sent a planned run just now; stays due
         start = time.monotonic()
         try:
             res = entry.action(entry.spec, REASON_SCHEDULE)
@@ -643,6 +715,8 @@ class Planner:
         result, reason = (res[0], str(res[1] if len(res) > 1 else '')) if isinstance(res, tuple) else (OK, '')
         if result not in (OK, SKIPPED, ERROR):
             result = OK
+        if result == OK:
+            self._spread_note(entry)
         if result == SKIPPED and reason != REASON_WINDOW and entry.rule.next_due() == due_at:
             if entry.blocked_due == due_at:              # still gated, same due date: recorded already
                 return
@@ -651,6 +725,23 @@ class Planner:
             entry.blocked_due = None
         late = (now - due_at) if due_at is not None else 0.0
         self._record(entry, now, REASON_SCHEDULE, result, reason, (time.monotonic() - start) * 1000.0, late)
+
+    def _spread_wait(self, entry: _Entry) -> bool:
+        """ F6 (burst_spread_s, R43): radio entries due at the same time are spread per port; one that would
+        send on a port that sent a planned run less than burst_spread_s ago waits (stays due). 0 = off.
+        A tasker task waits only with a due date (next_due() not None); without one (_next_run 0 or inf) its
+        PoPTSchedule never says it is due, so it does not run either (no unthrottled run). """
+        gap = self._cfg['burst_spread_s']
+        if gap <= 0 or not entry.port_ids:
+            return False
+        mono = self._mono()
+        return any(mono - self._port_last[p] < gap for p in entry.port_ids if p in self._port_last)
+
+    def _spread_note(self, entry: _Entry):
+        if entry.port_ids:
+            mono = self._mono()
+            for p in entry.port_ids:
+                self._port_last[p] = mono
 
     def _gate(self, entry: _Entry):
         if not entry.enabled:
@@ -684,6 +775,8 @@ class Planner:
             result = res[0] if res[0] in (OK, SKIPPED, ERROR) else OK
             reason = str(res[1]) if len(res) > 1 else ''
         self._record(entry, now, trigger, result, reason, (time.monotonic() - start) * 1000.0, late)
+        if result == OK:
+            self._spread_note(entry)                    # F6: also a run by hand or a catchup used the port
         return result == OK, reason
 
     # ------------------------------------------------------------------ history

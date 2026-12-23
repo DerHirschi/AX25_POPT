@@ -28,10 +28,12 @@ from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from prp.prp_admin import prpAdmin_fields as fields
 from prp.prp_admin import port_guard
+from prp.prp_const import PRP_VER_STAT_TEXT
 
 from .common import TabBase
 from .port_mask import PortMaskDialog, port_item_of
 from .section_mask import SectionMaskDialog, area_of, sections_of, list_tops, moved_paths
+from .stat_text_dialog import StatTextDialog
 from .theme import tr, palette, theme_bg, fmt_duration
 from . import row_menu as rmenu
 
@@ -457,6 +459,8 @@ class EditorTab(TabBase):
         value = self._get_path_value(path)
         self._rows_left = MAX_ROWS
         start = 0
+        if self.mode == MODE_CONFIG and self._current == 'stat_cfgs':
+            start = self._stat_text_buttons(path, value)
         if self.mode == MODE_CONFIG and self._current == 'routing':
             # U1: locked for PRP-Admin, but the node CLI sets all of it - say where
             ttk.Label(self._form, text=tr('prpa_ed_routing_cli'), style='PRPQuiet.TLabel', wraplength=520,
@@ -473,6 +477,34 @@ class EditorTab(TabBase):
         self._form.columnconfigure(3, weight=0)
         self._add_wheel(self._form)
         self._canvas.yview_moveto(0)
+
+    def _stat_text_buttons(self, path, value) -> int:
+        """ B3 (R43): the station texts are files over there, edited in their own dialog - one button per
+        station of the shown part of stat_cfgs. -> first free row """
+        parts = path.split('.')
+        if len(parts) == 1 and isinstance(value, dict):
+            calls = sorted(str(c) for c in value)
+        elif len(parts) == 2:
+            calls = [parts[1]]
+        else:
+            return 0
+        if not calls:
+            return 0
+        if self.client is not None and not self.client.remote_stat_texts():
+            # spec c570aeb8 (4): an older station refuses them - say so instead of offering the dialog
+            ttk.Label(self._form, text='🔒 ' + tr('prpa_st_old').format(PRP_VER_STAT_TEXT), style='PRPQuiet.TLabel',
+                      wraplength=520, justify='left').grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 10))
+            return 1
+        bar = ttk.Frame(self._form)
+        bar.grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 10))
+        for i, call in enumerate(calls[:12]):
+            ttk.Button(bar, text=tr('prpa_st_btn').format(call),
+                       command=lambda c=call: self.open_stat_texts(c)).grid(row=i // 3, column=i % 3, sticky='w',
+                                                                           padx=(0, 6), pady=2)
+        return 1
+
+    def open_stat_texts(self, call):
+        return StatTextDialog(self, call)
 
     def _build_rows(self, data, base, depth, row):
         # erst einfache Werte, dann Unterbereiche - so stehen zusammengehörige Werte beieinander

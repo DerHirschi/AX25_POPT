@@ -57,6 +57,11 @@ class _KpiOnly(StatProvider):
         return [Kpi('rx_10m', 'stat_k_frames', 7.0)]
 
 
+def datetime_text(ts, fmt):
+    from datetime import datetime
+    return datetime.fromtimestamp(ts).strftime(fmt)
+
+
 class TestStatWindow(unittest.TestCase):
     def setUp(self):
         try:
@@ -99,6 +104,26 @@ class TestStatWindow(unittest.TestCase):
         self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3', ('ports', 'ports'): '2',
                                                  ('aprs', 'rx_10m'): '7'})         # KPIs without a view stay
         self.assertIn('aprs', self.win._area_titles)
+
+    def test_period_label_fits_every_language(self):
+        """ period bar: two-digit year, label width from the longest language (vps classic +12 px, GUI-2) """
+        from datetime import datetime
+        from cfg.string_tab import STR_TABLE
+        from gui.plots.statistic.window import RANGE_FMT, RANGE_WIDTH
+        stamp = datetime(2026, 12, 23, 23, 59).strftime(RANGE_FMT)
+        lengths = [len(f.format(stamp, stamp)) for f in STR_TABLE['stat_win_from_to']]
+        self.assertEqual(max(lengths), RANGE_WIDTH, lengths)
+        self.assertLess(RANGE_WIDTH, 36, 'shorter than the old label: the bar is narrower')
+
+    def test_period_label_shows_the_short_date(self):
+        from gui.plots.statistic.window import RANGE_FMT
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        text = self.win._range_lbl.cget('text')
+        m = self.win.model
+        self.assertIn(datetime_text(m.start, RANGE_FMT), text)
+        self.assertIn(datetime_text(m.end, RANGE_FMT), text)
+        from gui.plots.statistic.window import RANGE_WIDTH
+        self.assertEqual(int(str(self.win._range_lbl.cget('width'))), RANGE_WIDTH)
 
     def test_chart_without_neighbour_takes_the_whole_row(self):
         from gui.plots.statistic.panels import ChartPanel
@@ -210,6 +235,43 @@ class TestStatWindow(unittest.TestCase):
                 self.root.tk.call(tick)
                 self.assertEqual(len(self.win._after_ids), 1)    # next tick planned again
         self.assertEqual(log_error.call_count, 1)
+
+    def test_refresh_waits_for_a_running_load(self):
+        # bug hunt pi1 (20 ports x 30 days): a view slower than REFRESH_MS was reloaded every 30 s - the answers of
+        # the running load were dropped and the view never showed
+        from unittest.mock import patch
+        from gui.plots.statistic import window as wmod
+        for after_id in list(self.win._after_ids):
+            self.win.after_cancel(after_id)
+        self.win._after_ids = []
+        self.win.model.period_name = '24h'
+
+        def tick():
+            self.root.tk.call(self.root.tk.call('after', 'info', self.win._after_ids[0])[0])
+        clock = [5000.0]
+        with patch.object(self.win, '_iconic', return_value=False), \
+                patch.object(wmod.time, 'monotonic', lambda: clock[0]), \
+                patch.object(self.win.model, 'refresh') as refresh:
+            self.win._reload_t, self.win._pending = clock[0], 2           # a load waits for two answers
+            self.win._schedule_refresh()
+            tick()
+            refresh.assert_not_called()
+            clock[0] += wmod.PENDING_MAX_S + 1                              # an answer got lost: refresh again
+            tick()
+            refresh.assert_called_once_with()
+            self.win._pending = 0                                           # loaded: the clock moves on
+            clock[0] += 1
+            tick()
+            self.assertEqual(refresh.call_count, 2)
+        self.win._pending = 0
+
+    def test_load_sets_its_start(self):
+        from unittest.mock import patch
+        from gui.plots.statistic import window as wmod
+        with patch.object(wmod.time, 'monotonic', return_value=4242.0):
+            self.win._reload()
+        self.assertEqual(self.win._reload_t, 4242.0)
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
 
     def test_no_unthemed_tk_background_shows(self):
         # awdark: white stripes were the tk.Toplevel background between padded children

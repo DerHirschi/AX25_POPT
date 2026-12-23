@@ -21,7 +21,8 @@ class LocalLinkSession(NetRomL4Session):
     net_label = 'local'
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, incoming: bool = False,
-                 fixed_rights_level: str = ''):
+                 fixed_rights_level: str = '', call_unproven: bool = False):
+        self._call_unproven = call_unproven is True     # C5: the user's call was only claimed before this link
         self._wire = None                   # the other side of the local link
         self._wire_rx = ByteArrayBuffer()   # data from the other side (any thread -> cron)
         self._wire_end = ''                 # set by the other side when it has ended
@@ -32,6 +33,13 @@ class LocalLinkSession(NetRomL4Session):
         super().__init__(popt_handler, dest_call=dest_call, own_call=own_call, port_id=port_id,
                          incoming=incoming, fixed_rights_level=fixed_rights_level)
         self.uid = 'LL' + self.uid[2:]
+
+    @property
+    def call_unproven(self) -> bool:
+        """ C5 (rights bug hunt R42): the user's call is unproven on the connection that came in here (alias,
+            'reconnected to', Telnet guest); the station CLI then treats it like a claimed one. It goes on with
+            every further local link, as this session is the user's connection there. """
+        return self._call_unproven
 
     def _init_prp(self):
         return _DummyPRP()                  # no remote maintenance (PRP) over a local link

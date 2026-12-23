@@ -23,8 +23,6 @@ from cli_fake import make_cli, CLI_TYPES
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELP_DIR = os.path.join(ROOT, 'data', 'help')
 LANGS = ('de', 'en')
-# converse CLI (cliConv.ConverseCLI.init): table entry -> TNN command, page in data/help/<lang>/converse/
-CONVERSE_KEYS = {'L': 'list', 'U': 'who', 'H': 'help', 'Q': 'quit'}
 # frontends without commands: input never reaches the command table (own cli_exec)
 NO_COMMAND_CLIS = ('NoneCLI', 'ConverseLinkCLI')
 # subclasses that keep the command table of their parent (covered with it): station type CONV (PRIO 55)
@@ -48,15 +46,9 @@ class TestEveryCommandHasHelp(unittest.TestCase):
             for name in sorted(cli_obj._command_set):
                 for lang in LANGS:
                     with self.subTest(cli=typ, cmd=name, lang=lang):
-                        if name in meta:
-                            page = _page(lang, meta[name].key + '.txt')
-                            where = meta[name].key
-                        else:
-                            # only the converse CLI has undeclared entries (TNN commands)
-                            self.assertEqual(typ, 'CONV', 'command without CliCmd: ' + name)
-                            self.assertIn(name, CONVERSE_KEYS)
-                            page = _page(lang, 'converse', CONVERSE_KEYS[name] + '.txt')
-                            where = 'converse/' + CONVERSE_KEYS[name]
+                        self.assertIn(name, meta, 'command without CliCmd: ' + name)
+                        page = _page(lang, meta[name].key + '.txt')
+                        where = meta[name].key
                         self.assertIsNotNone(page, '{}/{}.txt missing'.format(lang, where))
                         self.assertTrue(page.short, '{}/{}.txt: no @short'.format(lang, where))
 

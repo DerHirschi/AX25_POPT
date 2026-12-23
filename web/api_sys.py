@@ -5,20 +5,30 @@ loopback only; stage B actions after DEV-Security).
     POST /api/login     {"call", "password"} -> {"user", "role", "csrf"} | 401 | 503   (sysop: gui_role + gui_pw_hash)
     POST /api/logout
     GET  /api/me        -> {"user", "role", "sections"}
-    GET  /api/<section> -> {"available": true, ...} | {"available": false}
-         section: overview, ports, conns, mh, bbs, accounts, security, log  (web/sys_facade.py)
+    GET  /api/<section> -> {"available": true, ...} | {"available": false} | 403 {"key": "role"}
+         section: overview, ports, conns, mh, accounts, security, rules, rights (admin), log  (web/sys_facade.py)
+    GET  /api/bbs/<part> -> the same; part: overview, partners, queue?partner=, hold,
+         mail?typ=P|B&before=&subject=&to_call=, bulletin?mid=  (bbs/bbs_web_sysop.py of DEV-BBS, R43 stage A)
 
 Login, backoff and hash slots are the ones of BBS-Web (web/auth.WebAuth), the accounts come from
 web/sys_auth.SysAccounts: a BBS account is never sysop. Every logged-in request rechecks the account at
 most every SESSION_RECHECK s (server.py): blocked, role taken away or password changed -> session ends.
-Every role of GUI_ROLES may read in stage A; nothing here writes.
+Every role of GUI_ROLES may read in stage A, except sections with a least role (rights: admin) and BBS parts
+with a higher role in the ROLES table of DEV-BBS (403 'role'); nothing here writes.
+Stage B (web/sys_actions.py): POST /api/act/<name> only for registered actions and with the GUI switch
+web.sys.sys_actions (B2: bbs_hold_release, admin). /api/me lists the actions the role may use now.
 """
+import time
+
 from core.security.remote_lock import is_remote_locked, lock_generation, refused as remote_lock_refused
 from web.api_bbs import _field, _pw_fingerprint
 from web.app import error_response, json_response
 from web.auth import RESULT_BUSY, RESULT_OK, WebAuth
 from web.sys_auth import SysAccounts
-from web.sys_facade import SECTIONS, SysFacade
+from web.sys_facade import BBS_PARTS, ROLE_RANK, SECTIONS, SysFacade
+
+QUERY_MAX = 256             # characters of a query string of the BBS area
+_CALL_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/')
 
 ROLE_SYSOP = 'sysop'
 
@@ -30,6 +40,10 @@ class SysApi:
         self.auth = WebAuth(self.accounts, listener.security)
         self.facade = facade if facade is not None else SysFacade()
         listener.account_check = self._account_ok
+        # SECURITY N7 (before stage B): a change of role, password or block reaches a sysop session with its next
+        # request, not up to SESSION_RECHECK (60 s) later - no hook in UserDB/rights_manager needed, every way of
+        # change (GUI, console --set-password/--set-rights, import) counts. One UserDB lookup per request.
+        listener.recheck_every = 0.0
         listener.refuse_proxy_headers = True             # stage A: no reverse proxy in front (SECURITY>WEB-15)
         app = listener.app
         app.route('POST', '/api/login', self.login)
@@ -37,6 +51,11 @@ class SysApi:
         app.route('GET', '/api/me', self.me, role=ROLE_SYSOP)
         for name in SECTIONS:
             app.route('GET', '/api/' + name, self._reader(name), role=ROLE_SYSOP)
+        for part in BBS_PARTS:
+            app.route('GET', '/api/bbs/' + part, self._bbs_reader(part), role=ROLE_SYSOP)
+        # stage B (sketch §4, §10): the frame for actions - routes only for registered actions, all off by default
+        from web.sys_actions import install_actions
+        self.actions = install_actions(self)
 
     def login(self, req):
         if is_remote_locked():          # remote lock (KOORDINATION>SECURITY-43 5): no sysop login, nothing checked
@@ -53,6 +72,7 @@ class SysApi:
         sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
         sess.data['gui_role'] = account.role
         sess.data['rlock_gen'] = lock_generation()
+        sess.data['auth_at'] = time.monotonic()        # the sudo window of stage B starts with the login (§10 4)
         return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf},
                              headers=[self.listener.cookie_header(token)])
 
@@ -80,14 +100,40 @@ class SysApi:
         if refused is not None:
             return refused
         sess = req.session
-        return json_response({'user': sess.user, 'role': sess.data.get('gui_role', ''), 'sections': list(SECTIONS)})
+        role = sess.data.get('gui_role', '')
+        return json_response({'user': sess.user, 'role': role, 'sections': self.facade.sections_for(role),
+                              'actions': self.actions.available(role)})
 
     def _reader(self, name: str):
         def read(req):
             refused = self._locked_out(req, 'SYS-Web read')     # at once, not only at the next recheck
             if refused is not None:
                 return refused
-            data = self.facade.section(name, role=req.session.data.get('gui_role', ''))
+            role = req.session.data.get('gui_role', '')
+            if not self.facade.allowed(name, role):
+                return json_response({'error': 403, 'key': 'role'}, 403)       # the page shows: not for this role
+            data = self.facade.section(name, role=role)
+            if not isinstance(data, dict):
+                return json_response({'available': False})
+            return json_response(dict(data, available=True))
+        return read
+
+    def _bbs_reader(self, part: str):
+        """ GET /api/bbs/<part>: role from the ROLES table of DEV-BBS (unknown -> 400), arguments checked here
+            (wrong -> 400, nothing read), data from the facade or {"available": false}. """
+        def read(req):
+            refused = self._locked_out(req, 'SYS-Web read')
+            if refused is not None:
+                return refused
+            need = self.facade.bbs_role(part)
+            if not need:
+                return json_response({'error': 400, 'key': 'part'}, 400)
+            if ROLE_RANK.get(req.session.data.get('gui_role', ''), -1) < ROLE_RANK[need]:
+                return json_response({'error': 403, 'key': 'role'}, 403)
+            args = _bbs_args(part, req.query)
+            if args is None:
+                return json_response({'error': 400, 'key': 'args'}, 400)
+            data = self.facade.bbs(part, args)
             if not isinstance(data, dict):
                 return json_response({'available': False})
             return json_response(dict(data, available=True))
@@ -105,6 +151,45 @@ class SysApi:
             return False
         data = data or {}
         return data.get('pwfp') == _pw_fingerprint(account.pw_hash) and data.get('gui_role') == account.role
+
+
+def _bbs_args(part: str, query: str):
+    """ The arguments of one BBS part from the query string, or None (bad: 400). Only the names of the part,
+        each once; calls A-Z 0-9 - /, numbers as positive int. """
+    from urllib.parse import parse_qs
+    query = str(query or '')
+    if len(query) > QUERY_MAX:
+        return None
+    try:
+        raw = parse_qs(query, keep_blank_values=True, strict_parsing=False, max_num_fields=6)
+    except ValueError:
+        return None
+    allowed = {'queue': ('partner',), 'mail': ('typ', 'before', 'subject', 'to_call'), 'bulletin': ('mid',)}
+    names = allowed.get(part, ())
+    if any(key not in names or len(values) != 1 for key, values in raw.items()):
+        return None
+    args = {key: values[0] for key, values in raw.items()}
+    for key in ('partner', 'to_call'):
+        value = args.get(key, '').strip().upper()
+        if len(value) > 12 or not set(value) <= _CALL_CHARS:
+            return None
+        if key in args:
+            args[key] = value
+    for key in ('before', 'mid'):
+        if key in args:
+            value = args[key]
+            if not value.isdigit() or len(value) > 12 or int(value) <= 0:
+                return None
+            args[key] = int(value)
+    if part == 'bulletin' and 'mid' not in args:
+        return None
+    if part == 'mail':
+        if args.get('typ') not in ('P', 'B'):
+            return None
+        subject = args.get('subject', '')
+        if len(subject) > 40 or not subject.isprintable():
+            return None
+    return args
 
 
 def install_sys_api(listener, accounts=None, facade=None) -> SysApi:

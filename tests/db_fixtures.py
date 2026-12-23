@@ -151,6 +151,13 @@ class FakeMySQL:
         pass
 
 
+def pace_spy(db):
+    """ R44: wal_pace() between the portions of a delete, never under the DB lock; returns the list of calls """
+    calls = []
+    db.wal_pace = lambda should_stop=None: calls.append((should_stop, lock_is_free(db, 0.5))) or 0.0
+    return calls
+
+
 def lock_is_free(db, timeout=1.0) -> bool:
     """ True if another thread can take the DB lock (the RLock is reentrant, so this thread cannot tell). """
     got = []
