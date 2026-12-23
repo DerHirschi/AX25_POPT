@@ -154,7 +154,7 @@ class AxipShare:
         key = self._key(port_id, axip)
         lock = self.locks.get(key) if key is not None else None
         base = _base(call)
-        if lock is not None and base in lock['bases']:
+        if lock is not None and base in lock['all']:
             self._heard[key][base] = time.time() if now is None else now
 
     def _key_for(self, call: str, port_id, axip):
@@ -164,13 +164,13 @@ class AxipShare:
             return None
         return key
 
-    def anomaly(self, call: str, port_id, kind: str, now: float | None = None, axip=None):
+    def anomaly(self, call: str, port_id, kind: str, now: float | None = None, axip=None, other: str = ''):
         """axip: address of the link it happened on (None: the bound address of the call)"""
         key = self._key_for(call, port_id, axip)
         if key is None or not self.cfg['enabled']:
             return
         now = time.time() if now is None else now
-        self._events.setdefault(key, deque(maxlen=100)).append((now, kind, norm_call(call)))
+        self._events.setdefault(key, deque(maxlen=100)).append((now, kind, norm_call(call), _base(other) if other else ''))
         self._evaluate(key, now)
 
     def link_down(self, call: str, port_id, now: float | None = None, axip=None):
@@ -183,7 +183,7 @@ class AxipShare:
         self._down_at[(key, base)] = now
         for other in self._calls.get(key, {}):
             if other != base and now - self._down_at.get((key, other), -1e9) <= CROSS_DOWN_S:
-                self.anomaly(call, port_id, 'cross_down', now, axip=fmt_axip(key))
+                self.anomaly(call, port_id, 'cross_down', now, axip=fmt_axip(key), other=other)
                 return
 
     def foreign_l3(self, peer, origin: str, now: float | None = None):
@@ -224,7 +224,11 @@ class AxipShare:
             return
         if not any(ev[1] in CROSSING for ev in events):
             return              # KOORDINATION 23.12.: L3RTT timeouts alone only warn (radio bridges)
-        peers = self.lockable(key)
+        # decision KOORDINATION 23.12. (SECURITY>NETROM-16, variant b): only calls with anomalies on their own link
+        # are locked and their links ended; the other calls of the address are held (no new link while the
+        # address is locked) but not ended - a blind link with a forged sender cannot cut a healthy one
+        hit = ({_base(ev[2]) for ev in events} | {ev[3] for ev in events if len(ev) > 3 and ev[3]}) & set(bases)
+        peers = [peer for peer in self.lockable(key) if _base(peer.call) in hit]
         if not peers:
             return              # only configured links and lock_fixed off: the warning stays
         stage = 0
@@ -233,7 +237,8 @@ class AxipShare:
             stage = released[1] + 1
         kinds = ', '.join(sorted({ev[1] for ev in events}))
         self._heard.pop(key, None)
-        self.locks[key] = dict(calls=sorted(bases.values()), bases=set(bases), since=now, stage=stage, checked_from=now,
+        self.locks[key] = dict(calls=sorted(c for b, c in bases.items() if b in hit), bases=set(hit),
+                               held=set(bases) - hit, all=set(bases), since=now, stage=stage, checked_from=now,
                                next_check=now + self._interval(stage), reason=f'{len(events)} anomalies ({kinds})')
         calls = ', '.join(sorted(bases.values()))
         logger.warning(f'Routing: links {", ".join(p.call for p in peers)} port {key[0]} locked: {HINT_EN}; '
@@ -254,23 +259,32 @@ class AxipShare:
                 if int(peer.port_id) == key[0] and _base(peer.call) in bases and not peer.internal
                 and (peer.auto or self.cfg['lock_fixed'])]
 
-    def _lock_of(self, call: str, port_id):
-        """the lock this call is part of (its calls are fixed when it is set: later broadcasts move nothing)"""
+    def _lock_of(self, call: str, port_id, member: str = 'bases'):
+        """the lock this call is part of (its calls are fixed when it is set: later broadcasts move nothing);
+        member 'bases': locked calls, 'held': the other calls of the address, 'all': both"""
         port_id, base = int(port_id), _base(call)
         for key, lock in list(self.locks.items()):          # list(): locked_call runs in the port thread
-            if key[0] == port_id and base in lock['bases']:
+            if key[0] == port_id and base in lock[member]:
                 return key, lock
         return None, None
 
     def locked(self, peer) -> bool:
-        """this link must not come up now"""
+        """this link is ended and must not come up now (anomalies on its own link)"""
         _key, lock = self._lock_of(peer.call, peer.port_id)
         return lock is not None and (peer.auto or self.cfg['lock_fixed'])
 
+    def held(self, peer) -> bool:
+        """another call of a locked address: its running link stays, a new one is not set up (variant b)"""
+        _key, lock = self._lock_of(peer.call, peer.port_id, 'held')
+        return lock is not None and (peer.auto or self.cfg['lock_fixed'])
+
+    def no_new_link(self, peer) -> bool:
+        return self.locked(peer) or self.held(peer)
+
     def locked_call(self, call: str, port_id, axip=None) -> bool:
-        """for a call that is no link yet (autorouting, port thread): locked when it is one of the calls of a
-        locked address and comes from that address (axip; None: from anywhere)"""
-        key, lock = self._lock_of(call, port_id)
+        """for a call that is no link yet (incoming, port thread): refused when it is a call of a locked address
+        (locked or held) and comes from that address (axip; None: from anywhere)"""
+        key, lock = self._lock_of(call, port_id, 'all')
         if lock is None:
             return False
         return axip is None or self._key(port_id, axip) == key
@@ -291,7 +305,7 @@ class AxipShare:
             # only the locked calls count (Testwache N107-T1): users that connect through the node that is left
             # are heard at the address too and must not keep the lock for ever
             sent = {base for base, t in self._heard.get(key, {}).items()
-                    if t >= lock['checked_from'] and base in lock['bases']}
+                    if t >= lock['checked_from'] and base in lock['all']}
             if len(sent) <= 1:
                 self._release(key, f'recheck: {len(sent)} call(s) sent there', now)
                 continue
@@ -344,7 +358,7 @@ class AxipShare:
         base = '' if addr else _base(what)
         keys = [key for key, lock in list(self.locks.items())
                 if (port_id is None or key[0] == int(port_id))
-                and ((addr and norm_share_addr(fmt_addr(key)) == addr) or (base and base in lock['bases']))]
+                and ((addr and norm_share_addr(fmt_addr(key)) == addr) or (base and base in lock['all']))]
         for key in keys:
             self._release(key, f'by {by}')
         return keys
@@ -356,6 +370,10 @@ class AxipShare:
         _lkey, lock = self._lock_of(peer.call, peer.port_id)
         if lock is not None and (peer.auto or self.cfg['lock_fixed']):
             return dict(share_state='locked', share_reason=lock['reason'], share_calls=list(lock['calls']),
+                        share_next_check=float(lock['next_check']), share_hint=HINT_DE)
+        _hkey, lock = self._lock_of(peer.call, peer.port_id, 'held')
+        if lock is not None:
+            return dict(share_state='warn', share_reason='address locked, link kept', share_calls=list(lock['calls']),
                         share_next_check=float(lock['next_check']), share_hint=HINT_DE)
         key = self._addr_of.get((int(peer.port_id), _base(peer.call)))
         if (key is not None and key in self._warned and self.cfg['enabled'] and not self.allowed(key)

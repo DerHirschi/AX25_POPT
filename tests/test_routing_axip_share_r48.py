@@ -284,6 +284,35 @@ class TestSecurityR48(unittest.TestCase):
         self.assertNotIn(key, self.share.locks)
         self.assertTrue(any('free on trial' in x for _t, k, x in self.eng.db.changes if k == 'link'))
 
+    def test_blind_link_variant_b_victim_held_not_ended(self):
+        """SECURITY>NETROM-16: a blind L2 link with a forged sender at the victim's address and L3 frames of the
+        victim on it: only the attacker's call is locked; the victim's running link stays (held: no new one)"""
+        self.link(self.VICTIM, self.VICTIM_ADDR)
+        self.peer(self.VICTIM).set_link_state('up')
+        self.link(self.ATT1, self.VICTIM_ADDR)
+        self.eng.links._requests.clear()
+        self.ui(self.VICTIM, self.VICTIM_ADDR)
+        self.ui(self.ATT1, self.VICTIM_ADDR)
+        self.l3rtt(self.ATT1, self.VICTIM)
+        victim, att = self.peer(self.VICTIM), self.peer(self.ATT1)
+        self.assertFalse(self.share.locked(victim))
+        self.assertTrue(self.share.held(victim) and self.share.locked(att))
+        self.assertEqual([c.to_call_str for a, c in self.eng.links._requests if a == 'disconnect'], [self.ATT1])
+        self.assertFalse(self.eng.links.needs_l2_link(victim))
+        snap = self.share.snapshot(victim)
+        self.assertEqual((snap['share_state'], snap['share_reason']), ('warn', 'address locked, link kept'))
+
+    def test_crossing_down_locks_both(self):
+        self.link(self.VICTIM, self.VICTIM_ADDR)
+        self.link(self.ATT1, self.VICTIM_ADDR)
+        self.ui(self.VICTIM, self.VICTIM_ADDR)
+        self.ui(self.ATT1, self.VICTIM_ADDR)
+        now = time.time()
+        for i in range(3):
+            self.share.link_down(self.VICTIM, 0, now + 300 * i, axip=self.VICTIM_ADDR)
+            self.share.link_down(self.ATT1, 0, now + 300 * i + 20, axip=self.VICTIM_ADDR)
+        self.assertTrue(self.share.locked(self.peer(self.VICTIM)) and self.share.locked(self.peer(self.ATT1)))
+
     def test_tables_bounded_against_unsolicited_uis(self):
         for i in range(3000):
             self.ui(f'MD{i % 10}X{i % 1000:03d}'[:6], (f'198.51.100.{i % 250 + 1}', 10093 + i // 250))
@@ -376,29 +405,28 @@ class TestCounterChecks(_Base):
         self.assertFalse(self.changes())
 
 
-class TestFactoryOnlyWarns(_Base):
-    """R48 (SECURITY>KOORDINATION-231): factory settings only warn, the lock is a switch of the sysop"""
+class TestFactoryLock(_Base):
+    """R48: lock on by default again (Security accepted the hardening with variant b)"""
     cfg = {}
 
-    def test_factory_warns_and_does_not_lock(self):
-        self.both_broadcast()
-        self.anomalies(5)
-        self.assertFalse(self.share.locked(self.peer(NODE1)))
-        self.assertFalse(self.share.locks)
-        self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], 'warn')
-
-    def test_counter_check_switched_on_locks(self):
-        self.share.configure(dict(lock=True))
+    def test_factory_locks(self):
         self.both_broadcast()
         self.anomalies(3)
-        self.assertTrue(self.share.locked(self.peer(NODE1)))
+        self.assertTrue(self.share.locks)
+
+    def test_counter_check_switched_off_only_warns(self):
+        self.share.configure(dict(lock=False))
+        self.both_broadcast()
+        self.anomalies(5)
+        self.assertFalse(self.share.locks)
+        self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], 'warn')
 
 
 class TestConfig(unittest.TestCase):
 
     def test_defaults_and_limits(self):
         cfg = normalize_routing_cfg(getNew_routing_cfg())['axip_share']
-        self.assertEqual(cfg, dict(enabled=True, lock=False, lock_fixed=False, anomalies=3, window=30,
+        self.assertEqual(cfg, dict(enabled=True, lock=True, lock_fixed=False, anomalies=3, window=30,
                                    recheck_1=10, recheck_2=30, recheck_3=120, allow=[]))
         bad = normalize_axip_share_cfg(dict(anomalies=0, window=10000, recheck_1='x', lock='yes'))
         self.assertEqual((bad['anomalies'], bad['window'], bad['recheck_1'], bad['lock']), (1, 240, 10, True))

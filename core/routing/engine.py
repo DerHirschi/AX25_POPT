@@ -1258,8 +1258,9 @@ class RoutingEngine:
         peer = self.db.find_peer(conn.to_call_str, conn.port_id)
         if peer is None:
             return None
-        if self.axip_share.locked(peer):
-            # NETROM-107: the address is locked (two node programs behind it): the link does not come up
+        if self.axip_share.locked(peer) or (self.axip_share.held(peer) and peer.conn is not conn):
+            # NETROM-107: the address is locked (two node programs behind it): the link does not come up; a held
+            # call (no anomaly on its own link, variant b) keeps a running link but gets no new one
             if not getattr(conn, 'l3_disco_why', ''):
                 mark_disco(conn, f'locked: {AXIP_HINT}')
                 self.links.request('disconnect_conn', conn)

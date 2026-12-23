@@ -434,8 +434,14 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
   of which at least one crossing one (downs of both links or L3 frames of the other call; L3RTT timeouts alone only
   give the warning, they are usual on radio bridges, KOORDINATION 23.12.), the auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
   incoming one is not taken (auto: refused and ended; configured: ended when it comes up). Configured links get
-  the warning only, unless `lock_fixed`. R48: `lock` is off by default (only the warning) until the security
-  hardening (SECURITY>KOORDINATION-231) is accepted.
+  the warning only, unless `lock_fixed`.
+- Variant (b) (SECURITY>NETROM-16, decision KOORDINATION 23.12.): only the calls with an anomaly on their own link
+  (L3RTT timeout or a frame of the other call on it; a crossing down counts for both links) are locked and their
+  links ended. The other calls of the address are held: a running link stays, no new one is set up and an
+  incoming one from the address is refused while the address is locked. So a blind L2 link with a forged sender
+  cannot end a healthy link. The held link row shows `warn` with 'address locked, link kept'. Known limit: if the
+  held link ends anyway (e.g. a DISC with a forged sender, the general AXIP weakness), it is not set up again
+  until the recheck frees the address.
 - A lock keeps its calls and its address: a later broadcast or UI moves no call into or out of it. An incoming
   link is refused only for a call of the lock from the locked address.
 - Rechecks without traffic after `recheck_1` (10) and `recheck_2` (30) minutes: if at most one of the locked base

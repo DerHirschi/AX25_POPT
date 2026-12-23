@@ -211,7 +211,7 @@ class LinkManager:
         if peer.on_demand:
             return False    # TNN (THENETMOD): no permanent connect, connect on demand
         share = getattr(getattr(self, 'e', None), 'axip_share', None)
-        if share is not None and share.locked(peer):
+        if share is not None and share.no_new_link(peer):
             return False    # NETROM-107: address locked (two node programs behind it)
         return True
 
@@ -222,7 +222,7 @@ class LinkManager:
         if not self.e.node_call:
             return
         share = getattr(self.e, 'axip_share', None)
-        if share is not None and share.locked(peer):
+        if share is not None and share.no_new_link(peer):
             return          # NETROM-107
         peer.connect_tries += 1
         _count_try(self.e, peer)
