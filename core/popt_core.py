@@ -400,8 +400,9 @@ class PoPTCore(object):
         logger.warning(f"PH: ports released by --release-ports ({info.get('by', '')}, PID {info.get('pid')}); "
                        f"saved incoming mode applies: {mode}")
         try:
-            self.get_security().audit('core', 'ports_release', by=info.get('by', ''), pid=info.get('pid'),
-                                      mode=mode)
+            # SECURITY>CORE-27 MUSS 3: service 'port' like port_add; opened = the saved mode lets new links in
+            self.get_security().audit('port', 'ports_release', by=info.get('by', ''), mode=mode,
+                                      opened=(mode == 'allow'), pid=info.get('pid'))
         except Exception as ex:     # noqa: the audit never undoes the release
             logger.error(f"PH: release audit not written: {ex!r}")
         return True

@@ -84,6 +84,23 @@ class InstanceLock:
             return ''
 
 
+def popt_running(path=None) -> bool:
+    """ R44 --release-ports: True while a PoPT holds the lock of this data directory. For console tools that
+        work NEXT to a running PoPT: never creates the file, writes no PID and does not keep the lock (acquire()
+        would write its own PID over the one of a starting PoPT). A lock file that cannot be opened: False. """
+    try:
+        fd = os.open(path or (CFG_data_path + LOCK_FILE), os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        if _lock(fd):
+            _unlock(fd)
+            return False
+        return True
+    finally:
+        os.close(fd)
+
+
 if os.name == 'nt':     # pragma: no cover - Windows only
     import msvcrt
 

@@ -32,7 +32,8 @@ def parse_args(argv=None, nogui_default=None):
                              "security center applies. A restart of PoPT (menu, PRP, service) keeps it")
     parser.add_argument('--release-ports', action='store_true',
                         help="release the ports of a PoPT started with --start-blocked (runs while PoPT runs; the "
-                             "saved incoming mode applies then; asks or --yes when that opens the station)")
+                             "saved incoming mode applies then; asks or --yes when that opens the station). "
+                             "Windows: whoever may write data/ can release")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
