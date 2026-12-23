@@ -23,6 +23,8 @@ from core.net_inventory import profiles as prof
 from core.net_inventory.validate import CheckResult, check_batch, normalize_call
 
 WARN_EVERY_S = 60.0         # one WARNING per reason and source at most this often
+REJECT_WARN_EVERY_S = 3600.0    # rejected entries: the same reason and source at most once an hour (USERDB-55)
+BAD_CALLS_LOGGED_MAX = 500  # rejected call values named once on INFO per run, at most this many
 _WRITE_ORDER = ('net_station', 'net_seen_day', 'net_pos_hist', 'net_event')
 _LINK_ORDER = ('net_link', 'net_link_day')
 
@@ -46,6 +48,8 @@ class NetInventory:
         self.counts = Counter()         # accepted / rejected:<reason> / own / dropped:<reason> / written
         self.last_write = None          # (time, seconds, stations)
         self._warn_throttle = Throttle(WARN_EVERY_S, clock=lambda: self._clock())   # own clock: tests
+        self._reject_throttle = Throttle(REJECT_WARN_EVERY_S, clock=lambda: self._clock())
+        self._bad_calls_logged = set()  # (src, value) named on INFO already
         self._unknown_logged = set()
         self._retry = False
         self._lock = threading.Lock()   # tick against tick (worker vs. direct call in tests)
@@ -122,7 +126,15 @@ class NetInventory:
     def _note_rejects(self, res: CheckResult, src):
         for reason, n in res.rejected.items():
             self.counts['rejected:' + reason] += n
-            self._warn(reason, src, f"{n} entries of source {src} rejected ({reason})")
+            log_throttled(logger, logging.WARNING, ('net_inventory', 'rejected', reason, src),
+                          f"NetInventory: {n} entries of source {src} rejected ({reason})",
+                          throttle=self._reject_throttle, stacklevel=2)
+        for value in res.bad_calls:     # which calls: each one once per run (KOORDINATION>USERDB-55)
+            key = (src, value)
+            if key in self._bad_calls_logged or len(self._bad_calls_logged) >= BAD_CALLS_LOGGED_MAX:
+                continue
+            self._bad_calls_logged.add(key)
+            logger.info(f"NetInventory: source {src}: call {value} rejected (no AX.25 call)")
         new_keys = {k for k in res.unknown_keys if (src, k) not in self._unknown_logged}
         for key in sorted(new_keys):
             self._unknown_logged.add((src, key))
