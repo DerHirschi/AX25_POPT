@@ -71,7 +71,7 @@ class TestTexts(unittest.TestCase):
 
     def test_doc_path_names_the_tab(self):
         from core.routing import param_doc
-        for key in list(sm.SWITCHES) + list(sm.VALUES):
+        for key in list(sm.SWITCHES) + list(sm.VALUES) + ['allow']:
             doc = param_doc.DOC[sm.doc_key(key)]
             self.assertEqual(doc.gui[0], f"{T['rt_area_config'][0]} › {T['rt_cfg_axip_share'][0]}")
             self.assertEqual(doc.gui[1], f"{T['rt_area_config'][1]} › {T['rt_cfg_axip_share'][1]}")
@@ -103,7 +103,8 @@ class TestModel(unittest.TestCase):
     def test_form_and_collect(self):
         form = sm.form(None)
         self.assertEqual(form, {**{k: v for k, v in getNew_axip_share_cfg().items() if k in sm.SWITCHES},
-                                **{k: str(v) for k, v in getNew_axip_share_cfg().items() if k in sm.VALUES}})
+                                **{k: str(v) for k, v in getNew_axip_share_cfg().items() if k in sm.VALUES},
+                                'allow': []})
         values = dict(form, enabled=False, lock_fixed=True, anomalies='999', window='abc', recheck_1='15')
         cfg = sm.collect(values)
         self.assertFalse(cfg['enabled'])
@@ -111,6 +112,20 @@ class TestModel(unittest.TestCase):
         self.assertEqual(cfg['anomalies'], AXIP_SHARE_LIMITS['anomalies'][2])           # clamped
         self.assertEqual(cfg['window'], AXIP_SHARE_LIMITS['window'][0])                 # not a number: default
         self.assertEqual(cfg['recheck_1'], 15)
+        self.assertEqual(cfg['allow'], [])
+
+    def test_allowed_addresses(self):
+        """NETROM>GUI-2-9: routing.axip_share.allow, 'ip:port' (IPv6 '[ip]:port'), checked by norm_share_addr"""
+        allowed, addr = sm.add_allowed([], ' 192.0.2.10:10093 ')
+        self.assertEqual((allowed, addr), (['192.0.2.10:10093'], '192.0.2.10:10093'))
+        allowed, addr = sm.add_allowed(allowed, '[2001:db8::1]:10094')
+        self.assertEqual(allowed, ['192.0.2.10:10093', '[2001:db8::1]:10094'])
+        self.assertEqual(sm.add_allowed(allowed, '192.0.2.10:10093')[0], allowed)            # not twice
+        for bad in ('192.0.2.10', 'host:10093', '192.0.2.10:0', '192.0.2.10:99999', ''):
+            with self.subTest(bad=bad):
+                self.assertEqual(sm.add_allowed(allowed, bad), (allowed, ''))               # counter-check
+        self.assertEqual(sm.form({'allow': ['198.51.100.7:10095', 'x']})['allow'], ['198.51.100.7:10095'])
+        self.assertEqual(sm.collect(dict(sm.form(None), allow=allowed))['allow'], allowed)
 
 
 class _Tk(unittest.TestCase):
@@ -203,6 +218,16 @@ class TestConfigTab(_Tk):
         with mock.patch(LANG_CFG, return_value=0):
             top, tab = self.build()
             self.assertEqual(set(tab._share), set(sm.SWITCHES) | set(sm.VALUES))
+            tab._share_addr.set('203.0.113.5:10093')
+            tab._share_allow_add()
+            tab._share_addr.set('not-an-address')
+            tab._share_allow_add()                                                       # counter-check
+            self.assertIn('not-an-address', str(tab._win.set_status.call_args))
+            self.assertEqual(tab._share_addr.get(), 'not-an-address')                  # stays for correction
+            tab._share_addr.set('198.51.100.9:10094')
+            tab._share_allow_add()
+            tab._share_allow.selection_set(1)
+            tab._share_allow_del()
             self.assertIn(s_de('rt_cfg_axip_share'), [tab._nb.tab(t, 'text') for t in tab._nb.tabs()])
             tab._share['lock_fixed'].set(True)
             tab._share['recheck_3'].set('240')
@@ -210,6 +235,7 @@ class TestConfigTab(_Tk):
         top.destroy()
         self.assertTrue(draft['axip_share']['lock_fixed'])
         self.assertEqual(draft['axip_share']['recheck_3'], 240)
+        self.assertEqual(draft['axip_share']['allow'], ['203.0.113.5:10093'])
         self.assertTrue(tab._dirty)
 
     def misfits(self):

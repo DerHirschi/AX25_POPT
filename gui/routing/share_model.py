@@ -4,14 +4,15 @@ Data: the link rows of the engine snapshot carry share_state ('' / 'warn' / 'loc
 internal: 'N anomalies (kind, kind)' or 'same AXIP address'), share_calls, share_next_check (epoch s, 0 = none)
 and share_hint (German fallback). The GUI shows its own texts in the eleven languages; a reason it does not know
 is shown as it comes. Release by hand: engine action 'axip_unlock' (call, port_id), CLI ROUTING UNLOCK.
-Settings: routing['axip_share'] (core/routing/config.py AXIP_SHARE_LIMITS / AXIP_SHARE_SWITCHES).
+Settings: routing['axip_share'] (core/routing/config.py AXIP_SHARE_LIMITS / AXIP_SHARE_SWITCHES, allow: bridges).
 """
 from __future__ import annotations
 
 import re
 import time
 
-from core.routing.config import AXIP_SHARE_LIMITS, AXIP_SHARE_SWITCHES, normalize_axip_share_cfg
+from core.routing.config import AXIP_SHARE_ALLOW_MAX, AXIP_SHARE_LIMITS, AXIP_SHARE_SWITCHES, \
+    norm_share_addr, normalize_axip_share_cfg
 
 SWITCHES = ('enabled', 'lock', 'lock_fixed')
 VALUES = ('anomalies', 'window', 'recheck_1', 'recheck_2', 'recheck_3')
@@ -31,11 +32,23 @@ def limits(key: str) -> tuple:
 
 
 def form(cfg) -> dict:
-    """widget values of routing['axip_share']: bools for the switches, text for the numbers"""
+    """widget values of routing['axip_share']: bools for the switches, text for the numbers, 'allow' the list of
+    allowed addresses (bridges, 'ip:port')"""
     share = normalize_axip_share_cfg(cfg)
     result = {key: bool(share[key]) for key in SWITCHES}
     result.update({key: str(share[key]) for key in VALUES})
+    result['allow'] = list(share['allow'])
     return result
+
+
+def add_allowed(allowed: list, text) -> tuple:
+    """(new list, normalized address or '' when invalid); a known address is not added twice, at most
+    AXIP_SHARE_ALLOW_MAX entries"""
+    addr = norm_share_addr(text)
+    allowed = list(allowed or [])
+    if addr and addr not in allowed and len(allowed) < AXIP_SHARE_ALLOW_MAX:
+        allowed.append(addr)
+    return allowed, addr
 
 
 def collect(values: dict) -> dict:
