@@ -54,7 +54,7 @@ FIELDS = {
 }
 
 # minimum SYS-Web role per (route, action); the server checks against this table, unknown -> 400 (WEB>BBS-13).
-# Stage A has only reads; the stage B rows come with the action module (decisions F1-F4, SECURITY>BBS-28).
+# Stage A has only reads; stage B rows are added per step (decisions F1-F4, SECURITY>BBS-28).
 ROLES = {
     ('overview', 'read'): 'viewer',
     ('partners', 'read'): 'viewer',
@@ -62,6 +62,11 @@ ROLES = {
     ('hold', 'read'): 'viewer',
     ('mail', 'read'): 'viewer',
     ('bulletin', 'read'): 'viewer',
+    # stage B2, hold (decision F3, WEB>BBS-16): operator may hold a mail, only admin releases, discards or restores
+    ('hold', 'set'): 'operator',
+    ('hold', 'release'): 'admin',
+    ('hold', 'discard'): 'admin',
+    ('hold', 'restore'): 'admin',
 }
 
 _WEB_IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',

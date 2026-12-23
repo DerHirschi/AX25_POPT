@@ -111,7 +111,12 @@ class Allowlist(unittest.TestCase):
 
     def test_stage_a_roles_are_reads_only(self):
         self.assertTrue(ws.ROLES)
-        self.assertEqual({action for _route, action in ws.ROLES}, {'read'})
+        reads = {route for route, action in ws.ROLES if action == 'read'}
+        self.assertTrue(all(ws.ROLES[(r, 'read')] == 'viewer' for r in reads))
+        # only the hold actions of stage B2 so far (F3): set operator, the rest admin
+        self.assertEqual({k: v for k, v in ws.ROLES.items() if k[1] != 'read'},
+                         {('hold', 'set'): 'operator', ('hold', 'release'): 'admin', ('hold', 'discard'): 'admin',
+                          ('hold', 'restore'): 'admin'})
 
 
 class Queue(unittest.TestCase):
