@@ -106,13 +106,17 @@ us before it reached the destination: a node behind the first hop routes the des
 (R48, NETROM-109): the L3 origin is one of our own calls and the L3 destination is not (a real answer comes as
 destination > us with the turning node marked '*'), the list starts with our call and has no '*' (an answer we
 turned for someone else also has origin = us, but starts with the foreign requester and carries a '*': it goes on
-as before). This also holds without a forced first hop (automatic check). A '*' without reason ('direct') counts as
-reached only on the destination itself; on any other node (e.g. our own entry) the answer is `not_reached`. Before it
+as before). It is matched only to a pending request of ours with the same uid AND the same destination; anything
+else is dropped quietly. This also holds without a forced first hop (automatic check). A frame is our answer only if
+its L3 destination is one of our calls and the list starts with us. A '*' without reason ('direct') counts as
+reached only if it is on the destination itself and the answer comes as destination > us; otherwise the answer is
+`not_reached`. '*<local>' / '*<flexgate>' stay 'ok' (the node delivers further itself, TNN manual). Before it
 counted as our answer ('ok'). Now: status `not_reached`, text '... - <dest> not reached, turned at <hop> (loop)',
 the hop that sent it back is marked (`turn` in the hop list); the frame is ended here, never sent on. An answer
 to us without any echo entry is `not_reached` as well. `not_reached` counts everywhere like 'not reachable', never
 as a success: the route check counts it exactly like a timeout ('no answer'), decision KOORDINATION 23.12. (loops
-are often short-lived while routing settles after a link change). One loop makes the way destination/first hop
+are often short-lived while routing settles after a link change). The same holds for a TNN answer '*<loop>'
+(H48-NRR-3, one rule for all loops); only '*<no route>' still makes the way dead at once. One loop makes the way destination/first hop
 suspect; after `check.fail_count` failures (loops and timeouts together) within `check.fail_window` it is dead,
 locked if `check.effect` ('Tote Wege sperren') is on, otherwise only shown. Manual checks count the same way.
 An answered NRR check ('ok') in between clears the failures counted so far (for timeouts as well). Only the pair

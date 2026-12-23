@@ -423,7 +423,8 @@ class TestTrafficFirstMinute(unittest.TestCase):
 
 
 class TestHardNrrFailure(RoutingSimBase):
-    """NRR answers with 'no route' / 'loop' are failures and lock the way at once."""
+    """NRR answers with 'no route' are failures and lock the way at once; a '*<loop>' counts like a timeout
+    (H48-NRR-3, decision KOORDINATION 23.12.)."""
 
     def setUp(self):
         super().setUp()
@@ -476,10 +477,11 @@ class TestHardNrrFailure(RoutingSimBase):
 
     def test_loop_answer(self):
         chk = self.a.check
-        self.configure(verify=False)
-        chk.nrr_result(dict(dest='CCC', via='BBB', status='loop', text='Route (DG): AAA BBB CCC BBB*<loop> AAA'))
-        self.assertEqual(chk.pairs[('CCC', 'BBB')].state, 'dead')
-        self.assertIn('loop', self.a.db.changes[-1][2])
+        self.configure(verify=False, effect=True, fail_count=3)
+        for expected in ('suspect', 'suspect', 'dead'):          # like a timeout: dead after fail_count
+            chk.nrr_result(dict(dest='CCC', via='BBB', status='loop', text='Route (DG): AAA BBB CCC BBB*<loop> AAA'))
+            self.assertEqual(chk.pairs[('CCC', 'BBB')].state, expected)
+        self.assertTrue(chk.pairs[('CCC', 'BBB')].blocked)
 
     def test_manual_timeout_counts_without_passive(self):
         # 'no answer' of a manual check: suspect, locked after fail_count (also with passive off)

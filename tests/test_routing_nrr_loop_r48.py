@@ -327,6 +327,28 @@ class TestHunt48Nrr(_Base):
         self.rx(N1, ME, [entry(ME, 16), entry(N1, 15, echo=True)], ttl=14, peer=N1)
         self.assertEqual(self.result()['status'], 'not_reached')
 
+    def test_nrr1_same_uid_other_destination_is_not_matched(self):
+        # an own request back with our uid but another destination: no request of this check, nothing consumed
+        self.rx(ME, OTHER, [entry(ME, 16), entry(N1, 15), entry(N2, 14)])
+        self.assertIn(UID, self.nrr.pending)
+        self.assertEqual(self.nrr.get_results(), [])
+
+    def test_nrr1_foreign_frame_listing_us_first_is_not_our_answer(self):
+        # L3 destination foreign: never our answer, even with our call as first entry
+        self.rx(DEST, OTHER, [entry(ME, 16), entry(N1, 15), entry(DEST, 14, echo=True)])
+        self.assertIn(UID, self.nrr.pending)
+        self.assertEqual(self.nrr.get_results(), [])
+
+    def test_nrr2_dest_star_but_not_addressed_from_dest_is_not_ok(self):
+        # Z* in the path, but the frame comes as N1>us: the destination did not turn it
+        self.rx(N1, ME, [entry(ME, 16), entry(N1, 15), entry(DEST, 14, echo=True), entry(N1, 13)], ttl=12, peer=N1)
+        self.assertEqual(self.result()['status'], 'not_reached')
+
+    def test_nrr3_tnn_loop_answer_only_suspect_after_one(self):
+        from core.routing.route_check import HARD_FAIL as hard
+        self.assertNotIn('loop', hard)
+        self.assertIn('no_route', hard)
+
     def test_nrr2_counter_check_star_with_reason_local_is_ok(self):
         raw, lt = entry(N1, 15, echo=True)
         raw = raw[:6] + bytes([(raw[6] & 0x1F) | (1 << 5)])  # TNN return code 'local'
