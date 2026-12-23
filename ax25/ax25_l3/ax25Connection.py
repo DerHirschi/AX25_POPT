@@ -255,6 +255,8 @@ class AX25Conn:
         self._rx_pid           = 0xF0
         self.l3_link           = None   # Routing link handler if this connection is a node interlink
         self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
+        self.l2_end_cause      = ''     # NETROM-105: why the link ended, text for the routing log
+        self.l3_disco_why      = ''     # NETROM-105: why the routing ended it (set before conn_disco)
         # online compression SP //COMP / TOP #HUF# (ax25/ax25_comp, doc/protokolle/comp.md)
         self.comp              = self._new_comp()
         self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
@@ -1120,6 +1122,10 @@ class AX25Conn:
         # SABM on an established link = link reset by the other side (TNN L2MLRESF)
         l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
                     and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
+        if ax25_frame.ctl_byte.flag in ('DISC', 'DM') and self.l3_state_id >= 5 and \
+                not self.__dict__.get('l2_end_cause'):
+            # NETROM-105: why the link ended, for the routing log ("down" without a reason before)
+            self.l2_end_cause = f'{ax25_frame.ctl_byte.flag} from neighbour'
         self._l3_state_exec.state_rx_handle(ax25_frame=ax25_frame)
         if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
             AX25Conn._axip_sabm_taken(self, ax25_frame)     # unbound: stand-in conns of tests
@@ -1271,6 +1277,7 @@ class AX25Conn:
             logger.warning(f"Conn {self.uid}: {what} {self.to_call_str} after {NR_ERROR_RESETS_MAX} link resets "
                            f"without progress, disconnecting")
             self.l2_end_reason = 'failed'
+            self.l2_end_cause = 'invalid N(R), resets without progress'
             self._l3_state_exec._change_state(2)
             self.conn_disco()               # state 2: DISC now, the link ends
             return True
@@ -2400,6 +2407,10 @@ class AX25Conn:
             self._bbsFwd_disc()
             self._await_disco = False
             return
+        if self.l3_state_id >= 5 and not self.__dict__.get('l2_end_cause'):
+            # NETROM-105: our own end; the routing tells why (l3_disco_why) when it asked for it
+            why = self.__dict__.get('l3_disco_why') or ''
+            self.l2_end_cause = f'own DISC: {why}' if why else 'own DISC'
         if self.l3_state_id:
             self._bbsFwd_disc()  # TODO return "is_"self.bbs_connection
             if self.l3_state_id in [2, 4] or self._await_disco or not getattr(self, 'tx_buf_unACK', None):
@@ -2863,6 +2874,7 @@ class AX25Conn:
             link; no link reset with another N2 round of SABM (doubled the time, DEV-Converse: 500 s instead of
             250 s). """
         self.l2_end_reason = 'failed'
+        self.l2_end_cause = f'no answer to {int(self.n2)} polls'
         text = f'\n*** Link to {self.to_call_str} lost (no answer to {int(self.n2)} polls) > Port {self.own_port.port_id}\n'
         logger.info(f"Conn {self.uid}: no frame of {self.to_call_str} during timer recovery, {int(self.n2)} polls - "
                     f"link given up (DISC)")

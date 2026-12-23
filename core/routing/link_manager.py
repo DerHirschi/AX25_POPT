@@ -17,6 +17,7 @@ from collections import deque
 
 from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
+from core.routing.link_fault import LinkFault
 from core.routing.config import link_type_id, local_type_id, link_pause_default
 from core.routing.constants import INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, DEFAULT_LT, L4NOBAKE
 from core.routing.routing_db import Peer
@@ -34,6 +35,24 @@ def _count_try(engine, peer):
     history = getattr(engine, 'history', None)
     if history is not None and hasattr(history, 'link_try'):
         history.link_try(peer.call)
+
+def mark_disco(conn, why: str):
+    """NETROM-105: the routing ends this L2 link and says why (AX25Conn.l3_disco_why, read when the link ends)"""
+    if why:
+        try:
+            conn.l3_disco_why = str(why)
+        except AttributeError:
+            pass
+
+
+def link_end_cause(conn) -> str:
+    """NETROM-105: why an interlink ended, for the change log: DISC/DM of the neighbour, our own DISC and why,
+    no answer to polls. '' when the connection does not know (stand-ins)"""
+    cause = str(getattr(conn, 'l2_end_cause', '') or '')
+    if not cause and getattr(conn, 'l3_disco_why', ''):
+        cause = f'own DISC: {conn.l3_disco_why}'
+    return cause
+
 
 class LinkManager:
     def __init__(self, engine):
@@ -213,7 +232,7 @@ class LinkManager:
                 if now - peer.l3_activity >= limit:
                     peer.l3_activity = 0.0
                     self.e.db.log_change('link', f'{peer.call}: no L3 activity for {limit} s, N- link down')
-                    self.disconnect(peer)
+                    self.disconnect(peer, f'no L3 activity for {limit} s')
 
     def tick(self):
         """Every second: (re)connect links that are down."""
@@ -222,7 +241,7 @@ class LinkManager:
         for peer in self.e.db.peers:
             if not self.needs_l2_link(peer):
                 if peer.conn is not None and not peer.enabled:
-                    self.disconnect(peer)
+                    self.disconnect(peer, 'link switched off')
                 continue
             if peer.conn is not None or peer.link_state == 'connecting':
                 if peer.link_state == 'connecting' and now - peer.last_change > 120:
@@ -230,6 +249,8 @@ class LinkManager:
                     peer.demand_queue.clear()
                 continue
             if now < peer.next_connect:
+                continue
+            if not self.port_ready(peer):
                 continue
             peer.connect_tries += 1
             _count_try(self.e, peer)
@@ -241,6 +262,22 @@ class LinkManager:
             self._requests.append(('connect', peer))
             DLOG.debug('connect %s port %s try %d, next try in %d s', peer.call, peer.port_id,
                        peer.connect_tries, delay)
+
+    def port_ready(self, peer) -> bool:
+        """NETROM-105 (operation 2.127.63): while a port restarts (e.g. its AXIP station list changed) it is not
+        in the port list for a moment; a connect then failed with 'Invalid Port' and counted as a failed try.
+        Now the link waits for the port, without a try, and connects as soon as it runs again."""
+        if getattr(getattr(self.e, 'popt', None), 'port_manager', None) is None:
+            return True                 # no port manager (simulations): nothing to wait for
+        port = self.e.get_port(peer.port_id)
+        up = port is not None and LinkFault._port_up(port)
+        waiting = getattr(peer, 'port_wait', False)
+        if not up and not waiting:
+            DLOG.info('%s port %s: port not running, link waits for it', peer.call, peer.port_id)
+        elif up and waiting:
+            DLOG.info('%s port %s: port runs again, link set up', peer.call, peer.port_id)
+        peer.port_wait = not up
+        return up
 
     def retry_pause(self, tries: int, port_id=None) -> int:
         """Pause (s) after connect try number `tries` (failed tries in a row + this one). First
@@ -281,8 +318,10 @@ class LinkManager:
         """Worker thread: work that has to run in the core thread (connection manager)."""
         self._requests.append((action, obj))
 
-    def disconnect(self, peer):
+    def disconnect(self, peer, why: str = ''):
+        """why: the routing's reason, shown in the 'down' line of the change log (NETROM-105)"""
         if peer.conn is not None:
+            mark_disco(peer.conn, why)
             self._requests.append(('disconnect', peer.conn))
 
     def l2_srtt10(self, peer) -> int:
@@ -303,7 +342,7 @@ class LinkManager:
                 if action == 'connect':
                     self._connect(obj)
                 elif action in ('disconnect', 'disconnect_conn'):
-                    obj.conn_disco()
+                    obj.conn_disco()            # why: mark_disco() before the request
                 elif action == 'measure':
                     self.e.lplus.connect(obj)
                 elif action == 'downlink':
@@ -318,6 +357,12 @@ class LinkManager:
         if not peer.enabled:
             # switched off after tick() queued the request (worker -> core thread)
             self.e.post('link_failed', peer, '')
+            return
+        if getattr(getattr(self.e, 'popt', None), 'port_manager', None) is not None and \
+                self.e.get_port(peer.port_id) is None:
+            # the port went away between tick() and now (restart): no failed try, the link waits for the port
+            DLOG.info('connect %s port %s: port not running, link waits for it', peer.call, peer.port_id)
+            self.e.post('link_port_wait', peer)
             return
         cm = self.e.popt.connection_manager
         axip = self.resolve_axip(peer) if self.is_axip_port(peer.port_id) else ('', 0)

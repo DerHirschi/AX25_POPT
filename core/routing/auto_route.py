@@ -209,7 +209,7 @@ class AutoRoute:
             if key in configured or allowed is None:
                 del self.peers[key]
                 if peer.conn is not None and key not in configured:
-                    self.e.links.disconnect(peer)
+                    self.e.links.disconnect(peer, 'auto link no longer allowed (port mode)')
                 continue
             self.apply_locks(peer)
             keep.append(peer)
