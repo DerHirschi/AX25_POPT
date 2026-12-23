@@ -79,15 +79,21 @@ def _cut_utf8(text: str, max_bytes: int) -> str:
 
 def decode_peer_name(raw) -> str:
     """
-    File name bytes of a peer -> str. UTF-8 if valid; else CP437 (DOS packet programs) when bytes 0x80-0x9F
-    are in it - C1 control characters in Latin-1, never meant in a name ('M\\x81ller' -> 'Müller'); else
-    Latin-1 (Windows/Linux programs, 'M\\xfcller' -> 'Müller'). Coordination decision R44.
+    File name bytes of a peer -> str (coordination decision R44, refined):
+    - valid UTF-8: UTF-8;
+    - a byte 0xC0-0xFF in it (the letters of Latin-1/CP1252, 'ü' = 0xFC): CP1252 of Windows programs,
+      'Grüße €.txt' stays right; the five bytes CP1252 leaves undefined become '_';
+    - else bytes 0x80-0x9F (C1 controls in Latin-1, never meant in a name): CP437 of DOS programs,
+      'M\\x81ller' -> 'Müller';
+    - else Latin-1.
     """
     raw = bytes(raw)
     try:
         return raw.decode('utf-8')
     except UnicodeDecodeError:
         pass        # not UTF-8: one of the 8-bit code pages below
+    if any(b >= 0xC0 for b in raw):
+        return raw.decode('cp1252', 'replace').replace('\ufffd', '_')
     if any(0x80 <= b <= 0x9F for b in raw):
         return raw.decode('cp437')
     return raw.decode('latin-1')

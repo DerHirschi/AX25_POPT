@@ -2,8 +2,9 @@
 FT R44, file names from a peer (coordination decisions):
 - ':' : only a drive prefix at the start ('A:DATEI.TXT') is a separator, any other ':' becomes '_'
   ('Notiz 12:30.txt' -> 'Notiz 12_30.txt'; before: '30.txt').
-- not UTF-8 and bytes 0x80-0x9F in it (C1 controls in Latin-1): CP437 of DOS programs ('M\\x81ller' ->
-  'Müller'; before: 'Mller'); otherwise Latin-1 as before.
+- not UTF-8: a byte 0xC0-0xFF in it -> CP1252 ('Grüße €.txt' stays right, undefined bytes '_'); else bytes
+  0x80-0x9F (C1 controls in Latin-1) -> CP437 of DOS programs ('M\\x81ller' -> 'Müller'; before: 'Mller');
+  else Latin-1 as before.
 Each with a counter check, for all three protocols (AutoBIN, YAPP, DIDADIT).
 """
 import hashlib
@@ -39,10 +40,18 @@ class TestSanitize(unittest.TestCase):
 class TestDecode(unittest.TestCase):
     def test_cp437_with_c1_bytes(self):
         self.assertEqual(decode_peer_name(b'M\x81ller.txt'), 'Müller.txt')
-        self.assertEqual(decode_peer_name(b'Gr\x94\xe1e.txt'), 'Größe.txt')
+        self.assertEqual(decode_peer_name(b'K\x84se \x94l.txt'), 'Käse öl.txt')
+
+    def test_cp1252_with_letters(self):
+        self.assertEqual(decode_peer_name(b'Gr\xfc\xdfe \x80.txt'), 'Grüße €.txt')
+        self.assertEqual(decode_peer_name(b'\x8aKODA \x84Z\xfcge\x93.txt'), 'ŠKODA „Züge“.txt')
+
+    def test_cp1252_undefined_bytes(self):
+        self.assertEqual(decode_peer_name(b'\xfc\x81\x8d\x8f\x90\x9d.txt'), 'ü_____.txt')
 
     def test_counter_check_latin1_and_utf8(self):
-        self.assertEqual(decode_peer_name(b'M\xfcller.txt'), 'Müller.txt')       # no 0x80-0x9F: Latin-1
+        self.assertEqual(decode_peer_name(b'M\xfcller.txt'), 'Müller.txt')       # CP1252 = Latin-1 here
+        self.assertEqual(decode_peer_name(b'Preis \xa3 5.txt'), 'Preis £ 5.txt')  # only 0xA0-0xBF: Latin-1
         self.assertEqual(decode_peer_name(b'M\xc3\xbcller.txt'), 'Müller.txt')   # valid UTF-8
         self.assertEqual(decode_peer_name(b'plain.txt'), 'plain.txt')
 
@@ -89,6 +98,12 @@ class TestOverTheAir(unittest.TestCase):
 
     def test_counter_check_latin1(self):
         self.assertEqual(self._yapp(b'M\xfcller.txt'), ['Müller.txt'])
+
+    def test_cp1252_yapp(self):
+        self.assertEqual(self._yapp(b'Gr\xfc\xdfe \x80.txt'), ['Grüße €.txt'])
+
+    def test_cp1252_didadit(self):
+        self.assertEqual(self._didadit(b'Gr\xfc\xdfe \x80.txt'), 'Grüße €.txt')
 
     def test_counter_check_latin1_didadit(self):
         self.assertEqual(self._didadit(b'M\xfcller.txt'), 'Müller.txt')

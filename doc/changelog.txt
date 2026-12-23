@@ -2676,7 +2676,8 @@ Fixes:
 - Einstellungen › Dateiübertragung: Im Theme „alt“ war mit größerer Schrift die Fußzeile unten abgeschnitten; die
   Feldzeilen stehen jetzt etwas enger.
 - Dateitransfer, Dateinamen beim Empfang: Umlaute von DOS-Programmen (Zeichensatz CP437) gingen verloren
-  („Müller.txt“ kam als „Mller.txt“ an), jetzt richtig. Ein Doppelpunkt im Namen schnitt alles davor ab
+  („Müller.txt“ kam als „Mller.txt“ an), jetzt richtig; Namen von Windows-Programmen behalten auch „€“, „Š“ und
+  „„“ (CP1252). Ein Doppelpunkt im Namen schnitt alles davor ab
   („Notiz 12:30.txt“ wurde „30.txt“), jetzt „Notiz 12_30.txt“; nur ein Laufwerk am Anfang („A:DATEI.TXT“) fällt weg.
 - Dateitransfer, Einstellungen: Die Hilfe zu „Abgebrochene fortsetzen“ sagt jetzt, dass Fortsetzen bei YAPP nur
   das Ende prüft.

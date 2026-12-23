@@ -25,7 +25,8 @@ fortsetzen (Nachweis PARTMD5 beim Sender); YAPP setzt nur dieselbe Datei fort, s
 Neu (R44, `feature/ft-r44`): Beim Fortsetzen AutoBIN → DIDADIT zählt der Name ohne Groß-/Kleinschreibung. Der
 gesendete Dateiname ist nur der letzte Pfadteil, in NFC (macOS-Umlaute); was der Kopf nicht tragen kann, wird
 Grundbuchstabe (AutoBIN: `ü` → `ue`) oder `_`, nie `?`. Grenze YAPP: Ein Rest wird nur an seinen letzten 256 Byte
-geprüft. Empfangene Namen: kein UTF-8 und Bytes 0x80–0x9F → CP437 (DOS), sonst Latin-1; ein `:` ist nur als
+geprüft. Empfangene Namen: kein UTF-8 → mit Bytes 0xC0–0xFF CP1252 (Windows), sonst mit Bytes 0x80–0x9F CP437 (DOS),
+sonst Latin-1; ein `:` ist nur als
 Laufwerk am Anfang (`A:`) Trenner, sonst wird es `_`.
 Neu (G2, `feature/ft-telnet-guest` 64160074): Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station.
 
@@ -242,9 +243,11 @@ umlauts decomposed). A character the header cannot carry (AutoBIN: ASCII, YAPP/D
 base letter (`é` → `e`; AutoBIN also `ä ö ü ß` → `ae oe ue ss`) or `_`, never `?`. Code: `tx_name()` in
 `ax25FileTransfer.py`.
 
-Received name (RX, all protocols, R44): bytes that are valid UTF-8 are UTF-8; otherwise CP437 (DOS programs)
-if a byte 0x80-0x9F is in the name (C1 controls in Latin-1), else Latin-1. A Windows-1252 name with such a byte
-(`€`, `Š`, `‚` …) is therefore read as CP437. `/` and `\` separate path elements, only the last one counts; a
+Received name (RX, all protocols, R44): bytes that are valid UTF-8 are UTF-8. Otherwise: a byte 0xC0-0xFF in
+the name (Latin-1/CP1252 letters, `ü` = 0xFC) → CP1252 (Windows programs; `Grüße €.txt` stays right), the five
+bytes CP1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) become `_`; else a byte 0x80-0x9F (C1 controls in
+Latin-1) → CP437 (DOS programs, `M\x81ller` → `Müller`); else Latin-1. A CP437 name with a byte ≥ 0xC0
+(`ß` = 0xE1) is read as CP1252. `/` and `\` separate path elements, only the last one counts; a
 drive prefix (one letter + `:` at the start, `A:DATEI.TXT`) goes, any other `:` becomes `_`
 (`Notiz 12:30.txt` → `Notiz 12_30.txt`). Code: `decode_peer_name()` / `sanitize_filename()` in `ft_rx_guard.py`.
 
