@@ -28,6 +28,7 @@ class TestLineEnds(Base):
         self.assertIsNotNone(c._fwdneg, chunks)
         self.assertTrue(self.text(sent).startswith('NEG HELLO 1 '), chunks)
         self.assertEqual(self.kinds(), [], chunks)
+        c.cli_conn_cleanup()                    # the call stays 'busy' for the next subtest otherwise
 
     def test_crlf(self):
         """ telnet clients end lines with CR LF """
@@ -37,9 +38,6 @@ class TestLineEnds(Base):
                 self.reports.clear()
                 self._negotiates([raw])
 
-    @unittest.expectedFailure   # TESTWACHE 23.12. (BBS-FL1): _fwdneg_at_login checks the packet, not the line - a
-    # line in pieces (node chains re-packet L4 data, telnet segments) or more lines in one packet go to the login check
-    # as a failed login ('BBS login (MD5) ... failed'), so FWDNEG through a node chain can fail and count
     def test_split_over_packets(self):
         """ the line comes in two or more AX.25 packets """
         for chunks in ([b'FWD', b'NEG 1\r'], [b'FWDNEG ', b'1', b'\r'], [bytes([x]) for x in b'FWDNEG 1\r']):
@@ -48,9 +46,6 @@ class TestLineEnds(Base):
                 self.reports.clear()
                 self._negotiates(chunks)
 
-    @unittest.expectedFailure   # TESTWACHE 23.12. (BBS-FL1): _fwdneg_at_login checks the packet, not the line - a
-    # line in pieces (node chains re-packet L4 data, telnet segments) or more lines in one packet go to the login check
-    # as a failed login ('BBS login (MD5) ... failed'), so FWDNEG through a node chain can fail and count
     def test_whole_negotiation_byte_by_byte(self):
         """ A's lines reach B one octet per packet: the negotiation still ends, no login try """
         c, sent = self.box()
@@ -97,9 +92,8 @@ class TestAfterTheEnd(Base):
         self.assertEqual(self.text(sent), '')
         self.assertEqual([k for k in self.kinds() if k[1] == 'login_fail'], [('bbs_login', 'login_fail')])
 
-    @unittest.expectedFailure   # TESTWACHE 23.12. (BBS-FL1): _fwdneg_at_login checks the packet, not the line - a
-    # line in pieces (node chains re-packet L4 data, telnet segments) or more lines in one packet go to the login check
-    # as a failed login ('BBS login (MD5) ... failed'), so FWDNEG through a node chain can fail and count
+    # BBS-FL1 (Testwache 23.12., fixed in 57f52e8fe): the packet was checked, not the line - FWDNEG in pieces or with
+    # more lines in one packet was a failed login
     def test_second_fwdneg_in_the_same_packet(self):
         """ two FWDNEG lines in one packet: one negotiation only """
         c, sent = self.box()
