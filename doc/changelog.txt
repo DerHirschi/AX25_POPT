@@ -30,6 +30,8 @@ Neu:
   Ein Neustart von PoPT behält --start-blocked.
 - Behoben: Einstellungen › Converse › Partner: Die Spalten der Partnerliste teilen sich jetzt die Breite der Liste.
   Bei größerer Schrift war die Spalte „Zustand“ unsichtbar abgeschnitten.
+- Behoben: Einstellungen › GPIO: Die Spalten der Pin-Liste passen jetzt in die Liste. Bei 1280×720 war die Spalte
+  „Fehler“ rechts unsichtbar abgeschnitten; „Funktion“ und „Fehler“ nehmen bei breiteren Fenstern den Platz.
 - Behoben: Converse-Fenster: Die Spalten der Tabellen teilen sich jetzt die Breite der Tabelle. Bei 1280×720 waren
   in der Host-Link-Liste die rechten Spalten (Nutzer, Grund) unsichtbar abgeschnitten.
 - Behoben: Converse-Fenster › Schutz › Textfilter: Auf Französisch und Italienisch war bei größerer Schrift (z. B.
