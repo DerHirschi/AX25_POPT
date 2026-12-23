@@ -45,11 +45,13 @@ class TestHelper(unittest.TestCase):
             self.assertEqual(im.set_mode('reject'), [('incoming_mode', 'security system not running')])
             self.assertEqual(im.current_mode(), 'allow')
 
-    def test_unreadable_mode_never_shows_open(self):
+    def test_unreadable_mode_never_shows_open_and_logs_throttled(self):
         broken = SimpleNamespace(incoming_mode=lambda: 1 / 0)
         with mock.patch.object(im, 'get_security', return_value=broken), \
-                self.assertLogs('PoPT', level='WARNING'):
+                self.assertLogs('PoPT', level='WARNING') as logs:
             self.assertEqual(im.current_mode(), 'ignore')
+            self.assertEqual(im.current_mode(), 'ignore')       # the tasker asks every second
+        self.assertEqual(len([r for r in logs.records if 'incoming mode unreadable' in r.getMessage()]), 1)
 
     def test_menu_ids_and_icon(self):
         self.assertEqual(im.MENU_MODES, {'port_unblock_all': 'allow', 'port_block_ignore_all': 'ignore',

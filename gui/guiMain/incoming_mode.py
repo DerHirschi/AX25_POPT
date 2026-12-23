@@ -8,6 +8,9 @@ longer sets the ports itself (the old guiMain.set_port_blocking): a mode set the
 port settings save or restart, and the security center did not know it.
 Tk-free.
 """
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.security import get_security
 from core.security.incoming import FAIL_MODE, MODE_ALLOW, MODE_IGNORE, MODE_REJECT, MODES, norm_mode
@@ -28,7 +31,9 @@ def current_mode() -> str:
     try:
         return norm_mode(get_security().incoming_mode())
     except Exception as ex:
-        logger.warning(f"GUI: incoming mode unreadable: {ex!r}")
+        # the tasker asks every second: throttled (B-0318, review DEV-Security SECURITY>GUI-24)
+        log_throttled(logger, logging.WARNING, ('gui_incoming_mode', type(ex).__name__),
+                      f"GUI: incoming mode unreadable, shown as '{FAIL_MODE}': {ex!r}")
         return FAIL_MODE
 
 
