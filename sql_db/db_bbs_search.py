@@ -17,6 +17,8 @@ The meaning of folders, flags and types stays with the callers (DEV-BBS facade, 
 Errors: None when the DB is off.
 """
 
+from sql_db.db_bbs_mark import mark_exists_sql
+
 SEARCH_DEFAULT_LIMIT = 50
 SEARCH_MAX_LIMIT = 200
 SCAN_DEFAULT = 1000             # rows per call without the mail text
@@ -90,16 +92,19 @@ def _flag_ok(flag, include_flags, exclude_flags) -> bool:
 class BbsSearchDBMixin:
     """ Mixed into SQL_Database (DBBase: _send_query_bin, MYSQL). """
 
-    def _search_window(self, table, id_col, cols, where, args, before_id, scan, with_text):
+    def _search_window(self, table, id_col, cols, where, args, before_id, scan, with_text, extra=()):
+        """ extra: (SQL expression, value) selected after cols, e.g. a mark test; then the cut mail text. """
         where = list(where)
+        sel_args = [value for _sql, value in extra]
         args = list(args)
         if before_id is not None:
             where.append(f"{id_col} < %s")
             args.append(int(before_id))
-        select = ', '.join(cols)
+        select = ', '.join(list(cols) + [sql for sql, _value in extra])
         if with_text:
             select += ", SUBSTR(msg, 1, %s)"
-            args.insert(0, TEXT_MAX_BYTES)
+            sel_args.append(TEXT_MAX_BYTES)
+        args = sel_args + args
         args.append(scan)
         query = f"SELECT {select} FROM {table}"
         if where:
@@ -108,7 +113,7 @@ class BbsSearchDBMixin:
         return self._send_query_bin(query, tuple(args))
 
     def _search(self, table, id_col, cols, idx, where, args, text, fields, include_flags, exclude_flags, before_id,
-                limit, scan, row_ok=None):
+                limit, scan, row_ok=None, extra=()):
         fields = _fields(fields)
         with_text = 'text' in fields
         limit = _int(limit, SEARCH_DEFAULT_LIMIT, 1, SEARCH_MAX_LIMIT)
@@ -117,7 +122,7 @@ class BbsSearchDBMixin:
         include = None if include_flags is None else {_text(f) for f in include_flags}
         exclude = {_text(f) for f in exclude_flags or ()}
         terms = search_terms(text)
-        window = self._search_window(table, id_col, cols, where, args, before_id, scan, with_text)
+        window = self._search_window(table, id_col, cols, where, args, before_id, scan, with_text, extra)
         if window is None:
             return None
         hits, next_before = [], None
@@ -125,7 +130,7 @@ class BbsSearchDBMixin:
             next_before = int(row[0])
             if not _flag_ok(row[idx['flag']], include, exclude) or (row_ok and not row_ok(row)):
                 continue
-            hay = _haystack(row, idx, fields, row[len(cols)] if with_text else None)
+            hay = _haystack(row, idx, fields, row[len(cols) + len(extra)] if with_text else None)
             if all(t in hay for t in terms):
                 hits.append(tuple(row[:len(cols)]))
                 if len(hits) >= limit:
@@ -135,18 +140,22 @@ class BbsSearchDBMixin:
                 'scanned': len(window)}
 
     def bbs_search_in(self, text, typ=None, to_call=None, fields=DEFAULT_FIELDS, include_flags=None,
-                      exclude_flags=('DL',), before_id=None, limit=SEARCH_DEFAULT_LIMIT, scan=None):
+                      exclude_flags=('DL',), before_id=None, limit=SEARCH_DEFAULT_LIMIT, scan=None, marked=None,
+                      unmarked=None):
         """
         Search received mails (pms_in_msg), newest first by MSGID.
         text: words, each must be part of one of the fields (case-insensitive). fields: of FIELDS
         ('from'/'to' = call@bbs, 'text' = mail text). typ: 'P', 'B' or None (all); to_call: exact (BL rubric),
-        None = all (without typ it is checked in Python, so the window stays bounded). include_flags: only these flags (None = all), exclude_flags: never these.
+        None = all (without typ it is checked in Python, so the window stays bounded).
+        include_flags: only these flags (None = all), exclude_flags: never these.
+        marked / unmarked: only mails with / without this mark of pms_in_mark (e.g. 'MC:I'); read as a column of
+        the window, so it stays bounded.
         before_id: result['next_before'] of the previous call. limit 1..200 hits, scan 1..5000 rows per call.
         Returns {'rows': [IN_COLS tuples], 'next_before': int or None, 'done': bool, 'scanned': int},
         None if the DB is off or the read failed.
         next_before is None once done; a caller with few hits keeps asking until done (each call is short).
         """
-        where, args, row_ok = [], [], None
+        where, args, checks = [], [], []
         if typ is not None:
             where.append("typ = %s")
             args.append(str(typ))
@@ -156,9 +165,16 @@ class BbsSearchDBMixin:
                 args.append(str(to_call))
             else:
                 call = str(to_call)
-                row_ok = lambda row: _text(row[_IN_IDX['to_call']]) == call   # noqa: E731
+                checks.append(lambda row: _text(row[_IN_IDX['to_call']]) == call)
+        extra = []
+        for mark, want in ((marked, True), (unmarked, False)):
+            if mark is not None:
+                pos = len(IN_COLS) + len(extra)
+                extra.append(("CASE WHEN " + mark_exists_sql(False) + " THEN 1 ELSE 0 END", str(mark)))
+                checks.append(lambda row, pos=pos, want=want: bool(row[pos]) == want)
+        row_ok = (lambda row: all(c(row) for c in checks)) if checks else None   # noqa: E731
         return self._search('pms_in_msg', 'MSGID', IN_COLS, _IN_IDX, where, args, text, fields, include_flags,
-                            exclude_flags, before_id, limit, scan, row_ok)
+                            exclude_flags, before_id, limit, scan, row_ok, extra)
 
     def bbs_search_out(self, text, typ=None, fields=DEFAULT_FIELDS, include_flags=None, exclude_flags=('DL',),
                        before_id=None, limit=SEARCH_DEFAULT_LIMIT, scan=None):

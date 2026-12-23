@@ -8,6 +8,7 @@ exclude list excludes nothing.
 from datetime import datetime, timedelta
 
 from cfg.constant import SQL_TIME_FORMAT
+from sql_db.db_bbs_mark import mark_exists_sql
 
 WEB_DEFAULT_LIMIT = 50
 WEB_MAX_LIMIT = 100             # pages stay short: the DB lock is shared with the forward
@@ -84,10 +85,10 @@ class BbsReadDBMixin:
             args += list(data)
         if new_only:
             where.append("new = 1")
-        # user marks (PRIO 86, pms_mark): only mails with / without this mark; the key (BID, mark) serves both
-        for mark, neg in ((marked, ''), (unmarked, 'NOT ')):
+        # message center marks (PRIO 86, pms_in_mark): only mails with / without this mark
+        for mark, neg in ((marked, False), (unmarked, True)):
             if mark is not None:
-                where.append(f"{neg}EXISTS (SELECT 1 FROM pms_mark k WHERE k.BID = pms_in_msg.BID AND k.mark = %s)")
+                where.append(mark_exists_sql(neg))
                 args.append(str(mark))
         return where, args
 
@@ -97,8 +98,8 @@ class BbsReadDBMixin:
         Mails of pms_in_msg, newest first by MSGID: [(MSGID, BID, from_call, from_bbs, to_call, to_bbs, subject,
         size, time, rx_time, new), ...]. to_call: exact (PN: the base call; BL: the rubric), None = all.
         subject_like: part of the subject, plain text (wildcards are escaped). before_id: MSGID of the last row
-        of the previous page. limit 1..100. marked / unmarked: only mails with / without this mark of pms_mark
-        (e.g. 'I', 'A'), None = no filter. [] if the DB is off.
+        of the previous page. limit 1..100. marked / unmarked: only mails with / without this mark of
+        pms_in_mark (e.g. 'MC:I'), None = no filter. [] if the DB is off.
         """
         where, args = self._web_in_where(typ, to_call, subject_like, exclude_flags, marked=marked, unmarked=unmarked)
         if before_id is not None:

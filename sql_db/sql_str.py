@@ -387,15 +387,6 @@ SQL_CREATE_PMS_IN_MARK_TAB = ("CREATE TABLE IF NOT EXISTS pms_in_mark (\n"
                               "	`ts` varchar(30) NOT NULL,\n"
                               "	PRIMARY KEY (MSGID, mark)\n"
                               ");")
-# User marks of the message center (PRIO 86, BBS>DB-25): one row per mail and mark, keyed by the BID (I =
-# important, A = archived, R = answered). Same text for MySQL and SQLite. pms_in_msg/pms_out_msg stay untouched,
-# older PoPT versions ignore this table (going back is safe). The primary key serves the EXISTS filters.
-SQL_CREATE_PMS_MARK_TAB = ("CREATE TABLE IF NOT EXISTS pms_mark (\n"
-                           "	`BID` varchar(20) NOT NULL,\n"
-                           "	`mark` char(1) NOT NULL,\n"
-                           "	`ts` varchar(30) NOT NULL,\n"
-                           "	PRIMARY KEY (BID, mark)\n"
-                           ");")
 # Held incoming mails (R41, DEV-BBS SKIZZE_HELD_MAILS, BBS>DB-20, sql_db/db_bbs_hold.py). pms_in_msg stays
 # untouched (migration rule 1): the reason of a held mail lives in pms_in_hold, one row per mail, kept after
 # release/discard so a restore shows it again. pms_hold_log: who released, discarded or restored what (ts = epoch).
@@ -592,7 +583,6 @@ SQL_BBS_TABLES = {
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
     "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
     "pms_in_hold": SQL_CREATE_PMS_IN_HOLD_TAB,
-    "pms_mark": SQL_CREATE_PMS_MARK_TAB,
     "pms_hold_log": SQL_CREATE_PMS_HOLD_LOG_TAB,
 }
 SQLITE_BBS_TABLES = {
@@ -603,7 +593,6 @@ SQLITE_BBS_TABLES = {
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
     "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
     "pms_in_hold": SQL_CREATE_PMS_IN_HOLD_TAB,
-    "pms_mark": SQL_CREATE_PMS_MARK_TAB,
     "pms_hold_log": SQLITE_CREATE_PMS_HOLD_LOG_TAB,
 }
 USERDB_TABLES = {

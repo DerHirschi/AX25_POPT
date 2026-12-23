@@ -1500,9 +1500,6 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         id_str, id_data = self._in_list(msg_ids)
         with self.transaction():
             self._commit_query_bin(f"DELETE FROM pms_in_mark WHERE MSGID IN {id_str};", id_data)
-            # user marks of the message center (PRIO 86) go with the mail
-            self._commit_query_bin(f"DELETE FROM pms_mark WHERE BID IN (SELECT BID FROM pms_in_msg WHERE MSGID IN "
-                                   f"{id_str});", id_data)
             self._commit_query_bin(f"DELETE FROM pms_in_msg WHERE MSGID IN {id_str};", id_data)
         return True
 

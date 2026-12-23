@@ -197,7 +197,7 @@ class TestSearchLive(SearchCases, LiveCase):
 
 
 class TestMarkLive(MarkCases, LiveCase):
-    """ PRIO 86 user marks on a real server. """
+    """ PRIO 86 message center marks (pms_in_mark) on a real server. """
     groups = ('bbs',)
 
 
