@@ -20,7 +20,7 @@ Folders (id: parent, source):
     outbox    PMS   own mails waiting for the forward          pms_out_msg flag F
     sent      PMS   own mails forwarded                        pms_out_msg flag S+ / S-
     trash     PMS   the mail trash (bbs_trash)
-    templates PMS   (not available until the storage is agreed with DEV-GUI)
+    templates PMS   templates (To/Subject/Text), never queued  pms_out_msg flag VL (GUI>BBS-53 b)
     important PMS   (not available until the storage is agreed with DEV-GUI)
     bbs_pn    BBS   all PN (local sysop only)                  pms_in_msg  typ P
     bbs_bl    BBS   all bulletins                              pms_in_msg  typ B
@@ -49,10 +49,11 @@ FOLDERS = (
     ('bbs_pn', BBS), ('bbs_bl', BBS), ('fwd_q', BBS), ('hold', BBS),
 )
 FOLDER_IDS = tuple(name for name, _p in FOLDERS)
-NOT_YET = ('templates', 'important')         # storage open (DEV-GUI): None until then
+NOT_YET = ('important',)                     # needs the mark table (DEV-DB): None until then
 
 IN_HIDDEN = ('DL', 'H')
-OUT_FLAGS = {'drafts': ('E',), 'outbox': ('F',), 'sent': ('S+', 'S-')}
+TEMPLATE_FLAG = 'VL'      # db_main.bbs_insert_*_to_fwd take only E/F: a template never reaches the queue
+OUT_FLAGS = {'drafts': ('E',), 'outbox': ('F',), 'sent': ('S+', 'S-'), 'templates': (TEMPLATE_FLAG,)}
 QUEUE_OPEN = ('F', 'S=', 'SW', '$')          # = db_main.FWD_Q_GUI_ACTIVE_FLAGS
 
 _IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',

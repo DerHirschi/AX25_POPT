@@ -41,7 +41,7 @@ COMMANDS = {
 }
 
 # pms_out_msg.flag -> state shown to the author (BBS>WEB-3); several partners: one summary value, S+ wins
-OUT_HIDDEN_FLAGS = ('DL',)
+OUT_HIDDEN_FLAGS = ('DL', 'VL')        # VL: a message center template (PRIO 86), never a sent mail
 OUT_STATES = {
     'E': 'waiting', 'F': 'waiting',
     'S+': 'forwarded', 'S-': 'forwarded',

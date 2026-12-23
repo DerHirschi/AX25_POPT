@@ -109,7 +109,8 @@ class TestFolders(unittest.TestCase):
         self.assertEqual((tree['pms_bl']['count'], tree['bbs_bl']['count']), (1, 1))
         self.assertEqual(tree['fwd_q']['count'], 2)             # S+ is done
         self.assertEqual(tree['hold']['count'], 1)
-        self.assertFalse(tree['templates']['available'])
+        self.assertTrue(tree['templates']['available'])
+        self.assertFalse(tree['important']['available'])
         self.assertTrue(tree['drafts']['available'])
 
     def test_counts_cached_5s(self):
@@ -163,11 +164,12 @@ class TestList(unittest.TestCase):
 
     def test_out_folders_by_flag(self):
         db = FakeDB(outs=[out_row(1, 'E'), out_row(2, 'F'), out_row(3, 'S+'), out_row(4, 'S-'), out_row(5, 'DL'),
-                          out_row(6, 'E', frm='MD9OTH')])
+                          out_row(6, 'E', frm='MD9OTH'), out_row(7, 'VL')])
         face, _ = make(db)
         self.assertEqual([i['mid'] for i in face.list('drafts')['items']], [1])
         self.assertEqual([i['mid'] for i in face.list('outbox')['items']], [2])
         self.assertEqual([i['mid'] for i in face.list('sent')['items']], [4, 3])
+        self.assertEqual([i['mid'] for i in face.list('templates')['items']], [7])
 
     def test_queue_by_partner(self):
         db = FakeDB(queue=[q_row(1, 'MD2BBS'), q_row(2, 'MD4BBS', flag='SW'), q_row(3, 'MD2BBS', flag='H'),
@@ -190,7 +192,7 @@ class TestList(unittest.TestCase):
 
     def test_unknown_and_not_yet(self):
         face, _ = make(FakeDB())
-        for folder in ('nope', 'templates', 'important'):
+        for folder in ('nope', 'important'):
             self.assertIsNone(face.list(folder))
             self.assertIsNone(face.read(folder, 1))
 
@@ -242,6 +244,13 @@ class TestFailClosed(unittest.TestCase):
         face, _ = make(FakeDB())
         with assert_no_logs(self, 'PoPT', 'ERROR'):
             self.assertEqual(face.status(), {'new': 2, 'queue': 3, 'active': 1, 'hold': 0, 'fwd_on': True})
+
+
+class TestWebOutboxHidesTemplates(unittest.TestCase):
+    def test_vl_not_in_the_web_outbox(self):
+        from bbs.bbs_web_facade import BbsWebFacade
+        db = FakeDB(outs=[out_row(1, 'VL'), out_row(2, 'F')])
+        self.assertEqual([i['mid'] for i in BbsWebFacade(db).outbox('MD1HST')['items']], [2])
 
 
 class TestReadOnly(unittest.TestCase):
