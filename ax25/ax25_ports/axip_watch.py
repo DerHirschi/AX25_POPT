@@ -27,8 +27,10 @@ without a break -> for parm_axip_block_for min at most (or until C ends) the AXI
 within parm_axip_block_answer_s after a frame from it (answers still get through the NAT window of the other side);
 unsolicited frames (connect attempts, beacons, NODES broadcasts, repeats into the void) are dropped and counted
 (tx_allowed). Only failed attempts confirmed by a frame of a running L2 link of that peer (rx(linked=True): an I or
-S frame with a valid N(R) on an established link, never SABM or UI) count for the block (MUSS-2a: a third party who
-forges UDP frames with the sender address of the peer hardly hits link and sequence numbers). One WARNING per block,
+S frame with a valid N(R) on an established link, never SABM or UI) count for the block (MUSS-2a). This makes a
+forged block harder, not impossible: N(R) is modulo 8, and who knows the calls of a running link (MH and NODES are
+public) hits it with at most 8 forged frames (which disturb that link visibly). Residual risk (SECURITY>AX25-43):
+a block of at most parm_axip_block_for min against a station that has a running link. One WARNING per block,
 an INFO line with the count when it is lifted, and a security event 'axip_block' at start and end (on_block,
 SOLL-1). After a lift a new block needs the same time again and FAILS_NEEDED new confirmed failed attempts. A never
 blocks (forgeable). Incoming frames are never blocked. unreachable() answers the same for the NET/ROM router
@@ -46,7 +48,7 @@ import time
 from collections import OrderedDict, deque
 
 from ax25.ax25Error import fmt_addr
-from cfg.log_helpers import Throttle
+from cfg.log_helpers import Throttle, log_throttled
 from .port_limits import PORT_LIMITS
 
 UNREACH_COUNT = 3
@@ -392,5 +394,6 @@ class AxipWatch:
             return
         try:
             self._on_block(peer.ip, list(peer.calls), what, peer.tx_dropped)
-        except Exception as ex:             # never break the port thread
-            self._log.debug(f"Port {self.port_id}: AXIP block event failed: {ex!r}")
+        except Exception as ex:             # never break the port thread; visible, throttled (SECURITY>AX25-43)
+            log_throttled(self._log, logging.WARNING, ('axip_block_event', self.port_id),
+                          f"Port {self.port_id}: AXIP block event ({what}) not recorded: {type(ex).__name__}")

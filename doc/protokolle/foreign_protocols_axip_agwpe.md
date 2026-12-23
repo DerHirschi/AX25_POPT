@@ -146,9 +146,12 @@ counter and table limit; an unchanged port config keeps the factory value.
    without a frame from the peer, at least 120 s apart; never UI, UA, DM, DISC or a response (SECURITY>AX25-41
    MUSS-1: nodes that only exchange NODES and beacons are no finding). "On its own" counts only from the UDP port the
    attempt went to (MUSS-2b). For the block only frames of a running L2 link of that peer count (an I, RR, RNR or REJ
-   on an established link whose N(R) acknowledges only frames we sent; never SABM(E) or UI): a third party forging
-   UDP frames with the sender address of the peer hardly hits link and sequence numbers (MUSS-2a). A (ICMP, can be
-   forged, SECURITY>AX25-3 SOLL-1) and B (source port) never block.
+   on an established link whose N(R) acknowledges only frames we sent; never SABM(E) or UI) (MUSS-2a). This makes a
+   forged block harder, not impossible: N(R) is modulo 8, and a third party who knows the calls of a running link
+   (MH and NODES are public) hits it with at most 8 forged UDP frames, which disturb that link visibly. Residual
+   risk (SECURITY>AX25-43): a block of at most `parm_axip_block_for` min against a station with a running link; the
+   switch is off by default and the block ends by itself. A (ICMP, can be forged, SECURITY>AX25-3 SOLL-1) and B
+   (source port) never block.
 3. **Start.** C for `parm_axip_block_after` without a break: block for `parm_axip_block_for` at most.
 4. **Effect.** The AXIP port sends to that IP address only within `parm_axip_block_answer_s` after a frame from it
    (answers get through the NAT window of the other side). Every other frame (connect attempts, beacons, NODES
@@ -157,7 +160,8 @@ counter and table limit; an unchanged port config keeps the factory value.
    once when the switch is turned off. A new block needs the full time again and 3 new failed attempts.
 6. **Log.** One WARNING per block (calls, masked address), one INFO with the number of dropped frames when it ends,
    and a security event `axip_block` (service `axip`, recorded only) at start and end (SOLL-1). Dropped frames are
-   only counted, never logged one by one.
+   only counted, never logged one by one. If recording the event fails, a throttled WARNING with the error type
+   (no address) says so; the block itself goes on.
 7. **Router.** `AXIP.axip_unreachable()` answers the same for the NET/ROM router (not used by it yet).
 
 **Tests.** tests/test_ax25_axip_block_r46.py: off by default; not before the time; unsolicited dropped, answer in

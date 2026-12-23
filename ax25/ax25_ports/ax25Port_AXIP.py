@@ -198,8 +198,9 @@ class AXIP(DeviceReopenMixin, AX25Port):
     def _axip_linked(self, ax25frame) -> bool:
         """ R46 SECURITY>AX25-41 MUSS-2a: the frame belongs to a running L2 link of this port (before L2 sees it):
         an I, RR, RNR or REJ on an established link whose N(R) acknowledges only frames we sent (V(S) or one not
-        acknowledged yet). A blind forger with the sender address of the peer hardly hits link and sequence numbers;
-        SABM(E), UI and frames of no link never count. Never raises """
+        acknowledged yet). Makes a forged block harder, not impossible (N(R) modulo 8: at most 8 tries for who knows
+        the calls of the link; residual risk see axip_watch). SABM(E), UI and frames of no link never count.
+        Never raises """
         try:
             ctl = ax25frame.ctl_byte
             if ctl.flag not in ('I', 'RR', 'RNR', 'REJ'):

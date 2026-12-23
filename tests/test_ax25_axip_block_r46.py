@@ -467,6 +467,10 @@ class TestSecurityEvent(_BlockBase):
         self.blocked()
         self.at(aw.BLOCK_ANSWER_S + 1)
         self.assertFalse(self.w.tx_allowed(PEER))
+        lines = [line for line in self.warnings() if 'event' in line]
+        self.assertEqual(len(lines), 1)                     # SECURITY>AX25-43 SOLL-1: visible, not silent
+        self.assertIn('RuntimeError', lines[0])
+        self.assertNotIn(PEER[0], lines[0])
 
     def test_port_reports_to_the_security_system(self):
         port = AXIP.__new__(AXIP)
