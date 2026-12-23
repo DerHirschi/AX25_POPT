@@ -9,6 +9,7 @@ elke kant alleen een ontwerp; dat wordt pas opgeslagen na de klik van de
 sysop.
 Standaard accepteert deze box geen onderhandeling. Via digipeaters wordt
 die geweigerd, via nodes is die toegestaan.
-De weg met het S&F-wachtwoord werkt alleen als voor de andere box geen
-BBS-inlogwachtwoord is ingesteld. Anders meldt deze box zich zonder PoPT-SID en
-begint de andere box geen onderhandeling. Neem dan de eenmalige code.
+De weg met het S&F-wachtwoord werkt ook als voor de andere box een
+BBS-inlogwachtwoord is ingesteld: dan staat de PoPT-SID in de begroeting vóór
+de inlogvraag. Hoogstens 3 onderhandelingen per dag per roepnaam, via Telnet
+ook per IP-adres, 30 in totaal.

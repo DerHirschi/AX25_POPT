@@ -142,6 +142,8 @@ def overflow(top) -> list:
         cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
     if cut_x > TOLERANCE or cut_y > TOLERANCE:
         out.insert(0, (f'window({where})', max(0, cut_x), max(0, cut_y)))
+    # R45: a table whose columns are wider than it, without horizontal scrolling, hides its right columns
+    out.extend((f'tree({path})', total - width, 0) for path, total, width in tree_cuts(top))
     return out
 
 
@@ -225,6 +227,78 @@ def fit_line(name: str, row: dict) -> str:
     """ one line for logs: FIT <window> <size> <tab> <where> +dx +dy """
     return (f"FIT {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
             f"+{row['dx']}x +{row['dy']}y")
+
+
+# ---------------------------------------------------------------------- table columns (DEV-UserDB, R45)
+# overflow() counts a Treeview as SHRINKS: a table narrower than its columns is no cut there, yet without a
+# horizontal scroll bar the right columns are cut off unseen (DEV-UserDB USERDB>GUI-2-10). tree_report lists them.
+# R45 (KOORDINATION): first a report only; since the list of all windows was empty (TREE_FIT_R45) overflow()
+# counts them too, as 'tree(<path>)' rows.
+
+def _tree_columns(tree) -> list:
+    """ the shown columns of a Treeview: '#0' when the tree column is shown, then the display columns """
+    shown = tree.cget('show')
+    shown = [str(x) for x in shown] if isinstance(shown, (tuple, list)) else str(shown).split()
+    cols = ['#0'] if 'tree' in shown or not shown else []
+    display = tree.cget('displaycolumns')
+    if isinstance(display, str):
+        display = (display,)
+    display = list(display or ())
+    if not display or display == ['#all']:
+        display = list(tree.cget('columns') or ())
+    return cols + [str(c) for c in display]
+
+
+def _has_xscroll(tree) -> bool:
+    try:
+        return bool(str(tree.cget('xscrollcommand')).strip())
+    except tk.TclError:
+        return False
+
+
+def tree_cuts(top) -> list:
+    """ [(tree path, sum of column widths, tree width)] of every mapped Treeview in the current tab selection whose
+    shown columns are wider than the table (more than TOLERANCE) and that has no horizontal scrolling """
+    top.update_idletasks()
+    out = []
+    for widget in _walk(top):
+        if widget.winfo_class() != 'Treeview' or _has_xscroll(widget):
+            continue
+        try:
+            total = sum(int(widget.column(col, 'width')) for col in _tree_columns(widget))
+            width = widget.winfo_width()
+        except (tk.TclError, ValueError):
+            continue
+        if width > 1 and total - width > TOLERANCE:
+            out.append((str(widget), total, width))
+    return out
+
+
+def tree_report(top, sizes=SIZES) -> list:
+    """ [{'size', 'tab', 'where', 'columns', 'width', 'dx'}] for every tab and size (see tree_cuts) """
+    rows = []
+    old = top.geometry()
+    try:
+        for width, height in sizes:
+            top.geometry(f'{width}x{height}')
+            top.update()
+            for path in each_tab(top):
+                top.update_idletasks()
+                for where, total, tree_w in tree_cuts(top):
+                    rows.append({'size': f'{width}x{height}', 'tab': ' > '.join(path), 'where': where,
+                                 'columns': total, 'width': tree_w, 'dx': total - tree_w})
+    finally:
+        try:
+            top.geometry(old)
+        except tk.TclError:
+            pass                        # window closed meanwhile
+    return rows
+
+
+def tree_line(name: str, row: dict) -> str:
+    """ TREE <window> <size> <tab> <where> columns <sum> in <width> +dx """
+    return (f"TREE {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
+            f"columns {row['columns']} in {row['width']} +{row['dx']}x")
 
 
 # ---------------------------------------------------------------------- form scroll bars (user 22.12.)

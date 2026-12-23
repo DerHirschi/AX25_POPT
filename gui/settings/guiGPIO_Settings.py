@@ -29,9 +29,12 @@ def read_pin(pin: int):
     return None
 
 
-COLUMNS = (('pin', 'cfg_gpio_col_pin', 70), ('dir', 'cfg_gpio_col_dir', 100), ('pol', 'cfg_gpio_col_pol', 100),
-           ('init', 'cfg_gpio_col_init', 90), ('val', 'cfg_gpio_col_val', 90), ('blink', 'cfg_gpio_col_blink', 90),
-           ('hold', 'cfg_gpio_col_hold', 90), ('fnc', 'cfg_gpio_col_fnc', 200), ('err', 'gpio_col_err', 220))
+# R45 tree fit: the columns sum to 900 px, the list is about 1000 px wide at 1280x720 (+10 % fonts); 'fnc' and
+# 'err' stretch, so a wider window gives them the room and a narrower one shrinks them first
+COLUMNS = (('pin', 'cfg_gpio_col_pin', 60), ('dir', 'cfg_gpio_col_dir', 85), ('pol', 'cfg_gpio_col_pol', 85),
+           ('init', 'cfg_gpio_col_init', 75), ('val', 'cfg_gpio_col_val', 75), ('blink', 'cfg_gpio_col_blink', 75),
+           ('hold', 'cfg_gpio_col_hold', 75), ('fnc', 'cfg_gpio_col_fnc', 190), ('err', 'gpio_col_err', 180))
+STRETCH = ('fnc', 'err')
 
 
 class GPIOSettings(SettingsTab):
@@ -71,7 +74,8 @@ class GPIOSettings(SettingsTab):
         self._tree = ttk.Treeview(body, columns=[c[0] for c in COLUMNS], show='headings', height=10)
         for col, key, width in COLUMNS:
             self._tree.heading(col, text=self._get(key), command=lambda c=col: self._sort_entry(c))
-            self._tree.column(col, width=width, stretch=col == 'fnc', anchor='w' if col == 'fnc' else 'center')
+            self._tree.column(col, width=width, minwidth=40, stretch=col in STRETCH,
+                              anchor='w' if col in STRETCH else 'center')
         self._tree.grid(row=0, column=0, sticky='nsew')
         scroll = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self._tree.yview)
         scroll.grid(row=0, column=1, sticky='ns')

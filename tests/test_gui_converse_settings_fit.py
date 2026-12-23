@@ -5,6 +5,7 @@ release CONVERSE>GUI-2-1): the rows with the grey hints side by side made the pa
 partners with editor and list -, the hints behind ⓘ (same string keys), the state and warning line below both.
 Every tab fits at the room of 1280x720 and 1536x810, German and English, normal and 10 % wider fonts, with a long
 warning shown. Fields, model and config keys unchanged (tests/test_converse_settings.py)."""
+import tkinter.font as tkfont
 import unittest
 from unittest.mock import patch
 
@@ -41,6 +42,27 @@ class TestConverseFits(PageFitTest):
         """ U7-8: the limits tab (third inner tab) has the longest labels; every language, 10 % wider fonts """
         from settings_fit_base import all_langs
         self.assertFitsWiderFonts(page_cls(), prepare=long_warning, langs=all_langs())
+
+    def test_list_columns_fit_the_list(self):
+        """ GUI-2 tree fit R45: the 8 columns of the partner list (1040 px) were 13-34 px wider than the list """
+        from gui.gui_classes import guiCL_fit
+        from gui.settings.guiConverseSettings import column_widths
+        self.assertLessEqual(sum(column_widths([('a', 600), ('b', 440)], 700)), 700)
+        self.assertEqual(min(column_widths([('a', 600), ('b', 40)], 100)), 40)
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            for room in ROOMS:
+                top, page = self.build(page_cls(), *room)
+                page._inner.select(1)
+                for _ in range(3):
+                    top.update()
+                tree = page._tree
+                total = sum(int(tree.column(c, 'width')) for c in tree.cget('columns'))
+                self.assertLessEqual(total - tree.winfo_width(), guiCL_fit.TOLERANCE, room)
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
 
     def test_inner_tabs_and_state_line_outside(self):
         _top, page = self.build(page_cls(), *ROOMS[0])

@@ -8,6 +8,7 @@ Einmalcode des Sysops aus; beides geht nie im Klartext. Am Ende hat jede
 Seite nur einen Entwurf, gespeichert wird erst mit dem Klick des Sysops.
 Ab Werk nimmt diese Box keine Aushandlung an. Über Digipeater wird
 abgelehnt, über Knoten ist es erlaubt.
-Der Weg mit dem S&F-Passwort geht nur, wenn für die andere Box kein
-BBS-Login-Passwort gesetzt ist. Sonst meldet sich diese Box ohne PoPT-SID, und
-die andere Box beginnt keine Aushandlung. Dann den Einmalcode nehmen.
+Der Weg mit dem S&F-Passwort geht auch, wenn für die andere Box ein
+BBS-Login-Passwort gesetzt ist: Dann steht die PoPT-SID im Gruß vor der
+Login-Abfrage. Höchstens 3 Aushandlungen am Tag je Rufzeichen, über Telnet auch
+je IP-Adresse, 30 insgesamt.

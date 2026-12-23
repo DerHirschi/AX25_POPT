@@ -460,9 +460,11 @@ _DE_EN = {
         'Accept negotiation (other PoPT boxes)'),
     'bbs_tip_fwdneg_accept': (
         'Andere PoPT-Boxen dürfen nach Anmeldung mit S&F-Passwort oder Einmal-Code einen Forward aushandeln. Das '
-        'Ergebnis ist nur ein Entwurf. Ab Werk aus.',
+        'Ergebnis ist nur ein Entwurf. Hat die andere Box ein BBS-Login-Passwort, zeigt der Gruß die SID vor der '
+        'Login-Abfrage. Ab Werk aus.',
         'Other PoPT boxes may negotiate a forward after logging in with the S&F password or a one-time code. The '
-        'result is only a draft. Off by default.'),
+        'result is only a draft. If the other box has a BBS login password, the greeting shows the SID before the '
+        'login challenge. Off by default.'),
     'bbs_lbl_fwdneg_send_path': (
         'Eigenen Weg (PATH) im Angebot mitsenden',
         'Send own path (PATH) in the offer'),
@@ -2653,23 +2655,32 @@ _TR_BBS = {
         'Aceptar negociación (otros buzones PoPT)'),
     'bbs_tip_fwdneg_accept': (
         'Andere PoPT-boxen mogen na aanmelding met S&F-wachtwoord of eenmalige code een forward onderhandelen. Het '
-        'resultaat is alleen een ontwerp. Standaard uit.',
+        'resultaat is alleen een ontwerp. Heeft de andere box een BBS-inlogwachtwoord, dan toont de begroeting de SID '
+        'vóór de inlogvraag. Standaard uit.',
         'D’autres boîtes PoPT peuvent négocier un forward après connexion avec le mot de passe S&F ou un code à usage '
-        'unique. Le résultat n’est qu’un brouillon. Désactivé par défaut.',
+        'unique. Le résultat n’est qu’un brouillon. Si l’autre boîte a un mot de passe de connexion BBS, l’accueil '
+        'montre le SID avant le défi de connexion. Désactivé par défaut.',
         'Jiné schránky PoPT smí po přihlášení heslem S&F nebo jednorázovým kódem vyjednat forward. Výsledek je jen '
-        'návrh. Výchozí vypnuto.',
+        'návrh. Má-li druhá schránka heslo pro přihlášení do BBS, pozdrav ukáže SID před výzvou k přihlášení. '
+        'Výchozí vypnuto.',
         'Inne skrzynki PoPT mogą po zalogowaniu hasłem S&F lub kodem jednorazowym wynegocjować forward. Wynik to '
-        'tylko szkic. Domyślnie wyłączone.',
+        'tylko szkic. Jeśli druga skrzynka ma hasło logowania BBS, powitanie pokazuje SID przed wezwaniem do '
+        'logowania. Domyślnie wyłączone.',
         'Outras caixas PoPT podem negociar um forward depois de entrar com a palavra-passe S&F ou um código único. O '
-        'resultado é só um rascunho. Desligado por omissão.',
+        'resultado é só um rascunho. Se a outra caixa tiver uma palavra-passe de login BBS, a saudação mostra o SID '
+        'antes do desafio de login. Desligado por omissão.',
         'Altre caselle PoPT possono negoziare un forward dopo l’accesso con password S&F o codice monouso. Il '
-        'risultato è solo una bozza. Spento di fabbrica.',
+        'risultato è solo una bozza. Se l’altra casella ha una password di login BBS, il saluto mostra il SID prima '
+        'della richiesta di login. Spento di fabbrica.',
         'Другие ящики PoPT могут после входа с паролем S&F или одноразовым кодом согласовать форвард. Результат — '
-        'только черновик. По умолчанию выкл.',
+        'только черновик. Если у другого ящика есть пароль входа в BBS, приветствие показывает SID перед запросом '
+        'входа. По умолчанию выкл.',
         'Інші скриньки PoPT можуть після входу з паролем S&F або одноразовим кодом узгодити форвард. Результат — лише '
-        'чернетка. Типово вимкнено.',
+        'чернетка. Якщо інша скринька має пароль входу до BBS, привітання показує SID перед запитом входу. '
+        'Типово вимкнено.',
         'Otros buzones PoPT pueden negociar un forward tras entrar con la contraseña S&F o un código de un solo uso. '
-        'El resultado es solo un borrador. Apagado de fábrica.'),
+        'El resultado es solo un borrador. Si el otro buzón tiene una contraseña de inicio de sesión BBS, el saludo '
+        'muestra el SID antes del desafío de inicio de sesión. Apagado de fábrica.'),
     'bbs_lbl_fwdneg_send_path': (
         'Eigen pad (PATH) in het aanbod meesturen',
         'Envoyer son propre chemin (PATH) dans l’offre',

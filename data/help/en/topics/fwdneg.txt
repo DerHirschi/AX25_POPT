@@ -8,7 +8,6 @@ neither goes in plain text. At the end each side has only a draft, it is
 stored only with the sysop's click.
 By default this box accepts no negotiation. Over digipeaters it is
 refused, over nodes it is allowed.
-The way with the S&F password works only if no BBS login password is set for
-the other box. Otherwise this box answers with the login challenge only,
-without the PoPT SID, and the other box starts no negotiation. Then use the
-one-time code.
+The way with the S&F password also works if a BBS login password is set for the
+other box: then the PoPT SID is in the greeting before the login challenge. At
+most 3 negotiations a day per call, over Telnet also per IP address, 30 in all.

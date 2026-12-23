@@ -8,7 +8,7 @@ uso del sysop; ninguno de los dos va en texto claro. Al final cada lado
 solo tiene un borrador, que se guarda solo con el clic del sysop.
 Por defecto este buzón no acepta ninguna negociación. A través de
 digipeaters se rechaza, a través de nodos se permite.
-La vía con la contraseña S&F solo funciona si no hay una contraseña de inicio
-de sesión BBS definida para el otro buzón. Si no, este buzón responde solo con
-el desafío de inicio de sesión, sin el SID PoPT, y el otro buzón no inicia
-ninguna negociación. Entonces use el código de un solo uso.
+La vía con la contraseña S&F también funciona si hay una contraseña de inicio
+de sesión BBS definida para el otro buzón: el SID PoPT aparece entonces en el
+saludo antes del desafío de inicio de sesión. Como máximo 3 negociaciones al
+día por indicativo, por Telnet también por dirección IP, 30 en total.
