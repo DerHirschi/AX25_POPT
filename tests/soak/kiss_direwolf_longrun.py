@@ -47,6 +47,7 @@ import sys
 import tempfile
 import threading
 import time
+import tracemalloc
 from types import SimpleNamespace
 from unittest import mock
 
@@ -62,6 +63,7 @@ from core.ext_process.port_relink import PortRelinker             # noqa: E402
 HOST = '127.0.0.1'
 DIREWOLF = '/usr/bin/direwolf'
 MINUTES = float(os.environ.get('SOAK_MIN', '60'))
+TRACEMALLOC = os.environ.get('SOAK_TRACEMALLOC', '') == '1'    # top memory growth by line
 EVENT_S = float(os.environ.get('SOAK_EVENT_S', '120'))
 EVENT_MAX_S = max(EVENT_S, float(os.environ.get('SOAK_EVENT_MAX_S', '0') or 0))     # R44: 5..15 min
 SEND_S = float(os.environ.get('SOAK_SEND_S', '1.0'))
@@ -290,12 +292,22 @@ class Soak:
             with self.lock:
                 self.frames.append((gen, frame, time.time()))
             port._unProto_buf.buffer_write(frame)
+            if n % 60 == 0:
+                self.slim()
+
+    def slim(self):
+        """ keep only the frame id of written frames: a kept AX25Frame costs ~4 kB, which looked like a PoPT leak """
+        with self.lock:
+            for i, (gen, frame, t_put) in enumerate(self.frames):
+                if isinstance(frame, AX25Frame) and getattr(frame, 'tx_frame_id', 'unwritten') != 'unwritten':
+                    self.frames[i] = (gen, SimpleNamespace(tx_frame_id=frame.tx_frame_id), t_put)
 
     # -- accounting
     def account(self, final=False):
         now = time.time()
         stat = collections.Counter()
         lat = []
+        self.slim()
         with self.lock:
             frames = list(self.frames)
         for gen, frame, t_put in frames:
@@ -384,6 +396,7 @@ class Soak:
                 f"kiss={kiss} dw={states} fds={fds} threads={threads} rss_kb={rss} dw_rss_kb={dw_rss} "
                 f"{dict(stat)} {lat} txc_stats={txc} stray={self.stray_by_instance()}")
         out(line)
+        self.trace_top(tag)
         if listeners != 1:
             self.finding('listeners', f'{tag}: {listeners} log listeners for one port')
         bound = self.cfg.get('parm_ext_instance') if self.cfg else None
@@ -393,6 +406,17 @@ class Soak:
                 self.finding('conns', f'{tag}: KISS connections {kiss}, expected {want}')
         return dict(listeners=listeners, fds=fds, threads=threads, rss=rss, dw_rss=dw_rss, kiss=kiss,
                     names=sorted(t.name for t in threading.enumerate()))
+
+    def trace_top(self, tag, n=12):
+        """ with SOAK_TRACEMALLOC=1: the lines whose live memory grew most since the first health check """
+        if not TRACEMALLOC:
+            return
+        snap = tracemalloc.take_snapshot().filter_traces((tracemalloc.Filter(False, tracemalloc.__file__),))
+        if getattr(self, '_snap0', None) is None:
+            self._snap0 = snap
+            return
+        for st in snap.compare_to(self._snap0, 'lineno')[:n]:
+            out(f"TRACE {tag} {st.size_diff // 1024:+d} kB {st.count_diff:+d} blk {st.traceback}")
 
     def wait_recovered(self, tag, t0):
         """ port runs, txc on, and a frame queued after t0 got 'ptt' """
@@ -476,6 +500,8 @@ class Soak:
         self.open_port('dw1')
         sender = threading.Thread(target=self.sender, name='soak-sender', daemon=True)
         sender.start()
+        if TRACEMALLOC:
+            tracemalloc.start(1)
         t_start = time.time()
         first = None
         out(f"SOAK start {MINUTES:g} min, event every {EVENT_S:g} s, frame every {SEND_S:g} s, out {OUT}")
@@ -512,7 +538,7 @@ class Soak:
                 if first is None:
                     first = h
                 wait_s = random.uniform(EVENT_S, EVENT_MAX_S) if EVENT_MAX_S > EVENT_S else EVENT_S
-                rest = wait_s - (time.time() - t0)
+                rest = min(wait_s - (time.time() - t0), t_start + MINUTES * 60 - time.time())    # end on time
                 if rest > 0:
                     self.stop.wait(rest)
         finally:
