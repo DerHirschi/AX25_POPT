@@ -216,7 +216,7 @@ gave the onward link the next free SSID of the caller (`MD1AAA-1`): the target s
 station config); for any other call (digi, connect on from the node, NET/ROM downlink) it refuses. Code:
 `ax25Digi.py` `_onward_link_taken` / `_onward_path`, `ax25Port.py` `_is_own_station_call`. Test:
 `tests/test_ax25_digi_busy_r46.py`. Round 47 (NETROM-103): the same SABM heard on a second port of one channel
-(no port group) while another digi serves that caller address is dropped without an answer, counter `dupe` (F1;
+(no port group) while another digi serves that caller address is dropped without an answer, counter `sabm_copy` (F1;
 before: DM, the caller's setup through the first port ended). Rule MH: the address is checked on the port of the
 target's MH entry (primary port of a group) as the connection manager takes it; no entry: no check (the setup fails
 with DM anyway); no MH list: every port (F2). Test: `tests/test_ax25_digi_edges_r46.py`.

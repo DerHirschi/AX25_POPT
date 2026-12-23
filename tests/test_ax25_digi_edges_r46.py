@@ -189,10 +189,23 @@ class TestSameSabmOnSecondPort(unittest.TestCase):
         sim.ports[3].rx_handler(_decoded_sabm())
         sim.run_for(20)
         self.assertEqual(sim.mon('D3'), [])
-        self.assertEqual(sim.ports[3]._digi_frames.get('dupe'), 1)
+        self.assertEqual(sim.ports[3]._digi_frames.get('sabm_copy'), 1)
         self.assertFalse(sim.ports[3]._digi_frames.get('busy'))
         self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
         self.assertEqual(len(_outgoing(sim)), 1)
+
+    def test_first_digi_still_without_links_counts_as_served(self):
+        # AX25>NETROM-34 (1): before both links of the first digi run, is_done() is True; in setup it still
+        # serves the caller (port with its own thread: the copy can come in exactly then)
+        from types import SimpleNamespace
+        sim = _sim(self, ports=(1, 2, 3), digi_ssid=2, a_connects=False)
+        uid = _decoded_sabm().get_frame_conf()['uid']
+        sim.ports[1]._digi_connections[uid] = SimpleNamespace(
+            _rx_conn_uid=uid, _state=2, is_done=lambda: True, digi_crone=lambda: None, on_cleanup=lambda: None)
+        sim.ports[3].rx_handler(_decoded_sabm())
+        sim.run_for(0.1)
+        self.assertEqual(sim.ports[3]._digi_frames.get('sabm_copy'), 1)
+        self.assertEqual(_outgoing(sim), [])
 
     def test_counter_check_other_caller_on_second_port(self):
         # another caller on port 3 is no copy: its own digi and onward link
@@ -201,7 +214,7 @@ class TestSameSabmOnSecondPort(unittest.TestCase):
         sim.ports[3].rx_handler(_decoded_sabm(CALL_B))
         sim.run_for(2)
         self.assertIn(f'{CALL_C}:{CALL_B}:{DIGI_2}', _outgoing(sim))
-        self.assertFalse(sim.ports[3]._digi_frames.get('dupe'))
+        self.assertFalse(sim.ports[3]._digi_frames.get('sabm_copy'))
 
 
 if __name__ == '__main__':

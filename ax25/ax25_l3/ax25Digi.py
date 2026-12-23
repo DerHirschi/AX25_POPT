@@ -498,6 +498,8 @@ class AX25DigiConnection:
             for digi in list((getattr(port, '_digi_connections', None) or {}).values()):
                 if digi is self or str(getattr(digi, '_rx_conn_uid', '') or '') != rx_uid:
                     continue
+                if getattr(digi, '_state', None) in (1, 2):
+                    return True     # still setting up: before both links run is_done says True (AX25>NETROM-34)
                 done = getattr(digi, 'is_done', None)
                 if done is None or not done():      # an ended digi waiting for the port's cleanup: no
                     return True
@@ -506,12 +508,12 @@ class AX25DigiConnection:
     def _onward_path(self, port_id: int, dest_call: str, via_calls):
         """ R46 L1/L3: the onward link's address is in use - DM to the caller as TNN does ('link already
         there', test net 23.12.), the existing link stays as it is, port counter 'busy'. The same SABM heard
-        on a second port is dropped without an answer (counter 'dupe', NETROM-103 F1). R47 collision_ssid (off by
+        on a second port is dropped without an answer (counter 'sabm_copy', NETROM-103 F1). R47 collision_ssid (off by
         default): our entry with the next free SSID instead of the DM (counter 'collision_ssid').
         -> the via list for the onward link, None: refused (answered or dropped). """
         via_calls = [str(call) for call in via_calls or []]
         if self._caller_served_elsewhere():
-            self._count('dupe')
+            self._count('sabm_copy')     # own counter: 'dupe' is the UI duplicate (AX25>NETROM-34)
             logger.debug(f"{self._tag}caller's SABM served by the digi of another port, dropped")
             self._abort_digi_conn()
             return None
