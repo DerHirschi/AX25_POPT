@@ -23,12 +23,14 @@ class Flaky:
 
     def __init__(self, backend, fails, error='database is locked'):
         self.backend, self.fails, self.error, self.calls = backend, fails, error, 0
+        self.busy = []                                                  # busy timeout seen by each try
 
     def __getattr__(self, name):
         return getattr(self.backend, name)
 
     def execute_insert(self, query, data):
         self.calls += 1
+        self.busy.append(self.backend.conn.execute("PRAGMA busy_timeout;").fetchone()[0])
         if self.calls <= self.fails:
             raise SQLSyntaxError(self.error)
         return self.backend.execute_insert(query, data)
@@ -54,6 +56,9 @@ class TestRetry(unittest.TestCase):
             self.assertEqual(self.db._insert(INSERT, ('wx',)), 1)
         self.assertEqual(flaky.calls, 3)
         self.assertEqual(self.rows(), 1)
+        # CORE>DB-19: the retries wait only briefly, then the old busy timeout is back
+        self.assertEqual(flaky.busy[1:], [self.db._retry_busy_ms] * 2)
+        self.assertEqual(self.db.db.conn.execute("PRAGMA busy_timeout;").fetchone()[0], self.db._busy_ms)
         self.assertEqual([r.levelname for r in logs.records], ['WARNING', 'WARNING'])
         self.assertTrue(lock_is_free(self.db))
 

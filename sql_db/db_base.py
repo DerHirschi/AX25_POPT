@@ -37,6 +37,8 @@ class DBBase:
     _writes_open.set()
     _write_wait_max = 2.0                 # db_index_build.WRITE_WAIT_MAX
     _locked_retries = 2                   # SQLite: a write that met 'database is locked' is tried again (R44)
+    _busy_ms = 10000                      # busy timeout of the SQLite connection (sql_db/sqlite.py)
+    _retry_busy_ms = 2500                 # ... while a retry runs: worst case 10 + 2 x 2.5 s (CORE>DB-19)
     _tx_depth = 0
     _reader = None                        # read-only second connection (SQLite), opened on the first long read
     _reader_failed = False
@@ -110,7 +112,8 @@ class DBBase:
         """ Runs func(backend) under the lock with the common error handling (see module doc).
             SQLite: a write outside a transaction() block that fails with 'database is locked' (the busy timeout of
             10 s ran out) is rolled back and tried again up to _locked_retries times, the lock released in between
-            (R44: during the night job a WX value was lost this way). Inside a block the caller owns the retry. """
+            (R44: during the night job a WX value was lost this way). Inside a block the caller owns the retry.
+            A retry waits only _retry_busy_ms: the caller may be the receive path of a port (CORE>DB-19). """
         tries = 0
         while True:
             self._acquire(write=commit)
@@ -120,6 +123,8 @@ class DBBase:
                     if self._lost_since is not None:
                         self._dropped += 1
                     return default
+                if tries:
+                    self._set_busy(self._retry_busy_ms)
                 ret = func(self.db)
                 if commit and not self._tx_depth:
                     self.db.commit_query()
@@ -139,8 +144,18 @@ class DBBase:
                 if not retry:
                     raise
             finally:
+                if tries:
+                    self._set_busy(self._busy_ms)
                 self._lock.release()
             tries += 1
+
+    def _set_busy(self, ms: int):
+        """ Under the lock, SQLite only (retries). A failure is only logged: the retry goes on with the old value. """
+        try:
+            if self.db is not None:
+                self.db.execute_query(f"PRAGMA busy_timeout={int(ms)};")
+        except Exception as e:
+            logger.warning(self._logTag + f"busy_timeout={int(ms)} not set: {e}")
 
     def _connection_lost(self, error):
         logger.error(self._logTag + f"connection lost, database disabled: {error or 'no connection'}")
