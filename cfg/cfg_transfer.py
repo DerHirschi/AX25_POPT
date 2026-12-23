@@ -88,10 +88,10 @@ NOT_EXPORTED_SUBKEYS = {
     'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
 }
 # Runtime fields below a sub key ('*' = every entry): never exported, an import keeps the local value
-# (IMPORT_LOCAL_PATHS). bbs_main l4_hint_sent: the BBS notes there that the sysop got its one-time hint
+# (IMPORT_LOCAL_PATHS). bbs_main l4_hint_sent / self_loop_hint: the BBS notes there what it told the sysop
 # (bbs/bbs_cfg_check.RUNTIME_PARTNER_FIELDS); a copy from another host must neither set nor reset it.
 NOT_EXPORTED_PATHS = {
-    'bbs_main': (('fwd_bbs_cfg', '*', 'l4_hint_sent'),),
+    'bbs_main': (('fwd_bbs_cfg', '*', 'l4_hint_sent'), ('fwd_bbs_cfg', '*', 'self_loop_hint')),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -577,7 +577,7 @@ IMPORT_LOCAL_PATHS = {
                  # FWDNEG (58e, BBS>CONFIG-11): the calls this sysop blocked for the negotiation
                  ('fwdneg_block',),
                  # runtime flag of the running BBS, not exported (NOT_EXPORTED_PATHS)
-                 ('fwd_bbs_cfg', '*', 'l4_hint_sent')),
+                 ('fwd_bbs_cfg', '*', 'l4_hint_sent'), ('fwd_bbs_cfg', '*', 'self_loop_hint')),
     # converse protection (bans, filters, regex patterns) and roles (admins, fixed channel operators, N118): this
     # host's own; a foreign file must neither bring nor lift them (SECURITY>CONVERSE-8 SOLL-2, -12 MUSS 2)
     'converse': (('guard',), ('admins',), ('chanops',), ('admin_needs_sys',)),
