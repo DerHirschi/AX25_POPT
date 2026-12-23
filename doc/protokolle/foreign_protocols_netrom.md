@@ -104,7 +104,10 @@ PoPT deviations: optionally an NRR over a chosen first hop; the route check can 
 **Own NRR back over a loop (R48, KOORDINATION>NETROM-108).** With a forced first hop the request can come back to
 us before it reached the destination: a node behind the first hop routes the destination over us. Criterion
 (R48, NETROM-109): the L3 origin is one of our own calls and the L3 destination is not (a real answer comes as
-destination > us with the turning node marked '*'). This also holds without a forced first hop (automatic check). Before it
+destination > us with the turning node marked '*'), the list starts with our call and has no '*' (an answer we
+turned for someone else also has origin = us, but starts with the foreign requester and carries a '*': it goes on
+as before). This also holds without a forced first hop (automatic check). A '*' without reason ('direct') counts as
+reached only on the destination itself; on any other node (e.g. our own entry) the answer is `not_reached`. Before it
 counted as our answer ('ok'). Now: status `not_reached`, text '... - <dest> not reached, turned at <hop> (loop)',
 the hop that sent it back is marked (`turn` in the hop list); the frame is ended here, never sent on. An answer
 to us without any echo entry is `not_reached` as well. `not_reached` counts everywhere like 'not reachable', never

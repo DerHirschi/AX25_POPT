@@ -24,12 +24,17 @@ RESULT_KEEP = 200
 FAILED_REASONS = {'no route': 'no_route', 'loop': 'loop'}
 
 
-def answer_status(hops: list) -> str:
+def answer_status(hops: list, dest: str = '') -> str:
     """Result status of a returned NRR answer: 'ok', 'no_route', 'loop' or 'not_reached' (no node turned it
-    with '*': it never reached the destination, KOORDINATION>NETROM-108)."""
+    with '*': it never reached the destination, KOORDINATION>NETROM-108).
+    dest (Testwache H48-NRR-2): a '*' without reason ('direct') counts only at the destination itself - a '*' on
+    another node (e.g. on our own entry) is no proof that the destination was reached."""
     for hop in hops:
         if hop.get('echo'):
-            return FAILED_REASONS.get(hop.get('reason', ''), 'ok')
+            reason = hop.get('reason', '')
+            if not reason and dest and hop.get('call') != dest:
+                return 'not_reached'
+            return FAILED_REASONS.get(reason, 'ok')
     return 'not_reached'
 
 
@@ -78,10 +83,13 @@ class NetRomNRR:
                     tome = VIAFLEX
         dec = codec.decode_nrr(payload)
         entries = list(dec['entries'])
-        if self._own(origin) and not self._own(dest):
+        if self._own(origin) and not self._own(dest) and entries and codec.nrr_entry_call(entries[0][0]) == myid \
+                and not any(lt & codec.NRR_ECHO_FLAG for _raw, lt in entries):
             # KOORDINATION>NETROM-108/109: our own request came back on its way out (a node behind the first hop
-            # routes the destination over us): L3 origin is one of our calls, the destination is not. A real answer
-            # comes as dest>us with the turning node marked '*'. Before, it counted as 'ok'.
+            # routes the destination over us): L3 origin is one of our calls, the destination is not, and the list
+            # starts with us without any '*'. A real answer comes as dest>us with the turning node marked '*'.
+            # Testwache H48-NRR-1: an answer WE turned for someone else (origin us, foreign destination) starts with
+            # the foreign requester and carries a '*' - it is no request of ours and goes on as before.
             # Ended here, never sent on again (no circling until the TTL runs out)
             self._looped_back(dec['uid'], entries, ttl, dest)
             return
@@ -233,7 +241,7 @@ class NetRomNRR:
         """TNN nrr2usr(): our own request came back."""
         req = self.pending.pop(uid, None)
         text, hops = codec.format_nrr(entries, ttl, self.e.node_call)
-        status = answer_status(hops)
+        status = answer_status(hops, (req or {}).get('dest', ''))
         if status == 'not_reached':
             text += _not_reached(hops, (req or {}).get('dest', '?'))
         self._store(uid, req, status, 'Route (DG):' + text, hops)

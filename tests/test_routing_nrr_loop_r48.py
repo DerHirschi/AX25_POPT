@@ -305,5 +305,35 @@ class TestReplayRealCase2(unittest.TestCase):
         self.assertEqual(self.eng.check.pairs.get((DEST, N1)).state, 'ok')
 
 
+
+class TestHunt48Nrr(_Base):
+    """Testwache H48-NRR-1/2 (hunt on 320b3a2c2)."""
+
+    def test_nrr1_our_answer_for_a_foreign_request_coming_back_is_not_ours(self):
+        # we answered OTHER (dest = us) with origin us, dest OTHER; it bounces back with the same uid as our request
+        self.rx(ME, OTHER, [entry(OTHER, 16), entry(N1, 15), entry(ME, 14, echo=True), entry(N2, 13)], ttl=12)
+        self.assertIn(UID, self.nrr.pending)                 # our request still waits for its answer
+        self.assertEqual(self.nrr.get_results(), [])
+
+    def test_nrr1_counter_check_own_request_still_not_reached(self):
+        self.rx(ME, DEST, [entry(ME, 16), entry(N1, 15), entry(N2, 14)])
+        self.assertEqual(self.result()['status'], 'not_reached')
+
+    def test_nrr2_star_on_our_own_entry_is_not_ok(self):
+        self.rx(DEST, ME, [entry(ME, 16, echo=True), entry(N1, 15), entry(N2, 14)])
+        self.assertEqual(self.result()['status'], 'not_reached')
+
+    def test_nrr2_star_without_reason_before_the_destination_is_not_ok(self):
+        self.rx(N1, ME, [entry(ME, 16), entry(N1, 15, echo=True)], ttl=14, peer=N1)
+        self.assertEqual(self.result()['status'], 'not_reached')
+
+    def test_nrr2_counter_check_star_with_reason_local_is_ok(self):
+        raw, lt = entry(N1, 15, echo=True)
+        raw = raw[:6] + bytes([(raw[6] & 0x1F) | (1 << 5)])  # TNN return code 'local'
+        self.rx(N1, ME, [entry(ME, 16), (raw, lt)], ttl=14, peer=N1)
+        self.assertEqual(self.result()['status'], 'ok')
+        self.assertEqual(answer_status([dict(call=N1, echo=True, reason='')], dest=N1), 'ok')
+
+
 if __name__ == '__main__':
     unittest.main()
