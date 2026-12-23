@@ -16,6 +16,14 @@ from prp.prp_errors import PrpDecodeError
 from prp.prp_rx_budget import RxBudget, BatchBudget
 
 
+
+def _log_unknown_opt(uid, opt_id):
+    """ An OPT-ID without a handler (a newer PoPT on the other side): one WARNING per (remote, OPT-ID) and
+    minute instead of two lines for every frame (logscan r42-6fdf, LOGS>KOORDINATION-82). """
+    log_throttled(logger, logging.WARNING, ('prp_unknown_opt', uid, opt_id),
+                  f"PRP: Unknown OPT-ID({opt_id}) from {uid} - possibly an older PoPT version here or there",
+                  stacklevel=3)
+
 class PRPProtocolHandler:
     """
     Verantwortlich für:
@@ -314,8 +322,7 @@ class PRPProtocolHandler:
         if handler:
             return handler(tx, payload)
 
-        logger.warning(f"PRP: Unknown OPT-ID({opt_id}) from {self._prp_root.uid}")
-        logger.warning("PRP: Possibly older PoPT version?")
+        _log_unknown_opt(self._prp_root.uid, opt_id)
         return b''
 
     def l3_decode_and_dispatch(self, payload: bytes):
@@ -389,8 +396,7 @@ class PRPProtocolHandler:
         if handler:
             return handler(tx, payload)
 
-        logger.warning(f"PRP: Unknown OPT-ID({opt_id}) from {self._prp_root.uid}")
-        logger.warning("PRP: Possibly older PoPT version?")
+        _log_unknown_opt(self._prp_root.uid, opt_id)
         return b''
 
 
