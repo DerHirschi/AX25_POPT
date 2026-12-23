@@ -191,9 +191,12 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
         addr = cfg.get('axip_add') or ('', 0)
         host = str(addr[0] if len(addr) > 0 else '').strip()
         a_port, perr = check_int(addr[1] if len(addr) > 1 else '', 1, 65535)
-        if not host:
+        # BBS-75 (user): without an outgoing connect (noConnect) the address is optional - often unknown or
+        # dynamic. One that is given must still be whole.
+        optional = bool(cfg.get('noConnect', False)) and not host
+        if not host and not optional:
             errors.append(('axip_add', 'bbs_err_axip_host', host))
-        if perr:
+        if perr and not optional:
             errors.append(('axip_add', 'bbs_err_axip_port', a_port))
     vias = list(cfg.get('via_calls') or [])
     if len(vias) > VIA_MAX:

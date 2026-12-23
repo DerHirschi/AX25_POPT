@@ -221,6 +221,19 @@ class TestConfig(unittest.TestCase):
         self.assertIn('axip_add', [f for f, _k, _v in errors])
         self.assertEqual(chk.check_partner(PARTNER, dict(base, fwd_via_node=True), ports, (BOX,))[0], [])
 
+    def test_no_connect_address_optional(self):
+        # BBS-75 (user): noConnect needs no AXIP address; a given one must be whole
+        ports = {3: 'AXIP'}
+        base = dict(getNew_BBS_FWD_cfg(), dest_call=PARTNER, port_id=3, axip_add=('', 0), noConnect=True)
+        self.assertEqual(chk.check_partner(PARTNER, base, ports, (BOX,))[0], [])
+        self.assertEqual(chk.check_partner(PARTNER, dict(base, axip_add=('', 10093)), ports, (BOX,))[0], [])
+        bad = chk.check_partner(PARTNER, dict(base, axip_add=('192.0.2.7', 0)), ports, (BOX,))[0]
+        self.assertEqual([(f, k) for f, k, _v in bad], [('axip_add', 'bbs_err_axip_port')])
+        self.assertEqual(chk.check_partner(PARTNER, dict(base, axip_add=('192.0.2.7', 10093)), ports, (BOX,))[0],
+                         [])
+        with_conn = chk.check_partner(PARTNER, dict(base, noConnect=False), ports, (BOX,))[0]
+        self.assertEqual({k for _f, k, _v in with_conn}, {'bbs_err_axip_host', 'bbs_err_axip_port'})
+
     def test_bbs_passes_the_switch(self):
         from bbs.bbs_main import BBS
         b = object.__new__(BBS)
