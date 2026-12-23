@@ -15,7 +15,9 @@ FWDNEG ist ein PoPT-eigenes Zeilenprotokoll, mit dem zwei PoPT-BBS einen Forward
 Der Sysop von A drückt „Partner aushandeln“; A baut eine normale Benutzerverbindung zu B auf und sendet
 `FWDNEG 1` nur, wenn B sich mit der PoPT-SID `[PoPTBOX-<Version>-<Merkmale>$]` meldet. B schickt eine
 Herausforderung (10 Zufallsziffern, neu je Verbindung). A antwortet mit MD5(Herausforderung + S&F-Passwort) oder
-MD5(Herausforderung + Einmalcode von Sysop B); weder Passwort noch Code gehen im Klartext. Dann schickt A ein
+MD5(Herausforderung + Einmalcode von Sysop B); weder Passwort noch Code gehen im Klartext. Der Weg mit S&F-Passwort
+geht nur, wenn B für A kein BBS-Login-Passwort gesetzt hat (sonst meldet sich B ohne SID); dann den Einmalcode
+nehmen. Dann schickt A ein
 Angebot (H-Adresse, Weg, Binär-Fähigkeiten, PN, Bulletins, Verteiler, Rubriken, Zeitfenster; keine Ports). B
 entscheidet ohne Sysop-Dialog nach eigenen Einstellungen: annehmen, genau ein Gegenangebot oder ablehnen. Es folgen
 zwei Zusammenfassungszeilen (`A<B`, `B<A`), B zuerst. Am Ende hat jede Seite nur einen **Entwurf** für ihren
@@ -226,6 +228,9 @@ Only one of the two ways:
 - **(a) S&F password:** B knows A in the user DB as a BBS **and** has an S&F password (BBS-28, MD5) for A. Answer
   `NEG AUTH <md5>` = MD5(challenge + password), 32 lowercase hex digits, like the MD5 forward password. The password
   is never sent in plain text.
+  Only without a BBS login password for A (`bbs_pw_type` OFF): with one, B greets A with the login challenge
+  alone, without the PoPT SID, so A sends no `FWDNEG` (3.1). With a login password set, use (b). (TESTBBS>BBS-59 N2,
+  decided for R43; a greeting with SID before the challenge is planned for R44.)
 - **(b) One-time code:** sysop B releases a code. 8 characters, valid 15 minutes, usable once, bound to one call.
   It is given to sysop A outside the connection. Answer `NEG CODE <md5>` = MD5(challenge + code); the code is never
   sent in plain text either.
