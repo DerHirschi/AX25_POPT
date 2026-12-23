@@ -62,7 +62,7 @@ SECTIONS = OrderedDict([
     ('dualport', ('dualPort_cfg', 'portGroup_cfg')),
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
-    ('bbs',      ('bbs_main',)),
+    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote')),     # message center: cfg/pms_compose_cfg.py
     ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
@@ -1674,6 +1674,10 @@ def _write_section(cfg, name, new):
             cfg.set_db_maint_cfg(value)         # normalized (cfg/db_cfg.py)
         elif key == 'web':
             cfg.set_web_cfg(value)              # normalized (cfg/web_cfg.py)
+        elif key in ('pms_signatures', 'pms_quote'):
+            from cfg import pms_compose_cfg as pms
+            norm = pms.normalize_pms_signatures_cfg if key == 'pms_signatures' else pms.normalize_pms_quote_cfg
+            cfg.set_CFG_by_key(key, norm(value))    # message center (PRIO 86)
         else:
             cfg.set_CFG_by_key(key, value)
 
