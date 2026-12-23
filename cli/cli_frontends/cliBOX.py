@@ -5,7 +5,7 @@ from cli.cli_send import send_cli
 from datetime import datetime
 
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
-from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
+from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, sysop_hint, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
 from bbs.bbs_charset import display_text, display_addr, subject_from_bytes
@@ -484,8 +484,10 @@ class BoxCLI(DefaultCLI):
             # base call of a partner, but another SSID or way: a normal BOX user (login, no forward)
             self._no_partner_warned = True
             reason = why_not_partner(cfg, self._connection)
-            logger.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
-            BBS_LOG.warning(self._logTag + f"{self._to_call_str}: not accepted as forward partner ({reason})")
+            hint = sysop_hint(cfg, self._connection, reason)       # what the partner entry lacks (R47)
+            text = f"{self._to_call_str}: not accepted as forward partner ({reason})" + (f" - {hint}" if hint else '')
+            logger.warning(self._logTag + text)
+            BBS_LOG.warning(self._logTag + text)
         return False
 
     def _input_has_bbs_sid(self) -> bool:

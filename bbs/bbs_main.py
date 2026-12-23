@@ -26,7 +26,7 @@ import threading
 import time
 from datetime import datetime
 
-from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
+from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, sysop_hint, why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
@@ -2836,10 +2836,12 @@ class BBS:
             BBS_LOG.info(self._logTag + f"init_fwd_conn: forward is stopping (J3), no new session")
             return None
         # Incoming forward only from the partner with the exact call and way (rights review L7)
-        reason = why_not_partner(partner_cfg(self._fwd_cfg, getattr(ax25_conn, 'to_call_str', '')), ax25_conn)
+        cfg = partner_cfg(self._fwd_cfg, getattr(ax25_conn, 'to_call_str', ''))
+        reason = why_not_partner(cfg, ax25_conn)
         if reason:
+            hint = sysop_hint(cfg, ax25_conn, reason) if cfg else ''      # what the partner entry lacks (R47)
             BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} "
-                                           f"is no forward partner ({reason})")
+                                           f"is no forward partner ({reason})" + (f" - {hint}" if hint else ''))
             return None
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)

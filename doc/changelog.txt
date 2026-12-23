@@ -4,6 +4,10 @@ Neu:
 - Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
   ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
   ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.
+- BBS: Forward-Partner, die zuerst den eigenen Node und dann per C die Box auf demselben Rechner verbinden
+  (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
+  konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein
+  Partner abgelehnt, sagt das Log, was im Partner-Eintrag fehlt (z. B. "AXIP address of ... not set").
 - Security: Binärdaten an der CLI (z. B. Frames eines Nachbarknotens) zählen nicht mehr als Abtasten (cmd_probe), sondern als eigene Art cmd_binary (nur erfasst, NETROM-104)
 - Node-CLI: Ein Nachbarknoten, den die Autoroute ablehnt, bleibt verbunden, aber seine IP-, ARP- und Segment-Frames
   (bei abgeschaltetem Routing auch NET/ROM und FlexNet) landen nicht mehr als Befehle in der CLI. Bisher zählte das

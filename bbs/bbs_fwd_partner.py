@@ -11,7 +11,11 @@ Rules for an INCOMING connection (our own outgoing forward is not checked here):
 - AXIP: the configured port_id and the configured address (an AXIP partner without address is
   refused: any IP could claim the call);
 - NET/ROM L4 circuit: only if the partner config allows it (fwd_in_l4, off by default);
-- Telnet and the local link: never.
+- Telnet: never;
+- local link (node -> box on the same host, R47 KOORDINATION>BBS-72, SECURITY>BBS-37): only exactly one hop,
+  followed back by object reference to the caller's own connection at the node, which must be alive, incoming,
+  wired to this very link, with a proven call equal to dest_call; that connection must then pass the rules above
+  (port, AXIP address, L4 only with fwd_in_l4, Telnet never). Anything unknown refuses.
 Pure module, no Tk.
 """
 import logging
@@ -176,6 +180,68 @@ def conn_way(conn) -> str:
     return WAY_PORT
 
 
+def _conn_alive(conn) -> bool:
+    """ The connection still runs: an AX.25 link in state 5+ and not closed, an L4/local session not ended. Unknown
+        kind: no (fail closed). """
+    if getattr(conn, '_disconnected', None) is True or getattr(conn, 'closed', False) is True:
+        return False
+    state = getattr(conn, '_l3_state_exec', None)
+    if state is not None:
+        return int(getattr(state, 'stat_index', 0)) >= 5
+    return getattr(conn, '_disconnected', None) is False
+
+
+def _is_incoming(conn) -> bool:
+    try:
+        return getattr(conn, 'is_incoming_conn', False) is True
+    except Exception:          # property of a half built connection: not incoming (fail closed, logged by caller)
+        return False
+
+
+def local_origin(conn):
+    """ (origin connection, '') of a local link target session, or (None, reason). Object references only
+        (target -> _wire -> LINK_Connection), never a search by call (SECURITY>BBS-37 a). """
+    chain = tuple(getattr(conn, 'local_chain', ()) or ())
+    if len(chain) != 2:
+        return None, f'local chain of {len(chain)} stations'
+    wire = getattr(conn, '_wire', None)
+    if wire is None or getattr(wire, '_wire', None) is not conn or getattr(wire, 'cli_uplink', False) is not True:
+        return None, 'link not wired'
+    if getattr(wire, '_wire_end', '') or not _conn_alive(wire):
+        return None, 'link ended'
+    origin = getattr(wire, 'LINK_Connection', None)
+    if origin is None or origin is conn or origin is wire:
+        return None, 'no origin'
+    if getattr(origin, 'LINK_Connection', None) is not wire:
+        return None, 'origin linked elsewhere'
+    check = getattr(origin, 'is_local_link', None)
+    if callable(check) and check() is not False:
+        return None, 'origin is a local link'
+    if not _conn_alive(origin):
+        return None, 'origin ended'
+    if not _is_incoming(origin):
+        return None, 'origin not incoming'
+    if getattr(conn, 'call_unproven', None) is not False:
+        return None, 'call unproven'
+    if norm_call(getattr(origin, 'to_call_str', '')) != norm_call(getattr(conn, 'to_call_str', '')):
+        return None, 'other call at the node'
+    return origin, ''
+
+
+def _origin_way(conn) -> str:
+    """ The way of the origin at the node: a known kind or '' (unknown kind refuses, SECURITY>BBS-37 b). """
+    if getattr(conn, 'circuit', None) is not None or _is_l4_session(conn):
+        return WAY_L4
+    port = getattr(conn, 'own_port', None)
+    if port is None or getattr(conn, '_l3_state_exec', None) is None:
+        return ''
+    if getattr(port, 'port_kind', '') == 'TELNET':
+        return WAY_TELNET
+    if str(getattr(port, 'port_typ', '') or '').upper() == 'AXIP':
+        return WAY_AXIP
+    return WAY_PORT
+
+
 def partner_cfg(fwd_cfgs: dict, call: str) -> dict:
     """ The config of the partner with this base call or {}. """
     return dict((fwd_cfgs or {}).get(base_call(call), {}) or {})
@@ -190,6 +256,30 @@ def why_not_partner(cfg: dict, conn) -> str:
     if not dest or call != dest:
         return f'call {call} is not {dest}'
     way = conn_way(conn)
+    if way == WAY_LOCAL:
+        return _why_not_local(cfg, conn)
+    return _why_not_direct(cfg, conn, way)
+
+
+def _why_not_local(cfg: dict, conn) -> str:
+    try:
+        origin, why = local_origin(conn)
+        if origin is None:
+            return f'way {WAY_LOCAL}: {why}'
+        way = _origin_way(origin)
+        if not way:
+            return f'way {WAY_LOCAL}: origin of unknown kind'
+        why = _why_not_direct(cfg, origin, way)
+    except Exception as ex:
+        # B-0318 (SECURITY>BBS-37 d): any error while looking -> refuse, one throttled line
+        from cfg.log_helpers import log_throttled
+        log_throttled(logging.getLogger('PoPT'), logging.ERROR, ('bbs_local_origin', type(ex).__name__),
+                      f'BBS: origin of a local link not checked ({type(ex).__name__}), no forward partner')
+        return f'way {WAY_LOCAL}: origin not checked'
+    return f'way {WAY_LOCAL} via {way}: {why}' if why else ''
+
+
+def _why_not_direct(cfg: dict, conn, way: str) -> str:
     if way in (WAY_TELNET, WAY_LOCAL):
         return f'way {way}'
     if way == WAY_L4:
@@ -207,6 +297,38 @@ def why_not_partner(cfg: dict, conn) -> str:
             return 'AXIP partner without address'
         if not _same_host(host, conn_host):
             return 'AXIP address'
+    return ''
+
+
+def sysop_hint(cfg: dict, conn, reason: str) -> str:
+    """ One line for the sysop: what does the partner entry lack (KOORDINATION>BBS-72). Addresses masked.
+        Never raises: '' if no hint fits or anything fails. """
+    try:
+        return _sysop_hint(cfg, conn, reason)
+    except Exception:          # only a log hint, the refusal stands; the reason is logged by the caller anyway
+        return ''
+
+
+def _sysop_hint(cfg: dict, conn, reason: str) -> str:
+    from cfg.log_helpers import mask_host
+    name = base_call(cfg.get('dest_call', '') or getattr(conn, 'to_call_str', ''))
+    if reason.endswith('AXIP partner without address'):
+        return f'AXIP address of {name} not set in forward config'
+    if reason.endswith('AXIP address'):
+        origin = local_origin(conn)[0] if conn_way(conn) == WAY_LOCAL else conn
+        host = str((getattr(origin, 'axip_add', None) or ('', 0))[0] or '')
+        return f'{name} came from {mask_host(host) or "?"}, not from the AXIP address in forward config'
+    if reason.endswith('way L4 not allowed'):
+        return f'forward over NET/ROM L4 not allowed for {name} in forward config (fwd_in_l4)'
+    if ': port ' in reason or reason.startswith('port '):
+        came = reason.rsplit('port ', 1)[-1]
+        return f"{name} came in on port {came}, forward config has port {cfg.get('port_id', '?')}"
+    if reason.startswith('call '):
+        return f"call with SSID must be {norm_call(cfg.get('dest_call', ''))} (forward config)"
+    if 'TELNET' in reason:
+        return f'{name} came over Telnet: forward over Telnet is never accepted'
+    if reason.startswith(f'way {WAY_LOCAL}'):
+        return f'{name} came over the local link, but its own connection to the node is not checkable ({reason})'
     return ''
 
 
