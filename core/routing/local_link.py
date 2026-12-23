@@ -88,16 +88,15 @@ def call_unproven(conn) -> bool:
     """C5 (rights bug hunt R42, CORE>NETROM-13): the user's call is only claimed on `conn` - taken over from an
     alias or a 'reconnected to' line (conn.call_unproven), or so its CLI says (Telnet guest without login; a
     passed BBS login proves it). It must stay unproven at the station behind a local link: no SYS auto login,
-    no CLI right of its level, no user DB writes. Fail closed: an error counts as unproven; a CLI answer that is
-    no bool (test fakes) is not taken."""
+    no CLI right of its level, no user DB writes. Fail closed: an error or a CLI answer that is no bool counts as
+    unproven (B-0318; SECURITY>NETROM-12 NIT)."""
     try:
         if getattr(conn, 'call_unproven', False) is True:
             return True
         check = getattr(getattr(conn, 'cli', None), 'call_unproven', None)
         if callable(check):
             answer = check()
-            if isinstance(answer, bool):
-                return answer
+            return answer if isinstance(answer, bool) else True
         return False
     except Exception as ex:
         logger.error(f'Local link: call proof of the user unknown, taken as unproven: {type(ex).__name__}')

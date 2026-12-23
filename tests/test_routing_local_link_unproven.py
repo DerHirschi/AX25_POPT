@@ -35,8 +35,8 @@ class TestCallUnproven(unittest.TestCase):
         broken = SimpleNamespace(call_unproven=lambda: 1 / 0)
         with self.assertLogs('PoPT', 'ERROR'):
             self.assertTrue(local_link.call_unproven(SimpleNamespace(cli=broken)))
-        odd = SimpleNamespace(call_unproven=lambda: 'maybe')         # no bool (MagicMock CLI of other tests)
-        self.assertFalse(local_link.call_unproven(SimpleNamespace(cli=odd)))
+        odd = SimpleNamespace(call_unproven=lambda: 'maybe')         # no bool: unproven (B-0318)
+        self.assertTrue(local_link.call_unproven(SimpleNamespace(cli=odd)))
 
 
 class TestOverLocalLink(_ll.TestLocalLink):
