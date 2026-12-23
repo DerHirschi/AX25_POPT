@@ -2,7 +2,9 @@
 with hidden user texts, and the fit rule (every page in every GUI language at 1180x680 and 1280x720, also
 with 10 % wider fonts, no cut widget). Two real LocalConverse stations; callsigns invented (MD<n>xxx). """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import importlib
 import os
+import sys
 import re
 import tempfile
 import time
@@ -15,6 +17,10 @@ from cfg.string_tab_converse import STR_TABLE_CONVERSE, _WINDOW_B
 from gui.converse_win import model
 from tests import test_converse_links as tl
 from tests.test_converse_window import _tk_root
+
+
+LATE_IMPORTS = ('gui.converse_win.window', 'gui.schema.detail_frame', 'gui.schema.detail_converse',
+                'gui.schema.canvas', 'gui.routing.common')
 
 
 def tr(key):
@@ -33,6 +39,11 @@ class _Stations:
         cfg_mock.get_converse_cfg.side_effect = lambda: dict(self.store['cfg'])
         cfg_mock.set_converse_cfg.side_effect = lambda c: self.store.__setitem__('cfg', normalize_converse_cfg(c))
         cfg_mock.get_guiCFG_language.return_value = 1
+        # modules that bind POPT_CFG at import and that the window imports late (the network plan page): imported
+        # here before the patch, else they keep the mock for every later test of the run (DEV-Testwache,
+        # KOORDINATION>CONVERSE-49: gui.routing.common)
+        for name in LATE_IMPORTS:
+            importlib.import_module(name)
         p = patch('cfg.popt_config.POPT_CFG', cfg_mock)
         p.start()
         self.addCleanup(p.stop)
@@ -274,6 +285,22 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.assertIn('/..CMSG md2bbb 5 <…>', saved)
         self.assertNotIn('geheimer', saved)
         self.assertEqual(win._action.cget('text'), tr('cw_saved').format(path))
+
+
+class TestNoMockLeak(unittest.TestCase):
+    """ KOORDINATION>CONVERSE-49: a window test run first in a process left the POPT_CFG mock in
+    gui.routing.common (imported late by the network plan page) """
+
+    def test_routing_common_keeps_the_real_config(self):
+        import cfg.popt_config as pc
+        gone = [n for n in sys.modules if n == 'gui.routing.common' or n.startswith(('gui.schema', 'gui.converse_win'))]
+        with patch.dict(sys.modules):
+            for name in gone + ['gui.routing.common']:
+                sys.modules.pop(name, None)
+            result = unittest.TestResult()
+            unittest.defaultTestLoader.loadTestsFromName('test_navigation_and_channel_actions', TestWindowB).run(result)
+            self.assertEqual(result.errors + result.failures, [])
+            self.assertIs(sys.modules['gui.routing.common'].POPT_CFG, pc.POPT_CFG)
 
 
 class TestFigureColumns(unittest.TestCase):
