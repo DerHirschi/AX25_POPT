@@ -4,6 +4,9 @@ Neu:
 - Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
   ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
   ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.
+- BBS: Die BBS bremst den Kern nicht mehr bis 2,6 s. Neue Mails werden in Häppchen von 0,25 s für den Forward
+  geprüft und die Zweisekunden-Aufgaben auf mehrere Läufe verteilt. Ein Schritt über 0,3 s steht mit Namen und
+  Dauer im Log.
 - BBS: Forward-Partner, die zuerst den eigenen Node und dann per C die Box auf demselben Rechner verbinden
   (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
   konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein

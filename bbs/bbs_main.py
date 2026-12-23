@@ -420,6 +420,7 @@ class BBS:
         passive = getattr(self, '_passive_fwd', None)
         if passive is not None:
             passive.close()
+        self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
         # self._email_server.stop()
         pass
@@ -451,24 +452,51 @@ class BBS:
                 logger.error(self._logTag + f'dead connection timeout: saving the fix failed: {ex!r}')
         return fixed
 
+    # R48 (KOORDINATION>BBS-73): BBS.tasker / main_cron took up to 2.6 s of the core tasker (U3, live start).
+    # A step that takes longer than STEP_SLOW_S is logged (throttled, per step) so the field names it; main_cron
+    # and the forward check of incoming mails stop after TASK_BUDGET_S and go on in the next call.
+    STEP_SLOW_S   = 0.3
+    TASK_BUDGET_S = 0.25
+
     def _step(self, name: str, fnc, *args):
         """ Long run (CLEANUP>BBS-7 H2): one failing step must not stop the steps after it - before, a
             mail import failing for good stopped the forward silently. Logged per step, throttled. """
+        start = time.monotonic()
         try:
             return fnc(*args)
         except Exception as ex:
             log_throttled(logger, logging.ERROR, f'bbs_step_{name}', self._logTag + f'{name} failed: {ex!r}',
                           exc_info=True)
             return None
+        finally:
+            took = time.monotonic() - start
+            if took > self.STEP_SLOW_S:
+                log_throttled(logger, logging.WARNING, f'bbs_step_slow_{name}',
+                              self._logTag + f'{name} took {took:.2f} s in the core tasker')
+
+    def _main_cron_steps(self) -> tuple:
+        return (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
+                ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
+                ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
+                ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
+                ('user_msg', self._user_msg_task))
 
     def main_cron(self):
-        """ 2 Sec. called fm PortInit Loop """
-        for name, fnc in (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
-                          ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
-                          ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                          ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
-                          ('user_msg', self._user_msg_task)):
+        """ 2 Sec. called fm PortInit Loop. R48: the steps after TASK_BUDGET_S wait for the next call (in turn,
+            none is skipped for good); reinit and the 60 s task only after a full round. """
+        steps = self._main_cron_steps()
+        nxt = int(self.__dict__.get('_cron_next', 0)) % len(steps)
+        start = time.monotonic()
+        while True:
+            name, fnc = steps[nxt]
             self._step(name, fnc)
+            nxt += 1
+            if nxt >= len(steps):
+                break
+            if time.monotonic() - start >= self.TASK_BUDGET_S:
+                self._cron_next = nxt
+                return
+        self._cron_next = 0
         if self._pms_cfg_hasChanged:
             if self._step('reinit', self._reinit):
                 return
@@ -1919,10 +1947,56 @@ class BBS:
         self._add_tasker_q("_in_msg_fwd_check")
 
     def _in_msg_fwd_check_task(self):
-        """ All 60 Secs. Check Incoming MSG to need forwarded """
-        msg_fm_db = self._db.bbs_get_msg_fwd_check()
+        """ All 60 Secs. Check Incoming MSG to need forwarded.
+            R48: the DB hands over all new mails at once (and marks them); they are routed in turns of
+            TASK_BUDGET_S, the rest waits in memory and the task queues itself again. """
+        backlog = self.__dict__.setdefault('_fwd_check_backlog', [])
+        continued = bool(backlog)
+        if not backlog:
+            backlog.extend(self._db.bbs_get_msg_fwd_check() or ())
         log_tag   = self._logTag + 'Forward Check> '
-        for raw_msg in msg_fm_db:
+        start = time.monotonic()
+        while backlog:
+            raw_msg = backlog.pop(0)
+            try:
+                self._fwd_check_one(raw_msg, log_tag)
+            except Exception as ex:
+                # one broken mail must not drop the rest of the backlog (it would never be checked again)
+                log_throttled(logger, logging.ERROR, 'bbs_fwd_check_one',
+                              log_tag + f'mail not checked: {type(ex).__name__}: {ex}', exc_info=True)
+            if backlog and time.monotonic() - start >= self.TASK_BUDGET_S:
+                BBS_LOG.debug(log_tag + f'{len(backlog)} mails wait for the next turn')
+                self._in_msg_fwd_check()
+                return
+        if continued:
+            # the last turn of a split check: the queue build and the call follow at once, not with the next 60 s
+            self._build_new_fwd_Q()
+            self._check_new_port_tasks()
+            self._exec_fwdQ()
+
+    CLOSE_BACKLOG_S = 3.0
+
+    def _finish_fwd_check_backlog(self) -> int:
+        """ R48: at the end the mails still waiting from a split forward check are routed now (the DB marked
+            them checked already: left over they would never be forwarded). Up to CLOSE_BACKLOG_S; what is left
+            then is logged with its message IDs. -> mails left """
+        backlog = self.__dict__.get('_fwd_check_backlog') or []
+        log_tag = self._logTag + 'Forward Check> '
+        start = time.monotonic()
+        while backlog and time.monotonic() - start < self.CLOSE_BACKLOG_S:
+            raw_msg = backlog.pop(0)
+            try:
+                self._fwd_check_one(raw_msg, log_tag)
+            except Exception as ex:
+                logger.error(log_tag + f'mail not checked at the end: {type(ex).__name__}: {ex}')
+        if backlog:
+            ids = ', '.join(str((row or ('?',))[0]) for row in backlog[:20])
+            logger.error(log_tag + f'{len(backlog)} incoming mails not routed for forward at the end (MSGID {ids})')
+        return len(backlog)
+
+    def _fwd_check_one(self, raw_msg, log_tag: str):
+        """ route one incoming mail into the forward queue (body of the old loop) """
+        for raw_msg in (raw_msg,):          # one pass: the 'continue's of the old loop body end this mail
             if not raw_msg:
                 BBS_LOG.error(log_tag + 'No msg')
                 continue
