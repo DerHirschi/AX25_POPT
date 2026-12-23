@@ -324,7 +324,7 @@ class SysFacade:
         on/off, imported, builtin, trigger and action types, radio, active, the short text and the rules the last
         load refused. Never action texts, targets or beacon keys: only list_rules() and describe() of rule_api,
         whose texts DEV-Plan-Automation keeps free of them (their test). """
-        from automation.rule_api import RuleApi, describe
+        from automation.rule_api import describe, fingerprint
         hide = role not in RULE_COMMAND_ROLES      # viewer, or unknown: without the command of CLI rules
 
         def short(rule):
@@ -334,12 +334,7 @@ class SysFacade:
                 return describe(rule, 'de', hide_command=True)
             except TypeError:       # rule_api before 3f93557f: no short text rather than the command
                 return ''
-        api = self._rule_api
-        if api is None:
-            get_manager = getattr(self.core, 'get_automation', None) if self.core is not None else None
-            if not callable(get_manager):
-                raise LookupError('get_automation')
-            api = RuleApi(get_manager=get_manager)
+        api = self._rules_api()
         refused = {}
         for r in list(api.rejected() or [])[:LIST_MAX]:
             if isinstance(r, dict):
@@ -350,18 +345,59 @@ class SysFacade:
             # PLAN-AUTOMATION>WEB-4: a stored rule the core refused carries the reason ('' = runs); an older
             # rule_api without the field: the reason from rejected() - a refused rule never shows as running
             why = rule.get('rejected') if 'rejected' in rule else refused.get(rid, '')
+            full = api.get_rule(rule.get('id'))
             rows.append({
                 'id': rid, 'name': _txt(rule.get('name'), 60),
                 'enabled': rule.get('enabled') is True, 'imported': rule.get('imported') is True,
                 'builtin': rule.get('builtin') is True, 'radio': rule.get('radio') is True,
                 'active': rule.get('active') is True, 'trigger': _txt(rule.get('trigger'), 20),
                 'actions': [_txt(a, 20) for a in list(rule.get('actions') or [])[:RULE_ACTIONS_MAX]],
-                'text': _mask_ips(_txt(short(api.get_rule(rule.get('id'))), 120)),
+                'text': _mask_ips(_txt(short(full), 120)),
                 'rejected': _mask_ips(_txt(why or '', 120)),
+                'fp': fingerprint(full) if self._rule_switchable(rule, rid) else None,     # C1: rule_off
             })
         listed = {r['id'] for r in rows}
         rejected = [{'id': rid, 'reason': _mask_ips(why)} for rid, why in refused.items() if rid not in listed]
         return {'items': rows, 'rejected': rejected}
+
+    def _rules_api(self):
+        if self._rule_api is not None:
+            return self._rule_api
+        from automation.rule_api import RuleApi
+        get_manager = getattr(self.core, 'get_automation', None) if self.core is not None else None
+        if not callable(get_manager):
+            raise LookupError('get_automation')
+        return RuleApi(get_manager=get_manager)
+
+    @staticmethod
+    def _rule_switchable(rule, rid) -> bool:
+        """ C1: an own rule that is on - a builtin one never (rule_api refuses it too); an id the page cannot send
+        back whole (cut by _txt) gets no fp either """
+        return (rule.get('enabled') is True and rule.get('builtin') is not True
+                and isinstance(rule.get('id'), str) and rule.get('id') == rid and rid != '')
+
+    def rule_fps(self):
+        """ Stage C1: {id: fp} of the rules the web may switch off (as section 'rules' shows them); None if the
+        automation is not there (the action gives 409, nothing happens) """
+        try:
+            from automation.rule_api import fingerprint
+            api = self._rules_api()
+            out = {}
+            for rule in list(api.list_rules() or [])[:LIST_MAX]:
+                rid = _txt(rule.get('id'), 40)
+                if self._rule_switchable(rule, rid):
+                    out[rid] = fingerprint(api.get_rule(rid))
+            return out
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_rule_fps', ex.__class__.__name__),
+                          f'Web sys: rules not available ({ex.__class__.__name__})')
+            return None
+
+    def rule_off(self, rule_id: str, fp: str, by_call: str) -> dict:
+        """ Stage C1 (A7): switch one own rule off through rule_api (which checks fp again under its lock, stores,
+        audits rule_set with who and reloads the manager). -> {'ok', 'reason'}; errors are raised (gate: 500). """
+        res = self._rules_api().switch_off(rule_id, who='WEB ' + by_call, expect=fp)
+        return {'ok': bool(res.get('ok')), 'reason': str(res.get('reason') or '')}
 
     def _accounts_list(self) -> list:
         accounts = self._acc_src

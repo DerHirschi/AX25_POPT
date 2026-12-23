@@ -336,6 +336,7 @@
   function say(text) {                     // the result stays at its list: the next poll clears the status line
     selMsg = text; status(text); selBar();
     if (current === 'security') { $('ban-msg').textContent = text; }
+    if (current === 'rules') { $('rule-msg').textContent = text; }
   }
   function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; }
   function act(name, target, fp, done) {
@@ -507,6 +508,11 @@
   // automation rules, view only (stage A): switching stays in the planner of the PoPT computer
   function renderRules(d) {
     const items = d && d.available ? d.items : null;
+    // C1: switch an own rule off (operator); switching on stays at the planner
+    const off = actions.indexOf('rule_off') >= 0;
+    $('th-rule-off').hidden = !off;
+    $('rules-note').textContent = off ? 'ausschalten hier – einschalten am PoPT-Rechner (Planer)'
+      : 'nur ansehen – schalten am PoPT-Rechner (Planer)';
     fill($('rows-rules'), items && items.map(function (r) {
       const st = r.rejected ? ['abgelehnt', 'bad'] : r.imported && !r.enabled ? ['importiert, aus', 'warn']
         : r.enabled ? (r.active ? ['aktiv', ''] : ['an', '']) : ['aus', 'off'];
@@ -516,12 +522,32 @@
       cell.appendChild(el('div', r.name || r.id, 'rname'));
       cell.appendChild(el('div', r.text, 'rtext'));
       if (r.rejected) { cell.appendChild(el('div', 'abgelehnt: ' + r.rejected, 'rtext bad')); }
-      return row([[cell, 'wrap'], [pill(st[0], st[1]), ''], [kind, 'hide-s']]);
-    }), 3, 'keine Regeln');
+      const cells = [[cell, 'wrap'], [pill(st[0], st[1]), ''], [kind, 'hide-s']];
+      if (off) { cells.push([r.fp ? ruleOffButton(r) : '', 'act']); }
+      return row(cells);
+    }), off ? 4 : 3, 'keine Regeln');
     const rej = d && d.available ? d.rejected : [];
     $('rules-rej-card').hidden = !rej.length;
     fill($('rows-rules-rej'), rej.map(function (r) { return row([[r.id, 'm'], r.reason]); }), 2, '');
     if (items) { badge('n-rules', rej.length + items.filter(function (r) { return r.rejected; }).length, 'warn'); }
+  }
+
+  function ruleOffButton(r) {
+    const btn = el('button', 'Aus');
+    btn.type = 'button';
+    btn.addEventListener('click', function () {
+      const name = r.name || r.id;
+      if (!window.confirm('Regel „' + name + '“ ausschalten?\nEinschalten geht danach nur am PoPT-Rechner (Planer).')) {
+        return;
+      }
+      act('rule_off', r.id, r.fp, function (res) {
+        say(res.off ? 'Regel „' + name + '“ ist aus.'
+          : (res.why === 'changed' ? 'Die Regel hat sich inzwischen geändert – bitte noch einmal prüfen.'
+            : 'Die Regel gibt es so nicht mehr.'));
+        load();
+      });
+    });
+    return btn;
   }
 
   const LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
@@ -568,7 +594,9 @@
 
   function show(v) {
     if (VIEWS.indexOf(v) < 0) { v = 'overview'; }
-    if (v !== current) { sudoOff(); $('ban-msg').textContent = ''; }    // a waiting action belongs to its view
+    if (v !== current) {                    // a waiting action and the last result belong to their view
+      sudoOff(); $('ban-msg').textContent = ''; $('rule-msg').textContent = '';
+    }
     current = v;
     document.querySelectorAll('[data-view]').forEach(function (s) { s.hidden = s.getAttribute('data-view') !== v; });
     document.querySelectorAll('#side nav button[data-v]').forEach(function (b) {

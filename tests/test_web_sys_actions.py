@@ -110,15 +110,15 @@ class TestSysActions(ActHelpers, WebEnv):
     # ------------------------------------------------------------------ 1 switch and code stage
     def test_registry_of_the_running_popt(self):
         """ each action only with its own release: R43 B2 bbs_hold_release (admin, sudo), B3 bbs_mail_trash (admin),
-        R46 B4 sec_unban (admin, sudo) """
+        R46 B4 sec_unban (admin, sudo), R47 C1 rule_off (operator) """
         reg = sys_actions.build_registry(StubFacade())
-        self.assertEqual(reg.names(), ('bbs_hold_release', 'bbs_mail_trash', 'sec_unban'))
+        self.assertEqual(reg.names(), ('bbs_hold_release', 'bbs_mail_trash', 'rule_off', 'sec_unban'))
         self.assertEqual((reg.get('sec_unban').role, reg.get('sec_unban').sudo), ('admin', True))
         self.assertEqual((reg.get('bbs_mail_trash').role, reg.get('bbs_mail_trash').sudo), ('admin', False))
         self.assertEqual((reg.get('bbs_hold_release').role, reg.get('bbs_hold_release').sudo), ('admin', True))
         api = SysApi(self.make_listener({}), SysAccounts(self.db, {'block_list': []}), StubFacade())
         self.assertEqual(sorted(p for (_m, p) in api.listener.app.routes if p.startswith('/api/act')),
-                         ['/api/act/bbs_hold_release', '/api/act/bbs_mail_trash', '/api/act/sec_unban'])
+                         ['/api/act/bbs_hold_release', '/api/act/bbs_mail_trash', '/api/act/rule_off', '/api/act/sec_unban'])
         self.assertIn(('POST', '/api/sudo'), api.listener.app.routes)
 
     def test_switch_off_by_default_and_only_true(self):
