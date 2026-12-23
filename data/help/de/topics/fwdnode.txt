@@ -54,8 +54,10 @@ Fall 4, über den eigenen Node:
 
 Kein ausgehender Connect:
 - Ruft nur der Partner diese Box, braucht der Eintrag keine AXIP-Adresse.
-- [Platzhalter N148: Regel für direkt eingehende AXIP-Partner ohne
-  Adresse ist noch offen.]
+- Ein AXIP-Partner ohne Adresse wird ab Werk auch ohne Passwort
+  angenommen; das Log zeigt dann eine WARNING. Der Haken "Ohne AXIP-
+  Adresse nur mit Forward-Passwort" (ab Werk aus) verlangt dann das
+  S&F-Passwort. Er gilt auch bei "über den eigenen Node".
 
 In allen Fällen:
 - Nach dem Ändern steht beim Start keine Schleifen-Warnung mehr im Log.

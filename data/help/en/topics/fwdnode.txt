@@ -53,8 +53,10 @@ Case 4, through the own node:
 
 No outgoing connect:
 - If only the partner calls this BBS, the entry needs no AXIP address.
-- [Placeholder N148: the rule for incoming AXIP partners without an
-  address is still open.]
+- An AXIP partner without an address is accepted by default even
+  without a password; the log then shows a WARNING. The tick "Without
+  AXIP address only with a forward password" (off by default) then asks
+  for the S&F password. It also works with "through the own node".
 
 In all cases:
 - After the change the log shows no loop warning at start.
