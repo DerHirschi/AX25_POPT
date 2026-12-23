@@ -596,6 +596,7 @@ class StatWindow(PoPTToplevel):
         self._since_lbl = ttk.Label(bar, text='', anchor=tk.E)     # 'data only from …' (e.g. logs since start)
         self._since_lbl.pack(side=tk.RIGHT, padx=4)
         # removed in destroy_win: a trace holds the window in a Tcl cycle Python never collects (B-0369)
+        self._drop_search_traces()          # R46: one per visit of the audit view piled up until the window closed
         self._traces.append((self._search_var, self._search_var.trace_add(
             'write', lambda *_a: self._call(self.model.set_event_filter, None, ..., self._search_var.get()))))
         self._audit_tiles = KpiTiles(self.body, tr)
@@ -610,6 +611,20 @@ class StatWindow(PoPTToplevel):
         self._audit_chosen = []
         self._audit_list = AuditPanel(self.body, tr, on_open=self._audit_open)
         self._audit_list.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
+
+    def _drop_search_traces(self):
+        """ the search trace of an earlier audit view (its entry is gone with the view) """
+        keep = []
+        for var, trace_id in self._traces:
+            if getattr(var, '_popt_audit_search', False):
+                try:
+                    var.trace_remove('write', trace_id)
+                except tk.TclError:   # variable already gone
+                    pass
+            else:
+                keep.append((var, trace_id))
+        self._traces = keep
+        self._search_var._popt_audit_search = True
 
     def _audit_sev_toggled(self):
         self._call(self.model.set_event_filter, [s for s, v in self._sev_vars.items() if v.get()])
