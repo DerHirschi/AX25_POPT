@@ -53,7 +53,7 @@ class TestOwnRequestLoopedBack(_Base):
         self.assertEqual([h['call'] for h in res['hops'] if h.get('turn')], [N2])
         self.assertEqual(self.sent, [])                  # never sent on again
         self.assertNotIn(UID, self.nrr.pending)
-        self.assertIn('not_reached', HARD_FAIL)          # the route check takes it as a broken way
+        self.assertNotIn('not_reached', HARD_FAIL)       # counts like a timeout, not as a definite failure
 
     def test_old_request_looped_back_is_dropped_quietly(self):
         self.nrr.pending.clear()                         # timed out before
@@ -138,49 +138,87 @@ class TestNotReachedCountsAsFailure(unittest.TestCase):
     def best(self):
         return self.eng.db.iscall(DEST)[1]
 
-    def test_1_auto_loop_with_lock_on_locks_the_way(self):
-        self.configure(effect=True)
-        self.request()
-        self.loop_back()
+    def loops(self, count, via=N1, requester='AUTO'):
+        for _ in range(count):
+            self.request(requester=requester, via=via)
+            self.loop_back(via=via)
+
+    def timeout(self, via=N1):
+        self.request(via=via)
+        self.nrr.pending.pop(UID)
+        self.chk.nrr_result(dict(uid=UID, dest=DEST, via=via, status='timeout', text='no answer'))
+
+    # decision KOORDINATION 23.12.: not_reached locks exactly like a timeout - only after check.fail_count
+
+    def test_1_one_loop_only_the_status(self):
+        self.configure(effect=True, fail_count=3)
+        self.loops(1)
+        self.assertEqual(self.nrr.get_results()[-1]['status'], 'not_reached')
+        state = self.chk.pairs[(DEST, N1)]
+        self.assertEqual(state.state, 'suspect')
+        self.assertFalse(state.blocked)
+        self.assertEqual(self.n1.routes[DEST].quality, 150)
+
+    def test_1_fail_count_loops_lock_the_way(self):
+        self.configure(effect=True, fail_count=3)
+        self.loops(2)
+        self.assertFalse(self.chk.pairs[(DEST, N1)].blocked)
+        self.loops(1)
         state = self.chk.pairs[(DEST, N1)]
         self.assertEqual(state.state, 'dead')
         self.assertTrue(state.blocked)
         self.assertEqual(self.n1.routes[DEST].quality, 0)
 
-    def test_2_lock_off_only_the_status(self):
-        self.configure(effect=False)
+    def test_1_ok_in_between_resets_the_count(self):
+        self.configure(effect=True, fail_count=3)
+        self.loops(2)
         self.request()
-        self.loop_back()
+        self.answer()                                        # the destination answered: way works now
+        self.loops(2)
+        state = self.chk.pairs[(DEST, N1)]
+        self.assertNotEqual(state.state, 'dead')
+        self.assertFalse(state.blocked)
+        self.loops(1)                                        # 3 since the ok
+        self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'dead')
+
+    def test_1_counter_check_counts_together_with_timeouts(self):
+        # same counter as 'no answer': 2 loops + 1 timeout = fail_count
+        self.configure(effect=True, fail_count=3)
+        self.loops(2)
+        self.timeout()
+        self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'dead')
+
+    def test_2_lock_off_only_the_status(self):
+        self.configure(effect=False, fail_count=3)
+        self.loops(3)
         self.assertEqual(self.nrr.get_results()[-1]['status'], 'not_reached')
         state = self.chk.pairs[(DEST, N1)]
-        self.assertFalse(state.blocked)
+        self.assertEqual(state.state, 'dead')                # shown as dead ...
+        self.assertFalse(state.blocked)                      # ... but not locked
         self.assertEqual(self.n1.routes[DEST].quality, 150)
 
     def test_3_only_the_forced_way_is_locked(self):
-        self.configure(effect=True)
+        self.configure(effect=True, fail_count=3)
         self.assertIs(self.best(), self.n1)
         self.request(via=N2)
         self.answer(via=N2)                                  # the other way is ok
-        self.request(via=N1)
-        self.loop_back(via=N1)
+        self.loops(3, via=N1)
         self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'dead')
         self.assertEqual(self.chk.pairs[(DEST, N2)].state, 'ok')
         self.assertEqual(self.n2.routes[DEST].quality, 150)
         self.assertIs(self.best(), self.n2)                  # DEST stays reachable over N2
         self.assertIsNotNone(self.eng.db.find_node(DEST))
 
-    def test_3_manual_forced_check_waits_for_verification(self):
-        # 'Ueber diesen Weg pruefen' (manual): like a manual 'no route' - suspicion of this way, verify pending
-        self.configure(effect=True)
-        self.request(requester='GUI')
-        self.loop_back()
+    def test_3_manual_forced_check_counts_like_a_manual_timeout(self):
+        # 'Ueber diesen Weg pruefen' (manual): like a manual 'no answer' - suspect, lock after fail_count
+        self.configure(effect=True, fail_count=3)
+        self.loops(1, requester='GUI')
         state = self.chk.pairs[(DEST, N1)]
         self.assertEqual(state.state, 'suspect')
-        self.assertIn((DEST, N1), self.chk._verify)
-        self.configure(effect=True, verify=False)
-        self.request(requester='GUI')
-        self.loop_back()
+        self.assertNotIn((DEST, N1), self.chk._verify)       # no verification as for 'no route'
+        self.loops(2, requester='GUI')
         self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'dead')
+        self.assertTrue(self.chk.pairs[(DEST, N1)].blocked)
 
     def test_4_no_success_in_statistics_or_rtt(self):
         self.configure(effect=False)
@@ -248,9 +286,9 @@ class TestReplayRealCase2(unittest.TestCase):
                                       f' - {DEST} not reached, turned at {self.N4} (loop)')
         self.assertEqual(sum(1 for h in res['hops'] if h.get('missing')), 7)    # the TTL gap
         self.assertEqual(self.tx, [])                                           # (3) not sent on again
-        state = self.eng.check.pairs[(DEST, N1)]                                # (4) AUTO: lock as ordered
-        self.assertEqual(state.state, 'dead')
-        self.assertTrue(state.blocked)
+        state = self.eng.check.pairs[(DEST, N1)]                                # (4) AUTO: like a timeout,
+        self.assertEqual(state.state, 'suspect')                                # one loop does not lock yet
+        self.assertFalse(state.blocked)
 
     def test_own_request_back_without_pending_entry_not_sent_on(self):
         self.nrr.pending.clear()

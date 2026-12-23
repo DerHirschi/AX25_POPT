@@ -49,7 +49,9 @@ MAX_PAIRS = 2000
 MAX_EVENTS = 20
 NRR_BASE = 20                    # L3 + L4 header of an NRR frame
 NRR_ENTRY = 8                    # call + quality byte per hop entry
-HARD_FAIL = ('no_route', 'loop', 'not_reached')  # NRR answers that prove the way is broken (nrr.answer_status)
+HARD_FAIL = ('no_route', 'loop')  # NRR answers that prove the way is broken (nrr.answer_status)
+# 'not_reached' (own request back over a loop, NETROM-108) is NOT among them: decision KOORDINATION 23.12. - loops are
+# often short-lived while routing settles after a link change; it counts like a timeout (lock after fail_count)
 
 
 def nrr_cost(hops: int) -> int:
@@ -246,6 +248,8 @@ class RouteCheck:
             if state.state in (OK, PROBATION):
                 state.fails.clear()
                 return
+            if active:
+                state.fails.clear()     # an answered check proves the way now: failures before it no longer count
             gap = self.cfg.get('min_gap', 60)
             if not state.oks or now - state.last_ok_count >= gap:
                 state.oks += 1

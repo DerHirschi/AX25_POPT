@@ -108,9 +108,11 @@ destination > us with the turning node marked '*'). This also holds without a fo
 counted as our answer ('ok'). Now: status `not_reached`, text '... - <dest> not reached, turned at <hop> (loop)',
 the hop that sent it back is marked (`turn` in the hop list); the frame is ended here, never sent on. An answer
 to us without any echo entry is `not_reached` as well. `not_reached` counts everywhere like 'not reachable', never
-as a success: the route check takes it as a broken way like 'no route' and 'loop' (automatic check: the way
-dest/first hop is dead at once, locked if `check.effect` is on, otherwise only the status; manual check over a
-forced first hop: suspicion of that way until an automatic check decides, as with 'no route'). Only the pair
+as a success: the route check counts it exactly like a timeout ('no answer'), decision KOORDINATION 23.12. (loops
+are often short-lived while routing settles after a link change). One loop makes the way destination/first hop
+suspect; after `check.fail_count` failures (loops and timeouts together) within `check.fail_window` it is dead,
+locked if `check.effect` ('Tote Wege sperren') is on, otherwise only shown. Manual checks count the same way.
+An answered NRR check ('ok') in between clears the failures counted so far (for timeouts as well). Only the pair
 destination/first hop is affected, other ways to the destination stay. No round trip time (rtt 0), no learnt path,
 counted as `nrr_fail`.
 A '?' in the shown path is a node without an NRR entry: the lifetime of the next entry dropped by more than one
