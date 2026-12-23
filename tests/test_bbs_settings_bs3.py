@@ -160,14 +160,15 @@ class TestEditor(_Base):
         self.assertIn('abc', self.tab._err_label.cget('text'))
 
     def test_greying_from_model(self):
-        """ 3.8: W0RLI -> no bin_mode; not AXIP -> no AXIP address; noConnect -> no via, schedule, script """
+        """ 3.8: W0RLI -> no bin_mode; not AXIP -> no AXIP address; noConnect -> no schedule, script
+            (Via stays open since R48, user: a stale Via must be deletable) """
         self.assertIn('disabled', self.tab._widgets['axip_host'].state())
         self.assertNotIn('disabled', self.tab._widgets['bin_mode'].state())
         self.tab._vars['fwd_mode'].set('W0RLI')
         self.tab._vars['noConnect'].set(True)
         self.tab._update_states()
         self.assertIn('disabled', self.tab._widgets['bin_mode'].state())
-        self.assertIn('disabled', self.tab._widgets['via_calls'].state())
+        self.assertNotIn('disabled', self.tab._widgets['via_calls'].state())
         self.assertIn('disabled', self.tab._btn_sched.state())
         self.assertIn('disabled', self.tab._btn_script.state())
         axip = next(t for t, p in self.tab._port_choice.items() if p == '3')

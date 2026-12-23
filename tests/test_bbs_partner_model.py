@@ -196,7 +196,7 @@ class TestFieldStates(unittest.TestCase):
         st = pm.field_states(dict(fwd_mode='W0RLI', port_id='0', noConnect=True), PORTS)
         self.assertFalse(st['bin_mode'])
         self.assertFalse(st['axip_host'])
-        self.assertFalse(st['via_calls'])
+        self.assertTrue(st['via_calls'])     # R48 (user): a stale Via must stay deletable with noConnect
         self.assertFalse(st['schedule'])
         st = pm.field_states(dict(fwd_mode='AUTO', port_id='1', noConnect=False), PORTS)
         self.assertTrue(st['bin_mode'] and st['axip_host'] and st['axip_port'] and st['via_calls'] and st['schedule'])
