@@ -65,9 +65,27 @@ class TestCoreKeepsTheBlock(unittest.TestCase):
         self.assertEqual(self._calls(branch.body, 'block_all_ports'), [])
         self.assertEqual(len(self._calls(branch.orelse, 'unblock_all_ports')), 1)
 
-    def test_the_only_release_in_the_core(self):
+    def test_the_releases_in_the_core(self):
+        # the start (without start_blocked) and, since R44, release_request_task (--release-ports) - nothing else
         tree = ast.parse(inspect.getsource(popt_core))
-        self.assertEqual(len(self._calls([tree], 'unblock_all_ports')), 1)
+        users = sorted(fnc.name for fnc in ast.walk(tree) if isinstance(fnc, ast.FunctionDef)
+                       and self._calls([fnc], 'unblock_all_ports'))
+        self.assertEqual(len(self._calls([tree], 'unblock_all_ports')), len(users))      # one call each
+        self.assertEqual(users, ['_init_parts', 'release_request_task'][:len(users)])
+        if 'release_request_task' in users:
+            self._release_only_behind_the_start_block()
+
+    def _release_only_behind_the_start_block(self):
+        """ release_request_task: first 'if not self._start_block: return', the release after it """
+        fnc = ast.parse(textwrap.dedent(inspect.getsource(popt_core.PoPTCore.release_request_task))).body[0]
+        guard = next(node for node in fnc.body if isinstance(node, ast.If))
+        self.assertIsInstance(guard.test, ast.UnaryOp)
+        self.assertIsInstance(guard.test.op, ast.Not)
+        self.assertEqual(getattr(guard.test.operand, 'attr', ''), '_start_block')
+        self.assertIsInstance(guard.body[-1], ast.Return)
+        self.assertEqual(self._calls(guard.body, 'unblock_all_ports'), [])
+        self.assertLess(fnc.body.index(guard), next(i for i, node in enumerate(fnc.body)
+                                                    if self._calls([node], 'unblock_all_ports')))
 
     def test_restart_keeps_start_blocked(self):
         # a restart through --extproc or after a crash stays blocked: release = restart without the option
