@@ -33,6 +33,19 @@ class TestRows(unittest.TestCase):
         self.assertEqual(dm.key_of('pms_in', row), 7)
         self.assertEqual(dm.key_of('partner:MD2BBS', row), '123_MD2BBS')
         self.assertEqual(dm.key_of('hold', row), '123_MD2BBS')
+        self.assertEqual(dm.key_of('trash', dm.row_of(dict(ITEM, tag='OUT'))), (7, 'OUT'))
+
+    def test_db_time_texts_and_queue_fields(self):
+        row = dm.row_of({'time': '2026-12-23 18:04:00', 'from_call': 'MD1HST', 'to_call': 'MD5XY',
+                         'to_bbs_call': 'MD5BBS', 'tx_time': None})
+        self.assertEqual(row['time'], 1798049040.0)          # UTC
+        self.assertEqual(row['to'], 'MD5XY@MD5BBS')
+        self.assertEqual(dm.row_of({'time': '26-12-23 18:04:00'})['time'], 1798049040.0)
+        self.assertEqual(dm.row_of({'time': '2026-12-23 18:04:00.250000'})['time'], 1798049040.0)
+        self.assertEqual(dm.row_of({'time': '23.12.26 18:04'})['time'], 1798049040.0)
+        odd = dm.row_of({'time': 'gestern'})
+        self.assertIsNone(odd['time'])
+        self.assertEqual(odd['time_text'], 'gestern')
 
 
 class TestTree(unittest.TestCase):
@@ -86,6 +99,18 @@ class TestPaging(unittest.TestCase):
         self.assertFalse(page.take({'items': [ITEM]}, 'pms_bl', {'subject': 'x'}))   # another search
         self.assertTrue(page.take(None, 'pms_bl'))
         self.assertTrue(page.failed)
+
+
+class TestContract(unittest.TestCase):
+    """ the folder ids of the tree are those of DEV-BBS' facade; 'archive' waits for DEV-BBS (GUI>BBS-53) """
+    PENDING = ('archive',)
+
+    def test_folder_ids_known_to_the_facade(self):
+        from bbs.bbs_center_facade import FOLDER_IDS
+        from gui.msgcenter import folder_model as fm
+        mine = [f for f in fm.FOLDER_IDS if f not in (fm.PMS_ROOT, fm.BBS_ROOT) and f not in self.PENDING]
+        self.assertEqual([f for f in mine if f not in FOLDER_IDS], [])
+        self.assertEqual([f for f in FOLDER_IDS if f not in fm.FOLDER_IDS], [])
 
 
 if __name__ == '__main__':

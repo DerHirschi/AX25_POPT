@@ -4,6 +4,8 @@
 The facade is only called from a helper thread (HoldRunner), never from the Tk thread; a part that fails gives
 None there. This module turns its answers into the tree counts and list rows of folder_model and keeps the paging
 of one list (newest first, 'next' = the before_id of the next page). """
+import calendar
+import time
 from typing import Dict, List, Optional
 
 from bbs.bbs_charset import display_text
@@ -23,32 +25,59 @@ def _addr(call, bbs) -> str:
     return f'{call}@{bbs}' if call and bbs else call
 
 
+# the facade gives the DB's time texts (UTC); these formats are tried, else the text is shown as it is
+TIME_FORMATS = ('%Y-%m-%d %H:%M:%S', '%y-%m-%d %H:%M:%S', '%d.%m.%y %H:%M:%S', '%d.%m.%y %H:%M', '%d.%m.%Y %H:%M:%S')
+
+
+def epoch_of(value) -> Optional[float]:
+    """ a facade time (epoch number or a DB time text in UTC) -> epoch; None if unknown """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = _text(value).strip()
+    for candidate in dict.fromkeys((text, text.rsplit('.', 1)[0])):     # also without '.123456' microseconds
+        for fmt in TIME_FORMATS:
+            try:
+                return float(calendar.timegm(time.strptime(candidate, fmt)))
+            except ValueError:
+                continue
+    return None
+
+
 def row_of(item: dict) -> dict:
     """ one facade row -> a list row: {key, mid, bid, typ, from, to, subject, size, time, new, important,
         attachment, rubric, partner, flag}. key: the id the facade reads it by (BID in fwd_q/hold, else mid). """
     item = item or {}
-    try:
-        ts = float(item.get('ts')) if item.get('ts') is not None else None
-    except (TypeError, ValueError):
-        ts = None
+    raw_time = next((item.get(k) for k in ('ts', 'time', 'tx_time', 'rx_time') if item.get(k) not in (None, '')),
+                    None)
+    ts = epoch_of(raw_time)
     try:
         size = int(item.get('size')) if item.get('size') is not None else None
     except (TypeError, ValueError):
         size = None
     return {
         'mid': item.get('mid'), 'bid': _text(item.get('bid')), 'typ': _text(item.get('typ')),
-        'from': _addr(item.get('from_call'), item.get('from_bbs')),
-        'to': _addr(item.get('to_call'), item.get('to_bbs')),
+        'from': _addr(item.get('from_call'), item.get('from_bbs') or item.get('from_bbs_call')),
+        'to': _addr(item.get('to_call'), item.get('to_bbs') or item.get('to_bbs_call')),
+        'time_text': '' if ts is not None else _text(raw_time),
         'subject': _text(item.get('subject')), 'size': size, 'time': ts,
         'new': bool(item.get('new')), 'important': bool(item.get('important')),
         'attachment': bool(item.get('binary')), 'flag': _text(item.get('flag')),
         'rubric': _text(item.get('rubric')), 'partner': _text(item.get('partner')),
+        'tag': _text(item.get('tag')),
     }
 
 
 def key_of(folder: str, row: dict):
-    """ the id read()/the setters take: the BID in the forward queue and hold, else the message id """
-    return row.get('bid') if fm.folder_of(folder) in ('fwd_q', 'hold') else row.get('mid')
+    """ the key read()/the setters take: the BID in the forward queue and hold, (mid, tag) in the trash,
+        else the message id """
+    folder = fm.folder_of(folder)
+    if folder in ('fwd_q', 'hold'):
+        return row.get('bid')
+    if folder == 'trash':                   # in and out mails share the trash: (mid, 'IN'|'OUT')
+        return row.get('mid'), row.get('tag')
+    return row.get('mid')
 
 
 def tree_counts(folders: Optional[List[dict]]) -> Dict[str, tuple]:
