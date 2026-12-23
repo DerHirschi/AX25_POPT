@@ -471,7 +471,7 @@ STR_TABLE_SP = {
     'remote_rights':                'Derechos remotos',
     'right_level':                  'Nivel de derechos',
     'block_remote_access':          'Prohibir completamente el acceso remoto (bloqueado)',
-    'password_for_prp_login':       'Contraseña de acceso (para logeo PRP)',
+    'password_for_prp_login':       'Contraseña de acceso (logeo SYS y PRP)',
     'prp_settings':                 'PRP',
     'prp_options':                  'Opciones PRP',
     'prp_handshake_always':         'Enviar handshake PRP',

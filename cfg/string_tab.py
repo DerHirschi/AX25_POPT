@@ -6099,17 +6099,17 @@ STR_TABLE = {
     ),
 
 
-    'password_for_prp_login': (
-        'Zugangspasswort (für PRP-Login)',
-        'Access password (for PRP login)',
-        'Toegangswachtwoord (voor PRP-login)',
-        'Mot de passe d’accès (pour connexion PRP)',
-        'Přístupové heslo (pro PRP přihlášení)',
-        'Hasło dostępu (do logowania PRP)',
-        'Senha de acesso (para login PRP)',
-        'Password di accesso (per login PRP)',
-        'Пароль доступа (для входа PRP)',
-        'Пароль доступу (для входу PRP)',
+    'password_for_prp_login': (     # U7 A6: the SYS login of the CLI checks this one too (one field until N50)
+        'Zugangspasswort (SYS- und PRP-Login)',
+        'Access password (SYS and PRP login)',
+        'Toegangswachtwoord (SYS- en PRP-login)',
+        'Mot de passe d’accès (connexion SYS et PRP)',
+        'Přístupové heslo (přihlášení SYS a PRP)',
+        'Hasło dostępu (logowanie SYS i PRP)',
+        'Senha de acesso (login SYS e PRP)',
+        'Password di accesso (login SYS e PRP)',
+        'Пароль доступа (вход SYS и PRP)',
+        'Пароль доступу (вхід SYS і PRP)',
     ),
 
     'prp_settings': (

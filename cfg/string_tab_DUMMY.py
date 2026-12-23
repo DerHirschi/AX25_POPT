@@ -463,7 +463,7 @@ STR_TABLE_SP = {
     'remote_rights':                'Remote Rights',
     'right_level':                  'Rights Level',
     'block_remote_access':          'Completely prohibit remote access (blocked)',
-    'password_for_prp_login':       'Access password (for PRP login)',
+    'password_for_prp_login':       'Access password (SYS and PRP login)',
     'show':                         'Show',
     'aprs_chat_invalid_target':     ' # Invalid call or target (ALL/CQ)',
     'aprs_chat_no_service':         ' # APRS-SMS service not available.',

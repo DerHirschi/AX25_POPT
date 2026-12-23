@@ -1,6 +1,6 @@
 # gui/UserDB/guiPRPRights.py
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
@@ -281,6 +281,7 @@ class GUI_PRP_Rights(ttk.Frame):
                 var[1].configure(state='normal')
                 var[0].set(False)
             self._pw_var.set("")
+            self._loaded_pw = ""
             self._blocked_var.set(False)
             self._telnet_frame.load(None)
             self._sysweb_frame.load(None)
@@ -315,15 +316,43 @@ class GUI_PRP_Rights(ttk.Frame):
                 self._apply_level()
                 self._shown_inherited = level
 
-        # Passwort
-        auth_pw = getattr(self._current_entry, 'auth_password', None)
-        self._pw_var.set(auth_pw or "")
+        # Passwort - U7 A7: the one that counts (base call first, like get_auth_password at the SYS/PRP login)
+        self._loaded_pw = self._rights().get_auth_password(self._current_entry.call_str) or ''
+        self._pw_var.set(self._loaded_pw)
 
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
         self._telnet_frame.load(self._current_entry)
         self._sysweb_frame.load(self._current_entry)
         self._set_notes_state(prp_rights)
+
+    def _rights(self):
+        from types import SimpleNamespace
+        from UserDB.rights_manager import PRPRightsManager
+        return PRPRightsManager(SimpleNamespace(userDB=USER_DB))
+
+    def _save_password(self):
+        """ U7 A7: the SYS/PRP password (one field, auth_password) through set_prp_password like the console and
+        the access wizard: the rules (min. 8 characters, no space at the ends), the base call (where the login
+        looks first) and the revocation of the old password. Before it was written with setattr into the shown
+        entry: on an SSID the old password of the base call kept counting, a short one went through, and every
+        save wrote it again. Unchanged -> nothing; emptied -> removed; refused -> nothing stored, said. """
+        pw = self._pw_var.get()
+        old = getattr(self, '_loaded_pw', '')
+        if pw == old:
+            return
+        call = self._current_entry.call_str
+        rights = self._rights()
+        if not pw:
+            rights.clear_prp_password(call)
+        else:
+            error = rights.set_prp_password(call, pw)
+            if error:
+                logger.warning(f"Rights tab: SYS/PRP password of {call} not stored: {error}")
+                messagebox.showerror(self._getTabStr('rights_pw_title'),
+                                     self._getTabStr('rights_pw_refused').format(error), parent=self)
+                return
+        self._loaded_pw = pw
 
     def _collect_custom(self) -> dict:
         from UserDB.rights_manager import CUSTOM_CLI_RIGHTS
@@ -352,12 +381,7 @@ class GUI_PRP_Rights(ttk.Frame):
         from UserDB.rights_manager import rights_to_store
         setattr(self._current_entry, 'rights', rights_to_store(chosen, getattr(self, '_shown_inherited', None)))
 
-        # Passwort
-        pw = self._pw_var.get().strip()
-        if pw:
-            setattr(self._current_entry, 'auth_password', pw)
-        else:
-            setattr(self._current_entry, 'auth_password', None)
+        self._save_password()
 
         # Blocked
         setattr(self._current_entry, 'blocked', self._blocked_var.get())

@@ -68,8 +68,8 @@ def parse_args(argv=None, nogui_default=None):
                             "a,b,c; shows old -> new")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
     tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default=None,
-                       help="--set-password: PRP-Admin login (default), Telnet port login or System-Web login "
-                            "(with --role)")
+                       help="--set-password: PRP-Admin and SYS login (default; one password until N50), Telnet "
+                            "port login or System-Web login (with --role)")
     tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
                        help="--set-password --for web: System-Web role of CALL (default: the role it has)")
     tools.add_argument('--clear', dest='pw_clear', action='store_true',

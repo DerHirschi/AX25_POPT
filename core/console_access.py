@@ -376,6 +376,9 @@ def run_set_password(call: str, target: str, from_stdin=False, out=print, role=N
         logger.error(f"Console-Access: {target} password for {_clean_call(call)} not set: {error}")
         return EXIT_ERROR
     out(f"{target} password for {_clean_call(call).split('-')[0]} set")
+    if target == TARGET_PRP:
+        # U7 A5: there is no --for sys - SYS checks this very field (auth_password) until N50 separates them
+        out("Note: this is also the SYS login password of the CLI (one password until N50)")
     for note in notes:
         out(f"Warning: {note}")
     logger.info(f"Console-Access: {target} password for {_clean_call(call).split('-')[0]} set (console)")
