@@ -266,7 +266,8 @@ class TestPrp(unittest.TestCase):
 class TestSysWeb(LockBase):
     def api(self):
         api = api_sys.SysApi.__new__(api_sys.SysApi)
-        api.facade = SimpleNamespace(section=lambda name, **_kw: {'x': 1})   # role= since 51e63cb6
+        api.facade = SimpleNamespace(section=lambda name, **_kw: {'x': 1},   # role= since 51e63cb6
+                                     allowed=lambda name, role: True)     # section roles since stage A (R43)
         api.auth = MagicMock()
         api.accounts = SimpleNamespace(lookup=lambda call: SimpleNamespace(can_login=True, pw_hash='h', role='admin'))
         api.listener = MagicMock()
