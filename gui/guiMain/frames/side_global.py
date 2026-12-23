@@ -3,7 +3,7 @@ RX echo to the Kanal tab and the status bars to the tab menu: KOORDINATION>GUI-1
 fit, the coordinator chose three groups).
 
 Operation: FWD on (DEV-BBS set_fwd_enabled, saved), DX mode (core/dx_mode.py), block incoming connects (all ports),
-           lock remote control for all connections (DEV-Security)
+           lock remote control for all connections (DEV-Security; lifting the lock asks first, R47 GUI-2-37)
 Station:   beacon, tracer + auto tracer, DX alarm, RX echo (all ports, GUI-128)
 Sound / pause: sound + bell, speech (voice in its menu), pause the planner (DEV-Scheduler); the monitor pause is
            under Monitor > Display since 23.12. (GUI-129, side_monitor.py). AutoRoute left the tab 23.12. (user,
@@ -21,7 +21,7 @@ until then it is the DX alarm of before - see the marker STATION_ALARM below.
 """
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
 from core.security import remote_lock
@@ -314,10 +314,17 @@ class GlobalTab:
             logger.warning(f"Global tab: DX window: {ex!r}")
 
     def _on_service(self, name):
+        if name == 'rlock' and not self.svc_vars[name].get() and service_state(self._root, name) \
+                and not self._ask(self._tr(SVC_KEYS[name]), self._tr('gtab_glb_rlock_ask')):
+            self.svc_vars[name].set(True)       # R47 (KOORDINATION>GUI-2-37): lifting the lock asks first
+            return
         error = set_service(self._root, name, self.svc_vars[name].get())
         if error:
             self._report(self._tr('gtab_glb_svc_failed').format(self._tr(SVC_KEYS[name]), error))
         self.sync()
+
+    def _ask(self, title, text) -> bool:
+        return messagebox.askyesno(title, text, default='no', parent=self.frame)
 
     def _report(self, text):
         try:
