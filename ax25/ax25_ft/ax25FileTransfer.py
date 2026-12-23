@@ -6,6 +6,7 @@ import re
 import tempfile
 import threading
 import time
+import unicodedata
 from cfg.logger_config import logger
 from cfg.log_helpers import log_ctx, log_throttled, safe_text
 import datetime
@@ -35,6 +36,37 @@ from fnc.str_fnc import calculate_time_remaining, calculate_percentage, get_strT
 PAUSE_USER = 'user'             # pause of the operator (GUI button, CLI FT P)
 PAUSE_DX = 'dx'                 # pause of the DX mode (PRIO 53): its end resumes only these
 PAUSE_ORIGINS = (PAUSE_USER, PAUSE_DX)
+
+
+_TX_TRANSLIT = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss'}
+
+
+def tx_name(path: str, charset: str = 'latin-1') -> str:
+    """
+    The file name we announce (TX): the last path element only - also a Windows path, never the local folder.
+    NFC: macOS writes umlauts decomposed ('u' + U+0308), sent as 'u?' before. A character the header cannot
+    carry (charset) becomes its base letter ('é' -> 'e'; ASCII: 'ü' -> 'ue') or '_', never '?' - no valid
+    name on Windows (live hunt r44).
+    """
+    name = re.split(r'[\\/]', str(path or ''))[-1]
+    out = []
+    for char in unicodedata.normalize('NFC', name):
+        if _fits(char, charset):
+            out.append(char)
+            continue
+        alt = _TX_TRANSLIT.get(char) if charset == 'ascii' else None
+        if alt is None:
+            alt = ''.join(c for c in unicodedata.normalize('NFKD', char) if not unicodedata.combining(c))
+        out.append(alt if alt and _fits(alt, charset) else '_')
+    return ''.join(out)
+
+
+def _fits(text: str, charset: str) -> bool:
+    try:
+        text.encode(charset)
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _qso_note(conn, key: str, *args):
@@ -1256,7 +1288,7 @@ class DefaultMODE(object):
         self.ft_root: FileTransport = ft_root
         self.connection = ft_root.connection
         self.ft_root.ft_tx_buf = bytearray(self.ft_root.raw_data)
-        self.filename = self.ft_root.param_filename.split('/')[-1]
+        self.filename = tx_name(self.ft_root.param_filename)
         self.state_tab = {}
         self.state = 0
         self.header = b''
@@ -1655,7 +1687,7 @@ class AutoBinMODE(DefaultMODE):
             9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
-        self.filename = self.filename.replace(' ', '_').upper()
+        self.filename = tx_name(self.filename, 'ascii').replace(' ', '_').upper()
         # '?': we can continue where the receiver stopped (#OK#name#$n#crc); the leading CR: header_lead()
         self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename, resume=True)
@@ -1856,7 +1888,7 @@ class BinMODE(DefaultMODE):
             9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
-        self.filename = self.filename.replace(' ', '_').upper()
+        self.filename = tx_name(self.filename, 'ascii').replace(' ', '_').upper()
         # the leading CR: header_lead()
         self.header = build_bin_header(self.ft_root.raw_data_len, self.ft_root.raw_data_crc,
                                                self.ft_root.file_dos_date(), self.filename)

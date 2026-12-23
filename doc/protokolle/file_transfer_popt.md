@@ -22,6 +22,10 @@ oder LinKT fehlen noch.
 
 Neu (WinSTOP, `feature/ft-winstop` 06062234): DIDADIT darf einen AutoBIN-Rest derselben Station mit gleichem Namen und gleicher Größe
 fortsetzen (Nachweis PARTMD5 beim Sender); YAPP setzt nur dieselbe Datei fort, sonst CN `resume: other file`.
+Neu (R44, `feature/ft-r44`): Beim Fortsetzen AutoBIN → DIDADIT zählt der Name ohne Groß-/Kleinschreibung. Der
+gesendete Dateiname ist nur der letzte Pfadteil, in NFC (macOS-Umlaute); was der Kopf nicht tragen kann, wird
+Grundbuchstabe (AutoBIN: `ü` → `ue`) oder `_`, nie `?`. Grenze YAPP: Ein Rest wird nur an seinen letzten 256 Byte
+geprüft.
 Neu (G2, `feature/ft-telnet-guest` 64160074): Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station.
 
 ## 1. Purpose
@@ -222,11 +226,20 @@ these). The same name with other content → new file, nothing appended. The par
 
 WinSTOP (`feature/ft-winstop` 06062234):
 
-- Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name + size. The sender
+- Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name (without case, PoPT's
+  AutoBIN sender writes capitals) + size. The sender
   proves the content with PARTMD5. PoPT asks again for the last `didadit_resume_back` bytes (512, 0–65536) and
   answers without `COMPRESS=`. Details: `foreign_protocols_file_transfer.md` section 1.
 - YAPP: the 256 bytes that come again must equal the dropped end of the rest. Otherwise CN
   `resume: other file`, the rest is deleted and the next try starts at 0.
+- Limit (YAPP): a rest is only checked by its last 256 bytes. Another file with the same name, size and
+  DOS date (2 s steps) that differs only further up is continued and arrives wrong. YAPP has no checksum of
+  the whole file; AutoBIN (CRC in the header) and DIDADIT (PARTMD5) do not have this limit.
+
+Announced name (TX, all protocols): only the last path element, also of a Windows path. NFC (macOS writes
+umlauts decomposed). A character the header cannot carry (AutoBIN: ASCII, YAPP/DIDADIT: Latin-1) becomes its
+base letter (`é` → `e`; AutoBIN also `ä ö ü ß` → `ae oe ue ss`) or `_`, never `?`. Code: `tx_name()` in
+`ax25FileTransfer.py`.
 
 ## 4. States
 
