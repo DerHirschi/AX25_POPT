@@ -1016,13 +1016,16 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     @staticmethod
     def _digi_station_of(digi_conf: dict, alias_of: dict, call) -> str:
         """ digi_cfg key for a via call: the station call as it is (the station settings save digi_cfg under the
-            full call, with SSID: R35 B1, before never found), else the call without SSID (its SSID picks the port
-            with the rule 'ssid'), else an alias (D5). '' if none. """
+            full call, with SSID: R35 B1, before never found), else an alias (D5, exact), else the call without SSID
+            (its SSID picks the port with the rule 'ssid'). '' if none. The exact alias before the base call
+            (NETROM>AX25-37): digi_alias MD2DIG-5 of the station MD2DIG was never found as alias """
         if call.call_str in digi_conf:
             return str(call.call_str)
+        if alias_of.get(call.call_str):
+            return str(alias_of[call.call_str])
         if call.call in digi_conf:
             return str(call.call)
-        return str(alias_of.get(call.call_str, '') or '')
+        return ''
 
     def _digi_station_on_port(self, station: str) -> bool:
         """ R46 S2: the digi station is one of the stations of this port (POPT_CFG.get_stationCalls_fm_port): the
@@ -1305,8 +1308,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             tmp_cfg = dict(digi_conf.get(station, {}))
             if not tmp_cfg.get('digi_enabled', False):
                 continue
-            if station == call.call and call.call_str != call.call and \
-                    not AX25Port._digi_ssid_ours(self, tmp_cfg, call):
+            # matched by the base call only (station without SSID, via with SSID): not exact, not the alias
+            by_base = call.call_str not in digi_conf and not alias_of.get(call.call_str) and \
+                station == call.call and call.call_str != call.call
+            if by_base and not AX25Port._digi_ssid_ours(self, tmp_cfg, call):
                 # R46 S1 (BEFUND_DIGI_L2_R46 B1): a station without SSID matched only by the base call, and the SSID
                 # is neither listed nor a port: another device of that call (TNN T5: silence). Before: DM or a
                 # second digipeat next to the real device
@@ -1321,9 +1326,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 continue
             # the links of the digi borrow the config of this station (R25A SOLL-1, R35 b)
             tmp_cfg['digi_station'] = station
-            if station != call.call:
-                # alias (D5) or a station call with SSID (R35 B1): that SSID is no port number - the rule 'ssid'
-                # sends on the receiving port
+            if station != call.call or alias_of.get(call.call_str):
+                # alias (D5, also one with the base call of its station, NETROM>AX25-37) or a station call with SSID
+                # (R35 B1): that SSID is no port number - the rule 'ssid' sends on the receiving port
                 if tx_port_rule(tmp_cfg) == 'ssid':
                     tmp_cfg['tx_port_rule'] = 'rx'
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):

@@ -92,6 +92,16 @@ class TestS1ForeignSsid(unittest.TestCase):
                 self.assertTrue(sim.mon('D1') or sim.mon('D7'), managed)
 
 
+class TestAliasOfOwnBaseCall(unittest.TestCase):
+    """ NETROM>AX25-37 NIT: digi_alias MD2DIG-5 of the station MD2DIG (no port 5) is the alias, not a foreign SSID """
+
+    def test_alias_with_own_base_call(self):
+        with DigiSim(digi_ssid=5, digi_cfg=dict(digi_alias='MD2DIG-5')) as sim:
+            self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+            self.assertEqual(sim.mon('D1')[0], f'{CALL_A}>{CALL_C},MD2DIG-5* SABM')     # alias: receiving port
+            self.assertEqual(_foreign(sim), 0)
+
+
 class TestDigiSsidsValue(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(digi_ssids({}), ())
