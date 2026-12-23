@@ -8,6 +8,7 @@ translated title and headings, 640 px high (fits 1280x720 with the title bar), m
 Calls invented (MD<n>xxx), temp data dir.
 """
 import tkinter as tk
+import tkinter.font as tkfont
 import unittest
 from tkinter import ttk
 from unittest import mock
@@ -106,6 +107,44 @@ class TestTree(_Base):
                 self.assertNotIn(old, heads)
         self.assertLessEqual(int(win.geometry().split('x')[1].split('+')[0]), 690)    # + title bar <= 720
         self.assertEqual(int(win._tree.cget('height')), 14)
+
+
+class TestThemes(_Base):
+    """ the rule 'no scrolling, nothing cut' in every theme: clam/alt/classic pad buttons and tabs more (+10 % fonts,
+        French - among the longest texts); covers all pages, the rights page of DEV-Rechte included (tabs on top) """
+    LANG_FR = 3
+
+    def test_window_and_tree_fit_in_all_themes(self):
+        from gui.gui_classes import guiCL_fit
+        from gui.UserDB.guiUserDB import UserDB
+        from gui.UserDB.guiUserDBoverview import UserDBtreeview
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        sizes = {}
+        for font in guiCL_fit.NAMED_FONTS:
+            try:
+                sizes[font] = tkfont.Font(root=self.root, name=font, exists=True).cget('size')
+            except tk.TclError:
+                continue
+        bad = []
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            for theme in [t for t in ('clam', 'alt', 'classic') if t in style.theme_names()]:
+                style.theme_use(theme)
+                for name, make in (('userdb', lambda: UserDB(self.rw)), ('tree', lambda: UserDBtreeview(self.rw))):
+                    with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=self.LANG_FR):
+                        win = make()
+                        try:
+                            bad += [(theme, guiCL_fit.fit_line(name, r)) for r in guiCL_fit.fit_report(win)]
+                            bad += [(theme, name, 'scroll', r['where']) for r in guiCL_fit.scroll_report(win)
+                                    if r['scrolls']]
+                        finally:
+                            fx.TestUserDBAndMHFit._close(win)
+        finally:
+            style.theme_use(theme0)
+            for font, size in sizes.items():
+                tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
+        self.assertEqual([], bad)
 
 
 if __name__ == '__main__':
