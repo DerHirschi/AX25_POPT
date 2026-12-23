@@ -27,6 +27,7 @@ from cfg.string_tab_prp import STR_TABLE_PRP
 from cfg.string_tab_security import STR_TABLE_SECURITY
 from cfg.string_tab_config import STR_TABLE_CONFIG
 from cfg.string_tab_mon import STR_TABLE_MON
+from cfg.string_tab_pipe import STR_TABLE_PIPE
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
@@ -6891,6 +6892,8 @@ STR_TABLE.update(STR_TABLE_PRINTER)
 STR_TABLE.update(STR_TABLE_PLANNER)
 # DEV-DB (gap audit R42 U2: settings page 'Database'), see cfg/string_tab_db.py
 STR_TABLE.update(STR_TABLE_DB)
+# DEV-GUI-2 (gap audit U7: pipe fields, pipe folder, map tile cache), see cfg/string_tab_pipe.py
+STR_TABLE.update(STR_TABLE_PIPE)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

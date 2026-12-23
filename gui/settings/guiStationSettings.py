@@ -11,6 +11,8 @@ import serial.tools.list_ports
 from cfg.cfg_fnc import is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
+from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
+    dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
@@ -64,7 +66,8 @@ class StatSetTab:
         stat_paclen     = self._new_station_setting.get('stat_parm_PacLen', 0)
         stat_maxframe   = self._new_station_setting.get('stat_parm_MaxFrame', 0)
         # Pipe
-        pipe_cfg        = POPT_CFG.get_pipe_CFG_fm_UID(stat_call, -1)
+        pipe_cfg        = POPT_CFG.get_pipe_CFG_fm_UID(stat_call, -1) or {}
+        self._stored_pipe_cfg = dict(pipe_cfg)      # U7: values without a field on this page stay on save
         #########################################################################
         # Vars
         self._qso_fg_tx = self._new_station_setting.get('stat_parm_qso_col_text_tx', 'white')
@@ -302,7 +305,7 @@ class StatSetTab:
         # 2. AX.25 Timing & Paketparameter
         # ===================================================================
         frm_pac = ttk.LabelFrame(tab_pipe, text=f" {self._getTabStr('packet_timing_param')} ")
-        frm_pac.pack(fill="x", padx=10, pady=8)
+        frm_pac.pack(fill="x", padx=10, pady=4)      # U7: 4 instead of 8 (page height at +10 % fonts)
 
         row = 0
 
@@ -315,12 +318,15 @@ class StatSetTab:
         ttk.Spinbox(frm_pac, from_=5, to=360, increment=5, textvariable=self._loop_timer_var, width=6).grid(row=row,
                                                                                                            column=1,
                                                                                                            padx=8)
+        # U7-3 line ends and buffer per direction (gap audit, KOORDINATION>GUI-2-30)
+        self._pipe_flow = PipeFlowFields(frm_pac, self._getTabStr, pipe_cfg, compact=True)
+        self._pipe_flow.frame.grid(row=1, column=0, columnspan=6, sticky='w')
 
         # ===================================================================
         # 3. Backend Auswahl
         # ===================================================================
         frm_backend = ttk.LabelFrame(tab_pipe, text=f" {self._getTabStr('backen_config')} ")
-        frm_backend.pack(fill="x", padx=10, pady=8)
+        frm_backend.pack(fill="x", padx=10, pady=4)
 
         ttk.Label(frm_backend, text="Backend:").pack(side="left", padx=8, pady=6)
         cb = ttk.Combobox(frm_backend, textvariable=self._backend_var,
@@ -338,7 +344,7 @@ class StatSetTab:
         # 4. File-Backend (immer sichtbar bei 'file')
         # ===================================================================
         self.frm_file = ttk.LabelFrame(tab_pipe, text=" File Backend ")
-        self.frm_file.pack(fill="x", padx=10, pady=8)
+        self.frm_file.pack(fill="x", padx=10, pady=4)
 
         row = 0
         ttk.Label(self.frm_file, text=f"{self._getTabStr('tx_file')}:", width=12).grid(row=row, column=0, sticky="w",
@@ -357,6 +363,13 @@ class StatSetTab:
         ttk.Button(self.frm_file, text="...", width=3, command=lambda: self._select_files(tx=False)).grid(row=row,
                                                                                                           column=2,
                                                                                                           padx=4)
+        # U7-3 receive limit and U7-5 folder in one row (the page has no height to spare at +10 % fonts)
+        row_rx = ttk.Frame(self.frm_file)
+        row_rx.grid(row=2, column=0, columnspan=3, sticky='w', padx=8, pady=(0, 2))
+        self._pipe_rx_limit = PipeRxLimitField(row_rx, self._getTabStr, pipe_cfg, side='left')
+        self._pipe_folder = PipeFolderLabel(row_rx, self._getTabStr, side='left')
+        self.call_var.trace_add('write', lambda *_a: self._show_pipe_folder())
+        self._show_pipe_folder()
 
         self.frm_file.columnconfigure(1, weight=1)
 
@@ -382,9 +395,10 @@ class StatSetTab:
         self.flush_cb = ttk.Checkbutton(self.frm_net, text="Flush RX at Connect", variable=self._flush_rx_var)
         self.flush_cb.grid(row=row, column=1, sticky="w", padx=8, pady=2)
 
-        # self.reinit_var = tk.BooleanVar(value=self.pipe_cfg.get('pipe_be_reinit_conn', False))
-        # self.reinit_cb = ttk.Checkbutton(self.frm_net, text="Auto-Reconnect (TCP-Client)", variable=self.reinit_var)
-        # self.reinit_cb.grid(row=row, column=2, sticky="w", padx=40, pady=2)
+        # U7-4: the station pipe is always on a link; TCP client and serial can build the backend again
+        row += 1
+        self._pipe_reinit = PipeReinitField(self.frm_net, self._getTabStr, pipe_cfg, on_link=True)
+        self._pipe_reinit.frame.grid(row=row, column=1, columnspan=2, sticky="w", padx=8, pady=2)
 
         row += 1
         ttk.Label(self.frm_net, text="C-Text:").grid(row=row, column=0, sticky="w", padx=8, pady=4)
@@ -683,13 +697,13 @@ class StatSetTab:
         backend = self._backend_var.get()
 
         if backend == 'file':
-            self.frm_file.pack(fill="x", padx=10, pady=8)
+            self.frm_file.pack(fill="x", padx=10, pady=4)
             self.frm_net.pack_forget()
             self.frm_serial.pack_forget()
 
         elif backend in ['tcp-server', 'tcp-client']:
             self.frm_file.pack_forget()
-            self.frm_net.pack(fill="x", padx=10, pady=8)
+            self.frm_net.pack(fill="x", padx=10, pady=4)
             self.frm_serial.pack_forget()
 
             # Address-Feld anzeigen
@@ -706,34 +720,49 @@ class StatSetTab:
 
         elif backend == 'serial':
             self.frm_file.pack_forget()
-            self.frm_net.pack(fill="x", padx=10, pady=8)
-            self.frm_serial.pack(fill="x", padx=10, pady=8)
+            self.frm_net.pack(fill="x", padx=10, pady=4)
+            self.frm_serial.pack(fill="x", padx=10, pady=4)
 
             # Address-Feld verstecken, Serial-Felder anzeigen
             self.lbl_addr.grid_remove()
             self.ent_addr.grid_remove()
-            #self.reinit_cb.grid_remove()  # macht bei Serial keinen Sinn
 
         else:
             self.frm_file.pack_forget()
             self.frm_net.pack_forget()
             self.frm_serial.pack_forget()
+        if self._pipe_reinit.show_for(backend):     # U7-4: TCP client and serial
+            self._pipe_reinit.frame.grid()
+        else:
+            self._pipe_reinit.frame.grid_remove()
 
     def _select_files(self, tx=True):
         filetypes = (
             ('text files', '*.txt'),
             ('All files', '*.*')
         )
+        folder = self._show_pipe_folder()
         filenames = fd.askopenfilenames(
             title='Open files',
-            initialdir='data/',
+            initialdir=dialog_dir(folder),          # U7-5: data/pipe/-1-<call>/
             filetypes=filetypes,
             parent=self._root_win)
         if filenames:
+            name = stored_name(filenames[0], folder)     # a file in the pipe folder: by its name
             if tx:
-                self._tx_filename_var.set(filenames[0])
+                self._tx_filename_var.set(name)
             else:
-                self._rx_filename_var.set(filenames[0])
+                self._rx_filename_var.set(name)
+
+    def _show_pipe_folder(self) -> str:
+        """ U7-5: the folder data/pipe/-1-<call>/ of the station pipe under the file fields """
+        label = getattr(self, '_pipe_folder', None)
+        if label is None:
+            return ''
+        try:
+            return label.update(-1, self.call_var.get())
+        except tk.TclError:
+            return ''
 
     def prompt_ok(self) -> bool:
         """ The prompt template is one line of at most 60 characters (or empty) """
@@ -756,6 +785,14 @@ class StatSetTab:
                 int(str(var.get()).strip())
             except (ValueError, tk.TclError):
                 bad.append(label)
+        if self._cli_select_var.get() == CLI_TYP_PIPE:       # U7-3: number and range, before anything is taken
+            for field in (getattr(self, '_pipe_flow', None), getattr(self, '_pipe_rx_limit', None)):
+                if field is None:
+                    continue
+                try:
+                    field.apply({})
+                except (ValueError, tk.TclError):
+                    bad.append(field.error_label)
         return bad
 
     def set_vars_to_cfg(self):
@@ -825,7 +862,10 @@ class StatSetTab:
             new_pipe_cfg['pipe_be_send_at_init']     = self._send_init_var.get()
             new_pipe_cfg['pipe_parm_c_text']         = self._pipe_ctext_var.get()
             new_pipe_cfg['pipe_be_flush_rx_at_init'] = bool(self._flush_rx_var.get())
-            new_pipe_cfg['pipe_be_reinit_conn']      = False
+            keep_stored(new_pipe_cfg, self._stored_pipe_cfg)       # U7: nothing without a field is reset
+            self._pipe_reinit.apply(new_pipe_cfg, backend)          # U7-4
+            self._pipe_flow.apply(new_pipe_cfg)                     # U7-3 (ValueError: see input_errors)
+            self._pipe_rx_limit.apply(new_pipe_cfg)
             #new_pipe_cfg['pipe_parm_txt_encoder']    = self._pipe_encoding_var.get()
 
             POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')

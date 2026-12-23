@@ -14,6 +14,8 @@ from gui.settings.port_settings.radio_ports import radio_port_ids
 from cfg.logger_config import logger
 from core.pipe_manager import cfg_key, kind_of
 from fnc.str_fnc import get_strTab
+from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
+    dialog_dir, stored_name
 
 
 def pipe_problem_text(problems, tr) -> str:
@@ -54,29 +56,19 @@ class PipeTab:
             # a stored 'proto' pipe (a connection to this call gets it) stays one; OK must not start it as UI pipe
             self.stored_proto = kind_of(self.pipe_cfg) == 'proto'
 
-        # Haupt-Frame mit Scrollbar (für viele Optionen sinnvoll)
+        # sub tabs instead of a scroll frame (gap audit U7, KOORDINATION>GUI-2-30; no scroll in settings windows):
+        # AX.25 | backend | lines & buffers
         self.own_tab = ttk.Frame(self.tab_clt)
-        fg, bg = self._get_colorMap()
-        canvas = tk.Canvas(self.own_tab,
-                           background=bg,
-                           relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                           highlightthickness=0,
-                           )
-        scrollbar = ttk.Scrollbar(self.own_tab, orient="vertical", command=canvas.yview)
-        scrollable_frame = ttk.Frame(canvas)
-
-        scrollable_frame.bind(
-            "<Configure>",
-            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
-        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-
-        canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-
-        # Alle Widgets kommen jetzt in scrollable_frame
-        main = scrollable_frame
+        self.sub_nb = ttk.Notebook(self.own_tab)
+        self.sub_nb.pack(fill='both', expand=True, padx=2, pady=2)
+        main = ttk.Frame(self.sub_nb)
+        self.sub_nb.add(main, text=self._getTabStr('pipe_sub_ax25'))
+        main_backend = ttk.Frame(self.sub_nb)
+        self.sub_nb.add(main_backend, text=self._getTabStr('pipe_sub_backend'))
+        main_flow = ttk.Frame(self.sub_nb)
+        self.sub_nb.add(main_flow, text=self._getTabStr('pipe_sub_flow'))
+        self.flow = PipeFlowFields(main_flow, self._getTabStr, self.pipe_cfg)
+        self.flow.frame.pack(fill='x', padx=10, pady=8)
 
         # ===================================================================
         # 1. Verbindungsparameter
@@ -88,7 +80,7 @@ class PipeTab:
         ttk.Label(frm_conn, text=f"{self._getTabStr('to')}:", width=15).grid(row=row, column=0, sticky="w", padx=5,
                                                                              pady=4)
         self.to_add_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_address_str', ''))
-        self._to_add_ent = ttk.Entry(frm_conn, textvariable=self.to_add_var, width=50)
+        self._to_add_ent = ttk.Entry(frm_conn, textvariable=self.to_add_var, width=38)
         self._to_add_ent.grid(row=row, column=1, columnspan=3, sticky="we",
                                                                          padx=5, pady=4)
 
@@ -109,7 +101,7 @@ class PipeTab:
         for x in pac_types.keys():
             pid.pac_types[int(x)]()
             vals.append(f"{hex(int(x)).upper()[2:]}>{pid.flag}")
-        self._pid_ent = ttk.Combobox(frm_conn, textvariable=self.pid_var, values=vals, width=35, state="readonly")
+        self._pid_ent = ttk.Combobox(frm_conn, textvariable=self.pid_var, values=vals, width=28, state="readonly")
         self._pid_ent.grid(row=row, column=1, columnspan=2, sticky="w", padx=5, pady=4)
         self.pid_var.set(f"{hex(self.pipe_cfg.get('pipe_parm_pid', 0xf0)).upper()[2:]}>{pid.flag}")
 
@@ -122,11 +114,13 @@ class PipeTab:
         self._port_ent.grid(row=row, column=1, sticky="w", padx=5, pady=4)
         self._port_ent.bind("<KeyRelease>", self._chk_port_id)
         self._port_ent.bind("<<ComboboxSelected>>", self._chk_port_id)
+        self.port_var.trace_add('write', lambda *_a: self._show_folder())
 
         ttk.Label(frm_conn, text="Own Call:", width=12).grid(row=row, column=2, sticky="e", padx=5)
         self.call_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_own_call', ''))
         self._call_ent = ttk.Combobox(frm_conn, textvariable=self.call_var, width=12)
         self._call_ent.grid(row=row, column=3, sticky="w", padx=5)
+        self.call_var.trace_add('write', lambda *_a: self._show_folder())
         self._chk_port_id()
 
         frm_conn.columnconfigure(1, weight=1)
@@ -146,22 +140,22 @@ class PipeTab:
         self.pac_len_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_PacLen', 128))
         ttk.Spinbox(frm_pac, from_=1, to=256, textvariable=self.pac_len_var, width=6).grid(row=row, column=3, padx=8)
 
-        ttk.Label(frm_pac, text="Max Pac Delay (s):").grid(row=row, column=4, sticky="w", padx=20)
-        self.max_pac_delay_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_MaxPacDelay', 30))
-        ttk.Spinbox(frm_pac, values=[str(x * 10) for x in range(1, 37)], textvariable=self.max_pac_delay_var,
-                    width=6).grid(row=row, column=5, padx=8)
-
-        row += 1
+        row += 1        # two pairs a row (U7: one row of three pairs was 807 px wide with +10 % fonts)
         ttk.Label(frm_pac, text="TX-File Check Timer (sec):").grid(row=row, column=0, sticky="w", padx=8, pady=4)
         self.loop_timer_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_pipe_loop_timer', 10))
         ttk.Spinbox(frm_pac, from_=5, to=360, increment=5, textvariable=self.loop_timer_var, width=6).grid(row=row,
                                                                                                            column=1,
                                                                                                            padx=8)
 
+        ttk.Label(frm_pac, text="Max Pac Delay (s):").grid(row=row, column=2, sticky="w", padx=20)
+        self.max_pac_delay_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_MaxPacDelay', 30))
+        ttk.Spinbox(frm_pac, values=[str(x * 10) for x in range(1, 37)], textvariable=self.max_pac_delay_var,
+                    width=6).grid(row=row, column=3, padx=8)
+
         # ===================================================================
         # 3. Backend Auswahl
         # ===================================================================
-        frm_backend = ttk.LabelFrame(main, text=f" {self._getTabStr('backen_config')} ")
+        frm_backend = ttk.LabelFrame(main_backend, text=f" {self._getTabStr('backen_config')} ")
         frm_backend.pack(fill="x", padx=10, pady=8)
 
         ttk.Label(frm_backend, text="Backend:").pack(side="left", padx=8, pady=6)
@@ -180,14 +174,14 @@ class PipeTab:
         # ===================================================================
         # 4. File-Backend (immer sichtbar bei 'file')
         # ===================================================================
-        self.frm_file = ttk.LabelFrame(main, text=" File Backend ")
+        self.frm_file = ttk.LabelFrame(main_backend, text=" File Backend ")
         self.frm_file.pack(fill="x", padx=10, pady=8)
 
         row = 0
         ttk.Label(self.frm_file, text=f"{self._getTabStr('tx_file')}:", width=12).grid(row=row, column=0, sticky="w",
                                                                                        padx=8, pady=4)
         self.tx_filename_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_pipe_tx', ''))
-        ttk.Entry(self.frm_file, textvariable=self.tx_filename_var, width=60).grid(row=row, column=1, sticky="we",
+        ttk.Entry(self.frm_file, textvariable=self.tx_filename_var, width=44).grid(row=row, column=1, sticky="we",
                                                                                    padx=8)
         ttk.Button(self.frm_file, text="...", width=3, command=lambda: self._select_files(tx=True)).grid(row=row,
                                                                                                          column=2,
@@ -197,18 +191,20 @@ class PipeTab:
         ttk.Label(self.frm_file, text=f"{self._getTabStr('rx_file')}:", width=12).grid(row=row, column=0, sticky="w",
                                                                                        padx=8, pady=4)
         self.rx_filename_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_pipe_rx', ''))
-        ttk.Entry(self.frm_file, textvariable=self.rx_filename_var, width=60).grid(row=row, column=1, sticky="we",
+        ttk.Entry(self.frm_file, textvariable=self.rx_filename_var, width=44).grid(row=row, column=1, sticky="we",
                                                                                    padx=8)
         ttk.Button(self.frm_file, text="...", width=3, command=lambda: self._select_files(tx=False)).grid(row=row,
                                                                                                           column=2,
                                                                                                           padx=4)
 
+        self.rx_limit = PipeRxLimitField(self.frm_file, self._getTabStr, self.pipe_cfg, row=2)     # U7-3
+        self.folder_label = PipeFolderLabel(self.frm_file, self._getTabStr, row=3)                   # U7-5
         self.frm_file.columnconfigure(1, weight=1)
 
         # ===================================================================
         # 5. TCP / Serial gemeinsame Optionen (nur für tcp-server, tcp-client, serial)
         # ===================================================================
-        self.frm_net = ttk.LabelFrame(main, text=f" {self._getTabStr('net_ser_opt')} ")
+        self.frm_net = ttk.LabelFrame(main_backend, text=f" {self._getTabStr('net_ser_opt')} ")
         # wird später gepackt
 
         row = 0
@@ -224,7 +220,7 @@ class PipeTab:
         row += 1
         ttk.Label(self.frm_net, text="Send at Init:").grid(row=row, column=0, sticky="w", padx=8, pady=4)
         self.send_init_var = tk.StringVar(value=self.pipe_cfg.get('pipe_be_send_at_init', ''))
-        ttk.Entry(self.frm_net, textvariable=self.send_init_var, width=50).grid(row=row, column=1, columnspan=2,
+        ttk.Entry(self.frm_net, textvariable=self.send_init_var, width=40).grid(row=row, column=1, columnspan=2,
                                                                                 sticky="we", padx=8)
 
         row += 1
@@ -232,14 +228,16 @@ class PipeTab:
         self.flush_cb = ttk.Checkbutton(self.frm_net, text="Flush RX at Connect", variable=self.flush_rx_var)
         self.flush_cb.grid(row=row, column=1, sticky="w", padx=8, pady=2)
 
-        #self.reinit_var = tk.BooleanVar(value=self.pipe_cfg.get('pipe_be_reinit_conn', False))
-        #self.reinit_cb = ttk.Checkbutton(self.frm_net, text="Auto-Reconnect (TCP-Client)", variable=self.reinit_var)
-        #self.reinit_cb.grid(row=row, column=2, sticky="w", padx=40, pady=2)
+        # U7-4: a pipe on a link (proto) with TCP client or serial; UI pipes always reconnect (pipe_manager)
+        row += 1
+        self.reinit = PipeReinitField(self.frm_net, self._getTabStr, self.pipe_cfg,
+                                      on_link=connection is not None or self.stored_proto)
+        self.reinit.frame.grid(row=row, column=1, columnspan=2, sticky="w", padx=8, pady=2)
 
         row += 1
         ttk.Label(self.frm_net, text="C-Text:").grid(row=row, column=0, sticky="w", padx=8, pady=4)
         self.ctext_var = tk.StringVar(value=self.pipe_cfg.get('pipe_parm_c_text', ''))
-        ttk.Entry(self.frm_net, textvariable=self.ctext_var, width=70).grid(row=row, column=1, columnspan=2,
+        ttk.Entry(self.frm_net, textvariable=self.ctext_var, width=40).grid(row=row, column=1, columnspan=2,
                                                                             sticky="we", padx=8)
         """
         row += 1
@@ -254,7 +252,7 @@ class PipeTab:
         # ===================================================================
         # 6. Serial-spezifische Optionen (separat!)
         # ===================================================================
-        self.frm_serial = ttk.LabelFrame(main, text=f" {self._getTabStr('serial_interface')} ")
+        self.frm_serial = ttk.LabelFrame(main_backend, text=f" {self._getTabStr('serial_interface')} ")
 
         row = 0
         ttk.Label(self.frm_serial, text="Serial Port:").grid(row=row, column=0, sticky="w", padx=8, pady=6)
@@ -289,6 +287,7 @@ class PipeTab:
         # ===================================================================
         self._update_backend_fields()
         self._is_unProt()
+        self._show_folder()
 
     def _select_files(self, tx=True):
         self._root_win.attributes("-topmost", False)
@@ -298,17 +297,29 @@ class PipeTab:
             ('All files', '*.*')
         )
 
+        folder = self._show_folder()
         filenames = fd.askopenfilenames(
             title='Open files',
-            initialdir='data/',
+            initialdir=dialog_dir(folder),          # U7-5: data/pipe/<port>-<call>/
             filetypes=filetypes,
             parent=self._root_win)
 
         if filenames:
+            name = stored_name(filenames[0], folder)     # a file in the pipe folder: by its name
             if tx:
-                self.tx_filename_var.set(filenames[0])
+                self.tx_filename_var.set(name)
             else:
-                self.rx_filename_var.set(filenames[0])
+                self.rx_filename_var.set(name)
+
+    def _show_folder(self) -> str:
+        """ U7-5: the folder data/pipe/<port>-<call>/ under the file fields; '' without an own call """
+        label = getattr(self, 'folder_label', None)
+        if label is None:
+            return ''
+        try:
+            return label.update(self.port_var.get(), self.call_var.get())
+        except tk.TclError:
+            return ''
 
     def _chk_port_id(self, event=None):
         vals = []
@@ -345,12 +356,9 @@ class PipeTab:
             self.lbl_addr.grid()
             self.ent_addr.grid()
 
-            # Auto-Reconnect nur bei TCP-Client
             if backend == 'tcp-client':
-                # self.reinit_cb.grid()
                 self.flush_cb.grid()
             else:
-                # self.reinit_cb.grid_remove()
                 self.flush_cb.grid_remove()
 
         elif backend == 'serial':
@@ -361,12 +369,15 @@ class PipeTab:
             # Address-Feld verstecken, Serial-Felder anzeigen
             self.lbl_addr.grid_remove()
             self.ent_addr.grid_remove()
-            #self.reinit_cb.grid_remove()  # macht bei Serial keinen Sinn
 
         else:
             self.frm_file.pack_forget()
             self.frm_net.pack_forget()
             self.frm_serial.pack_forget()
+        if self.reinit.show_for(backend):           # U7-4: TCP client and serial
+            self.reinit.frame.grid()
+        else:
+            self.reinit.frame.grid_remove()
 
     def _is_unProt(self):
         if self.pipe_cfg.get('pipe_parm_Proto', True):
@@ -529,8 +540,9 @@ class PipeToolSettings(tk.Toplevel):
             # Rest wie gehabt
             pipe_cfg['pipe_be_send_at_init'] = tab.send_init_var.get()
             pipe_cfg['pipe_be_flush_rx_at_init'] = bool(tab.flush_rx_var.get())
-            # pipe_cfg['pipe_be_reinit_conn'] = bool(tab.reinit_var.get() if backend == 'tcp-client' else False)
-            pipe_cfg['pipe_be_reinit_conn'] = False
+            tab.reinit.apply(pipe_cfg, backend)             # U7-4
+            tab.flow.apply(pipe_cfg)                        # U7-3 line ends, buffer (ValueError: shown)
+            tab.rx_limit.apply(pipe_cfg)                    # U7-3 receive file limit
             pipe_cfg['pipe_parm_c_text'] = tab.ctext_var.get()
             #pipe_cfg['pipe_parm_txt_encoder'] = tab.encoding_var.get()
 
