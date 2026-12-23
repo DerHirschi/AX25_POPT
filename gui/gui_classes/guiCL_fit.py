@@ -142,6 +142,8 @@ def overflow(top) -> list:
         cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
     if cut_x > TOLERANCE or cut_y > TOLERANCE:
         out.insert(0, (f'window({where})', max(0, cut_x), max(0, cut_y)))
+    # R45: a table whose columns are wider than it, without horizontal scrolling, hides its right columns
+    out.extend((f'tree({path})', total - width, 0) for path, total, width in tree_cuts(top))
     return out
 
 
@@ -230,7 +232,8 @@ def fit_line(name: str, row: dict) -> str:
 # ---------------------------------------------------------------------- table columns (DEV-UserDB, R45)
 # overflow() counts a Treeview as SHRINKS: a table narrower than its columns is no cut there, yet without a
 # horizontal scroll bar the right columns are cut off unseen (DEV-UserDB USERDB>GUI-2-10). tree_report lists them.
-# Report only for now (KOORDINATION R45): the fit tests do not fail on it until the list is empty.
+# R45 (KOORDINATION): first a report only; since the list of all windows was empty (TREE_FIT_R45) overflow()
+# counts them too, as 'tree(<path>)' rows.
 
 def _tree_columns(tree) -> list:
     """ the shown columns of a Treeview: '#0' when the tree column is shown, then the display columns """

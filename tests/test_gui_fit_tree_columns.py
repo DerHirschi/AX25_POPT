@@ -1,7 +1,6 @@
 """guiCL_fit.tree_cuts / tree_report (KOORDINATION R45, hint DEV-UserDB USERDB>GUI-2-10): overflow() counts a
 Treeview as able to shrink, so columns wider than the table were never reported, although without horizontal
-scrolling the right columns are cut off unseen. tree_cuts reports them. Report only (R45): no window test fails on
-it yet; this test checks the tool on its own small windows."""
+scrolling the right columns are cut off unseen. tree_cuts reports them. Since R45 overflow() counts them (strict); this test checks the tool on its own small windows."""
 import os
 import tkinter as tk
 import unittest
@@ -71,9 +70,13 @@ class TestTreeCuts(unittest.TestCase):
         self.assertTrue(line.startswith('TREE win 400x300 [-] '), line)
         self.assertIn('columns 600 in', line)
 
-    def test_fit_report_stays_as_it_was(self):
-        """ report only: overflow()/fit_report do not count it (the tests are not strict yet, R45) """
-        self._tree([300, 300])
+    def test_fit_report_counts_it(self):
+        """ R45 strict: overflow()/fit_report report such a table, a fitting one or one that scrolls not """
+        tree = self._tree([300, 300])
+        rows = fit.fit_report(self.root, sizes=((400, 300),))
+        self.assertEqual([r['where'] for r in rows], [f'tree({tree})'])
+        self.assertGreater(rows[0]['dx'], 150)
+        tree.configure(xscrollcommand=lambda *_a: None)
         self.assertEqual(fit.fit_report(self.root, sizes=((400, 300),)), [])
 
 
