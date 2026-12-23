@@ -119,13 +119,16 @@ def check_port_cfg(port_cfg: dict) -> list:
     return errors
 
 
-LOOPBACK_NAMES = ('localhost', 'ip6-localhost', 'ip6-loopback')
+LOOPBACK_NAMES = ('localhost', 'ip6-localhost', 'ip6-loopback', 'localhost.localdomain')
+# 'any address' (listening on all): sent to, it is this computer too (H48-GUI-3)
+UNSPECIFIED = ('0.0.0.0', '::', '0:0:0:0:0:0:0:0')
 
 
 def is_loopback(host) -> bool:
-    """ 127.0.0.0/8, ::1 or a loopback name: this computer """
+    """ 127.0.0.0/8, ::1, the unspecified address or a loopback name: this computer """
     host = str(host or '').strip().lower().strip('[]')
-    return host.startswith('127.') or host in ('::1', '0:0:0:0:0:0:0:1') or host in LOOPBACK_NAMES
+    return host.startswith('127.') or host in ('::1', '0:0:0:0:0:0:0:1') or host in LOOPBACK_NAMES \
+        or host in UNSPECIFIED
 
 
 def own_axip_ports(popt_cfg) -> set:

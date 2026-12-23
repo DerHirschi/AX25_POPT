@@ -319,13 +319,36 @@ def _why_not_direct(cfg: dict, conn, way: str) -> str:
     if not port_ok:
         return f'port {getattr(conn, "port_id", "?")}'
     if way == WAY_AXIP:
-        host = str((cfg.get('axip_add') or ('', 0))[0] or '')
+        host = str((cfg.get('axip_add') or ('', 0))[0] or '').strip()     # ' ' is no address (as check_partner)
         conn_host = str((getattr(conn, 'axip_add', None) or ('', 0))[0] or '')
         if not host:
-            return 'AXIP partner without address'
+            # N148 (user, BBS-75 c): no address entered -> accepted; a set S&F password is checked in the forward
+            # session (fail closed there). Switch axip_no_addr_strict: without a password refused.
+            if cfg.get('axip_no_addr_strict', False) and not _has_sf_pw(cfg):
+                return 'AXIP partner without address and without password'
+            return ''
         if not _same_host(host, conn_host):
             return 'AXIP address'
     return ''
+
+
+def _has_sf_pw(cfg: dict) -> bool:
+    return str((cfg or {}).get('sf_pw_type', 'OFF') or 'OFF').upper() != 'OFF'
+
+
+def axip_without_address(cfg: dict, conn) -> bool:
+    """ the partner came over AXIP (directly or as the origin of the local link) and has no address entered: its
+        call is not checked by the address (for the session log, N148). Never raises. """
+    try:
+        if str(((cfg or {}).get('axip_add') or ('', 0))[0] or '').strip():
+            return False
+        way = conn_way(conn)
+        if way == WAY_LOCAL:
+            origin = local_origin(conn)[0]
+            return origin is not None and _origin_way(origin) == WAY_AXIP
+        return way == WAY_AXIP
+    except Exception:          # only for the log line: no line rather than a wrong one
+        return False
 
 
 def sysop_hint(cfg: dict, conn, reason: str) -> str:
@@ -340,8 +363,9 @@ def sysop_hint(cfg: dict, conn, reason: str) -> str:
 def _sysop_hint(cfg: dict, conn, reason: str) -> str:
     from cfg.log_helpers import mask_host
     name = base_call(cfg.get('dest_call', '') or getattr(conn, 'to_call_str', ''))
-    if reason.endswith('AXIP partner without address'):
-        return f'AXIP address of {name} not set in forward config'
+    if reason.endswith('AXIP partner without address and without password'):
+        return f'{name}: no AXIP address and no forward password, but "without address only with password" is ' \
+               f'set (forward config)'
     if reason.endswith('AXIP address'):
         origin = local_origin(conn)[0] if conn_way(conn) == WAY_LOCAL else conn
         host = str((getattr(origin, 'axip_add', None) or ('', 0))[0] or '')

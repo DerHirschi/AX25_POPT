@@ -121,10 +121,11 @@ class TestSpoofOnwardGreen(vn.Base):
 
 
 class TestBBS75a(unittest.TestCase):
-    """ noConnect partner without address: config accepted, incoming AXIP still refused (c not released) """
+    """ noConnect partner without address: config accepted. Incoming AXIP: N148 (user, BBS-75 c) accepts it by
+        default; with the switch axip_no_addr_strict and no S&F password it stays refused """
     CFG = dict(getNew_BBS_FWD_cfg(), dest_call='MD4BOX', port_id=3, noConnect=True)
 
-    def test_cfg_ok_but_incoming_refused(self):
+    def test_cfg_ok_incoming_by_n148(self):
         for addr in (('', 0), ('', 10093), (' ', 0), None, ['', 0], ('\t', 10093)):
             with self.subTest(addr=addr):
                 cfg = dict(self.CFG, axip_add=addr)
@@ -133,14 +134,16 @@ class TestBBS75a(unittest.TestCase):
                 cfgs = {'MD4BOX': cfg}
                 direct = NS(to_call_str='MD4BOX', port_id=3, axip_add=('192.0.2.9', 10093),
                             own_port=NS(port_kind='', port_typ='AXIP'), is_local_link=lambda: False)
-                self.assertFalse(fp.is_partner_conn(cfgs, direct))
-                self.assertTrue(fp.why_not_partner(cfg, direct))
                 target = ll.wired(ll.origin('MD4BOX', ip='192.0.2.9'))
-                self.assertFalse(fp.is_partner_conn(cfgs, target))
-                # an AXIP conn whose own address is empty too ('' == '')
                 empty = NS(to_call_str='MD4BOX', port_id=3, axip_add=('', 0),
                            own_port=NS(port_kind='', port_typ='AXIP'), is_local_link=lambda: False)
-                self.assertFalse(fp.is_partner_conn(cfgs, empty))
+                for conn in (direct, target, empty):
+                    self.assertTrue(fp.is_partner_conn(cfgs, conn))
+                    self.assertTrue(fp.axip_without_address(cfg, conn))
+                strict = dict(cfg, axip_no_addr_strict=True)
+                for conn in (direct, target, empty):
+                    self.assertFalse(fp.is_partner_conn({'MD4BOX': strict}, conn))
+                    self.assertTrue(fp.why_not_partner(dict(strict, sf_pw_type='MD5'), conn) == '')
 
 
 if __name__ == '__main__':

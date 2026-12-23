@@ -75,7 +75,11 @@ class TestRefused(unittest.TestCase):
         self.assertRefused(wired(origin('MD6BOX', ip='198.51.100.9')), 'via AXIP: AXIP address')
 
     def test_axip_partner_without_address(self):
-        self.assertRefused(wired(origin('MD4BOX', ip='192.0.2.9')), 'AXIP partner without address')
+        # N148: accepted by default; refused only with axip_no_addr_strict and no S&F password
+        self.assertEqual(why(wired(origin('MD4BOX', ip='192.0.2.9'))), '')
+        strict = dict(CFGS['MD4BOX'], axip_no_addr_strict=True)
+        self.assertEqual(fp.why_not_partner(strict, wired(origin('MD4BOX', ip='192.0.2.9'))),
+                         'way LOCAL via AXIP: AXIP partner without address and without password')
 
     def test_telnet_at_the_node(self):
         self.assertRefused(wired(origin('MD6BOX', kind='TELNET', typ='', ip='')), 'via TELNET')
@@ -155,8 +159,9 @@ class TestRefused(unittest.TestCase):
 class TestSysopHint(unittest.TestCase):
     def test_missing_axip_address(self):
         target = wired(origin('MD4BOX', ip='192.0.2.9'))
-        hint = fp.sysop_hint(CFGS['MD4BOX'], target, why(target))
-        self.assertEqual(hint, 'AXIP address of MD4BOX not set in forward config')
+        cfg = dict(CFGS['MD4BOX'], axip_no_addr_strict=True)
+        hint = fp.sysop_hint(cfg, target, fp.why_not_partner(cfg, target))
+        self.assertIn('no AXIP address and no forward password', hint)
 
     def test_other_address_is_masked(self):
         target = wired(origin('MD6BOX', ip='198.51.100.9'))

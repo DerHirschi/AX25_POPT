@@ -252,7 +252,13 @@ Before this fix the mail was dropped after `OK`. Code: `bbs/bbs_fwd_connection.p
 
 - A partner is accepted only with the exact callsign and SSID, over the registered way: port, AXIP address or
   Telnet.
-- NET/ROM L4 only with the partner key `fwd_in_l4` (default off).
+- NET/ROM L4 only with the partner key `fwd_in_l4` (default off). Over L4 (directly, or as the origin of a local
+  link at the own node) any SSID of the partner's base call is accepted when `l4_any_ssid` is on as well (default
+  on; nodes change the SSID of an uplink). The accept line in the log names the SSID that came (R48, BBS-76).
+- AXIP partner without an entered address (user decision N148, R48): accepted by default. A set S&F password must
+  be right. Without a password every session logs a WARNING "call not checked". The partner key
+  `axip_no_addr_strict` (default off) refuses such a partner unless an S&F password is set.
+- Self-loop warning: an AXIP address on this computer (127.x, ::1, 0.0.0.0, ::, localhost, localhost.localdomain).
 - An AXIP address given as a host name is resolved in the background. An old address stays valid at most 1 h
   after the last successful resolution.
 

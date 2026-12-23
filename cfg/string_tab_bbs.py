@@ -60,6 +60,15 @@ _DE_EN = {
     'bbs_fwd_via_node': ('Ausgehend über den eigenen Node (C <Partner>)', 'Outgoing over the own node (C <partner>)'),
     # BBS-76: with fwd_in_l4, any SSID of the partner's base call over NET/ROM
     'bbs_l4_any_ssid': ('Über NET/ROM jede SSID annehmen', 'Accept any SSID over NET/ROM'),
+    # N148 (user): AXIP partner without address
+    'bbs_axip_no_addr_strict': ('Ohne AXIP-Adresse nur mit Forward-Passwort',
+                                 'Without AXIP address only with a forward password'),
+    'bbs_axip_no_addr_hint': ('Ohne AXIP-Adresse prüft PoPT nicht, woher der Partner kommt: Wer sein Rufzeichen über '
+                              'AXIP nennt, kann Mails einspeisen und die Mails für ihn abholen. Schutz: Adresse '
+                              'eintragen oder Forward-Passwort setzen',
+                              'Without an AXIP address PoPT does not check where the partner comes from: whoever '
+                              'gives its call over AXIP can feed in mails and fetch the mails for it. Protection: '
+                              'enter the address or set a forward password'),
     # review R19d SOLL 2: neither way proves the partner's call
     'bbs_fwd_way_hint': ('AXIP-Adresse und NET/ROM-L4 sind kein Nachweis (UDP-Absender fälschbar): '
                          'nur nach Absprache, besser mit S&F-Passwort',
@@ -1620,6 +1629,31 @@ _TR_BBS = {
                         'Aceitar qualquer SSID por NET/ROM', 'Accetta qualsiasi SSID via NET/ROM',
                         'Через NET/ROM принимать любой SSID', 'Через NET/ROM приймати будь-який SSID',
                         'Aceptar cualquier SSID por NET/ROM'),
+    'bbs_axip_no_addr_strict': (
+        'Zonder AXIP-adres alleen met forward-wachtwoord', "Sans adresse AXIP seulement avec mot de passe de forward",
+        'Bez adresy AXIP jen s heslem forwardu', 'Bez adresu AXIP tylko z hasłem forwardu',
+        'Sem endereço AXIP só com senha de forward', 'Senza indirizzo AXIP solo con password di forward',
+        'Без адреса AXIP только с паролем форварда', 'Без адреси AXIP лише з паролем форварду',
+        'Sin dirección AXIP solo con contraseña de forward'),
+    'bbs_axip_no_addr_hint': (
+        'Zonder AXIP-adres controleert PoPT niet waar de partner vandaan komt: wie zijn roepnaam via AXIP noemt, kan '
+        'berichten invoeren en de berichten voor hem ophalen. Bescherming: adres invullen of forward-wachtwoord',
+        "Sans adresse AXIP, PoPT ne vérifie pas d'où vient le partenaire : qui donne son indicatif via AXIP peut "
+        "injecter des messages et récupérer ceux qui lui sont destinés. Protection : adresse ou mot de passe",
+        'Bez adresy AXIP PoPT nekontroluje, odkud partner přichází: kdo uvede jeho značku přes AXIP, může vkládat '
+        'zprávy a vyzvednout zprávy pro něj. Ochrana: zadat adresu nebo heslo forwardu',
+        'Bez adresu AXIP PoPT nie sprawdza, skąd przychodzi partner: kto poda jego znak przez AXIP, może wprowadzać '
+        'wiadomości i odbierać wiadomości dla niego. Ochrona: wpisać adres lub hasło forwardu',
+        'Sem endereço AXIP o PoPT não verifica de onde vem o parceiro: quem indicar o seu indicativo por AXIP pode '
+        'inserir mensagens e levantar as mensagens para ele. Proteção: endereço ou senha de forward',
+        "Senza indirizzo AXIP PoPT non controlla da dove arriva il partner: chi indica il suo nominativo via AXIP può "
+        "immettere messaggi e prelevare quelli per lui. Protezione: indirizzo o password di forward",
+        'Без адреса AXIP PoPT не проверяет, откуда приходит партнёр: кто назовёт его позывной через AXIP, может '
+        'вносить сообщения и забирать сообщения для него. Защита: адрес или пароль форварда',
+        'Без адреси AXIP PoPT не перевіряє, звідки приходить партнер: хто назве його позивний через AXIP, може '
+        'вносити повідомлення й забирати повідомлення для нього. Захист: адреса або пароль форварду',
+        'Sin dirección AXIP PoPT no comprueba de dónde viene el socio: quien dé su indicativo por AXIP puede '
+        'introducir mensajes y recoger los mensajes para él. Protección: dirección o contraseña de forward'),
     'bbs_fwd_way_hint': (
         'AXIP-adres en NET/ROM L4 bewijzen niets (UDP-afzender is te vervalsen): alleen na afspraak, beter met een '
         'S&F-wachtwoord',

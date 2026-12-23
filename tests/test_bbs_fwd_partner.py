@@ -65,8 +65,10 @@ class TestPartnerRules(unittest.TestCase):
         self.assertFalse(fp.is_partner_conn(CFGS, NetRomL4Session('MD7BOX-8', port_id=1)))
         self.assertEqual(fp.conn_way(NetRomL4Session('MD7BOX-8')), fp.WAY_L4)
         self.assertTrue(fp.is_partner_conn(CFGS, NetRomL4Session('MD5BOX')))
-        self.assertIn('without address',                                        # any IP could claim it
-                      fp.why_not_partner(CFGS['MD4BOX'], conn('MD4BOX', port_id=3, typ='AXIP', ip='192.0.2.9')))
+        # N148 (user): no address entered -> accepted (logged); with axip_no_addr_strict only with a password
+        self.assertEqual(fp.why_not_partner(CFGS['MD4BOX'], conn('MD4BOX', port_id=3, typ='AXIP', ip='192.0.2.9')), '')
+        self.assertIn('without address', fp.why_not_partner(dict(CFGS['MD4BOX'], axip_no_addr_strict=True),
+                                                            conn('MD4BOX', port_id=3, typ='AXIP', ip='192.0.2.9')))
         self.assertTrue(fp.is_partner_conn(CFGS, conn('MD3BOX', port_id=3, typ='AXIP', ip='127.0.0.1')))
         self.assertFalse(fp.is_partner_conn(CFGS, conn('MD3BOX', port_id=3, typ='AXIP', ip='192.0.2.9')))
 

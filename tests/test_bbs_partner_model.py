@@ -228,10 +228,13 @@ class TestAgreesWithForward(unittest.TestCase):
         # an SSID that differs from the connection: refused by the forward (the editor shows the dest_call)
         self.assertTrue(fp.why_not_partner(dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0),
                                            _Conn('MD2BBS-1', 0)))
-        # rejected by check_partner -> also refused by the forward
+        # AXIP without address: the editor needs one to connect out; incoming N148 accepts it (logged), the
+        # switch axip_no_addr_strict refuses it without a password
         bad = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=1, axip_add=('', 0))
         self.assertTrue(chk.check_partner('MD2BBS', bad, PORTS, OWN)[0])
-        self.assertTrue(fp.why_not_partner(bad, _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')))
+        self.assertEqual(fp.why_not_partner(bad, _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')), '')
+        self.assertTrue(fp.why_not_partner(dict(bad, axip_no_addr_strict=True),
+                                           _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')))
         telnet = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=2)
         self.assertTrue(fp.why_not_partner(telnet, _Conn('MD2BBS', 2, 'TELNET')))
 

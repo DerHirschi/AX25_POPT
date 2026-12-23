@@ -26,7 +26,8 @@ import threading
 import time
 from datetime import datetime
 
-from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, ssid_ignored, sysop_hint, why_not_partner
+from bbs.bbs_fwd_partner import axip_without_address, partner_cfg, prime_hosts, ssid_ignored, sysop_hint, \
+    why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
@@ -2981,6 +2982,15 @@ class BBS:
             BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as forward "
                                         f"partner {cfg.get('dest_call', '')} over NET/ROM L4, SSID not checked "
                                         f"(fwd_in_l4, l4_any_ssid)")
+        if axip_without_address(cfg, ax25_conn):
+            # N148: accepted without an address check; the sysop sees it for every session
+            if str(cfg.get('sf_pw_type', 'OFF') or 'OFF').upper() == 'OFF':
+                BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as "
+                                               f"forward partner over AXIP without address and without password, "
+                                               f"call not checked")
+            else:
+                BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} over AXIP "
+                                            f"without address, the forward password is checked")
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)
         if conn.e:

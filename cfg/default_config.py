@@ -256,6 +256,7 @@ def getNew_BBS_FWD_cfg():
         t_o_next_conn   = 5,        # Timeout Minutes,
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
         fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
+        axip_no_addr_strict = False,   # AXIP partner without address: only with an S&F password (N148, default off)
         l4_any_ssid     = True,     # with fwd_in_l4: over NET/ROM any SSID of the base call (nodes change it, BBS-76)
         fwd_via_node    = False,    # outgoing forward over the own node (local link + 'C <partner>', as under TNN)
         sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
