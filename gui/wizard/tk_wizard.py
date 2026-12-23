@@ -594,6 +594,14 @@ class WizardWindow:
         # tile: padx 2 x 5 (4), border 2 x 2; wide: picture with padx 2 x 8 beside the texts, padx 8 right
         share = self._room() // cols - (10 if wide else 8) - 4
         wrap = max(120, share - pic_size - 24 if wide else share - 12)
+        # more than 6 choices (port kinds with mesh and TNC2 emulator): the tiles only show picture and title, the
+        # help of the chosen one stands once below them (7 tiles with help were up to 146 px too high)
+        brief = len(choices) > 6
+        if brief:
+            current = next((c for c in choices if c.value == cur), None)
+            ttk.Label(box, text=self._t(current.help_key) if current else '', justify='left',
+                      wraplength=max(120, self._room() - 20)).grid(
+                row=(len(choices) - 1) // cols + 1, column=0, columnspan=cols, sticky='nw', padx=6, pady=(2, 0))
         for i, choice in enumerate(choices):
             selected = choice.value == cur
             tile = tk.Frame(box, background=bg, highlightthickness=2, cursor='hand2',
@@ -606,8 +614,13 @@ class WizardWindow:
             title = ttk.Label(tile, text=('● ' if selected else '○ ') + self._t(choice.label_key),
                               font=self._font(11 if wide else 10, selected),
                               wraplength=wrap)
-            helptext = ttk.Label(tile, text=self._t(choice.help_key), wraplength=wrap, justify='left')
-            if wide:
+            helptext = None if brief else ttk.Label(tile, text=self._t(choice.help_key), wraplength=wrap,
+                                                    justify='left')
+            if brief:
+                pic.grid(row=0, column=0, padx=(6, 4), pady=4, sticky='w')
+                title.configure(wraplength=max(80, wrap - pic_size - 10))
+                title.grid(row=0, column=1, sticky='w', padx=(0, 6), pady=4)
+            elif wide:
                 pic.grid(row=0, column=0, rowspan=2, padx=8, pady=4)
                 title.grid(row=0, column=1, sticky='sw', padx=(0, 8), pady=(4, 0))
                 helptext.grid(row=1, column=1, sticky='nw', padx=(0, 8), pady=(0, 4))
@@ -617,7 +630,7 @@ class WizardWindow:
                 title.configure(wraplength=max(80, wrap - pic_size - 10))
                 title.grid(row=0, column=1, sticky='w', padx=(0, 6), pady=(6, 2))
                 helptext.grid(row=1, column=0, columnspan=2, sticky='nw', padx=6, pady=(0, 6))
-            for widget in (tile, pic, title, helptext):
+            for widget in (tile, pic, title) + ((helptext,) if helptext is not None else ()):
                 widget.bind('<Button-1>', lambda e, k=field.key, v=choice.value: self._choice_set(k, v, rerender=True))
                 widget.bind('<Double-Button-1>', lambda e: self._next())
         return box
