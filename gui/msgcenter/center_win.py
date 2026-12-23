@@ -1,0 +1,548 @@
+"""
+PRIO 86 (user N150): the message center - one window with a folder tree on the left, the list on the right at
+the top and the preview below it; a toolbar with the actions of the chosen folder, a search line, a status line.
+It replaces the old MSG center with its two levels of tabs (F1, F6).
+
+Data: the read facade of DEV-BBS (bbs/bbs_center_facade.BbsCenterRead), only from the helper thread of a
+HoldRunner - never in the Tk thread (DB lock). Writing (delete, hold, star, archive ...) comes with the write
+facade of DEV-BBS; until it is there those buttons stay grey and say so in their tooltip.
+Composing stays in the compose window BBS_newMSG: reply, forward, drafts and templates open it filled in, with
+the trimmed quote and the signature (gui/msgcenter/compose_model).
+No window scroll: tree, list and preview scroll in themselves (user rule 1280x720).
+"""
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from cfg.logger_config import logger
+from cfg.popt_config import POPT_CFG
+from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
+from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiToplevelBase import PoPTToplevel
+from gui.msgcenter import compose_model as cm
+from gui.msgcenter import data_model as dm
+from gui.msgcenter import folder_model as fm
+from gui.settings.port_settings.common import text_colors
+
+WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
+TREE_WIDTH = 230
+REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
+TIME_FMT = '%d.%m.%y %H:%M'
+STAR, NEW_MARK = '★', '●'
+# toolbar: action -> string key; the order is the order of the buttons
+# Only the buttons of the chosen folder are shown (all 15 at once were 26 px too wide at 1280x720), as a mail
+# program does; a folder has at most 7 (inbox).
+TOOLBAR = ((fm.A_NEW, 'mc_a_new'), (fm.A_REPLY, 'mc_a_reply'), (fm.A_FORWARD, 'mc_a_forward'),
+           (fm.A_EDIT, 'mc_a_edit'), (fm.A_FROM_TEMPLATE, 'mc_a_from_template'), (fm.A_DELETE, 'mc_a_delete'),
+           (fm.A_RESTORE, 'mc_a_restore'),
+           (fm.A_STAR, 'mc_a_star'), (fm.A_UNREAD, 'mc_a_unread'), (fm.A_ARCHIVE, 'mc_a_archive'),
+           (fm.A_HOLD, 'mc_a_hold'), (fm.A_RELEASE, 'mc_a_release'), (fm.A_DEQUEUE, 'mc_a_dequeue'),
+           (fm.A_SEND_NOW, 'mc_a_send_now'))
+COMPOSE_ACTIONS = (fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE)
+# these change data: they need the write facade of DEV-BBS (setter name per action)
+WRITE_ACTIONS = {fm.A_DELETE: 'trash', fm.A_RESTORE: 'restore', fm.A_STAR: 'toggle_mark',
+                 fm.A_UNREAD: 'toggle_new', fm.A_ARCHIVE: 'archive', fm.A_HOLD: 'hold',
+                 fm.A_RELEASE: 'release', fm.A_DEQUEUE: 'dequeue', fm.A_SEND_NOW: 'send_now'}
+COLUMNS = (('star', '', 26, 'center'), ('new', '', 26, 'center'), ('from', 'mc_c_from', 200, 'w'),
+           ('to', 'mc_c_to', 160, 'w'), ('subject', 'mc_c_subject', 330, 'w'), ('time', 'mc_c_date', 110, 'w'),
+           ('size', 'mc_c_size', 60, 'e'))
+
+
+def fmt_time(row: dict) -> str:
+    if row.get('time') is None:
+        return row.get('time_text', '')
+    return time.strftime(TIME_FMT, time.localtime(row['time']))
+
+
+def fmt_size(size) -> str:
+    if not isinstance(size, int):
+        return ''
+    return str(size) if size < 1000 else f'{size / 1000:.1f}k'
+
+
+def row_values(row: dict) -> tuple:
+    return (STAR if row.get('important') else '', NEW_MARK if row.get('new') else '', row.get('from', ''),
+            row.get('to', ''), row.get('subject', ''), fmt_time(row), fmt_size(row.get('size')))
+
+
+def quote_cfg() -> tuple:
+    """ (enabled, max lines) of the reply quote (DEV-Config, N150 F4); default on, 20 lines """
+    getter = getattr(POPT_CFG, 'get_pms_quote_cfg', None)
+    cfg = getter() if callable(getter) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    try:
+        lines = int(cfg.get('max_lines', cm.QUOTE_MAX))
+    except (TypeError, ValueError):
+        lines = cm.QUOTE_MAX
+    return bool(cfg.get('enabled', True)), lines
+
+
+def signatures() -> list:
+    """ the PMS signatures (DEV-Config); [] until the key is there """
+    getter = getattr(POPT_CFG, 'get_pms_signatures', None)
+    sigs = getter() if callable(getter) else []
+    return list(sigs) if isinstance(sigs, (list, tuple)) else []
+
+
+def compose_msg(action: str, mail: dict, own_call: str = '') -> dict:
+    """ the dict BBS_newMSG opens as a draft (flag E): to, subject and the body ready - reply with the trimmed
+        quote, forward with the head, drafts and templates as they are; the signature below '-- '. Tk-free. """
+    mail = dict(mail or {})
+    mail['subject'] = dm.row_of(mail)['subject']           # bytes of the DB -> text
+    typ = str(mail.get('typ') or 'P').upper()[:1] or 'P'
+    body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
+    sig = cm.pick_signature(signatures(), own_call or mail.get('to_call', ''), typ).get('text', '')
+    base = {'flag': 'E', 'typ': typ, 'from_call': own_call, 'to_call': '', 'to_bbs': '', 'subject': '',
+            'enc': mail.get('enc', 'Auto')}
+    if action == fm.A_REPLY:
+        enabled, lines = quote_cfg()
+        msg = {'from': mail.get('from_call', ''), 'body': body}
+        to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \
+            (mail.get('from_call', ''), mail.get('from_bbs', ''))
+        base.update(to_call=to_call or '', to_bbs=to_bbs or '', subject=cm.reply_subject(mail.get('subject', '')),
+                    msg=cm.reply_body(msg, sig, quote=enabled, max_lines=lines))
+    elif action == fm.A_FORWARD:
+        head = {'from': dm.row_of(mail)['from'], 'to': dm.row_of(mail)['to'], 'time': mail.get('time', ''),
+                'subject': mail.get('subject', ''), 'body': body}
+        base.update(typ='P', subject=cm.forward_subject(mail.get('subject', '')),
+                    msg=cm.insert_signature('\n' + cm.forward_body(head), sig) if sig else '\n' + cm.forward_body(head))
+    elif action in (fm.A_EDIT, fm.A_FROM_TEMPLATE):
+        base.update(to_call=mail.get('to_call', '') or '', to_bbs=mail.get('to_bbs', '') or '',
+                    subject=mail.get('subject', '') or '', msg=body)
+        if action == fm.A_EDIT and mail.get('mid'):
+            base['mid'] = mail['mid']           # the draft itself is saved again, not a copy
+    else:
+        base['msg'] = cm.insert_signature('\n', sig) if sig else ''
+    return base
+
+
+class MessageCenter(PoPTToplevel):
+    def __init__(self, root_win, folder: str = 'pms_in'):
+        super().__init__(root_win, size=WIN_SIZE, offset=(20, 20), manager_attr='MSG_Center_win')
+        self.title(self._getTabStr('mc_title'))
+        self.minsize(900, 500)
+        # what the compose window BBS_newMSG takes from its parent window
+        self.main_win = root_win.main_win
+        self.style_name = getattr(root_win, 'style_name', '')
+        self.text_size = int(POPT_CFG.load_guiPARM_main().get('guiMsgC_parm_text_size',
+                                                               getattr(root_win, 'text_size', 10)))
+        self.toplevel_manager = root_win.toplevel_manager
+        self._ph = root_win.get_PH_mainGUI()
+        try:
+            self._ph.api.set_pmsMailAlarm(False)
+        except AttributeError:
+            pass                            # no api (tests): no mail alarm to reset
+        from bbs.bbs_center_facade import BbsCenterRead
+        self._facade = BbsCenterRead(self._get_bbs)
+        self._runner = HoldRunner(name='MsgCenterGui')
+        self._poll_id = self._refresh_id = None
+        self._closing = False
+        self._item = folder if folder in fm.FOLDER_IDS else 'pms_in'
+        self._page = dm.ListPage()
+        self._rows = []                     # shown rows, in the order of the list
+        self._mail = None                   # the read mail of the preview
+        self._sort = ('time', True)
+        self._bbs_on = True
+        self._tips = []
+        self._build()
+        self._bind_keys()
+        self._refresh_tree()
+        self._load_list()
+        self._refresh_id = self.after(REFRESH_MS, self._tick)
+        self.bind('<Destroy>', self._on_destroy, add='+')
+
+    # ------------------------------------------------------------------ BBS_newMSG parent API
+    def get_popt_handler(self):
+        return self._ph
+
+    @property
+    def newPMS_MSG_win(self):
+        return getattr(self.toplevel_manager, 'newPMS_MSG_win', None)
+
+    def on_bbsTab_select(self, event=None):
+        """ the compose window was closed: a new draft or sent mail shows in the counts and the list """
+        self._refresh_tree()
+        self._load_list()
+
+    def _get_bbs(self):
+        getter = getattr(self._ph, 'get_bbs', None)
+        return getter() if callable(getter) else None
+
+    def _writer(self):
+        """ the write facade of DEV-BBS, None until it is there """
+        bbs = self._get_bbs()
+        getter = getattr(bbs, 'get_center_write', None)
+        try:
+            return getter() if callable(getter) else None
+        except Exception as ex:     # noqa: BLE001  a missing writer only greys the buttons
+            logger.debug(f'Message center: no write facade ({type(ex).__name__})')
+            return None
+
+    # ------------------------------------------------------------------ build
+    def _build(self):
+        page = ttk.Frame(self, padding=(6, 4))
+        page.pack(fill=tk.BOTH, expand=True)
+        bar = ttk.Frame(page)
+        bar.pack(fill=tk.X)
+        self._buttons = {}
+        self._shown_buttons = ()
+        for action, key in TOOLBAR:
+            btn = ttk.Button(bar, text=self._getTabStr(key), command=lambda a=action: self._do(a))
+            self._buttons[action] = btn
+            self._tips.append(Tooltip(btn, lambda a=action, k=key: self._button_tip(a, k)))
+        find = ttk.Frame(page)
+        find.pack(fill=tk.X, pady=(4, 4))
+        ttk.Label(find, text=self._getTabStr('mc_search')).pack(side=tk.LEFT)
+        self._search_var = tk.StringVar(self)
+        self._search = ttk.Entry(find, textvariable=self._search_var, width=36)
+        self._search.pack(side=tk.LEFT, padx=(4, 8))
+        self._search.bind('<Return>', lambda _e: self._load_list())
+        self._tips.append(Tooltip(self._search, self._getTabStr('mc_tip_search')))
+        self._quick_names = {q: self._getTabStr(f'mc_q_{q}') for q in fm.QUICK_FILTERS}
+        self._quick_var = tk.StringVar(self, self._quick_names['all'])
+        quick = ttk.Combobox(find, textvariable=self._quick_var, state='readonly', width=14,
+                             values=list(self._quick_names.values()))
+        quick.pack(side=tk.LEFT)
+        quick.bind('<<ComboboxSelected>>', lambda _e: self._show_rows())
+        self._more = ttk.Button(find, text=self._getTabStr('mc_more'), command=self._load_more)
+        self._more.pack(side=tk.LEFT, padx=(8, 0))
+        self._count_label = ttk.Label(find)
+        self._count_label.pack(side=tk.RIGHT)
+
+        self._status = ttk.Label(page, anchor='w')
+        self._status.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+        split = ttk.PanedWindow(page, orient=tk.HORIZONTAL)
+        split.pack(fill=tk.BOTH, expand=True)
+        left = ttk.Frame(split, width=TREE_WIDTH)
+        self._tree = ttk.Treeview(left, show='tree', selectmode='browse')
+        self._tree.column('#0', width=TREE_WIDTH - 20, stretch=True)
+        tree_sb = ttk.Scrollbar(left, orient=tk.VERTICAL, command=self._tree.yview)
+        self._tree.configure(yscrollcommand=tree_sb.set)
+        tree_sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self._tree.pack(fill=tk.BOTH, expand=True)
+        self._tree.bind('<<TreeviewSelect>>', self._tree_selected)
+        split.add(left, weight=0)
+        right = ttk.PanedWindow(split, orient=tk.VERTICAL)
+        split.add(right, weight=1)
+        top = ttk.Frame(right)
+        cols = [c[0] for c in COLUMNS]
+        self._list = ttk.Treeview(top, columns=cols, show='headings', selectmode='extended', height=9)
+        for col, key, width, anchor in COLUMNS:
+            self._list.heading(col, text=self._getTabStr(key) if key else (STAR if col == 'star' else NEW_MARK),
+                               command=lambda c=col: self._sort_by(c))
+            self._list.column(col, width=width, anchor=anchor, stretch=col == 'subject', minwidth=20)
+        list_sb = ttk.Scrollbar(top, orient=tk.VERTICAL, command=self._list.yview)
+        self._list.configure(yscrollcommand=list_sb.set)
+        list_sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self._list.pack(fill=tk.BOTH, expand=True)
+        self._list.bind('<<TreeviewSelect>>', self._list_selected)
+        self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
+        right.add(top, weight=2)
+        bottom = ttk.Frame(right)
+        fg, bg, cursor = text_colors(self)
+        self._preview = tk.Text(bottom, wrap='word', height=12, state='disabled', foreground=fg, background=bg,
+                                insertbackground=cursor, borderwidth=0, highlightthickness=0)
+        pre_sb = ttk.Scrollbar(bottom, orient=tk.VERTICAL, command=self._preview.yview)
+        self._preview.configure(yscrollcommand=pre_sb.set)
+        pre_sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self._preview.pack(fill=tk.BOTH, expand=True)
+        right.add(bottom, weight=3)
+        self._update_buttons()
+
+    def _bind_keys(self):
+        """ keys as in a mail program; the dangerous ones only in the list (N5 asks before deleting) """
+        self.bind('<Control-n>', lambda _e: self._do(fm.A_NEW))
+        self.bind('<Control-f>', lambda _e: self._search.focus_set())
+        for key, action in (('<Delete>', fm.A_DELETE), ('r', fm.A_REPLY), ('f', fm.A_FORWARD), ('s', fm.A_STAR),
+                            ('u', fm.A_UNREAD), ('a', fm.A_ARCHIVE)):
+            self._list.bind(key, lambda _e, a=action: self._do(a))
+
+    def _button_tip(self, action: str, key: str) -> str:
+        text = self._getTabStr(key)
+        if action in WRITE_ACTIONS and self._writer() is None:
+            return f"{text}\n{self._getTabStr('mc_not_yet')}"
+        return text
+
+    # ------------------------------------------------------------------ helper thread
+    def _submit(self, fnc, *args, on_done=None):
+        if self._closing:
+            return
+        self._runner.submit(fnc, *args, on_done=on_done)
+        if self._poll_id is None:
+            self._poll_id = self.after(POLL_MS, self._poll)
+
+    def _poll(self):
+        self._poll_id = None
+        if self._closing:
+            return
+        self._runner.poll()
+        if self._runner.busy:
+            self._poll_id = self.after(POLL_MS, self._poll)
+
+    def _tick(self):
+        self._refresh_id = None
+        if self._closing:
+            return
+        self._refresh_tree()
+        self._refresh_id = self.after(REFRESH_MS, self._tick)
+
+    # ------------------------------------------------------------------ tree
+    def _fetch_tree(self) -> dict:
+        f = self._facade
+        return {'folders': f.folders(), 'rubrics': f.rubrics(), 'partners': f.queue_partners(),
+                'status': f.status()}
+
+    def _refresh_tree(self):
+        self._submit(self._fetch_tree, on_done=self._tree_done)
+
+    def _tree_done(self, answers, error):
+        if self._closing or not self.winfo_exists():
+            return
+        answers = answers or {}
+        status = answers.get('status') or {}
+        if 'fwd_on' in status:
+            self._bbs_on = bool(status.get('fwd_on'))
+        items = dm.tree_from(answers, bbs_on=self._bbs_on)
+        self.show_tree(items)
+        if error is not None or answers.get('folders') is None:
+            self._status.configure(text=self._getTabStr('mc_no_data'))
+        else:
+            self._status.configure(text=self._getTabStr('mc_status').format(
+                *(status.get(k) if status.get(k) is not None else '–' for k in ('new', 'queue', 'active', 'hold'))))
+
+    def show_tree(self, items):
+        """ the tree from folder_model items; open branches and the selection stay """
+        known = set()
+        for item in items:
+            text = item.text or self._getTabStr(item.key)
+            count = item.count
+            label = f'{text} ({count})' if count else text
+            known.add(item.id)
+            if self._tree.exists(item.id):
+                self._tree.item(item.id, text=label, tags=('new',) if item.new else ())
+            else:
+                parent = item.parent if item.parent and self._tree.exists(item.parent) else ''
+                self._tree.insert(parent, 'end', iid=item.id, text=label, open=not item.parent,
+                                  tags=('new',) if item.new else ())
+        for iid in self._all_tree_ids():
+            if iid not in known and self._tree.exists(iid):
+                self._tree.delete(iid)
+        if self._item in known and tuple(self._tree.selection()) != (self._item,):
+            self._tree.selection_set(self._item)
+            self._tree.see(self._item)
+
+    def _all_tree_ids(self, parent=''):
+        out = []
+        for iid in self._tree.get_children(parent):
+            out.append(iid)
+            out += self._all_tree_ids(iid)
+        return out
+
+    def _tree_selected(self, _event=None):
+        sel = self._tree.selection()
+        if not sel or sel[0] == self._item:
+            return
+        if sel[0] in (fm.PMS_ROOT, fm.BBS_ROOT):        # a branch head is no folder
+            return
+        self._item = sel[0]
+        self._load_list()
+
+    # ------------------------------------------------------------------ list
+    def _query(self) -> dict:
+        return dm.search_query(self._search_var.get())
+
+    def _load_list(self):
+        if self._item in (fm.PMS_ROOT, fm.BBS_ROOT):
+            return
+        item, query = self._item, self._query()
+        args = self._page.first_args(item, query)
+        self._show_rows()
+        self._count_label.configure(text=self._getTabStr('mc_loading'))
+        self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
+
+    def _load_more(self):
+        args = self._page.more_args()
+        if args is None:
+            return
+        item, query = self._page.item_id, self._page.query
+        self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
+
+    def _list_done(self, answer, error, item, query):
+        if self._closing or not self.winfo_exists():
+            return
+        if self._page.take(None if error is not None else answer, item, query):
+            self._show_rows()
+
+    def _quick(self) -> str:
+        name = self._quick_var.get()
+        return next((q for q, n in self._quick_names.items() if n == name), 'all')
+
+    def _show_rows(self):
+        rows = fm.sort_rows(fm.filter_rows(self._page.rows, quick=self._quick()), *self._sort)
+        self._rows = rows
+        self._list.delete(*self._list.get_children())
+        for i, row in enumerate(rows):
+            self._list.insert('', 'end', iid=str(i), values=row_values(row))
+        total = self._page.total if self._page.total is not None else len(self._page.rows)
+        if self._page.failed:
+            self._count_label.configure(text=self._getTabStr('mc_no_data'))
+        else:
+            self._count_label.configure(text=self._getTabStr('mc_count').format(len(rows), total))
+        self._more.state(['!disabled'] if self._page.more_args() is not None else ['disabled'])
+        self._set_preview('')
+        self._mail = None
+        self._update_buttons()
+
+    def _sort_by(self, col: str):
+        key = 'important' if col == 'star' else col
+        self._sort = (key, not self._sort[1] if self._sort[0] == key else key == 'time')
+        self._show_rows()
+
+    def selected_rows(self) -> list:
+        return [self._rows[int(i)] for i in self._list.selection() if i.isdigit() and int(i) < len(self._rows)]
+
+    def _list_selected(self, _event=None):
+        self._update_buttons()
+        rows = self.selected_rows()
+        if len(rows) != 1:
+            return
+        folder, key = fm.folder_of(self._item), dm.key_of(self._item, rows[0])
+        self._submit(lambda: self._facade.read(folder, key),
+                     on_done=lambda mail, err: self._read_done(mail, err, key))
+        if rows[0].get('new') and folder in ('pms_in', 'pms_bl'):
+            self._submit(self._mark_read, folder, rows[0])
+
+    def _mark_read(self, folder: str, row: dict):
+        """ helper thread: a read mail is no longer new (as the old center did) """
+        bbs = self._get_bbs()
+        setter = getattr(bbs, 'set_in_msg_notNew', None)
+        if callable(setter) and row.get('bid'):
+            setter(row['bid'])
+            row['new'] = False
+
+    def _read_done(self, mail, error, key):
+        if self._closing or not self.winfo_exists():
+            return
+        rows = self.selected_rows()
+        if len(rows) != 1 or dm.key_of(self._item, rows[0]) != key:
+            return                                  # the selection moved on meanwhile
+        self._mail = mail if error is None else None
+        self._set_preview(self.preview_text(mail) if self._mail else self._getTabStr('mc_no_data'))
+        self._update_buttons()
+
+    @staticmethod
+    def preview_text(mail: dict) -> str:
+        row = dm.row_of(mail)
+        head = [f"{row['from']}  →  {row['to']}    {fmt_time(row)}", row['subject']]
+        if row.get('bid'):
+            head[-1] += f"    BID: {row['bid']}"
+        body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
+        return '\n'.join(head) + '\n' + '─' * 60 + '\n' + body
+
+    def _set_preview(self, text: str):
+        self._preview.configure(state='normal')
+        self._preview.delete('1.0', tk.END)
+        if text:
+            self._preview.insert('1.0', text)
+        self._preview.configure(state='disabled')
+
+    # ------------------------------------------------------------------ actions
+    def _default_action(self) -> str:
+        folder = fm.folder_of(self._item)
+        return fm.A_EDIT if folder in ('drafts', 'templates') else fm.A_REPLY
+
+    def usable_actions(self) -> frozenset:
+        acts = set(fm.actions_for(self._item, len(self.selected_rows())))
+        if self._writer() is None:
+            acts -= set(WRITE_ACTIONS)
+        if self._mail is None:                       # reply/forward/edit need the read mail
+            acts -= {fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE}
+        return frozenset(acts)
+
+    def folder_buttons(self) -> tuple:
+        """ the actions with a button in the chosen folder, in toolbar order """
+        own = set(fm.FOLDER_ACTIONS.get(fm.folder_of(self._item), ())) | {fm.A_NEW}
+        return tuple(a for a, _k in TOOLBAR if a in own)
+
+    def _update_buttons(self):
+        shown = self.folder_buttons()
+        if shown != self._shown_buttons:
+            for btn in self._buttons.values():
+                btn.pack_forget()
+            for action in shown:
+                self._buttons[action].pack(side=tk.LEFT, padx=(0, 2))
+            self._shown_buttons = shown
+        acts = self.usable_actions()
+        for action, btn in self._buttons.items():
+            btn.state(['!disabled'] if action in acts else ['disabled'])
+
+    def _do(self, action: str):
+        if action not in self.usable_actions():
+            return
+        if action in COMPOSE_ACTIONS:
+            self._compose(action)
+            return
+        self._write(action)
+
+    def _own_call(self) -> str:
+        bbs = self._get_bbs()
+        try:
+            return str((bbs.get_pms_cfg() or {}).get('user', '')) if bbs is not None else ''
+        except AttributeError:
+            return ''
+
+    def _compose(self, action: str):
+        if self.newPMS_MSG_win is not None:
+            try:
+                self.newPMS_MSG_win.lift()
+            except (AttributeError, tk.TclError):
+                pass                        # closed meanwhile: nothing to bring up
+            return
+        from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
+        msg = compose_msg(action, self._mail or {}, self._own_call())
+        BBS_newMSG(self, msg)
+
+    def _write(self, action: str):
+        from tkinter import messagebox
+        writer = self._writer()
+        setter = getattr(writer, WRITE_ACTIONS[action], None)
+        if not callable(setter):
+            return
+        rows = self.selected_rows()
+        if action == fm.A_DELETE and not messagebox.askyesno(
+                self._getTabStr('mc_title'), f"{self._getTabStr('mc_a_delete')}: {len(rows)}?", parent=self):
+            return
+        folder = fm.folder_of(self._item)
+        keys = [dm.key_of(self._item, r) for r in rows]
+        self._submit(lambda: setter(folder, keys), on_done=lambda _r, _e: self.on_bbsTab_select())
+
+    # ------------------------------------------------------------------ close
+    def _on_destroy(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        self._stop()
+
+    def _stop(self):
+        self._closing = True
+        for attr in ('_poll_id', '_refresh_id'):
+            after_id = getattr(self, attr, None)
+            if after_id is not None:
+                try:
+                    self.after_cancel(after_id)
+                except tk.TclError:
+                    pass                    # already ran or window gone
+                setattr(self, attr, None)
+        self._runner.stop()
+
+    def destroy_win(self):
+        self._stop()
+        super().destroy_win()
+
+    def show(self, folder: str):
+        """ open at a folder (menu 'open at ...', side panel) """
+        if folder in fm.FOLDER_IDS or folder.startswith((fm.RUBRIC_PREFIX, fm.PARTNER_PREFIX)):
+            self._item = folder
+            if self._tree.exists(folder):
+                self._tree.selection_set(folder)
+            self._load_list()

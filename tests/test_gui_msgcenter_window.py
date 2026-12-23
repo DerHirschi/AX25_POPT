@@ -1,0 +1,245 @@
+"""PRIO 86 (N150) message center window: tree, list, preview, buttons per folder, compose texts, fit at
+1280x720 / 1536x810 in 11 languages, built-in themes, +10 % fonts. A fake read facade stands for DEV-BBS'
+BbsCenterRead. Calls MD<n>xxx only. Needs a display (xvfb)."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import time
+import tkinter as tk
+import unittest
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest import mock
+
+from log_assert import assert_no_logs
+import test_bbs_settings_bs3 as _bs3
+
+THEMES = ('default', 'clam', 'alt', 'classic')
+BODY = 'Hallo Max,\nSamstag passt.\n\nMD1HST schrieb:\n> Passt Samstag?\n\n-- \n73 de MD2ABC'.encode()
+
+
+class FakeFacade:
+    """ the answers of BbsCenterRead (BBS>GUI-62) for a small mailbox """
+    calls = []
+
+    def __init__(self, get_bbs, own_calls=None, clock=time.time):
+        self.get_bbs = get_bbs
+
+    def folders(self):
+        return [{'id': 'pms_in', 'parent': 'pms', 'count': 2, 'new': 1},
+                {'id': 'drafts', 'parent': 'pms', 'count': 1, 'new': None},
+                {'id': 'fwd_q', 'parent': 'bbs', 'count': 3, 'new': None},
+                {'id': 'hold', 'parent': 'bbs', 'count': 0, 'new': None}]
+
+    def rubrics(self):
+        return [{'rubric': 'TECHNIK', 'count': 4}]
+
+    def queue_partners(self):
+        return [{'partner': 'MD2BBS', 'count': 3}]
+
+    def status(self):
+        return {'new': 1, 'queue': 3, 'active': 0, 'hold': 0, 'fwd_on': True}
+
+    def list(self, folder, before_id=None, limit=50, rubric=None, partner=None, query=None):
+        FakeFacade.calls.append(('list', folder, partner, query))
+        if folder == 'pms_in':
+            return {'items': [{'mid': 2, 'bid': '2_MD2BBS', 'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BBS',
+                               'to_call': 'MD1HST', 'to_bbs': '', 'subject': b'Treffen', 'size': 120,
+                               'time': '2026-12-23 18:04:00', 'new': True},
+                              {'mid': 1, 'bid': '1_MD3BBS', 'typ': 'P', 'from_call': 'MD3XYZ', 'to_call': 'MD1HST',
+                               'subject': b'Antenne', 'size': 80, 'time': '2026-12-22 09:11:00', 'new': False}],
+                    'next': None, 'total': 2}
+        if folder == 'fwd_q':
+            return {'items': [{'fwd_id': 9, 'bid': '9_MD1BBS', 'from_call': 'MD1HST', 'to_call': 'MD5XY',
+                               'to_bbs_call': 'MD5BBS', 'partner': partner or 'MD2BBS', 'typ': 'P',
+                               'subject': b'Ueber MD2BBS', 'size': 300, 'flag': 'F'}], 'next': None, 'total': 1}
+        return {'items': [], 'next': None, 'total': 0}
+
+    def read(self, folder, key):
+        FakeFacade.calls.append(('read', folder, key))
+        if folder == 'pms_in' and key == 2:
+            return {'mid': 2, 'bid': '2_MD2BBS', 'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BBS',
+                    'to_call': 'MD1HST', 'to_bbs': '', 'subject': b'Treffen', 'time': '2026-12-23 18:04:00',
+                    'msg': BODY}
+        return None
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        self.root = _bs3._tk_root()
+        self.addCleanup(self.root.destroy)
+        FakeFacade.calls = []
+        patch = mock.patch('bbs.bbs_center_facade.BbsCenterRead', FakeFacade)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.bbs = mock.Mock(spec=['get_pms_cfg', 'set_in_msg_notNew'])
+        self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST'}
+        handler = SimpleNamespace(get_bbs=lambda: self.bbs, api=SimpleNamespace(set_pmsMailAlarm=lambda _x: None))
+        self.manager = SimpleNamespace(MSG_Center_win=None, newPMS_MSG_win=None)
+        self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
+                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10)
+
+    def open(self):
+        from gui.msgcenter.center_win import MessageCenter
+        win = MessageCenter(self.root_win)
+        self.addCleanup(lambda: win.winfo_exists() and win.destroy_win())
+        self.pump(win)
+        return win
+
+    def pump(self, win, until=None, timeout=3.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            win.update()
+            if not win._runner.busy and (until is None or until()):
+                win.update()
+                return
+            time.sleep(0.01)
+        self.fail('helper thread did not finish')
+
+
+class TestWindow(_Base):
+    def test_tree_list_preview(self):
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            win = self.open()
+        self.assertIs(self.manager.MSG_Center_win, win)
+        tree = win._tree
+        self.assertTrue(tree.exists('pms_in') and tree.exists('rubric:TECHNIK') and tree.exists('partner:MD2BBS'))
+        self.assertIn('(1)', tree.item('pms_in', 'text'))             # one new
+        self.assertIn('(3)', tree.item('fwd_q', 'text'))
+        self.assertIn('3', win._status.cget('text'))
+        self.assertEqual(len(win._list.get_children()), 2)
+        self.assertEqual(win._list.item('0', 'values')[2], 'MD2ABC@MD2BBS')
+        win._list.selection_set('0')
+        self.pump(win, until=lambda: win._mail is not None)
+        text = win._preview.get('1.0', 'end')
+        self.assertIn('Samstag passt.', text)
+        self.assertIn('Treffen', text)
+        self.bbs.set_in_msg_notNew.assert_called_once_with('2_MD2BBS')   # read: no longer new
+
+    def test_folder_change_and_partner(self):
+        win = self.open()
+        win._tree.selection_set('partner:MD2BBS')
+        self.pump(win)
+        self.assertIn(('list', 'fwd_q', 'MD2BBS', None), FakeFacade.calls)
+        self.assertEqual(win._list.item('0', 'values')[3], 'MD5XY@MD5BBS')
+
+    def test_search_goes_to_the_facade(self):
+        win = self.open()
+        win._search_var.set('von:md2abc Treffen')
+        win._load_list()
+        self.pump(win)
+        self.assertIn(('list', 'pms_in', None, {'from': 'MD2ABC', 'subject': 'Treffen'}), FakeFacade.calls)
+
+    def test_buttons_follow_folder_and_writer(self):
+        from gui.msgcenter import folder_model as fm
+        win = self.open()
+        acts = win.usable_actions()
+        self.assertEqual(acts, {fm.A_NEW})                             # nothing selected
+        win._list.selection_set('0')
+        self.pump(win, until=lambda: win._mail is not None)
+        acts = win.usable_actions()
+        self.assertIn(fm.A_REPLY, acts)
+        self.assertNotIn(fm.A_DELETE, acts)                            # no write facade yet: grey
+        self.assertTrue(win._buttons[fm.A_DELETE].instate(['disabled']))
+        self.assertIn(win._getTabStr('mc_not_yet'), win._button_tip(fm.A_DELETE, 'mc_a_delete'))
+        writer = mock.Mock()
+        self.bbs.get_center_write = lambda: writer
+        self.assertIn(fm.A_DELETE, win.usable_actions())
+        with mock.patch('tkinter.messagebox.askyesno', return_value=True) as ask:
+            win._do(fm.A_DELETE)
+            self.pump(win)
+        ask.assert_called_once()                                       # deleting asks first (N5)
+        writer.trash.assert_called_once_with('pms_in', [2])
+
+    def test_toolbar_shows_the_folders_buttons(self):
+        from gui.msgcenter import folder_model as fm
+        win = self.open()
+        packed = lambda: [a for a, b in win._buttons.items() if b.winfo_manager()]
+        self.assertEqual(packed(), [fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_DELETE, fm.A_STAR, fm.A_UNREAD,
+                                    fm.A_ARCHIVE])
+        win._tree.selection_set('partner:MD2BBS')
+        self.pump(win)
+        self.assertEqual(packed(), [fm.A_NEW, fm.A_HOLD, fm.A_DEQUEUE, fm.A_SEND_NOW])
+
+    def test_reply_opens_compose_with_trimmed_quote(self):
+        from gui.msgcenter import folder_model as fm
+        win = self.open()
+        win._list.selection_set('0')
+        self.pump(win, until=lambda: win._mail is not None)
+        with mock.patch('gui.bbs_gui.guiBBS_newMSG.BBS_newMSG') as compose:
+            win._do(fm.A_REPLY)
+        parent, msg = compose.call_args[0]
+        self.assertIs(parent, win)
+        self.assertEqual(msg['flag'], 'E')
+        self.assertEqual((msg['to_call'], msg['to_bbs'], msg['subject']), ('MD2ABC', 'MD2BBS', 'Re: Treffen'))
+        self.assertIn('> Samstag passt.', msg['msg'])
+        self.assertNotIn('Passt Samstag', msg['msg'])                  # the older quote is cut (F4)
+        self.assertNotIn('73 de MD2ABC', msg['msg'])
+
+    def test_close_stops_helper(self):
+        win = self.open()
+        runner = win._runner
+        win.destroy_win()
+        self.assertIsNone(self.manager.MSG_Center_win)
+        runner._thread.join(2)
+        self.assertFalse(runner.is_alive())
+
+
+class TestCompose(unittest.TestCase):
+    MAIL = {'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BBS', 'to_call': 'MD1HST', 'to_bbs': '',
+            'subject': b'Re: Treffen', 'time': '23.12.26 18:04', 'msg': BODY, 'mid': 5}
+
+    def test_signature_and_quote_cfg(self):
+        from gui.msgcenter import center_win as cw
+        from gui.msgcenter import folder_model as fm
+        sigs = [{'name': 'std', 'text': '73 de MD1HST', 'default': True}]
+        with mock.patch.object(cw, 'signatures', return_value=sigs), \
+                mock.patch.object(cw, 'quote_cfg', return_value=(False, 20)):
+            reply = cw.compose_msg(fm.A_REPLY, self.MAIL, 'MD1HST')
+            new = cw.compose_msg(fm.A_NEW, {}, 'MD1HST')
+            fwd = cw.compose_msg(fm.A_FORWARD, self.MAIL, 'MD1HST')
+            edit = cw.compose_msg(fm.A_EDIT, self.MAIL, 'MD1HST')
+        self.assertNotIn('>', reply['msg'])                            # quote switched off
+        self.assertTrue(reply['msg'].endswith('-- \n73 de MD1HST\n'))
+        self.assertEqual(reply['subject'], 'Re: Treffen')
+        self.assertEqual(new['msg'], '\n-- \n73 de MD1HST\n')
+        self.assertEqual(fwd['subject'], 'Fwd: Treffen')
+        self.assertIn('MD2ABC@MD2BBS', fwd['msg'])
+        self.assertEqual(fwd['to_call'], '')
+        self.assertEqual(edit['mid'], 5)                               # a draft is saved again, not copied
+
+    def test_bulletin_reply_goes_to_the_bulletin(self):
+        from gui.msgcenter import center_win as cw
+        from gui.msgcenter import folder_model as fm
+        mail = dict(self.MAIL, typ='B', to_call='ALLE', to_bbs='DEU')
+        with mock.patch.object(cw, 'signatures', return_value=[]):
+            msg = cw.compose_msg(fm.A_REPLY, mail, 'MD1HST')
+        self.assertEqual((msg['typ'], msg['to_call'], msg['to_bbs']), ('B', 'ALLE', 'DEU'))
+
+
+class TestFit(_Base):
+    def test_fits_all_languages_themes_wider_fonts(self):
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        from gui.gui_classes import guiCL_fit
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        bad = []
+        try:
+            with _bs3.wider_fonts(self.root):
+                for theme in [t for t in THEMES if t in style.theme_names()]:
+                    style.theme_use(theme)
+                    for lang in sorted(LANG_IND.values()):
+                        with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                            win = self.open()
+                            bad += [dict(r, theme=theme, lang=lang) for r in guiCL_fit.fit_report(win)]
+                            win.show('templates')       # other buttons
+                            self.pump(win)
+                            bad += [dict(r, theme=theme, lang=lang, folder='templates')
+                                    for r in guiCL_fit.fit_report(win)]
+                            win.destroy_win()
+        finally:
+            style.theme_use(theme0)
+        self.assertEqual(bad, [], bad[:5])
+
+
+if __name__ == '__main__':
+    unittest.main()
