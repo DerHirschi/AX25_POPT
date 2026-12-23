@@ -108,8 +108,8 @@ Neu:
   Frames". Die Wahl des Sende-Ports wirkt jetzt auch, wenn eine Sendeport-Regel schon über CLI oder Fernwartung
   gesetzt war (bisher blieb dann die alte Regel). Der nie benutzte Port-Schlüssel "AXIP Fehlversuche" ist entfernt.
 - Digipeater: UI-Frames über den verwalteten Digi behalten jetzt ab Werk ihren Weg (wie beim einfachen Digi und
-  bei TNN). ACHTUNG: Bisher fielen schon wiederholte Digis aus dem Weg. Wer das Kürzen will, schaltet „UI: Weg
-  kürzen“ ein; gespeicherte Einstellungen bleiben, wie sie sind. Der Schalter „Abgearbeitete VIAs kürzen“ für
+  bei TNN). ACHTUNG: Bisher fielen schon wiederholte Digis aus dem Weg. Wer das Kürzen will, schaltet „Auch bei
+  UI-Frames kürzen“ ein; gespeicherte Einstellungen bleiben, wie sie sind. Der Schalter „Abgearbeitete VIAs kürzen“ für
   Verbindungen ist entfernt; er hatte nie eine Wirkung. Bestehende Einstellungen kürzen weiter, wenn der Schalter
   dort an ist; ausschalten in den Digipeater-Einstellungen mit „Auch bei UI-Frames kürzen“.
 - Digipeater: Neue Option „Nur auf Ports der Station“ (ab Werk aus): Der Digi arbeitet dann nur auf Ports, auf
@@ -135,7 +135,8 @@ Neu:
   Zahl. Die drei Zeiten sind einstellbar. ICMP allein sperrt nie, eingehende Frames werden nie gesperrt. Als
   Fehlversuch zählt nur ein Ruf, der eine Antwort verlangt (Connect, Abfrage mit Poll), nie Bake oder Rundspruch;
   für die Sperre zählen nur Frames einer laufenden Verbindung mit dieser Gegenstelle (Schutz gegen gefälschte
-  Absender). Beginn und Ende stehen auch im Security-Protokoll.
+  Absender). Beginn und Ende stehen auch im Security-Protokoll. Solange der Schalter aus ist, merkt sich PoPT
+  keine Sperre; nach dem Einschalten beginnt die Zeit neu, und Ausschalten beendet eine laufende Sperre sofort.
   ACHTUNG, eingeschaltet: weniger Sendungen an diese Gegenstelle; eine echte Antwort auf ihren Ruf geht weiter raus.
 - AXIP: neuer Duplikatfilter je AXIP-Port ("AXIP I-Frame-Duplikate", 0–60 s), ab Werk aus. Eingeschaltet (z. B.
   10 s) verwirft er eine verspätete Kopie aus dem IP-Netz von einem I-Frame oder SABM, den eine Verbindung schon

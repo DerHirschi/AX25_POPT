@@ -157,7 +157,11 @@ counter and table limit; an unchanged port config keeps the factory value.
    (answers get through the NAT window of the other side). Every other frame (connect attempts, beacons, NODES
    broadcasts, repeats into the void) is dropped before `sendto` and counted. Incoming frames are never blocked.
 5. **End.** After `parm_axip_block_for`, or when C ends (an answered call, or the peer not heard for 30 min), or at
-   once when the switch is turned off. A new block needs the full time again and 3 new failed attempts.
+   once when the switch is turned off (INFO and event `end` as for any end). A new block needs the full time again
+   and 3 new failed attempts. While the switch is off no block state is kept at all; turning it on starts clean:
+   the time counts from then, and only failed attempts after it count (R47, Testwache R46-J1: before, a block
+   built while off dropped frames at once after turning on, without WARNING and event, and an old block went on
+   after off/on).
 6. **Log.** One WARNING per block (calls, masked address), one INFO with the number of dropped frames when it ends,
    and a security event `axip_block` (service `axip`, recorded only) at start and end (SOLL-1). Dropped frames are
    only counted, never logged one by one. If recording the event fails, a throttled WARNING with the error type
