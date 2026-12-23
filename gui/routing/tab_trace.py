@@ -17,6 +17,19 @@ RESULT_COLUMNS = [('time', 'rt_col_time', 70, tk.CENTER), ('dest', 'rt_col_dest'
                   ('via', 'rt_col_first_hop', 90, tk.CENTER),
                   ('status', 'rt_col_state', 70, tk.CENTER), ('rtt', 'rt_col_total_time', 80, tk.CENTER),
                   ('by', 'rt_col_requester', 80, tk.CENTER), ('text', 'rt_col_content', 520)]
+# colour of a result row / of the path by NRR status; 'not_reached' (NETROM-108: our request came back over a loop,
+# the destination was never reached) gets its own colour, everything else that is not 'ok' is an error
+STATUS_TAG = {'ok': 'up', 'not_reached': 'wait'}
+STATUS_TEXT = {'not_reached': 'rt_nrr_not_reached'}
+
+
+def status_tag(status: str) -> str:
+    return STATUS_TAG.get(status, 'down')
+
+
+def turn_hop(hops: list) -> str:
+    """ call of the hop where a 'not_reached' request turned (hop 'turn', NETROM-108), '' if none """
+    return next((str(h.get('call', '')) for h in hops if isinstance(h, dict) and h.get('turn')), '')
 
 
 class TraceTab(ttk.Frame):
@@ -101,10 +114,10 @@ class TraceTab(ttk.Frame):
         self._update_via()
         result_rows = []
         for result in snap.get('nrr', []):
-            tag = 'up' if result['status'] == 'ok' else 'down'
+            tag = status_tag(result['status'])
             result_rows.append((str(result['seq']), (
                 fmt_clock(result['finished']), result['dest'],
-                f"{result.get('via', '')}{' !' if result.get('forced') else ''}", result['status'],
+                f"{result.get('via', '')}{' !' if result.get('forced') else ''}", self._status_text(result['status']),
                 f"{result['rtt'] * 1000:.0f} ms" if result['rtt'] else '-', result.get('requester', ''),
                 result['text']), (tag,)))
         self.results.set_rows(result_rows)
@@ -112,6 +125,17 @@ class TraceTab(ttk.Frame):
             last = result_rows[-1][0]
             self.results.tree.selection_set(last)
             self.results.tree.see(last)
+
+    def _status_text(self, status: str) -> str:
+        key = STATUS_TEXT.get(status)
+        return self._getTabStr(key) if key else status
+
+    def not_reached_text(self, result: dict) -> str:
+        """ own line under the path for 'not_reached': loop, destination not reached, where it turned """
+        hop = turn_hop(result.get('hops', []))
+        if hop:
+            return self._getTabStr('rt_nrr_not_reached_at').format(dest=result.get('dest', '?'), hop=hop)
+        return self._getTabStr('rt_nrr_not_reached_line').format(dest=result.get('dest', '?'))
 
     def _selected_way(self) -> str:
         iid = self.ways.selected()
@@ -184,8 +208,10 @@ class TraceTab(ttk.Frame):
             else:
                 text = str(hop)
                 hops.append(dict(call=text.rstrip('*'), echo=text.endswith('*'), missing=text == '?', reason=''))
+        not_reached = result['status'] == 'not_reached'
         if not hops:
-            canvas.create_text(10, 20, anchor='w', text=result['text'], fill=self._colors['down'])
+            canvas.create_text(10, 20, anchor='w', fill=self._colors[status_tag(result['status'])],
+                               text=self.not_reached_text(result) if not_reached else result['text'])
             return
         width = max(canvas.winfo_width(), 300)
         box_w = max(60, min(110, (width - 20) // max(1, len(hops)) - 14))
@@ -199,7 +225,11 @@ class TraceTab(ttk.Frame):
                 echo_seen = True
             else:
                 color, dash = (self._colors['static'] if echo_seen else self._colors['up']), None
-            canvas.create_rectangle(x, y, x + box_w, y + 36, outline=color, width=2, dash=dash)
+            if hop.get('turn'):                 # NETROM-108: here our request turned back, the destination unreached
+                color, dash = self._colors['wait'], None
+                canvas.create_text(x + box_w / 2, y + 50, text='↺ ' + self._getTabStr('rt_nrr_turn'), fill=color)
+            canvas.create_rectangle(x, y, x + box_w, y + 36, outline=color, width=3 if hop.get('turn') else 2,
+                                    dash=dash)
             label = hop.get('call', '?') + ('*' if hop.get('echo') else '')
             canvas.create_text(x + box_w / 2, y + 18, text=label, fill=color, font='TkFixedFont')
             if hop.get('reason'):
@@ -208,6 +238,8 @@ class TraceTab(ttk.Frame):
                 canvas.create_line(x + box_w, y + 18, x + box_w + 14, y + 18, arrow=tk.LAST, fill=color)
             x += box_w + 14
         summary = self._getTabStr('rt_trace_summary').format(
-            status=result['status'], rtt=f"{result['rtt'] * 1000:.0f}" if result['rtt'] else '-',
+            status=self._status_text(result['status']), rtt=f"{result['rtt'] * 1000:.0f}" if result['rtt'] else '-',
             hops=sum(1 for h in hops if not h.get('missing')))
         canvas.create_text(10, 14, anchor='w', text=summary, fill=theme_foreground(self))
+        if not_reached:
+            canvas.create_text(10, y + 68, anchor='w', text=self.not_reached_text(result), fill=self._colors['wait'])

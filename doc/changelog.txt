@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routing, Reiter Routenverfolgung: Kehrt eine eigene NRR-Anfrage über eine Schleife zurück, ohne das Ziel
+  erreicht zu haben, steht sie jetzt orange als „nicht erreicht“ in der Liste. Die Pfad-Anzeige markiert den Hop,
+  an dem sie umkehrte, und schreibt „Schleife – Ziel … nicht erreicht (kehrt um bei …)“.
 - Seitenleiste, Set > CH: wieder eine Ansicht ohne Unterreiter, angeordnet wie im Zweig dev. Links
   Max Pac, Pac Len, T2 und die Schalter, daneben RTT, „QSO löschen“, Link-Halter und die neuen Schalter ANSI,
   Zeitstempel und RX-BEEP, rechts Verbindungsdauer, Puffer, TX/RX, Status und die Dateiübertragung.
