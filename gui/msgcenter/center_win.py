@@ -15,7 +15,6 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg import pms_compose_cfg as pcc
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
@@ -24,6 +23,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
 from gui.msgcenter import folder_model as fm
+from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
 
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
@@ -41,10 +41,8 @@ TOOLBAR = ((fm.A_NEW, 'mc_a_new'), (fm.A_REPLY, 'mc_a_reply'), (fm.A_FORWARD, 'm
            (fm.A_HOLD, 'mc_a_hold'), (fm.A_RELEASE, 'mc_a_release'), (fm.A_DEQUEUE, 'mc_a_dequeue'),
            (fm.A_SEND_NOW, 'mc_a_send_now'))
 COMPOSE_ACTIONS = (fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE)
-# these change data: they need the write facade of DEV-BBS (setter name per action)
-WRITE_ACTIONS = {fm.A_DELETE: 'trash', fm.A_RESTORE: 'restore', fm.A_STAR: 'toggle_mark',
-                 fm.A_UNREAD: 'toggle_new', fm.A_ARCHIVE: 'archive', fm.A_HOLD: 'hold',
-                 fm.A_RELEASE: 'release', fm.A_DEQUEUE: 'dequeue', fm.A_SEND_NOW: 'send_now'}
+# these change data: they need DEV-BBS' write facade (gui/msgcenter/write_model)
+WRITE_ACTIONS = frozenset(wm.METHOD)
 COLUMNS = (('star', '', 26, 'center'), ('new', '', 26, 'center'), ('from', 'mc_c_from', 200, 'w'),
            ('to', 'mc_c_to', 160, 'w'), ('subject', 'mc_c_subject', 330, 'w'), ('time', 'mc_c_date', 110, 'w'),
            ('size', 'mc_c_size', 60, 'e'))
@@ -129,6 +127,9 @@ class MessageCenter(PoPTToplevel):
             pass                            # no api (tests): no mail alarm to reset
         from bbs.bbs_center_facade import BbsCenterRead
         self._facade = BbsCenterRead(self._get_bbs)
+        from bbs import bbs_center_facade
+        write_cls = getattr(bbs_center_facade, 'BbsCenterWrite', None)       # DEV-BBS delivers it (BBS>GUI-63)
+        self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
         self._runner = HoldRunner(name='MsgCenterGui')
         self._poll_id = self._refresh_id = None
         self._closing = False
@@ -139,6 +140,7 @@ class MessageCenter(PoPTToplevel):
         self._sort = ('time', True)
         self._bbs_on = True
         self._tips = []
+        self._write_error = ''
         self._build()
         self._bind_keys()
         self._refresh_tree()
@@ -165,13 +167,7 @@ class MessageCenter(PoPTToplevel):
 
     def _writer(self):
         """ the write facade of DEV-BBS, None until it is there """
-        bbs = self._get_bbs()
-        getter = getattr(bbs, 'get_center_write', None)
-        try:
-            return getter() if callable(getter) else None
-        except Exception as ex:     # noqa: BLE001  a missing writer only greys the buttons
-            logger.debug(f'Message center: no write facade ({type(ex).__name__})')
-            return None
+        return self._write_facade
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -254,7 +250,7 @@ class MessageCenter(PoPTToplevel):
 
     def _button_tip(self, action: str, key: str) -> str:
         text = self._getTabStr(key)
-        if action in WRITE_ACTIONS and self._writer() is None:
+        if action in WRITE_ACTIONS and not wm.can(self._writer(), action):
             return f"{text}\n{self._getTabStr('mc_not_yet')}"
         return text
 
@@ -300,10 +296,11 @@ class MessageCenter(PoPTToplevel):
         items = dm.tree_from(answers, bbs_on=self._bbs_on)
         self.show_tree(items)
         if error is not None or answers.get('folders') is None:
-            self._status.configure(text=self._getTabStr('mc_no_data'))
+            text = self._getTabStr('mc_no_data')
         else:
-            self._status.configure(text=self._getTabStr('mc_status').format(
-                *(status.get(k) if status.get(k) is not None else '–' for k in ('new', 'queue', 'active', 'hold'))))
+            text = self._getTabStr('mc_status').format(
+                *(status.get(k) if status.get(k) is not None else '–' for k in ('new', 'queue', 'active', 'hold')))
+        self._status.configure(text=f'{text}    {self._write_error}' if self._write_error else text)
 
     def show_tree(self, items):
         """ the tree from folder_model items; open branches and the selection stay """
@@ -448,8 +445,8 @@ class MessageCenter(PoPTToplevel):
 
     def usable_actions(self) -> frozenset:
         acts = set(fm.actions_for(self._item, len(self.selected_rows())))
-        if self._writer() is None:
-            acts -= set(WRITE_ACTIONS)
+        writer = self._writer()
+        acts -= {a for a in WRITE_ACTIONS if not wm.can(writer, a)}
         if self._mail is None:                       # reply/forward/edit need the read mail
             acts -= {fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE}
         return frozenset(acts)
@@ -500,16 +497,22 @@ class MessageCenter(PoPTToplevel):
     def _write(self, action: str):
         from tkinter import messagebox
         writer = self._writer()
-        setter = getattr(writer, WRITE_ACTIONS[action], None)
-        if not callable(setter):
+        plan = wm.write_plan(action, self._item, self.selected_rows())
+        if not plan or not wm.can(writer, action):
             return
-        rows = self.selected_rows()
-        if action == fm.A_DELETE and not messagebox.askyesno(
-                self._getTabStr('mc_title'), f"{self._getTabStr('mc_a_delete')}: {len(rows)}?", parent=self):
+        if action in wm.ASK_FIRST and not messagebox.askyesno(
+                self._getTabStr('mc_title'),
+                f"{self._getTabStr(dict(TOOLBAR)[action])}: {len(self.selected_rows())}?", parent=self):
             return
-        folder = fm.folder_of(self._item)
-        keys = [dm.key_of(self._item, r) for r in rows]
-        self._submit(lambda: setter(folder, keys), on_done=lambda _r, _e: self.on_bbsTab_select())
+        self._submit(wm.run_plan, writer, plan, on_done=self._write_done)
+
+    def _write_done(self, result, error):
+        if self._closing or not self.winfo_exists():
+            return
+        ok, text = result if error is None and result else (False, '')
+        # the status line keeps the error until the next write (the 5 s refresh would wipe it)
+        self._write_error = '' if ok else (text or self._getTabStr('mc_no_data'))
+        self.on_bbsTab_select()
 
     # ------------------------------------------------------------------ close
     def _on_destroy(self, event=None):

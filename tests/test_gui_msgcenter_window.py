@@ -140,14 +140,28 @@ class TestWindow(_Base):
         self.assertNotIn(fm.A_DELETE, acts)                            # no write facade yet: grey
         self.assertTrue(win._buttons[fm.A_DELETE].instate(['disabled']))
         self.assertIn(win._getTabStr('mc_not_yet'), win._button_tip(fm.A_DELETE, 'mc_a_delete'))
-        writer = mock.Mock()
-        self.bbs.get_center_write = lambda: writer
-        self.assertIn(fm.A_DELETE, win.usable_actions())
+        writer = mock.Mock(spec=['set_flag', 'set_new', 'delete'])
+        writer.delete.return_value = (False, 'DB busy')
+        writer.set_flag.return_value = (True, '')
+        win._write_facade = writer
+        acts = win.usable_actions()
+        self.assertIn(fm.A_DELETE, acts)
+        self.assertNotIn(fm.A_RESTORE, acts)                           # not a method of this writer
         with mock.patch('tkinter.messagebox.askyesno', return_value=True) as ask:
             win._do(fm.A_DELETE)
             self.pump(win)
         ask.assert_called_once()                                       # deleting asks first (N5)
-        writer.trash.assert_called_once_with('pms_in', [2])
+        writer.delete.assert_called_once_with('pms_in', [2])
+        self.pump(win)
+        self.assertIn('DB busy', win._status.cget('text'))             # the error stays on the status line
+        win._list.selection_set('0')
+        self.pump(win)
+        with mock.patch('tkinter.messagebox.askyesno') as ask:
+            win._do(fm.A_STAR)
+            self.pump(win)
+        ask.assert_not_called()
+        writer.set_flag.assert_called_once_with('2_MD2BBS', 'I', True)
+        self.assertNotIn('DB busy', win._status.cget('text'))
 
     def test_toolbar_shows_the_folders_buttons(self):
         from gui.msgcenter import folder_model as fm

@@ -132,8 +132,7 @@ class TestFilterSort(unittest.TestCase):
              'new': True, 'size': 1200},
             {'bid': '2', 'from': 'MD3XYZ', 'to': 'MD1HST', 'subject': 'Antenne verkauft', 'time': NOW - 2 * 86400,
              'important': True, 'size': 800},
-            {'bid': '3', 'from': 'md2abc', 'to': 'ALLE', 'subject': 'Testmail', 'time': None, 'size': None,
-             'attachment': True}]
+            {'bid': '3', 'from': 'md2abc', 'to': 'ALLE', 'subject': 'Testmail', 'time': None, 'size': None}]
 
     def ids(self, rows):
         return [r['bid'] for r in rows]
@@ -144,7 +143,6 @@ class TestFilterSort(unittest.TestCase):
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, 'treffen MD3XYZ')), [])
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='unread')), ['1'])
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='important')), ['2'])
-        self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='attachment')), ['3'])
         self.assertEqual(self.ids(fm.filter_rows(self.ROWS, quick='today', now=self.NOW)), ['1'])
 
     def test_sort(self):

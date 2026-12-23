@@ -47,7 +47,7 @@ def epoch_of(value) -> Optional[float]:
 
 def row_of(item: dict) -> dict:
     """ one facade row -> a list row: {key, mid, bid, typ, from, to, subject, size, time, new, important,
-        attachment, rubric, partner, flag}. key: the id the facade reads it by (BID in fwd_q/hold, else mid). """
+        rubric, partner, flag}. key: the id the facade reads it by (BID in fwd_q/hold, else mid). """
     item = item or {}
     raw_time = next((item.get(k) for k in ('ts', 'time', 'tx_time', 'rx_time') if item.get(k) not in (None, '')),
                     None)
@@ -63,9 +63,9 @@ def row_of(item: dict) -> dict:
         'time_text': '' if ts is not None else _text(raw_time),
         'subject': _text(item.get('subject')), 'size': size, 'time': ts,
         'new': bool(item.get('new')), 'important': bool(item.get('important')),
-        'attachment': bool(item.get('binary')), 'flag': _text(item.get('flag')),
+        'flag': _text(item.get('flag')),
         'rubric': _text(item.get('rubric')), 'partner': _text(item.get('partner')),
-        'tag': _text(item.get('tag')),
+        'tag': _text(item.get('tag')), 'fwd_id': item.get('fwd_id'),
     }
 
 

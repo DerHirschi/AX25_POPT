@@ -134,7 +134,8 @@ def is_bbs_folder(item_id: str) -> bool:
 
 
 # ------------------------------------------------------------------ list: filter and sort
-QUICK_FILTERS = ('all', 'unread', 'important', 'today', 'attachment')
+# no 'with attachment' in stage 1: the DB does not know it (BBS>GUI-63)
+QUICK_FILTERS = ('all', 'unread', 'important', 'today')
 SEARCH_FIELDS = ('subject', 'from', 'to')
 
 
@@ -145,7 +146,7 @@ def _today_start(now: float) -> float:
 
 def filter_rows(rows: Iterable[dict], text: str = '', quick: str = 'all', now: Optional[float] = None) -> list:
     """ the rows of the list that match the search text (in subject, from, to; case ignored, all words) and the
-        quick filter. Row: {bid, from, to, subject, time (epoch), new, starred, attachment, ...} """
+        quick filter. Row: {bid, from, to, subject, time (epoch), new, important, ...} """
     words = [w for w in str(text or '').lower().split() if w]
     start = _today_start(now if now is not None else time.time()) if quick == 'today' else None
     out = []
@@ -157,8 +158,6 @@ def filter_rows(rows: Iterable[dict], text: str = '', quick: str = 'all', now: O
         if quick == 'unread' and not row.get('new'):
             continue
         if quick == 'important' and not row.get('important'):
-            continue
-        if quick == 'attachment' and not row.get('attachment'):
             continue
         if start is not None:
             try:

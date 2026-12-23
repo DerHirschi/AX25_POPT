@@ -19,7 +19,6 @@ class TestRows(unittest.TestCase):
         self.assertEqual(row['size'], 1200)
         self.assertEqual(row['time'], 1766500000.0)
         self.assertTrue(row['new'] and row['important'])
-        self.assertFalse(row['attachment'])
 
     def test_broken_row_no_crash(self):
         row = dm.row_of({'ts': 'x', 'size': 'y', 'subject': None})
