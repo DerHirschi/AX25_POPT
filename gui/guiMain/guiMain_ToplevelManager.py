@@ -111,6 +111,7 @@ class ToplevelManager:
         self.FileSend_win           = None
         self.BBS_fwd_q_list         = None
         self.MSG_Center_win         = None
+        self.addressbook_win        = None      # PRIO 86 E7
         self.newPMS_MSG_win         = None
         self.fwd_Path_plot_win      = None
         self.dualPortMon_win        = None
@@ -502,6 +503,7 @@ class ToplevelManager:
             self.aprs_pn_msg_win,
             self.BBS_fwd_q_list,
             self.MSG_Center_win,
+            self.addressbook_win,
             self.newPMS_MSG_win,
             self.fwd_Path_plot_win,
             self.dualPortMon_win,

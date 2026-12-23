@@ -18,6 +18,7 @@ from cfg import pms_compose_cfg as pcc
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
+from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
@@ -202,8 +203,9 @@ class MessageCenter(PoPTToplevel):
         quick.bind('<<ComboboxSelected>>', lambda _e: self._show_rows())
         self._more = ttk.Button(find, text=self._getTabStr('mc_more'), command=self._load_more)
         self._more.pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Button(find, text=self._getTabStr('mc_ab_title'), command=self.open_address_book).pack(side=tk.RIGHT)
         self._count_label = ttk.Label(find)
-        self._count_label.pack(side=tk.RIGHT)
+        self._count_label.pack(side=tk.RIGHT, padx=(0, 8))
 
         self._status = ttk.Label(page, anchor='w')
         self._status.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
@@ -233,6 +235,8 @@ class MessageCenter(PoPTToplevel):
         self._list.pack(fill=tk.BOTH, expand=True)
         self._list.bind('<<TreeviewSelect>>', self._list_selected)
         self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
+        # N5: the row menu only opens or files away, it never sends or deletes
+        RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from')], self._getTabStr)
         right.add(top, weight=2)
         bottom = ttk.Frame(right)
         fg, bg, cursor = text_colors(self)
@@ -518,6 +522,38 @@ class MessageCenter(PoPTToplevel):
         # the status line keeps the error until the next write (the 5 s refresh would wipe it)
         self._write_error = '' if ok else (text or self._getTabStr('mc_no_data'))
         self.on_bbsTab_select()
+
+    # ------------------------------------------------------------------ address book (E7)
+    def open_address_book(self):
+        win = getattr(self.toplevel_manager, 'addressbook_win', None)
+        if win is not None:
+            try:
+                win.lift()
+                return
+            except tk.TclError:
+                pass                                # closed meanwhile: open a new one
+        from gui.msgcenter.addressbook_win import AddressBookWin
+        AddressBookWin(self._root_win, on_mail_to=self.mail_to)
+
+    def _add_sender(self, shown_from: str):
+        """ row menu: the sender into the address book (DEV-UserDB, in memory: fine in the Tk thread) """
+        from UserDB import addressbook as ab
+        if shown_from and ab.add_sender(None, shown_from):
+            self._status.configure(text=self._getTabStr('mc_ab_added').format(ab.split_address(shown_from)[0]))
+            win = getattr(self.toplevel_manager, 'addressbook_win', None)
+            if win is not None and hasattr(win, 'refresh'):
+                win.refresh()
+
+    def mail_to(self, address: str):
+        """ address book 'mail to ...': a new mail with the To field filled in """
+        if self.newPMS_MSG_win is not None:
+            self._compose(fm.A_NEW)                 # brings the open one up
+            return
+        from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
+        msg = compose_msg(fm.A_NEW, {}, self._own_call())
+        call, _sep, route = str(address or '').partition('@')
+        msg.update(to_call=call, to_bbs=route)
+        BBS_newMSG(self, msg)
 
     # ------------------------------------------------------------------ close
     def _on_destroy(self, event=None):

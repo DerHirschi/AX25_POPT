@@ -73,7 +73,10 @@ class BBS_newMSG(tk.Toplevel):
         self._var_encoding      = tk.StringVar(self, 'UTF-8')
         self._var_msg_size      = tk.StringVar(self, ' Size: 0 Bytes')
 
-        prmail_list = USER_DB.get_all_PRmail()
+        # PRIO 86 E7: the address book first (favourites in front), then the BBS sysops as before
+        from UserDB import addressbook
+        prmail_list = list(dict.fromkeys([r['prmail'] for r in addressbook.address_book(limit=500) if r['prmail']]
+                                         + list(USER_DB.get_all_PRmail())))
         if DEV_PRMAIL_ADD not in prmail_list:
             prmail_list.append(DEV_PRMAIL_ADD)
         self._chiefs = prmail_list
