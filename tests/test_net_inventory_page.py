@@ -13,7 +13,7 @@ from cfg.constant import LANG_IND
 from cfg.net_inventory_cfg import LIMITS, getNew_net_inventory_cfg
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from gui.settings import net_inventory_model as nm
-from settings_fit_base import PageFitTest, all_langs
+from settings_fit_base import THEMES, PageFitTest, all_langs
 
 
 class _Store:
@@ -111,6 +111,12 @@ class TestFit(PageFitTest):
     def test_fits_wider_fonts(self):
         from gui.settings.guiNetInventorySettings import NetInventorySettings
         self.assertFitsWiderFonts(NetInventorySettings, prepare=self.prepare)
+
+    def test_fits_wider_fonts_in_every_theme(self):
+        """ KOORDINATION>USERDB-53: the retention tab (8 fields, hint) was 6 px short in the default theme and
+        42 px in clam with the error lines and wider fonts - the hint now sits under the first column only """
+        from gui.settings.guiNetInventorySettings import NetInventorySettings
+        self.assertFitsWiderFonts(NetInventorySettings, prepare=self.prepare, langs=all_langs(), themes=THEMES)
 
 
 if __name__ == '__main__':

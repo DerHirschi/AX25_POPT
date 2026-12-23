@@ -20,7 +20,7 @@ from gui.settings.settings_base import SettingsTab
 
 SOURCES = tuple(key for key in SWITCHES if key != 'enabled')
 WRAP = 520
-WRAP_2 = 360             # help text in a tab with two columns
+WRAP_2 = 440             # help text in a tab with two columns
 COLUMN_MAX = 4          # fields in one column; more: two columns (retention, 8 fields)
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 
@@ -69,13 +69,14 @@ class NetInventorySettings(SettingsTab):
         wrap = WRAP if columns == 1 else WRAP_2
         for col in range(columns):
             frame = ttk.Frame(page)
-            frame.grid(row=0, column=col, sticky='nw', padx=(0, 16) if col < columns - 1 else 0)
+            # the hint below goes under the first column only: the others reach down beside it (B-0400 room)
+            frame.grid(row=0, column=col, rowspan=1 if col == 0 else 2, sticky='nw',
+                       padx=(0, 16) if col < columns - 1 else 0)
             for row, key in enumerate(keys[col * per_column:(col + 1) * per_column]):
                 self._build_number(frame, key, 2 * row, wrap)
         if tab_key == 'ni_tab_keep':
             text = nm.keep_hint(self._lang) + ' ' + self._get('ni_hint_keep')
-            ttk.Label(page, text=text, wraplength=WRAP, justify='left').grid(row=1, column=0, columnspan=columns,
-                                                                             sticky='w', pady=(8, 0))
+            ttk.Label(page, text=text, wraplength=wrap, justify='left').grid(row=1, column=0, sticky='nw', pady=(8, 0))
         return page
 
     def _build_number(self, frame, key, row, wrap):
