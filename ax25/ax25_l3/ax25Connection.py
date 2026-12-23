@@ -20,7 +20,7 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
-from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str
+from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
                                      xid_setup_keep, xid_setup_take, xid_answer_due)
@@ -129,6 +129,7 @@ TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer wa
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
+MOD8_I_ON_EAX = object()     # _frame_for_modulo: a modulo-8 I frame on a modulo-128 link (spec L10)
 
 
 
@@ -1066,9 +1067,12 @@ class AX25Conn:
             return ax25_frame
         if ax25_frame.ctl_byte.flag not in _IS_FLAGS:
             return ax25_frame           # U frames have one control octet at modulo 128 too
+        raw = bytes(ax25_frame.data_bytes)
+        if mod8_i_frame_on_eax(raw, 7 * (2 + len(getattr(ax25_frame, 'via_calls', None) or []))):
+            return MOD8_I_ON_EAX
         frame = AX25Frame()
         try:
-            frame.decode_ax25frame(bytes(ax25_frame.data_bytes), modulo=128)
+            frame.decode_ax25frame(raw, modulo=128)
         except AX25DecodingERROR as ex:
             logger.debug(f"Conn {self.uid}: modulo-128 decoding failed: {ex}")
             return None
@@ -1093,6 +1097,9 @@ class AX25Conn:
         if getattr(self, 'modulo', 8) == 128:
             ax25_frame = self._frame_for_modulo(ax25_frame)
             if ax25_frame is None:
+                return
+            if ax25_frame is MOD8_I_ON_EAX:
+                self._answer_mod8_poll()
                 return
             if ax25_frame.ctl_byte.flag == 'SABM':
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
@@ -1126,6 +1133,24 @@ class AX25Conn:
         if over > 0:
             del buf[:over]
         self.rx_buf_rawData = buf
+
+    def _answer_mod8_poll(self):
+        """ spec L10: a modulo-8 I frame on our modulo-128 link (TNN 1.79 timer recovery poll, mod8_i_frame_on_eax).
+            Its N(S), N(R) and P bit cannot be read safely, so its data is not taken and its N(R) acknowledges
+            nothing. It is a poll: answered with REJ V(R) and F = 1 (AX.25 2.2: an I frame with P out of sequence ->
+            REJ response with F). The peer leaves its timer recovery and sends again from V(R), modulo 128. Before,
+            PoPT read it modulo 128 (wrong N(S) and N(R)) and answered REJ without F: TNN polled again every T1 and
+            never sent the frame again, the link hung until TNN gave up (live TEST02 23.12., finding M1). """
+        if self.l3_state_id < 5:
+            return
+        n = self.__dict__.get('_mod8_polls', 0) + 1
+        self._mod8_polls = n
+        log = logger.info if n == 1 else logger.debug
+        log(f"Conn {self.uid}: modulo-8 I frame from {self.to_call_str} on a modulo-128 link (poll), "
+            f"answered with REJ {self.vr} F")
+        if self.diag is not None:
+            self.diag.event('mod8_poll_rx', vr=int(self.vr), vs=int(self.vs), n=n)
+        self.send_REJ(pf_bit=True, cmd_bit=False)
 
     def _nr_error(self, ax25_frame) -> bool:
         """ N(R) error recovery (AX.25 2.2 SDL 'N(R) error recovery': establish data link; Linux

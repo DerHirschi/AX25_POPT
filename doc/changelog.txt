@@ -59,6 +59,10 @@ Neu:
   Schalter „ist Funk“ des Ports. Vorher rutschte auf AXIP schon eine PN über 1 kB in die nächste Runde.
 - BBS-Forward, ACHTUNG: Ein bestehender IP-Port, für den im Reiter Ports nie etwas gespeichert wurde, hat nach dem
   Update kein Sendelimit mehr. Wer es behalten will, trägt es im Reiter Ports ein und speichert.
+- EAX.25 (Modulo 128) mit TNN, ACHTUNG, Verhalten geändert: Nach einer Störung pollt TNN 1.79 mit einem I-Frame im
+  Modulo-8-Format. PoPT las es als Modulo 128, bewahrte den Inhalt unter einer falschen Nummer auf und antwortete
+  ohne Final-Bit; TNN wiederholte das Poll endlos, die Verbindung hing, bis TNN aufgab. Jetzt nimmt PoPT aus
+  einem solchen Frame nichts und antwortet mit REJ und Final-Bit; TNN sendet danach normal weiter.
 - Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser
   Sicherung: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht kennen. Nach 2.127.x →
   2.127.11 → 2.127.x stehen Routing, Schutzschicht, Rechte und Dateiübertragung wieder auf Werkseinstellung, nur
