@@ -10,4 +10,4 @@ Ve výchozím stavu tato schránka žádné vyjednávání nepřijímá. Přes
 digipeatery je odmítnuto, přes uzly je povoleno.
 Cesta s heslem S&F funguje i tehdy, když je pro druhou schránku nastaveno heslo
 pro přihlášení do BBS: SID PoPT pak stojí v pozdravu před výzvou k přihlášení.
-Nejvýše 3 vyjednávání denně na značku a na IP adresu, celkem 30.
+Nejvýše 3 vyjednávání denně na značku, přes Telnet i na IP adresu, celkem 30.

@@ -12,4 +12,4 @@ elle est refusée ; via des noeuds, elle est permise.
 La voie avec le mot de passe S&F fonctionne aussi si un mot de passe de
 connexion BBS est défini pour l'autre boîte : le SID PoPT figure alors dans le
 message d'accueil avant le défi de connexion. Au plus 3 négociations par jour
-par indicatif et par adresse IP, 30 au total.
+par indicatif, via Telnet aussi par adresse IP, 30 au total.

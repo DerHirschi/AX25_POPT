@@ -10,5 +10,5 @@ Ab Werk nimmt diese Box keine Aushandlung an. Über Digipeater wird
 abgelehnt, über Knoten ist es erlaubt.
 Der Weg mit dem S&F-Passwort geht auch, wenn für die andere Box ein
 BBS-Login-Passwort gesetzt ist: Dann steht die PoPT-SID im Gruß vor der
-Login-Abfrage. Höchstens 3 Aushandlungen am Tag je Rufzeichen und je
-IP-Adresse, 30 insgesamt.
+Login-Abfrage. Höchstens 3 Aushandlungen am Tag je Rufzeichen, über Telnet auch
+je IP-Adresse, 30 insgesamt.

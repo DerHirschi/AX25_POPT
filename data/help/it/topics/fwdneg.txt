@@ -10,5 +10,5 @@ Di default questa casella non accetta negoziazioni. Tramite digipeater
 vengono rifiutate, tramite nodi sono permesse.
 La via con la password S&F funziona anche se per l'altra casella è impostata
 una password di login BBS: il SID PoPT compare allora nel saluto prima della
-richiesta di login. Al massimo 3 negoziazioni al giorno per nominativo e per
-indirizzo IP, 30 in totale.
+richiesta di login. Al massimo 3 negoziazioni al giorno per nominativo, via
+Telnet anche per indirizzo IP, 30 in totale.

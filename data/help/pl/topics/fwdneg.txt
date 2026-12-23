@@ -10,4 +10,5 @@ Domyślnie ta skrzynka nie przyjmuje żadnych negocjacji. Przez digipeatery
 są odrzucane, przez węzły dozwolone.
 Droga z hasłem S&F działa także wtedy, gdy dla drugiej skrzynki ustawiono hasło
 logowania BBS: SID PoPT stoi wtedy w powitaniu przed wezwaniem do logowania.
-Najwyżej 3 negocjacje dziennie na znak i na adres IP, łącznie 30.
+Najwyżej 3 negocjacje dziennie na znak, przez Telnet także na adres IP, łącznie
+30.

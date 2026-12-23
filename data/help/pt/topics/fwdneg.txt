@@ -10,5 +10,5 @@ Por omissão esta caixa não aceita nenhuma negociação. Através de
 digipeaters é recusada, através de nós é permitida.
 O caminho com a senha S&F também funciona se estiver definida uma senha de
 login BBS para a outra caixa: o SID PoPT aparece então na saudação antes do
-desafio de login. No máximo 3 negociações por dia por indicativo e por endereço
-IP, 30 no total.
+desafio de login. No máximo 3 negociações por dia por indicativo, via Telnet
+também por endereço IP, 30 no total.
