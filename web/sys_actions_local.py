@@ -22,6 +22,8 @@ C2 POST /api/act/web_account_down  {"target": {"call": "MD1ABC", "state": "limit
   pending -> off. Never up: approving ('full') stays in the GUI and WEBUSER. Anything else is 403 'target'.
 - fp: SysFacade.account_fp of the row of GET /api/sys/accounts (call, state, password date, blocked); a row changed
   meanwhile gives 409.
+- Only plain BBS web accounts (SECURITY>WEB-42 MUSS 1): an account with a System-Web role (gui_role; not
+  readable counts as set) has no fp and gives 409; the own account gives 403.
 - operator, no sudo: it only takes rights away. 'off' ends the account's web sessions at once (Registrations).
 - run: SysFacade.account_down -> Registrations.sysop_set_state(call, state, by='WEB <call>') of the running BBS
   web -> audit web_sysop_state. No PN, nothing on air. BBS web not running: done false, why 'not_running',
@@ -97,6 +99,8 @@ def account_down_action(facade) -> Action:
         return None if found is None else found[0]
 
     def check(target, ctx):
+        if target[0] == str(ctx['user']).split('-')[0]:
+            return 'own'                                    # never the own account (WEB-42): log off instead
         found = row(target)
         now = ACCOUNT_RANK.get(found[1]) if found is not None else None
         if now is None or ACCOUNT_RANK[target[1]] >= now:

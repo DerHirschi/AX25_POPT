@@ -404,12 +404,25 @@ class SysFacade:
         res = self._rules_api().switch_off(rule_id, who='WEB ' + by_call, expect=fp)
         return {'ok': bool(res.get('ok')), 'reason': str(res.get('reason') or '')}
 
+    def _has_gui_role(self, call) -> bool:
+        """ C2 (SECURITY>WEB-42 MUSS 1): an account with a System-Web role is the same user DB entry as that
+        sysop's login - never changed from the web. Not readable counts as set (fail closed). """
+        try:
+            accounts = self._acc_src
+            if accounts is None:
+                from web.auth import UserDBAccounts
+                accounts = UserDBAccounts()
+            acc = accounts.lookup(call)
+            return acc is None or bool(getattr(acc, 'role', 'x'))
+        except Exception:
+            return True                                 # fail closed: no fp, the row cannot be chosen
+
     def account_fps(self):
         """ Stage C2: {call: (fp, state)} of the BBS web accounts as section 'accounts' shows them; None if the
         accounts are not there (the action gives 409, nothing happens) """
         try:
             return {_call(acc.get('call')): (account_fp(acc), _txt(acc.get('state'), 10))
-                    for acc in self._accounts_list()[:LIST_MAX]}
+                    for acc in self._accounts_list()[:LIST_MAX] if not self._has_gui_role(acc.get('call'))}
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('web_sys_acc_fps', ex.__class__.__name__),
                           f'Web sys: accounts not available ({ex.__class__.__name__})')
@@ -438,9 +451,10 @@ class SysFacade:
     def _accounts(self):
         rows = []
         for acc in self._accounts_list()[:LIST_MAX]:
+            sysweb = self._has_gui_role(acc.get('call'))
             rows.append({'call': _call(acc.get('call')), 'state': _txt(acc.get('state'), 10),
                          'pw_set': _txt(acc.get('pw_set'), 20), 'blocked': bool(acc.get('blocked')),
-                         'fp': account_fp(acc)})                         # C2: web_account_down
+                         'sysweb': sysweb, 'fp': None if sysweb else account_fp(acc)})   # C2: web_account_down
         return {'items': rows}
 
     def _security(self):

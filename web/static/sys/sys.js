@@ -470,7 +470,10 @@
     fill($('rows-accounts'), list && list.map(function (a) {
       const st = a.blocked ? ['gesperrt', 'bad'] : (STATE_TEXT[a.state] || [a.state, 'off']);
       const cells = [[a.call, 'm'], [pill(st[0], st[1]), ''], [a.pw_set || '–', 'hide-s']];
-      if (down) { cells.push([accountButtons(a), 'act']); }
+      if (down) {
+        cells.push([a.fp && a.call !== $('who').textContent ? accountButtons(a)
+          : el('span', a.sysweb ? 'System-Web: nur am Gerät' : '', 'mute small'), 'act']);
+      }
       return row(cells);
     }), down ? 4 : 3, 'keine Konten');
   }

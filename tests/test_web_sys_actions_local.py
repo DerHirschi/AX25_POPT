@@ -16,7 +16,7 @@ from web.sys_actions import ACT_WINDOW, SUDO_WINDOW
 from web.register import Registrations
 from web.sys_actions_local import NAME_ACCOUNT_DOWN, NAME_LOGIN_UNLOCK, NAME_RULE_OFF, NAME_RULE_OFF_GUARDED
 from web.sys_auth import SysAccounts
-from web.sys_facade import SysFacade
+from web.sys_facade import SysFacade, account_fp
 from tests.test_automation_rule_api import FakeCfg, FakeManager, FakeSecurity, beacon_rule, rule
 from tests.test_web_sys import PW, Entry, StubFacade, user_db
 from tests.test_web_register import Clock as RegClock, Sec
@@ -176,6 +176,15 @@ class TestRuleOff(ActHelpers, WebEnv):
         self.assertEqual(self.act(NAME_RULE_OFF, 'a', '0' * 16)[0], 409)
 
 
+class RoleAccounts(ListingAccounts):
+    """ lookup with the System-Web role of the entry, like web.auth.UserDBAccounts """
+    def lookup(self, call):
+        acc = super().lookup(call)
+        if acc is not None:
+            acc.role = self.entries[call].get('gui_role', '')
+        return acc
+
+
 class AccFacade(StubFacade):
     """ accounts through the real SysFacade over ListingAccounts, the change through the real Registrations (set
     active like a running BBS web) """
@@ -197,10 +206,13 @@ class TestAccountDown(ActHelpers, WebEnv):
         super().setUp()
         self.db = user_db()
         self.db.db['MD6OPR'] = Entry(gui_role='operator', gui_pw_hash=hash_web_password(PW), blocked=False)
-        self.acc = ListingAccounts(MD3FUL={'web_state': 'full', 'web_pw_hash': 'x', 'web_pw_set': '2026-12-01'},
-                                   MD4LIM={'web_state': 'limited', 'web_pw_hash': 'x'},
-                                   MD5PEN={'web_state': 'pending', 'web_pw_hash': 'x'},
-                                   MD7OFF={'web_state': 'off', 'web_pw_hash': 'x'})
+        self.acc = RoleAccounts(MD3FUL={'web_state': 'full', 'web_pw_hash': 'x', 'web_pw_set': '2026-12-01'},
+                                MD4LIM={'web_state': 'limited', 'web_pw_hash': 'x'},
+                                MD5PEN={'web_state': 'pending', 'web_pw_hash': 'x'},
+                                MD7OFF={'web_state': 'off', 'web_pw_hash': 'x'},
+                                MD8ADM={'web_state': 'full', 'web_pw_hash': 'x', 'gui_role': 'admin'},
+                                MD8OPR={'web_state': 'full', 'web_pw_hash': 'x', 'gui_role': 'operator'},
+                                MD6OPR={'web_state': 'full', 'web_pw_hash': 'x'})
         self.regsec, self.ended = Sec(), []
         self.reg = Registrations(self.acc, self.regsec, on_change=self.ended.append, clock=RegClock())
         register.set_active(self.reg)
@@ -235,6 +247,29 @@ class TestAccountDown(ActHelpers, WebEnv):
         self.assertEqual(self.down('MD5PEN', 'off', who=who)[0], 200)        # a pending registration too
         line = self.audits()[-1][2]
         self.assertEqual((line['act'], line['result'], line['target']), (NAME_ACCOUNT_DOWN, 'ok', 'account MD5PEN -> off'))
+
+    def test_sysweb_accounts_and_the_own_one_never(self):
+        """ SECURITY>WEB-42 MUSS 1: an account with a System-Web role is that sysop's login too """
+        rows = {r['call']: r for r in self.facade.real.section('accounts')['items']}
+        self.assertEqual([(rows[c]['fp'], rows[c]['sysweb']) for c in ('MD8ADM', 'MD8OPR')], [(None, True)] * 2)
+        opr = self.login('MD6OPR')
+        for call in ('MD8ADM', 'MD8OPR'):                                    # an fp computed anyway: 409
+            fp = account_fp(self.acc.list_accounts()[[a['call'] for a in self.acc.list_accounts()].index(call)])
+            for who in (opr, self.login()):
+                self.assertEqual(self.down(call, 'off', fp=fp, who=who)[0], 409, call)
+                self.clock.now += ACT_WINDOW / 4
+        self.assertEqual(self.down('MD6OPR', 'off', who=opr), (403, {'error': 403, 'key': 'target'}))   # own
+        self.assertEqual([self.state(c) for c in ('MD8ADM', 'MD8OPR', 'MD6OPR')], ['full'] * 3)
+        self.assertEqual(self.down('MD3FUL', 'off', who=opr)[0], 200)        # counter check: a plain BBS account
+
+    def test_role_not_readable_counts_as_set(self):
+        def broken(call):
+            raise OSError('db')
+        self.acc.lookup = broken
+        self.assertEqual(self.facade.real.account_fps(), {})
+        self.assertIsNone(self.facade.real.section('accounts')['items'][0]['fp'])
+        self.acc.lookup = lambda call: None                                  # no entry: the same
+        self.assertEqual(self.facade.real.account_fps(), {})
 
     def test_never_up_never_the_same(self):
         who = self.login()
@@ -410,6 +445,7 @@ class TestLocalPage(unittest.TestCase):
         self.assertIn("act('web_account_down', { call: a.call, state: state }, a.fp,", js)
         self.assertIn("{ full: ['limited', 'off'], limited: ['off'], pending: ['off'] }[a.state] || []", js)
         self.assertIn('id="th-acc-down" hidden', html)
+        self.assertIn("a.fp && a.call !== $('who').textContent ? accountButtons(a)", js)
         self.assertIn("act('login_unlock', { service: w.service, call: w.call }, w.fp,", js)
         self.assertIn("if (unlock) { cells.push([w.fp ? unlockButton(w) : '', 'act']); }", js)
         self.assertIn('id="th-unlock" hidden', html)
