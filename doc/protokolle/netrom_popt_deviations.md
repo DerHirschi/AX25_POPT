@@ -431,7 +431,8 @@ links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has noth
   of which at least one crossing one (downs of both links or L3 frames of the other call; L3RTT timeouts alone only
   give the warning, they are usual on radio bridges, KOORDINATION 23.12.), the auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
   incoming one is not taken (auto: refused and ended; configured: ended when it comes up). Configured links get
-  the warning only, unless `lock_fixed`.
+  the warning only, unless `lock_fixed`. R48: `lock` is off by default (only the warning) until the security
+  hardening (SECURITY>KOORDINATION-231) is accepted.
 - Rechecks without traffic after `recheck_1` (10), `recheck_2` (30), then every `recheck_3` (120) minutes: if at
   most one of the locked base calls sent anything there (UI, SABM) since the last check, the lock ends (users
   connecting through the node that is left do not count); else the next step. A new

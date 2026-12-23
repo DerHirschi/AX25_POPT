@@ -33,7 +33,8 @@ Neu:
   Auto-Links gesperrt, mit Nachprüfung nach 10 min, 30 min, dann alle 2 h. Feste Links bekommen nur die Warnung.
   Freigabe von Hand: ROUTING UNLOCK <call>. Alles einstellbar unter routing.axip_share.
   L3RTT-Timeouts allein sperren nicht. Adressen mit mehreren Knoten (z. B. Funkbrücken) lassen sich mit
-  ROUTING SHARE ALLOW <ip:port> freigeben.
+  ROUTING SHARE ALLOW <ip:port> freigeben. Die Sperre ist ab Werk aus (routing.axip_share.lock), es wird
+  nur gewarnt.
 - Routing-Fenster: Im Reiter Links steht bei einem gesperrten Link „gesperrt: <Grund>, nächste Prüfung hh:mm“,
   bei einer Warnung der Sysop-Hinweis. Der Knopf „Freigeben“ hebt die Sperre nach Rückfrage auf. Neuer Reiter
   Konfiguration › AXIP-Adresse mit allen Schaltern, Zeiten und erlaubten Adressen (Brücken), mit Tooltips.

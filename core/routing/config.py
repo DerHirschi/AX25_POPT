@@ -68,7 +68,8 @@ def getNew_routing_cfg() -> dict:
 AXIP_SHARE_LIMITS = dict(anomalies=(3, 1, 20), window=(30, 5, 240),
                          recheck_1=(10, 1, 1440), recheck_2=(30, 1, 1440), recheck_3=(120, 1, 1440))
 # enabled: detect and warn; lock: lock auto links; lock_fixed: lock configured links too (else only warn)
-AXIP_SHARE_SWITCHES = dict(enabled=True, lock=True, lock_fixed=False)
+# lock off by default until the security hardening is accepted (SECURITY>KOORDINATION-231, R48): only the warning
+AXIP_SHARE_SWITCHES = dict(enabled=True, lock=False, lock_fixed=False)
 
 
 AXIP_SHARE_ALLOW_MAX = 64

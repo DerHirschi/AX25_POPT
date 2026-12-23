@@ -790,9 +790,11 @@ DOC = {
         ('Sperrt die betroffenen Auto-Links, wenn genug Auffälligkeiten zusammenkommen.',
          'Locks the auto links concerned once enough anomalies come together.'),
         ('Gesperrt: kein Link, eingehende Verbindungen werden mit Grund getrennt. Nachprüfung in steigenden '
-         'Abständen; frei, sobald nur noch ein Rufzeichen dort sendet. Freigabe von Hand: ROUTING UNLOCK <call>.',
+         'Abständen; frei, sobald nur noch ein Rufzeichen dort sendet. Freigabe von Hand: ROUTING UNLOCK <call>. '
+         'Ab Werk aus (nur die Warnung).',
          'Locked: no link, incoming connections are ended with a reason. Rechecks at growing intervals; free once '
-         'only one call sends there. Manual release: ROUTING UNLOCK <call>.'), gui=_SHARE),
+         'only one call sends there. Manual release: ROUTING UNLOCK <call>. Off by default (only the warning).'),
+        gui=_SHARE),
     'axip_share.lock_fixed': Doc(
         'axip_share', ('Auch feste Links sperren', 'Lock configured links too'),
         ('Sperrt auch Links, die in der Konfiguration eingetragen sind.',

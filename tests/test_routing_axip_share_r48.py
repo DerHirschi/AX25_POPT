@@ -22,7 +22,7 @@ T0 = time.time()           # the second tick of the engine uses the real clock
 
 class _Base(unittest.TestCase):
     auto = True
-    cfg = {}
+    cfg = dict(lock=True)          # the lock is off by default (R48); these tests check it switched on
 
     def setUp(self):
         self.eng = rsim.make_engine('MD1NOD', 'NODEA', [(NODE1, rsim.INP), (NODE2, rsim.INP)])
@@ -156,7 +156,7 @@ class TestBridgeAndNat(_Base):
         self.assertTrue(self.share.locked(self.peer(NODE1)))
 
     def test_allowed_address_neither_warns_nor_locks(self):
-        self.share.configure(dict(allow=['192.0.2.10:10093']))
+        self.share.configure(dict(lock=True, allow=['192.0.2.10:10093']))
         self.both_broadcast()
         self.anomalies(5)
         self.assertFalse(self.share.locked(self.peer(NODE1)))
@@ -167,12 +167,12 @@ class TestBridgeAndNat(_Base):
         self.both_broadcast()
         self.anomalies(3)
         self.assertTrue(self.share.locked(self.peer(NODE1)))
-        self.share.configure(dict(allow=['192.0.2.10:10093']))
+        self.share.configure(dict(lock=True, allow=['192.0.2.10:10093']))
         self.assertFalse(self.share.locked(self.peer(NODE1)))
         self.assertTrue(any('address allowed' in x for x in self.changes()))
 
     def test_other_address_allowed_still_locks(self):
-        self.share.configure(dict(allow=['192.0.2.10:10094']))
+        self.share.configure(dict(lock=True, allow=['192.0.2.10:10094']))
         self.both_broadcast()
         self.anomalies(3)
         self.assertTrue(self.share.locked(self.peer(NODE1)))
@@ -200,7 +200,7 @@ class TestConfiguredLinks(_Base):
         self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], 'warn')
 
     def test_lock_fixed_switch(self):
-        self.share.configure(dict(lock_fixed=True))
+        self.share.configure(dict(lock=True, lock_fixed=True))
         self.both_broadcast()
         self.anomalies(3)
         self.assertTrue(self.share.locked(self.peer(NODE1)))
@@ -246,11 +246,29 @@ class TestCounterChecks(_Base):
         self.assertFalse(self.changes())
 
 
+class TestFactoryOnlyWarns(_Base):
+    """R48 (SECURITY>KOORDINATION-231): factory settings only warn, the lock is a switch of the sysop"""
+    cfg = {}
+
+    def test_factory_warns_and_does_not_lock(self):
+        self.both_broadcast()
+        self.anomalies(5)
+        self.assertFalse(self.share.locked(self.peer(NODE1)))
+        self.assertFalse(self.share.locks)
+        self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], 'warn')
+
+    def test_counter_check_switched_on_locks(self):
+        self.share.configure(dict(lock=True))
+        self.both_broadcast()
+        self.anomalies(3)
+        self.assertTrue(self.share.locked(self.peer(NODE1)))
+
+
 class TestConfig(unittest.TestCase):
 
     def test_defaults_and_limits(self):
         cfg = normalize_routing_cfg(getNew_routing_cfg())['axip_share']
-        self.assertEqual(cfg, dict(enabled=True, lock=True, lock_fixed=False, anomalies=3, window=30,
+        self.assertEqual(cfg, dict(enabled=True, lock=False, lock_fixed=False, anomalies=3, window=30,
                                    recheck_1=10, recheck_2=30, recheck_3=120, allow=[]))
         bad = normalize_axip_share_cfg(dict(anomalies=0, window=10000, recheck_1='x', lock='yes'))
         self.assertEqual((bad['anomalies'], bad['window'], bad['recheck_1'], bad['lock']), (1, 240, 10, True))
