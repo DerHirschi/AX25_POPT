@@ -1,8 +1,10 @@
 import hmac
+import logging
 import threading
 import time
 from collections import OrderedDict
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.cli_main.login_pw import baycom_challenge, baycom_check, format_baycom_challenge
 from cli.cli_modulBase import CliModulBase
@@ -112,7 +114,8 @@ class BaycomLoginServer(CliModulBase):
         try:
             return str(self._cliMain.rights_manager.get_auth_password(self._to_call_str) or '')
         except Exception as ex:
-            logger.warning(f"Auth[{self._my_call_str}]: password not readable ({type(ex).__name__})")
+            log_throttled(logger, logging.WARNING, ('sys_password_read', type(ex).__name__),
+                          f"Auth[{self._my_call_str}]: password not readable ({type(ex).__name__})")
             return ''
 
     def _same_password(self) -> bool:

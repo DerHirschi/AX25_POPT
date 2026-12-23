@@ -1,5 +1,7 @@
+import logging
 from datetime import datetime, timedelta
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_modulBase import CliModulBase
@@ -47,7 +49,8 @@ class CliStrCommands(CliModulBase):
         try:
             return need in self._cliMain.get_allowed_cmds()
         except Exception as ex:
-            logger.warning(f'{self._logTag}{str_cmd.decode()} right check failed: {type(ex).__name__}')
+            log_throttled(logger, logging.WARNING, ('cli_str_cmd_right', type(ex).__name__),
+                          f'{self._logTag}{str_cmd.decode()} right check failed: {type(ex).__name__}')
             return False
 
     # =========================================
