@@ -254,6 +254,48 @@ _ROWS = (
      'Nenhuma data possível – a tarefa nunca é executada.', "Nessuna data possibile – l'attività non viene mai eseguita.",
      'Нет возможной даты – задание никогда не выполнится.', 'Немає можливої дати – завдання ніколи не виконається.',
      'Ninguna fecha posible: la tarea nunca se ejecuta.'),
+    # schedule dialog: hours "from - to" (KOORDINATION>GUI-2-42), still stored as the hour boxes
+    ('pl_sd_from', 'von', 'from', 'van', 'de', 'od', 'od', 'de', 'da', 'с', 'з', 'de'),
+    ('pl_sd_to', 'bis', 'to', 'tot', 'à', 'do', 'do', 'até', 'a', 'до', 'до', 'a'),
+    ('pl_sd_apply', 'übernehmen', 'apply', 'toepassen', 'appliquer', 'použít', 'zastosuj', 'aplicar', 'applica',
+     'применить', 'застосувати', 'aplicar'),
+    ('pl_sd_range_tip',
+     'Kreuzt die Stunden von „von“ bis ausschließlich „bis“ an (0–24). „bis“ zählt nicht mit: von 8 bis 22 = '
+     '8:00 bis 21:59. Über Mitternacht: von 22 bis 6 = 22, 23, 0 … 5. Beide Felder leer: ganzer Tag.',
+     'Ticks the hours from "from" up to but not including "to" (0–24). "to" is not included: from 8 to 22 = '
+     '8:00 to 21:59. Over midnight: from 22 to 6 = 22, 23, 0 … 5. Both fields empty: the whole day.',
+     'Vinkt de uren aan van „van“ tot en zonder „tot“ (0–24). „tot“ telt niet mee: van 8 tot 22 = 8:00 tot '
+     '21:59. Over middernacht: van 22 tot 6 = 22, 23, 0 … 5. Beide velden leeg: de hele dag.',
+     "Coche les heures de « de » jusqu'à « à » exclu (0–24). « à » n'est pas compris : de 8 à 22 = 8:00 à "
+     "21:59. Après minuit : de 22 à 6 = 22, 23, 0 … 5. Les deux champs vides : toute la journée.",
+     'Zaškrtne hodiny od „od“ do „do“ bez ní (0–24). „do“ se nepočítá: od 8 do 22 = 8:00 až 21:59. Přes '
+     'půlnoc: od 22 do 6 = 22, 23, 0 … 5. Obě pole prázdná: celý den.',
+     'Zaznacza godziny od „od” do „do” bez niej (0–24). „do” się nie liczy: od 8 do 22 = 8:00 do 21:59. '
+     'Przez północ: od 22 do 6 = 22, 23, 0 … 5. Oba pola puste: cały dzień.',
+     'Marca as horas de "de" até "até", sem incluir esta (0–24). "até" não conta: de 8 até 22 = 8:00 a '
+     '21:59. Passando a meia-noite: de 22 até 6 = 22, 23, 0 … 5. Ambos os campos vazios: o dia todo.',
+     'Seleziona le ore da "da" fino ad "a" esclusa (0–24). "a" non è compresa: da 8 a 22 = 8:00 – 21:59. '
+     'Oltre la mezzanotte: da 22 a 6 = 22, 23, 0 … 5. Entrambi i campi vuoti: tutto il giorno.',
+     'Отмечает часы от «с» до «до», не включая его (0–24). «до» не входит: с 8 до 22 = 8:00–21:59. '
+     'Через полночь: с 22 до 6 = 22, 23, 0 … 5. Оба поля пусты: весь день.',
+     'Позначає години від «з» до «до», не включаючи його (0–24). «до» не входить: з 8 до 22 = 8:00–21:59. '
+     'Через північ: з 22 до 6 = 22, 23, 0 … 5. Обидва поля порожні: увесь день.',
+     'Marca las horas desde "de" hasta "a", sin incluirla (0–24). "a" no cuenta: de 8 a 22 = 8:00 a 21:59. '
+     'Pasando la medianoche: de 22 a 6 = 22, 23, 0 … 5. Ambos campos vacíos: todo el día.'),
+    ('pl_sd_range_help',
+     'Beispiel: von 8 bis 22, Intervall 30 → alle 30 min zwischen 8 und 22 Uhr („bis“ zählt nicht mit).',
+     'Example: from 8 to 22, interval 30 → every 30 min between 8 and 22 h ("to" is not included).',
+     'Voorbeeld: van 8 tot 22, interval 30 → elke 30 min tussen 8 en 22 uur („tot“ telt niet mee).',
+     "Exemple : de 8 à 22, intervalle 30 → toutes les 30 min entre 8 h et 22 h (« à » n'est pas compris).",
+     'Příklad: od 8 do 22, interval 30 → každých 30 min mezi 8 a 22 h („do“ se nepočítá).',
+     'Przykład: od 8 do 22, interwał 30 → co 30 min między 8 a 22 („do” się nie liczy).',
+     'Exemplo: de 8 até 22, intervalo 30 → a cada 30 min entre as 8 e as 22 h ("até" não conta).',
+     'Esempio: da 8 a 22, intervallo 30 → ogni 30 min tra le 8 e le 22 ("a" non è compresa).',
+     'Пример: с 8 до 22, интервал 30 → каждые 30 мин с 8 до 22 ч («до» не входит).',
+     'Приклад: з 8 до 22, інтервал 30 → кожні 30 хв з 8 до 22 год («до» не входить).',
+     'Ejemplo: de 8 a 22, intervalo 30 → cada 30 min entre las 8 y las 22 h ("a" no cuenta).'),
+    ('pl_sd_range_bad', 'Stunde 0–24', 'hour 0–24', 'uur 0–24', 'heure 0–24', 'hodina 0–24', 'godzina 0–24',
+     'hora 0–24', 'ora 0–24', 'час 0–24', 'година 0–24', 'hora 0–24'),
     # S4d: filters, source dialog, clear history, planner not running
     ('pl_f_kind', 'Art:', 'Kind:', 'Soort:', 'Type :', 'Druh:', 'Rodzaj:', 'Tipo:', 'Tipo:', 'Вид:', 'Вид:', 'Tipo:'),
     ('pl_show_system', 'Systemaufgaben zeigen', 'Show system jobs', 'Systeemtaken tonen',

@@ -6,6 +6,9 @@ Neu:
   an dem sie umkehrte, und schreibt „Schleife – Ziel … nicht erreicht (kehrt um bei …)“.
 - Routing, Pfad der Routenverfolgung: Ein Tooltip auf „?“ erklärt „Knoten ohne NRR-Eintrag“ (die Anfrage wurde
   weitergeleitet, ohne dass sich der Knoten eingetragen hat, z. B. ein Digipeater ohne NRR).
+- Zeitplan-Dialog (Baken, FWD-Partner, AutoMail): Stunden lassen sich als „von – bis“ ankreuzen, auch über
+  Mitternacht (22 bis 6 = 22, 23, 0 … 5). „bis“ zählt nicht mit, leere Felder bedeuten den ganzen Tag. Gespeichert
+  wird wie bisher als Stunden-Haken.
 - Seitenleiste, Set > CH: wieder eine Ansicht ohne Unterreiter, angeordnet wie im Zweig dev. Links
   Max Pac, Pac Len, T2 und die Schalter, daneben RTT, „QSO löschen“, Link-Halter und die neuen Schalter ANSI,
   Zeitstempel und RX-BEEP, rechts Verbindungsdauer, Puffer, TX/RX, Status und die Dateiübertragung.

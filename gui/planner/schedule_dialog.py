@@ -15,6 +15,29 @@ from schedule.popt_sched import getNew_schedule_config
 from fnc.str_fnc import get_strTab
 from cfg.popt_config import POPT_CFG
 from schedule import plan_view as pm
+from gui.gui_classes.guiCL_tooltip import Tooltip
+
+
+def hour_range(start: str, end: str):
+    """ hours of 'from start to end' (KOORDINATION>GUI-2-42): end is exclusive, over midnight when start > end
+    (22 to 6 -> 22, 23, 0 .. 5). Both empty, or start == end: [] = the whole day (no hour box ticked).
+    One empty: from 0 / to 24. Not a number or outside 0..24: None. Stored as the hour boxes as before. """
+    start, end = str(start).strip(), str(end).strip()
+    if not start and not end:
+        return []
+    try:
+        first = int(start) if start else 0
+        last = int(end) if end else 24
+    except ValueError:
+        return None
+    if not (0 <= first <= 24 and 0 <= last <= 24):
+        return None
+    first, last = first % 24, last % 24
+    if first == last:
+        return []
+    if first < last:
+        return list(range(first, last))
+    return list(range(first, 24)) + list(range(0, last))
 
 
 class PoPT_Set_Scheduler(tk.Toplevel):
@@ -58,6 +81,9 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self._offset_var = tk.StringVar(self, value='0')
         self._preview_var = tk.StringVar(self, value='')
         self._preview_job = None
+        self._from_var = tk.StringVar(self, value='')
+        self._to_var = tk.StringVar(self, value='')
+        self._range_err_var = tk.StringVar(self, value='')
         if not self.schedule_config:
             self.schedule_config = getNew_schedule_config()
         if not sel_frames:
@@ -111,6 +137,9 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self.preview_label = ttk.Label(preview_frame, textvariable=self._preview_var, font='TkFixedFont',
                                        justify=tk.LEFT, wraplength=260)
         self.preview_label.pack(side=tk.TOP, anchor='w', pady=(4, 0))
+        if 'h' in sel_frames:
+            ttk.Label(preview_frame, text=get_strTab('pl_sd_range_help', self._lang), justify=tk.LEFT,
+                      wraplength=260).pack(side=tk.TOP, anchor='w', pady=(10, 0))
 
         # RIGHT
 
@@ -136,6 +165,7 @@ class PoPT_Set_Scheduler(tk.Toplevel):
                                      'hours',
                                      6
                                      )
+            self._init_range_row(h_frame)
         if 'wd' in sel_frames:
             weekDay_frame = ttk.Frame(r_frame, borderwidth=5)
             weekDay_frame.pack(side=tk.TOP, fill=tk.X, expand=False)
@@ -214,6 +244,36 @@ class PoPT_Set_Scheduler(tk.Toplevel):
                    textvariable=self._offset_var,
                    width=3
                    ).pack(side=tk.LEFT, expand=False)
+
+    def _init_range_row(self, frame: ttk.Frame):
+        """ 'from [hh] to [hh] (apply)': ticks the hour boxes (KOORDINATION>GUI-2-42) """
+        row = ttk.Frame(frame)
+        row.pack(side=tk.TOP, anchor='w', pady=(4, 0))
+        tip = get_strTab('pl_sd_range_tip', self._lang)
+        ttk.Label(row, text=get_strTab('pl_sd_from', self._lang)).pack(side=tk.LEFT)
+        self.from_entry = ttk.Entry(row, textvariable=self._from_var, width=3)
+        self.from_entry.pack(side=tk.LEFT, padx=(3, 6))
+        ttk.Label(row, text=get_strTab('pl_sd_to', self._lang)).pack(side=tk.LEFT)
+        self.to_entry = ttk.Entry(row, textvariable=self._to_var, width=3)
+        self.to_entry.pack(side=tk.LEFT, padx=(3, 6))
+        self.range_btn = ttk.Button(row, text=get_strTab('pl_sd_apply', self._lang), command=self.apply_range)
+        self.range_btn.pack(side=tk.LEFT)
+        ttk.Label(row, textvariable=self._range_err_var, foreground='red').pack(side=tk.LEFT, padx=(6, 0))
+        for widget in (self.from_entry, self.to_entry, self.range_btn):
+            Tooltip(widget, tip)
+        for entry in (self.from_entry, self.to_entry):
+            entry.bind('<Return>', lambda _e: self.apply_range())
+
+    def apply_range(self):
+        """ tick the hours of 'from - to' (only those); empty fields: the whole day (no box) """
+        hours = hour_range(self._from_var.get(), self._to_var.get())
+        if hours is None:
+            self._range_err_var.set(get_strTab('pl_sd_range_bad', self._lang))
+            return False
+        self._range_err_var.set('')
+        for hour, var in self._select_vars.get('hours', {}).items():
+            var.set(hour in hours)
+        return True
 
     def _init_btn_frame(self, frame: ttk.Frame):
         ttk.Button(frame,
