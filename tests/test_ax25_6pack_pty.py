@@ -50,6 +50,7 @@ class TestSixPackOverPty(unittest.TestCase):
         port._port_param = (name, 19200)
         port._port_cfg = dict(parm_kiss_TXD=25, parm_kiss_Pers=255, parm_kiss_Slot=1)
         port.tnc_channel = 0
+        port.tnc_protocol = None             # as AX25Port.__init__ (no KISS object)
         port.device = None
         port.device_is_running = False
         port._loop_is_running = True
@@ -131,6 +132,26 @@ class TestSixPackOverPty(unittest.TestCase):
             line += self.tnc_read(0.05)
         self.dec.reset()
         self.assertEqual(self.frames(bytes(line)), [(EV_FRAME, 0, 25, AX25, 'spec')])
+
+    def test_hang_up_then_restart_on_the_line(self):
+        """ U7-1/X3b: the line goes away (pty hang-up like a pulled USB adapter) -> device loss; the restart of
+            the port thread opens the device again and sets the ring up again """
+        from ax25.ax25Error import AX25DeviceERROR
+        self.tnc_read()
+        os.close(self.master)
+        self.master, slave = os.openpty()
+        new_name = os.ttyname(slave)
+        os.close(slave)
+        with self.assertRaises(AX25DeviceERROR):
+            for _ in range(50):
+                self.port._rx()
+        self.port._port_param = (new_name, 19200)       # the same adapter, here with a new pty name
+        self.port._device_reopen()
+        self.assertTrue(self.port.device_is_running)
+        self.assertEqual(self.tnc_read(), b'\x60\xe8')
+        self.tnc_write(b'\xe9\x80' + encode_sixpack_frame(AX25, 0, 30))
+        got = self.run_port(lambda g: g)
+        self.assertEqual([b.raw_data for b in got], [AX25])
 
     def test_long_frame_split_on_the_line(self):
         """ the TNC delivers the frame in pieces (19200 Bd, read timeout 20 ms): one frame, not garbage """

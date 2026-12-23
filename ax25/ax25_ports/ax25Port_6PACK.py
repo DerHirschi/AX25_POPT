@@ -6,16 +6,19 @@ here with the DCD of the TNC. Codec and link state: ax25/ax25_l2/ax25_6pack.py.
 Parameters: the KISS ones of the port (parm_kiss_TXD, _Pers, _Slot, _F_Duplex, parm_kiss_channel),
 parm_PortParm = (serial device, baud). Line 8N1, the baud rate at least twice the radio bit rate (spec).
 Not here yet: a ring of several TNCs as one PoPT port per channel (multi channel slaves).
+Device restart (X3b, DeviceReopenMixin, U7-1): a lost line (pulled USB adapter, read/write error) raises
+AX25DeviceERROR, the port thread reopens the device with backoff (parm_dev_reconnect) and sets the ring up again.
 """
 import logging
 import threading
 from collections import deque
 
-from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial, tnc_write_timeout  # F5
+from ax25.ax25_ports.serial_opt import serial, require_serial, tnc_write_timeout  # F5
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
 from ax25.ax25_l2.ax25_6pack import SixPackLink, led_cmd
 from .ax25Port import AX25Port, RX_POLL_S
+from .device_reopen import DeviceReopenMixin
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
@@ -24,7 +27,7 @@ SIXPACK_READ_TIMEOUT = RX_POLL_S    # short: the channel access runs in the read
                                     # R29: the common driver read limit (was 0.05 s)
 
 
-class SixPackSerial(AX25Port):
+class SixPackSerial(DeviceReopenMixin, AX25Port):
     DAMA_TX_FEEDBACK = True     # the TX counter gives the real end of our transmission (DAMA master, P11)
 
     def __init__(self, port_id: int, popt_handler):
@@ -33,7 +36,8 @@ class SixPackSerial(AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            log_device_fail(self)
+            if not self._start_failed():        # U2c: no ERROR when the port goes on trying
+                log_device_fail(self)
 
     def _init_sixpack(self):
         cfg = self._port_cfg
@@ -53,18 +57,17 @@ class SixPackSerial(AX25Port):
     def init(self):
         if not self._loop_is_running:
             return
-        logger.info(self._logTag + "6PACK serial INIT")
+        self._init_log(self._logTag + "6PACK serial INIT")
         require_serial(self._logTag)
         try:
             self.device = self._open_serial()
             self.device_is_running = True
             with self._sixpack_lock:
                 self._sixpack_rx.clear()
-                # written directly: a failing device must not loop through _write -> _reinit -> init
-                self.device.write(self.sixpack.start())
+                self.device.write(self.sixpack.start())     # LEDs, ring setup: also after a restart
         except Exception as e:
-            logger.error(self._logTag + f'6PACK serial device open failed: {e}')
-            self.close_device()
+            self._init_failed(self._logTag + f'6PACK serial device {self._port_param[0]} open failed: {e}')
+            self._close_handle(final=False)
             raise AX25DeviceFAIL
 
     def set_kiss_parm(self):
@@ -74,70 +77,63 @@ class SixPackSerial(AX25Port):
                                     slot=cfg.get('parm_kiss_Slot', 40),
                                     full_duplex=bool(cfg.get('parm_kiss_F_Duplex', 0)))
 
-    def _reinit(self):
-        self._close_dev(keep_loop=True)
-        try:
-            self.init()
-        except Exception as e:
-            logger.error(f"Port {self.port_id}: 6PACK device reinit failed: {e}")
-            raise AX25DeviceFAIL
+    def _reset_rx(self):
+        with self._sixpack_lock:
+            self._sixpack_rx.clear()
 
-    def close_device(self):
-        self._close_dev()
-
-    def _close_dev(self, keep_loop=False):
-        if not keep_loop:
-            self._loop_is_running = False
-        if self.device is None:
-            self.device_is_running = False
+    def _close_handle(self, final=True):
+        """ X3b: the handle only (never the loop flag); final: LEDs off first. After a device loss
+            (final=False) nothing is written to the dead line """
+        device, self.device = self.device, None
+        self.device_is_running = False
+        if device is None:
             return
+        if final:
+            try:
+                device.write(led_cmd(0))            # LEDs off
+            except Exception as e:
+                log_close_error(self.port_id, e)
         try:
-            self.device.write(led_cmd(0))           # LEDs off
-            if hasattr(self.device, 'close'):
-                self.device.close()
+            if hasattr(device, 'close'):
+                device.close()
         except Exception as e:
             log_close_error(self.port_id, e)
-        self.device = None
-        self.device_is_running = False
 
     def _write(self, data: bytes):
-        if not data or self.device is None:
+        """ a write error is a device loss (X3b): no inline reinit, the port thread restarts the device """
+        if not data:
             return
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no serial device', self)
         try:
-            self.device.write(data)
+            device.write(data)
         except Exception as e:
             log_throttled(logger, logging.WARNING, ('6pack_tx', self.port_id),
-                          f'Port {self.port_id}: writing to the 6PACK device failed, reinit: {e}')
-            try:
-                self._reinit()
-            except Exception as ex:
-                self.close_device()
-                raise AX25DeviceERROR(ex, self)
+                          f'Port {self.port_id}: writing to the 6PACK device failed: {e}')
+            raise AX25DeviceERROR(e, self)
 
     # ------------------------------------------------------------------ RX
     def _rx(self):
         if self._sixpack_rx:
             return self._sixpack_rx.popleft()
-        if not (self._loop_is_running and self.device_is_running and self.device is not None):
+        if not (self._loop_is_running and self.device_is_running):
             return None
+        device = self.device
+        if device is None:
+            raise AX25DeviceERROR('no serial device', self)
         with self._sixpack_lock:
             self._write(self.sixpack.poll())
         try:
             try:
-                to_read = max(1, int(self.device.in_waiting))
+                to_read = max(1, int(device.in_waiting))
             except Exception:
                 to_read = 1
-            data = self.device.read(to_read)
-        except SerialException:
-            return None
+            data = device.read(to_read)
         except Exception as e:
-            logger.warning(f'Port {self.port_id}: 6PACK device error {e}')
-            try:
-                self._reinit()
-                return None
-            except Exception as ex:
-                self.close_device()
-                raise AX25DeviceERROR(ex, self)
+            # like KISS serial (M3): SerialException (pulled USB adapter, PTY hang-up) is a device loss, not
+            # "no data" - before, the port read the dead line forever
+            raise AX25DeviceERROR(e, self)
         if not data:
             return None
         with self._sixpack_lock:
@@ -153,15 +149,7 @@ class SixPackSerial(AX25Port):
     # ------------------------------------------------------------------ TX
     def _tx_device(self, frame, tnc_channel=0):
         if self.device is None:
-            try:
-                self._reinit()
-            except Exception as e:
-                logger.error(f'Port {self.port_id}: 6PACK device reinit failed: {e}')
-                self.close_device()
-                raise AX25DeviceERROR
-        if self.device is None:
-            self.close_device()
-            raise AX25DeviceERROR
+            raise AX25DeviceERROR('no serial device', self)
         with self._sixpack_lock:
             dropped = self.sixpack.queue_tx(frame.data_bytes, tnc_channel)
             self._write(self.sixpack.poll())

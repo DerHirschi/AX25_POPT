@@ -314,6 +314,7 @@ def _port(device, cfg=None, clock=None):
     port._port_param = ('/dev/ttyS0', 19200)
     port._port_cfg = dict(cfg or {})
     port.tnc_channel = 0
+    port.tnc_protocol = None             # as AX25Port.__init__ (no KISS object)
     port.device = None
     port.device_is_running = False
     port._loop_is_running = True
@@ -385,15 +386,49 @@ class TestPort(unittest.TestCase):
             port.init()
         self.assertFalse(port.device_is_running)
 
-    def test_write_error_reinit_once(self):
+    def test_write_error_is_device_loss_then_reopen(self):
+        """ U7-1/X3b: no inline reinit any more; the port thread restarts the device (DeviceReopenMixin) """
+        from ax25.ax25Error import AX25DeviceERROR
         dev = FakeSerial()
         port = _port(dev)
+        self.assertTrue(port.supports_reconnect)
         new = FakeSerial()
         port._open_serial = lambda: new
         dev.fail_write = True
-        port._tx_device(Frame(AX25), 0)                              # write fails -> reinit on a new device
+        with self.assertRaises(AX25DeviceERROR):
+            port._tx_device(Frame(AX25), 0)
+        self.assertIs(port.device, dev)                              # nothing reopened inline
+        port._device_reopen()
+        self.assertTrue(dev.closed)
+        self.assertEqual(bytes(dev.written), b'\x60\xe8')           # no LED-off write to the dead line
         self.assertIs(port.device, new)
-        self.assertEqual(bytes(new.written)[:2], b'\x60\xe8')
+        self.assertTrue(port.device_is_running)
+        self.assertEqual(bytes(new.written)[:2], b'\x60\xe8')       # ring set up again
+
+    def test_read_error_is_device_loss(self):
+        """ before: a SerialException on read counted as "no data", the port read a pulled adapter forever """
+        from ax25.ax25Error import AX25DeviceERROR
+        from ax25.ax25_ports.serial_opt import SerialException
+
+        class Gone(FakeSerial):
+            def read(self, n=1):
+                raise SerialException('device reports readiness to read but returned no data')
+        port = _port(Gone())
+        with self.assertRaises(AX25DeviceERROR):
+            port._rx()
+
+    def test_reopen_fails_device_closed(self):
+        from ax25.ax25Error import AX25DeviceERROR
+        port = _port(FakeSerial())
+
+        def boom():
+            raise OSError('no device')
+        port._open_serial = boom
+        with self.assertRaises(AX25DeviceERROR):
+            port._device_reopen()
+        self.assertIsNone(port.device)
+        self.assertFalse(port.device_is_running)
+        self.assertTrue(port._loop_is_running)                       # the backoff goes on
 
     def test_close_switches_leds_off(self):
         dev = FakeSerial()

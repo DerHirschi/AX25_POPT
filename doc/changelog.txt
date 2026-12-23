@@ -1752,8 +1752,14 @@ Neu:
   Dauerbelegung warten höchstens 64 Frames je Kanal, ältere werden verworfen (Log). Einrichten mit
   „--add-port 6PACK,/dev/ttyUSB0,19200[,Name]“ (Gerät, Baud wie bei KISSSER) und in den Port-Einstellungen
   (Typ 6PACK; im KISS-Fenster gelten nur TXD, PERS, SLOT und Duplex); ein serielles Gerät nimmt
+  diesen Meldungen. Genutzt werden die KISS-Werte des Ports (TXD, Persistenz, Slot, Duplex); nur ein TNC (Kanal 0). Bei
+  Dauerbelegung warten höchstens 64 Frames je Kanal, ältere werden verworfen (Log). Einrichten ohne GUI mit
+  „--add-port 6PACK,/dev/ttyUSB0,19200[,Name]“ (Gerät, Baud wie bei KISSSER); ein serielles Gerät nimmt
   --add-port nur einmal an, gleich ob KISSSER oder 6PACK. Getestet gegen die Spezifikation, den Linux-Treiber und
-  einen nachgebildeten TNC an einem Pseudoterminal, noch nicht an echter Hardware. Nicht als Mitglied einer
+  einen nachgebildeten TNC an einem Pseudoterminal, noch nicht an echter Hardware. Geht das Gerät verloren (z. B.
+  USB-Adapter gezogen), startet der Port es wie bei KISS seriell mit Wartezeit neu und richtet den TNC wieder ein
+  (Port-Einstellung „Gerät neu öffnen“). Bisher las der Port nach einem Lesefehler die tote Leitung
+  endlos weiter, nach einem Schreibfehler versuchte er es einmal und blieb dann aus. Nicht als Mitglied einer
   Portgruppe. Funkverhalten: Die Prüfsumme wird nach
   der 6PACK-Spezifikation mit der Kanalnummer gebildet; Linux 6pack.c lässt sie weg. Auf Kanal 0 (ein TNC)
   ist das gleich, bei einem TNC-Ring mit Kanal 1–7 gegen Linux-Gegenstellen weicht es ab. Empfangen werden
