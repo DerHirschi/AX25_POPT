@@ -181,6 +181,15 @@ caller's SABM gaps grew past `last_rx_fail_sec` (60 s); with `parm_T1_max` they 
 the full N2 and the caller ended first. Code: `ax25Digi.py` `_limit_setup_n2`. Test:
 `tests/test_ax25_digi_sim.py` `test_digi_gives_up_before_the_caller`.
 
+**Digi: which SSIDs are ours (round 46 S1, DEV-NetRom BEFUND_DIGI_L2_R46 B1).** A digi station without SSID
+(`digi_cfg` key `MD2DIG`) used to match every SSID of its call: with the rule 'SSID = port' a caller via `MD2DIG-7`
+without port 7 got a DM from PoPT, with port 7 (or the rules MH/RX) PoPT digipeated next to another device of the
+sysop that uses that SSID. TNN 1.79 (test net T5) ignores another SSID of its node call completely. Now a via call
+with SSID 1-15 that matches only the base call is ours if the SSID is in `digi_ssids` (list, default empty) or, with
+an empty list, if a port with that number exists; otherwise nothing happens (no DM, no digipeat, L2 and L3 digi,
+any TX port rule), counted as `foreign_ssid` in `digi_snapshot()`. The station call itself (SSID 0), a station
+entered with SSID and the alias (exact) stay as before. Tests: `tests/test_ax25_digi_r46.py`.
+
 **Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
 later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
 tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`

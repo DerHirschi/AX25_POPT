@@ -702,6 +702,7 @@ def getNew_digi_cfg():
         digi_alias='',          # extra call (exact, with SSID) this digi also repeats for
         ui_dupe_sec=0,          # > 0: the same UI is repeated once within this many seconds
         ui_mh_rx_port=False,    # rule 'mh': UI frames (no target to look up) go out on the receiving port
+        digi_ssids=[],          # R46 S1: SSIDs of a station call without SSID this digi repeats for; [] = SSIDs with a port
     )
 
 #######################################

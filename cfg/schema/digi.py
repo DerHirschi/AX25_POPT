@@ -61,5 +61,13 @@ _ALL = [
        'The same UI frame is repeated only once within this time, e.g. when it comes in again from another '
        'digi. 0 = off.'),
       'int', range=(0, UI_DUPE_SEC_MAX), owner=_OWNER),
+    # R46 S1 (DEV-NetRom BEFUND_DIGI_L2_R46 B1)
+    P(_DIGI + 'digi_ssids', 'digi', ('Digi-SSIDs', 'Digi SSIDs'),
+      ('Nur für ein Stationsrufzeichen ohne SSID: Für diese SSIDs (1–15) arbeitet der Digi auch. Leer = jede SSID, '
+       'zu der es einen Port mit derselben Nummer gibt. Andere SSIDs gehören anderen Geräten: kein DM, kein '
+       'Digipeat.',
+       'Only for a station callsign without SSID: the digi also works for these SSIDs (1–15). Empty = every SSID '
+       'with a port of the same number. Other SSIDs belong to other devices: no DM, no digipeat.'),
+      'list', item_type='int', range=(1, 15), max_len=15, owner=_OWNER),
 ]
 ENTRIES = [entry for entry in _ALL if entry['path'].split('.')[-1] in _KEYS]

@@ -24,6 +24,27 @@ def tx_port_rule(digi_conf: dict) -> str:
     return 'rx'
 
 
+def digi_ssids(digi_conf: dict) -> tuple:
+    """ R46 S1: digi_cfg 'digi_ssids' as a sorted tuple of SSIDs 1-15 (list, tuple or '1, 2' text); broken or
+    out-of-range entries are left out. Empty: every SSID that has a port """
+    raw = (digi_conf or {}).get('digi_ssids', ()) or ()
+    if isinstance(raw, str):
+        raw = raw.replace(',', ' ').split()
+    if not isinstance(raw, (list, tuple, set)):
+        return ()
+    res = set()
+    for val in raw:
+        try:
+            if isinstance(val, bool):
+                continue
+            ssid = int(val)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= ssid <= 15:
+            res.add(ssid)
+    return tuple(sorted(res))
+
+
 def _int(value, default: int) -> int:
     try:
         return max(0, int(value))

@@ -9,7 +9,7 @@ from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECO
                                              DEVICE_CLOSED)
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 
-from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
+from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule, digi_ssids
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l2.ax25_path import collapse_adjacent, duplicate_digi, repeated_by_us
@@ -169,7 +169,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._digi_buf      = ListBuffer()     # RX/TX
         self._digi_frames   = {'rx': 0, 'tx': 0, 'ui': 0,      # digi_snapshot(): frames into / out of the digi buffer
                                'blocked': 0, 'vias': 0, 'dupe': 0, 'no_port': 0,    # not repeated (D5)
-                               'ui_mh_drop': 0}
+                               'ui_mh_drop': 0, 'foreign_ssid': 0}                  # R46 S1
         self._digi_ui_seen  = {}                                # UI duplicate window (D5): key -> time
         """ """
         self._digi_connections  = {}
@@ -1023,6 +1023,23 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return str(call.call)
         return str(alias_of.get(call.call_str, '') or '')
 
+    def _digi_ssid_ours(self, digi_cfg: dict, call) -> bool:
+        """ R46 S1: a via call with SSID that matched only the station call without SSID is ours if its SSID is in
+        digi_cfg 'digi_ssids' (list of SSIDs, e.g. [1, 2]), or - with an empty list (default) - if a port with that
+        number exists (the rule 'SSID = port'). Without a port table (stand-in port) as before: ours """
+        try:
+            ssid = int(call.ssid)
+        except (TypeError, ValueError):
+            return False
+        listed = digi_ssids(digi_cfg)
+        if listed:
+            return ssid in listed
+        handler = getattr(self, '_popt_handler', None)
+        get_port = getattr(getattr(handler, 'port_manager', None), 'get_port_by_id', None)
+        if get_port is None:
+            return True
+        return get_port(ssid) is not None
+
     @staticmethod
     def _digi_alias_map(digi_conf: dict) -> dict:
         """ D5: digi_cfg 'digi_alias' -> {alias call_str: station call}; an alias matches exactly (with SSID) """
@@ -1246,6 +1263,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 continue
             tmp_cfg = dict(digi_conf.get(station, {}))
             if not tmp_cfg.get('digi_enabled', False):
+                continue
+            if station == call.call and call.call_str != call.call and \
+                    not AX25Port._digi_ssid_ours(self, tmp_cfg, call):
+                # R46 S1 (BEFUND_DIGI_L2_R46 B1): a station without SSID matched only by the base call, and the SSID
+                # is neither listed nor a port: another device of that call (TNN T5: silence). Before: DM or a
+                # second digipeat next to the real device
+                AX25Port.digi_count(self, 'foreign_ssid')
+                logger.debug(self._logTag + f"DIGI {call.call_str}: SSID not ours (digi_ssids / no port), ignored")
                 continue
             # the links of the digi borrow the config of this station (R25A SOLL-1, R35 b)
             tmp_cfg['digi_station'] = station
