@@ -178,6 +178,23 @@ L4 ACK at half the window and at the latest after 1 x L4SRTT, repeat after 3 x L
 `l4_retrans` 3). Not backed by either and kept as PoPT choices: `AUTOQUAL`/`LEARNQUAL` (TNN sent no NODES on
 the INP link), `DEFAULT_LT`, `OBC_*`, `L4_IRTT` and the SRTT limits, `L4_MAX_CIRCUITS`, `L4_MAX_TXQUEUE`.
 
+### 9.2 Link types N+, N and N- (S1, 23.12.2026)
+
+Same test node, link type changed on both sides (`test_routing_tnn_n_replay`, fixture `tnn_n_s1.json`):
+
+| What | TNN 1.79 | PoPT |
+|---|---|---|
+| N+ BROAD | L3 to `L3RTT`, TTL 2, empty L4 header with INFO, `BROAD`, 21 byte NODES entries | same layout |
+| N+ BROAD timing | full table every 600 s, a change at once on the 10 s grid | same |
+| N+ quality -> time | 254/253/252/250 | stored as 20/30/40/60 (`AUTOQUAL` 10) |
+| N | neither side connects (7 min watched) | waits for the neighbour (`L4NOBAKE`) |
+| N- NODES | UI with poll bit (`0x13`), every 30 min | answers the first at once (`0x03`, no entries); 30 min |
+| N- neighbour quality | 251, also sent back to the neighbour itself | 251, same echo; the receiver drops it |
+
+This backs `AUTOQUAL` for N+ (not the way back: `rtt2qual(qual2rtt(q))` is q - 1, a PoPT choice) and the N-
+cycle; `OBC_BRO` 60 min covers one lost N- broadcast. In N- TNN sent only its local route and the echo, none of
+the routes it learned over INP. `DEFAULT_LT` stays a PoPT choice (BROAD carries no hop count).
+
 ## 10. References
 
 - NET/ROM protocol (1987), INP3 specification, TheNetNode-CB 1.79cb53 source (read for behaviour), FlexNet
