@@ -24,7 +24,7 @@ from core.qso_store import QsoStore
 from core import release_request
 from core.shutdown_steps import ShutdownCoordinator
 from core.conn_hist_worker import start_conn_hist_worker
-from ax25.ax25_l3.peer_params import start_writer as start_peer_params_writer
+from ax25.ax25_l3.peer_params import start_writer as start_peer_params_writer, stop_writer as stop_peer_params_writer
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -465,6 +465,9 @@ class PoPTCore(object):
         if notify_hub is not None:
             step('notify uninstall', uninstall_notify)
             step('notify', notify_hub.stop, timeout=3.0)
+        # R48: the peer_params writer before 'services', which closes its store (CORE>AX25-41)
+        if self._peer_params_writer is not None:
+            step('peer_params writer', stop_peer_params_writer, timeout=2.0)
         # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
         if self._shutdown is not None:
             step('services', self._shutdown.run, port_id=None)
@@ -479,8 +482,6 @@ class PoPTCore(object):
         # before save_popt_data: its save_conn_hist does the last forced write itself
         if self._conn_hist_worker is not None:
             step('connection history', self._conn_hist_worker.stop, timeout=2.0)
-        if getattr(self, '_peer_params_writer', None) is not None:
-            step('peer_params writer', self._peer_params_writer.stop, timeout=2.0)
         if self._routing_engine is not None:
             step('routing', self._routing_engine.stop)
         if self._statistics is not None:

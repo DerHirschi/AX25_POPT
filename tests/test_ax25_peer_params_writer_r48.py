@@ -140,7 +140,8 @@ class TestCoreWiring(unittest.TestCase):
         self.assertIn('_peer_params_writer', popt_core.CORE_PART_SLOTS)
         import inspect
         src = inspect.getsource(popt_core.PoPTCore)
-        self.assertIn("step('peer_params writer', self._peer_params_writer.stop", src)
+        stop = src.index("step('peer_params writer', stop_peer_params_writer")
+        self.assertLess(stop, src.index("step('services', self._shutdown.run"))     # before its store closes
         self.assertIn('self._peer_params_writer = self._start_peer_params_writer()', src)
 
 
