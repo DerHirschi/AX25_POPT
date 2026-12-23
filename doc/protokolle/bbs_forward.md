@@ -258,6 +258,11 @@ Before this fix the mail was dropped after `OK`. Code: `bbs/bbs_fwd_connection.p
 - Local link at the own node: the link itself stays exact (node -> box chain, wired by object reference, the same
   call at origin and target); the origin, i.e. the partner, is compared by its base callsign.
 - NET/ROM L4 only with the partner key `fwd_in_l4` (default off). An old key `l4_any_ssid` is ignored.
+- Only an incoming connection can be an incoming forward partner; an outgoing one (is_incoming_conn False, or an
+  error reading it) is refused (R48, H48-BBS-6). Outgoing, the entered call with its SSID is called unchanged:
+  direct, via digis and over the own node ("C <dest_call>").
+- Forward over the own node: the onward link the node builds for the box (under the box's call) runs no CLI; the
+  forward runs on the box's uplink of the local link (object references: target -> uplink with onward_detect).
 - AXIP partner without an entered address (user decision N148, R48): accepted by default. A set S&F password must
   be right. Without a password every session logs a WARNING "call not checked". The partner key
   `axip_no_addr_strict` (default off) refuses such a partner unless an S&F password is set.

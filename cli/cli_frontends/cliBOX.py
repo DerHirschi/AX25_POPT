@@ -490,6 +490,12 @@ class BoxCLI(DefaultCLI):
             BBS_LOG.warning(self._logTag + text)
         return False
 
+    def _init_popt_remote(self):
+        # O2 (TestBBS): a BBS SID at the box is a forward, taken or refused - never a PRP handshake
+        if getattr(self.stat_identifier, 'typ', '') == 'BBS' and self._input_has_bbs_sid():
+            return
+        super()._init_popt_remote()
+
     def _input_has_bbs_sid(self) -> bool:
         """ A BBS SID ('[XR-505c-HM$]', also with an S&F password behind it) in this input. """
         text = bytes(self._raw_input or b'').replace(b'\n', b'\r').decode('latin-1')

@@ -41,6 +41,9 @@ Neu:
   Forward-Passwort muss stimmen; ohne Passwort steht je Sitzung eine Warnung im Log. Neuer Schalter je Partner
   "Ohne AXIP-Adresse nur mit Forward-Passwort" (ab Werk aus). Auch für Partner mit "Ausgehend über den eigenen Node".
 - BBS: Die Schleifenwarnung erkennt auch 0.0.0.0, :: und localhost.localdomain als diesen Rechner.
+- BBS: Forward über den eigenen Node im echten Betrieb: Die Weiterverbindung des Nodes zum Partner bekommt keine
+  Box-Oberfläche mehr, die die Kennung des Partners als eingehenden Forward las. Eine ausgehende Verbindung wird nie
+  als eingehender Forward angenommen. Kein PRP-Versuch und kein ERROR "Can't get PRP" mehr nach einer BBS-Kennung.
 - BBS: Forward-Partner, die zuerst den eigenen Node und dann per C die Box auf demselben Rechner verbinden
   (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
   konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein

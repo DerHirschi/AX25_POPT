@@ -1239,6 +1239,10 @@ class DefaultCLI(object):
     def _init_popt_remote(self):
         """ Wenn Station Identy empfangen wurde """
         prp = self._prp
+        if prp is None:
+            # a session without PRP (local link, NET/ROM L4): nothing to start (H48-BBS-6, O2)
+            logger.debug("CLI: no PRP on this session, no handshake")
+            return
         if not hasattr(prp, 'init_prp_handshake'):
             logger.error("CLI: Attribute Error. Can't get PRP")
             return

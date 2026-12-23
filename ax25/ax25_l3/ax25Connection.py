@@ -1795,9 +1795,10 @@ class AX25Conn:
     def _init_cli(self):
         del self.cli
         cli_key = self._stat_cfg.get('stat_parm_cli', getNew_station_cfg().get('stat_parm_cli', CLI_TYP_NO_CLI))
-        if self._stat_cfg_borrowed:
+        if self._stat_cfg_borrowed or self.box_fwd_onward():
             # connection of a remote user (own call is not a PoPT station): it only links
-            # through, the borrowed station CLI would answer the remote side (CLI ping-pong)
+            # through, the borrowed station CLI would answer the remote side (CLI ping-pong).
+            # H48-BBS-6: the same for the onward link of the own box's forward over the own node
             cli_key = CLI_TYP_NO_CLI
         self.cli_type = str(cli_key)
         self.cli = CLI_OPT.get(cli_key, NoneCLI)(self)
@@ -2200,7 +2201,29 @@ class AX25Conn:
         self.LINK_Connection = conn
         self.is_link = True
         #   self.cli = cli.cliMain.NoneCLI(self)  # Disable CLI
+        if self.box_fwd_onward() and self.cli_type != CLI_TYP_NO_CLI:
+            # H48-BBS-6: built under the box's call, so set_station_cfg found the box and its BOX CLI would read the
+            # partner's SID as an incoming forward. The forward runs on the box's uplink of the local link.
+            logger.info(f"Link connection {self.uid}: onward link of the own box forward, no CLI")
+            self._init_cli()
         return True
+
+    def box_fwd_onward(self) -> bool:
+        """ H48-BBS-6: this connection is the onward link that the own node built for the own box's outgoing forward
+            (core/routing/local_link.connect_outgoing): linked to a local link target whose wire is the box uplink
+            that waits for the onward connect. Object references only, never a call or a text. """
+        try:
+            link = self.__dict__.get('LINK_Connection')
+            if not self.__dict__.get('is_link') or link is None:
+                return False
+            check = getattr(link, 'is_local_link', None)
+            if not callable(check) or check() is not True:
+                return False
+            uplink = getattr(link, '_wire', None)
+            return uplink is not None and getattr(uplink, 'onward_detect', False) is True \
+                and getattr(uplink, '_wire', None) is link
+        except Exception:      # half built link: no special case, the station CLI stays (as before)
+            return False
 
     def new_digi_connection(self, conn):
         #print(f"Conn newDIGIConn: UID: {conn.uid}")
