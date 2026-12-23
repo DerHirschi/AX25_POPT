@@ -27,7 +27,9 @@ def parse_args(argv=None, nogui_default=None):
     parser.add_argument('--nogui', action='store_true', default=nogui_default,
                         help=f"run the core without GUI (server). Also: environment {ENV_NOGUI}=1")
     parser.add_argument('--start-blocked', action='store_true',
-                        help="without GUI: keep incoming connections blocked after the start")
+                        help="without GUI: all ports ignore incoming connections for this run (not saved). "
+                             "Release: restart without --start-blocked; then the saved incoming mode of the "
+                             "security center applies")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
