@@ -1,0 +1,46 @@
+# PoPT CLI help (fwdnode, en) - lines <= 79, see data/help/README.txt
+@short Forward partners when node and BBS run in one PoPT
+@see FWDINFO, FWDNEG
+Node and BBS run in one PoPT and share all ports. The BBS does not have to
+go through its own node, it calls the partner itself. So a partner entry
+never holds the own node call as via, and never 127.0.0.1 with the own
+AXIP port. PoPT reports both at start as a loop (log line and sysop PM
+"FORWARD LOOP?"), but changes nothing.
+Example: node MD1ABC, BBS MD1ABC-8, partner MD2XYZ.
+
+Case 1, partner directly over AXIP:
+- Port: the AXIP port.
+- AXIP address: address and UDP port of the partner, as in the node's
+  link list, e.g. 192.0.2.10:10093. Not 127.0.0.1.
+- Via and connect script: empty.
+- Incoming, the BBS accepts the partner when it calls the BBS directly, or
+  calls the node and enters "C MD1ABC-8" there.
+
+Case 2, partner behind a NET/ROM neighbour (e.g. MD3NBR):
+- Port and AXIP address: those of the neighbour.
+- Via: MD3NBR.
+- Connect script: one step "C MD2XYZ", target MD2XYZ.
+- The BBS connects to the neighbour itself and enters "C MD2XYZ" there,
+  without a detour through the own node.
+- If the partner comes in over NET/ROM, tick "Accept the forward over
+  NET/ROM L4 too" for this partner.
+
+Case 3, partner over radio:
+- Port: the radio port. AXIP address: none.
+- Via: empty, or only foreign digis the partner needs.
+- The BBS transmits on the radio port itself; its call must be set up
+  there as a station.
+
+Case 4, through the own node:
+- [Placeholder: field fwd_via_node, text follows with DEV-BBS.]
+- Port and AXIP address are not used. Connect script: "C MD2XYZ"; without
+  a script the BBS uses the partner call.
+
+No outgoing connect:
+- If only the partner calls this BBS, the entry needs no AXIP address.
+- [Placeholder N148: the rule for incoming AXIP partners without an
+  address is still open.]
+
+In all cases:
+- After the change the log shows no loop warning at start.
+- The BBS calls the partner by its schedule; "Forward now" calls at once.
