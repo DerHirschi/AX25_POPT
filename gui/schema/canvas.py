@@ -11,6 +11,7 @@ import tkinter.font as tkfont
 from typing import Callable, Dict, List, Optional
 
 from gui.gui_classes.guiCL_row_menu import mouse_buttons
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.common import palette, theme_background, theme_foreground, is_dark
 from gui.schema import model as m
 
@@ -64,7 +65,8 @@ def demo_colors(c: dict) -> dict:
     return out
 
 
-OUTER_PREFIX = ('port:', 'web', 'mcast', 'aprsis', 'more:')
+# 'none:' (R48): the 'no ports' box is in a port column too; as an inner line it ran through the digi column
+OUTER_PREFIX = ('port:', 'web', 'mcast', 'aprsis', 'more:', 'none:')
 LANE_FIRST, LANE_MAX, LANE_MIN = 26.0, 12.0, 10.0   # px: first lane beside a box, lane spacing max/min (GUI-62)
 SEC_GAP = 16.0                                      # px more between the AX.25 lanes and the security lanes
 INNER_STEP = 6.0                                    # px between lines that share a middle between columns
@@ -121,6 +123,28 @@ def _below_security(e, boxes, side: str) -> bool:
         return False
     sx, sy, sw, sh = boxes['security']
     return boxes[e.a][1] > sy + sh
+
+
+def _up_to_security(boxes: Dict[str, tuple], xs: float, gap_y: float, n: int, count: int = 1,
+                    taken: Optional[List[float]] = None) -> tuple:
+    """The rest of a detour line from the gap at gap_y up into the security box from below (GUI-48). A box
+    between them (R48: the converse box right under security) is passed on its left: up in the gap beside the
+    security column, then right in the gap under the security box - no line runs through a box it does not
+    end at."""
+    sx, sy, sw, sh = boxes['security']
+    bottom = sy + sh
+    between = [b for nid, b in boxes.items() if nid != 'security' and b[0] < xs < b[0] + b[2]
+               and bottom < b[1] < gap_y]
+    if not between:
+        return xs, gap_y, xs, bottom
+    # n of count detours: steps that always fit into the row gap; close to the security column, away from the
+    # inner lines in the middle of the column gap
+    under = bottom + (min(b[1] for b in between) - bottom) * (n + 1) / (count + 1)
+    left = max([b[0] + b[2] for b in boxes.values() if b[0] + b[2] < sx] or [sx - 30])
+    xg = sx - 2
+    while any(abs(xg - x) < 1.5 for x in taken or ()) and xg - 2 > left + 1:
+        xg -= 2                         # never into the column on the left: rather share a piece of line
+    return xg, gap_y, xg, under, xs, under, xs, bottom
 
 
 END_SHIFT = 7.0       # px: an outer line's end moved off the height of another line's stub (PRIO 31)
@@ -210,8 +234,9 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
         lst.sort(key=lambda it: (it['p1'][1], it['p1'][0]))
         for n, it in enumerate(lst):
             it['shift'] = (n - (len(lst) - 1) / 2) * INNER_STEP
-    out = []
-    for it in items:
+    # R48: the detours last - their way up beside the security column takes an x no other line uses there
+    taken: List[float] = []
+    for it in sorted(items, key=lambda it: it['detour']):
         e, side = it['e'], it['side']
         (x1, y1), (x2, y2) = it['p1'], it['p2']
         if it['detour']:
@@ -219,7 +244,8 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
             xm = it['lane_x']
             gap_y = boxes[e.a][1] - 6
             xs = sx + sw / 2 + 8 * it['detour_n']
-            pts = (x1, y1, xm, y1, xm, gap_y, xs, gap_y, xs, sy + sh)
+            pts = (x1, y1, xm, y1, xm, gap_y) + _up_to_security(boxes, xs, gap_y, it['detour_n'], len(detours),
+                                                                 taken)
             mid = (x1 + 14, y1)
         elif it['outer']:
             # own lane beside the column, the security circle on the stub before it
@@ -228,14 +254,18 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
             mid = (x1 + (14 if side == 'r' else -14), y1)
         elif side in 'lr':
             xm = (x1 + x2) / 2 + it['shift']
+            lo, hi = sorted((x1, x2))
+            if hi - lo > 4:             # R48: a narrow gap never pushes the line into a box of either column
+                xm = min(max(xm, lo + 2), hi - 2)
             pts = (x1, y1, xm, y1, xm, y2, x2, y2)
             mid = (xm, (y1 + y2) / 2)
         else:
             ym = (y1 + y2) / 2 + it['shift']
             pts = (x1, y1, x1, ym, x2, ym, x2, y2)
             mid = ((x1 + x2) / 2, ym)
-        out.append((e, pts, mid, side, it['k']))
-    return out
+        taken += [a[0] for a, b in segments(pts) if abs(a[0] - b[0]) < 0.5]
+        it['route'] = (e, pts, mid, side, it['k'])
+    return [it['route'] for it in items]
 
 
 def segments(pts) -> list:
@@ -262,6 +292,40 @@ def overlaps(routes, tol: float = 0.5) -> list:
     return found
 
 
+class BoxTip(Tooltip):
+    """ R48: the whole text of a box whose lines the drawing had to cut ('…' or lines left out); text_of(node id)
+        gives it, '' = no tip. Moving to another box shows its text. """
+
+    def __init__(self, canvas, text_of, **kw):
+        self._text_of = text_of
+        self._node = ''
+        self._pointer = (0, 0)
+        super().__init__(canvas, self._node_text, focus=False, **kw)
+        canvas.bind('<Motion>', self._motion, add='+')
+
+    def _node_text(self) -> str:
+        return self._text_of(self._node) if self._node else ''
+
+    def _motion(self, event):
+        node = ''
+        try:
+            for tag in self._widget.gettags('current'):
+                if tag.startswith('n:'):
+                    node = tag[2:]
+        except tk.TclError:
+            node = ''
+        self._pointer = (event.x, event.y)
+        if node != self._node:
+            self._node = node
+            self._hide()
+            if node:
+                self._schedule()
+
+    def _anchor(self) -> tuple:
+        x, y = self._pointer
+        return self._widget.winfo_rootx() + x, self._widget.winfo_rooty() + y, 20
+
+
 class SchemaCanvas(tk.Canvas):
     def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
                  on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False,
@@ -282,6 +346,7 @@ class SchemaCanvas(tk.Canvas):
         self._rows: Dict[str, int] = {}         # node id -> text lines that fit in its box
         self._labels: Dict[tuple, list] = {}
         self._widths: Dict[str, float] = {}     # node id -> pixels for one text line
+        self._cut: Dict[str, bool] = {}         # node id -> its text did not fit (R48: tooltip with all of it)
         self._line_h = 15
         self._header_item = None
         self._boxes: Dict[str, tuple] = {}      # node id -> (x, y, w, h)
@@ -299,6 +364,14 @@ class SchemaCanvas(tk.Canvas):
         self.tag_bind('pick', '<Double-Button-1>', self._double_click)
         for seq in mouse_buttons(self):            # PRIO 67: macOS Button-2 / Ctrl+click as well
             self.tag_bind('pick', seq, self._right_click)
+        self._box_tip = BoxTip(self, self.full_text)
+
+    def full_text(self, node_id: str) -> str:
+        """ R48: all lines of a box whose drawing had to cut them, else '' (no tooltip) """
+        node = self._view.nodes.get(node_id) if self._view is not None else None
+        if node is None or not self._cut.get(node_id):
+            return ''
+        return '\n'.join([node.title] + list(node.lines))
 
     # ---------------------------------------------------------------- public
     def set_style(self, style: str):
@@ -349,6 +422,7 @@ class SchemaCanvas(tk.Canvas):
         self._chars.clear()
         self._rows.clear()
         self._widths.clear()
+        self._cut.clear()
         self._labels = {}               # (port id, side) -> protocols already written beside it
         c = colors(self, self._style)
         if self._demo:
@@ -420,7 +494,9 @@ class SchemaCanvas(tk.Canvas):
         title = node.title.upper() if node.state == m.FAULT and not self._demo else node.title
         self.create_text(x + 7, y + 5, text=f'{title} {mark}'.strip(), anchor='nw', fill=col, font=self._f_title,
                          tags=tag)
-        if not compact:
+        if compact:                     # title and state only: the tooltip has the lines
+            self._cut[node.id] = bool(node.lines)
+        else:
             self._chars[node.id] = int((w - 12) / max(1, self._f_text.measure('0')))
             self._widths[node.id] = w - 12
             self._rows[node.id] = int((h - TEXT_Y - 2) / self._line_h)
@@ -432,13 +508,17 @@ class SchemaCanvas(tk.Canvas):
         # only the lines that fit inside the frame (a small window drops the last ones, never overlaps);
         # each line cut by its real width in pixels, '…' only when it really does not fit
         room = self._widths.get(node.id, 400)
+        rows = max(1, self._rows.get(node.id, 4))
         out = []
-        for line in node.lines[:max(1, self._rows.get(node.id, 4))]:
+        cut = len(node.lines) > rows
+        for line in node.lines[:rows]:
             if self._f_text.measure(line) > room:
                 while len(line) > 1 and self._f_text.measure(line + '…') > room:
                     line = line[:-1]
                 line += '…'
+                cut = True
             out.append(line)
+        self._cut[node.id] = cut
         return '\n'.join(out)
 
     def _header_text(self, view: m.SchemaView) -> str:
