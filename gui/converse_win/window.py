@@ -16,6 +16,7 @@ from tkinter import ttk, messagebox, filedialog
 
 from gui.converse_win import model
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 2000
@@ -46,8 +47,8 @@ FILTER_DIRS  = (('both', 'cw_fd_both'), ('from_net', 'cw_fd_from_net'), ('to_net
                 ('all', 'cw_fd_all'))
 FILTER_ACTS  = (('drop', 'cw_fa_drop'), ('count', 'cw_fa_count'))
 BAN_KINDS    = (('call', 'cw_bk_call'), ('host', 'cw_bk_host'), ('channel', 'cw_bk_channel'))
-PAGES = ('links', 'link', 'channels', 'chan', 'dests', 'users', 'rights', 'guard', 'stats', 'trace')
-TREE_KEYS = ('cw_tab_links', 'cw_channels', 'cw_tab_dests', 'cw_local_users', 'cw_node_rights', 'cw_node_guard',
+PAGES = ('schema', 'links', 'link', 'channels', 'chan', 'dests', 'users', 'rights', 'guard', 'stats', 'trace')
+TREE_KEYS = ('cw_tab_schema', 'cw_tab_links', 'cw_channels', 'cw_tab_dests', 'cw_local_users', 'cw_node_rights', 'cw_node_guard',
              'cw_tab_stats', 'cw_tab_trace')
 CHANNEL_SAMPLE = 32767
 
@@ -190,6 +191,43 @@ class ConverseWin(PoPTToplevel):
             value.configure(text=text)
 
     # B0: all links
+    def _build_schema(self, parent):
+        """ Network plan (N140): the frame and the model of the detail schema D3 (gui/schema/detail_frame.py,
+        detail_converse.py), a channel filter in its toolbar """
+        from gui.schema.detail_frame import DetailSchemaFrame
+        tab = ttk.Frame(parent)
+        self._schema = DetailSchemaFrame(tab, self._tr, on_goto=self._schema_goto)
+        self._schema.pack(fill='both', expand=True)
+        ttk.Label(self._schema.bar, text=self._tr('cw_schema_channel')).pack(side='left')
+        self._schema_chan = ttk.Combobox(self._schema.bar, width=9, state='readonly')
+        self._schema_chan.pack(side='left', padx=(4, 0))
+        self._schema_chan.bind('<<ComboboxSelected>>', lambda _e: self._show_schema())
+        Tooltip(self._schema_chan, lambda: self._tr('cw_tip_schema_chan'))
+        return tab
+
+    def _schema_goto(self, goto):
+        """ double-click on a partner: its link page """
+        if goto and goto[0] == 'converse' and len(goto) > 1:
+            self._goto(f'link:{goto[1]}')
+
+    def _show_schema(self):
+        from gui.schema import detail_converse
+        data, tr = self._data, self._tr
+        snap = (data or {}).get('snapshot', {})
+        numbers = sorted({c['number'] for c in snap.get('channels', [])})
+        values = [tr('cw_schema_all')] + [str(n) for n in numbers]
+        if tuple(self._schema_chan.cget('values') or ()) != tuple(values):
+            self._schema_chan.configure(values=values)
+        if self._schema_chan.get() not in values:
+            self._schema_chan.set(values[0])
+        pick = self._schema_chan.get()
+        channel = int(pick) if pick.isdigit() else None
+        src = None if not data else {
+            'hostname': data['status'].get('hostname', ''), 'partners': data['rows'],
+            'links': snap.get('links'), 'dests': snap.get('dests'),
+            'users': snap.get('users'), 'remote_users': snap.get('remote_users')}
+        self._schema.set_view(detail_converse.build(src, tr, channel=channel))
+
     def _build_links(self, parent):
         tab = ttk.Frame(parent)
         self._links = self._table(tab, LINK_COLS, height=9)
@@ -549,7 +587,9 @@ class ConverseWin(PoPTToplevel):
             self._nav.column('#0', width=need)
 
     def _show_current(self):
-        if self._page == 'link':
+        if self._page == 'schema':
+            self._show_schema()
+        elif self._page == 'link':
             self._show_link()
         elif self._page == 'chan':
             self._show_chan()

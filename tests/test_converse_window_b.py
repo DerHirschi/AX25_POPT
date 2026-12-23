@@ -60,7 +60,7 @@ class TestModelB(_Stations, unittest.TestCase):
         data = model.collect(self.A.lc)
         nodes = model.tree_nodes(data, tr)
         self.assertEqual([n[0] for n in nodes],
-                         ['links', 'link:md2nod', 'channels', 'chan:5', 'dests', 'users', 'rights', 'guard',
+                         ['schema', 'links', 'link:md2nod', 'channels', 'chan:5', 'dests', 'users', 'rights', 'guard',
                           'stats', 'trace'])
         detail = dict(model.link_detail(data, 'md2nod', tr))
         self.assertEqual(detail[tr('cw_col_state')], tr('cv_state_up'))

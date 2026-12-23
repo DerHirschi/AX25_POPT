@@ -3,6 +3,13 @@
 Neu:
 - BBS: Beim ersten Besuch kamen auf Englisch, Niederländisch, Französisch und Spanisch Heimat-BBS-Frage und
   Sprachmenü vermischt in einer Ausgabe. Über dem Sprachmenü steht jetzt in jeder Sprache "Sprache wählen".
+- Converse-Fenster: Neue erste Seite „Netzplan“. Der eigene Host steht in der Mitte, die Partner auf einem Ring
+  darum, dahinter die über sie bekannten Hosts. An jeder Linie steht die Linkart (L2, L4, TCP, accept), ein Pfeil
+  zeigt, wer gewählt hat. Verbunden grün, verbindet gelb, tot und abgeschaltet rot (abgeschaltet gestrichelt).
+  Jeder Kasten zeigt die Kanäle mit Nutzern dort (nur Nummern), ein Kanalfilter graut die übrigen Hosts aus.
+  Zoom, Einpassen und Detailfeld wie im Routing-Netzschema; Doppelklick auf einen Partner öffnet seine Link-Seite.
+  Dasselbe Bild zeigt das Detail-Schema „Converse-Host-Netz“ im Gesamtsystem. Dort erscheint ein Partner jetzt
+  nur noch einmal (bisher zusätzlich als Ziel hinter sich selbst).
 - AX.25, Gegenstation: PoPT schätzt die Parameter der Gegenstation, indem es nur mithört (T1, Antwortzeit, T3, N2,
   MaxFrame und PacLen als Untergrenze, Modulo, DAMA, Software-Kennung, XID-Werte). Gesendet wird dafür nichts.
   Jede Verbindung übergibt ihre Messwerte am Ende, auf langen Verbindungen höchstens alle 10 Minuten; gespeichert

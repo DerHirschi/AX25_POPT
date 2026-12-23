@@ -262,7 +262,7 @@ class Poller:
 # Variant B (N118): tree on the left, details on the right
 def tree_nodes(data, tr) -> list:
     """ (iid, parent, text) of the tree, in order. Partners 'link:<name>', channels 'chan:<n>' """
-    out = [('links', '', tr('cw_tab_links'))]
+    out = [('schema', '', tr('cw_tab_schema')), ('links', '', tr('cw_tab_links'))]
     for r in (data or {}).get('rows', []):
         out.append((f"link:{r['name']}", 'links', r['name']))
     out.append(('channels', '', tr('cw_channels')))

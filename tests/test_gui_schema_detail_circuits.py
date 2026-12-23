@@ -143,27 +143,26 @@ class TestWindow(unittest.TestCase):
         # one update() (on a busy host the canvas was sometimes still 1 px - flaky, KOORDINATION>NETROM-90)
         deadline = time.monotonic() + 10.0
         win.update()
-        while (win.canvas.winfo_width() < 50 or win.canvas.winfo_height() < 50) and time.monotonic() < deadline:
+        while (win.frame.canvas.winfo_width() < 50 or win.frame.canvas.winfo_height() < 50) and time.monotonic() < deadline:
             win.update()
             time.sleep(0.01)
-        self.assertGreaterEqual(win.canvas.winfo_width(), 50)
+        self.assertGreaterEqual(win.frame.canvas.winfo_width(), 50)
         # the window draws itself after(50) - on a slow host already inside update(): then this call finds the
         # same data (False); with a canvas still too small the draw was skipped, so draw at the size it has now.
         drew = win.tasker()
-        if not win.canvas.find_withtag('n:c:0'):
-            win.redraw(force=True)
+        if not win.frame.canvas.find_withtag('n:c:0'):
+            win.frame.redraw(force=True)
         win.update()
-        items = win.canvas.find_withtag('n:c:0')
+        items = win.frame.canvas.find_withtag('n:c:0')
         self.assertTrue(items, f'no picture (tasker returned {drew})')
         self.assertFalse(win.tasker())                      # within 2 s: nothing
         win._next = 0.0
         self.assertFalse(win.tasker())                      # same data: no redraw
-        win._selected = 'c:0'
-        win._show('c:0')
-        self.assertIn('SRTT 120', win._detail.text.get('1.0', 'end'))
-        win.zoom_by(2.0)
-        self.assertEqual(win._zoom_label.cget('text'), '200 %')
-        win.zoom_fit()
+        win.frame.select('c:0')
+        self.assertIn('SRTT 120', win.frame._detail.text.get('1.0', 'end'))
+        win.frame.zoom_by(2.0)
+        self.assertEqual(win.frame._zoom_label.cget('text'), '200 %')
+        win.frame.zoom_fit()
         self.data = dict(SNAP, circuits=[])
         win._next = 0.0
         self.assertTrue(win.tasker())
