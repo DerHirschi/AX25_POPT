@@ -57,6 +57,11 @@ class _KpiOnly(StatProvider):
         return [Kpi('rx_10m', 'stat_k_frames', 7.0)]
 
 
+def datetime_text(ts, fmt):
+    from datetime import datetime
+    return datetime.fromtimestamp(ts).strftime(fmt)
+
+
 class TestStatWindow(unittest.TestCase):
     def setUp(self):
         try:
@@ -99,6 +104,26 @@ class TestStatWindow(unittest.TestCase):
         self.assertEqual(self.win._tiles.tiles, {('ports', 'frames'): '3', ('ports', 'ports'): '2',
                                                  ('aprs', 'rx_10m'): '7'})         # KPIs without a view stay
         self.assertIn('aprs', self.win._area_titles)
+
+    def test_period_label_fits_every_language(self):
+        """ period bar: two-digit year, label width from the longest language (vps classic +12 px, GUI-2) """
+        from datetime import datetime
+        from cfg.string_tab import STR_TABLE
+        from gui.plots.statistic.window import RANGE_FMT, RANGE_WIDTH
+        stamp = datetime(2026, 12, 23, 23, 59).strftime(RANGE_FMT)
+        lengths = [len(f.format(stamp, stamp)) for f in STR_TABLE['stat_win_from_to']]
+        self.assertEqual(max(lengths), RANGE_WIDTH, lengths)
+        self.assertLess(RANGE_WIDTH, 36, 'shorter than the old label: the bar is narrower')
+
+    def test_period_label_shows_the_short_date(self):
+        from gui.plots.statistic.window import RANGE_FMT
+        self.assertTrue(self.pump(lambda: self.win._pending == 0))
+        text = self.win._range_lbl.cget('text')
+        m = self.win.model
+        self.assertIn(datetime_text(m.start, RANGE_FMT), text)
+        self.assertIn(datetime_text(m.end, RANGE_FMT), text)
+        from gui.plots.statistic.window import RANGE_WIDTH
+        self.assertEqual(int(str(self.win._range_lbl.cget('width'))), RANGE_WIDTH)
 
     def test_chart_without_neighbour_takes_the_whole_row(self):
         from gui.plots.statistic.panels import ChartPanel

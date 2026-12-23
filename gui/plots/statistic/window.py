@@ -34,6 +34,8 @@ POLL_MS = 100               # results from the hub thread
 DEFAULT_ENTITIES = 5        # more entities than this and none chosen: the provider's first ones are preselected
 ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
 TIME_FMT = '%d.%m.%Y %H:%M'
+RANGE_FMT = '%d.%m.%y %H:%M'     # period bar: two-digit year, the bar fits classic on DejaVu (GUI-2, R43)
+RANGE_WIDTH = 33                 # characters of the period label (longest: '{} bis {}' with RANGE_FMT)
 AUDIT_COLORS = {'alarm': 'down', 'warn': 'wait', 'info': 'static'}     # palette names of the severities
 
 
@@ -170,7 +172,7 @@ class StatWindow(PoPTToplevel):
         self._earlier_btn = ttk.Button(bar, text='◀', width=3, command=lambda: self._call(self.model.shift, -1))
         self._earlier_btn.pack(side=tk.LEFT, padx=(8, 0))
         self._earlier_tip = Tooltip(self._earlier_btn, s('stat_win_earlier'))     # symbol only (gap audit K)
-        self._range_lbl = ttk.Label(bar, text='', width=36, anchor=tk.CENTER)
+        self._range_lbl = ttk.Label(bar, text='', width=RANGE_WIDTH, anchor=tk.CENTER)
         self._range_lbl.pack(side=tk.LEFT)
         self._later_btn = ttk.Button(bar, text='▶', width=3, command=lambda: self._call(self.model.shift, 1))
         self._later_btn.pack(side=tk.LEFT)
@@ -267,7 +269,7 @@ class StatWindow(PoPTToplevel):
     def _sync_bar(self):
         m = self.model
         self._range_lbl.configure(text=self._getTabStr('stat_win_from_to').format(
-            datetime.fromtimestamp(m.start).strftime(TIME_FMT), datetime.fromtimestamp(m.end).strftime(TIME_FMT)))
+            datetime.fromtimestamp(m.start).strftime(RANGE_FMT), datetime.fromtimestamp(m.end).strftime(RANGE_FMT)))
         for name, btn in self._period_btn.items():
             btn.state(['pressed'] if name == m.period_name else ['!pressed'])
         self._back_btn.state(['!disabled'] if m.can_back else ['disabled'])
