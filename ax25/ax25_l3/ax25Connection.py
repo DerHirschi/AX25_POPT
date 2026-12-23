@@ -1422,21 +1422,36 @@ class AX25Conn:
         if self.app_bind is not None:
             self._app_bind_rx(data)
             return
+        pid = int(self._rx_pid)
+        if pid == PID_SEGMENT and getattr(self, 'l3_link', None) is None and \
+                getattr(self, 'is_incoming_conn', False) and not getattr(self, 'is_link', False):
+            # NETROM-104 (KOORDINATION): a PID 0x08 segment (TNN pid8frag) on a connection without routing link is
+            # never user input. Put together, a whole NET/ROM / FlexNet frame is decided like one sent in one piece
+            pid8 = getattr(self, '_l3_pid8', None)
+            if pid8 is None:                    # stand-in connections of simulations
+                pid8 = self._l3_pid8 = Pid8Reassembler()
+            frame = pid8.rx(bytes(data))
+            if frame is None:
+                return
+            pid, data = int(frame[0]), bytes(frame[1])
         if self.__dict__.get('_ctext_hold_until') is not None:
-            self._ctext_first_i(int(self._rx_pid))      # U-6: the first I-frame decides about the held text
+            self._ctext_first_i(pid)        # U-6: the first I-frame decides about the held text
             if self.__dict__.get('_ctext_hold_until') is not None:
                 return      # PID 0x08 (L3 segment) while held: no user input, not to the CLI (SOLL 1b)
         """ Routing Interlink (NET/ROM, INP, FlexNet) """
-        if self.l3_link is None and self.is_incoming_conn and int(self._rx_pid) in (0xCF, 0xCE):
-            if self._claim_auto_link(int(self._rx_pid), bytes(data)) is False:
+        if self.l3_link is None and self.is_incoming_conn and pid in (0xCF, 0xCE):
+            if self._claim_auto_link(pid, bytes(data)) is False:
                 return      # refused by autorouting: NET/ROM binary data never goes to the CLI
         if self.l3_link is not None:
-            self._l3_rx(int(self._rx_pid), bytes(data))
+            self._l3_rx(pid, bytes(data))
             return
         """ Link/Node-DIGI """
         if self.is_link:
             self.LINK_rx_buff.buffer_write(data)
             self.exec_cli(data)
+            return
+        if pid != 0xF0 and getattr(self, 'cli_remote', True) and getattr(self, 'pipe', None) is None:
+            self._drop_no_text(pid, data)
             return
         """ COMP: unpack, handle //COMP and #HUF# lines (text only; a link/digi passes it on unchanged) """
         if self.comp is not None and int(self._rx_pid) == 0xF0:
@@ -1473,6 +1488,17 @@ class AX25Conn:
         """ CLI """
         self.exec_cli(data)
         return
+
+    def _drop_no_text(self, pid: int, data):
+        """ NETROM-104 (KOORDINATION, operation 2.127.63): only text (PID 0xF0) is input for the CLI, the BBS and
+        file transfers. A neighbour node the autorouting refused (or with routing off) kept sending L3, IP (0xCC)
+        or ARP (0xCD) frames on its connection to the node call: they were read as commands, the command log
+        counted them as unknown and security warned of probing (cmd_probe). Now dropped, counted per connection,
+        one line a minute. The connection stays (a refused neighbour is decided again after a config change). """
+        self.rx_no_text_count = getattr(self, 'rx_no_text_count', 0) + 1
+        log_throttled(logger, logging.WARNING, ('conn_no_text', str(self.uid), int(pid)),
+                      f"Conn {self.uid}: I-frame with PID 0x{int(pid):02X} from {self.to_call_str} is no text, "
+                      f"not for the CLI, dropped ({len(data)} bytes, {self.rx_no_text_count} so far)")
 
     #############################
     # Routing Interlink (NET/ROM, INP, FlexNet)
