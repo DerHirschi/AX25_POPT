@@ -1068,7 +1068,8 @@ class AX25Conn:
         if ax25_frame.ctl_byte.flag not in _IS_FLAGS:
             return ax25_frame           # U frames have one control octet at modulo 128 too
         raw = bytes(ax25_frame.data_bytes)
-        if mod8_i_frame_on_eax(raw, 7 * (2 + len(getattr(ax25_frame, 'via_calls', None) or []))):
+        if mod8_i_frame_on_eax(raw, 7 * (2 + len(getattr(ax25_frame, 'via_calls', None) or [])),
+                               nr_ok=self._nr_acks_sent):
             return MOD8_I_ON_EAX
         frame = AX25Frame()
         try:
@@ -1133,6 +1134,14 @@ class AX25Conn:
         if over > 0:
             del buf[:over]
         self.rx_buf_rawData = buf
+
+    def _nr_acks_sent(self, nr: int) -> bool:
+        """ nr is a valid N(R) of this link: V(S) or one of our unacknowledged frames (as _nr_error) """
+        unack = getattr(self, 'tx_buf_unACK', None)
+        vs = getattr(self, 'vs', None)
+        if unack is None or vs is None:
+            return True                     # a stand-in without the send state (tests): no second sign
+        return nr == int(vs) or nr in unack
 
     def _answer_mod8_poll(self):
         """ spec L10: a modulo-8 I frame on our modulo-128 link (TNN 1.79 timer recovery poll, mod8_i_frame_on_eax).

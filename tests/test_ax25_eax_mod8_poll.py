@@ -53,6 +53,14 @@ class TestDetect(unittest.TestCase):
             self.assertEqual(raw[14], ((ns << 1) | (nr << 5) | 0x10) & 0xFF)     # TNN's rule, all three
             self.assertTrue(mod8_i_frame_on_eax(raw, 14), raw_hex)
 
+    def test_data_starting_with_a_pid_needs_the_nr_sign(self):
+        """ AX-L10G1: polled data starting with a PID octet (YAPP 0xCF ...) - counts only when its N(R) read
+            modulo 128 (0xF0 >> 1 = 120) is not a valid one """
+        raw = tnn_mod8_poll(5, 6, b'\xcf\x01YAPP block')
+        self.assertFalse(mod8_i_frame_on_eax(raw, 14))
+        self.assertTrue(mod8_i_frame_on_eax(raw, 14, nr_ok=lambda nr: nr == 12))
+        self.assertFalse(mod8_i_frame_on_eax(raw, 14, nr_ok=lambda nr: nr == 120))
+
     def test_real_mod128_frames_not(self):
         self.assertFalse(mod8_i_frame_on_eax(mod128_i(82, 35, b'data'), 14))
         # bit 0x40 set by a careless peer, but the PID sits where modulo 128 has it
@@ -103,6 +111,16 @@ class TestAnswer(unittest.TestCase):
             self.assertEqual((bytes(c.rx_data), c.vr), (b'', vr))
             self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.nr, f.ctl_byte.pf) for f in c.tx_buf_ctl],
                              [('REJ', vr, True)], raw_hex)
+
+    def test_poll_with_pid_like_data_answered(self):
+        """ AX-L10G1: the polled frame's data starts with 0xCF; V(S) 6, nothing unacknowledged """
+        c = self._conn(vr=12, vs=6)
+        c.tx_buf_unACK = {}
+        with assert_no_logs(self, 'PoPT', level='WARNING'):
+            self._rx(c, tnn_mod8_poll(5, 6, b'\xcf\x01YAPP block'))
+        self.assertEqual((bytes(c.rx_data), c.vr, c.l3_state_id), (b'', 12, 5))
+        self.assertEqual(c.__dict__.get('_reseq', {}), {})
+        self.assertEqual([(f.ctl_byte.flag, f.ctl_byte.nr, f.ctl_byte.pf) for f in c.tx_buf_ctl], [('REJ', 12, True)])
 
     def test_again_and_again_no_reset(self):
         """ its N(R) is never counted as an N(R) error (no link reset, no DISC) """
