@@ -360,7 +360,7 @@ class PeerParamsStore:
         return value if value is not None and value >= 1 else None
 
     def close(self):
-        """ End of PoPT (shutdown step 'peer_params', before the DB closes): later reads give None, writes are
+        """ End of PoPT (close_peer_params, after the ports and before the DB closes): later reads give None, writes are
             dropped - a link ending during the exit never writes into a closing DB. The store keeps no data of
             its own, so nothing is lost here. """
         self._db = None
@@ -442,33 +442,22 @@ def max_rows_from_cfg():
 
 
 def start_peer_params(handler, shutdown=None):
-    """ Core start: the store over the PoPT DB (handler.get_database()) with the limit of the settings; with a
-        shutdown coordinator, the step 'peer_params' closes it at the end of PoPT. Never raises: None on error. """
+    """ Core start: the store over the PoPT DB (handler.get_database()) with the limit of the settings. Never
+        raises: None on error. R49 (AX25>USERDB-3): no shutdown step any more - the store stays open until the
+        ports are closed, so the records of links that end during the exit are written too; the core closes it
+        with close_peer_params() after the peer_params writer and before 'save'/'database'. shutdown is kept
+        for older callers and not used. """
     try:
         store = PeerParamsStore(handler.get_database(), max_rows=max_rows_from_cfg)
     except Exception as ex:     # noqa: never stops the core start
         logger.error(f'peer_params: store not started: {ex!r}')
         return None
-    if shutdown is not None:
-        try:
-            shutdown.register(_shutdown_step(store))
-        except Exception as ex:
-            logger.warning(f'peer_params: shutdown step not registered: {ex!r}')
     logger.info(f"peer_params: store {'ready' if store.available() else 'without DB methods (reads None)'}")
     return store
 
 
-def _shutdown_step(store):
-    from core.shutdown_steps import ShutdownStep
-
-    class PeerParamsShutdownStep(ShutdownStep):
-        name = 'peer_params'
-
-        def begin(self, port_id=None):
-            if port_id is None:             # PoPT exit only; a port reinit keeps the store
-                store.close()
-
-        def force(self, port_id=None):
-            self.begin(port_id)
-
-    return PeerParamsShutdownStep()
+def close_peer_params(store):
+    """ End of PoPT, core step 'peer_params store': after the ports closed and the writer wrote the outbox,
+        before the DB closes. Later reads give None, writes are dropped. None-safe, closing twice is fine. """
+    if store is not None:
+        store.close()

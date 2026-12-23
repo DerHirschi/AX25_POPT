@@ -1,6 +1,6 @@
 """KOORDINATION (R43): the PeerParamsStore is made at the core start over the PoPT DB, gets the limit from the
-setting db_maint_cfg.peer_params_max (read at every write) and is closed by its shutdown step at the end of
-PoPT, before the DB closes. Calls invented (MD<n>xxx)."""
+setting db_maint_cfg.peer_params_max (read at every write) and is closed by the core with close_peer_params
+after the ports and before the DB closes (R49, AX25>USERDB-3: link ends during the exit are written too). Calls invented (MD<n>xxx)."""
 import os
 import unittest
 from types import SimpleNamespace
@@ -25,16 +25,22 @@ class StartTest(unittest.TestCase):
             setting.pop('peer_params_max')                 # no setting (older config): the DB default
             self.assertIsNone(store.max_rows())
 
-    def test_closed_at_the_end_not_at_a_port_reinit(self):
+    def test_open_through_the_shutdown_steps_closed_by_the_core(self):
+        """ R49: no shutdown step closes the store early (services run before the ports close); the core's own
+            step closes it later, before the DB """
         db, shutdown = FakeDB(), ShutdownCoordinator(deadline=1, poll=0.01)
         store = pp.start_peer_params(SimpleNamespace(get_database=lambda: db), shutdown)
-        self.assertIn('peer_params', shutdown.get_step_names())
+        self.assertNotIn('peer_params', shutdown.get_step_names())
         shutdown.run(port_id=3)
-        self.assertFalse(store.closed)
         shutdown.run(port_id=None)
+        self.assertFalse(store.closed)
+        self.assertIsNotNone(store.put_link(link_rec()))   # a link ending while the ports close is written
+        pp.close_peer_params(store)
+        pp.close_peer_params(store)                        # twice is fine
+        pp.close_peer_params(None)
         self.assertTrue(store.closed)
         with mock.patch.object(db, 'peer_params_put') as put:
-            self.assertIsNone(store.put_link(link_rec()))  # a link ending during the exit writes nothing
+            self.assertIsNone(store.put_link(link_rec()))  # after the close nothing reaches the closing DB
         put.assert_not_called()
         self.assertIsNone(store.get('MD2XYZ', 0))
 
