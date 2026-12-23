@@ -1,3 +1,4 @@
+import logging
 import weakref
 import tkinter as tk
 from tkinter import ttk
@@ -6,6 +7,7 @@ from tkinter import font as tkfont
 from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_BG_COL, \
     DEF_STAT_QSO_RX_COL, TAG_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_BG, TAG_QSO_PRP_STATUS_RX, \
     CLR_QSO_PRP_STATUS_RX, PARAM_MAX_QSO_LEN, PARAM_MAX_MON_WIDTH
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_new_tags, set_all_tags, limit_ch_vars_output
@@ -17,6 +19,16 @@ from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font
 from gui.guiMain.frames.qso_timestamp import Stamper
 
+
+
+def pick_tag_call(tag_calls, my_call_str: str, my_call: str, last: str) -> tuple:
+    """ -> (call of the QSO colour tag, known). Own call with SSID, then without; else the last one of the
+        channel ('NOCALL' if empty: that tag always exists), known False """
+    if my_call_str in tag_calls:
+        return my_call_str, True
+    if my_call in tag_calls:
+        return my_call, True
+    return (last or 'NOCALL'), False
 
 class QsoFrame(ttk.Frame):
     def __init__(self, gui_root_cl, parent):
@@ -257,14 +269,7 @@ class QsoFrame(ttk.Frame):
         if getattr(Ch_var, 'timestamp_opt', False):
             inp = self.stamper.apply(conn.ch_index, inp)
         # Ch_var.output_win += inp
-        if my_call_str in self._all_tag_calls:
-            tag_name_tx = f'TX-{my_call_str}'
-            Ch_var.last_tag_name = my_call_str
-        elif my_call in self._all_tag_calls:
-            tag_name_tx = f'TX-{my_call}'
-            Ch_var.last_tag_name = my_call
-        else:
-            tag_name_tx = f'TX-{Ch_var.last_tag_name}'
+        tag_name_tx = 'TX-' + self._tag_call(conn, Ch_var, my_call_str, my_call)
         #print("TX " + tag_name_tx)
 
         if self._gui_root.channel_index == conn.ch_index:
@@ -296,6 +301,19 @@ class QsoFrame(ttk.Frame):
                 )
             limit_ch_vars_output(Ch_var, PARAM_MAX_QSO_LEN)
 
+    def _tag_call(self, conn, ch_var, my_call_str: str, my_call: str) -> str:
+        """ call of the colour tag of this connection's own call; not a station call (e.g. a local link uplink on
+            channel 0, CORE-53): the channel's last one ('NOCALL' at first), said once a minute as WARNING -
+            before it was two ERROR lines on every received frame """
+        call, known = pick_tag_call(self._all_tag_calls, my_call_str, my_call, getattr(ch_var, 'last_tag_name', ''))
+        if known:
+            ch_var.last_tag_name = call
+        else:
+            log_throttled(logger, logging.WARNING, ('qso_no_tag', getattr(conn, 'ch_index', None), my_call_str),
+                          f"QSO: no colour tag for own call {my_call_str} (channel {getattr(conn, 'ch_index', '?')}),"
+                          f" using {call}")
+        return call
+
     def _update_qso_rx(self, conn, data):
         txt_enc = 'UTF-8'
         if conn.user_db_ent:
@@ -312,16 +330,7 @@ class QsoFrame(ttk.Frame):
 
         # Write RX Date to Window/Channel Buffer
         # Ch_var.output_win += out
-        if my_call_str in self._all_tag_calls:
-            tag_name_rx = f'RX-{my_call_str}'
-            Ch_var.last_tag_name = my_call_str
-        elif my_call in self._all_tag_calls:
-            tag_name_rx = f'RX-{my_call}'
-            Ch_var.last_tag_name = my_call
-        else:
-            logger.error('Conn: _update_qso_rx: no Tagname')
-            logger.error(f"Conn: last Tag: {Ch_var.last_tag_name}")
-            tag_name_rx = f'RX-{Ch_var.last_tag_name}'
+        tag_name_rx = 'RX-' + self._tag_call(conn, Ch_var, my_call_str, my_call)
 
         #print("RX " + tag_name_rx)
         if self._gui_root.channel_index == conn.ch_index:
