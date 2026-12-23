@@ -13,6 +13,11 @@ Neu:
   Zoom, Einpassen und Detailfeld wie im Routing-Netzschema; Doppelklick auf einen Partner öffnet seine Link-Seite.
   Dasselbe Bild zeigt das Detail-Schema „Converse-Host-Netz“ im Gesamtsystem. Dort erscheint ein Partner jetzt
   nur noch einmal (bisher zusätzlich als Ziel hinter sich selbst).
+- Ohne GUI: `--release-ports` gibt die Ports einer mit `--start-blocked` gestarteten Station frei, ohne Neustart. Es
+  läuft neben der laufenden PoPT und legt nur einen Auftrag in data/ ab, den PoPT übernimmt; danach gilt der
+  gespeicherte Eingangsmodus der Sicherheit (nicht einfach „offen“). Öffnet das die Station (gespeichert „allow“),
+  fragt es am Terminal nach oder braucht --yes. Nur lokal, nie über Funk, PRP oder Web; jede Freigabe steht im Audit.
+  Ein Neustart von PoPT behält --start-blocked.
 - AX.25, Gegenstation: PoPT schätzt die Parameter der Gegenstation, indem es nur mithört (T1, Antwortzeit, T3, N2,
   MaxFrame und PacLen als Untergrenze, Modulo, DAMA, Software-Kennung, XID-Werte). Gesendet wird dafür nichts.
   Jede Verbindung übergibt ihre Messwerte am Ende, auf langen Verbindungen höchstens alle 10 Minuten; gespeichert
