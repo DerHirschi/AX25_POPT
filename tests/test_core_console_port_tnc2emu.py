@@ -23,6 +23,23 @@ class TestParse(unittest.TestCase):
         raw = cp.parse_tnc2emu(['TNC2EMU', '0', 'serial:/dev/ttyUSB1:9600', '', 'MD2ABC+MD2ABD'])
         self.assertEqual((raw['address'], raw['calls'], raw['name']), ('/dev/ttyUSB1:9600', ['MD2ABC', 'MD2ABD'], ''))
 
+    def test_serial_format_and_rtscts(self):                                        # DEV-TNC R43 G3
+        parse = cp.parse_tnc2emu
+        self.assertNotIn('ser_format', parse(['TNC2EMU', '0', 'serial:/dev/ttyUSB1:9600']))
+        raw = parse(['TNC2EMU', '0', 'serial:/dev/ttyUSB1:9600:7e2:RTSCTS'])
+        self.assertEqual((raw['address'], raw['ser_format'], raw['ser_rtscts']), ('/dev/ttyUSB1:9600', '7E2', True))
+        raw = parse(['TNC2EMU', '0', 'serial:/dev/ttyUSB1:9600:8N1'])
+        self.assertEqual((raw['address'], raw['ser_format'], 'ser_rtscts' in raw), ('/dev/ttyUSB1:9600', '8N1', False))
+        raw = parse(['TNC2EMU', '0', 'serial:COM3:19200:rtscts'])
+        self.assertEqual((raw['address'], raw['ser_rtscts'], 'ser_format' in raw), ('COM3:19200', True, False))
+        raw = parse(['TNC2EMU', '0', 'serial:/dev/ttyUSB1:9600:9X3'])      # the core refuses the format
+        self.assertEqual(raw['ser_format'], '9X3')
+        for conn in ('serial:/dev/ttyUSB1:7E2', 'serial:/dev/ttyUSB1:rtscts', 'serial:rtscts'):
+            with self.subTest(conn=conn):
+                with self.assertRaises(cp.PortSpecError):
+                    parse(['TNC2EMU', '0', conn])
+        self.assertNotIn('ser_rtscts', parse(['TNC2EMU', '0', 'tcp:10095']))
+
     def test_refused(self):
         for parts in (['TNC2EMU'], ['TNC2EMU', '0'], ['TNC2EMU', 'x', 'tcp:10095'], ['TNC2EMU', '0', 'udp:1'],
                       ['TNC2EMU', '0', '/dev/ttyUSB1'], ['TNC2EMU', '0', 'tcp:1', 'n', 'c', 'extra']):
@@ -226,6 +243,17 @@ class TestEndToEnd(unittest.TestCase):
         ports, stations = self.state()
         self.assertEqual(sorted(v[0] for v in ports.values()), ['INTERN', 'INTERN', 'KISSTCP', 'TNC2-EMU'])
         self.assertEqual(stations.get('TNC2'), 'TNC')
+
+    def test_serial_format_reaches_the_port(self):
+        res = _run(MAIN, self.dir, ['--add-port', 'TNC2EMU,0,serial:/dev/ttyUSB7:19200:7E2:rtscts,Emu,MD2ABC'])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('serial /dev/ttyUSB7 19200 7E2 RTS/CTS', res.stdout)
+        emu = self.state()[0]['1'][2]
+        self.assertEqual((emu['ser_dev'], emu['ser_baud'], emu['ser_format'], emu['ser_rtscts']),
+                         ('/dev/ttyUSB7', 19200, '7E2', True))
+        res = _run(MAIN, self.dir, ['--add-port', 'TNC2EMU,0,serial:/dev/ttyUSB8:9600:9X3,Emu2,MD2ABD'])
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertEqual(len(self.state()[0]), 2)
 
     def test_no_radio_port(self):
         res = _run(MAIN, self.dir, ['--add-port', 'TNC2EMU,7,tcp:10095'])

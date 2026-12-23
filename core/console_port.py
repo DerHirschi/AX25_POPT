@@ -10,6 +10,7 @@ First port without GUI (Headless S0c).
     python3 PoPT.py --add-port TNC2EMU,0,tcp:10095,Emu,MD2ABC       # TNC2 emulator for TF/TNC2 programs
     python3 PoPT.py --add-port TNC2EMU,intern,pty:/home/pi/tnc      # internal (no radio), PTY link
     python3 PoPT.py --add-port TNC2EMU,0,serial:/dev/ttyUSB1:9600,,MD2ABC+MD2ABD
+    python3 PoPT.py --add-port TNC2EMU,0,serial:/dev/ttyUSB1:9600:7E2:rtscts       # format, RTS/CTS
     python3 PoPT.py --add-port MESHTASTIC,192.0.2.30,4403   # Meshtastic node: host + TCP port, or
     python3 PoPT.py --add-port MESHTASTIC,/dev/ttyACM0,0    #   serial device + 0
     python3 PoPT.py --add-port MESHCORE,192.0.2.31,5000     # MeshCore companion: the same (TCP default 5000)
@@ -30,7 +31,8 @@ Telnet port (any address), the web listeners or the APRS server of the configura
 
 TNC2EMU (R43 E5, gap list of DEV-TNC, approved by KOORDINATION): TNC2EMU,RADIO,CONNECTION[,NAME[,CALL[+CALL]]].
 RADIO is a port number or 'intern' (an INTERN pair, no radio). CONNECTION: tcp:PORT (bind always 127.0.0.1; a bare
-number means tcp; 'tcp:' takes the next free port from 10093), pty:[LINK] or serial:DEVICE[:BAUD]. CALL: the call
+number means tcp; 'tcp:' takes the next free port from 10093), pty:[LINK] or serial:DEVICE[:BAUD[:FORMAT[:rtscts]]]
+(FORMAT like 8N1 or 7E2, 'rtscts' for hardware flow control; DEV-TNC R43 G3). CALL: the call
 of the client program, created as a station with CLI TNC (default TNC2 behind 'intern'). Built and checked by
 DEV-TNC's core ax25/ax25_ports/tnc_emu/setup.add_tnc2emu_port, the same rules as the port settings and the
 wizard; this module only parses, shows the plan and writes the files.
@@ -44,6 +46,8 @@ Every added port goes into the audit archive (SECURITY>PLAN-HEADLESS-13: a port 
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
+import re
+
 from cfg.constant import MAX_PORTS, KISSDEVICES, CFG_data_path
 from cfg.default_config import getNew_port_cfg, port_type_defaults
 from cfg.logger_config import logger
@@ -64,7 +68,9 @@ PORT_TYPES = {
 TELNET = 'TELNET'
 TNC2EMU = 'TNC2-EMU'
 TNC2EMU_WORDS = ('TNC2EMU', 'TNC2-EMU')
-TNC2EMU_HELP = 'TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEVICE[:BAUD][,NAME[,CALL[+CALL]]]'
+TNC2EMU_HELP = ('TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEVICE[:BAUD[:FORMAT[:rtscts]]]'
+                '[,NAME[,CALL[+CALL]]]')
+CONN_HELP = 'tcp:PORT, pty:[LINK] or serial:DEVICE[:BAUD[:FORMAT[:rtscts]]]'
 TELNET_BIND = '127.0.0.1'       # console default (DEV-Telnet: fail closed); the GUI form default is 0.0.0.0
 TELNET_NAME = 'Telnet'
 TELNET_BAUD = 115200            # like the port wizard
@@ -303,12 +309,36 @@ def parse_tnc2emu(parts) -> dict:
     kind = kind.lower()
     if not sep:
         if not conn.isdigit():
-            raise PortSpecError(f"connection '{conn}': tcp:PORT, pty:[LINK] or serial:DEVICE[:BAUD]")
+            raise PortSpecError(f"connection '{conn}': {CONN_HELP}")
         kind, address = 'tcp', conn
     if kind not in ('tcp', 'pty', 'serial'):
-        raise PortSpecError(f"connection '{conn}': tcp:PORT, pty:[LINK] or serial:DEVICE[:BAUD]")
+        raise PortSpecError(f"connection '{conn}': {CONN_HELP}")
     calls = [c.strip().upper() for c in parts[4].split('+') if c.strip()]
-    return dict(radio_port=radio, transport=kind, address=address.strip(), name=parts[3].strip(), calls=calls)
+    result = dict(radio_port=radio, transport=kind, address=address.strip(), name=parts[3].strip(), calls=calls)
+    if kind == 'serial':
+        result.update(_parse_serial(result['address']))
+    return result
+
+
+_FORMAT_LIKE = re.compile(r'^[5-8][a-z]', re.IGNORECASE)    # 8N1, 7E2 ...
+
+
+def _parse_serial(address: str) -> dict:
+    """ 'DEVICE[:BAUD[:FORMAT[:rtscts]]]' -> address 'DEVICE[:BAUD]' (DEV-TNC's core splits the baud off) plus
+    ser_format/ser_rtscts when given. The core checks the format; a format or rtscts needs the baud before it. """
+    toks = address.split(':')
+    extra = {}
+    if toks[-1].strip().lower() == 'rtscts':
+        toks.pop()
+        extra['ser_rtscts'] = True
+    last = toks[-1].strip() if len(toks) > 1 else ''
+    if last and not last.isdigit() and (toks[-2].strip().isdigit() or _FORMAT_LIKE.match(last)):
+        extra['ser_format'] = toks.pop().strip().upper()
+    if extra and not (len(toks) > 1 and toks[-1].strip().isdigit()):
+        raise PortSpecError(f"serial '{address}': FORMAT and rtscts only after the baud, "
+                            f"serial:DEVICE:BAUD[:FORMAT[:rtscts]]")
+    extra['address'] = ':'.join(toks)
+    return extra
 
 
 def _gui_lang(cfg) -> int:
@@ -372,7 +402,8 @@ def add_tnc2emu(cfg, spec: str, out=print, setup=None) -> int:
     elif emu.get('transport') == 'pty':
         where = f"pty {emu.get('pty_link') or '(no link)'}"
     else:
-        where = f"serial {emu.get('ser_dev')} {emu.get('ser_baud')}"
+        where = (f"serial {emu.get('ser_dev')} {emu.get('ser_baud')} {emu.get('ser_format', '8N1')}"
+                 + (' RTS/CTS' if emu.get('ser_rtscts') else ''))
     radio_text = (f"intern (ports {res.intern_ids[0]}/{res.intern_ids[1]})" if res.intern_ids
                   else f"radio port {radio}")
     out(f"Port {res.port_id} added: TNC2 emulator '{res.cfg.get('parm_PortName', '')}', {where}, {radio_text}, "
@@ -405,8 +436,8 @@ def ask_tnc2emu(_ask, cfg, out=print) -> str:
     radio = _ask('Radio port', str(choices[0][0]) if choices else 'intern')
     kind = _ask('Connection (tcp/pty/serial)', 'tcp').lower()
     default = {'tcp': str(setup.free_tcp_port(cfg.get_port_CFGs())), 'pty': '', 'serial': '/dev/ttyUSB1:9600'}
-    address = _ask({'tcp': 'TCP port', 'pty': 'PTY link (empty: none)', 'serial': 'Serial device[:baud]'}
-                   .get(kind, 'Address'), default.get(kind, ''))
+    address = _ask({'tcp': 'TCP port', 'pty': 'PTY link (empty: none)',
+                    'serial': 'Serial device[:baud[:format[:rtscts]]]'}.get(kind, 'Address'), default.get(kind, ''))
     name = _ask('Port name', 'TNC2-EMU')
     calls = _ask('Client call(s), CALL[+CALL]', 'TNC2' if radio.lower() == 'intern' else '')
     return ','.join((TNC2EMU, radio, f'{kind}:{address}', name, calls))

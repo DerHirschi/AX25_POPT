@@ -236,7 +236,8 @@ Neu:
 - Ohne GUI: `--add-port TNC2EMU,FUNKPORT|intern,tcp:PORT|pty:[LINK]|serial:GERÄT[:BAUD][,NAME[,CALL[+CALL]]]`
   legt einen TNC2-Emulator für TF/TNC2-Programme an, mit denselben Prüfungen wie die Port-Einstellungen
   (TCP nur auf 127.0.0.1; `intern` legt ein INTERN-Paar ohne Funk an; die Client-Calls werden Stationen mit
-  CLI TNC). Ohne Wert fragt `--add-port` auch nach dem TNC2-Emulator.
+  CLI TNC). Ohne Wert fragt `--add-port` auch nach dem TNC2-Emulator. Seriell auch mit Format und
+  Hardware-Handshake: `serial:GERÄT:BAUD:7E2:rtscts` (Format ab Werk 8N1).
 - Ohne GUI: `--add-port` prüft TCP-Ports jetzt gegen alle Listener der Konfiguration (Telnet, TNC2-Emulatoren,
   KISS-TCP-Server, Converse-Server, Web, APRS-Server) und gibt einen Hinweis, wenn der Port gerade von einem
   anderen Programm belegt ist oder unter 1024 liegt (braucht root).
