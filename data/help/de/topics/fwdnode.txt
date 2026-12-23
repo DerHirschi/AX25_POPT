@@ -32,9 +32,25 @@ Fall 3, Partner über Funk:
   als Station eingetragen sein.
 
 Fall 4, über den eigenen Node:
-- [Platzhalter: Feld fwd_via_node, Text folgt mit DEV-BBS.]
-- Port und AXIP-Adresse entfallen. Connect-Skript: "C MD2XYZ"; ohne
-  Skript nimmt die Box das Partner-Rufzeichen.
+- Haken "Ausgehend über den eigenen Node (C <Partner>)", ab Werk aus.
+- Port: bleibt Pflicht, bestimmt aber nur die Forward-Grenzen je Port
+  (Sperrzeit, Sendelimit, Verbindungslimit). Am besten der Port, über den
+  der Node den Partner meist erreicht.
+- AXIP-Adresse und Via: leer. Den Weg findet der Node.
+- Connect-Skript: leer heißt "C MD2XYZ". Braucht der Node mehr Schritte,
+  z. B. "C MD3NBR" und dort "C MD2XYZ", diese selbst eintragen. Der
+  letzte Schritt muss beim Partner ankommen.
+- Voraussetzung: eine Node-Station in derselben PoPT (Routing an,
+  Node-Rufzeichen gesetzt, CLI nicht abgeschaltet); die Box ist eine
+  eigene Station dieser PoPT.
+- Die Box verbindet sich lokal mit dem Node (kein Funk), schickt
+  "C MD2XYZ", wartet auf "connected to" und startet dann den Forward.
+  Ohne Antwort bricht sie nach der Totzeit ab und versucht es beim
+  nächsten Connect erneut.
+- Log: "Local link ... (outgoing): connected", "onward connect ...",
+  bei Ablehnung "refused, <Grund>".
+- Nach dem Zusammenlegen von Node und Box ist das der empfohlene Weg:
+  Haken setzen, Via und AXIP-Adresse leeren. So arbeitete auch TNN.
 
 Kein ausgehender Connect:
 - Ruft nur der Partner diese Box, braucht der Eintrag keine AXIP-Adresse.

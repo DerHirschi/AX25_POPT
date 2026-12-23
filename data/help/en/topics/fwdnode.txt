@@ -32,9 +32,24 @@ Case 3, partner over radio:
   there as a station.
 
 Case 4, through the own node:
-- [Placeholder: field fwd_via_node, text follows with DEV-BBS.]
-- Port and AXIP address are not used. Connect script: "C MD2XYZ"; without
-  a script the BBS uses the partner call.
+- Tick "Outgoing over the own node (C <partner>)", off by default.
+- Port: still required, but it only sets the forward limits per port
+  (block time, send limit, connection limit). Best is the port over
+  which the node usually reaches the partner.
+- AXIP address and via: empty. The node finds the way.
+- Connect script: empty means "C MD2XYZ". If the node needs more steps,
+  e.g. "C MD3NBR" and there "C MD2XYZ", enter them yourself. The last
+  step must reach the partner.
+- Needs a node station in the same PoPT (routing on, node call set, CLI
+  not switched off); the BBS is a station of its own in this PoPT.
+- The BBS connects locally to the node (no radio), sends "C MD2XYZ",
+  waits for "connected to" and then starts the forward. Without an
+  answer it gives up after the idle timeout and tries again at the
+  next connect.
+- Log: "Local link ... (outgoing): connected", "onward connect ...",
+  on refusal "refused, <reason>".
+- After merging node and BBS this is the recommended way: tick it, clear
+  via and AXIP address. TNN worked the same way.
 
 No outgoing connect:
 - If only the partner calls this BBS, the entry needs no AXIP address.
