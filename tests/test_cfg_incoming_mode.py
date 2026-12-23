@@ -8,11 +8,13 @@ takes the file's mode, but warns about opening and closing. The section security
 """
 import copy
 import unittest
+from unittest import mock
 
 from cfg import cfg_transfer as T
 from cfg.popt_config import Main_CFG
 from cfg.schema import LOCAL_ONLY_SECTIONS
 from cfg_tmpdir import TmpDataDirMixin
+from log_assert import assert_no_logs
 
 
 def _rule(before, after, with_old=True):
@@ -108,6 +110,50 @@ class BuildSection(TmpDataDirMixin, unittest.TestCase):
     def test_local_only(self):
         # sketch test 8: PRP remote admin and the web cannot set any key of the section
         self.assertIn('security', LOCAL_ONLY_SECTIONS)
+
+
+class PutOnTheRunningSystem(unittest.TestCase):
+    """ SECURITY>CONFIG-32 SOLL 1: a changed mode goes to the running security system (engine, audit, ports) """
+
+    @staticmethod
+    def _planned(before, after):
+        return [('security', {'security': {'incoming_mode': before}}, {'security': {'incoming_mode': after}})]
+
+    def _put(self, before, after, errors=()):
+        sec = mock.Mock()
+        sec.set_incoming_mode.return_value = list(errors)
+        with mock.patch('core.security.get_security', return_value=sec):
+            T._put_incoming_mode('CONSOLE MD1ABC', self._planned(before, after))
+        return sec
+
+    def test_changed_mode_is_put(self):
+        with assert_no_logs(self, T.logger):
+            sec = self._put('allow', 'reject')
+        sec.set_incoming_mode.assert_called_once_with('reject', who='CONSOLE MD1ABC', save=False)
+
+    def test_counter_check_same_mode_no_call(self):
+        sec = self._put('ignore', 'ignore')
+        sec.set_incoming_mode.assert_not_called()
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            T._put_incoming_mode('GUI', [('ports', {}, {})])
+        sec.set_incoming_mode.assert_not_called()
+
+    def test_errors_are_logged_the_import_stands(self):
+        with self.assertLogs(T.logger, 'WARNING') as logs:
+            self._put('allow', 'ignore', errors=[('incoming_mode', 'security system not running')])
+        self.assertIn('effective after a restart', '\n'.join(logs.output))
+
+    def test_apply_import_calls_it(self):
+        with mock.patch.object(T, '_put_incoming_mode') as put, mock.patch.object(T, '_report_import'), \
+                mock.patch.object(T, '_probe_writes'), mock.patch.object(T, '_write_section'), \
+                mock.patch.object(T, '_new_section', return_value=({}, {})), \
+                mock.patch.object(T, '_planned_port_ids', return_value=()), \
+                mock.patch.object(T, '_ext_process_review', return_value=[]):
+            cfg = mock.Mock()
+            T.apply_import(cfg, {'sections': {'security': {}}}, backup=False, who='GUI')
+        put.assert_called_once()
+        self.assertEqual(put.call_args[0][0], 'GUI')
 
 
 if __name__ == '__main__':
