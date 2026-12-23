@@ -13,6 +13,9 @@ Neu:
   neuen Adresse (dynamische IP, NAT, eigener UDP-Port) kommt wieder hoch. Ein Link mit anderer SSID an anderer
   Adresse bleibt unberührt und wird auch nicht als gewarnt angezeigt. Ein zweiter L2-Link eines gehaltenen Calls
   beendet nicht mehr den laufenden. Wird „lock“ ausgeschaltet, enden laufende Sperren sofort.
+- BBS-Forward über den eigenen Node: Die Box schickt vor dem Forward keine eigene Zeile mehr („N <Name>“ auf eine
+  Kennung mit „?“). Die Gegenstelle las sie als erste Zeile ohne SID und lehnte den Forward ab. Dasselbe gilt für
+  durchgeschaltete Verbindungen: Dort sendet die CLI weder Namen noch //SI noch einen PRP-Start.
 - Routing, Reiter Routenverfolgung: Kehrt eine eigene NRR-Anfrage über eine Schleife zurück, ohne das Ziel
   erreicht zu haben, steht sie jetzt orange als „nicht erreicht“ in der Liste. Die Pfad-Anzeige markiert den Hop,
   an dem sie umkehrte, und schreibt „Schleife – Ziel … nicht erreicht (kehrt um bei …)“.

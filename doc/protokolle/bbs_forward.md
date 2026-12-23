@@ -263,6 +263,12 @@ Before this fix the mail was dropped after `OK`. Code: `bbs/bbs_fwd_connection.p
   direct, via digis and over the own node ("C <dest_call>").
 - Forward over the own node: the onward link the node builds for the box (under the box's call) runs no CLI; the
   forward runs on the box's uplink of the local link (object references: target -> uplink with onward_detect).
+- A forward connection sends nothing of its own before the forward (F3, TestBBS R48b): the CLI of a forward task
+  connection (AutoConnTask, cli_type `Task: FWD`; also while its connect script or the onward connect over the own
+  node still runs), of a connection with a running BBS forward and of a connection linked through sends no name
+  (`N ..`), no `//SI` and no PRP handshake on a station ID with `?` (`DefaultCLI._may_send_on_its_own`). Before,
+  the node's `{PoPTNode-..?}` came in before the onward connect was taken, the box sent `N <name>`, and the partner
+  read it as its first line (no SID) and refused the forward. The station ID itself is still taken.
 - AXIP partner without an entered address (user decision N148, R48): accepted by default. A set S&F password must
   be right. Without a password every session logs a WARNING "call not checked". The partner key
   `axip_no_addr_strict` (default off) refuses such a partner unless an S&F password is set.

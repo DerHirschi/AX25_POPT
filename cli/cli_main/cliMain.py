@@ -1153,10 +1153,12 @@ class DefaultCLI(object):
         if res and self.stat_identifier:
             self._stat_identifier_found = True
 
-            if self.stat_identifier.knows_me is not None:
-                if not self.stat_identifier.knows_me:
-                    self._send_name_cmd_back()
-            self._ask_winstop_si()
+            quiet = not self._may_send_on_its_own()
+            if not quiet:
+                if self.stat_identifier.knows_me is not None:
+                    if not self.stat_identifier.knows_me:
+                        self._send_name_cmd_back()
+                self._ask_winstop_si()
 
             if self.stat_identifier.txt_encoding is not None:
                 self._encoding = self.stat_identifier.txt_encoding, 'ignore'
@@ -1164,10 +1166,33 @@ class DefaultCLI(object):
                     self._user_db_ent.Encoding = self.stat_identifier.txt_encoding
 
             # PRP-Remote
-            self._init_popt_remote()
+            if not quiet:
+                self._init_popt_remote()
             return True
 
         return False
+
+    def _may_send_on_its_own(self) -> bool:
+        """ F3 (TestBBS R48b, KOORDINATION): what the CLI sends by itself on a station ID (name 'N ..', '//SI', PRP
+            handshake) only on a connection the CLI serves. Never on
+            - a forward task connection (AutoConnTask: cli_type 'Task: FWD'), also while its connect script or the
+              onward connect over the own node still runs: the partner read 'N <name>' as its first line, no SID,
+              and refused the forward (the node's '{PoPTNode-..?}' came before the onward connect was taken);
+            - a connection with a running BBS forward;
+            - a connection linked through to another station (node onward link, the user's side while linked): the
+              user at the other end talks there.
+            The station ID itself is still taken (encoding, user DB). Object flags of the connection only. """
+        conn = self._connection
+        try:
+            if str(getattr(conn, 'cli_type', '') or '').startswith('Task:'):
+                return False
+            if getattr(conn, 'bbs_connection', None) not in (None, False):     # init_*_fwd: False = refused
+                return False
+            if getattr(conn, 'is_link', False) is True:
+                return False
+        except Exception:       # noqa: unreadable -> send nothing
+            return False
+        return True
 
     def _find_sw_identifier(self):
         # print(f"find_stat_identifier self.stat_identifier: {self.stat_identifier}")
