@@ -216,7 +216,7 @@ class CallsTab(ttk.Frame):
         self._form_for = ''            # row the form was last filled from
         # R43: the global mode for incoming connects of all ports (menu Connections, icon of the main window)
         self.incoming = IncomingModeBar(self, win)
-        self.incoming.pack(fill=tk.X, pady=(0, 6))
+        self.incoming.pack(fill=tk.X, pady=(0, 3))
         # R39: two sub tabs - the block list and the allow list per port (no scrolling main frame, B-0400)
         self._sub = ttk.Notebook(self)
         self._sub.pack(fill=tk.BOTH, expand=True)
@@ -267,7 +267,9 @@ class CallsTab(ttk.Frame):
         ttk.Button(form, text=tr('sec_btn_block_call'), command=self._block).grid(row=3, column=3, sticky='e',
                                                                                   pady=(6, 0))
         form.columnconfigure(3, weight=1)
-        self._detail = DetailText(right, height=6)
+        # R43 fit (GUI-2>SECURITY-19): 4 lines asked, it grows with the window - the incoming row above costs
+        # one line, at +10 % in classic on 1280x720 the danger buttons were cut off with 6
+        self._detail = DetailText(right, height=4)
         self._detail.pack(fill=tk.BOTH, expand=True)
         self._ban_ip_btn = ttk.Button(right, text=tr('sec_btn_ban_ip'), command=self._ban_ip)
         self._ban_ip_btn.pack(anchor='e', pady=(6, 0))
