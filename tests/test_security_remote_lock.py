@@ -101,6 +101,17 @@ class TestState(LockBase):
             with self.assertLogs(rl.logger, 'ERROR'):
                 self.assertTrue(rl.is_remote_locked())
 
+    def test_lock_error_names_the_real_way_out(self):
+        # L12 (Lücken-Audit R42 Teil 2): the line named a GUI switch that does not exist; the way is the console
+        for text in ('{not json', '{}'):
+            with self.subTest(text=text):
+                self.write(text)
+                with self.assertLogs(rl.logger, 'ERROR') as logs:
+                    self.assertTrue(rl.is_remote_locked())
+                line = '\n'.join(logs.output)
+                self.assertIn('--remote-lock', line)
+                self.assertNotIn('in the GUI', line)
+
     def test_error_in_the_check_counts_as_locked(self):
         with patch.object(rl, '_current', side_effect=RuntimeError('x')):
             with self.assertLogs(rl.logger, 'ERROR'):

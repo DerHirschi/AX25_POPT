@@ -60,10 +60,11 @@ def _read(path: str) -> tuple:
         return False, '', 0.0, ''
     except (OSError, ValueError) as ex:
         logger.error(f'Security: {FILE_NAME} not readable ({type(ex).__name__}) - remote control stays LOCKED '
-                     f'until the sysop switches it in the GUI')
+                     f'until the sysop sets it again (console: PoPT.py --remote-lock off|on)')
         return True, 'error', time.time(), f'file not readable ({type(ex).__name__})'
     if not isinstance(data, dict) or not isinstance(data.get('locked'), bool):
-        logger.error(f'Security: {FILE_NAME} has no valid state - remote control stays LOCKED')
+        logger.error(f'Security: {FILE_NAME} has no valid state - remote control stays LOCKED until the sysop '
+                     f'sets it again (console: PoPT.py --remote-lock off|on)')
         return True, 'error', time.time(), 'file without a valid state'
     try:
         since = float(data.get('since') or 0.0)
