@@ -13,6 +13,9 @@ Neu:
 - BBS-Forward über den eigenen Node: Die Box schickt vor dem Forward keine eigene Zeile mehr („N <Name>“ auf eine
   Kennung mit „?“). Die Gegenstelle las sie als erste Zeile ohne SID und lehnte den Forward ab. Dasselbe gilt für
   durchgeschaltete Verbindungen: Dort sendet die CLI weder Namen noch //SI noch einen PRP-Start.
+- ACHTUNG Node: Verbindet jemand über den eigenen Node weiter („C <call>“), läuft auf der Weiterverbindung keine
+  CLI mehr, auch nicht unter einem eigenen Rufzeichen (Sysop, Box). Bisher behielt sie dann die CLI dieser Station
+  und antwortete der Gegenstelle (z. B. auf „//Q“). Eigene ausgehende Verbindungen ohne Node bleiben unverändert.
 - Routing, Reiter Routenverfolgung: Kehrt eine eigene NRR-Anfrage über eine Schleife zurück, ohne das Ziel
   erreicht zu haben, steht sie jetzt orange als „nicht erreicht“ in der Liste. Die Pfad-Anzeige markiert den Hop,
   an dem sie umkehrte, und schreibt „Schleife – Ziel … nicht erreicht (kehrt um bei …)“.
