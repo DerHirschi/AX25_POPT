@@ -1,15 +1,16 @@
 """R48 (user, KOORDINATION>GUI-142): BBS settings, tab Partner.
-1) noConnect on an AXIP port: only the host is needed (incoming check), the UDP port may stay empty; an empty host
-   gets a suggestion from the user DB / MH of the port, never loopback or an address heard over a digipeater.
+1) An empty AXIP host gets a suggestion from the user DB / MH of the port, never loopback or an address heard over
+   a digipeater (the rule 'noConnect needs no address' is DEV-BBS's check_partner, BBS-75).
 2) Via stays editable with noConnect (it was greyed out: neither delete nor set).
+3) The editor shows the partner warnings of DEV-BBS (BBS>GUI-54), they never block saving.
 Calls MD<n>xxx, addresses 192.0.2.x / example names only. The GUI part needs a display (xvfb)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
 from datetime import datetime
 from tkinter import ttk
 from types import SimpleNamespace
+from unittest import mock
 
-from bbs import bbs_cfg_check as chk
 from cfg.default_config import getNew_BBS_FWD_cfg
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from log_assert import assert_no_logs
@@ -24,22 +25,6 @@ def _mh(call, host, port=10093, route=(), seen=(2026, 12, 20, 10, 0)):
 
 
 class TestModelRules(unittest.TestCase):
-    def _errors(self, **kw):
-        entry = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=3)
-        entry.update(kw)
-        return [e[:2] for e in chk.check_partner('MD2BBS', entry, PORTS, ('MD1BBS',))[0]]
-
-    def test_no_connect_needs_host_only(self):
-        self.assertEqual(self._errors(noConnect=True, axip_add=('192.0.2.7', 0)), [])
-        self.assertIn(('axip_add', 'bbs_err_axip_host'), self._errors(noConnect=True, axip_add=('', 0)))
-
-    def test_no_connect_given_port_still_checked(self):
-        self.assertIn(('axip_add', 'bbs_err_axip_port'),
-                      self._errors(noConnect=True, axip_add=('192.0.2.7', 70000)))
-
-    def test_outgoing_still_needs_port(self):
-        self.assertIn(('axip_add', 'bbs_err_axip_port'), self._errors(axip_add=('192.0.2.7', 0)))
-
     def test_via_open_with_no_connect(self):
         states = pm.field_states(dict(noConnect=True, port_id='0'), PORTS)
         self.assertTrue(states['via_calls'])
@@ -120,15 +105,14 @@ class TestEditor(_bs3._Base):
         self.assertEqual(self.cfg['fwd_bbs_cfg']['MD2BBS']['via_calls'], [])
 
     def test_suggestion_filled_with_source(self):
-        tab = self._tab(mh=[_mh('MD2BBS', '127.0.0.1', seen=(2026, 12, 23)), _mh('MD2BBS', '192.0.2.20', 0)],
+        tab = self._tab(mh=[_mh('MD2BBS', '127.0.0.1', seen=(2026, 12, 23)), _mh('MD2BBS', '192.0.2.20', 10095)],
                         port_id=3, noConnect=True, axip_add=('', 0))
-        self.assertEqual(tab._vars['axip_host'].get(), '192.0.2.20')
-        self.assertEqual(tab._vars['axip_port'].get(), '')
+        self.assertEqual((tab._vars['axip_host'].get(), tab._vars['axip_port'].get()), ('192.0.2.20', '10095'))
         self.assertIn('MH', tab._axip_tip_text())
         self.assertTrue(tab.has_changes())
         tab.save_config()
         self.assertEqual(tab.errors, [])
-        self.assertEqual(self.cfg['fwd_bbs_cfg']['MD2BBS']['axip_add'], ('192.0.2.20', 0))
+        self.assertEqual(self.cfg['fwd_bbs_cfg']['MD2BBS']['axip_add'], ('192.0.2.20', 10095))
 
     def test_typed_host_kept_and_no_source(self):
         tab = self._tab(userdb_axip=('192.0.2.5', 10093), port_id=3, axip_add=('192.0.2.30', 10094))
@@ -144,6 +128,74 @@ class TestEditor(_bs3._Base):
         tab._port_changed()
         self.assertEqual((tab._vars['axip_host'].get(), tab._vars['axip_port'].get()), ('192.0.2.5', '10093'))
 
+
+    def test_warnings_shown_never_block(self):
+        """ BBS>GUI-54: Via = own call and an AXIP address on this computer are named, saving goes on """
+        from gui.settings.port_settings.common import STATE_SYMBOL
+        mark = STATE_SYMBOL['wait']
+        tab = self._tab(via_calls=['MD1BBS'])
+        via_label = tab._labels['via_calls'][0]
+        self.assertTrue(str(via_label.cget('text')).startswith(mark))
+        self.assertIn('MD1BBS', '\n'.join(tab._field_warn['via_calls']))
+        self.assertFalse(str(tab._labels['axip_host'][0].cget('text')).startswith(mark))
+        tab._vars['via_calls'].set('MD5DIG')
+        self.assertTrue(tab._widgets['via_calls'].bind('<KeyRelease>'))
+        tab._show_warnings()
+        self.assertFalse(str(via_label.cget('text')).startswith(mark))
+        self.assertEqual(tab._field_warn, {})
+        tab._vars['axip_host'].set('127.0.0.1')
+        tab._vars['axip_port'].set('10093')
+        tab._show_warnings()
+        self.assertTrue(str(tab._labels['axip_host'][0].cget('text')).startswith(mark))
+        self.assertIn('127.0.0.1', tab._field_warn['axip_host'][0])
+        tab.save_config()
+        self.assertEqual(tab.errors, [])
+
+
+class TestWindowWarnings(_bs3.TestWindow):
+    """ the tab with two warning lines still fits 1280x720 and 1536x810, also +10 % fonts """
+    def setUp(self):
+        super().setUp()
+        self.tab._vars['via_calls'].set('MD1BBS MD1BBS-7')
+        self.tab._vars['axip_host'].set('127.0.0.1')
+        self.tab._show_warnings()
+        self.assertEqual(set(self.tab._field_warn), {'via_calls', 'axip_host'})
+
+
+    def _reopen(self):
+        """ the window again (setUp's patches stay), in the patched language, with the two marks """
+        from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
+        root_win = self.win._root_win
+        if self.win.winfo_exists():
+            self.win.destroy_win()
+        root_win.toplevel_manager.settings_win = None
+        self.win = BBSSettingsMain(root_win)
+        self.win.update_idletasks()
+        self.tab = self.win._tab_list['fwd_settings']
+        self.tab._vars['via_calls'].set('MD1BBS MD1BBS-7')
+        self.tab._vars['axip_host'].set('127.0.0.1')
+        self.tab._show_warnings()
+        self.assertEqual(set(self.tab._field_warn), {'via_calls', 'axip_host'})
+
+    def test_marks_fit_all_languages(self):
+        """ the marks widen the labels: 11 languages, +10 % fonts """
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        from gui.gui_classes.guiCL_fit import fit_report
+        bad = []
+        with _bs3.wider_fonts(self.root):
+            for lang in sorted(LANG_IND.values()):
+                with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                    self._reopen()
+                    self.win._tabControl.select(self.tab)
+                    self.win.update()
+                    title = self.win._tab_title('fwd_settings').strip()
+                    bad += [dict(r, lang=lang) for r in fit_report(self.win) if r['tab'].startswith((title,))]
+        self.assertEqual(bad, [], bad)
+
+
+for _name in [n for n in dir(_bs3.TestWindow) if n.startswith('test') and 'fits' not in n]:
+    setattr(TestWindowWarnings, _name, None)
 
 for _name in [n for n in dir(_bs3._Base) if n.startswith('test')]:
     setattr(TestEditor, _name, None)

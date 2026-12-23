@@ -186,7 +186,7 @@ def field_states(form: dict, ports: dict = None) -> dict:
 # hop's, e.g. a way over the own node call), and entries of an own call.
 def usable_axip_host(host) -> bool:
     host = str(host or '').strip()
-    if not host or host.lower() in ('localhost', 'localhost.localdomain'):
+    if not host or chk.is_loopback(host) or host.lower() == 'localhost.localdomain':
         return False
     try:
         ip = ipaddress.ip_address(host.strip('[]'))

@@ -51,6 +51,9 @@ STATE_SHOWN = {
 # the editor's two columns are uniform: the widest group sets both. 330 made the forward group 367 px with +10 %
 # fonts in UA (R40, stricter guiCL_fit); the routing tab uses the same value (one Tk style for both tabs)
 HINT_WRAP = 260
+# R48: fields whose label carries the warning mark; a warning of axip_add marks the host field
+WARN_FIELDS = ('via_calls', 'axip_host', 'sf_pw_type')
+WARN_FIELD_OF = {'axip_add': 'axip_host'}
 WRAP_STYLE = 'BBSWrap.TCheckbutton'
 
 
@@ -101,6 +104,8 @@ class BBSPartnerSettings(SettingsTab):
         self._fwdneg_taken = set()      # 58e: drafts taken into the editor, dropped once the window saved them
         self._vars = {}
         self._widgets = {}
+        self._labels = {}               # field -> (label, its text) for the warning mark (R48)
+        self._field_warn = {}           # field -> warning lines (tooltip of the marked label)
         self._tips = []
         # for PoPT_Set_Scheduler (it reads/writes these on its owner)
         self.schedule_config = getNew_schedule_config()
@@ -258,14 +263,23 @@ class BBSPartnerSettings(SettingsTab):
 
         self._err_label = ttk.Label(ed, justify='left', wraplength=700)
         self._err_label.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        # R48 (DEV-BBS BBS>GUI-54): warnings of the partner (Via = own call, AXIP on this computer, S&F password
+        # missing) never block saving. Shown beside the field: a mark on its label, the text in the label's
+        # tooltip - a line below the editor made the tab 84 px too high (+10 % fonts, 1280x720)
+        for key in WARN_FIELDS:
+            self._tips.append((Tooltip(self._labels[key][0], lambda k=key: '\n'.join(self._field_warn.get(k, ()))),
+                               None))
+        for key in ('via_calls', 'axip_host', 'axip_port'):
+            self._widgets[key].bind('<KeyRelease>', lambda _e: self._show_warnings(), add='+')
 
     def _label(self, label_key: str) -> str:
         """ 'Text:' - some older texts bring their colon already """
         return self._get(label_key).strip().rstrip(':').strip() + ':'
 
     def _entry(self, frame, row, key, label_key, width, tip=None, grow=False) -> int:
-        ttk.Label(frame, text=self._label(label_key), wraplength=200, justify='left') \
-            .grid(row=row, column=0, sticky='w', pady=2)
+        label = ttk.Label(frame, text=self._label(label_key), wraplength=200, justify='left')
+        label.grid(row=row, column=0, sticky='w', pady=2)
+        self._labels[key] = (label, self._label(label_key))
         var = tk.StringVar(self)
         entry = ttk.Entry(frame, textvariable=var, width=width)
         entry.grid(row=row, column=1, sticky='we' if grow else 'w', padx=(6, 0), pady=2)
@@ -284,7 +298,9 @@ class BBSPartnerSettings(SettingsTab):
         return row + 1
 
     def _choice(self, frame, row, key, label_key, values):
-        ttk.Label(frame, text=self._label(label_key)).grid(row=row, column=0, sticky='w', pady=2)
+        label = ttk.Label(frame, text=self._label(label_key))
+        label.grid(row=row, column=0, sticky='w', pady=2)
+        self._labels[key] = (label, self._label(label_key))
         var = tk.StringVar(self)
         combo = ttk.Combobox(frame, textvariable=var, values=list(values), state='readonly', width=9)
         combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
@@ -389,8 +405,8 @@ class BBSPartnerSettings(SettingsTab):
 
     # ------------------------------------------------------------------ R48 AXIP suggestion
     def _port_changed(self):
-        self._update_states()
         self._offer_axip()
+        self._update_states()           # greying and warnings of the new port (with the suggestion)
 
     def _mh_entries(self, port_id) -> list:
         mh = self._axip_lookup.get('mh')
@@ -471,6 +487,30 @@ class BBSPartnerSettings(SettingsTab):
                 widget.state(['!disabled'] if on else ['disabled'])
         for key, btn in (('schedule', self._btn_sched), ('conn_script', self._btn_script)):
             btn.state(['!disabled'] if states.get(key, True) else ['disabled'])
+        self._show_warnings()
+
+    def _show_warnings(self):
+        self._field_warn = {}
+        if self._call:
+            self._field_warn = self._warnings_by_field()
+        for key in WARN_FIELDS:
+            label, text = self._labels[key]
+            label.configure(text=f"{STATE_SYMBOL['wait']} {text}" if key in self._field_warn else text)
+
+    def _warnings_by_field(self) -> dict:
+        new, _errors = self._collect()
+        try:
+            own_ports = chk.own_axip_ports(self._popt_cfg)
+        except Exception as ex:          # no port config: loopback is named without 'own port'
+            logger.debug(f"BBS partner: own AXIP ports not readable: {ex}")
+            own_ports = None
+        warns = pm.warnings(new, self._call, self._ports, own_calls(self._pms_cfg, self._popt_cfg),
+                            self._has_bbs_pw, own_ports)
+        ret = {}
+        for warn in warns:
+            field = str(warn[0]).partition('.')[2]
+            ret.setdefault(WARN_FIELD_OF.get(field, field), []).append(error_line(warn, self._lang))
+        return {k: v for k, v in ret.items() if k in WARN_FIELDS}
 
     def _changed(self) -> bool:
         return bool(self._call) and self.form_now() != self._form0
