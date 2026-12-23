@@ -79,6 +79,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
     'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
     'meta', 'rev',
+    'ab_member', 'ab_fav', 'ab_note',
 ))
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
@@ -101,6 +102,7 @@ def _clean_text(value, max_len: int) -> str:
     return ' '.join(text.split())[:max_len]
 
 
+AB_NOTE_MAX = 200           # PRIO 86 E7: note of an address book entry
 GAME_INVITE_LEVELS = ('off', 'online', 'pn')     # PRIO 79
 _PROFILE_ID_CHARS = frozenset('abcdefghijklmnopqrstuvwxyz0123456789.-')
 
@@ -206,6 +208,10 @@ class Client(object):
     # setting ft_cfg comp_allow_peer, 'on' / 'off' override it for this station; any other value counts as ''
     comp_peer                           = ''
     # A3 S0 model v2 (UserDB/userdb_meta.py): source and time per public field, local change number
+    # PRIO 86 E7 address book of the message center (UserDB/addressbook.py): on the base call, local only
+    ab_member                           = False             # in the address book
+    ab_fav                              = False             # favourite (shown first)
+    ab_note                             = ''                # sysop's note, at most AB_NOTE_MAX
     meta                                = {}                # {key: [ts, src, origin, hops, crc]}
     rev                                 = 0
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
@@ -374,6 +380,9 @@ class UserDB:
             'web_state',
             'web_pw_hash',
             'web_pw_set',
+            'ab_member',
+            'ab_fav',
+            'ab_note',
             # !!!!!!!!!!!!!!!!!!!!!!!
 
             'boxopt_sidestop',
@@ -1149,6 +1158,39 @@ class UserDB:
         calls = sorted(k for k, ent in self.db.items()
                        if k != 'ALL' and getattr(ent, 'call_str', '') != 'ALL' and str(k).startswith(prefix))
         return calls[:max(0, int(limit))], len(calls)
+
+    ##########################################
+    # PRIO 86 E7: address book of the message center (fields ab_*, UserDB/addressbook.py)
+    @_locked
+    def get_addressbook_calls(self) -> list:
+        """ sorted calls of the entries in the address book """
+        return sorted(k for k, ent in self.db.items() if k != 'ALL' and getattr(ent, 'ab_member', False))
+
+    @_locked
+    def set_addressbook(self, call_str: str, member=None, fav=None, note=None) -> bool:
+        """ Sysop change of the address book marks on the base call entry (made if missing, AX.25 calls only).
+            member False takes the entry out of the address book (favourite and note go too) - the User-DB entry
+            stays. None leaves a value as it is. False if call_str is no valid call. """
+        base = call_tuple_fm_call_str(str(call_str or '').upper())[0] if call_str else ''
+        if not base or not validate_ax25Call(base):
+            return False
+        ent = self.db.get(base)
+        if ent is None:
+            if not member:
+                return False
+            ent = self._new_entry(base) or self.db.get(base)
+            if ent is None:
+                return False
+        if member is not None:
+            ent.ab_member = bool(member)
+            if not member:
+                ent.ab_fav, ent.ab_note = False, ''
+        if fav is not None and ent.ab_member:
+            ent.ab_fav = bool(fav)
+        if note is not None and ent.ab_member:
+            ent.ab_note = _clean_text(note, AB_NOTE_MAX)
+        self.save_data_soon()
+        return True
 
     @_locked
     def get_database(self):

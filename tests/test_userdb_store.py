@@ -26,6 +26,7 @@ OLD_FIELDS = (
     'sys_profile', 'sys_profile_seen',      # PRIO 62 SP1 (local only)
     'game_invite',                          # PRIO 79 (local only)
     'comp_peer',                            # COMP of DEV-FileTransfer (local only)
+    'ab_member', 'ab_fav', 'ab_note',       # PRIO 86 E7 address book (local only)
     'meta', 'rev',                          # A3 S0 model v2
 )
 
