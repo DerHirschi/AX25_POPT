@@ -1,0 +1,108 @@
+"""BBS forward queue window (gui/bbs_gui/guiBBS_fwd_q.py), R46 review of the old windows (PRIO 28; the window stays
+open for days in live operation):
+- the FWD list and the statistics shared their sort column: after sorting the statistics by 'Mail-RX' every queue
+  change re-sorted the FWD list by a column it has not -> TclError in the 1 s tasker, the list unsorted
+- the connection history only grew (rows inserted, never removed): now the newest CONN_HIS_MAX_ROWS
+- 'Total:' showed the rows added in the last round ('Total: 1' after one new connection)
+- sorting the km column raised ValueError (distances are floats)
+Calls invented (MD<n>xxx)."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import os
+import tkinter as tk
+import unittest
+from unittest import mock
+
+from cfg.constant import CLI_TYP_BOX
+from cfg.popt_config import POPT_CFG
+
+
+class FakeMH:
+    """ get_conn_hist_seq(start) -> (generation, end, entries from start) """
+    def __init__(self):
+        self.hist = []
+
+    def add(self, n, dist=12.5):
+        for _ in range(n):
+            self.hist.append({'typ': CLI_TYP_BOX, 'port_id': 1, 'ch_id': 1, 'from_call': f'MD{len(self.hist) % 9 + 1}ABC',
+                              'own_call': 'MD1BBS', 'distance': dist, 'via': [], 'time': None})
+
+    def get_conn_hist_seq(self, start):
+        return 1, len(self.hist), self.hist[start:]
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestFwdQueueR46(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest('Tk not available')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def setUp(self):
+        bbs = mock.MagicMock()
+        bbs.get_fwdPort_vars.return_value = {}
+        bbs.get_bbsQ_vars.return_value = {}
+        bbs.get_active_fwd_q_tab.return_value = []
+        ph = mock.MagicMock()
+        ph.get_bbs.return_value = bbs
+        self.root_win = mock.MagicMock(main_win=self.root, style=None)
+        self.root_win.get_PH_mainGUI.return_value = ph
+        self.root_win.guiIcon.get_conn_typ_icon_16.return_value = {}
+        self.mh = FakeMH()
+        for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 0),
+                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q.tasker', lambda _self: None),
+                      mock.patch('gui.bbs_gui.guiBBS_fwd_q.BBS_fwd_Q._get_mh', lambda _self: self.mh)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        self.win = BBS_fwd_Q(self.root_win)
+        self.addCleanup(self.win.destroy)
+        self.win.update()
+
+    def test_statistics_sort_does_not_break_the_fwd_list(self):
+        win = self.win
+        win._stat_tree.insert('', 'end', values=('MD1BBS',) + ('1',) * 19)
+        win._sort_entry(win._stat_tree, 'MAILRX')                   # the user sorts the statistics
+        win._sort_entry(win._tree, 'from')                          # ... and the FWD list before
+        win._sort_entry(win._stat_tree, 'MAILRX')
+        row = (('7', 'BID7', 'MD2ABC', 'MD3ABC', 'MD1BBS', 'P', 'Test', '100', 'F', '0'), None)
+        with mock.patch.object(type(win), '_format_tree_data', lambda _self: setattr(_self, '_tree_data', [row])):
+            win._update_fwdQ_tree(force_update=True)              # the queue changes: was TclError ('MAILRX')
+        self.assertEqual(len(win._tree.get_children()), 1)
+
+    def test_connection_history_keeps_the_newest_rows(self):
+        from gui.bbs_gui import guiBBS_fwd_q as fq
+        with mock.patch.object(fq, 'CONN_HIS_MAX_ROWS', 30):
+            self.mh.add(25)
+            self.win._update_conn_his()
+            self.mh.add(25)
+            self.win._update_conn_his()
+            rows = self.win._conn_his_tab.get_children()
+            self.assertEqual(len(rows), 30)
+            self.assertEqual(self.win._conn_hist_label_var.get(), 'Total: 30')
+            self.mh.add(1)
+            self.win._update_conn_his()
+            self.assertEqual(self.win._conn_hist_label_var.get(), 'Total: 30')    # was 'Total: 1'
+            self.win._on_filter_select()                                            # rebuilt: the cap holds
+            self.assertEqual(len(self.win._conn_his_tab.get_children()), 30)
+
+    def test_distance_column_sorts(self):
+        self.mh.add(1, dist=120.5)
+        self.mh.add(1, dist=7.5)
+        self.mh.add(1, dist=33.0)
+        self.win._update_conn_his()
+        self.win._rev_conn_his = False
+        self.win._sort_conn_his('dist')                             # was ValueError: int('120.5')
+        tab = self.win._conn_his_tab
+        self.assertEqual([float(tab.set(k, 'dist')) for k in tab.get_children()], [7.5, 33.0, 120.5])
+
+
+if __name__ == '__main__':
+    unittest.main()
