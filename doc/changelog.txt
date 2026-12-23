@@ -78,9 +78,11 @@ Neu:
   bekamen '?', cp437-Titel wurden nach latin-1 umgeschrieben. Der Titel geht jetzt Byte für Byte so raus, wie er
   eingegeben wurde, wie bei empfangenen Mails.
 - Dienst mit GUI ohne Bildschirm: Neue Beispiele doc/Scripts/popt-xvfb.service (virtuelles Display :99) und
+- Dienst mit GUI ohne Bildschirm: Neue Beispiele doc/Scripts/popt-xvfb.service (virtuelles Display :42) und
   popt-gui.conf (Drop-in für popt.service). Mit xvfb-run im ExecStart nahm 'systemctl stop' der GUI das Display,
-  bevor sie gespeichert hatte. Jetzt stoppt systemd PoPT zuerst. popt.service nennt außerdem 'sudo systemctl
-  restart popt' für den Neustart als Dienst.
+  bevor sie gespeichert hatte. Jetzt stoppt systemd PoPT zuerst. Display :42 statt :99, weil xvfb-run :99 nimmt;
+  ist die Nummer schon belegt, scheitert popt-xvfb mit klarer Meldung, statt ein fremdes Display zu nutzen.
+  popt.service nennt außerdem 'sudo systemctl restart popt' für den Neustart als Dienst.
 - Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser
   Sicherung: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht kennen. Nach 2.127.x →
   2.127.11 → 2.127.x stehen Routing, Schutzschicht, Rechte und Dateiübertragung wieder auf Werkseinstellung, nur
