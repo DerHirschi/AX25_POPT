@@ -159,6 +159,13 @@ class TestCollisionSsid(unittest.TestCase):
         # the caller's side still answers under the entry he used
         self.assertTrue(any(m.startswith(f'{CALL_C}>{CALL_A},{DIGI_2}* ') for m in sim.mon('D1')))
 
+    def test_alias_ssid_of_same_base_skipped(self):
+        # digi_alias MD2DIG-3 of the station MD2DIG: 3 is not free, the next one is 4 (AX25>NETROM-35)
+        sim = _sim(self, ports=(1, 2), digi_ssid=2, digi_cfg=dict(collision_ssid=True, digi_alias='MD2DIG-3'))
+        self._taken(sim)
+        self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
+        self.assertEqual(_outgoing(sim), [f'{CALL_C}:{CALL_A}:MD2DIG-4'])
+
     def test_listed_ssids_skipped_none_free_dm(self):
         sim = _sim(self, ports=(1, 2), digi_ssid=2,
                    digi_cfg=dict(collision_ssid=True, digi_ssids=list(range(1, 16))))

@@ -231,7 +231,7 @@ default, settings tab Digipeater › "Like TNN":
   already there").
 - `collision_ssid` (L3): the onward address is in use - instead of the DM the onward link goes out with our entry
   under the next free SSID 1-15: not the SSID the caller used, no port number, none of `digi_ssids`, no own station
-  of that base call, and the address with it is free. None free: DM as before. Counter `collision_ssid`. The two
+  or digi alias of that base call, and the address with it is free. None free: DM as before. Counter `collision_ssid`. The two
   links of the digi keep their own entry (onward link: the new one, caller's side: the one the caller used), also
   in the link table the link handler takes their frames by.
 - `ssid_port_ui_only` (S1b/L4): SSID = port only for UI (TNN). A connect via another SSID of a station call without

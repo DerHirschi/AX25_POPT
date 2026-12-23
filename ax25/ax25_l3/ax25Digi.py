@@ -545,7 +545,8 @@ class AX25DigiConnection:
 
     def _collision_vias(self, port_id: int, dest_call: str, via_calls: list):
         """ R47 collision_ssid: our entry in the onward path with the next free SSID 1-15 whose address is free.
-        Not: the SSID the caller used, a port number (rule 'ssid'), one of digi_ssids, an own station. None: none
+        Not: the SSID the caller used, a port number (rule 'ssid'), one of digi_ssids, an own station, an alias of
+        that base call. None: none
         free (the caller gets the DM). The answers come back through the link handler (address of the link). """
         own = str(self._digi_call)
         if own not in via_calls:
@@ -555,6 +556,7 @@ class AX25DigiConnection:
         ports = getattr(getattr(self._port_handler, 'port_manager', None), 'ax25_ports', None) or {}
         blocked |= {pid for pid in ports if isinstance(pid, int)}
         blocked |= self._own_station_ssids(base)
+        blocked |= self._alias_ssids(base)
         index = via_calls.index(own)
         for new_ssid in range(1, 16):
             if new_ssid in blocked:
@@ -565,6 +567,25 @@ class AX25DigiConnection:
                 self._onward_entry = vias[index]
                 return vias
         return None
+
+    @staticmethod
+    def _alias_ssids(base: str) -> set:
+        """ SSIDs of digi aliases with this base call (digi_alias MD2DIG-4 of the station MD2DIG: not 4,
+        AX25>NETROM-35) """
+        try:
+            digi_cfg = dict(POPT_CFG.get_digi_CFG() or {})
+        except Exception:       # stand-in config (tests): nothing blocked
+            return set()
+        res = set()
+        for cfg in digi_cfg.values():
+            alias = str((cfg or {}).get('digi_alias', '') or '').strip().upper() if isinstance(cfg, dict) else ''
+            call, _sep, ssid = alias.partition('-')
+            if alias and call == base.upper():
+                try:
+                    res.add(int(ssid or 0))
+                except ValueError:
+                    continue
+        return res
 
     @staticmethod
     def _own_station_ssids(base: str) -> set:
