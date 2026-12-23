@@ -8,6 +8,7 @@ from cli.StringVARS import replace_StringVARS
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import get_strTab, zeilenumbruch_lines, zeilenumbruch
 from gui.guiMsgBoxes import save_file_dialog, open_file_dialog
+from gui.guiMain.incoming_mode import MENU_MODES
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 from gui.guiMain.frames import text_font
@@ -186,9 +187,10 @@ class GuiUtilities:
             'new_conn':              tm.open_new_conn_win,
             'disconnect':            self._root_cl.disco_conn,
             'disconnect_all':        self._root_cl.disco_all,
-            'port_unblock_all':      lambda: self._root_cl.set_port_blocking(0),
-            'port_block_ignore_all': lambda: self._root_cl.set_port_blocking(1),
-            'port_block_reject_all': lambda: self._root_cl.set_port_blocking(2),
+            # R43: the global incoming mode of the security center (gui/guiMain/incoming_mode.py)
+            'port_unblock_all':      lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_unblock_all']),
+            'port_block_ignore_all': lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_block_ignore_all']),
+            'port_block_reject_all': lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_block_reject_all']),
             'quit':                  self._root_cl.quit_popt,
             mb.RESTART:              self._restart_popt,                        # R43 CORE>GUI-19
             'copy':                  self._copy_select,

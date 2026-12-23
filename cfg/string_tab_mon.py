@@ -963,6 +963,8 @@ _DE_EN = {
                             'Regeln unter Einstellungen › RX-Echo auf anderen Ports wieder gesendet.',
                             'RX echo on/off for all ports, not per channel: frames received on a radio port are sent '
                             'again on other ports by the rules under Settings › RX echo.'),
+    # R43 (KOORDINATION>GUI-133): global incoming mode through the security center
+    'incoming_mode_failed': ('Eingehende Verbindungen: nicht umgestellt ({})', 'Incoming connections: not changed ({})'),
 }
 
 _TR_MON = {
@@ -4648,6 +4650,18 @@ _TR_MON = {
         'порти за правилами в Налаштування › RX-луна.',
         'Eco RX activado/desactivado para todos los puertos, no por canal: las tramas recibidas en un puerto de '
         'radio se reenvían en otros puertos según las reglas en Ajustes › Eco RX.',
+    ),
+    # R43 (KOORDINATION>GUI-133): global incoming mode through the security center
+    'incoming_mode_failed': (
+        'Inkomende verbindingen: niet gewijzigd ({})',
+        'Connexions entrantes : non modifié ({})',
+        'Příchozí spojení: nezměněno ({})',
+        'Połączenia przychodzące: nie zmieniono ({})',
+        'Ligações recebidas: não alterado ({})',
+        'Connessioni in arrivo: non modificato ({})',
+        'Входящие соединения: не изменено ({})',
+        'Вхідні з’єднання: не змінено ({})',
+        'Conexiones entrantes: no cambiado ({})',
     ),
 }
 

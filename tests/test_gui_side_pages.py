@@ -268,7 +268,7 @@ class TestGlobalTab(unittest.TestCase):
             setting_ax25_details=bv(True),
             get_tracer=lambda: False, set_dx_alarm=lambda: None, set_noty_bell_active=lambda: None,
             set_google_voice=lambda: None, apply_status_bars=lambda: None, apply_ax25_details=lambda: None,
-            set_port_blocking=self.blocked.append,
+            set_incoming_mode=self.blocked.append,
             setting_mon_freeze=bv(), mon_freeze=None, set_mon_frozen=self.frozen.append,
             get_PH_mainGUI=lambda: SimpleNamespace(
                 port_manager=SimpleNamespace(get_glb_port_blocking=lambda: self.blocked[-1] if self.blocked else 0)),
@@ -279,6 +279,11 @@ class TestGlobalTab(unittest.TestCase):
                                     _chk_sprech_on=noop)
         self.parent = tk.Frame(r, width=425, height=150)
         self.parent.pack()
+        # R43: the block switch reads the stored incoming mode of the security center - here the last one set
+        patcher = mock.patch.object(sg.incoming_mode, 'current_mode',
+                                    lambda: self.blocked[-1] if self.blocked else 'allow')
+        patcher.start()
+        self.addCleanup(patcher.stop)
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab = sg.GlobalTab(self.parent, self.side, self.main)
 
@@ -390,7 +395,7 @@ class TestGlobalTab(unittest.TestCase):
 
     def test_sync_follows_the_core(self):
         self.bbs.on = False
-        self.blocked.append(2)
+        self.blocked.append('reject')
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab.sync()
         self.assertFalse(self.tab.fwd_var.get())
@@ -401,11 +406,11 @@ class TestGlobalTab(unittest.TestCase):
         self.tab.block_var.set(True)
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab._on_block()
-        self.assertEqual(self.blocked, [sg.BLOCK_STATE])
+        self.assertEqual(self.blocked, ['reject'])          # R43: through the security center, not the ports
         self.tab.block_var.set(False)
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab._on_block()
-        self.assertEqual(self.blocked[-1], 0)
+        self.assertEqual(self.blocked[-1], 'allow')
 
     def test_dx_start_failure_opens_the_window(self):
         opened = []

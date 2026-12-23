@@ -25,6 +25,8 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from core.security import remote_lock
+from gui.guiMain import incoming_mode
+from gui.guiMain.incoming_mode import MODE_ALLOW, MODE_REJECT
 from gui.routing.common import Tooltip
 from sound.popt_sound import SOUND
 
@@ -33,7 +35,7 @@ CHECK_STYLE = 'SideGlobal.TCheckbutton'
 ALERT_STYLE = 'GlbAlert.' + CHECK_STYLE
 ALERT_SERVICES = ('sched', 'rlock')
 MENU_STYLE = 'SideGlobal.TMenubutton'
-BLOCK_STATE = 2         # the quick switch rejects incoming connects (menu Net: ignore / reject / with text)
+BLOCK_MODE = MODE_REJECT     # the quick switch rejects incoming connects (security center incoming mode, R43)
 
 
 # ===================================================================== core access (no Tk)
@@ -163,11 +165,9 @@ def set_service(root, name, on: bool) -> str:
         return type(ex).__name__
 
 
-def block_state(root) -> int:
-    try:
-        return int(root.get_PH_mainGUI().port_manager.get_glb_port_blocking())
-    except Exception:
-        return 0
+def block_state(_root=None) -> bool:
+    """ True: the stored global incoming mode takes no new connects (security center, R43) """
+    return incoming_mode.current_mode() != MODE_ALLOW
 
 
 # ===================================================================== Tk
@@ -327,7 +327,7 @@ class GlobalTab:
 
     def _on_block(self):
         try:
-            self._root.set_port_blocking(BLOCK_STATE if self.block_var.get() else 0)
+            self._root.set_incoming_mode(BLOCK_MODE if self.block_var.get() else MODE_ALLOW)
         except Exception as ex:
             logger.warning(f"Global tab: block switch: {ex!r}")
         self.sync()
@@ -342,7 +342,7 @@ class GlobalTab:
         self.dx_box.configure(state='disabled' if dx is None else 'normal')
         if dx_active(dx) != self.dx_var.get():
             self.dx_var.set(dx_active(dx))
-        blocked = block_state(self._root) != 0
+        blocked = block_state(self._root)
         if blocked != self.block_var.get():
             self.block_var.set(blocked)
         for name, box in self.svc_boxes.items():

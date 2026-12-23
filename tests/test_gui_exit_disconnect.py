@@ -26,7 +26,7 @@ class TestExitDisconnect(unittest.TestCase):
         gui._quit = False
         gui._popt_handler = mock.Mock(connection_manager=conns)
         gui._GuiTasker = mock.Mock()
-        gui.set_port_blocking = mock.Mock()
+        gui._block_ports_for_closing = mock.Mock()
         gui._splash_exit_start = mock.Mock()
         gui.add_thread_gc = mock.Mock()
         gui.monFrame = mock.Mock()
@@ -35,7 +35,7 @@ class TestExitDisconnect(unittest.TestCase):
         with mock.patch.object(guiMain, '_has_shutdown_disconnect', return_value=has_step):
             with self.assertRaises(_Stop):
                 gui._destroy_win()
-        gui.set_port_blocking.assert_called_once_with(1)
+        gui._block_ports_for_closing.assert_called_once_with()
         return conns.calls
 
     def test_core_with_step_no_hard_disconnect(self):
