@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import digi_model as model
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
@@ -26,7 +27,7 @@ class DIGI_cfg_Tab(ttk.Frame):
         self._vars['tx_port'] = tk.StringVar(self, value=form['tx_port'])
         for key in model.LIMITS:
             self._vars[key] = tk.StringVar(self, value=form[key])
-        for key in model.TEXT_KEYS:
+        for key in model.TEXT_KEYS + model.LIST_KEYS:
             self._vars[key] = tk.StringVar(self, value=form[key])
         self._managed_widgets = []
         self._all_widgets = []
@@ -118,7 +119,15 @@ class DIGI_cfg_Tab(ttk.Frame):
         widget.grid(row=1, column=1, sticky='w', pady=2)
         self._all_widgets.append(widget)
         self._number(frame, 2, 'max_vias', '', managed=False)
-        self._hint(frame, 3, 'cfg_digi_more_hint')
+        # R46 S1: SSIDs of a station call without SSID the digi also works for (empty: SSID = existing port)
+        label = ttk.Label(frame, text=self._get(model.FIELD_LABELS['digi_ssids']))
+        label.grid(row=3, column=0, sticky='w', padx=(0, 10), pady=2)
+        widget = ttk.Entry(frame, width=16, textvariable=self._vars['digi_ssids'])
+        widget.grid(row=3, column=1, columnspan=2, sticky='w', pady=2)
+        for item in (label, widget):
+            Tooltip(item, self._get('cfg_digi_ssids_tip'))
+        self._all_widgets.append(widget)
+        self._hint(frame, 4, 'cfg_digi_more_hint')
 
     def _build_ui(self, parent, row, col):
         """ R43 gap audit: UI frames (repeated by both digi kinds) """

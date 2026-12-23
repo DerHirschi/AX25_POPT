@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Einstellungen › Digipeater › Weiteres: neues Feld „Digi-SSIDs“ (z. B. 1, 7) für ein Stationsrufzeichen ohne SSID.
+  Leer = jede SSID, zu der es einen Port mit derselben Nummer gibt.
 - Einstellungen › Port › AXIP: Felder für die AXIP-Sperre (ab Werk aus) mit „nach“, „Dauer“ (min) und
   „Antwortfenster“ (s). Die Zeiten sind grau, solange die Sperre aus ist; unterdrückt wird nur das Senden ins Leere.
 - Security: neue Ereignisart axip_block (AXIP-Senden zurückgehalten, PRIO 44 R46 von DEV-AX25): nur erfasst, Gruppe Anklopfen, Texte in allen Sprachen

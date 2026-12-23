@@ -1423,6 +1423,47 @@ _FULL_U7 = {
         'próximo inicio de PoPT.'),
 }
 
+# R46 S1 digi SSIDs (DEV-GUI-2, KOORDINATION>GUI-2-35), all 11 languages
+_FULL_R46 = {
+    'cfg_digi_ssids': ('Digi-SSIDs', 'Digi SSIDs', 'Digi-SSID\'s', 'SSID du digi', 'SSID digi', 'SSID digi',
+                       'SSIDs do digi', 'SSID del digi', 'SSID дигипитера', 'SSID дигіпітера', 'SSID del digi'),
+    'cfg_digi_ssids_tip': (
+        'Nur bei Rufzeichen ohne SSID: z. B. 1, 7. Leer = jede SSID mit gleichnamigem Port. Andere SSIDs gehören '
+        'anderen Geräten.',
+        'Only for a callsign without SSID: e.g. 1, 7. Empty = every SSID with a port of that number. Other SSIDs '
+        'belong to other devices.',
+        'Alleen bij een roepnaam zonder SSID: bijv. 1, 7. Leeg = elke SSID met een poort van dat nummer. Andere '
+        'SSID\'s horen bij andere apparaten.',
+        'Seulement pour un indicatif sans SSID : p. ex. 1, 7. Vide = chaque SSID ayant un port de ce numéro. Les '
+        'autres SSID appartiennent à d\'autres appareils.',
+        'Jen pro značku bez SSID: např. 1, 7. Prázdné = každé SSID s portem téhož čísla. Ostatní SSID patří jiným '
+        'zařízením.',
+        'Tylko dla znaku bez SSID: np. 1, 7. Puste = każdy SSID z portem o tym numerze. Inne SSID należą do innych '
+        'urządzeń.',
+        'Só para um indicativo sem SSID: p. ex. 1, 7. Vazio = cada SSID com uma porta desse número. Outros SSID '
+        'pertencem a outros aparelhos.',
+        'Solo per un nominativo senza SSID: p. es. 1, 7. Vuoto = ogni SSID con una porta di quel numero. Gli altri '
+        'SSID appartengono ad altri apparati.',
+        'Только для позывного без SSID: напр. 1, 7. Пусто = каждый SSID с портом того же номера. Другие SSID '
+        'принадлежат другим устройствам.',
+        'Лише для позивного без SSID: напр. 1, 7. Порожньо = кожен SSID з портом того ж номера. Інші SSID '
+        'належать іншим пристроям.',
+        'Solo para un indicativo sin SSID: p. ej. 1, 7. Vacío = cada SSID con un puerto de ese número. Otros SSID '
+        'pertenecen a otros equipos.'),
+    'cfg_err_digi_ssids': (
+        'Digi-SSIDs: nur Zahlen {}–{}, getrennt durch Komma oder Leerzeichen.',
+        'Digi SSIDs: numbers {}–{} only, separated by comma or space.',
+        'Digi-SSID\'s: alleen getallen {}–{}, gescheiden door komma of spatie.',
+        'SSID du digi : uniquement des nombres {}–{}, séparés par virgule ou espace.',
+        'SSID digi: jen čísla {}–{}, oddělená čárkou nebo mezerou.',
+        'SSID digi: tylko liczby {}–{}, oddzielone przecinkiem lub spacją.',
+        'SSIDs do digi: só números {}–{}, separados por vírgula ou espaço.',
+        'SSID del digi: solo numeri {}–{}, separati da virgola o spazio.',
+        'SSID дигипитера: только числа {}–{} через запятую или пробел.',
+        'SSID дигіпітера: лише числа {}–{} через кому або пробіл.',
+        'SSID del digi: solo números {}–{}, separados por coma o espacio.'),
+}
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -1430,6 +1471,7 @@ def _build() -> dict:
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     table.update(_FULL_U7)
+    table.update(_FULL_R46)
     return table
 
 

@@ -13,6 +13,9 @@ kept the old rule and the window choice did nothing).
 R43 gap audit (KOORDINATION>AX25-60, DEV-AX25): the D3-D5 keys rnr_frames_factor, digi_dm_on_fail, max_vias,
 digi_alias, ui_dupe_sec and ui_mh_rx_port got fields. A value the user did not change is not written back.
 
+R46 S1 (DEV-AX25 fa894f022): digi_ssids, the SSIDs 1-15 the digi also works for when the station call has no SSID
+(empty = every SSID with a port of that number); the form shows it as text "1, 7", saved as a sorted list.
+
 errors: list of (field, string key, format args) like gui/settings/port_settings.
 """
 from cfg.default_config import getNew_digi_cfg
@@ -27,9 +30,11 @@ LIMITS = dict(rnr_frames_factor=(0, RNR_FRAMES_FACTOR_MAX), max_buff=(0, 100000)
               last_rx_fail_sec=(10, 3600), max_vias=(1, DIGI_MAX_VIAS), ui_dupe_sec=(0, UI_DUPE_SEC_MAX))
 BOOL_KEYS = ('digi_enabled', 'managed_digi', 'short_via_calls', 'UI_short_via', 'digi_dm_on_fail', 'ui_mh_rx_port')
 TEXT_KEYS = ('digi_alias',)
+LIST_KEYS = ('digi_ssids',)
+SSID_RANGE = (1, 15)
 FIELD_LABELS = dict(max_buff='cfg_digi_max_buff', max_n2='cfg_digi_max_n2', last_rx_fail_sec='cfg_digi_rx_fail',
                     rnr_frames_factor='cfg_digi_rnr_factor', max_vias='cfg_digi_max_vias',
-                    ui_dupe_sec='cfg_digi_ui_dupe', digi_alias='cfg_digi_alias')
+                    ui_dupe_sec='cfg_digi_ui_dupe', digi_alias='cfg_digi_alias', digi_ssids='cfg_digi_ssids')
 
 
 def tx_port_mode(cfg: dict) -> str:
@@ -52,7 +57,29 @@ def form_from_cfg(cfg: dict) -> dict:
     for key in LIMITS:
         form[key] = str(base.get(key, ''))
     form['digi_alias'] = str(base.get('digi_alias', '') or '')
+    form['digi_ssids'] = ssids_text(base.get('digi_ssids'))
     return form
+
+
+def ssids_text(value) -> str:
+    """ stored list -> "1, 7" (an odd stored value shows as it is) """
+    if isinstance(value, (list, tuple)):
+        return ', '.join(str(item) for item in value)
+    return '' if value is None else str(value)
+
+
+def parse_ssids(text):
+    """ "1, 7 15" -> [1, 7, 15] (sorted, no doubles); None when an item is no number in SSID_RANGE """
+    out = set()
+    for item in str(text or '').replace(',', ' ').replace(';', ' ').split():
+        try:
+            value = int(item)
+        except ValueError:
+            return None
+        if not SSID_RANGE[0] <= value <= SSID_RANGE[1]:
+            return None
+        out.add(value)
+    return sorted(out)
 
 
 def _alias_of(text) -> str:
@@ -91,6 +118,14 @@ def collect(form: dict, old_cfg: dict = None):
                 errors.append(('digi_alias', 'cfg_err_digi_alias', (alias,)))
             else:
                 cfg['digi_alias'] = alias
+    if 'digi_ssids' in form:
+        text = str(form.get('digi_ssids', '')).strip()
+        if text != ssids_text(cfg.get('digi_ssids')).strip():      # unchanged text: the stored value stays
+            ssids = parse_ssids(text)
+            if ssids is None:
+                errors.append(('digi_ssids', 'cfg_err_digi_ssids', SSID_RANGE))
+            elif ssids != list(cfg.get('digi_ssids') or []):
+                cfg['digi_ssids'] = ssids
     return cfg, errors
 
 
@@ -100,4 +135,4 @@ def is_changed(new_cfg: dict, old_cfg: dict) -> bool:
     old.update(old_cfg or {})
     if tx_port_mode(old) != tx_port_mode(new_cfg):
         return True
-    return any(new_cfg.get(key) != old.get(key) for key in BOOL_KEYS + tuple(LIMITS) + TEXT_KEYS)
+    return any(new_cfg.get(key) != old.get(key) for key in BOOL_KEYS + tuple(LIMITS) + TEXT_KEYS + LIST_KEYS)
