@@ -18,15 +18,15 @@ LANG = 'gui.routing.tab_trace.POPT_CFG.get_guiCFG_language'
 
 
 def _result(status='not_reached', turn=True, seq=7):
-    hops = [dict(call='MD1TES', echo=False, missing=False, reason=''),
+    hops = [dict(call='MD1XYZ', echo=False, missing=False, reason=''),
             dict(call='MD2ABC', echo=False, missing=False, reason=''),
             dict(call='MD3ABC', echo=False, missing=False, reason=''),
-            dict(call='MD1TES', echo=False, missing=False, reason='')]
+            dict(call='MD1XYZ', echo=False, missing=False, reason='')]
     if turn:
         hops[2]['turn'] = True
     return dict(seq=seq, finished=time.time(), dest='MD9XYZ', via='MD2ABC', forced=True, status=status, rtt=0.42,
                 requester='GUI', hops=hops,
-                text='Route (DG): MD1TES MD2ABC MD3ABC MD1TES - MD9XYZ not reached, turned at MD3ABC (loop)')
+                text='Route (DG): MD1XYZ MD2ABC MD3ABC MD1XYZ - MD9XYZ not reached, turned at MD3ABC (loop)')
 
 
 class TestTexts(unittest.TestCase):
@@ -45,7 +45,7 @@ class TestTexts(unittest.TestCase):
             self.assertEqual(tab_trace.status_tag(status), 'down')
         self.assertEqual(tab_trace.turn_hop(_result()['hops']), 'MD3ABC')
         self.assertEqual(tab_trace.turn_hop(_result(turn=False)['hops']), '')
-        self.assertEqual(tab_trace.turn_hop(['MD1TES', 'MD2ABC*']), '')          # old string hops
+        self.assertEqual(tab_trace.turn_hop(['MD1XYZ', 'MD2ABC*']), '')          # old string hops
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
