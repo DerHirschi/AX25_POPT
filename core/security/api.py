@@ -27,6 +27,8 @@ Service side (port and server threads – all calls are non-blocking):
     sec.incoming_mode() -> 'allow' | 'ignore' | 'reject'    global mode of all ports (R43, incoming.py); never raises
     sec.set_incoming_mode(mode, who='GUI') -> errors        stores (closing: at once), audits, the ports follow
     sec.register_incoming_applier(fnc)    # port manager: fnc(port_state 0|1|2) puts the mode on every port
+    sec.reload_stored_cfg(who='...')      # after a config import wrote POPT_CFG['security']: engine + ports take
+                                          # it, never written back (an import must not be overwritten)
     sec.notice('bbs', 'login_fail', text='…', severity='warn', ref='call:MD1ABC') -> id
                                           # notice for the sysop, stays until acknowledged (C2)
     sec.register_check('web', fnc)        # own setup check, fnc() -> [setup_check.hint(...)] (C3)
@@ -135,6 +137,9 @@ class NullSecurity:
     def register_incoming_applier(self, fnc):
         pass
 
+    def reload_stored_cfg(self, who: str = '', **detail) -> list:
+        return [('security', 'security system not running')]
+
     def snapshot(self) -> dict:
         return {}
 
@@ -207,20 +212,32 @@ class SecurityAPI:
         """ The port manager registers fnc(port_state) when it releases the ports; set_incoming_mode calls it. """
         self._incoming_applier = fnc
 
+    def reload_stored_cfg(self, who: str = '', **detail) -> list:
+        """ After someone else wrote POPT_CFG['security'] (config import): the running engine takes it, the ports
+            follow the incoming mode. Never writes the config back. Errors [(path, msg)]. """
+        errors = self.admin.reload_stored(who=who, **detail)
+        if errors:
+            return errors
+        return self._apply_incoming()
+
+    def _apply_incoming(self) -> list:
+        fnc = self._incoming_applier
+        if fnc is None:
+            return []
+        try:
+            fnc(incoming_port_state(self._engine.incoming_mode()))
+        except Exception as ex:
+            logger.error(f'Security: incoming mode not put on the ports: {ex!r}')
+            return [('incoming_mode', 'ports not set')]
+        return []
+
     def set_incoming_mode(self, mode, who: str = '', save: bool = True) -> list:
         """ Store the global mode (admin: audit, closing saved at once), then put it on the ports. A failing
             applier is logged; the stored mode holds and the port manager takes it at the next reinit/start. """
         errors = self.admin.set_incoming_mode(mode, save=save, who=who)
         if errors and errors != [('incoming_mode', 'not saved')]:
             return errors
-        fnc = self._incoming_applier
-        if fnc is not None:
-            try:
-                fnc(incoming_port_state(self._engine.incoming_mode()))
-            except Exception as ex:
-                logger.error(f'Security: incoming mode {mode} not put on the ports: {ex!r}')
-                errors = list(errors) + [('incoming_mode', 'ports not set')]
-        return errors
+        return list(errors) + self._apply_incoming()
 
     def start(self):
         self._engine.add_tick_callback(self.admin.refresh_partners)     # rate limited, background thread

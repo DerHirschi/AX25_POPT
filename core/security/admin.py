@@ -106,6 +106,32 @@ class SecurityAdmin:
             self._save_async()
         return []
 
+    def reload_stored(self, who: str = '', action: str = 'sec_cfg_reload', **detail) -> list:
+        """ R43 (config import): take the stored section security (POPT_CFG, written by someone else) into the
+            running engine - never write it back (a stale engine copy would overwrite the import). Errors
+            [(path, msg)]: unreadable or invalid -> the engine keeps its config. Changes go to the audit. """
+        if self._cfg_get is None:
+            return [('security', 'no stored config')]
+        try:
+            cfg = self._cfg_get()
+        except Exception as ex:
+            logger.error(f'Security: stored config not readable, engine keeps its config: {ex!r}')
+            return [('security', 'not readable')]
+        errors = validate_security_cfg(cfg) if isinstance(cfg, dict) else [('security', 'no table')]
+        if errors:
+            return errors
+        with self._lock:
+            old = self._engine.cfg
+            new = normalize_security_cfg(cfg)
+            changes = cfg_changes(old, new)
+            self._engine.apply_cfg(new)
+        if changes:
+            lines = {f'c{i + 1}': text for i, text in enumerate(changes[:AUDIT_CHANGES])}
+            if len(changes) > AUDIT_CHANGES:
+                lines['more'] = len(changes) - AUDIT_CHANGES
+            self._audit(action, who, changed=len(changes), **detail, **lines)
+        return []
+
     def update(self, save: bool = True, who: str = '', **changes) -> list:
         cfg = self.get_cfg()
         cfg.update(changes)

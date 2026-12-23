@@ -187,6 +187,65 @@ class TestApi(EngineCase):
         self.assertEqual(null.port_allow_state(1)['global'], 'allow')
 
 
+class TestReloadAfterImport(unittest.TestCase):
+    """ CONFIG>SECURITY-28: a config import writes POPT_CFG['security'] itself. set_incoming_mode() after it would
+        write the stale engine copy back over the import; reload_stored_cfg() takes the stored one instead. """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_sec_incoming_')
+        self.eng = SecurityEngine(getNew_security_cfg(), self.dir, clock=lambda: NOW)
+        self.eng._running = True
+        self.stored = {'cfg': getNew_security_cfg()}
+        self.writes = []
+
+        def cfg_set(cfg):
+            self.writes.append(cfg)
+            self.stored['cfg'] = cfg
+        self.admin = SecurityAdmin(self.eng, cfg_get=lambda: self.stored['cfg'], cfg_set=cfg_set,
+                                   cfg_save=lambda: None)
+        self.api = SecurityAPI(self.eng, self.admin)
+        self.pm = port_manager()
+        with patch('core.port_manager.get_security', return_value=self.api):
+            self.pm.unblock_all_ports()
+
+    def tearDown(self):
+        self.eng.stop()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _import(self):
+        imported = getNew_security_cfg()
+        imported['incoming_mode'] = 'reject'
+        imported['retention_days'] = 30          # another key of the import
+        self.stored['cfg'] = imported
+        return imported
+
+    def test_reload_takes_the_import_and_never_writes_back(self):
+        imported = self._import()
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(self.api.reload_stored_cfg(who='GUI'), [])
+        self.assertEqual(self.writes, [])
+        self.assertIs(self.stored['cfg'], imported)
+        self.assertEqual(self.eng.incoming_mode(), 'reject')
+        self.assertEqual(self.eng.cfg['retention_days'], 30)
+        self.assertEqual([p.block for p in self.pm.ax25_ports.values()], [2, 2, 2])
+        self.assertTrue([a for a in self.eng._audit if a.get('action') == 'sec_cfg_reload'])
+
+    def test_unreadable_store_keeps_the_engine(self):
+        def broken():
+            raise OSError('gone')
+        self.admin._cfg_get = broken
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertTrue(self.api.reload_stored_cfg(who='GUI'))
+        self.assertEqual(self.eng.incoming_mode(), 'allow')
+        self.stored['cfg'] = {'incoming_mode': 'open', 'rules': []}
+        self.admin._cfg_get = lambda: self.stored['cfg']
+        self.assertTrue(self.api.reload_stored_cfg(who='GUI'))      # invalid: nothing taken
+        self.assertEqual(self.eng.incoming_mode(), 'allow')
+
+    def test_null_security(self):
+        self.assertTrue(NullSecurity().reload_stored_cfg(who='GUI'))
+
+
 class TestDisplay(EngineCase):
     def test_allow_state_and_situation_never_say_open(self):
         # test 4: the user's finding - global 'ignore', the security center showed every port as 'open'
