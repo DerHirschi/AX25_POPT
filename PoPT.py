@@ -29,7 +29,7 @@ def parse_args(argv=None, nogui_default=None):
     parser.add_argument('--start-blocked', action='store_true',
                         help="without GUI: all ports ignore incoming connections for this run (not saved). "
                              "Release: restart without --start-blocked; then the saved incoming mode of the "
-                             "security center applies")
+                             "security center applies. A restart of PoPT (menu, PRP, service) keeps it")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')

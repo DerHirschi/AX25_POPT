@@ -301,7 +301,8 @@ class PoPTCore(object):
         if not gui_app:
             if start_blocked:
                 logger.info("PH: no GUI, ports blocked for this run (--start-blocked, not saved): "
-                            "restart without it to release; the saved incoming mode applies then")
+                            "start without it to release (the saved incoming mode applies then); a restart of "
+                            "PoPT (menu, PRP, service) keeps --start-blocked")
             else:
                 logger.info("PH: no GUI, unblocking ports")
                 self.port_manager.unblock_all_ports()
