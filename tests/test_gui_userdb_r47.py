@@ -70,6 +70,43 @@ class TestUserDBR47(look._Base):
         left = self.delete(win)
         self.assertFalse({'MD0AAX', 'MD1ABX'} & left)
 
+    def test_u2_bad_number_keeps_value(self):
+        win = self.make()
+        self.pick(win, 'MD0AAX')
+        old = self.udb.db['MD0AAX'].pac_len
+        win._pac_len_var.set('12a')
+        win._fake_attempts_var.set('')
+        self.pick(win, 'MD1ABX')                        # no ValueError, the click goes through
+        self.assertEqual(win.current_ent.call_str, 'MD1ABX')
+        self.assertEqual(self.udb.db['MD0AAX'].pac_len, old)
+        self.assertIsInstance(self.udb.db['MD0AAX'].sys_pw_parm[0], int)
+
+    def test_u3_filter_keys_without_change_keep_tree(self):
+        win = self.make()
+        self.pick(win, 'MD1ABX')
+        before = win._tree.get_children()
+        win._update_tree(event=object())                # e.g. an arrow key: same filter text
+        self.assertEqual(win._tree.get_children(), before)
+        win._filter_var.set('MD1')
+        win._update_tree(event=object())
+        self.root.update()
+        self.assertEqual(win._tree_keys(), ['MD1ABX'], 'the selection was lost on a filter change')
+
+    def test_u4_failed_build_closes_window(self):
+        from gui.UserDB import guiUserDB as gudb
+        made = []
+        real = gudb.SafeTkinterMapView
+
+        def map_then_fail(*args, **kwargs):
+            made.append(real(*args, **kwargs))
+            raise RuntimeError('build failed after the map')
+        with mock.patch.object(gudb, 'SafeTkinterMapView', side_effect=map_then_fail):
+            with self.assertRaises(RuntimeError):
+                gudb.UserDB(self.rw)
+        self.root.update()
+        tops = [w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel)]
+        self.assertEqual(tops, [], 'a half built window stayed')
+
 
 if __name__ == '__main__':
     unittest.main()

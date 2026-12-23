@@ -30,9 +30,44 @@ def udb_heading_font(widget):
     return font
 
 
+
+def int_from_var(var, old):
+    """ R47 U2: a number field; text that is no number ('12a', empty) keeps the stored value and puts it
+        back into the field (before: ValueError on every tree click, the window could not be saved) """
+    try:
+        return int(str(var.get()).strip())
+    except (ValueError, tk.TclError):
+        try:
+            var.set(old)
+        except tk.TclError:
+            pass
+        return old
+
 class UserDB(tk.Toplevel):
     def __init__(self, root, ent_key=''):
         tk.Toplevel.__init__(self, master=root.main_win)
+        try:
+            self._build(root, ent_key)
+        except Exception:
+            self._abort_open()
+            raise
+
+    def _abort_open(self):
+        """ R47 U4: the window failed to build. It registers itself only at the end, so nobody would
+            close it: the map threads ran on and the next open built a second window. Stopped here. """
+        map_widget = getattr(self, '_map_widget', None)
+        if map_widget is not None:
+            try:
+                map_widget.destroy()
+            except Exception as ex:
+                logger.error(f"User-DB window: map not stopped after a failed open: {ex!r}")
+        self.is_destroyed = True
+        try:
+            tk.Toplevel.destroy(self)
+        except tk.TclError:     # Tk already gone
+            pass
+
+    def _build(self, root, ent_key):
         self._root_win          = root
         self._getTabStr         = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._aprs_icon_tab_24  = self._root_win.guiIcon.get_aprs_icon_tab_24()
@@ -77,6 +112,7 @@ class UserDB(tk.Toplevel):
         self.NewUser_ent_win    = None
         self._selected          = []
         self._lifted_key        = None     # R47 U1: entry opened by lift(ent_key), not by the tree
+        self._shown_filter      = None     # R47 U3: filter of the rows shown in the tree
 
         self._filter_var = tk.StringVar(self, value='')
         self._call_label_var = tk.StringVar(self)
@@ -567,13 +603,23 @@ class UserDB(tk.Toplevel):
             self._set_var_to_ent()
 
     def _update_tree(self, event=None):
+        tree_filter = self._filter_var.get().upper()
+        if event is not None and tree_filter == self._shown_filter:
+            return                      # R47 U3: arrows, Shift, Tab in the filter field change nothing
+        self._shown_filter = tree_filter
+        keep = set(self._tree_keys())
         for i in self._tree.get_children():
             self._tree.delete(i)
-        tree_filter = self._filter_var.get().upper()
         ent = sorted(list(self._user_db.db.keys()))
+        again = []
         for ret_ent in ent:
             if tree_filter in ret_ent:
-                self._tree.insert('', 'end', values=ret_ent)
+                iid = self._tree.insert('', 'end', values=ret_ent)
+                if ret_ent in keep:
+                    again.append(iid)
+        if again:                       # R47 U3: the selection stays where its rows are still shown
+            self._tree.selection_set(again)
+            self._tree.see(again[-1])
 
     def _on_select_sysop(self, event=None):
         lang = POPT_CFG.get_guiCFG_language()
@@ -885,15 +931,16 @@ class UserDB(tk.Toplevel):
         self.current_ent.Land = str(self._land_var.get())
         self.current_ent.Language = int(LANG_IND.get(self._lang_var.get(), POPT_CFG.get_guiCFG_language()))
 
-        self.current_ent.pac_len = int(self._pac_len_var.get())
-        self.current_ent.max_pac = int(self._max_pac_var.get())
+        self.current_ent.pac_len = int_from_var(self._pac_len_var, self.current_ent.pac_len)
+        self.current_ent.max_pac = int_from_var(self._max_pac_var, self.current_ent.max_pac)
         self.current_ent.CText = str(self._ctext_ent.get(0.0, tk.END)[:-1])
         self.current_ent.Info = str(self._info_ent.get(0.0, tk.END)[:-1])
 
         self._save_sys_pw()
+        old_parm = list(self.current_ent.sys_pw_parm or []) + [0, 0]
         self.current_ent.sys_pw_parm = [
-            int(self._fake_attempts_var.get()),
-            int(self._fill_char_var.get()),
+            int_from_var(self._fake_attempts_var, old_parm[0]),
+            int_from_var(self._fill_char_var, old_parm[1]),
             str(self._login_cmd_var.get()),
         ]
         self.current_ent.sys_pw_autologin = bool(self._autoLogin_var.get())
