@@ -103,6 +103,14 @@ class LocalLinkSession(NetRomL4Session):
         return target is None or not (getattr(target, 'is_link', False)
                                        and getattr(target, 'LINK_Connection', None) is not None)
 
+    def _from_gone_onward(self) -> bool:
+        """ target side of connect_outgoing: the box's uplink went on to a partner over this session, and that
+            link has ended """
+        wire = self._wire
+        check = getattr(wire, 'onward_gone', None)
+        return wire is not None and getattr(wire, 'onward_detect', False) is True and callable(check) \
+            and check() is True
+
     # ------------------------------------------------------------------ wire
     def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False):
         if self._disconnected or not data or not isinstance(data, (bytes, bytearray)):
@@ -117,7 +125,13 @@ class LocalLinkSession(NetRomL4Session):
             return False
         self._link_holder_reset()
         if self.onward_detect:
-            fwd_state(self).note_tx(data, time.time())     # a connect command of the script (fwd_connect)
+            fwd = fwd_state(self)
+            if self.bbs_connection is not None or self.ft_obj is not None:
+                # forward/file data is no command: a mail line 'C <call>' must set no expectation (SECURITY>BBS-42)
+                fwd.note_tx_gap()
+                fwd.expect = None
+            else:
+                fwd.note_tx(data, time.time())     # a connect command of the script (fwd_connect)
         if gui_echo:
             self._send_gui_QSO_tx(data)
         self.tx_pack_count += 1
@@ -136,6 +150,11 @@ class LocalLinkSession(NetRomL4Session):
             self._start_pending = False
             self.start_cli()
         data = self._wire_rx.buffer_flush()
+        if data and self._from_gone_onward():
+            # target side: the box's data was sent while the partner was still linked here, it arrives after the
+            # partner left - never into the node CLI under the box's call (SECURITY>BBS-42 SOLL)
+            logger.info(f'{self._log_ctx()} {len(data)} bytes from the box dropped, the partner has left')
+            data = b''
         if data:
             if self.onward_detect:
                 self._onward_rx(bytes(data))

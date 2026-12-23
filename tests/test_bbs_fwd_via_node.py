@@ -170,6 +170,32 @@ class TestOnwardDetect(Base):
         self.assertEqual(target.cli.inp, b'')
         self.assertEqual(self.cm.l4_sessions, {})
 
+    def test_data_on_the_wire_when_partner_leaves(self):
+        # SECURITY>BBS-42 SOLL: sent while the partner was linked, delivered after it left -> dropped
+        self.uplink.send_data(b'C MD6BOX\r')
+        self.link_partner(self.uplink)
+        self.answer(self.uplink, b'*** connected to MD6BOX\r')
+        target = self.uplink._wire
+        target.cli.inp = b''
+        self.assertTrue(self.uplink.send_data(b'SP MD3USR\rC MD7EVL\r'))
+        target._set_cli_state(1, '', False, True)          # the node unlinks (partner link ended)
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            self.run_core()
+        self.assertIn('dropped', ''.join(logs.output))
+        self.assertEqual(target.cli.inp, b'')
+        self.assertTrue(self.uplink.is_disco())
+
+    def test_mail_line_sets_no_expectation(self):
+        # SECURITY>BBS-42 KANN: a mail body line 'C <call>' during the forward is no command
+        self.uplink.send_data(b'C MD6BOX\r')
+        self.link_partner(self.uplink)
+        self.answer(self.uplink, b'*** connected to MD6BOX\r')
+        self.uplink.bbs_connection = object()
+        self.uplink.send_data(b'Hallo\rC MD7EVL\r73\r')
+        self.uplink.bbs_connection = None
+        self.answer(self.uplink, b'\r*** connected to MD7EVL\r')
+        self.assertEqual(self.uplink.to_call_str, PARTNER)
+
     def test_node_cli_phase_not_closed(self):
         # before the call is taken the uplink is at the node CLI on purpose
         self.uplink.send_data(b'C MD6BOX\r')
@@ -226,6 +252,24 @@ class TestAutoConnTask(Base):
         self.bbs.init_tx_fwd.assert_called_once_with(uplink)
         self.assertEqual(uplink.to_call_str, PARTNER)
         self.assertEqual(task.state_id, 4)
+
+    def test_second_script_step_after_hop_ended(self):
+        # SECURITY>BBS-42 SOLL, script form: step 2 sent while hop 1 was linked, hop 1 ends -> not into the node CLI
+        script = [{'cmd': 'C MD5NOD', 'dest_call': 'MD5NOD', 'wait': 0},
+                  {'cmd': 'C MD6BOX', 'dest_call': 'MD6BOX', 'wait': 0}]
+        task = self.task(conn_script=script)
+        uplink = task._connection
+        self.run_core()
+        self.link_partner(uplink, call='MD5NOD')
+        self.answer(uplink, b'*** connected to MD5NOD\r')
+        task.crone()
+        target = uplink._wire
+        target.cli.inp = b''
+        task.crone()                                    # sends 'C MD6BOX'
+        target._set_cli_state(1, '', False, True)
+        with self.assertLogs('PoPT', 'INFO'):
+            self.run_core()
+        self.assertEqual(target.cli.inp, b'')
 
     def test_partner_never_answers(self):
         task = self.task()
