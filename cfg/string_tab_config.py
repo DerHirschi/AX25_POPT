@@ -1395,12 +1395,41 @@ _TR_NOTE = {
 }
 
 
+# all 11 languages in one row (U7-7, moved from string_tab_pipe: the general tab's texts belong here, test_cfg_transfer_gui)
+_FULL_U7 = {
+    'cfg_gen_map_cache': ('Karte', 'Map', 'Kaart', 'Carte', 'Mapa', 'Mapa', 'Mapa', 'Mappa', 'Карта', 'Мапа',
+                          'Mapa'),
+    'cfg_gen_map_cache_mb': ('Zwischenspeicher (MB)', 'Tile cache (MB)', 'Tegelcache (MB)', 'Cache des tuiles (Mo)',
+                             'Mezipaměť dlaždic (MB)', 'Pamięć kafelków (MB)', 'Cache de mosaicos (MB)',
+                             'Cache dei riquadri (MB)', 'Кэш плиток (МБ)', 'Кеш плиток (МБ)',
+                             'Caché de teselas (MB)'),
+    'cfg_gen_map_cache_hint': (
+        'Speicherplatz für geladene Kartenkacheln in data/map_tiles, 0 = aus. Gilt ab dem nächsten Start von PoPT.',
+        'Disk space for loaded map tiles in data/map_tiles, 0 = off. Takes effect at the next start of PoPT.',
+        'Schijfruimte voor geladen kaarttegels in data/map_tiles, 0 = uit. Geldt vanaf de volgende start van PoPT.',
+        'Espace disque pour les tuiles de carte chargées dans data/map_tiles, 0 = désactivé. S’applique au '
+        'prochain démarrage de PoPT.',
+        'Místo na disku pro načtené dlaždice mapy v data/map_tiles, 0 = vypnuto. Platí od dalšího spuštění PoPT.',
+        'Miejsce na dysku na pobrane kafelki mapy w data/map_tiles, 0 = wyłączone. Obowiązuje od następnego '
+        'uruchomienia PoPT.',
+        'Espaço em disco para os mosaicos de mapa carregados em data/map_tiles, 0 = desligado. Aplica-se no '
+        'próximo arranque do PoPT.',
+        'Spazio su disco per i riquadri di mappa caricati in data/map_tiles, 0 = disattivato. Vale dal prossimo '
+        'avvio di PoPT.',
+        'Место на диске для загруженных плиток карты в data/map_tiles, 0 = выкл. Действует со следующего запуска '
+        'PoPT.',
+        'Місце на диску для завантажених плиток мапи в data/map_tiles, 0 = вимк. Діє з наступного запуску PoPT.',
+        'Espacio en disco para las teselas de mapa cargadas en data/map_tiles, 0 = desactivado. Se aplica en el '
+        'próximo inicio de PoPT.'),
+}
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
     for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6, _DE_EN_SCHEMA, _DE_EN_NOTE):
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
+    table.update(_FULL_U7)
     return table
 
 

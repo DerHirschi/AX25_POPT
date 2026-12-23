@@ -6892,7 +6892,7 @@ STR_TABLE.update(STR_TABLE_PRINTER)
 STR_TABLE.update(STR_TABLE_PLANNER)
 # DEV-DB (gap audit R42 U2: settings page 'Database'), see cfg/string_tab_db.py
 STR_TABLE.update(STR_TABLE_DB)
-# DEV-GUI-2 (gap audit U7: pipe fields, pipe folder, map tile cache), see cfg/string_tab_pipe.py
+# DEV-GUI-2 (gap audit U7: pipe fields, pipe folder), see cfg/string_tab_pipe.py
 STR_TABLE.update(STR_TABLE_PIPE)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")

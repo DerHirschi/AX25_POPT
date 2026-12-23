@@ -1,6 +1,7 @@
 """
-Texts of the pipe fields added in the gap audit U7 (DEV-GUI-2, KOORDINATION>GUI-2-30) and of the map tile cache
-field in the general settings (U7-7). Complete rows: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP.
+Texts of the pipe fields added in the gap audit U7 (DEV-GUI-2, KOORDINATION>GUI-2-30). Complete rows: DE, EN, NL,
+FR, CZ, PL, PT, IT, RU, UA, ESP. The map tile cache field of the general settings (U7-7) has its texts in
+cfg/string_tab_config.py (_FULL_U7) with the other texts of that tab (test_cfg_transfer_gui).
 """
 
 STR_TABLE_PIPE = {
@@ -161,29 +162,4 @@ STR_TABLE_PIPE = {
         'працюють, з попередженням у журналі.',
         'Un nombre de archivo sin carpeta está en esta carpeta. PoPT rechaza otros sitios bajo data/; las rutas '
         'antiguas fuera de data/ aún funcionan, con aviso en el registro.'),
-    # ---------------------------------------------------------------- U7-7 map tile cache (general settings)
-    'cfg_gen_map_cache': ('Karte', 'Map', 'Kaart', 'Carte', 'Mapa', 'Mapa', 'Mapa', 'Mappa', 'Карта', 'Мапа',
-                          'Mapa'),
-    'cfg_gen_map_cache_mb': ('Zwischenspeicher (MB)', 'Tile cache (MB)', 'Tegelcache (MB)', 'Cache des tuiles (Mo)',
-                             'Mezipaměť dlaždic (MB)', 'Pamięć kafelków (MB)', 'Cache de mosaicos (MB)',
-                             'Cache dei riquadri (MB)', 'Кэш плиток (МБ)', 'Кеш плиток (МБ)',
-                             'Caché de teselas (MB)'),
-    'cfg_gen_map_cache_hint': (
-        'Speicherplatz für geladene Kartenkacheln in data/map_tiles, 0 = aus. Gilt ab dem nächsten Start von PoPT.',
-        'Disk space for loaded map tiles in data/map_tiles, 0 = off. Takes effect at the next start of PoPT.',
-        'Schijfruimte voor geladen kaarttegels in data/map_tiles, 0 = uit. Geldt vanaf de volgende start van PoPT.',
-        'Espace disque pour les tuiles de carte chargées dans data/map_tiles, 0 = désactivé. S’applique au '
-        'prochain démarrage de PoPT.',
-        'Místo na disku pro načtené dlaždice mapy v data/map_tiles, 0 = vypnuto. Platí od dalšího spuštění PoPT.',
-        'Miejsce na dysku na pobrane kafelki mapy w data/map_tiles, 0 = wyłączone. Obowiązuje od następnego '
-        'uruchomienia PoPT.',
-        'Espaço em disco para os mosaicos de mapa carregados em data/map_tiles, 0 = desligado. Aplica-se no '
-        'próximo arranque do PoPT.',
-        'Spazio su disco per i riquadri di mappa caricati in data/map_tiles, 0 = disattivato. Vale dal prossimo '
-        'avvio di PoPT.',
-        'Место на диске для загруженных плиток карты в data/map_tiles, 0 = выкл. Действует со следующего запуска '
-        'PoPT.',
-        'Місце на диску для завантажених плиток мапи в data/map_tiles, 0 = вимк. Діє з наступного запуску PoPT.',
-        'Espacio en disco para las teselas de mapa cargadas en data/map_tiles, 0 = desactivado. Se aplica en el '
-        'próximo inicio de PoPT.'),
 }
