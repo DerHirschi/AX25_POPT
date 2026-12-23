@@ -342,6 +342,39 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
 | `passive_fwd_calls` | `[]` | listed stations (base callsigns); both ends of a session must be listed |
 | `passive_fwd_hold_p` | `True` | hold private mail taken passively until the sysop releases it |
 
+### 3.7 Outgoing forward over the own node (R48)
+
+- **What it is:** node and box run in one PoPT. A partner with `fwd_via_node` (default off) is called the TNN way:
+  the box connects its own node over a local link (no frame, no port) and sends the connect script, by default
+  `C <dest_call>`. The node finds the way (radio, AXIP, NET/ROM L4). The box needs neither the neighbour nor an
+  AXIP address; `via_calls` and `axip_add` are not used and not checked for the partner.
+- **Flow:**
+  1. `core/routing/local_link.connect_outgoing(engine, box, channel, port_id)`: a pair of local link sessions.
+     The uplink is the box's own outgoing session; the target runs the node CLI with the box as its user
+     (proven call, its user DB rights). Refused: no node station, box is no station of this PoPT, box = node,
+     node switched off or without CLI.
+  2. The forward task (`AutoConnTask`, `via_node`) sends the script steps on the uplink.
+  3. The node's answer `*** connected to <call>` (TNN format, also `ALIAS:CALL} Connected to`) moves the uplink to
+     the partner: only after our own connect command, inside the window, only the call of that command
+     (`fwd_connect` rules, same as an AX.25 link). `reconnected to` takes nothing. An alias as target makes the
+     call unproven.
+  4. The forward starts on the uplink (`init_tx_fwd`). From then on no line is looked at (`rx_gap`).
+  5. When the node's link to the partner ends (object reference, not text), the uplink sends nothing more and is
+     closed at once (Security SOLL BBS-40): no forward rest goes into the node CLI under the box's call.
+- **Port:** `port_id` of the partner stays mandatory. It is the forward port for the limits per port (block time,
+  send limit, connection limit); the local link carries it, no frame goes out on it. The node CLI applies the
+  filters of that port (`link_port_allowed`): a Telnet port with `link_ports` would restrict the `C`. Use the
+  port the node normally reaches the partner on.
+- **Call at the partner:** the node connects on with the user's call, i.e. the box (also over L4 when both ends are
+  PoPT: user call in the CONREQ, downlink with that call). A TNN node at the far end may change the SSID on its
+  downlink (classic NET/ROM: 15 - SSID); not yet checked with a capture.
+- **Incoming:** unchanged. A partner that connects the node and then `C <box>` is followed back over the local
+  link to its way at the node (R47, `bbs_fwd_partner.local_origin`).
+- **Not:** the user's own local link (node CLI `BBS`) never moves its call by text (`onward_detect` only on the
+  uplink of `connect_outgoing`).
+- Code: `core/routing/local_link.py`, `ax25/ax25_netrom/local_link.py`, `schedule/tasks/AutoConnTask.py`; tests
+  `tests/test_bbs_fwd_via_node.py`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

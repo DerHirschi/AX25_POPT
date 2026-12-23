@@ -35,6 +35,17 @@ class Base(unittest.TestCase):
         uplink._wire.send_data(text)
         self.run_core()
 
+    def link_partner(self, uplink, call=PARTNER):
+        """ the node CLI's 'C <call>' is up: the target side is linked with the onward connection """
+        partner = mock.Mock(to_call_str=call, my_call_str=BOX, uid='AX-1')
+        target = uplink._wire
+        target.LINK_Connection, target.is_link = partner, True
+        return partner
+
+    def partner_ends(self, uplink):
+        target = uplink._wire
+        target.LINK_Connection, target.is_link = None, False
+
 
 class TestConnectOutgoing(Base):
     def test_pair_box_to_node(self):
@@ -95,12 +106,14 @@ class TestOnwardDetect(Base):
         self.uplink.send_data(b'C MD6BOX\r')
         self.run_core()
         self.assertEqual(self.uplink._wire.cli.inp, b'C MD6BOX\r')       # the node CLI got the command
+        self.link_partner(self.uplink)
         self.answer(self.uplink, b'*** connected to MD6BOX\r')
         self.assertEqual(self.uplink.to_call_str, PARTNER)
         self.assertFalse(self.uplink.call_unproven)
 
     def test_node_prefix_format(self):
         self.uplink.send_data(b'c md6box\r')
+        self.link_partner(self.uplink)
         self.answer(self.uplink, b'POPTNO:MD1NOD} Connected to MD6BOX\r')
         self.assertEqual(self.uplink.to_call_str, PARTNER)
 
@@ -126,16 +139,43 @@ class TestOnwardDetect(Base):
 
     def test_alias_target_is_unproven(self):
         self.uplink.send_data(b'C BOXSIX\r')
+        self.link_partner(self.uplink)
         self.answer(self.uplink, b'*** connected to BOXSIX:MD6BOX\r')
         self.assertEqual(self.uplink.to_call_str, PARTNER)
         self.assertTrue(self.uplink.call_unproven)
 
     def test_split_line(self):
         self.uplink.send_data(b'C MD6BOX\r')
+        self.link_partner(self.uplink)
         self.answer(self.uplink, b'*** conn')
         self.assertEqual(self.uplink.to_call_str, NODE)
         self.answer(self.uplink, b'ected to MD6BOX\r')
         self.assertEqual(self.uplink.to_call_str, PARTNER)
+
+    def test_partner_ends_link_closes_nothing_to_the_node(self):
+        # SECURITY>BBS-40 SOLL: back at the node CLI after the partner left -> nothing sent, link closed at once
+        self.uplink.send_data(b'C MD6BOX\r')
+        self.link_partner(self.uplink)
+        self.answer(self.uplink, b'*** connected to MD6BOX\r')
+        target = self.uplink._wire
+        self.assertFalse(self.uplink.is_disco())
+        target.cli.inp = b''
+        self.partner_ends(self.uplink)
+        self.assertFalse(self.uplink.send_data(b'FF\r'))                 # forward rest: not into the node CLI
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            self.run_core()
+        self.assertIn('link to the partner ended', ''.join(logs.output))
+        self.assertTrue(self.uplink.is_disco())
+        self.assertTrue(target.is_disco())
+        self.assertEqual(target.cli.inp, b'')
+        self.assertEqual(self.cm.l4_sessions, {})
+
+    def test_node_cli_phase_not_closed(self):
+        # before the call is taken the uplink is at the node CLI on purpose
+        self.uplink.send_data(b'C MD6BOX\r')
+        self.run_core()
+        self.assertFalse(self.uplink.is_disco())
+        self.assertTrue(self.uplink.send_data(b'\r'))
 
     def test_forward_running_no_detection(self):
         self.uplink.send_data(b'C MD6BOX\r')
@@ -179,6 +219,7 @@ class TestAutoConnTask(Base):
         self.assertEqual(uplink.port_id, 3)
         self.run_core()
         self.assertEqual(uplink._wire.cli.inp, b'C MD6BOX\r')
+        self.link_partner(uplink)
         self.answer(uplink, b'*** connected to MD6BOX\r')
         task.crone()                    # script step done -> forward init
         task.crone()

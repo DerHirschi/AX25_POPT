@@ -37,6 +37,7 @@ class LocalLinkSession(NetRomL4Session):
         # of the node to our connect script move the remote call on (fwd_connect rules, as on an AX.25 link)
         self.onward_detect = False
         self.call_by_alias = False
+        self._onward_taken = False          # the uplink went on to the partner ('connected to' taken)
         super().__init__(popt_handler, dest_call=dest_call, own_call=own_call, port_id=port_id,
                          incoming=incoming, fixed_rights_level=fixed_rights_level)
         self.uid = 'LL' + self.uid[2:]
@@ -74,6 +75,7 @@ class LocalLinkSession(NetRomL4Session):
             if again or expect is None or not target_matches(expect['target'], call, alias):
                 continue
             fwd.expect = None
+            self._onward_taken = True
             old = self.to_call_str
             self.to_call_str = self.to_call_str_add = norm_call(call)
             self.call_by_alias = by_alias(expect['target'])
@@ -91,10 +93,22 @@ class LocalLinkSession(NetRomL4Session):
     def is_local_link(self) -> bool:
         return True
 
+    def onward_gone(self) -> bool:
+        """ Security SOLL (SECURITY>BBS-40): the uplink went on to the partner and the node's link to it has ended
+            (object reference, not the node's 'reconnected' text). The uplink is back at the node CLI then: nothing
+            more may go there under the box's call. """
+        if not self._onward_taken:
+            return False
+        target = self._wire
+        return target is None or not (getattr(target, 'is_link', False)
+                                       and getattr(target, 'LINK_Connection', None) is not None)
+
     # ------------------------------------------------------------------ wire
     def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False):
         if self._disconnected or not data or not isinstance(data, (bytes, bytearray)):
             return False
+        if self.onward_gone():
+            return False                    # never into the node CLI after the partner left
         data = bytes(data)
         if self.ft_obj is not None and not file_trans:
             return False
@@ -126,6 +140,11 @@ class LocalLinkSession(NetRomL4Session):
             if self.onward_detect:
                 self._onward_rx(bytes(data))
             self.receive_netrom_data(bytes(data))
+        if self.onward_gone():
+            # the partner's link at the node ended: close now, not by the forward task's timeout (SECURITY>BBS-40)
+            logger.info(f'{self._log_ctx()} link to the partner ended at the node, closing')
+            self.conn_disco()
+            return
         super().cron()          # linked partner -> send_data(), BBS forward
         if self._wire_end and not self._disconnected:
             self._other_side_ended(self._wire_end)
