@@ -8,15 +8,19 @@ import os
 import unittest
 
 from automation.rule_api import RuleApi
+from web import register
 from web.api_sys import SysApi
 from web.auth import hash_web_password
 from web.sys_actions import ACT_WINDOW
-from web.sys_actions_local import NAME_RULE_OFF
+from web.register import Registrations
+from web.sys_actions_local import NAME_ACCOUNT_DOWN, NAME_RULE_OFF
 from web.sys_auth import SysAccounts
 from web.sys_facade import SysFacade
 from tests.test_automation_rule_api import FakeCfg, FakeManager, FakeSecurity, rule
 from tests.test_web_sys import PW, Entry, StubFacade, user_db
+from tests.test_web_register import Clock as RegClock, Sec
 from tests.test_web_server import WebEnv
+from tests.test_web_sysop_accounts import ListingAccounts
 from tests.test_web_sys_actions import ActHelpers, Clock
 
 PATH = '/api/act/' + NAME_RULE_OFF
@@ -135,6 +139,111 @@ class TestRuleOff(ActHelpers, WebEnv):
         self.assertEqual(self.act(NAME_RULE_OFF, 'a', '0' * 16)[0], 409)
 
 
+class AccFacade(StubFacade):
+    """ accounts through the real SysFacade over ListingAccounts, the change through the real Registrations (set
+    active like a running BBS web) """
+    def __init__(self, acc):
+        super().__init__()
+        self.real = SysFacade(accounts=acc)
+
+    def account_fps(self):
+        return self.real.account_fps()
+
+    def account_down(self, call, state, by_call):
+        return self.real.account_down(call, state, by_call)
+
+
+class TestAccountDown(ActHelpers, WebEnv):
+    area = 'sys'
+
+    def setUp(self):
+        super().setUp()
+        self.db = user_db()
+        self.db.db['MD6OPR'] = Entry(gui_role='operator', gui_pw_hash=hash_web_password(PW), blocked=False)
+        self.acc = ListingAccounts(MD3FUL={'web_state': 'full', 'web_pw_hash': 'x', 'web_pw_set': '2026-12-01'},
+                                   MD4LIM={'web_state': 'limited', 'web_pw_hash': 'x'},
+                                   MD5PEN={'web_state': 'pending', 'web_pw_hash': 'x'},
+                                   MD7OFF={'web_state': 'off', 'web_pw_hash': 'x'})
+        self.regsec, self.ended = Sec(), []
+        self.reg = Registrations(self.acc, self.regsec, on_change=self.ended.append, clock=RegClock())
+        register.set_active(self.reg)
+        self.addCleanup(register.set_active, None)
+        self.facade = AccFacade(self.acc)
+        self.api = SysApi(self.listener, SysAccounts(self.db, {'block_list': []}), self.facade)
+        self.gate = self.api.actions
+        self.clock = Clock()
+        self.gate._clock = self.clock
+        self.listener.cfg['sys_actions'] = True
+
+    def fp(self, call):
+        return next(r['fp'] for r in self.facade.real.section('accounts')['items'] if r['call'] == call)
+
+    def down(self, call, state, fp=None, who=None):
+        cookie, csrf = who or self.login()
+        return self.post('/api/act/' + NAME_ACCOUNT_DOWN, {'target': {'call': call, 'state': state},
+                                                           'fp': self.fp(call) if fp is None else fp}, cookie, csrf)
+
+    def state(self, call):
+        return self.acc.entries[call]['web_state']
+
+    def test_operator_takes_an_account_down(self):
+        who = self.login('MD6OPR')
+        self.assertEqual(self.down('MD3FUL', 'limited', who=who), (200, {'done': True, 'why': '', 'ok': True}))
+        self.assertEqual(self.state('MD3FUL'), 'limited')
+        self.assertEqual(self.ended, [])                                    # limited: sessions stay (read only)
+        self.assertEqual(self.down('MD3FUL', 'off', who=who)[0], 200)
+        self.assertEqual((self.state('MD3FUL'), self.ended), ('off', ['MD3FUL']))   # off: its sessions end
+        self.assertEqual(self.regsec.audits[-1][0], 'web_sysop_state')
+        self.assertEqual(self.regsec.audits[-1][2], {'state': 'off', 'by': 'WEB MD6OPR'})
+        self.assertEqual(self.down('MD5PEN', 'off', who=who)[0], 200)        # a pending registration too
+        line = self.audits()[-1][2]
+        self.assertEqual((line['act'], line['result'], line['target']), (NAME_ACCOUNT_DOWN, 'ok', 'account MD5PEN -> off'))
+
+    def test_never_up_never_the_same(self):
+        who = self.login()
+        for call, state in (('MD4LIM', 'limited'), ('MD7OFF', 'off'), ('MD7OFF', 'limited'), ('MD5PEN', 'limited')):
+            self.assertEqual(self.down(call, state, who=who), (403, {'error': 403, 'key': 'target'}), (call, state))
+            self.clock.now += ACT_WINDOW / 4
+        self.assertEqual([self.state(c) for c in ('MD4LIM', 'MD5PEN', 'MD7OFF')], ['limited', 'pending', 'off'])
+        self.assertEqual(self.regsec.audits, [])
+
+    def test_targets_checked(self):
+        who = self.login()
+        for bad in ({'call': 'MD3FUL', 'state': 'full'}, {'call': 'MD3FUL', 'state': 'pending'},
+                    {'call': 'md3ful', 'state': 'off'}, {'call': 'MD3FUL-1', 'state': 'off'},
+                    {'call': 'MD3FUL', 'state': 'off', 'x': 1}, {'call': 'MD3FUL'}, ['MD3FUL', 'off'], 'MD3FUL', None,
+                    {'call': 'ABCDEF', 'state': 'off'}):
+            self.assertEqual(self.post('/api/act/' + NAME_ACCOUNT_DOWN, {'target': bad, 'fp': 'x'}, *who),
+                             (400, {'error': 400, 'key': 'target'}), repr(bad)[:30])
+        self.assertEqual(self.state('MD3FUL'), 'full')
+
+    def test_changed_meanwhile_or_unknown_is_409(self):
+        who = self.login()
+        fp = self.fp('MD3FUL')
+        self.acc.entries['MD3FUL']['web_state'] = 'limited'                  # another sysop meanwhile
+        self.assertEqual(self.down('MD3FUL', 'off', fp=fp, who=who), (409, {'error': 409, 'key': 'changed'}))
+        self.assertEqual(self.post('/api/act/' + NAME_ACCOUNT_DOWN, {'target': {'call': 'MD8NEW', 'state': 'off'},
+                                                                       'fp': fp}, *who)[0], 409)
+        self.assertEqual(self.state('MD3FUL'), 'limited')
+
+    def test_viewer_not(self):
+        self.assertEqual(self.down('MD3FUL', 'off', who=self.login('MD2VWR')), (403, {'error': 403, 'key': 'role'}))
+        self.assertEqual(self.state('MD3FUL'), 'full')
+
+    def test_bbs_web_not_running_changes_nothing(self):
+        register.set_active(None)
+        self.assertEqual(self.down('MD3FUL', 'off'), (200, {'done': False, 'why': 'not_running', 'ok': True}))
+        self.assertEqual(self.state('MD3FUL'), 'full')
+
+    def test_no_accounts_is_409(self):
+        class Broken:
+            def list_accounts(self):
+                raise OSError('db')
+        self.assertIsNone(SysFacade(accounts=Broken()).account_fps())
+        self.facade.real = SysFacade(accounts=Broken())
+        self.assertEqual(self.act(NAME_ACCOUNT_DOWN, {'call': 'MD3FUL', 'state': 'off'}, '0' * 16)[0], 409)
+
+
 class TestLocalPage(unittest.TestCase):
     ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
 
@@ -150,6 +259,9 @@ class TestLocalPage(unittest.TestCase):
         self.assertIn("window.confirm('Regel „' + name", js)
         self.assertIn('id="th-rule-off" hidden', html)
         self.assertNotIn('rule_on', js)
+        self.assertIn("act('web_account_down', { call: a.call, state: state }, a.fp,", js)
+        self.assertIn("{ full: ['limited', 'off'], limited: ['off'], pending: ['off'] }[a.state] || []", js)
+        self.assertIn('id="th-acc-down" hidden', html)
         self.assertNotRegex(js, r'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(')
 
 

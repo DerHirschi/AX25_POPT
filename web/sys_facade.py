@@ -399,6 +399,30 @@ class SysFacade:
         res = self._rules_api().switch_off(rule_id, who='WEB ' + by_call, expect=fp)
         return {'ok': bool(res.get('ok')), 'reason': str(res.get('reason') or '')}
 
+    def account_fps(self):
+        """ Stage C2: {call: (fp, state)} of the BBS web accounts as section 'accounts' shows them; None if the
+        accounts are not there (the action gives 409, nothing happens) """
+        try:
+            return {_call(acc.get('call')): (account_fp(acc), _txt(acc.get('state'), 10))
+                    for acc in self._accounts_list()[:LIST_MAX]}
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_acc_fps', ex.__class__.__name__),
+                          f'Web sys: accounts not available ({ex.__class__.__name__})')
+            return None
+
+    @staticmethod
+    def account_down(call: str, state: str, by_call: str) -> str:
+        """ Stage C2 (A5, downwards only): a BBS web account to limited or off through the registrations of the
+        running BBS web (web.register.get_active: 'off' ends the account's web sessions at once; audit
+        web_sysop_state with by). Never the local module of the GUI tab (its test keeps web paths out). No PN,
+        nothing on air. -> '' done, 'not_running' (BBS web off: nothing changed), 'refused' (Registrations said no).
+        Errors are raised (gate: 500). """
+        from web import register
+        active = register.get_active()
+        if active is None:
+            return 'not_running'
+        return '' if active.sysop_set_state(call, state, by='WEB ' + by_call) is True else 'refused'
+
     def _accounts_list(self) -> list:
         accounts = self._acc_src
         if accounts is None:
@@ -410,7 +434,8 @@ class SysFacade:
         rows = []
         for acc in self._accounts_list()[:LIST_MAX]:
             rows.append({'call': _call(acc.get('call')), 'state': _txt(acc.get('state'), 10),
-                         'pw_set': _txt(acc.get('pw_set'), 20), 'blocked': bool(acc.get('blocked'))})
+                         'pw_set': _txt(acc.get('pw_set'), 20), 'blocked': bool(acc.get('blocked')),
+                         'fp': account_fp(acc)})                         # C2: web_account_down
         return {'items': rows}
 
     def _security(self):
@@ -526,6 +551,13 @@ class SysFacade:
             'forward_errors': None if not isinstance(bbs, dict) else _num(bbs.get('errors')),
             'events': [] if sec is None else sec['events'][:10],
         }
+
+
+def account_fp(acc) -> str:
+    """ C2: 16 hex chars over what the accounts row shows (call, state, password date, blocked): a row changed
+    meanwhile is never switched blind. Nothing secret in it. """
+    text = '\x1f'.join(str(acc.get(k, '')) for k in ('call', 'state', 'pw_set', 'blocked'))
+    return hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:16]
 
 
 def _main_log_path() -> str:

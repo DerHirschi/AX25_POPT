@@ -337,6 +337,7 @@
     selMsg = text; status(text); selBar();
     if (current === 'security') { $('ban-msg').textContent = text; }
     if (current === 'rules') { $('rule-msg').textContent = text; }
+    if (current === 'accounts') { $('acc-msg').textContent = text; }
   }
   function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; }
   function act(name, target, fp, done) {
@@ -462,10 +463,37 @@
     const q = $('acc-q').value.trim().toUpperCase();
     const list = !items ? null : (accFilter === 'wait' ? wait : accFilter === 'blocked' ? blocked : items)
       .filter(function (a) { return !q || a.call.indexOf(q) >= 0; });
+    // C2: an account only downwards (operator): full -> nur lesen / aus, limited and pending -> aus
+    const down = actions.indexOf('web_account_down') >= 0;
+    $('th-acc-down').hidden = !down;
     fill($('rows-accounts'), list && list.map(function (a) {
       const st = a.blocked ? ['gesperrt', 'bad'] : (STATE_TEXT[a.state] || [a.state, 'off']);
-      return row([[a.call, 'm'], [pill(st[0], st[1]), ''], [a.pw_set || '–', 'hide-s']]);
-    }), 3, 'keine Konten');
+      const cells = [[a.call, 'm'], [pill(st[0], st[1]), ''], [a.pw_set || '–', 'hide-s']];
+      if (down) { cells.push([accountButtons(a), 'act']); }
+      return row(cells);
+    }), down ? 4 : 3, 'keine Konten');
+  }
+  function accountButtons(a) {
+    const box = el('span', null, 'btns');
+    const to = { full: ['limited', 'off'], limited: ['off'], pending: ['off'] }[a.state] || [];
+    to.forEach(function (state) {
+      const btn = el('button', state === 'off' ? 'Aus' : 'Nur lesen');
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        const what = state === 'off' ? 'ausschalten? Offene Web-Sitzungen enden sofort.' : 'auf „nur lesen“ setzen?';
+        if (!window.confirm('Web-Konto ' + a.call + ' ' + what + '\nWieder freigeben geht nur in der GUI oder mit WEBUSER.')) {
+          return;
+        }
+        act('web_account_down', { call: a.call, state: state }, a.fp, function (res) {
+          say(res.done ? 'Web-Konto ' + a.call + ': ' + (state === 'off' ? 'aus.' : 'nur lesen.')
+            : 'Web-Konto ' + a.call + ' wurde nicht geändert' +
+              (res.why === 'not_running' ? ' (BBS-Web läuft nicht) – bitte in der GUI.' : '.'));
+          load();
+        });
+      });
+      box.appendChild(btn);
+    });
+    return box;
   }
 
   function renderSecurity(d) {
@@ -595,7 +623,7 @@
   function show(v) {
     if (VIEWS.indexOf(v) < 0) { v = 'overview'; }
     if (v !== current) {                    // a waiting action and the last result belong to their view
-      sudoOff(); $('ban-msg').textContent = ''; $('rule-msg').textContent = '';
+      sudoOff(); $('ban-msg').textContent = ''; $('rule-msg').textContent = ''; $('acc-msg').textContent = '';
     }
     current = v;
     document.querySelectorAll('[data-view]').forEach(function (s) { s.hidden = s.getAttribute('data-view') !== v; });

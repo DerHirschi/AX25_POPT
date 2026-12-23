@@ -11,12 +11,30 @@ C1 POST /api/act/rule_off  {"target": "<rule id>", "fp": "<fp>"}  -> {"ok": true
 - operator, no sudo: switching off only lessens what the station does.
 - run: SysFacade.rule_off -> RuleApi.switch_off(id, who='WEB <call>', expect=fp); rule_api stores, audits rule_set
   and reloads the manager. A rule changed between the gate and its lock gives off: false, why 'changed'.
+
+C2 POST /api/act/web_account_down  {"target": {"call": "MD1ABC", "state": "limited"|"off"}, "fp": "<fp>"}
+     -> {"ok": true, "done": true|false, "why": ""|"not_running"|"refused"}
+- A BBS web account one or two steps down (plan A5, downwards only): full -> limited/off, limited -> off,
+  pending -> off. Never up: approving ('full') stays in the GUI and WEBUSER. Anything else is 403 'target'.
+- fp: SysFacade.account_fp of the row of GET /api/sys/accounts (call, state, password date, blocked); a row changed
+  meanwhile gives 409.
+- operator, no sudo: it only takes rights away. 'off' ends the account's web sessions at once (Registrations).
+- run: SysFacade.account_down -> Registrations.sysop_set_state(call, state, by='WEB <call>') of the running BBS
+  web -> audit web_sysop_state. No PN, nothing on air. BBS web not running: done false, why 'not_running',
+  nothing changed (the GUI tab stays the way then).
 """
+import re
+
 from web.sys_actions import Action
 
 NAME_RULE_OFF = 'rule_off'
 RULE_ID_MAX = 40            # like the rows of the rules section (SysFacade._rules)
 _WHY = {'changed meanwhile': 'changed', 'not found': 'gone', 'builtin': 'builtin'}
+
+NAME_ACCOUNT_DOWN = 'web_account_down'
+ACCOUNT_RANK = {'full': 3, 'limited': 2, 'pending': 1, 'off': 0}
+DOWN_STATES = ('limited', 'off')
+_CALL_RE = re.compile(r'(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}\Z')      # a base call, like web.auth
 
 
 def _clean_rule_id(raw):
@@ -42,5 +60,39 @@ def rule_off_action(facade) -> Action:
     return Action(NAME_RULE_OFF, 'operator', run, _clean_rule_id, fp, show=lambda target: 'rule ' + target)
 
 
+def _clean_account(raw):
+    if not isinstance(raw, dict) or set(raw) != {'call', 'state'}:
+        return None
+    call, state = raw.get('call'), raw.get('state')
+    if not isinstance(call, str) or not _CALL_RE.match(call) or state not in DOWN_STATES:
+        return None
+    return call, state
+
+
+def account_down_action(facade) -> Action:
+    def row(target):
+        rows = facade.account_fps()
+        return None if rows is None else rows.get(target[0])
+
+    def fp(target):
+        found = row(target)
+        return None if found is None else found[0]
+
+    def check(target, ctx):
+        found = row(target)
+        now = ACCOUNT_RANK.get(found[1]) if found is not None else None
+        if now is None or ACCOUNT_RANK[target[1]] >= now:
+            return 'not_down'                               # never up, never the same: fail closed
+        return ''
+
+    def run(target, ctx):
+        why = facade.account_down(target[0], target[1], ctx['user'])
+        return {'done': not why, 'why': why}
+
+    return Action(NAME_ACCOUNT_DOWN, 'operator', run, _clean_account, fp, check=check,
+                  show=lambda target: 'account %s -> %s' % target)
+
+
 def register(registry, facade):
     registry.register(rule_off_action(facade))          # C1 (R47, plan A7)
+    registry.register(account_down_action(facade))      # C2 (R47, plan A5 downwards)

@@ -128,3 +128,4 @@ svg.spark.cell { width: 8rem; height: 18px; }
 .sys th.sel, .sys td.sel { width: 1.6rem; padding-right: 0; }
 .sys th.act, .sys td.act { width: 1%; padding-left: .2rem; text-align: right; }
 .sys td.act button { padding: .1rem .45rem; font-size: .8rem; }
+.sys td.act .btns { display: inline-flex; flex-wrap: wrap; gap: .3rem; justify-content: flex-end; }
