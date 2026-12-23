@@ -1,0 +1,192 @@
+""" PRIO 86 (N150): the folder tree of the message center, the actions of a folder, filter and sort of its
+    list - Tk-free.
+
+One tree instead of the two tab levels of the old MSG center (user F1): 'own mail' (PMS) always, 'BBS
+administration' only with forward on (F2). Bulletins and the forward queue unfold into their rubrics and
+partners; counts (new/total) come from the data facade. """
+import time
+from typing import Dict, Iterable, List, Optional, Tuple
+
+PMS_ROOT, BBS_ROOT = 'pms', 'bbs'
+# id, parent, string key; the order is the order in the tree
+FOLDERS = (
+    (PMS_ROOT, '', 'mc_f_pms'),
+    ('inbox', PMS_ROOT, 'mc_f_inbox'),
+    ('starred', PMS_ROOT, 'mc_f_starred'),
+    ('bulletins', PMS_ROOT, 'mc_f_bulletins'),
+    ('drafts', PMS_ROOT, 'mc_f_drafts'),
+    ('templates', PMS_ROOT, 'mc_f_templates'),
+    ('outbox', PMS_ROOT, 'mc_f_outbox'),
+    ('sent', PMS_ROOT, 'mc_f_sent'),
+    ('saved', PMS_ROOT, 'mc_f_saved'),
+    ('archive', PMS_ROOT, 'mc_f_archive'),
+    ('trash', PMS_ROOT, 'mc_f_trash'),
+    (BBS_ROOT, '', 'mc_f_bbs'),
+    ('all_pn', BBS_ROOT, 'mc_f_all_pn'),
+    ('all_bl', BBS_ROOT, 'mc_f_all_bl'),
+    ('fwd_q', BBS_ROOT, 'mc_f_fwd_q'),
+    ('hold', BBS_ROOT, 'mc_f_hold'),
+)
+FOLDER_IDS = tuple(f[0] for f in FOLDERS)
+RUBRIC_PREFIX, PARTNER_PREFIX = 'rubric:', 'partner:'
+MAX_RUBRICS = 30            # more rubrics with mail: the rest under one 'more' entry (user F7)
+NEW_COUNTS = ('inbox', 'bulletins', 'all_pn', 'all_bl')     # folders whose bold count is 'new'; else total
+
+# ---- actions (toolbar, keys); N5: row menus never send, delete or hold - these run from the toolbar only
+A_NEW, A_REPLY, A_FORWARD, A_DELETE, A_RESTORE = 'new', 'reply', 'forward', 'delete', 'restore'
+A_STAR, A_UNREAD, A_ARCHIVE, A_FROM_TEMPLATE = 'star', 'unread', 'archive', 'from_template'
+A_EDIT, A_HOLD, A_RELEASE, A_DEQUEUE, A_SEND_NOW = 'edit', 'hold', 'release', 'dequeue', 'send_now'
+_READ = (A_REPLY, A_FORWARD, A_STAR, A_UNREAD, A_DELETE)
+FOLDER_ACTIONS = {
+    'inbox': _READ + (A_ARCHIVE,),
+    'starred': _READ,
+    'bulletins': _READ + (A_ARCHIVE,),
+    'archive': _READ,
+    'drafts': (A_EDIT, A_DELETE),
+    'templates': (A_FROM_TEMPLATE, A_EDIT, A_DELETE),
+    'outbox': (A_FORWARD, A_DELETE),
+    'sent': (A_FORWARD, A_DELETE),
+    'saved': (A_EDIT, A_FORWARD, A_DELETE),
+    'trash': (A_RESTORE,),
+    'all_pn': (A_FORWARD, A_HOLD),
+    'all_bl': (A_FORWARD, A_HOLD),
+    'fwd_q': (A_HOLD, A_DEQUEUE, A_SEND_NOW),
+    'hold': (A_RELEASE, A_DELETE),
+}
+
+
+class TreeItem:
+    __slots__ = ('id', 'parent', 'key', 'text', 'new', 'total')
+
+    def __init__(self, iid: str, parent: str, key: str = '', text: str = '', new: int = 0, total: int = 0):
+        self.id, self.parent, self.key, self.text, self.new, self.total = iid, parent, key, text, new, total
+
+    def __repr__(self):
+        return f'TreeItem({self.id!r}, {self.new}/{self.total})'
+
+    @property
+    def count(self) -> int:
+        """ the number shown behind the name: new mail for the incoming folders, else all of the folder """
+        return self.new if self.id in NEW_COUNTS or self.id.startswith(RUBRIC_PREFIX) else self.total
+
+
+def _pair(value) -> Tuple[int, int]:
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        new, total = value
+    else:
+        new, total = 0, value
+    try:
+        return max(0, int(new or 0)), max(0, int(total or 0))
+    except (TypeError, ValueError):
+        return 0, 0
+
+
+def build_tree(counts: Dict[str, object] = None, rubrics: Dict[str, object] = None,
+               partners: Dict[str, object] = None, bbs_on: bool = True) -> List[TreeItem]:
+    """ the tree, parents before children. counts {folder: (new, total) or total}; rubrics {name: (new, total)}
+        only those with mail; partners {call: queued}. Without bbs_on no BBS branch (F2). """
+    counts, rubrics, partners = counts or {}, rubrics or {}, partners or {}
+    out = []
+    for iid, parent, key in FOLDERS:
+        if not bbs_on and (iid == BBS_ROOT or parent == BBS_ROOT):
+            continue
+        new, total = _pair(counts.get(iid, 0))
+        out.append(TreeItem(iid, parent, key, new=new, total=total))
+        if iid == 'bulletins':
+            shown = sorted((r for r in rubrics if _pair(rubrics[r])[1]), key=lambda r: str(r).upper())
+            rest = shown[MAX_RUBRICS:]
+            for name in shown[:MAX_RUBRICS]:
+                n, t = _pair(rubrics[name])
+                out.append(TreeItem(f'{RUBRIC_PREFIX}{name}', 'bulletins', text=str(name), new=n, total=t))
+            if rest:
+                n = sum(_pair(rubrics[r])[0] for r in rest)
+                t = sum(_pair(rubrics[r])[1] for r in rest)
+                out.append(TreeItem(f'{RUBRIC_PREFIX}*', 'bulletins', 'mc_f_more_rubrics', new=n, total=t))
+        elif iid == 'fwd_q':
+            for call in sorted(partners, key=lambda c: str(c).upper()):
+                _n, t = _pair(partners[call])
+                out.append(TreeItem(f'{PARTNER_PREFIX}{call}', 'fwd_q', text=str(call), total=t))
+    return out
+
+
+def folder_of(item_id: str) -> str:
+    """ the folder that decides the actions: a rubric is a bulletin folder, a partner a queue folder """
+    if item_id.startswith(RUBRIC_PREFIX):
+        return 'bulletins'
+    if item_id.startswith(PARTNER_PREFIX):
+        return 'fwd_q'
+    return item_id
+
+
+def actions_for(item_id: str, selected: int = 0) -> frozenset:
+    """ the toolbar actions usable now: 'new' always; the others of the folder need a selected mail,
+        reply/edit/from_template exactly one """
+    acts = {A_NEW}
+    if selected:
+        for act in FOLDER_ACTIONS.get(folder_of(item_id), ()):
+            if act in (A_REPLY, A_EDIT, A_FROM_TEMPLATE, A_SEND_NOW) and selected != 1:
+                continue
+            acts.add(act)
+    return frozenset(acts)
+
+
+def is_bbs_folder(item_id: str) -> bool:
+    return folder_of(item_id) in {f[0] for f in FOLDERS if f[1] == BBS_ROOT}
+
+
+# ------------------------------------------------------------------ list: filter and sort
+QUICK_FILTERS = ('all', 'unread', 'starred', 'today', 'attachment')
+SEARCH_FIELDS = ('subject', 'from', 'to')
+
+
+def _today_start(now: float) -> float:
+    lt = time.localtime(now)
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
+def filter_rows(rows: Iterable[dict], text: str = '', quick: str = 'all', now: Optional[float] = None) -> list:
+    """ the rows of the list that match the search text (in subject, from, to; case ignored, all words) and the
+        quick filter. Row: {bid, from, to, subject, time (epoch), new, starred, attachment, ...} """
+    words = [w for w in str(text or '').lower().split() if w]
+    start = _today_start(now if now is not None else time.time()) if quick == 'today' else None
+    out = []
+    for row in rows:
+        if words:
+            hay = ' '.join(str(row.get(f) or '') for f in SEARCH_FIELDS).lower()
+            if not all(w in hay for w in words):
+                continue
+        if quick == 'unread' and not row.get('new'):
+            continue
+        if quick == 'starred' and not row.get('starred'):
+            continue
+        if quick == 'attachment' and not row.get('attachment'):
+            continue
+        if start is not None:
+            try:
+                if float(row.get('time') or 0) < start:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        out.append(row)
+    return out
+
+
+SORT_KEYS = ('time', 'from', 'to', 'subject', 'size', 'new', 'starred')
+
+
+def sort_rows(rows: Iterable[dict], key: str = 'time', descending: bool = True) -> list:
+    """ sorted by one column; texts without case, numbers as numbers, missing values last either way """
+    rows = list(rows)
+
+    def value(row):
+        v = row.get(key)
+        if v is None or v == '':
+            return (1, 0, '')
+        if isinstance(v, bool):
+            return (0, int(v), '')
+        if isinstance(v, (int, float)):
+            return (0, v, '')
+        return (0, 0, str(v).lower())
+    present = [r for r in rows if value(r)[0] == 0]
+    missing = [r for r in rows if value(r)[0] == 1]
+    return sorted(present, key=value, reverse=descending) + missing
