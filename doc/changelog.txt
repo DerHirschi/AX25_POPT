@@ -2686,7 +2686,8 @@ Fixes:
   jedem Zeichen außerhalb von Latin-1. Jetzt: „naïve café.txt“ bleibt erhalten, AutoBIN sendet „MUELLER.TXT“,
   sonst Grundbuchstabe oder „_“. Gesendet wird nur der Dateiname, auch bei einem Windows-Pfad nie der Ordner.
 - Dateitransfer, Fortsetzen mit DIDADIT nach abgebrochenem AutoBIN: Kam die Datei vorher per AutoBIN von PoPT,
-  wurde das Bruchstück nicht gefunden (AutoBIN schreibt den Namen groß, DIDADIT nicht). Die ganze Datei kam noch
+  wurde das Bruchstück nicht gefunden (AutoBIN schreibt den Namen groß, mit „_“ statt Leerzeichen und „UE“ statt
+  „ü“, DIDADIT nicht). Die ganze Datei kam noch
   einmal, und das Bruchstück blieb liegen. Jetzt wird es fortgesetzt; ist es eine andere Datei mit gleichem Namen
   und gleicher Größe, merkt das der Sender (MD5) und sendet von vorn.
 - Dateitransfer, Empfang bei voller Platte: Wurde die Platte genau beim Schreiben der letzten Bytes voll, bekam

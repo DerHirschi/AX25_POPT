@@ -22,7 +22,8 @@ oder LinKT fehlen noch.
 
 Neu (WinSTOP, `feature/ft-winstop` 06062234): DIDADIT darf einen AutoBIN-Rest derselben Station mit gleichem Namen und gleicher Größe
 fortsetzen (Nachweis PARTMD5 beim Sender); YAPP setzt nur dieselbe Datei fort, sonst CN `resume: other file`.
-Neu (R44, `feature/ft-r44`): Beim Fortsetzen AutoBIN → DIDADIT zählt der Name ohne Groß-/Kleinschreibung. Der
+Neu (R44, `feature/ft-r44`): Beim Fortsetzen AutoBIN → DIDADIT werden die Namen so verglichen, wie der
+PoPT-AutoBIN-Sender sie schreibt (groß, `_` statt Leerzeichen, `ü` → `UE`). Der
 gesendete Dateiname ist nur der letzte Pfadteil, in NFC (macOS-Umlaute); was der Kopf nicht tragen kann, wird
 Grundbuchstabe (AutoBIN: `ü` → `ue`) oder `_`, nie `?`. Grenze YAPP: Ein Rest wird nur an seinen letzten 256 Byte
 geprüft. Empfangene Namen: kein UTF-8 → mit Bytes 0xC0–0xFF CP1252 (Windows), sonst mit Bytes 0x80–0x9F CP437 (DOS),
@@ -228,8 +229,9 @@ these). The same name with other content → new file, nothing appended. The par
 
 WinSTOP (`feature/ft-winstop` 06062234):
 
-- Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name (without case, PoPT's
-  AutoBIN sender writes capitals) + size. The sender
+- Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name + size; the names are
+  compared as PoPT's AutoBIN sender writes them (`autobin_name()`: ASCII with `ü` → `UE`, blank → `_`, capitals;
+  `Probe Datei.Bin` = `PROBE_DATEI.BIN`, FT-N1). The sender
   proves the content with PARTMD5. PoPT asks again for the last `didadit_resume_back` bytes (512, 0–65536) and
   answers without `COMPRESS=`. Details: `foreign_protocols_file_transfer.md` section 1.
 - YAPP: the 256 bytes that come again must equal the dropped end of the rest. Otherwise CN
@@ -240,8 +242,8 @@ WinSTOP (`feature/ft-winstop` 06062234):
 
 Announced name (TX, all protocols): only the last path element, also of a Windows path. NFC (macOS writes
 umlauts decomposed). A character the header cannot carry (AutoBIN: ASCII, YAPP/DIDADIT: Latin-1) becomes its
-base letter (`é` → `e`; AutoBIN also `ä ö ü ß` → `ae oe ue ss`) or `_`, never `?`. Code: `tx_name()` in
-`ax25FileTransfer.py`.
+base letter (`é` → `e`; AutoBIN also `ä ö ü ß` → `ae oe ue ss`) or `_`, never `?`. Code: `tx_name()` /
+`autobin_name()` in `ft_bin.py`.
 
 Received name (RX, all protocols, R44): bytes that are valid UTF-8 are UTF-8. Otherwise: a byte 0xC0-0xFF in
 the name (Latin-1/CP1252 letters, `ü` = 0xFC) → CP1252 (Windows programs; `Grüße €.txt` stays right), the five

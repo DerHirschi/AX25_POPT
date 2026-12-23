@@ -4,6 +4,8 @@ with DIDADIT (WinSTOP case, ft_resume.adopt). PoPT's AutoBIN sender writes the n
 DIDADIT keeps it ('probe.bin'): the fragment was never found, the whole file came again and the fragment stayed
 in the store. Now the name is compared without case; the DIDADIT sender still checks PARTMD5, so another file of
 the same name and size is sent from the start.
+FT-N1 (Testwache R44): the AutoBIN sender also writes '_' for a blank and 'UE' for 'ü' - the fragment is found by
+the name as PoPT's AutoBIN sender writes it.
 """
 import os
 import shutil
@@ -46,12 +48,14 @@ def _sent(lb):
 
 
 class TestAutobinThenDidadit(unittest.TestCase):
+    NAME = 'probe.bin'
+
     def setUp(self):
         self.base = tempfile.mkdtemp(prefix='ft_rcross_')
         self.addCleanup(shutil.rmtree, self.base, True)
         self.dl = os.path.join(self.base, 'dl')
         os.makedirs(self.dl)
-        self.src = os.path.join(self.base, 'probe.bin')
+        self.src = os.path.join(self.base, self.NAME)
         with open(self.src, 'wb') as fh:
             fh.write(DATA)
 
@@ -81,7 +85,7 @@ class TestAutobinThenDidadit(unittest.TestCase):
 
     def _final(self):
         files = self._files()
-        self.assertEqual([os.path.basename(f) for f in files], ['probe.bin'])     # no fragment left
+        self.assertEqual([os.path.basename(f) for f in files], [self.NAME])       # no fragment left
         with open(files[0], 'rb') as fh:
             return fh.read()
 
@@ -102,6 +106,16 @@ class TestAutobinThenDidadit(unittest.TestCase):
             sent = self._didadit()
         self.assertGreater(sent, len(DATA))                 # PARTMD5 differs: everything again
         self.assertEqual(self._final(), bytes(other))
+
+
+class TestBlankInName(TestAutobinThenDidadit):
+    """ FT-N1: AutoBIN 'PROBE_DATEI.BIN', DIDADIT 'Probe Datei.Bin' """
+    NAME = 'Probe Datei.Bin'
+
+
+class TestUmlautInName(TestAutobinThenDidadit):
+    """ FT-N1: AutoBIN 'MUELLER.BIN', DIDADIT 'Müller.bin' """
+    NAME = 'Müller.bin'
 
 
 if __name__ == '__main__':
