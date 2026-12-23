@@ -1,6 +1,14 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Dateiübertragung › Datei senden: Bricht die Verbindung ab, während das Fenster offen ist, sagt das Fenster das
+  sofort und sperrt OK; die Liste bleibt. Bisher hängte OK die Dateien an die tote Verbindung und schloss ohne Meldung.
+- Dateiübertragung › Datei senden: Leere Dateien kommen nicht mehr in die Liste („… ist leer“). Wird eine Datei
+  nach dem Hinzufügen gelöscht oder geleert, nennt OK sie und sendet nichts. Bisher kam „Verbindung weg“, oder die
+  Datei fiel still weg, während die anderen gingen.
+- Dateiübertragung › Verlauf: Die Auswahl bleibt, wenn eine Übertragung endet (bisher sprang sie bei jedem Ende weg).
+- Dateiübertragung › Aktiv: Eine getippte Sendepause gilt für die Übertragung, für die sie getippt wurde, auch wenn
+  danach eine andere Zeile angeklickt wird. Bisher konnte sie die andere Übertragung treffen.
 - Einstellungen › Digipeater › Wie TNN: „Weg der Weiterverbindung“ hat jetzt einen kurzen Tooltip.
 - Seitenleiste › Global › Betrieb: Wer „Remote zu“ ausschaltet, also die Fernsteuerungssperre aufhebt, bekommt
   vorher eine Rückfrage. Das Einschalten fragt nicht.
