@@ -9,18 +9,23 @@ and the conversd host links (TNN permlinks, PRIO 9). Checks use the same rules a
     entry, errors = parse_partner(name, call, mode, port_text, via_text, enabled, port_ids)
     links, errors = set_partner(links, entry, old_name)
     values, errors = parse_main(texts)
-    cfg = build_cfg(old_cfg, values, links)       # unknown keys and host_limits kept
+    cfg = build_cfg(old_cfg, values, links)       # unknown keys and other host_limits kept
+    limits, errors = parse_limits(texts)          # U7-8: the link limits of LIMIT_KEYS (values['host_limits'])
 
 An error is (field, string key, format args), as in gui/settings/settings_base.py.
 """
 import re
 
-from cfg.converse_cfg import (LIMITS, LINK_MODES, MAX_HOST_LINKS, FALLBACK_MODES, base_call,
+from cfg.converse_cfg import (LIMITS, HOST_LIMIT_RANGES, LINK_MODES, MAX_HOST_LINKS, FALLBACK_MODES, base_call,
                               normalize_converse_cfg, normalize_host_link, normalize_hostname,
                               normalize_station_call, normalize_nodes_alias, parse_tcp_target,
                               tcp_target_text, normalize_bind, normalize_tcp_addr, TCP_PORT_DEFAULT)
 
 _SPLIT = re.compile(r'[\s,;]+')
+# U7-8: the host link limits the settings show - those LocalConverse takes over (_HOST_LIMIT_KEYS of
+# cli/LocalConverse.py; a test keeps both equal), in the order of the form
+LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'dump_max', 'remote_users_max', 'dests_max',
+              'chan_per_remote', 'remote_members_link')
 MAIN_KEYS = ('rate_lines', 'rate_window', 'host_enabled', 'hostname', 'host_ssid', 'station_call', 'trace',
              'web_hostnet', 'nodes_alias', 'tcp_listen', 'tcp_bind', 'tcp_listen_port')
 
@@ -30,7 +35,32 @@ def form_from_cfg(cfg) -> dict:
     clean = normalize_converse_cfg(cfg)
     form = {k: clean[k] for k in MAIN_KEYS}
     form['links'] = [dict(link, via=list(link['via'])) for link in clean['host_links']]
+    form['host_limits'] = {k: clean['host_limits'].get(k, limit_default(k)) for k in LIMIT_KEYS}
     return form
+
+
+def limit_default(key: str) -> int:
+    """ built-in value of a host link limit (converse/hostcmds.py HOST_LIMITS) """
+    from converse.hostcmds import HOST_LIMITS
+    return HOST_LIMITS[key]
+
+
+def parse_limits(texts: dict):
+    """ {key: text} of LIMIT_KEYS -> (overrides, errors): only values that differ from the built-in one are
+    kept (a later change of the built-in value reaches every station that did not set its own). An error is
+    (field 'limit_<key>', 'cv_err_limit', (label key, low, high)). """
+    result, errors = {}, []
+    for key in LIMIT_KEYS:
+        low, high = HOST_LIMIT_RANGES[key]
+        try:
+            number = int(str(texts.get(key, '')).strip())
+        except (TypeError, ValueError):
+            number = None
+        if number is None or not low <= number <= high:
+            errors.append(('limit_' + key, 'cv_err_limit', ('cv_lim_' + key, low, high)))
+        elif number != limit_default(key):
+            result[key] = number
+    return result, errors
 
 
 def _int_text(text, key: str, field: str, errors: list):
@@ -194,6 +224,12 @@ def build_cfg(old_cfg, values: dict, links: list) -> dict:
     cfg = dict(old_cfg) if isinstance(old_cfg, dict) else {}
     cfg.update({k: values[k] for k in MAIN_KEYS if k in values})
     cfg['host_links'] = [dict(link, via=list(link['via'])) for link in links]
+    if isinstance(values.get('host_limits'), dict):
+        # LIMIT_KEYS from the form, other keys (set with --set-cfg) kept
+        old = cfg.get('host_limits') if isinstance(cfg.get('host_limits'), dict) else {}
+        merged = {k: v for k, v in old.items() if k not in LIMIT_KEYS}
+        merged.update(values['host_limits'])
+        cfg['host_limits'] = merged
     return normalize_converse_cfg(cfg)
 
 

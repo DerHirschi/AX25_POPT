@@ -6,6 +6,9 @@ Neu:
   In der Aushandlung gibt es jetzt keinen Seitenumbruch mehr.
 - BBS: Beim ersten Besuch kamen auf Englisch, Niederländisch, Französisch und Spanisch Heimat-BBS-Frage und
   Sprachmenü vermischt in einer Ausgabe. Über dem Sprachmenü steht jetzt in jeder Sprache "Sprache wählen".
+- Einstellungen › Converse › Grenzen (neuer Unterreiter): Die Schutzgrenzen der Host-Links (Zeilen je Fenster,
+  Ausgabepuffer, Zustand an neue Nachbarn, ferne Nutzer, Ziele, Kanäle und Mitgliedschaften) sind jetzt einstellbar,
+  jeweils mit dem Standardwert daneben und einem Knopf „Standardwerte“. Bisher nur über --set-cfg.
 - Converse-Fenster: Neue erste Seite „Netzplan“. Der eigene Host steht in der Mitte, die Partner auf einem Ring
   darum, dahinter die über sie bekannten Hosts. An jeder Linie steht die Linkart (L2, L4, TCP, accept), ein Pfeil
   zeigt, wer gewählt hat. Verbunden grün, verbindet gelb, tot und abgeschaltet rot (abgeschaltet gestrichelt).

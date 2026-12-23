@@ -432,6 +432,13 @@ Abweichungen stehen in Abschnitt 9.
   dests_max          200      10..1000  bekannte Ziele
   host_timeout       60 s     10..600   Warten auf HOST
 
+  Einstellungen › Converse › Grenzen (U7-8) zeigt die Grenzen, die der
+  laufende Converse übernimmt: link_rate_lines, link_rate_window,
+  link_queue, dump_max, remote_users_max, dests_max, chan_per_remote,
+  remote_members_link (jeweils mit Standardwert). Gespeichert werden nur
+  Werte, die vom Standard abweichen; andere Schlüssel (--set-cfg)
+  bleiben erhalten.
+
   Abfragen anderer Hosts (/hosts <ziel>, /links @host) zählen zur
   Drossel des Nutzers; ungültige Hostnamen werden abgewiesen.
 
