@@ -101,6 +101,16 @@ What PoPT supports: send, answer and forward NRR; show the route.
 
 PoPT deviations: optionally an NRR over a chosen first hop; the route check can lock dead routes (off by default).
 
+**Own NRR back over a loop (R48, KOORDINATION>NETROM-108).** With a forced first hop the request can come back to
+us before it reached the destination: a node behind the first hop routes the destination over us. It arrives with
+our call as the first entry, the destination still in the L3 header and no entry with the echo flag. Before it
+counted as our answer ('ok'). Now: status `not_reached`, text '... - <dest> not reached, turned at <hop> (loop)',
+the hop that sent it back is marked (`turn` in the hop list); the frame is ended here, never sent on. An answer
+to us without any echo entry is `not_reached` as well. The route check counts `not_reached` as a broken way like
+'no route' and 'loop'. A foreign NRR that passes us a second time goes back to its origin with our call and the
+echo flag (reason loop, or no route if we know no way), as the TNN manual describes the turning node with '*';
+there is no circling until the lifetime runs out.
+
 ## 6. FlexNet (PID 0xCE, link type F)
 
 | | |

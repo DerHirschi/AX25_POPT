@@ -25,11 +25,21 @@ FAILED_REASONS = {'no route': 'no_route', 'loop': 'loop'}
 
 
 def answer_status(hops: list) -> str:
-    """Result status of a returned NRR answer: 'ok', 'no_route' or 'loop'."""
+    """Result status of a returned NRR answer: 'ok', 'no_route', 'loop' or 'not_reached' (no node turned it
+    with '*': it never reached the destination, KOORDINATION>NETROM-108)."""
     for hop in hops:
         if hop.get('echo'):
             return FAILED_REASONS.get(hop.get('reason', ''), 'ok')
-    return 'ok'
+    return 'not_reached'
+
+
+def _not_reached(hops: list, dest: str) -> str:
+    """mark the hop where the request turned (the last one before our own call) and name it in the text"""
+    turn = next((hop for hop in reversed(hops[:-1]) if not hop.get('missing')), None)
+    if turn is None:
+        return f' - {dest} not reached'
+    turn['turn'] = True
+    return f" - {dest} not reached, turned at {turn['call']} (loop)"
 
 
 class NetRomNRR:
@@ -64,6 +74,12 @@ class NetRomNRR:
                     tome = VIAFLEX
         dec = codec.decode_nrr(payload)
         entries = list(dec['entries'])
+        if entries and codec.nrr_entry_call(entries[0][0]) == myid and dest != myid:
+            # KOORDINATION>NETROM-108: our own request came back on its way out (a node behind the first hop routes
+            # the destination over us). No answer: before, it counted as 'ok' with neither destination nor '*'.
+            # Ended here, never sent on again (no circling until the TTL runs out)
+            self._looped_back(dec['uid'], entries, ttl, dest)
+            return
         looped = False
         back = False
         for raw, lt in entries:
@@ -212,7 +228,20 @@ class NetRomNRR:
         """TNN nrr2usr(): our own request came back."""
         req = self.pending.pop(uid, None)
         text, hops = codec.format_nrr(entries, ttl, self.e.node_call)
-        self._store(uid, req, answer_status(hops), 'Route (DG):' + text, hops)
+        status = answer_status(hops)
+        if status == 'not_reached':
+            text += _not_reached(hops, (req or {}).get('dest', '?'))
+        self._store(uid, req, status, 'Route (DG):' + text, hops)
+
+    def _looped_back(self, uid: int, entries: list, ttl: int, dest: str):
+        """NETROM-108: our own request reached us again on its way to `dest`: status 'not_reached', the hop that
+        sent it back is marked (turn)."""
+        req = self.pending.pop(uid, None)
+        self.e.stat('nrr_looped_back')
+        if req is None:
+            return                          # an old request (timed out): nothing to show, dropped
+        text, hops = codec.format_nrr(entries, ttl, self.e.node_call)
+        self._store(uid, req, 'not_reached', 'Route (DG):' + text + _not_reached(hops, dest), hops)
 
     def second_tick(self):
         now = time.time()

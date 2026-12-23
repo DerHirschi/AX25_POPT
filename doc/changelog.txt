@@ -7,6 +7,9 @@ Neu:
 - GUI: Eingabefenster (z. B. Alias, Qualität, IP-Routen, Token, Stufen) im Stil des gewählten Themes, auch
   im dunklen Theme. Lange Texte brechen um, Enter = OK, Esc = Abbrechen; eine falsche Zahl oder zu lange
   Eingabe wird im Fenster erklärt, statt es zu schließen. Bisher kam das Tk-Standardfenster.
+- Routenverfolgung (NRR): Kommt die eigene Anfrage über eine Schleife zurück, ohne das Ziel erreicht zu haben
+  (kein Ziel und kein Wendepunkt-* im Pfad), heißt das Ergebnis jetzt „Ziel nicht erreicht“ (not_reached) mit dem
+  Knoten, an dem sie umgekehrt ist. Vorher stand dort „ok“.
 - Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
   ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
   ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.
@@ -33,8 +36,8 @@ Neu:
   Auto-Links gesperrt, mit Nachprüfung nach 10 min, 30 min, dann alle 2 h. Feste Links bekommen nur die Warnung.
   Freigabe von Hand: ROUTING UNLOCK <call>. Alles einstellbar unter routing.axip_share.
   L3RTT-Timeouts allein sperren nicht. Adressen mit mehreren Knoten (z. B. Funkbrücken) lassen sich mit
-  ROUTING SHARE ALLOW <ip:port> freigeben. Die Sperre ist ab Werk aus (routing.axip_share.lock), es wird
-  nur gewarnt.
+  ROUTING SHARE ALLOW <ip:port> freigeben. Getrennt werden nur Links, auf denen selbst Auffälligkeiten
+  ankamen; die anderen Links der Adresse bleiben stehen, werden aber nicht neu aufgebaut.
 - Routing-Fenster: Im Reiter Links steht bei einem gesperrten Link „gesperrt: <Grund>, nächste Prüfung hh:mm“,
   bei einer Warnung der Sysop-Hinweis. Der Knopf „Freigeben“ hebt die Sperre nach Rückfrage auf. Neuer Reiter
   Konfiguration › AXIP-Adresse mit allen Schaltern, Zeiten und erlaubten Adressen (Brücken), mit Tooltips.

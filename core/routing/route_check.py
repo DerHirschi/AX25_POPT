@@ -49,7 +49,7 @@ MAX_PAIRS = 2000
 MAX_EVENTS = 20
 NRR_BASE = 20                    # L3 + L4 header of an NRR frame
 NRR_ENTRY = 8                    # call + quality byte per hop entry
-HARD_FAIL = ('no_route', 'loop')  # NRR answers that prove the way is broken (nrr.answer_status)
+HARD_FAIL = ('no_route', 'loop', 'not_reached')  # NRR answers that prove the way is broken (nrr.answer_status)
 
 
 def nrr_cost(hops: int) -> int:
