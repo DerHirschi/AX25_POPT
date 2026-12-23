@@ -11,6 +11,8 @@ cfg.log_helpers.mask_host / core.notify.targets.mask_ips (same masks as in the l
 
 Nothing here writes. Actions (stage B) come only after DEV-Security, with their own route and audit.
 """
+import hashlib
+import hmac
 import logging
 import os
 import platform
@@ -24,6 +26,7 @@ from cfg.logger_config import logger
 
 LIST_MAX = 500              # rows of one list
 EVENTS_MAX = 50             # security events / bans shown
+BAN_REF_LEN = 16            # hex chars of a ban id / fp (B4)
 LOG_LINES = 500             # lines of the log tail
 LOG_TAIL_BYTES = 256 * 1024
 LOG_LINE_MAX = 400
@@ -121,6 +124,7 @@ class SysFacade:
         self._rights_source = rights_source     # tests; else UserDB.rights_manager.rights_overview (DEV-Rechte)
         self._rule_api = rule_api       # tests; else automation.rule_api.RuleApi on core.get_automation
         self._acc_src = accounts
+        self._ban_key = os.urandom(16)  # ban ids/fps: opaque to the page, not reversible to an address (B4)
         self._log_path = log_path or _main_log_path
         self._port_cfg = port_cfg or _port_cfg
         self._clock = clock
@@ -382,9 +386,11 @@ class SysFacade:
         bans = []
         for ban in list(snap.get('bans') or [])[:EVENTS_MAX]:
             until = ban.get('until')
+            bid, fp = self._ban_ref(ban)
             bans.append({'target': mask_host(ban.get('key', '')), 'net': bool(ban.get('is_net')),
                          'since': _ts(ban.get('start')), 'until': _ts(until) if until else None,
-                         'count': _num(ban.get('count')), 'reason': _txt(ban.get('reason'), 60)})
+                         'count': _num(ban.get('count')), 'reason': _txt(ban.get('reason'), 60),
+                         'id': bid, 'fp': fp})
         events = []
         for ev in list(snap.get('events') or [])[-EVENTS_MAX:]:
             events.append({'t': _ts(ev.get('t')), 'service': _txt(ev.get('service'), 20),
@@ -400,6 +406,42 @@ class SysFacade:
             'notices_open': _num(st.get('notices_open')),
             'items': bans, 'events': events,
         }
+
+    def _ban_ref(self, ban) -> tuple:
+        """ (id, fp) of one ban row: id names the ban (address and start), fp also its end, reason and count -
+        a ban extended or hit again meanwhile has a new fp. Keyed with a secret of this process: the page cannot
+        learn the address from them (it only sees mask_host). """
+        def mac(*parts):
+            text = '\x1f'.join(str(one) for one in parts).encode('utf-8', 'replace')
+            return hmac.new(self._ban_key, text, hashlib.sha256).hexdigest()[:BAN_REF_LEN]
+        key, start = ban.get('key', ''), ban.get('start')
+        return mac('id', key, start), mac('fp', key, start, ban.get('until'), ban.get('reason'), ban.get('count'))
+
+    def ban_rows(self):
+        """ Stage B4: the bans the page shows (same EVENTS_MAX rows as section 'security') as
+        {id: (fp, key)}; None if the security system is not there (the action gives 409, nothing happens). """
+        try:
+            sec = self._get('get_security')
+            snap = sec.snapshot() if sec is not None else None
+            if not isinstance(snap, dict):
+                return None
+            rows = {}
+            for ban in list(snap.get('bans') or [])[:EVENTS_MAX]:
+                key = ban.get('key', '')
+                if isinstance(key, str) and key:
+                    bid, fp = self._ban_ref(ban)
+                    rows[bid] = (fp, key)
+            return rows
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys_bans', ex.__class__.__name__),
+                          f'Web sys: bans not available ({ex.__class__.__name__})')
+            return None
+
+    def security_unban(self, key: str, by_call: str) -> bool:
+        """ Stage B4 (A3): lift one ban through the security system (core.security.api.unban, which writes the
+        audit 'sec_unban' with who). Errors are raised (gate: 500, audit 'failed'). """
+        sec = self._get('get_security')
+        return bool(sec.unban(key, source='web', who='WEB ' + by_call))
 
     def _log(self):
         path = self._log_path()

@@ -326,14 +326,18 @@
   function selBar() {
     const on = canAct();
     $('sel-acts').hidden = !on;
-    if (!on) { $('sudo').hidden = true; pending = null; return; }
+    if (!on) { return; }
     const n = Object.keys(sel).length;
     $('sel-go').disabled = n === 0 || n > HOLD_BATCH_MAX;
     $('sel-go').textContent = SEL_ACT[bbsPart][1];
     $('sel-n').textContent = n > HOLD_BATCH_MAX ? n + ' ausgewählt – höchstens ' + HOLD_BATCH_MAX + ' auf einmal' :
       (n ? n + ' ausgewählt' : (selMsg || SEL_ACT[bbsPart][2]));
   }
-  function say(text) { selMsg = text; status(text); selBar(); }
+  function say(text) {                     // the result stays at its list: the next poll clears the status line
+    selMsg = text; status(text); selBar();
+    if (current === 'security') { $('ban-msg').textContent = text; }
+  }
+  function sudoOff() { $('sudo').hidden = true; $('sudo-pw').value = ''; pending = null; }
   function act(name, target, fp, done) {
     status('Aktion läuft …');
     api('POST', '/api/act/' + name, { target: target, fp: fp }).then(function (r) {
@@ -394,7 +398,7 @@
       status(r.status === 401 ? 'Passwort falsch.' : 'Gerade nicht möglich, bitte gleich noch einmal.');
     }).catch(offline);
   });
-  $('sudo-cancel').addEventListener('click', function () { $('sudo').hidden = true; pending = null; status(''); });
+  $('sudo-cancel').addEventListener('click', function () { sudoOff(); status(''); });
 
   function renderBbs(d) {
     bbsHead();
@@ -474,10 +478,30 @@
     const p = $('sec-pill');
     p.textContent = !ok ? NA : (!d.running ? 'läuft nicht' : (d.bans ? d.bans + ' Sperren' : 'keine Sperren'));
     p.className = 'pill' + (!ok || !d.running ? ' warn' : (d.bans ? ' bad' : ''));
+    // B4: lift one ban (admin, sudo); the page knows only the masked address, id and fp come from the server
+    const lift = actions.indexOf('sec_unban') >= 0;
+    $('th-unban').hidden = !lift;
     fill($('rows-bans'), ok ? d.items.map(function (b) {
-      return row([[b.target + (b.net ? ' (Netz)' : ''), 'm'], [b.reason, 'hide-s'], [b.count, 'num'], b.until ? clock(b.until) : 'dauerhaft']);
-    }) : null, 4, 'keine Sperren');
+      const name = b.target + (b.net ? ' (Netz)' : '');
+      const cells = [[name, 'm tm'], [b.reason, 'hide-s'], [b.count, 'num'], b.until ? clock(b.until) : 'dauerhaft'];
+      if (lift) { cells.push([unbanButton(b, name), 'act']); }
+      return row(cells);
+    }) : null, lift ? 5 : 4, 'keine Sperren');
     fill($('secev'), ok ? d.events.map(evRow) : null, 3, 'keine Ereignisse');
+  }
+
+  function unbanButton(b, name) {
+    const btn = el('button', 'Aufheben');
+    btn.type = 'button';
+    btn.addEventListener('click', function () {
+      if (!window.confirm('Sperre für ' + name + ' aufheben?\nDie Adresse kommt sofort wieder herein. ' +
+        'Das Security-System kann sie bei neuen Angriffen wieder sperren.')) { return; }
+      act('sec_unban', b.id, b.fp, function (r) {
+        say(r.unbanned ? 'Sperre für ' + name + ' aufgehoben.' : 'Diese Sperre war schon nicht mehr da.');
+        load();
+      });
+    });
+    return btn;
   }
 
   // automation rules, view only (stage A): switching stays in the planner of the PoPT computer
@@ -544,6 +568,7 @@
 
   function show(v) {
     if (VIEWS.indexOf(v) < 0) { v = 'overview'; }
+    if (v !== current) { sudoOff(); $('ban-msg').textContent = ''; }    // a waiting action belongs to its view
     current = v;
     document.querySelectorAll('[data-view]').forEach(function (s) { s.hidden = s.getAttribute('data-view') !== v; });
     document.querySelectorAll('#side nav button[data-v]').forEach(function (b) {
@@ -570,6 +595,7 @@
     if (timer) { clearTimeout(timer); timer = null; }
     Object.keys(cache).forEach(function (k) { delete cache[k]; });
     shellOn(false);
+    sudoOff();                     // the form sits outside the shell: hide it with the shell
     $('who').textContent = ''; $('role').textContent = '';
     status(text || '');
     api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; }).catch(function () { /* next login asks again */ });
@@ -639,7 +665,7 @@
   tabs('acc-tabs', function (f) { accFilter = f; renderAccounts(cache.accounts); });
   tabs('log-tabs', function (f) { logLevel = f; renderLog(cache.log); });
   tabs('bbs-tabs', function (f) {
-    bbsPart = f; bbsBefore = null; bbsNext = null; sel = {}; selMsg = '';
+    bbsPart = f; bbsBefore = null; bbsNext = null; sel = {}; selMsg = ''; sudoOff();
     delete cache.bbs;
     $('bbs-read').hidden = true;
     renderBbs(undefined);
