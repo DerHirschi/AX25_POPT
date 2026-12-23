@@ -17,28 +17,59 @@ def in_row(mid, typ='P', to='MD1HST', frm='MD2ABC', subject=b'Hallo', new=1, fla
 
 
 class FakeDB:
-    def __init__(self, ins=(), outs=(), queue=(), trash=((), ())):
+    def __init__(self, ins=(), outs=(), queue=(), trash=((), ()), marks=None):
         self.ins, self.outs, self.queue, self.trash = list(ins), list(outs), list(queue), trash
+        self.marks = marks or {}            # bid -> set of marks (pms_in_mark)
         self.calls = []
 
-    def _sel(self, typ, to_call, subject_like, exclude_flags):
+    def _sel(self, typ, to_call, subject_like, exclude_flags, marked=None, unmarked=None):
         rows = [r for r in self.ins if r['typ'] == typ and r['flag'] not in exclude_flags]
         if to_call is not None:
             rows = [r for r in rows if r['to_call'] == to_call]
         if subject_like:
             rows = [r for r in rows if subject_like.lower() in r['subject'].decode().lower()]
+        if marked:
+            rows = [r for r in rows if marked in self.marks.get(r['bid'], ())]
+        if unmarked:
+            rows = [r for r in rows if unmarked not in self.marks.get(r['bid'], ())]
         return rows
 
-    def bbs_web_in_page(self, typ, to_call=None, subject_like=None, exclude_flags=(), before_id=None, limit=50):
+    def bbs_web_in_page(self, typ, to_call=None, subject_like=None, exclude_flags=(), before_id=None, limit=50,
+                        marked=None, unmarked=None):
         self.calls.append(('page', typ, to_call, before_id, limit))
-        rows = sorted(self._sel(typ, to_call, subject_like, exclude_flags), key=lambda r: -r['mid'])
+        rows = sorted(self._sel(typ, to_call, subject_like, exclude_flags, marked, unmarked), key=lambda r: -r['mid'])
         if before_id is not None:
             rows = [r for r in rows if r['mid'] < before_id]
         return [tuple(r[k] for k in cf._IN_FIELDS) for r in rows[:limit]]
 
-    def bbs_web_in_count(self, typ, to_call=None, subject_like=None, exclude_flags=(), new_only=False):
-        rows = self._sel(typ, to_call, subject_like, exclude_flags)
+    def bbs_web_in_count(self, typ, to_call=None, subject_like=None, exclude_flags=(), new_only=False, marked=None,
+                         unmarked=None):
+        rows = self._sel(typ, to_call, subject_like, exclude_flags, marked, unmarked)
         return len([r for r in rows if r['new']] if new_only else rows)
+
+    def bbs_mark_get(self, bids):
+        assert len(bids) <= 100
+        return {b: sorted(m for m in self.marks.get(b, ()) if m.startswith('MC:')) for b in bids}
+
+    def bbs_search_in(self, text, typ=None, to_call=None, fields=(), include_flags=None, exclude_flags=('DL',),
+                      before_id=None, limit=50, scan=None, marked=None, unmarked=None):
+        """ window of 3 rows per call, newest first: the paging the facade must merge """
+        self.calls.append(('search', typ, to_call, before_id))
+        rows = sorted(self._sel(typ, to_call, None, exclude_flags, marked, unmarked), key=lambda r: -r['mid'])
+        if before_id is not None:
+            rows = [r for r in rows if r['mid'] < before_id]
+        window, rest = rows[:3], rows[3:]
+        hits = [r for r in window if text.lower() in (r['subject'].decode() + r['msg'].decode()).lower()]
+        cols = cf._IN_FIELDS + ('flag', 'typ')
+        return {'rows': [tuple(r[k] for k in cols) for r in hits], 'next_before': window[-1]['mid'] if rest else None,
+                'done': not rest, 'scanned': len(window)}
+
+    def bbs_search_out(self, text, typ=None, fields=(), include_flags=None, exclude_flags=('DL',), before_id=None,
+                       limit=50, scan=None):
+        rows = [o for o in self.outs if (include_flags is None or o[7] in include_flags) and o[7] not in exclude_flags
+                and text.lower() in o[5].decode().lower()]
+        return {'rows': [(o[0], o[1], o[2], 'MD1BBS', o[3], o[4], o[5], 10, o[6], None, 'P', o[7]) for o in rows],
+                'next_before': None, 'done': True, 'scanned': len(self.outs)}
 
     def bbs_web_in_get(self, msg_id, typ, to_call=None, exclude_flags=()):
         for r in self._sel(typ, to_call, None, exclude_flags):
@@ -110,7 +141,7 @@ class TestFolders(unittest.TestCase):
         self.assertEqual(tree['fwd_q']['count'], 2)             # S+ is done
         self.assertEqual(tree['hold']['count'], 1)
         self.assertTrue(tree['templates']['available'])
-        self.assertFalse(tree['important']['available'])
+        self.assertTrue(tree['important']['available'])
         self.assertTrue(tree['drafts']['available'])
 
     def test_counts_cached_5s(self):
@@ -192,7 +223,7 @@ class TestList(unittest.TestCase):
 
     def test_unknown_and_not_yet(self):
         face, _ = make(FakeDB())
-        for folder in ('nope', 'important'):
+        for folder in ('nope',):
             self.assertIsNone(face.list(folder))
             self.assertIsNone(face.read(folder, 1))
 
@@ -203,6 +234,67 @@ class TestList(unittest.TestCase):
         face.list('pms_in', limit=True)
         face.list('pms_in', before_id=-3)
         self.assertEqual([c[3:] for c in db.calls], [(None, 100), (None, 50), (None, 50)])
+
+
+class TestMarks(unittest.TestCase):
+    def setUp(self):
+        self.db = FakeDB(ins=[in_row(1), in_row(2), in_row(3, typ='B', to='TECHNIK'), in_row(4, to='MD9OTH'),
+                              in_row(5, typ='B', to='ALLE')],
+                         marks={'1_MD2BBS': {'MC:I'}, '2_MD2BBS': {'MC:A'}, '3_MD2BBS': {'MC:A', 'PF_HEARD:MD7'},
+                                '4_MD2BBS': {'MC:I'}, '5_MD2BBS': {'MC:I'}})
+        self.face, _ = make(self.db)
+
+    def mids(self, folder, **kw):
+        return [i['mid'] for i in self.face.list(folder, **kw)['items']]
+
+    def test_archive_leaves_the_own_folders(self):
+        self.assertEqual(self.mids('pms_in'), [1])
+        self.assertEqual(self.mids('pms_bl'), [5])
+        self.assertEqual(self.mids('archive'), [3, 2])
+        self.assertEqual(self.mids('bbs_pn'), [4, 2, 1])              # the BBS folders show everything
+
+    def test_important_own_pn_and_bulletins(self):
+        self.assertEqual(self.mids('important'), [5, 1])            # 4 is marked but a foreign PN
+        self.assertIsNone(self.face.read('important', 4))
+        self.assertEqual(self.face.read('important', 5)['typ'], 'B')
+
+    def test_marks_on_the_rows(self):
+        items = {i['mid']: i for i in self.face.list('bbs_pn')['items']}
+        self.assertEqual((items[1]['important'], items[1]['archived']), (True, False))
+        self.assertEqual((items[2]['important'], items[2]['archived']), (False, True))
+        self.assertTrue(self.face.read('pms_in', 1)['important'])
+
+    def test_counts(self):
+        tree = {f['id']: f for f in self.face.folders()}
+        self.assertEqual((tree['important']['count'], tree['archive']['count'], tree['pms_in']['count']), (2, 2, 1))
+
+
+class TestSearch(unittest.TestCase):
+    def test_text_search_merges_windows(self):
+        # MD1HST newer (10..17), MD1ZWO older (1..5): MD1ZWO's hits lie below MD1HST's window for several rounds
+        ins = [in_row(i, subject=b'Treffen' if i % 2 else b'x') for i in range(10, 18)]
+        ins += [in_row(i, to='MD1ZWO', subject=b'Treffen') for i in range(1, 6)]
+        OWN.append('MD1ZWO')
+        self.addCleanup(OWN.remove, 'MD1ZWO')
+        db = FakeDB(ins=ins)
+        face, _ = make(db)
+        seen, before, rounds = [], None, 0
+        while True:
+            page = face.list('pms_in', before_id=before, query={'text': 'treffen', 'fields': ['subject', 'bogus']})
+            seen += [i['mid'] for i in page['items']]
+            rounds += 1
+            if page['done']:
+                break
+            before = page['next']
+        self.assertEqual(sorted(seen), [1, 2, 3, 4, 5, 11, 13, 15, 17])       # all hits, none twice
+        self.assertEqual(len(seen), len(set(seen)))
+        self.assertGreater(rounds, 1)
+
+    def test_out_search_own_only(self):
+        db = FakeDB(outs=[out_row(1, 'E'), out_row(2, 'E', frm='MD9OTH'), out_row(3, 'F')])
+        face, _ = make(db)
+        page = face.list('drafts', query={'text': 'betreff'})
+        self.assertEqual(([i['mid'] for i in page['items']], page['done']), ([1], True))
 
 
 class TestRead(unittest.TestCase):

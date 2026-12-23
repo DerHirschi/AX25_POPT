@@ -21,7 +21,8 @@ Folders (id: parent, source):
     sent      PMS   own mails forwarded                        pms_out_msg flag S+ / S-
     trash     PMS   the mail trash (bbs_trash)
     templates PMS   templates (To/Subject/Text), never queued  pms_out_msg flag VL (GUI>BBS-53 b)
-    important PMS   (not available until the storage is agreed with DEV-GUI)
+    important PMS   own PN and bulletins marked important      pms_in_mark 'MC:I'
+    archive   PMS   own PN and bulletins archived (no delete)  pms_in_mark 'MC:A'; gone from pms_in / pms_bl
     bbs_pn    BBS   all PN (local sysop only)                  pms_in_msg  typ P
     bbs_bl    BBS   all bulletins                              pms_in_msg  typ B
     fwd_q     BBS   forward queue, with partner                pms_fwd_q   open flags F, S=, SW, $
@@ -45,11 +46,19 @@ SCAN_MAX = 2000             # trash / queue / hold: whole-table sources, at most
 PMS, BBS = 'pms', 'bbs'
 FOLDERS = (
     ('pms_in', PMS), ('pms_bl', PMS), ('drafts', PMS), ('outbox', PMS), ('sent', PMS), ('trash', PMS),
-    ('templates', PMS), ('important', PMS),
+    ('templates', PMS), ('important', PMS), ('archive', PMS),
     ('bbs_pn', BBS), ('bbs_bl', BBS), ('fwd_q', BBS), ('hold', BBS),
 )
 FOLDER_IDS = tuple(name for name, _p in FOLDERS)
-NOT_YET = ('important',)                     # needs the mark table (DEV-DB): None until then
+NOT_YET = ()
+
+# message center marks in pms_in_mark (R37 table, KOORDINATION: no schema change); prefix MC: beside PF_HEARD:
+MARK_PREFIX = 'MC:'
+MARK_IMPORTANT = MARK_PREFIX + 'I'
+MARK_ARCHIVED = MARK_PREFIX + 'A'
+MARK_FOLDERS = {'important': MARK_IMPORTANT, 'archive': MARK_ARCHIVED}
+IN_FOLDERS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl', 'important', 'archive')
+SEARCH_FIELDS = ('subject', 'from', 'to', 'text')
 
 IN_HIDDEN = ('DL', 'H')
 TEMPLATE_FLAG = 'VL'      # db_main.bbs_insert_*_to_fwd take only E/F: a template never reaches the queue
@@ -59,6 +68,8 @@ QUEUE_OPEN = ('F', 'S=', 'SW', '$')          # = db_main.FWD_Q_GUI_ACTIVE_FLAGS
 _IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',
               'new')
 _OUT_FIELDS = ('mid', 'bid', 'from_call', 'to_call', 'to_bbs', 'subject', 'time', 'flag')
+_OUT_SEARCH_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'tx_time',
+                      'typ', 'flag')
 _Q_FIELDS = ('fwd_id', 'bid', 'from_call', 'from_bbs_call', 'to_call', 'to_bbs_call', 'partner', 'typ', 'subject',
              'size', 'flag', 'tx_time')
 
@@ -90,7 +101,9 @@ def _before(before_id):
 
 
 def _query(query) -> dict:
-    """ {'subject': .., 'from': .., 'to': ..} -> the same, stripped, at most QUERY_MAX characters, upper for calls """
+    """ {'subject': .., 'from': .., 'to': ..} -> the same, stripped, at most QUERY_MAX characters, upper for calls.
+        {'text': words, 'fields': [of SEARCH_FIELDS]} -> the search of DEV-DB (db_bbs_search, every word in one of
+        the fields; default fields subject/from/to) """
     out = {}
     if not isinstance(query, dict):
         return out
@@ -98,6 +111,11 @@ def _query(query) -> dict:
         val = str(query.get(key) or '').strip()[:QUERY_MAX]
         if val:
             out[key] = val if key == 'subject' else val.upper()
+    text = str(query.get('text') or '').strip()[:QUERY_MAX]
+    if text:
+        fields = [f for f in list(query.get('fields') or ()) if f in SEARCH_FIELDS]
+        out['text'] = text
+        out['fields'] = tuple(fields or ('subject', 'from', 'to'))
     return out
 
 
@@ -177,16 +195,13 @@ class BbsCenterRead:
         out = []
         for name, parent in FOLDERS:
             count = new = None
-            if name == 'pms_in':
-                count = sum(int(db.bbs_web_in_count(TYP_PN, to_call=c, exclude_flags=IN_HIDDEN) or 0) for c in calls)
-                new = sum(int(db.bbs_web_in_count(TYP_PN, to_call=c, exclude_flags=IN_HIDDEN, new_only=True) or 0)
-                          for c in calls)
-            elif name in ('pms_bl', 'bbs_bl'):
-                count = int(db.bbs_web_in_count(TYP_BL, exclude_flags=IN_HIDDEN) or 0)
-                if name == 'pms_bl':
-                    new = int(db.bbs_web_in_count(TYP_BL, exclude_flags=IN_HIDDEN, new_only=True) or 0)
-            elif name == 'bbs_pn':
-                count = int(db.bbs_web_in_count(TYP_PN, exclude_flags=IN_HIDDEN) or 0)
+            if name in IN_FOLDERS:
+                parts, marked, unmarked = self._in_parts(name, calls, None, {})
+                count = sum(int(db.bbs_web_in_count(typ, to_call=t, exclude_flags=IN_HIDDEN, marked=marked,
+                                                    unmarked=unmarked) or 0) for typ, t in parts)
+                if name in ('pms_in', 'pms_bl', 'important'):
+                    new = sum(int(db.bbs_web_in_count(typ, to_call=t, exclude_flags=IN_HIDDEN, new_only=True,
+                                                      marked=marked, unmarked=unmarked) or 0) for typ, t in parts)
             elif name == 'fwd_q':
                 count = len(self._queue_rows(db))
             elif name == 'hold':
@@ -206,7 +221,7 @@ class BbsCenterRead:
                              partner, _query(query))
 
     def _list(self, folder, before, limit, rubric, partner, query):
-        if folder in ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl'):
+        if folder in IN_FOLDERS:
             return self._list_in(folder, before, limit, rubric, query)
         if folder in OUT_FLAGS:
             return self._list_out(folder, before, limit, query)
@@ -220,41 +235,91 @@ class BbsCenterRead:
             return self._page_memory(self._trash_rows(), 'mid', before, limit, query)
         return None
 
+    @staticmethod
+    def _in_parts(folder, calls, rubric, query):
+        """ ([(typ, to_call)], marked, unmarked) of an incoming folder; to_call None = all """
+        if folder in ('pms_in', 'important', 'archive'):
+            parts = [(TYP_PN, call) for call in calls]
+            if folder != 'pms_in':
+                parts.append((TYP_BL, None))
+        elif folder == 'bbs_pn':
+            parts = [(TYP_PN, query['to'] if 'to' in query else None)]
+        else:
+            parts = [(TYP_BL, str(rubric).strip().upper()[:8] if rubric else None)]
+        marked = MARK_FOLDERS.get(folder)
+        unmarked = MARK_ARCHIVED if folder in ('pms_in', 'pms_bl') else None
+        return parts, marked, unmarked
+
+    def _own_guard(self, folder, item, calls) -> bool:
+        """ defence in depth: a PN in an own folder is to an own call """
+        if folder not in ('pms_in', 'important', 'archive') or item.get('typ') != TYP_PN:
+            return True
+        return _text(item.get('to_call')).upper().split('-')[0] in calls
+
+    def _with_marks(self, db, items):
+        bids = [_text(i.get('bid')) for i in items if i.get('bid')][:100]
+        marks = (db.bbs_mark_get(bids) or {}) if bids else {}
+        for item in items:
+            have = set(marks.get(_text(item.get('bid')), ()))
+            item['important'] = MARK_IMPORTANT in have
+            item['archived'] = MARK_ARCHIVED in have
+        return items
+
     def _list_in(self, folder, before, limit, rubric, query):
         db = self._db()
-        typ = TYP_PN if folder in ('pms_in', 'bbs_pn') else TYP_BL
-        targets = [None]
-        if folder == 'pms_in':
-            targets = self._calls()
-            if not targets:
-                return {'items': [], 'next': None, 'total': 0}
-        elif typ == TYP_BL and rubric:
-            targets = [str(rubric).strip().upper()[:8]]
-        if 'to' in query and typ == TYP_PN and folder == 'bbs_pn':
-            targets = [query['to']]
+        calls = self._calls()
+        parts, marked, unmarked = self._in_parts(folder, calls, rubric, query)
+        if not parts:
+            return {'items': [], 'next': None, 'total': 0}
+        if 'text' in query:
+            return self._search_in(db, folder, parts, marked, unmarked, before, limit, query, calls)
         subject_like = query.get('subject')
         rows = []
-        for target in targets:
-            rows += db.bbs_web_in_page(typ, to_call=target, subject_like=subject_like, exclude_flags=IN_HIDDEN,
-                                       before_id=before, limit=limit) or []
-        rows.sort(key=lambda r: int(r[0]), reverse=True)
+        for typ, target in parts:
+            for raw in db.bbs_web_in_page(typ, to_call=target, subject_like=subject_like, exclude_flags=IN_HIDDEN,
+                                          before_id=before, limit=limit, marked=marked, unmarked=unmarked) or []:
+                rows.append((raw, typ))
+        rows.sort(key=lambda r: int(r[0][0]), reverse=True)
         full = len(rows) >= limit
-        items = []
-        for raw in rows[:limit]:
-            item = _row(_IN_FIELDS, raw, typ=typ, folder=folder)
-            if folder == 'pms_in' and _text(item.get('to_call')).upper().split('-')[0] not in targets:
-                continue            # defence in depth: never a foreign PN in the own inbox
-            items.append(item)
+        items = [_row(_IN_FIELDS, raw, typ=typ, folder=folder) for raw, typ in rows[:limit]]
         last = items[-1]['mid'] if items and full else None
-        items = [item for item in items if _matches(item, query)]
+        items = [i for i in items if self._own_guard(folder, i, calls) and _matches(i, query)]
         total = None
         if before is None and not query:
-            total = sum(int(db.bbs_web_in_count(typ, to_call=t, exclude_flags=IN_HIDDEN) or 0) for t in targets)
-        return {'items': items, 'next': last, 'total': total}
+            total = sum(int(db.bbs_web_in_count(typ, to_call=t, exclude_flags=IN_HIDDEN, marked=marked,
+                                                unmarked=unmarked) or 0) for typ, t in parts)
+        return {'items': self._with_marks(db, items), 'next': last, 'total': total}
+
+    def _search_in(self, db, folder, parts, marked, unmarked, before, limit, query, calls):
+        """ the bounded search windows of DEV-DB; several parts: the page ends at the highest next_before, rows
+            below it come again with the next call (no duplicates, nothing skipped) """
+        rows, nexts, done, scanned = [], [], True, 0
+        for typ, target in parts:
+            res = db.bbs_search_in(query['text'], typ=typ, to_call=target, fields=query['fields'],
+                                   exclude_flags=IN_HIDDEN, before_id=before, limit=limit, marked=marked,
+                                   unmarked=unmarked)
+            if res is None:
+                raise LookupError('search not available')
+            rows += [tuple(r) for r in res.get('rows') or []]
+            scanned += int(res.get('scanned') or 0)
+            if not res.get('done'):
+                done = False
+                if res.get('next_before') is not None:
+                    nexts.append(int(res['next_before']))
+        nxt = max(nexts) if nexts else None
+        if nxt is not None:
+            rows = [r for r in rows if int(r[0]) >= nxt]
+        rows.sort(key=lambda r: int(r[0]), reverse=True)
+        items = [_row(_IN_FIELDS, r[:11], typ=_text(r[12]) if len(r) > 12 else None, folder=folder) for r in rows]
+        items = [i for i in items if self._own_guard(folder, i, calls) and _matches(i, query)]
+        return {'items': self._with_marks(db, items[:MAX_LIMIT]), 'next': None if done else nxt, 'total': None,
+                'done': done, 'scanned': scanned}
 
     def _list_out(self, folder, before, limit, query):
         db = self._db()
         flags = OUT_FLAGS[folder]
+        if 'text' in query:
+            return self._search_out(db, folder, flags, before, limit, query)
         rows = []
         for call in self._calls():
             rows += db.bbs_web_out_page(call, exclude_flags=('DL',), before_id=before, limit=limit) or []
@@ -265,6 +330,21 @@ class BbsCenterRead:
         last = items[-1]['mid'] if items and full else None
         items = [item for item in items if _text(item.get('flag')) in flags and _matches(item, query)]
         return {'items': items, 'next': last, 'total': None}
+
+    def _search_out(self, db, folder, flags, before, limit, query):
+        calls = self._calls()
+        res = db.bbs_search_out(query['text'], fields=query['fields'], include_flags=flags, exclude_flags=('DL',),
+                                before_id=before, limit=limit)
+        if res is None:
+            raise LookupError('search not available')
+        items = []
+        for raw in res.get('rows') or []:
+            item = _row(_OUT_SEARCH_FIELDS, tuple(raw), folder=folder)
+            if _text(item.get('from_call')).upper().split('-')[0] in calls and _matches(item, query):
+                items.append(item)
+        done = bool(res.get('done'))
+        return {'items': items, 'next': None if done else res.get('next_before'), 'total': None, 'done': done,
+                'scanned': int(res.get('scanned') or 0)}
 
     @staticmethod
     def _page_memory(rows, key, before, limit, query):
@@ -323,19 +403,26 @@ class BbsCenterRead:
 
     def _read(self, folder, key):
         bbs = self._bbs()
-        if folder in ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl'):
+        if folder in IN_FOLDERS:
             if isinstance(key, bool) or not isinstance(key, int) or key <= 0:
                 return None
-            typ = TYP_PN if folder in ('pms_in', 'bbs_pn') else TYP_BL
-            row = self._db().bbs_web_in_get(key, typ, to_call=None, exclude_flags=IN_HIDDEN)
-            if not row:
+            db = self._db()
+            if folder in ('pms_in', 'bbs_pn'):
+                typs = (TYP_PN,)
+            elif folder in ('pms_bl', 'bbs_bl'):
+                typs = (TYP_BL,)
+            else:
+                typs = (TYP_PN, TYP_BL)
+            for typ in typs:
+                row = db.bbs_web_in_get(key, typ, to_call=None, exclude_flags=IN_HIDDEN)
+                if row:
+                    break
+            else:
                 return None
             item = _row(_IN_FIELDS + ('header', 'msg'), row, typ=typ, folder=folder)
-            if item.get('mid') != key:
+            if item.get('mid') != key or not self._own_guard(folder, item, self._calls()):
                 return None
-            if folder == 'pms_in' and _text(item.get('to_call')).upper().split('-')[0] not in self._calls():
-                return None
-            return item
+            return self._with_marks(db, [item])[0]
         if folder in OUT_FLAGS:
             if isinstance(key, bool) or not isinstance(key, int) or key <= 0:
                 return None
@@ -386,3 +473,7 @@ class BbsCenterRead:
         snap = self._bbs().get_status_snapshot() or {}
         return {'new': snap.get('new'), 'queue': snap.get('queue'), 'active': snap.get('active'),
                 'hold': snap.get('hold'), 'fwd_on': bool(snap.get('fwd_on'))}
+
+
+# the write side for the same window (own module: this one stays read only)
+from bbs.bbs_center_write import BbsCenterWrite  # noqa: E402,F401
