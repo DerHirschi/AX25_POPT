@@ -257,6 +257,16 @@ class TelnetAuthenticator:
             return 'reserved'
         if self._call_block_state is not None and self._call_block_state(call):    # with SSID: patterns like '*-15'
             return 'call_blocked'
+        # the rights block (RECHTE>TELNET-3): block list of the rights editor (call or base call) and the blocked
+        # flag of the base entry or the own SSID entry - one check for PRP, telnet, BBS web and GUI login
+        try:
+            from UserDB.rights_manager import blocked_reason
+            if blocked_reason(call, self._user_db):
+                return 'blocked'
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('telnet_auth_block', type(ex).__name__),
+                          f'Telnet auth: rights block check: {ex}')
+            return 'unknown'                         # fail closed (B-0318)
         entry = self._entry(call)
         if entry is _DB_ERROR:
             # fail closed: without the user DB a blocked call must not become a guest

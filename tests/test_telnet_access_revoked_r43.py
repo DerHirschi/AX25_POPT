@@ -8,6 +8,7 @@ Now the server checks every online session (every ACCESS_CHECK_SEC and before in
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from ax25.ax25_ports.telnet import telnet_auth
@@ -68,6 +69,47 @@ class TestRunningSession(unittest.TestCase):
             self.assert_ended(c)
         finally:
             self.entry(dauer.USERS[1]).blocked = False
+            c.close()
+
+    def test_rights_block_list(self):
+        # RECHTE>TELNET-3: the block list of the rights editor (A23, --rights-block), base call matches the SSID
+        from cfg.popt_config import POPT_CFG
+        c = self.stack.login(dauer.USERS[3])
+        try:
+            rights = dict(POPT_CFG.global_rights, block_list=[dauer.USERS[3].split('-')[0]])
+            with mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                                   return_value=rights):
+                self.assert_ended(c)
+        finally:
+            c.close()
+
+    def test_rights_block_list_refuses_the_login(self):
+        from cfg.popt_config import POPT_CFG
+        rights = dict(POPT_CFG.global_rights, block_list=[dauer.USERS[4]])
+        with mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock, return_value=rights):
+            c = dauer.Client(self.stack.addr)
+            try:
+                self.assertIsNotNone(c.read_until(b'Call: ', timeout=5))
+                c.send(dauer.USERS[4].lower().encode() + b'\r\n')
+                got = c.read_until(b'Call: ', timeout=10) or c.buf
+                self.assertNotIn(b')>', got)
+            finally:
+                c.close()
+        oks = [e for e in self.stack.log.recent(0) if e['k'] == 'login_ok' and e.get('c') == dauer.USERS[4]]
+        self.assertEqual(oks, [], 'the telnet login itself is refused, not only the node link')
+
+    def test_own_ssid_entry_blocked(self):
+        call = dauer.USERS[5] + '-7'
+        self.entry(dauer.USERS[5])
+        c = self.stack.login(call)
+        try:
+            own = self.db.get_entry(call, add_new=True, with_ssid=True)      # an entry of its own for the SSID
+            self.assertIsNot(own, self.entry(dauer.USERS[5]))
+            self.db.db[call] = own              # the test DB holds new calls (volatile entry): store it
+            self.addCleanup(self.db.db.pop, call, None)
+            own.blocked = True
+            self.assert_ended(c)
+        finally:
             c.close()
 
     def test_password_removed(self):
