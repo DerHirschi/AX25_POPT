@@ -63,6 +63,7 @@ class BBSStatus:
         self._runs = {}             # partner -> deque of ok (bool), last SPEED_SESSIONS sessions
         self._rates = {}            # partner -> deque of bytes/s of the clean sessions with enough data
         self._fail_since = {}       # partner -> first error after its last clean session (58d: down time)
+        self._last_good = {}        # partner -> end of its last clean session (PRIO 87 route audit)
 
     # ---- fed by the BBS -------------------------------------------------------------------------------------
     def event(self, kind: str, partner: str = '', text: str = '', severity: str = 'info', now=None):
@@ -90,6 +91,7 @@ class BBSStatus:
             self._runs.setdefault(partner, deque(maxlen=SPEED_SESSIONS)).append(ok)
             if ok:
                 self._fail_since.pop(partner, None)
+                self._last_good[partner] = now
             size, dur = int(rx or 0) + int(tx or 0), now - float(started or 0)
             if ok and size >= SPEED_MIN_BYTES and SPEED_MIN_S <= dur:
                 self._rates.setdefault(partner, deque(maxlen=SPEED_SESSIONS)).append(size / dur)
@@ -112,6 +114,16 @@ class BBSStatus:
         with self._lock:
             since = self._fail_since.get(str(partner))
         return since is not None and now - since >= float(hours) * 3600
+
+    def fail_since(self, partner: str):
+        """ epoch of the first error after the last clean session of partner, None while it is fine (memory) """
+        with self._lock:
+            return self._fail_since.get(str(partner))
+
+    def last_good(self, partner: str):
+        """ epoch of the end of the last clean session of partner since start, None if none (memory) """
+        with self._lock:
+            return self._last_good.get(str(partner))
 
     def speeds(self) -> dict:
         with self._lock:
