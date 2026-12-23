@@ -24,6 +24,7 @@ from gui.settings.port_settings import direwolf_model
 from gui.settings.port_settings import agw_model
 from gui.settings.port_settings import device_model
 from gui.settings.port_settings import link_model
+from gui.settings.port_settings import axip_block_model
 from gui.settings.port_settings import protocol_model
 from cfg.port_kind import PORT_KIND_KEY, PORT_KINDS, KIND_AUTO, kind_of_type, normalize_port_kind
 from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
@@ -224,6 +225,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         agw=agw_model.form_of(cfg),
         device=device_model.form_of(cfg),
         link=link_model.form_of(cfg),
+        axip_block=axip_block_model.form_of(cfg),
         protocol=protocol_model.form_of(cfg),
         tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
         port_kind=normalize_port_kind(cfg.get(PORT_KIND_KEY)),
@@ -502,6 +504,8 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
     device_model.apply_to_cfg(new, cfg, form.get('device', device_model.form_of(cfg)), errors, choice)
     link_model.apply_to_cfg(new, cfg, form.get('link', link_model.form_of(cfg)), choice, errors)
+    axip_block_model.apply_to_cfg(new, cfg, form.get('axip_block', axip_block_model.form_of(cfg)),
+                                  link_model.groups(choice), errors)     # R46 AXIP block
     if protocol_model.shows(groups_of(choice)):      # R35: EAX.25, DAMA
         protocol_model.apply_to_cfg(new, cfg, form.get('protocol', protocol_model.form_of(cfg)), errors)
     if kind in mesh_model.KINDS:

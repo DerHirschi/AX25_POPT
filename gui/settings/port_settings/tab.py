@@ -24,6 +24,7 @@ from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
 from gui.settings.port_settings import link_model
+from gui.settings.port_settings import axip_block_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -43,6 +44,7 @@ FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 FIELD_LABELS.update(TNC2EMU_LABELS)
 FIELD_LABELS.update(agw_model.FIELD_LABELS)
 FIELD_LABELS.update(link_model.FIELD_LABELS)
+FIELD_LABELS.update(axip_block_model.FIELD_LABELS)
 FIELD_LABELS.update(device_model.FIELD_LABELS)
 FIELD_LABELS.update(protocol_model.FIELD_LABELS)
 
@@ -418,6 +420,7 @@ class PortSetTab:
             ttk.Label(row, text='s').grid(row=0, column=4, sticky='w', padx=(3, 0))
             for widget in (label, entry):
                 Tooltip(widget, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+            self._build_axip_block(row).grid(row=1, column=0, columnspan=5, sticky='w', pady=(4, 0))
         if link_model.GROUP_KERNEL in groups:
             field = link_model.KERNEL_FIELD[0]
             ttk.Label(row, text=self._get(link_model.FIELD_LABELS[field])).grid(row=0, column=0, sticky='w',
@@ -429,6 +432,40 @@ class PortSetTab:
             box.grid(row=0, column=1, sticky='w')
             box.bind('<<ComboboxSelected>>', self.set_need_reinit)
             Tooltip(box, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+        return row
+
+    def _axip_block_form(self) -> dict:
+        return self._form.setdefault('axip_block', axip_block_model.form_of(self.port_setting))
+
+    def _build_axip_block(self, parent):
+        """ R46: AXIP block of a peer reachable only after its own transmission, and its three times (values:
+        axip_block_model); the times are greyed out while the block is off """
+        form = self._axip_block_form()
+        labels = axip_block_model.FIELD_LABELS
+        row = ttk.Frame(parent)
+        field = axip_block_model.BOOL_FIELD[0]
+        var = self._var(field, tk.BooleanVar, form[field])
+        box = ttk.Checkbutton(row, text=self._get(labels[field]), variable=var)
+        box.grid(row=0, column=0, sticky='w', padx=(0, 12))
+        Tooltip(box, self._get(labels[field] + '_tip'))
+        entries = []
+        col = 1
+        for field, _key, unit in axip_block_model.INT_FIELDS:
+            label = ttk.Label(row, text=self._get(labels[field]))
+            label.grid(row=0, column=col, sticky='w', padx=(0, 4))
+            entry = ttk.Entry(row, width=5, textvariable=self._var(field, tk.StringVar, form[field]))
+            entry.grid(row=0, column=col + 1, sticky='w')
+            ttk.Label(row, text=unit).grid(row=0, column=col + 2, sticky='w', padx=(3, 12))
+            for widget in (label, entry):
+                Tooltip(widget, self._get(labels[field] + '_tip'))
+            entries.append(entry)
+            col += 3
+
+        def grey(*_args):
+            for entry in entries:
+                entry.state(['!disabled'] if var.get() else ['disabled'])
+        box.configure(command=grey)
+        grey()
         return row
 
     def _device_form(self) -> dict:
@@ -1116,6 +1153,12 @@ class PortSetTab:
                 link[field] = bool(self._vars[field].get())
         if link_model.DUPE_FIELD[0] in self._vars:
             link[link_model.DUPE_FIELD[0]] = self._vars[link_model.DUPE_FIELD[0]].get()
+        block = self._axip_block_form()
+        if axip_block_model.BOOL_FIELD[0] in self._vars:
+            block[axip_block_model.BOOL_FIELD[0]] = bool(self._vars[axip_block_model.BOOL_FIELD[0]].get())
+        for field, _key, _unit in axip_block_model.INT_FIELDS:
+            if field in self._vars:
+                block[field] = self._vars[field].get()
         field = link_model.KERNEL_FIELD[0]
         if field in self._vars:
             by_text = {text: mode for mode, text in getattr(self, '_kernel_out_names', ())}
