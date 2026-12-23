@@ -617,7 +617,12 @@ class SideTabbedFrame:
             self._update_bbs_status()
 
     def _open_bbs(self, area: str, key: str):
-        """Click on a line: partner and hold -> FWD queue window, new mail -> message center."""
+        """Click on a line: new mail and hold -> message center at that folder (PRIO 86), partner -> FWD queue
+        window (its actions come to the center with DEV-BBS' write facade)."""
+        folder = {'new': 'pms_in', 'hold': 'hold'}.get(area)
+        if folder and hasattr(self._toplevelMng, 'open_msg_center'):
+            self._toplevelMng.open_msg_center(folder)
+            return
         self._toplevelMng.open_window('pms_msg_center' if area == 'new' else 'pms_fwq_q')
 
     def _open_routing(self, area: str, key: str):

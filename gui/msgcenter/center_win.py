@@ -161,6 +161,11 @@ class MessageCenter(PoPTToplevel):
         self._refresh_tree()
         self._load_list()
 
+    def tree_update_task(self):
+        """ main window: the forward alarm was reset (as the old center had it) """
+        if not self._closing:
+            self._refresh_tree()
+
     def _get_bbs(self):
         getter = getattr(self._ph, 'get_bbs', None)
         return getter() if callable(getter) else None
