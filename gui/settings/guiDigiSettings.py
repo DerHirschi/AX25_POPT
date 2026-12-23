@@ -127,7 +127,10 @@ class DIGI_cfg_Tab(ttk.Frame):
         for item in (label, widget):
             Tooltip(item, self._get('cfg_digi_ssids_tip'))
         self._all_widgets.append(widget)
-        self._hint(frame, 4, 'cfg_digi_more_hint')
+        # R46 S2 (DEV-AX25 140d76ea8): both digi kinds; here beside the SSIDs (basic page: no room in clam +10 %)
+        Tooltip(self._check(frame, 4, 'station_ports_only', 'cfg_digi_station_ports', managed=False),
+                self._get('cfg_digi_station_ports_tip'))
+        self._hint(frame, 5, 'cfg_digi_more_hint')
 
     def _build_ui(self, parent, row, col):
         """ R43 gap audit: UI frames (repeated by both digi kinds) """

@@ -29,7 +29,8 @@ TX_PORT_MODES = ('ssid', 'mh', 'rx')
 LIMITS = dict(rnr_frames_factor=(0, RNR_FRAMES_FACTOR_MAX), max_buff=(0, 100000), max_n2=(0, 15),
               last_rx_fail_sec=(10, 3600), max_vias=(1, DIGI_MAX_VIAS), ui_dupe_sec=(0, UI_DUPE_SEC_MAX))
 # R46 S4 (DEV-AX25): 'short_via_calls' gone, it never had an effect (BEFUND_DIGI_L2_R46 B4)
-BOOL_KEYS = ('digi_enabled', 'managed_digi', 'UI_short_via', 'digi_dm_on_fail', 'ui_mh_rx_port')
+BOOL_KEYS = ('digi_enabled', 'managed_digi', 'UI_short_via', 'digi_dm_on_fail', 'ui_mh_rx_port',
+             'station_ports_only')      # R46 S2
 TEXT_KEYS = ('digi_alias',)
 LIST_KEYS = ('digi_ssids',)
 SSID_RANGE = (1, 15)

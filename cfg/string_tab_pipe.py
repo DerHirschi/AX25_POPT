@@ -1,6 +1,6 @@
 """
 Texts of the pipe fields added in the gap audit U7 (DEV-GUI-2, KOORDINATION>GUI-2-30) and of the AXIP block in the
-port settings (R46, KOORDINATION>GUI-2-34, prefix psb_). Complete rows: DE, EN, NL,
+port settings (R46, KOORDINATION>GUI-2-34, prefix psb_) and the digi link limit per port (R46 S5, t2e_digi_max_links). Complete rows: DE, EN, NL,
 FR, CZ, PL, PT, IT, RU, UA, ESP. The map tile cache field of the general settings (U7-7) has its texts in
 cfg/string_tab_config.py (_FULL_U7) with the other texts of that tab (test_cfg_transfer_gui).
 """
@@ -244,4 +244,32 @@ STR_TABLE_PIPE = {
         'Во время блокировки кадры станции ещё уходят столько после кадра от неё (по умолч. 30).',
         'Під час блокування кадри станції ще йдуть стільки після кадру від неї (типово 30).',
         'Durante un bloqueo, las tramas a la estación aún salen este tiempo tras una trama de ella (por def. 30).'),
+    # ---------------------------------------------------------------- R46 S5 digi links per port (protocol, expert)
+    't2e_digi_max_links': ('Digi-Verbindungen höchstens', 'Digi links at most', 'Digi-verbindingen hoogstens',
+                           'Liaisons digi au plus', 'Digi spojení nejvýše', 'Połączeń digi najwyżej',
+                           'Ligações digi no máximo', 'Collegamenti digi al massimo', 'Digi-соединений не более',
+                           'Digi-з\'єднань не більше', 'Enlaces digi como máximo'),
+    't2e_digi_max_links_tip': (
+        'Höchstens so viele Verbindungen über den verwalteten Digi auf diesem Port; ein weiterer Connect bekommt ein '
+        'DM. 0 = ohne Grenze (ab Werk).',
+        'At most this many links through the managed digi on this port; one more connect gets a DM. 0 = no limit '
+        '(default).',
+        'Hoogstens zoveel verbindingen via de beheerde digi op deze poort; een volgende connect krijgt een DM. 0 = '
+        'geen grens (standaard).',
+        'Au plus autant de liaisons via le digi géré sur ce port ; une connexion de plus reçoit un DM. 0 = sans '
+        'limite (par défaut).',
+        'Nejvýše tolik spojení přes řízený digi na tomto portu; další connect dostane DM. 0 = bez omezení '
+        '(výchozí).',
+        'Najwyżej tyle połączeń przez zarządzany digi na tym porcie; kolejny connect dostaje DM. 0 = bez limitu '
+        '(domyślnie).',
+        'No máximo tantas ligações pelo digi gerido nesta porta; mais um connect recebe DM. 0 = sem limite '
+        '(predef.).',
+        'Al massimo tanti collegamenti tramite il digi gestito su questa porta; un connect in più riceve un DM. 0 = '
+        'senza limite (default).',
+        'Не более стольких соединений через управляемый дигипитер на этом порту; следующий connect получает DM. '
+        '0 = без ограничения (по умолч.).',
+        'Не більше стількох з\'єднань через керований дигіпітер на цьому порту; наступний connect отримує DM. '
+        '0 = без обмеження (типово).',
+        'Como máximo tantos enlaces por el digi gestionado en este puerto; un connect más recibe un DM. 0 = sin '
+        'límite (por defecto).'),
 }
