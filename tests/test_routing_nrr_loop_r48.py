@@ -207,5 +207,65 @@ class TestNotReachedCountsAsFailure(unittest.TestCase):
         self.assertIn(('nrr_ok', N1), self.counted)
 
 
+
+class TestReplayRealCase2(unittest.TestCase):
+    """KOORDINATION>NETROM-109, anonymised replay from routing.log:
+    TX to N1  'EIGEN>Z ttl=33 NRR uid=1 EIGEN'
+    RX from N4 'EIGEN>Z ttl=23 NRR uid=1 EIGEN N1 N2 N4'  (7 nodes without NRR entry in between)
+    shown as 'Route (DG): EIGEN N1 N2 ? ? ? ? ? ? ? N4 EIGEN', status ok, requester AUTO."""
+    N4 = 'MD5NND'
+
+    def setUp(self):
+        from core.routing.config import getNew_check_cfg
+        self.eng = rsim.make_engine(ME, 'NODEA', [(N1, rsim.INP), (self.N4, rsim.INP)])
+        self.n1, self.n4 = self.eng.db.find_peer(N1, 0), self.eng.db.find_peer(self.N4, 0)
+        self.n1.quality = 10
+        self.eng.db.add_route(self.n1, DEST, 150)
+        self.tx = []
+        self.eng.l3.send_i = lambda peer, frame: self.tx.append((peer.call, bytes(frame))) or True
+        self.eng.check.configure(dict(getNew_check_cfg(), effect=True))
+        # our request as sent to N1 (uid 1, ttl 33, own entry lt 34)
+        self.nrr = self.eng.nrr
+        self.nrr.pending[1] = dict(dest=DEST, started=time.time() - 1, requester='AUTO', via=N1, forced=False)
+        self.eng.check.on_request(1, DEST, N1, 2, auto=True)
+
+    @staticmethod
+    def frame(origin, dest, ttl, entries):
+        return codec.encode_nrr(origin, dest, ttl, bytes([0, 1, 0, 1, 0]), entries)
+
+    def test_tx_frame_of_the_request(self):
+        sent = self.frame(ME, DEST, 33, [entry(ME, 34)])
+        head = codec.parse_l3(sent)
+        self.assertEqual((head['origin'], head['destination'], head['ttl']), (ME, DEST, 33))
+        self.assertEqual([codec.nrr_entry_call(r) for r, _lt in codec.decode_nrr(sent)['entries']], [ME])
+
+    def test_own_request_back_from_n4_is_not_reached(self):
+        rx = self.frame(ME, DEST, 23, [entry(ME, 34), entry(N1, 33), entry(N2, 32), entry(self.N4, 24)])
+        self.eng.l3.rx_frame(self.n4, rx)
+        res = self.nrr.get_results()[-1]
+        self.assertEqual(res['status'], 'not_reached')
+        self.assertEqual(res['text'], f'Route (DG): {ME} {N1} {N2}' + ' ?' * 7 + f' {self.N4} {ME}'
+                                      f' - {DEST} not reached, turned at {self.N4} (loop)')
+        self.assertEqual(sum(1 for h in res['hops'] if h.get('missing')), 7)    # the TTL gap
+        self.assertEqual(self.tx, [])                                           # (3) not sent on again
+        state = self.eng.check.pairs[(DEST, N1)]                                # (4) AUTO: lock as ordered
+        self.assertEqual(state.state, 'dead')
+        self.assertTrue(state.blocked)
+
+    def test_own_request_back_without_pending_entry_not_sent_on(self):
+        self.nrr.pending.clear()
+        rx = self.frame(ME, DEST, 23, [entry(ME, 34), entry(N1, 33), entry(N2, 32), entry(self.N4, 24)])
+        self.eng.l3.rx_frame(self.n4, rx)
+        self.assertEqual((self.tx, self.nrr.get_results()), ([], []))
+
+    def test_counter_check_real_answer_dest_to_us(self):
+        rx = self.frame(DEST, ME, 23, [entry(ME, 34), entry(N1, 33), entry(DEST, 32, echo=True), entry(N1, 31)])
+        self.eng.l3.rx_frame(self.n1, rx)
+        res = self.nrr.get_results()[-1]
+        self.assertEqual(res['status'], 'ok')
+        self.assertEqual(self.tx, [])
+        self.assertEqual(self.eng.check.pairs.get((DEST, N1)).state, 'ok')
+
+
 if __name__ == '__main__':
     unittest.main()

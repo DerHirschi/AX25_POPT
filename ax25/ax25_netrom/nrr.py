@@ -55,6 +55,10 @@ class NetRomNRR:
     def db(self):
         return self.e.db
 
+    def _own(self, call: str) -> bool:
+        is_own = getattr(self.e, 'is_own_call', None)
+        return is_own(call) if is_own is not None else call == self.e.node_call
+
     # ------------------------------------------------------------------ RX
     def rx(self, rxpeer, origin: str, dest: str, ttl: int, payload: bytes):
         """TNN nrr_rx(). ttl is already decremented."""
@@ -74,9 +78,10 @@ class NetRomNRR:
                     tome = VIAFLEX
         dec = codec.decode_nrr(payload)
         entries = list(dec['entries'])
-        if entries and codec.nrr_entry_call(entries[0][0]) == myid and dest != myid:
-            # KOORDINATION>NETROM-108: our own request came back on its way out (a node behind the first hop routes
-            # the destination over us). No answer: before, it counted as 'ok' with neither destination nor '*'.
+        if self._own(origin) and not self._own(dest):
+            # KOORDINATION>NETROM-108/109: our own request came back on its way out (a node behind the first hop
+            # routes the destination over us): L3 origin is one of our calls, the destination is not. A real answer
+            # comes as dest>us with the turning node marked '*'. Before, it counted as 'ok'.
             # Ended here, never sent on again (no circling until the TTL runs out)
             self._looped_back(dec['uid'], entries, ttl, dest)
             return
