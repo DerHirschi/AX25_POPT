@@ -2167,20 +2167,31 @@ class BoxCLI(DefaultCLI):
             It is no login either: no login_ok, the login stays closed, after it B disconnects (SECURITY>BBS-33
             d, g). Switch off or any other line ('FWDNEG 1 x', 'FWDNEGX'): a normal login answer. An error on
             this path refuses and disconnects, never 'on to the login' (e). True: the input is taken. """
-        raw = bytes(self._raw_input or b'')
-        line = raw.rstrip(b'\r\n')
-        if not _FWDNEG_LINE_RE.fullmatch(line) or getattr(self._user_login, '_buffer', ''):
-            return False                        # not alone on a fresh line: a login answer
+        # TESTWACHE>BBS-9 FL1: the line, not the frame - over node chains and Telnet it comes in pieces or with
+        # further lines in one frame. The login buffers the piece without line end; look at buffer + input.
+        held = str(getattr(self._user_login, '_buffer', '') or '').encode('latin-1', 'replace')
+        data = (held + bytes(self._raw_input or b'')).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        if b'\r' not in data:
+            return False                        # no line end yet: the login keeps buffering it
+        line, rest = data.split(b'\r', 1)
+        if not _FWDNEG_LINE_RE.fullmatch(line):
+            return False                        # any other line: a login answer
         if not self._fwdneg_accept_on():
             return False
         self._user_login = None
         try:
+            self._raw_input = line + b'\r'
             started = self._fwdneg_start()
+            if started and rest:
+                self._raw_input = rest          # further NEG lines of the same frame
+                self._s_fwdneg()
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('bbs_fwdneg_login', type(ex).__name__),
                           self._logTag + f"FWDNEG at the login of {self._to_call_str} failed ({type(ex).__name__})")
             started = False
         if not started:
+            if self._fwdneg is not None:
+                self._fwdneg.close()
             self._fwdneg = None
             self._user_login_quit(self._getTabStr_CLI('bbs_login_error'))
         return True

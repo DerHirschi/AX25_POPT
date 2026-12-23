@@ -138,6 +138,36 @@ class TestNegotiationAtLogin(Base):
         self.assertTrue(self.text(sent).startswith('NEG HELLO 1 '))
         self.assertEqual(self.kinds(), [])
 
+    def test_fl1_fwdneg_in_pieces(self):
+        # TESTWACHE>BBS-9 FL1: node chains and Telnet keep no frame borders
+        for pieces in ((b'FWD', b'NEG 1\r'), tuple(bytes([b]) for b in b'FWDNEG 1\r'), (b'FWDNEG 1', b'\r\n')):
+            with self.subTest(pieces=pieces):
+                self.reports.clear()
+                c, sent = self.box(call=f'{A}-{len(pieces) % 16}')
+                sent.clear()
+                for piece in pieces:
+                    self.feed(c, piece)
+                self.assertTrue(self.text(sent).startswith('NEG HELLO 1 '))
+                self.assertEqual(self.kinds(), [])
+                c.cli_conn_cleanup()
+
+    def test_fl1_next_line_in_the_same_frame_goes_to_the_negotiation(self):
+        c, sent = self.box()
+        sent.clear()
+        self.feed(c, b'FWDNEG 1\rNEG AUTH ' + b'0' * 32 + b'\r')
+        out = [x for x in self.text(sent).split('\r') if x]
+        self.assertTrue(out[0].startswith('NEG HELLO 1 '))
+        self.assertEqual(out[1:], ['NEG NO auth'])         # the old challenge's answer is wrong: auth, not login
+        self.assertEqual(self.reports, [('bbs_login', 'login_fail', {'method': 'FWDNEG', 'via': 'fwdneg'})])
+
+    def test_fl1_command_behind_fwdneg_is_no_command(self):
+        c, sent = self.box()
+        sent.clear()
+        with patch.object(type(c), 'exec_cmd', return_value='CMD-OUT\r') as exe:
+            self.feed(c, b'FWDNEG 1\rL\r')
+        exe.assert_not_called()
+        self.assertIn('NEG NO proto', self.text(sent))
+
     def test_no_second_line_after_the_end(self):
         c, sent = self.box()
         self.talk(c, sent)
