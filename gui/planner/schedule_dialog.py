@@ -40,6 +40,15 @@ def hour_range(start: str, end: str):
     return list(range(first, 24)) + list(range(0, last))
 
 
+def night_with_days(hours, week_days) -> bool:
+    """ True when the ticked hours run over midnight (23 and 0, not the whole day) and only some weekdays are
+        ticked: the scheduler counts the hours after midnight to the ticked day itself, not to the night after it
+        (jagd R48F, unlike the BBS call window) - the dialog says so (KOORDINATION, R49 decision A) """
+    on_h = {h for h, v in dict(hours or {}).items() if v}
+    on_d = [d for d, v in dict(week_days or {}).items() if v]
+    return 23 in on_h and 0 in on_h and len(on_h) < 24 and 0 < len(on_d) < 7
+
+
 class PoPT_Set_Scheduler(tk.Toplevel):
     def __init__(self, root_win, sel_frames=None):
         """
@@ -213,7 +222,23 @@ class PoPT_Set_Scheduler(tk.Toplevel):
             var.trace_add('write', lambda *_a: self._preview_later())
         for var in self._select_vars.get('hours', {}).values():
             var.trace_add('write', lambda *_a: self._applying or setattr(self, '_range_dirty', False))
+        for key in ('hours', 'week_days'):
+            for var in self._select_vars.get(key, {}).values():
+                var.trace_add('write', lambda *_a: self._update_night_hint())
+        self._update_night_hint()
         self.update_preview()
+
+    def _update_night_hint(self):
+        label = getattr(self, 'night_hint', None)
+        if label is None:
+            return
+        hours = {h: v.get() for h, v in self._select_vars.get('hours', {}).items()}
+        days = {d: v.get() for d, v in self._select_vars.get('week_days', {}).items()}
+        if night_with_days(hours, days):
+            if not label.winfo_manager():
+                label.pack(side=tk.TOP, anchor='w', pady=(4, 0))
+        elif label.winfo_manager():
+            label.pack_forget()
 
     # ------------------------------------------------------------ preview (S4c)
     def _preview_later(self):
@@ -256,7 +281,7 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         """ 'from [hh] to [hh] (apply)': ticks the hour boxes (KOORDINATION>GUI-2-42) """
         row = ttk.Frame(frame)
         row.pack(side=tk.TOP, anchor='w', pady=(4, 0))
-        tip = get_strTab('pl_sd_range_tip', self._lang)
+        tip = get_strTab('pl_sd_range_tip', self._lang) + '\n' + get_strTab('pl_sd_night_hint', self._lang)
         ttk.Label(row, text=get_strTab('pl_sd_from', self._lang)).pack(side=tk.LEFT)
         self.from_entry = ttk.Entry(row, textvariable=self._from_var, width=3)
         self.from_entry.pack(side=tk.LEFT, padx=(3, 6))
@@ -270,6 +295,9 @@ class PoPT_Set_Scheduler(tk.Toplevel):
             Tooltip(widget, tip)
         for entry in (self.from_entry, self.to_entry):
             entry.bind('<Return>', lambda _e: self.apply_range())
+        # shown only while hours over midnight meet chosen weekdays (packed / forgotten by _update_night_hint)
+        self.night_hint = ttk.Label(frame, text=get_strTab('pl_sd_night_hint', self._lang), justify=tk.LEFT,
+                                    wraplength=330)
 
     def apply_range(self):
         """ tick the hours of 'from - to' (only those); empty fields: the whole day (no box) """
