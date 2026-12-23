@@ -134,7 +134,8 @@ class TestSysLogin(unittest.TestCase):
         srv._is_auth, srv._connection, srv._my_call_str, srv._to_call_str = False, None, 'MD1NOD', 'MD2XYZ'
         srv._text_input, srv._positions = '', None
         srv._cliMain = SimpleNamespace(state_index=1, skip_prompt=False, change_cli_state=lambda i: None,
-                                       call_unproven=lambda: False)
+                                       call_unproven=lambda: False,
+                                       rights_manager=SimpleNamespace(get_auth_password=lambda c: PW))
         return srv
 
     def setUp(self):
