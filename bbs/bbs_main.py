@@ -3054,6 +3054,7 @@ class BBS:
             'via_calls':    fwd_bbs_cfg.get('via_calls'),
             'axip_add':     fwd_bbs_cfg.get('axip_add'),
             'conn_script':  fwd_bbs_cfg.get('conn_script', []),
+            'via_node':     bool(fwd_bbs_cfg.get('fwd_via_node', False)),
         }
         return self._port_handler.start_SchedTask_man(autoconn_cfg)
 
@@ -3076,6 +3077,7 @@ class BBS:
                     'via_calls':    fwd_bbs_cfg.get('via_calls'),
                     'axip_add':     fwd_bbs_cfg.get('axip_add'),
                     'conn_script': fwd_bbs_cfg.get('conn_script', []),
+                    'via_node':    bool(fwd_bbs_cfg.get('fwd_via_node', False)),
                 }
                 self._port_handler.start_SchedTask_man(autoconn_cfg)
 

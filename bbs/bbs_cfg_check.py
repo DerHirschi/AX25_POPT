@@ -186,7 +186,8 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
     port_id = cfg.get('port_id')
     if port_id not in (ports or {}):
         errors.append(('port_id', 'bbs_err_port_unknown', port_id))
-    elif str(ports[port_id]).upper() in AXIP_PORT_TYPES:
+    elif str(ports[port_id]).upper() in AXIP_PORT_TYPES and not cfg.get('fwd_via_node', False):
+        # over the own node (fwd_via_node): the node connects the partner, the box needs no address (R48)
         addr = cfg.get('axip_add') or ('', 0)
         host = str(addr[0] if len(addr) > 0 else '').strip()
         a_port, perr = check_int(addr[1] if len(addr) > 1 else '', 1, 65535)

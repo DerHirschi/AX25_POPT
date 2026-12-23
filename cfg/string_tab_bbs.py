@@ -56,6 +56,8 @@ _DE_EN = {
     'bbs_fwd_sf_pw_hint': ('Passwort = BBS-Passwort des Partners in der UserDB',
                            "Password = the partner's BBS password in the UserDB"),
     'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
+    # R48 (BBS-74 c): outgoing forward over the own node (fwd_via_node)
+    'bbs_fwd_via_node': ('Ausgehend über den eigenen Node (C <Partner>)', 'Outgoing over the own node (C <partner>)'),
     # review R19d SOLL 2: neither way proves the partner's call
     'bbs_fwd_way_hint': ('AXIP-Adresse und NET/ROM-L4 sind kein Nachweis (UDP-Absender fälschbar): '
                          'nur nach Absprache, besser mit S&F-Passwort',
@@ -1598,6 +1600,11 @@ _TR_BBS = {
                       'Aceitar também o forward por NET/ROM L4', 'Accetta il forward anche via NET/ROM L4',
                       'Принимать forward и через NET/ROM L4', 'Приймати forward також через NET/ROM L4',
                       'Aceptar también el forward por NET/ROM L4'),
+    'bbs_fwd_via_node': ('Uitgaand via de eigen node (C <partner>)', 'Sortant via le propre nœud (C <partenaire>)',
+                         'Odchozí přes vlastní uzel (C <partner>)', 'Wychodzący przez własny węzeł (C <partner>)',
+                         'Saída pelo próprio nó (C <parceiro>)', 'In uscita tramite il proprio nodo (C <partner>)',
+                         'Исходящий через свой узел (C <партнёр>)', 'Вихідний через власний вузол (C <партнер>)',
+                         'Saliente por el propio nodo (C <socio>)'),
     'bbs_fwd_way_hint': (
         'AXIP-adres en NET/ROM L4 bewijzen niets (UDP-afzender is te vervalsen): alleen na afspraak, beter met een '
         'S&F-wachtwoord',

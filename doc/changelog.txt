@@ -11,6 +11,8 @@ Neu:
   ist dieser Rechner mit dem eigenen AXIP-Port), warnt die BBS beim Start im Log und einmal per Sysop-PN, die
   Einstellungsprüfung und --bbs-partner ebenfalls. Typisch nach dem Zusammenlegen von Node und Box; geändert
   wird nichts.
+- BBS: Forward-Partner "Ausgehend über den eigenen Node": Die Box ruft den Partner wie unter TNN über den eigenen
+  Node (lokaler Link, dann "C <Partner>"). Nachbar und AXIP-Adresse muss nur der Node kennen.
 - BBS: Forward-Partner, die zuerst den eigenen Node und dann per C die Box auf demselben Rechner verbinden
   (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
   konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein
