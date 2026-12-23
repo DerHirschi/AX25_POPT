@@ -211,7 +211,7 @@ class AutoConnTask:
                         self._conn_script_i      += 1
                         self._conn_script_w_state = False
                         if self._conn_script_i == len(self._conf.get('conn_script', [])):
-                            if self._conf.get('dest_call') != conn_dest_call:
+                            if str(self._conf.get('dest_call') or '').split('-')[0] != conn_dest_call:
                                 BBS_LOG.warning("Conn-Script Dest-Call != BBS Dest-Call")
                                 BBS_LOG.warning(f"  Dest-Call: {conn_dest_call}")
                                 BBS_LOG.warning(f"  BBS -Call: {self._conf.get('dest_call')}")

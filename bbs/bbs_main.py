@@ -2010,9 +2010,13 @@ class BBS:
             try:
                 self._fwd_check_one(raw_msg, log_tag)
             except Exception as ex:
-                # one broken mail must not drop the rest of the backlog (it would never be checked again)
-                log_throttled(logger, logging.ERROR, 'bbs_fwd_check_one',
-                              log_tag + f'mail not checked: {type(ex).__name__}: {ex}', exc_info=True)
+                # one broken mail must not drop the rest of the backlog (it would never be checked again). The DB
+                # marked it checked already: the sysop needs its MSGID for every such mail (H48-BBS-5), the
+                # traceback only once per cause
+                mid = raw_msg[0] if isinstance(raw_msg, (list, tuple)) and raw_msg else '?'
+                BBS_LOG.error(log_tag + f'mail MSGID {mid} not routed for forward: {type(ex).__name__}: {ex}')
+                log_throttled(logger, logging.ERROR, ('bbs_fwd_check_one', type(ex).__name__),
+                              log_tag + f'mail MSGID {mid} not checked: {type(ex).__name__}: {ex}', exc_info=True)
             if backlog and time.monotonic() - start >= self.TASK_BUDGET_S:
                 BBS_LOG.debug(log_tag + f'{len(backlog)} mails wait for the next turn')
                 self._in_msg_fwd_check()
@@ -2890,17 +2894,23 @@ class BBS:
             outgoing_fwd        = not cfg.get('noConnect', False) and self.outgoing_calls_on()
             if all((revers_fwd, outgoing_fwd)):
                 sched_cfg       = fwd_window.with_conn_window(cfg.get('scheduler_cfg', {}), cfg)
-            autoconn_cfg = {
-                'task_typ':     TASK_TYP_FWD,
-                'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
-                'port_id':      cfg.get('port_id'),
-                'own_call':     self._pms_cfg.get('user', ''),
-                'dest_call':    cfg.get('dest_call'),
-                'via_calls':    cfg.get('via_calls'),
-                'axip_add':     cfg.get('axip_add'),
-                'conn_script':  cfg.get('conn_script', []),
-            }
-            self._port_handler.insert_SchedTask(sched_cfg, autoconn_cfg)
+            self._port_handler.insert_SchedTask(sched_cfg, self._autoconn_cfg(cfg))
+
+    def _autoconn_cfg(self, cfg: dict) -> dict:
+        """ The one task conf of a forward partner. The scheduler finds a task by comparing this dict
+            (start_scheduler_Task_manual: task[1] == conf), so schedule, start_autoFwd and start_man_autoFwd
+            must build it the same way (TESTWACHE>BBS-11 H48-BBS-1). """
+        return {
+            'task_typ':     TASK_TYP_FWD,
+            'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
+            'port_id':      cfg.get('port_id'),
+            'own_call':     self._pms_cfg.get('user', ''),
+            'dest_call':    cfg.get('dest_call'),
+            'via_calls':    cfg.get('via_calls'),
+            'axip_add':     cfg.get('axip_add'),
+            'conn_script':  cfg.get('conn_script', []),
+            'via_node':     bool(cfg.get('fwd_via_node', False)),
+        }
 
     def _del_all_pms_fwd_schedule(self):
         """
@@ -3045,18 +3055,7 @@ class BBS:
         if not force and not fwd_window.conn_open(fwd_bbs_cfg):
             BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs} outside its call window, no connect")
             return None
-        autoconn_cfg = {
-            'task_typ':     TASK_TYP_FWD,
-            'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
-            'port_id':      fwd_bbs_cfg.get('port_id'),
-            'own_call':     self._pms_cfg.get('user', ''),
-            'dest_call':    fwd_bbs_cfg.get('dest_call'),
-            'via_calls':    fwd_bbs_cfg.get('via_calls'),
-            'axip_add':     fwd_bbs_cfg.get('axip_add'),
-            'conn_script':  fwd_bbs_cfg.get('conn_script', []),
-            'via_node':     bool(fwd_bbs_cfg.get('fwd_via_node', False)),
-        }
-        return self._port_handler.start_SchedTask_man(autoconn_cfg)
+        return self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 
     def start_man_autoFwd(self):
         """
@@ -3067,19 +3066,9 @@ class BBS:
             return
         self._new_man_FWD_wait_t = time.time() + 10
         for fwd_bbs_call, fwd_bbs_cfg in self._fwd_cfg.items():
-            if fwd_bbs_cfg:
-                autoconn_cfg = {
-                    'task_typ':     TASK_TYP_FWD,
-                    'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
-                    'port_id':      fwd_bbs_cfg.get('port_id'),
-                    'own_call':     self._pms_cfg.get('user', ''),
-                    'dest_call':    fwd_bbs_cfg.get('dest_call'),
-                    'via_calls':    fwd_bbs_cfg.get('via_calls'),
-                    'axip_add':     fwd_bbs_cfg.get('axip_add'),
-                    'conn_script': fwd_bbs_cfg.get('conn_script', []),
-                    'via_node':    bool(fwd_bbs_cfg.get('fwd_via_node', False)),
-                }
-                self._port_handler.start_SchedTask_man(autoconn_cfg)
+            # H48-BBS-4: a partner without outgoing connect is never called (also not by 'all partners')
+            if fwd_bbs_cfg and not fwd_bbs_cfg.get('noConnect', False):
+                self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 
     ####################################
     # Incoming FWD Headers

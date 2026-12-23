@@ -79,6 +79,10 @@ class LocalLinkSession(NetRomL4Session):
             old = self.to_call_str
             self.to_call_str = self.to_call_str_add = norm_call(call)
             self.call_by_alias = by_alias(expect['target'])
+            # as AX25Conn: the text so far was the node's (greeting, C-text, prompt), not the partner's - the
+            # forward start looks for the partner's SID in it (TESTWACHE>BBS-11 H48-BBS-2)
+            self.rx_buf_rawData = bytearray()
+            self.rx_buf_last_data = bytearray()
             logger.info(f'{self._log_ctx()} onward connect {old} -> {self.to_call_str}')
 
     def _init_prp(self):
