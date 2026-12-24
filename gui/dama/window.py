@@ -179,6 +179,14 @@ class DamaDiagWin(PoPTToplevel):
         self.port_id = None
         tr = self.tr
 
+        # the button row first, at the bottom: when the window is short, the tables give way, not the buttons
+        # (packed after the body, wider fonts - DejaVu on vps - cut it by 25 px at the minimum size)
+        foot = ttk.Frame(self)
+        foot.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 8))
+        ttk.Button(foot, text=tr('dd_close'), command=self.destroy_win).pack(side=tk.RIGHT)
+        self.settings_btn = ttk.Button(foot, text=tr('dd_port_settings'), command=self._open_port_settings)
+        self.settings_btn.pack(side=tk.LEFT)
+
         body = ttk.Frame(self)
         body.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(body)
@@ -201,12 +209,6 @@ class DamaDiagWin(PoPTToplevel):
         self.tabs.add(self.event_tab, text=tr('dd_tab_events'))
         self.tabs.bind('<<NotebookTabChanged>>', lambda _e: self.refresh())
         self.row_menus = self._call_menus(root_win)
-
-        foot = ttk.Frame(self)
-        foot.pack(fill=tk.X, padx=8, pady=(0, 8))
-        ttk.Button(foot, text=tr('dd_close'), command=self.destroy_win).pack(side=tk.RIGHT)
-        self.settings_btn = ttk.Button(foot, text=tr('dd_port_settings'), command=self._open_port_settings)
-        self.settings_btn.pack(side=tk.LEFT)
 
         self._theme_tk()
         self.refresh()
