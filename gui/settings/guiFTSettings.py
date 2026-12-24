@@ -10,6 +10,7 @@ from tkinter import filedialog, ttk
 
 from cfg.ft_cfg import FT_CFG_LOCK, RANGES
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
@@ -125,13 +126,14 @@ class FTSettings(SettingsTab):
             log_cfg = POPT_CFG.get_logging_cfg()
             new, log_on, self.errors = fm.collect(form, old, log_cfg, self._lang, self._form)
             if not self.errors:
-                if new != old:
-                    POPT_CFG.set_ft_cfg(new)
-                    changed = True
-                if log_on != bool(log_cfg.get(fm.LOG_KEY, False)):
-                    log_cfg[fm.LOG_KEY] = log_on
-                    POPT_CFG.set_logging_cfg(log_cfg)
-                    changed = True
+                with cfg_tx(self) as tx:
+                    if new != old:
+                        tx.set_ft_cfg(new)
+                        changed = True
+                    if log_on != bool(log_cfg.get(fm.LOG_KEY, False)):
+                        log_cfg[fm.LOG_KEY] = log_on
+                        tx.set_logging_cfg(log_cfg)
+                        changed = True
         self.show_errors()
         if not self.errors:
             self._form = form       # saved: these are the start values now

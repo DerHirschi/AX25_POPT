@@ -171,7 +171,27 @@ class SettingsWindowTest(TmpDataDirMixin, unittest.TestCase):
         win._ok_btn()
         self.assertEqual(tab.saved_calls, 1)
         self.assertTrue(win.closed)
-        self.assertTrue(self.cfg.flush_saves(30))     # OK saves in the background (R28 S1)
+        self.assertTrue(self.cfg.flush_saves(30))
+        # Fern-GUI S2: the window saves nothing itself; nothing changed, nothing written
+        self.assertFalse(os.path.isfile(os.path.join('data', 'popt_cfg.popt')))
+
+    def test_ok_writes_what_a_tab_changed(self):
+        """ a tab writes into the window's transaction; without a core connection it is applied and saved here
+        (in PoPT: cfg.set, saved by the core) """
+        from gui.settings import guiSettingsMain as gsm
+        from gui.settings.cfg_write import cfg_tx
+        cfg = self.cfg
+
+        class Tab(FakeTab):
+            def save_config(tab):
+                with cfg_tx(win) as tx:
+                    tx.set_prp_cfg(dict(cfg.prp_cfg, handshake_timeout=120))
+                return super().save_config()
+        win = FakeSettingsWin({'prp_settings': Tab()})
+        with patch('gui.settings.cfg_write._module_cfg', return_value=cfg):
+            self.assertEqual(gsm.SettingsMain._save_cfg(win), '')
+        self.assertEqual(cfg.prp_cfg['handshake_timeout'], 120)
+        self.assertTrue(cfg.flush_saves(30))
         self.assertTrue(os.path.isfile(os.path.join('data', 'popt_cfg.popt')))
 
     def test_ok_with_errors_stays_open(self):

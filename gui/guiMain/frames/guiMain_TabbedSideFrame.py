@@ -23,6 +23,7 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
+from gui.guiMain.ui_access import channel_row, core_call, gui_cfg_merge
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
@@ -451,7 +452,7 @@ class SideTabbedFrame:
         self._root_class.set_tracer()
 
     def _chk_beacon(self):
-        POPT_CFG.set_guiPARM_main({
+        gui_cfg_merge(self._root_class, 'gui_main_parm', {
             'gui_cfg_beacon': bool(self._root_class.setting_bake.get())
         })
         self._root_class.set_Beacon_icon(self._root_class.setting_bake.get())
@@ -460,12 +461,10 @@ class SideTabbedFrame:
         self._root_class.set_auto_tracer()
 
     def _chk_rnr(self):
-        conn = self._root_class.get_conn()
-        if conn is not None:
-            if self._rnr_var.get():
-                conn.set_RNR()
-            else:
-                conn.unset_RNR()
+        # S2: command chan.set_rnr (only with a connection on the channel, as before)
+        ch_id = self._root_class.channel_index
+        if channel_row(self._root_class, ch_id) is not None:
+            core_call(self._root_class, 'chan.set_rnr', ch_id=int(ch_id), on=bool(self._rnr_var.get()))
 
     def _chk_link_holder(self):
         conn = self._root_class.get_conn()

@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.settings import rx_echo_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.port_settings.radio_ports import radio_ports
@@ -151,6 +152,7 @@ class RxEchoSettings(SettingsTab):
             return False
         model.apply_links(self._rx_echo, self._links)
         # saved too (question 22); rules with a port that is not running now stay in the config
-        POPT_CFG.set_rx_echo_links(model.merge_links(POPT_CFG.get_rx_echo_links(), self._links, self._port_ids))
+        with cfg_tx(self) as tx:
+            tx.set_rx_echo_links(model.merge_links(POPT_CFG.get_rx_echo_links(), self._links, self._port_ids))
         self._start_links = list(self._links)
         return True

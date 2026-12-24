@@ -9,6 +9,7 @@ from tkinter import ttk as ttk, messagebox
 from cfg.default_config import getNew_port_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from fnc.str_fnc import get_strTab
 from gui.guiMsgBoxes import AskMsg
 from gui.gui_classes.guiCL_tooltip import TabTip
@@ -249,44 +250,60 @@ class PortSettingsWin(ttk.Frame):
         return self._popt_handler
 
     def save_config(self):
-        # old_cfg = self._get_config()
+        """ every port tab writes into the settings window's transaction; the ports take the new config once the
+        core stored it (_apply_ports, today port_manager.apply_port_cfg - later the command port.apply_cfg) """
         error_lines = []
-        need_refresh = False    # T2: port took the change live, GUI must still redraw name/colours
-        for port_id in self._tab_list.keys():
-            if self._tab_list[port_id].set_vars_to_cfg() is False:
-                # invalid input: this port keeps its old configuration and is not restarted
-                error_lines += [get_strTab('pset_err_port', self._lang).format(port_id, line)
-                                for line in self._tab_list[port_id].error_lines()]
-                continue
-            if self._tab_list[port_id].need_reinit():
-                # T2: take over live what the running port can, restart only this port if needed
-                port_manager = self._popt_handler.port_manager
-                result = port_manager.apply_port_cfg(port_id)
-                if result == 'live':
-                    # no restart, but monitor tags, port names and settings tabs must be refreshed
-                    need_refresh = True
+        apply_ids = []
+        with cfg_tx(self) as tx:
+            for port_id in self._tab_list.keys():
+                if self._tab_list[port_id].set_vars_to_cfg() is False:
+                    # invalid input: this port keeps its old configuration and is not restarted
+                    error_lines += [get_strTab('pset_err_port', self._lang).format(port_id, line)
+                                    for line in self._tab_list[port_id].error_lines()]
                     continue
-                if result != 'reinit':
-                    continue
-                port = port_manager.get_port_by_id(port_id)
-                if getattr(port, 'connections', None):
-                    # close_port() disconnects the stations of this port only (no other port)
-                    messagebox.showinfo(get_strTab('all_disco1', self._lang),
-                                        get_strTab('port_disco2', self._lang).format(port_id),
-                                        parent=self)
-
-                port_manager.reinit_port(port_id)
-                self._need_GUI_reinit = True
-
-
-        if self._need_GUI_reinit:
-            self._popt_handler.port_manager.unblock_all_ports()
+                if self._tab_list[port_id].need_reinit():
+                    apply_ids.append(port_id)
+            applied = []        # filled at once without a core connection (tests), else when the core answered
+            if apply_ids or self._need_GUI_reinit:
+                tx.on_done(lambda _failed: applied.append(PortSettingsWin._apply_ports(self, apply_ids)))
         # the settings window keeps OK from closing while a port has invalid input (K7, Cleanup hunt r42)
         self.errors = list(error_lines)
         if error_lines:
             messagebox.showerror(get_strTab('pset_err_title', self._lang),
                                  '\n'.join(error_lines + ['', get_strTab('pset_err_hint', self._lang)]),
                                  parent=self)
+        # T2: a port taking the change live needs the redraw too; not answered yet: redraw to be sure
+        need_refresh = applied[0] if applied else bool(apply_ids)
         self._retitle_tabs()
         # True: caller (_save_cfg) redraws text tags, port names and the settings tabs
         return bool(self._need_GUI_reinit or need_refresh)
+
+    def _apply_ports(self, port_ids) -> bool:
+        """ after the core stored the port configs: take over live what the running port can, restart only the
+        ports that need it (T2). True if a port took a change live (the window redraws names and colours) """
+        port_manager = self._popt_handler.port_manager
+        live = False
+        for port_id in port_ids:
+            result = port_manager.apply_port_cfg(port_id)
+            if result == 'live':
+                live = True                 # no restart, but monitor tags, port names and tabs are redrawn
+            if result != 'reinit':
+                continue
+            port = port_manager.get_port_by_id(port_id)
+            if getattr(port, 'connections', None):
+                # close_port() disconnects the stations of this port only (no other port)
+                try:
+                    messagebox.showinfo(get_strTab('all_disco1', self._lang),
+                                        get_strTab('port_disco2', self._lang).format(port_id), parent=self)
+                except tk.TclError:         # settings window closed with OK meanwhile
+                    messagebox.showinfo(get_strTab('all_disco1', self._lang),
+                                        get_strTab('port_disco2', self._lang).format(port_id))
+            port_manager.reinit_port(port_id)
+            self._need_GUI_reinit = True
+        if self._need_GUI_reinit:
+            port_manager.unblock_all_ports()
+        try:
+            self._retitle_tabs()
+        except tk.TclError:
+            pass                            # settings window closed with OK meanwhile: no tabs to retitle
+        return live

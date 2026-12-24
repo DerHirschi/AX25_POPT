@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import printer_model as pm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
@@ -229,7 +230,8 @@ class PrinterSettings(SettingsTab):
         self._form = pm.form_from_cfg(new)
         if new == old:
             return False
-        POPT_CFG.set_printer_cfg(new)
+        with cfg_tx(self) as tx:
+            tx.set_printer_cfg(new)
         return True
 
 

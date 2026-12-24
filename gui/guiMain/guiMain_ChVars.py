@@ -5,6 +5,7 @@ from cfg.constant import MAX_SYSOP_CH, SERVICE_CH_START
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import cleanup_tags, get_all_tags
+from gui.guiMain.ui_access import busy_channels, gui_cfg_set
 
 
 class ChVars(object):
@@ -78,7 +79,7 @@ class GUIChannels:
             del ch_vars[ch_id]['input_win_tags']
             ch_vars[ch_id]['output_win_tags'] = cleanup_tags(self.channel_vars[ch_id].output_win_tags)
             ch_vars[ch_id]['input_win_tags']  = cleanup_tags(self.channel_vars[ch_id].input_win_tags)
-        POPT_CFG.save_guiCH_VARS(dict(ch_vars))
+        gui_cfg_set(self._gui_root, 'gui_channel_vars', dict(ch_vars))
         # POPT_CFG.save_guiCH_VARS({})
 
     # ================================
@@ -137,18 +138,16 @@ class GUIChannels:
     def get_free_channel(self, start_channel=1):
         if not start_channel:
             start_channel = 1
-        if not self._gui_root.get_conn(con_ind=start_channel):
+        busy = busy_channels(self._gui_root)
+        if start_channel not in busy:
             return start_channel
         for ch_id in range(1, MAX_SYSOP_CH):
-            if not self._gui_root.get_conn(con_ind=ch_id):
+            if ch_id not in busy:
                 return ch_id
         return None
 
     def get_all_free_channels(self):
-        ret = []
-        for ch_id in range(1, MAX_SYSOP_CH):
-            if not self._gui_root.get_conn(con_ind=ch_id):
-                ret.append(ch_id)
-        return ret
+        busy = busy_channels(self._gui_root)
+        return [ch_id for ch_id in range(1, MAX_SYSOP_CH) if ch_id not in busy]
 
 

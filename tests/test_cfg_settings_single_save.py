@@ -55,10 +55,13 @@ class SingleSaveTest(unittest.TestCase):
                     self.assertNotIn(call, src)
 
     def test_window_saves_once(self):
+        """ Fern-GUI S2 Auftrag 4: one config transaction for all tabs (cfg_tx); cfg.set saves in the core, port
+        files included (request_save) - the window itself saves nothing """
         src = _read(MAIN)
-        self.assertEqual(src.count('POPT_CFG.request_save()'), 1)      # background writer (R28 S1)
+        self.assertEqual(src.count('with cfg_tx(self) as tx:'), 2)      # the save of all tabs + the page kept
+        self.assertEqual(src.count('POPT_CFG.request_save()'), 0)
         self.assertEqual(src.count('POPT_CFG.save_MAIN_CFG_to_file()'), 0)
-        self.assertEqual(src.count('POPT_CFG.save_PORT_CFG_to_file()'), 1)
+        self.assertEqual(src.count('POPT_CFG.save_PORT_CFG_to_file()'), 0)
 
 
 if __name__ == '__main__':

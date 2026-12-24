@@ -15,7 +15,7 @@ from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 from core import popt_core
-from core.ui_port import UiEvents
+from core.ui_port import UiClient, UiEvents
 from ui_tk_fakes import tk_subscribe
 from gui.guiMain import guiMain
 
@@ -34,8 +34,18 @@ def fake_core(gui, subscribed=False):
     return core
 
 
+class _SaveClient(UiClient):
+    """ Fern-GUI S2: the window saves with the command cfg.save over its client; it requests the save like the
+    real command (core/ui_port/cfg_port._cfg_save) """
+    def call(self, name, /, **args):
+        assert name == 'cfg.save', name
+        popt_config.POPT_CFG.request_save()
+        return 1
+
+
 def fake_gui(quitting=False, queue=None):
     gui = SimpleNamespace(
+        ui_client=_SaveClient(),
         _quit=quitting,
         _GuiTasker=SimpleNamespace(add_tasker_q=lambda fnc, *_a: queue.append(fnc) if queue is not None else None),
         monFrame=SimpleNamespace(sysMsg_to_monitor_task=lambda _t: None),

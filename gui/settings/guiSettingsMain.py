@@ -9,6 +9,7 @@ from tkinter import ttk, messagebox
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from fnc.one_wire_fnc import is_1wire_device
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
@@ -164,7 +165,8 @@ class SettingsMain(tk.Toplevel):
     def _keep_page(self):
         current = page_to_store(self._tabControl.select() if hasattr(self._tabControl, 'names') else '')
         if current and POPT_CFG.load_guiPARM_main().get(PAGE_KEY) != current:
-            POPT_CFG.set_guiPARM_main({PAGE_KEY: current})
+            with cfg_tx(self) as tx:            # GUI area: written locally by the mirror (Art H)
+                tx.set_guiPARM_main({PAGE_KEY: current})
 
     ################################################
 
@@ -182,7 +184,34 @@ class SettingsMain(tk.Toplevel):
 
     ################################################
     def _save_cfg(self):
-        """ Saves every tab; returns the name of the first tab with input errors ('' = none). """
+        """ Saves every tab in one config transaction (Fern-GUI S2: one cfg.set per changed area, sent when the
+        last tab is done); returns the name of the first tab with input errors ('' = none). The window redraws
+        what depends on the new config once the core answered (_after_saved). """
+        with cfg_tx(self) as tx:
+            error_tab, reinit_tr, set_tag = SettingsMain._save_tabs(self)
+            tx.on_done(lambda failed: SettingsMain._after_saved(self, failed, reinit_tr, set_tag))
+        return error_tab
+
+    def _after_saved(self, failed: list, reinit_tr: bool, set_tag: bool):
+        """ the core took the transaction over (or refused parts of it: failed) """
+        if failed:
+            names = ', '.join(sorted({str(what) for what, _error in failed}))
+            self._root_win.sysMsg_to_monitor(get_strTab('cfg_settings_not_saved', self._lang).format(names))
+        alive = True
+        exists = getattr(self, 'winfo_exists', None)
+        try:
+            alive = bool(exists()) if callable(exists) else True
+        except Exception:               # TclError: closed with OK meanwhile
+            alive = False
+        if reinit_tr:   # New Station | Station deleted
+            if alive:
+                self._reinit_tabs()
+            self._root_win.tabbed_sideFrame.update_mon_port_id()
+        if set_tag:
+            self._root_win.set_text_tags()
+
+    def _save_tabs(self):
+        """ save_config of every built tab -> (first tab with errors, tabs need a redraw, text tags changed) """
         reinit_tr       = False
         set_tag         = False
         error_tab       = ''
@@ -203,12 +232,7 @@ class SettingsMain(tk.Toplevel):
                 if strTab_name in ['general_settings']:
                     set_tag      = True
 
-        if reinit_tr:   # New Station | Station deleted
-            self._reinit_tabs()
-            self._root_win.tabbed_sideFrame.update_mon_port_id()
-        if set_tag:
-            self._root_win.set_text_tags()
-        return error_tab
+        return error_tab, reinit_tr, set_tag
 
     def show_tab(self, key: str) -> bool:
         """ bring a page to the front, built if needed (PRIO 36: web icon -> 'web_settings') """
@@ -244,9 +268,7 @@ class SettingsMain(tk.Toplevel):
             self.destroy_win()
 
     def _save_btn(self) -> bool:
-        error_tab = self._save_cfg()
-        POPT_CFG.save_PORT_CFG_to_file()
-        POPT_CFG.request_save()         # background writer, the GUI does not wait for the disk (R28 S1)
+        error_tab = self._save_cfg()    # cfg.set saves soon (core; port files too), the GUI does not wait
         if error_tab:
             self._show_error_tab(error_tab)
             return False

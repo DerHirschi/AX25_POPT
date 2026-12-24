@@ -39,7 +39,10 @@ class TestGpioEmptyFnc(unittest.TestCase):
 
     def test_chosen_function_is_saved(self):
         cfg = types.SimpleNamespace(get_gpio_cfg=mock.Mock(return_value={}), set_gpio_cfg=mock.Mock())
-        with mock.patch.object(mod, 'POPT_CFG', cfg), mock.patch.object(mod.messagebox, 'showerror') as err:
+        block = mock.MagicMock()            # Fern-GUI S2: the pins go into the config transaction (cfg.set)
+        block.__enter__.return_value = cfg
+        with mock.patch.object(mod, 'POPT_CFG', cfg), mock.patch.object(mod.messagebox, 'showerror') as err, \
+                mock.patch.object(mod, 'cfg_tx', return_value=block):
             self.assertTrue(_win('out_task')._save_cfg())
         err.assert_not_called()
         saved = cfg.set_gpio_cfg.call_args[0][0]['gpio_17']

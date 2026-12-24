@@ -164,6 +164,8 @@ class TkUiCollector:
         """ U3: True from the window: its save task requests the config save after the GUI state. Else the save is
         requested here, exactly once """
         if self._call('add_save_all_data_task') is not True:
+            # the core's own fallback (it asked the window, the window declined): stays direct until the core
+            # decides it itself (S2 list for DEV-Core) - not over the window's client, which may be gone at quit
             from cfg.popt_config import POPT_CFG
             POPT_CFG.request_save()
 
