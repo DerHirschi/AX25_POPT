@@ -515,9 +515,51 @@ flag `DL` and nothing else is stored (`bbs_7p_no_route`). A later part that is n
 sending: `bbs_7p_partial` with the MIDs of the parts that went, one ERROR line in the BBS log. Success:
 `bbs_7p_ok` with the MIDs, one INFO line. Any other error: `bbs_7p_failed`.
 
-Not yet: receiving (collect parts, decode in a worker thread with a `RepairBudget` per sender, store with
-`sanitize_filename`), unpacking a received ZIP (stage 2: option, off by default, limits against ZIP bombs),
-`.err`/`.cor`, binary mails (stage 3, only after a test against a real FBB/OpenBCM).
+Receiving: section 3.10. Not yet: `.err`/`.cor`, bulletins with files, binary mails (stage 3, only after a test
+against a real FBB/OpenBCM).
+
+### 3.10 File attachments: receiving 7PLUS parts (PRIO 88, stage 2)
+
+`bbs/bbs_7plus_rx.py` (`SevenPlusInbox`, one per BBS: `BBS.sevenplus_inbox()`), facade
+`BbsCenterRead.attachments()` / `attachments_pending()`. No protocol change.
+
+Taking a mail (`BBS.note_rx_mail`, called after the mail is stored: forward receive, passive forward, local
+delivery). This runs in the receive thread and only looks; it never raises:
+
+* only a PN (`P`) to an own call (sysop stations, BBS sysop; SSID ignored); not held (flag `H` / `hold`);
+* the text has at most 160 KiB and contains ` go_7+.`;
+* the mail goes into a queue of at most 200 entries (full: dropped, one WARNING until it drains) and wakes the
+  worker thread `BBS-7plus-RX`. Everything below runs there.
+
+Collecting:
+
+1. The header lines give the file key (8.3 name, size, parts) and the part numbers. They are only grouped here;
+   the decoder checks them. A size over 1 MiB (`MAX_RX_FILE`) is not collected (INFO).
+2. Each mail text is written to the spool `data/bbs/files/.spool/<SENDER>/<key>/NNNN.7p` with `meta.json`
+   (parts found, BIDs, sender, receiver, first time). A BID already there is skipped. The spool survives a
+   restart. Limits: 8 open files per sender, 4 MiB spool per sender, 32 MiB in all (over: WARNING, not
+   collected).
+3. When every part number is there, all texts of the key are decoded with `sevenplus.decode_mails` and the
+   `RepairBudget` of the sender. Complete: stored, spool group removed. Damaged lines: one INFO line, the group
+   waits; a second copy of a part (any BID) is used line by line.
+4. Groups older than 14 days are removed (INFO with the missing parts); checked at most once an hour.
+
+Storing: `ax25_ft.ft_rx_guard.RxFile` into `data/bbs/files/`: plain name (`sanitize_filename`, the long name of
+the 7PLUS header if sent), created exclusively, never overwritten (`name_1.ext` …), rights 0644, never run or
+opened by PoPT. Limits: 20 files per sender in 24 h, 64 MiB in all (index). The index `.files.json` keeps the
+last 500 entries: name, bytes, sender, receiver, BIDs, time, repaired lines, unpacked names, unzip result.
+
+ZIP: stored as it came. Unpacking only with `pms_cfg['attach_unzip'] is True` (default off; the setting comes
+with the GUI stage). Into the folder `<stem>_zip/` (taken: another unique folder). Refused, and the ZIP stays
+packed, with the reason in the index and one WARNING:
+
+* not readable; more than 64 entries; an encrypted entry; a link entry;
+* more than 8 MiB declared unpacked (`too big unpacked`);
+* declared unpacked more than 100 times the ZIP, or an entry over 64 KiB more than 100 times its packed size
+  (`packing ratio too high`);
+* an entry gives more bytes than declared (each entry is read with a counter).
+
+Entries are stored with plain names only (folders in the ZIP are dropped), through `RxFile` as above.
 
 ## 4. States
 

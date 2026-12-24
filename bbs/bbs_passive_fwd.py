@@ -625,6 +625,8 @@ class PassiveForward:
             db.bbs_add_in_marks(bid, heard_marks(here.call, there.call))
             if hasattr(bbs, 'note_rx_bid'):
                 bbs.note_rx_bid(bid)
+            if hasattr(bbs, 'note_rx_mail'):
+                bbs.note_rx_mail(msg)       # PRIO 88: 7plus parts (held mails are skipped there)
             if hasattr(bbs, 'note_rx_path'):     # PRIO 58c: edges between the boxes only (it never reached us)
                 bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], typ=prop.get('message_type', ''),
                                  passive=True)

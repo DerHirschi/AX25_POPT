@@ -487,6 +487,15 @@ class BbsCenterRead:
             return {}
         return self._bbs().route_why(bid, partner) or {}
 
+    def attachments(self):
+        """ PRIO 88 stage 2: received 7plus files, newest last: name (in data/bbs/files/), bytes, sender, receiver,
+            bids, time, repaired, unpacked (names in the unpack folder), unzip ('' / 'ok' / 'refused: reason') """
+        return self._section('attachments', lambda: self._bbs().sevenplus_inbox().files())
+
+    def attachments_pending(self):
+        """ files being collected: sender, receiver, name83, size, total, parts (found), first (time) """
+        return self._section('attachments_pending', lambda: self._bbs().sevenplus_inbox().pending())
+
     def status(self):
         return self._section('status', self._status)
 
