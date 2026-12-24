@@ -13,6 +13,7 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'core.ext_process.ext_ui_port',          # DEV-AX25 (Fern-S2 B): Dire Wolf instances
 )
 
 _loaded = {}
