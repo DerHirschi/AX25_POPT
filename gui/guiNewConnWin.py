@@ -372,8 +372,9 @@ class NewConnWin(PoPTToplevel):
                                 axip_ip = get_ip_by_hostname(ip)     # was the empty axip_ip
                     else:
 
-                        self._call('userdb.set_axip', call=str(dest_call), host=str(axip_ip_inp),
-                                   port=str(axip_port))
+                        if axip_port.isdigit():     # the command takes the port as int (no address: no entry)
+                            self._call('userdb.set_axip', call=str(dest_call), host=str(axip_ip_inp),
+                                       port=int(axip_port))
 
                     if axip_port.isdigit() and check_ip_add_format(axip_ip):
                         axip_address = axip_ip, int(axip_port)
@@ -421,7 +422,7 @@ class NewConnWin(PoPTToplevel):
             return []
 
     def _mh_axip(self, call: str) -> tuple:
-        """ (host, port) known for a call (UserDB, MH); ('', 0) if unknown """
+        """ (host, port) known for a call (UserDB, MH); ('', 0) if unknown. The query gives a list (JSON) """
         try:
             ent = tuple(self._ui.query('mh_axip', call=str(call or '')) or ('', 0))
         except Exception as ex:

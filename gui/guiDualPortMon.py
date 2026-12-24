@@ -7,7 +7,7 @@ from cfg.constant import FONT, PARAM_MAX_MON_LEN
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.ui_port.plain import thaw
+from core.ui_port.dualport import decode_side
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
@@ -17,10 +17,19 @@ DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monit
 # R46: frame pairs formatted per tick (0.25 s). A tab that was not shown collects up to GROUP_MON_MAX pairs in the
 # port; formatting all of them at the tab switch froze the GUI - the rest follows in the next ticks
 DP_CHUNK = 300
+DP_READ_PAGES = 4                   # pages of the stream query read per tick (500 pairs each, 'more')
 # Fern-GUI S2 (Auftrag 3): the frame pairs come from the core's ring with a sequence number (stream query
 # 'dualport_monitor', sketch §3.5). The window only remembers how far it has read: a closed and opened monitor reads
 # the ring from the start (since=0) - what the window history (KOORDINATION>GUI-67) did before - and two
 # user interfaces see the same pairs (no take() that empties the port for the other one).
+
+
+def _side(side) -> dict:
+    """ one side of a pair as the window draws it: {} or {'tx', 'ax25frame': frame conf} """
+    if not side:
+        return {}
+    conf = decode_side(side)
+    return {'tx': bool(side.get('tx', False)), 'ax25frame': conf} if conf else {}
 
 
 class DP_MonitorTab(ttk.Frame):
@@ -130,20 +139,27 @@ class DP_MonitorTab(ttk.Frame):
         self._secPort_text.yview_moveto(self._primPort_text.yview()[0])
 
     def _get_mon_buf(self):
-        """ the frame pairs since the last read: stream query 'dualport_monitor' (copies, oldest first) """
-        try:
-            ans = self._ui.query('dualport_monitor', port_id=self.port_id, since=self._since) or {}
-        except Exception as ex:
-            log_throttled(logger, logging.WARNING, ('dp_mon_read', self.port_id),
-                          f"Port group monitor {self.port_id}: not read ({ex})")
-            return []
-        self._since = int(ans.get('seq', self._since) or self._since)
-        return [thaw(pair) for pair in (ans.get('entries') or ())]       # ordinary dicts for the formatter
+        """ the frame pairs since the last read: stream query 'dualport_monitor' (oldest first). A side comes in
+        the compact form {tx, raw (hex), time, mod} or None; decode_side gives the formatter its frame conf back.
+        'more': the answer was cut (DP_READ_PAGES pages per tick at most, the rest next tick) """
+        out = []
+        for _page in range(DP_READ_PAGES):
+            try:
+                ans = self._ui.query('dualport_monitor', port_id=self.port_id, since=self._since) or {}
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, ('dp_mon_read', self.port_id),
+                              f"Port group monitor {self.port_id}: not read ({ex})")
+                break
+            self._since = int(ans.get('seq', self._since) or self._since)
+            out += [[_side(side) for side in pair] for pair in (ans.get('entries') or ())]
+            if not ans.get('more'):
+                break
+        return out
 
     def del_mon_buf(self):
         """ 'Delete' as before: the core empties the port group's ring (command), the window its texts """
         try:
-            self._ui.call('port_group.monitor_clear', port_id=self.port_id)
+            self._ui.call('portgroup.monitor_clear', port_id=self.port_id)
         except Exception as ex:
             logger.warning(f"Port group monitor {self.port_id}: not cleared ({ex})")
         self._pending = []

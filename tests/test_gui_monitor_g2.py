@@ -224,23 +224,60 @@ class TestDualPortLimits(TkCase):
                                _primPort_text=mock.MagicMock(), _secPort_text=mock.MagicMock())
         return dp, fake
 
+    @staticmethod
+    def _compact(n, tx=False):
+        return {'tx': tx, 'raw': f'{n:02x}', 'time': None, 'mod': 8}
+
     def test_reads_from_the_ring_by_sequence_number(self):
         from tests.fake_ui_client import FakeUiClient
-        ring = {7: [(1, ({'tx': False, 'ax25frame': {'n': 1}}, {})), (2, ({}, {'tx': True, 'ax25frame': {'n': 2}}))]}
+        c = self._compact
+        ring = {7: [(1, (c(1), None)), (2, (None, c(2, tx=True)))]}
 
         def stream(port_id, since):
-            return {'seq': ring[port_id][-1][0], 'dropped': 0,
+            return {'seq': ring[port_id][-1][0], 'dropped': 0, 'more': False,
                     'entries': tuple(pair for seq, pair in ring[port_id] if seq > since)}
         ui = FakeUiClient(queries={'dualport_monitor': stream})
         dp, fake = self._tab(ui)
-        got = dp.DP_MonitorTab._get_mon_buf(fake)
-        self.assertEqual(got, [[{'tx': False, 'ax25frame': {'n': 1}}, {}], [{}, {'tx': True, 'ax25frame': {'n': 2}}]])
-        self.assertIsInstance(got[0][0], dict)                  # thawed: the formatter gets ordinary dicts
-        self.assertEqual(fake._since, 2)
-        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [])  # nothing new
-        ring[7].append((3, ({'ax25frame': {'n': 3}}, {})))
-        self.assertEqual(len(dp.DP_MonitorTab._get_mon_buf(fake)), 1)
+        with mock.patch.object(dp, 'decode_side', lambda side: {'n': int(side['raw'], 16)}):
+            got = dp.DP_MonitorTab._get_mon_buf(fake)
+            self.assertEqual(got, [[{'tx': False, 'ax25frame': {'n': 1}}, {}],
+                                   [{}, {'tx': True, 'ax25frame': {'n': 2}}]])
+            self.assertEqual(fake._since, 2)
+            self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [])  # nothing new
+            ring[7].append((3, (c(3), None)))
+            self.assertEqual(len(dp.DP_MonitorTab._get_mon_buf(fake)), 1)
         self.assertEqual(ui.asked[-1], ('dualport_monitor', {'port_id': 7, 'since': 2}))
+
+    def test_more_reads_the_next_page_at_once(self):
+        from tests.fake_ui_client import FakeUiClient
+        pages = {0: (2, True), 2: (4, True), 4: (6, True), 6: (8, True), 8: (9, False)}
+
+        def stream(port_id, since):
+            seq, more = pages[since]
+            return {'seq': seq, 'dropped': 0, 'more': more, 'entries': tuple((self._compact(n), None)
+                                                                               for n in range(since, seq))}
+        dp, fake = self._tab(FakeUiClient(queries={'dualport_monitor': stream}))
+        with mock.patch.object(dp, 'decode_side', lambda side: {'n': int(side['raw'], 16)}):
+            first = dp.DP_MonitorTab._get_mon_buf(fake)
+            self.assertEqual(len(first), 2 * dp.DP_READ_PAGES)          # at most DP_READ_PAGES pages per tick
+            self.assertEqual(len(dp.DP_MonitorTab._get_mon_buf(fake)), 1)  # the rest next tick
+        self.assertEqual(fake._since, 9)
+
+    def test_real_codec_round_trip(self):
+        # the compact side of the core (hex of the AX.25 frame) back into a frame conf the formatter can show
+        from ax25.ax25_util.ax25monitor import monitor_frame_inp
+        from core.ui_port.dualport import compact_side
+        from gui import guiDualPortMon as dp
+        from tests.device_fakes import ui_frame_bytes
+        raw = ui_frame_bytes('MD1ABC', 'MD2XYZ', b'hallo')
+        side = compact_side({'tx': True, 'ax25frame': {}, 'frame_rawData': raw})
+        drawn = dp._side(side)
+        self.assertTrue(drawn['tx'])
+        text = monitor_frame_inp(drawn['ax25frame'], {'port_name': 'P1', 'distance': False, 'aprs_dec': False,
+                                                      'nr_dec': False, 'hex_out': False, 'decoding': 'Auto'})
+        self.assertIn('MD1ABC', text)
+        self.assertIn('hallo', text)
+        self.assertEqual(dp._side(None), {})
 
     def test_core_says_no_nothing_drawn(self):
         from tests.fake_ui_client import FakeUiClient
@@ -254,14 +291,14 @@ class TestDualPortLimits(TkCase):
         dp, fake = self._tab(ui)
         fake._pending = ['x']
         dp.DP_MonitorTab.del_mon_buf(fake)
-        self.assertEqual(ui.calls_named('port_group.monitor_clear'), [{'port_id': 7}])
+        self.assertEqual(ui.calls_named('portgroup.monitor_clear'), [{'port_id': 7}])
         self.assertEqual(fake._pending, [])
         fake._primPort_text.delete.assert_called_once_with('1.0', tk.END)
         fake._secPort_text.delete.assert_called_once_with('1.0', tk.END)
 
     def test_clear_refused_still_empties_the_window(self):
         from tests.fake_ui_client import FakeUiClient
-        ui = FakeUiClient(refuse={'port_group.monitor_clear'})
+        ui = FakeUiClient(refuse={'portgroup.monitor_clear'})
         dp, fake = self._tab(ui)
         dp.DP_MonitorTab.del_mon_buf(fake)
         fake._primPort_text.delete.assert_called_once_with('1.0', tk.END)

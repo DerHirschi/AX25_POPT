@@ -27,6 +27,18 @@ class TestRadioPorts(unittest.TestCase):
         self.assertEqual(nc.radio_port_rows(None), [])
 
 
+class TestFacadeNames(unittest.TestCase):
+    """ every query and command the three windows of order 3 use is registered in the real facade (DEV-Core) """
+    def test_registered(self):
+        from core.ui_port import commands, queries
+        import core.ui_port.conn_port      # noqa: F401  registers its queries and commands
+        import core.ui_port.dualport       # noqa: F401
+        for name in ('ports', 'free_ssids', 'mh_axip', 'chan_priv', 'port_groups', 'dualport_monitor'):
+            self.assertIn(name, queries.QUERIES, name)
+        for name in ('chan.connect', 'userdb.set_axip', 'chan.priv_login', 'portgroup.monitor_clear'):
+            self.assertIn(name, commands.COMMANDS, name)
+
+
 class TestDialog(unittest.TestCase):
     def setUp(self):
         try:
@@ -36,7 +48,7 @@ class TestDialog(unittest.TestCase):
         self.tk_root.withdraw()
         self.addCleanup(self.tk_root.destroy)
         self.ui = FakeUiClient(queries={'ports': PORTS, 'free_ssids': lambda call: [0, 1, 7] if call else [],
-                                        'mh_axip': lambda call: ('', 0)})
+                                        'mh_axip': lambda call: ['', 0]})        # a list, as over JSON
         self.qso, self.status = [], []
         self.root = SimpleNamespace(main_win=self.tk_root, style=None, get_ui_client=lambda: self.ui,
                                     get_PH_mainGUI=lambda: None,     # ToplevelManager (DEV-GUI) only
@@ -121,7 +133,7 @@ class TestDialog(unittest.TestCase):
         names = [n for n, _a, _id in self.ui.calls]
         self.assertEqual(names, ['userdb.set_axip', 'chan.connect'])
         self.assertEqual(self.ui.calls_named('userdb.set_axip'), [{'call': 'MD5XYZ', 'host': '192.0.2.20',
-                                                                    'port': '10093'}])
+                                                                    'port': 10093}])
         args = self.ui.calls_named('chan.connect')[0]
         self.assertEqual((args['port_id'], args['axip_host'], args['axip_port']), (2, '192.0.2.20', 10093))
         win.destroy_win()

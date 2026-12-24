@@ -138,10 +138,10 @@ class TestDualPortChunks(TkCase):
     def test_a_full_buffer_is_drawn_in_chunks(self):
         from gui import guiDualPortMon as dp
         from tests.fake_ui_client import FakeUiClient
-        pairs = [({'ax25frame': {'n': i}}, {}) for i in range(1000)]
+        pairs = [({'tx': False, 'raw': str(i), 'time': None, 'mod': 8}, None) for i in range(1000)]   # compact
         # Fern-GUI S2: the whole ring arrives at once from the stream query (a tab that was not shown)
         ui = FakeUiClient(queries={'dualport_monitor': lambda port_id, since: {
-            'seq': len(pairs), 'dropped': 0, 'entries': tuple(pairs[since:])}})
+            'seq': len(pairs), 'dropped': 0, 'more': False, 'entries': tuple(pairs[since:])}})
         fake = SimpleNamespace(_ui=ui, port_id=1, _sec_port_id=2, _since=0, _pending=[],
                                _primPort_text=tk.Text(self.root), _secPort_text=tk.Text(self.root),
                                _aprs_dec_var=SimpleNamespace(get=lambda: False),
@@ -150,6 +150,7 @@ class TestDualPortChunks(TkCase):
         fake._limit_lines = dp.DP_MonitorTab._limit_lines
         lines = lambda: int(fake._primPort_text.index('end-1c').split('.')[0]) - 1
         with mock.patch.object(dp, 'monitor_frame_inp', lambda frame, conf: f"frame {frame['n']}\n"), \
+                mock.patch.object(dp, 'decode_side', lambda side: {'n': int(side['raw'])}), \
                 mock.patch.object(dp.POPT_CFG, 'get_port_CFG_fm_id', lambda _pid: {}):
             dp.DP_MonitorTab._init_text_fm_buf(fake)
             self.assertEqual(lines(), dp.DP_CHUNK)                  # one tick: one chunk, not 1000 pairs

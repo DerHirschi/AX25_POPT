@@ -1,7 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """Fern-GUI S2 Auftrag 3 (DEV-GUI-2): the port group (dual-port) monitor reads the core only through the facade -
 query 'port_groups' for the tabs, stream query 'dualport_monitor'(port_id, since) for the frame pairs, command
-'port_group.monitor_clear' for 'Delete'. A closed and opened monitor reads the ring from the start again (what the
+'portgroup.monitor_clear' for 'Delete'. A closed and opened monitor reads the ring from the start again (what the
 window history did before). Fake facade (tests/fake_ui_client), no core."""
 import tkinter as tk
 import unittest
@@ -30,7 +30,7 @@ class TestMonitorWindow(unittest.TestCase):
         self.tm = tlm.ToplevelManager(self.root)
         self.root.toplevel_manager = self.tm
         for name, value in (('monitor_frame_inp', lambda frame, conf: f"{conf['port_name']} {frame['n']}"),
-                            ):
+                            ('decode_side', lambda side: {'n': side['raw']})):
             p = mock.patch.object(dp, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -41,7 +41,7 @@ class TestMonitorWindow(unittest.TestCase):
 
     def _stream(self, port_id, since):
         ring = self.ring[port_id]
-        return {'seq': len(ring), 'dropped': 0, 'entries': tuple(ring[since:])}
+        return {'seq': len(ring), 'dropped': 0, 'more': False, 'entries': tuple(ring[since:])}
 
     def open(self):
         self.tm.open_window('dualPort_monitor')
@@ -54,8 +54,8 @@ class TestMonitorWindow(unittest.TestCase):
         win.destroy_win()
 
     def test_pairs_drawn_on_both_sides_and_reopen_reads_the_ring_again(self):
-        self.ring[1] += [({'tx': False, 'ax25frame': {'n': 1}}, {'tx': False, 'ax25frame': {'n': 1}}),
-                         ({'tx': True, 'ax25frame': {'n': 2}}, {})]
+        side = lambda raw, tx=False: {'tx': tx, 'raw': raw, 'time': None, 'mod': 8}      # compact form
+        self.ring[1] += [(side('1'), side('1')), (side('2', tx=True), None)]
         win = self.open()
         self.assertTrue(win.dB_mon_tasker())
         tab = win.tab_list[0]
@@ -74,7 +74,7 @@ class TestMonitorWindow(unittest.TestCase):
     def test_delete_sends_the_command_for_every_group(self):
         win = self.open()
         win._del_monitor_buf()
-        self.assertEqual(self.ui.calls_named('port_group.monitor_clear'), [{'port_id': 1}, {'port_id': 3}])
+        self.assertEqual(self.ui.calls_named('portgroup.monitor_clear'), [{'port_id': 1}, {'port_id': 3}])
         win.destroy_win()
 
     def test_no_groups_when_the_core_says_no(self):
