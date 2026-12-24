@@ -5,6 +5,7 @@ from cfg.constant import MAX_SYSOP_CH, SERVICE_CH_START
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import cleanup_tags, get_all_tags
+from gui.guiMain.ui_access import gui_cfg_set
 
 
 class ChVars(object):
@@ -78,7 +79,7 @@ class GUIChannels:
             del ch_vars[ch_id]['input_win_tags']
             ch_vars[ch_id]['output_win_tags'] = cleanup_tags(self.channel_vars[ch_id].output_win_tags)
             ch_vars[ch_id]['input_win_tags']  = cleanup_tags(self.channel_vars[ch_id].input_win_tags)
-        POPT_CFG.save_guiCH_VARS(dict(ch_vars))
+        gui_cfg_set(self._gui_root, 'gui_channel_vars', dict(ch_vars))
         # POPT_CFG.save_guiCH_VARS({})
 
     # ================================

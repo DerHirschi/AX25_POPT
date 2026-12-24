@@ -1,0 +1,87 @@
+"""Fern-GUI S2 Auftrag 3 (Pilot main window, SKIZZE_FERN_GUI §3): how the main window and its frames reach the core.
+
+    core_call(owner, 'alarm.reset', name='dx')     command over the window's UiClient (job_done answers)
+    core_query(owner, 'channel', ch_id=3)          query (a copy of plain data), None if refused or no answer
+    gui_cfg_set(owner, 'gui_main_parm', value)     the GUI's own config (GUI_AREAS): written by the CfgMirror
+    gui_cfg_merge(owner, 'gui_main_parm', {...})   the same, only the given keys of the area
+
+owner is the main window or anything that has it as ui_client / cfg_mirror (frames get it from their root).
+Never raises: a refused command or query is logged (throttled) and answered with 0 / None, like a core that does
+not take it. Tk-free.
+"""
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+_LOCAL_MIRROR = []          # CfgMirror without client: GUI areas only (windows built without the main window)
+
+
+def client_of(owner):
+    """ the UiClient of the main window (owner itself or its root), None without """
+    from core.ui_port.client import UiClient
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+        client = getattr(obj, 'ui_client', None) if obj is not None else None
+        if isinstance(client, UiClient):
+            return client
+    return None
+
+
+def mirror_of(owner):
+    """ the CfgMirror of the main window; a local one for GUI areas if the owner has none """
+    from cfg.cfg_mirror import CfgMirror
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None)):
+        mirror = getattr(obj, 'cfg_mirror', None) if obj is not None else None
+        if isinstance(mirror, CfgMirror):
+            return mirror
+    if not _LOCAL_MIRROR:
+        _LOCAL_MIRROR.append(CfgMirror())
+    return _LOCAL_MIRROR[0]
+
+
+def core_call(owner, name: str, /, **args) -> int:
+    """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it """
+    client = client_of(owner)
+    if client is None:
+        log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
+                      f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
+        return 0
+    from core.ui_port.commands import CommandRefused
+    try:
+        return int(client.call(name, **args) or 0)
+    except CommandRefused as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
+        return 0
+
+
+def core_query(owner, name: str, /, **args):
+    """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered """
+    client = client_of(owner)
+    if client is None:
+        return None
+    from core.ui_port.commands import CommandRefused
+    from core.ui_port.jobs import JobFailed
+    from core.ui_port.queries import QueryTimeout
+    try:
+        return client.query(name, **args)
+    except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
+        return None
+
+
+def gui_cfg_set(owner, area: str, value):
+    """ the GUI's own config area (gui_main_parm, gui_channel_vars ...): never sent to the core """
+    mirror_of(owner).set_gui(area, value)
+
+
+def gui_cfg_merge(owner, area: str, values: dict) -> bool:
+    """ only the keys the area already has (as set_guiPARM_main did); False if nothing to change """
+    if not values:
+        return False
+    mirror = mirror_of(owner)
+    current = dict(mirror.get_CFG_by_key(area) or {})        # a copy of the mirror
+    current.update({k: v for k, v in values.items() if k in current})
+    mirror.set_gui(area, current)
+    return True

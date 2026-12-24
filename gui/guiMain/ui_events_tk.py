@@ -164,8 +164,8 @@ class TkUiCollector:
         """ U3: True from the window: its save task requests the config save after the GUI state. Else the save is
         requested here, exactly once """
         if self._call('add_save_all_data_task') is not True:
-            from cfg.popt_config import POPT_CFG
-            POPT_CFG.request_save()
+            from gui.guiMain.ui_access import core_call
+            core_call(self._gui, 'cfg.save')
 
     def _ev_job_done(self, f: dict):
         """ the Tk window shows no job result (the caller of submit() learns it from its own code) """
