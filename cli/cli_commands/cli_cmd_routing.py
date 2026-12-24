@@ -365,7 +365,7 @@ class CliCmdRouting(CliModulBase):
             return '\r' + '\r'.join(lines) + '\r'
         row = find_param(table, token)
         if row is None:
-            return f'\r{title} ? {token[:20]}: ' + ('unbekannt', 'unknown')[param_doc._lang(lang)] + '\r'
+            return f'\r{title} ? {token[:20]}: ' + param_doc._t(('unbekannt', 'unknown'), lang) + '\r'
         value = self._current_params(engine).get(row[2], 0)
         head = f'{title} {row[0]:02d} {row[1]} = {value}'
         return '\r' + '\r'.join(param_doc.cli_help('params.' + row[2], lang, head)) + '\r'
