@@ -63,6 +63,22 @@ class TestSaveWatch(unittest.TestCase):
         self.tk.run(self.world)
         self.assertEqual(self.got, [(True, '', 41), (False, 'not saved', 0)])
 
+    def test_the_mid_is_the_result_not_an_event(self):
+        """ R55 (KOORDINATION>BBS-114): another window's bbs_msg_saved during the own job changes nothing """
+        self.watch.start('bbs.msg_save', self.done, msg=self.msg)
+        self.world.core.ui_events.publish('bbs_msg_saved', mid=99, sent=False)
+        self.tk.run(self.world)
+        self.assertEqual(self.got, [(True, '', 41)])
+
+    def test_template_save_still_by_the_event(self):
+        writer = mock.Mock()
+        writer.save_template.return_value = (True, 9)
+        row = {'from_call': 'MD1USR', 'to_call': 'MD2ABC', 'typ': 'P', 'subject': 's', 'msg': 't'}
+        with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer):
+            self.watch.start('bbs.template_save', self.done, row=row, mid=9)
+            self.tk.run(self.world)
+        self.assertEqual(self.got, [(True, '', 9)])
+
     def test_not_queued_keeps_the_draft_mid(self):
         self.world.bbs.queued = False
         self.watch.start('bbs.msg_save', self.done, msg=self.msg, send=True)

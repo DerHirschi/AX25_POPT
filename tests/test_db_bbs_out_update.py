@@ -44,6 +44,29 @@ class TestOutUpdate(unittest.TestCase):
                 self.assertFalse(self.db.bbs_update_out_msg(struc('Fremd', b'X', mid)))
                 self.assertEqual(tuple(self.row(mid)), ('Wochenrunde', b'Hallo', flag))
 
+    def test_flag_e_only(self):
+        """ KOORDINATION>BBS-114 (CORE>BBS-23): bbs.msg_save asks for a draft only, a template stays """
+        mid = self.db.bbs_insert_new_msg(struc())
+        self.assertTrue(self.db.bbs_update_out_msg(struc('Neu', b'N', mid), flags=('E',)))
+        self.flag(mid, 'VL')
+        self.assertFalse(self.db.bbs_update_out_msg(struc('Fremd', b'X', mid), flags=('E',)))
+        self.assertEqual(tuple(self.row(mid)), ('Neu', b'N', 'VL'))
+        self.assertTrue(self.db.bbs_update_out_msg(struc('Vorlage', b'V', mid), flags=('VL',)))
+        for bad in ((), ('F',), ('E', 'S+'), None):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                self.db.bbs_update_out_msg(struc('Fremd', b'X', mid), flags=bad)
+        self.assertEqual(tuple(self.row(mid)), ('Vorlage', b'V', 'VL'))
+
+    def test_bbs_update_msg_passes_the_flags(self):
+        from bbs.bbs_main import BBS
+        bbs = object.__new__(BBS)
+        bbs._db = self.db
+        mid = self.db.bbs_insert_new_msg(struc())
+        self.flag(mid, 'VL')
+        self.assertFalse(bbs.update_msg(struc('Fremd', b'X', mid), flags=('E',)))
+        self.assertTrue(bbs.update_msg(struc('Vorlage', b'V', mid)))              # the center: draft or template
+        self.assertEqual(tuple(self.row(mid)), ('Vorlage', b'V', 'VL'))
+
     def test_unknown_or_no_mid(self):
         self.assertFalse(self.db.bbs_update_out_msg(struc(mid=999)))
         self.assertFalse(self.db.bbs_update_out_msg(struc(mid='')))

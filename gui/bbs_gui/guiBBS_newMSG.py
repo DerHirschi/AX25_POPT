@@ -36,9 +36,12 @@ def _offered(name: str) -> bool:
 
 class SaveWatch:
     """ one save job at a time (bbs.msg_save / bbs.template_save, Fern-GUI S2 order 6): start(name, on_done,
-        **args) sends it, watches job_done and bbs_msg_saved in the window's Tk loop and calls
-        on_done(ok, error, mid). Slow jobs run one after the other: the bbs_msg_saved right before the own
-        job_done is the own one (bbs/bbs_ui_port_msg.py). mid is 0 when the job saved nothing """
+        **args) sends it, watches job_done (and bbs_msg_saved) in the window's Tk loop and calls
+        on_done(ok, error, mid); mid is 0 when the job saved nothing.
+        bbs.msg_save is a slow query (R55, KOORDINATION>BBS-114): the mid is its job_done.result
+        {mid, sent, error}; error 'not queued' gives on_done(False, 'not queued', mid) as before.
+        bbs.template_save is a command: slow jobs run one after the other, so the bbs_msg_saved right before the
+        own job_done is the own one (bbs/bbs_ui_port_msg.py) """
 
     def __init__(self, widget, owner, clock=None):
         import time
@@ -67,7 +70,10 @@ class SaveWatch:
             self._sub = client.subscribe(self._on_event, kinds={'job_done', 'bbs_msg_saved'})   # before the call
         self._sub.drain()                   # what came before this job is not its answer (no job: ignored)
         self._last_mid, self._result, self._on_done = 0, None, on_done
-        self._job = ui_access.core_call(self._owner, name, **args)
+        if _offered(name):                  # a slow query: the mid comes in job_done.result
+            self._job = self._query(client, name, args)
+        else:
+            self._job = ui_access.core_call(self._owner, name, **args)
         if not self._job:
             on_done(False, NO_ANSWER, 0)
             return False
@@ -75,13 +81,28 @@ class SaveWatch:
         self._widget.after(100, self.poll)
         return True
 
+    @staticmethod
+    def _query(client, name: str, args: dict) -> int:
+        """ a slow query: its job id, 0 if refused """
+        from core.ui_port.commands import CommandRefused
+        try:
+            job = client.query(name, **args)
+        except CommandRefused as ex:                    # QueryRefused too
+            logger.warning(f"GUI: query {name!r} refused: {ex}")
+            return 0
+        return job if isinstance(job, int) and not isinstance(job, bool) else 0
+
     def _on_event(self, kind, fields):
         if not self._job:
             return
-        if kind == 'bbs_msg_saved':
+        if kind == 'bbs_msg_saved':                     # template_save; a result's mid replaces it
             self._last_mid = int(fields.get('mid') or 0)
         elif kind == 'job_done' and fields.get('id') == self._job:
-            self._result = (bool(fields.get('ok')), str(fields.get('error') or ''))
+            ok, error, res = bool(fields.get('ok')), str(fields.get('error') or ''), fields.get('result')
+            if hasattr(res, 'get'):                     # bbs.msg_save: the own mid, never an event's
+                error = str(res.get('error') or '') if ok else error
+                ok, self._last_mid = ok and not error, int(res.get('mid') or 0)
+            self._result = (ok, error)
 
     def poll(self):
         if self._sub is not None:
