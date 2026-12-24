@@ -131,7 +131,92 @@ class TestExport(Base):
         self.assertFalse(os.path.exists(self.file))
         blocked = os.path.join(os.getcwd(), 'is_a_file')
         open(blocked, 'w').close()
-        self.assertIn('cfg_export_write', self.error('cfg.export', path=os.path.join(blocked, 'x.json')))
+        self.assertIn('cfg_export_path', self.error('cfg.export', path=os.path.join(blocked, 'x.json')))
+        self.assertIn('cfg_export_path', self.error('cfg.export', path=os.path.join(os.getcwd(), 'new', 'x.json')))
+        self.assertFalse(os.path.exists('new'))                 # no folders are made
+
+    @unittest.skipIf(not hasattr(os, 'geteuid') or os.geteuid() == 0, 'root writes everywhere')
+    def test_write_error(self):
+        folder = os.path.join(os.getcwd(), 'ro')
+        os.mkdir(folder, 0o500)
+        try:
+            self.assertIn('cfg_export_write', self.error('cfg.export', path=os.path.join(folder, 'x.json')))
+        finally:
+            os.chmod(folder, 0o700)             # before the temp dir goes (tearDown)
+
+
+class TestExportTarget(Base):
+    """ SECURITY>KOORDINATION-264 M1/M2: never replace a file silently, never into PoPT's data folder """
+
+    def test_existing_file_kept_without_overwrite(self):
+        victim = os.path.join(os.getcwd(), 'precious.txt')
+        with open(victim, 'w') as f:
+            f.write('keep me')
+        self.assertIn('cfg_export_exists', self.error('cfg.export', path=victim))
+        self.assertIn('cfg_export_exists', self.error('cfg.export', path=victim, overwrite=True))
+        with open(victim) as f:
+            self.assertEqual(f.read(), 'keep me')
+
+    def test_overwrite_only_a_popt_export(self):
+        self.ok('cfg.export', path=self.file, sections=['ports'])
+        self.assertIn('cfg_export_exists', self.error('cfg.export', path=self.file))
+        result = self.ok('cfg.export', path=self.file, sections=['aprs'], overwrite=True)
+        self.assertEqual(result['sections'], ['aprs'])
+        self.assertEqual(list(T.load_export(self.file)['sections']), ['aprs'])
+
+    @unittest.skipUnless(hasattr(os, 'symlink'), 'no symlinks')
+    def test_symlink_target_never_replaced(self):
+        self.ok('cfg.export', path=self.file, sections=['ports'])
+        link = os.path.join(os.getcwd(), 'link.json')
+        os.symlink(self.file, link)
+        self.assertIn('cfg_export_exists', self.error('cfg.export', path=link, overwrite=True))
+        self.assertTrue(os.path.islink(link))
+
+    def test_never_into_the_data_folder(self):
+        from cfg.constant import CFG_data_path
+        for target in (os.path.abspath(os.path.join(CFG_data_path, 'x.json')),
+                       os.path.abspath(os.path.join(CFG_data_path, 'userdata', 'x.json')),
+                       os.path.abspath(os.path.join(CFG_data_path, 'popt_cfg.popt'))):
+            before = os.path.exists(target)
+            self.assertIn('cfg_export_data_dir', self.error('cfg.export', path=target, overwrite=True))
+            self.assertEqual(os.path.exists(target), before, target)
+
+    @unittest.skipUnless(hasattr(os, 'symlink'), 'no symlinks')
+    def test_never_into_the_data_folder_through_a_symlink(self):
+        from cfg.constant import CFG_data_path
+        link = os.path.join(os.getcwd(), 'outside')
+        os.symlink(os.path.abspath(CFG_data_path), link)
+        self.assertIn('cfg_export_data_dir', self.error('cfg.export', path=os.path.join(link, 'x.json')))
+        self.assertFalse(os.path.exists(os.path.join(CFG_data_path, 'x.json')))
+
+
+class TestExportAudit(Base):
+    """ SECURITY>KOORDINATION-264 S1: an export with secrets is audited, names and flags only """
+
+    def audited(self, **args):
+        calls = []
+        sec = mock.Mock()
+        sec.audit = lambda *a, **k: calls.append((a, k))
+        with mock.patch('core.security.get_security', return_value=sec):
+            self.ok('cfg.export', path=self.file, **args)
+        return calls
+
+    def test_with_secrets_audited_without_path(self):
+        calls = self.audited(sections=['aprs'], with_secrets=True)
+        self.assertEqual(len(calls), 1)
+        (service, action), detail = calls[0]
+        self.assertEqual((service, action), ('ui', 'cfg_export'))
+        self.assertEqual(detail, {'sections': 'aprs', 'with_secrets': True, 'strip_addresses': False})
+        self.assertNotIn(os.getcwd(), repr(calls))
+
+    def test_without_secrets_no_entry(self):
+        self.assertEqual(self.audited(sections=['aprs']), [])
+
+    def test_audit_failing_logged_export_written(self):
+        with mock.patch('core.security.get_security', side_effect=RuntimeError('gone')), \
+                self.assertLogs(level='WARNING'):
+            self.ok('cfg.export', path=self.file, with_secrets=True)
+        self.assertTrue(os.path.isfile(self.file))
 
 
 class TestImport(Base):

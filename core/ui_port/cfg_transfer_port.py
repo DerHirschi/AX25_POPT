@@ -3,7 +3,7 @@ S2 (Fern-GUI): configuration export/import (cfg/cfg_transfer.py, DEV-Config) thr
 (KOORDINATION>CORE-96 3, Config point 27). The settings tab "Export/Import" used cfg_transfer in its own process.
 
     client.call('cfg.export', path='/abs/popt_config.json', sections=None, with_secrets=False,
-                strip_addresses=False)
+                strip_addresses=False, overwrite=False)
         -> job id; job_done.result {'sections': [...], 'stripped': {section: number}, 'with_secrets', 'bytes'}
     client.call('cfg.import', path='/abs/popt_config.json', sections=None, modes=None, dry_run=True)
         -> job id; job_done.result {'dry_run': True, 'file': {...}, 'preview': [row per section], 'ui_sections'}
@@ -14,7 +14,10 @@ S2 (Fern-GUI): configuration export/import (cfg/cfg_transfer.py, DEV-Config) thr
 Security (as cfg.set): role admin (sysop), local only (the area cfg.* never comes from the network, S6).
 The file is on the core's computer (local only: the same as the window's); path must be absolute.
 An export is written with mode 0600 (core/console_files.write_private, as the console's); secrets only with
-with_secrets. An import never takes the local fields or the remote commands (local=False, remote_cmds=False: only
+with_secrets, and such an export is audited (security center: sections and flags, no path; SECURITY-264 S1).
+Target of an export (SECURITY>KOORDINATION-264 M1/M2): its folder must exist (no folders are made); never in PoPT's
+data folder or below it (config, keys, security state, UserDB), also not through a symlink (realpath); an existing
+file only with overwrite=True and only if it is a regular file that is a PoPT export already (cfg_export_exists). An import never takes the local fields or the remote commands (local=False, remote_cmds=False: only
 the console asks for those at a terminal), never the GUI's own areas (cfg_mirror.GUI_AREAS live on the GUI's
 computer: their sections are left out and named in ui_sections), makes its backup first and is audited by
 cfg_transfer (who 'UI'). No path, no value of the file goes back: section names, numbers, key paths and the rule
@@ -28,6 +31,9 @@ Tk-free (Python >= 3.8).
 import os
 from collections import OrderedDict
 
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -57,6 +63,49 @@ def _path(prefix: str, path: str) -> str:
     if not path or len(path) > PATH_LEN_MAX or '\x00' in path or not os.path.isabs(path):
         raise JobFailed(f'{prefix}_path: an absolute file path')
     return path
+
+
+def _inside(path: str, folder: str) -> bool:
+    path, folder = os.path.normcase(path), os.path.normcase(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def _export_target(path: str, overwrite: bool) -> str:
+    """ the checked target of an export (M1/M2): JobFailed if it is in PoPT's data folder, its folder is missing,
+    or it exists and may not be replaced """
+    from cfg import cfg_transfer as T
+    from cfg.constant import CFG_data_path
+    real = os.path.realpath(path)
+    if _inside(real, os.path.realpath(CFG_data_path)) or _inside(os.path.abspath(path),
+                                                                  os.path.abspath(CFG_data_path)):
+        raise JobFailed('cfg_export_data_dir: never into the PoPT data folder')
+    if not os.path.isdir(os.path.dirname(real)):
+        raise JobFailed('cfg_export_path: the folder does not exist')
+    if os.path.lexists(path):
+        if not overwrite:
+            raise JobFailed('cfg_export_exists: the file exists (overwrite=True replaces a PoPT export)')
+        if os.path.islink(path) or not os.path.isfile(path):
+            raise JobFailed('cfg_export_exists: not a regular file')
+        try:
+            T.load_export(path)
+        except (T.TransferError, OSError):
+            raise JobFailed('cfg_export_exists: not a PoPT export, never replaced') from None
+    return path
+
+
+def _audit_export(names, with_secrets: bool, strip_addresses: bool):
+    """ an export with secrets into the audit of the security center: names and flags only, never the path.
+    Never stops the export (the file is written), never silent. """
+    # TODO(S3, SECURITY-264 S2): before the network release build who from the client/account ('ui <account>')
+    try:
+        from core.security import get_security
+        sec = get_security()
+        if sec is not None:
+            sec.audit('ui', 'cfg_export', sections=','.join(names)[:120], with_secrets=bool(with_secrets),
+                      strip_addresses=bool(strip_addresses))
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('ui_cfg_export_audit', type(ex).__name__),
+                      f'UI cfg.export: no audit entry: {ex!r}')
 
 
 def _names(prefix: str, sections, known) -> list:
@@ -107,9 +156,10 @@ def _reload_running(core, name: str, reloaded: list):
 
 @command('cfg.export', role='admin', slow=True, local_only=True, result=True, key='',
          args={'path': str, 'sections': (list, None), 'with_secrets': (bool, False),
-               'strip_addresses': (bool, False)})
-def _cfg_export(core, path, sections, with_secrets, strip_addresses):
-    """ writes the export file (mode 0600) of the sections (None: all but the GUI's) """
+               'strip_addresses': (bool, False), 'overwrite': (bool, False)})
+def _cfg_export(core, path, sections, with_secrets, strip_addresses, overwrite):
+    """ writes the export file (mode 0600) of the sections (None: all but the GUI's); an existing file only
+    with overwrite and only a PoPT export, never into PoPT's data folder """
     from cfg import cfg_transfer as T
     from cfg.constant import VER
     from core.console_files import write_private
@@ -117,6 +167,7 @@ def _cfg_export(core, path, sections, with_secrets, strip_addresses):
     names = _names('cfg_export', sections, T.SECTIONS)
     if names is None:
         names = [n for n in T.SECTIONS if n not in _ui_sections()]
+    path = _export_target(path, overwrite)
     try:
         doc = T.build_export(_cfg(), sections=names, with_secrets=with_secrets, strip_addresses=strip_addresses,
                              popt_version=VER)
@@ -127,6 +178,8 @@ def _cfg_export(core, path, sections, with_secrets, strip_addresses):
     except OSError as ex:
         raise JobFailed(f'cfg_export_write: {ex.strerror or type(ex).__name__}') from None
     logger.info(f"UI cfg.export: {', '.join(doc['sections'])} written")
+    if with_secrets:
+        _audit_export(list(doc['sections']), with_secrets, strip_addresses)
     return {'sections': list(doc['sections']), 'with_secrets': bool(with_secrets),
             'stripped': {name: len(paths) for name, paths in doc.get('stripped', {}).items()},
             'bytes': len(text.encode('utf-8'))}
@@ -183,6 +236,7 @@ def _cfg_import(core, path, sections, modes, dry_run):
             preview = T.preview_import(cfg, doc, modes, sections=use)
             return {'dry_run': True, 'file': _file_info(doc), 'preview': _rows(preview), 'ui_sections': ui}
         reloaded = []
+        # TODO(S3, SECURITY-264 S2): who from the client/account ('UI <account>') before the network release
         result = T.apply_import(cfg, doc, modes=modes, sections=use, who='UI',
                                 on_written=lambda name: _reload_running(core, name, reloaded))
     except T.TransferError as ex:
