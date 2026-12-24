@@ -3,8 +3,10 @@ PRIO 86 (user N150): the message center - one window with a folder tree on the l
 the top and the preview below it; a toolbar with the actions of the chosen folder, a search line, a status line.
 It replaces the old MSG center with its two levels of tabs (F1, F6).
 
-Data: the read facade of DEV-BBS (bbs/bbs_center_facade.BbsCenterRead), only from the helper thread of a
-HoldRunner - never in the Tk thread (DB lock). Writing (delete, hold, star, archive ...) comes with the write
+Data: over the core facade DEV-BBS' slow queries (port_model.PortRead, R55 KOORDINATION>GUI-174), asked from the
+Tk thread, the answer comes with job_done.result; a failed read shows its reason in the window. Without that module
+the old read facade (bbs/bbs_center_facade.BbsCenterRead), only from the helper thread of a HoldRunner - never in
+the Tk thread (DB lock). Writing (delete, hold, star, archive ...) comes with the write
 facade of DEV-BBS; until it is there those buttons stay grey and say so in their tooltip.
 Composing stays in the compose window BBS_newMSG: reply, forward, drafts and templates open it filled in, with
 the trimmed quote and the signature (gui/msgcenter/compose_model).
@@ -197,10 +199,10 @@ class MessageCenter(PoPTToplevel):
         self.toplevel_manager = root_win.toplevel_manager
         self._ph = root_win.get_PH_mainGUI()
         core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
-        # S2 (order 8): DEV-BBS' names over the facade; until R54 brings them in, the old facades on the BBS object
+        # S2 (order 8): DEV-BBS' names over the facade; without the module the old facades on the BBS object
         self._port = has_query('bbs.msg_list')
         if self._port:
-            self._facade = pm.PortRead(root_win)
+            self._facade = pm.PortRead(root_win, self)
             self._write_facade = pm.PortWriter(root_win, self.after)
         else:
             from bbs.bbs_center_facade import BbsCenterRead
@@ -223,6 +225,7 @@ class MessageCenter(PoPTToplevel):
         self._write_error = ''
         self._windows = 0
         self._loading = None                # GUI-168: token of the list query on its way
+        self._list_error = None             # why the last list read failed (shown with 'no data')
         self._build()
         self._bind_keys()
         self._refresh_tree()
@@ -412,6 +415,32 @@ class MessageCenter(PoPTToplevel):
             return f"{text}\n{self._getTabStr('mc_not_yet')}"
         return text
 
+    # ------------------------------------------------------------------ reads
+    @property
+    def busy(self) -> bool:
+        """ a read is on its way (the helper thread, or a slow query of the facade) """
+        return self._runner.busy or (self._port and self._facade.busy)
+
+    def _read(self, method: str, *args, on_done, **kwargs):
+        """ one read of the facade, on_done(answer, error) in the Tk thread: over the core facade a slow query
+        (error: its reason text), else the old facade in the helper thread (error: the exception) """
+        if self._closing:
+            return
+        if self._port:
+            getattr(self._facade, method)(on_done, *args, **kwargs)
+        else:
+            fnc = getattr(self._facade, method)
+            self._submit(lambda: fnc(*args, **kwargs), on_done=on_done)
+
+    def _no_data(self, error) -> str:
+        """ 'no data' and why: the BBS off or not there says the text itself, no answer (or the client busy all
+        the wait) has its own; another reason of the facade (a refused argument) comes in brackets """
+        if not isinstance(error, str) or not error or error in pm.NO_BBS:
+            return self._getTabStr('mc_no_data')
+        if error == pm.NO_ANSWER:
+            return self._getTabStr('mc_no_answer')
+        return f"{self._getTabStr('mc_no_data')} ({error})"
+
     # ------------------------------------------------------------------ helper thread
     def _submit(self, fnc, *args, on_done=None):
         if self._closing:
@@ -442,7 +471,12 @@ class MessageCenter(PoPTToplevel):
                 'status': f.status()}
 
     def _refresh_tree(self):
-        self._submit(self._fetch_tree, on_done=self._tree_done)
+        if self._closing:
+            return
+        if self._port:
+            self._facade.tree(self._tree_done)
+        else:
+            self._submit(self._fetch_tree, on_done=self._tree_done)
 
     def _tree_done(self, answers, error):
         if self._closing or not self.winfo_exists():
@@ -454,7 +488,7 @@ class MessageCenter(PoPTToplevel):
         items = dm.tree_from(answers, bbs_on=self._bbs_on)
         self.show_tree(items)
         if error is not None or answers.get('folders') is None:
-            text = self._getTabStr('mc_no_data')
+            text = self._no_data(error)
         else:
             text = self._getTabStr('mc_status').format(
                 *(status.get(k) if status.get(k) is not None else '–' for k in ('new', 'queue', 'active', 'hold')))
@@ -542,8 +576,7 @@ class MessageCenter(PoPTToplevel):
         token = self._loading_now()
         self._show_rows()
         self._count_label.configure(text=self._getTabStr('mc_loading'))
-        self._submit(lambda: self._facade.list(**args),
-                     on_done=lambda a, e: self._list_done(a, e, item, query, token))
+        self._read('list', on_done=lambda a, e: self._list_done(a, e, item, query, token), **args)
 
     def _set_columns(self):
         """ the folder decides the columns (sketch 2.3: the forward queue shows BID, type, waiting since) """
@@ -587,8 +620,7 @@ class MessageCenter(PoPTToplevel):
             return
         item, query = self._page.item_id, self._page.query
         token = self._loading_now()
-        self._submit(lambda: self._facade.list(**args),
-                     on_done=lambda a, e: self._list_done(a, e, item, query, token, more=True))
+        self._read('list', on_done=lambda a, e: self._list_done(a, e, item, query, token, more=True), **args)
 
     def _update_more(self):
         """ the button 'load more' (the fallback for keys and screen readers): 'loading …' while a query is on its
@@ -618,6 +650,7 @@ class MessageCenter(PoPTToplevel):
             self._loading = None
             self._update_more()
         self._page.own = self._own_for_times()
+        self._list_error = error
         if self._page.take(None if error is not None else answer, item, query):
             top = self._list.yview()[0] * len(self._rows) if more else 0
             self._show_rows()
@@ -643,7 +676,7 @@ class MessageCenter(PoPTToplevel):
             self._list.insert('', 'end', iid=str(i), values=row_values(row, no_time))
         total = self._page.total if self._page.total is not None else len(self._page.rows)
         if self._page.failed:
-            self._count_label.configure(text=self._getTabStr('mc_no_data'))
+            self._count_label.configure(text=self._no_data(self._list_error))
         else:
             self._count_label.configure(text=self._getTabStr('mc_count').format(len(rows), total))
         self._update_more()
@@ -667,8 +700,7 @@ class MessageCenter(PoPTToplevel):
         if len(rows) != 1:
             return                              # several selected: nothing is marked
         folder, key = fm.folder_of(self._item), dm.key_of(self._item, rows[0])
-        self._submit(lambda: self._facade.read(folder, key),
-                     on_done=lambda mail, err: self._read_done(mail, err, key))
+        self._read('read', folder, key, on_done=lambda mail, err: self._read_done(mail, err, key))
         if rows[0].get('new') and folder in READ_FOLDERS:
             self._arm_read(key)
 
@@ -776,9 +808,8 @@ class MessageCenter(PoPTToplevel):
                                                                                        None)):
             row = rows[0]
             partner = row.get('partner', '') if fm.folder_of(self._item) == 'fwd_q' else ''
-            self._submit(self._facade.route_why, row.get('bid', ''), partner,
-                         on_done=lambda why, err: self._why_done(why, err, key))
-        self._set_preview(self.preview_text(mail) if self._mail else self._getTabStr('mc_no_data'))
+            self._read('route_why', row.get('bid', ''), partner, on_done=lambda why, err: self._why_done(why, err, key))
+        self._set_preview(self.preview_text(mail) if self._mail else self._no_data(error))
         self._show_head(self._mail, rows[0])
         self._update_buttons()
 
@@ -992,6 +1023,8 @@ class MessageCenter(PoPTToplevel):
                     pass                    # already ran or window gone
                 setattr(self, attr, None)
         self._runner.stop()
+        if self._port:
+            self._facade.close()            # a slow answer after this calls nothing
 
     def destroy_win(self):
         self._stop()
