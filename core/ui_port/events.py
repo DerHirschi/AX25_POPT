@@ -52,6 +52,7 @@ KINDS = {
                                                             # | tab 'igate': call
     'aprs_msg':        ('pack',),                           # message / ack for the message window
     'aprs_ais_changed': (),                                 # the APRS-IS object was built anew
+    'save_all':        (),                                  # autosave: the window stores its own state (U3)
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)

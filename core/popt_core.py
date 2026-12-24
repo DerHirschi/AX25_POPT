@@ -639,18 +639,16 @@ class PoPTCore(object):
             self._mh.save_conn_hist()
             self._mh.save_pacman_data()
             self._mh.save_netplan_data()
-        # True: the GUI task requests the config save after its state (no second pickle, CONFIG-24)
-        gui_saves_cfg = False
-        if hasattr(self._gui, 'add_save_all_data_task'):
-            gui_saves_cfg = self._gui.add_save_all_data_task() is True
-
         slow.append(('User-DB', USER_DB.save_data))
         if background:
             PoPTCore._start_autosave(self, slow)
         else:
             PoPTCore._run_autosave(slow)
         self._mcast_server.mcast_save_cfgs()
-        if not gui_saves_cfg:
+        # one config save per autosave (CONFIG-24). S1 U3: with a window collecting events it hears 'save_all';
+        # its save task requests the config after the GUI state, or the Tk adapter requests it when the window
+        # declines (quitting). close_popt unsubscribes the window before its own save: then it is requested here
+        if not PoPTCore._ui_save_all(self):
             POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
         # Planner history file (PRIO 69 S1b, planner_cfg history_file, off by default)
         sched = getattr(self, '_scheduled_tasker', None)     # absent in core stand-ins (tests)
@@ -1014,15 +1012,13 @@ class PoPTCore(object):
 
     def handle_remote_monitor_rx(self, ax25pack: dict, remote_uid: str):
         """ Called fm prp._remote_mon_rx_process """
-        gui = self._gui_target('remote_monitor_update_gui', 'remote monitor frame')
-        if gui is not None:
-            gui.remote_monitor_update_gui(ax25pack, remote_uid)
+        if self._gui_target('remote_monitor_update_gui', 'remote monitor frame') is not None:
+            self._ui_prp('remote_mon', remote_uid, ax25pack)        # S1 U3: as UI event
 
     def handle_prp_response(self, resp: str, remote_uid: str):
         """ Called fm prp """
-        gui = self._gui_target('prp_response_update', 'PRP response')
-        if gui is not None:
-            gui.prp_response_update(resp, remote_uid)
+        if self._gui_target('prp_response_update', 'PRP response') is not None:
+            self._ui_prp('response', remote_uid, resp)              # S1 U3: as UI event
 
     def _gui_target(self, method: str, what: str):
         """ GUI for a PRP display call, or None. Headless (no GUI) the data has no reader: dropped
@@ -1188,6 +1184,21 @@ class PoPTCore(object):
 
     def get_ui_events(self):
         return self.ui_events
+
+    def _ui_prp(self, kind: str, uid: str, data):
+        events = getattr(self, 'ui_events', None)
+        if events is not None:
+            events.publish('prp', kind=kind, uid=str(uid), data=data)
+
+    def _ui_save_all(self) -> bool:
+        """ S1 U3: autosave tells the window ('save_all'). True = the Tk window collects events: the config save
+        is requested there (by its save task after the GUI state, or by the Tk adapter if the window declines).
+        False = no window: the caller requests it """
+        events, sub = getattr(self, 'ui_events', None), getattr(self, '_ui_tk_sub', None)
+        if events is None or sub is None or not getattr(sub, 'active', False):
+            return False
+        events.publish('save_all')
+        return True
 
     def ui_task(self):
         """ Core tasker, every round: UI events from other threads to the subscribers of this thread

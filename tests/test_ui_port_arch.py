@@ -1,11 +1,9 @@
 """
 S1 architecture guard (KOORDINATION>CORE-19): code outside gui/ calls no method of the Tk window.
 
-KNOWN lists the call sites left (file -> {method: count}), checked again on r50 (R51, KOORDINATION>CORE-56): U0 and
-U4-U7 are done, no new site came in since r42. Each S1 job (U1..U3, U8) moves its sites to UI events (core/ui_port)
-and removes them here. The test fails on a new site (publish an event instead) and on an entry that is gone (remove
-it, the list only shrinks). Owners of the sites left: core/* DEV-Core (U1 core_api, U2 connection_manager, U3
-popt_core); the Tk side that collects the events (U8) DEV-GUI.
+KNOWN lists the call sites left (file -> {method: count}). Since R51 it is empty: U0-U7 are done (U1 core_api,
+U2 connection_manager, U3 popt_core in R51), no code outside gui/ calls the window. The test fails on a new site
+(publish an event instead, core/ui_port). Left for S1: U8, the Tk side collects the events itself (DEV-GUI).
 """
 import os
 import re
@@ -27,19 +25,7 @@ GUI_METHODS = (
 # receiver: a name with 'gui' in it (gui, self._gui, self._gui(), ais_mon_gui, ...)
 CALL = re.compile(r'\w*gui\w*(?:\(\))?\s*\.\s*(' + '|'.join(GUI_METHODS) + r')\s*\(')
 
-KNOWN = {   # U<n>: the S1 job that removes the entry (owner of all three: DEV-Core)
-    'core/core_api.py': {                                                               # U1
-        'sysMsg_to_monitor': 1, 'dx_alarm': 1, 'reset_dx_alarm': 1, 'set_aprsMail_alarm': 1,
-        'reset_aprsMail_alarm': 1, 'pmsMail_alarm': 1, 'reset_pmsMail_alarm': 1, 'pmsFwd_alarm': 1,
-        'reset_pmsFwd_alarm': 1, 'tracer_alarm': 1, 'reset_tracer_alarm': 1, 'set_diesel': 1, 'reset_diesel': 1,
-        'set_noty_bell': 1, 'reset_noty_bell_alarm': 1},
-    'core/connection_manager.py': {                                                     # U2
-        'conn_btn_update': 4, 'add_LivePath_plot': 1, 'ch_status_update': 3, 'sysMsg_to_qso': 2,
-        'resetHome_LivePath_plot': 1},
-    'core/popt_core.py': {                                                              # U3
-        'add_save_all_data_task': 1, 'remote_monitor_update_gui': 1,
-        'prp_response_update': 1},
-}
+KNOWN = {}   # S1 U0-U7 done (U1-U3: R51): no direct window call left outside gui/
 
 
 def scan(root=ROOT) -> dict:

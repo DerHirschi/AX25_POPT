@@ -134,11 +134,15 @@ class ConnectionManager:
             return False
         return True
 
+    def _ui(self, kind: str, **fields):
+        """ S1 U2: screen state as a UI event (core/ui_port) instead of a window call; never blocks, never raises """
+        events = getattr(getattr(self, '_popt_handler', None), 'ui_events', None)
+        if events is not None:
+            events.publish(kind, **fields)
+
     def _gui_conn_btn_update(self):
         """ outside _ch_lock """
-        gui = self._gui()
-        if hasattr(gui, 'conn_btn_update'):
-            gui.conn_btn_update()
+        self._ui('channel_changed', what='buttons')
 
     def accept_new_connection(self, connection):
         call_str    = str(connection.to_call_str)
@@ -151,21 +155,15 @@ class ConnectionManager:
         # logbook line: written by send_sys_Msg_to_gui below (one line per event)
         # GUI Stuff
         connection.send_sys_Msg_to_gui(msg)
-        if self._gui():
-            # TODO GUI Stuff > guiMain
-            # connect sound and spoken call: user channels 1-10 only, no service connection (conn_sound_ok, R49)
-            if conn_sound_ok(connection):
-                self._sound().new_conn_sound()
-                self.announce_call(connection, call_str)
-
-            self._gui().add_LivePath_plot(node=call_str,
-                                        ch_id=ch_id,
-                                          port_id=connection.port_id,
-                                          path=path,
-
-                                          )
-            self._gui().ch_status_update()
-            self._gui().conn_btn_update()
+        # connect sound and spoken call: as before only with a window (sound belongs to the GUI, Q4); user channels
+        # 1-10 only, no service connection (conn_sound_ok, R49)
+        if self._gui() and conn_sound_ok(connection):
+            self._sound().new_conn_sound()
+            self.announce_call(connection, call_str)
+        # S1 U2: live path and channel state as UI events
+        self._ui('livepath', node=call_str, ch_id=ch_id, port_id=int(connection.port_id), path=[str(c) for c in path])
+        self._ui('channel_changed', what='status')
+        self._ui('channel_changed', what='buttons')
         # Conn History
         self.update_conn_history(connection, disco=False)
 
@@ -176,18 +174,15 @@ class ConnectionManager:
         LOG_BOOK.info(fmt_logbook(ch_id, conn.my_call_str, msg, conn.uid, int(conn.port_id)))
         #conn.send_sys_Msg_to_gui(msg)
         if ch_id:
+            # S1 U2: QSO line, live path and channel state as UI events
+            self._ui('sysmsg', text=msg, target='qso', ch_id=ch_id)
+            self._ui('livepath', ch_id=ch_id, reset=True)
+            self._ui('channel_changed', what='status')
+            self._ui('channel_changed', what='buttons')
             if self._gui():
-                # TODO GUI Stuff > guiMain
                 # TODO: Trigger here, UserDB-Conn C
-                self._gui().sysMsg_to_qso(
-                    data=msg,
-                    ch_index=ch_id)
-
                 if ch_id < SERVICE_CH_START:
                     self._sound().disco_sound()
-                self._gui().resetHome_LivePath_plot(ch_id=ch_id)
-                self._gui().ch_status_update()
-                self._gui().conn_btn_update()
                 if conn.noty_bell:
                     self._popt_handler.api.reset_noty_bell_PH()
                 # === PRP GUI Update  handler
@@ -474,29 +469,6 @@ class ConnectionManager:
         return res_ssid
 
 
-    """
-    def reset_connection(self, connection):
-        msg = f'*** Reset fm {connection.to_call_str}'
-        lb_msg_1 = f'CH {int(connection.ch_index)} - {str(connection.my_call_str)}: *** Reset fm {connection.to_call_str}'
-        lb_msg = f"CH {int(connection.ch_index)} - {str(connection.my_call_str)}: - {str(connection.uid)} - Port: {int(connection.port_id)}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(lb_msg_1)
-        if self._gui:
-            # TODO GUI Stuff > guiMain
-            if not connection.LINK_Connection:
-                # TODO: Trigger here, UserDB-Conn C
-                self._gui.sysMsg_to_qso(
-                    data=msg,
-                    ch_index=connection.ch_index
-                )
-                if 0 < connection.ch_index < SERVICE_CH_START:
-                    self._sound().new_conn_sound()
-                    speech = ' '.join(connection.to_call_str.replace('-', ' '))
-                    self._sound().sprech(speech, wait=False)
-
-            self._gui.ch_status_update()
-            self._gui.conn_btn_update()
-    """
 
     """
     @staticmethod

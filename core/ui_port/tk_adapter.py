@@ -119,6 +119,14 @@ class TkAdapter:
     def _ev_aprs_msg(self, f: dict):
         self._call('update_aprs_msg_win', f.get('pack') or {})
 
+    def _ev_save_all(self, f: dict):
+        """ U3: autosave of the core. True from the window: its save task requests the config save after the GUI
+        state (CONFIG-24). Anything else (quitting, a window without the task): the config save is requested here,
+        exactly once, as the core did before when the window did not answer True """
+        if self._call('add_save_all_data_task') is not True:
+            from cfg.popt_config import POPT_CFG
+            POPT_CFG.request_save()
+
     def _ev_job_done(self, f: dict):
         """ the Tk window has no job display: the caller of submit() learns the result from its own code """
         return None

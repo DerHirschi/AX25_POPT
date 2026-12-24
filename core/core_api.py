@@ -84,10 +84,19 @@ class CoreAPI:
         return jobs.submit(name, fnc, slow=slow, tag=tag)
 
     # ===============================================
+    def _ui(self, kind: str, **fields):
+        """ S1 U1: screen state as a UI event (core/ui_port), never a call into a window. publish never blocks and
+        never raises; published in the Tk thread it is delivered at once, from other threads in the next tasker
+        round. No user interface subscribed (no GUI): nothing happens, as before without a window """
+        events = getattr(getattr(self, '_popt_handler', None), 'ui_events', None)
+        if events is not None:
+            events.publish(kind, **fields)
+
+    def _ui_alarm(self, name: str, on: bool, **fields):
+        self._ui('alarm', name=name, on=bool(on), **fields)
+
     def sysmsg_to_gui(self, msg: str = ''):
-        #if self._gui and self.is_running:
-        if hasattr(self._gui(), 'sysMsg_to_monitor'):
-            self._gui().sysMsg_to_monitor(msg)
+        self._ui('sysmsg', text=str(msg), target='monitor')
 
     # ===============================================
     def set_autosave_param(self):
@@ -100,8 +109,7 @@ class CoreAPI:
             if all((aprs_obj, self._mh())):
                 aprs_obj.tracer_reset_auto_timer(self._mh().last_dx_alarm)
 
-            if self._gui():
-                self._gui().dx_alarm()
+            self._ui_alarm('dx', True)
             # R41 D7: notify gets the station alarm event with its reason (core/notify hub.on_station_alarm).
             # Not subscribed (older MH): a plain message under whichever category the config knows -
             # 'station_alarm' since DEV-Config 02cd102f, 'dx_alarm' before; the other one is not wanted
@@ -111,8 +119,7 @@ class CoreAPI:
         else:
             if self._mh():
                 self._mh().dx_alarm_trigger = False
-            if self._gui():
-                self._gui().reset_dx_alarm()
+            self._ui_alarm('dx', False)
         self._dx_mode_alarm(bool(set_alarm))
 
     def get_dx_mode(self):
@@ -148,21 +155,13 @@ class CoreAPI:
         if set_alarm:
             # without GUI nobody resets the alarm: every new one is an event (grouped by the hub)
             notify.publish('aprs_mail')
-        if self._gui():
-            if set_alarm:
-                self._gui().set_aprsMail_alarm()
-            else:
-                self._gui().reset_aprsMail_alarm()
+        self._ui_alarm('aprs_mail', set_alarm)
         self._set_automation_alarm('aprs', set_alarm)
 
     def set_pmsMailAlarm(self, set_alarm=True):
         if set_alarm:
             notify.publish('pms_mail')
-        if self._gui():
-            if set_alarm:
-                self._gui().pmsMail_alarm()
-            else:
-                self._gui().reset_pmsMail_alarm()
+        self._ui_alarm('pms_mail', set_alarm)
         self._set_automation_alarm('pms', set_alarm)
 
     def _set_automation_alarm(self, name, value):
@@ -184,35 +183,22 @@ class CoreAPI:
     def set_pmsFwdAlarm(self, set_alarm=True):
         if set_alarm:
             notify.publish('pms_fwd')
-        if self._gui():
-            if set_alarm:
-                self._gui().pmsFwd_alarm()
-            else:
-                self._gui().reset_pmsFwd_alarm()
+        self._ui_alarm('pms_fwd', set_alarm)
 
     def set_tracerAlarm(self, set_alarm=True):
         if set_alarm:
             notify.publish('tracer')
-        if self._gui():
-            if set_alarm:
-                self._gui().tracer_alarm()
-            else:
-                self._gui().reset_tracer_alarm()
+        self._ui_alarm('tracer', set_alarm)
 
     def set_diesel(self, set_alarm=True):
-        if self._gui():
-            if set_alarm:
-                self._gui().set_diesel()
-            else:
-                self._gui().reset_diesel()
+        self._ui_alarm('diesel', set_alarm)
 
     # ===============================================
     def set_noty_bell_PH(self, ch_id, msg=''):
         if notify.get_notify() is not None:
             notify.publish('sysop_bell', notify.message('sysop_bell', ch=ch_id),
                            detail=self._bell_detail(ch_id, msg), key=str(ch_id))
-        if self._gui():
-            self._gui().set_noty_bell(ch_id, msg)
+        self._ui_alarm('bell', True, ch_id=ch_id, text=str(msg or ''))
         self._set_automation_alarm('sysop', True)
 
     def _bell_detail(self, ch_id, msg='') -> str:
@@ -232,7 +218,6 @@ class CoreAPI:
                 if conn.noty_bell:
                     return
 
-        if hasattr(self._gui(), 'reset_noty_bell_alarm'):
-            self._gui().reset_noty_bell_alarm()
+        self._ui_alarm('bell', False)
         self._set_automation_alarm('sysop', False)
 
