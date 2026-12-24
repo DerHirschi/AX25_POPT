@@ -525,6 +525,22 @@ class TestStateRows(unittest.TestCase):
         ConnStatusBar.update_stat_info_conn_timer(bar)
         self.assertEqual(bar._stat_info_timer_var.get(), '--:--:--')
 
+    def test_upper_status_bar_from_the_state_row(self):
+        from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
+        from gui_fake_client import CoreRowsClient
+        import time
+        conn = self.conn(vs=2, vr=5, n2=3, get_unACK_buff_len=1, t1=time.time() + 30.9, t3=time.time() + 100.9)
+        root = SimpleNamespace(ui_client=CoreRowsClient(lambda: {2: conn}), channel_index=2)   # no get_conn
+        names = ('name', 'status', 'unack', 'vs', 'n2', 't1', 't2', 'rtt', 't3')
+        bar = mock.Mock(_gui_root=root, details_enabled=False, _status_text_tab={},
+                        _get_colorMap=lambda: ('#000000', '#d9d9d9'),
+                        **{'_status_%s_var' % k: _Var('') for k in names})
+        self.assertTrue(AX25StatusFrame.update_status_bar(bar))
+        got = {k: getattr(bar, '_status_%s_var' % k).get() for k in names}
+        self.assertEqual(got, {'name': 'MD1XYZ', 'status': '', 'unack': ' nACK: 1 ', 'vs': 'VS/VR: 2/5',
+                               'n2': 'N2: 3', 't1': 'T1: 30', 't2': 'T2: 700', 'rtt': 'RTT: 0.0/0.0',
+                               't3': 'T3: 100'})
+
 class TestGuard(unittest.TestCase):
     def test_no_config_write_left_in_the_main_window(self):
         import tests.test_ui_port_arch_s2 as guard
