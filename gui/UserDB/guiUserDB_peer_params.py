@@ -2,11 +2,9 @@
 User DB window, tab "Stations": frame "Learned link parameters" (U7-6, KOORDINATION>USERDB-52;
 AX25_GEGENSTATION_PARAMETER.md 6 "station info"). Read only.
 
-The records come from the core's PeerParamsStore (get_all_ports, a DB read): read in a worker thread, shown by
-the Tk thread, which polls the result with after() (Tk is never called from the worker). A newer selection makes
-an older read obsolete. Texts and rows: UserDB/peer_params_view.py (Tk-free).
+The records come from the slow query userdb.peer_params (a DB read in the core's worker, R56): its answer
+reaches the Tk thread through core_query_then. A newer selection makes an older answer obsolete. Texts and rows: UserDB/peer_params_view.py (Tk-free).
 """
-import threading
 import tkinter as tk
 from datetime import datetime
 from tkinter import ttk
@@ -18,7 +16,6 @@ from UserDB import peer_params_view as pv
 COLUMNS = ('param', 'value', 'range', 'level', 'n', 'last')
 COLUMN_KEYS = ('pp_col_param', 'pp_col_value', 'pp_col_range', 'pp_col_level', 'pp_col_n', 'pp_col_last')
 COLUMN_WIDTHS = (110, 170, 140, 100, 60, 140)
-POLL_MS = 50
 WRAP = 760
 
 
@@ -30,15 +27,15 @@ def fmt_time(epoch) -> str:
 
 
 class GuiPeerParams(ttk.LabelFrame):
-    def __init__(self, parent, get_store, lang: int, learning_on=lambda: True):
-        """ get_store() -> PeerParamsStore or None; learning_on() -> the switch db_maint_cfg.peer_params """
+    def __init__(self, parent, read, lang: int, learning_on=lambda: True):
+        """ read(call, done) -> job id, 0 if not sent; done(ok, error, records or None) in the Tk thread
+            (gui/guiMain/ui_access.core_query_then); learning_on() -> the switch db_maint_cfg.peer_params """
         ttk.LabelFrame.__init__(self, parent, text=get_strTab('pp_frame', lang), padding=(8, 4))
-        self._get_store = get_store
+        self._read = read
         self._lang = lang
         self._learning_on = learning_on
         self._records = []
         self._token = 0
-        self._result = None             # (token, records or None) handed over by the worker
         self._port_var = tk.StringVar(self, value='')
         self._info_var = tk.StringVar(self, value='')
         self._empty_var = tk.StringVar(self, value='')
@@ -63,7 +60,6 @@ class GuiPeerParams(ttk.LabelFrame):
         """ the selected entry: read its records in the background """
         self._token += 1
         token = self._token
-        self._result = None
         self._records = []
         self._fill(None)
         self._port_box.configure(values=[])
@@ -71,45 +67,24 @@ class GuiPeerParams(ttk.LabelFrame):
         if not call:
             self._empty_var.set('')
             return
-        store = self._store()
-        if store is None:
-            self._empty_var.set(pv.empty_text(self._lang, available=False))
-            return
         self._empty_var.set('')
-
-        def work():
-            try:
-                records = store.get_all_ports(call)
-            except Exception as ex:     # noqa: a DB error must never reach the window; shown as "not available"
-                logger.warning(f'peer_params view: {ex!r}')
-                records = None
-            self._result = (token, records)
-        threading.Thread(target=work, name='PeerParamsRead', daemon=True).start()
-        self.after(POLL_MS, self._poll)
+        try:
+            sent = self._read(call, lambda ok, _error, records: self._answer(token, records if ok else None))
+        except Exception as ex:     # noqa: no core: shown as "not available"
+            logger.warning(f'peer_params view: not asked: {ex!r}')
+            sent = 0
+        if not sent:
+            self._empty_var.set(pv.empty_text(self._lang, available=False))
 
     # ------------------------------------------------------------------ internal
-    def _store(self):
-        try:
-            return self._get_store()
-        except Exception as ex:     # noqa: no core or no store: shown as "not available"
-            logger.warning(f'peer_params view: no store: {ex!r}')
-            return None
-
-    def _poll(self):
-        result = self._result
-        if result is None:
-            if self.winfo_exists():
-                self.after(POLL_MS, self._poll)
-            return
-        token, records = result
+    def _answer(self, token, records):
         if token != self._token or not self.winfo_exists():
             return                      # a newer selection took over
-        self._result = None
         if records is None:
             self._empty_var.set(pv.empty_text(self._lang, available=False))
             return
-        self._records = records
-        ports = pv.ports(records)
+        self._records = list(records)
+        ports = pv.ports(self._records)
         self._port_box.configure(values=[str(p) for p in ports])
         if not ports:
             self._empty_var.set(pv.empty_text(self._lang, learning_on=self._is_learning_on()))

@@ -6,7 +6,6 @@ from cfg.bundled import bundled
 from cfg.constant import ENCODINGS, STATION_TYPS, LANG_IND
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.net_inventory.seen import net_seen_line
 from cli.cli_main.login_pw import norm_pw_type, BAYCOM_POSITIONS, USER_PW_MAX
 from fnc.str_fnc import conv_time_DE_str, get_strTab, lob_gen
 from gui.MapView.tkMapView_override import SafeTkinterMapView
@@ -394,7 +393,7 @@ class UserDB(tk.Toplevel):
                                                                                                4))
         # U7-6: learned link parameters of the peer, read only (gui/UserDB/guiUserDB_peer_params.py)
         tab4.columnconfigure(0, weight=1)
-        self._peer_params_frame = GuiPeerParams(tab4, self._get_peer_params_store,
+        self._peer_params_frame = GuiPeerParams(tab4, self._read_peer_params,
                                                 POPT_CFG.get_guiCFG_language(), self._peer_params_learning_on)
         self._peer_params_frame.grid(row=3, column=0, sticky='we', padx=12, pady=(10, 4))
         ################################
@@ -656,7 +655,7 @@ class UserDB(tk.Toplevel):
             else:
                 self._last_conn_var.set('---' if self.current_ent.last_conn is None else conv_time_DE_str(self.current_ent.last_conn))
             self._conn_count_var.set(str(self.current_ent.Connects))
-            self._net_seen_var.set(self._net_seen_text(self.current_ent.call_str))
+            self._show_net_seen(self.current_ent.call_str)
 
 
             # ==================
@@ -752,10 +751,10 @@ class UserDB(tk.Toplevel):
         if frame is not None:
             frame.show(getattr(self.current_ent, 'call_str', ''))
 
-    def _get_peer_params_store(self):
-        """ PeerParamsStore of the core (U7-6), None without core or store """
-        get_store = getattr(self._root_win.get_PH_mainGUI(), 'get_peer_params', None)
-        return get_store() if callable(get_store) else None
+    def _read_peer_params(self, call: str, done) -> int:
+        """ U7-6: the learned link parameters of call - slow query userdb.peer_params, done(ok, error, records) """
+        from gui.guiMain.ui_access import core_query_then
+        return core_query_then(self._root_win, 'userdb.peer_params', done, call=call)
 
     @staticmethod
     def _peer_params_learning_on() -> bool:
@@ -1120,13 +1119,16 @@ class UserDB(tk.Toplevel):
         return False
 
     ##########################
-    def _net_seen_text(self, call: str) -> str:
-        """ PRIO 63: one line from the network inventory (core API, B-0049); the sysop sees a hidden alias. """
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-        except Exception:       # main window without port handler yet: net_seen_line shows "---"
-            port_handler = None
-        return net_seen_line(port_handler, call, sysop=True)
+    def _show_net_seen(self, call: str):
+        """ PRIO 63: one line from the network inventory - slow query userdb.net_seen (a DB read in the core);
+            '---' until it answers, an older answer for another entry is dropped """
+        from gui.guiMain.ui_access import core_query_then
+        self._net_seen_var.set('---')
+
+        def done(ok, _error, line):
+            if ok and getattr(self.current_ent, 'call_str', None) == call:
+                self._net_seen_var.set(str(line or '---'))
+        core_query_then(self._root_win, 'userdb.net_seen', done, call=call)
 
     #################################################
     def _add_thread_gc(self, thread):

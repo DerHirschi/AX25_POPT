@@ -71,7 +71,7 @@ class _Base(TmpDataDirMixin, unittest.TestCase):
         self.call = sorted(e.call_str for e in self.udb.db.values() if e.call_str != 'ALL')[0]
         self.store = _Store({self.call: [record(self.call, 1), record(self.call, 0)]})
         self.rw = fx.root_win(self.root, self.udb, fx.make_mh(3))
-        self.rw.get_PH_mainGUI().get_peer_params = lambda: self.store
+        self.rw.facade_core.get_peer_params = lambda: self.store
 
     def open(self):
         from gui.UserDB.guiUserDB import UserDB
@@ -82,8 +82,9 @@ class _Base(TmpDataDirMixin, unittest.TestCase):
     def wait(self, frame, seconds=3.0):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
+            self.rw.ui_collector.drain()                    # the answer of the slow query (worker thread)
             self.root.update()
-            if frame._result is None and (frame._tree.get_children() or frame._empty_var.get()):
+            if frame._tree.get_children() or frame._empty_var.get():
                 return
             time.sleep(0.02)
 
@@ -105,13 +106,13 @@ class TestFrame(_Base):
         self.assertEqual(frame.cget('text'), 'Learned link parameters')
 
     def test_no_store_or_error(self):
-        self.rw.get_PH_mainGUI().get_peer_params = lambda: None
+        self.rw.facade_core.get_peer_params = lambda: None
         frame = self.open()._peer_params_frame
         self.wait(frame)
         self.assertEqual('Not available (no database).', frame._empty_var.get())
         self.assertFalse(frame._tree.get_children())
         self.store = _Store(error=RuntimeError('db gone'))
-        self.rw.get_PH_mainGUI().get_peer_params = lambda: self.store
+        self.rw.facade_core.get_peer_params = lambda: self.store
         with self.assertLogs('PoPT', 'WARNING'):
             frame.show(self.call)
             self.wait(frame)
@@ -131,9 +132,26 @@ class TestFrame(_Base):
         frame = self.open()._peer_params_frame
         self.wait(frame)
         frame._token += 1                                  # a newer selection is under way
-        frame._result = (frame._token - 1, [])             # the old read ends now
-        frame._poll()
+        frame._answer(frame._token - 1, [])                # the old answer arrives now
         self.assertEqual(6, len(frame._tree.get_children()))   # untouched
+
+
+class TestNetSeen(_Base):
+    def test_line_from_the_slow_query(self):
+        """ R56: 'seen in the net' comes from the slow query userdb.net_seen ('---' until it answers) """
+        with mock.patch('core.net_inventory.seen.net_seen_line', return_value='MD5XYZ 2 h') as line:
+            win = self.open()
+            end = time.monotonic() + 3.0
+            while win._net_seen_var.get() != 'MD5XYZ 2 h' and time.monotonic() < end:
+                self.rw.ui_collector.drain()
+                self.root.update()
+                time.sleep(0.02)
+        self.assertEqual('MD5XYZ 2 h', win._net_seen_var.get())
+        self.assertEqual(self.call, line.call_args[0][1])
+        win._net_seen_var.set('x')
+        win.current_ent = None                              # the entry changed before the answer came
+        win._show_net_seen(self.call)
+        self.assertEqual('---', win._net_seen_var.get())
 
 
 class TestFit(_Base):
