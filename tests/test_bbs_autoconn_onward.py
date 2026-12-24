@@ -38,7 +38,7 @@ class TestOnward(unittest.TestCase):
         ph.connection_manager.new_outgoing_connection.return_value = (conn, 'ok')
         conf = {'task_typ': TASK_TYP_FWD, 'port_id': 1, 'own_call': 'MD1BBS', 'dest_call': 'MD2BBS',
                 'via_calls': ['MD5NOD'], 'conn_script': script}
-        with patch('schedule.tasks.AutoConnTask.POPT_CFG') as cfg, patch('schedule.tasks.AutoConnTask.NoneCLI'):
+        with patch('schedule.tasks.AutoConnTask.POPT_CFG') as cfg, patch('schedule.tasks.AutoConnTask.ScriptCLI'):
             cfg.get_BBS_FWD_cfg.return_value = {}
             AutoConnTask(ph, conf)
         return conn
@@ -57,7 +57,7 @@ class TestOnward(unittest.TestCase):
         conn.expect_onward_connect = None
         ph = MagicMock()
         ph.connection_manager.new_outgoing_connection.return_value = (conn, 'ok')
-        with patch('schedule.tasks.AutoConnTask.POPT_CFG') as cfg, patch('schedule.tasks.AutoConnTask.NoneCLI'):
+        with patch('schedule.tasks.AutoConnTask.POPT_CFG') as cfg, patch('schedule.tasks.AutoConnTask.ScriptCLI'):
             cfg.get_BBS_FWD_cfg.return_value = {}
             AutoConnTask(ph, {'task_typ': TASK_TYP_FWD, 'dest_call': 'MD2BBS', 'via_calls': ['MD5NOD'],
                               'conn_script': [{'cmd': 'BOX', 'dest_call': 'MD2BBS', 'wait': 0}]})

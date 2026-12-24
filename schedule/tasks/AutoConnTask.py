@@ -1,3 +1,4 @@
+import re
 import threading
 import time
 import traceback
@@ -6,6 +7,54 @@ from cfg.constant import SERVICE_CH_START, TASK_TYP_FWD
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 from cli import NoneCLI
+
+
+# KOORDINATION>BBS-84: answers of a node that say a connect script step will not come off. The TNN/BPQ forms are
+# fwd_connect.is_end_answer (spec WEITER_CONNECT 2.2); the PoPT node's own ones are below (ax25Connection N2
+# failure, cliMain 'Link Busy', l4_session 'Disconnected fm'), plus TNN's bare '*** DISCONNECTED'.
+_OWN_FAIL = re.compile(rb'^\s*(?:\*\*\*\s*|[A-Za-z0-9#_\-]{1,9}(?::[A-Za-z0-9#_\-]{1,9})?\}\s*)?'
+                       rb'(?:failed\s+to\s+connect|link\s+busy|disconnected(?:\s+fm\b|\s*$))', re.I)
+SCRIPT_LINE_MAX = 512
+
+
+def is_script_fail(line: bytes) -> bool:
+    """ one line of the node: a connect failure answer (no monitor line) """
+    from ax25.ax25_l3.fwd_connect import is_end_answer, is_monitor_line
+    line = bytes(line or b'').strip(b'\r\n')
+    if not line or is_monitor_line(line):
+        return False
+    return bool(_OWN_FAIL.match(line)) or is_end_answer(line)
+
+
+class ScriptCLI(NoneCLI):
+    """ NoneCLI that also reads the node's answers while a connect script step waits (KOORDINATION>BBS-84). Only
+        whole lines count, the buffer is bounded; the task asks fail_line and clears it before each step. """
+    def init(self):
+        super().init()
+        self.watch = False
+        self.fail_line = b''
+        self._script_buf = b''
+
+    def cli_exec(self, inp=b''):
+        if getattr(self, 'watch', False) and not getattr(self, 'fail_line', b''):
+            self._script_watch(bytes(inp or b''))
+        return super().cli_exec(inp)
+
+    def _script_watch(self, data: bytes):
+        buf = (getattr(self, '_script_buf', b'') + data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        *lines, rest = buf.split(b'\r')
+        self._script_buf = rest[-SCRIPT_LINE_MAX:]
+        for line in lines + ([rest] if is_script_fail(rest) else []):
+            if is_script_fail(line[:SCRIPT_LINE_MAX]):
+                self.fail_line = line[:SCRIPT_LINE_MAX]
+                self._script_buf = b''
+                return
+
+    def start_watch(self):
+        self.watch, self.fail_line, self._script_buf = True, b'', b''
+
+    def stop_watch(self):
+        self.watch, self._script_buf = False, b''
 
 
 def via_node_script(dest_call: str) -> list:
@@ -78,14 +127,17 @@ class AutoConnTask:
             self._set_state_exec(0)
         else:
             self._connection            = connection[0]
-            self._connection.cli        = NoneCLI(self._connection)
+            self._connection.cli        = ScriptCLI(self._connection)
             self._connection.cli_type   = f"Task: {self._conf.get('task_typ', '-')}"
             self._get_call              = lambda : self._connection.to_call_str.split('-')[0]
             # If task_typ == : ...... or dict for getting Param
             # the partner key is the base call, dest_call may carry the SSID (H48F-BBS-4)
             dest = str(self._conf.get('dest_call') or '')
             fwd_cfg = POPT_CFG.get_BBS_FWD_cfg(dest) or POPT_CFG.get_BBS_FWD_cfg(dest.split('-')[0])
-            self._conn_script_to_param  = fwd_cfg.get('t_o_dead_conn', 5) * 60
+            # KOORDINATION>BBS-84: a script step waits t_o_script (default 5 min), no longer t_o_dead_conn (live 28 min)
+            from bbs.bbs_cfg_check import script_step_minutes
+            self._fwd_key               = dest.split('-')[0]
+            self._conn_script_to_param  = script_step_minutes(fwd_cfg.get('t_o_script')) * 60
             self._conn_script_to        = time.monotonic() + self._conn_script_to_param
             logger.debug("ConnTask connection: Start")
             if self._conf.get('conn_script', []):
@@ -208,12 +260,19 @@ class AutoConnTask:
                         expect = getattr(self._connection, 'expect_onward_connect', None)
                         if callable(expect):
                             expect(dest_call)
+                    watch = getattr(self._connection.cli, 'start_watch', None)
+                    if callable(watch):
+                        watch()                         # only the answers to this step count
                     self._connection.send_data(cmd)
                     self._conn_script_w_state        = True
                     self._conn_script_to             = time.monotonic() + self._conn_script_to_param
                     if wait:
                         self._conn_script_w_timer = time.monotonic() + wait
                 else:
+                    fail_line = getattr(self._connection.cli, 'fail_line', b'')
+                    if fail_line:
+                        self._script_failed(f"node answered: {bytes(fail_line).decode('ASCII', 'replace')[:80]}")
+                        return
                     if time.monotonic() < self._conn_script_w_timer:
                         return
                     conn_dest_call = self._get_call()
@@ -221,6 +280,9 @@ class AutoConnTask:
                         self._conn_script_to      = time.monotonic() + self._conn_script_to_param
                         self._conn_script_i      += 1
                         self._conn_script_w_state = False
+                        stop = getattr(self._connection.cli, 'stop_watch', None)
+                        if callable(stop):
+                            stop()
                         if self._conn_script_i == len(self._conf.get('conn_script', [])):
                             if str(self._conf.get('dest_call') or '').split('-')[0] != conn_dest_call:
                                 BBS_LOG.warning("Conn-Script Dest-Call != BBS Dest-Call")
@@ -234,14 +296,30 @@ class AutoConnTask:
                         return
 
             if time.monotonic() > self._conn_script_to:
-                BBS_LOG.error(f"Connect Script Timeout: {self._conf.get('dest_call')}")
-                BBS_LOG.error(f"  Current Call: {self._get_call()}")
-                BBS_LOG.error("  Disconnecting....")
-                logger.error(f"Connect Script Timeout: {self._conf.get('dest_call')}")
-                logger.error(f"  Current Call: {self._get_call()}")
-                logger.error("  Disconnecting....")
-                self._set_state_exec(4)
-                self._exec_state_tab()
+                self._script_failed(f"no answer within {int(self._conn_script_to_param // 60)} min (t_o_script)")
+
+    def _script_failed(self, why: str):
+        """ KOORDINATION>BBS-84: a script step did not come off (node failure answer or step timeout): disconnect
+            at once, count connect_fail and note the error of the partner (BBS log, status) """
+        dest = self._conf.get('dest_call')
+        BBS_LOG.error(f"Connect Script failed: {dest}, step {self._conn_script_i + 1}: {why}")
+        BBS_LOG.error(f"  Current Call: {self._get_call()}")
+        BBS_LOG.error("  Disconnecting....")
+        logger.error(f"Connect Script failed: {dest}: {why}")
+        stop = getattr(self._connection.cli, 'stop_watch', None)
+        if callable(stop):
+            stop()
+        try:
+            bbs = self._port_handler.get_bbs()
+            key = getattr(self, '_fwd_key', '') or str(dest or '').split('-')[0]
+            if hasattr(bbs, 'note_fwd_error'):
+                bbs.note_fwd_error(key, f'connect script: {why}')
+            if hasattr(bbs, 'count_opt_statistic'):
+                bbs.count_opt_statistic(key, 'connect_fail')
+        except Exception as ex:             # the count must never keep the link open
+            logger.warning(f"Connect Script failed: error note for {dest}: {ex!r}")
+        self._set_state_exec(4)
+        self._exec_state_tab()
 
     ###############################################
     # PMS

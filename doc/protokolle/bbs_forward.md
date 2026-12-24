@@ -21,7 +21,8 @@ Binär-Forward nur, wenn global und beim Partner eingeschaltet; S&F-Passwort und
 BIDs haben eine feste Form: Zähler in Basis 36 (erstes Zeichen ein Buchstabe) plus Rufzeichen, zusammen
 12 Zeichen. Der passive Forward (ab Werk aus) hört FBB-Forward zwischen zwei eingetragenen Stationen mit und
 übernimmt nur lückenlos gehörte Mails für die eigene Box; er sendet nie. `FWDINFO STATUS` zeigt den
-Forward-Zustand je Partner. Die MAIL-Bake schreibt Datum und Uhrzeit in UTC. Getestet gegen eine echte
+Forward-Zustand je Partner. Ein Connect-Skript (auch über den eigenen Node) bricht bei einer
+Fehlerantwort des Nodes sofort ab und wartet je Schritt höchstens `t_o_script` Minuten (ab Werk 5). Die MAIL-Bake schreibt Datum und Uhrzeit in UTC. Getestet gegen eine echte
 Gegenstelle sind LinFBB 7.0.15 (Text-Forward, W0RLI, Ablehnung, MAIL-Bake) und der passive Forward zwischen
 LinFBB und OpenBCM; die neue BID-Form und vieles andere nur per Unit-Test.
 
@@ -392,8 +393,26 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
   link to its way at the node (R47, `bbs_fwd_partner.local_origin`).
 - **Not:** the user's own local link (node CLI `BBS`) never moves its call by text (`onward_detect` only on the
   uplink of `connect_outgoing`).
+- **Connect script step: failure and timeout (R49, KOORDINATION>BBS-84):** each script step (also the default
+  `C <dest_call>` over the own node, and a script over a neighbour) watches the node's answers from the moment its
+  command goes out until the step is done. Only whole lines count; monitor lines never count (`fwd_connect`).
+  - Failure answers end the step at once: the TNN/BPQ forms of WEITER_CONNECT 2.2 (`Busy from`, `Failure with`,
+    `Link failure`, `No route`, `Node not available`, `Node busy`, table full, `Port not in use`) and the answers
+    of a PoPT node: `*** Failed to connect to <call> …` (L2 retries used up), `*** Link Busy: …` (connect
+    refused), `Disconnected fm <call>` (L4), plus TNN's bare `*** DISCONNECTED`. Each may carry `***` or a node
+    prefix `ALIAS:CALL}`. Not a failure: `Link Setup to …`, `LOOP DETECTED`, any other text.
+  - Reaction: disconnect at once, `connect_fail` counted for the partner, error noted (status, `FWDINFO`), one
+    line `Connect Script failed: <call>, step <n>: <answer>` in the BBS log. The task then ends, so a new start
+    (scheduler or the sysop) is free again.
+  - Timeout: a step that gets neither its `connected to` nor a failure answer ends the same way after
+    `fwd_bbs_cfg.<call>.t_o_script` minutes (default 5, 1 to 60; missing or 0 means 5). Before R49 the step waited
+    `t_o_dead_conn` (a live partner had 30 min); `t_o_dead_conn` is now only the silence limit of the forward
+    session itself. With the failure answers the timeout is only the fallback for a node that does not answer at
+    all; a long L2 retry time of the node's port (live: failure after 10 min) needs a higher `t_o_script`.
+  - The port of the partner is not passed to the node (open proposal: `C <call> <port>`, which the PoPT node
+    understands).
 - Code: `core/routing/local_link.py`, `ax25/ax25_netrom/local_link.py`, `schedule/tasks/AutoConnTask.py`; tests
-  `tests/test_bbs_fwd_via_node.py`.
+  `tests/test_bbs_fwd_via_node.py`, `tests/test_bbs_autoconn_script_fail_r49.py`.
 
 ## 4. States
 
@@ -422,6 +441,8 @@ not part of this specification; they change.
 |---|---|---|---|
 | peer silent | no data on the forward connection | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 5 min |
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
+| connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |
+| node failure answer in a script step | `AutoConnTask.is_script_fail` (3.7) | disconnect at once, `connect_fail` | – |
 | error of the peer | line starting with `***` | abort, disconnect | – |
 | invalid proposal | proposal line cannot be parsed | abort, disconnect | – |
 | no `$` in the peer SID | `_check_feature_flags` | no forward | – |

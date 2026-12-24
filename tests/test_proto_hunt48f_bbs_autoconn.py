@@ -63,7 +63,10 @@ class TestScriptWithoutVia(_TaskBase):
 
 class TestDeadTimeWithSsid(_TaskBase):
     def _with_partner(self, minutes):
-        bbs_main = {'fwd_bbs_cfg': {'MD6BOX': {'dest_call': 'MD6BOX-8', 'port_id': 3, 't_o_dead_conn': minutes}}}
+        # KOORDINATION>BBS-84: the script step waits t_o_script now (before t_o_dead_conn); the lookup by base call
+        # with an SSID in dest_call is what this test is about
+        bbs_main = {'fwd_bbs_cfg': {'MD6BOX': {'dest_call': 'MD6BOX-8', 'port_id': 3, 't_o_script': minutes,
+                                               't_o_dead_conn': 30}}}
         return mock.patch.dict(POPT_CFG._config, {'bbs_main': bbs_main})
 
     def test_partner_with_ssid_gets_its_dead_time(self):

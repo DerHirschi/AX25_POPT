@@ -28,7 +28,8 @@ from bbs import bbs_cfg_check as chk
 from cfg.default_config import getNew_BBS_FWD_cfg
 
 PLACEHOLDER = 'NOCALL'
-TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o_dead_conn', 't_o_next_conn')
+TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o_dead_conn', 't_o_next_conn',
+               't_o_script')
 CHOICE_FIELDS = ('port_id', 'fwd_mode', 'sf_pw_type')
 # pn_fwd_alter_path: the one routing switch the old Forward tab showed (MULTICAST>BBS-5); the lists come with BS4
 BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
@@ -74,6 +75,7 @@ def form_from_cfg(pms_cfg: dict, call: str) -> dict:
         axip_port=str(addr[1] or '') if addr[1] else '',
         t_o_dead_conn=str(entry.get('t_o_dead_conn', 5)),
         t_o_next_conn=str(entry.get('t_o_next_conn', 5)),
+        t_o_script=str(entry.get('t_o_script', chk.SCRIPT_STEP_DEFAULT)),     # KOORDINATION>BBS-84
         port_id=str(entry.get('port_id', 0)),
         fwd_mode=str(entry.get('fwd_mode', 'AUTO')).upper(),
         sf_pw_type=str(entry.get('sf_pw_type', 'OFF')).upper(),
@@ -113,11 +115,13 @@ def _entry_from_form(old: dict, form: dict) -> tuple:
             errors.append(('axip_add', 'bbs_err_number', raw_port))
             port = 0
         entry['axip_add'] = (host, port)
-    for key in ('t_o_dead_conn', 't_o_next_conn'):
+    for key in ('t_o_dead_conn', 't_o_next_conn', 't_o_script'):
         if key in form:
             value = _int(form[key])
             if value is None:
                 errors.append((key, 'bbs_err_number', form[key]))
+            elif key == 't_o_script' and key not in entry and value == chk.SCRIPT_STEP_DEFAULT:
+                pass                # an old entry without the key keeps its form (the default is read with it)
             else:
                 entry[key] = value
     if 'port_id' in form:
