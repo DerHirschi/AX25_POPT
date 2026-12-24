@@ -5,7 +5,7 @@ mach besser.
 """
 from cfg.bundled import bundled_dir    # R53: shipped files also from a one-file exe (sys._MEIPASS)
 
-VER = '2.127.69'
+VER = '2.127.70'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
