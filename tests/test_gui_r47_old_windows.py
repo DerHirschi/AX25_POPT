@@ -109,9 +109,10 @@ class TestPipeHelpers(unittest.TestCase):
 
     def test_conn_defaults(self):
         from gui.settings.guiPipeToolSettings import conn_pipe_defaults
-        conn = SimpleNamespace(my_call_str='MD1ABC-5', own_port=SimpleNamespace(port_id=2))
-        self.assertEqual(conn_pipe_defaults(conn), {'pipe_parm_own_call': 'MD1ABC-5', 'pipe_parm_port': 2})
-        self.assertEqual(conn_pipe_defaults(SimpleNamespace()), {})
+        row = {'ch_id': 3, 'my_call': 'MD1ABC-5', 'port_id': 2, 'pipe': False}      # pipe.of (Fern-S2 I)
+        self.assertEqual(conn_pipe_defaults(row), {'pipe_parm_own_call': 'MD1ABC-5', 'pipe_parm_port': 2})
+        self.assertEqual(conn_pipe_defaults(None), {})
+        self.assertEqual(conn_pipe_defaults({'my_call': '', 'port_id': None}), {})
 
     def test_half_typed_port_id(self):
         from gui.settings import guiPipeToolSettings as pt

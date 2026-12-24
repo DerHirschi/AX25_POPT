@@ -8,6 +8,7 @@ from unittest import mock
 
 from ax25aprs.aprs_stat_provider import APRSStatProvider
 from core.statistics.hub import StatisticsHub
+from stats_facade_fake import stats_facade
 
 NOW = time.time()
 HISTORY = [(NOW - 3600, 'ais_up'), (NOW - 1800, 'ais_lost'), (NOW - 1700, 'ais_connect_fail'),
@@ -29,7 +30,8 @@ class TestAprsEventsInTimeline(unittest.TestCase):
         self.hub.register(APRSStatProvider(get_db=lambda: db, get_ais_events=lambda: list(HISTORY)))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_PH_mainGUI=lambda: core,
+                                        get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.model import AUDIT
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(self.root_win)

@@ -31,6 +31,10 @@ AREA_MODULES = (
     'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
     'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
+    'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
+    'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
+    'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
+    'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
 )
 
 _loaded = {}

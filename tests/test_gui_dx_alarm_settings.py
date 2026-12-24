@@ -131,7 +131,8 @@ class TestLiveUpdate(unittest.TestCase):
     also when the bounded history is full (same count, new newest entry)."""
     def test_rebuild_only_on_change(self):
         his = {'k1': {'call_str': 'MD1TES', 'port_id': 1}, 'k2': {'call_str': 'MD2XYZ', 'port_id': 1}}
-        mh = SimpleNamespace(get_dx_alarm_perma_his=lambda: dict(his), mh_get_data_fm_call=lambda c, p: None)
+        mh = SimpleNamespace(get_dx_alarm_perma_his=lambda: dict(his), mh_get_data_fm_call=lambda c, p: None,
+                             get_sort_mh_entry=lambda: {})      # Fern-S2: rows from one mh.list read
         built = []
         fake = SimpleNamespace(get_mh=lambda: mh, _port_filter_var=_Var(''), _old_alarm_his_len=None,
                                _alarm_tree_data=[], _getTabStr=lambda k: k)

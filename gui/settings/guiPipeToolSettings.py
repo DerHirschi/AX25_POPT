@@ -11,9 +11,9 @@ from cfg.bundled import bundled
 from cfg.constant import COLOR_MAP
 from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.popt_config import POPT_CFG
-from gui.settings.port_settings.radio_ports import radio_port_ids
 from cfg.logger_config import logger
-from core.pipe_manager import cfg_key, kind_of
+from core.pipe_manager import PipeManager, cfg_key, kind_of
+from core.pipe_ui_port import problems_of
 from fnc.str_fnc import get_strTab
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, stored_name
@@ -51,26 +51,40 @@ def pick_own_call(current: str, stored: str, calls: list) -> str:
     return calls[0] if calls else (current or '')
 
 
-def conn_pipe_defaults(conn) -> dict:
-    """ R47: own call and port of a connection, for a new pipe on it (empty dict when unknown) """
+def conn_pipe_defaults(conn_row) -> dict:
+    """ R47: own call and port of a connection, for a new pipe on it (empty dict when unknown);
+        conn_row: the answer of the query pipe.of(ch_id) (Fern-S2 I, KOORDINATION>GUI-2-64) """
     ret = {}
-    call = getattr(conn, 'my_call_str', '')
+    row = conn_row if isinstance(conn_row, dict) else {}
+    call = row.get('my_call', '')
     if call:
         ret['pipe_parm_own_call'] = str(call)
-    port_id = getattr(getattr(conn, 'own_port', None), 'port_id', None)
-    if isinstance(port_id, int):
+    port_id = row.get('port_id')
+    if isinstance(port_id, int) and not isinstance(port_id, bool):
         ret['pipe_parm_port'] = port_id
     return ret
 
 
+def _tuples(cfg: dict) -> dict:
+    """ a config of pipe.cfgs as the window keeps it (address and cmd/pf as tuples) """
+    return {k: tuple(v) if k in ('pipe_be_address', 'pipe_parm_cmd_pf') and isinstance(v, list) else v
+            for k, v in dict(cfg or {}).items()}
+
+
+def wire_cfg(cfg: dict) -> dict:
+    """ a pipe config for pipe.save / pipe.attach: tuples as lists (the module turns them back) """
+    return {k: list(v) if isinstance(v, tuple) else v for k, v in cfg.items()}
+
+
 class PipeTab:
     def __init__(self, root_win, pipe_cfg=None, connection=None):
+        """ connection: the row of pipe.of(ch_id) for a pipe on a connection, else None """
         self._root_win = root_win
         self.tab_clt = root_win.tabControl
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self.style = root_win.style
         self._connection = connection
-        self._port_handler = root_win.get_port_handler()
+        self.ch_id = connection.get('ch_id') if isinstance(connection, dict) else None
         self._get_colorMap = lambda: COLOR_MAP.get(self._root_win.style_name, ('black', '#d9d9d9'))
 
         # configuration: a stored one (PipeManager.list_cfgs) or a new one (SECURITY>GUI-15 MUSS-3)
@@ -143,7 +157,7 @@ class PipeTab:
         ttk.Label(frm_conn, text=f"{self._getTabStr('port')}:", width=15).grid(row=row, column=0, sticky="w", padx=5,
                                                                                pady=4)
         self.port_var = tk.StringVar(value=str(self.pipe_cfg.get('pipe_parm_port', -1)))
-        ports = ['-1'] + [str(p) for p in radio_port_ids(self._port_handler.get_all_ports())]
+        ports = ['-1'] + [str(p) for p in root_win.radio_port_ids()]
         self._port_ent = ttk.Combobox(frm_conn, textvariable=self.port_var, values=ports, width=6)
         self._port_ent.grid(row=row, column=1, sticky="w", padx=5, pady=4)
         self._port_ent.bind("<KeyRelease>", self._chk_port_id)
@@ -364,8 +378,7 @@ class PipeTab:
                 port_id = int(port_id)
             except ValueError:          # R47: half typed ('-') or not a number: wait for more keys
                 return
-            if port_id in self._port_handler.get_all_ports().keys():
-                vals = self._port_handler.api.get_stat_calls_fm_port(port_id)
+            vals = self._root_win.port_calls(port_id)
             self.call_var.set(pick_own_call(self.call_var.get(), self.pipe_cfg.get('pipe_parm_own_call', ''), vals))
 
         self._call_ent.config(values=vals)
@@ -473,7 +486,15 @@ class PipeToolSettings(tk.Toplevel):
                 logger.warning(ex)
         self.lift()
         ##########################
-        self._port_handler = root.get_PH_mainGUI()
+        # Fern-S2 I (KOORDINATION>GUI-2-64): everything through pipe.* of the facade, no core objects
+        get_ui = getattr(root, 'get_ui_client', None)
+        self._ui = get_ui() if callable(get_ui) else None
+        self._sub = (self._ui.subscribe(self._on_event, kinds={'job_done'}, name='pipe_window')
+                     if self._ui is not None else None)
+        self._todo = []                 # [(tab, cfg)] still to apply on OK
+        self._pending = None            # (job id, tab, cfg) of the running pipe.save / pipe.attach
+        self._side_jobs = set()         # pipe.remove / pipe.detach: a failure is logged
+        self.applied_tabs = []
         ##########################
         main_f = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
@@ -530,8 +551,8 @@ class PipeToolSettings(tk.Toplevel):
         self.tab_list = []
         self._tab_no = 0                # R47 P1: running tab number; len(tab_list) repeated after a delete
         # every stored pipe of the PipeManager (SECURITY>GUI-15 MUSS-3: no old AX25Pipe objects any more)
-        for pipe_cfg in self._pipe_manager().list_cfgs().values():
-            self._add_tab(PipeTab(self, pipe_cfg=pipe_cfg))
+        for pipe_cfg in (self._query('pipe.cfgs', {}) or {}).values():
+            self._add_tab(PipeTab(self, pipe_cfg=_tuples(pipe_cfg)))
 
     def _add_tab(self, tab, select=True):
         self.tabControl.add(tab.own_tab, text=str(self._tab_no))
@@ -540,13 +561,27 @@ class PipeToolSettings(tk.Toplevel):
             self.tabControl.select(tab.own_tab)
         self.tab_list.append(tab)
 
-    def _pipe_manager(self):
-        return self._port_handler.pipe_manager
+    # ------------------------------------------------------------ facade
+    def _query(self, name, default, **args):
+        if self._ui is None:
+            return default
+        try:
+            return self._ui.query(name, **args)
+        except Exception as ex:     # noqa: BLE001 - refused (no admin), core gone: nothing to show
+            logger.warning(f"pipe window: {name}: {ex}")
+            return default
+
+    def radio_port_ids(self) -> list:
+        """ the radio ports for the port field (query ports: virtual ones left out) """
+        rows = self._query('ports', {}) or {}
+        return [int(pid) for pid, row in rows.items() if not (row or {}).get('virtual')]
+
+    def port_calls(self, port_id: int) -> list:
+        return list(self._query('port_calls', [], port_id=int(port_id)) or [])
 
     def _set_vars(self):
-        """ (tab, problems) of the first tab that could not be applied, (None, []) when all are done.
-            self.applied_tabs: the tab labels applied before it (they stay applied, SECURITY>GUI-16 NIT) """
-        self.applied_tabs = []
+        """ the configs of all tabs from their fields, [(tab, cfg)] (ValueError: a number field with text) """
+        out = []
         for tab in self.tab_list:
             conn        = tab.get_connection()
             pipe_cfg    = tab.pipe_cfg
@@ -596,33 +631,76 @@ class PipeToolSettings(tk.Toplevel):
             pipe_cfg['pipe_parm_c_text'] = tab.ctext_var.get()
             #pipe_cfg['pipe_parm_txt_encoder'] = tab.encoding_var.get()
 
-            problems = self._apply(tab, conn, pipe_cfg)
-            if problems:
-                return tab, problems
-            self.applied_tabs.append(self.tabControl.tab(tab.own_tab, 'text'))
-        return None, []
+            out.append((tab, dict(pipe_cfg)))
+        return out
 
-    def _apply(self, tab, conn, pipe_cfg) -> list:
-        """ one tab through the PipeManager (SECURITY>GUI-15 MUSS-3): checked, stored and started there with the
-            S9 limits; a pipe on a connection is bound by conn.set_pipe -> PipeManager.attach_to_conn.
-            [] = done, else the problems (field, str_key, args) """
-        manager = self._pipe_manager()
-        if conn is not None:
-            problems = manager.validate(pipe_cfg)
-            if problems:
-                return problems
-            if not conn.set_pipe(pipe_cfg=pipe_cfg):
-                return [('pipe_parm_backend', 'pipe_err_start', ('',))]
-            return []
-        key, problems = manager.save(pipe_cfg, old_key=tab.old_key)
-        if problems:
-            return problems
-        tab.old_key = key
-        warnings = manager.warnings(pipe_cfg)
-        if warnings:
-            messagebox.showwarning(self._getTabStr('pipetool_settings'),
-                                   pipe_problem_text(warnings, self._getTabStr), parent=self)
-        return []
+    def _next(self):
+        """ one tab after the other through pipe.save / pipe.attach (SECURITY>GUI-15 MUSS-3: checked, stored and
+            started by the PipeManager with the S9 limits); all done: the window closes """
+        if not self._todo:
+            self._finish()
+            return
+        tab, cfg = self._todo[0]
+        if tab.ch_id is not None:
+            name, args = 'pipe.attach', dict(ch_id=int(tab.ch_id), cfg=wire_cfg(cfg))
+        else:
+            name, args = 'pipe.save', dict(cfg=wire_cfg(cfg), old_key=tab.old_key)
+        try:
+            if self._ui is None:
+                raise RuntimeError('no core')
+            job = self._ui.call(name, **args)
+        except Exception as ex:     # noqa: BLE001 - CommandRefused (no admin), no core
+            self._todo = []
+            self._show_problems(tab, [('', 'pipe_err_value', (str(ex),))])
+            return
+        self._pending = (job, tab, cfg)
+        self._poll()
+
+    def _poll(self):
+        """ job_done of the running save at once (the settings tasker runs once a second only) """
+        if self._pending is None:
+            return
+        self.tasker()
+        if self._pending is not None:
+            try:
+                self.after(100, self._poll)
+            except tk.TclError:     # window gone
+                pass
+
+    def _on_event(self, kind, fields):
+        job = fields.get('id')
+        if job in self._side_jobs:
+            self._side_jobs.discard(job)
+            if not fields.get('ok'):
+                logger.warning(f"pipe window: {fields.get('name')}: {fields.get('error')}")
+            return
+        if self._pending is None or job != self._pending[0]:
+            return
+        _job, tab, cfg = self._pending
+        self._pending = None
+        if not fields.get('ok'):
+            self._todo = []
+            error = fields.get('error') or ''
+            self._show_problems(tab, problems_of(error) or [('', 'pipe_err_value', (error,))])
+            return
+        if tab.ch_id is None:
+            tab.old_key = cfg_key(cfg)
+            warnings = PipeManager.warnings(cfg)
+            if warnings:
+                messagebox.showwarning(self._getTabStr('pipetool_settings'),
+                                       pipe_problem_text(warnings, self._getTabStr), parent=self)
+        self.applied_tabs.append(self.tabControl.tab(tab.own_tab, 'text'))
+        self._todo.pop(0)
+        self._next()
+
+    def _show_problems(self, tab, problems):
+        """ the problems of one tab; the tabs applied before it stay applied (SECURITY>GUI-16 NIT) """
+        if tab is not None:
+            self.tabControl.select(tab.own_tab)
+        text = pipe_problem_text(problems, self._getTabStr)
+        if self.applied_tabs:
+            text += '\n\n' + self._getTabStr('ptab_pipe_applied_before').format(', '.join(self.applied_tabs))
+        messagebox.showerror(self._getTabStr('ptab_pipe_not_saved'), text, parent=self)
 
     """
     def save_btn_cmd(self):
@@ -632,25 +710,28 @@ class PipeToolSettings(tk.Toplevel):
     """
 
     def _ok_btn_cmd(self):
+        if self._pending is not None:               # still applying: one OK at a time
+            return
+        self.applied_tabs = []
         try:
-            tab, problems = self._set_vars()
+            todo = self._set_vars()
         except (ValueError, tk.TclError) as ex:     # a number field with text in it
-            tab, problems = None, [('', 'pipe_err_value', (str(ex),))]
-        if problems:
-            if tab is not None:
-                self.tabControl.select(tab.own_tab)
-            text = pipe_problem_text(problems, self._getTabStr)
-            applied = getattr(self, 'applied_tabs', [])
-            if applied:
-                text += '\n\n' + self._getTabStr('ptab_pipe_applied_before').format(', '.join(applied))
-            messagebox.showerror(self._getTabStr('ptab_pipe_not_saved'), text, parent=self)
+            self._show_problems(None, [('', 'pipe_err_value', (str(ex),))])
             return                                  # the window stays open, nothing else is lost
+        self._todo = todo
+        self._next()
+
+    def _finish(self):
         self._gui_main.ch_status_update()
         self._gui_main.sysMsg_to_monitor('Info: Pipe-Tool Settings wurden gespeichert..')
         self._gui_main.sysMsg_to_monitor('Lob: Du hast dir heute noch kein Lob verdient.')
         self._destroy_win()
 
     def _destroy_win(self):
+        if self._sub is not None:
+            self._ui.unsubscribe(self._sub)
+            self._sub = None
+        self._pending = None
         self.destroy()
         self._gui_main.toplevel_manager.settings_win = None
 
@@ -658,15 +739,25 @@ class PipeToolSettings(tk.Toplevel):
     destroy_win = _destroy_win
 
     def tasker(self):
-        pass
+        if self._sub is not None:
+            self._sub.drain()
 
     def _new_pipe_btn_cmd(self):
         self._add_tab(PipeTab(self))
 
     def _new_pipe_on_conn(self):
-        conn = self._gui_main.get_conn()
-        if conn is not None:
-            self._add_tab(PipeTab(self, connection=conn), select=False)
+        """ a pipe on the connection of the current channel (pipe.of: own call and port for the locked fields) """
+        row = self._query('pipe.of', None, ch_id=int(getattr(self._gui_main, 'channel_index', 0) or 0))
+        if row:
+            self._add_tab(PipeTab(self, connection=row), select=False)
+
+    def _side_job(self, name, **args):
+        try:
+            if self._ui is None:
+                raise RuntimeError('no core')
+            self._side_jobs.add(self._ui.call(name, **args))
+        except Exception as ex:     # noqa: BLE001 - CommandRefused (no admin), no core
+            logger.warning(f"pipe window: {name}: {ex}")
 
     def _del_btn_cmd(self):
         try:
@@ -677,13 +768,10 @@ class PipeToolSettings(tk.Toplevel):
             tab = self.tab_list[ind]
             conn = tab.get_connection()
             if conn is not None:
-                self._pipe_manager().detach_from_conn(conn)     # the link stays and gets its CLI back
+                self._side_job('pipe.detach', ch_id=int(tab.ch_id))     # the link stays and gets its CLI back
             elif tab.old_key:
-                self._pipe_manager().remove(tab.old_key)        # config away and the running pipe closed
+                self._side_job('pipe.remove', key=tab.old_key)          # config away and the running pipe closed
             del self.tab_list[ind]
             self.tabControl.forget(ind)
             self._gui_main.ch_status_update()
             #del dummy_pipe
-
-    def get_port_handler(self):
-        return self._port_handler

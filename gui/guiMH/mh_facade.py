@@ -1,0 +1,303 @@
+"""
+The MH window's view of the MH list through the S2 facade (Fern-S2 order 8 a-f/h, KOORDINATION>GUI-2-62; names and
+fields from DEV-Statistik, STATISTIK>GUI-2-4/5, ax25/ax25_util/mh_ui_port.py).
+
+FacadeMH offers what gui/guiMH/guiMH.py, its station alarm fields, the connect history feed and the enhanced path
+plot use of MHList - get_sort_mh_entry, is_dx_alarm_f_call, proto_label, the parm_* alarm settings, set_alarm_cfg,
+get_dx_alarm_perma_his, mh_get_data_fm_call, get_conn_hist_seq, conn_hist_store_state, the resets, MH_db and
+get_netplan_data - and asks mh.* instead:
+
+    mh.list (pages of LIST_MAX)    the MH entries as MHEnt (times as datetime, as the window formats them)
+    mh.axip (admin)                AXIP address and fail counter; refused: the AXIP columns stay empty
+    mh.alarm_cfg / set_alarm_cfg   the parm_* attributes; a set is applied here at once and undone when the
+                                   job_done says it failed (then on_refused() lets the window show the stored values)
+    mh.dx_alarm_history, mh.station, mh.conn_hist (stream), mh.reset, mh.paths, mh.netplan
+
+Reads are cached for CACHE_S: the window asks the same list for its table and its map in one refresh. A refused
+or failed query reads as an empty list (logged once). Tk-free, Python >= 3.8.
+"""
+import datetime
+import time
+from collections import OrderedDict
+
+from cfg.logger_config import logger
+
+LIST_MAX = 1000             # rows per page of mh.list (DEV-Statistik: at most 1000)
+ROWS_MAX = 5000             # rows read in all (map and table; the table shows MH_MAX_ROWS)
+CACHE_S = 1.0
+ANY_PORT = -1
+# the alarm settings until mh.alarm_cfg answered (no core, refused): the start values of MHList (ax25MHList.py)
+ALARM_DEFAULTS = {'parm_new_call_alarm': False, 'parm_distance_alarm': 50, 'parm_lastseen_alarm': 1,
+                  'parm_alarm_ports': [], 'parm_alarm_auto_reset_min': 10, 'parm_distance_direct_only': True,
+                  'parm_rare_alarm': True, 'parm_rare_days': 2, 'parm_rare_window': 30, 'parm_unknown_alarm': False,
+                  'alarm_white': [], 'alarm_black': [], 'parm_alarm_per_call_h': 6, 'parm_alarm_flood_h': 20}
+
+
+def _time(epoch):
+    if isinstance(epoch, (int, float)) and not isinstance(epoch, bool) and epoch > 0:
+        try:
+            return datetime.datetime.fromtimestamp(epoch)
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
+
+
+class MHEnt:
+    """ one MH entry as the window reads it (attributes of MyHeard plus the row fields of mh.list) """
+
+    def __init__(self, row: dict, axip=None):
+        self.row = dict(row)
+        self.own_call = str(row.get('call') or '')
+        self.port_id = int(row.get('port_id') or 0)
+        self.port = str(row.get('port') or '')
+        self.pac_n = int(row.get('pac_n') or 0)
+        self.rej_n = int(row.get('rej_n') or 0)
+        self.route = [str(d) for d in row.get('route') or []]
+        self.first_seen = _time(row.get('first_seen'))
+        self.last_seen = _time(row.get('last_seen'))
+        self.proto = str(row.get('proto') or '')
+        self.dx_alarm = bool(row.get('dx_alarm'))
+        self.locator = str(row.get('locator') or '')
+        dist = row.get('distance', -1)
+        self.distance = dist if isinstance(dist, (int, float)) else -1
+        self.typ = str(row.get('typ') or '')
+        self.qth = str(row.get('qth') or '')
+        symbol = row.get('aprs_symbol') or []
+        self.aprs_symbol = tuple(symbol) if len(symbol) == 2 else None
+        self.lat = row.get('lat')
+        self.lon = row.get('lon')
+        self.all_routes = [list(r) for r in row.get('all_routes') or []]
+        self.last_dest = str(row.get('last_dest') or '')
+        tos = row.get('to_calls') or []
+        if isinstance(tos, dict):       # mh.by_port: {to_call: {route_text: epoch}} (path plot)
+            self.to_calls = {str(to): {str(r): _time(t) for r, t in (routes or {}).items()}
+                             for to, routes in tos.items() if isinstance(routes, dict)}
+        else:                           # mh.station: calls only
+            self.to_calls = list(tos)
+        addr, fail = axip if axip else (('', 0), 0)
+        self.axip_add = (str(addr[0]), int(addr[1] or 0))
+        self.axip_fail = int(fail or 0)
+
+
+class FacadeMH:
+    """ MHList stand-in for the MH window (Tk thread) """
+
+    def __init__(self, ui, clock=time.monotonic):
+        self._ui = ui
+        self._clock = clock
+        self._cache = {}            # key -> (time, value)
+        self._failed = set()
+        self._cfg = dict(ALARM_DEFAULTS)
+        self._cfg_jobs = {}         # job id -> the settings before the set
+        self._hist_store = {}
+        self.on_refused = None      # callable(): a set of the alarm settings failed (window: show stored values)
+        self._sub = ui.subscribe(self._on_event, kinds={'job_done'}, name='mh_window') if ui is not None else None
+        self.reload_alarm_cfg()
+
+    # ------------------------------------------------------------ reading
+    def _ask(self, name, default, **args):
+        if self._ui is None:
+            return default
+        try:
+            value = self._ui.query(name, **args)
+        except Exception as ex:     # noqa: BLE001 - refused (role), not there, core gone: empty
+            if name not in self._failed:
+                self._failed.add(name)
+                logger.warning(f"MH window: {name}: {ex}")
+            return default
+        self._failed.discard(name)
+        return value
+
+    def _cached(self, key, fnc):
+        now = self._clock()
+        hit = self._cache.get(key)
+        if hit is not None and now - hit[0] < CACHE_S:
+            return hit[1]
+        value = fnc()
+        self._cache[key] = (now, value)
+        return value
+
+    def invalidate(self):
+        self._cache.clear()
+
+    def _pages(self, name, **args) -> list:
+        rows, offset = [], 0
+        while len(rows) < ROWS_MAX:
+            page = self._ask(name, None, offset=offset, limit=LIST_MAX, **args)
+            if not isinstance(page, dict):
+                break
+            got = list(page.get('rows') or [])
+            rows += got
+            offset += len(got)
+            if not got or offset >= int(page.get('total') or 0):
+                break
+        return rows[:ROWS_MAX]
+
+    def _axip(self) -> dict:
+        """ {(call, port_id): ((host, port), fail)}; admin only - refused: {} (AXIP columns empty) """
+        def read():
+            out = {}
+            for ent in self._ask('mh.axip', None) or []:
+                try:
+                    out[(str(ent['call']), int(ent['port_id']))] = (tuple(ent['addr']), int(ent.get('fail') or 0))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            return out
+        return self._cached(('axip',), read)
+
+    def get_sort_mh_entry(self, flag_str: str = 'last', reverse: bool = False) -> dict:
+        def read():
+            axip = self._axip()
+            out = OrderedDict()
+            for i, row in enumerate(self._pages('mh.list', sort=flag_str, reverse=bool(reverse))):
+                ent = MHEnt(row, axip.get((str(row.get('call')), int(row.get('port_id') or 0))))
+                out[i] = ent
+            return out
+        return self._cached(('list', flag_str, bool(reverse)), read)
+
+    def is_dx_alarm_f_call(self, call: str) -> bool:
+        for ent in self.get_sort_mh_entry().values():
+            if ent.own_call == call and ent.dx_alarm:
+                return True
+        return False
+
+    @staticmethod
+    def proto_label(ent) -> str:
+        return getattr(ent, 'proto', '')
+
+    def mh_get_data_fm_call(self, call: str, port_id: int = ANY_PORT):
+        if not call:
+            return None
+        row = self._cached(('station', call, port_id),
+                           lambda: self._ask('mh.station', None, call=str(call), port_id=int(port_id)))
+        return MHEnt(row) if isinstance(row, dict) else None
+
+    def get_dx_alarm_perma_his(self) -> dict:
+        """ {key: entry} oldest first, as MHList (entries unpacked: ts as datetime) """
+        from core.ui_port.streams import unpack
+        out = OrderedDict()
+        for i, raw in enumerate(self._ask('mh.dx_alarm_history', []) or []):
+            ent = unpack(raw)
+            if isinstance(ent, dict):
+                out[ent.get('key') or i] = ent
+        return out
+
+    def get_mh_db_by_port(self, port_id: int) -> dict:
+        """ {call: MHEnt} of one port with last_dest and to_calls routes (classic path plot: mh.by_port) """
+        return {str(r.get('call')): MHEnt(r) for r in self._pages('mh.by_port', port_id=int(port_id))}
+
+    @property
+    def MH_db(self) -> dict:      # noqa: N802 - the name of MHList
+        """ {port_id: {call: MHEnt}} of the stations with a route (enhanced path plot: mh.paths) """
+        out = {}
+        for row in self._pages('mh.paths'):
+            out.setdefault(int(row.get('port_id') or 0), {})[str(row.get('call'))] = MHEnt(row)
+        return out
+
+    def get_netplan_data(self) -> dict:
+        data = self._ask('mh.netplan', {}) or {}
+        out = {}
+        for pid, nodes in data.items():
+            try:
+                out[int(pid)] = {str(n): [list(p) for p in paths or []] for n, paths in (nodes or {}).items()}
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    # ------------------------------------------------------------ connect history (ConnHistFeed.poll)
+    def get_conn_hist_seq(self, since: int = 0):
+        """ (gen, next seq, entries) as MHList: reads the stream until 'more' is False """
+        from core.ui_port.streams import unpack
+        entries, gen, seq = [], 0, int(since)
+        for _ in range(100):
+            part = self._ask('mh.conn_hist', None, since=seq)
+            if not isinstance(part, dict):
+                break
+            if entries and part.get('gen') != gen:       # reset while reading: from the start
+                entries, seq = [], 0
+                gen = part.get('gen')
+                continue
+            gen, seq = part.get('gen'), int(part.get('seq') or seq)
+            entries += [unpack(e) for e in part.get('entries') or []]
+            self._hist_store = unpack(part.get('store') or {})
+            if not part.get('more'):
+                break
+        return gen, seq, entries
+
+    def conn_hist_store_state(self) -> dict:
+        return dict(self._hist_store)
+
+    # ------------------------------------------------------------ alarm settings
+    def reload_alarm_cfg(self):
+        from core.ui_port.streams import unpack
+        cfg = self._ask('mh.alarm_cfg', None)
+        if isinstance(cfg, dict):
+            self._cfg = dict(ALARM_DEFAULTS, **unpack(cfg))
+
+    def __getattr__(self, name):
+        if name.startswith(('parm_', 'alarm_')):
+            cfg = self.__dict__.get('_cfg') or {}
+            if name in cfg:
+                return cfg[name]
+        raise AttributeError(name)
+
+    def get_alarm_cfg(self) -> dict:
+        return dict(self._cfg)
+
+    def set_alarm_cfg(self, cfg: dict) -> bool:
+        """ mh.set_alarm_cfg (admin): shown at once, undone if the core refuses it (on_refused) """
+        if self._ui is None:
+            return False
+        before = dict(self._cfg)
+        try:
+            job = self._ui.call('mh.set_alarm_cfg', cfg=dict(cfg))
+        except Exception as ex:     # noqa: BLE001 - CommandRefused (no admin): nothing changed
+            logger.warning(f"MH window: alarm settings: {ex}")
+            return False
+        self._cfg.update(cfg)
+        self._cfg_jobs[job] = before
+        return True
+
+    # ------------------------------------------------------------ resets (admin)
+    def _reset(self, what: str) -> bool:
+        if self._ui is None:
+            return False
+        try:
+            self._ui.call('mh.reset', what=what)
+        except Exception as ex:     # noqa: BLE001 - CommandRefused (no admin)
+            logger.warning(f"MH window: reset {what}: {ex}")
+            return False
+        self.invalidate()
+        return True
+
+    def reset_mainMH(self):         # noqa: N802 - names of MHList
+        return self._reset('main')
+
+    def reset_dxHistory(self):      # noqa: N802
+        return self._reset('dx_history')
+
+    def reset_dx_alarm_his(self):
+        return self._reset('dx_alarm')
+
+    def reset_conn_hist(self):
+        return self._reset('conn_hist')
+
+    # ------------------------------------------------------------ events (Tk thread)
+    def drain(self):
+        if self._sub is not None and self._cfg_jobs:
+            self._sub.drain()
+
+    def _on_event(self, kind, fields):
+        before = self._cfg_jobs.pop(fields.get('id'), None)
+        if before is None or fields.get('ok'):
+            return
+        logger.warning(f"MH window: alarm settings not taken: {fields.get('error')}")
+        self._cfg = before
+        self.reload_alarm_cfg()
+        if callable(self.on_refused):
+            self.on_refused()
+
+    def close(self):
+        if self._sub is not None:
+            self._ui.unsubscribe(self._sub)
+            self._sub = None

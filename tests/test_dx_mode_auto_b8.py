@@ -107,13 +107,16 @@ class TestWindow(unittest.TestCase):
         except tk.TclError as ex:
             self.skipTest(f'no display: {ex}')
         self.root.withdraw()
-        handler = SimpleNamespace(get_dx_mode=lambda: dx, get_all_port_ids=lambda: [1, 2])
+        from dx_facade_fake import DxFacade               # Fern-S2 order 8: through the facade
+        self.ui = DxFacade(dx, port_ids=(1, 2)) if dx is not None else DxFacade(None, port_ids=(1, 2),
+                                                                                  clock=lambda: 0)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(dx_mode_win=None),
-                                   get_PH_mainGUI=lambda: handler)
+                                   get_ui_client=lambda: self.ui)
         cfgs = {1: {'parm_PortName': 'VHF'}, 2: {'parm_PortName': 'UHF'}}
         for p in (mock.patch('automation.dx_mode_view._is_radio', return_value=True),
                   mock.patch('gui.automation.guiDxMode.POPT_CFG',
                              SimpleNamespace(get_port_CFG_fm_id=lambda port_id: cfgs[port_id],
+                                             get_dx_mode_cfg=lambda: dx.cfg() if dx is not None else {},
                                              get_guiCFG_language=lambda: 0))):
             p.start()
             self.addCleanup(p.stop)
@@ -133,8 +136,9 @@ class TestWindow(unittest.TestCase):
     def disabled(widget):
         return 'disabled' in widget.state()
 
-    def test_greyed_without_setter(self):
-        win = self.open(FakeDx())
+    def test_greyed_without_dx_mode(self):
+        # Fern-S2: the facade always has dx.set_cfg; greyed when the core has no DX mode (dx_state not available)
+        win = self.open(None)
         self.assertTrue(all(self.disabled(w) for w in win._auto_widgets))
 
     def test_switch_and_reasons(self):
@@ -144,12 +148,26 @@ class TestWindow(unittest.TestCase):
         self.assertTrue(self.disabled(win._auto_widgets[1]))         # reasons only with the switch on
         win._auto_var.set(True)
         win._set_auto()
-        self.assertEqual(dx.sets[-1], ({'auto_on_dx_alarm': True, 'auto_reasons': ['dx']}, 'GUI'))
+        self.assertEqual(self.ui.calls_named('dx.set_cfg'),
+                         [{'changes': {'auto_on_dx_alarm': True, 'auto_reasons': ['dx']}}])
+        win._poll()
+        self.assertEqual(dx.sets[-1], ({'auto_on_dx_alarm': True, 'auto_reasons': ['dx']}, 'ui'))
         self.assertFalse(self.disabled(win._auto_widgets[1]))
         self.assertEqual(win._msg.get(), win._getTabStr('dx_auto_is_on'))
         win._reason_vars['rare'].set(True)
         win._set_auto()
+        win._poll()
         self.assertEqual(dx.conf['auto_reasons'], ['rare', 'dx'])          # in the order of AUTO_REASONS
+
+    def test_not_stored_shows_what_is_in_force(self):
+        dx = SettableDx()
+        dx.refuse = True
+        win = self.open(dx)
+        win._auto_var.set(True)
+        win._set_auto()
+        win._poll()
+        self.assertEqual(win._msg.get(), win._getTabStr('dx_auto_failed'))
+        self.assertFalse(win._auto_var.get())
 
     def test_last_reason_stays(self):
         dx = SettableDx()

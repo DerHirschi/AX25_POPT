@@ -169,28 +169,29 @@ class TestMHProto(unittest.TestCase):
 class TestMHWindowColumn(unittest.TestCase):
     """ gui/guiMH/guiMH.py: column 'EAX/DAMA' after REJs, without a Tk window (fake self) """
     def test_row(self):
+        """ Fern-S2: the label comes as field 'proto' of the mh.list row (mh_ui_port.row asks MHList.proto_label) """
         from gui.guiMH.guiMH import MHWin
+        from gui.guiMH.mh_facade import MHEnt
+        from ax25.ax25_util import mh_ui_port
         ent = MyHeard()
         ent.own_call, ent.port_id, ent.port, ent.pac_n, ent.rej_n = 'MD2XYZ', 0, '0', 3, 1
         ent.eax_seen = datetime.now()
+        udb = SimpleNamespace(get_locator=lambda c: 'JO61', get_distance=lambda c: 12.0)
+        core = SimpleNamespace(get_userDB=lambda: udb, get_aprs_ais=lambda: None)
         mh = SimpleNamespace(proto_label=MHList.proto_label, is_dx_alarm_f_call=lambda c: False)
-        fake = SimpleNamespace(get_mh=lambda: mh, _get_userDB=lambda: SimpleNamespace(
-            get_locator=lambda c: 'JO61', get_distance=lambda c: 12.0),
-            _port_filter_var=SimpleNamespace(get=lambda: ''))
-        MHWin._format_tree_ent(fake, {'k': ent})
+        shown = MHEnt(mh_ui_port.row(core, mh, ent))
+        fake = SimpleNamespace(_port_filter_var=SimpleNamespace(get=lambda: ''), _root_win=None)
+        MHWin._format_tree_ent(fake, {'k': shown})
         row = fake._tree_data[0][0]
         self.assertEqual(row[:7], ('MD2XYZ', '0 0', 'JO61', '12.0', '3', '1', 'EAX'))
         self.assertEqual(len(row), 12)
 
     def test_old_core_without_label(self):
         from gui.guiMH.guiMH import MHWin
-        ent = MyHeard()
-        fake = SimpleNamespace(get_mh=lambda: SimpleNamespace(), _get_userDB=lambda: SimpleNamespace(
-            get_locator=lambda c: '', get_distance=lambda c: -1),
-            _port_filter_var=SimpleNamespace(get=lambda: ''))
-        MHWin._format_tree_ent(fake, {'k': ent})
+        from gui.guiMH.mh_facade import MHEnt
+        fake = SimpleNamespace(_port_filter_var=SimpleNamespace(get=lambda: ''), _root_win=None)
+        MHWin._format_tree_ent(fake, {'k': MHEnt({'call': 'MD2XYZ', 'distance': -1})})   # row without 'proto'
         self.assertEqual(fake._tree_data[0][0][6], '')
-
 
 if __name__ == '__main__':
     unittest.main()

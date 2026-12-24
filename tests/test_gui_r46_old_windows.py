@@ -168,7 +168,7 @@ class TestMHWindow(unittest.TestCase):
         win = object.__new__(MHWin)
         entries = {c: SimpleNamespace(own_call=c, port_id=1) for c in calls}
         win.get_mh = lambda: SimpleNamespace(get_sort_mh_entry=lambda flag_str, reverse: entries)
-        win._get_userDB = lambda: SimpleNamespace(get_location=lambda c: (50.0, 8.0, 'JO40'))
+        win._location = lambda c: (50.0, 8.0)          # Fern-S2: from the mh.list row
         win._port_filter_var = SimpleNamespace(get=lambda: '')
         win._jitter = dict(jitter)
         win._markers = {}

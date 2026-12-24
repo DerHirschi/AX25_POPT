@@ -20,6 +20,7 @@ from core.statistics.provider import StatProvider
 from core.statistics.types import Kpi
 from test_statistics_port_provider import FakeMH, _port
 from test_statistics_window_layout import ManyPanelsProvider
+from stats_facade_fake import stats_facade
 
 SIZES = ((1280, 720), (1536, 810))
 THEMES = ('default', 'clam', 'alt', 'classic')     # built in (GUI-2>STATISTIK-2: the themes need more room)
@@ -46,7 +47,8 @@ class TestStatWindowFits(unittest.TestCase):
         cls.hub.register(ManyPanelsProvider())
         core = SimpleNamespace(get_statistics=lambda: cls.hub)
         cls.root_win = SimpleNamespace(main_win=cls.root, toplevel_manager=SimpleNamespace(),
-                                       get_PH_mainGUI=lambda: core)
+                                       get_PH_mainGUI=lambda: core,
+                                       get_ui_client=lambda: stats_facade(core))
 
     @classmethod
     def tearDownClass(cls):
@@ -131,7 +133,8 @@ class TestOverviewFitsInThemes(unittest.TestCase):
         cls.hub.register(ManyKpisProvider())
         core = SimpleNamespace(get_statistics=lambda: cls.hub)
         cls.root_win = SimpleNamespace(main_win=cls.root, toplevel_manager=SimpleNamespace(),
-                                       get_PH_mainGUI=lambda: core)
+                                       get_PH_mainGUI=lambda: core,
+                                       get_ui_client=lambda: stats_facade(core))
 
     @classmethod
     def tearDownClass(cls):

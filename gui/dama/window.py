@@ -2,15 +2,17 @@
 
 Read only. Ports with DAMA on the left; tabs Slave, Master and Events. R42 (DEV-GUI-2): button 'Port settings …'
 (port page, the port's tab 'EAX.25 / DAMA'), empty state with a hint, MH row menu entry, columns as wide as their
-headings in every language. Reads at runtime only through
-port.dama_snapshot() / port.dama_master_snapshot() (cheap) and the MH list (DAMA masters heard), every 2 s and only
-while the window is visible. All texts and rows come from gui/dama/model.py.
+headings in every language. Reads at runtime only through the facade (Fern-S2 order 8, KOORDINATION>GUI-2-62):
+query dama.ports (DEV-AX25: the slave and master snapshots of every port) and mh.dama_masters (DEV-Statistik: the
+DAMA masters the MH list heard), every 2 s and only while the window is visible. A refused or failed query shows
+no ports (empty state), as a port that fails to answer did before. All texts and rows come from gui/dama/model.py.
 """
 import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
+from cfg.logger_config import logger
 from gui.guiToplevelBase import PoPTToplevel
 from gui.dama import model as m
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
@@ -169,11 +171,21 @@ class DamaDiagWin(PoPTToplevel):
         self.title(self.tr('dd_title'))
         self.minsize(*MIN_SIZE)
         self.protocol("WM_DELETE_WINDOW", self.destroy_win)
-        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
+        get = getattr(root_win, 'get_ui_client', None)
+        self._ui = get() if callable(get) else None
+        self._failed = set()        # queries that failed: logged once until they answer again
         self._next = 0.0
         self.ports = []             # model.diag_ports() of the last refresh
         self.port_id = None
         tr = self.tr
+
+        # the button row first, at the bottom: when the window is short, the tables give way, not the buttons
+        # (packed after the body, wider fonts - DejaVu on vps - cut it by 25 px at the minimum size)
+        foot = ttk.Frame(self)
+        foot.pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 8))
+        ttk.Button(foot, text=tr('dd_close'), command=self.destroy_win).pack(side=tk.RIGHT)
+        self.settings_btn = ttk.Button(foot, text=tr('dd_port_settings'), command=self._open_port_settings)
+        self.settings_btn.pack(side=tk.LEFT)
 
         body = ttk.Frame(self)
         body.pack(fill=tk.BOTH, expand=True)
@@ -198,12 +210,6 @@ class DamaDiagWin(PoPTToplevel):
         self.tabs.bind('<<NotebookTabChanged>>', lambda _e: self.refresh())
         self.row_menus = self._call_menus(root_win)
 
-        foot = ttk.Frame(self)
-        foot.pack(fill=tk.X, padx=8, pady=(0, 8))
-        ttk.Button(foot, text=tr('dd_close'), command=self.destroy_win).pack(side=tk.RIGHT)
-        self.settings_btn = ttk.Button(foot, text=tr('dd_port_settings'), command=self._open_port_settings)
-        self.settings_btn.pack(side=tk.LEFT)
-
         self._theme_tk()
         self.refresh()
 
@@ -225,19 +231,37 @@ class DamaDiagWin(PoPTToplevel):
             pass
 
     # ------------------------------------------------------------ data
-    def _ax25_ports(self) -> dict:
-        port_manager = getattr(self._ph, 'port_manager', None)
+    def _query(self, name, default):
+        if self._ui is None:
+            return default
         try:
-            return dict(getattr(port_manager, 'ax25_ports', None) or {})
-        except Exception:      # noqa: BLE001 - the window must not die on a port shutting down
-            return {}
+            value = self._ui.query(name)
+        except Exception as ex:     # noqa: BLE001 - refused (role), not there yet, core gone: shown as empty
+            if name not in self._failed:
+                self._failed.add(name)
+                logger.warning(f"DAMA window: {name}: {ex}")
+            return default
+        self._failed.discard(name)
+        return value
+
+    def _snapshots(self) -> list:
+        """ [(port_id, name, slave, master)] as dama_diag.port_snapshots, from dama.ports """
+        out = []
+        for row in self._query('dama.ports', None) or []:
+            try:
+                out.append((int(row['port_id']), str(row.get('name') or ''), row.get('slave'), row.get('master')))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+        return out
 
     def _mh_masters(self) -> dict:
-        try:
-            mh = mh_list(self._ph)
-            return m.mh_masters_by_port(mh.MH_db, lambda ent: mh.proto_flags(ent)['dama_master'])
-        except Exception:      # noqa: BLE001 - no MH list: nothing heard
-            return {}
+        out = {}
+        for port_id, calls in dict(self._query('mh.dama_masters', None) or {}).items():
+            try:
+                out[int(port_id)] = list(calls or [])
+            except (TypeError, ValueError):
+                continue
+        return out
 
     def _selected(self):
         for port in self.ports:
@@ -303,7 +327,7 @@ class DamaDiagWin(PoPTToplevel):
             _fill(self.event_tree, m.event_rows(self.tr, slave, master))
 
     def refresh(self):
-        self.ports = m.diag_ports(m.port_snapshots(self._ax25_ports()), self._mh_masters())
+        self.ports = m.diag_ports(self._snapshots(), self._mh_masters())
         self._fill_list()
         self._show_tab()
 
