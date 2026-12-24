@@ -63,13 +63,6 @@ def has_query(name: str) -> bool:
     return name in QUERIES
 
 
-def has_command(name: str) -> bool:
-    """ the core of this process registered the command (as has_query): a window keeps its direct path only until
-    the specialist's area module brings it """
-    from core.ui_port.commands import COMMANDS
-    return name in COMMANDS
-
-
 JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
 
 

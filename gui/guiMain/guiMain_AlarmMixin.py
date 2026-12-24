@@ -4,17 +4,16 @@ PoPT main window: alarm/icon frame, notification bell, DX alarm and APRS tracer 
 Moved unchanged out of gui/guiMain/guiMain.py; PoPT_GUI_Main inherits it. Every public ``x()`` may be
 called from any thread: it only queues ``x_task()`` in the GUI tasker, which runs it in the Tk thread.
 Uses on the host: setting_sound, _GuiTasker, Alarm_Frame, toplevel_manager, tabbed_sideFrame(2), setting_* Tk variables,
-_popt_handler (only until the auto tracer commands of DEV-APRS are there), _tracer_alarm, _quit, _init_state,
-_getTabStr, get_conn(), switch_channel(), main_win, channel_index.
+_tracer_alarm, _quit, _init_state, _getTabStr, get_conn(), switch_channel(), main_win, channel_index.
 The tracer switches go through the area module of DEV-APRS (GUI-177): snapshot aprs.state, commands
-aprs.tracer_active and - once registered - aprs.auto_tracer(on) / aprs.auto_tracer_duration(minutes).
+aprs.tracer_active, aprs.auto_tracer(on) and aprs.auto_tracer_duration(minutes).
 """
 import time
 from collections.abc import Mapping
 from tkinter import messagebox
 
 from sound.popt_sound import SOUND
-from gui.guiMain.ui_access import channel_row, core_call, has_command, snapshot
+from gui.guiMain.ui_access import channel_row, core_call, snapshot
 
 
 DX_SOUND_MIN_GAP = 60     # s; DX alarm sound at most this often (a series of alarms rings once)
@@ -59,19 +58,6 @@ class GuiAlarmMixin:
         self.tabbed_sideFrame.set_auto_tracer_state()
         self.tabbed_sideFrame2.set_auto_tracer_state()
 
-    def _auto_tracer_send(self, name: str, **args):
-        """ the auto tracer commands of DEV-APRS (GUI-177 B1); until they are registered the direct way """
-        if has_command(name):
-            core_call(self, name, **args)
-            return
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is None:
-            return
-        if name == 'aprs.auto_tracer':
-            ais_obj.tracer_auto_tracer_set(args['on'])
-        else:
-            ais_obj.tracer_auto_tracer_duration_set(args['minutes'])
-
     def set_auto_tracer(self, event=None):
         state = self._aprs_state()
         set_to = False
@@ -79,14 +65,14 @@ class GuiAlarmMixin:
             self.set_tracer_fm_aprs(state)
             if not self.setting_tracer.get():
                 set_to = bool(self.setting_auto_tracer.get())
-            self._auto_tracer_send('aprs.auto_tracer', on=set_to)
+            core_call(self, 'aprs.auto_tracer', on=set_to)
         self.setting_auto_tracer.set(set_to)
         self.tabbed_sideFrame.set_auto_tracer_state()
         self.tabbed_sideFrame2.set_auto_tracer_state()
 
     def set_auto_tracer_duration(self, dur):
         if type(dur) is int and self._aprs_state():
-            self._auto_tracer_send('aprs.auto_tracer_duration', minutes=dur)
+            core_call(self, 'aprs.auto_tracer_duration', minutes=dur)     # 5..1440, else the core refuses
             self.set_auto_tracer()
 
     ########

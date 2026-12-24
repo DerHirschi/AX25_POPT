@@ -1,10 +1,9 @@
-"""GUI-177 step 1: side frame, alarm mixin and alarm frame of the main window without direct core access.
+"""GUI-177: side frame, alarm mixin and alarm frame of the main window without direct core access.
 
-Through the real area modules (ports, port_calls, mh_recent, mh.conn_hist, aprs.state, aprs.tracer_send,
-aprs.tracer_active) and a real LocalClient over the fake core of the S2 facade tests; the core's tasker is turned
-by hand. The window's root has a get_PH_mainGUI that fails the test. What still waits for a specialist (auto
-tracer commands of DEV-APRS, security.icon of DEV-Security, routing.health of DEV-NetRom) is checked on both
-sides of has_command / has_query. Tk-free; calls MD<n>xxx only.
+Through the real area modules (ports, port_calls, connections, mh_recent, mh.conn_hist, aprs.state,
+aprs.tracer_send, aprs.tracer_active, aprs.auto_tracer(_duration), security.icon, routing.health) and a real
+LocalClient over the fake core of the S2 facade tests; the core's tasker is turned by hand. The window's root has
+a get_PH_mainGUI that fails the test. Tk-free; calls MD<n>xxx only.
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
 import datetime
@@ -16,6 +15,9 @@ from unittest.mock import MagicMock
 
 import ax25.ax25_util.mh_ui_port  # noqa: F401  (registers mh.*)
 import ax25aprs.aprs_ui_port  # noqa: F401  (registers aprs.*)
+import core.routing.routing_ui_port  # noqa: F401  (registers routing.health)
+import core.security.security_ui_port  # noqa: F401  (registers security.icon)
+import core.ui_port.connections_port  # noqa: F401  (registers connections)
 import core.ui_port.mh_port  # noqa: F401  (registers mh_recent)
 import core.ui_port.state_port  # noqa: F401  (registers port_calls)
 from core.ui_port import LocalClient
@@ -25,7 +27,7 @@ from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
 from gui.guiMain.guiMain_AlarmMixin import GuiAlarmMixin, TRACER_HOLD_S
 from gui.guiMH.mh_facade import ConnHistSource, FacadeMH, conn_hist_seq
 from gui.gui_classes.conn_hist_model import ConnHistFeed
-from gui.gui_classes.table_models import side_mh_rows
+from gui.gui_classes.table_models import connect_rows, side_mh_rows
 from test_ui_port_s2_facade import fake_core, tasker_round
 
 SIDE = 'gui.guiMain.frames.guiMain_TabbedSideFrame'
@@ -110,6 +112,7 @@ class World:
         self.ais, self.mh = ais, mh
         self.core.get_aprs_ais = lambda: self.ais
         self.core.get_mh = lambda: self.mh
+        self.core.get_routing_engine = lambda: None
         self.core.api.get_stat_calls_fm_port = lambda port_id: ['MD1XYZ', 'MD1XYZ-2'] if port_id == 1 else []
         self.client = LocalClient(self.core, role='admin')
         test.addCleanup(self.client.close)
@@ -273,13 +276,77 @@ class TestSideTracer(unittest.TestCase):
         world.pump()
 
 
+class _Conn(SimpleNamespace):
+    """ hashable as a real connection (the core keys channel 0 rows by the object) """
+    __hash__ = object.__hash__
+    __eq__ = object.__eq__
+
+
+def conn(ch, to_call, **more):
+    base = dict(ch_index=ch, to_call_str=to_call, my_call_str='MD1XYZ', port_id=1, cli_type='', noty_bell=False,
+                is_link=False, pipe=None, time_start=datetime.datetime.now() - datetime.timedelta(minutes=3))
+    base.update(more)
+    return _Conn(**base)
+
+
+class TestSideConnects(unittest.TestCase):
+    """ the side tab 'Connects' over the snapshot connections (DEV-Core CORE-100): every channel 0 connection """
+    def setUp(self):
+        self.world = World(self)
+        self.up1, self.up2 = conn(0, 'MD2ABC'), conn(0, 'MD3DEF', circuit=object())
+        self.user = conn(2, 'MD4GHI', noty_bell=True)
+        self.world.core.connection_manager = SimpleNamespace(all_connections=lambda: self.conns)
+        self.conns = [self.up1, self.user, self.up2]
+        self.world.core.ui_snapshots.mark_dirty('connections')
+        self.world.pump()
+        self.side = side_frame(self.world.root())
+        self.side._connects_tree, self.side._connects_iid_map = MagicMock(), {}
+        tree = self.side._connects_tree
+        tree.insert.side_effect = lambda *_a, **_k: f'iid{tree.insert.call_count}'
+        self.side._conn_typ_icon_tab = {}
+        self.side._update_conn_his = lambda: None
+
+    def test_one_row_per_connection(self):
+        self.side._update_connects()
+        rows = [c[1]['values'] for c in self.side._connects_tree.insert.call_args_list]
+        self.assertEqual([(r[0], r[1]) for r in rows], [(0, 'MD2ABC'), (0, 'MD3DEF'), (2, 'MD4GHI')])
+        self.assertEqual(rows[0][5][:4], '0:03')                    # three minutes, counted by the window
+        self.assertEqual(self.side._connects_tree.insert.call_args_list[2][1]['tags'], ('bell',))
+        self.assertEqual(len(self.side._connects_iid_map), 3)
+        self.assertIn('2', self.side._connects_iid_map)             # keys are strings, also for channel > 0
+
+    def test_a_gone_connection_leaves_the_table(self):
+        self.side._update_connects()
+        self.conns = [self.up1, self.user]
+        self.world.core.ui_snapshots.mark_dirty('connections')
+        self.world.pump()
+        self.side._update_connects()
+        self.assertEqual(self.side._connects_tree.delete.call_count, 1)
+        self.assertEqual(len(self.side._connects_iid_map), 2)
+        self.assertEqual(self.side._connects_tree.item.call_count, 2)  # the others updated in place
+
+    def test_no_answer_keeps_the_table(self):
+        side = side_frame(SimpleNamespace(get_PH_mainGUI=no_core))
+        side._connects_tree, side._connects_iid_map = MagicMock(), {'1': 'iid1'}
+        side._update_conn_his = lambda: None
+        side._update_connects()
+        side._connects_tree.delete.assert_not_called()
+
+    def test_icons(self):
+        from gui.guiMain import conn_icons
+        rows = connect_rows([{'key': '0:1', 'ch': 0, 'typ': 'BOX', 'link': True},
+                             {'key': '3', 'ch': 3, 'typ': 'DIGI MD5JKL', 'digi': True},
+                             {'key': '4', 'ch': 4, 'typ': '', 'link': True}], now=100.0)
+        self.assertEqual([r[2] for r in rows], ['BOX', conn_icons.side_icon_key('DIGI', False), conn_icons.LINK])
+        self.assertEqual(rows[0][1][5], '')                          # no start time: no duration
+
+
 class Main(GuiAlarmMixin):
     """ the host of the mixin: Tk variables as stand-ins, both side frames """
     def __init__(self, world):
         self.ui_client = world.client
         self.setting_tracer, self.setting_auto_tracer, self.setting_dx_alarm = Var(False), Var(False), Var(True)
         self.tabbed_sideFrame, self.tabbed_sideFrame2 = MagicMock(), MagicMock()
-        self._popt_handler = SimpleNamespace(get_aprs_ais=lambda: world.ais)
 
     def get_PH_mainGUI(self):
         no_core()
@@ -324,27 +391,18 @@ class TestMixinTracer(unittest.TestCase):
         self.assertFalse(self.main.setting_auto_tracer.get())
         self.assertFalse(self.main.get_tracer())
 
-    def test_auto_tracer_direct_until_dev_aprs_brings_the_commands(self):
+    def test_auto_tracer_commands(self):
         self.main.setting_auto_tracer.set(True)
         self.main.set_auto_tracer()
+        self.world.pump()
         self.assertEqual(self.world.ais.auto_set, [True])
         self.main.set_auto_tracer_duration(30)
+        self.world.pump()
         self.assertEqual(self.world.ais.dur, [30])
         self.main.set_auto_tracer_duration('30')            # not an int: nothing
+        self.main.set_auto_tracer_duration(2)               # below 5 minutes: the core refuses it
+        self.world.pump()
         self.assertEqual(self.world.ais.dur, [30])
-
-    def test_auto_tracer_commands_once_registered(self):
-        from core.ui_port.commands import COMMANDS
-        sent = []
-        self.main._popt_handler = SimpleNamespace(get_aprs_ais=no_core)
-        with mock.patch.dict(COMMANDS, {'aprs.auto_tracer': object(), 'aprs.auto_tracer_duration': object()}), \
-                mock.patch('gui.guiMain.guiMain_AlarmMixin.core_call',
-                           side_effect=lambda _o, name, **args: sent.append((name, args)) or 1):
-            self.main.setting_auto_tracer.set(True)
-            self.main.set_auto_tracer()
-            self.main.set_auto_tracer_duration(45)
-        self.assertEqual(sent, [('aprs.auto_tracer', {'on': True}), ('aprs.auto_tracer_duration', {'minutes': 45}),
-                                ('aprs.auto_tracer', {'on': True})])
 
     def test_dx_alarm_flag(self):
         self.main.Alarm_Frame, self.main._GuiTasker = MagicMock(), MagicMock()
@@ -359,7 +417,6 @@ class TestMixinTracer(unittest.TestCase):
 def alarm_frame(main_gui=None):
     frame = AlarmIconFrame.__new__(AlarmIconFrame)
     frame._main_gui = main_gui
-    frame._popt_handler = SimpleNamespace(get_security=no_core, get_routing_engine=no_core)
     frame._service_state, frame._sec_level, frame._router_health = {}, None, None
     return frame
 
@@ -388,42 +445,53 @@ class TestAlarmFrame(unittest.TestCase):
             frame._TracerIcon_tasker()
             tracer.assert_called_once_with(False)
 
-    def _registered(self, *names):
-        from core.ui_port.queries import QUERIES
-        return mock.patch.dict(QUERIES, {n: object() for n in names})
+    def test_security_and_router_over_the_area_modules(self):
+        world = World(self)
+        state = {'level': 'warn', 'notices_open': 2}
+        world.core.get_security = lambda: SimpleNamespace(
+            state=lambda: state, snapshot=lambda: {'status': {'running': True, 'enabled': True}})
+        status = {'links_up': 1, 'links_total': 3, 'problem': 'neighbour_lost'}
+        world.core.get_routing_engine = lambda: SimpleNamespace(
+            enabled=True, want_snapshot=lambda *_p: None, latest_snapshot=lambda: {'status': status})
+        world.core.ui_snapshots.mark_dirty()
+        world.pump()
+        frame = alarm_frame(world.root())
+        self.assertEqual(frame._security_read(), (True, ('warn', 2)))
+        self.assertEqual(frame._router_read(), {'level': 'warn', 'links_up': 1, 'links_total': 3,
+                                                'problem': 'neighbour_lost'})
 
-    def test_security_and_router_over_the_snapshots(self):
-        frame = alarm_frame(SimpleNamespace(get_PH_mainGUI=no_core))
-        answers = {'security.icon': {'active': True, 'level': 'warn', 'notices_open': 2},
-                   'routing.health': {'enabled': True, 'links_up': 1, 'links_total': 3, 'problem': 'neighbour_lost'}}
-        with self._registered('security.icon', 'routing.health'), \
-                mock.patch('gui.guiMain.frames.guiMain_AlarmFrame.snapshot', side_effect=lambda _o, n: answers[n]):
-            self.assertEqual(frame._security_read({'security': False}), (True, ('warn', 2)))
-            self.assertEqual(frame._router_read(), {'level': 'warn', 'links_up': 1, 'links_total': 3,
-                                                    'problem': 'neighbour_lost'})
+    def test_no_security_no_router(self):
+        world = World(self)
+        frame = alarm_frame(world.root())
+        self.assertEqual(frame._security_read(), (False, ('off', 0)))
+        self.assertEqual(frame._router_read()['level'], 'off')
 
     def test_no_answer_keeps_what_is_shown(self):
-        frame = alarm_frame(None)
+        frame = alarm_frame(None)                           # no client: no answer
         frame._service_state['security'], frame._sec_level = True, ('alarm', 1)
         frame._router_health = ('ok', 2, 2, None)
-        with self._registered('security.icon', 'routing.health'), \
-                mock.patch('gui.guiMain.frames.guiMain_AlarmFrame.snapshot', return_value=None):
-            self.assertEqual(frame._security_read({'security': False}), (True, ('alarm', 1)))
-            self.assertEqual(frame._router_read(), {'level': 'ok', 'links_up': 2, 'links_total': 2, 'problem': None})
+        self.assertEqual(frame._security_read(), (True, ('alarm', 1)))
+        self.assertEqual(frame._router_read(), {'level': 'ok', 'links_up': 2, 'links_total': 2, 'problem': None})
         frame._router_health = None
-        with self._registered('routing.health'), \
-                mock.patch('gui.guiMain.frames.guiMain_AlarmFrame.snapshot', return_value=None):
-            self.assertEqual(frame._router_read(), {'level': 'off'})
+        self.assertEqual(frame._router_read(), {'level': 'off'})
 
-    def test_direct_reads_until_the_specialists_deliver(self):
-        from core.ui_port.queries import QUERIES
-        frame = alarm_frame(None)
-        sec = SimpleNamespace(state=lambda: {'level': 'ok', 'notices_open': 0})
-        frame._popt_handler = SimpleNamespace(get_security=lambda: sec, get_routing_engine=lambda: None)
-        hidden = {n: q for n, q in QUERIES.items() if n not in ('security.icon', 'routing.health')}
-        with mock.patch.dict(QUERIES, hidden, clear=True):
-            self.assertEqual(frame._security_read({'security': True}), (True, ('ok', 0)))
-            self.assertEqual(frame._router_read()['level'], 'off')
+    def test_a_failing_read_never_breaks_the_tasker(self):
+        world = World(self)
+        world.core.get_routing_engine = lambda: SimpleNamespace(enabled=True)      # no want_snapshot: it raises
+        frame = alarm_frame(world.root())
+        frame._router_health = ('ok', None, None, None)
+        self.assertEqual(frame._router_read()['level'], 'ok')                       # as shown
+
+    def test_service_icons_tasker_reads_no_core(self):
+        world = World(self)
+        frame = alarm_frame(world.root())
+        frame._status_frame = MagicMock()
+        with mock.patch.object(frame, 'show_router_health') as router, \
+                mock.patch.object(frame, 'show_security_level') as sec, \
+                mock.patch.object(frame, 'show_remote_lock'), mock.patch.object(frame, '_show_web_problems'):
+            frame.service_icons_tasker()
+        router.assert_called_once()
+        sec.assert_called_once_with('off', 0)
 
     def test_converters(self):
         self.assertEqual(ss.security_of(None), (False, ('off', 0)))

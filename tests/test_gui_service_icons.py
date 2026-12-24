@@ -117,8 +117,25 @@ class TestIconFrame(unittest.TestCase):
                 open_settings_window=lambda key: self.opened.append(key),
                 get_settings_windows=lambda: [self.settings],
                 open_BlockList_win=lambda: None, open_MH_win=lambda: None, open_window=lambda k: None)
-        self.core = core({'status': {'running': True, 'enabled': True}}, NS(enabled=False))
-        gui = NS(get_PH_mainGUI=lambda: self.core, toplevel_manager=tm)
+        # GUI-177: the frame reads security.icon / routing.health through a real client over the fake core
+        import threading
+        import core.routing.routing_ui_port  # noqa: F401  (registers routing.health)
+        import core.security.security_ui_port  # noqa: F401  (registers security.icon)
+        from core.ui_port import LocalClient
+        from test_ui_port_s2_facade import fake_core, tasker_round
+        self.core = fake_core()
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.ui_tasker_thread = threading.current_thread()
+        sec = NS(snapshot=lambda: {'status': {'running': True, 'enabled': True}}, state=lambda: {'level': 'ok'})
+        self.core.get_security, self.core.get_routing_engine = lambda: sec, lambda: NS(enabled=False)
+        client = LocalClient(self.core, role='admin')
+        self.addCleanup(client.close)
+        self.pump = lambda: (tasker_round(self.core), tasker_round(self.core))
+        self.pump()
+
+        def no_core():
+            raise AssertionError('direct core access')
+        gui = NS(get_PH_mainGUI=no_core, toplevel_manager=tm, ui_client=client)
         self.frame = AlarmIconFrame(self.root, gui)
         self.root.update()
 
@@ -134,7 +151,8 @@ class TestIconFrame(unittest.TestCase):
             setter.reset_mock()
             self.frame.service_icons_tasker()                           # nothing changed: no Tk call
             self.assertEqual(setter.call_count, 0)
-            self.core.get_routing_engine = lambda: NS(enabled=True)
+            self.core.get_routing_engine = lambda: NS(enabled=True, want_snapshot=lambda *_p: None,
+                                                      latest_snapshot=lambda: None)
             self.frame.service_icons_tasker()
             self.assertEqual([c.args for c in setter.call_args_list], [('router', True)])
 

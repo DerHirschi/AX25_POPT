@@ -50,6 +50,27 @@ def side_mh_rows(rows) -> list:
     return out
 
 
+def connect_rows(rows, now=None) -> list:
+    """Rows of the side tab 'Connects' from the S2 snapshot connections (DEV-Core CORE-100, one row per connection,
+    also every one on channel 0): [(key, values, icon_key, bell)] in its order - values (ch, to, station, port, typ,
+    duration H:MM:SS); a digipeater link has the DIGI icon whatever its typ text says (GUI-177)."""
+    import datetime
+    import time
+    from cfg.constant import CLI_TYP_DIGI
+    from gui.guiMain.conn_icons import side_icon_key
+    now = time.time() if now is None else now
+    out = []
+    for row in rows or ():
+        start = float(row.get('conn_start') or 0)
+        shown = str(datetime.timedelta(seconds=int(max(now - start, 0)))) if start else ''
+        typ = str(row.get('typ', '') or '')
+        values = (int(row.get('ch', 0) or 0), str(row.get('to_call', '')), str(row.get('my_call', '')),
+                  int(row.get('port_id', 0) or 0), typ, shown)
+        icon = side_icon_key(CLI_TYP_DIGI if row.get('digi') else typ, bool(row.get('link')))
+        out.append((str(row.get('key')), values, icon, bool(row.get('bell'))))
+    return out
+
+
 def trace_rows(rows, now=None) -> list:
     """Rows of the side bar tracer table from the S2 snapshot aprs.traces ([{call, port_id, distance, path,
     rx_time (epoch)}], newest first): (HH:MM:SS, call, port_id, distance, 'path, path'), traces of the last day."""

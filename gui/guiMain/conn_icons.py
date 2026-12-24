@@ -33,10 +33,11 @@ def is_link(conn) -> bool:
 
 
 def side_icon_key(typ: str, conn) -> str:
-    """ Key in GuiIcons.conn_typ_icons for a row of the connects table; typ as the table shows it. """
+    """ Key in GuiIcons.conn_typ_icons for a row of the connects table; typ as the table shows it. conn: the
+        connection, or its 'link' flag (snapshot connections, GUI-177) """
     if typ in (CONV, CONV_LINK):
         return CONV
-    if is_link(conn) and typ not in (CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE):
+    if (conn if isinstance(conn, bool) else is_link(conn)) and typ not in (CLI_TYP_BOX, CLI_TYP_TASK_FWD, CLI_TYP_PIPE):
         return LINK
     return typ
 
