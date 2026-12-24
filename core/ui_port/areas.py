@@ -19,6 +19,7 @@ AREA_MODULES = (
     'schedule.sched_ui_port',                # DEV-AX25 (Fern-S2 C, GUI Q12): next planned run
     'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
     'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
+    'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
 )
 
 _loaded = {}
