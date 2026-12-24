@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest import mock
 
+import cli  # noqa: F401  (import order: avoids circular imports, as the Testwache tests)
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from core.ui_port import COMMANDS, CommandRefused, LocalClient, QueryRefused
