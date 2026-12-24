@@ -52,12 +52,20 @@ def setup():
     core = fake_core({1: a, 13: b})
     # the snapshot is built every 0.2 s of wall time; the test runs core rounds faster: build it in each
     from core.ui_port.queries import SNAPSHOTS
-    _snap = SNAPSHOTS['prp.station_states']
-    _refresh, _snap.refresh_s = _snap.refresh_s, 0.0
-    collector = SimpleNamespace(job_waiters={})
+    _snaps = [SNAPSHOTS['prp.station_states'], SNAPSHOTS['prp.admin_jobs']]
+    _refresh = [snap.refresh_s for snap in _snaps]
+    for snap in _snaps:
+        snap.refresh_s = 0.0
+    # what the window uses of TkUiCollector: job_waiters (commands), result_waiters (slow queries, commands with a
+    # result: admin results, cache, prp.file_save)
+    collector = SimpleNamespace(job_waiters={}, result_waiters={}, results_of=lambda _client: True)
     client = LocalClient(core)
 
-    def job_done(_kind, f):         # what TkUiCollector._ev_job_done does: the waiting window gets ok, error
+    def job_done(_kind, f):         # what TkUiCollector does: the waiting window gets ok, error (and the result)
+        done = collector.result_waiters.pop(f.get('id'), None)
+        if done is not None:
+            done(bool(f.get('ok')), str(f.get('error') or ''), f.get('result'))
+            return
         done = collector.job_waiters.pop(f.get('id'), None)
         if done is not None:
             done(bool(f.get('ok')), str(f.get('error') or ''))
@@ -92,7 +100,8 @@ def setup():
             root.update()
     yield SimpleNamespace(root=root, win=win, a=a, b=b, eng=eng, pump=pump, gui_root=gui_root, core=core)
     core.ui_jobs.stop(2.0)
-    _snap.refresh_s = _refresh
+    for snap, refresh in zip(_snaps, _refresh):
+        snap.refresh_s = refresh
     try:
         root.destroy()
     except tk.TclError:

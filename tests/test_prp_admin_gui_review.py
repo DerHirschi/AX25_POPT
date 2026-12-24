@@ -78,7 +78,7 @@ def test_stale_prp_after_fast_reconnect(setup):
     s.core.conns = {1: a2}                  # R56: the window sees the core's connections in prp.station_states
     s.pump(1)
     assert win._prp is not old and win._prp.inst == id(a2.prp)     # neue Instanz übernommen, nicht die tote
-    assert win._client is not None and win._client._prp_root is a2.prp
+    assert win._client is not None and win._client.station is win._prp     # R56 2a: its ClientProxy
 
 
 def test_console_raw_result(setup):
@@ -96,10 +96,16 @@ def test_files_switch_does_not_cancel(setup):
     files = s.win._tabs[5][0]
     job = files.request('SYS_INFO', {}, label='x', on_done=lambda j: None)   # stands in for a running range job
     files._dl = {'client': files.client, 'job': job, 'path': 'p', 'name': 'n', 'target': 'x.part',
-                 'chunks': 1, 'size': 1, 'next': 0, 'data': bytearray(), 'wire': 0, 'received': 0, 'started': 0}
+                 'chunks': 1, 'size': 1, 'next': 0, 'have': 0, 'range': 0, 'meta': None, 'wire': 0, 'received': 0,
+                 'started': 0}
+    s.pump(1)                          # R56 2a: the request runs in the core
     s.win._select(None)
     assert job.is_final                # Gegenstation bekommt CANCEL, Auftrag ist zu
-    assert job.seq not in s.a.prp.prp_admin._pending_requests
+    s.pump(1)                          # the cancel runs in the core
+    from prp.prp_admin.prpAdmin_client import get_admin_client
+    core_job = [j for j in get_admin_client(s.a.prp).get_jobs() if getattr(j, 'facade_token', '') == job.token]
+    assert core_job and core_job[0].is_final
+    assert core_job[0].seq not in s.a.prp.prp_admin._pending_requests
 
 
 def test_files_fetch_logs_end_to_end(setup):
@@ -641,7 +647,70 @@ def test_general_remote_hides_display_and_colors(setup):
 
 
 # unittest: run the test functions above (tests/fn_testcase.py)
+
+def test_files_download_written_by_the_core(setup):
+    """ R56 2a: a download over the real link - the core writes it (prp.file_save), 0600, outside the data
+    folder; the window never holds the data """
+    import os
+    import shutil
+    import stat
+    import tempfile
+    from unittest import mock
+    from prp.prp_admin.prp_admin_modules import prpAdminMod_files
+    from gui.prp.admin import tab_files
+    s = setup
+    _hs(s); s.win._auth_action(); s.pump(30)
+    tmp = tempfile.mkdtemp(prefix='popt_dl_gui_')
+    try:
+        remote, dest = os.path.join(tmp, 'remote'), os.path.join(tmp, 'dest')
+        os.makedirs(remote)
+        os.makedirs(dest)
+        blob = bytes(range(256)) * 90                   # 23 kB: more than one range
+        with open(os.path.join(remote, 'blob.bin'), 'wb') as fh:
+            fh.write(blob)
+        target = os.path.join(dest, 'blob.bin')
+        files = s.win._tabs[5][0]
+        with mock.patch.object(prpAdminMod_files, 'CFG_data_path', remote + '/'), \
+                mock.patch.object(tab_files.filedialog, 'asksaveasfilename', return_value=target), \
+                mock.patch.object(tab_files.messagebox, 'askokcancel', return_value=True):
+            files._selected = ('blob.bin', len(blob), 0)
+            files._folder = ''
+            files._start()
+            for _ in range(80):
+                s.pump(5)
+                if files._dl is None:
+                    break
+        assert files._dl is None, files._state.cget('text')
+        with open(target, 'rb') as fh:
+            assert fh.read() == blob, files._state.cget('text')
+        assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+        assert sorted(os.listdir(dest)) == ['blob.bin']
+        for job in files.client.get_jobs():
+            if job.sub_op == 'FILE_CHUNK_REQ':
+                assert '_raw' not in (job.result or {}) and 'data' not in (job.result or {})
+    finally:
+        shutil.rmtree(tmp, True)
+
+def test_live_log_read_through_the_facade(setup):
+    """ R56 2a: the log tab reads the live log of the remote through prp.log_lines, not the live stream """
+    import datetime
+    s = setup
+    _hs(s)
+    logs = s.win._tabs[4][0]
+    stream = s.a.prp.prp_log_stream                     # what the remote sent (client side of the link)
+    with stream._rx_lock:
+        for i in range(3):
+            stream._rx_seq += 1
+            stream._rx.append((stream._rx_seq, {'time': datetime.datetime(2026, 12, 24, 12, 0, i), 'level': 20,
+                                                'src': 1, 'text': f'MD1ABC line {i}'}))
+    assert logs._stream() is not stream
+    assert logs._pull_live()
+    assert [line[0].split()[-1] for line in logs._live_lines[-3:]] == ['0', '1', '2']
+    assert not logs._pull_live(), 'nothing new'
+
+
 from tests.fn_testcase import function_test_case  # noqa: E402
 
 TestCase = function_test_case(globals(), fixtures={'setup': setup})
+
 

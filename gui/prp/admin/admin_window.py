@@ -12,8 +12,10 @@ der ToplevelManager im Tk-Thread über rem_mon_update() / gui_prp_response_handl
 
 R56 Schritt 1 (KOORDINATION>PRP-58): Stationen, Zustand, Leuchten und Anmeldung nur über die Fassade
 (prp/prp_ui_port.py): Momentaufnahme prp.station_states, Befehle prp.handshake / login / logout /
-state_update / rem_mon_wish. Jede Station ist ein StationProxy (station_proxy.py). Übergang bis Schritt 2:
-Admin-Client und Log-Stream der Tabs kommen noch von der lebenden Verbindung (prp_ui_port.live_prp).
+state_update / rem_mon_wish. Jede Station ist ein StationProxy (station_proxy.py).
+R56 Schritt 2a: die Verwaltungsaufträge laufen im Kern (prp/prp_ui_port_admin.py), das Fenster sieht sie über
+einen ClientProxy (client_proxy.py) je Station; Downloads schreibt der Kern (prp.file_save), das Live-Log kommt
+über prp.log_lines. Kein lebendes PRP-Objekt mehr im Fenster.
 """
 import time
 import tkinter as tk
@@ -25,9 +27,8 @@ from core.ui_port.plain import thaw
 from gui.guiMain.ui_access import client_of, core_query, snapshot
 from prp.prp_const import PRP_VER_ADMIN
 from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
-from prp.prp_admin.prpAdmin_client import get_admin_client
 from prp.prp_station_view import controls_remote, user_channel, prp_capable  # noqa: F401  (tests read them here)
-from prp.prp_ui_port import live_prp
+from .client_proxy import ClientProxy
 from .station_proxy import StationProxy
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
 from . import row_menu as rmenu
@@ -74,6 +75,7 @@ class PRPAdminWindow(tk.Toplevel):
         self._uid = None
         self._prp = None
         self._client = None
+        self._clients = {}           # uid -> ClientProxy (lives as long as its StationProxy)
         self._status_until = 0.0
         self._login_sent = 0.0
         self._view = None
@@ -218,8 +220,9 @@ class PRPAdminWindow(tk.Toplevel):
             else:
                 tree.insert('', 'end', iid=uid, text=text, values=(ch,), tags=(state,))
         self._stations = found
-        if self._prp is not None and (self._uid not in found or found[self._uid] is not self._prp):
-            self._poll_client()     # station gone or replaced: report its jobs ended by 'link closed' first
+        for uid in [u for u, c in self._clients.items() if found.get(u) is not c.station]:
+            # station gone or replaced: its open jobs end with 'link closed' (their answer can never come)
+            self._report_done(self._clients.pop(uid).link_closed())
         if found:
             self._st_empty.grid_remove()
         else:
@@ -255,8 +258,11 @@ class PRPAdminWindow(tk.Toplevel):
     def _select(self, uid):
         self._uid = uid
         self._prp = self._stations.get(uid) if uid else None
-        live = live_prp(uid) if self._prp is not None else None        # TRANSITIONAL until step 2
-        self._client = get_admin_client(live) if live is not None else None
+        self._client = None
+        if self._prp is not None:
+            self._client = self._clients.get(uid)
+            if self._client is None:
+                self._client = self._clients[uid] = ClientProxy(self._gui_root, self._prp)
         self._login_sent = 0.0
         self._login_failed = 0.0
         self._hs_failed = 0.0
@@ -569,10 +575,13 @@ class PRPAdminWindow(tk.Toplevel):
 
     def _poll_client(self):
         if self._client is not None:
-            for job in self._client.poll():
-                if job.unchanged:
-                    # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
-                    self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
+            self._report_done(self._client.poll())
+
+    def _report_done(self, jobs):
+        for job in jobs:
+            if job.unchanged:
+                # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
+                self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
 
     def destroy_win(self):
         for tab, _k in self._tabs:

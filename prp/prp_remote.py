@@ -287,6 +287,7 @@ class PRPremote:
         self._remote_monitor.task()
         self._log_stream.task()
         self._prp_admin.task()
+        self._poll_admin_client()
         # == PRP L3
         if self._use_transporter():
             self._transport.tasker()
@@ -294,6 +295,19 @@ class PRPremote:
                 self._tx_scheduler.tasker()
             #self._transport_adapter.tasker()
         return True
+
+    def _poll_admin_client(self):
+        """ R56 (KOORDINATION>PRP-58): the admin client of this link (if a window made one) runs its progress,
+        timeouts and finished jobs here in the PRP tasker; the window reads them through the facade
+        (prp/prp_ui_port_admin.py). Its on_done callbacks run here too (facade jobs have none). """
+        client = getattr(self, '_prp_admin_client', None)
+        if client is None:
+            return
+        try:
+            client.poll()
+        except Exception as ex:     # a broken client must not stop the PRP tasker
+            log_throttled(logger, logging.WARNING, ('prp_admin_client_poll', self._uid),
+                          f"PRP [{self._uid}]: admin client poll failed: {ex!r}")
 
     # ===================================================================
     # == Response Handler

@@ -93,17 +93,26 @@ def _inside(path: str, folder: str) -> bool:
         node = parent
 
 
+def write_target(path: str, prefix: str) -> str:
+    """ a file the user interface writes outside PoPT (an export, a download - prp.file_save): JobFailed
+    '<prefix>_path' unless an absolute path in an existing folder, '<prefix>_data_dir' if it is in PoPT's data
+    folder (by name, case folded, and by file identity). Whether it may replace a file decides the caller. """
+    from cfg.constant import CFG_data_path
+    _path(prefix, path)
+    real = os.path.realpath(path)
+    if _inside(real, os.path.realpath(CFG_data_path)) or _inside(os.path.abspath(path),
+                                                                  os.path.abspath(CFG_data_path)):
+        raise JobFailed(f'{prefix}_data_dir: never into the PoPT data folder')
+    if not os.path.isdir(os.path.dirname(real)):
+        raise JobFailed(f'{prefix}_path: the folder does not exist')
+    return path
+
+
 def _export_target(path: str, overwrite: bool) -> str:
     """ the checked target of an export (M1/M2): JobFailed if it is in PoPT's data folder, its folder is missing,
     or it exists and may not be replaced """
     from cfg import cfg_transfer as T
-    from cfg.constant import CFG_data_path
-    real = os.path.realpath(path)
-    if _inside(real, os.path.realpath(CFG_data_path)) or _inside(os.path.abspath(path),
-                                                                  os.path.abspath(CFG_data_path)):
-        raise JobFailed('cfg_export_data_dir: never into the PoPT data folder')
-    if not os.path.isdir(os.path.dirname(real)):
-        raise JobFailed('cfg_export_path: the folder does not exist')
+    write_target(path, 'cfg_export')
     if os.path.lexists(path):
         if not overwrite:
             raise JobFailed('cfg_export_exists: the file exists (overwrite=True replaces a PoPT export)')

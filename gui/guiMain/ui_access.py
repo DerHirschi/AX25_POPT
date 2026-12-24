@@ -83,6 +83,24 @@ def core_call_then(owner, name: str, done, /, **args) -> int:
     return job
 
 
+def core_call_result(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: a command with a result (command(result=True)) - done(ok, error, result) in the Tk thread when
+    its job_done arrives, as core_query_then (the result reaches only the asking client's subscription). The job
+    id, 0 if refused or without client / collector (done is not called then) """
+    client, col = client_of(owner), _collector_of(owner)
+    if client is None or col is None or not hasattr(col, 'result_waiters') or not col.results_of(client):
+        log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
+                      f"GUI: command {name!r} not sent, no result subscription of the core (UiClient)")
+        return 0
+    job = core_call(owner, name, **args)
+    if job:
+        waiters = col.result_waiters
+        while len(waiters) >= JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
+        waiters[job] = done
+    return job
+
+
 def _collector_of(owner):
     for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
                 getattr(owner, '_root_cl', None), getattr(owner, '_gui', None), getattr(owner, '_root_win', None)):

@@ -432,6 +432,11 @@ class PRPLogStream:
                 return self._rx_seq, []
             return self._rx_seq, [rec for s, rec in self._rx if s > seq]
 
+    def rx_after(self, seq: int, limit: int):
+        """ -> (newest seq, [(seq, record)] after seq, at most limit) - the facade (prp.log_lines), any thread """
+        with self._rx_lock:
+            return self._rx_seq, [(s, rec) for s, rec in self._rx if s > seq][:limit + 1]
+
     def clear_rx(self):
         with self._rx_lock:
             self._rx.clear()

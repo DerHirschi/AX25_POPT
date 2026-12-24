@@ -7,14 +7,15 @@ The tabs keep their reads (get_rem_states, get_rem_state_by_key, prp_state_manag
 answers them from the row. What they send goes out as a command; until its effect shows in the snapshot (one core
 round), the keys sent count as pending here.
 
-TRANSITIONAL until step 2: the admin client (jobs, cache) and the log stream of the tabs are still those of the live
-link (prp_ui_port.live_prp); step 2 replaces them with prp.admin_request / prp.jobs / prp.cache / prp.log_lines.
-Tk-free.
+Step 2a: the admin jobs and the cache are the ClientProxy's (client_proxy.py), the live log is read through the
+query prp.log_lines (LogLines below). Tk-free.
 """
 import time
 from types import SimpleNamespace
 
-from gui.guiMain.ui_access import core_call_then
+from core.ui_port.plain import thaw
+from core.ui_port.streams import unpack
+from gui.guiMain.ui_access import core_call_then, core_query
 from prp.prp_const import PRP_OPT_LOGIN_RESP, PRP_OPT_STATE_UPDATE
 
 LOCAL_PENDING_S = 1.0       # keys sent count as pending this long, or until the snapshot shows them pending/applied
@@ -104,9 +105,11 @@ class StationProxy:
 
     @property
     def prp_log_stream(self):
-        """ TRANSITIONAL (step 2: prp.log_lines): the log stream of the live link """
-        from prp.prp_ui_port import live_prp
-        return getattr(live_prp(self.uid), 'prp_log_stream', None)
+        """ the live log of the remote, read through the facade (prp.log_lines) """
+        stream = getattr(self, '_log_lines', None)
+        if stream is None:
+            stream = self._log_lines = LogLines(self)
+        return stream
 
     # -- what the window and the tabs do
     def _call(self, name, done=None, **args):
@@ -149,3 +152,23 @@ class StationProxy:
         own['cli_esc'] = bool(value)
         return self.send_remote_state_update({'cli_esc': bool(value)}, own=True)
 
+
+
+class LogLines:
+    """ the part of PRPLogStream the log tab reads (remote_supports, rx_since, rx_bytes), from prp.log_lines """
+    def __init__(self, station):
+        self._station = station
+        self.rx_bytes = 0
+
+    def remote_supports(self) -> bool:
+        return bool(self._station.row.get('log_supported'))
+
+    def rx_since(self, seq: int):
+        """ -> (newest seq, [records after seq]); more than one answer holds: the rest comes on the next call """
+        answer = core_query(self._station._owner, 'prp.log_lines', ch_id=self._station.ch_id, uid=self._station.uid,
+                            seq=int(seq))
+        if not answer:
+            return seq, []
+        answer = thaw(answer)
+        self.rx_bytes = int(answer.get('rx_bytes') or 0)
+        return int(answer.get('seq', seq)), list(unpack(answer.get('records') or []))

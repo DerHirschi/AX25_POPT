@@ -28,7 +28,6 @@ A query here, not a field in channel_states: the PRP state is PRP's, channel_sta
 No secrets, no addresses: calls and states only. local_only (S3: DEV-Security). Tk-free, Python >= 3.8.
 """
 import logging
-import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -106,17 +105,6 @@ STATE_KEYS = ('cli_rem_mon', 'gui_rem_mon', 'rem_mon_port', 'rem_mon_incl', 'rem
 READ_KEYS = STATE_KEYS + ('login_ok',)
 WISH_KEYS = ('rem_mon_port', 'rem_mon_incl', 'rem_mon_excl', 'batch_mode', 'batch_wait')
 LIST_MAX = 64               # calls in a monitor filter list
-
-# TRANSITIONAL (R56 step 1 -> step 2): the tabs still drive the admin client (jobs, cache, log stream) of the live
-# link; live_prp(uid) hands it to the window until step 2 brings prp.admin_request / prp.jobs / prp.cache /
-# prp.log_lines. Filled only by the snapshot builder (core tasker), weak: a closed link is gone.
-_LIVE = weakref.WeakValueDictionary()
-
-
-def live_prp(uid):
-    """ TRANSITIONAL (step 2 removes it): the PRPremote of a listed station, None if it is gone """
-    return _LIVE.get(str(uid)) if uid else None
-
 
 def _plain(value):
     if value is None or isinstance(value, (bool, int, float, str)):
@@ -200,7 +188,6 @@ def _station_states(core):
                           f'PRP facade: station on channel {ch_id} not readable ({type(ex).__name__})')
             continue
         out[row['uid']] = row
-        _LIVE[row['uid']] = prp
     return out
 
 
@@ -287,3 +274,7 @@ def _state_update(core, ch_id, uid, updates, own):
         raise JobFailed('own state refused')
     if not prp.send_remote_state_update(updates) and not own:      # own only: the remote may have it already
         raise JobFailed('nothing sent (no handshake, or the remote has these values)')
+
+
+# the admin jobs and the downloads of the window (R56 step 2a): registered with this module, they need its helpers
+from prp import prp_ui_port_admin, prp_ui_port_files  # noqa: E402,F401
