@@ -73,7 +73,10 @@ class BBS_newMSG(tk.Toplevel):
         self._var_encoding      = tk.StringVar(self, 'UTF-8')
         self._var_msg_size      = tk.StringVar(self, ' Size: 0 Bytes')
 
-        prmail_list = USER_DB.get_all_PRmail()
+        # PRIO 86 E7: the address book first (favourites in front), then the BBS sysops as before
+        from UserDB import addressbook
+        prmail_list = list(dict.fromkeys([r['prmail'] for r in addressbook.address_book(limit=500) if r['prmail']]
+                                         + list(USER_DB.get_all_PRmail())))
         if DEV_PRMAIL_ADD not in prmail_list:
             prmail_list.append(DEV_PRMAIL_ADD)
         self._chiefs = prmail_list
@@ -188,6 +191,11 @@ class BBS_newMSG(tk.Toplevel):
                   text=self._getTabStr('save_draft'),
                   command=self._btn_save_msg
                   ).pack(side=tk.LEFT, expand=False, padx=10)
+        # PRIO 86: templates (flag VL) through DEV-BBS' write facade
+        ttk.Button(root_frame,
+                   text=self._getTabStr('mc_save_template'),
+                   command=self._btn_save_template
+                   ).pack(side=tk.LEFT, expand=False)
         ttk.Button(root_frame,
                   text=self._getTabStr('discard'),
                   command=self._btn_delete_all
@@ -399,6 +407,39 @@ class BBS_newMSG(tk.Toplevel):
             messagebox.showerror(title=self._getTabStr('not_save_draft_hint1'),
                                  message=self._getTabStr('not_save_draft_hint2'), parent=self)
         # self.lift()
+
+    def _btn_save_template(self, event=None):
+        """ PRIO 86: save as template (flag VL) in a helper thread (DB); an edited template is overwritten """
+        from bbs.bbs_center_facade import BbsCenterWrite
+        from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
+        from gui.msgcenter.compose_model import template_row
+        row = template_row(self._from_call_var.get(), self._to_call_var.get(), self._msg_typ_var.get(),
+                           self._subject_var.get(), str(self._text.get('1.0', tk.END)[:-1]),
+                           getattr(self, '_template_mid', None) or self._reply_msg.get('template_mid'))
+        if getattr(self, '_tpl_runner', None) is None:
+            self._tpl_runner = HoldRunner(name='ComposeTemplate')
+            self.bind('<Destroy>', lambda e: e.widget is self and self._tpl_runner.stop(), add='+')
+        writer = BbsCenterWrite(self._popt_handler.get_bbs)
+
+        def done(result, error):
+            ok, mid = result if error is None and isinstance(result, tuple) else (False, '')
+            if not self.winfo_exists():
+                return
+            if ok:
+                self._template_mid = mid
+                messagebox.showinfo(title=self._getTabStr('mc_f_templates'),
+                                    message=self._getTabStr('mc_template_saved'), parent=self)
+            else:
+                messagebox.showerror(title=self._getTabStr('mc_f_templates'),
+                                     message=f"{self._getTabStr('not_save_draft_hint2')}\n{mid or ''}", parent=self)
+
+        def poll():
+            if self.winfo_exists():
+                self._tpl_runner.poll()
+                if self._tpl_runner.busy:
+                    self.after(POLL_MS, poll)
+        self._tpl_runner.submit(writer.save_template, row, on_done=done)
+        self.after(POLL_MS, poll)
 
     def _btn_delete_all(self, event=None):
         # self.lower()

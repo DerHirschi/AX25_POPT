@@ -220,13 +220,19 @@ class QsoFrame(ttk.Frame):
             if conn:
                 if self._update_qso(conn):
                     tr = True
-        # H48F-GUI-1: channel 0 is no channel - nobody shows its data, the buffer must not grow
+        # H48F-GUI-1: channel 0 is no channel - nobody shows its data, the buffer must not grow. R49: into the
+        # bounded QSO store as the core does without a GUI (popt_core.qso_drain_task), same with and without GUI
         every = getattr(getattr(self._popt_handler, 'connection_manager', None), 'all_connections', None)
         if callable(every):
+            get_store = getattr(self._popt_handler, 'get_qso_store', None)
+            store = get_store() if callable(get_store) else None
             for conn in every():
                 buf = getattr(conn, 'rx_tx_buf_guiData', None)
                 if not getattr(conn, 'ch_index', 0) and buf is not None and not buf.is_empty:
-                    buf.buffer_read_all()
+                    if store is not None:
+                        store.drain_conn(conn)
+                    else:
+                        buf.buffer_read_all()
         if tr:
             self._gui_root.ch_status_update()
             return True

@@ -183,6 +183,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.pms_compose"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.port_stat"
     },
     {
@@ -552,6 +556,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.statistics.bbs_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.bbs_routes_provider"
     },
     {
       "optionDest": "hiddenimports",

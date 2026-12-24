@@ -5,20 +5,31 @@ probably failed segments and hints (only learned destinations, unstable routes).
 Default: only watching and showing. A dead way is shown as 'dead, ignored' as long as the
 effect is off; with the effect on it is 'blocked until HH:MM' (2x, 4x ... with backoff), then
 'probation xN until HH:MM' while a released way counts worse; a suspect with a planned
-verification shows its time. Texts and tags: gui/routing/check_model.py. Every action runs in the AdminRunner
+verification shows its time. Flap damping of wobbly links (NETROM-110, off by default): frame next to the budget,
+snapshot part check['flap']. Texts and tags: gui/routing/check_model.py. Every action runs in the AdminRunner
 thread (config save) or as an NRR request (one frame, counted against the byte budget)."""
 import time
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
-from core.routing.config import CHECK_LIMITS
+from core.routing.config import CHECK_LIMITS, FLAP_DAMP_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, param_tip, fmt_age, fmt_clock, fmt_bytes
 from gui.routing.param_tips import check_key
 from gui.gui_classes.row_menu_model import call_from_shown
+from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, recheck_text, \
     until_of, verify_due, fmt_until, collect_limits
+
+# R49 (KOORDINATION, old finding of DEV-NetRom): the top band (switches | limits | lock) was up to 1690 px wide
+# (RU, +10 %) for 1268 px at 1280x720. Long texts wrap now instead of widening the band: no inner tabs.
+WRAP_SWITCH = 250           # checkbuttons of both frames (style option of the label element)
+WRAP_LIMIT = 175            # labels of the limits (two columns)
+WRAP_LOCK = 205             # labels of the lock values (their range shows the spinbox, no column of its own)
+WRAP_FLAP_STATE = 520       # state line of the flap damping (was 330: lines more at +10 %)
+SWITCH_STYLE = 'RtCheckWrap.TCheckbutton'
+APPLY_STYLE = 'RtCheckApply.TButton'     # less padding: the classic theme made the apply rows ~20 px higher
 
 PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state', 'rt_col_state', 200),
                 ('until', 'rt_col_until', 90, tk.CENTER),
@@ -36,7 +47,9 @@ class CheckTab(ttk.Frame):
         self._win = window
         self._snap = {}
         self._cfg_seen = None
-        # ---- top band: switches | limits (two columns) | budget
+        # ---- top band: switches | limits (two columns) | lock; long texts wrap (R49)
+        ttk.Style(self).configure(SWITCH_STYLE, wraplength=WRAP_SWITCH)
+        ttk.Style(self).configure(APPLY_STYLE, padding=(6, 0))
         top = ttk.Frame(self)
         top.pack(fill=tk.X, padx=4, pady=(4, 0))
         sw = ttk.LabelFrame(top, text=s('rt_check_switches'), padding=4)
@@ -44,7 +57,7 @@ class CheckTab(ttk.Frame):
         self._sw = {}
         for key in SWITCHES:
             var = tk.BooleanVar(self)
-            button = ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var,
+            button = ttk.Checkbutton(sw, text=s(f'rt_check_sw_{key}'), variable=var, style=SWITCH_STYLE,
                                      command=lambda k=key: self._switch(k))
             button.pack(anchor='w')
             param_tip(check_key(key), button)
@@ -56,7 +69,7 @@ class CheckTab(ttk.Frame):
         for index, key in enumerate(LIMITS):
             _default, low, high = CHECK_LIMITS[key]
             row, col = index % half, (index // half) * 2
-            label = ttk.Label(lim, text=s(f'rt_check_lim_{key}'))
+            label = ttk.Label(lim, text=s(f'rt_check_lim_{key}'), wraplength=WRAP_LIMIT, justify=tk.LEFT)
             label.grid(row=row, column=col, sticky='w', padx=(12 if col else 0, 0))
             var = tk.StringVar(self)
             box = ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7)
@@ -64,9 +77,10 @@ class CheckTab(ttk.Frame):
             param_tip(check_key(key), label, box)
             self._lim[key] = var
         # effective recheck gap from the core snapshot (empty with an older core)
-        self._recheck_eff = ttk.Label(lim, text='')
+        self._recheck_eff = ttk.Label(lim, text='', wraplength=2 * WRAP_LIMIT, justify=tk.LEFT)
         self._recheck_eff.grid(row=half, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        ttk.Button(lim, text=s('rt_btn_apply'), command=self._apply).grid(row=half, column=3, sticky='e', pady=(4, 0))
+        ttk.Button(lim, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._apply).grid(
+            row=half, column=3, sticky='e', pady=(4, 0))
         self._build_lock(top)
         # ---- below: ways, history / hints
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
@@ -91,6 +105,7 @@ class CheckTab(ttk.Frame):
         bud.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
         self._budget = ttk.Label(bud, text='', justify=tk.LEFT)
         self._budget.pack(anchor='nw')
+        self._build_flap(bottom)
         detail = ttk.LabelFrame(bottom, text=s('rt_check_detail'), padding=4)
         detail.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._detail = tk.Text(detail, height=4, wrap=tk.WORD, font='TkFixedFont', borderwidth=0,
@@ -103,7 +118,24 @@ class CheckTab(ttk.Frame):
             pass
         pane.add(right, weight=3)
         pane.add(bottom, weight=1)
+        # R49: the lower part (budget, flap damping, detail) keeps the height it asks for, the list of ways above
+        # shrinks (at 1280x720 the pane cut the flap frame by up to 40 px); the user may still drag the sash
+        self._pane, self._ways_part, self._bottom = pane, right, bottom
+        pane.bind('<Configure>', lambda _e: self._keep_bottom(), add='+')
         self._selected_changed()
+
+    MIN_WAYS = 70           # px the list of ways keeps at least (bar, heading, a row; UA +10 % at 1280x720)
+
+    def _keep_bottom(self):
+        try:
+            height = self._pane.winfo_height()
+            need = self._bottom.winfo_reqheight()
+            have = self._bottom.winfo_height()
+            if height > 1 and have < need:
+                sash = max(0, height - self._ways_part.winfo_height() - have)       # the sash itself (theme)
+                self._pane.sashpos(0, max(self.MIN_WAYS, height - need - sash))
+        except tk.TclError:             # pane gone or not mapped yet
+            pass
 
     def _build_lock(self, top):
         """Lock and probation: verification, backoff, probation factor / step, longest lock
@@ -113,33 +145,110 @@ class CheckTab(ttk.Frame):
         lock.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 6))
         for row, key in enumerate(LOCK_SWITCHES):
             var = tk.BooleanVar(self)
-            button = ttk.Checkbutton(lock, text=s(f'rt_check_sw_{key}'), variable=var,
+            button = ttk.Checkbutton(lock, text=s(f'rt_check_sw_{key}'), variable=var, style=SWITCH_STYLE,
                                      command=lambda k=key: self._switch(k))
-            button.grid(row=row, column=0, columnspan=3, sticky='w')
+            button.grid(row=row, column=0, columnspan=2, sticky='w')
             param_tip(check_key(key), button)
             self._sw[key] = var
         for index, key in enumerate(LOCK_LIMITS):
             _default, low, high = CHECK_LIMITS[key]
             row = len(LOCK_SWITCHES) + index
-            label = ttk.Label(lock, text=s(f'rt_check_lim_{key}'))
+            label = ttk.Label(lock, text=s(f'rt_check_lim_{key}'), wraplength=WRAP_LOCK, justify=tk.LEFT)
             label.grid(row=row, column=0, sticky='w')
             var = tk.StringVar(self)
             box = ttk.Spinbox(lock, from_=low, to=high, textvariable=var, width=7)
             box.grid(row=row, column=1, sticky='e', padx=(6, 0), pady=1)
-            ttk.Label(lock, text=f'{low}…{high}').grid(row=row, column=2, sticky='w', padx=(4, 0))
             param_tip(check_key(key), label, box)
             self._lim[key] = var
         row = len(LOCK_SWITCHES) + len(LOCK_LIMITS)
-        ttk.Label(lock, text=s('rt_check_lock_hint'), wraplength=300, justify=tk.LEFT).grid(
-            row=row, column=0, columnspan=2, sticky='w', pady=(4, 0))
-        ttk.Button(lock, text=s('rt_btn_apply'), command=self._apply).grid(row=row, column=2, sticky='se',
-                                                                            pady=(4, 0))
+        # the hint as ⓘ with tooltip (R49): as a text it made the band ~100 px higher than 1280x720 allows
+        self._lock_hint = info_icon(lock, s('rt_check_lock_hint'))
+        self._lock_hint.grid(row=row, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        ttk.Button(lock, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._apply).grid(
+            row=row, column=1, sticky='se', pady=(4, 0))
+
+    FLAP_KEYS = ('flaps', 'window', 'step', 'factor', 'factor_max')
+
+    def _build_flap(self, bottom):
+        """NETROM-110: flap damping (switch, five values in two rows, state line); next to the budget"""
+        s = self._getTabStr
+        frame = ttk.LabelFrame(bottom, text=s('rt_flap_title'), padding=4)
+        frame.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
+        self._flap_on = tk.BooleanVar(self)
+        button = ttk.Checkbutton(frame, text=s('rt_flap_sw_on'), variable=self._flap_on, command=self._flap_switch)
+        button.grid(row=0, column=0, columnspan=6, sticky='w')
+        param_tip('flap_damp.on', button)
+        self._flap_lim = {}
+        for index, key in enumerate(self.FLAP_KEYS):
+            _default, low, high = FLAP_DAMP_LIMITS[key]
+            row, col = 1 + index // 3, (index % 3) * 2
+            label = ttk.Label(frame, text=s(f'rt_flap_lim_{key}'))
+            label.grid(row=row, column=col, sticky='w', padx=(8 if col else 0, 0))
+            var = tk.StringVar(self)
+            box = ttk.Spinbox(frame, from_=low, to=high, textvariable=var, width=4)
+            box.grid(row=row, column=col + 1, sticky='w', padx=(4, 0), pady=1)
+            param_tip(f'flap_damp.{key}', label, box)
+            self._flap_lim[key] = var
+        ttk.Button(frame, text=s('rt_btn_apply'), style=APPLY_STYLE, command=self._flap_apply).grid(
+            row=2, column=4, columnspan=2, sticky='e', padx=(8, 0))
+        self._flap_state = ttk.Label(frame, text='', wraplength=WRAP_FLAP_STATE, justify=tk.LEFT)
+        self._flap_state.grid(row=3, column=0, columnspan=6, sticky='w', pady=(2, 0))
+        self._flap_seen = None
+
+    def _flap_update(self, flap: dict):
+        s = self._getTabStr
+        cfg = flap.get('cfg') or {}
+        if cfg and cfg != self._flap_seen:
+            self._flap_seen = dict(cfg)
+            self._flap_on.set(bool(cfg.get('on')))
+            for key, var in self._flap_lim.items():
+                var.set(str(cfg.get(key, FLAP_DAMP_LIMITS[key][0])))
+        rows = flap.get('rows') or []
+        if not cfg.get('on'):
+            text = s('rt_flap_off')
+        elif not rows:
+            text = s('rt_flap_none')
+        else:
+            text = s('rt_flap_damped').format(links=', '.join(f"{r['call']} x{r['factor']}" for r in rows[:6])
+                                              + (' …' if len(rows) > 6 else ''))
+        self._flap_state.configure(text=text)
+
+    def _flap_switch(self):
+        engine = self._win.engine
+        if engine is None:
+            return
+
+        def done(_result, error):
+            if error is not None:
+                self._flap_seen = None
+        self._win.submit(engine.admin.flap_damp_set, done_text=self._getTabStr('rt_done_saved'), on_done=done,
+                         on=bool(self._flap_on.get()))
+
+    def _flap_apply(self):
+        engine = self._win.engine
+        if engine is None:
+            return
+        values = {}
+        for key, var in self._flap_lim.items():
+            _default, low, high = FLAP_DAMP_LIMITS[key]
+            try:
+                value = int(str(var.get()).strip())
+            except ValueError:
+                value = None
+            if value is None or not low <= value <= high:
+                self._win.set_status(self._getTabStr('rt_check_bad_value').format(
+                    name=self._getTabStr(f'rt_flap_lim_{key}'), low=low, high=high), 'down')
+                return
+            values[key] = value
+        self._flap_seen = None
+        self._win.submit(engine.admin.flap_damp_set, done_text=self._getTabStr('rt_done_saved'), **values)
 
     # ------------------------------------------------------------------ snapshot
     def update_snapshot(self, snap):
         s = self._getTabStr
         check = snap.get('check') or {}
         self._snap = check
+        self._flap_update(check.get('flap') or {})
         cfg = check.get('cfg', {})
         if cfg != self._cfg_seen:                       # only when the stored config changed
             self._cfg_seen = dict(cfg)

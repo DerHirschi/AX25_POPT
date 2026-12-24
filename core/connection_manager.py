@@ -37,6 +37,28 @@ def mh_auto_route(mh_entry) -> list:
     return []
 
 
+def conn_sound_ok(conn) -> bool:
+    """ R49 (KOORDINATION>CORE-54, user find): the connect sound and the spoken call are for the user channels
+        1 .. SERVICE_CH_START - 1 only. Never for channel 0 (no channel) or a service channel, and never for a
+        connection that is a service by its kind, whatever channel it got: linked (node onward link, digi),
+        BBS forward, node interlink (L3), pipe, forward task. Read at the moment of the sound. """
+    try:
+        ch = int(getattr(conn, 'ch_index', 0) or 0)
+    except (TypeError, ValueError):
+        return False
+    if not 0 < ch < SERVICE_CH_START:
+        return False
+    if getattr(conn, 'LINK_Connection', None) or getattr(conn, 'is_link', False) is True:
+        return False
+    if getattr(conn, 'is_digi', False) is True:
+        return False
+    if getattr(conn, 'bbs_connection', None) is not None or getattr(conn, 'l3_link', None) is not None:
+        return False
+    if str(getattr(conn, 'cli_type', '') or '') in (CLI_TYP_TASK_FWD, CLI_TYP_PIPE, CLI_TYP_DIGI):
+        return False
+    return True
+
+
 class ConnectionManager:
     # Channel assignment (insert_new_connection_PH, port threads) and get_all_connections (GUI, core)
     # run under this lock, so two connects at the same time never get the same channel (AP-4).
@@ -78,6 +100,24 @@ class ConnectionManager:
         if fixed:
             self._gui_conn_btn_update()
 
+    def announce_call(self, conn, call=None) -> bool:
+        """ speaks the call of conn (call: another one, e.g. the next hop of a connect script), only where
+            conn_sound_ok allows the connect sound; True if handed to the sound module. Never raises. """
+        if not conn_sound_ok(conn):
+            return False
+        call = str(call if call is not None else getattr(conn, 'to_call_str', '') or '')
+        if not call.strip():
+            return False
+        text = ' '.join(call.replace('-', ' '))     # spelt letter by letter, as before
+        if not text:
+            return False
+        try:
+            self._sound().sprech(text, wait=False)
+        except Exception as ex:
+            logger.warning(f"Connection-Manager: announce {text!r} failed: {ex!r}")
+            return False
+        return True
+
     def _gui_conn_btn_update(self):
         """ outside _ch_lock """
         gui = self._gui()
@@ -97,17 +137,10 @@ class ConnectionManager:
         connection.send_sys_Msg_to_gui(msg)
         if self._gui():
             # TODO GUI Stuff > guiMain
-            if not connection.LINK_Connection:
-                # TODO: Trigger here, UserDB-Conn C
-
-                #self._gui.sysMsg_to_qso(
-                #    data=msg,
-                #    ch_index=ch_id
-                #)
-                if 0 < ch_id < SERVICE_CH_START:
-                    self._sound().new_conn_sound()
-                    speech = ' '.join(call_str.replace('-', ' '))
-                    self._sound().sprech(speech, wait=False)
+            # connect sound and spoken call: user channels 1-10 only, no service connection (conn_sound_ok, R49)
+            if conn_sound_ok(connection):
+                self._sound().new_conn_sound()
+                self.announce_call(connection, call_str)
 
             self._gui().add_LivePath_plot(node=call_str,
                                         ch_id=ch_id,

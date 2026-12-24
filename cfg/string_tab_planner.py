@@ -296,6 +296,30 @@ _ROWS = (
      'Ejemplo: de 8 a 22, intervalo 30 → cada 30 min entre las 8 y las 22 h ("a" no cuenta).'),
     ('pl_sd_range_bad', 'Stunde 0–24', 'hour 0–24', 'uur 0–24', 'heure 0–24', 'hodina 0–24', 'godzina 0–24',
      'hora 0–24', 'ora 0–24', 'час 0–24', 'година 0–24', 'hora 0–24'),
+    # R49 (jagd R48F BBS hint 1): hours over midnight together with weekdays
+    ('pl_sd_night_hint',
+     'Über Mitternacht mit Wochentagen: Die Stunden nach 0 Uhr gelten am gewählten Tag selbst, nicht in der '
+     'Nacht danach (22–2 + Di = Di 0–2 und Di 22–24).',
+     'Over midnight with weekdays: the hours after 0:00 count on the chosen day itself, not in the night after '
+     'it (22–2 + Tue = Tue 0–2 and Tue 22–24).',
+     'Over middernacht met weekdagen: de uren na 0 uur gelden op de gekozen dag zelf, niet in de nacht erna '
+     '(22–2 + di = di 0–2 en di 22–24).',
+     'Après minuit avec jours de semaine : les heures après 0 h comptent le jour choisi lui-même, pas la nuit '
+     'suivante (22–2 + mar = mar 0–2 et mar 22–24).',
+     'Přes půlnoc s dny v týdnu: hodiny po 0:00 platí ve zvolený den, ne v noci po něm '
+     '(22–2 + út = út 0–2 a út 22–24).',
+     'Przez północ z dniami tygodnia: godziny po 0:00 liczą się w wybranym dniu, nie w nocy po nim '
+     '(22–2 + wt = wt 0–2 i wt 22–24).',
+     'Passando a meia-noite com dias da semana: as horas após as 0h contam no próprio dia escolhido, não na '
+     'noite seguinte (22–2 + ter = ter 0–2 e ter 22–24).',
+     'Oltre la mezzanotte con giorni della settimana: le ore dopo le 0 valgono nel giorno scelto, non nella '
+     'notte successiva (22–2 + mar = mar 0–2 e mar 22–24).',
+     'Через полночь с днями недели: часы после 0:00 действуют в сам выбранный день, а не в ночь после него '
+     '(22–2 + вт = вт 0–2 и вт 22–24).',
+     'Через північ із днями тижня: години після 0:00 діють у сам обраний день, а не в ніч після нього '
+     '(22–2 + вт = вт 0–2 і вт 22–24).',
+     'Pasada la medianoche con días de la semana: las horas después de las 0 cuentan el propio día elegido, no '
+     'la noche siguiente (22–2 + mar = mar 0–2 y mar 22–24).'),
     # S4d: filters, source dialog, clear history, planner not running
     ('pl_f_kind', 'Art:', 'Kind:', 'Soort:', 'Type :', 'Druh:', 'Rodzaj:', 'Tipo:', 'Tipo:', 'Вид:', 'Вид:', 'Tipo:'),
     ('pl_show_system', 'Systemaufgaben zeigen', 'Show system jobs', 'Systeemtaken tonen',

@@ -109,7 +109,14 @@ Only where PoPT differs from TNN.
   - without an answer the check ends after `check.timeout` (default 120 s);
   - a budget limits bytes per hour: `check.bytes_hour` 4000, cost by `nrr_cost()`
     (`core/routing/route_check.py`);
-  - at least `check.min_gap` (60 s) between two checks, at most `check.per_dest` (6) per destination.
+  - at least `check.min_gap` (60 s) between two checks, at most `check.per_dest` (6) per destination;
+  - own gap of the cyclic checks (NETROM-113, user 24.12.): `check.cyclic_gap` (s, 0–86400, default 0). With a
+    value > 0 a cyclic check waits that long after the last cyclic check, and `check.min_gap` only spaces the
+    on-demand checks, verifications and probes (after every automatic check) and stays the floor of the recheck
+    gap. 0 (default, old configs without the key) keeps the former rule: a cyclic check waits `check.min_gap`
+    after every automatic check. Still one check at a time, byte budget and `check.per_dest` as before. Setup:
+    tab "Prüfung", field "Abstand zyklisch (s)"; CLI `ROUTING CHECK CYCLICGAP <s>` (sysop); `ROUTING CHECK`
+    shows the line "Cyclic:"; the snapshot carries `next_cyclic`.
 - Further rules: `no_transit_with` also applies to forwarded NRR (`nrr.py`); Telnet users stay on their
   allowed ports (`port_ok`, `nrr.py`).
 - Default: active checks off (`check.on_demand` / `check.cyclic` off); only passive observation is on
@@ -130,6 +137,11 @@ Only where PoPT differs from TNN.
   - a released route counts worse by `check.probation_factor` (4) during probation, also in the reports
     (`routing_db.py`).
 - Automatic locks only with `check.effect` on (default off); states in `route_check.py`.
+- No lock on manual checks alone (NETROM-113, KOORDINATION 24.12., live case 'suspect -> dead (3 fails, lock
+  120 min)' after a manual NRR): with `check.verify` on (default), when `check.fail_count` is reached by a manual
+  NRR failure (timeout, not reached) or no automatic NRR is among the failures, the way stays 'suspect' and one
+  automatic NRR over the same neighbour after the recheck gap decides (ok -> ok, a failure -> dead), as for a
+  manual 'no route' / 'loop'. Further manual failures keep the due time. With `check.verify` off as before.
 - Effect on neighbours: no own message. At most they see PoPT's best route change, or a destination withdrawn
   when PoPT has no other route.
 
@@ -467,6 +479,59 @@ rechecks and release, relapse, by hand, auto caller refused, snapshot; configure
 SHARE; security R48: forged UI binds nothing, no call taken into a foreign lock, lock stays and unlock hits after a
 UI from elsewhere, unlock by address, forged heard only until the trial, tables bounded; counter-checks node + box, SSIDs, NAT source port, other UDP port, window, switched off).
 
+### 3.15 Flap damping for wobbly links (NETROM-110, R49)
+
+User decision 24.12., spec approved by KOORDINATION 24.12. (defaults, only way per destination): a link that goes down and up again and again counts worse for a while after it is back. TNN
+has no such damping (manual: nothing about it), so this is a PoPT extension, **off by default**. Code
+`core/routing/flap_damp.py` (new), config `routing.flap_damp`.
+
+**Trigger.** A flap is what the neighbour audit already counts (`history.link_up`, `l_flap`): the link comes up
+again within `history.FLAP_WINDOW` (600 s) after it went down. Damping starts with the `flaps`-th flap
+(default 3) within `window` minutes (default 30). Per link (call + port), from its own link-up/down events only.
+
+**Factor and step.** On the trigger the link gets `factor` (default 4). Every `step` minutes (default 10) without a
+new flap the factor halves; at 1 the damping ends. Every further flap while damped doubles the factor (at most
+`factor_max`, default 16) and starts the step again. Values: `flaps` 2–10, `window` 5–240 min, `factor` 2–16,
+`factor_max` 2–64 (≥ `factor`), `step` 1–240 min.
+
+**Effect.** Transport time of every way over the damped link × factor, at one place: `RoutingDB.find_best()`. So it
+acts on the choice of the way and on what we broadcast (NODES, INP RIF use `find_best`), never on the link's own
+L3RTT measurement and its shown link quality. Capped below HORIZON (a damped way never becomes 'unreachable').
+
+**Only way.** Per destination: if the damped link is the only usable way to it, it counts unchanged for that
+destination (like the probation). Damping only steers to another way, it never makes a destination worse or
+unreachable by itself. What counts as another way is one rule for the damping and the probation,
+`RoutingDB.is_alternative()` (used by `find_best` and `route_check.has_alternative`): a reported entry, not only
+fast-learned (LEARN, e.g. from a NRR answer), usable and below HORIZON (Testwache R49-FLAP-1, KOORDINATION
+NETROM-111). A way at HORIZON is never made reachable by the damping. Since then the probation also no longer
+counts a way at HORIZON as an alternative (a release without another real way is full).
+
+**Interplay.**
+- Route check: a lock (quality 0) stays a lock; damping does not touch locks, verifications or the fail counter.
+  A probation penalty (route_penalty, per destination/way) and the damping (per link) multiply, capped below
+  HORIZON. A flap is no route-check failure.
+- Locally fixed qualities are never damped: local links L/L+ (LOCAL_ROUTEFIX, internal links) and N- links with a
+  sysop quality (`route_quality`, `ROUTES <call> QUAL=`).
+- AXIP share lock and link faults (`link_fault`, quality 0) come first; damping only counts for usable links.
+- Switching it off ends every damping at once; state is in memory only (a restart starts undamped).
+
+**Display.** `ROUTING FLAP` and `ROUTING FLAP DAMP` show the state and the damped links (call, port, factor, flaps in
+the window, since, next step); `ROUTING LOCKS` lists them as kind `flap` (source `flap_damp`, until = next halving)
+with the mark `Fxn` at the link (n = factor), the routing window shows the same mark in the link row and the lock
+in its tooltip / detail; the link snapshot carries `flap_factor` (1 = none) and `flap_next`. Snapshot part
+`check['flap']` = {cfg, rows}. `routing.log` INFO on start/end of a damping (state change), change log kind `flap`
+also for each doubling; no line per halving.
+
+**Setup.** Routing window, tab "Prüfung" (check): frame "Flap-Dämpfung" next to the budget (the upper band is
+full), switch "Wackelnde Links dämpfen" (saved at once) plus the five values (apply), state line; no window
+scroll, 11 languages; CLI `ROUTING FLAP DAMP [ON|OFF]` (switch: sysop); config key `routing.flap_damp`
+(schema, param_doc DE/EN, `RoutingAdmin.flap_damp_set`).
+
+**Tests (with counter-check, `tests/test_routing_flap_damp_r49.py`).** Trigger at the `flaps`-th flap, not before; halving per step to the end; a new flap
+doubles to the cap; only way unchanged, with an alternative the other way wins; no damping for L/L+ and
+route_quality links; lock stays 0; probation × damping capped; broadcasts carry the damped quality; off: no effect
+and running dampings end; outside the window no trigger.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -480,7 +545,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | L3RTT fast phase | 12 measurements every 10 s, then 180 s | `L3_RTT_FAST_TIME`, `L3_RTT_FAST_COUNT` (fixed) |
 | link flapping | at most 3 fast phases per 3600 s, then 180 s | `L3_RTT_FAST_MAX`, `L3_RTT_FAST_WINDOW` (fixed) |
 | NRR without answer | check ends | `check.timeout` 120 s |
-| NRR volume | budget per hour | `check.bytes_hour` 4000, `check.min_gap` 60 s, `check.per_dest` 6 |
+| NRR volume | budget per hour | `check.bytes_hour` 4000, `check.min_gap` 60 s, `check.cyclic_gap` 0 s (= min_gap), `check.per_dest` 6 |
 | too many destinations | no new destinations | `params.max_nodes` 500 (10–5000) |
 | N- link being set up | at most 50 L3 frames wait | `DEMAND_QUEUE_MAX` (fixed) |
 | N- link idle | teardown | `params.l4_timeout` 900 s |

@@ -1795,9 +1795,10 @@ class AX25Conn:
     def _init_cli(self):
         del self.cli
         cli_key = self._stat_cfg.get('stat_parm_cli', getNew_station_cfg().get('stat_parm_cli', CLI_TYP_NO_CLI))
-        if self._stat_cfg_borrowed or self.box_fwd_onward():
+        if self._stat_cfg_borrowed or self.node_onward() or self.box_fwd_onward():
             # connection of a remote user (own call is not a PoPT station): it only links
             # through, the borrowed station CLI would answer the remote side (CLI ping-pong).
+            # R49: every onward link the node builds (node_onward), also under a call of our own (sysop)
             # H48-BBS-6: the same for the onward link of the own box's forward over the own node
             cli_key = CLI_TYP_NO_CLI
         self.cli_type = str(cli_key)
@@ -2201,12 +2202,20 @@ class AX25Conn:
         self.LINK_Connection = conn
         self.is_link = True
         #   self.cli = cli.cliMain.NoneCLI(self)  # Disable CLI
-        if self.box_fwd_onward() and self.cli_type != CLI_TYP_NO_CLI:
-            # H48-BBS-6: built under the box's call, so set_station_cfg found the box and its BOX CLI would read the
-            # partner's SID as an incoming forward. The forward runs on the box's uplink of the local link.
-            logger.info(f"Link connection {self.uid}: onward link of the own box forward, no CLI")
+        if (self.node_onward() or self.box_fwd_onward()) and self.__dict__.get('cli_type') != CLI_TYP_NO_CLI:
+            # R49 (KOORDINATION, Security SOLL after H48-BBS-6): built under a call of our own (the sysop connects on
+            # over the own node, the box's forward), so set_station_cfg found that station and its CLI read every
+            # line of the partner (exec_cli of a link): e.g. '//Q' got 'Connect duration' back, a BBS SID went to
+            # the BOX CLI as an incoming forward. The user types at the other end of the link.
+            logger.info(f"Link connection {self.uid}: onward link of the node, no CLI")
             self._init_cli()
         return True
+
+    def node_onward(self) -> bool:
+        """ R49: this connection is an onward link the node built for a user at the other end of the link
+            (AX25Port.build_new_connection with link_conn: node CLI 'C', routing connect, NET/ROM L4 -> L2, the
+            managed digi): it only links through and never runs a CLI of its own, whatever its call """
+        return self.__dict__.get('is_link_remote') is True
 
     def box_fwd_onward(self) -> bool:
         """ H48-BBS-6: this connection is the onward link that the own node built for the own box's outgoing forward
@@ -3394,12 +3403,12 @@ class AX25Conn:
             gui = self._popt_handler.get_gui()
 
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
-                # TODO
-                speech = ' '.join(self.to_call_str.replace('-', ' '))
-                get_sound = getattr(self._popt_handler, 'get_sound_modul', None)
-                if callable(get_sound):
-                    # prio: interrupts the connect announcement instead of queueing behind it
-                    get_sound().sprech(speech, wait=False)
+                # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward
+                # task, BBS forward ...: KOORDINATION>CORE-54, conn_sound_ok); wait=False: interrupts the connect
+                # announcement instead of queueing behind it
+                announce = getattr(getattr(self._popt_handler, 'connection_manager', None), 'announce_call', None)
+                if callable(announce):
+                    announce(self, str(self.to_call_str))
 
                 gui.add_LivePath_plot(node=str(self.to_call_str),
                                       port_id=int(self.port_id),

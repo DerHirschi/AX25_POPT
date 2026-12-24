@@ -7,6 +7,7 @@ Sources (where a lock comes from), all read under db.lock by the worker:
   manual     manual lock of a way dest via neighbour (config check.blocked)
   check      route check: way found dead, locked until `until` (RouteCheck pairs)
   probation  route check: way counts `factor` times worse (RoutingDB.route_penalty)
+  flap       flap damping (NETROM-110): ways over `link` count `factor` times worse until the link is calm
 
 Kinds (what is locked):
   export   nodes learned via `other` are not announced to `link`
@@ -14,6 +15,7 @@ Kinds (what is locked):
   transit  no L3/NRR/IP frames between `link` and `other` (symmetric; '*' = any other link)
   route    the way to `dest` via neighbour `via` has local quality 0
   penalty  the way to `dest` via `via` counts `factor` times worse
+  flap     every way over `link` counts `factor` times worse (only where another way exists), `until` = next halving
 
 `since` is when PoPT first saw the lock (None: it already existed when PoPT started, e.g.
 from the config); route check locks carry their own state time. The result is plain data
@@ -22,10 +24,11 @@ from the config); route check locks carry their own state time. The result is pl
 import time
 
 ALL = '*'
-EXPORT, TRANSIT, ROUTE, PENALTY = 'export', 'transit', 'route', 'penalty'
-KINDS = (EXPORT, TRANSIT, ROUTE, PENALTY)
+EXPORT, TRANSIT, ROUTE, PENALTY, FLAP = 'export', 'transit', 'route', 'penalty', 'flap'
+KINDS = (EXPORT, TRANSIT, ROUTE, PENALTY, FLAP)
 SRC_LINK_CFG, SRC_AUTO, SRC_MANUAL, SRC_CHECK, SRC_PROBATION = 'link_cfg', 'auto', 'manual', 'check', 'probation'
-SOURCES = (SRC_LINK_CFG, SRC_AUTO, SRC_MANUAL, SRC_CHECK, SRC_PROBATION)
+SRC_FLAP = 'flap_damp'
+SOURCES = (SRC_LINK_CFG, SRC_AUTO, SRC_MANUAL, SRC_CHECK, SRC_PROBATION, SRC_FLAP)
 SEEN_MAX = 2000           # remembered first-seen times (old keys go first)
 
 
@@ -114,6 +117,10 @@ def collect(peers, check=None, db=None) -> list:
         for (dest, nbr) in sorted(getattr(db, 'route_blocks', {})):
             if (dest, nbr) not in listed:   # block without a known cause (e.g. check effect off)
                 out.append(_entry(ROUTE, SRC_CHECK, dest=dest, via=nbr))
+        damp = getattr(db, 'flap_damp', None)
+        for row in (damp.rows() if damp is not None and getattr(damp, 'damped', None) else ()):
+            out.append(_entry(FLAP, SRC_FLAP, link=row['call'], factor=int(row['factor']), since=row['since'],
+                              until=row['next'], port=row['port']))
     return out
 
 
@@ -126,7 +133,7 @@ def summarize(entries: list) -> dict:
 
     def link(call):
         return links.setdefault(call, dict(export_in=False, export_out=False, transit=False,
-                                           routes=0, penalties=0, codes=''))
+                                           routes=0, penalties=0, flap=0, codes=''))
 
     for e in entries:
         if e['kind'] == EXPORT and e.get('self_only'):
@@ -141,6 +148,8 @@ def summarize(entries: list) -> dict:
             link(e['link'])['transit'] = True
             if e['other'] != ALL:
                 link(e['other'])['transit'] = True
+        elif e['kind'] == FLAP:
+            link(e['link'])['flap'] = max(link(e['link'])['flap'], int(e.get('factor', 0)))
         elif e['kind'] in (ROUTE, PENALTY):
             name = 'routes' if e['kind'] == ROUTE else 'penalties'
             link(e['via'])[name] += 1
@@ -157,7 +166,7 @@ def summarize(entries: list) -> dict:
 
 def codes(item: dict) -> str:
     """Short text marks, e.g. 'E< E> T R2 P1' (E< gets not all nodes, E> its nodes are held back,
-    T transit lock, R blocked ways, P ways on probation)."""
+    T transit lock, R blocked ways, P ways on probation, Fx flap-damped link with its factor)."""
     parts = []
     if item.get('export_in'):
         parts.append('E<')
@@ -169,6 +178,8 @@ def codes(item: dict) -> str:
         parts.append(f'R{item["routes"]}')
     if item.get('penalties'):
         parts.append(f'P{item["penalties"]}')
+    if item.get('flap'):
+        parts.append(f'Fx{item["flap"]}')
     return ' '.join(parts)
 
 

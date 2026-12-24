@@ -30,6 +30,7 @@ from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_pipe import STR_TABLE_PIPE
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
+from cfg.string_tab_msgcenter import STR_TABLE_MC
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_printer import STR_TABLE_PRINTER
@@ -6868,6 +6869,8 @@ STR_TABLE.update(STR_TABLE_MON)
 STR_TABLE.update(STR_TABLE_STAT)
 # DEV-BBS (J3 forward stop texts): complete rows incl. ESP, see cfg/string_tab_bbs.py
 STR_TABLE.update(STR_TABLE_BBS)
+# DEV-GUI (PRIO 86 message center, N150): complete rows incl. ESP, see cfg/string_tab_msgcenter.py
+STR_TABLE.update(STR_TABLE_MC)
 # DEV-Direwolf (Direwolf-Port in the port settings): complete rows incl. ESP, see cfg/string_tab_direwolf.py
 STR_TABLE.update(STR_TABLE_DIREWOLF)
 # DEV-Wizard (guided setup): complete rows incl. ESP, see cfg/string_tab_wizard.py

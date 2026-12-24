@@ -1,0 +1,148 @@
+"""PRIO 86 (N150) message center: the adapter on DEV-BBS' read facade BbsCenterRead (BBS>GUI-61) - rows,
+tree counts, list arguments, search query, paging. Tk-free, calls MD<n>xxx only."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import unittest
+
+from gui.msgcenter import data_model as dm
+
+ITEM = {'mid': 7, 'bid': '123_MD2BBS', 'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BBS.#HH.DEU.EU',
+        'to_call': 'MD1HST', 'to_bbs': '', 'subject': 'Gr\xfc\xdfe'.encode('cp1252'), 'size': '1200',
+        'ts': 1766500000, 'new': 1, 'flag': 'N', 'important': True, 'binary': False}
+
+
+class TestRows(unittest.TestCase):
+    def test_row(self):
+        row = dm.row_of(ITEM)
+        self.assertEqual(row['from'], 'MD2ABC@MD2BBS.#HH.DEU.EU')
+        self.assertEqual(row['to'], 'MD1HST')
+        self.assertEqual(row['subject'], 'Grüße')               # bytes from another box, guessed charset
+        self.assertEqual(row['size'], 1200)
+        self.assertEqual(row['time'], 1766500000.0)
+        self.assertTrue(row['new'] and row['important'])
+
+    def test_broken_row_no_crash(self):
+        row = dm.row_of({'ts': 'x', 'size': 'y', 'subject': None})
+        self.assertIsNone(row['time'])
+        self.assertIsNone(row['size'])
+        self.assertEqual(row['subject'], '')
+        self.assertEqual(dm.row_of(None)['from'], '')
+
+    def test_key(self):
+        row = dm.row_of(ITEM)
+        self.assertEqual(dm.key_of('pms_in', row), 7)
+        self.assertEqual(dm.key_of('partner:MD2BBS', row), '123_MD2BBS')
+        self.assertEqual(dm.key_of('hold', row), '123_MD2BBS')
+        self.assertEqual(dm.key_of('trash', dm.row_of(dict(ITEM, tag='OUT'))), (7, 'OUT'))
+
+    def test_db_time_texts_and_queue_fields(self):
+        row = dm.row_of({'time': '2026-12-23 18:04:00', 'from_call': 'MD1HST', 'to_call': 'MD5XY',
+                         'to_bbs_call': 'MD5BBS', 'tx_time': None})
+        self.assertEqual(row['time'], 1798049040.0)          # UTC
+        self.assertEqual(row['to'], 'MD5XY@MD5BBS')
+        self.assertEqual(dm.row_of({'time': '26-12-23 18:04:00'})['time'], 1798049040.0)
+        self.assertEqual(dm.row_of({'time': '2026-12-23 18:04:00.250000'})['time'], 1798049040.0)
+        self.assertEqual(dm.row_of({'time': '23.12.26 18:04'})['time'], 1798049040.0)
+        odd = dm.row_of({'time': 'gestern'})
+        self.assertIsNone(odd['time'])
+        self.assertEqual(odd['time_text'], 'gestern')
+
+
+class TestTree(unittest.TestCase):
+    def test_tree_from_answers(self):
+        answers = {'folders': [{'id': 'pms_in', 'parent': 'pms', 'count': 18, 'new': 3},
+                               {'id': 'fwd_q', 'parent': 'bbs', 'count': 7, 'new': 0}],
+                   'rubrics': [{'rubric': 'TECHNIK', 'count': 9}],
+                   'partners': [{'partner': 'MD2BBS', 'count': 5}]}
+        tree = {t.id: t for t in dm.tree_from(answers, bbs_on=True)}
+        self.assertEqual(tree['pms_in'].count, 3)
+        self.assertEqual(tree['fwd_q'].count, 7)
+        self.assertEqual(tree['rubric:TECHNIK'].total, 9)
+        self.assertEqual(tree['partner:MD2BBS'].count, 5)
+
+    def test_no_data(self):
+        tree = dm.tree_from({'folders': None, 'rubrics': None, 'partners': None}, bbs_on=False)
+        self.assertIn('pms_in', [t.id for t in tree])
+        self.assertTrue(all(t.count == 0 for t in tree))
+
+
+class TestListArgs(unittest.TestCase):
+    def test_args(self):
+        self.assertEqual(dm.list_args('pms_in'), {'folder': 'pms_in', 'before_id': None, 'limit': dm.PAGE})
+        self.assertEqual(dm.list_args('rubric:TECHNIK')['rubric'], 'TECHNIK')
+        self.assertNotIn('rubric', dm.list_args('rubric:*'))
+        self.assertEqual(dm.list_args('partner:MD2BBS'), {'folder': 'fwd_q', 'before_id': None,
+                                                           'limit': dm.PAGE, 'partner': 'MD2BBS'})
+        self.assertEqual(dm.list_args('pms_in', {'subject': ' ', 'from': 'MD2ABC'})['query'], {'from': 'MD2ABC'})
+
+    def test_search_query(self):
+        self.assertEqual(dm.search_query('von:md2abc Treffen Samstag'), {'from': 'MD2ABC', 'subject': 'Treffen Samstag'})
+        self.assertEqual(dm.search_query('to:MD1HST'), {'to': 'MD1HST'})
+        self.assertEqual(dm.search_query('from: x'), {'subject': 'from: x'})
+        self.assertEqual(dm.search_query(''), {})
+
+    def test_search_in_text_only_in_db_folders(self):
+        q = dm.search_query('an:md1hst Kabel', body=True, item_id='rubric:TECHNIK')
+        self.assertEqual(q, {'to': 'MD1HST', 'text': 'Kabel', 'fields': ['subject', 'from', 'to', 'text']})
+        self.assertEqual(dm.search_query('Kabel', body=True, item_id='partner:MD2BBS'), {'subject': 'Kabel'})
+        self.assertEqual(dm.search_query('Kabel', body=True, item_id='trash'), {'subject': 'Kabel'})
+        self.assertEqual(dm.list_args('sent', q)['query'], q)
+
+    def test_page_knows_a_running_search(self):
+        page = dm.ListPage()
+        page.first_args('pms_in', {'text': 'x', 'fields': ['text']})
+        page.take({'items': [], 'next': 80, 'done': False, 'scanned': 200}, 'pms_in', {'text': 'x', 'fields': ['text']})
+        self.assertTrue(page.searching)
+        self.assertEqual(page.more_args()['before_id'], 80)
+        page.take({'items': [], 'next': None, 'done': True}, 'pms_in', {'text': 'x', 'fields': ['text']})
+        self.assertFalse(page.searching)
+        self.assertIsNone(page.more_args())
+
+
+class TestPaging(unittest.TestCase):
+    def test_pages_and_late_answer(self):
+        page = dm.ListPage()
+        args = page.first_args('pms_in')
+        self.assertIsNone(args['before_id'])
+        self.assertTrue(page.take({'items': [ITEM], 'next': 7, 'total': 2}, 'pms_in'))
+        self.assertEqual(page.more_args()['before_id'], 7)
+        self.assertTrue(page.take({'items': [dict(ITEM, mid=6)], 'next': None}, 'pms_in'))
+        self.assertEqual([r['mid'] for r in page.rows], [7, 6])
+        self.assertEqual(page.total, 2)                           # total only on the first page
+        self.assertIsNone(page.more_args())
+        page.first_args('pms_bl')
+        self.assertFalse(page.take({'items': [ITEM]}, 'pms_in'))   # a late answer of the old folder
+        self.assertEqual(page.rows, [])
+        self.assertFalse(page.take({'items': [ITEM]}, 'pms_bl', {'subject': 'x'}))   # another search
+        self.assertTrue(page.take(None, 'pms_bl'))
+        self.assertTrue(page.failed)
+
+
+class TestContract(unittest.TestCase):
+    """ the folder ids of the tree are those of DEV-BBS' facade (BBS>GUI-64), the write actions its methods """
+    PENDING = ()
+
+    def test_folder_ids_known_to_the_facade(self):
+        from bbs.bbs_center_facade import FOLDER_IDS
+        from gui.msgcenter import folder_model as fm
+        mine = [f for f in fm.FOLDER_IDS if f not in (fm.PMS_ROOT, fm.BBS_ROOT) and f not in self.PENDING]
+        self.assertEqual([f for f in mine if f not in FOLDER_IDS], [])
+        self.assertEqual([f for f in FOLDER_IDS if f not in fm.FOLDER_IDS], [])
+
+    def test_write_methods_exist(self):
+        from bbs.bbs_center_facade import BbsCenterWrite
+        from gui.msgcenter import folder_model as fm
+        from gui.msgcenter import write_model as wm
+        writer = BbsCenterWrite(lambda: None)
+        missing = [a for a in wm.METHOD if not wm.can(writer, a)]
+        self.assertEqual(missing, [fm.A_HOLD])          # BBSHold has no hold by hand: that button stays grey
+
+    def test_search_query_shape_taken_by_the_facade(self):
+        from bbs.bbs_center_facade import _query
+        q = dm.search_query('von:md2abc antenne kabel', body=True, item_id='pms_in')
+        self.assertEqual(_query(q), {'from': 'MD2ABC', 'text': 'antenne kabel',
+                                     'fields': ('subject', 'from', 'to', 'text')})
+        self.assertEqual(_query(dm.list_args('pms_in', q)['query']), _query(q))
+
+
+if __name__ == '__main__':
+    unittest.main()

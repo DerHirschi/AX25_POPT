@@ -60,7 +60,33 @@ def getNew_routing_cfg() -> dict:
         beacon=getNew_beacon_cfg(),
         route_quality={},
         axip_share=getNew_axip_share_cfg(),
+        flap_damp=getNew_flap_damp_cfg(),
     )
+
+
+# ---- flap damping for wobbly links (NETROM-110, R49, core/routing/flap_damp.py; PoPT extension, off) ----------
+# (default, low, high); window, step: minutes. Damping starts with the `flaps`-th flap within `window`; the factor
+# halves every `step` minutes without a new flap, every new flap doubles it up to factor_max.
+FLAP_DAMP_LIMITS = dict(flaps=(3, 2, 10), window=(30, 5, 240), factor=(4, 2, 16), factor_max=(16, 2, 64),
+                        step=(10, 1, 240))
+FLAP_DAMP_SWITCHES = dict(on=False)
+
+
+def getNew_flap_damp_cfg() -> dict:
+    cfg = {key: value[0] for key, value in FLAP_DAMP_LIMITS.items()}
+    cfg.update(FLAP_DAMP_SWITCHES)
+    return cfg
+
+
+def normalize_flap_damp_cfg(damp) -> dict:
+    damp = damp if isinstance(damp, dict) else {}
+    result = getNew_flap_damp_cfg()
+    for key, (default, low, high) in FLAP_DAMP_LIMITS.items():
+        result[key] = max(low, min(high, _int(damp.get(key, default), default)))
+    for key, default in FLAP_DAMP_SWITCHES.items():
+        result[key] = bool(damp.get(key, default))
+    result['factor_max'] = max(result['factor'], result['factor_max'])
+    return result
 
 
 # ---- several node programs behind one AXIP address (NETROM-107, core/routing/axip_share.py) -----------------
@@ -234,7 +260,10 @@ CHECK_LIMITS = dict(min_gap=(60, 30, 3600), per_dest=(6, 1, 168), bytes_hour=(40
                     probation_factor=(4, 1, 16), probation_step=(10, 1, 240), backoff_max=(1440, 10, 10080),
                     # recheck_min: minutes between rechecks of a suspect way (0 = automatic:
                     # fail_window / fail_count, at least min_gap)
-                    recheck_min=(0, 0, 240))
+                    recheck_min=(0, 0, 240),
+                    # cyclic_gap: seconds between two cyclic checks (NETROM-113, user 24.12.); 0 = as before:
+                    # a cyclic check waits min_gap after every automatic check
+                    cyclic_gap=(0, 0, 86400))
 # verify: manual 'no route'/'loop' -> suspect + one automatic recheck; one NRR over the locked
 # neighbour before a lock ends. backoff: a failed probation / verification doubles the lock.
 CHECK_SWITCHES = dict(passive=True, effect=False, on_demand=False, cyclic=False, alternatives=True,
@@ -443,6 +472,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['beacon'] = normalize_beacon_cfg(routing.get('beacon', {}))
     result['route_quality'] = normalize_route_quality(routing.get('route_quality', {}))
     result['axip_share'] = normalize_axip_share_cfg(routing.get('axip_share', {}))
+    result['flap_damp'] = normalize_flap_damp_cfg(routing.get('flap_damp', {}))
     return result
 
 

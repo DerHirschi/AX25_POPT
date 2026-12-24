@@ -196,6 +196,17 @@ The hop stack lives as long as the link; it starts empty (the start call goes on
 - No automatic SYS login after a change (3.4 step 5). The CLI rights of the new call apply only as far as the
   user DB gives them; nothing is granted by the line itself.
 - Nothing is sent because of a recognised line (no answer to the node).
+- R49: an onward link our own node builds for a user (`AX25Port.build_new_connection` with `link_conn`, flag
+  `is_link_remote`; node CLI `C`, routing connect, NET/ROM L4 -> L2) never runs a CLI of its own
+  (`AX25Conn.node_onward()` -> NO_CLI), whatever its call: also under a call of our own (the sysop connects on
+  over the own node, the box's forward). Before, such a link kept its station CLI, and every line of the partner
+  ran into it (with a USER CLI '//Q' got ' # Connect duration' back). A recognised line there changes the call as
+  above; a re-init stays without CLI. Own outgoing connections without a link (terminal, tasks) keep their CLI.
+  NET/ROM L4 onward sessions need no such rule (DEV-NetRom NETROM>AX25-48, decision KOORDINATION R49): all three
+  ways the node builds them (engine.cli_l4_connect, engine.l2_uplink_to_l4, local_link uplink) set
+  `cli_remote = False` before data can flow, and `NetRomL4Session.exec_cli()` returns at once then; the partner's
+  data only goes to the user (LINK_rx_buff). They still build the station's CLI object and get `cli_cron()`, which
+  sends nothing; not changed only for symmetry.
 
 ## 7. Compatibility
 

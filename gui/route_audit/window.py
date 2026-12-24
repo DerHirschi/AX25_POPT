@@ -50,6 +50,8 @@ NBR_COLS = (('nbr', 'ra_lb_c_nbr', 90, tk.W), ('finding', 'ra_lb_c_finding', 150
             ('last', 'ra_c_last', 115, tk.W))
 FINDING_TAG = {'dead': 'down', 'dead_maybe': 'wait', 'flap': 'wait', 'echo': 'wait'}
 RISK_TAG = {'high': 'down', 'medium': 'wait', 'low': ''}
+# state keys of the BBS route tables (core/statistics/bbs_routes_provider) -> palette tags
+STATE_TAG = {'ra_bs_dead': ('down',), 'ra_bs_loop': ('down',), 'ra_bs_costly': ('wait',)}
 SUG_COLS = (('risk', 'ra_s_c_risk', 70, tk.W), ('kind', 'ra_s_c_kind', 70, tk.W), ('rule', 'ra_s_c_rule', 45, tk.W),
             ('title', 'ra_s_c_title', 470, tk.W), ('since', 'ra_s_c_since', 115, tk.W))
 LOCAL_KPIS = (('dead', 'ra_k_lb_dead'), ('flap', 'ra_k_lb_flap'), ('echo', 'ra_k_lb_echo'),
@@ -450,7 +452,8 @@ class RouteAuditWindow(PoPTToplevel):
             self._hide_btn.configure(state=tk.DISABLED, text=s('ra_s_hide'))
             return
         self._sug_info['ra_s_reason'].configure(text=self._sug_text(sug.reason_key, sug.reason_params))
-        self._sug_info['ra_s_benefit'].configure(text=s(sug.benefit_key))
+        # the benefit may name the same things as the reason (BBS: the alternative partner, PRIO 87)
+        self._sug_info['ra_s_benefit'].configure(text=self._sug_text(sug.benefit_key, sug.reason_params))
         self._sug_info['ra_s_c_risk'].configure(text=s(f'ra_s_risk_{sug.risk}'))
         self._hide_btn.configure(state=tk.NORMAL, text=s('ra_s_unhide') if hidden else s('ra_s_hide'))
 
@@ -520,11 +523,14 @@ class RouteAuditWindow(PoPTToplevel):
             tdef = next((t for t in m.tables() if t['id'] == m.tab), {})
             units = [c.get('unit', '') for c in tdef.get('columns', [])]
             for idx, row in enumerate(raw):
-                cells = []
+                cells, tag = [], ()
                 for col, value in enumerate(row):
                     unit = units[col] if col < len(units) else ''
                     if value is None:
                         cells.append('–')
+                    elif unit == 'key':                 # a text key (BBS route state, PRIO 87)
+                        cells.append(s(str(value)))
+                        tag = STATE_TAG.get(value, tag)
                     elif unit == 'time':
                         cells.append(_time(value))
                     elif isinstance(value, (list, tuple)):
@@ -533,7 +539,7 @@ class RouteAuditWindow(PoPTToplevel):
                         cells.append(f'{value:.0f}')
                     else:
                         cells.append(value)
-                rows.append((idx, cells, ()))
+                rows.append((idx, cells, tag))
         self._other.set_rows(rows[:ROWS_SHOWN])
 
     def _show_routes(self, table):

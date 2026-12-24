@@ -445,6 +445,8 @@ class CliCmdRouting(CliModulBase):
             except AdminError as ex:
                 return f'\r{ex}\r'
         if sub == 'FLAP':
+            if len(words) > 1 and words[1].upper() == 'DAMP':
+                return '\r' + self._flap_damp(engine, words[2:])
             return '\r' + self._flap(engine, words[1:])
         if sub.startswith('LOCK'):
             return '\r' + self._locks(engine, words[1:])
@@ -458,7 +460,7 @@ class CliCmdRouting(CliModulBase):
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT|VERIFY|BACKOFF ON|OFF] | '
                 'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ... | '
-                'FLAP [hours] | LOCKS [call] | UNLOCK <call>|<ip:port> [port] | SHARE [ALLOW|DENY <ip:port>]]\r')
+                'FLAP [hours] | FLAP DAMP [ON|OFF] | LOCKS [call] | UNLOCK <call>|<ip:port> [port] | SHARE [ALLOW|DENY <ip:port>]]\r')
 
     def _share(self, engine, words: list) -> str:
         """NETROM-107: ROUTING SHARE [ALLOW|DENY <ip:port>] - addresses with several nodes allowed (bridges)"""
@@ -487,12 +489,33 @@ class CliCmdRouting(CliModulBase):
         return cli_view.show_locks(locks, call, is_link=is_link)
 
     def _flap(self, engine, words: list) -> str:
-        """ROUTING FLAP [1..24]: nodes that flapped in the last hours (memory, no file I/O)."""
+        """ROUTING FLAP [1..24]: nodes that flapped in the last hours (memory, no file I/O), damped links."""
         hours = int(words[0]) if words and words[0].isdigit() else 1
         hours = max(1, min(24, hours))
         with read_lock(engine.db, 'cli', CLI_WAIT):
             rows, rest = engine.flap_report(hours, 20)
-        return cli_view.show_flaps(rows, hours, rest)
+        return cli_view.show_flaps(rows, hours, rest) + self._flap_damped(engine)
+
+    @staticmethod
+    def _flap_damped(engine) -> str:
+        damp = getattr(engine, 'flap_damp', None)
+        return cli_view.show_flap_damp(damp.view()) if damp is not None else ''
+
+    def _flap_damp(self, engine, words: list) -> str:
+        """NETROM-110: ROUTING FLAP DAMP [ON|OFF] - flap damping of wobbly links (switch: sysop)"""
+        what = words[0].upper() if words else ''
+        if what in ('ON', 'OFF'):
+            if not self._is_sysop():
+                return self.SYSOP_REQUIRED
+            try:
+                engine.admin.flap_damp_set(on=what == 'ON')
+            except AdminError as ex:
+                return f'{ex}\r'
+            logger.info(f'{self._logTag}ROUTING FLAP DAMP {what} by {self._to_call_str}')
+            return f'Flap damping {"on" if what == "ON" else "off"}.\r'
+        if what:
+            return 'Syntax: ROUTING FLAP DAMP [ON|OFF]\r'
+        return self._flap_damped(engine)
 
     DEBUG_SYNTAX = ('Syntax: ROUTING DEBUG [<category>|ALL ON|OFF | FRAMES ON|OFF [call ...] | '
                     'ANON ON|OFF | BUNDLE [note] | MARK <text> | STATUS <0..1440 min>|NOW | '
@@ -619,9 +642,11 @@ class CliCmdRouting(CliModulBase):
                 admin.check_set(**{self.CHECK_SWITCH[words[0]]: words[1] == 'ON'})
             elif words[0] == 'RECHECK' and len(words) == 2 and words[1].isdigit() and int(words[1]) <= 240:
                 admin.check_set(recheck_min=int(words[1]))
+            elif words[0] == 'CYCLICGAP' and len(words) == 2 and words[1].isdigit() and int(words[1]) <= 86400:
+                admin.check_set(cyclic_gap=int(words[1]))     # NETROM-113: own gap of the cyclic checks
             else:
                 return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
-                        'ON|OFF | RECHECK <0..240 min, 0 = automatic>]\r')
+                        'ON|OFF | RECHECK <0..240 min, 0 = automatic> | CYCLICGAP <0..86400 s, 0 = minimum gap>]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with read_lock(engine.db, 'cli', CLI_WAIT):
             snap = engine.check.snapshot()

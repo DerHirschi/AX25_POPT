@@ -73,4 +73,40 @@ ENTRIES = [
     _num('p2_silent_min', ('P2: Digi still seit', 'P2: digi silent for'),
          ('… und so lange nicht gehört wurde, gibt einen Hinweis. Ab Werk 30.',
           '… and was not heard for this long gives a hint. Default 30.'), 'min'),
+    _num('b1_path_days', ('B1: Ziel nicht gesehen seit', 'B1: destination not seen for'),
+         ('Kam so lange keine Forward-Mail mehr über einen Weg zu diesem Ziel, gilt der Weg als tot. Ab Werk 30.',
+          'When no forward mail came over any path to this destination for this long, the path counts as dead. '
+          'Default 30.'), 'd'),
+    _num('b1_partner_days', ('B1: Partner ohne gute Sitzung seit', 'B1: partner without a good session for'),
+         ('Ein Partner mit wartenden Mails, der so lange keine erfolgreiche Sitzung hatte, gilt als tot. '
+          'Ab Werk 7.',
+          'A partner with mails waiting and no successful session for this long counts as dead. Default 7.'), 'd'),
+    _num('b2_max_hops', ('B2: Hops höchstens', 'B2: hops at most'),
+         ('Ein Weg mit mehr Boxen als das gilt als teuer. Ab Werk 6.',
+          'A path over more boxes than this counts as costly. Default 6.')),
+    _num('b2_gain', ('B2: Umweg ab', 'B2: detour from'),
+         ('So viele Hops mehr als ein Weg über einen anderen eigenen Partner gelten als Umweg. Ab Werk 2.',
+          'This many hops more than a path over another own partner count as a detour. Default 2.')),
+    _num('b4_err_h', ('B4: Fehler seit', 'B4: errors for'),
+         ('Hat ein Partner so lange nur Fehler oder ist seine letzte, fehlgeschlagene Sitzung so alt, '
+          'forwardet er schlecht. Ab Werk 24.',
+          'When a partner has had only errors for this long, or its last, failed session is this old, it '
+          'forwards badly. Default 24.'), 'h'),
+    _num('b4_bad_pct', ('B4: Erfolg unter', 'B4: success below'),
+         ('Erfolgsquote der letzten Sitzungen (seit Start der BBS), unter der ein Partner schlecht forwardet. '
+          'Ab Werk 50 %.',
+          'Success rate of the last sessions (since the BBS started) below which a partner forwards badly. '
+          'Default 50 %.'), '%'),
+    _num('b4_min_tries', ('B4: Sitzungen mindestens', 'B4: sessions at least'),
+         ('Erst ab so vielen Sitzungen seit Start zählt die Erfolgsquote. Ab Werk 5.',
+          'The success rate counts only from this many sessions since the start. Default 5.')),
+    _num('b5_queue_h', ('B5: Mail wartet seit', 'B5: mail waiting for'),
+         ('Wartet eine Mail so lange auf einen Partner, staut die Queue. Ab Werk 24.',
+          'When a mail waits this long for a partner, the queue is stuck. Default 24.'), 'h'),
+    _num('b5_tries', ('B5: Versuche mindestens', 'B5: tries at least'),
+         ('Ein Queue-Eintrag mit so vielen Versuchen hängt. Ab Werk 5.',
+          'A queue entry with this many tries hangs. Default 5.')),
+    _num('b5_queue_n', ('B5: Einträge mehr als', 'B5: entries more than'),
+         ('Mehr offene Einträge als das für einen Partner gelten als Stau. Ab Werk 20.',
+          'More open entries than this for one partner count as a jam. Default 20.')),
 ]

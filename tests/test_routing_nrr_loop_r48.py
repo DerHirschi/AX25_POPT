@@ -210,15 +210,17 @@ class TestNotReachedCountsAsFailure(unittest.TestCase):
         self.assertIsNotNone(self.eng.db.find_node(DEST))
 
     def test_3_manual_forced_check_counts_like_a_manual_timeout(self):
-        # 'Ueber diesen Weg pruefen' (manual): like a manual 'no answer' - suspect, lock after fail_count
+        # 'Ueber diesen Weg pruefen' (manual): like a manual 'no answer' - suspect; at fail_count no lock on
+        # manual checks alone, one automatic NRR decides (NETROM-113)
         self.configure(effect=True, fail_count=3)
         self.loops(1, requester='GUI')
         state = self.chk.pairs[(DEST, N1)]
         self.assertEqual(state.state, 'suspect')
         self.assertNotIn((DEST, N1), self.chk._verify)       # no verification as for 'no route'
         self.loops(2, requester='GUI')
-        self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'dead')
-        self.assertTrue(self.chk.pairs[(DEST, N1)].blocked)
+        self.assertEqual(self.chk.pairs[(DEST, N1)].state, 'suspect')
+        self.assertFalse(self.chk.pairs[(DEST, N1)].blocked)
+        self.assertIn((DEST, N1), self.chk._verify)          # the automatic check decides
 
     def test_4_no_success_in_statistics_or_rtt(self):
         self.configure(effect=False)

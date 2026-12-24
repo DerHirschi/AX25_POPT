@@ -432,19 +432,23 @@ def parse_path_line(path_line: bytes):
     if not path_line.startswith(STAMP):
         return {}
     path_str    = path_line.decode('ASCII', 'ignore')
-    path_data   = path_line.split(b' ')
-    try:
-        time_stamp                  = parse_path_timestamp( path_data[0] )
-        bid, bbs_call, bbs_address  = parse_path_host(      path_data[1] )
-        mid                         = parse_path_mid(       path_data[2] )
-        flagged_bid                 = parse_path_bid(       path_data[-1])
-    except IndexError:
-        logger.error(f"parse_path_line IndexError path_data: {path_data}")
+    # R: lines come from foreign boxes in many forms (aligned with several blanks, without '#:' or '$:', cut off):
+    # each part is found by its marker, not by its position (KOORDINATION>BBS-80, DEV-GUI E8)
+    path_data   = path_line.split()
+    host_i      = next((i for i, part in enumerate(path_data[1:], 1) if b'@' in part), None)
+    if host_i is None:
+        logger.debug(f"parse_path_line: no host in R: line, skipped: {path_str[:80]!r}")
         return {}
+    time_stamp                  = parse_path_timestamp(path_data[0])
+    bid, bbs_call, bbs_address  = parse_path_host(path_data[host_i])
+    mid                         = next((m for m in (parse_path_mid(p) for p in path_data[host_i + 1:]) if m), '')
+    flagged_bid                 = next((b for b in (parse_path_bid(p) for p in reversed(path_data[host_i + 1:]))
+                                        if b), '')
     if not bid and flagged_bid:
         bid = flagged_bid
 
-    if bid != flagged_bid:
+    if flagged_bid and bid != flagged_bid:
+        # an empty '$:' never replaces the BID of the host part ('2620@MD5BBS...', BPQ form, KOORDINATION>BBS-81)
         logger.debug(f"parse_path_line found two BIDs in Stamp. {path_line}")
         logger.debug(f"flagged_bid != bid. {flagged_bid} != {bid}")
         logger.debug(f"Using $:flagged_bid as bid: {flagged_bid}")

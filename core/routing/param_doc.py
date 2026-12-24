@@ -18,7 +18,7 @@ from __future__ import annotations
 import textwrap
 
 from core.routing.bridge import CLASSES
-from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, FLAP_DAMP_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
@@ -95,6 +95,12 @@ GROUPS = {
                    'Two node programs sharing one IP and one UDP port get the frames in turn and break their links. '
                    'PoPT detects it by the broadcasts, warns and locks the auto links concerned, with rechecks. A PoPT '
                    'instance with node and box on one address does not count: only neighbours that send broadcasts.'),
+    'flap_damp': ('Wackelnde Links dämpfen', 'Damp wobbly links',
+                  'Ein Link, der in kurzer Zeit immer wieder abbricht und wiederkommt, zählt danach eine Zeit lang '
+                  'schlechter, damit Wege über stabilere Links gewählt werden. PoPT-Erweiterung, TNN kennt das '
+                  'nicht; ab Werk aus.',
+                  'A link that breaks and comes back again and again in a short time counts worse for a while '
+                  'afterwards, so ways over steadier links are chosen. PoPT extension, TNN has none; off by default.'),
     'debug': ('Diagnose', 'Diagnostics',
               'Das Routing-Log data/logs/routing.log und das Debug-Paket für die Fehlersuche. Ändert nichts am Funk.',
               'The routing log data/logs/routing.log and the debug bundle for troubleshooting. No effect on the radio.'),
@@ -838,6 +844,44 @@ DOC = {
         ('Abstand zur dritten und jeder weiteren Prüfung.', 'Interval to the third and every further check.'),
         ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min', gui=_SHARE),
 
+    # ---------------------------------------------------------------- flap damping (NETROM-110, R49)
+    'flap_damp.on': Doc(
+        'flap_damp', ('Wackelnde Links dämpfen', 'Damp wobbly links'),
+        ('Ein Link mit vielen Abbrüchen in kurzer Zeit zählt nach dem Wiederkommen eine Zeit lang schlechter.',
+         'A link with many breaks in a short time counts worse for a while after it is back.'),
+        ('Wirkt auf die Wegwahl und auf die eigenen Rundsendungen, nie auf die Messung des Links. Ist der Link für '
+         'ein Ziel der einzige Weg, zählt er dafür unverändert. Lokale Links (L/L+) und Links mit fest '
+         'eingestellter Qualität werden nie gedämpft. Ausschalten beendet jede Dämpfung sofort. CLI: ROUTING FLAP.',
+         'Acts on the choice of the way and on our own broadcasts, never on the link measurement. If the link is '
+         'the only way to a destination, it counts unchanged for it. Local links (L/L+) and links with a fixed '
+         'quality are never damped. Switching it off ends every damping at once. CLI: ROUTING FLAP.'),
+        advice=('Aus (Vorgabe); einschalten, wenn ein wackelnder Link den Verkehr immer wieder umlenkt.',
+                'Off (default); switch it on when a wobbly link keeps diverting the traffic.'), gui=_CHECK),
+    'flap_damp.flaps': Doc(
+        'flap_damp', ('Flaps bis zur Dämpfung', 'Flaps before damping'),
+        ('So viele Flaps im Zeitfenster starten die Dämpfung.', 'This many flaps within the window start the damping.'),
+        ('Ein Flap: Der Link kommt binnen 10 min nach einem Abbruch wieder.',
+         'A flap: the link comes back within 10 min after a break.'), gui=_CHECK),
+    'flap_damp.window': Doc(
+        'flap_damp', ('Zeitfenster', 'Window'),
+        ('Flaps zählen so lange.', 'Flaps count this long.'), ('Ältere fallen heraus.', 'Older ones drop out.'),
+        unit='min', gui=_CHECK),
+    'flap_damp.factor': Doc(
+        'flap_damp', ('Startfaktor', 'Start factor'),
+        ('Um so viel schlechter zählen die Wege über den Link zu Beginn.',
+         'Ways over the link count this many times worse at the start.'),
+        ('Faktor auf die Laufzeit; halbiert sich schrittweise bis 1.', 'Factor on the transport time; halves step '
+         'by step down to 1.'), gui=_CHECK),
+    'flap_damp.factor_max': Doc(
+        'flap_damp', ('Höchster Faktor', 'Highest factor'),
+        ('Jeder weitere Flap verdoppelt den Faktor bis hierhin.', 'Every further flap doubles the factor up to this.'),
+        ('Mindestens so groß wie der Startfaktor.', 'At least as high as the start factor.'), gui=_CHECK),
+    'flap_damp.step': Doc(
+        'flap_damp', ('Schritt', 'Step'),
+        ('Nach so vielen Minuten ohne Flap halbiert sich der Faktor.',
+         'After this many minutes without a flap the factor halves.'),
+        ('Bei Faktor 1 endet die Dämpfung.', 'At factor 1 the damping ends.'), unit='min', gui=_CHECK),
+
     # ---------------------------------------------------------------- route check
     'check.passive': Doc(
         'check', ('Beobachten', 'Watch'), ('Gelingende und scheiternde L4-Verbindungen zählen als Prüfung, ohne Funkverkehr.',
@@ -943,8 +987,11 @@ DOC = {
         gui=_CHECK),
     'check.min_gap': Doc('check', ('Mindestabstand', 'Minimum gap'), ('Zwischen zwei NRR-Prüfungen liegt mindestens so viel Zeit.',
                                                                     'At least this much time lies between two NRR checks.'),
-                         ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung.', 'Applies to all '
-                          'destinations together; only one check runs at a time.'),
+                         ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung. Mit eigenem Abstand der '
+                          'zyklischen Prüfung gilt er nur noch für Nachprüfungen, Gegenproben und Prüfungen bei '
+                          'Bedarf.', 'Applies to all destinations together; only one check runs at a time. With an '
+                          'own gap of the cyclic check it only applies to rechecks, verifications and on-demand '
+                          'checks.'),
         advice=(
             'Vorgabe 60 s; auf langsamen Funkwegen eher größer.',
             'Default 60 s; on slow radio ways rather larger.'),
@@ -1092,6 +1139,24 @@ DOC = {
             'Auf 0 (automatisch) lassen.',
             'Leave it at 0 (automatic).'),
         unit='min', cli='ROUTING CHECK RECHECK', gui=_CHECK),
+    'check.cyclic_gap': Doc('check', ('Abstand zyklische Prüfung', 'Gap of the cyclic check'),
+                            ('Abstand zwischen zwei zyklischen Prüfungen; 0 = wie bisher (Mindestabstand).',
+                             'Gap between two cyclic checks; 0 = as before (minimum gap).'),
+                            ('Eigener Abstand der zyklischen Prüfung, getrennt vom Mindestabstand. So laufen die '
+                             'zyklischen Prüfungen seltener, und die Nachprüfungen verdächtiger Wege bleiben schnell. '
+                             'Bei 0 wartet eine zyklische Prüfung wie bisher den Mindestabstand nach jeder Prüfung. '
+                             'Jedes Ziel wird weiterhin höchstens einmal je Abstand „Jedes Ziel alle“ geprüft.',
+                             'Own gap of the cyclic check, separate from the minimum gap. The cyclic checks run less '
+                             'often while the rechecks of suspect ways stay fast. At 0 a cyclic check waits the '
+                             'minimum gap after every check, as before. Each destination is still checked at most '
+                             'once per "each destination every".'),
+        effect=(
+            'Größer: weniger zyklischer Prüfverkehr; Nachprüfungen bleiben beim Mindestabstand.',
+            'Larger: less cyclic check traffic; rechecks keep the minimum gap.'),
+        advice=(
+            'Auf 0 lassen oder größer als den Mindestabstand wählen, z. B. 600 s.',
+            'Leave it at 0 or choose more than the minimum gap, e.g. 600 s.'),
+        unit='s', cli='ROUTING CHECK CYCLICGAP', gui=_CHECK),
     'check.links': Doc('check', ('Geprüfte Links', 'Checked links'), ('Nur Wege über diese Links prüfen; leer = alle.',
                                                                       'Check only ways over these links; empty = all.'),
                        ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'),
@@ -1467,6 +1532,8 @@ def _limits_table(key: str):
         return BEACON_LIMITS[name][1:]
     if section == 'axip_share' and name in AXIP_SHARE_LIMITS:
         return AXIP_SHARE_LIMITS[name][1:]
+    if section == 'flap_damp' and name in FLAP_DAMP_LIMITS:
+        return FLAP_DAMP_LIMITS[name][1:]
     if section == 'debug' and name in DEBUG_LIMITS:
         return DEBUG_LIMITS[name][1:]
     if key.startswith('ip.limits.'):

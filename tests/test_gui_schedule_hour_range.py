@@ -15,7 +15,8 @@ from gui.planner import schedule_dialog as d
 from schedule import plan_view as pm
 from schedule.popt_sched import getNew_schedule_config
 
-KEYS = ('pl_sd_from', 'pl_sd_to', 'pl_sd_apply', 'pl_sd_range_tip', 'pl_sd_range_help', 'pl_sd_range_bad')
+KEYS = ('pl_sd_from', 'pl_sd_to', 'pl_sd_apply', 'pl_sd_range_tip', 'pl_sd_range_help', 'pl_sd_range_bad',
+        'pl_sd_night_hint')
 
 
 def _table():
@@ -43,6 +44,15 @@ class TestModel(unittest.TestCase):
         self.assertEqual(d.hour_range('8', '8'), [])
         self.assertEqual(d.hour_range('8', ''), list(range(8, 24)))
         self.assertEqual(d.hour_range('', '6'), list(range(0, 6)))
+
+    def test_night_with_days(self):
+        night = {h: True for h in d.hour_range('22', '2')}
+        self.assertTrue(d.night_with_days(night, {'DI': True}))
+        self.assertFalse(d.night_with_days(night, {}))                                     # every day: no doubt
+        self.assertFalse(d.night_with_days(night, {w: True for w in ('MO', 'DI', 'MI', 'DO', 'FR', 'SA', 'SO')}))
+        self.assertFalse(d.night_with_days({h: True for h in range(8, 22)}, {'DI': True}))  # not over midnight
+        self.assertFalse(d.night_with_days({h: True for h in range(24)}, {'DI': True}))     # whole day
+        self.assertFalse(d.night_with_days({**night, 0: False}, {"DI": True}))
 
     def test_bad(self):
         for start, end in (('x', '6'), ('25', '6'), ('8', '-1'), ('8.5', '9')):
@@ -113,6 +123,48 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(all(isinstance(h, int) for h in hours))        # same format as before
         self.assertEqual(self.saved, [True])
 
+    def test_ok_takes_typed_range_without_apply(self):
+        """ jagd R48F (BBS hints): from/to typed, then OK alone - the range counts, not silently dropped """
+        self.win._from_var.set('22')
+        self.win._to_var.set('2')
+        self.win._ok()
+        hours = self.owner.schedule_config['hours']
+        self.assertEqual(sorted(h for h, on in hours.items() if on), [0, 1, 22, 23])
+        self.assertEqual(self.saved, [True])
+
+    def test_ok_with_bad_typed_range_stays_open(self):
+        self.win._from_var.set('8')
+        self.win._to_var.set('30')
+        self.win._ok()
+        self.assertEqual(self.saved, [])
+        self.assertEqual(self.win._range_err_var.get(), 'Stunde 0–24')
+        self.assertTrue(self.win.winfo_exists())
+
+    def test_box_clicked_after_typing_wins(self):
+        self.win._from_var.set('8')
+        self.win._to_var.set('10')
+        self.win._select_vars['hours'][15].set(True)                  # the user ticks by hand afterwards
+        self.win._ok()
+        hours = self.owner.schedule_config['hours']
+        self.assertEqual(sorted(h for h, on in hours.items() if on), [3, 15])
+
+    def test_night_hint_shown_only_when_it_matters(self):
+        """ R49 decision A: hours over midnight + chosen weekdays -> the dialog says how the scheduler counts """
+        self.assertFalse(self.win.night_hint.winfo_manager())
+        self.apply('22', '2')
+        self.assertFalse(self.win.night_hint.winfo_manager())                  # no weekday chosen
+        self.win._select_vars['week_days']['DI'].set(True)
+        self.assertTrue(self.win.night_hint.winfo_manager())
+        self.apply('8', '22')
+        self.assertFalse(self.win.night_hint.winfo_manager())
+        # the scheduler really counts like the hint says (Tue 0-1 and Tue 22-23)
+        self.apply('22', '2')
+        self.win._interval_var.set('60')
+        conf = self.win._conf_from_vars()
+        start = datetime.datetime(2026, 12, 21, 12, 0).timestamp()
+        runs = [datetime.datetime.fromtimestamp(t) for t in pm.preview_runs(conf, start, n=4)]
+        self.assertEqual([(r.weekday(), r.hour) for r in runs], [(1, 0), (1, 1), (1, 22), (1, 23)])
+
     def test_empty_is_the_whole_day(self):
         self.apply('', '')
         self.assertEqual(self.ticked(), [])
@@ -153,6 +205,9 @@ class TestDialog(unittest.TestCase):
             self.lang = lang
             self.win = d.PoPT_Set_Scheduler(self.owner)
             self.tk_root.update_idletasks()
+            self.apply('22', '2')                                         # with the night hint shown
+            self.win._select_vars['week_days']['DI'].set(True)
+            self.assertTrue(self.win.night_hint.winfo_manager())
             rows = guiCL_fit.fit_report(self.win)
             self.assertEqual(rows, [], (lang, [guiCL_fit.fit_line('schedule', r) for r in rows]))
 

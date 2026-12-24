@@ -134,6 +134,9 @@ class SchemaView:
         self.counters: Dict[str, Tuple[int, int]] = {}  # node id: (rx_bytes, tx_bytes) for the next rates
         self.rates: Dict[str, Tuple[float, float]] = {}
         self.web_services: List[str] = []           # security services of the running web areas (SW1)
+        self.conn_rates: Dict[str, float] = {}      # conn uid: B/s rx + tx in the last period (R49)
+        self.pkts: Dict[str, Tuple[int, int]] = {}  # node id: (rx_pkts, tx_pkts), MCast (R49)
+        self.pkt_rates: Dict[str, float] = {}       # node id: packets/s rx + tx in the last period
 
     def edge(self, a: str, b: str) -> Optional[SchemaEdge]:
         for e in self.edges:
@@ -309,6 +312,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
 
     _security(view, inputs.get('security'), ports or [], tr, inputs.get('security_state'))
     _conns(view, inputs.get('conns'), ports or [], tr)
+    _traffic(view, prev)
     _header(view)
     return view
 
@@ -513,7 +517,29 @@ def _mcast(view: SchemaView, m: Optional[dict], slot, prev, tr):
         return
     node.lines = [f"{tr('sy_members')} {m.get('members', '–')}",
                   f"{tr('sy_channels')} {len(m.get('channels') or {}) if 'channels' in m else '–'}"]
-    node.state = OK
+    # R49 (user): active while its packet counters rise - before it was always OK, also with traffic
+    rate = _pkt_rate(view, prev, 'mcast', m.get('rx_pkts'), m.get('tx_pkts'))
+    node.state = ACTIVE if rate else OK
+
+
+def _pkt_rate(view: SchemaView, prev: Optional[SchemaView], node_id: str, rx, tx) -> float:
+    """ packets/s rx + tx since the last view (0.0: none, unknown or a counter restart) """
+    if not isinstance(rx, int) or not isinstance(tx, int):
+        return 0.0
+    view.pkts[node_id] = (rx, tx)
+    old = prev.pkts.get(node_id) if prev is not None else None
+    if old is None:
+        return 0.0
+    dt = view.ts - prev.ts
+    if dt <= 0 and old == (rx, tx):             # same snapshot again: keep the last rate
+        rate = prev.pkt_rates.get(node_id, 0.0)
+    elif dt <= 0 or rx < old[0] or tx < old[1]:
+        rate = 0.0
+    else:
+        rate = (rx - old[0] + tx - old[1]) / dt
+    if rate:
+        view.pkt_rates[node_id] = rate
+    return rate
 
 
 def web_plain(area: dict) -> bool:
@@ -821,6 +847,77 @@ def _conns(view: SchemaView, rows: Optional[list], ports: list, tr):
             edge.state = ACTIVE
         elif not users and edge.state == ACTIVE:
             edge.state = OK
+
+
+# R49 (user): these inner lines took their state from their boxes only - P1 AXIP ended lit at SECURITY and
+# nothing after it was. Their activity now comes from the traffic over them alone; WARN/FAULT/OFF of a box stay.
+TRAFFIC_ONLY = (('security', 'host'), ('router', 'host'), ('mcast', 'security'))
+KEEP_STATES = (FAULT, OFF, NODATA)         # a line in one of these shows that, traffic or not
+
+
+def _conn_rate(view: SchemaView, prev: Optional[SchemaView], conn: SchemaConn) -> float:
+    """ B/s rx + tx of one connection since the last view (0.0: none or unknown) """
+    if not isinstance(conn.rx, int) or not isinstance(conn.tx, int):
+        return 0.0
+    key = f'conn:{conn.uid}'
+    view.counters[key] = (conn.rx, conn.tx)
+    old = prev.counters.get(key) if prev is not None else None
+    if old is None:
+        return 0.0
+    dt = view.ts - prev.ts
+    if dt <= 0 and old == (conn.rx, conn.tx):
+        rate = prev.conn_rates.get(conn.uid, 0.0)
+    elif dt <= 0 or conn.rx < old[0] or conn.tx < old[1]:
+        rate = 0.0
+    else:
+        rate = (conn.rx - old[0] + conn.tx - old[1]) / dt
+    if rate:
+        view.conn_rates[conn.uid] = rate
+    return rate
+
+
+def _traffic(view: SchemaView, prev: Optional[SchemaView]):
+    """ R49: line activity apart from the box state, from the same paths as the path mode: every line on the
+        path of a connection with traffic in the last period is ACTIVE, as thick as the sum of their rates.
+        Traffic through SECURITY (a lit line into it, MCast packets) makes the box and its line to the host
+        ACTIVE; its alarm states keep their place. A WARN box (e.g. the router) stays WARN, its line shows the
+        traffic: both stay visible. """
+    load: Dict[Tuple[str, str], float] = {}
+    for conn in view.conns:
+        rate = _conn_rate(view, prev, conn)
+        if rate <= 0:
+            continue
+        for e in view.path_edges(conn.path):
+            load[e.key] = load.get(e.key, 0.0) + rate
+    mcast = view.pkt_rates.get('mcast', 0.0) if view.nodes.get('mcast') is not None else 0.0
+    if mcast and view.nodes['mcast'].state == ACTIVE:
+        e = view.edge('mcast', 'security')
+        if e is not None:
+            load[e.key] = load.get(e.key, 0.0) + mcast       # packets/s: only for the line's thickness
+    into = [e for e in view.edges if e.b == 'security' and (e.rate > 0 or e.key in load)]
+    through = sum(max(e.rate, load.get(e.key, 0.0)) for e in into)
+    sec_host = view.edge('security', 'host')
+    if through and sec_host is not None:
+        load[sec_host.key] = max(load.get(sec_host.key, 0.0), through)
+    for e in view.edges:
+        traffic = load.get(e.key, 0.0)
+        if (e.a, e.b) in TRAFFIC_ONLY:
+            # the boxes' final states (SECURITY gets its state after the lines were made); a lit box alone
+            # does not light the line any more
+            e.state = _edge_state(view.nodes.get(e.a), view.nodes.get(e.b))
+            if e.state == ACTIVE:
+                e.state = OK
+            if e.sec_alarm == 'alert' and e.state == OK:      # as _security: an alarm on the line itself
+                e.state = WARN
+        if not traffic:
+            continue
+        e.rate = max(e.rate, traffic)
+        if e.state in KEEP_STATES or e.sec_alarm == 'alert':
+            continue
+        e.state = ACTIVE
+    sec = view.nodes.get('security')
+    if sec is not None and sec.state == OK and into:
+        sec.state = ACTIVE
 
 
 def is_cli_user(row: dict, path: List[str]) -> bool:

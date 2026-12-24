@@ -1,0 +1,128 @@
+"""R49 fit acceptance of the message center (KOORDINATION, VERGABE): the center at its minimum size and at
+1280x720 / 1536x810 with every kind of folder (inbox with a mail, way of the mail on and off, drafts, templates,
+rubric, forward queue and its partner, hold), the address book at its minimum size and the two screen sizes, the
+compose window at its own size and the two screen sizes; 11 languages, every theme (built-in and awthemes when
+present), +10 % fonts, no scroll inside a window. Fakes of the BBS and UserDB sides from the existing tests.
+Calls MD<n>xxx only. Needs a display (xvfb)."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import os
+import unittest
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest import mock
+
+import test_bbs_settings_bs3 as _bs3
+import test_gui_msgcenter_addressbook as _ab
+from tests.test_gui_side_pages import _themes
+
+FOLDERS = ('pms_in', 'drafts', 'templates', 'rubric:TECHNIK', 'fwd_q', 'partner:MD2BBS', 'hold')
+
+
+def _minsize(win) -> tuple:
+    w, h = win.minsize()
+    return (int(w), int(h)) if w and h and int(w) > 1 else None
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestMessageCenterFit(_ab._Base):
+    def each(self, check):
+        """ check(theme, lang) for every theme and language with fonts +10 % """
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        try:
+            with _bs3.wider_fonts(self.root):
+                for theme in _themes(self.root):
+                    style.theme_use(theme)
+                    for lang in sorted(LANG_IND.values()):
+                        with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                            check(theme, lang)
+        finally:
+            style.theme_use(theme0)
+
+    @staticmethod
+    def sizes(win, own=None):
+        from gui.gui_classes import guiCL_fit
+        first = own or _minsize(win)
+        return ((first,) if first else ()) + guiCL_fit.SIZES
+
+    def report(self, bad):
+        """ one line per window, size and widget: how often, how far at most, which languages / themes """
+        groups = {}
+        for r in bad:
+            key = (r.get('win'), r['size'], str(r['where']).split('.', 1)[-1][-50:])
+            g = groups.setdefault(key, [0, 0, 0, set(), set()])
+            g[0] += 1
+            g[1], g[2] = max(g[1], r['dx']), max(g[2], r['dy'])
+            g[3].add(r['lang'])
+            g[4].add(r['theme'])
+        self.assertEqual(groups, {}, '\n'.join(
+            f'{w} {size} {where}: {n}x, up to {dx}x{dy} px, langs {sorted(langs)}, themes {sorted(themes)}'
+            for (w, size, where), (n, dx, dy, langs, themes) in sorted(groups.items())))
+
+    def test_center_every_folder_and_the_way(self):
+        from gui.gui_classes import guiCL_fit
+        bad = []
+
+        def check(theme, lang):
+            win = self.open()
+            sizes = self.sizes(win)
+            for folder in FOLDERS:
+                if not win._tree.exists(folder):
+                    continue
+                win.show(folder)
+                self.pump(win)
+                if folder == 'pms_in' and win._list.get_children():
+                    win._list.selection_set(win._list.get_children()[0])
+                    self.pump(win, until=lambda: win._mail is not None)
+                    for route_on in (True, False):
+                        win._route_var.set(route_on)
+                        win._toggle_route()
+                        bad.extend(dict(r, win='center', folder=f'pms_in mail way={route_on}', theme=theme,
+                                        lang=lang) for r in guiCL_fit.fit_report(win, sizes=sizes))
+                    win._route_var.set(True)
+                    win._toggle_route()
+                    continue
+                bad.extend(dict(r, win='center', folder=folder, theme=theme, lang=lang)
+                           for r in guiCL_fit.fit_report(win, sizes=sizes))
+            win.destroy_win()
+        self.each(check)
+        self.report(bad)
+
+    def test_address_book(self):
+        from gui.gui_classes import guiCL_fit
+        bad = []
+
+        def check(theme, lang):
+            win = self.open_book()
+            bad.extend(dict(r, win='book', theme=theme, lang=lang)
+                       for r in guiCL_fit.fit_report(win, sizes=self.sizes(win)))
+            win.destroy_win()
+        self.each(check)
+        self.report(bad)
+
+    def test_compose(self):
+        from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
+        from gui.gui_classes import guiCL_fit
+        self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST', 'regio': '#HH.DEU.EU', 'home_bbs': []}
+        parent = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default', text_size=10,
+                                 get_popt_handler=lambda: SimpleNamespace(get_bbs=lambda: self.bbs),
+                                 toplevel_manager=SimpleNamespace(newPMS_MSG_win=None),
+                                 on_bbsTab_select=lambda *_a: None)
+        bad = []
+
+        def check(theme, lang):
+            win = BBS_newMSG(parent, {'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC',
+                                      'to_bbs': 'MD2BBS', 'subject': 'Wochenrunde', 'msg': 'Hallo'})
+            win.update()
+            own = (win.winfo_width(), win.winfo_height())
+            bad.extend(dict(r, win='compose', theme=theme, lang=lang)
+                       for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))
+            win.destroy()
+        self.each(check)
+        self.report(bad)
+
+
+if __name__ == '__main__':
+    unittest.main()

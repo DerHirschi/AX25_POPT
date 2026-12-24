@@ -1,6 +1,24 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routenprüfung: Eine Routenverfolgung von Hand sperrt keinen Weg mehr allein. Wäre sie der entscheidende Fehler,
+  oder ist unter den Fehlern keine automatische NRR-Prüfung, bleibt der Weg verdächtig. Eine automatische
+  Gegenprobe entscheidet dann, wie schon bei „kein Weg“ und „Schleife“. Mit „Gegenprobe“ aus wie bisher.
+- Routenprüfung: Die zyklische Prüfung hat einen eigenen Abstand („Abstand zyklisch (s)“ im Reiter Prüfung,
+  ROUTING CHECK CYCLICGAP <s>). So prüft PoPT zyklisch seltener, und die Nachprüfungen verdächtiger Wege bleiben
+  beim Mindestabstand. Ab Werk 0: wie bisher, also der Mindestabstand nach jeder Prüfung.
+- QSO-Speicher: Daten von Sitzungen auf Kanal 0 (Node-Nutzer, Brücken) landen jetzt auch mit GUI im begrenzten
+  QSO-Speicher, wie schon ohne GUI. Vorher wurden sie mit GUI verworfen.
+- Routing, Reiter Prüfung: passt bei 1280x720 und 1536x810 in allen 11 Sprachen und Themes, auch mit +10 % Schrift,
+  ohne Scrollen. Lange Texte im oberen Band brechen um, der Hinweis zu Sperre und Bewährung steht als ⓘ-Tooltip,
+  und der untere Bereich mit der Flap-Dämpfung behält seine Höhe.
+- Routing: Wackelnde Links dämpfen (PoPT-Erweiterung, ab Werk aus). Bricht ein Link in 30 min dreimal ab und
+  kommt jeweils binnen 10 min wieder, zählen die Wege über ihn danach 4× schlechter, in der Wegwahl und in den
+  eigenen Rundsendungen. Alle 10 min ohne neuen Abbruch halbiert sich der Faktor; jeder weitere Flap verdoppelt
+  ihn bis höchstens 16×. Ist der Link für ein Ziel der einzige Weg, zählt er dafür unverändert. Lokale Links
+  (L/L+) und Links mit fest eingestellter Qualität werden nie gedämpft. Einrichtung: Routing, Reiter Prüfung,
+  Rahmen „Flap-Dämpfung“, oder ROUTING FLAP DAMP ON|OFF. Anzeige in ROUTING FLAP, ROUTING LOCKS (Marke Fx4) und
+  am Link im Routing-Fenster.
 - Monitor, Farbe „Eigene PMS/BBS“: Hat die Box dasselbe Grundrufzeichen wie die eigene Station (z. B. Box -8),
   zählt nur noch genau das Box-Rufzeichen. Vorher wurde jeder eigene Verkehr in der PMS-Farbe gezeigt, und die
   TX/RX-Farben des Ports gingen verloren.
@@ -13,6 +31,15 @@ Neu:
 - BBS-Forward über den eigenen Node: Die Box schickt vor dem Forward keine eigene Zeile mehr („N <Name>“ auf eine
   Kennung mit „?“). Die Gegenstelle las sie als erste Zeile ohne SID und lehnte den Forward ab. Dasselbe gilt für
   durchgeschaltete Verbindungen: Dort sendet die CLI weder Namen noch //SI noch einen PRP-Start.
+- ACHTUNG Node: Verbindet jemand über den eigenen Node weiter („C <call>“), läuft auf der Weiterverbindung keine
+  CLI mehr, auch nicht unter einem eigenen Rufzeichen (Sysop, Box). Bisher behielt sie dann die CLI dieser Station
+  und antwortete der Gegenstelle (z. B. auf „//Q“). Eigene ausgehende Verbindungen ohne Node bleiben unverändert.
+- Routen-Audit, neuer Bereich „BBS-Routen“ (nur Sysop): zeigt, über welche Partner der Mail-Forward zu welchen
+  Ziel-Boxen läuft (aus den R:-Zeilen), mit Unterreitern Wege, Ziele und Partner. Jedes Ziel ist gut, teuer, tot
+  oder eine Schleife; tot und Schleife stehen rot, teuer gelb. Kacheln zählen Ziele, Partner, tote und teure Wege,
+  Schleifen und die Queue. Neue Vorschläge B1–B5: tote Wege und Partner, teure Wege, Schleifen, schlecht
+  forwardende Partner und stauende Queues, jeweils mit Begründung. Die zehn Schwellen stehen im Dialog
+  „Schwellen …“ in einer neuen Spalte „BBS-Forward“.
 - Routing, Reiter Routenverfolgung: Kehrt eine eigene NRR-Anfrage über eine Schleife zurück, ohne das Ziel
   erreicht zu haben, steht sie jetzt orange als „nicht erreicht“ in der Liste. Die Pfad-Anzeige markiert den Hop,
   an dem sie umkehrte, und schreibt „Schleife – Ziel … nicht erreicht (kehrt um bei …)“.
@@ -35,6 +62,9 @@ Neu:
   Laufzeit. Eine beantwortete Prüfung (ok) dazwischen setzt die Zählung zurück, auch für Timeouts. Eine von TNN
   gemeldete Schleife (*<loop>) zählt jetzt genauso und sperrt nicht mehr sofort. Als „ok“ gilt eine Antwort nur
   noch, wenn das Ziel selbst sie mit * gewendet hat.
+- Gegenstations-Parameter: Beim Beenden von PoPT werden jetzt auch die Verbindungen gespeichert, die erst beim
+  Beenden enden (bisher war der Speicher dann schon zu). Dauert das Schreiben länger als 2 s, steht die Zahl der
+  nicht geschriebenen Einträge als Warnung im Log.
 - Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
   ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
   ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.

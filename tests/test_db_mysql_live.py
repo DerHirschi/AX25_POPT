@@ -34,6 +34,8 @@ from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
 from test_db_bbs_hold import HoldCases
+from test_db_bbs_search import SearchCases
+from test_db_bbs_mark import MarkCases
 from test_db_size import SizeCases, add_mails
 from test_db_statistic import minute
 from test_db_maint_all_groups import dump as sqlite_dump, fill, open_db as open_sqlite
@@ -186,6 +188,16 @@ class TestFwdMoveLive(FwdMoveCases, LiveCase):
 
 class TestHoldLive(HoldCases, LiveCase):
     """ R41 held mails on a real server. """
+    groups = ('bbs',)
+
+
+class TestSearchLive(SearchCases, LiveCase):
+    """ PRIO 86 mail search on a real server (BLOB subjects, LIKE-free matching, SUBSTR on LONGBLOB). """
+    groups = ('bbs',)
+
+
+class TestMarkLive(MarkCases, LiveCase):
+    """ PRIO 86 message center marks (pms_in_mark) on a real server. """
     groups = ('bbs',)
 
 

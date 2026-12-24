@@ -10,10 +10,10 @@ from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
 from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
 from gui.aprs.guiAPRS_wx_win import WXWin
-from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_center import MSG_Center
 from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
 from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
 from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
+from gui.msgcenter.center_win import MessageCenter
 from gui.ft.guiFT_Manager import FileTransferManager
 from gui.ft.guiFileTX import FileSend
 from gui.guiAbout import About
@@ -111,6 +111,7 @@ class ToplevelManager:
         self.FileSend_win           = None
         self.BBS_fwd_q_list         = None
         self.MSG_Center_win         = None
+        self.addressbook_win        = None      # PRIO 86 E7
         self.newPMS_MSG_win         = None
         self.fwd_Path_plot_win      = None
         self.dualPortMon_win        = None
@@ -315,7 +316,7 @@ class ToplevelManager:
             'aprs_mon': (self.aprs_mon_win, AISmonitor),
             'aprs_msg': (self.aprs_pn_msg_win, APRSMessageWindow),       # PRIO 32 M5
             'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
-            'pms_msg_center': (self.MSG_Center_win, MSG_Center),
+            'pms_msg_center': (self.MSG_Center_win, MessageCenter),     # PRIO 86: the new center (F6)
             'pms_new_msg': (self.newPMS_MSG_win, BBS_newMSG),
             'userDB_tree': (self.userDB_tree_win, UserDBtreeview),
             'ft_send': (self.FileSend_win, FileSend),
@@ -355,6 +356,13 @@ class ToplevelManager:
         if callable(win_list[1]):
             #self.main_win.update_idletasks()
             win_list[1](self._gui_root)
+
+    def open_msg_center(self, folder: str = 'pms_in'):
+        """ PRIO 86: the message center at a folder (side panel, 'open at ...') """
+        self.open_window('pms_msg_center')
+        win = self.MSG_Center_win
+        if win is not None and hasattr(win, 'show'):
+            win.show(folder)
 
     # UserDB
     def open_user_db_win(self, event=None, ent_key=''):
@@ -495,6 +503,7 @@ class ToplevelManager:
             self.aprs_pn_msg_win,
             self.BBS_fwd_q_list,
             self.MSG_Center_win,
+            self.addressbook_win,
             self.newPMS_MSG_win,
             self.fwd_Path_plot_win,
             self.dualPortMon_win,

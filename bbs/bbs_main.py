@@ -173,6 +173,9 @@ class BBS:
         self._status                = BBSStatus()
         # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
         self.fwd_hourly             = HourlyCounters()
+        # PRIO 87 route audit: start of this BBS and first sight of each forward entry (fwd_id -> epoch), memory
+        self._start_ts              = time.time()
+        self._fwd_q_seen            = {}
 
         self._fwd_BBS_q             = {}   # BBS FWD Q
         self._fwd_ports             = {}   # Ports equivalent to port handler ports
@@ -959,7 +962,8 @@ class BBS:
         try:
             conn, msg = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=target['dest'], own_call=own, via_calls=[], port_id=target['port'],
-                axip_add=target['axip'], exclusive=True)
+                axip_add=target['axip'], exclusive=True,
+                is_service=True)        # a service channel like every forward: no connect sound (CORE-54)
         except Exception as ex:
             conn, msg = False, f'{type(ex).__name__}'
         if not conn:
@@ -2345,10 +2349,16 @@ class BBS:
             BBS_LOG.debug(log_tag + f"  MID    : {msg_to_fwd.get('mid', '')}")
 
             bbs_fwd_q[bid] = msg_to_fwd
+            self.__dict__.setdefault('_fwd_q_seen', {}).setdefault(fwd_id, time.time())
             bbs_fwd_q_cfg.get('b1_wait', {}).pop(bid, None)
             if fwd_id not in new_fwd_id_s:
                 new_fwd_id_s.append(fwd_id)
 
+        seen = self.__dict__.get('_fwd_q_seen')
+        if seen:            # PRIO 87: only the entries still active in the DB keep their first sight
+            active = {task[0] for task in db_fwd_q}
+            for gone in [key for key in seen if key not in active]:
+                seen.pop(gone, None)
         if new_fwd_id_s:
             # Set Flag in DB
             BBS_LOG.debug(log_tag + f"DB set_fwd_q_fwdActive")
@@ -3976,6 +3986,19 @@ class BBS:
 
     def get_bbsQ_vars(self):
         return self._fwd_BBS_q
+
+    def get_fwd_q_first_seen(self, fwd_id: str):
+        """ PRIO 87: epoch this forward entry was first queued since start, None if unknown (memory) """
+        return dict(self.__dict__.get('_fwd_q_seen') or {}).get(fwd_id)
+
+    def get_start_ts(self):
+        """ PRIO 87: epoch of the BBS start, None for a BBS built without __init__ (tests) """
+        return self.__dict__.get('_start_ts')
+
+    def get_fwd_route_data(self, now=None) -> dict:
+        """ PRIO 87 route audit (statistics provider DEV-Statistik): read only, see bbs/fwd_route_data """
+        from bbs.fwd_route_data import build
+        return build(self, now)
 
     def get_fwdPort_vars(self):
         return self._fwd_ports

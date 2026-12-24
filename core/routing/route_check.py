@@ -16,6 +16,11 @@ answer') is such a normal failure and makes the pair suspect. An NRR answer that
 always counts, also a manual one with the passive signals off. ok_count successes (spaced by
 min_gap) or a new announcement after a withdrawal reactivate it; max_block ends every lock.
 
+Gaps (NETROM-113): min_gap spaces the on-demand checks, verifications and probes (after every automatic
+check); cyclic checks have their own gap cyclic_gap after the last cyclic check, so they can run far less
+often than the rechecks. cyclic_gap 0 (factory, old configs) keeps the former rule: a cyclic check waits
+min_gap after every automatic check.
+
 On demand a suspect pair is checked again over the same neighbour every
 max(min_gap, fail_window / fail_count) while it is suspect and inside fail_window, so that
 fail_count checks fit into the window; alternatives and cyclic checks keep per_dest.
@@ -27,6 +32,9 @@ local quality 0 and further reports of that neighbour for that destination are i
 Verification (config check.verify, default on, independent of on_demand / cyclic):
   - a MANUAL NRR answer 'no route' / 'loop' makes the pair only 'suspect'; one automatic NRR
     over the same neighbour after recheck_gap() decides: ok -> ok, 'no route' / 'loop' -> dead;
+  - the same when fail_count is reached by a MANUAL NRR failure (timeout, not reached) or when no automatic
+    NRR is among the failures (NETROM-113): no lock on manual checks alone, the automatic NRR decides
+    (ok -> ok, a failure -> dead);
   - shortly before a lock ends one NRR goes over the locked neighbour (while it still reports
     the destination): ok -> released, 'no route' / 'loop' (or two timeouts) -> locked again.
 Probation (with effect): a released way comes back probation_factor times worse (transport
@@ -61,6 +69,22 @@ def nrr_cost(hops: int) -> int:
     return sum(NRR_BASE + NRR_ENTRY * i for i in range(1, 2 * hops + 1))
 
 
+class _Fail(tuple):
+    """(time, active) of one failure; .manual: from a manual NRR check (NETROM-113). Stays a pair, so readers and
+    tests that unpack (time, active) keep working."""
+    __slots__ = ()
+    manual = False
+
+    def __new__(cls, when: float, active: bool, manual: bool = False):
+        fail = tuple.__new__(_ManualFail if manual else cls, (when, active))
+        return fail
+
+
+class _ManualFail(_Fail):
+    __slots__ = ()
+    manual = True
+
+
 class PairState:
     __slots__ = ('dest', 'nbr', 'state', 'fails', 'oks', 'last_ok_count', 'since', 'last', 'events',
                  'blocked', 'last_check', 'reported', 'level', 'factor', 'step_since', 'probes', 'lock')
@@ -68,7 +92,7 @@ class PairState:
     def __init__(self, dest: str, nbr: str):
         self.dest, self.nbr = dest, nbr
         self.state = OK
-        self.fails = deque()          # (time, active) of failures inside the window
+        self.fails = deque()          # _Fail (time, active) of failures inside the window, .manual: nrr-manual
         self.oks = 0
         self.last_ok_count = 0.0
         self.since = time.time()
@@ -101,7 +125,8 @@ class RouteCheck:
         self.paths: dict[str, list[str]] = {}       # dest -> calls of the last good NRR path
         self.pending: dict[int, dict] = {}          # NRR uid -> dict(dest, via, auto, cost)
         self.budget = deque()                       # (time, bytes) of the last hour
-        self.next_auto = 0.0
+        self.next_auto = 0.0                        # min_gap: next on-demand check / verification / probe
+        self.next_cyclic = 0.0                      # cyclic_gap (NETROM-113): next cyclic check, 0 = next_auto
         self.pause = ''                             # reason the planner waits (GUI/CLI)
         self.sent = dict(auto=0, manual=0)
         self._cycle = deque()                       # cyclic: destinations still to check
@@ -231,6 +256,17 @@ class RouteCheck:
             self._verify.pop((dest, via), None)
         if auto:
             self.next_auto = time.time() + self.cfg.get('min_gap', 60)
+            if kind == 'cyclic':
+                self.next_cyclic = time.time() + self.cyclic_gap()
+
+    def cyclic_gap(self) -> float:
+        """s between two cyclic checks (NETROM-113); 0: as before, min_gap after every automatic check"""
+        return float(int(self.cfg.get('cyclic_gap', 0) or 0))
+
+    def _cyclic_ready(self, now: float) -> bool:
+        if not self.cyclic_gap():
+            return now >= self.next_auto            # former rule (factory value)
+        return now >= self.next_cyclic
 
     def observe(self, dest: str, nbr: str, ok: bool, source: str, detail: str = '', active: bool = False,
                 hard: str = ''):
@@ -262,7 +298,8 @@ class RouteCheck:
                     self._set(state, OK, f'{state.oks} ok')
             return
         state.oks = 0
-        state.fails.append((now, active))
+        manual = source == 'nrr-manual'
+        state.fails.append(_Fail(now, active, manual))
         if state.state == DEAD:
             return
         if state.state == PROBATION:
@@ -283,6 +320,16 @@ class RouteCheck:
                 self._demand.append((dest, nbr))
         if state.state == SUSPECT and len(state.fails) >= self.cfg.get('fail_count', 3) \
                 and any(act for _t, act in state.fails):
+            automatic = any(fail[1] and not getattr(fail, 'manual', False) for fail in state.fails)
+            if self.cfg.get('verify', True) and (manual or not automatic):
+                # NETROM-113 (KOORDINATION 24.12.): the deciding failure is manual, or no automatic NRR failed:
+                # no lock on manual checks alone, one automatic NRR decides (like a manual no route / loop)
+                if (dest, nbr) not in self._verify:
+                    self._verify[(dest, nbr)] = now + self.recheck_gap()
+                    self.db.log_change('check', f'{dest} via {nbr}: {len(state.fails)} fails, '
+                                                f'{"last one manual" if manual else "NRR only manual"}, '
+                                                f'verification pending')
+                return
             self._set_dead(state, f'{len(state.fails)} fails')
 
     def _set(self, state: PairState, new: str, reason: str):
@@ -336,10 +383,7 @@ class RouteCheck:
         for peer in self.db.peers:
             if peer.call == nbr or peer.internal:
                 continue
-            entry = peer.routes.get(dest)
-            if entry is None or not entry.quality or entry.quality == LEARN:
-                continue
-            if not self.db.getquality(entry.quality, peer):
+            if not self.db.is_alternative(peer.routes.get(dest), peer):   # same rule as the flap damping
                 continue
             other = self.pairs.get((dest, peer.call))
             if other is not None and other.state == DEAD:
@@ -418,18 +462,24 @@ class RouteCheck:
         if self.pending or self.e.nrr.pending:
             self.pause = 'running'
             return
-        if now < self.next_auto:
+        gap_ok = now >= self.next_auto              # min_gap: on demand, verification, probe
+        cyclic_ok = bool(cfg.get('cyclic')) and self._cyclic_ready(now)
+        if not gap_ok and not cyclic_ok:
             self.pause = 'gap'
             return
         kind = ''
-        candidate = self._verify_candidate(now) if cfg.get('verify', True) else None
+        candidate = self._verify_candidate(now) if gap_ok and cfg.get('verify', True) else None
         if candidate is not None:
             dest, peer, hops, kind = candidate
             candidate = dest, peer, hops
-        elif cfg.get('on_demand') or cfg.get('cyclic'):
-            candidate = self._next_candidate(now)
+        elif gap_ok and (cfg.get('on_demand') or cfg.get('cyclic')):
+            candidate = self._demand_candidate(now)
+        if candidate is None and cyclic_ok:
+            candidate = self._cyclic_candidate(now)
+            kind = 'cyclic' if candidate is not None else ''
         if candidate is None:
-            self.pause = 'idle'
+            # 'gap' while a gap still holds a check back (min_gap, or the own gap of the cyclic check)
+            self.pause = 'gap' if not gap_ok or (cfg.get('cyclic') and not cyclic_ok) else 'idle'
             return
         dest, peer, hops = candidate
         if self.used_bytes() + nrr_cost(hops) > cfg.get('bytes_hour', 4000):
@@ -447,6 +497,8 @@ class RouteCheck:
         else:
             self.pause = 'error'
             self.next_auto = now + cfg.get('min_gap', 60)
+            if kind == 'cyclic':
+                self.next_cyclic = now + (self.cyclic_gap() or cfg.get('min_gap', 60))
 
     def _busy(self, peer) -> str:
         """Pause reasons for an automatic check over this first hop."""
@@ -514,7 +566,7 @@ class RouteCheck:
             return key[0], peer, (entry.lt if entry is not None else 1) or 1, 'probe'
         return None
 
-    def _next_candidate(self, now: float):
+    def _demand_candidate(self, now: float):
         # 1. on demand: suspect pairs, the suspect way again (recheck_gap), then the alternatives
         window = self.cfg.get('fail_window', 30) * 60
         recheck = self.recheck_gap()
@@ -529,6 +581,9 @@ class RouteCheck:
                 gap = recheck if peer.call == nbr else 0.0
                 if self._due(dest, peer.call, now, gap) and self._allowed_peer(peer):
                     return dest, peer, hops
+        return None
+
+    def _cyclic_candidate(self, now: float):
         # 2. cyclic: every destination once per interval over its best way
         if not self.cfg.get('cyclic'):
             return None
@@ -598,9 +653,11 @@ class RouteCheck:
 
     def snapshot(self) -> dict:
         now = time.time()
+        next_cyclic = self.next_cyclic if self.cyclic_gap() else self.next_auto
         return dict(
             cfg=dict(self.cfg), pause=self.pause, used=self.used_bytes(), budget=self.cfg.get('bytes_hour', 0),
             next_auto=self.next_auto if self.next_auto > now else 0.0, sent=dict(self.sent),
+            next_cyclic=next_cyclic if self.cfg.get('cyclic') and next_cyclic > now else 0.0,   # NETROM-113
             pending=len(self.pending), manual=sorted(list(p) for p in self._manual),
             pairs=[dict(s.snapshot(), step_until=(s.step_since + 60 * self.cfg.get('probation_step', 10))
                         if s.state == PROBATION else 0.0)

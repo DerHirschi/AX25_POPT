@@ -18,6 +18,9 @@ DX_SOUND_MIN_GAP = 60     # s; DX alarm sound at most this often (a series of al
 
 class GuiAlarmMixin:
     _dx_sound_ts = 0.0     # time of the last DX alarm sound; 0 after acknowledging (GUI-29)
+    # mail alarms ring once when they go on, not for every mail of a forward (R49, user find); reset -> off
+    _pms_mail_on = False
+    _aprs_mail_on = False
 
     def set_tracer(self, state=None):
         ais_obj = self._popt_handler.get_aprs_ais()
@@ -90,12 +93,15 @@ class GuiAlarmMixin:
 
     def set_aprsMail_alarm_task(self):
         self.Alarm_Frame.set_aprsMail_alarm(True)
-        SOUND.new_aprs_mail_sound()
+        if not self._aprs_mail_on:
+            self._aprs_mail_on = True
+            SOUND.new_aprs_mail_sound()
 
     def reset_aprsMail_alarm(self):
         self._GuiTasker.add_tasker_q(self.reset_aprsMail_alarm_task)
 
     def reset_aprsMail_alarm_task(self):
+        self._aprs_mail_on = False
         self.Alarm_Frame.set_aprsMail_alarm(False)
 
     def dx_alarm(self):
@@ -152,12 +158,15 @@ class GuiAlarmMixin:
         if self.toplevel_manager.MSG_Center_win:
             return
         self.Alarm_Frame.set_pmsMailAlarm(True)
-        SOUND.new_bbs_mail_sound()
+        if not self._pms_mail_on:
+            self._pms_mail_on = True
+            SOUND.new_bbs_mail_sound()
 
     def reset_pmsMail_alarm(self):
         self._GuiTasker.add_tasker_q(self.reset_pmsMail_alarm_task)
 
     def reset_pmsMail_alarm_task(self):
+        self._pms_mail_on = False
         self.Alarm_Frame.set_pmsMailAlarm(False)
 
     def pmsFwd_alarm(self):

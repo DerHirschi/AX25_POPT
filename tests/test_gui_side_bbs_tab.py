@@ -51,10 +51,13 @@ class TestSideBBSTab(unittest.TestCase):
 
     def test_click_opens_window(self):
         side = frame(MagicMock())
-        for area, win in (('partner', 'pms_fwq_q'), ('hold', 'pms_fwq_q'), ('new', 'pms_msg_center')):
+        side._open_bbs('partner', 'MD2BBS')
+        side._toplevelMng.open_window.assert_called_once_with('pms_fwq_q')
+        for area, folder in (('hold', 'hold'), ('new', 'pms_in')):      # PRIO 86: the center at that folder
             side._toplevelMng.reset_mock()
-            side._open_bbs(area, 'MD2BBS' if area == 'partner' else '')
-            side._toplevelMng.open_window.assert_called_once_with(win)
+            side._open_bbs(area, '')
+            side._toplevelMng.open_msg_center.assert_called_once_with(folder)
+            side._toplevelMng.open_window.assert_not_called()
 
 
 if __name__ == '__main__':
