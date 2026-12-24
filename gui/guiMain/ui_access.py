@@ -85,3 +85,38 @@ def gui_cfg_merge(owner, area: str, values: dict) -> bool:
     current.update({k: v for k, v in values.items() if k in current})
     mirror.set_gui(area, current)
     return True
+
+
+# ------------------------------------------------------------------------------------------------- channels
+def snapshot(owner, name: str):
+    """ a snapshot query, read again only when its version changed (snapshot_version costs no rate token:
+    the window reads channels in every tasker round); None without client or answer """
+    client = client_of(owner)
+    if client is None:
+        return None
+    get_version = getattr(client, 'snapshot_version', None)
+    version = get_version(name) if callable(get_version) else 0
+    cache = client.__dict__.setdefault('_gui_snapshots', {})
+    hit = cache.get(name)
+    if hit is not None and version and hit[0] == version:
+        return hit[1]
+    value = core_query(owner, name)
+    if value is None and hit is not None:
+        return hit[1]                   # refused (rate) or no answer: the last one is better than nothing
+    cache[name] = (version, value)
+    return value
+
+
+def busy_channels(owner) -> frozenset:
+    """ the channel ids with a connection (snapshot 'channels': for reads in every round and the free-channel
+    search; it follows a new connection within one core round) """
+    rows = snapshot(owner, 'channels') or {}
+    return frozenset(int(ch_id) for ch_id in rows)
+
+
+def channel_row(owner, ch_id: int):
+    """ the channel as it is now (query 'channel', a copy): for reads after an event (bell, buttons, switch);
+    None without connection """
+    if not ch_id:
+        return None
+    return core_query(owner, 'channel', ch_id=int(ch_id))

@@ -47,7 +47,7 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
-from gui.guiMain.ui_access import core_call, gui_cfg_set
+from gui.guiMain.ui_access import busy_channels, channel_row, core_call, gui_cfg_set
 
 
 
@@ -790,9 +790,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._kanal_switch_sprech_th()
 
     def _kanal_switch_sprech_th(self):
-        conn = self.get_conn(self.channel_index)
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        if conn is not None:
+        if channel_row(self, self.channel_index) is not None:
             if ch_vars.t2speech \
                     and ch_vars.t2speech_buf:
                 # to_speech = 'Kanal {} .'.format(self.channel_index)
@@ -820,9 +819,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 SOUND.sprech('{} {} .'.format(self._getTabStr('channel'), self.channel_index), wait=False)
 
     def check_sprech_ch_buf(self):
-        conn = self.get_conn(self.channel_index)
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        if conn is not None:
+        if int(self.channel_index) in busy_channels(self):            # every round: the snapshot
             if ch_vars.t2speech and ch_vars.t2speech_buf:
                 to_speech = str(ch_vars.t2speech_buf)
                 if SOUND.master_sprech_on and SOUND.master_sound_on:
@@ -1154,8 +1152,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._GuiTasker.add_tasker_q(self.conn_btn_update_task)
 
     def conn_btn_update_task(self):
-        conn = self.get_conn(self.channel_index)
-        if conn:
+        if channel_row(self, self.channel_index) is not None:
             if self._conn_btn.cget('bg') != "red":
                 self._conn_btn.configure(bg="red", text="Disconnect", command=self.disco_conn)
         elif self._conn_btn.cget('bg') != "green":

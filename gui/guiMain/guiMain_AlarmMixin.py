@@ -11,6 +11,7 @@ import time
 from tkinter import messagebox
 
 from sound.popt_sound import SOUND
+from gui.guiMain.ui_access import channel_row, core_call
 
 
 DX_SOUND_MIN_GAP = 60     # s; DX alarm sound at most this often (a series of alarms rings once)
@@ -215,12 +216,9 @@ class GuiAlarmMixin:
         self.Alarm_Frame.set_PortBlocking_warning()
 
     def _reset_noty_bell(self):
-        conn = self.get_conn(self.channel_index)
-        if not conn:
-            return
-        if conn.noty_bell:
-            conn.noty_bell = False
-            self._popt_handler.api.reset_noty_bell_PH()
+        # S2: the core checks the bell of the channel and switches the alarm off when no channel rings any more
+        if self.channel_index:
+            core_call(self, 'chan.bell_ack', ch_id=int(self.channel_index))
 
     def reset_noty_bell_alarm(self):
         self._GuiTasker.add_tasker_q(self.reset_noty_bell_alarm_task)
@@ -234,8 +232,7 @@ class GuiAlarmMixin:
 
     def set_noty_bell_task(self, arg: tuple):
         ch_id, msg = arg
-        conn = self.get_conn(ch_id)
-        if not conn:
+        if channel_row(self, ch_id) is None:
             return
         self.Alarm_Frame.set_Bell_alarm()
 
@@ -250,11 +247,11 @@ class GuiAlarmMixin:
     def _noty_bell(self, ch_id, msg=''):
         if self._quit:
             return
-        conn = self.get_conn(ch_id)
-        if not conn:
+        row = channel_row(self, ch_id)
+        if row is None:
             return
         if not msg:
-            msg = f"{conn.to_call_str} {self._getTabStr('cmd_bell_gui_msg')}"
+            msg = f"{row['to_call']} {self._getTabStr('cmd_bell_gui_msg')}"
         if messagebox.askokcancel(f"Bell {self._getTabStr('channel')} {ch_id}",
                                   msg, parent=self.main_win):
             if not self._quit:
