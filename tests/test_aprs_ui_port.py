@@ -72,7 +72,7 @@ def _core(ais):
 class TestAprsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'ax25aprs.aprs_ui_port'
     AREA = 'aprs'
-    SAMPLE_ARGS = {'call': 'MD2ABC'}
+    SAMPLE_ARGS = {'call': 'MD2ABC', 'text': 'MD2ABC>APDR16:>status'}
 
     def make_core(self):
         ais = FakeAis()

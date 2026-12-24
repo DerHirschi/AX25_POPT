@@ -1,12 +1,12 @@
 from tkinter import ttk
 
+from gui.aprs import aprs_ui
 from gui.aprs.guiAPRS_Monitor.tree_sort import TreeSorter
 
 
 class IGateTab:
     def __init__(self, ais_mon, parent_frame):
         self._ais_mon = ais_mon
-        self._ais_obj = ais_mon.get_ais_obj()
 
         self._port_filter_var = ais_mon.port_filter_var
 
@@ -63,10 +63,8 @@ class IGateTab:
         """ the status table (row menu, PRIO 67 stage 2) """
         return self._tree
     def init_tree(self):
-        if not hasattr(self._ais_obj, 'get_igates_tab'):
-            return
-
-        ig_tab = self._ais_obj.get_igates_tab()
+        # Fern-GUI S2 order 5: the IGate status table over the facade (ax25aprs/aprs_ui_port.py)
+        ig_tab = aprs_ui.unpacked(aprs_ui.query(self._ais_mon, 'aprs.igates')) or {}
 
         for call, ent in dict(ig_tab).items():
             tree_data = self._format_tree_data(call, ent)
@@ -80,11 +78,8 @@ class IGateTab:
 
     # ==========================================================
     def update_tree(self, call: str):
-        if not hasattr(self._ais_obj, 'get_igates_tab'):
-            return
-
-        ig_tab = self._ais_obj.get_igates_tab()
-        ent = ig_tab.get(call, {})
+        # one entry after its event (IGate status packets: a few per hour and IGate)
+        ent = aprs_ui.unpacked(aprs_ui.query(self._ais_mon, 'aprs.igate', call=call)) if call else None
         if not ent:
             return
 

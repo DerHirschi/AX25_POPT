@@ -347,3 +347,120 @@ def _srv_status(core):
     fnc = getattr(ais, 'srv_status', None)
     state = fnc() if callable(fnc) else {'running': False, 'problem': ''}
     return {str(k): v for k, v in dict(state).items() if isinstance(v, (bool, int, float, str)) or v is None}
+
+
+# ------------------------------------------------------------------ monitor window (Fern-GUI S2 order 5)
+# The packets themselves still reach the window over the local events (aprs_monitor / aprs_tree / aprs_tab,
+# closed for clients until U8d); these queries fill it on opening and answer what it looks up on a click.
+def _list(fnc) -> list:
+    try:
+        return list(fnc())
+    except Exception:       # noqa: BLE001 - APRS stopping: nothing to show
+        return []
+
+
+@query('aprs.rx_buffer', role='operator', local_only=True)
+def _rx_buffer(core):
+    """ the monitor's RX buffer, oldest first, packed (monitor text on opening and after a filter change); None
+    without APRS """
+    ais = _ais(core)
+    if ais is None:
+        return None
+    return _packed(_list(lambda: ais.ais_rx_buff))
+
+
+@query('aprs.mon_tables', role='operator', local_only=True)
+def _mon_tables(core):
+    """ the station and object tables on opening: {nodes, objects} (their entries), packed """
+    ais = _ais(core)
+    nodes = getattr(ais, 'get_node_tab', None)
+    objects = getattr(ais, 'get_obj_tab', None)
+    return _packed({'nodes': list(dict(nodes()).values()) if callable(nodes) else [],
+                    'objects': list(dict(objects()).values()) if callable(objects) else []})
+
+
+@query('aprs.rx_packets', role='operator', args={'call': str}, local_only=True)
+def _rx_packets(core, call):
+    """ the packets of one sender in the RX buffer, oldest first, packed (detail view: newest packet of a
+    station row, the same packet seen again) """
+    ais = _ais(core)
+    if ais is None or not call:
+        return []
+    return _packed([p for p in _list(lambda: ais.ais_rx_buff) if isinstance(p, dict) and p.get('from') == call])
+
+
+@query('aprs.decisions', role='operator', args={'text': str}, local_only=True)
+def _decisions(core, text):
+    """ what the own IGate / digi decided for this RAW line (text): {'igate': [[epoch, code, detail] ...],
+    'digi': [...]}, {} without APRS """
+    fnc = getattr(_ais(core), 'get_decisions', None)
+    return fnc(text) if callable(fnc) else {}
+
+
+@query('aprs.mon_stats', role='operator', local_only=True)
+def _mon_stats(core):
+    """ the analysis tab: {'10m' / '1h' / 'start': the counters of that window, 'errors': the parse errors},
+    None without APRS """
+    stats = getattr(_ais(core), 'mon_stats', None)
+    if stats is None:
+        return None
+    from ax25aprs.aprs_mon_stats import WINDOWS
+    out = {window: stats.snapshot(window) for window in WINDOWS}
+    out['errors'] = stats.parse_errors()
+    return out
+
+
+@query('aprs.telemetry', role='operator', local_only=True)
+def _telemetry(core):
+    """ the telemetry tab: {stations (newest first), reports {call: [...]}, definitions {call: ...}}, None
+    without APRS """
+    store = getattr(_ais(core), 'telemetry', None)
+    if store is None:
+        return None
+    stations = store.stations()
+    return {'stations': stations, 'reports': {s['call']: store.reports(s['call']) for s in stations},
+            'definitions': store.defs_snapshot()}
+
+
+@query('aprs.digi_mon', role='operator', local_only=True)
+def _digi_mon(core):
+    """ the digi's monitor buffer (DIGI tab), packed """
+    fnc = getattr(_ais(core), 'get_digi_mon', None)
+    return _packed(_list(fnc)) if callable(fnc) else []
+
+
+@query('aprs.igate_mon', role='operator', local_only=True)
+def _igate_mon(core):
+    """ the own IGate's monitor buffer (IGate tab), packed """
+    fnc = getattr(_ais(core), 'get_igate_mon', None)
+    return _packed(_list(fnc)) if callable(fnc) else []
+
+
+@query('aprs.igates', role='operator', local_only=True)
+def _igates(core):
+    """ the IGate status table {call: entry}, packed """
+    fnc = getattr(_ais(core), 'get_igates_tab', None)
+    return _packed({str(k): v for k, v in dict(fnc()).items()}) if callable(fnc) else {}
+
+
+@query('aprs.igate', role='operator', args={'call': str}, local_only=True)
+def _igate(core, call):
+    """ one entry of the IGate status table (after its event), packed; {} if unknown """
+    fnc = getattr(_ais(core), 'get_igates_tab', None)
+    return _packed(dict(fnc()).get(call) or {}) if callable(fnc) else {}
+
+
+@query('aprs.userdb_typ', role='operator', args={'call': str}, local_only=True)
+def _userdb_typ(core, call):
+    """ the station type of the user DB (BBS / NODE / SYSOP ...; map icon), '' if unknown """
+    getter = getattr(core, 'get_userDB', None)
+    db = getter() if callable(getter) else None
+    fnc = getattr(db, 'get_typ', None)
+    return str(fnc(call) or '') if callable(fnc) else ''
+
+
+@command('aprs.rx_buffer_delete', role='operator', local_only=True)
+def _rx_buffer_delete(core):
+    """ empty the monitor's RX buffer (button 'delete' of the monitor; nothing is sent) """
+    station = _ais_or_fail(core)
+    station.del_ais_rx_buff()
