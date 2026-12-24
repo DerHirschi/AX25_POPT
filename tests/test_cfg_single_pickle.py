@@ -15,15 +15,22 @@ from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 from core import popt_core
+from core.ui_port import TkAdapter, UiEvents
 from gui.guiMain import guiMain
 
 WAIT = 30
 
 
-def fake_core(gui):
+def fake_core(gui, subscribed=False):
+    """ subscribed: the window collects UI events (S1 U3: autosave reaches it as 'save_all' through the Tk
+    adapter); not subscribed: no window, or close_popt already unsubscribed it """
     mh = SimpleNamespace(**{name: (lambda: None) for name in (
         'save_mh_data', 'save_PortStat', 'save_conn_hist', 'save_pacman_data', 'save_netplan_data')})
-    return SimpleNamespace(_mh=mh, _gui=gui, _mcast_server=SimpleNamespace(mcast_save_cfgs=lambda: None))
+    core = SimpleNamespace(_mh=mh, _gui=gui, _mcast_server=SimpleNamespace(mcast_save_cfgs=lambda: None))
+    if subscribed:
+        core.ui_events = UiEvents()
+        core._ui_tk_sub = core.ui_events.subscribe(TkAdapter(gui), name='tk')
+    return core
 
 
 def fake_gui(quitting=False, queue=None):
@@ -51,8 +58,10 @@ class SavePoptDataTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def autosave(self, gui):
-        popt_core.PoPTCore.save_popt_data(fake_core(gui))
+    def autosave(self, gui, subscribed=None):
+        if subscribed is None:
+            subscribed = gui is not None
+        popt_core.PoPTCore.save_popt_data(fake_core(gui, subscribed))
 
     def test_headless_saves(self):
         self.autosave(None)
@@ -68,7 +77,7 @@ class SavePoptDataTest(unittest.TestCase):
         self.assertEqual(self.calls, ['save'])
 
     def test_gui_quitting_core_saves(self):
-        self.autosave(fake_gui(quitting=True))
+        self.autosave(fake_gui(quitting=True))          # the window declines: the Tk adapter requests it once
         self.assertEqual(self.calls, ['save'])
 
     def test_older_gui_without_answer_core_saves(self):
@@ -76,11 +85,15 @@ class SavePoptDataTest(unittest.TestCase):
         self.autosave(gui)
         self.assertEqual(self.calls, ['save'])
 
+    def test_window_not_collecting_core_saves(self):
+        self.autosave(fake_gui(), subscribed=False)     # close_popt unsubscribed the window before its save
+        self.assertEqual(self.calls, ['save'])
+
     def test_shutdown_with_gui_once(self):
         gui = fake_gui()
         guiMain.PoPT_GUI_Main.save_all_data(gui, save_cfg=False)    # _destroy_win
         gui._quit = True
-        self.autosave(gui)                                          # close_popt -> save_popt_data
+        self.autosave(gui, subscribed=False)                        # close_popt unsubscribes, then saves
         self.assertEqual(self.calls, ['save'])
 
     def test_destroy_win_does_not_request_save(self):

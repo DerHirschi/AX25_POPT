@@ -16,6 +16,7 @@ from unittest import mock
 from cfg.constant import SERVICE_CH_START
 from core import connection_manager as cm_mod
 from core.connection_manager import ConnectionManager
+from core.ui_port import TkAdapter, UiEvents
 
 
 class _Conn:
@@ -31,10 +32,19 @@ class _Gui:
         self.updates += 1
 
 
+def _bus(gui):
+    """ S1 U2: the window hears 'channel_changed' through the UI event bus (subscribed in the test thread) """
+    if gui is None:
+        return None
+    events = UiEvents()
+    events.subscribe(TkAdapter(gui), name='tk')
+    return events
+
+
 def _manager(ports=None, l4=None, gui=None):
     cm = ConnectionManager.__new__(ConnectionManager)
     port_objs = {pid: SimpleNamespace(connections=dict(conns)) for pid, conns in (ports or {}).items()}
-    cm._popt_handler = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports=port_objs))
+    cm._popt_handler = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports=port_objs), ui_events=_bus(gui))
     cm.l4_sessions = dict(l4 or {})
     cm._gui = lambda: gui
     return cm, port_objs
