@@ -753,6 +753,98 @@ class TestStartAndSave(unittest.TestCase):
         self.assertEqual(cfg.request_save.call_count, 1)
 
 
+class TestPortSettingsCommands(Base):
+    """ KOORDINATION>CORE-65 (CONFIG>KOORDINATION-140 A1-A5) """
+
+    def setUp(self):
+        super().setUp()
+        from core.ui_port import port_cfg_port
+        self.port = SimpleNamespace(connections={1: object(), 2: object()}, portname='P1', port_typ='KISSSER',
+                                    device_is_running=True, _port_cfg={'parm_kiss_multi_ch': True,
+                                                                       'parm_kiss_multi_master': 0},
+                                    is_dualPort_primary=lambda: True)
+        self.pm = mock.Mock(ax25_ports={1: self.port})
+        self.core.port_manager = self.pm
+        self.core.connection_manager = mock.Mock()
+        self.cfg = mock.Mock()
+        self.cfg.get_port_CFG_fm_id.side_effect = lambda pid: {'parm_ext_instance': 'dw1'} if pid == 1 else {}
+        p = mock.patch.object(port_cfg_port, '_cfg', return_value=self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+        self.applied = Rec()
+        self.admin.subscribe(self.applied, kinds={'port_cfg_applied'})          # admin only
+
+    def wait_done(self):
+        """ port.delete is slow: it runs in the job thread """
+        import time
+        end = time.monotonic() + 5.0
+        while time.monotonic() < end:
+            self.core.ui_events.drain_owned()
+            got = [f for k, f in self.rec.got if k == 'job_done']
+            if got:
+                return got[-1]
+            time.sleep(0.01)
+        self.fail('no job_done')
+
+    def results(self):
+        for sub in self.core.ui_events.subscribers():
+            if sub.owner is threading.current_thread():
+                sub.drain()
+        return [f for k, f in self.applied.got if k == 'port_cfg_applied']
+
+    def test_apply_live_and_reinit(self):
+        self.pm.apply_port_cfg.return_value = 'live'
+        self.assertTrue(self.run_job(self.admin, 'port.apply_cfg', port_id=1)['ok'])
+        self.pm.reinit_port.assert_not_called()
+        self.pm.apply_port_cfg.return_value = 'reinit'
+        self.assertTrue(self.run_job(self.admin, 'port.apply_cfg', port_id=1, reinit=False)['ok'])
+        self.pm.reinit_port.assert_not_called()
+        self.assertTrue(self.run_job(self.admin, 'port.apply_cfg', port_id=1)['ok'])
+        self.pm.reinit_port.assert_called_once_with(1)
+        self.assertEqual([(r['result'], r['connections']) for r in self.results()],
+                         [('live', 2), ('reinit_needed', 2), ('reinit', 2)])
+
+    def test_unknown_port_and_role(self):
+        self.assertIn('no saved config', self.run_job(self.admin, 'port.apply_cfg', port_id=9)['error'])
+        self.assertIn('no saved config', self.run_job(self.admin, 'port.reinit', port_id=9)['error'])
+        with self.assertRaises(CommandRefused):
+            self.client.call('port.reinit', port_id=1)                     # operator: no
+        for name in ('port.apply_cfg', 'port.reinit', 'port.delete'):
+            self.assertTrue(COMMANDS[name].local_only and COMMANDS[name].role == 'admin', name)
+
+    def test_reinit(self):
+        self.assertTrue(self.run_job(self.admin, 'port.reinit', port_id=1)['ok'])
+        self.pm.reinit_port.assert_called_once_with(1)
+
+    def test_delete(self):
+        self.cfg.del_port_CFG_fm_id.return_value = True
+        with mock.patch('cfg.cfg_fnc.del_port_data') as del_data, \
+                mock.patch('core.ext_process.direwolf_setup.release_port_instance') as release:
+            self.admin.call('port.delete', port_id=1)
+            done = self.wait_done()
+        self.assertTrue(done['ok'], done)
+        self.core.connection_manager.disco_conn_fm_port.assert_called_once_with(1)
+        self.pm.close_port.assert_called_once_with(1)
+        del_data.assert_called_once_with(1)
+        self.assertEqual(release.call_args[0][1], 'dw1')
+        self.cfg.request_save.assert_called_once_with()
+        self.assertEqual(self.results()[-1]['result'], 'deleted')
+
+    def test_delete_refused(self):
+        self.cfg.del_port_CFG_fm_id.return_value = False
+        with mock.patch('cfg.cfg_fnc.del_port_data') as del_data:
+            self.admin.call('port.delete', port_id=1)
+            done = self.wait_done()
+        self.assertFalse(done['ok'])
+        del_data.assert_not_called()
+
+    def test_ports_snapshot_fields(self):
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('ports')[1]
+        self.assertEqual({k: row[k] for k in ('connections', 'multi_ch_master', 'dual_primary', 'mcast')},
+                         {'connections': 2, 'multi_ch_master': 0, 'dual_primary': True, 'mcast': False})
+
+
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
 except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged

@@ -196,6 +196,10 @@ class TkUiCollector:
         """ S2 (order 3): the monitor stream has new frames - the monitor reads them in its round """
         self.mon_pending = True
 
+    def _ev_port_cfg_applied(self, f: dict):
+        """ S2 (DEV-Core, CORE-65): result of port.apply_cfg/reinit/delete; the settings window reads it itself """
+        return None
+
     def _ev_bbs_attach_changed(self, f: dict):
         """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
         return None
