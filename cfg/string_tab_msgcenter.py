@@ -254,6 +254,50 @@ _MC = {
                     '{} est dans le carnet', '{} je v adresáři', '{} jest w książce adresowej',
                     '{} está no livro de endereços', '{} è in rubrica', '{} в адресной книге',
                     '{} в адресній книзі', '{} está en la libreta'),
+    # R50 sketch 2.3a stage A: the line 'way of this mail' in the BBS folders
+    'mc_w_title': ('Weg:', 'Way:', 'Route:', 'Trajet :', 'Cesta:', 'Droga:', 'Percurso:', 'Percorso:', 'Путь:',
+                   'Шлях:', 'Ruta:'),
+    'mc_w_to_partner': ('geht an {}', 'goes to {}', 'gaat naar {}', 'part vers {}', 'jde k {}', 'idzie do {}',
+                        'vai para {}', 'va a {}', 'идёт к {}', 'іде до {}', 'va a {}'),
+    'mc_w_for': ('für {}', 'for {}', 'voor {}', 'pour {}', 'pro {}', 'dla {}', 'para {}', 'per {}', 'для {}',
+                 'для {}', 'para {}'),
+    'mc_w_since': ('wartet seit {}', 'waiting since {}', 'wacht sinds {}', 'attend depuis {}', 'čeká od {}',
+                   'czeka od {}', 'aguarda desde {}', 'in attesa da {}', 'ждёт с {}', 'чекає з {}',
+                   'espera desde {}'),
+    'mc_w_waiting': ('wartet auf den Forward', 'waiting for the forward', 'wacht op de forward',
+                     'attend le forward', 'čeká na forward', 'czeka na forward', 'aguarda o forward',
+                     'attende il forward', 'ждёт форварда', 'чекає на форвард', 'espera el forward'),
+    'mc_w_loaded': ('in der Sendeliste', 'in the send list', 'in de verzendlijst', 'dans la liste d\'envoi',
+                    'v seznamu k odeslání', 'na liście do wysłania', 'na lista de envio', 'nella lista di invio',
+                    'в списке отправки', 'у списку відправлення', 'en la lista de envío'),
+    'mc_w_later': ('Partner: später', 'partner: later', 'partner: later', 'partenaire : plus tard',
+                   'partner: později', 'partner: później', 'parceiro: mais tarde', 'partner: più tardi',
+                   'партнёр: позже', 'партнер: пізніше', 'socio: más tarde'),
+    'mc_w_held': ('angehalten: {}', 'held: {}', 'vastgehouden: {}', 'retenu : {}', 'zadrženo: {}',
+                  'wstrzymano: {}', 'retido: {}', 'trattenuto: {}', 'задержано: {}', 'затримано: {}',
+                  'retenido: {}'),
+    'mc_tip_way': ('Was die BBS über diese Mail weiß: Partner, Ziel, Wartezeit, Stand bzw. Grund des Anhaltens. '
+                   'Anhalten, Freigeben, Aus der Warteschlange und Jetzt senden: Werkzeugleiste.',
+                   'What the BBS knows about this mail: partner, destination, waiting time, state or reason for '
+                   'holding. Hold, release, remove from the queue and send now: toolbar.',
+                   'Wat de BBS van deze mail weet: partner, bestemming, wachttijd, stand of reden van '
+                   'vasthouden. Vasthouden, vrijgeven, uit de wachtrij en nu verzenden: werkbalk.',
+                   'Ce que la BBS sait de ce message : partenaire, destination, attente, état ou motif de la '
+                   'retenue. Retenir, libérer, retirer de la file et envoyer maintenant : barre d\'outils.',
+                   'Co BBS o této zprávě ví: partner, cíl, doba čekání, stav nebo důvod zadržení. Zadržet, '
+                   'uvolnit, odebrat z fronty a odeslat hned: panel nástrojů.',
+                   'Co BBS wie o tej wiadomości: partner, cel, czas oczekiwania, stan lub powód wstrzymania. '
+                   'Wstrzymaj, zwolnij, usuń z kolejki i wyślij teraz: pasek narzędzi.',
+                   'O que a BBS sabe desta mensagem: parceiro, destino, espera, estado ou motivo da retenção. '
+                   'Reter, liberar, retirar da fila e enviar agora: barra de ferramentas.',
+                   'Cosa sa la BBS di questo messaggio: partner, destinazione, attesa, stato o motivo del '
+                   'trattenimento. Trattieni, rilascia, togli dalla coda e invia ora: barra degli strumenti.',
+                   'Что BBS знает об этом письме: партнёр, цель, ожидание, состояние или причина задержки. '
+                   'Задержать, освободить, убрать из очереди и отправить сейчас: панель инструментов.',
+                   'Що BBS знає про цей лист: партнер, ціль, очікування, стан або причина затримки. '
+                   'Затримати, звільнити, прибрати з черги та надіслати зараз: панель інструментів.',
+                   'Lo que la BBS sabe de este mensaje: socio, destino, espera, estado o motivo de la retención. '
+                   'Retener, liberar, quitar de la cola y enviar ahora: barra de herramientas.'),
 }
 
 STR_TABLE_MC = dict(_MC)

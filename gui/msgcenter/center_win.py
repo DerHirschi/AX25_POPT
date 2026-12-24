@@ -16,7 +16,7 @@ from tkinter import ttk
 
 from cfg import pms_compose_cfg as pcc
 from cfg.popt_config import POPT_CFG
-from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
+from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_row_menu import RowMenu
@@ -26,6 +26,7 @@ from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
 from gui.msgcenter import folder_model as fm
 from gui.msgcenter import route_model as rm
+from gui.msgcenter import way_model as wy
 from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
 
@@ -289,6 +290,14 @@ class MessageCenter(PoPTToplevel):
         self._tips.append(Tooltip(route_chk, self._getTabStr('mc_tip_route')))
         self._route = MailRouteSchema(head, width=1, height=ROUTE_H)
         self._route.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(2, 0))
+        # R50 sketch 2.3a stage A: 'way of this mail' in the BBS folders, one line (the full text as tooltip);
+        # 'reroute...' stays out until DEV-BBS' stage B (coordinator: no dead button)
+        self._way = ttk.Label(head, anchor='w', width=1)
+        self._way.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(2, 0))
+        self._way.grid_remove()
+        self.way_text = ''
+        self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text,
+                                                                         self._getTabStr('mc_tip_way')) if t)))
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
         fg, bg, cursor = text_colors(self)
@@ -568,6 +577,20 @@ class MessageCenter(PoPTToplevel):
         self._head_subj.configure(text=second)
         self.routes = rm.mail_route(mail, self._own_call(), (row or {}).get('partner', '')) if mail else []
         self._route.set_routes(self.routes)
+        self._show_way(mail, row)
+
+    def _show_way(self, mail, row=None):
+        """ R50 stage A: the way line in the BBS folders, hidden elsewhere and without a mail """
+        folder = fm.folder_of(self._item)
+        parts = wy.way_parts(folder, row or {}, mail or {}, self._getTabStr,
+                             lambda k, a: reason_text(self._getTabStr, k, a), fmt_time(row or {})) if mail else []
+        self.way_text = wy.SEP.join(parts)
+        if parts:
+            self._way.configure(text=f"{self._getTabStr('mc_w_title')} {self.way_text}")
+            self._way.grid()
+        else:
+            self._way.configure(text='')
+            self._way.grid_remove()
 
     def _toggle_route(self):
         """ E8: the way can be switched off when it is too tight """
