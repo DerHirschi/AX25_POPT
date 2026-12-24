@@ -205,6 +205,10 @@ class TkUiCollector:
         """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
         return None
 
+    def _ev_stats_ready(self, f: dict):
+        """ S2 (DEV-Statistik): a stats.cached refresh is done; the statistics windows ask again themselves """
+        return None
+
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1

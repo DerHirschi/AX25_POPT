@@ -32,6 +32,7 @@ KIND_ROLE = {
     'bbs_attach_changed': 'operator',
     'bbs_changed': 'operator',          # forward partners and their state (calls)
     'bbs_msg_saved': 'operator',   # the snapshots behind it carry calls of senders
+    'stats_ready': 'operator',          # names a statistic only; stats.cached itself is operator
 }
 # kinds only for a client the registry issued with origin 'local' (the window in this process), any role:
 # its autosave (KOORDINATION>CORE-62 point 3). Never over the network
