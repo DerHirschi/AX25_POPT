@@ -58,12 +58,24 @@ def _cached(core, kind, provider, args, max_age):
     return {'value': to_plain(value), 'pending': bool(pending)}
 
 
+SPEC = {'kind': str, 'provider': (str, ''), 'args': (dict, {}), 'max_age': (float, 30.0)}
+
+
 def register(test):
-    """ stats.cached for this test only; the real one (R54) is left as it is """
-    if 'stats.cached' in QUERIES:
-        return
-    query('stats.cached', role='operator', local_only=True,
-          args={'kind': str, 'provider': (str, ''), 'args': (dict, {}), 'max_age': (float, 30.0)})(_cached)
-    test.addCleanup(QUERIES.pop, 'stats.cached', None)
+    """ the dummy as stats.cached for this test only, also where the real one is registered already (R54: once any
+    test imported core/statistics/stats_ui_port): put back in the cleanup. Every test starts with an empty READY,
+    whatever ran before it (KOORDINATION>APRS-49) """
+    real = QUERIES.pop('stats.cached', None)
+
+    def restore():
+        QUERIES.pop('stats.cached', None)
+        if real is not None:
+            QUERIES['stats.cached'] = real
+    try:
+        query('stats.cached', role='operator', local_only=True, args=dict(SPEC))(_cached)
+    except Exception:
+        restore()
+        raise
+    test.addCleanup(restore)
     with _lock:
         READY.clear()
