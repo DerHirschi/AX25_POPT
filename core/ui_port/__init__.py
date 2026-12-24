@@ -19,6 +19,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   port_cfg_port.py S2: port.apply_cfg, port.reinit, port.delete (settings windows)
   dx_port.py     S2: dx_state, dx.start, dx.stop (DX mode in the main window)
   mh_port.py     S2: mh_recent (side bar MH), mh_bandwidth (load plot of the radio ports)
+  portgroup_port.py  S2: portgroup.apply, portgroup.state, portgroup.reset_counters (port group window)
   settings_port.py S2: core.autosave_reinit, stat.delete, web.apply, dx.set_cfg (settings windows)
   state_port.py  S2: core_state (ending, can_restart, rx_echo), port_calls
   chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
@@ -54,3 +55,4 @@ from core.ui_port import port_cfg_port  # noqa: F401  (port.apply_cfg/reinit/del
 from core.ui_port import settings_port  # noqa: F401  (autosave, stat.delete, web.apply, dx.set_cfg)
 from core.ui_port import mh_port  # noqa: F401  (mh_recent, mh_bandwidth: GUI-294 Q5/Q6)
 from core.ui_port import dx_port  # noqa: F401  (dx_state, dx.start/stop: GUI-294 Q13)
+from core.ui_port import portgroup_port  # noqa: F401  (portgroup.*: Fern-S2 order 8 i/j/k)
