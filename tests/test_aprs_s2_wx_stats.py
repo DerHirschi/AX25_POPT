@@ -109,6 +109,29 @@ class TestExportQuery(_Base):
         self.assertEqual(port.WX_EXPORT_METRICS, SERIES_METRICS)
 
 
+class TestDummyAsTheReal(unittest.TestCase):
+    """ the dummy stands in for the real stats.cached (also on R54) - same name, role and arguments """
+
+    def test_spec_as_the_real_query(self):
+        from core.ui_port.queries import QUERIES
+        try:
+            import core.statistics.stats_ui_port  # noqa: F401  (registers the real one)
+        except ImportError:
+            self.skipTest('stats.cached not in this tree yet')
+        real = QUERIES['stats.cached']
+        self.assertEqual((real.role, real.local_only), ('operator', True))
+        self.assertEqual(set(real.args), set(stats_cached_dummy.SPEC))
+
+    def test_real_one_put_back(self):
+        from core.ui_port.queries import QUERIES
+        before = QUERIES.get('stats.cached')
+        inner = unittest.TestCase()
+        stats_cached_dummy.register(inner)
+        self.assertIs(QUERIES['stats.cached'].fnc, stats_cached_dummy._cached)
+        inner.doCleanups()
+        self.assertIs(QUERIES.get('stats.cached'), before)
+
+
 class TestStatsClientTypes(unittest.TestCase):
     def test_plain_answers_become_the_hub_types(self):
         from core.statistics.types import Query, SeriesSet, Table
