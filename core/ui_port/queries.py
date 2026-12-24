@@ -20,6 +20,7 @@ Expensive queries (DB, large tables) come later as long jobs whose result arrive
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import datetime
 import logging
 import threading
 import time
@@ -46,28 +47,30 @@ NET_ERROR = 'the query failed (details in the log of the station)'
 
 
 class _Query(Command):
-    __slots__ = ('kind', 'dirty_on')
+    __slots__ = ('kind', 'dirty_on', 'refresh_s')
 
 
 SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
 QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
-def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None):
+def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
     q = _Query(name, fnc, role, False, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip())
     q.kind, q.dirty_on = kind, tuple(dirty_on)
+    q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
     if kind == 'snapshot':
         SNAPSHOTS[name] = q
     return fnc
 
 
-def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None):
-    """ fnc(core) -> plain data; built in the core tasker round. local_only: None = by area (S6) """
-    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only)
+def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None):
+    """ fnc(core) -> plain data; built in the core tasker round when marked dirty or after refresh_s (default
+    REFRESH_S); the version goes up only when the value changed. local_only: None = by area (S6) """
+    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
 
 
 def query(name: str, role: str = 'viewer', args=None, local_only=None):
@@ -111,7 +114,7 @@ class Snapshots:
             # owner: the core tasker thread (refresh runs there); ui_task drains it (drain_owned) before refresh
             self._sub = self._events.subscribe(self._on_event, name='snapshots', kinds=kinds)
         now = time.monotonic() if now is None else now
-        due = {n for n in SNAPSHOTS if now - self._built_at.get(n, -1e9) >= REFRESH_S} | self._dirty
+        due = {n for n, q in SNAPSHOTS.items() if now - self._built_at.get(n, -1e9) >= q.refresh_s} | self._dirty
         self._dirty = set()
         changed = 0
         for name in sorted(due):
@@ -228,7 +231,15 @@ def _conn_port_id(conn):
     return port_id
 
 
+def _epoch(value):
+    if isinstance(value, datetime.datetime):
+        return value.timestamp()
+    return float(value) if type(value) in (int, float) else None
+
+
 def _conn_row(ch_id, conn) -> dict:
+    link = getattr(conn, 'LINK_Connection', None)
+    ent = getattr(conn, 'user_db_ent', None)
     return {
         'ch_id': int(ch_id),
         'my_call': str(getattr(conn, 'my_call_str', '') or ''),
@@ -239,12 +250,19 @@ def _conn_row(ch_id, conn) -> dict:
         'cli_type': str(getattr(conn, 'cli_type', '') or ''),
         'bell': bool(getattr(conn, 'noty_bell', False)),
         'rnr': bool(getattr(conn, 'is_RNR', False)),
+        # GUI>KOORDINATION-294 Q1: channel buttons, side frame, channel switch
+        'time_start': _epoch(getattr(getattr(conn, 'cli', None), 'time_start', None)),
+        'link_ch': int(getattr(link, 'ch_index', 0) or 0) if link is not None else None,
+        'pipe': getattr(conn, 'pipe', None) is not None,
+        'user_name': str(getattr(ent, 'Name', '') or '') if ent else '',
+        'port_name': str(getattr(conn, 'port_name', '') or ''),
     }
 
 
 @snapshot('channels', dirty_on=('channel_changed', 'livepath', 'alarm'))
 def _channels(core):
-    """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr) """
+    """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr, start time
+        (epoch), channel of the linked connection, pipe, the station's name from the UserDB, port name) """
     return {ch_id: _conn_row(ch_id, conn) for ch_id, conn in sorted(core.get_all_connections().items())
             if conn is not None}
 

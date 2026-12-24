@@ -339,6 +339,81 @@ class TestDualPort(Base):
         self.assertIsNot(dualport.rings(other), dualport.rings(self.core))
 
 
+from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB  # noqa: E402
+STATE_5 = AX25L3_STATE_TAB[5][1]
+
+
+class _Rtt:
+    rtt_last, rtt_average = 1.234, 2.5
+
+
+class TestChannelStates(Base):
+    """ part 2 (KOORDINATION>CORE-62 point 1, GUI>KOORDINATION-294 Q1/Q2) """
+
+    def setUp(self):
+        super().setUp()
+        c = self.core.conns[3]
+        c.l3_state_id, c.n2, c.parm_N2, c.vs, c.vr = 5, 1, 20, 3, 2
+        c.get_unACK_buff_len, c.parm_MaxFrameAuto, c.modulo = 2, True, 8
+        c.t1, c.t3, c._parm_T3, c.get_param_T2 = 1700000010.5, 1700000180.0, 180, 0.7
+        c.get_port_cfg = {'parm_T2_auto': False}
+        c.RTT_Timer, c.get_tx_buff_len, c.tx_byte_count, c.rx_byte_count = _Rtt(), 10, 2048, 4096
+        c.pipe, c.ft_obj, c.link_holder_on = None, None, True
+        c.cli = SimpleNamespace(sysop_priv=True, time_start=datetime.datetime(2026, 12, 24, 15, 0), cli_name='NODE')
+        c.port_name, c.LINK_Connection = 'P1', SimpleNamespace(ch_index=7)
+        c.user_db_ent = SimpleNamespace(Name='Erika', QTH='Musterstadt', LOC='JO00AA', Distance=12.34, TYP='SYSOP',
+                                        Software='PoPT', Encoding='UTF-8')
+        c.cli_remote, c.link_holder_interval, c.link_holder_timer = False, 30, 1700001000.0
+        self.conn = c
+
+    def test_state_row(self):
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('channel_states')[3]
+        self.assertEqual(row['state'], STATE_5)
+        expect = {'n2': 1, 'n2_max': 20, 'vs': 3, 'vr': 2, 'unack': 2, 'max_frame': 3, 'max_frame_auto': True,
+                  'pac_len': 128, 'modulo': 8, 't1_at': 1700000010.5, 't3_at': 1700000180.0, 't3_parm': 180,
+                  't2_ms': 700, 't2_auto': False, 'rtt_last': 1.23, 'rtt_avg': 2.5, 'tx_buff': 10,
+                  'tx_bytes': 2048, 'rx_bytes': 4096, 'rnr': False, 'link': False, 'pipe': False, 'ft_dir': '',
+                  'sysop_priv': True, 'link_holder': True, 'comp': None, 'my_call': 'MD1XYZ'}
+        self.assertEqual({k: row[k] for k in expect}, expect)
+
+    def test_version_only_on_change_and_fast_refresh(self):
+        from core.ui_port.chan_port import STATES_REFRESH_S
+        snaps = self.core.ui_snapshots
+        snaps.refresh(now=100.0)
+        v1 = snaps.get('channel_states')[0]
+        snaps.refresh(now=100.0 + STATES_REFRESH_S + 0.01)              # nothing changed
+        self.assertEqual(snaps.get('channel_states')[0], v1)
+        self.conn.vs = 4
+        snaps.refresh(now=100.0 + STATES_REFRESH_S + 0.02)               # built shortly before: not due yet
+        self.assertEqual(snaps.get('channel_states')[0], v1)
+        snaps.refresh(now=100.0 + 3 * STATES_REFRESH_S)
+        self.assertEqual(snaps.get('channel_states')[0], v1 + 1)
+        self.assertEqual(snaps.get('channel_states')[1][3]['vs'], 4)
+        self.assertLess(STATES_REFRESH_S, 0.5)
+
+    def test_channels_q1_fields(self):
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('channels')[3]
+        self.assertEqual({k: row[k] for k in ('time_start', 'link_ch', 'pipe', 'user_name', 'port_name')},
+                         {'time_start': datetime.datetime(2026, 12, 24, 15, 0).timestamp(), 'link_ch': 7,
+                          'pipe': False, 'user_name': 'Erika', 'port_name': 'P1'})
+
+    def test_channel_detail(self):
+        got = self.client.query('channel_detail', ch_id=3)
+        self.assertEqual(got['userdb'], {'name': 'Erika', 'qth': 'Musterstadt', 'loc': 'JO00AA', 'distance': 12.3,
+                                         'typ': 'SYSOP', 'software': 'PoPT', 'encoding': 'UTF-8'})
+        self.assertEqual((got['cli_name'], got['cli_remote'], got['link_holder_min'], got['link_holder_at'],
+                          got['link_ch'], got['ft']), ('NODE', False, 30, 1700001000.0, 7, []))
+        self.assertIsNone(self.client.query('channel_detail', ch_id=9))
+        self.conn.user_db_ent = False
+        self.assertIsNone(self.client.query('channel_detail', ch_id=3)['userdb'])
+
+    def test_local_only(self):
+        self.assertTrue(QUERIES['channel_states'].local_only)
+        self.assertTrue(QUERIES['channel_detail'].local_only)
+
+
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
 except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged
