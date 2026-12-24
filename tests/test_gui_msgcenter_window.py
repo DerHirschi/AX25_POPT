@@ -117,6 +117,15 @@ class TestWindow(_Base):
         self.open()
         self.assertIn(('alarm.reset', {'name': 'pms_mail'}), self.root_win.ui_client.calls)
 
+    def test_old_path_knows_the_own_bbs_for_times(self):
+        """ KOORDINATION>GUI-172: the list page and the head get the own BBS call (an own local mail: local time) """
+        win = self.open()
+        self.assertEqual(win._page.own, 'MD1HST')
+        mail = {'from_call': 'MD1HST', 'from_bbs': 'MD1HST', 'to_call': 'MD2ABC', 'time': '2026-12-24 17:30:00'}
+        with mock.patch('gui.msgcenter.data_model.time_is_local', return_value=True) as rule:
+            win._show_head(mail)
+        self.assertEqual(rule.call_args[0][2:], ('pms_in', 'MD1HST'))
+
     def test_tree_list_preview(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             win = self.open()

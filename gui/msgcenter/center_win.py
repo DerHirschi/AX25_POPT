@@ -588,6 +588,7 @@ class MessageCenter(PoPTToplevel):
         if token is not None and token is self._loading:
             self._loading = None
             self._update_more()
+        self._page.own = self._own_for_times()
         if self._page.take(None if error is not None else answer, item, query):
             top = self._list.yview()[0] * len(self._rows) if more else 0
             self._show_rows()
@@ -731,10 +732,14 @@ class MessageCenter(PoPTToplevel):
         self._show_head(self._mail, rows[0])
         self._update_buttons()
 
+    def _own_for_times(self) -> str:
+        """ the own BBS call for the time texts of the old path; the S2 facade gives epochs, nothing to ask """
+        return '' if self._port else self._own_call()
+
     @staticmethod
-    def head_texts(mail: dict) -> tuple:
+    def head_texts(mail: dict, folder: str = '', own: str = '') -> tuple:
         """ (from -> to    date, subject    BID) of the head above the preview """
-        row = dm.row_of(mail)
+        row = dm.row_of(mail, folder, own)
         subject = row['subject'] + (f"    BID: {row['bid']}" if row.get('bid') else '')
         return f"{row['from']}  →  {row['to']}    {fmt_time(row)}", subject
 
@@ -743,7 +748,7 @@ class MessageCenter(PoPTToplevel):
         return decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
 
     def _show_head(self, mail, row=None):
-        first, second = self.head_texts(mail) if mail else ('', '')
+        first, second = self.head_texts(mail, self._item, self._own_for_times()) if mail else ('', '')
         self._head_from.configure(text=first)
         self._head_subj.configure(text=second)
         self.routes = rm.mail_route(mail, self._own_call(), (row or {}).get('partner', '')) if mail else []
