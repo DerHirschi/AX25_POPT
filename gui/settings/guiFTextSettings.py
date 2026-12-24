@@ -80,13 +80,20 @@ class FText_Tab(ttk.Frame):
             self._status.configure(text=size, foreground=state_color(self, 'off'))
 
 
+HINT_WRAP0 = 900       # px: the hint before the first <Configure> (fits the page at 1200x660 in every language)
+
+
 class FTextSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(10, 8))
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
-        ttk.Label(self, text=self._get('cfg_ft_hint'), wraplength=1000, justify='left').grid(
-            row=0, column=0, sticky='w', pady=(0, 6))
+        # R51: wraps at the page width (a fixed 1000 px was cut by 12-19 px at the factory window size 1200x660,
+        # NL/RU/PT/ES, +10 % fonts); HINT_WRAP0 until the page knows its width
+        hint = ttk.Label(self, text=self._get('cfg_ft_hint'), wraplength=HINT_WRAP0, justify='left')
+        hint.grid(row=0, column=0, sticky='w', pady=(0, 6))
+        self._hint = hint
+        self.bind('<Configure>', self._wrap_hint, add='+')
         self._notebook = ttk.Notebook(self)
         self._notebook.grid(row=1, column=0, sticky='nsew')
         form = model.form_from_cfg(POPT_CFG.get_f_text_fm_id)
@@ -99,6 +106,12 @@ class FTextSettings(SettingsTab):
         error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._start_form = self.get_form()
+
+    def _wrap_hint(self, event=None):
+        """ the hint wraps inside the page (its padding taken off) """
+        width = (event.width if event is not None else self.winfo_width()) - 24
+        if width > 100 and int(self._hint.cget('wraplength')) != width:
+            self._hint.configure(wraplength=width)
 
     def get_form(self) -> dict:
         return {f_id: tab.get_entry() for f_id, tab in self._tablist.items()}
