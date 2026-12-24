@@ -95,5 +95,70 @@ class TestPortGroup(Base):
                                                            port_id=5)['error'])
 
 
+class TestStation(Base):
+    """ n1-n3: station.snapshot, station.dump, station.debug """
+
+    def setUp(self):
+        super().setUp()
+        self.debug = mock.Mock()
+        self.debug.active.return_value = {'MD2ABC': 90}
+        p = mock.patch('core.diag.station_debug.STATION_DEBUG', self.debug)
+        p.start()
+        self.addCleanup(p.stop)
+        self.snap = {'ts': 1.0, 'ver': 'x', 'ports': [], 'conns': [{'to': 'MD2ABC'}], 'queues': {}, 'call': 'MD2ABC'}
+        p = mock.patch('core.diag.station_dump.snapshot_all', side_effect=lambda core, call='': dict(self.snap))
+        self.snapshot_all = p.start()
+        self.addCleanup(p.stop)
+
+    def test_names_roles_local(self):
+        self.assertEqual(QUERIES['station.snapshot'].role, 'operator')
+        self.assertEqual((COMMANDS['station.dump'].role, COMMANDS['station.dump'].slow), ('admin', True))
+        self.assertEqual(COMMANDS['station.debug'].role, 'admin')
+        for reg, name in ((QUERIES, 'station.snapshot'), (COMMANDS, 'station.dump'), (COMMANDS, 'station.debug')):
+            self.assertTrue(reg[name].local_only, name)
+
+    def test_snapshot(self):
+        got = thaw(self.client.query('station.snapshot', call='md2abc'))
+        self.assertEqual((got['conns'], got['debug_left_s']), ([{'to': 'MD2ABC'}], 90))
+        self.snapshot_all.assert_called_with(self.core, call='MD2ABC')
+        self.assertEqual(self.client.query('station.snapshot')['debug_left_s'], 0)   # all stations
+
+    def test_dump_path_only_to_local_windows(self):
+        from core.ui_port.roles import LOCAL_KINDS, may_receive
+        self.assertIn('station_dump_done', LOCAL_KINDS)
+        self.assertFalse(may_receive('admin', 'station_dump_done', origin='net'))
+        got = []
+        self.admin.subscribe(lambda kind, f: got.append(f), kinds={'station_dump_done'})
+        with mock.patch('core.console_files.write_private') as write, \
+                mock.patch('cfg.constant.CFG_logging_path', '/nowhere/logs'):
+            self.admin.call('station.dump', call='MD2ABC')
+            self._wait_done()
+        path = write.call_args[0][0]
+        self.assertRegex(path, r'^/nowhere/logs/popt_dump_MD2ABC_\d{6}-\d{6}\.json$')
+        self.core.ui_events.drain_owned()
+        self.assertEqual(got[-1], {'call': 'MD2ABC', 'path': path, 'error': ''})
+
+    def _wait_done(self, timeout=5.0):
+        import time
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.core.ui_events.drain_owned()
+            if any(k == 'job_done' for k, _f in self.rec.got):
+                return
+            time.sleep(0.02)
+        self.fail('no job_done')
+
+    def test_debug_on_off(self):
+        self.debug.on.return_value = (True, 'MD2ABC on for 10 min, 1 link(s)')
+        self.assertTrue(self.run_job(self.admin, 'station.debug', call='MD2ABC', on=True, minutes=10)['ok'])
+        self.debug.on.assert_called_once_with('MD2ABC', self.core, minutes=10)
+        self.debug.on.return_value = (False, 'at most 5 stations')
+        self.assertEqual(self.run_job(self.admin, 'station.debug', call='MD2ABC', on=True)['error'],
+                         'at most 5 stations')
+        self.debug.off.return_value = False
+        self.assertIn('was not on', self.run_job(self.admin, 'station.debug', call='MD2ABC', on=False)['error'])
+        self.assertIn('call', self.run_job(self.admin, 'station.debug', call='', on=False)['error'])
+
+
 if __name__ == '__main__':
     unittest.main()
