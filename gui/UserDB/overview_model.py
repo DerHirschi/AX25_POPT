@@ -2,6 +2,8 @@
 map markers (KOORDINATION>USERDB-31/34 b and c), and since USERDB-47 (R43, code rework without a visible change)
 the rows of the list, the marker icon choice and the map frame of a connection line.
 Config: gui_main_parm.gui_parm_userdb_map_max."""
+from UserDB.overview_rows import last_conn_text, pick_markers, tree_row  # noqa: F401  (moved, order 7)
+
 MAP_MAX_KEY = 'gui_parm_userdb_map_max'
 MAP_MAX_DEFAULT = 1000          # factory value (decision 2026-12-22)
 MAP_MAX_LIMITS = (10, 20000)
@@ -28,37 +30,17 @@ def row_matches(ent, text: str) -> bool:
     return False
 
 
-def pick_markers(entries, located, limit: int):
-    """ entries: newest connection first (UserDB.get_sort_entr('last_conn', False)); located(call) ->
-        (lat, lon) or None. Returns ([(call, lat, lon), ...] at most limit, number of entries with a place). """
-    chosen, total = [], 0
-    for call in entries:
-        place = located(call)
-        if not place:
-            continue
-        total += 1
-        if len(chosen) < limit:
-            chosen.append((call, place[0], place[1]))
-    return chosen, total
-
-
 # ---------------------------------------------------------------- list rows (USERDB-47)
-def last_conn_text(value, conv_time) -> str:
-    """ last_conn is stored as text; only a datetime goes through conv_time (conv_time_DE_str logs two warnings
-        for every text value) """
-    if value is None:
-        return ''
-    if isinstance(value, str):
-        return value
-    return conv_time(value)
-
-
-def tree_row(ent, conv_time) -> tuple:
-    """ one row: call, sysop, type, locator, distance (n/a below 0), QTH, country, last connection """
-    distance = round(ent.Distance)
-    return (f'{ent.call_str}', f'{ent.Sysop_Call}', f'{ent.TYP}', f'{ent.LOC}',
-            f"{'n/a' if distance < 0 else distance}", f'{ent.QTH}', f'{ent.Land}',
-            last_conn_text(ent.last_conn, conv_time))
+def facade_rows(rows: list, text: str) -> list:
+    """ Fern-S2 order 7: rows of userdb.overview ([8 shown columns..., name]) the live filter lets through, as
+        tree_rows: text (case ignored) in call, name, QTH or locator; the 8 shown columns """
+    text = str(text or '').strip().upper()
+    out = []
+    for row in rows:
+        if text and not any(text in str(row[i] or '').upper() for i in (0, 8, 5, 3) if i < len(row)):
+            continue
+        out.append(tuple(str(v) for v in row[:8]))
+    return out
 
 
 def tree_rows(data: dict, text: str, conv_time) -> list:

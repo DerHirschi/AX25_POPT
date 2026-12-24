@@ -44,18 +44,19 @@ class _TabCase(unittest.TestCase):
         self.base = _entry('MD1ABC', 'Altes-Passwort-1')
         self.ssid = _entry('MD1ABC-7')
         self.db = _UserDB(self.base, self.ssid)
-        for p in (mock.patch.object(mod, 'USER_DB', self.db),
-                  mock.patch.object(mod.messagebox, 'showerror')):
+        for p in (mock.patch.object(mod.messagebox, 'showerror'),):
             p.start()
             self.addCleanup(p.stop)
         self.error_box = mod.messagebox.showerror
-        tab = SimpleNamespace(_current_entry=self.ssid, _pw_var=mock.Mock(),
-                              _getTabStr=lambda key: key + ' {}')
-        tab._rights = lambda: mod.GUI_PRP_Rights._rights(tab)
+        # Fern-S2 order 7: the tab saves through the facade (userdb.prp_password_set) on the core's User-DB
+        from userdb_facade_bench import facade_for
+        tab = SimpleNamespace(_current_entry=self.ssid, _pw_var=mock.Mock(), _getTabStr=lambda key: key + ' {}',
+                              _user_db_gui=SimpleNamespace(user_db=facade_for(self.db)), winfo_exists=lambda: True)
         self.tab = tab
 
     def _rights(self):
-        return self.mod.GUI_PRP_Rights._rights(self.tab)
+        from UserDB.rights_manager import PRPRightsManager
+        return PRPRightsManager(SimpleNamespace(userDB=self.db))
 
     def _save(self, pw):
         self.tab._pw_var.get.return_value = pw

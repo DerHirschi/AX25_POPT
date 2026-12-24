@@ -48,6 +48,25 @@ class TestLoginFields(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((dst.bbs_pw, dst.bbs_pw_type), ('', 'OFF'))
 
 
+class TestGuiBbsPwAnswer(unittest.TestCase):
+    """ Fern-S2 order 7: the core's refusal of a short stored BAYCOM password shows the window's warning """
+
+    def test_refusal_warns_other_errors_do_not(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from gui.UserDB import guiUserDB as mod
+        win = SimpleNamespace(_getTabStr=lambda k: k, _quit=False)
+        after = []
+        with patch.object(mod, 'WarningMsg') as warn:
+            done = mod.UserDB._fields_sent(win, lambda ok, error: after.append((ok, error)))
+            done(False, 'userdb_bbs_pw_short')
+            warn.assert_called_once_with('userdb_bbs_pw', 'userdb_bbs_pw_short')
+            done(True, '')
+            done(False, 'MD1ABC: no User-DB entry')
+            warn.assert_called_once()
+        self.assertEqual(after, [(False, 'userdb_bbs_pw_short'), (True, ''), (False, 'MD1ABC: no User-DB entry')])
+
+
 class TestGuiSaveBbsPw(unittest.TestCase):
     """ Review R17b S4: the UserDB editor keeps the ALTER rules (BAYCOM >= 5 characters, max 39). """
     def run_save(self, pw, typ, clear=False, old=('old', 'MD5')):
@@ -79,8 +98,11 @@ class TestGuiSaveBbsPw(unittest.TestCase):
         # G2 (USERDB>BBS-7): the stored password is never loaded into the field; empty = keep it
         ent, warn, _ = self.run_save('', 'MD5', old=('abcdefg', 'BAYCOM'))
         self.assertEqual((ent.bbs_pw, ent.bbs_pw_type, warn), ('abcdefg', 'MD5', False))   # type may change
-        ent, warn, _ = self.run_save('', 'BAYCOM')                   # stored 'old' is too short for BAYCOM
-        self.assertEqual((ent.bbs_pw, ent.bbs_pw_type, warn), ('old', 'MD5', True))
+        # stored 'old' is too short for BAYCOM: Fern-S2 order 7 - the window never sees a stored password, the
+        # core refuses it (userdb.entry_set -> 'userdb_bbs_pw_short', type kept; test_userdb_ui_port) and the
+        # window shows the same warning then (TestGuiBbsPwAnswer)
+        ent, warn, _ = self.run_save('', 'BAYCOM')
+        self.assertEqual((ent.bbs_pw, ent.bbs_pw_type, warn), ('old', 'BAYCOM', False))
         ent, warn, _ = self.run_save('', 'OFF', old=('abcdefg', 'MD5'))
         self.assertEqual((ent.bbs_pw, ent.bbs_pw_type), ('abcdefg', 'OFF'))               # off, password kept
 

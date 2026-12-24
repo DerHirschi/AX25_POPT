@@ -116,9 +116,10 @@ class TestUserDbFallback(unittest.TestCase):
     def test_select_without_ssid(self):
         from gui.UserDB.guiUserDB import UserDB
         ent = object()
-        fake = SimpleNamespace(_user_db=SimpleNamespace(db={'MD1TES': ent}), current_ent=None,
+        db = {'MD1XYZ': ent}            # Fern-S2 order 7: the window asks the facade (keys, get_entry)
+        fake = SimpleNamespace(_user_db=SimpleNamespace(keys=lambda: list(db), get_entry=db.get), current_ent=None,
                                _set_var_to_ent=mock.Mock())
-        UserDB._select_entry_fm_key(fake, 'MD1TES-2')
+        UserDB._select_entry_fm_key(fake, 'MD1XYZ-2')
         self.assertIs(fake.current_ent, ent)
         fake.current_ent = None
         UserDB._select_entry_fm_key(fake, 'MD9XXX-1')

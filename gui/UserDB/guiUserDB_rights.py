@@ -13,7 +13,6 @@ from gui.UserDB.guiUserDB_sysweb import SysWebAccessFrame
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from gui.gui_classes.guiCL_cmd_rights import confirm_no_login
 from prp.prp_const import PRP_FNC_TAB
-from UserDB.UserDBmain import USER_DB
 
 
 # PRP admin and what hangs on it: only for the level 'admin' or own rights (N54, _prp_admin_allowed)
@@ -191,15 +190,12 @@ class GUI_PRP_Rights(ttk.Frame):
 
     # --- R5' (DEV-Rechte): notes for the shown entry (core.rights.legacy.entry_notes) ---
     def _set_notes_state(self, own_rights):
-        from UserDB.rights_manager import inherited_rights
         call = str(getattr(self._current_entry, 'call_str', '') or '').upper()
         if own_rights:
             self._notes_state = ('', '', own_rights)
         else:
-            level, custom = inherited_rights(USER_DB, call)
+            level, custom, from_base = self._inherited()
             base = call.split('-')[0]
-            base_entry = USER_DB.get_entry(base, add_new=False) if base != call else None
-            from_base = bool(getattr(base_entry, 'rights', None))
             self._notes_state = ('base' if from_base else 'default', base, custom if custom is not None else level)
         self._update_notes()
 
@@ -272,8 +268,18 @@ class GUI_PRP_Rights(ttk.Frame):
         self._no_login_ok = set(no_login_warn_rights([f for f, var in self._vars_wo.items() if var[0].get()]))
 
 
+    def _inherited(self) -> tuple:
+        """ (level, custom dict or None, from_base) for an entry without own rights (userdb.access) """
+        got = (getattr(self, '_access', None) or {}).get('inherited') or {}
+        custom = got.get('custom')
+        return str(got.get('level') or POPT_CFG.global_rights.get('default_level', 'basic')), \
+            (dict(custom) if isinstance(custom, dict) else None), bool(got.get('from_base'))
+
     def _load_current(self):
         self._current_entry = self._user_db_gui.current_ent
+        # Fern-S2 order 7: inherited rights, SYS/PRP password, telnet and System-Web state from the core
+        self._access = self._user_db_gui.user_db.access(self._current_entry.call_str) if self._current_entry \
+            else {}
         if not self._current_entry:
             self._level_var.set(self._levels[0] if self._levels else "")
             for var in self._vars_wo.values():
@@ -306,8 +312,7 @@ class GUI_PRP_Rights(ttk.Frame):
             self._apply_level()
         else:
             # R17 M2: no own rights - show what applies (base call's rights for an SSID, else default level)
-            from UserDB.rights_manager import inherited_rights
-            level, custom = inherited_rights(USER_DB, self._current_entry.call_str)
+            level, custom, _from_base = self._inherited()
             if custom is not None:
                 self._keep_hidden(custom)
                 self._set_cmd_vars(custom)
@@ -319,19 +324,14 @@ class GUI_PRP_Rights(ttk.Frame):
                 self._shown_inherited = level
 
         # Passwort - U7 A7: the one that counts (base call first, like get_auth_password at the SYS/PRP login)
-        self._loaded_pw = self._rights().get_auth_password(self._current_entry.call_str) or ''
+        self._loaded_pw = str(self._access.get('auth_password') or '')
         self._pw_var.set(self._loaded_pw)
 
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
-        self._telnet_frame.load(self._current_entry)
-        self._sysweb_frame.load(self._current_entry)
+        self._telnet_frame.load(self._current_entry, self._access.get('telnet'))
+        self._sysweb_frame.load(self._current_entry, self._access.get('sysweb'))
         self._set_notes_state(prp_rights)
-
-    def _rights(self):
-        from types import SimpleNamespace
-        from UserDB.rights_manager import PRPRightsManager
-        return PRPRightsManager(SimpleNamespace(userDB=USER_DB))
 
     def _save_password(self):
         """ U7 A7: the SYS/PRP password (one field, auth_password) through set_prp_password like the console and
@@ -344,17 +344,17 @@ class GUI_PRP_Rights(ttk.Frame):
         if pw == old:
             return
         call = self._current_entry.call_str
-        rights = self._rights()
-        if not pw:
-            rights.clear_prp_password(call, by='gui')
-        else:
-            error = rights.set_prp_password(call, pw, by='gui')
-            if error:
-                logger.warning(f"Rights tab: SYS/PRP password of {call} not stored: {error}")
+
+        def done(ok, error):            # Fern-S2 order 7: userdb.prp_password_set ran in the core
+            if ok:
+                if getattr(self._current_entry, 'call_str', None) == call:
+                    self._loaded_pw = pw
+                return
+            logger.warning(f"Rights tab: SYS/PRP password of {call} not stored: {error}")
+            if self.winfo_exists():
                 messagebox.showerror(self._getTabStr('rights_pw_title'),
                                      self._getTabStr('rights_pw_refused').format(error), parent=self)
-                return
-        self._loaded_pw = pw
+        self._user_db_gui.user_db.call('prp_password_set', done, call=call, password=pw)
 
     def _collect_custom(self) -> dict:
         from UserDB.rights_manager import CUSTOM_CLI_RIGHTS

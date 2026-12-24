@@ -5,9 +5,11 @@ from tkinter import ttk
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import conv_time_DE_str, get_strTab
+from fnc.str_fnc import get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.UserDB import overview_model as ovm
+from gui.UserDB.userdb_access import UserDbAccess
+from gui.guiMain.ui_access import gui_cfg_merge
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 
 
@@ -15,6 +17,7 @@ class UserDBtreeview(tk.Toplevel):
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
         self._root_win              = root_win
+        self._user_db               = UserDbAccess(root_win)     # Fern-S2 order 7: only the facade
         self._getTabStr             = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._aprs_icon_tab_24      = root_win.guiIcon.get_aprs_icon_tab_24()
         self._aprs_icon_tab_16      = root_win.guiIcon.get_aprs_icon_tab_16()
@@ -44,7 +47,7 @@ class UserDBtreeview(tk.Toplevel):
         self._rev_ent           = False
         self._selected          = []
         self._tree_data         = []
-        self._data              = {}
+        self._data              = []            # rows of userdb.overview
         self._key_is_pressed    = False
         self._filter_var        = tk.StringVar(self, value='')
         self._map_max_var       = tk.StringVar(self, value=str(ovm.norm_map_max(
@@ -176,51 +179,28 @@ class UserDBtreeview(tk.Toplevel):
 
     ######################################################
     # MAP
-    def _get_station_icon(self, call: str, ais=None, user_db=None):
-        """ marker icon (overview_model.marker_icon); ais/user_db: given by a caller that draws many markers """
-        ais     = self._get_aprs_ais() if ais is None else ais
-        user_db = self._get_userDB() if user_db is None else user_db
-        if not hasattr(ais, 'get_symbol_fm_node_tab'):
-            logger.error("not hasattr(ais, 'get_symbol_fm_node_tab')")
-            return self._aprs_icon_tab_24.get(ovm.DEFAULT_ICON_KEY, None)
-        if not hasattr(user_db, 'get_typ'):
-            logger.error("not hasattr(user_db, 'get_typ')")
-            return self._aprs_icon_tab_24.get(ovm.DEFAULT_ICON_KEY, None)
-        return ovm.marker_icon(self._aprs_icon_tab_24, ais.get_symbol_fm_node_tab(call), user_db.get_typ(call))
+    def _get_station_icon(self, call: str, symbol=None, stat_typ=None):
+        """ marker icon (overview_model.marker_icon); symbol/typ: given by a caller that has them (map_points) """
+        if symbol is None or stat_typ is None:
+            _lat, _lon, _loc, stat_typ, symbol = self._user_db.location(call)
+        return ovm.marker_icon(self._aprs_icon_tab_24, tuple(symbol) if isinstance(symbol, list) else (symbol or ('', '')), stat_typ)
 
     def _update_map(self):
         """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien."""
         self._clear_map()  # Vorherige Marker und Pfade löschen
-        #own_lat, own_lon = POPT_CFG.get_CFG_aprs_ais().get('ais_lat', 0.0), POPT_CFG.get_CFG_aprs_ais().get('ais_lon', 0.0)
-        user_db = self._get_userDB()
-        user_database: dict = user_db.get_database()
-        if not hasattr(user_db, 'get_location'):
-            logger.error("not hasattr(user_db, 'get_location')")
-            return
-
-        # at most the cap, the stations connected last first; the label says when it cuts (USERDB-34 c)
-        newest = user_db.get_sort_entr(flag_str='last_conn', reverse=False) \
-            if hasattr(user_db, 'get_sort_entr') else user_database
-
-        def located(key):
-            ent = user_database.get(key)
-            if ent is None:
-                return None
-            lat, lon, _loc = user_db.get_location(ent.call_str)
-            return (lat, lon) if (lat or lon) else None
+        # at most the cap, the stations connected last first; the label says when it cuts (USERDB-34 c).
+        # The core picks them (userdb.map_points).
         limit = ovm.norm_map_max(self._map_max_var.get())
-        ais = self._get_aprs_ais()
-        chosen, total = ovm.pick_markers(list(newest), located, limit)
-        self._map_shown_var.set(self._getTabStr('userdb_ov_map_shown').format(len(chosen), total)
-                                if total > len(chosen) else '')
-        for key, lat, lon in chosen:
-            call = user_database[key].call_str
+        points, total = self._user_db.map_points(limit)
+        self._map_shown_var.set(self._getTabStr('userdb_ov_map_shown').format(len(points), total)
+                                if total > len(points) else '')
+        for call, lat, lon, stat_typ, symbol in points:
             if call in self._markers:
                 continue
             offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
             lat += random.uniform(-offset_range, offset_range)
             lon += random.uniform(-offset_range, offset_range)
-            icon = self._get_station_icon(call, ais, user_db)
+            icon = self._get_station_icon(call, symbol, stat_typ)
             # Marker für die Station setzen
             marker = self._map_widget.set_marker(lat, lon, text=call, icon=icon)
             self._markers[call] = {'marker': marker, 'lat': lat, 'lon': lon}
@@ -230,7 +210,7 @@ class UserDBtreeview(tk.Toplevel):
         value = ovm.norm_map_max(self._map_max_var.get())
         self._map_max_var.set(str(value))
         if POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY) != value:
-            POPT_CFG.set_guiPARM_main({ovm.MAP_MAX_KEY: value})
+            gui_cfg_merge(self._root_win, 'gui_main_parm', {ovm.MAP_MAX_KEY: value})     # GUI config (mirror)
             self._update_map()
 
     def _clear_map(self):
@@ -269,11 +249,7 @@ class UserDBtreeview(tk.Toplevel):
         if not call:
             return
 
-        user_db = self._get_userDB()
-        if not user_db:
-            return
-
-        target_lat, target_lon, target_loc = user_db.get_location(call)
+        target_lat, target_lon, _target_loc, target_typ, target_symbol = self._user_db.location(call)
         if not target_lat or not target_lon:
             return  # Position unbekannt
 
@@ -289,7 +265,7 @@ class UserDBtreeview(tk.Toplevel):
 
         # Marker für Zielstation sicherstellen
         if call not in self._markers:
-            target_icon = self._get_station_icon(call)
+            target_icon = self._get_station_icon(call, target_symbol, target_typ)
             target_marker = self._map_widget.set_marker(target_lat, target_lon, text=call, icon=target_icon)
             self._markers[call] = {'marker': target_marker, 'lat': target_lat, 'lon': target_lon}
 
@@ -358,35 +334,10 @@ class UserDBtreeview(tk.Toplevel):
         self._update_tree()
 
     def _load_sorted(self):
-        self._data = self._get_userDB().get_sort_entr(flag_str=self._sort_flag, reverse=self._rev_ent)
+        self._data = self._user_db.overview(self._sort_flag, self._rev_ent)
 
     def _format_tree_ent(self):
-        self._tree_data = ovm.tree_rows(self._data, self._filter_var.get(), conv_time_DE_str)
-
-    ##########################
-    def _get_mh(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_MH
-        except Exception as ex:
-            logger.error(ex)
-            return None
-
-    def _get_aprs_ais(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_aprs_ais()
-        except Exception as ex:
-            logger.error(ex)
-            return None
-
-    def _get_userDB(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_userDB()
-        except Exception as ex:
-            logger.error(ex)
-            return None
+        self._tree_data = ovm.facade_rows(self._data, self._filter_var.get())
 
     #################################################
     def _add_thread_gc(self, thread):

@@ -72,11 +72,14 @@ class WindowSaveTest(unittest.TestCase):
         from gui.UserDB import guiUserDB
         win = guiUserDB.UserDB.__new__(guiUserDB.UserDB)
         win.current_ent = SimpleNamespace(call_str='MD2XYZ')
-        win._user_db = SimpleNamespace(save_blocked=blocked, set_distance_for_all=lambda: None)
+        win._user_db = SimpleNamespace(save_blocked=lambda: blocked)       # Fern-S2 order 7: asked from the core
         win._root_win = mock.MagicMock()
         win._getTabStr = lambda key: get_strTab(key, 0)
-        for name in ('_save_all', '_update_map', '_draw_connection', '_set_var_to_ent', 'destroy_win'):
+        win._quit = False
+        for name in ('_update_map', '_draw_connection', '_reload_entry', 'destroy_win'):
             setattr(win, name, mock.MagicMock())
+        # the file is written in the core; its job_done calls after(ok) - here at once
+        win._save_all = mock.MagicMock(side_effect=lambda after=None, distances=False: after(True) if after else None)
         return win
 
     def test_save_and_ok_say_not_saved(self):
