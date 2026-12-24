@@ -19,7 +19,8 @@ GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read 
     query   mh.dama_masters                                  operator  {port_id: [calls]} heard DAMA masters
 
 Big answers come in pages: {'total', 'offset', 'rows'} with at most LIST_MAX rows. Times are epoch seconds;
-the connection history entries are streams.pack()ed (datetimes as {'__time__': epoch}). AXIP addresses only in
+the connection history entries are streams.pack()ed (datetimes as {'__time__': epoch},
+duration in s). AXIP addresses only in
 mh.axip (admin). Everything local_only (S3: DEV-Security). The logic stays in ax25/ax25_util (MHList, MH).
 Tk-free, Python >= 3.8.
 """
@@ -28,7 +29,22 @@ import datetime
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
-from core.ui_port.streams import pack
+from core.ui_port.streams import pack as _pack
+
+
+def pack(value, _depth: int = 0):
+    """ streams.pack after turning timedeltas (conn history: duration) into seconds (float) """
+    if _depth > 16:
+        raise TypeError('nested too deep')
+    if isinstance(value, datetime.timedelta):
+        return value.total_seconds()
+    if isinstance(value, dict):
+        return _pack({k: pack(v, _depth + 1) if isinstance(v, (dict, list, tuple, datetime.timedelta)) else v
+                      for k, v in value.items()})
+    if isinstance(value, (list, tuple)):
+        return _pack([pack(v, _depth + 1) if isinstance(v, (dict, list, tuple, datetime.timedelta)) else v
+                      for v in value])
+    return _pack(value)
 
 SORTS = ('last', 'first', 'port', 'call', 'loc', 'dist', 'pack', 'rej', 'proto', 'route', 'axip', 'axipfail')
 LIST_MAX = 1000                 # rows per page

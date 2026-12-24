@@ -212,6 +212,23 @@ class TestHistoryAndStation(Base):
         self.assertEqual(self.q('mh.conn_hist', since=3)['entries'], [])
         self.q_err('mh.conn_hist', since=-1)
 
+    def test_conn_hist_real_schema(self):
+        """ an entry as the connection manager writes it (cfg/default_config): every field of the real schema """
+        import inspect
+        from cfg.default_config import getNew_ConnHistory_struc
+        from core.ui_port.streams import unpack
+        sample = {'ch_id': 1, 'port_id': 1, 'from_call': 'MD1AAA', 'own_call': 'MD2BBB', 'via': ['MD9DIG'],
+                  'locator': 'JO31AA', 'distance': 12, 'typ': 'BBS', 'conn_incoming': True, 'time': T0,
+                  'disco': True, 'inter_connect': False, 'duration': timedelta(minutes=2, seconds=3.5),
+                  'tx_bytes_n': 10, 'rx_bytes_n': 20, 'tx_pack_n': 1, 'rx_pack_n': 2, 'image_typ': ''}
+        params = list(inspect.signature(getNew_ConnHistory_struc).parameters)
+        self.assertEqual(sorted(params), sorted(sample))      # a new field in the schema: extend this test
+        self.core.mh.hist = [getNew_ConnHistory_struc(**sample)]
+        got = self.q('mh.conn_hist')['entries'][0]
+        self.assertEqual(got['duration'], 123.5)
+        self.assertEqual(unpack(got)['time'], T0)
+        self.assertEqual(sorted(got), sorted(sample))
+
     def test_conn_hist_in_pieces(self):
         self.core.mh.hist = [{'n': i} for i in range(mp.HIST_MAX + 20)]
         got = self.q('mh.conn_hist')
