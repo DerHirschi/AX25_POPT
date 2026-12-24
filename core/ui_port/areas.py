@@ -14,6 +14,7 @@ from cfg.logger_config import logger
 
 AREA_MODULES = (
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
+    'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
 )
 
 _loaded = {}
