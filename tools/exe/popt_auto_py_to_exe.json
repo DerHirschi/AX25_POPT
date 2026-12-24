@@ -151,6 +151,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "bbs.bbs_ui_port_paths"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs.bbs_ui_port_settings"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg"
     },
     {
@@ -1104,6 +1112,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "prp.prp_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "prp.prp_ui_port_admin"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "prp.prp_ui_port_files"
     },
     {
       "optionDest": "hiddenimports",
