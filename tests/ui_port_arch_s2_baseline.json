@@ -228,9 +228,6 @@
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1
  },
- "gui/portgroup/window.py": {
-  "get_PH_mainGUI": 1
- },
  "gui/prp/admin/admin_window.py": {
   "get_PH_mainGUI": 1,
   "get_conn": 1,

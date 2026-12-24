@@ -46,12 +46,18 @@ class FakeGroup:
 
 
 class PgFacade(FakeUiClient):
-    """ Fern-S2 order 8: cfg.set and portgroup.apply as the core does them, job_done at once (next drain) """
+    """ Fern-S2 order 8: cfg.set and portgroup.apply as the core does them, job_done at once (next drain);
+    portgroup.state and portgroup.reset_counters by the real functions of DEV-Core on the test's port manager """
 
     def __init__(self, test):
-        super().__init__()
+        from core.ui_port import portgroup_port as pp
+        self._pp = pp
         self.test = test
+        super().__init__(queries={'portgroup.state': lambda port_id: pp._state(self._core(), port_id)})
         self.set_error = ''             # cfg.set fails with this text (e.g. StaleVersion)
+
+    def _core(self):
+        return SimpleNamespace(port_manager=self.test.port_manager)
 
     def call(self, name, /, **args):
         job_id = super().call(name, **args)
@@ -59,6 +65,8 @@ class PgFacade(FakeUiClient):
             self.test.saved.update(cfg=args['value'])
         elif name == 'portgroup.apply':
             self.test.port_manager.set_portGroup_fm_cfg()
+        elif name == 'portgroup.reset_counters':
+            self._pp._reset_counters(self._core(), args['port_id'])
         self.finish(ok=not (name == 'cfg.set' and self.set_error), error=self.set_error, job_id=job_id)
         return job_id
 
@@ -75,7 +83,7 @@ class TestPortGroupWindow(unittest.TestCase):
         self.manager = SimpleNamespace(port_group_win=None, open_window=mock.Mock())
         self.ui = PgFacade(self)
         self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: SimpleNamespace(port_manager=self.port_manager),
+                                        get_PH_mainGUI=mock.Mock(side_effect=AssertionError('core access')),
                                         get_ui_client=lambda: self.ui)
         patches = [
             mock.patch.object(POPT_CFG, 'get_portGroup_CFG', lambda: dict(self.groups_cfg)),
@@ -218,6 +226,25 @@ class TestPortGroupWindow(unittest.TestCase):
         self.win.refresh_live()
         self.assertEqual(self.win.status.head_var.get(), self.win.tr('pg_inactive'))
         self.assertIn(tk.DISABLED, str(self.win.status.reset_btn.cget('state')))
+
+    def test_status_state_refused(self):
+        """ viewer: portgroup.state (operator) refused - shown as not running, logged once """
+        del self.ui.queries['portgroup.state']
+        self.win.tabs.select(self.win.status)
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            self.win.refresh_live()
+            self.win.refresh_live()
+        self.assertEqual(len(logs.output), 1)
+        self.assertEqual(self.win.status.head_var.get(), self.win.tr('pg_inactive'))
+
+    def test_live_only_through_the_facade(self):
+        self.win.tabs.select(self.win.status)
+        self.win.refresh_live()
+        self.assertIn(('portgroup.state', {'port_id': 1}), self.ui.asked)
+        with open(w.__file__, encoding='utf-8') as file:
+            source = file.read()
+        for word in ('get_PH_mainGUI', 'port_manager', 'get_port_groups'):
+            self.assertNotIn(word, source)
 
     def test_stations_tab_and_station_tx(self):
         self.win.tabs.select(self.win.stations)

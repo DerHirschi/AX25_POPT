@@ -1,8 +1,8 @@
 """Window "Port group" (PRIO 12, D3; sketch DEV-GUI/berichte/SKIZZE_PORTGRUPPE_FENSTER.md).
 
-Group list on the left; tabs Settings, Status and Stations. Reads at runtime only through
-port_manager.get_port_groups() -> snapshot() / station_rows() (cheap, thread-safe), every 2 s and only
-for the visible tab. Saving: check with validate_groups() (errors stop it, warnings do not), then through the facade
+Group list on the left; tabs Settings, Status and Stations. Reads at runtime only through the facade
+query portgroup.state(primary) (DEV-Core: the group's snapshot() and station_rows()), every 2 s and only
+for the visible tab; 'reset counters' is the command portgroup.reset_counters. Saving: check with validate_groups() (errors stop it, warnings do not), then through the facade
 (Fern-S2 order 8, KOORDINATION>GUI-2-59): cfg.set('portGroup_cfg') through the config mirror (stored with
 set_portGroup_CFG, old dualPort_cfg kept in step, saved by the core) and, after its job_done, portgroup.apply (DEV-Core:
 the port manager takes the groups over). 'Saved and applied' when both are done; an error stays in the message box.
@@ -25,6 +25,31 @@ from gui.routing.common import palette, theme_background, theme_foreground
 TICK = 2.0
 
 
+class _LiveGroup:
+    """ the running group as the tabs read it (snapshot(), station_rows(), reset_counters()), from one answer of
+    portgroup.state; reset_counters() sends the command (operator), refused: logged """
+
+    def __init__(self, ui, port_id: int, state: dict):
+        self._ui = ui
+        self.port_id = port_id
+        self._snap = dict(state.get('snapshot') or {})
+        self._rows = list(state.get('stations') or [])
+        self.primary = self._snap.get('primary', port_id)
+        self.cfg_primary = self._snap.get('cfg_primary', port_id)
+
+    def snapshot(self) -> dict:
+        return dict(self._snap)
+
+    def station_rows(self) -> list:
+        return [dict(r) for r in self._rows]
+
+    def reset_counters(self):
+        try:
+            self._ui.call('portgroup.reset_counters', port_id=self.port_id)
+        except Exception as ex:     # noqa: BLE001 - CommandRefused: no right, core gone
+            logger.warning(f"Port group window: reset counters: {ex}")
+
+
 class PortGroupWin(PoPTToplevel):
 
     def __init__(self, root_win):
@@ -33,13 +58,13 @@ class PortGroupWin(PoPTToplevel):
         self.title(self.tr('pg_title'))
         self.minsize(820, 480)
         self.protocol("WM_DELETE_WINDOW", self.close)
-        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None    # live reads only
         get = getattr(root_win, 'get_ui_client', None)
         self._ui = get() if callable(get) else None
         self._sub = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='port_group_win')
                      if self._ui is not None else None)
         self._mirror = CfgMirror(client=self._ui) if self._ui is not None else None
         self._jobs = {}             # job id -> (step, check items, then) of a save until its job_done
+        self._state_failed = False  # portgroup.state refused / failed: logged once until it answers again
         self.form = m.GroupForm(POPT_CFG.get_portGroup_CFG(), POPT_CFG.get_port_CFGs())
         self.gid = None
         self._next = 0.0
@@ -242,19 +267,19 @@ class PortGroupWin(PoPTToplevel):
     def live_group(self):
         """ The running PortGroup of the selected group (by its saved primary port), else None """
         prim = self.form.saved_primary(self.gid)
-        if prim is None:
-            return None
-        port_manager = getattr(self._ph, 'port_manager', None)
-        if port_manager is None:
+        if prim is None or self._ui is None:
             return None
         try:
-            groups = port_manager.get_port_groups()
-        except Exception:      # noqa: BLE001 - the window must not die on a port shutting down
+            state = self._ui.query('portgroup.state', port_id=int(prim))
+        except Exception as ex:     # noqa: BLE001 - refused (role), not there, core gone: shown as not running
+            if not self._state_failed:
+                self._state_failed = True
+                logger.warning(f"Port group window: portgroup.state: {ex}")
             return None
-        for group in groups.values():
-            if getattr(group, 'cfg_primary', group.primary) == prim:
-                return group
-        return None
+        self._state_failed = False
+        if not isinstance(state, dict):
+            return None
+        return _LiveGroup(self._ui, int(prim), state)
 
     def _names(self) -> dict:
         return {p['port']: p['name'] for p in self.form.ports}
