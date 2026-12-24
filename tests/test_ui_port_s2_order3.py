@@ -662,6 +662,27 @@ class TestStreams(Base):
                         COMMANDS['qso.note'].local_only)
 
 
+class TestStateQueries(Base):
+    """ part 5 (GUI>KOORDINATION-294 Q9/Q14) """
+
+    def test_core_state(self):
+        self.core.get_ph_end = lambda: False
+        self.core.can_restart = True
+        self.core.port_manager.rx_echo_on = True
+        self.core.ui_snapshots.refresh()
+        self.assertEqual(self.client.query('core_state'), {'ending': False, 'can_restart': True, 'rx_echo': True})
+        self.core.get_ph_end = lambda: True
+        self.core.ui_snapshots.mark_dirty('core_state')
+        self.core.ui_snapshots.refresh()
+        self.assertTrue(self.client.query('core_state')['ending'])
+
+    def test_port_calls(self):
+        self.core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ', 'MD1XYZ-7']
+        self.assertEqual(self.client.query('port_calls', port_id=1), ['MD1XYZ', 'MD1XYZ-7'])
+        self.core.api.get_stat_calls_fm_port.assert_called_once_with(1)
+        self.assertTrue(QUERIES['port_calls'].local_only and QUERIES['core_state'].local_only)
+
+
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
 except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged

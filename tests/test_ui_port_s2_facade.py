@@ -422,6 +422,7 @@ class TestJobQueries(unittest.TestCase):
         port.port_id, port.check_dualPort, port.dualPort_primaryPort, port.dualPort_secondaryPort = 1, (lambda: True), port, None
         port.dualPort_monitor_take = lambda: [[{'tx': True, 'ax25frame': {}, 'frame_rawData': b'\x01'}, {}]]
         core.port_manager.get_all_dualPorts_primary = lambda: {1: port}
+        core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ']
         tasker_round(self.core)
         for name, q in QUERIES.items():
             with self.subTest(name):
