@@ -867,7 +867,74 @@ class BBS:
         BBS_LOG.info(log_tag + f"Topic: {topic}")
         BBS_LOG.info(log_tag + f"MID: {mid}")
         BBS_LOG.info(log_tag + f"Msg: {msg}")
+        self._sysop_copy(top, msg)
         self._port_handler.api.set_pmsMailAlarm()
+
+    # PRIO 54 (KOORDINATION R52): the same PN also to a sysop elsewhere ('sysop_msg_to' = CALL@BBS, '' = off)
+    SYSOP_COPY_PER_H = 30           # copies per hour at most: a storm of notes must not flood the forward
+
+    def _sysop_copy(self, top: str, msg: bytes):
+        """ A normal PN with forward, the way of the CC copy (add_cli_msg_to_fwd_by_id). Never a loop:
+            * no copy to the own box (the local sysop has it already);
+            * no copy of a note that names a copy sent before (BID) - e.g. its forward failed;
+            * no copy while one is being queued (a NO ROUTE note about it stays local);
+            * no copy when the CC table sends the sysop's PN to the same address already;
+            * at most SYSOP_COPY_PER_H per hour. Returns the BID or None. """
+        addr = str(self._pms_cfg.get('sysop_msg_to', '') or '').strip().upper()
+        if not addr or getattr(self, '_sysop_copy_busy', False):
+            return None
+        log_tag = self._logTag + 'Sysop copy> '
+        call, _sep, bbs = addr.partition('@')
+        bbs_call = bbs.split('.')[0]
+        if not call or not bbs_call or bbs_call == str(self._pms_cfg.get('user', '')).upper().split('-')[0]:
+            BBS_LOG.debug(log_tag + f"{addr}: not a sysop elsewhere, no copy")
+            return None
+        state = self.__dict__.setdefault('_sysop_copy_state', dict(bids=[], times=[], warned=False))
+        text = msg.decode('latin-1', 'ignore') if isinstance(msg, bytes) else str(msg)
+        if any(bid and (bid in text or bid in top) for bid in state['bids']):
+            BBS_LOG.info(log_tag + f"note about a copy sent before, not again to {addr}")
+            return None
+        if self._cc_covers(str(self._pms_cfg.get('sysop', '')).upper(), call, addr):
+            BBS_LOG.debug(log_tag + f"the CC table sends it to {addr} already")
+            return None
+        now = time.time()
+        state['times'] = [t for t in state['times'] if now - t < 3600]
+        if len(state['times']) >= self.SYSOP_COPY_PER_H:
+            if not state['warned']:
+                state['warned'] = True
+                BBS_LOG.warning(log_tag + f"more than {self.SYSOP_COPY_PER_H} notes in one hour, "
+                                          f"no further copies to {addr} this hour")
+            return None
+        state['warned'] = False
+        out_msg = GET_MSG_STRUC()
+        out_msg.update(dict(message_type='P', sender=str(self._pms_cfg.get('user', '')),
+                            sender_bbs=str(self._own_bbs_address), receiver=call, recipient_bbs=bbs,
+                            recipient_bbs_call=bbs_call, subject=top, msg=msg, flag='$'))
+        self._sysop_copy_busy = True
+        try:
+            mid = self.new_msg(out_msg)
+            res = self.add_cli_msg_to_fwd_by_id(mid, cc_check=False) if mid else None
+        finally:
+            self._sysop_copy_busy = False
+        if not res:
+            BBS_LOG.warning(log_tag + f"copy to {addr} not queued (MID {mid or '-'})")
+            return None
+        bid = str(res[0])
+        state['times'].append(now)
+        state['bids'] = (state['bids'] + [bid])[-200:]
+        BBS_LOG.info(log_tag + f"{top} also to {addr} (BID {bid})")
+        return bid
+
+    def _cc_covers(self, sysop: str, call: str, addr: str) -> bool:
+        """ the CC table already copies PN to the sysop to this address (or to this call's home BBS) """
+        for key, targets in (self._pms_cfg.get('cc_tab', {}) or {}).items():
+            if str(key).upper() not in (sysop, 'SYSOP'):
+                continue
+            for target in targets or []:
+                target = str(target).strip().upper()
+                if target == addr or target == call:
+                    return True
+        return False
 
     #############################################
     # 58e FWDNEG (doc/protokolle/bbs_fwdneg.md): negotiation between two PoPT BBS. Off by default

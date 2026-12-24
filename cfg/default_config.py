@@ -178,6 +178,7 @@ def getNew_BBS_cfg():
         user            = 'NOCALL',     # BOX CALL
         regio           = '',           # Own Regio
         sysop           = '',           # Sysop Call
+        sysop_msg_to    = '',           # PRIO 54: sysop notes also as PN to CALL@BBS (DEV-BBS); '' = off
         fwd_bbs_cfg     = {},           # FWD CFGs
         fwd_port_cfg    = {},           # Port CFGs
         home_bbs        = [],           # Used by GUI (newMSG)

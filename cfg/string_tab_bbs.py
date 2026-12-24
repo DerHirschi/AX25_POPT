@@ -725,6 +725,20 @@ _DE_EN = {
     'bbs_reroute_not_moved': ('nicht umgeleitet (der Partner hat die Mail schon)',
                               'not rerouted (the partner has the mail already)'),
     'bbs_reroute_failed': ('Umleiten fehlgeschlagen, Grund im BBS-Log', 'reroute failed, reason in the BBS log'),
+    # PRIO 54 (R52): sysop notes also to a sysop elsewhere
+    'bbs_lbl_sysop_msg_to': ('Sysop-Meldungen auch an', 'Sysop notes also to'),
+    'bbs_tip_sysop_msg_to': ('Adresse RUFZEICHEN@BBS eines Sysops woanders, z. B. MD2XYZ@MD2BBS. Jede '
+                             'Systemmeldung der Box geht zusätzlich als normale PN mit Forward dorthin. Leer '
+                             '= aus. Keine Kopie an die eigene Box, keine Kopie einer Meldung über eine '
+                             'solche Kopie, höchstens 30 je Stunde.',
+                             'Address CALL@BBS of a sysop elsewhere, e.g. MD2XYZ@MD2BBS. Every system note of '
+                             'the box also goes there as a normal PN with forward. Empty = off. No copy to '
+                             'the own box, no copy of a note about such a copy, at most 30 per hour.'),
+    'bbs_err_sysop_msg_to': ('Adresse als RUFZEICHEN@BBS angeben (ohne SSID)',
+                             'give the address as CALL@BBS (no SSID)'),
+    'bbs_warn_sysop_msg_to_local': ('Adresse liegt in dieser Box: dafür gibt es das Sysop-Rufzeichen, es wird '
+                                    'keine Kopie gesendet',
+                                    'the address is in this box: that is what the sysop call is for, no copy is sent'),
 }
 
 _TR_BBS = {
@@ -3443,6 +3457,66 @@ _TR_BBS = {
                            'перенаправление не удалось, причина в журнале BBS',
                            'перенаправлення не вдалося, причина в журналі BBS',
                            'la redirección falló, motivo en el registro BBS'),
+    # PRIO 54 (R52) sysop_msg_to
+    'bbs_lbl_sysop_msg_to': ('Sysop-meldingen ook naar', 'Messages sysop aussi à', 'Zprávy sysopa také na',
+                             'Komunikaty sysopa także do', 'Mensagens do sysop também para', 'Messaggi sysop anche a',
+                             'Сообщения сисопу также на', 'Повідомлення сисопу також на',
+                             'Mensajes del sysop también a'),
+    'bbs_tip_sysop_msg_to': ('Adres ROEPNAAM@BBS van een sysop elders, bv. MD2XYZ@MD2BBS. Elke systeemmelding '
+                             'van de BBS gaat daar ook als gewone PN met forward heen. Leeg = uit. Geen kopie '
+                             "naar de eigen BBS, geen kopie van een melding over zo'n kopie, hoogstens 30 per "
+                             'uur.',
+                             "Adresse INDICATIF@BBS d'un sysop ailleurs, p. ex. MD2XYZ@MD2BBS. Chaque message "
+                             'système de la BBS y part aussi comme PN normal avec forward. Vide = désactivé. '
+                             "Pas de copie vers la propre BBS, pas de copie d'un message sur une telle copie, "
+                             'au plus 30 par heure.',
+                             'Adresa ZNAČKA@BBS sysopa jinde, např. MD2XYZ@MD2BBS. Každá systémová zpráva BBS '
+                             'tam jde také jako běžná PN s forwardem. Prázdné = vypnuto. Žádná kopie do '
+                             'vlastní BBS, žádná kopie zprávy o takové kopii, nejvýše 30 za hodinu.',
+                             'Adres ZNAK@BBS sysopa gdzie indziej, np. MD2XYZ@MD2BBS. Każdy komunikat '
+                             'systemowy BBS idzie tam też jako zwykła PN z forwardem. Puste = wyłączone. Bez '
+                             'kopii do własnej BBS, bez kopii komunikatu o takiej kopii, najwyżej 30 na '
+                             'godzinę.',
+                             'Endereço INDICATIVO@BBS de um sysop noutro lugar, p. ex. MD2XYZ@MD2BBS. Cada '
+                             'mensagem de sistema da BBS vai também para lá como PN normal com forward. Vazio '
+                             '= desligado. Sem cópia para a própria BBS, sem cópia de uma mensagem sobre tal '
+                             'cópia, no máximo 30 por hora.',
+                             'Indirizzo NOMINATIVO@BBS di un sysop altrove, p. es. MD2XYZ@MD2BBS. Ogni '
+                             'messaggio di sistema della BBS va anche lì come PN normale con forward. Vuoto = '
+                             'disattivato. Nessuna copia alla propria BBS, nessuna copia di un messaggio su '
+                             "tale copia, al massimo 30 all'ora.",
+                             'Адрес ПОЗЫВНОЙ@BBS сисопа в другом месте, напр. MD2XYZ@MD2BBS. Каждое системное '
+                             'сообщение BBS идёт туда также как обычная PN с форвардом. Пусто = выкл. Без '
+                             'копии в свою BBS, без копии сообщения о такой копии, не более 30 в час.',
+                             'Адреса ПОЗИВНИЙ@BBS сисопа деінде, напр. MD2XYZ@MD2BBS. Кожне системне '
+                             'повідомлення BBS іде туди також як звичайна PN з форвардом. Порожньо = вимк. '
+                             'Без копії у власну BBS, без копії повідомлення про таку копію, не більше 30 на '
+                             'годину.',
+                             'Dirección INDICATIVO@BBS de un sysop en otro lugar, p. ej. MD2XYZ@MD2BBS. Cada '
+                             'mensaje de sistema de la BBS va también allí como PN normal con forward. Vacío '
+                             '= desactivado. Sin copia a la propia BBS, sin copia de un mensaje sobre tal '
+                             'copia, como máximo 30 por hora.'),
+    'bbs_err_sysop_msg_to': ('adres opgeven als ROEPNAAM@BBS (zonder SSID)',
+                             "indiquer l'adresse sous la forme INDICATIF@BBS (sans SSID)",
+                             'adresu zadejte jako ZNAČKA@BBS (bez SSID)', 'podaj adres jako ZNAK@BBS (bez SSID)',
+                             'indique o endereço como INDICATIVO@BBS (sem SSID)',
+                             "indicare l'indirizzo come NOMINATIVO@BBS (senza SSID)",
+                             'укажите адрес как ПОЗЫВНОЙ@BBS (без SSID)', 'вкажіть адресу як ПОЗИВНИЙ@BBS (без SSID)',
+                             'indique la dirección como INDICATIVO@BBS (sin SSID)'),
+    'bbs_warn_sysop_msg_to_local': ('het adres ligt in deze BBS: daarvoor is de sysop-roepnaam, er wordt geen '
+                                    'kopie verzonden',
+                                    "l'adresse est dans cette BBS : c'est le rôle de l'indicatif du sysop, "
+                                    "aucune copie n'est envoyée",
+                                    'adresa je v této BBS: k tomu slouží značka sysopa, kopie se neposílá',
+                                    'adres jest w tej BBS: do tego służy znak sysopa, kopia nie jest wysyłana',
+                                    'o endereço está nesta BBS: para isso há o indicativo do sysop, nenhuma '
+                                    'cópia é enviada',
+                                    "l'indirizzo è in questa BBS: a questo serve il nominativo del sysop, "
+                                    'nessuna copia viene inviata',
+                                    'адрес в этой BBS: для этого есть позывной сисопа, копия не отправляется',
+                                    'адреса в цій BBS: для цього є позивний сисопа, копія не надсилається',
+                                    'la dirección está en esta BBS: para eso está el indicativo del sysop, no '
+                                    'se envía copia'),
 }
 
 

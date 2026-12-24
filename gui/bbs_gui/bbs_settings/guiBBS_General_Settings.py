@@ -1,7 +1,8 @@
 """
 BBS settings, tab "General" (PRIO 68 BS2): view of gui/bbs_gui/bbs_settings/general_model.py (DEV-BBS).
 
-Groups in two columns, no scrolling at 1280x720 (user rule): Box (call, sysop, regio, guest PN to the sysop),
+Groups in two columns, each stacked on its own, no scrolling at 1280x720 (user rule): Box (call, sysop, regio, guest
+PN to the sysop), copy of the sysop notes to CALL@BBS (PRIO 54, end of the right column),
 Forward (switches with the FWDNEG ones, PN path), mail number (MID), "stays in the box" (local distributors and topics) and blocks (until BS5 moves
 them to Filter/Rules; with the FWDNEG block list). The model checks; this tab only shows. Wrong values are listed by the window
 (BBSSettingsMain), never dropped silently (BS0 F7). Setting the MID acts at once, so it is an action of its
@@ -39,20 +40,26 @@ class BBSGeneralSettings(SettingsTab):
     def _build(self, form: dict):
         page = ttk.Frame(self, padding=(10, 8))
         page.pack(fill=tk.BOTH, expand=True)
+        # each column stacks its own groups (PRIO 54 fit): the copy of the sysop notes is a small group at the end of
+        # the right column, which has room; in the Box group it made the tab up to 18 px too high (uk, pt)
+        cols = []
         for col in (0, 1):
             page.columnconfigure(col, weight=1, uniform='bbs_gen')
-        box = ttk.LabelFrame(page, text=self._get('bbs_grp_box'), padding=(10, 6))
-        box.grid(row=0, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
-        fwd = ttk.LabelFrame(page, text=self._get('bbs_grp_fwd'), padding=(10, 6))
-        fwd.grid(row=1, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
-        mid = ttk.LabelFrame(page, text=self._get('bbs_grp_mid'), padding=(10, 6))
-        mid.grid(row=2, column=0, sticky='nsew', padx=(0, 6))
-        local = ttk.LabelFrame(page, text=self._get('bbs_grp_local'), padding=(10, 6))
-        local.grid(row=0, column=1, sticky='nsew', pady=(0, 6))
-        block = ttk.LabelFrame(page, text=self._get('bbs_grp_block'), padding=(10, 6))
-        block.grid(row=1, column=1, sticky='nsew', pady=(0, 6))
-        web = ttk.LabelFrame(page, text=self._get('bbs_grp_web'), padding=(10, 6))
-        web.grid(row=2, column=1, sticky='nsew')
+            frame = ttk.Frame(page)
+            frame.grid(row=0, column=col, sticky='nsew', padx=(0, 6) if col == 0 else 0)
+            frame.columnconfigure(0, weight=1)
+            cols.append(frame)
+        page.rowconfigure(0, weight=1)
+        groups = {}
+        for col, names in ((0, ('box', 'fwd', 'mid')), (1, ('local', 'block', 'web', 'copy'))):
+            for n, name in enumerate(names):
+                title = self._get('bbs_lbl_sysop_msg_to' if name == 'copy' else f'bbs_grp_{name}')
+                grp = ttk.LabelFrame(cols[col], text=title, padding=(10, 6))
+                grp.grid(row=n, column=0, sticky='nsew', pady=(0, 6) if n < len(names) - 1 else 0)
+                groups[name] = grp
+        box, fwd, mid = groups['box'], groups['fwd'], groups['mid']
+        local, block, web = groups['local'], groups['block'], groups['web']
+        self._copy_entry(groups['copy'], form['sysop_msg_to'])
 
         row = 0
         for key in ('user', 'sysop', 'regio'):
@@ -76,6 +83,15 @@ class BBSGeneralSettings(SettingsTab):
         ttk.Label(web, text=self._get('bbs_web_bl_dist_empty'), wraplength=360, justify='left') \
             .grid(row=row, column=0, columnspan=2, sticky='w')
         self._build_mid(mid)
+
+    def _copy_entry(self, frame, value):
+        """ PRIO 54: CALL@BBS of a sysop elsewhere; the group title is the label, the tooltip explains """
+        frame.columnconfigure(0, weight=1)
+        var = tk.StringVar(self, value=value)
+        entry = ttk.Entry(frame, textvariable=var, width=24)
+        entry.grid(row=0, column=0, sticky='we')
+        self._vars['sysop_msg_to'] = var
+        self._tip(entry, 'sysop_msg_to')
 
     def _entry(self, frame, key, value, row, width, label_key=None, above=False) -> int:
         frame.columnconfigure(1, weight=1)

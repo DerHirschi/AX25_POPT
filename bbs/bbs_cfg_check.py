@@ -243,6 +243,17 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
     return errors, warnings
 
 
+def check_sysop_msg_to(value) -> tuple:
+    """ PRIO 54: 'CALL@BBS[.HIER]' of a sysop elsewhere, '' = off -> (normalized, error key) """
+    text = str(value or '').strip().upper()
+    if not text:
+        return '', ''
+    call, sep, bbs = text.partition('@')
+    if not sep or '@' in bbs or check_call(call, ssid=False)[1] or check_call(bbs.split('.')[0], ssid=False)[1]:
+        return text, 'bbs_err_sysop_msg_to'
+    return text, ''
+
+
 def check_general(pms_cfg: dict) -> tuple:
     """ -> (errors, warnings) of the general BBS fields (BBS call, sysop, regio, lists) """
     pms = pms_cfg or {}
@@ -259,6 +270,11 @@ def check_general(pms_cfg: dict) -> tuple:
     regio, rerr = check_regio(pms.get('regio', ''))
     if rerr:
         errors.append(('regio', rerr, regio))
+    copy_to, cerr = check_sysop_msg_to(pms.get('sysop_msg_to', ''))
+    if cerr:
+        errors.append(('sysop_msg_to', cerr, copy_to))
+    elif copy_to and not err and copy_to.split('@')[1].split('.')[0] == user.split('-')[0]:
+        warnings.append(('sysop_msg_to', 'bbs_warn_sysop_msg_to_local', copy_to))
     for field, fnc in (('local_dist', check_word_list), ('local_theme', check_word_list),
                        ('web_bl_dist', check_word_list),
                        ('block_bbs', check_call_list), ('block_call', check_call_list)):

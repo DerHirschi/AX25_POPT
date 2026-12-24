@@ -16,7 +16,7 @@ LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call', 'web_bl_d
 BOOL_FIELDS = ('enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
                'fwdneg_accept', 'fwdneg_send_path', 'guest_sp_sysop')
 BOOL_DEFAULTS = dict(fwdneg_send_path=True)         # default of a key an old config does not have (default_config)
-TEXT_FIELDS = ('user', 'sysop', 'regio')
+TEXT_FIELDS = ('user', 'sysop', 'regio', 'sysop_msg_to')      # PRIO 54: copy of the sysop notes
 BALANCE_HOURS = (1, 168)                    # fwd_balance_fail_h (58d stage 2), default 6
 FIELDS = TEXT_FIELDS + BOOL_FIELDS + LIST_FIELDS + ('pn_auto_path', 'fwd_balance_fail_h')
 _LIST_CHECK = dict(local_dist=chk.check_word_list, local_theme=chk.check_word_list, web_bl_dist=chk.check_word_list,
@@ -49,6 +49,12 @@ def collect(pms_cfg: dict, form: dict) -> tuple:
     new['regio'] = regio
     if err:
         errors.append(('regio', err, regio))
+    if 'sysop_msg_to' in form:
+        copy_to, err = chk.check_sysop_msg_to(form['sysop_msg_to'])
+        if copy_to or 'sysop_msg_to' in new:      # an old config without the key stays without it while empty
+            new['sysop_msg_to'] = copy_to
+        if err:
+            errors.append(('sysop_msg_to', err, copy_to))
     for key in BOOL_FIELDS:
         if key in form:
             new[key] = bool(form[key])
