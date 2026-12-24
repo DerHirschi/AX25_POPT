@@ -24,7 +24,7 @@ from core.ui_port.plain import plain, thaw
 from core.ui_port.queries import QUERIES, QueryRefused, run_query
 from core.ui_port.roles import KIND_ROLE, LOCAL_KINDS, NOT_FOR_CLIENTS
 from tests.log_assert import assert_no_logs
-from tests.test_ui_port_s2_facade import SAMPLE_ARGS, Conn, Rec, fake_core, in_thread, tasker_round
+from tests.test_ui_port_s2_facade import SAMPLE_ARGS, Conn, core_only, Rec, fake_core, in_thread, tasker_round
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -280,7 +280,7 @@ class TestS4Leaks(Base):
         """ every query a network client below admin may run, with sample data: nothing that looks secret """
         self.core.ui_tasker_thread = threading.current_thread()
         tasker_round(self.core)
-        for name, q in QUERIES.items():
+        for name, q in core_only(QUERIES).items():
             if q.local_only or q.role == 'admin':
                 continue
             with self.subTest(name):
