@@ -34,7 +34,8 @@ class _TkCase(unittest.TestCase):
 class TestIGateDigi(_TkCase):
     def _check(self, module, cls, var_name, setter):
         warn = self.patch(f'gui.aprs.guiAPRS_Settings.{module}.messagebox.showwarning')
-        saved = self.patch(f'gui.aprs.guiAPRS_Settings.{module}.POPT_CFG.{setter}')
+        # Fern-GUI S2 order 5: the tab hands its area to the main window (aprs.settings_save writes it)
+        saved = self.root_win.set_area_cfg = mock.Mock()
         mod = __import__(f'gui.aprs.guiAPRS_Settings.{module}', fromlist=[cls])
         tab = getattr(mod, cls)(self.root, self.root_win)
         self.assertTrue(tab.save_config())

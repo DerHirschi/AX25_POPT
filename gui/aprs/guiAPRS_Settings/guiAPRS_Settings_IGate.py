@@ -5,6 +5,7 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from gui.aprs import aprs_ui
 
 
 class APRSigateSettings(ttk.Frame):
@@ -17,7 +18,8 @@ class APRSigateSettings(ttk.Frame):
 
         ###################################
         # CFG laden
-        self._igate_cfg: dict = POPT_CFG.get_CFG_aprs_igate()
+        cfg = aprs_ui.cfg(self)               # the mirror (Fern-GUI S2 order 5): copies, never changed here
+        self._igate_cfg: dict = dict(cfg.get_CFG_aprs_igate() or {})
 
         ###################################
         # GUI Variablen
@@ -31,7 +33,7 @@ class APRSigateSettings(ttk.Frame):
         self._igate_dup_time_var = tk.IntVar(self, value=self._igate_cfg.get('igate_dup_time', 30))
 
         # Ports
-        all_ports = radio_cfg_ids(POPT_CFG.get_port_CFGs())
+        all_ports = radio_cfg_ids(cfg.get_port_CFGs())
         self._igate_ports = all_ports
 
         self._igate_port_vars = {}
@@ -148,7 +150,7 @@ class APRSigateSettings(ttk.Frame):
                 'igate_ports': [port_id for port_id, var in self._igate_port_vars.items() if var.get()]
             }
 
-            POPT_CFG.set_CFG_aprs_igate(new_cfg)
+            self._root_win.set_area_cfg('aprs_igate', new_cfg)     # written by aprs.settings_save
             return True
 
         except (tk.TclError, ValueError) as ex:

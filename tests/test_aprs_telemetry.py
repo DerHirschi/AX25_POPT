@@ -190,8 +190,8 @@ class TestLimitSettings(unittest.TestCase):
         self.assertFalse(tab.save_config())                                 # never asks for a reinit (beacons)
         self.assertEqual(cfg, {'aprs_telem_max_reports': 10, 'aprs_telem_max_stations': 300})
         self.assertEqual(tab.reports_var.get(), '10')
-        self.assertEqual([r['seq'] for r in store.reports('MD1TEL')][-1], '029')
-        self.assertEqual(len(store.reports('MD1TEL')), 10)                  # oldest went first
+        # Fern-GUI S2 order 5: applied by aprs.settings_save in the core (tests/test_aprs_s2_settings.py)
+        self.assertEqual(len(store.reports('MD1TEL')), 30)
 
 
 class TestMonitorModel(unittest.TestCase):

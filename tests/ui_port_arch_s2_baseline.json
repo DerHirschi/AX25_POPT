@@ -26,23 +26,6 @@
  "gui/aprs/guiAPRS_Monitor/mon_tabs.py": {
   "POPT_CFG_write": 1
  },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Digi.py": {
-  "POPT_CFG_write": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_IGate.py": {
-  "POPT_CFG_write": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Main.py": {
-  "POPT_CFG_write": 2,
-  "get_PH_mainGUI": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py": {
-  "POPT_CFG_write": 2
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Tracer.py": {
-  "POPT_CFG_write": 1,
-  "popt_handler": 3
- },
  "gui/aprs/guiAPRS_wx_win.py": {
   "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1,

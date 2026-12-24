@@ -276,3 +276,74 @@ def _userdb_position(core, call):
     except Exception:       # noqa: BLE001 - an unknown call is no position
         return None
     return [float(lat or 0), float(lon or 0)] if (lat or lon) else None
+
+
+# ------------------------------------------------------------------ settings window (Fern-GUI S2 order 5)
+SETTINGS_AREAS = ('aprs_digi', 'aprs_igate', 'aprs_srv')        # replaced as a whole (as the tabs did)
+
+
+def _apply_live(station, before: dict, after: dict, srv_changed: bool):
+    """ what the tabs applied at once, without reinit - only when its values changed (as before) """
+    from ax25aprs.aprs_runtime import APRS_NODE_KEEP_DAYS_DEFAULT, APRS_NODE_MAX_DEFAULT
+    from ax25aprs.aprs_telemetry import telem_limits
+    from ax25aprs.aprs_track import track_limits
+    from ax25aprs.aprs_tracer_model import TRACER_DAYS, TRACER_RUNS_MAX, TRACER_WAYS_MAX
+    if telem_limits(after) != telem_limits(before):
+        store = getattr(station, 'telemetry', None)
+        if store is not None:
+            store.set_limits(telem_limits(after))
+    node = {'aprs_node_keep_days': APRS_NODE_KEEP_DAYS_DEFAULT, 'aprs_node_max': APRS_NODE_MAX_DEFAULT}
+    if any(after.get(k, d) != before.get(k, d) for k, d in node.items()) and hasattr(station, 'set_node_limit'):
+        station.set_node_limit(after.get('aprs_node_max', APRS_NODE_MAX_DEFAULT))
+    if track_limits(after) != track_limits(before) and hasattr(station, 'set_track_limits'):
+        station.set_track_limits(track_limits(after))
+    tracer = (('be_tracer_runs_max', TRACER_RUNS_MAX), ('be_tracer_keep_days', TRACER_DAYS),
+              ('be_tracer_ways_max', TRACER_WAYS_MAX))
+    limits = tuple(after.get(k, d) for k, d in tracer)
+    if limits != tuple(before.get(k, d) for k, d in tracer) and hasattr(station, 'set_tracer_limits'):
+        station.set_tracer_limits(*limits)
+    if srv_changed and hasattr(station, 'srv_apply'):
+        try:
+            station.srv_apply()
+        except Exception as ex:     # noqa: BLE001 - as the settings tab: the rest of the save goes on
+            from cfg.logger_config import logger
+            logger.error(f'APRS server: apply failed: {ex!r}')
+
+
+@command('aprs.settings_save', role='admin', local_only=True,
+         args={'ais': dict, 'areas': (dict, {}), 'reinit': (bool, False)})
+def _settings_save(core, ais, areas, reinit):
+    """ the APRS settings window's 'Save', in the order of before: the station's runtime state is saved into the
+    config first (save_conf_to_file), then the keys the tabs changed (ais) are written over it, aprs_digi /
+    aprs_igate / aprs_srv (areas) replaced, the limits applied at once, and with reinit the station restarts its
+    beacons, IGate and tracer (APRSmain.reinit) """
+    from cfg.popt_config import POPT_CFG
+    unknown = sorted(set(areas) - set(SETTINGS_AREAS))
+    if unknown:
+        raise ValueError(f"areas: unknown {', '.join(unknown)}")
+    if any(not isinstance(v, dict) for v in areas.values()):
+        raise ValueError('areas: every value is a dict')
+    station = _ais_or_fail(core)
+    station.save_conf_to_file()
+    before = POPT_CFG.get_CFG_aprs_ais()
+    after = dict(before)
+    after.update(ais)
+    if after != before:
+        POPT_CFG.set_CFG_aprs_ais(after)
+    setters = {'aprs_digi': POPT_CFG.set_CFG_aprs_digi, 'aprs_igate': POPT_CFG.set_CFG_aprs_igate,
+               'aprs_srv': POPT_CFG.set_CFG_aprs_srv}
+    for area, value in areas.items():
+        setters[area](value)
+    POPT_CFG.request_save()         # background writer (R28 S1)
+    _apply_live(station, before, after, 'aprs_srv' in areas)
+    if reinit:
+        station.reinit()
+
+
+@query('aprs.srv_status', role='operator', local_only=True)
+def _srv_status(core):
+    """ the built-in APRS server: {running, problem, clients, public, counters ...}, without APRS not running """
+    ais = _ais(core)
+    fnc = getattr(ais, 'srv_status', None)
+    state = fnc() if callable(fnc) else {'running': False, 'problem': ''}
+    return {str(k): v for k, v in dict(state).items() if isinstance(v, (bool, int, float, str)) or v is None}

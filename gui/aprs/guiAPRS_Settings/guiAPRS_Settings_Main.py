@@ -1,3 +1,4 @@
+import copy
 import tkinter as tk
 from tkinter import ttk
 
@@ -5,6 +6,7 @@ from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import lob_gen, get_strTab
+from gui.aprs import aprs_ui
 from gui.settings.settings_nav import NavNotebook
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_AIS import APRSaisSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import APRSbeaconSettings
@@ -47,7 +49,10 @@ class APRSSettingsMain(tk.Toplevel):
         self.icon_win      = None
         self.title("APRS-" + self._getTabStr('settings'))
         ###############################################################
-        self._ais_cfg: dict     = POPT_CFG.get_CFG_aprs_ais()
+        # Fern-GUI S2 order 5: a copy of the mirror's aprs_ais; the tabs change it, 'Save' sends the changed keys
+        self._ais_base: dict    = copy.deepcopy(aprs_ui.cfg(self).get_CFG_aprs_ais())
+        self._ais_cfg: dict     = copy.deepcopy(self._ais_base)
+        self._areas_out: dict   = {}        # aprs_digi / aprs_igate / aprs_srv the tabs replace (set_area_cfg)
         ###############################################################
         self._win_tab   = {
             'aprs_server'         : APRSaisSettings,
@@ -96,25 +101,17 @@ class APRSSettingsMain(tk.Toplevel):
 
     ################################################
     @property
-    def popt_handler(self):
-        return self._root_win.get_PH_mainGUI()
-
-    @property
     def popt_main_gui(self):
         return self._root_win
 
     ################################################
     def _save_cfg(self):
-        try:
-            ais = self._root_win.get_AIS_mainGUI()
-            ais.save_conf_to_file()
-
-        except Exception as ex:
-            logger.error(ex)
-            return
-
+        """ the tabs put their values into the aprs_ais copy (get_aprs_cfg) or a whole area (set_area_cfg);
+        the command aprs.settings_save does in the core what this did here before, in the same order: the
+        station's runtime state into the config, the changed keys over it, the areas, the limits at once and
+        with reinit the station's restart (ax25aprs/aprs_ui_port.py) """
         reinit = False
-        self._ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+        self._areas_out = {}
         for strTab_name, tab in self._tab_list.items():
             if not (hasattr(tab, 'save_config')):
                 continue
@@ -123,16 +120,28 @@ class APRSSettingsMain(tk.Toplevel):
                 self._root_win.sysMsg_to_monitor(
                     self._getTabStr('setting_saved').format(self._getTabStr(strTab_name))
                 )
-        if  POPT_CFG.get_CFG_aprs_ais() != self._ais_cfg:
-            POPT_CFG.set_CFG_aprs_ais(self._ais_cfg)
-            POPT_CFG.request_save()     # background writer, the GUI does not wait for the disk (R28 S1)
+        changed = {k: v for k, v in self._ais_cfg.items() if k not in self._ais_base or self._ais_base[k] != v}
+        job = aprs_ui.call_then(self, 'aprs.settings_save', self._saved, ais=copy.deepcopy(changed),
+                                areas=copy.deepcopy(self._areas_out), reinit=reinit)
+        if job:
+            self._ais_base = copy.deepcopy(self._ais_cfg)
+        else:
+            logger.error('APRS settings: not saved (no connection to the core)')
 
-        if reinit:
-            try:
-                ais = self._root_win.get_AIS_mainGUI()
-                ais.reinit()
-            except Exception as ex:
-                logger.error(ex)
+    def _saved(self, ok: bool, error: str = ''):
+        """ job_done of aprs.settings_save: tabs that show a state read it again """
+        if not ok:
+            logger.error(f'APRS settings: not saved: {error}')
+        if not self.winfo_exists():
+            return
+        for tab in self._tab_list.values():
+            after = getattr(tab, 'after_save', None)
+            if callable(after):
+                after(ok)
+
+    def set_area_cfg(self, area: str, value: dict):
+        """ a tab replaces a whole area (aprs_digi, aprs_igate, aprs_srv) with the next 'Save' """
+        self._areas_out[area] = copy.deepcopy(value)
 
     """
     def del_beacon_cfg(self, cfg_key: str):

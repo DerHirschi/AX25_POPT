@@ -5,6 +5,7 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from gui.aprs import aprs_ui
 
 
 class APRSdigiSettings(ttk.Frame):
@@ -17,7 +18,8 @@ class APRSdigiSettings(ttk.Frame):
 
         ###################################
         # CFG laden
-        self._digi_cfg: dict = POPT_CFG.get_CFG_aprs_digi() or {}
+        cfg = aprs_ui.cfg(self)               # the mirror (Fern-GUI S2 order 5): copies, never changed here
+        self._digi_cfg: dict = dict(cfg.get_CFG_aprs_digi() or {})
 
         ###################################
         # GUI Variablen
@@ -28,10 +30,10 @@ class APRSdigiSettings(ttk.Frame):
         self._digi_dup_time_var     = tk.IntVar(self,     value=self._digi_cfg.get('digi_dup_time', 30))
 
         # Mycall (nur Anzeige, da es aus AIS-CFG kommt)
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+        ais_cfg = cfg.get_CFG_aprs_ais()
         self._mycall = ais_cfg.get('ais_call', 'NOCALL').upper()
 
-        all_ports = radio_cfg_ids(POPT_CFG.get_port_CFGs())
+        all_ports = radio_cfg_ids(cfg.get_port_CFGs())
         self._digi_ports = all_ports
 
         self._digi_port_vars = {}
@@ -146,7 +148,7 @@ class APRSdigiSettings(ttk.Frame):
                 'digi_ports':         [port_id for port_id, var in self._digi_port_vars.items() if var.get()]
             }
 
-            POPT_CFG.set_CFG_aprs_digi(new_cfg)
+            self._root_win.set_area_cfg('aprs_digi', new_cfg)      # written by aprs.settings_save
             logger.info("APRS Digipeater Config gespeichert")
             return True
 

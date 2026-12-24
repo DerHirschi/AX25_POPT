@@ -87,10 +87,7 @@ class APRSmonitorSettings(ttk.Frame):
         aprs_cfg = self._root_win.get_aprs_cfg()
         if tuple(values.values()) == telem_limits(aprs_cfg):
             return False
-        aprs_cfg.update(values)
-        store = getattr(self._root_win.popt_main_gui.get_AIS_mainGUI(), 'telemetry', None)
-        if store is not None:
-            store.set_limits(telem_limits(aprs_cfg))
+        aprs_cfg.update(values)         # applied at once by aprs.settings_save (Fern-GUI S2 order 5)
         return False
 
     def _save_node_limits(self):
@@ -102,10 +99,7 @@ class APRSmonitorSettings(ttk.Frame):
         defaults = {'aprs_node_keep_days': APRS_NODE_KEEP_DAYS_DEFAULT, 'aprs_node_max': APRS_NODE_MAX_DEFAULT}
         if all(aprs_cfg.get(k, defaults[k]) == v for k, v in values.items()):
             return                      # unchanged: the config stays as it is
-        aprs_cfg.update(values)
-        ais = self._root_win.popt_main_gui.get_AIS_mainGUI()
-        if hasattr(ais, 'set_node_limit'):
-            ais.set_node_limit(values['aprs_node_max'])
+        aprs_cfg.update(values)         # the table is trimmed by aprs.settings_save
 
     def _save_track_limits(self):
         """ tracks for the web map (APRS>WEB-3): applied at once, no reinit """
@@ -115,7 +109,4 @@ class APRSmonitorSettings(ttk.Frame):
         aprs_cfg = self._root_win.get_aprs_cfg()
         if track_limits(dict(aprs_cfg, **values)) == track_limits(aprs_cfg):
             return
-        aprs_cfg.update(values)
-        ais = self._root_win.popt_main_gui.get_AIS_mainGUI()
-        if hasattr(ais, 'set_track_limits'):
-            ais.set_track_limits(track_limits(aprs_cfg))
+        aprs_cfg.update(values)         # applied by aprs.settings_save

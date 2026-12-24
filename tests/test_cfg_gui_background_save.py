@@ -23,7 +23,7 @@ WAIT = 30   # upper bound only
 BACKGROUND_FILES = (
     'gui/settings/guiSettingsMain.py',
     'gui/portgroup/window.py',                  # PG-4: replaces guiDualPortSettings
-    'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Main.py',
+    'ax25aprs/aprs_ui_port.py',             # the APRS settings window saves over aprs.settings_save (Fern-GUI S2)
     'core/wizard/aprs_wizard.py',
     'core/wizard/beacon_wizard.py',
     'core/wizard/netrom_wizard.py',
