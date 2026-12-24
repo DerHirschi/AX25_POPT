@@ -5,6 +5,8 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import ExitStack
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.map import tile_mbtiles
@@ -201,13 +203,32 @@ class TestTileMBTiles(unittest.TestCase):
         db.close()
         return path
 
+    def stepping_clock(self):
+        """ the brake's clock: every reading 0.1 s later, so the brake fires after a few progress steps however
+        loaded the host is (KOORDINATION>GUI-166: no wall-time limit); .cut counts the cut-offs """
+        clock = SimpleNamespace(now=1000.0, cut=0)
+
+        def monotonic():
+            clock.now += 0.1
+            return clock.now
+        brake = TileMBTiles._brake
+
+        def counting_brake(src):
+            stop = brake(src)
+            clock.cut += bool(stop)
+            return stop
+        stack = ExitStack()
+        stack.enter_context(patch.object(tile_mbtiles, 'time', SimpleNamespace(monotonic=monotonic)))
+        stack.enter_context(patch.object(TileMBTiles, '_brake', counting_brake))
+        self.addCleanup(stack.close)
+        return clock
+
     def test_endless_view_is_cut_off(self):
-        import time
         for table in ('tiles', 'metadata'):
             src = TileMBTiles(self.endless(table))
             self.addCleanup(src.close)
+            clock = self.stepping_clock()
             with patch.object(tile_mbtiles, 'log_throttled'):
-                start = time.monotonic()
                 if table == 'tiles':
                     self.assertIsNone(src.get(1, 1, 1))
                     self.assertFalse(src.readable())
@@ -215,16 +236,15 @@ class TestTileMBTiles(unittest.TestCase):
                     self.assertEqual(src.attribution(), '')
                     self.assertIsNone(src.zoom_range())
                     self.assertIsNone(src.get(1, 1, 1))         # dropped with the connection, tried again later
-            self.assertLess(time.monotonic() - start, 2.0, table)
+            self.assertGreater(clock.cut, 0, table)             # the brake ended it, not the query
             self.assertIsNone(src._db)
 
     def test_hint_check_cut_off_too(self):
-        import time
         from core.map.tile_source import source_info
+        clock = self.stepping_clock()
         with patch.object(tile_mbtiles, 'log_throttled'):
-            start = time.monotonic()
             info = source_info('mbtiles', path=self.endless('tiles'))
-        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertGreater(clock.cut, 0)                        # the brake ended it, not the query
         self.assertEqual((info['exists'], info['usable']), (True, False))
 
     def test_broken_file_warns_missing_does_not(self):
