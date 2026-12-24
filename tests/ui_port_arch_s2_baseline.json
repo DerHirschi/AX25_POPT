@@ -178,9 +178,8 @@
   "popt_handler": 1
  },
  "gui/guiMain/guiMain_Utilities.py": {
-  "get_PH_mainGUI": 3,
-  "get_conn": 2,
-  "popt_handler": 3
+  "get_PH_mainGUI": 1,
+  "popt_handler": 1
  },
  "gui/guiMain/ui_events_tk.py": {
   "POPT_CFG_write": 1

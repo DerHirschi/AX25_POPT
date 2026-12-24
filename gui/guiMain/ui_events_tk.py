@@ -168,10 +168,15 @@ class TkUiCollector:
         """ U3: True from the window: its save task requests the config save after the GUI state. Else the save is
         requested here, exactly once """
         if self._call('add_save_all_data_task') is not True:
-            # the core's own fallback (it asked the window, the window declined): stays direct until the core
-            # decides it itself (S2 list for DEV-Core) - not over the window's client, which may be gone at quit
-            from cfg.popt_config import POPT_CFG
-            POPT_CFG.request_save()
+            # the window declined (quitting): the core decides whether the config is written now (CORE-64 b;
+            # while close_popt runs its own save writes it, nothing twice)
+            from gui.guiMain.ui_access import client_of, core_call
+            if client_of(self._gui) is not None:
+                core_call(self._gui, 'core.save_declined')
+            else:
+                # a window without UI client (its making failed): the save must not get lost
+                from cfg.popt_config import POPT_CFG
+                POPT_CFG.request_save()
 
     def _ev_job_done(self, f: dict):
         """ the Tk window shows no job result (the caller of submit() learns it from its own code) """

@@ -38,7 +38,9 @@ class _SaveClient(UiClient):
     """ Fern-GUI S2: the window saves with the command cfg.save over its client; it requests the save like the
     real command (core/ui_port/cfg_port._cfg_save) """
     def call(self, name, /, **args):
-        assert name == 'cfg.save', name
+        # cfg.save: the window's own save; core.save_declined: the window declined, the core (not closing)
+        # requests the save itself (core.popt_core.ui_save_declined)
+        assert name in ('cfg.save', 'core.save_declined'), name
         popt_config.POPT_CFG.request_save()
         return 1
 
