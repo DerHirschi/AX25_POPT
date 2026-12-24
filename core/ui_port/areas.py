@@ -18,6 +18,9 @@ AREA_MODULES = (
     'schedule.sched_ui_port',                # DEV-AX25 (Fern-S2 C, GUI Q12): next planned run
     'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
     'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
+    'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
+    'ax25.ax25_util.mh_ui_port',             # DEV-Statistik, Fern-S2 order 8: mh.* (MH list, plots, DX alarm)
+    'core.statistics.stats_ui_port',         # DEV-Statistik, Fern-S2 order 8: stats.* (statistics hub)
 )
 
 _loaded = {}
