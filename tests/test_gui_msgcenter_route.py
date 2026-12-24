@@ -26,6 +26,11 @@ class TestPath(unittest.TestCase):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             hops = rm.path_hops(b'R:261223/1812Z\r\nR:garbage\r\nR:261223/1801Z @:MD3BBS.#NDS.DEU.EU $:1-MD3BBS')
         self.assertEqual([h['bbs'] for h in hops], ['MD3BBS'])
+        # an origin line with only two parts (no software tag): bbs_fnc.parse_path_line would log an ERROR
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            hops = rm.path_hops(b'R:261223/1801Z @:MD3BBS.#NDS $:1-MD2BBS\rR:261223/1740Z 1@MD2BBS.#HH.DEU.EU')
+        self.assertEqual([h['bbs'] for h in hops], ['MD2BBS', 'MD3BBS'])
+        self.assertEqual(hops[0]['time'], '23.12. 17:40')
         self.assertEqual(rm.path_hops(None), [])
         self.assertEqual(rm.path_hops('R:261223/1801Z @:MD3BBS.#NDS $:1-MD3BBS'), [{'bbs': 'MD3BBS',
                          'address': 'MD3BBS.#NDS', 'time': '23.12. 18:01'}])
