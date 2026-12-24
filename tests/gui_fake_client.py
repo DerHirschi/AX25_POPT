@@ -69,6 +69,7 @@ class CoreRowsClient(UiClient):
 
         client = CoreRowsClient(lambda: {1: conn})       # {ch_id: connection-like object}
     Snapshots are built again on every read (version goes up each time); commands are recorded in client.calls.
+    The core stand-in stays the same object, so the streams (qso, monitor) keep their state between reads.
     """
     origin = 'local'
     role = 'admin'
@@ -79,10 +80,10 @@ class CoreRowsClient(UiClient):
         self._get_conns = get_conns
         self.calls, self.queries = [], []
         self.version = 0
+        self.core = type('_CoreStub', (), {'get_all_connections': lambda _self: dict(self._get_conns() or {})})()
 
     def _core(self):
-        conns = self._get_conns() or {}
-        return type('_CoreStub', (), {'get_all_connections': lambda _self: dict(conns)})()
+        return self.core
 
     def snapshot_version(self, name):
         self.version += 1

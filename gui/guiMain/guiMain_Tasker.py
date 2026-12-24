@@ -398,7 +398,9 @@ class GuiTasker:
 
     ######################################################################
     def _monitor_task(self):
-        mon_buff = self._popt_handler.get_monitor_data()
+        # S2: the monitor stream of the UI client (ui_streams_tk), read when the core said mon_new
+        reader = getattr(self._gui_root, 'ui_streams', None)
+        mon_buff = reader.monitor_confs() if reader is not None else []
         if not mon_buff:
             return False
         # PRIO 65 D4: station monitor windows get the raw frames (before port switches and main filter)

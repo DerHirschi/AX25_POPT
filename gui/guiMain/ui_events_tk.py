@@ -67,6 +67,10 @@ class TkUiCollector:
         self._events = events
         self._unknown = set()
         self.resyncs = 0
+        # S2 streams (order 3): what is new to read - the QSO and monitor windows take it (ui_streams_tk)
+        self.qso_pending = set()            # channel ids with new QSO entries
+        self.mon_pending = False
+        self.streams_lost = False           # resync: read every stream again
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
@@ -182,14 +186,15 @@ class TkUiCollector:
         return None
 
     def _ev_qso_new(self, f: dict):
-        """ S2 (DEV-Core, order 3 part 4): the QSO stream has new entries; the Tk QSO window still reads the
-        connection's buffer until it moves to the stream (qso(ch_id, since)) """
-        return None
+        """ S2 (order 3): the QSO stream of a channel has new entries - the QSO window reads them in its round """
+        try:
+            self.qso_pending.add(int(f.get('ch_id')))
+        except (TypeError, ValueError):
+            self.streams_lost = True        # no usable channel: read all of them again
 
     def _ev_mon_new(self, f: dict):
-        """ S2 (DEV-Core, order 3 part 4): the monitor stream has new frames; the Tk monitor still reads
-        get_monitor_data until it moves to the stream (monitor(since)) """
-        return None
+        """ S2 (order 3): the monitor stream has new frames - the monitor reads them in its round """
+        self.mon_pending = True
 
     def _ev_bbs_attach_changed(self, f: dict):
         """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
@@ -198,6 +203,8 @@ class TkUiCollector:
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1
+        self.streams_lost = True
+        self.mon_pending = True
         log_throttled(logger, logging.WARNING, 'tk_ui_resync',
                       f"UI events: {f.get('dropped', 0)} lost, the window reads the state again")
         self._call('ch_status_update')

@@ -397,6 +397,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
         self.ui_collector = self._make_ui_collector()
         self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
+        # S2 (order 3): QSO and monitor as streams of the UI client, read on the collector's qso_new / mon_new
+        from gui.guiMain.ui_streams_tk import StreamReader
+        self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
         self._popt_handler.set_gui(self)
         #######################
