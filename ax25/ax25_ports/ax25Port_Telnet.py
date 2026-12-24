@@ -42,7 +42,10 @@ MAX_CMDS_PER_LOOP = 200
 # a new login of a call whose last link to the node is still ending (DISC/UA, cleanup) waits this long for it:
 # a SABM on the old link would get DM ("Node refused the connection") - R42 soak
 OPEN_WAIT_SEC = 10.0
-OPEN_WAIT_MAX_DATA = 16 * 1024   # input kept while a login waits for the old link of its call
+OPEN_WAIT_MAX_DATA = 16 * 1024
+# a link of the node whose virtual station is gone this long is ended by the port: a DISC in the name of the
+# station (KOORDINATION>AX25-90, soak R54: a link outlived its station until T1 x N2 ran out)
+ORPHAN_SEC = 10.0   # input kept while a login waits for the old link of its call
 
 
 def enforce_fixed_params(port_id: int) -> dict:
@@ -78,6 +81,7 @@ class TelnetPort(AX25Port):
         self._input_backlog = {}
         self._rx_frames = []
         self._next_tick = 0.0
+        self._orphans = {}              # link uid -> since when (monotonic) it has no virtual station
         self._reserved = set()          # calls with a login in progress or a session
         self._reserved_lock = threading.Lock()
         self._port_thread_ident = None  # ident of the thread running the port loop (set by _rx)
@@ -449,6 +453,29 @@ class TelnetPort(AX25Port):
                               f'({type(state).__name__}) for '
                               f'{(time.time() - since) if since else -1:.1f} s, N2 {getattr(conn, "n2", "?")}')
 
+    def _end_orphan_links(self, now: float):
+        """ Port thread: a link must not outlive its virtual station. One that has none for ORPHAN_SEC gets a DISC
+            in the name of the station (PoPT answers UA into the void and ends the link), every ORPHAN_SEC again """
+        orphans = {}
+        for conn in list(self.connections.values()):
+            call = str(getattr(conn, 'to_call_str', '') or '')
+            if not call or call in self._stations or getattr(conn, 'l3_state_id', 0) in (0, 1):
+                continue
+            uid = str(getattr(conn, 'uid', '') or '')
+            since = self._orphans.get(uid, now)
+            orphans[uid] = since
+            if now - since < ORPHAN_SEC:
+                continue
+            orphans[uid] = now
+            node = str(getattr(conn, 'my_call_str', '') or '') or self.node_station()
+            logger.warning(f'Port {self.port_id}: Telnet: link {uid} outlived its station by '
+                           f'{now - since:.0f} s (state {getattr(conn, "l3_state_id", "?")}): DISC for it')
+            try:
+                self._rx_frames.append(VirtualStation(call, node)._frame('DISC', cmd=True, pf=True))
+            except Exception as ex:
+                logger.error(f'Port {self.port_id}: Telnet: DISC for {uid}: {ex!r}')
+        self._orphans = orphans
+
     def _station_closed(self, call: str, session, by: str):
         entry = self._stations.pop(call, None)
         self._drop_backlog(call)
@@ -483,6 +510,7 @@ class TelnetPort(AX25Port):
             self._next_tick = now + TICK_SEC
             for station, _session in list(self._stations.values()):
                 station.tick(now)
+            self._end_orphan_links(now)
         if not self._rx_frames:
             for station, _session in list(self._stations.values()):
                 if station.has_rx():

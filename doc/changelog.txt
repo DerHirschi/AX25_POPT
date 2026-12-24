@@ -2952,6 +2952,10 @@ Fixes:
   darauf ging an die neue Sitzung, deren SABM schon draußen war. Jetzt schickt die neue Sitzung nach so einem DM
   einmal SABM nach (eine echte Ablehnung kommt dann wieder als DM), und eine noch nicht gesendete DISC-Wiederholung
   fällt beim UA weg. Ein INFO-Log nennt die Ursache jedes DM (Zustand, Dauer).
+- Telnet: Verließ ein Client die Anmeldung genau zwischen SABM und UA, blieb selten der Link beim Node stehen, bis
+  T1×N2 ablief (Soak R54: über 60 s ohne Sitzung). Die Station hielt das UA zum SABM für die Antwort auf ihren DISC
+  und warf den noch nicht gesendeten DISC weg. Jetzt beendet erst das UA nach dem DISC die Station, eine beendete
+  Station schickt keinen SABM mehr, und der Port beendet einen Link ohne Station nach 10 s selbst (WARNING).
 - BBS-Einstellungen, Reiter Routing: Die Listenfelder (Boxen dahinter, H-Routing, Rufzeichen, Verteiler, Rubriken)
   waren im dunklen Theme (awdark) weiß auf weiß – getippter Text, Cursor und Auswahl unsichtbar. Sie nehmen jetzt
   die Farben des Themes; gesperrte Felder werden aus diesen Farben abgetönt.

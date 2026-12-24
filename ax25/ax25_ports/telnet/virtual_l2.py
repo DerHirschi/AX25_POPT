@@ -75,6 +75,9 @@ class VirtualStation:
         self._sabm_out = False
         self._sabm_taken = False    # any SABM of ours reached PoPT (a UA after it answers our connect)
         self._dm_again = False      # a DM after our SABM got one more SABM (KOORDINATION>AX25-89)
+        # our DISC reached PoPT: before that a UA while disconnecting answers our SABM (the client left between
+        # SABM and UA), not the DISC (KOORDINATION>AX25-90)
+        self._disc_taken = False
         self.rx_bytes = 0       # user -> PoPT payload
         self.tx_bytes = 0       # PoPT -> user payload
 
@@ -109,6 +112,8 @@ class VirtualStation:
         self._rx.clear()
         if frames and self.state == CONNECTING:
             self._sabm_out = self._sabm_taken = True
+        elif frames and self.state == DISCONNECTING:
+            self._disc_taken = True         # the DISC is queued when the state begins: it is among them
         return frames
 
     def _drop_queued(self, flag: str):
@@ -259,10 +264,17 @@ class VirtualStation:
             return
         if flag == 'UA':
             if self.state == CONNECTING:
+                self._drop_queued('SABM')       # the extra SABM after a stray DM would reset the new link
                 self.state = CONNECTED
                 self._retries = 0
                 self._pump()
             elif self.state == DISCONNECTING:
+                if not self._disc_taken:
+                    # KOORDINATION>AX25-90 (Telnet soak R54): the client left between our SABM and this UA. Taken
+                    # as the answer to the DISC still queued, the station ended and the DISC never reached PoPT:
+                    # the link stayed until T1 x N2 ran out. Wait for the answer to the DISC
+                    logger.debug(f'Telnet VS {self.user_call}: UA to our SABM, the DISC is still to go')
+                    return
                 self._drop_queued('DISC')       # a repeat not yet taken would meet no link: DM (AX25-89)
                 self._close('client')
             return
@@ -369,6 +381,7 @@ class VirtualStation:
             return
         self.state = CLOSED
         self.closed_by = by
+        self._drop_queued('SABM')       # no new link for a station that ended (AX25-90); UA/DISC still go out
         self._pending = bytearray()
         self._unacked = {}
         try:
