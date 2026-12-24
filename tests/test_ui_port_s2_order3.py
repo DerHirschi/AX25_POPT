@@ -953,6 +953,43 @@ class TestMhQueries(Base):
         self.assertEqual((row['radio'], row['baud'], row['calls']), (True, 9600, ['MD1XYZ']))
 
 
+class TestDxPort(Base):
+    """ GUI>KOORDINATION-294 Q13 """
+
+    def setUp(self):
+        super().setUp()
+        self.dx = mock.Mock(_clock=lambda: 100.0)
+        self.dx.status.return_value = {'ports': [1], 'by': 'hand', 'since': 50.0, 'until': 400.0, 'left_s': 300,
+                                       'tail_until': 130.0, 'auto': True, 'auto_reasons': ['dx_alarm']}
+        p = mock.patch('automation.dx_mode_view.get_dx', side_effect=lambda core: self.dx)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_state(self):
+        self.core.ui_snapshots.refresh()
+        self.assertEqual(thaw(self.client.query('dx_state')),
+                         {'available': True, 'active': True, 'ports': [1], 'by': 'hand', 'left_s': 300,
+                          'tail_left_s': 30, 'auto': True, 'auto_reasons': ['dx_alarm']})
+
+    def test_start_stop(self):
+        self.dx.start.return_value = True
+        self.assertTrue(self.run_job(self.client, 'dx.start')['ok'])
+        self.dx.start.assert_called_once_with(ports=None, by='hand')
+        self.assertTrue(self.run_job(self.client, 'dx.start', ports=[1, 2])['ok'])
+        self.dx.start.assert_called_with(ports=[1, 2], by='hand')
+        self.dx.stop.return_value = False
+        self.assertIn('not on', self.run_job(self.client, 'dx.stop')['error'])
+        for name in ('dx.start', 'dx.stop'):
+            self.assertTrue(COMMANDS[name].local_only, name)
+        self.assertTrue(QUERIES['dx_state'].local_only)
+
+    def test_no_dx(self):
+        self.dx = None
+        self.core.ui_snapshots.refresh()
+        self.assertFalse(self.client.query('dx_state')['available'])
+        self.assertIn('no DX mode', self.run_job(self.client, 'dx.stop')['error'])
+
+
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
 except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged
