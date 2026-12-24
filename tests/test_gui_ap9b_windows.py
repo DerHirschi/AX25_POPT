@@ -84,8 +84,9 @@ class TestGroupB(_Case):
 
 class TestGroupC(_Case):
     def open_dp(self):
-        pm = SimpleNamespace(get_all_dualPorts_primary=lambda: {})
-        self.gui_root.get_PH_mainGUI = lambda: SimpleNamespace(port_manager=pm)
+        from tests.fake_ui_client import FakeUiClient          # Fern-GUI S2: groups from the facade
+        self.ui = FakeUiClient(queries={'port_groups': {}})
+        self.gui_root.get_ui_client = lambda: self.ui
         self.gui_root.text_size = 10
         self.tm.open_window('dualPort_monitor')
         return self.tm.dualPortMon_win
