@@ -559,6 +559,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.statistics.bbs_routes_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.statistics.db_provider"
     },
     {
