@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.settings import db_model as dm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
@@ -170,10 +171,11 @@ class DBSettings(SettingsTab):
             return False
         self._form = dm.form_from_cfg(new_db, new_maint)
         changed = False
-        if new_db != old_db:
-            POPT_CFG.set_db_cfg(new_db)
-            changed = True
-        if new_maint != old_maint:
-            POPT_CFG.set_db_maint_cfg(new_maint)
-            changed = True
+        with cfg_tx(self) as tx:
+            if new_db != old_db:
+                tx.set_db_cfg(new_db)
+                changed = True
+            if new_maint != old_maint:
+                tx.set_db_maint_cfg(new_maint)
+                changed = True
         return changed
