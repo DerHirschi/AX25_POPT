@@ -200,6 +200,14 @@ class TkUiCollector:
         """ S2 (DEV-Core, CORE-65): result of port.apply_cfg/reinit/delete; the settings window reads it itself """
         return None
 
+    def _ev_bbs_changed(self, f: dict):
+        """ S2 (DEV-BBS): BBS snapshots are dirty; windows read bbs.* themselves """
+        return None
+
+    def _ev_bbs_msg_saved(self, f: dict):
+        """ S2 (DEV-BBS): answer to bbs.msg_save/msg_send for the window that sent it """
+        return None
+
     def _ev_bbs_attach_changed(self, f: dict):
         """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
         return None
