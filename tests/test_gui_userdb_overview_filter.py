@@ -89,7 +89,7 @@ class WindowTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_cap_newest_first_hint_and_stored(self):
         with mock.patch.object(POPT_CFG, 'get_guiPARM_main_param_by_key', return_value=10), \
-                mock.patch.object(POPT_CFG, 'set_guiPARM_main') as store:
+                mock.patch('gui.UserDB.guiUserDBoverview.gui_cfg_merge') as store:     # Fern-S2: GUI config mirror
             win = self._win()
             self.assertEqual(10, len(win._markers))
             newest = [self.udb.db[k].call_str for k in self.udb.get_sort_entr('last_conn', False)][:10]
@@ -97,7 +97,7 @@ class WindowTest(TmpDataDirMixin, unittest.TestCase):
             self.assertEqual('10 of 30 shown', win._map_shown_var.get())
             win._map_max_var.set('100')
             win._map_max_changed()
-            store.assert_called_once_with({ovm.MAP_MAX_KEY: 100})
+            store.assert_called_once_with(self.rw, 'gui_main_parm', {ovm.MAP_MAX_KEY: 100})
         self.assertEqual(30, len(win._markers))
         self.assertEqual('', win._map_shown_var.get())                  # nothing cut: no hint
 

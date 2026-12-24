@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports, as the Testwache tests)
+import UserDB.userdb_ui_port  # noqa: F401  registers the userdb.* area (module run of suite.sh, Security KANN)
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from core.ui_port import COMMANDS, CommandRefused, LocalClient, QueryRefused
@@ -86,7 +87,7 @@ class TestUserDbQueries(TmpDataDirMixin, unittest.TestCase):
         want_q = {'userdb.calls': 'operator', 'userdb.entry': 'admin', 'userdb.sysop_stations': 'operator',
                   'userdb.access': 'admin', 'userdb.overview': 'operator', 'userdb.map_points': 'operator',
                   'userdb.location': 'operator'}
-        want_c = {'userdb.entry_set': 'admin', 'userdb.entry_new': 'operator', 'userdb.entry_delete': 'operator',
+        want_c = {'userdb.entry_set': 'admin', 'userdb.entry_new': 'operator', 'userdb.entry_delete': 'admin',
                   'userdb.copy_from_sysop': 'operator', 'userdb.save': 'operator',
                   'userdb.prp_password_set': 'admin', 'userdb.telnet_access_set': 'admin',
                   'userdb.telnet_password_clear': 'admin', 'userdb.sysweb_access_set': 'admin',
@@ -180,6 +181,20 @@ class TestUserDbWindow(TmpDataDirMixin, unittest.TestCase):
         with self.assertRaises(CommandRefused):
             self.op.call('userdb.entry_set', call='MD1ABC', fields={'Name': 'x'})
 
+    def test_entry_set_baycom_needs_a_long_stored_password(self):
+        """ the window keeps a stored BBS password (it never sees it): BAYCOM needs 5 characters (ALTER rule) -
+            refused with the window's text key, password and type kept, the other fields stored """
+        ent = self.db.get_entry('MD1ABC', add_new=False)
+        ent.bbs_pw, ent.bbs_pw_type = 'old', 'MD5'
+        done = self.run_job(self.admin, 'userdb.entry_set', call='MD1ABC',
+                            fields={'Name': 'Bob', 'bbs_pw_type': 'BAYCOM'})
+        self.assertEqual((done['ok'], done['error']), (False, 'userdb_bbs_pw_short'))
+        self.assertEqual((ent.Name, ent.bbs_pw, ent.bbs_pw_type), ('Bob', 'old', 'MD5'))
+        ent.bbs_pw = 'abcdefg'
+        self.assertTrue(self.run_job(self.admin, 'userdb.entry_set', call='MD1ABC',
+                                     fields={'bbs_pw_type': 'BAYCOM'})['ok'])
+        self.assertEqual((ent.bbs_pw, ent.bbs_pw_type), ('abcdefg', 'BAYCOM'))
+
     def test_sys_profile_goes_through_set_sys_profile(self):
         with mock.patch.object(self.db, 'set_sys_profile', return_value=True) as setter:
             self.assertTrue(self.run_job(self.admin, 'userdb.entry_set', call='MD1ABC',
@@ -189,7 +204,7 @@ class TestUserDbWindow(TmpDataDirMixin, unittest.TestCase):
     def test_new_delete_copy_save(self):
         self.assertTrue(self.run_job(self.op, 'userdb.entry_new', call='md5new-3')['ok'])
         self.assertIsNotNone(self.db.get_entry('MD5NEW-3', add_new=False, with_ssid=True))
-        self.assertTrue(self.run_job(self.op, 'userdb.entry_delete', calls=['MD5NEW-3', 'MD2XYZ', 'MD9ZZZ'])['ok'])
+        self.assertTrue(self.run_job(self.admin, 'userdb.entry_delete', calls=['MD5NEW-3', 'MD2XYZ', 'MD9ZZZ'])['ok'])
         self.assertNotIn('MD2XYZ', self.db.db)
         sysop = self.db.get_entry('MD3OPS', add_new=False)
         sysop.QTH = 'Irgendwo'

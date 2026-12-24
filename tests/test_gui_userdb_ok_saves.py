@@ -36,9 +36,13 @@ def _window():
     win._rights_tab = _Tab(win, 'blocked')
     win._prp_tab = _Tab(win)
     win._user_db = mock.MagicMock()
+    # Fern-S2 order 7: commands answer through a callback (job_done); here at once, ok
+    win._user_db.call.side_effect = lambda name, done=None, **_k: done(True, '') if done else None
+    win._user_db.save_blocked.return_value = False
     win._root_win = mock.MagicMock()
-    win._save_vars = mock.MagicMock()
+    win._save_vars = mock.MagicMock(side_effect=lambda done=None: done(True, '') if done else None)
     win.destroy_win = mock.MagicMock()
+    win._quit = False
     return win
 
 
@@ -48,18 +52,22 @@ class OkSavesTest(unittest.TestCase):
         win._ok_btn_cmd()
         self.assertTrue(win.current_ent.blocked)
         self.assertEqual((1, 1), (win._rights_tab.saved, win._prp_tab.saved))
-        win._save_vars.assert_called_once_with()
-        win._user_db.save_data.assert_called_once_with()
+        win._save_vars.assert_called_once()
+        self.assertEqual([(c.args[0], c.kwargs) for c in win._user_db.call.call_args_list],
+                         [('save', {'distances': False})])                 # the file after the fields
         win.destroy_win.assert_called_once_with()
+        win._root_win.sysMsg_to_monitor.assert_called_once()
 
     def test_save_button_same_path(self):
         win = _window()
-        for name in ('_update_map', '_draw_connection', '_set_var_to_ent', '_getTabStr'):
+        for name in ('_update_map', '_draw_connection', '_reload_entry', '_getTabStr'):
             setattr(win, name, mock.MagicMock(return_value='{}'))
         win._save_btn_cmd()
         self.assertTrue(win.current_ent.blocked)
         self.assertEqual((1, 1), (win._rights_tab.saved, win._prp_tab.saved))
-        win._user_db.save_data.assert_called_once_with()
+        self.assertEqual([(c.args[0], c.kwargs) for c in win._user_db.call.call_args_list],
+                         [('save', {'distances': True})])                  # Save computes every distance
+        win._reload_entry.assert_called_once_with('MD2XYZ')                 # shown again as the core has it
 
 
 class AxipPortTest(unittest.TestCase):

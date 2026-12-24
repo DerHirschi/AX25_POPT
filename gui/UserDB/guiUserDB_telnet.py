@@ -2,8 +2,9 @@
 User DB, tab rights: section "Telnet access" (T4.2).
 
 Access mode (off / with password / call only) is applied with the "Save" button of the user DB
-window like the other fields. "Set password …" and "Remove password" act at once through
-rights_manager (set_telnet_access / clear_telnet_password), which store only a hash.
+window like the other fields. "Set password …" and "Remove password" act at once through the facade
+(userdb.telnet_access_set / userdb.telnet_password_clear -> rights_manager), which stores only a hash.
+Fern-S2 order 7: the state comes from userdb.access, the commands answer in the Tk thread (job_done).
 The password is never shown, never logged and not kept after the dialog closes.
 """
 import tkinter as tk
@@ -16,18 +17,11 @@ from gui.UserDB.telnet_access_model import mode_labels, mode_from_label, access_
 from gui.settings.port_settings.common import show_state
 
 
-class _UserDBHandle:
-    """ PRPRightsManager only needs .userDB of the PoPT handler. """
-    def __init__(self, user_db):
-        self.userDB = user_db
-
-
 class TelnetAccessFrame(ttk.LabelFrame):
     def __init__(self, parent, user_db_gui):
         self._get = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
         super().__init__(parent, text=self._get('tn_access_title'))
         self._user_db_gui = user_db_gui
-        self._rights = None
         self._call = ''
         self._state = None
         self._mode_var = tk.StringVar(self)
@@ -53,21 +47,16 @@ class TelnetAccessFrame(ttk.LabelFrame):
         self.columnconfigure(4, weight=1)
 
     # ------------------------------------------------------------------ data
-    def _rights_manager(self):
-        if self._rights is None:
-            user_db = self._user_db_gui.get_userDB()
-            if user_db is None:
-                return None
-            from UserDB.rights_manager import PRPRightsManager
-            self._rights = PRPRightsManager(_UserDBHandle(user_db))
-        return self._rights
+    def _fetch_state(self):
+        """ the telnet state of the base call from the core (userdb.access), None if not answered """
+        state = self._user_db_gui.user_db.access(self._call).get('telnet') if self._call else None
+        return dict(state) if state else None
 
-    def load(self, entry):
-        """ Show the state of the selected user DB entry (None = nothing selected). """
+    def load(self, entry, state=None):
+        """ Show the state of the selected user DB entry (None = nothing selected); state: from userdb.access """
         self._close_dialog()
         self._call = base_call(getattr(entry, 'call_str', '')) if entry is not None else ''
-        rights = self._rights_manager() if self._call else None
-        self._state = rights.get_telnet_state(self._call) if rights is not None else None
+        self._state = (dict(state) if state else self._fetch_state()) if self._call else None
         title = self._get('tn_access_title')
         if self._call and base_call(entry.call_str) != str(entry.call_str).upper():
             title = self._get('tn_access_title_base').format(self._call)
@@ -90,13 +79,14 @@ class TelnetAccessFrame(ttk.LabelFrame):
         has_pw = bool(self._state and self._state.get('pw_set'))
         self._clear_btn.configure(state='normal' if has_pw else 'disabled')
 
-    def _refresh(self):
-        rights = self._rights_manager()
-        if rights is not None and self._call:
-            selected = self._selected_mode()
-            self._state = rights.get_telnet_state(self._call)
+    def _refresh(self, keep_selection: bool = True):
+        state = self._fetch_state() if self._call else None
+        if state is not None:
+            selected = self._selected_mode() if keep_selection else None
+            self._state = state
             self._mode_var.set(dict(mode_labels(self._get))[selected or self._state['mode']])
-        self._show_state()
+        if self.winfo_exists():
+            self._show_state()
 
     def save(self):
         """ Called by the "Save" button of the user DB window: apply a changed access mode. """
@@ -105,12 +95,14 @@ class TelnetAccessFrame(ttk.LabelFrame):
         mode = self._selected_mode()
         if mode == self._state.get('mode'):
             return
-        rights = self._rights_manager()
-        error = rights.set_telnet_access(self._call, mode) if rights is not None else 'tn_err_call'
-        if error:
-            messagebox.showerror(self._get('tn_access_title'), self._get(error), parent=self)
-        self._state = rights.get_telnet_state(self._call) if rights is not None else None
-        self._show_state()
+
+        def done(ok, error):
+            if not self.winfo_exists():
+                return
+            if not ok:
+                messagebox.showerror(self._get('tn_access_title'), self._get(error or 'tn_err_call'), parent=self)
+            self._refresh(keep_selection=False)
+        self._user_db_gui.user_db.call('telnet_access_set', done, call=self._call, mode=mode)
 
     # ------------------------------------------------------------------ password
     def _open_dialog(self):
@@ -129,19 +121,24 @@ class TelnetAccessFrame(ttk.LabelFrame):
     def dialog_closed(self):
         self._dialog = None
 
-    def _password_entered(self, password: str) -> str:
-        """ From the dialog: '' = saved (dialog closes), else an error key. """
-        rights = self._rights_manager()
-        if rights is None:
-            return 'tn_err_call'
-        # setting a password means: access with password
-        error = rights.set_telnet_access(self._call, 'password', password)
-        if error:
-            return error
-        self._mode_var.set(dict(mode_labels(self._get))['password'])
-        self._refresh()
-        self._sys_msg(self._get('tn_pw_saved').format(self._call))
-        return ''
+    def _password_entered(self, password: str, reply):
+        """ From the dialog: reply('') = saved (dialog closes), else reply(error key) - when the core answered """
+        call = self._call
+        if not call:
+            reply('tn_err_call')
+            return
+
+        def done(ok, error):
+            if not ok:
+                reply(error or 'tn_err_call')
+                return
+            if self.winfo_exists():
+                # setting a password means: access with password
+                self._mode_var.set(dict(mode_labels(self._get))['password'])
+                self._refresh()
+            self._sys_msg(self._get('tn_pw_saved').format(call))
+            reply('')
+        self._user_db_gui.user_db.call('telnet_access_set', done, call=call, mode='password', password=password)
 
     def _clear_password(self):
         if not (self._state and self._state.get('pw_set')):
@@ -149,14 +146,14 @@ class TelnetAccessFrame(ttk.LabelFrame):
         if not messagebox.askyesno(self._get('tn_pw_clear_title'),
                                    self._get('tn_pw_clear_ask').format(self._call), parent=self):
             return
-        rights = self._rights_manager()
-        if rights is None:
-            return
-        rights.clear_telnet_password(self._call)
-        self._state = rights.get_telnet_state(self._call)
-        self._mode_var.set(dict(mode_labels(self._get))[self._state['mode']])
-        self._show_state()
-        self._sys_msg(self._get('tn_pw_cleared').format(self._call))
+        call = self._call
+
+        def done(ok, _error):
+            if self.winfo_exists():
+                self._refresh(keep_selection=False)
+            if ok:
+                self._sys_msg(self._get('tn_pw_cleared').format(call))
+        self._user_db_gui.user_db.call('telnet_password_clear', done, call=call)
 
     def _sys_msg(self, text: str):
         try:
@@ -217,12 +214,20 @@ class TelnetPasswordDialog(tk.Toplevel):
         error = check_password_rules(password)
         if not error and password != self._pw2.get():
             error = 'tn_pw_mismatch'
-        if not error:
-            error = self._on_save(password)
-        password = None
         if error:
-            self._pw2.set('')
-            show_state(self._error, 'down', self._get(error))
+            self._answer(error)
+            return
+        self._on_save(password, self._answer)        # Fern-S2 order 7: the core answers (job_done)
+        password = None
+
+    def _answer(self, error: str):
+        """ '' = saved: the dialog closes; else the error under the fields """
+        if error:
+            try:
+                self._pw2.set('')
+                show_state(self._error, 'down', self._get(error))
+            except tk.TclError:
+                pass        # the dialog went away meanwhile
             return
         self.close()
 

@@ -185,12 +185,13 @@ class UserDBTabWarnTest(unittest.TestCase):
         self.entry = Client()
         self.entry.call_str = 'MD2ABC'
         self.entry.rights = {'no_login': ['QUIT', 'bbs_hold_release'], 'with_login': []}
-        for p in (mock.patch.object(tab_mod, 'USER_DB', _FakeDB({'MD2ABC': self.entry})),
-                  mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                                    return_value={'default_level': 'basic'})):
+        for p in (mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                                    return_value={'default_level': 'basic'}),):
             p.start()
             self.addCleanup(p.stop)
-        self.gui = SimpleNamespace(style_name='default', current_ent=self.entry, get_userDB=lambda: None)
+        from userdb_facade_bench import facade_for         # Fern-S2 order 7: the tab reads through the facade
+        self.gui = SimpleNamespace(style_name='default', current_ent=self.entry,
+                                   user_db=facade_for(_FakeDB({'MD2ABC': self.entry})))
         self.tab = tab_mod.GUI_PRP_Rights(self.root, self.gui)
         self.tab._telnet_frame = mock.Mock()
         self.tab._load_current()

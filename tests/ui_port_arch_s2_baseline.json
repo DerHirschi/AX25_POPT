@@ -1,16 +1,7 @@
 {
  "gui/UserDB/guiUserDB.py": {
-  "get_PH_mainGUI": 5,
-  "get_conn": 1,
-  "popt_handler": 4
- },
- "gui/UserDB/guiUserDB_rights.py": {
-  "USER_DB": 4
- },
- "gui/UserDB/guiUserDBoverview.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 3,
-  "popt_handler": 3
+  "get_PH_mainGUI": 2,
+  "popt_handler": 1
  },
  "gui/aprs/aprs_row_actions.py": {
   "get_PH_mainGUI": 1,

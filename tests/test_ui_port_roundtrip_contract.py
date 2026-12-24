@@ -173,11 +173,6 @@ class TestTypeCheckM1(Base):
         core.ui_tasker_thread = threading.current_thread()
         core.connection_manager = mock.Mock(**{'get_free_ssid_s_fm_call.return_value': [0, 1]})
         core.get_MH = mock.Mock(**{'get_AXIP_fm_DB_MH.return_value': ('192.0.2.1', 10093)})
-        core.get_userDB = mock.Mock(return_value=mock.Mock(db={}, save_blocked=False, **{   # userdb.* (DEV-UserDB)
-            'get_entry.return_value': None, 'get_keys_by_typ.return_value': ['MD1XYZ'],
-            'get_keys_by_sysop.return_value': {'NODE': [], 'BBS': []}, 'get_PRmail.return_value': '',
-            'get_all_PRmail.return_value': [], 'get_sort_entr.return_value': {}, 'get_database.return_value': {},
-            'get_location.return_value': (0, 0, ''), 'get_typ.return_value': ''}))
         api = getattr(core, 'api', None)
         if isinstance(api, mock.Mock):
             api.get_stat_calls_fm_port.return_value = ['MD1XYZ']        # port_calls (R54 part 1-5)
@@ -198,8 +193,7 @@ class TestTypeCheckM1(Base):
         # sample values for every query argument (as SAMPLE_ARGS of test_ui_port_s2_facade); a new argument without
         # one fails with its name, not with a bare KeyError (CORE>TESTWACHE-7, Fern-S2 order 3)
         samples = {'ch_id': 3, 'area': sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0],
-                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0, 'text': 'Hallo',
-                   'calls': ['MD1XYZ'], 'typ': 'SYSOP', 'sort': 'call', 'reverse': False, 'limit': 10}
+                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0, 'text': 'Hallo'}
         missing = sorted({a for q in QUERIES.values() for a in q.args} - set(samples))
         self.assertEqual(missing, [], 'query arguments without a sample value: add them to samples')
         direct, rt = LocalClient(self.core), RoundTripClient(inner=LocalClient(self.core))

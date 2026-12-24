@@ -125,7 +125,8 @@ class TestTelnetAccessFrame(unittest.TestCase):
         from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
         self.db = FakeUserDB()
         self.msgs = []
-        gui = SimpleNamespace(get_userDB=lambda: self.db,
+        from userdb_facade_bench import facade_for          # Fern-S2 order 7: the frame works through the facade
+        gui = SimpleNamespace(user_db=facade_for(self.db),
                               _root_win=SimpleNamespace(sysMsg_to_monitor=self.msgs.append))
         self.frame = TelnetAccessFrame(self.root, gui)
         self.records = _Records()
@@ -185,8 +186,9 @@ class TestTelnetAccessFrame(unittest.TestCase):
         self.frame.save()
         self.assertEqual(entry.telnet_access, 'call')
         # password set, then removed: access goes off
-        self.frame._password_entered(self.PW)
-        self.assertEqual(entry.telnet_access, 'password')
+        replies = []                                    # Fern-S2 order 7: the dialog's answer after the core
+        self.frame._password_entered(self.PW, replies.append)
+        self.assertEqual((replies, entry.telnet_access), ([''], 'password'))
         from unittest.mock import patch
         with patch('gui.UserDB.guiUserDB_telnet.messagebox.askyesno', return_value=True):
             self.frame._clear_password()
@@ -198,8 +200,9 @@ class TestTelnetAccessFrame(unittest.TestCase):
         entry = SimpleNamespace(call_str='MD2SAW-3', blocked=False)
         self.frame.load(entry)
         self.assertIn('MD2SAW', self.frame.cget('text'))
-        self.frame._password_entered(self.PW)
-        self.assertEqual(self.db.db['MD2SAW'].telnet_access, 'password')
+        replies = []
+        self.frame._password_entered(self.PW, replies.append)
+        self.assertEqual((replies, self.db.db['MD2SAW'].telnet_access), ([''], 'password'))
         self.assertNotIn('MD2SAW-3', self.db.db)
 
 

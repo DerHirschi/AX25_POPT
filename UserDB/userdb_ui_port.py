@@ -24,6 +24,7 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
 
 The queries above the window part only read and never make an entry. Tk-free.
 """
+from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -100,6 +101,7 @@ def _prmail_all(core):
 CALL_MAX = 12
 TEXT_MAX = 4000             # Info, CText
 FIELD_MAX = 200             # one line fields
+SYS_PW_MAX = 1000           # SYS password (a string the BAYCOM / MD5 login picks from)
 CALLS_MAX = 5000            # calls per delete / list
 # the fields the window shows (read) - the plain copy of an entry; passwords are not among them
 ENTRY_FIELDS = ('call_str', 'Name', 'QTH', 'LOC', 'Distance', 'PRmail', 'Email', 'HTTP', 'Encoding', 'Software',
@@ -120,8 +122,17 @@ SET_FIELDS = {
     'prp_auto_login': (_BOOL, None), 'comp_peer': (_STR, 20), 'rights': ((str, dict, type(None)), None),
     'blocked': (_BOOL, None),
     # new passwords only (the window takes a new one or 'delete'): '' clears; never answered
-    'sys_pw': (_STR, None), 'bbs_pw': (_STR, None), 'bbs_pw_type': (_STR, 10),
+    'sys_pw': (_STR, SYS_PW_MAX), 'bbs_pw': (_STR, None), 'bbs_pw_type': (_STR, 10),
 }
+# SECURITY>KOORDINATION-255 S2: one line fields (CLI output, answers to other stations) - control characters are
+# removed (CR/LF, ESC sequences); Info and CText keep theirs (several lines, the sysop's own texts)
+ONE_LINE_FIELDS = ('Name', 'QTH', 'LOC', 'PRmail', 'Email', 'HTTP', 'Encoding', 'ZIP', 'Land', 'TYP', 'Sysop_Call',
+                   'sys_profile', 'comp_peer', 'sys_pw_type', 'bbs_pw_type')
+PAC_LEN_RANGE = (0, 256)        # the window's choice; 0 = the port's value (ax25Connection takes only != 0)
+MAX_PAC_RANGE = (0, 7)
+_HOST_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]')
+_RIGHT_NAME_MAX = 40
+_RIGHT_NAMES_MAX = 500
 
 
 def _call(value) -> str:
@@ -193,7 +204,51 @@ def _sysop_stations(core, call):
     return _plain_value(core.get_userDB().get_keys_by_sysop(sysop=_call(call)))
 
 
+def _one_line(text: str) -> str:
+    """ text without control characters (C0, DEL, C1) """
+    return ''.join(ch for ch in text if ch >= ' ' and not '\x7f' <= ch <= '\x9f')
+
+
+def _checked_rights(value):
+    """ SECURITY>KOORDINATION-255 M2: None (not set), a known level, or custom rights {no_login, with_login: [names],
+        cli_rights: int} as the rights tab stores them (names of other modules' commands are kept: names only) """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        from UserDB.rights_manager import known_rights_levels
+        if value not in known_rights_levels():
+            raise ValueError('rights: unknown level')
+        return value
+    if set(value) - {'no_login', 'with_login', 'cli_rights'}:
+        raise ValueError('rights: unknown key')
+    out = {}
+    for key in ('no_login', 'with_login'):
+        names = value.get(key, [])
+        if not isinstance(names, list) or len(names) > _RIGHT_NAMES_MAX:
+            raise ValueError(f'rights: {key} is no list of names')
+        for name in names:
+            if not isinstance(name, str) or not 0 < len(name) <= _RIGHT_NAME_MAX or not name.isascii() \
+                    or not all(ch.isalnum() or ch in '_-.' for ch in name):
+                raise ValueError(f'rights: {key}: no function name')
+        out[key] = list(names)
+    if 'cli_rights' in value:
+        version = value['cli_rights']
+        if not isinstance(version, int) or isinstance(version, bool) or not 0 <= version <= 1000:
+            raise ValueError('rights: cli_rights')
+        out['cli_rights'] = version
+    return out
+
+
+def _in_range(name: str, value: int, low: int, high: int):
+    if not low <= value <= high:
+        raise ValueError(f'{name}: {low}-{high}')
+
+
 def _checked_fields(fields: dict) -> dict:
+    """ the window's rules for every writable field (type, length, range, list); ValueError names the field,
+        never its value """
+    from cfg.constant import ENCODINGS, LANG_IND, STATION_TYPS
+    from cli.cli_main.login_pw import PW_TYPES, USER_PW_MAX
     out = {}
     for name, value in fields.items():
         spec = SET_FIELDS.get(name)
@@ -206,35 +261,112 @@ def _checked_fields(fields: dict) -> dict:
             raise ValueError(f'{name}: {type(value).__name__}')
         if limit is not None and isinstance(value, (str, list)) and len(value) > limit:
             raise ValueError(f'{name}: too long')
+        if name in ONE_LINE_FIELDS:
+            value = _one_line(value).strip()
         out[name] = value
     if 'AXIP' in out:
         host, port = out['AXIP']
         if not isinstance(host, str) or len(host) > FIELD_MAX or not isinstance(port, int) or isinstance(port, bool) \
                 or not 0 <= port <= 65535:
             raise ValueError('AXIP: [host, port 0-65535]')
+        host = host.strip()
+        if not set(host) <= _HOST_CHARS:          # S2: an IP address or a host name
+            raise ValueError('AXIP: no host')
         out['AXIP'] = (host, port)
     if 'sys_pw_parm' in out:
         parm = out['sys_pw_parm']
         if len(parm) != 3 or not all(isinstance(v, int) and not isinstance(v, bool) for v in parm[:2]) \
                 or not isinstance(parm[2], str) or len(parm[2]) > 20:
             raise ValueError('sys_pw_parm: [int, int, str]')
-        out['sys_pw_parm'] = list(parm)
-    for name in ('sys_pw', 'bbs_pw'):
+        out['sys_pw_parm'] = [parm[0], parm[1], _one_line(parm[2])]
+    # S1: the window's ranges and lists
+    if 'pac_len' in out:
+        _in_range('pac_len', out['pac_len'], *PAC_LEN_RANGE)
+    if 'max_pac' in out:
+        _in_range('max_pac', out['max_pac'], *MAX_PAC_RANGE)
+    if 'Language' in out and out['Language'] not in set(LANG_IND.values()):
+        raise ValueError('Language: not in the language list')
+    if out.get('TYP') and out['TYP'] not in STATION_TYPS:
+        raise ValueError('TYP: unknown station type')
+    if out.get('Encoding') and out['Encoding'] not in ENCODINGS:
+        raise ValueError('Encoding: unknown')
+    if out.get('Sysop_Call'):
+        out['Sysop_Call'] = _call(out['Sysop_Call'])
+    for name in ('sys_pw_type', 'bbs_pw_type'):
         if name in out:
-            out[name] = out[name].replace('\r', '').replace('\n', '') if name == 'sys_pw' else out[name]
+            out[name] = out[name].upper()
+            if out[name] not in PW_TYPES:
+                raise ValueError(f'{name}: unknown type')
+    if 'rights' in out:
+        out['rights'] = _checked_rights(out['rights'])
+    # passwords: no line break (M1: bbs_pw goes to the forward partner, CR would be a command line there)
+    if 'sys_pw' in out:
+        out['sys_pw'] = out['sys_pw'].replace('\r', '').replace('\n', '')
+    if 'bbs_pw' in out:
+        out['bbs_pw'] = out['bbs_pw'].replace('\r', '').replace('\n', '')[:USER_PW_MAX]     # as the window cuts it
+        if not out['bbs_pw'] and 'bbs_pw_type' not in out:
+            out['bbs_pw_type'] = 'OFF'                                                  # as 'delete' / A PW OFF
     return out
+
+
+def _audit(action: str, **fields):
+    """ the security audit; its error never stops the change (as rights_manager does) """
+    try:
+        from core.security import get_security
+        get_security().audit('rights', action, **fields)
+    except Exception as ex:
+        logger.warning(f"User-DB facade: audit {action} failed ({type(ex).__name__})")
+
+
+def _rights_text(value) -> str:
+    return value if isinstance(value, str) and value else ('custom' if isinstance(value, dict) and value else '-')
+
+
+def _revoking(ent, checked: dict) -> bool:
+    """ SECURITY>KOORDINATION-255 S3 (PRIO 67): a change that takes access away is saved at once (as
+        rights_manager._save_change(revoke=True)): blocked set, rights lowered or changed to custom / not set, a
+        password replaced or removed; and audits the rights and the block (M2) """
+    from UserDB.rights_manager import level_lowered
+    revoke = False
+    call = ent.call_str
+    if 'rights' in checked:
+        old, new = getattr(ent, 'rights', None), checked['rights']
+        if old != new:
+            old_t, new_t = _rights_text(old), _rights_text(new)
+            revoke = revoke or not isinstance(new, str) or level_lowered(old_t, new_t)
+            _audit('level_set', call=call, by='gui', level=new_t, old=old_t)
+    if 'blocked' in checked and bool(checked['blocked']) != bool(getattr(ent, 'blocked', False)):
+        revoke = revoke or bool(checked['blocked'])
+        _audit('blocked_set' if checked['blocked'] else 'blocked_clear', call=call, by='gui')
+    for name in ('sys_pw', 'bbs_pw'):
+        if name in checked and getattr(ent, name, '') and checked[name] != getattr(ent, name, ''):
+            revoke = True
+    return revoke
 
 
 @command('userdb.entry_set', role='admin', local_only=True, args={'call': str, 'fields': dict})
 def _entry_set(core, call, fields):
     """ the fields the User-DB window changed (SET_FIELDS) into an existing entry, as the window did it: then
         last_edit, position and distance from the locator, the public fields kept by the sysop (source M);
-        sys_profile through set_sys_profile; sys_pw / bbs_pw only a new value ('' clears) """
+        sys_profile through set_sys_profile; sys_pw / bbs_pw only a new value ('' clears); a BBS login BAYCOM
+        with a password under 5 characters keeps password and type (job_done error 'userdb_bbs_pw_short') """
     checked = _checked_fields(fields)
     udb = core.get_userDB()
     ent = _entry_or_fail(udb, _call(call))
     from fnc.str_fnc import conv_time_DE_str
     profile = checked.pop('sys_profile', None)
+    refused = ''
+    if 'bbs_pw' in checked or 'bbs_pw_type' in checked:
+        # the window's rule (review R17b S4, like ALTER): BAYCOM needs at least 5 characters without blanks - the
+        # window checks a new password itself, the stored one only the core knows; refused: both stay as they are
+        from cli.cli_main.login_pw import BAYCOM_POSITIONS
+        pw = str(checked.get('bbs_pw', getattr(ent, 'bbs_pw', '')) or '')
+        pw_type = str(checked.get('bbs_pw_type', getattr(ent, 'bbs_pw_type', '')) or '').upper()
+        if pw_type == 'BAYCOM' and len(pw.replace(' ', '')) < BAYCOM_POSITIONS:
+            checked.pop('bbs_pw', None)
+            checked.pop('bbs_pw_type', None)
+            refused = 'userdb_bbs_pw_short'
+    revoke = _revoking(ent, checked)
     for name, value in checked.items():
         setattr(ent, name, value)
     if profile is not None and hasattr(udb, 'set_sys_profile'):
@@ -245,6 +377,11 @@ def _entry_set(core, call, fields):
     note = getattr(udb, 'note_local_edit', None)
     if callable(note):
         note(ent.call_str, 'M')
+    if revoke:
+        from UserDB.rights_manager import _save_change
+        _save_change(udb, revoke=True)
+    if refused:
+        raise JobFailed(refused)        # the other fields are stored; the window shows the warning
 
 
 @command('userdb.entry_new', role='operator', local_only=True, args={'call': str})
@@ -254,14 +391,15 @@ def _entry_new(core, call):
         raise JobFailed(f'{call}: no entry made')
 
 
-@command('userdb.entry_delete', role='operator', local_only=True, args={'calls': list}, key='')
+@command('userdb.entry_delete', role='admin', local_only=True, args={'calls': list}, key='')
 def _entry_delete(core, calls):
-    """ deletes the entries of calls (the window asked the sysop before) """
+    """ deletes the entries of calls (the window asked the sysop before); admin: not undone (KOORDINATION, 128) """
     if len(calls) > CALLS_MAX:
         raise ValueError(f'at most {CALLS_MAX} calls')
+    calls = [_call(call) for call in calls]         # S4: one check for every call (ValueError: nothing deleted)
     udb = core.get_userDB()
     for call in calls:
-        udb.del_entry(str(call))
+        udb.del_entry(call)
 
 
 @command('userdb.copy_from_sysop', role='operator', local_only=True, args={'call': str, 'sysop': str})
@@ -298,7 +436,7 @@ def _access(core, call):
     base = call.split('-')[0]
     base_entry = udb.get_entry(base, add_new=False) if base != call else None
     rights = _rights_manager(core)
-    telnet = rights.get_telnet_state(call) if udb.get_entry(base, add_new=False) else None
+    telnet = rights.get_telnet_state(call)          # no entry: access off, as the window showed it
     return dict(inherited=dict(level=level, custom=_plain_value(custom), from_base=bool(getattr(base_entry, 'rights',
                                                                                              None))),
                 auth_password=str(rights.get_auth_password(call) or ''),
@@ -372,18 +510,20 @@ def _overview(core, sort, reverse):
             for ent in udb.get_sort_entr(flag_str=sort, reverse=reverse).values()]
 
 
-def _symbol(core, call: str) -> list:
+def _symbol(core, call: str):
+    """ the APRS symbol of the node table as it is stored ((table, symbol) -> [table, symbol]; a text stays text),
+        the key of the window's icon table """
     get_ais = getattr(core, 'get_aprs_ais', None)
     ais = get_ais() if callable(get_ais) else None
     if not hasattr(ais, 'get_symbol_fm_node_tab'):
         return ['', '']
     symbol = ais.get_symbol_fm_node_tab(call) or ('', '')
-    return [str(x) for x in symbol] if isinstance(symbol, (tuple, list)) else [str(symbol), '']
+    return [str(x) for x in symbol] if isinstance(symbol, (tuple, list)) else str(symbol)
 
 
 @query('userdb.map_points', role='operator', args={'limit': int}, local_only=True)
 def _map_points(core, limit):
-    """ {points: [[call, lat, lon, typ, [symbol table, symbol]]], total}: the stations with a place, connected
+    """ {points: [[call, lat, lon, typ, symbol]], total} (symbol: [table, symbol] or text): the stations with a place, connected
         last first, at most limit (overview_model.pick_markers); total = all stations with a place """
     if not 1 <= limit <= MAP_LIMIT_MAX:
         raise ValueError(f'limit 1-{MAP_LIMIT_MAX}')
@@ -407,7 +547,7 @@ def _map_points(core, limit):
 
 @query('userdb.location', role='operator', args={'call': str}, local_only=True)
 def _location(core, call):
-    """ [lat, lon, locator, typ, [symbol table, symbol]] of call; [0, 0, '', '', ['', '']] when unknown """
+    """ [lat, lon, locator, typ, symbol] of call (symbol: [table, symbol] or text); [0, 0, '', '', ['', '']] when unknown """
     udb = core.get_userDB()
     call = _call(call)
     lat, lon, loc = udb.get_location(call)

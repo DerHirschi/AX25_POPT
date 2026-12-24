@@ -31,6 +31,18 @@ def row_matches(ent, text: str) -> bool:
 
 
 # ---------------------------------------------------------------- list rows (USERDB-47)
+def facade_rows(rows: list, text: str) -> list:
+    """ Fern-S2 order 7: rows of userdb.overview ([8 shown columns..., name]) the live filter lets through, as
+        tree_rows: text (case ignored) in call, name, QTH or locator; the 8 shown columns """
+    text = str(text or '').strip().upper()
+    out = []
+    for row in rows:
+        if text and not any(text in str(row[i] or '').upper() for i in (0, 8, 5, 3) if i < len(row)):
+            continue
+        out.append(tuple(str(v) for v in row[:8]))
+    return out
+
+
 def tree_rows(data: dict, text: str, conv_time) -> list:
     """ rows of the sorted entries ({key: entry}) the live filter lets through, in their order """
     text = str(text or '').strip().upper()
