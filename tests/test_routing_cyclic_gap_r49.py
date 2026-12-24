@@ -32,13 +32,13 @@ class TestConfig(unittest.TestCase):
         from cfg.string_tab import STR_TABLE
         from gui.routing.check_model import LIMITS
         self.assertEqual(LIMITS[:2], ('min_gap', 'cyclic_gap'))
-        for key in ('rt_check_lim_cyclic_gap', 'rt_check_tip_cyclic_gap'):
-            self.assertEqual(len(STR_TABLE[key]), 11, key)
-            self.assertTrue(all(STR_TABLE[key]), key)
-        for text in STR_TABLE['rt_check_tip_cyclic_gap']:
-            shown = text.format(low=0, high=86400)
-            self.assertIn('0', shown)
-            self.assertIn('86400', shown)                                   # range in every language
+        self.assertEqual(len(STR_TABLE['rt_check_lim_cyclic_gap']), 11)
+        self.assertTrue(all(STR_TABLE['rt_check_lim_cyclic_gap']))
+        from core.routing.param_doc import tooltip                         # one source: param_doc (PRIO 40)
+        for lang in range(11):
+            text = tooltip('check.cyclic_gap', lang)
+            self.assertIn('0–86400', text, lang)                            # range
+            self.assertIn('s', text.split('\n')[1], lang)
 
 
 class TestPlanner(RoutingSimBase):

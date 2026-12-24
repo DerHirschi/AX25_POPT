@@ -15,7 +15,7 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from core.routing.config import CHECK_LIMITS, FLAP_DAMP_LIMITS
 from fnc.str_fnc import get_strTab
-from gui.routing.common import SortableTree, Tooltip, param_tip, fmt_age, fmt_clock, fmt_bytes
+from gui.routing.common import SortableTree, param_tip, fmt_age, fmt_clock, fmt_bytes
 from gui.routing.param_tips import check_key
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.gui_classes.guiCL_info import info_icon
@@ -74,12 +74,7 @@ class CheckTab(ttk.Frame):
             var = tk.StringVar(self)
             box = ttk.Spinbox(lim, from_=low, to=high, textvariable=var, width=7)
             box.grid(row=row, column=col + 1, sticky='e', padx=(6, 0), pady=1)
-            if key == 'cyclic_gap':         # NETROM-113: tooltip with range in every GUI language
-                for widget in (label, box):
-                    Tooltip(widget, lambda lo=low, hi=high: self._getTabStr('rt_check_tip_cyclic_gap').format(
-                        low=lo, high=hi))
-            else:
-                param_tip(check_key(key), label, box)
+            param_tip(check_key(key), label, box)
             self._lim[key] = var
         # effective recheck gap from the core snapshot (empty with an older core)
         self._recheck_eff = ttk.Label(lim, text='', wraplength=2 * WRAP_LIMIT, justify=tk.LEFT)
