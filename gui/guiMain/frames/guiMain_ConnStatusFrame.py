@@ -1,14 +1,15 @@
+import datetime
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.constant import COLOR_MAP, FONT_STAT_BAR, STATION_TYPS, STAT_BAR_TXT_CLR, STAT_BAR_CLR, \
     ENCODINGS, CLI_TYP_DIGI, CLI_TYP_PIPE
-from cfg.logger_config import logger
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
 from fnc.str_fnc import get_time_delta, get_strTab
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames import status_next as sn
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.ui_access import channel_snap, core_query
 
 
 class ConnStatusBar(ttk.Frame):
@@ -238,56 +239,45 @@ class ConnStatusBar(ttk.Frame):
         typ = '-----'
         sw = '---------'
         enc = 'UTF-8'
-        conn = self._gui_root.get_conn()
+        # S2: one query channel_detail per status change (no job in every round); a copy, None without connection
+        ch_id = int(self._gui_root.channel_index or 0)
+        conn = core_query(self._gui_root, 'channel_detail', ch_id=ch_id) if ch_id else None
         if conn is not None:
-            db_ent = conn.user_db_ent
+            db_ent = conn.get('userdb')
             if db_ent:
-                if db_ent.Name:
-                    name = db_ent.Name
-                if db_ent.QTH:
-                    qth = db_ent.QTH
-                if db_ent.LOC:
-                    loc = db_ent.LOC
-                if db_ent.Distance > 0:
-                    loc += f" ({db_ent.Distance} km)"
-                if db_ent.TYP:
-                    typ = db_ent.TYP
-                if db_ent.Software:
-                    sw = db_ent.Software
-                enc = db_ent.Encoding
-            if conn.is_link:
+                if db_ent['name']:
+                    name = db_ent['name']
+                if db_ent['qth']:
+                    qth = db_ent['qth']
+                if db_ent['loc']:
+                    loc = db_ent['loc']
+                if db_ent['distance'] > 0:
+                    loc += f" ({db_ent['distance']} km)"
+                if db_ent['typ']:
+                    typ = db_ent['typ']
+                if db_ent['software']:
+                    sw = db_ent['software']
+                enc = db_ent['encoding']
+            if conn['link']:
                 status = CLI_TYP_DIGI
                 click = None
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
-            elif conn.pipe is not None:
+            elif conn['pipe']:
                 status = CLI_TYP_PIPE
                 click = None
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
-            elif conn.ft_obj is not None:
-                status = f'{conn.ft_obj.dir} FILE'
+            elif conn.get('ft_dir'):
+                status = f"{conn['ft_dir']} FILE"
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
                 click = self._toplevelMng.open_ft_manager
             else:
                 status = ''
-                try:
-                    if conn.cli.sysop_priv:
-                        status += 'S'
-                    else:
-                        status += '-'
-                    if conn.link_holder_on:
-                        status += 'L'
-                    else:
-                        status += '-'
-                    if conn.is_RNR:
-                        status += 'R'
-                    else:
-                        status += '-'
-                except Exception as ex:
-                    logger.error(ex)
-                    status = '---'
+                status += 'S' if conn['sysop_priv'] else '-'
+                status += 'L' if conn['link_holder'] else '-'
+                status += 'R' if conn['rnr'] else '-'
                 status += '----'
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
@@ -328,11 +318,12 @@ class ConnStatusBar(ttk.Frame):
             self.status_label.bind('<Button-1>', func)
 
     def update_stat_info_conn_timer(self):
-        conn = self._gui_root.get_conn()
-        if conn is not None:
-            if hasattr(conn, 'cli'):
-                self._stat_info_timer_var.set(get_time_delta(conn.cli.time_start))
-                return
+        # S2: the start time of the CLI from the snapshot 'channels' (epoch; read again only on a new version)
+        row = channel_snap(self._gui_root, int(self._gui_root.channel_index or 0))
+        start = row.get('time_start') if row else None
+        if start is not None:
+            self._stat_info_timer_var.set(get_time_delta(datetime.datetime.fromtimestamp(start)))
+            return
         if self._stat_info_timer_var.get() != '--:--:--':
             self._stat_info_timer_var.set('--:--:--')
 

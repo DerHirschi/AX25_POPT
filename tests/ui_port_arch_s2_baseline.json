@@ -135,7 +135,7 @@
  },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
   "get_PH_mainGUI": 1,
-  "get_conn": 4
+  "get_conn": 2
  },
  "gui/guiMain/frames/guiMain_DwMonitor.py": {
   "get_conn": 1
@@ -155,7 +155,7 @@
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "get_PH_mainGUI": 9,
-  "get_conn": 2,
+  "get_conn": 1,
   "popt_handler": 11
  },
  "gui/guiMain/frames/side_global.py": {

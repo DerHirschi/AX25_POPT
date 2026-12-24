@@ -23,7 +23,7 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
-from gui.guiMain.ui_access import channel_row, core_call, gui_cfg_merge
+from gui.guiMain.ui_access import channel_row, channel_snap, channel_state, core_call, core_query, gui_cfg_merge
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
@@ -484,6 +484,7 @@ class SideTabbedFrame:
             self._cliRemote.configure(state='disabled')
             return
         core_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=bool(self._cliRemote_var.get()))
+        self._cli_remote_changed(ch_id, bool(self._cliRemote_var.get()))      # the next round shows the new state
 
     def _chk_t2auto(self):
         # S2: chan.set_t2; the field shows the T2 in use again with the next status round (on_ch_stat_change)
@@ -910,7 +911,9 @@ class SideTabbedFrame:
             return False
         ret = False
 
-        conn = self._root_class.get_conn()
+        # S2: the state row of the snapshot 'channel_states' (read again only when its version changed)
+        ch_id = int(self._root_class.channel_index or 0)
+        conn = channel_state(self._root_class, ch_id)
         if conn:
             if self._ch_is_disc:
                 self._ch_is_disc = False
@@ -921,14 +924,16 @@ class SideTabbedFrame:
                 self._link_holder.configure(state='normal')
                 self._t2_auto.configure(state='normal')
 
-            self._max_frame_var.set(str(conn.parm_MaxFrame))
-            self._pac_len_var.set(conn.parm_PacLen)
-            self._rnr_var.set(conn.is_RNR)
-            self._root_class.link_holder_var.set(conn.link_holder_on)
-            self._cliRemote_var.set(conn.cli_remote)    # TODO CLI permissions
-            self._tx_buff_var.set('TX-Buffer: ' + get_kb_str_fm_bytes(conn.get_tx_buff_len))
-            self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', 500)))
-            self._t2_auto_var.set(conn.get_port_cfg.get('parm_T2_auto', True))
+            self._max_frame_var.set(str(conn['max_frame']))
+            self._pac_len_var.set(conn['pac_len'])
+            self._rnr_var.set(conn['rnr'])
+            self._root_class.link_holder_var.set(conn['link_holder'])
+            self._cliRemote_var.set(self._cli_remote_of(ch_id, conn))    # TODO CLI permissions
+            self._tx_buff_var.set('TX-Buffer: ' + get_kb_str_fm_bytes(conn['tx_buff']))
+            t2_set = self._t2_set_of(conn)
+            if t2_set is not None:
+                self._t2_var.set(str(t2_set))
+            self._t2_auto_var.set(conn['t2_auto'])
             if self._t2_auto_var.get():
                 self._t2.configure(state='disabled')
             else:
@@ -964,6 +969,35 @@ class SideTabbedFrame:
             ret = True
         return ret
         # self._update_ch_echo()
+
+    def _cli_remote_of(self, ch_id: int, state: dict) -> bool:
+        """ the switch 'remote commands': from the state row when the core has it there, else once per channel and
+        connection from the query channel_detail (a job, not in every round) """
+        if 'cli_remote' in state:
+            return bool(state['cli_remote'])
+        snap = channel_snap(self._root_class, ch_id) or {}
+        key = (ch_id, snap.get('time_start'), snap.get('to_call'))
+        cache = self.__dict__.get('_cli_remote_seen')
+        if cache is None or cache[0] != key:
+            detail = core_query(self._root_class, 'channel_detail', ch_id=ch_id) or {}
+            cache = (key, bool(detail.get('cli_remote', True)))
+            self._cli_remote_seen = cache
+        return cache[1]
+
+    @staticmethod
+    def _t2_set_of(state: dict):
+        """ the T2 the field shows: the set value (port_cfg parm_T2, 't2_set_ms' once the core has it), else
+        without auto the one in use (= the set value); with auto and no set value: None, the field stays """
+        if state.get('t2_set_ms') is not None:
+            return int(state['t2_set_ms'])
+        if not state.get('t2_auto', True):
+            return int(state.get('t2_ms', 0)) or None
+        return None
+
+    def _cli_remote_changed(self, ch_id: int, on: bool):
+        cache = self.__dict__.get('_cli_remote_seen')
+        if cache is not None and cache[0][0] == ch_id:
+            self._cli_remote_seen = (cache[0], bool(on))
 
     def _set_max_frame(self):
         ch_id = self._ch_with_link()

@@ -120,3 +120,24 @@ def channel_row(owner, ch_id: int):
     if not ch_id:
         return None
     return core_query(owner, 'channel', ch_id=int(ch_id))
+
+
+def _row_of(rows, ch_id):
+    rows = rows or {}
+    return rows.get(int(ch_id), rows.get(str(int(ch_id))))      # int keys here, str keys after JSON
+
+
+def channel_state(owner, ch_id: int):
+    """ the state row of a channel (snapshot 'channel_states': L3 state, PacLen, MaxFrame, T2, RTT, buffers, RNR,
+    link holder ...) for reads in every round; None without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channel_states'), ch_id)
+
+
+def channel_snap(owner, ch_id: int):
+    """ the row of the snapshot 'channels' (calls, port, start time, link, pipe) for reads in every round; None
+    without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channels'), ch_id)

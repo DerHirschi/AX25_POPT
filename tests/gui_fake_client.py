@@ -61,3 +61,44 @@ class FakeUiClient(UiClient):
 
     def close(self):
         self.closed = True
+
+
+class CoreRowsClient(UiClient):
+    """ a UiClient whose channel queries run the core's own row builders (core.ui_port) over fake connections, so a
+    window test reads exactly the rows the core would give - no core, no job runner:
+
+        client = CoreRowsClient(lambda: {1: conn})       # {ch_id: connection-like object}
+    Snapshots are built again on every read (version goes up each time); commands are recorded in client.calls.
+    """
+    origin = 'local'
+    role = 'admin'
+    client_id = 'local1'
+
+    def __init__(self, get_conns):
+        import core.ui_port  # noqa: F401  (registers every query)
+        self._get_conns = get_conns
+        self.calls, self.queries = [], []
+        self.version = 0
+
+    def _core(self):
+        conns = self._get_conns() or {}
+        return type('_CoreStub', (), {'get_all_connections': lambda _self: dict(conns)})()
+
+    def snapshot_version(self, name):
+        self.version += 1
+        return self.version
+
+    def query(self, name, /, **args):
+        from core.ui_port.queries import QUERIES
+        self.queries.append((name, args))
+        q = QUERIES.get(name)
+        if q is None:
+            raise CommandRefused(f'unknown query {name!r}')
+        return q.fnc(self._core(), **args)
+
+    def call(self, name, /, **args):
+        self.calls.append((name, args))
+        return len(self.calls)
+
+    def close(self):
+        pass

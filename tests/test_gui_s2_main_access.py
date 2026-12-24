@@ -327,6 +327,7 @@ class TestCommands(unittest.TestCase):
         side = SimpleNamespace(_root_class=root, _t2=mock.Mock(), _cliRemote=mock.Mock(),
                                **{'_%s_var' % k: _Var(v) for k, v in vars_.items()})
         side._ch_with_link = lambda: SideTabbedFrame._ch_with_link(side)
+        side._cli_remote_changed = lambda ch_id, on: SideTabbedFrame._cli_remote_changed(side, ch_id, on)
         return SideTabbedFrame, side, root.ui_client
 
     def test_channel_settings(self):
@@ -439,6 +440,90 @@ class TestCommands(unittest.TestCase):
             cfg.load_guiPARM_main.return_value = {'gui_cfg_rx_echo': True}
             PoPT_GUI_Main._init_GUI_vars_fm_CFG(win)
         self.assertEqual(client.calls, [('monitor.rx_echo', {'on': True})])
+
+
+class TestStateRows(unittest.TestCase):
+    """ step 5: the side frame and the status bars read the state of a channel from the snapshots channel_states /
+    channels and the query channel_detail (rows the core's own builders make, gui_fake_client.CoreRowsClient) """
+
+    def conn(self, **kw):
+        import time
+        conn = SimpleNamespace(my_call_str='MD1XYZ', to_call_str='MD2ABC', l3_state_id=0, n2=0, parm_N2=20, vs=0,
+                               vr=0, get_unACK_buff_len=0, parm_MaxFrame=3, parm_MaxFrameAuto=False, parm_PacLen=120,
+                               modulo=8, t1=0, t3=0, _parm_T3=180, get_param_T2=0.7,
+                               get_port_cfg={'parm_T2': 1500, 'parm_T2_auto': False},
+                               RTT_Timer=SimpleNamespace(rtt_last=0.0, rtt_average=0.0), get_tx_buff_len=2048,
+                               tx_byte_count=0, rx_byte_count=0, is_RNR=True, is_link=False, pipe=None, ft_obj=None,
+                               cli=SimpleNamespace(sysop_priv=False, time_start=time.time() - 65, cli_name=''),
+                               link_holder_on=True, cli_remote=False, user_db_ent=None, port_id=0)
+        conn.__dict__.update(kw)
+        return conn
+
+    def side(self, conns):
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        from gui_fake_client import CoreRowsClient
+        root = mock.Mock(channel_index=2, link_holder_var=_Var(0))
+        root.ui_client = CoreRowsClient(lambda: conns)
+        root.get_ch_var.return_value = SimpleNamespace(t2speech=False, autoscroll=True)
+        side = mock.Mock(_root_class=root, _ch_is_disc=True, _t2speech_var=_Var(False), _autoscroll_var=_Var(True),
+                         **{'_%s_var' % k: _Var(None) for k in ('max_frame', 'pac_len', 'rnr', 'cliRemote', 'tx_buff',
+                                                                't2', 't2_auto', 'tx_count', 'rx_count')})
+        side._page_now.return_value = 'kanal'
+        side.show_channel_checks.return_value = False
+        for name in ('_cli_remote_of', '_cli_remote_changed'):
+            setattr(side, name, getattr(SideTabbedFrame, name).__get__(side))
+        side._t2_set_of = SideTabbedFrame._t2_set_of
+        side.__dict__.pop('_cli_remote_seen', None)
+        return SideTabbedFrame, side, root
+
+    def test_side_frame_shows_the_state_row(self):
+        cls, side, root = self.side({2: self.conn()})
+        self.assertTrue(cls.on_ch_stat_change(side))
+        got = {k: getattr(side, '_%s_var' % k).get() for k in ('max_frame', 'pac_len', 'rnr', 'cliRemote', 'tx_buff',
+                                                                 't2', 't2_auto')}
+        self.assertEqual(got, {'max_frame': '3', 'pac_len': 120, 'rnr': True, 'cliRemote': False,
+                               'tx_buff': 'TX-Buffer: ' + __import__('fnc.str_fnc', fromlist=['x']
+                                                                     ).get_kb_str_fm_bytes(2048),
+                               't2': '700', 't2_auto': False})
+        self.assertTrue(root.link_holder_var.get())
+        self.assertFalse(side._ch_is_disc)
+
+    def test_cli_remote_read_once_per_connection(self):
+        cls, side, root = self.side({2: self.conn()})
+        for _ in range(4):
+            cls.on_ch_stat_change(side)
+        details = [q for q in root.ui_client.queries if q[0] == 'channel_detail']
+        self.assertEqual(details, [('channel_detail', {'ch_id': 2})])
+        side._cliRemote_var.set(1)                                  # the switch: the next rounds show it
+        side._cli_remote_changed(2, True)
+        cls.on_ch_stat_change(side)
+        self.assertTrue(side._cliRemote_var.get())
+
+    def test_t2_field_in_auto_mode_keeps_the_set_value(self):
+        cls, side, root = self.side({2: self.conn(get_port_cfg={'parm_T2': 1500, 'parm_T2_auto': True})})
+        side._t2_var.set('1500')
+        cls.on_ch_stat_change(side)
+        self.assertEqual((side._t2_var.get(), side._t2_auto_var.get()), ('1500', True))
+        self.assertEqual(cls._t2_set_of({'t2_set_ms': 1500, 't2_ms': 300, 't2_auto': True}), 1500)
+
+    def test_side_frame_without_connection(self):
+        cls, side, root = self.side({})
+        side._ch_is_disc = False
+        self.assertTrue(cls.on_ch_stat_change(side))
+        self.assertTrue(side._ch_is_disc)
+        self.assertEqual(side._tx_buff_var.get(), 'TX-Buffer: --- kb')
+
+    def test_connection_timer_from_the_channels_snapshot(self):
+        from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
+        from gui_fake_client import CoreRowsClient
+        conns = {2: self.conn()}
+        bar = SimpleNamespace(_gui_root=SimpleNamespace(ui_client=CoreRowsClient(lambda: conns), channel_index=2),
+                              _stat_info_timer_var=_Var('--:--:--'))
+        ConnStatusBar.update_stat_info_conn_timer(bar)
+        self.assertIn(bar._stat_info_timer_var.get(), ('0:01:05', '0:01:06'))      # a slow host: one second more
+        conns.clear()
+        ConnStatusBar.update_stat_info_conn_timer(bar)
+        self.assertEqual(bar._stat_info_timer_var.get(), '--:--:--')
 
 class TestGuard(unittest.TestCase):
     def test_no_config_write_left_in_the_main_window(self):
