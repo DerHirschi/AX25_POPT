@@ -35,8 +35,10 @@ class TestRetitle(unittest.TestCase):
                 1: SimpleNamespace(tab='t1', port_setting={'parm_PortName': 'West', 'parm_PortTyp': 'KISSSER'})}
         running = {0: SimpleNamespace(device_is_running=True)}          # port 1 is not running
         nb = mock.Mock()
-        pm = SimpleNamespace(get_all_ports_f_cfg=lambda: running)
-        win = SimpleNamespace(_tab_list=tabs, _tabControl=nb, _popt_handler=SimpleNamespace(port_manager=pm),
+        # R56: the marks come from the core's 'ports' snapshot (tests/settings_fake.py: a stub core)
+        from settings_fake import settings_owner
+        owner = settings_owner(port_manager=SimpleNamespace(ax25_ports=running))
+        win = SimpleNamespace(_tab_list=tabs, _tabControl=nb, ui_client=owner.ui_client,
                               _full_text={}, _update_port_row=mock.Mock())
         win._port_down = lambda pid: gps.PortSettingsWin._port_down(win, pid)
         gps.PortSettingsWin._retitle_tabs(win)
@@ -44,6 +46,14 @@ class TestRetitle(unittest.TestCase):
                                                  mock.call('t1', text='1 · West (!)')])
         self.assertEqual(win._full_text, {'t0': '0 · Neu · AXIP', 't1': '1 · West · KISSSER (!)'})
         win._update_port_row.assert_called_once_with()
+
+    def test_no_core_no_marks(self):
+        """ counter-check: without a core no tab is marked down """
+        tabs = {1: SimpleNamespace(tab='t1', port_setting={'parm_PortName': 'West', 'parm_PortTyp': 'KISSSER'})}
+        win = SimpleNamespace(_tab_list=tabs, _tabControl=mock.Mock(), _full_text={}, _update_port_row=mock.Mock())
+        win._port_down = lambda pid: gps.PortSettingsWin._port_down(win, pid)
+        gps.PortSettingsWin._retitle_tabs(win)
+        self.assertEqual(win._full_text, {'t1': '1 · West · KISSSER'})
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
@@ -77,14 +87,12 @@ class TestRowOrChoice(unittest.TestCase):
         patcher = mock.patch.dict(POPT_CFG._config, {'stat_cfgs': {}, 'port_cfgs': cfgs})
         patcher.start()
         self.addCleanup(patcher.stop)
-        pm = mock.MagicMock()
-        pm.get_all_ports_f_cfg.return_value = {i: FakePort(i) for i in range(n)}
-        pm.get_multi_ch_master_ports.return_value = {}
-        pm.get_dualPort_primary_PH.return_value = None
-        popt = mock.MagicMock()
-        popt.port_manager = pm
-        popt.get_mcast_server.return_value.get_mcast_port.return_value = None
-        root_win = SimpleNamespace(get_popt_handler=lambda: popt, style=None, style_name='default')
+        import cfg.settings_ui_port  # noqa: F401
+        from settings_fake import settings_owner
+        root_win = settings_owner(port_manager=SimpleNamespace(
+            ax25_ports={i: FakePort(i) for i in range(n)}, get_multi_ch_master_ports=lambda: {},
+            get_dualPort_primary_PH=lambda port_id: None), get_mcast_server=lambda: None)
+        root_win.style, root_win.style_name = None, 'default'
         top = tk.Toplevel(self.root)
         top.geometry(f'{width}x{height}+0+0')
         win = gps.PortSettingsWin(top, root_win)

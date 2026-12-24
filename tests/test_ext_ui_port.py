@@ -131,6 +131,50 @@ class TestRelease(Base):
         self.assertIn('no instance dw9', done['error'])
 
 
+class TestControl(Base):
+    """ R56 (DEV-Config): the buttons of the Dire Wolf tab - start/stop/restart and ending a leftover """
+
+    def setUp(self):
+        super().setUp()
+        self.mgr.done = []
+        for verb in ('start', 'stop', 'restart'):
+            setattr(self.mgr, verb, lambda name, verb=verb: self.mgr.done.append((verb, name)))
+        self.mgr.end_leftover = lambda name, pid: self.mgr.done.append(('end', name, pid)) or (
+            'ended' if pid == 4711 else 'changed')
+
+    def run_job(self, cmd, **args):
+        self.rec.got.clear()                # Base.run_job answers with the last job_done received
+        return super().run_job(cmd, **args)
+
+    def test_buttons(self):
+        for verb in ('start', 'stop', 'restart'):
+            done = self.run_job(f'ext.{verb}', name='dw1')
+            self.assertTrue(done['ok'], done)
+        self.assertEqual(self.mgr.done, [('start', 'dw1'), ('stop', 'dw1'), ('restart', 'dw1')])
+
+    def test_unknown_instance(self):
+        """ counter-check: an instance the manager does not have is refused, nothing runs """
+        done = self.run_job('ext.start', name='dw9')
+        self.assertFalse(done['ok'])
+        self.assertIn('no instance dw9', done['error'])
+        self.assertEqual(self.mgr.done, [])
+
+    def test_end_leftover(self):
+        self.assertTrue(self.run_job('ext.end_leftover', name='dw1', pid=4711)['ok'])
+        done = self.run_job('ext.end_leftover', name='dw1', pid=4712)          # no longer the leftover
+        self.assertFalse(done['ok'])
+        self.assertIn('changed', done['error'])
+        self.assertFalse(self.run_job('ext.end_leftover', name='dw1', pid=1)['ok'])   # never init
+        self.assertEqual(self.mgr.done, [('end', 'dw1', 4711), ('end', 'dw1', 4712)])
+
+    def test_admin_local_slow(self):
+        for name in ('ext.start', 'ext.stop', 'ext.restart', 'ext.end_leftover'):
+            cmd = COMMANDS[name]
+            self.assertEqual((cmd.role, cmd.local_only, cmd.slow), ('admin', True, True), name)
+        with self.assertRaises(CommandRefused):
+            LocalClient(self.core, role='operator').call('ext.stop', name='dw1')
+
+
 class TestRoles(unittest.TestCase):
     def test_admin_local_only(self):
         self.assertEqual((QUERIES['ext.instance'].role, COMMANDS['ext.release'].role), ('admin', 'admin'))

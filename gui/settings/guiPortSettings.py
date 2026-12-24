@@ -2,6 +2,8 @@
 Port settings window (tab "Port" of the settings). Facade since the T5 rework (DEV-Telnet):
 the port tab itself lives in gui/settings/port_settings/ (tab.py widgets, model.py Tk-free logic,
 telnet_views.py sessions/access log); import path and class names stay the same.
+R56: the running ports only over the facade (gui/settings/core_link.py) - the 'ports' snapshot for the tab marks,
+port.apply_cfg after saving (one port after the other: each answer carries its result), port.delete.
 """
 import tkinter as tk
 from tkinter import ttk as ttk, messagebox
@@ -13,9 +15,8 @@ from gui.settings.cfg_write import cfg_tx
 from fnc.str_fnc import get_strTab
 from gui.guiMsgBoxes import AskMsg
 from gui.gui_classes.guiCL_tooltip import TabTip
-from cfg.cfg_fnc import del_port_data
+from gui.settings import core_link
 from gui.settings.port_settings.tab import PortSetTab
-from core.ext_process.direwolf_setup import release_port_instance
 
 __all__ = ['PortSetTab', 'PortSettingsWin']
 
@@ -52,7 +53,6 @@ class PortSettingsWin(ttk.Frame):
         win_height = 600
         win_width  = 1059
         self.setting_win_root  = root_win
-        self._popt_handler      = root_win.get_popt_handler()
         self._need_GUI_reinit   = False   # Reinit SettingsGUI Tabs
         self._lang              = POPT_CFG.get_guiCFG_language()
         ##########################
@@ -113,9 +113,13 @@ class PortSettingsWin(ttk.Frame):
         self._update_port_row()
 
     def _port_down(self, port_id) -> bool:
-        """ '(!)' on the tab: the port is not there or its device does not run """
-        port = self._popt_handler.port_manager.get_all_ports_f_cfg().get(port_id)
-        return port is None or not port.device_is_running
+        """ '(!)' on the tab: the port is not there or its device does not run ('ports' snapshot of the core;
+        without a core no mark) """
+        rows = core_link.snapshot(self, 'ports')
+        if not isinstance(rows, dict):
+            return False
+        row = rows.get(port_id, rows.get(str(port_id)))
+        return not isinstance(row, dict) or not row.get('running')
 
     def _retitle_tabs(self):
         """ KOORDINATION>GUI-121: name or type changed on save - the tab says it at once """
@@ -220,34 +224,35 @@ class PortSettingsWin(ttk.Frame):
                     self._tabControl.forget(tab_ind)
                     self._update_port_row()
                     return
-                dw_name = (POPT_CFG.get_port_CFG_fm_id(ind) or {}).get('parm_ext_instance') or ''
-                del_port_data(ind)
-
-                self._popt_handler.connection_manager.disco_conn_fm_port(ind)
-                self._popt_handler.port_manager.close_port(ind)
-                if POPT_CFG.del_port_CFG_fm_id(ind):
-                    if dw_name:     # U8: the Dire Wolf of the port goes with it (its program stops)
-                        get = getattr(self._popt_handler, 'get_ext_process', None)
-                        release_port_instance(POPT_CFG, dw_name, get() if callable(get) else None, background=True)
-                    del self._tab_list[ind]
-                    self._tabControl.forget(tab_ind)
-                    self._update_port_row()
-                    messagebox.showinfo(get_strTab('Port_gelöscht', self._lang), get_strTab('Port_gelöscht_msg', self._lang), parent=self)
-                    #self._main_class.sysMsg_to_monitor('Info: Port erfolgreich gelöscht.')
-                    self._need_GUI_reinit = True    # Reinit SettingsGUI Tabs
-                else:
-                    logger.error(f'Port {ind} konnte nicht gelöscht werden')
-                    #self._main_class.sysMsg_to_monitor(f'Port {ind} konnte nicht gelöscht werden')
+                # the core disconnects, closes, removes config and port file and releases the Dire Wolf of the
+                # port (U8); the tab goes once it answered
+                job = core_link.call_then(self, 'port.delete', lambda ok, error: self._port_deleted(ind, ok, error),
+                                          port_id=int(ind))
+                if not job:
+                    logger.error(f'Port {ind}: not deleted, no connection to the core')
         else:
             messagebox.showinfo(get_strTab('Abgebrochen', self._lang), get_strTab('Abgebrochen_msg', self._lang), parent=self)
             #self._main_class.sysMsg_to_monitor('Hinweis: Irgendetwas ist abgebrochen !?!')
 
+    def _port_deleted(self, port_id, ok: bool, error: str):
+        """ the core answered port.delete """
+        if not ok:
+            logger.error(f'Port {port_id} could not be deleted: {error}')
+            return
+        tab = self._tab_list.pop(port_id, None)
+        try:
+            if tab is not None:
+                self._tabControl.forget(tab.tab)
+            self._update_port_row()
+            messagebox.showinfo(get_strTab('Port_gelöscht', self._lang), get_strTab('Port_gelöscht_msg', self._lang),
+                                parent=self)
+        except tk.TclError:
+            pass                            # settings window closed meanwhile: the port is gone all the same
+        self._need_GUI_reinit = True        # Reinit SettingsGUI Tabs
+
     @staticmethod
     def _get_config():
         return dict(POPT_CFG.get_port_CFGs())
-
-    def get_popt_handler(self):
-        return self._popt_handler
 
     def save_config(self):
         """ every port tab writes into the settings window's transaction; the ports take the new config once the
@@ -279,31 +284,50 @@ class PortSettingsWin(ttk.Frame):
         return bool(self._need_GUI_reinit or need_refresh)
 
     def _apply_ports(self, port_ids) -> bool:
-        """ after the core stored the port configs: take over live what the running port can, restart only the
-        ports that need it (T2). True if a port took a change live (the window redraws names and colours) """
-        port_manager = self._popt_handler.port_manager
-        live = False
-        for port_id in port_ids:
-            result = port_manager.apply_port_cfg(port_id)
-            if result == 'live':
-                live = True                 # no restart, but monitor tags, port names and tabs are redrawn
-            if result != 'reinit':
-                continue
-            port = port_manager.get_port_by_id(port_id)
-            if getattr(port, 'connections', None):
-                # close_port() disconnects the stations of this port only (no other port)
+        """ after the core stored the port configs: port.apply_cfg per port - live what the running port can take,
+        a restart only of the ports that need it (T2). One port after the other: each answer carries its result
+        (the core keeps only a few unread results per window). True: answers will follow (the window redraws
+        names and colours); without a core nothing is applied """
+        queue = [int(p) for p in port_ids]
+        if not core_link.connected(self):
+            if queue:
+                logger.warning(f"Port settings: ports {queue} saved, not applied - no connection to the core")
+            return False
+        if not queue and self._need_GUI_reinit:
+            core_link.call(self, 'port.unblock_all')
+        pending = bool(queue)               # before _apply_next takes the first one out
+        self._apply_next(queue)
+        return pending
+
+    def _apply_next(self, queue: list):
+        if not queue:
+            return
+        port_id = queue.pop(0)
+
+        def done(ok, error, result):
+            PortSettingsWin._port_applied(self, port_id, ok, error, result, last=not queue)
+            self._apply_next(queue)
+        job, reason = core_link.call_result(self, 'port.apply_cfg', done, port_id=port_id, reinit=True)
+        if not job:
+            logger.warning(f"Port settings: port {port_id} not applied: {reason}")
+            self._apply_next(queue)
+
+    def _port_applied(self, port_id, ok: bool, error: str, result, last: bool = True):
+        """ the answer of port.apply_cfg: a restart disconnected the stations of this port only - say so """
+        if not ok or not isinstance(result, dict):
+            logger.warning(f"Port settings: port {port_id} not applied: {error}")
+        elif result.get('result') == 'reinit':
+            if result.get('connections'):
                 try:
                     messagebox.showinfo(get_strTab('all_disco1', self._lang),
                                         get_strTab('port_disco2', self._lang).format(port_id), parent=self)
                 except tk.TclError:         # settings window closed with OK meanwhile
                     messagebox.showinfo(get_strTab('all_disco1', self._lang),
                                         get_strTab('port_disco2', self._lang).format(port_id))
-            port_manager.reinit_port(port_id)
             self._need_GUI_reinit = True
-        if self._need_GUI_reinit:
-            port_manager.unblock_all_ports()
+        if last and self._need_GUI_reinit:
+            core_link.call(self, 'port.unblock_all')
         try:
             self._retitle_tabs()
         except tk.TclError:
             pass                            # settings window closed with OK meanwhile: no tabs to retitle
-        return live

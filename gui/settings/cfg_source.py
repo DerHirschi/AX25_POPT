@@ -5,7 +5,9 @@ The local settings tabs read the station config and the running ports. With a so
 in the PRP admin window against a snapshot of the other station (GET_CONFIG): then nothing is read from or
 written to the local POPT_CFG, there is no running port, no local program and no local multicast server.
 
-  LocalCfgSource(popt_handler)        POPT_CFG + port manager of this PoPT (the local settings window)
+  LocalCfgSource(win)                 POPT_CFG + the running ports of this PoPT (the local settings window); the
+                                      running ports come from the core's settings.port_live over win's client
+                                      (R56, gui/settings/core_link.py), never from the core handler
   RemoteCfgSource(port_cfgs, ...)     snapshot of the other station (PRP admin, read only here)
 
 Areas beyond the ports read their section with section(key) (digi_cfg, beacon_tasks, ...). Writing never
@@ -14,6 +16,7 @@ goes through a source: a remote tab gives its changes (remote_changes), the PRP 
 import copy
 
 from cfg.constant import MULTI_CH_TNC_DEV
+from gui.settings import core_link
 
 
 def _port_id(key):
@@ -23,11 +26,75 @@ def _port_id(key):
         return None
 
 
+class _Transport:
+    def __init__(self, name, problem):
+        self._name, self.problem = name, problem
+
+    def device_name(self):
+        return self._name
+
+
+class _Text:
+    def __init__(self, text):
+        self._text = text
+
+    def text(self):
+        return self._text
+
+
+class _AccessLog:
+    """ the newest entries of the Telnet access log as the port gave them; recent() like TelnetAccessLog.recent """
+    def __init__(self, entries):
+        self._entries = [dict(e) for e in entries if isinstance(e, dict)]
+
+    def recent(self, n: int = 20, match: str = '', kinds=None, port_id=None) -> list:
+        from ax25.ax25_ports.telnet.access_log import entry_matches
+        hits = [e for e in self._entries if entry_matches(e, match, kinds, port_id)]
+        return hits[-max(0, int(n)):] if n else hits
+
+
+class _Server:
+    def __init__(self, access_log):
+        self.access_log = access_log
+
+
+class LivePort:
+    """ Read-only picture of a running port from the core's settings.port_live row: the attributes the port page's
+    models read (device_is_running, device_state, device_status(), transport, tnc_info, tnc_protocol, mesh_status(),
+    get_telnet_sessions() and server.access_log.recent() of a Telnet port)
+    - plain values, nothing of the core. """
+
+    def __init__(self, row: dict):
+        self.port_id = row.get('port_id')
+        self.device_is_running = bool(row.get('running'))
+        self.device_state = str(row.get('device_state') or '')
+        self._retries = int(row.get('retries') or 0)
+        self.transport = _Transport(row.get('device_name') or '', row.get('device_problem') or '') \
+            if row.get('device') else None
+        self.tnc_info = _Text(row['probe']) if row.get('probe') else None
+        missing = row.get('agw_missing')
+        self.tnc_protocol = _Text('')
+        self.tnc_protocol.port_missing = tuple(missing) if missing else None
+        mesh = row.get('mesh')
+        if isinstance(mesh, dict):
+            self.mesh_status = lambda: dict(mesh)
+        telnet = row.get('telnet')
+        if isinstance(telnet, dict):
+            sessions = [dict(s) for s in telnet.get('sessions') or ()]
+            self.get_telnet_sessions = lambda: [dict(s) for s in sessions]
+            if telnet.get('log') is not None:
+                self.server = _Server(_AccessLog(telnet['log']))
+
+    def device_status(self) -> dict:
+        return {'state': self.device_state, 'retries': self._retries}
+
+
 class LocalCfgSource:
     remote = False
 
-    def __init__(self, popt_handler=None):
-        self._handler = popt_handler
+    def __init__(self, win=None):
+        self._win = win             # settings window or tab window: its main window's client asks the core
+        self._live = None           # the last settings.port_live row (Multi-CH masters, dual primary, MCast port)
 
     @staticmethod
     def _cfg():
@@ -50,28 +117,40 @@ class LocalCfgSource:
         """ a copy of a config section (None: unknown) """
         return copy.deepcopy(self._cfg().get_CFG_by_key(key))
 
-    @property
-    def port_manager(self):
-        return getattr(self._handler, 'port_manager', None)
+    def _row(self, port_nr):
+        """ settings.port_live of port_nr, read now; None without a core (or a port id that is none) """
+        try:
+            port_id = int(port_nr)
+        except (TypeError, ValueError):
+            return None
+        if port_id < 0:
+            port_id = 0                 # a new port: only the parts about the other ports matter
+        row = core_link.query(self._win, 'settings.port_live', port_id=port_id)
+        if isinstance(row, dict):
+            self._live = row
+            return row
+        return None
+
+    def _last(self) -> dict:
+        return self._live if self._live is not None else (self._row(0) or {})
 
     def port_obj(self, port_nr):
-        manager = self.port_manager
-        return manager.get_all_ports_f_cfg().get(port_nr) if manager is not None else None
+        """ the running port as the core sees it now (LivePort), None if it does not run or there is no core """
+        row = self._row(port_nr)
+        return LivePort(row) if row and row.get('exists') else None
 
     def multi_ch_master_ids(self) -> list:
-        manager = self.port_manager
-        return list(manager.get_multi_ch_master_ports().keys()) if manager is not None else []
+        return list(self._last().get('masters') or [])
 
     def dual_primary_of(self, port_nr):
         """ port id of the dual port primary when port_nr is the secondary, else None """
-        manager = self.port_manager
-        prim = manager.get_dualPort_primary_PH(port_nr) if manager is not None else None
-        if prim and prim.port_id != port_nr:
-            return prim.port_id
-        return None
+        row = self._live if self._live is not None and self._live.get('port_id') == port_nr else None
+        row = row if row is not None else (self._row(port_nr) or {})
+        return row.get('dual_primary')
 
-    def mcast_port(self):
-        return self._handler.get_mcast_server().get_mcast_port()
+    def mcast_port_id(self):
+        """ the port the MCast server runs on, None without one """
+        return self._last().get('mcast_port')
 
 
 class RemoteCfgSource:
@@ -118,5 +197,6 @@ class RemoteCfgSource:
     def dual_primary_of(self, _port_nr):
         return None
 
-    def mcast_port(self):
+    @staticmethod
+    def mcast_port_id():
         return None

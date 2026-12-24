@@ -527,9 +527,6 @@
   "live_derived": 4,
   "runtime_import": 3
  },
- "gui/settings/cfg_source.py": {
-  "popt_handler": 2
- },
  "gui/settings/cfg_transfer/model.py": {
   "runtime_import": 1
  },
@@ -609,12 +606,7 @@
   "runtime_import": 3
  },
  "gui/settings/guiPortSettings.py": {
-  "POPT_CFG_read": 4,
-  "POPT_CFG_write": 1,
-  "live_derived": 8,
-  "live_handed": 1,
-  "popt_handler": 5,
-  "runtime_import": 2
+  "POPT_CFG_read": 3
  },
  "gui/settings/guiPrinterSettings.py": {
   "POPT_CFG_read": 4,
@@ -649,7 +641,6 @@
   "runtime_import": 5
  },
  "gui/settings/port_settings/direwolf_views.py": {
-  "popt_handler": 1,
   "runtime_import": 1
  },
  "gui/settings/port_settings/link_model.py": {
@@ -668,8 +659,6 @@
   "runtime_import": 2
  },
  "gui/settings/port_settings/tab.py": {
-  "live_handed": 2,
-  "popt_handler": 1,
   "runtime_import": 3
  },
  "gui/settings/port_settings/telnet_views.py": {

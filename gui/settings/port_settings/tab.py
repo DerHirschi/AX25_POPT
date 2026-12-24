@@ -33,7 +33,8 @@ from gui.gui_classes.guiCL_flow import FlowColumns
 from gui.gui_classes.guiCL_info import info_icon, elide
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
-from core.ext_process.direwolf_setup import release_port_instance
+from core.ext_process.direwolf_setup import instance_in_use, release_port_instance
+from gui.settings import core_link
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
 from gui.settings.cfg_source import LocalCfgSource
 
@@ -92,9 +93,8 @@ class PortSetTab:
         """ source: config source (gui/settings/cfg_source.py); None = this PoPT (POPT_CFG, running ports).
         A remote source (PRP admin, P1b) never writes: collect_remote() gives the new config. """
         self._main_cl = main_stt_win
-        get_handler = getattr(main_stt_win, 'get_popt_handler', None)
-        self._popt_handler = get_handler() if get_handler is not None else None
-        self._src = source if source is not None else LocalCfgSource(self._popt_handler)
+        # R56: the running port comes from the core (settings.port_live over the main window's client)
+        self._src = source if source is not None else LocalCfgSource(main_stt_win)
         self._remote = bool(getattr(self._src, 'remote', False))
         self._port_id = port_id
         self.kiss_toplevel = None
@@ -616,8 +616,7 @@ class PortSetTab:
     def _mcast_values(self):
         if self._remote:
             return False, bool(self.port_setting.get('parm_axip_Multicast', False))
-        mcast_port = self._src.mcast_port()
-        mcast_id = int(mcast_port.port_id) if hasattr(mcast_port, 'port_id') else None
+        mcast_id = self._src.mcast_port_id()
         return model.mcast_state(self.port_setting.get('parm_PortNr', -1), mcast_id,
                                  self.port_setting.get('parm_axip_Multicast', False))
 
@@ -1281,9 +1280,12 @@ class PortSetTab:
         self._save_cfg_to_poptCFG()
         old_dw = old_cfg.get('parm_ext_instance') or ''
         if old_dw and old_dw != (self.port_setting.get('parm_ext_instance') or ''):
-            # U8: no Direwolf-Port any more (or another instance): the old instance goes, its program stops
-            get = getattr(self._popt_handler, 'get_ext_process', None)
-            release_port_instance(tx, old_dw, get() if callable(get) else None, background=True)
+            # U8: no Direwolf-Port any more (or another instance): the old instance leaves the config with this save,
+            # its program stops once the core stored it (ext.release; another port naming it keeps both)
+            if not instance_in_use(tx, old_dw):
+                release_port_instance(tx, old_dw, None)
+                tx.on_done(lambda failed, name=old_dw: None if failed else
+                           core_link.call(self._main_cl, 'ext.release', name=name))
         if tnc2emu:
             tnc2emu_model.apply_mycalls(tx, new_cfg['parm_tnc2emu'], getNew_station_cfg)
         if intern_ids is not None:
@@ -1304,13 +1306,12 @@ class PortSetTab:
         """ Starts the new ports once the core stored them (they have no tab yet: the window redraws its tabs
         after saving) """
         win = self._main_cl
-        handler = win.get_popt_handler() if hasattr(win, 'get_popt_handler') else None
-        port_manager = getattr(handler, 'port_manager', None)
 
         def start(failed):
+            if failed:
+                return
             for port_id in ids:
-                if port_manager is not None and not failed:
-                    port_manager.reinit_port(port_id)
+                core_link.call(win, 'port.reinit', port_id=int(port_id))      # R56: the core starts them
         tx.on_done(start)
         if hasattr(win, '_need_GUI_reinit'):
             win._need_GUI_reinit = True
