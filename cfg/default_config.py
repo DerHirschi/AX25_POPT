@@ -254,10 +254,12 @@ def getNew_BBS_FWD_cfg():
         bin_mode        = False,    # Bin-Mode (OpenBCM False),
         t_o_dead_conn   = 5,        # Timeout Minutes,
         t_o_next_conn   = 5,        # Timeout Minutes,
+        t_o_script      = 5,        # Minutes one connect script step waits for the node, 1..60 (BBS-84)
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
         fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
         axip_no_addr_strict = False,   # AXIP partner without address: only with an S&F password (N148, default off)
         fwd_via_node    = False,    # outgoing forward over the own node (local link + 'C <partner>', as under TNN)
+        fwd_node_port   = False,    # hand the partner's port to the own node (BBS-84, default off)
         sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
