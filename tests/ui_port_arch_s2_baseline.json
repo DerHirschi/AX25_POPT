@@ -160,7 +160,7 @@
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "get_PH_mainGUI": 11,
-  "get_conn": 9,
+  "get_conn": 8,
   "popt_handler": 13
  },
  "gui/guiMain/frames/side_global.py": {
