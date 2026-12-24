@@ -79,7 +79,7 @@ class TestGoogleVoice(unittest.TestCase):
             sound = _Sound(available)
             sound.engine = ENGINE_GTTS
             with mock.patch.object(gm.POPT_CFG, 'load_guiPARM_main', side_effect=lambda: dict(store)), \
-                    mock.patch.object(gm.POPT_CFG, 'save_guiPARM_main', side_effect=store.update), \
+                    mock.patch.object(gm, 'gui_cfg_set', side_effect=lambda _o, _a, value: store.update(value)), \
                     mock.patch.object(gm, 'SOUND', sound):
                 gm.PoPT_GUI_Main._save_GUIvars(_GuiStub())
             self.assertEqual(store['gui_cfg_sprech_engine'], expected)

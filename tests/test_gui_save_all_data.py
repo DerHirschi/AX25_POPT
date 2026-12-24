@@ -17,9 +17,10 @@ class TestSaveAllData(unittest.TestCase):
             _save_pw_pos=lambda: order.append('pw_pos'),
             guiChannels=SimpleNamespace(save_Channel_Vars=lambda: order.append('channels')),
         )
-        with mock.patch.object(guiMain.POPT_CFG, 'request_save', side_effect=lambda: order.append('save')) as rs:
+        # S2 (Fern-GUI step 1): the save is the command cfg.save over the window's UiClient
+        with mock.patch.object(guiMain, 'core_call', side_effect=lambda *a, **k: order.append('save')) as rs:
             guiMain.PoPT_GUI_Main.save_all_data(fake)
-        rs.assert_called_once_with()
+        rs.assert_called_once_with(fake, 'cfg.save')
         self.assertEqual(order, ['gui_vars', 'pw_pos', 'channels', 'save'])
 
 

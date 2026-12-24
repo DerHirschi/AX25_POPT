@@ -133,7 +133,8 @@ class TestSaveLoad(unittest.TestCase):
         from gui.guiMain import guiMain as gm
         store = {}
         with mock.patch.object(gm.POPT_CFG, 'load_guiPARM_main', side_effect=lambda: dict(store)), \
-                mock.patch.object(gm.POPT_CFG, 'save_guiPARM_main', side_effect=store.update):
+                mock.patch.object(gm, 'gui_cfg_set', side_effect=lambda _o, area, value: store.update(value)
+                                  if area == 'gui_main_parm' else None):          # S2: the GUI area via the mirror
             gui = _GuiStub()
             gui.mon_port_on_vars[1].set(False)
             gui.mon_filter = MonitorFilter({'enabled': True, 'pid': {'mode': 'show', 'pids': ['0xcf']}})

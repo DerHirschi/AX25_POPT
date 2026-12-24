@@ -193,6 +193,9 @@
   "get_conn": 2,
   "popt_handler": 3
  },
+ "gui/guiMain/ui_events_tk.py": {
+  "POPT_CFG_write": 1
+ },
  "gui/guiNewConnWin.py": {
   "USER_DB": 1,
   "get_PH_mainGUI": 1,
