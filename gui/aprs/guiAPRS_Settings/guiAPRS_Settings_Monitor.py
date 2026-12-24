@@ -73,7 +73,7 @@ class APRSmonitorSettings(ttk.Frame):
             ttk.Label(tracks, text=self._getTabStr(key)).grid(row=0, column=2 * col, sticky='w', padx=5, pady=4)
             spin = ttk.Spinbox(tracks, from_=lo, to=hi, increment=step, width=6, textvariable=var)
             spin.grid(row=0, column=2 * col + 1, sticky='w', padx=(0, 10), pady=4)
-            Tooltip(spin, text=f'{lo} - {hi}')
+            Tooltip(spin, text=self._getTabStr(f'{key}_tip').format(lo, hi))    # gap audit r53: help per field
         ttk.Label(tracks, text=self._getTabStr('aprs_set_tracks_note'), wraplength=520,
                   justify='left').grid(row=1, column=0, columnspan=6, sticky='w', padx=5, pady=(4, 4))
 
