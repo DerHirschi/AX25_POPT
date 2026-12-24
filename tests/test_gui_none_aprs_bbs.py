@@ -39,8 +39,9 @@ class TestNoBbs(unittest.TestCase):
     def test_manual_forward_with_bbs(self):
         bbs = mock.Mock()
         with mock.patch('gui.bbs_gui.guiBBS_fwd_start.FwdStartDialog') as dialog:   # R34: dialog first
-            GuiUtilities._do_pms_autoFWD(SimpleNamespace(_popt_handler=_ph(bbs=bbs), _main_win='main'))
-        dialog.assert_called_once_with('main', bbs)
+            GuiUtilities._do_pms_autoFWD(SimpleNamespace(_popt_handler=_ph(bbs=bbs), _main_win='main',
+                                                         _root_cl='gui'))
+        dialog.assert_called_once_with('main', 'gui')       # S2 order 6: the dialog finds the UiClient there
         bbs.start_man_autoFwd.assert_not_called()
 
 

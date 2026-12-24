@@ -11,6 +11,7 @@ from bbs.bbs_main import BBS
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui import guiBBS_fwd_start as fs
+from bbs_facade_world import FacadeWorld
 
 RESULTS = {'MD2BBS': (True, BBS.FWD_START_OK), 'MD4BBS': (True, BBS.FWD_START_OK),
            'MD3BBS': (False, BBS.FWD_START_RUNNING), 'MD5BBS': (False, BBS.FWD_START_CONNECTED)}
@@ -58,6 +59,7 @@ class TestWindows(unittest.TestCase):
     def setUp(self):
         self.bbs = mock.MagicMock()
         self.bbs.get_fwd_partner_calls.return_value = ['MD2BBS', 'MD3BBS']
+        self.bbs.get_fwdCfg.return_value = {}
         self.bbs.fwd_start_all.return_value = dict(RESULTS)
         self.bbs.fwd_start.side_effect = lambda call: RESULTS[call]
         self.bbs.get_fwdPort_vars.return_value = {}
@@ -68,11 +70,14 @@ class TestWindows(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def test_dialog_shows_the_answer_and_stays(self):
-        dlg = fs.FwdStartDialog(self.root, self.bbs)
+        world = FacadeWorld(self, self.bbs)         # Fern-GUI S2 order 6: through the facade
+        dlg = fs.FwdStartDialog(self.root, world.owner())
         self.addCleanup(lambda: dlg.winfo_exists() and dlg.destroy())
         dlg._list.selection_set(1)
         dlg._picked()
         dlg._start()
+        world.pump()
+        dlg._wait()
         self.assertTrue(dlg.winfo_exists(), 'the dialog stays open so the answer can be read')
         self.assertEqual(dlg.result_label.cget('text'), f"{s_de('bbs_fwd_start_running')}: MD3BBS")
         self.assertEqual(dlg._close_btn.cget('text'), s_de('close'))

@@ -8,6 +8,8 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS 
     bbs.attach_send     command   files of the PoPT computer as 7PLUS PN (BbsCenterWrite.send_7plus)
     bbs.state           snapshot  the BBS overview of the main window (GUI-294 Q11): get_status_snapshot (admin)
     bbs.action          command   forward now / block / release a partner (the status view's right click; admin)
+    bbs.fwd_partners    snapshot  the forward partners: call, connect (outgoing connect allowed) (Fern-GUI S2 order 6)
+    bbs.fwd_start       command   forward to one partner now; job_done error = the bbs_fwd_start_* key (admin)
 
 The attachments are operator (sender calls are QSO content); state and action are admin (hold count, error
 reasons with addresses, sysop actions). All local only: paths on the PoPT computer never leave it; a network
@@ -172,6 +174,36 @@ def _action(core, action, call):
         ok, reason = bbs.fwd_start(call)
     else:
         ok, reason = bool((bbs.fwd_block if action == 'block' else bbs.fwd_unblock)(call)), 'refused'
+    core.ui_events.publish('bbs_changed', what='status')
+    if not ok:
+        raise JobFailed(str(reason))
+
+
+@snapshot('bbs.fwd_partners', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=5)
+def _fwd_partners(core):
+    """ the configured forward partners, sorted: [{call, connect}] - connect False: the partner calls us
+        ('no connect'), 'all partners' leaves it out. [] when the BBS is off """
+    bbs = _bbs(core)
+    if bbs is None:
+        return []
+    out = []
+    for call in bbs.get_fwd_partner_calls():
+        cfg = dict(bbs.get_fwdCfg(call) or {})
+        out.append({'call': str(call), 'connect': not cfg.get('noConnect', False)})
+    return out
+
+
+@command('bbs.fwd_start', role='admin', local_only=True, args={'call': str})
+def _fwd_start(core, call):
+    """ 'Start forward now' for one partner (also while blocked or waiting). Fails with the bbs_fwd_start_* key
+        that says why nothing started; ok = started """
+    call = call.strip().upper()
+    if not 0 < len(call) <= 9:
+        raise ValueError('call: 1..9 characters')
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    ok, reason = bbs.fwd_start(call)
     core.ui_events.publish('bbs_changed', what='status')
     if not ok:
         raise JobFailed(str(reason))

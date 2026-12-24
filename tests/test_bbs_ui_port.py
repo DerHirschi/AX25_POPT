@@ -24,7 +24,7 @@ from ui_port_area_check import AreaContract
 
 DATA = bytes((i * 7 + 3) % 256 for i in range(70000))           # more than two pieces of 32 KiB
 NAMES = ('bbs.attach_files', 'bbs.attach_pending', 'bbs.attach_get', 'bbs.attach_folder', 'bbs.attach_send')
-ADMIN_NAMES = ('bbs.state', 'bbs.action')
+ADMIN_NAMES = ('bbs.state', 'bbs.action', 'bbs.fwd_partners', 'bbs.fwd_start')
 
 
 def mail(body, n, sender='MD2XYZ'):
@@ -54,6 +54,12 @@ class FakeBbs:
     def fwd_start(self, call):
         self.done.append(('now', call))
         return (False, 'bbs_fwd_start_connected') if call == 'MD3BBS' else (True, 'bbs_fwd_start_ok')
+
+    def get_fwd_partner_calls(self):
+        return ['MD2BBS', 'MD3BBS', 'MD4BBS']
+
+    def get_fwdCfg(self, call):
+        return {'noConnect': call == 'MD4BBS'}
 
     def fwd_block(self, call):
         self.done.append(('block', call))
@@ -344,6 +350,31 @@ class TestState(unittest.TestCase):
             with self.subTest(args), self.assertRaises(ValueError):
                 fnc(self.world.core, **args)
         self.assertEqual(self.world.bbs.done, [])
+
+    def test_fwd_partners(self):
+        tasker_round(self.world.core)
+        self.assertEqual(thaw(self.admin.query('bbs.fwd_partners')),
+                         [{'call': 'MD2BBS', 'connect': True}, {'call': 'MD3BBS', 'connect': True},
+                          {'call': 'MD4BBS', 'connect': False}])
+        self.world.core.get_bbs = lambda: None
+        self.world.core.ui_snapshots.mark_dirty('bbs.fwd_partners')
+        tasker_round(self.world.core)
+        self.assertEqual(thaw(self.admin.query('bbs.fwd_partners')), [])
+
+    def run_start(self, call):
+        self.admin.call('bbs.fwd_start', call=call)
+        tasker_round(self.world.core)
+        tasker_round(self.world.core)
+        return [f for k, f in self.rec if k == 'job_done'][-1]
+
+    def test_fwd_start(self):
+        self.assertEqual(self.run_start(' md2bbs ')['ok'], True)
+        self.assertEqual(self.run_start('MD3BBS')['error'], 'bbs_fwd_start_connected')
+        self.assertEqual(self.world.bbs.done, [('now', 'MD2BBS'), ('now', 'MD3BBS')])
+        self.assertIn(('bbs_changed', {'what': 'status'}), self.rec)
+        for call in ('', 'MD2BBS-12345'):
+            with self.subTest(call), self.assertRaises(ValueError):
+                COMMANDS['bbs.fwd_start'].fnc(self.world.core, call=call)
 
     def test_operator_may_not(self):
         operator = LocalClient(self.world.core, role='operator')
