@@ -15,7 +15,7 @@ import test_bbs_settings_bs3 as _bs3
 import test_gui_msgcenter_window as _mw
 import test_gui_msgcenter_way as _way
 
-KEYS = ('mc_w_via', 'mc_w_hops', 'mc_w_learned', 'mc_w_hold_rule', 'mc_a_reroute', 'mc_tip_reroute', 'mc_rr_title',
+KEYS = ('mc_w_why_title', 'mc_rr_refused', 'mc_w_via', 'mc_w_hops', 'mc_w_learned', 'mc_w_hold_rule', 'mc_a_reroute', 'mc_tip_reroute', 'mc_rr_title',
         'mc_rr_mail', 'mc_rr_partner', 'mc_rr_do', 'mc_rr_once', 'mc_rr_none')
 WHY = {'bid': '9_MD1BBS', 'partner': 'MD2BBS', 'reason': 'auto_path', 'rule': 'auto_path', 'arg': 'low hops',
        'via': 'md3bbs', 'hops': 3, 'learned_at': None, 'hold_rule': None, 'picks': ['MD2BBS'],
@@ -61,7 +61,8 @@ class TestModel(unittest.TestCase):
 
     def test_answer_texts(self):
         self.assertEqual(wy.reroute_text(True, 'bbs_reroute_ok', _en), _en('bbs_reroute_ok'))
-        self.assertEqual(wy.reroute_text(False, 'bbs_rw_on_path', _en), _en('bbs_rw_on_path'))
+        self.assertEqual(wy.reroute_text(False, 'bbs_rw_on_path', _en), f"Not rerouted: {_en('bbs_rw_on_path')}")
+        self.assertEqual(wy.reroute_text(False, 'bbs_reroute_running', _en), _en('bbs_reroute_running'))
         self.assertEqual(wy.reroute_text(False, '', _en), _en('bbs_reroute_failed'))
 
     def test_texts_in_every_language(self):
@@ -120,9 +121,22 @@ class TestWindow(_Why):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             win = self._queue_win()
         text = win._way.cget('text')
-        self.assertIn(win._getTabStr('bbs_rw_auto_path'), text)
-        self.assertIn('MD3BBS', text)
+        first, second = text.split('\n')                   # the why on a line of its own (cut at the end before)
+        self.assertIn(win._getTabStr('mc_w_waiting'), first)
+        self.assertTrue(second.startswith(win._getTabStr('mc_w_why_title')))
+        self.assertIn(win._getTabStr('bbs_rw_auto_path'), second)
+        self.assertIn('MD3BBS', second)
         self.assertNotIn('None', text)
+
+    def test_why_line_not_cut(self):
+        """ at 1280x720 (+10 %) the why line of a usual auto path fits the label (test language) """
+        from tkinter import font
+        with _bs3.wider_fonts(self.root):
+            win = self._queue_win('1280x720')
+            win.update()
+            f = font.nametofont(str(win._way.cget('font') or 'TkDefaultFont'))
+            need = max(f.measure(line) for line in win._way.cget('text').split('\n'))
+            self.assertLessEqual(need, win._way.winfo_width(), win._way.cget('text'))
 
     def test_reroute_button_and_dialog(self):
         writer = FakeWriter()

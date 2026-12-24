@@ -606,9 +606,9 @@ class MessageCenter(PoPTToplevel):
         folder = fm.folder_of(self._item)
         parts = wy.way_parts(folder, row or {}, mail or {}, self._getTabStr,
                              lambda k, a: reason_text(self._getTabStr, k, a), fmt_time(row or {})) if mail else []
-        if parts:
-            parts += wy.why_parts(getattr(self, 'why', None), self._getTabStr)
-        self.way_text = wy.SEP.join(parts)
+        # stage B: the why on a line of its own (at the end of the way line it was cut at 1280x720)
+        why = wy.SEP.join(wy.why_parts(getattr(self, 'why', None), self._getTabStr)) if parts else ''
+        self.way_text = wy.SEP.join(parts) + (f"\n{self._getTabStr('mc_w_why_title')} {why}" if why else '')
         if parts:
             self._way.configure(text=f"{self._getTabStr('mc_w_title')} {self.way_text}")
             self._way.grid()

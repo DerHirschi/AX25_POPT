@@ -128,4 +128,6 @@ def reroute_text(ok: bool, key: str, tr: Callable[[str], str]) -> str:
     key = _text(key)
     if not key.startswith('bbs_'):
         key = 'bbs_reroute_ok' if ok else 'bbs_reroute_failed'
+    if not ok and key.startswith('bbs_rw_'):        # the partner does not take it: say that it did not move
+        return tr('mc_rr_refused').format(tr(key))
     return tr(key)
