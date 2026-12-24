@@ -25,6 +25,11 @@ FAST_BUDGET_S = 0.05        # run_fast(): at most this long per round
 SLOW_IDLE_S = 30.0          # the worker thread ends after this long without work (started again on demand)
 
 
+class JobFailed(Exception):
+    """ an expected failure of a job (a stale config version, a refused value): job_done ok=False with str(ex) as
+    error, logged as INFO without a traceback - not a fault of the core """
+
+
 class JobRunner:
 
     def __init__(self, events=None, maxlen: int = JOBS_MAX):
@@ -115,6 +120,9 @@ class JobRunner:
         ok, error = True, ''
         try:
             fnc()
+        except JobFailed as ex:
+            ok, error = False, str(ex)
+            logger.info(f"UI jobs: '{name}' refused: {error}")
         except Exception as ex:
             ok, error = False, f"{type(ex).__name__}: {ex}"
             log_throttled(logger, logging.ERROR, ('ui_job', name), f"UI jobs: '{name}' failed: {ex!r}",

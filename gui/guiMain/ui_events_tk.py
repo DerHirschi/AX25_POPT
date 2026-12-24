@@ -175,6 +175,10 @@ class TkUiCollector:
         """ S2: the Tk window still reads the core directly; it uses the snapshots once its windows move (S2 3) """
         return None
 
+    def _ev_cfg_changed(self, f: dict):
+        """ S2: the Tk window still reads POPT_CFG directly; the config mirror (DEV-Config) takes this over """
+        return None
+
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1

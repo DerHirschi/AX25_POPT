@@ -54,12 +54,14 @@ KINDS = {
     'aprs_ais_changed': (),                                 # the APRS-IS object was built anew
     'save_all':        (),                                  # autosave: the window stores its own state (U3)
     'snapshot_changed': ('name', 'version'),               # S2: a snapshot query has a new version
+    'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
 COALESCE = {
     'channel_changed': 'what',
     'port_block_hit': None,
+    'cfg_changed': 'area',
 }
 
 

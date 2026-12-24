@@ -13,6 +13,8 @@ from core.ui_port.client import LocalClient, UiClient
 from core.ui_port.commands import COMMANDS, CommandRefused, check, command, dispatch
 from core.ui_port.events import KINDS, UiEvents
 from core.ui_port.jobs import JobRunner
+from core.ui_port import wire
+from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import freeze, plain, thaw
 from core.ui_port.queries import QUERIES, QueryRefused, QueryTimeout, Snapshots, run_query
 from tests.log_assert import assert_no_logs
@@ -330,6 +332,22 @@ class TestSnapshots(unittest.TestCase):
         self.core.ui_snapshots.close()
 
 
+def _a_core_area():
+    from cfg.cfg_mirror import GUI_AREAS
+    from cfg.popt_config import POPT_CFG
+    return sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0]
+
+
+class _SampleArgs(dict):
+    def __missing__(self, key):
+        if key == 'area':
+            return _a_core_area()
+        raise KeyError(f'no sample value for query argument {key!r}: add one to SAMPLE_ARGS')
+
+
+SAMPLE_ARGS = _SampleArgs(ch_id=3)
+
+
 class TestJobQueries(unittest.TestCase):
     def setUp(self):
         self.core = fake_core({3: Conn(3)})
@@ -383,7 +401,7 @@ class TestJobQueries(unittest.TestCase):
         tasker_round(self.core)
         for name, q in QUERIES.items():
             with self.subTest(name):
-                args = {a: 3 for a in q.args}
+                args = {a: SAMPLE_ARGS[a] for a in q.args}
                 value = run_query(self.core, 'admin', name, args)
                 self.assertEqual(plain(thaw(value)), thaw(value))
                 self.assertTrue(q.doc)
@@ -443,6 +461,7 @@ class TestBusFilters(unittest.TestCase):
 
     def test_snapshot_changed_in_kinds(self):
         self.assertEqual(KINDS['snapshot_changed'], ('name', 'version'))
+        self.assertEqual(KINDS['cfg_changed'], ('area', 'version'))
 
 
 class TestCoreWiring(unittest.TestCase):
@@ -462,8 +481,191 @@ class TestCoreWiring(unittest.TestCase):
         from core.popt_core import PoPTCore
         self.assertIn('self.ui_snapshots   = Snapshots(self, self.ui_events)', inspect.getsource(PoPTCore._init_parts))
         self.assertIn("step('ui snapshots', self.ui_snapshots.close)", inspect.getsource(PoPTCore.close_popt))
+        self.assertIn('self._ui_cfg_detach = cfg_port.attach(self.ui_events, POPT_CFG)',
+                      inspect.getsource(PoPTCore._init_parts))
+        self.assertIn("step('ui cfg listener', self._ui_cfg_detach)", inspect.getsource(PoPTCore.close_popt))
         core = PoPTCore.__new__(PoPTCore)
         core.ui_task()                                      # class defaults: nothing to do, no error
+
+
+class FakeCfg:
+    def __init__(self):
+        from cfg.cfg_mirror import StaleVersion
+        self.Stale = StaleVersion
+        self.data = {'web_cfg': {'port': 10093, 'hosts': ['192.0.2.1']}, 'bbs_main': {'on': False}}
+        self.versions = {'web_cfg': 3, 'bbs_main': 1}
+        self.listeners = []
+        self.saves = 0
+
+    def cfg_areas(self):
+        return tuple(sorted(self.data))
+
+    def get_area(self, area):
+        if area not in self.data:
+            raise ValueError(f'unknown config area {area!r}')
+        import copy
+        return self.versions[area], copy.deepcopy(self.data[area])
+
+    def set_area(self, area, value, base_version):
+        if area not in self.data:
+            raise ValueError(f'unknown config area {area!r}')
+        if base_version != self.versions[area]:
+            raise self.Stale(f'{area}: base {base_version}, now {self.versions[area]}')
+        self.data[area] = value
+        self.versions[area] += 1
+        for fnc in list(self.listeners):
+            fnc(area, self.versions[area])
+        return self.versions[area]
+
+    def request_save(self):
+        self.saves += 1
+        return True
+
+    def add_change_listener(self, fnc):
+        self.listeners.append(fnc)
+
+    def remove_change_listener(self, fnc):
+        self.listeners.remove(fnc)
+
+
+class TestCfgPort(unittest.TestCase):
+    def setUp(self):
+        from core.ui_port import cfg_port
+        self.cfg_port = cfg_port
+        self.cfg = FakeCfg()
+        p = mock.patch.object(cfg_port, '_cfg', return_value=self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+        self.core = fake_core()
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.detach = cfg_port.attach(self.core.ui_events, self.cfg)
+        self.client = LocalClient(self.core, 'gui1')
+        self.rec = Rec()
+        self.client.subscribe(self.rec, kinds={'job_done', 'cfg_changed'})
+        self.core.ui_tasker_thread = threading.current_thread()
+
+    def done(self):
+        return [f for k, f in self.rec.got if k == 'job_done'][-1]
+
+    def test_get(self):
+        got = self.client.query('cfg.get', area='web_cfg')
+        self.assertEqual(got, {'area': 'web_cfg', 'version': 3, 'value': {'port': 10093, 'hosts': ['192.0.2.1']}})
+        got['value']['port'] = 1
+        self.assertEqual(self.cfg.data['web_cfg']['port'], 10093)          # a copy
+        with self.assertRaises(Exception) as cm:
+            self.client.query('cfg.get', area='nope')
+        self.assertIn('unknown config area', str(cm.exception))
+
+    def test_set_saves_and_announces(self):
+        self.client.call('cfg.set', area='bbs_main', value={'on': True}, base_version=1)
+        tasker_round(self.core)
+        self.assertTrue(self.done()['ok'])
+        self.assertEqual((self.cfg.data['bbs_main'], self.cfg.saves), ({'on': True}, 1))
+        self.assertIn(('cfg_changed', {'area': 'bbs_main', 'version': 2}), self.rec.got)
+
+    def test_stale_version_is_an_answer_not_an_error(self):
+        self.client.call('cfg.set', area='web_cfg', value={}, base_version=2)
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            tasker_round(self.core)
+        done = self.done()
+        self.assertFalse(done['ok'])
+        self.assertTrue(done['error'].startswith('StaleVersion: '), done['error'])
+        self.assertEqual((self.cfg.versions['web_cfg'], self.cfg.saves), (3, 0))
+
+    def test_refused_value(self):
+        self.client.call('cfg.set', area='nope', value=1, base_version=0)
+        tasker_round(self.core)
+        self.assertEqual(self.done()['error'], "ValueError: unknown config area 'nope'")
+
+    def test_value_must_be_plain(self):
+        with self.assertRaises(CommandRefused):
+            self.client.call('cfg.set', area='web_cfg', value={'x': Conn(1)}, base_version=3)
+
+    def test_admin_only(self):
+        for role in ('viewer', 'operator'):
+            client = LocalClient(self.core, 'gui2', role=role)
+            with self.subTest(role), self.assertRaises(CommandRefused):
+                client.query('cfg.get', area='web_cfg')
+            with self.subTest(role), self.assertRaises(CommandRefused):
+                client.call('cfg.set', area='web_cfg', value={}, base_version=3)
+            with self.subTest(role), self.assertRaises(CommandRefused):
+                client.call('cfg.save')
+
+    def test_save(self):
+        self.client.call('cfg.save')
+        tasker_round(self.core)
+        self.assertEqual(self.cfg.saves, 1)
+        self.cfg.request_save = lambda: False
+        self.client.call('cfg.save')
+        tasker_round(self.core)
+        self.assertFalse(self.done()['ok'])
+
+    def test_cfg_changed_from_another_thread_coalesced_per_area(self):
+        def writer():
+            for _ in range(3):
+                self.cfg.set_area('web_cfg', {}, self.cfg.versions['web_cfg'])
+            self.cfg.set_area('bbs_main', {}, 1)
+        th, _ = in_thread(writer)
+        th.join(5)
+        self.core.ui_events.drain_owned()
+        self.assertEqual([f for k, f in self.rec.got if k == 'cfg_changed'],
+                         [{'area': 'web_cfg', 'version': 4}, {'area': 'bbs_main', 'version': 2}])
+
+    def test_detach(self):
+        self.detach()
+        self.assertEqual(self.cfg.listeners, [])
+        self.cfg_port.attach(None, self.cfg)()                    # no bus: nothing attached, detach harmless
+        self.cfg_port.attach(self.core.ui_events, object())()     # old config without listeners
+
+    def test_every_real_area_is_plain_data(self):
+        """ contract with DEV-Config: every area of the real config crosses the facade (a NetClient gets JSON) """
+        from cfg.popt_config import POPT_CFG
+        self.cfg_port._cfg.return_value = POPT_CFG
+        from cfg.cfg_mirror import GUI_AREAS
+        areas = POPT_CFG.cfg_areas()
+        self.assertTrue(set(areas) - GUI_AREAS)
+        for area in areas:
+            with self.subTest(area):
+                if area in GUI_AREAS:                       # Art H: the GUI's computer keeps them
+                    with self.assertRaises(Exception) as cm:
+                        self.client.query('cfg.get', area=area)
+                    self.assertIn('belongs to the user interface', str(cm.exception))
+                    continue
+                got = self.client.query('cfg.get', area=area)
+                self.assertEqual(got['area'], area)
+                self.assertIsInstance(got['version'], int)
+                self.assertEqual(wire.loads(wire.dumps(got)), got)       # travels unchanged (int keys too)
+
+
+class TestWire(unittest.TestCase):
+    def test_round_trip_keeps_int_keys(self):
+        value = {'a': [1, 2.5, None, True, 'ü'], 3: {'b': (1, 2)}, 'c': {7: {'d': {8: 'x'}}}}
+        back = wire.loads(wire.dumps(value))
+        self.assertEqual(back, plain(value))
+        self.assertIn(3, back)
+        self.assertIn(8, back['c'][7]['d'])
+
+    def test_snapshot_travels(self):
+        core = fake_core({3: Conn(3)})
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        tasker_round(core)
+        rows = run_query(core, 'viewer', 'channels')
+        self.assertEqual(wire.loads(wire.dumps(rows)), thaw(rows))
+
+    def test_refused(self):
+        for bad in (Conn(1), {'__int_keys__': []}, float('nan'), b'x'):
+            with self.subTest(bad=repr(bad)), self.assertRaises((TypeError, ValueError)):
+                wire.dumps(bad)
+
+    def test_errors(self):
+        for ex in (CommandRefused('a'), QueryRefused('b'), QueryTimeout('c'), JobFailed('d')):
+            with self.subTest(type(ex).__name__):
+                back = wire.error_from_wire(wire.loads(wire.dumps(wire.error_to_wire(ex))))
+                self.assertIs(type(back), type(ex))
+                self.assertEqual(str(back), str(ex))
+        other = wire.error_from_wire(wire.error_to_wire(KeyError('k')))
+        self.assertIsInstance(other, RuntimeError)
+        self.assertIn('KeyError', str(other))
 
 
 if __name__ == '__main__':
