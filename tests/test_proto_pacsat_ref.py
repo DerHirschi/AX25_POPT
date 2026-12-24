@@ -139,7 +139,7 @@ class VectorPfhTest(unittest.TestCase):
         self.assertEqual(info['create_time'], T_2026_12_24)
         self.assertEqual(info['modified_time'], T_2026_12_24)
         self.assertEqual(info['items'][0x26], [b'test.txt'])
-        self.assertEqual(ref.check_file(FILE), (True, None))
+        self.assertEqual(ref.check_pacsat_file(FILE), (True, None))
 
     def test_time_is_2026_12_24_utc(self):
         epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
@@ -199,7 +199,7 @@ class AssemblyTest(unittest.TestCase):
             self.assertTrue(ok, counter)
             out[f['offset']:f['offset'] + len(f['data'])] = f['data']
         self.assertEqual(bytes(out), file_bytes)
-        self.assertEqual(ref.check_file(bytes(out)), (True, None))
+        self.assertEqual(ref.check_pacsat_file(bytes(out)), (True, None))
         info = ref.parse_pfh(file_bytes)
         self.assertEqual(info['file_number'], 0x4711)
 
@@ -208,7 +208,7 @@ class AssemblyTest(unittest.TestCase):
         file_bytes = bytearray(ref.build_file(body, extra=[(ref.ITEM_SHA256, b'\x00' * 32)]))
         # swap two body bytes: sum stays, SHA-256 differs
         file_bytes[-1], file_bytes[-2] = file_bytes[-2], file_bytes[-1]
-        self.assertEqual(ref.check_file(bytes(file_bytes)), (False, 'sha256'))
+        self.assertEqual(ref.check_pacsat_file(bytes(file_bytes)), (False, 'sha256'))
 
 
 if __name__ == '__main__':
