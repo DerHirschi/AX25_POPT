@@ -597,6 +597,19 @@ them need the role operator (sender calls are QSO content) and are local only. A
   the MIDs of the parts that went: `bbs_7p_partial: 5 6`.
 * BBS off: the snapshots answer `[]`, the queries and the command fail with `BBS is off`.
 
+The same module carries the BBS overview of the main window (GUI-294 Q11). Both need the role admin: the
+overview has the hold count and error reasons that may name addresses, and the actions are the sysop's.
+
+| Name | Kind | Arguments | Answer / effect |
+|---|---|---|---|
+| `bbs.state` | snapshot | - | `BBS.get_status_snapshot()` without `ts`, plus `on`; `{'on': false}` when off |
+| `bbs.action` | command | action (`now`, `block`, `unblock`), call | `fwd_now` / `fwd_block` / `fwd_unblock` |
+
+* `bbs.state` is built every second (memory only), at once on `bbs_changed`. The build time is left out, so
+  a new version comes only with a real change.
+* `bbs.action` publishes `bbs_changed(what='status')`. A failure gives the `bbs_fwd_start_*` key (now) or
+  `refused`. The call is taken in capitals, 1..9 characters.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

@@ -24,18 +24,44 @@ from ui_port_area_check import AreaContract
 
 DATA = bytes((i * 7 + 3) % 256 for i in range(70000))           # more than two pieces of 32 KiB
 NAMES = ('bbs.attach_files', 'bbs.attach_pending', 'bbs.attach_get', 'bbs.attach_folder', 'bbs.attach_send')
+ADMIN_NAMES = ('bbs.state', 'bbs.action')
 
 
 def mail(body, n, sender='MD2XYZ'):
     return dict(message_type='P', sender=sender, receiver='MD1ABC', bid_mid=f'{n}_MD2BBS', msg=body)
 
 
+STATUS = {'ts': 1.5, 'bbs_call': 'MD1BBS', 'h_addr': 'MD1BBS.EU', 'fwd_on': True, 'fwd_paused': False, 'active': 0,
+          'new': 2, 'hold': 1, 'queue': 3, 'more': 0,
+          'partners': [{'call': 'MD2BBS', 'port_id': 1, 'state': 'idle', 'progress': '', 'q_pn': 1, 'q_bl': 2,
+                        'last_ts': 1.0, 'last_ok': True, 'next_ts': None, 'errors': 0, 'reason': '',
+                        'speed': {'bps': None, 'measured': 0, 'runs': 0, 'aborts': 0}}],
+          'events': [{'ts': 1.0, 'kind': 'error', 'partner': 'MD2BBS', 'text': 'no connect', 'severity': 'warn'}]}
+
+
 class FakeBbs:
     def __init__(self, inbox):
         self.inbox = inbox
+        self.status = dict(STATUS)
+        self.done = []
 
     def sevenplus_inbox(self):
         return self.inbox
+
+    def get_status_snapshot(self):
+        return self.status
+
+    def fwd_start(self, call):
+        self.done.append(('now', call))
+        return (False, 'bbs_fwd_start_connected') if call == 'MD3BBS' else (True, 'bbs_fwd_start_ok')
+
+    def fwd_block(self, call):
+        self.done.append(('block', call))
+        return call == 'MD2BBS'
+
+    def fwd_unblock(self, call):
+        self.done.append(('unblock', call))
+        return call == 'MD2BBS'
 
 
 class World:
@@ -65,7 +91,8 @@ class TestBbsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port'
     AREA = 'bbs'
     # a name with a known file extension: leaks.HOSTNAME takes 'logbook.adi' for a host (reported to DEV-Core)
-    SAMPLE_ARGS = {'name': 'logbook.txt', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ', 'paths': ['/nowhere/x.txt']}
+    SAMPLE_ARGS = {'name': 'logbook.txt', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ', 'paths': ['/nowhere/x.txt'],
+                   'action': 'now', 'call': 'MD2BBS'}
 
     def make_core(self):
         world = World(self)
@@ -79,6 +106,10 @@ class TestRegistered(unittest.TestCase):
             entry = QUERIES.get(name) or COMMANDS.get(name)
             self.assertIsNotNone(entry, name)
             self.assertEqual((entry.role, entry.local_only), ('operator', True), name)
+        for name in ADMIN_NAMES:
+            entry = QUERIES.get(name) or COMMANDS.get(name)
+            self.assertEqual((entry.role, entry.local_only), ('admin', True), name)
+        self.assertEqual(QUERIES['bbs.state'].dirty_on, ('bbs_changed',))
         self.assertTrue(COMMANDS['bbs.attach_send'].slow)
         self.assertEqual(QUERIES['bbs.attach_files'].dirty_on, ('bbs_attach_changed',))
         self.assertEqual(QUERIES['bbs.attach_pending'].dirty_on, ('bbs_attach_changed',))
@@ -90,10 +121,10 @@ class TestRegistered(unittest.TestCase):
     def test_not_from_the_network(self):
         world = World(self)
         net = NetSession(world.core, 'admin')
-        for name in NAMES:
+        for name in NAMES + ADMIN_NAMES:
             with self.subTest(name), self.assertRaises(QueryRefused if name in QUERIES else CommandRefused):
                 (net.query(name) if name in QUERIES else net.call(name, from_call='MD1ABC', to_call='MD2XYZ',
-                                                                   paths=['x']))
+                                                                   paths=['x'], action='now', call='MD2BBS'))
 
 
 class TestSnapshots(unittest.TestCase):
@@ -252,6 +283,74 @@ class TestSend(unittest.TestCase):
                 if done.wait(0.05):
                     break
         self.assertEqual((got[-1]['ok'], got[-1]['error']), (False, 'bbs_7p_no_file'))
+
+
+class TestState(unittest.TestCase):
+    """ GUI-294 Q11: the main window's BBS overview and the right click actions """
+
+    def setUp(self):
+        self.world = World(self)
+        self.admin = LocalClient(self.world.core)
+        self.rec = []
+        self.admin.subscribe(lambda kind, fields: self.rec.append((kind, dict(fields))),
+                             kinds={'job_done', 'bbs_changed'})
+
+    def state(self):
+        return thaw(self.admin.query('bbs.state'))
+
+    def test_state(self):
+        tasker_round(self.world.core)
+        want = dict(STATUS, on=True)
+        del want['ts']
+        self.assertEqual(self.state(), want)
+
+    def test_build_time_alone_gives_no_new_version(self):
+        snaps = self.world.core.ui_snapshots
+        tasker_round(self.world.core)
+        version = snaps.get('bbs.state')[0]
+        self.world.bbs.status = dict(STATUS, ts=99.0)
+        snaps.mark_dirty('bbs.state')
+        tasker_round(self.world.core)
+        self.assertEqual(snaps.get('bbs.state')[0], version)
+        self.world.bbs.status = dict(STATUS, new=5)
+        snaps.mark_dirty('bbs.state')
+        tasker_round(self.world.core)
+        self.assertEqual((snaps.get('bbs.state')[0], self.state()['new']), (version + 1, 5))
+
+    def test_off(self):
+        self.world.core.get_bbs = lambda: None
+        tasker_round(self.world.core)
+        self.assertEqual(self.state(), {'on': False})
+
+    def run_action(self, action, call):
+        self.admin.call('bbs.action', action=action, call=call)
+        tasker_round(self.world.core)
+        tasker_round(self.world.core)
+        return [f for k, f in self.rec if k == 'job_done'][-1]
+
+    def test_actions(self):
+        self.assertEqual(self.run_action('now', 'md2bbs')['ok'], True)
+        self.assertEqual(self.run_action('now', 'MD3BBS')['error'], 'bbs_fwd_start_connected')
+        self.assertEqual(self.run_action('block', 'MD2BBS')['ok'], True)
+        self.assertEqual(self.run_action('unblock', 'MD9BBS')['error'], 'refused')
+        self.assertEqual(self.world.bbs.done, [('now', 'MD2BBS'), ('now', 'MD3BBS'), ('block', 'MD2BBS'),
+                                               ('unblock', 'MD9BBS')])
+        self.assertIn(('bbs_changed', {'what': 'status'}), self.rec)
+
+    def test_action_limits(self):
+        fnc = COMMANDS['bbs.action'].fnc
+        for args in ({'action': 'delete', 'call': 'MD2BBS'}, {'action': 'now', 'call': ' '},
+                     {'action': 'now', 'call': 'MD2BBS-1234'}):
+            with self.subTest(args), self.assertRaises(ValueError):
+                fnc(self.world.core, **args)
+        self.assertEqual(self.world.bbs.done, [])
+
+    def test_operator_may_not(self):
+        operator = LocalClient(self.world.core, role='operator')
+        with self.assertRaises(QueryRefused):
+            operator.query('bbs.state')
+        with self.assertRaises(CommandRefused):
+            operator.call('bbs.action', action='now', call='MD2BBS')
 
 
 class TestBbsOff(unittest.TestCase):

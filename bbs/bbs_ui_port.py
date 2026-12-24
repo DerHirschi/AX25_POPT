@@ -6,8 +6,11 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS 
     bbs.attach_get      query     a piece of a file of the index, base64 (never a free path)
     bbs.attach_folder   query     the folder of the received files (a path on the PoPT computer)
     bbs.attach_send     command   files of the PoPT computer as 7PLUS PN (BbsCenterWrite.send_7plus)
+    bbs.state           snapshot  the BBS overview of the main window (GUI-294 Q11): get_status_snapshot (admin)
+    bbs.action          command   forward now / block / release a partner (the status view's right click; admin)
 
-All operator (sender calls are QSO content) and local only: paths on the PoPT computer never leave it; a network
+The attachments are operator (sender calls are QSO content); state and action are admin (hold count, error
+reasons with addresses, sysop actions). All local only: paths on the PoPT computer never leave it; a network
 release of the rest is DEV-Security's (S3). The snapshots are built again on bbs_attach_changed, which the
 inbox's worker publishes after the index or the spool changed.
 Tk-free, imports only core.ui_port, the BBS facade and the standard library.
@@ -134,3 +137,41 @@ def _attach_send(core, from_call, to_call, paths, to_bbs, zip, prefix, home_bbs)
     if mids:
         raise JobFailed(f"{key}: {' '.join(str(m) for m in mids)}")
     raise JobFailed(key)
+
+
+ACTIONS = ('now', 'block', 'unblock')               # = gui/bbs_gui/bbs_status_view.ACT_*
+
+
+@snapshot('bbs.state', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=1)
+def _state(core):
+    """ the BBS overview (BBS.get_status_snapshot, memory only): on, bbs_call, h_addr, fwd_on, fwd_paused, active,
+        new, hold, queue, partners [{call, port_id, state, progress, q_pn, q_bl, last_ts, last_ok, next_ts, errors,
+        reason, speed}], more, events [{ts, kind, partner, text, severity}]. {'on': False} when the BBS is off """
+    bbs = _bbs(core)
+    if bbs is None:
+        return {'on': False}
+    snap = dict(bbs.get_status_snapshot() or {})
+    snap.pop('ts', None)                            # the build time only: no new version every second
+    snap['on'] = True
+    return snap
+
+
+@command('bbs.action', role='admin', local_only=True, args={'action': str, 'call': str})
+def _action(core, action, call):
+    """ the status view's right click on a partner: action 'now' (forward now), 'block' or 'unblock'. Fails with
+        the bbs_fwd_start_* key (now) or 'refused' """
+    if action not in ACTIONS:
+        raise ValueError(f'action one of {ACTIONS}')
+    call = call.strip().upper()
+    if not 0 < len(call) <= 9:
+        raise ValueError('call: 1..9 characters')
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    if action == 'now':
+        ok, reason = bbs.fwd_start(call)
+    else:
+        ok, reason = bool((bbs.fwd_block if action == 'block' else bbs.fwd_unblock)(call)), 'refused'
+    core.ui_events.publish('bbs_changed', what='status')
+    if not ok:
+        raise JobFailed(str(reason))
