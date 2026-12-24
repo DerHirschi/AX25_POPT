@@ -122,6 +122,31 @@ class TestStats(Base):
         self.assertTrue(self.q('stats.cached', kind='kpis', provider='demo', args=args)['value'])
         self.assertEqual(su._waiting.get(self.core.hub), {})
 
+    def test_max_age(self):
+        """ DEV-APRS: max_age 0 after a new packet asks for fresh data; one refresh per key at a time """
+        calls = []
+        orig = Prov.kpis
+        self.addCleanup(setattr, Prov, 'kpis', orig)
+        gate = threading.Event()
+        Prov.kpis = lambda s, start, end: calls.append(1) or gate.wait(5.0) and orig(s, start, end)
+        args = {'start': 0.0, 'end': 10.0}
+        gate.set()
+        self.q('stats.cached', kind='kpis', provider='demo', args=args)
+        self.wait_value(kind='kpis', provider='demo', args=args)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(self.q('stats.cached', kind='kpis', provider='demo', args=args)['pending'])  # cached
+        gate.clear()
+        for _ in range(3):           # max_age 0 while the refresh runs: still one job
+            self.assertTrue(self.q('stats.cached', kind='kpis', provider='demo', args=args, max_age=0)['pending'])
+        gate.set()
+        end = time.monotonic() + 5.0
+        while len(calls) < 2 and time.monotonic() < end:
+            time.sleep(0.02)
+        time.sleep(0.1)
+        self.assertEqual(len(calls), 2)
+        self.q_err('stats.cached', kind='kpis', provider='demo', args=args, max_age=-1.0)
+        self.q_err('stats.cached', kind='kpis', provider='demo', args=args, max_age=3601.0)
+
     def test_series_query_from_a_dict(self):
         args = {'query': {'metric_ids': ['frames'], 'start': 100.0, 'end': 200.0, 'resolution': '1h'}}
         self.q('stats.cached', kind='series', provider='demo', args=args)

@@ -5,7 +5,8 @@ GUI-2>KOORDINATION-118): what the statistics window and the route audit window r
     query   stats.providers                       viewer    [{id, title_key, order, public, area, available,
                                                             reason}]
     query   stats.describe(provider)              viewer    the provider's views, metrics, tables (plain) or None
-    query   stats.cached(kind, provider, args)    operator  {'value': the last result or None, 'pending': bool}
+    query   stats.cached(kind, provider, args,    operator  {'value': the last result or None, 'pending': bool}
+                 max_age=30.0 s, 0..3600)                   max_age 0: fresh data (one refresh per key at a time)
                                                             pending True: a refresh runs in the hub thread; when it
                                                             is done the event stats_ready(kind, provider) follows
                                                             (registered by DEV-Core) - then ask again
@@ -25,6 +26,7 @@ import threading
 import time
 import weakref
 
+from core.statistics.hub import CACHE_MAX_AGE
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -39,6 +41,7 @@ ARGS = {'series': {'query'}, 'table': {'table_id', 'start', 'end', 'entity_ids',
 QUERY_KEYS = ('metric_ids', 'start', 'end', 'resolution', 'entity_ids')
 READY_EVENT = 'stats_ready'
 DEPTH_MAX = 12
+MAX_AGE_MIN, MAX_AGE_MAX = 0.0, 3600.0   # stats.cached max_age (s); default the hub's CACHE_MAX_AGE
 WAIT_MAX_S = 120.0               # a refresh not answered by then (hub stopped) no longer blocks a new callback
 
 _waiting = weakref.WeakKeyDictionary()   # hub -> {cache key: monotonic time the callback was handed in}
@@ -138,15 +141,18 @@ def _describe(core, provider):
 
 
 @query('stats.cached', role='operator', local_only=True,
-       args={'kind': str, 'provider': (str, ''), 'args': (dict, {})})
-def _cached(core, kind, provider, args):
+       args={'kind': str, 'provider': (str, ''), 'args': (dict, {}), 'max_age': (float, CACHE_MAX_AGE)})
+def _cached(core, kind, provider, args, max_age):
     """ the last result of a hub request at once: {value, pending}; pending: a refresh runs, the event
         stats_ready(kind, provider) follows when it is done (then ask again) """
     if kind not in KINDS:
         raise ValueError(f'kind one of {", ".join(KINDS)}')
     if len(provider) > 64:
         raise ValueError('provider at most 64 characters')
-    value, pending = lookup(core, kind, provider, hub_args(kind, args))
+    if not MAX_AGE_MIN <= max_age <= MAX_AGE_MAX:
+        raise ValueError(f'max_age {MAX_AGE_MIN:g}..{MAX_AGE_MAX:g} s')
+    # max_age 0 (fresh data after a new packet, DEV-APRS): still one refresh per key at a time (hub queue)
+    value, pending = lookup(core, kind, provider, hub_args(kind, args), max_age=float(max_age))
     return {'value': to_plain(value), 'pending': bool(pending)}
 
 
