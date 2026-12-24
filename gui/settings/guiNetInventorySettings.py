@@ -8,18 +8,23 @@ built by DEV-DB), the numbers - polling, positions, load, retention (logic in gu
 Tk-free). A number outside its range is an error line and nothing is saved. Saving writes the config and lets the
 core start, stop or restart the inventory at once (PoPTCore.reload_net_inventory, in the background); the
 retention counts from the next night job.
+R56 (KOORDINATION>CONFIG-76): state and restart over the facade - netinv.running, netinv.reload
+(core/net_inventory/ui_port.py), no core handler.
 """
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.logger_config import logger
 from cfg.net_inventory_cfg import SWITCHES
 from cfg.popt_config import POPT_CFG
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import net_inventory_model as nm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state, state_color
 from gui.settings.settings_base import SettingsTab
 
 SOURCES = tuple(key for key in SWITCHES if key != 'enabled')
+WATCH_MS = (300, 1500, 5000)    # state shown again after a reload (the core starts the inventory in a thread)
 WRAP = 520
 WRAP_2 = 440             # help text in a tab with two columns
 COLUMN_MAX = 4          # fields in one column; more: two columns (retention, 8 fields)
@@ -29,7 +34,6 @@ ERROR_LINES = 3             # errors shown at once below the tabs (the page must
 class NetInventorySettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
-        self._ph = self._handler(root_win)
         cfg = POPT_CFG.get_net_inventory_cfg()
         self._vars = {key: tk.BooleanVar(self, value=bool(cfg[key])) for key in SWITCHES}
         self._num_vars = {key: tk.StringVar(self, value=value) for key, value in nm.form_from_cfg(cfg).items()}
@@ -94,20 +98,8 @@ class NetInventorySettings(SettingsTab):
                       foreground=state_color(self, 'off')).grid(row=row + 1, column=0, columnspan=2, sticky='w',
                                                                 padx=(12, 0))
 
-    @staticmethod
-    def _handler(settings_win):
-        for name in ('get_popt_handler', 'get_PH'):
-            fn = getattr(settings_win, name, None)
-            if callable(fn):
-                try:
-                    return fn()
-                except Exception:       # no core (tests, PRP admin): the page only edits the config
-                    return None
-        return None
-
     def _running(self) -> bool:
-        fn = getattr(self._ph, 'net_inventory_running', None)
-        return bool(fn()) if callable(fn) else False
+        return bool(core_link.query(self, 'netinv.running'))
 
     def _update_state(self):
         on = self._vars['enabled'].get()
@@ -158,20 +150,20 @@ class NetInventorySettings(SettingsTab):
         return True
 
     def _reload(self):
-        reload = getattr(self._ph, 'reload_net_inventory', None)
-        if callable(reload):
-            thread = reload()
-            try:
-                self._watch(thread)
-            except tk.TclError:         # window closed with OK meanwhile: nothing to show
-                pass
+        """ the core restarts the inventory with the stored config; the state line follows (WATCH_MS) """
+        core_link.call_then(self, 'netinv.reload', self._reloaded)
 
-    def _watch(self, thread):
-        """ state shown again when the reload thread has ended (USERDB-38: not after a fixed time) """
+    def _reloaded(self, ok: bool, error: str):
+        if not ok:
+            logger.warning(f"Net inventory settings: not reloaded: {error}")
         try:
-            if thread is not None and thread.is_alive():
-                self.after(300, self._watch, thread)
-            else:
-                self._update_state()
+            for ms in WATCH_MS:
+                self.after(ms, self._show_state)
+        except tk.TclError:             # page closed with the window (OK): nothing to show
+            pass
+
+    def _show_state(self):
+        try:
+            self._update_state()
         except tk.TclError:             # page closed with the window (OK)
             pass

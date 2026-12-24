@@ -52,15 +52,8 @@ def pin_errors(get_automation) -> dict:
 
 def configured_pins(gpio_cfg) -> list:
     """ L22: pin numbers set up in the settings (pin_<n> entries with a pin number), sorted """
-    out = []
-    for name, cfg in dict(gpio_cfg or {}).items():
-        try:
-            pin = int((cfg or {}).get('pin', 0)) if str(name).startswith('pin_') else 0
-        except (TypeError, ValueError, AttributeError):
-            pin = 0
-        if pin:
-            out.append(pin)
-    return sorted(out)
+    from poptGPIO.gpio_ui_port import configured_pins as pins      # one rule for the page and the core (R56)
+    return pins(gpio_cfg)
 
 
 def show_tab(gpio, gpio_cfg) -> bool:

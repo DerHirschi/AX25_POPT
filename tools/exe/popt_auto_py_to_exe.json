@@ -1111,6 +1111,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "poptGPIO.gpio_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "prp"
     },
     {

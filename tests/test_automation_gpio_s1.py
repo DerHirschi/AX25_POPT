@@ -638,17 +638,15 @@ class GuiReadValueTest(unittest.TestCase):
     """ the GPIO settings tab shows the snapshot level, no own hardware access """
 
     def test_snapshot_used(self):
+        """ R56: the level the core reported (gpio.state levels, from get_pin_level) """
         from gui.settings.guiGPIO_Settings import GPIOSettings
-        gpio = MagicMock()
-        gpio.get_pin_level.return_value = True
-        tab = MagicMock(_gpio=gpio)
+        tab = MagicMock(_state={'device': True, 'levels': {17: True}})
         tab.read_pin.side_effect = AssertionError('hardware read')
         self.assertTrue(GPIOSettings._read_value(tab, 17))
-        gpio.get_pin_level.assert_called_once_with(17)
 
     def test_fallback_without_snapshot(self):
         from gui.settings.guiGPIO_Settings import GPIOSettings
-        tab = MagicMock(_gpio=object())
+        tab = MagicMock(_state={'device': True, 'levels': {}})
         tab.read_pin.return_value = False
         self.assertFalse(GPIOSettings._read_value(tab, 17))
 

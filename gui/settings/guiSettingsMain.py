@@ -21,6 +21,7 @@ from gui.settings.guiDxModeSettings import DxModeSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
+from gui.settings import core_link
 from gui.settings import gpio_model
 from gui.settings.guiGeneralSettings import GeneralSettings
 from gui.settings.guiMCastSettings import MulticastSettings
@@ -48,7 +49,6 @@ class SettingsMain(tk.Toplevel):
         tk.Toplevel.__init__(self, master=root_win.main_win)
         win_width = 1200
         win_height = 660
-        self._popt_handler = root_win.get_PH_mainGUI()
         self.style      = root_win.style
         self.style_name = root_win.style_name
         self.geometry(f"{win_width}x"
@@ -101,7 +101,7 @@ class SettingsMain(tk.Toplevel):
                 '1-Wire'        : OneWireSettings
             })
         # GPIO (L22: also without a device when pins are set up: the tab then says why GPIO is off)
-        if gpio_model.show_tab(self.get_GPIOfmPH(), POPT_CFG.get_gpio_cfg()):
+        if gpio_model.show_tab(True if self.gpio_state().get('device') else None, POPT_CFG.get_gpio_cfg()):
             self._win_tab.update({
                 'GPIO'          : GPIOSettings
             })
@@ -173,14 +173,11 @@ class SettingsMain(tk.Toplevel):
     def get_root_gui(self):
         return self._root_win
 
-    def get_PH(self):
-        return self._root_win.get_PH_mainGUI()
-
-    def get_GPIOfmPH(self):
-        ph = self.get_PH()
-        if hasattr(ph, 'get_GPIO'):
-            return ph.get_GPIO()
-        return None
+    def gpio_state(self) -> dict:
+        """ R56: the running GPIO part as the core reports it (gpio.state: device, levels, alarm pin errors);
+        {} without a core """
+        state = core_link.query(self, 'gpio.state')
+        return state if isinstance(state, dict) else {}
 
     ################################################
     def _save_cfg(self):
@@ -282,9 +279,6 @@ class SettingsMain(tk.Toplevel):
             return
         self._root_win.sysMsg_to_monitor(get_strTab('hin2', self._lang))
         self.destroy_win()
-
-    def get_popt_handler(self):
-        return self._popt_handler
 
     def destroy_win(self):
         self._keep_page()

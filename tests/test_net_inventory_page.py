@@ -44,7 +44,12 @@ class PageTest(unittest.TestCase):
         patcher = mock.patch.object(page_mod, 'POPT_CFG', self.store)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.page = page_mod.NetInventorySettings(self.root, SimpleNamespace(get_PH=lambda: self.ph))
+        # R56: netinv.running / netinv.reload on a stub core (tests/settings_fake.py)
+        import core.net_inventory.ui_port  # noqa: F401  (registers netinv.*)
+        from settings_fake import settings_owner
+        self.win = settings_owner(reload_net_inventory=self.ph.reload_net_inventory,
+                                  net_inventory_running=self.ph.net_inventory_running)
+        self.page = page_mod.NetInventorySettings(self.root, self.win)
 
     def test_numbers_saved_and_reloaded(self):
         self.assertFalse(self.page.has_changes())
@@ -56,6 +61,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual((self.store.cfg['keep_event_d'], self.store.cfg['pull_s']), (42, LIMITS['pull_s'][1]))
         self.assertFalse(self.store.cfg['enabled'])                     # switches stay as they were
         self.ph.reload_net_inventory.assert_called_once_with()
+        self.assertEqual(self.win.ui_client.calls, [('netinv.reload', {})])
         self.assertFalse(self.page.has_changes())
 
     def test_out_of_range_saves_nothing(self):

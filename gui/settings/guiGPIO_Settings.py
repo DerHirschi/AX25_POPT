@@ -6,12 +6,16 @@ update_gpio_tree(). On "Save"/"OK" the GPIO is re-initialised only if a pin was 
 
 Rows from the Tk-free model gui/settings/gpio_model.py. Class name, import path and the
 methods the pin setup window uses (get_gpio, update_gpio_tree, pin_setup_win) stay.
+R56 (KOORDINATION>CONFIG-76): the running GPIO part only over the facade - device, levels and alarm pin errors
+from gpio.state, re-init with gpio.reinit (poptGPIO/gpio_ui_port.py); get_gpio() gives the pin setup window
+the state (None without a device).
 """
 import sys
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings import core_link
 from gui.settings import gpio_model as model
 from gui.settings.guiGPIO_PinSetup import GPIO_pinSetup
 from gui.settings.port_settings.common import state_color
@@ -41,11 +45,12 @@ class GPIOSettings(SettingsTab):
     read_pin = staticmethod(read_pin)       # tests replace it
 
     def __init__(self, tabctl, root_win=None):
-        if not hasattr(root_win, 'get_GPIOfmPH'):
-            raise AttributeError('GPIOSettings needs the settings window (get_GPIOfmPH)')
+        if not hasattr(root_win, 'gpio_state'):
+            raise AttributeError('GPIOSettings needs the settings window (gpio_state)')
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
-        self._gpio = root_win.get_GPIOfmPH()
         self._root_win_ref = root_win
+        self._state = root_win.gpio_state()             # gpio.state of the core ({} without one)
+        self._gpio = self._state if self._state.get('device') else None
         self._need_reinit_gpio = False
         self._rev_ent = False
         self.pin_setup_win = None
@@ -88,7 +93,7 @@ class GPIOSettings(SettingsTab):
         self._tree.delete(*self._tree.get_children())
         texts = dict(**{'in': self._get('cfg_gpio_in'), 'out': self._get('cfg_gpio_out'),
                         'high': self._get('cfg_gpio_high'), 'low': self._get('cfg_gpio_low')})
-        errors = model.pin_errors(self._get_automation)
+        errors = dict(self._state.get('errors') or {})
         err_text = {kind: self._get('gpio_err_read' if kind == 'read' else 'gpio_err_write') for kind in set(errors.values())}
         read = self._read_value if self._gpio is not None else None      # L22: no device, nothing to read
         for pin, direction, pol, init, value, blink, hold, fnc in model.rows(POPT_CFG.get_gpio_cfg(), read):
@@ -97,22 +102,19 @@ class GPIOSettings(SettingsTab):
                                                   fnc, err), tags=('gpio_err',) if err else ())
         self._tree.tag_configure('gpio_err', foreground=state_color(self, 'down'))
 
-    def _get_automation(self):
-        """ L11: the rule core of the running PoPT (pin errors); None in tests and without a core """
-        get_ph = getattr(self._root_win_ref, 'get_PH', None)
-        ph = get_ph() if callable(get_ph) else None
-        getter = getattr(ph, 'get_automation', None)
-        return getter() if callable(getter) else None
-
     def _read_value(self, pin: int):
-        """ S1: the level from the snapshot of the GPIO hardware thread (BCM number, right on
-        every backend, no hardware access in the GUI); read_pin only without it """
-        level = getattr(self._gpio, 'get_pin_level', None)
-        if callable(level):
-            return level(pin)
+        """ S1: the level from the snapshot of the GPIO hardware thread (gpio.state: BCM number, right on
+        every backend, no hardware access in the GUI); read_pin only for a pin the core did not report """
+        levels = self._state.get('levels') or {}
+        if pin in levels:
+            return levels[pin]
         return self.read_pin(pin)
 
+    def _refresh_state(self):
+        self._state = self._root_win_ref.gpio_state() or self._state      # no answer: the last picture stays
+
     def update_gpio_tree_view(self):
+        self._refresh_state()
         self._update_data_fm_cfg()
 
     def _sort_entry(self, col):
@@ -145,11 +147,9 @@ class GPIOSettings(SettingsTab):
     def get_gpio(self):
         return self._gpio
 
-    def get_gpio_conf_fm_gpio(self):
-        return self._gpio.get_gpio_conf()
-
     def update_gpio_tree(self):
         """ The pin setup window saved a pin: show it and re-initialise on "Save"/"OK". """
+        self._refresh_state()
         self._update_data_fm_cfg()
         self._need_reinit_gpio = True
 
@@ -161,8 +161,8 @@ class GPIOSettings(SettingsTab):
     def save_config(self) -> bool:
         if not self._need_reinit_gpio:
             return False
-        if hasattr(self._gpio, 'reinit_gpio'):
-            self._gpio.reinit_gpio()
+        if self._gpio is not None:
+            core_link.call(self._root_win_ref, 'gpio.reinit')    # the core takes the stored pins next round
         self._need_reinit_gpio = False
         return True
 

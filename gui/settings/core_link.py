@@ -96,6 +96,16 @@ def call_then(win, name: str, done, /, **args) -> int:
     return ui_access.core_call_then(owner_of(win), name, done, **args)
 
 
+def query_then(win, name: str, done, /, **args) -> int:
+    """ a query, slow ones too (query(slow=True)): done(ok, error, answer) in the Tk thread - at once for a query that
+    is not slow (-1). 0: not sent (no client, refused; done is not called) """
+    owner = owner_of(win)
+    if owner is None or not connected(win):
+        logger.debug(f"Settings: query {name!r} not sent, no connection to the core")
+        return 0
+    return ui_access.core_query_then(owner, name, done, **args)
+
+
 def _collector_of(owner):
     """ the main window's TkUiCollector (it hands job_done.result over in the Tk thread) """
     for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),

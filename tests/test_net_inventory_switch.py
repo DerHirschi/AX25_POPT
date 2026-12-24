@@ -121,9 +121,14 @@ class PageTest(unittest.TestCase):
     def test_factory_off_switch_on_saves_and_reloads(self):
         from gui.settings import guiNetInventorySettings as page_mod
         store = _Store()
+        import core.net_inventory.ui_port  # noqa: F401  (registers netinv.*)
+        from settings_fake import answer_jobs, settings_owner
+        # R56: the page reaches the core over netinv.running / netinv.reload (stub core, tests/settings_fake.py)
         ph = SimpleNamespace(reload_net_inventory=mock.Mock(return_value=None), net_inventory_running=lambda: False)
+        win = settings_owner(reload_net_inventory=ph.reload_net_inventory,
+                             net_inventory_running=ph.net_inventory_running)
         with mock.patch.object(page_mod, 'POPT_CFG', store):
-            page = page_mod.NetInventorySettings(self.root, SimpleNamespace(get_PH=lambda: ph))
+            page = page_mod.NetInventorySettings(self.root, win)
             self.assertFalse(page._vars['enabled'].get())                   # factory value stays off
             self.assertFalse(page.has_changes())
             self.assertFalse(page.save_config())
@@ -132,7 +137,7 @@ class PageTest(unittest.TestCase):
             page._vars['src_aprs_is'].set(True)
             self.assertTrue(page.has_changes())
             self.assertTrue(page.save_config())
-            page._watch(SimpleNamespace(is_alive=lambda: False))       # state follows the end of the thread
+            answer_jobs(win)                                            # the core answered netinv.reload
         self.assertTrue(store.cfg['enabled'] and store.cfg['src_aprs_is'])
         self.assertEqual(getNew_net_inventory_cfg()['pull_s'], store.cfg['pull_s'])  # other values kept
         ph.reload_net_inventory.assert_called_once_with()

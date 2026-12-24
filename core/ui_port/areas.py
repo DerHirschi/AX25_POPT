@@ -40,6 +40,7 @@ AREA_MODULES = (
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
     'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
     'cfg.settings_ui_port',             # settings.* what the settings pages read from running parts (DEV-Config, R56)
+    'poptGPIO.gpio_ui_port',            # gpio.* GPIO settings page and pin setup window (DEV-Config, R56)
 )
 
 _loaded = {}

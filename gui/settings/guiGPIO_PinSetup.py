@@ -1,3 +1,8 @@
+"""
+GPIO pin setup window (from the GPIO settings tab). R56 (KOORDINATION>CONFIG-76): the running GPIO part only over
+the facade - pin check (gpio.check_pin, slow), set up (gpio.init_pin, slow) and value (gpio.pin_val) through the
+main window's client (gui/settings/core_link.py, poptGPIO/gpio_ui_port.py).
+"""
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -6,6 +11,7 @@ from cfg.constant import GPIO_RANGE
 from cfg.default_config import getNew_gpio_pin_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from fnc.str_fnc import get_strTab
 from poptGPIO.pin_check import warning_text
@@ -36,7 +42,7 @@ class GPIO_pinSetup(tk.Toplevel):
         self.title('GPIO')
         #####################################################
         self._root_win = root_win
-        self._gpio = root_win.get_gpio()
+        self._gpio = root_win.get_gpio()        # the GPIO tab's gpio.state (None without a device)
         ###############
         self._gpio_cfg = POPT_CFG.get_gpio_cfg()
         self._pin_cfg = '', {}
@@ -226,10 +232,11 @@ class GPIO_pinSetup(tk.Toplevel):
             self._pin_cfg = pin_name, dict(self._gpio_cfg[pin_name])
             self._update_lable_fm_cfg(self._pin_cfg[1])
             return
-        if not self._confirm_pin(pin_id):
-            return
-        self._pin_cfg = getNew_gpio_pin_cfg(pin_id)
-        self._setup_pin(self._pin_cfg[1])
+        # the core checks the pin (hardware thread), the answer comes later; then ask and set it up
+        if not core_link.query_then(self._root_win, 'gpio.check_pin',
+                                    lambda ok, error, warnings: self._checked(pin_id, ok, error, warnings),
+                                    pin=pin_id):
+            logger.warning(f"GPIO pin setup: pin {pin_id} not checked, no connection to the core")
         """
         pin_fnc = self._pin_fnc_var.get()
         if pin_fnc not in self._pin_fnc_opt.keys():
@@ -239,13 +246,24 @@ class GPIO_pinSetup(tk.Toplevel):
         ret = setup_fnc(pin_id=pin_id)
         """
 
-    def _confirm_pin(self, pin_id: int) -> bool:
+    def _checked(self, pin_id: int, ok: bool, error: str, warnings):
+        """ the core's gpio.check_pin answered: set the pin up (after a yes when something speaks against it) """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return                          # window closed meanwhile
+        if not ok:
+            logger.warning(f"GPIO pin setup: pin {pin_id} not checked: {error}")
+            return
+        if not self._confirm_pin(pin_id, [tuple(w) for w in warnings or ()]):
+            return
+        self._pin_cfg = getNew_gpio_pin_cfg(pin_id)
+        self._setup_pin(self._pin_cfg[1])
+
+    def _confirm_pin(self, pin_id: int, warnings) -> bool:
         """ A new pin on a bus (I²C/SPI/UART/HAT EEPROM), with an ALT function or held by
         another user is only taken after a yes (DEV-Automation pin check). """
-        check = getattr(self._gpio, 'check_pin', None)
-        if not callable(check):
-            return True
-        warnings = check(pin_id)
         if not warnings:
             return True
         return bool(messagebox.askyesno(self._getTabStr('gpio_pinwarn_title'),
@@ -253,11 +271,22 @@ class GPIO_pinSetup(tk.Toplevel):
                                         icon='warning', default='no', parent=self))
 
     def _setup_pin(self, pin_cfg: dict):
+        """ the core sets the pin up (hardware thread); the labels follow its answer """
         if not pin_cfg:
             self._reset_pin_lable()
             return
-        ret = self._gpio.init_pin(pin_conf=pin_cfg)
-        if not ret:
+        if not core_link.call_then(self._root_win, 'gpio.init_pin',
+                                   lambda ok, error: self._pin_set_up(pin_cfg, ok, error), pin_conf=dict(pin_cfg)):
+            self._reset_pin_lable()
+
+    def _pin_set_up(self, pin_cfg: dict, ok: bool, error: str):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return                          # window closed meanwhile
+        if not ok:
+            logger.warning(f"GPIO pin setup: {error}")
             self._reset_pin_lable()
             return
         self._update_lable_fm_cfg(pin_cfg)
@@ -297,10 +326,7 @@ class GPIO_pinSetup(tk.Toplevel):
             self._reset_pin_lable()
             return
         pin_id = pin_cfg.get('pin', 0)
-        try:
-            pin_val = self._gpio.get_pin_val(pin_id=pin_id)
-        except IOError:
-            pin_val = None
+        pin_val = core_link.query(self._root_win, 'gpio.pin_val', pin=int(pin_id or 0)) if pin_id else None
         pin_pol = pin_cfg.get('polarity_high', 1)
         pin_dir = pin_cfg.get('pin_dir_in', '')
         blink = pin_cfg.get('blink', 1)
