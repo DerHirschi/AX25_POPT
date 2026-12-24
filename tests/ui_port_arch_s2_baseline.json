@@ -107,8 +107,8 @@
   "popt_handler": 4
  },
  "gui/guiMH/guiMH.py": {
-  "get_PH_mainGUI": 5,
-  "popt_handler": 4
+  "get_PH_mainGUI": 2,
+  "popt_handler": 1
  },
  "gui/guiMain/frames/guiMain_AX25StatusFrame.py": {
   "get_PH_mainGUI": 1,

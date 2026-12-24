@@ -178,7 +178,8 @@ class ConnPathsPlot(ttk.Frame):
             self._canvas.draw()
 
     def _init_vars_fm_raw_data(self):
-        mh = self._root_win.get_mh()
+        get = getattr(self._root_win, 'get_core_mh', None) or self._root_win.get_mh     # to_calls: GUI-2>KOORD.-124
+        mh = get()
         if not hasattr(mh, 'get_mh_db_by_port'):
             return
         self._path_data = {}

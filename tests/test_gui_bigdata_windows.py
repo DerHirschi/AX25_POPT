@@ -96,7 +96,7 @@ class TestMHMapMatched(unittest.TestCase):
                                                                            for e in entries})
         f = SimpleNamespace(_markers={}, _jitter={}, _port_filter_var=_Var(''), icons={}, log=log,
                             get_mh=lambda: mh,
-                            _get_userDB=lambda: SimpleNamespace(get_location=lambda c: pos.get(c, (0, 0, ''))),
+                            _location=lambda c: pos.get(c, (0, 0, ''))[:2],     # Fern-S2: from the mh.list row
                             _map_widget=SimpleNamespace(set_marker=lambda lat, lon, text, icon: (
                                 log.append(('set', text)), _Marker(log, text))[1]))
         f._get_station_icon = lambda call: f.icons.get(call, 'node')

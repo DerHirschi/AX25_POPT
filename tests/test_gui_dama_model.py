@@ -189,11 +189,15 @@ class TestMhLabel(unittest.TestCase):
             def dama_master_snapshot(self):
                 raise RuntimeError('port shutting down')
 
-        ph = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={0: Port()}))
-        root = SimpleNamespace(get_PH_mainGUI=lambda: ph)
-        self.assertEqual(guiMH._dama_own(root), {0: ('MD9DIG', set())})
+        from dama_facade_fake import dama_facade
+        ui = dama_facade(lambda: {0: Port()}, lambda: None)                 # Fern-S2: query dama.ports
+        root = SimpleNamespace(get_ui_client=lambda: ui)
+        with self.assertLogs('PoPT', 'WARNING'):                            # the failing master snapshot
+            self.assertEqual(guiMH._dama_own(root), {0: ('MD9DIG', set())})
         self.assertEqual(guiMH._dama_own(None), {})
-        self.assertEqual(guiMH._dama_own(SimpleNamespace(get_PH_mainGUI=lambda: None)), {})
+        self.assertEqual(guiMH._dama_own(SimpleNamespace(get_ui_client=lambda: None)), {})
+        del ui.queries['dama.ports']
+        self.assertEqual(guiMH._dama_own(root), {})                         # refused: no marks
 
 
 class TestMasterSnapshotThreads(unittest.TestCase):
