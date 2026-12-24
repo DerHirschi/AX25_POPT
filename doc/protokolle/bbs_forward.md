@@ -522,7 +522,7 @@ not part of this specification; they change.
 | Case | Detection | Reaction | Timer / limit (default, config key) |
 |---|---|---|---|
 | peer silent | no data on the forward connection | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 5 min |
-| no answer to our `FF` | state 11: our `FF` has left the link, nothing comes in | `FQ`, disconnect, no error count | `FQ_WAIT_S`, 60 s |
+| no answer to our `FF` | state 11, clear case only: TX buffer empty, every frame acknowledged (L2 unACK, L4 circuit), no frame (also RR/poll) and no data from the partner since | `FQ`, disconnect, no error count, INFO log; any partner frame in the wait: only the dead-connection timeout | `FQ_WAIT_S`, 60 s |
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
 | connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |
 | node failure answer in a script step | `AutoConnTask.is_script_fail` (3.7) | disconnect at once, `connect_fail` | – |

@@ -388,7 +388,9 @@ class BBSConnection:
         self._tx_total       = 0     # bytes sent in this session (58d speed)
         ################################
         self._rx_buff        = b''
-        self._fq_wait_from   = None
+        self._fq_wait_from   = None   # BBS-106/110: start of the short wait after our FF (monotonic)
+        self._fq_wait_mark   = None   # (partner frames, bytes received) at that start
+        self._fq_wait_off    = False  # partner active after our FF: only the long timeout
         self._rx_msg_header  = {}
         self._tx_msg_header  = b''
         self._tx_msg_BIDs    = []
@@ -540,6 +542,7 @@ class BBSConnection:
             return
         self._connection_tx(b'FF\r')
         self._fq_wait_from = None
+        self._fq_wait_off = False
         self._state = next_state
 
     def _claim_close(self) -> bool:
@@ -1067,22 +1070,50 @@ class BBSConnection:
         self._state = 3
         return True
 
-    FQ_WAIT_S = 60          # BBS-106: after our FF, this long without any answer (link empty) ends with FQ
+    FQ_WAIT_S = 60          # BBS-106: after our FF, this long in the clear case (see _fq_wait_over), then FQ
+
+    def _link_all_acked(self) -> bool:
+        """ Our data has left the link and the partner has acknowledged all of it: TX buffer empty, no unACK
+            I frame (L2), no unacknowledged frame of the circuit (L4). False if the link does not tell. """
+        if self._link_tx_pending() != 0:
+            return False
+        try:
+            return not int(getattr(self._ax25_conn, 'l4_unacked', 0) or 0)
+        except (AttributeError, TypeError, ValueError):
+            return False
+
+    def _link_rx_frames(self):
+        """ Frames of the partner on the link (I, S, U, also RR and polls); None if the link does not tell """
+        try:
+            count = getattr(self._ax25_conn, 'rx_frame_count', None)
+            return None if count is None else int(count)
+        except (AttributeError, TypeError, ValueError):
+            return None
 
     def _fq_wait_over(self) -> bool:
-        """ KOORDINATION>BBS-106: after our FF the partner has the turn (proposals or FQ, bbs_forward.md 2.4).
-            Some boxes (OpenBCM 1.08) stay silent there, and the session held the port until the dead-connection
-            timeout (minutes). The wait counts only while our FF has left the link and nothing comes in. """
-        pending = self._link_tx_pending()
-        if pending or self._rx_buff:
-            self._fq_wait_from = None
+        """ KOORDINATION>BBS-106/110: after our FF the partner has the turn (proposals or FQ, bbs_forward.md 2.4).
+            Some boxes stay silent there, and the session held the port until the dead-connection timeout.
+            The short wait applies only in the clear case (user rule 24.12., radio may answer late): our FF has
+            left the link and is acknowledged, and since then the partner sent nothing, not even an RR or a poll.
+            Any frame or data after that start ends the short wait for this turn: the long timeout applies. """
+        if getattr(self, '_fq_wait_off', False):
             return False
-        now = time.monotonic()
         since = getattr(self, '_fq_wait_from', None)
         if since is None:
-            self._fq_wait_from = now
+            if self._rx_buff or not self._link_all_acked():
+                return False
+            frames = self._link_rx_frames()
+            if frames is None:
+                return False
+            self._fq_wait_from = time.monotonic()
+            self._fq_wait_mark = (frames, self._rx_total)
             return False
-        return now - since >= self.FQ_WAIT_S
+        if (self._link_rx_frames(), self._rx_total) != self._fq_wait_mark or self._rx_buff:
+            BBS_LOG.debug(self._logTag + 'Partner active after our FF: no short wait, the dead-connection timeout '
+                                         'applies')
+            self._fq_wait_off = True
+            return False
+        return time.monotonic() - since >= self.FQ_WAIT_S
 
     def _wait_fq(self):
         # 11
@@ -1104,7 +1135,8 @@ class BBSConnection:
             self.end_conn()
             return
         if self._fq_wait_over():
-            BBS_LOG.info(self._logTag + f'No answer to our FF for {self.FQ_WAIT_S} s: FQ and disconnect')
+            BBS_LOG.info(self._logTag + f'Partner silent {self.FQ_WAIT_S} s after our acknowledged FF: '
+                                        f'FQ and disconnect')
             self._close(send_fq=True)
 
     ###########################
