@@ -13,6 +13,7 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
 )
 
 _loaded = {}
