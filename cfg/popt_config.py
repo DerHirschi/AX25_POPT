@@ -1027,12 +1027,13 @@ class Main_CFG:
         return tuple(sorted(known_areas(self)))
 
     def get_area(self, area: str) -> tuple:
-        """ (version, deep copy) of one area; ValueError for an unknown area """
-        from cfg.cfg_mirror import read_area
+        """ (version, copy in wire form: plain data, bytes and tuples tagged, cfg_mirror.to_wire) of one area;
+        ValueError for an unknown area """
+        from cfg.cfg_mirror import read_area, to_wire
         if area not in self.cfg_areas():
             raise ValueError(f"unknown config area {area!r}")
         got = read_area(area, cfg=self)
-        return got['version'], got['value']
+        return got['version'], to_wire(got['value'])
 
     def set_area(self, area: str, value, base_version: int) -> int:
         """ New version; StaleVersion (ValueError) if base_version is old, ValueError if refused. Not saved. """

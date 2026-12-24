@@ -299,6 +299,66 @@ class SideEffectGuard(unittest.TestCase):
         self.assertLessEqual(saving, set(M.TX_NOOP_METHODS))
 
 
+class Wire(Base):
+    """ the facade carries plain data only (core/ui_port/plain); the config has bytes (KISS commands) and tuples
+    (parm_PortParm: a socket address) that must come back as they were """
+
+    def _port(self, port_id=1):
+        return dict(getNew_port_cfg(), parm_PortNr=port_id, parm_PortTyp='KISSTCP', parm_PortName='P1',
+                    parm_PortParm=('192.0.2.1', 10093))
+
+    def test_round_trip_keeps_bytes_and_tuples(self):
+        from core.ui_port import wire
+        from core.ui_port.plain import plain
+        value = {1: self._port(), 'odd': {M.WIRE_BYTES: 'zz'}, 'odd2': {M.WIRE_TUPLE: 5}, 'empty': (), 'b': b''}
+        with self.assertRaises(TypeError):
+            plain(value)                                                # counter-check: not plain as it is
+        sent = wire.loads(wire.dumps(plain(M.to_wire(value))))          # what a client gets over the network
+        back = M.from_wire(sent)
+        self.assertEqual(back, value)
+        self.assertIs(type(back[1]['parm_PortParm']), tuple)
+        self.assertIs(type(back[1]['parm_kiss_init_cmd'][0]), tuple)
+        self.assertIs(type(back[1]['parm_kiss_init_cmd'][0][0]), bytes)
+        self.assertEqual(M.from_wire(self._port()), self._port())       # a value without tags stays as it is
+
+    def test_get_area_is_plain_and_set_area_takes_it_back(self):
+        from core.ui_port.plain import plain
+        self.cfg.set_port_CFG_fm_id(1, self._port())
+        version, value = self.cfg.get_area('port_cfgs')
+        plain(value)
+        self.cfg.set_area('port_cfgs', value, version)
+        port = self.cfg.get_port_CFGs()[1]
+        self.assertEqual(port['parm_PortParm'], ('192.0.2.1', 10093))
+        self.assertIs(type(port['parm_PortParm']), tuple)
+        self.assertEqual(port['parm_kiss_init_cmd'], getNew_port_cfg()['parm_kiss_init_cmd'])
+        ok, err, _v = M.apply_set('port_cfgs', {1: {M.WIRE_BYTES: 'no hex'}}, self.cfg.versions.get('port_cfgs'),
+                                  cfg=self.cfg)
+        self.assertEqual((ok, err), (False, M.ERR_INVALID))
+
+    def test_transaction_sends_plain_data_the_core_takes_back(self):
+        """ the real way: check_args runs plain() on the arguments, cfg.set_many calls POPT_CFG.set_areas """
+        from core.ui_port.plain import plain
+        cfg = self.cfg
+
+        class CoreLike(FakeClient):
+            def call(self, name, **args):
+                args = plain(args)                                      # CommandRefused (TypeError) before
+                if name == 'cfg.set_many':
+                    cfg.set_areas(args['items'])
+                return super().call(name, **args)
+
+        client = CoreLike()
+        mirror = M.CfgMirror(client=client, cfg=cfg)
+        with mirror.transaction() as tx:
+            tx.set_port_CFG_fm_id(1, self._port())
+            tx.set_digi_CFG({'MD1XYZ': cfg.get_digi_default_CFG()})
+        self.assertEqual([c[0] for c in client.calls], ['cfg.set_many'])
+        port = cfg.get_port_CFGs()[1]
+        self.assertIs(type(port['parm_PortParm']), tuple)
+        self.assertIs(type(port['parm_kiss_end_cmd'][0][0]), bytes)
+        self.assertIn('MD1XYZ', cfg.get_digi_CFG())
+
+
 class PortFiles(TmpDataDirMixin, unittest.TestCase):
     """ cfg.set(port_cfgs) has no save_PORT_CFG_to_file: request_save writes the port files when they changed """
 

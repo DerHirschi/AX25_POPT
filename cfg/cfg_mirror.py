@@ -15,7 +15,7 @@ Remote (S4): the same object, filled from cfg.get(area); on_cfg_changed(area, ve
 
 For DEV-Core (cfg.get / cfg.set / cfg_changed in core/ui_port, names agreed in CORE>CONFIG-31):
 - POPT_CFG.cfg_areas()                          -> tuple of area names
-- POPT_CFG.get_area(area)                       -> (version, deep copy); ValueError for an unknown area
+- POPT_CFG.get_area(area)                       -> (version, copy in wire form); ValueError for an unknown area
 - POPT_CFG.set_area(area, value, base_version)  -> new version; StaleVersion(ValueError) if base_version is old,
   ValueError for an unknown area, a GUI/meta area or a wrong value. Applied through the area's own setter
   (normalized), not saved: the caller plans the autosave. Taking it over into running parts (port.apply_cfg,
@@ -25,6 +25,13 @@ For DEV-Core (cfg.get / cfg.set / cfg_changed in core/ui_port, names agreed in C
 - POPT_CFG.add_change_listener(fn(area, version)): after every change of an area, from the writer's thread,
   outside the config lock; fn must not block.
 Module level, same rules: read_area(area) -> {'area', 'version', 'value'}, apply_set(...) -> (ok, error, version).
+
+Wire form (to_wire / from_wire): the facade carries plain data only (core/ui_port/plain: str, int, float, bool,
+None, dict, list). The config has bytes (KISS init/end commands, AUTOMAIL header) and tuples (parm_PortParm,
+axip_add, ...) that must come back as they were (a socket address must stay a tuple). get_area hands the value
+out in wire form; set_area / set_areas / apply_set* take the wire form or the plain config value alike (from_wire
+leaves a value without tags as it is). A bytes value becomes {WIRE_BYTES: hex}, a tuple {WIRE_TUPLE: [...]}, a
+config dict that happens to look like a tag {WIRE_DICT: {...}}.
 
 Writing from a window (Fern-GUI S2 Auftrag 4): CfgMirror.transaction().
     with mirror.transaction() as tx:            # nested calls (settings window + its tabs) share one transaction
@@ -49,6 +56,48 @@ import types
 from cfg.cfg_migrate import SCHEMA_KEY, STEPS_KEY
 
 logger = logging.getLogger(__name__)
+
+WIRE_BYTES = '__bytes__'        # wire form (to_wire): {WIRE_BYTES: hex}
+WIRE_TUPLE = '__tuple__'        # {WIRE_TUPLE: [items]}
+WIRE_DICT = '__dict__'          # {WIRE_DICT: {...}}: a config dict whose only key is one of these tags
+WIRE_TAGS = (WIRE_BYTES, WIRE_TUPLE, WIRE_DICT)
+
+
+def to_wire(value):
+    """ the config value as plain data for the facade (new objects; see the module text) """
+    kind = type(value)
+    if kind is dict:
+        out = {key: to_wire(item) for key, item in value.items()}
+        if len(out) == 1 and next(iter(out)) in WIRE_TAGS:
+            return {WIRE_DICT: out}
+        return out
+    if kind is list:
+        return [to_wire(item) for item in value]
+    if kind is tuple:
+        return {WIRE_TUPLE: [to_wire(item) for item in value]}
+    if kind in (bytes, bytearray):
+        return {WIRE_BYTES: bytes(value).hex()}
+    return value
+
+
+def from_wire(value):
+    """ the config value back from its wire form; a value without tags comes back as a deep copy of itself """
+    kind = type(value)
+    if kind is dict:
+        if len(value) == 1:
+            (key, item), = value.items()
+            if key == WIRE_BYTES and type(item) is str:
+                return bytes.fromhex(item)
+            if key == WIRE_TUPLE and type(item) in (list, tuple):
+                return tuple(from_wire(x) for x in item)
+            if key == WIRE_DICT and type(item) is dict:
+                return {k: from_wire(x) for k, x in item.items()}
+        return {key: from_wire(item) for key, item in value.items()}
+    if kind is list:
+        return [from_wire(item) for item in value]
+    if kind is tuple:
+        return tuple(from_wire(item) for item in value)
+    return copy.deepcopy(value)
 
 VERSION_KEY = 'popt_ver'        # same key as cfg/popt_config.VERSION_KEY (no import: that module loads the config)
 CONST = None                    # reading call that does not depend on any area (factory values)
@@ -300,7 +349,10 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
         return False, ERR_UNKNOWN, 0
     if area in META_AREAS or area in GUI_AREAS:
         return False, ERR_NOT_SETTABLE, versions.get(area)
-    value = copy.deepcopy(value)
+    try:
+        value = from_wire(value)
+    except ValueError:                  # a bytes tag that is no hex
+        return False, ERR_INVALID, versions.get(area)
     versions.enter()        # announce cfg_changed after the lock is released
     try:
         with cfg._cfg_lock:
@@ -351,7 +403,10 @@ def apply_set_many(items, cfg=None, save=True) -> tuple:
     fixed = [a for a in areas if a in META_AREAS or a in GUI_AREAS]
     if fixed:
         return False, f"{ERR_NOT_SETTABLE}: {', '.join(fixed)}", {}
-    values = [copy.deepcopy(item.get('value')) for item in items]
+    try:
+        values = [from_wire(item.get('value')) for item in items]
+    except ValueError:                  # a bytes tag that is no hex
+        return False, ERR_INVALID, {}
     versions.enter()
     try:
         with cfg._cfg_lock:
@@ -498,7 +553,7 @@ class CfgMirror:
         if self._client is None:
             raise MirrorWriteError("CfgMirror.set needs a client (DEV-Core UiClient) for the command cfg.set")
         base = self._seen.get(area, self.version(area))
-        return self._client.call('cfg.set', area=area, value=copy.deepcopy(value), base_version=base)
+        return self._client.call('cfg.set', area=area, value=to_wire(value), base_version=base)
 
     def set_gui(self, area: str, value):
         """ GUI's own config (GUI_AREAS): written locally, never sent to the core. """
@@ -651,7 +706,7 @@ class CfgTransaction:
                 self.applied[area] = (True, '')    # the GUI's own file: saved here (S2: still the main file)
                 out[area] = 0
             else:
-                items.append({'area': area, 'value': copy.deepcopy(value),
+                items.append({'area': area, 'value': to_wire(value),       # plain data for the facade
                               'base_version': int(self._base.get(area, 0))})
         if items and mirror._client is None:
             ok, error, _versions = apply_set_many(items, cfg=mirror.cfg, save=False)   # here: same as the core
