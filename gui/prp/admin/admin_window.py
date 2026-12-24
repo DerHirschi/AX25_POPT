@@ -16,6 +16,7 @@ from tkinter import ttk
 
 from cfg.bundled import bundled
 from cfg.constant import SERVICE_CH_START
+from gui.guiMain.ui_access import core_query, has_query
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_ADMIN
 from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
@@ -233,6 +234,11 @@ class PRPAdminWindow(tk.Toplevel):
     # Stationen
     # ======================================================================
     def _current_channel_uid(self):
+        # S2: query prp.chan (DEV-PRP), the PRP uid of the channel; until R54 brings it in, read directly
+        if has_query('prp.chan'):
+            ch_id = int(getattr(self._gui_root, 'channel_index', 0) or 0)
+            link = core_query(self._gui_root, 'prp.chan', ch_id=ch_id) if ch_id else None
+            return str(link['uid']) if link and link.get('uid') else None
         try:
             conn = self._gui_root.get_conn()
         except (AttributeError, TypeError):

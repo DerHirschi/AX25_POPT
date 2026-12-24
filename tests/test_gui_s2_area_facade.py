@@ -167,3 +167,44 @@ class TestAprs(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestPrp(unittest.TestCase):
+    """ PRP admin window and PRP side bar against prp.chan (DEV-PRP, feature/prp-ui-port-queries) as a stand-in:
+    the name registered, the answer given here - switched for real with the R54 merge """
+    LINK = {'ch_id': 2, 'uid': 'prp-uid-2', 'call': 'MD2ABC', 'station': True, 'state': 'handshake'}
+    ROWS = {2: {'ch_id': 2, 'uid': 'conn-uid-2', 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC'}}
+
+    def root(self, answers):
+        return SimpleNamespace(channel_index=2, ui_client=_AreaClient(answers),
+                               get_conn=lambda *_a: self.fail('direct read'))
+
+    def control(self, answers):
+        from gui.prp.guiPRP_control import PRP_ControlFrame
+        frame = PRP_ControlFrame.__new__(PRP_ControlFrame)
+        frame._main_gui = self.root(answers)
+        frame._get_conn = frame._main_gui.get_conn
+        return frame
+
+    def test_admin_window_current_station(self):
+        from gui.prp.admin.admin_window import PRPAdminWindow
+        win = PRPAdminWindow.__new__(PRPAdminWindow)
+        with _registered('prp.chan'):
+            win._gui_root = self.root({'prp.chan': self.LINK})
+            self.assertEqual(win._current_channel_uid(), 'prp-uid-2')
+            win._gui_root = self.root({'prp.chan': None})            # no PRP on the channel
+            self.assertIsNone(win._current_channel_uid())
+
+    def test_side_bar_opens_admin_on_the_prp_uid(self):
+        with _registered('prp.chan'):
+            self.assertEqual(self.control({'channels': self.ROWS, 'prp.chan': self.LINK})._admin_uid(), 'prp-uid-2')
+            # a channel without PRP: its connection, as before
+            self.assertEqual(self.control({'channels': self.ROWS, 'prp.chan': None})._admin_uid(), 'conn-uid-2')
+            self.assertEqual(self.control({'channels': {}, 'prp.chan': self.LINK})._admin_uid(), '')
+
+    def test_side_bar_without_the_module_reads_directly(self):
+        frame = self.control({})
+        conn = SimpleNamespace(uid='conn-uid-2', prp=SimpleNamespace(uid='prp-uid-2'))
+        frame._get_conn = lambda: conn
+        self.assertEqual(frame._admin_uid(), 'prp-uid-2')
+        self.assertEqual(frame._main_gui.ui_client.queries, [])

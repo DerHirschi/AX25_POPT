@@ -7,6 +7,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_status_icons import StatusFrame, STATE_ICON_DEF_COLOR_DISABLED
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.ui_access import channel_snap, core_query, has_query
 from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 
 
@@ -291,14 +292,29 @@ class PRP_ControlFrame(ttk.Frame):
         self._status_frame.set_icon_alarm_state('pending', True)
 
     def _cmd_open_admin(self):
-        conn = self._get_conn()
-        if conn is None or not getattr(conn, 'uid', ''):
+        uid = self._admin_uid()
+        if not uid:
             return
         self._main_gui.toplevel_manager.open_window('prp_admin')
         admin_win = self._main_gui.toplevel_manager.prp_admin_win
         if admin_win and hasattr(admin_win, 'select_station'):
-            prp = getattr(conn, 'prp', None)
-            admin_win.select_station(str(getattr(prp, 'uid', '') or conn.uid))
+            admin_win.select_station(uid)
+
+    def _admin_uid(self) -> str:
+        """ the station the admin window opens on: the PRP uid of the channel, else its connection uid; '' without
+        a connection. S2: snapshot channels and query prp.chan (DEV-PRP) - until R54 brings prp.chan in, the
+        PRP uid is read directly """
+        ch_id = int(getattr(self._main_gui, 'channel_index', 0) or 0)
+        if not has_query('prp.chan'):
+            conn = self._get_conn()
+            if conn is None or not getattr(conn, 'uid', ''):
+                return ''
+            return str(getattr(getattr(conn, 'prp', None), 'uid', '') or conn.uid)
+        row = channel_snap(self._main_gui, ch_id)
+        if not row or not row.get('uid'):
+            return ''
+        link = core_query(self._main_gui, 'prp.chan', ch_id=ch_id)
+        return str((link or {}).get('uid') or row['uid'])
 
     def refresh(self, sync_vars=False):
         prp = self._get_prp()
