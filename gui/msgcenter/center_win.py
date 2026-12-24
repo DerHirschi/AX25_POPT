@@ -41,6 +41,7 @@ SEARCH_W = 16                   # chars of the search field at the minimum size,
 QUICK_W = 14                    # chars of the quick filter
 ROUTE_H = 64                    # E8: the way of the mail under its head (APRS route drawing)
 SEARCH_WINDOWS = 20            # word search: at most so many windows by itself, then the 'more' button
+AUTO_MORE_AT = 0.9              # GUI-168: the lower end of the list's view from here on loads the next page
 REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
 # KOORDINATION>GUI-163 (user): an unread mail selected alone this long is marked read, as in Thunderbird.
 # Seconds; 0 = at once, READ_NEVER = never. GUI config area (gui_main_parm), no core command.
@@ -204,6 +205,7 @@ class MessageCenter(PoPTToplevel):
         self._tips = []
         self._write_error = ''
         self._windows = 0
+        self._loading = None                # GUI-168: token of the list query on its way
         self._build()
         self._bind_keys()
         self._refresh_tree()
@@ -306,7 +308,7 @@ class MessageCenter(PoPTToplevel):
                                command=lambda c=col: self._sort_by(c))
             self._list.column(col, width=width, anchor=anchor, stretch=col == 'subject', minwidth=20)
         list_sb = ttk.Scrollbar(top, orient=tk.VERTICAL, command=self._list.yview)
-        self._list.configure(yscrollcommand=list_sb.set)
+        self._list.configure(yscrollcommand=lambda first, last: self._list_scrolled(list_sb, first, last))
         list_sb.pack(side=tk.RIGHT, fill=tk.Y)
         self._list.pack(fill=tk.BOTH, expand=True)
         self._list.bind('<<TreeviewSelect>>', self._list_selected)
@@ -508,9 +510,11 @@ class MessageCenter(PoPTToplevel):
         item, query = self._item, self._query()
         args = self._page.first_args(item, query)
         self._windows = 0
+        token = self._loading_now()
         self._show_rows()
         self._count_label.configure(text=self._getTabStr('mc_loading'))
-        self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
+        self._submit(lambda: self._facade.list(**args),
+                     on_done=lambda a, e: self._list_done(a, e, item, query, token))
 
     def _set_columns(self):
         """ the folder decides the columns (sketch 2.3: the forward queue shows BID, type, waiting since) """
@@ -538,18 +542,57 @@ class MessageCenter(PoPTToplevel):
             return self._getTabStr('mc_tip_rerouted')
         return ''
 
+    def _loading_now(self) -> object:
+        """ GUI-168: a list query is on its way - no second one (scrolling, the button); its token, so that a late
+        answer of an older list does not end the wait of the new one """
+        self._loading = object()
+        self._more.configure(text=self._getTabStr('mc_loading'))
+        self._more.state(['disabled'])
+        return self._loading
+
     def _load_more(self):
+        if self._loading is not None:
+            return                  # one list query at a time (GUI-168)
         args = self._page.more_args()
         if args is None:
             return
         item, query = self._page.item_id, self._page.query
-        self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
+        token = self._loading_now()
+        self._submit(lambda: self._facade.list(**args),
+                     on_done=lambda a, e: self._list_done(a, e, item, query, token, more=True))
 
-    def _list_done(self, answer, error, item, query):
+    def _update_more(self):
+        """ the button 'load more' (the fallback for keys and screen readers): 'loading …' while a query is on its
+        way, else usable when there is more """
+        if self._loading is not None:
+            return
+        self._more.configure(text=self._getTabStr('mc_more'))
+        self._more.state(['!disabled'] if self._page.more_args() is not None else ['disabled'])
+
+    def _list_scrolled(self, bar, first, last):
+        """ yscrollcommand of the list: the scrollbar, and near the end the next page by itself (GUI-168) - the
+        wheel, the scrollbar and the keys all move the view. A list that fits (no scrolling) loads nothing """
+        bar.set(first, last)
+        try:
+            first, last = float(first), float(last)
+        except (TypeError, ValueError):
+            return
+        if first <= 0.0 and last >= 1.0:
+            return                  # it all fits: the button loads more
+        if last >= AUTO_MORE_AT and self._loading is None and self._page.more_args() is not None:
+            self.after_idle(self._load_more)
+
+    def _list_done(self, answer, error, item, query, token=None, more=False):
         if self._closing or not self.winfo_exists():
             return
+        if token is not None and token is self._loading:
+            self._loading = None
+            self._update_more()
         if self._page.take(None if error is not None else answer, item, query):
+            top = self._list.yview()[0] * len(self._rows) if more else 0
             self._show_rows()
+            if more and self._rows:
+                self._list.yview_moveto(top / len(self._rows))     # the view stays where it was
             # a word search reads bounded windows (DEV-DB): go on by itself until a page is full, then by 'more'
             if self._page.searching and len(self._page.rows) < dm.PAGE and self._windows < SEARCH_WINDOWS:
                 self._windows += 1
@@ -573,7 +616,7 @@ class MessageCenter(PoPTToplevel):
             self._count_label.configure(text=self._getTabStr('mc_no_data'))
         else:
             self._count_label.configure(text=self._getTabStr('mc_count').format(len(rows), total))
-        self._more.state(['!disabled'] if self._page.more_args() is not None else ['disabled'])
+        self._update_more()
         self._set_preview('')
         self._mail = None
         self._show_head(None)
