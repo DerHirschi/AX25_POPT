@@ -37,7 +37,7 @@ class _Theme(unittest.TestCase):
 class _Routing(_Theme):
     def setUp(self):
         super().setUp()
-        cfg = dict(getNew_BBS_cfg(), user='MD1BBS', fwd_bbs_cfg={
+        cfg = self.cfg = dict(getNew_BBS_cfg(), user='MD1BBS', fwd_bbs_cfg={
             'MD2BBS': _partner('MD2BBS', pn_fwd_h_out=['#HH']),
             'MD4BBS': _partner('MD4BBS', pn_fwd=False),             # PN lists greyed
         })
@@ -87,6 +87,62 @@ class TestRoutingDark(_Routing):
         self.tab._changed()
         text = self.tab._texts['pn_fwd_h_out']
         self.assertEqual(tc._rgb(text, text.cget('background')), tc._rgb(text, DARK['*Text.background']))
+
+
+def _load_theme(root, name) -> bool:
+    """ the theme as guiMain loads it (awthemes from STYLES_AWTHEMES_PATH); False if it is not there """
+    import os
+    from cfg.constant import STYLES_AWTHEMES_PATH
+    style = ttk.Style(root)
+    if name == 'default':
+        style.theme_use(name)
+        return True
+    # data/ is not copied to the test machines: a test copy may carry it in tests/ (never versioned)
+    path = next((p for p in (STYLES_AWTHEMES_PATH, os.path.join('tests', '_awthemes-10.4.0')) if os.path.isdir(p)), '')
+    if not path:
+        return False
+    try:
+        style.tk.call('lappend', 'auto_path', path)
+        style.tk.call('package', 'require', 'awthemes')
+        style.tk.call('package', 'require', name)
+        style.theme_use(name)
+    except tk.TclError:
+        return False
+    return True
+
+
+class _RealTheme(_Routing):
+    """ with the real theme (KOORDINATION: the user runs awdark; awthemes sets *Text colours by option add) """
+    THEME = 'default'
+
+    def setUp(self):
+        root = _tk_root()
+        if not _load_theme(root, self.THEME):
+            root.destroy()
+            self.skipTest(f'{self.THEME}: awthemes not in data/')
+        root.destroy()
+        super().setUp()
+        _load_theme(self.root, self.THEME)
+        self.tab.destroy_win()
+        self.tab.destroy()
+        from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
+        self.tab = BBSRoutingSettings(ttk.Notebook(self.root), SimpleNamespace(
+            style=None, get_root_pms_cfg=lambda: self.cfg))
+        self.tab.pack()
+
+
+class TestRealDefault(_RealTheme):
+    THEME = 'default'
+
+
+class TestRealAwdark(_RealTheme):
+    THEME = 'awdark'
+
+    def test_awdark_text_is_light_on_dark(self):
+        text = self.tab._texts['pn_fwd_h_out']
+        self.tab._changed()
+        bg = sum(tc._rgb(text, text.cget('background')))
+        self.assertLess(bg, 3 * 128, text.cget('background'))          # the dark ground of awdark stays
 
 
 class TestHelper(_Theme):

@@ -37,3 +37,6 @@ data/popt_cfg.json
 /dist/
 /PoPT.spec
 tools/exe/*.local.json
+
+# awthemes for the theme tests in a test copy only (KOORDINATION>GUI-2-65), never versioned
+tests/_awthemes-*/
