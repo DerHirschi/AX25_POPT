@@ -176,6 +176,60 @@ class TestFwdQueueR46(unittest.TestCase):
             self.win._on_filter_select()                                            # rebuilt: the cap holds
             self.assertEqual(len(self.win._conn_his_tab.get_children()), 30)
 
+    def _offer_conn_hist(self):
+        """ a stand-in for DEV-Statistik's mh.conn_hist (ax25/ax25_util/mh_ui_port.py, not merged here; the real
+            one comes with R54): same name, role, arguments and answer {gen, seq, entries, more, store}, entries
+            pack()ed, at most 500 per read. The duration goes out in seconds (pack() takes no timedelta) """
+        import datetime
+        from core.ui_port import queries
+        from core.ui_port.streams import pack
+        self.assertNotIn('mh.conn_hist', queries.QUERIES)       # the real one would make this stand-in wrong
+
+        def conn_hist(core, since):
+            """ test stand-in of mh.conn_hist """
+            gen, nxt, entries = core.get_mh().get_conn_hist_seq(since)
+            more = len(entries) > 500
+            if more:
+                nxt -= len(entries) - 500
+                entries = entries[:500]
+            out = []
+            for ent in entries:
+                ent = dict(ent)
+                if isinstance(ent.get('duration'), datetime.timedelta):
+                    ent['duration'] = ent['duration'].total_seconds()
+                out.append(pack(ent))
+            return {'gen': gen, 'seq': nxt, 'entries': out, 'more': more, 'store': {}}
+        queries.query('mh.conn_hist', role='operator', local_only=True, args={'since': (int, 0)})(conn_hist)
+        self.addCleanup(queries.QUERIES.pop, 'mh.conn_hist', None)
+        self.world.core.get_mh = lambda: self.mh
+        self.win._get_mh = mock.Mock(side_effect=AssertionError('the window read the MH list itself'))
+
+    def test_connection_history_through_mh_conn_hist(self):
+        """ Fern-GUI S2 order 6: the history comes from the facade query in pages; BOX / FWD only (the window
+            filters), a new gen (reset) clears the table, times and durations as before """
+        import datetime
+        from cfg.constant import CLI_TYP_TASK_FWD
+        self._offer_conn_hist()
+        self.mh.add(1100)
+        self.mh.hist[0].update(typ='SYSOP')
+        self.mh.hist[1].update(typ=CLI_TYP_TASK_FWD, disco=True, duration=datetime.timedelta(seconds=3725),
+                               time=datetime.datetime(2026, 12, 24, 17, 30, 5))
+        self.win._update_conn_his()
+        tab = self.win._conn_his_tab
+        self.assertEqual(len(tab.get_children()), 1099)          # three pages in one update, SYSOP left out
+        self.assertEqual(self.win._old_conn_hist_len, 1100)
+        fwd = tab.get_children()[-1]                              # newest on top: the oldest kept row is last
+        self.assertEqual(tab.set(fwd, 'typ'), CLI_TYP_TASK_FWD)
+        self.assertIn('01:02:05', tab.item(fwd, 'values'))
+        self.assertTrue(any('17:30' in str(v) for v in tab.item(fwd, 'values')))
+        self.mh.add(2)
+        self.win._update_conn_his()
+        self.assertEqual(len(tab.get_children()), 1101)
+        self.mh.hist = self.mh.hist[-3:]
+        self.mh.get_conn_hist_seq = lambda start: (2, len(self.mh.hist), self.mh.hist[start:])
+        self.win._update_conn_his()                               # reset: table cleared, read again from 0
+        self.assertEqual((len(tab.get_children()), self.win._old_conn_hist_len), (3, 3))
+
     def test_distance_column_sorts(self):
         self.mh.add(1, dist=120.5)
         self.mh.add(1, dist=7.5)

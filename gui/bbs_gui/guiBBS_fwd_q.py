@@ -16,6 +16,23 @@ from gui.guiMain import ui_access
 # was open (days in live operation), and every sort moved all rows
 CONN_HIS_MAX_ROWS = 2000
 FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
+CONN_HIST_QUERY = 'mh.conn_hist'    # DEV-Statistik's query (Fern-GUI S2); BOX / FWD are filtered here
+CONN_HIST_PAGES = 10                # pages of mh.conn_hist read in one update
+
+
+def conn_hist_entry(packed) -> dict:
+    """ one mh.conn_hist entry as the table reads it: times unpacked (datetime), a duration given in seconds
+        as timedelta again """
+    from datetime import timedelta
+    from core.ui_port.plain import thaw
+    from core.ui_port.streams import unpack
+    ent = unpack(thaw(packed))
+    if not hasattr(ent, 'get'):
+        return {}
+    dur = ent.get('duration')
+    if isinstance(dur, (int, float)) and not isinstance(dur, bool):
+        ent['duration'] = timedelta(seconds=dur)
+    return ent
 
 
 # Fern-GUI S2 order 6: the window reads the BBS only through the facade (bbs/bbs_ui_port.py): the snapshots
@@ -888,7 +905,31 @@ class BBS_fwd_Q(tk.Toplevel):
 
     ##########################
     # Connection History
-    def _update_conn_his(self):
+    def _read_conn_his(self):
+        """ (end, new entries) of the connection history, None if there is nothing to read. Through the facade
+            query mh.conn_hist (DEV-Statistik) when the core offers it: pages of at most 500 by sequence number, a
+            new gen (reset) clears the table and reads again from 0. Else from the core's MH list (old way) """
+        from core.ui_port.queries import QUERIES
+        if CONN_HIST_QUERY not in QUERIES:
+            return self._read_conn_his_mh()
+        since, entries = self._old_conn_hist_len, []
+        for _ in range(CONN_HIST_PAGES):
+            page = ui_access.core_query(self._root_win, CONN_HIST_QUERY, since=since)
+            if not hasattr(page, 'get'):
+                return None
+            if page.get('gen') != self._conn_hist_gen:
+                self._clear_conn_his()
+                self._conn_hist_gen = page.get('gen')
+                if since:
+                    since, entries = 0, []
+                    continue
+            entries.extend(conn_hist_entry(ent) for ent in page.get('entries') or ())
+            since = int(page.get('seq') or 0)
+            if not page.get('more'):
+                break
+        return since, entries
+
+    def _read_conn_his_mh(self):
         mh = self._get_mh()
         if hasattr(mh, 'get_conn_hist_seq'):
             # Autosave V2: MH cuts its list, new entries are found by sequence number
@@ -902,7 +943,14 @@ class BBS_fwd_Q(tk.Toplevel):
             end = len(conn_history)
             new_entries = conn_history[self._old_conn_hist_len:]
         else:
+            return None
+        return end, new_entries
+
+    def _update_conn_his(self):
+        got = self._read_conn_his()
+        if got is None:
             return
+        end, new_entries = got
         if end == self._old_conn_hist_len and not new_entries:
             return
         port_filter_var = self._port_filter_var.get()
