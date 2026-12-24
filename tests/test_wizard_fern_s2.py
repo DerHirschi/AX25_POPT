@@ -13,7 +13,7 @@ from core.wizard.model import ApplyResult, PendingResult
 
 WINDOWS = ['gui/wizard/bbs_app.py', 'gui/wizard/fwd_app.py', 'gui/wizard/beacon_app.py', 'gui/wizard/converse_app.py',
            'gui/wizard/netrom_app.py', 'gui/wizard/node_app.py', 'gui/wizard/tnn_app.py',
-           'gui/wizard/aprs_app.py']
+           'gui/wizard/aprs_app.py', 'gui/wizard/access_app.py']
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN = '0123456789abcdef'
 
@@ -104,7 +104,7 @@ class TestFacade(unittest.TestCase):
         core = _Core('BBS')
         seen = {}
         for wid, module in (('bbs', 'bbs_wizard'), ('fwd', 'fwd_wizard'), ('beacon', 'beacon_wizard'),
-                            ('aprs', 'aprs_wizard')):
+                            ('aprs', 'aprs_wizard'), ('access', 'access_wizard')):
             with mock.patch(f'core.wizard.{module}.apply', return_value=[]) as app:
                 wizard_ui_port.APPLY[wid](core, {}, 2)
             seen[wid] = app.call_args[1]['ctx']
@@ -112,6 +112,22 @@ class TestFacade(unittest.TestCase):
         self.assertEqual(seen['fwd'], {'bbs': 'BBS', 'lang': 2})
         self.assertIs(seen['beacon']['popt_handler'], core)
         self.assertEqual(seen['aprs'], {'ais': None})
+        self.assertEqual(seen['access'], {'lang': 2})
+
+    def test_access_info_from_the_core(self):
+        with mock.patch('core.wizard.access_wizard.access_info', return_value={'level': 'admin'}) as info:
+            self.assertEqual(wizard_ui_port._wizard_access_info(None, 'MD1ABC'), {'level': 'admin'})
+        self.assertEqual(info.call_args[0][1], 'MD1ABC')
+        with self.assertRaises(ValueError):
+            wizard_ui_port._wizard_access_info(None, 'X' * 17)
+        from core.wizard import access_wizard
+        asked = []
+        wizard = access_wizard.build({}, info_of=lambda call: asked.append(call) or access_wizard.access_info(None, ''))
+        from core.wizard.model import WizardRun
+        run = WizardRun(wizard, state={'call': 'MD1ABC'})
+        run.current_step()
+        [f.choices(run.state) for s in wizard.steps for f in s.fields if callable(f.choices)]
+        self.assertIn('MD1ABC', asked)
 
     def test_routing_and_converse_parts(self):
         engine = mock.Mock(admin='ADMIN')
@@ -213,7 +229,7 @@ class TestNoCoreAccessInWindows(unittest.TestCase):
                 self.assertNotIn(bad, names, (rel, bad))
 
     def test_open_uses_the_client(self):
-        from gui.wizard import aprs_app, beacon_app, bbs_app, converse_app, fwd_app, netrom_app, node_app, tnn_app
+        from gui.wizard import access_app, aprs_app, beacon_app, bbs_app, converse_app, fwd_app, netrom_app, node_app, tnn_app
 
         class Gui:
             main_win = None
@@ -237,7 +253,8 @@ class TestNoCoreAccessInWindows(unittest.TestCase):
                             (beacon_app, beacon_app.open_beacon_wizard),
                             (converse_app, converse_app.open_converse_wizard),
                             (netrom_app, netrom_app.open_netrom_wizard), (node_app, node_app.open_node_wizard),
-                            (tnn_app, tnn_app.open_tnn_wizard), (aprs_app, aprs_app.open_aprs_wizard)):
+                            (tnn_app, tnn_app.open_tnn_wizard), (aprs_app, aprs_app.open_aprs_wizard),
+                            (access_app, access_app.open_access_wizard)):
             mod._OPEN.clear()
             with mock.patch.object(mod, 'WizardWindow', side_effect=lambda run, **kw: made.append(run) or
                                    mock.Mock(_closed=False, run=run)):

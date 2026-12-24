@@ -67,6 +67,7 @@ APPLY = {
     'bbs': _apply_of('bbs_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
     'fwd': _apply_of('fwd_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
     'beacon': _apply_of('beacon_wizard', lambda core, lang: {'popt_handler': core}),
+    'access': _apply_of('access_wizard', lambda core, lang: {'lang': lang}),     # user_db: USER_DB (default)
     'aprs': _apply_of('aprs_wizard', lambda core, lang: {'ais': _get(core, 'get_aprs_ais')}),
     'converse': _apply_of('converse_wizard', lambda core, lang: {'converse': _get(core, 'get_loConverse')}),
     'netrom': _apply_of('netrom_wizard', lambda core, lang: {'admin': _routing_admin(core), 'node': _netrom_node(),
@@ -151,6 +152,16 @@ def _wizard_port_cfgs(core):
     (cfg.get('port_cfgs') refuses the area: it holds bytes) """
     from cfg.popt_config import POPT_CFG
     return _plain_only(POPT_CFG.get_port_CFGs())
+
+
+@query('wizard.access_info', role='admin', local_only=True, args={'call': str})
+def _wizard_access_info(core, call):
+    """ the access state of a call for the access wizard (prp_set, tn_mode, tn_pw_set, level), read only """
+    from UserDB.UserDBmain import USER_DB
+    from core.wizard.access_wizard import access_info
+    if len(call) > 16:
+        raise ValueError('call: at most 16 characters')
+    return access_info(USER_DB, call)
 
 
 @query('wizard.converse_l4', role='admin', local_only=True, args={})

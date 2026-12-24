@@ -107,11 +107,14 @@ def check_telnet(state, info) -> list:
     return [('tn_pw', error, ())] if error else []
 
 
-def build(stations: dict = None, user_db=None) -> Wizard:
-    """ stations: POPT_CFG.get_stat_CFGs(); user_db: the UserDB (USER_DB), read for the current state. """
+def build(stations: dict = None, user_db=None, info_of=None) -> Wizard:
+    """ stations: POPT_CFG.get_stat_CFGs(); user_db: the UserDB (USER_DB), read for the current state.
+    info_of: fnc(call) -> access_info dict instead of reading user_db (the window asks the core, Fern-S2). """
     stations = dict(stations or {})
 
     def info(state):
+        if info_of is not None:
+            return info_of(state.get('call'))
         return access_info(user_db, state.get('call'))
 
     def prp_choices(state):

@@ -8,6 +8,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from core.wizard import access_wizard
 from core.wizard.model import WizardRun
+from gui.wizard.core_link import ask, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -24,10 +25,18 @@ def open_access_wizard(main_gui):
             # the window is closing right now: nothing to bring to the front
             logger.debug(f'Access wizard: lift failed: {ex!r}')
         return win
-    from UserDB.UserDBmain import USER_DB
     lang = POPT_CFG.get_guiCFG_language()
-    wizard = access_wizard.build(POPT_CFG.get_stat_CFGs(), USER_DB)
-    run = WizardRun(wizard, ctx={'user_db': USER_DB, 'lang': lang})
+    client = ui_client(main_gui)
+    if client is None:
+        logger.error('Access wizard: no UI client of the core, the wizard can not save')
+        return None
+    empty = access_wizard.access_info(None, '')     # what the wizard shows for a call without an entry
+
+    def info_of(call):
+        # the current access state of the call, from the core's UserDB (wizard.access_info)
+        return ask(client, 'wizard.access_info', empty, call=str(call or '')) if call else dict(empty)
+    wizard = access_wizard.build(POPT_CFG.get_stat_CFGs(), info_of=info_of)
+    run = WizardRun(wizard, ctx=link(wizard, 'access', client, lang))      # the save runs in the core
 
     def on_close(_run):
         _OPEN.pop('win', None)
