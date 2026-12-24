@@ -21,6 +21,7 @@ WINDOWS = (
     'gui/settings/guiPrinterSettings.py',
     'gui/settings/guiDBSettings.py',
     'gui/settings/guiFTSettings.py',
+    'gui/settings/guiNotifySettings.py',
 )
 # writes that remove a record: cfg.set never does that, the core command is still missing (list no. 2 and 23)
 LEFT = {
