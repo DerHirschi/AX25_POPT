@@ -99,6 +99,16 @@ class TestPipe(JobsMixin, unittest.TestCase):
             self.assertFalse(done['ok'], key)
         self.assertEqual(list(self.core.pipe_manager.cfgs), ['MD1XYZ-1'])
 
+    def test_of(self):
+        """ KOORDINATION>GUI-2-64: the connection of a channel for a new pipe on it """
+        got = self.admin.query('pipe.of', ch_id=3)
+        self.assertEqual((got['ch_id'], got['pipe']), (3, True))
+        self.assertEqual(set(got), {'ch_id', 'my_call', 'port_id', 'pipe'})
+        self.assertFalse(self.admin.query('pipe.of', ch_id=4)['pipe'])
+        self.assertIsNone(self.admin.query('pipe.of', ch_id=9))
+        with self.assertRaises(QueryRefused):
+            self.operator.query('pipe.of', ch_id=3)
+
     def test_detach(self):
         self.assertTrue(self.run_job(self.admin, 'pipe.detach', ch_id=3)['ok'])
         self.assertEqual(self.core.pipe_manager.detached, [3])

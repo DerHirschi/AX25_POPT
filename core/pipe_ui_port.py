@@ -2,6 +2,8 @@
 S2 facade of the pipe tool (core/ui_port/REGISTRIEREN.md; Fern-GUI S2, CONFIG>KOORDINATION-140 I 18-21).
 
     query   pipe.cfgs()            -> {key: cfg}: the stored pipes (PipeManager.list_cfgs; tuples as lists)
+    query   pipe.of(ch_id)         -> {ch_id, my_call, port_id, pipe}: the connection of a channel for a new pipe on
+                                      it (pipe: one is attached); None without a connection
     command pipe.remove(key)       config away and the running pipe(s) of the key closed
     command pipe.detach(ch_id)     the pipe of a connection away, the link stays and gets its CLI back
     command pipe.save(cfg, old_key)   PipeManager.save: checked, stored, a UI pipe (re)started (admin, slow)
@@ -72,6 +74,18 @@ def _cfgs(core):
     """ the stored pipe configs {key: cfg} (copies; pipe_be_address and pipe_parm_cmd_pf as lists) """
     manager = getattr(core, 'pipe_manager', None)
     return _lists(manager.list_cfgs()) if manager is not None else {}
+
+
+@query('pipe.of', role='admin', local_only=True, args={'ch_id': int})
+def _of(core, ch_id):
+    """ the connection of a channel as the pipe window takes it (KOORDINATION>GUI-2-64): own call and port for the
+    locked fields of a pipe on it; None without a connection """
+    from core.ui_port.queries import _conn_port_id
+    conn = core.get_all_connections().get(ch_id)
+    if conn is None:
+        return None
+    return {'ch_id': int(ch_id), 'my_call': str(getattr(conn, 'my_call_str', '') or ''),
+            'port_id': _conn_port_id(conn), 'pipe': getattr(conn, 'pipe', None) is not None}
 
 
 @command('pipe.remove', role='admin', local_only=True, args={'key': str}, key='key')

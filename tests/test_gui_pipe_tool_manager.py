@@ -68,8 +68,13 @@ class _PH:
         self.api = mock.Mock()
         self.api.get_stat_calls_fm_port.return_value = ['MD1ABC']
 
+        self.connections = {}
+
     def get_all_ports(self):
         return {1: self.port}
+
+    def get_all_connections(self):
+        return self.connections
 
 
 class _TM:
@@ -83,14 +88,16 @@ class _Gui:
         self.style_name = 'default'
         self.toplevel_manager = _TM()
         self._ph = ph
-        self.conn = None
+        self.channel_index = 3
         self.status_updates = 0
+        from pipe_facade_fake import PipeFacade
+        self.ui = PipeFacade(ph)             # Fern-S2 I: the window sees the core through pipe.* only
+
+    def get_ui_client(self):
+        return self.ui
 
     def get_PH_mainGUI(self):
-        return self._ph
-
-    def get_conn(self):
-        return self.conn
+        raise AssertionError('the pipe window reads the core directly')
 
     def ch_status_update(self):
         self.status_updates += 1
@@ -192,23 +199,70 @@ class TestPipeToolThroughManager(unittest.TestCase):
         self.assertEqual((self.manager.removed, self.manager.detached), ([], []))
         win.destroy_win()
 
-    def test_pipe_on_a_connection_goes_through_set_pipe_and_detach(self):
-        win = self._win()
-        conn = mock.Mock()
+    def _conn(self):
+        conn = mock.Mock(my_call_str='MD1ABC-5', port_id=1, pipe=None)
         conn.set_pipe.return_value = True
-        self.gui.conn = conn
-        win._new_pipe_on_conn()
-        tab = win.tab_list[0]
+        self.ph.connections[3] = conn
+        return conn
+
+    def _fill(self, tab):
         tab.call_var.set('MD1ABC')
         tab.to_add_var.set('MD2XYZ')
         tab.backend_var.set('tcp-client')
         tab.addr_var.set(f'192.0.2.10:{TEST_PORT}')
-        win._set_vars()
+
+    def test_pipe_on_a_connection_goes_through_pipe_attach(self):
+        win = self._win()
+        conn = self._conn()
+        win._new_pipe_on_conn()
+        tab = win.tab_list[0]
+        self.assertEqual((tab.ch_id, tab.call_var.get(), tab.port_var.get()), (3, 'MD1ABC-5', '1'))   # pipe.of
+        self._fill(tab)
+        win._ok_btn_cmd()
         conn.set_pipe.assert_called_once()
+        self.assertEqual(self.gui.ui.calls_named('pipe.attach')[0]['ch_id'], 3)
         self.assertEqual(self.manager.saved, [])                # bound to the link, not stored
+        self.assertEqual(self.gui.status_updates, 1)
+
+    def test_delete_of_a_connection_tab_detaches(self):
+        win = self._win()
+        conn = self._conn()
+        win._new_pipe_on_conn()
         win._del_btn_cmd()
         self.assertEqual(self.manager.detached, [conn])
         win.destroy_win()
+
+    def test_no_connection_on_the_channel_no_tab(self):
+        win = self._win()
+        win._new_pipe_on_conn()
+        self.assertEqual(win.tab_list, [])
+        win.destroy_win()
+
+    def test_a_failed_start_on_the_link_is_shown(self):
+        win = self._win()
+        conn = self._conn()
+        conn.set_pipe.return_value = False
+        win._new_pipe_on_conn()
+        self._fill(win.tab_list[0])
+        win._ok_btn_cmd()
+        self.msg.showerror.assert_called_once()
+        self.assertTrue(win.winfo_exists())
+        win.destroy_win()
+
+    def test_without_admin_nothing_is_saved(self):
+        win = self._win({'1-MD1ABC': _cfg()})
+        self.gui.ui.refuse.add('pipe.save')
+        win._ok_btn_cmd()
+        self.msg.showerror.assert_called_once()
+        self.assertEqual(self.manager.saved, [])
+        self.assertTrue(win.winfo_exists())
+        win.destroy_win()
+
+    def test_the_window_reads_the_core_through_the_facade_only(self):
+        import inspect
+        src = inspect.getsource(gpt)
+        for old in ('get_PH_mainGUI', 'get_port_handler', '_port_handler', '_pipe_manager(', 'get_conn(', '.set_pipe('):
+            self.assertNotIn(old, src)
 
     def test_the_old_ax25pipe_is_not_used_any_more(self):
         import inspect
