@@ -212,3 +212,114 @@ class TestSchema(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class _FtConn:
+    """ a connection as the send dialog sees it """
+
+    def __init__(self):
+        self.ft_queue, self.app_bind, self.l3_state_id = [], None, 5
+        self.to_call_str, self.port_id, self.parm_PacLen, self.parm_MaxFrame = 'MD2ABC', 1, 128, 3
+        self.cli = SimpleNamespace(stat_identifier=SimpleNamespace(didadit=False))
+
+
+class _FakeFt:
+    """ FileTransport stand-in: records its arguments, never reads a file """
+    made = []
+
+    def __init__(self, filename='', protocol='', connection=None, tx_wait=0, direction='TX', load_async=False,
+                 zip_paths=None):
+        self.filename, self.param_protocol, self.tx_wait = filename, protocol, tx_wait
+        self.load_async, self.zip_paths, self.e, self.inits = load_async, zip_paths, False, 0
+        _FakeFt.made.append(self)
+
+    def ft_init(self):
+        self.inits += 1
+
+
+class TestFileSend(Base):
+    """ KOORDINATION>CORE-93 b (GUI>KOORDINATION-309 1): ft_offer, ft.send """
+
+    def setUp(self):
+        super().setUp()
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.files = []
+        for name, data in (('a.txt', b'hello'), ('b.bin', b'\x00\x01'), ('empty.txt', b'')):
+            path = f'{self.dir.name}/{name}'
+            with open(path, 'wb') as f:
+                f.write(data)
+            self.files.append(path)
+        self.conn = self.core.conns[3] = _FtConn()
+        _FakeFt.made = []
+        p = mock.patch('ax25.ax25_ft.ax25FileTransfer.FileTransport', _FakeFt)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch('core.ui_port.ft_port.port_baud', return_value=1200)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_names_roles_local(self):
+        self.assertEqual(QUERIES['ft_offer'].role, 'operator')
+        self.assertEqual((COMMANDS['ft.send'].role, COMMANDS['ft.send'].slow), ('admin', False))
+        self.assertTrue(QUERIES['ft_offer'].local_only and COMMANDS['ft.send'].local_only)
+        with self.assertRaises(CommandRefused):                     # operator: refused (local paths, admin)
+            self.client.call('ft.send', ch_id=3, paths=self.files[:1])
+
+    def test_offer(self):
+        got = thaw(self.client.query('ft_offer', ch_id=3))
+        self.assertEqual({k: got[k] for k in ('peer', 'usable', 'alive', 'auto_protocol', 'why', 'baud')},
+                         {'peer': 'MD2ABC', 'usable': True, 'alive': True, 'auto_protocol': 'AutoBin',
+                          'why': 'ft_proto_auto_why_bin', 'baud': 1200})
+        self.assertIn('DIDADIT', got['protocols'])
+        self.assertIsInstance(got['direct'], bool)
+        self.conn.cli.stat_identifier.didadit = True
+        self.conn.l3_state_id = 4                                       # release: going
+        got = thaw(self.client.query('ft_offer', ch_id=3))
+        self.assertEqual((got['auto_protocol'], got['why'], got['alive']), ('DIDADIT', 'ft_proto_auto_why_d', False))
+        self.conn.app_bind = object()
+        self.assertFalse(thaw(self.client.query('ft_offer', ch_id=3))['usable'])
+        self.assertIsNone(self.client.query('ft_offer', ch_id=9))
+
+    def test_send_files_auto_and_yapp_batch(self):
+        got = self.run_job(self.admin, 'ft.send', ch_id=3, paths=self.files[:2], tx_wait=4)
+        self.assertTrue(got['ok'], got)
+        self.assertEqual([(f.filename, f.param_protocol, f.tx_wait, f.load_async, f.inits) for f in self.conn.ft_queue],
+                         [(self.files[0], 'AutoBin', 4, True, 1), (self.files[1], 'AutoBin', 4, True, 1)])
+        self.conn.ft_queue.clear()
+        self.assertTrue(self.run_job(self.admin, 'ft.send', ch_id=3, paths=self.files[:2], protocol='Yapp')['ok'])
+        a, b = self.conn.ft_queue
+        self.assertIs(a.yapp_batch, b.yapp_batch)                       # one YAPP transfer for both
+
+    def test_send_zip(self):
+        self.assertTrue(self.run_job(self.admin, 'ft.send', ch_id=3, paths=self.files[:2], zip=True)['ok'])
+        [ft] = self.conn.ft_queue
+        self.assertEqual((ft.zip_paths, ft.filename.endswith('.zip')), (self.files[:2], True))
+
+    def test_send_refused_with_the_dialog_keys(self):
+        def err(**args):
+            got = self.run_job(self.admin, 'ft.send', **dict({'ch_id': 3, 'paths': self.files[:1]}, **args))
+            self.assertFalse(got['ok'])
+            return got['error']
+        self.assertIn('ft_send_files_bad: empty.txt', err(paths=self.files))
+        self.assertIn('ft_send_files_bad: gone.txt', err(paths=[self.dir.name + '/gone.txt']))
+        self.assertIn('ft_send_no_conn', err(ch_id=9))
+        for bad in ({'paths': []}, {'paths': ['x'] * 51}, {'paths': [1]}, {'protocol': 'Morse'}, {'tx_wait': -1}):
+            with self.subTest(bad):
+                self.assertTrue(err(**bad))
+        self.conn.l3_state_id = 0
+        self.assertIn('ft_send_link_gone', err())
+        self.conn.app_bind = object()
+        self.assertIn('ft_send_app_bind', err())
+        self.assertEqual(self.conn.ft_queue, [])
+        self.assertEqual(_FakeFt.made, [])                              # nothing built for a refused send
+
+    def test_core_imports_no_gui(self):
+        import ast
+        import inspect
+        from core.ui_port import ft_port
+        tree = ast.parse(inspect.getsource(ft_port))
+        mods = [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)] + \
+               [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+        self.assertFalse([m for m in mods if m and m.split('.')[0] in ('gui', 'tkinter')], mods)
