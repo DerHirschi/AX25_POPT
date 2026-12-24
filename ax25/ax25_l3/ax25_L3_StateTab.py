@@ -310,11 +310,11 @@ class DefaultStat(object):
             the state of the link, how long it is in it, its DISC count and a pending 2a decision. INFO, throttled
             per link and state """
         conn = self._ax25conn
-        uid = str(getattr(conn, 'uid', '?'))
+        uid = str(conn.__dict__.get('uid', '?'))       # __dict__: the golden stand-in records every getattr
         log_throttled(logger, logging.INFO, ('l2_dm', uid, self.stat_index, self._rx_flag),
                       f"Conn {uid}: DM to {self._rx_flag or '?'}{'+' if self._pf else ''} in state "
                       f"{self.stat_index} ({type(self).__name__}) for {time.time() - self._since:.1f} s, "
-                      f"N2 {getattr(conn, 'n2', '?')}, 2a pending {conn.__dict__.get('_sabm_pending') is not None}")
+                      f"N2 {conn.__dict__.get('n2', '?')}, 2a pending {conn.__dict__.get('_sabm_pending') is not None}")
 
     def _prozess_I_frame(self):
         return self._ax25conn.process_I_frame()
