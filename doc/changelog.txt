@@ -1,6 +1,14 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 1, nur Empfang): PoPT sammelt auf Wunsch gehörte PACSAT-Dateirahmen
+  (UI an QST-1, PID 0xBB, z. B. von TNN mit PACSAT-Server) in beliebiger Reihenfolge und aus mehreren Umläufen.
+  Fertige Dateien werden geprüft (CRC je Rahmen, Kopf- und Datei-Prüfsumme, SHA-256 wenn vorhanden) und kommen ohne
+  Dateikopf nach data/ft_pacsat/in/<Rufzeichen>/, dazu der Kopf als .pfh.json und eine Zeile im FT-Verlauf.
+  Regeln: Ports, nur-von/nie-von, größte Datei (2 MiB), abgelehnte Dateitypen (ab Werk .exe/.com), höchstens 32
+  gleichzeitig, Speicher 50 MiB, Teildateien 3 Tage. PoPT sendet dabei nichts und führt nichts aus oder entpackt
+  etwas. Der Monitor beschreibt PACSAT-Rahmen auf Wunsch (Datei-ID, Offset, Länge, CRC, Anforderungen).
+  Ab Werk aus (ft_cfg: pb_rx_enabled, pb_rx_ports, pb_monitor). Spec: doc/protokolle/PACSAT_BROADCAST.md.
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein

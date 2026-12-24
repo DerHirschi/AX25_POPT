@@ -5,7 +5,7 @@
 | Status | draft, stage 0 (specification before code), KOORDINATION>FILETRANSFER-38 |
 | Version | no version field of its own; the wire format is PACSAT Broadcast Protocol version 0 (flags VV = 0). Document 2026-12-24, base `integration/2026-12-24-r53` (678a6f509) |
 | Owner | DEV-FileTransfer (PID table: DEV-AX25, security review: DEV-Security, tests: DEV-Testwache) |
-| Code | planned: `ax25/ax25_ft/pacsat/` (`pb_frame.py` codec, `pfh.py` file header, `pb_store.py` piece store, `pb_rx.py` receiver, `pb_req.py` hole requests, `pb_tx.py` server); monitor hook and PID names in `ax25/ax25_l2/ax25dec_enc.py` (DEV-AX25) |
+| Code | `ax25/ax25_ft/pacsat/` stage 1: `pb_frame.py` codec, `pfh.py` file header, `pb_store.py` piece store, `pb_rx.py` receiver; planned: `pb_req.py` hole requests, `pb_tx.py` server. Hooks (B-0558, DEV-AX25 files): `ax25Port._rx_UI_handler` (PID 0xBB/0xBD), `ax25monitor` (`pb_monitor`). PID names in `PIDByte` left out: they would change the legacy codec equivalence tests of DEV-AX25 |
 | Layer | AX.25 UI frames, PID 0xBB (file frames, requests) and 0xBD (directory frames), destination QST-1 for broadcasts |
 | Tests | planned: `tests/test_pb_frame.py`, `tests/test_pb_pfh.py`, `tests/test_pb_store.py`, `tests/test_pb_rx.py`, `tests/test_pb_req.py`, `tests/test_pb_tx.py`; independent protocol tests by DEV-Testwache from this document (section 10) |
 | Sources | Price/Ward: *PACSAT Broadcast Protocol*, ARRL/TAPR CNC 1990 (`AGENTS/spezifikationen/volltext/PacSatBroadcast_CNC1990.txt`, scan of the TAPR PDF for the bit diagrams); Ward/Price: *Pacsat File Header Definition*, CNC 1990 (TAPR, `files.tapr.org/meetings/CNC_1990/`); Price/Ward: *PACSAT Data Specification Standards*, CNC 1990 (TAPR); TNN 1.79 handbook, Anhang E (operation only); PB ground program user manual rev. 0.03 (1992, public archive) for operating hints. No foreign source code was read. |
@@ -304,6 +304,8 @@ Checked once, when the PFH is valid, in this order; the first that matches decid
 * Name: item 0x26 if present, else `<0x02 trimmed>.<0x03 trimmed>`, else `pacsat_<file_id hex>`. The name passes
   the same sanitising as other received names (`ft_rx_guard.sanitize_filename`, `decode_peer_name`: no path, no
   drive, reserved names, `:` → `_`). An existing file is never overwritten: a counter is appended.
+* A body whose SHA-256 is already in the quarantine (index `data/ft_pacsat/in_index.json`, any source) is not
+  stored a second time (counter `duplicate`); the history line is written all the same.
 * **[PB-23]** Nothing in the quarantine is ever executed, opened by default or unpacked by PoPT. File types 0x06/0x07
   and names with executable endings are marked in the list.
 * A line goes to the FT history (direction `RX`, protocol `PACSAT`, call = source, size = body size).
@@ -480,12 +482,14 @@ exact. Minimum set:
 9. Server (stage 3): quiet time, burst size, pause, air-time cap; hole requests served first; stop from a listener
    ignored; request flood limited [PB-26] [PB-27].
 
-## 11. Configuration (planned keys, all off)
+## 11. Configuration (all off)
 
-Own section `pacsat_cfg` (schema owner DEV-FileTransfer): `pb_rx_enabled` (off), `pb_monitor` (off), `pb_rx_ports`
-([]), `pb_rx_allow_calls` ([]), `pb_rx_deny_calls` ([]), `pb_rx_max_size` (2 MiB), `pb_rx_deny_types` ([6, 7]),
-`pb_rx_max_active` (32), `pb_store_budget` (50 MiB), `pb_part_keep_days` (3), `rx_unknown_budget` (1 MiB),
-`rx_unknown_keep_min` (60), `rx_refused_keep_h` (24), `pfh_max` (1024), `pb_max_intervals` (4096); stage 2:
+Stage 1 keys live in the FT section `ft_cfg` (cfg/ft_cfg.py, schema cfg/schema/ft.py group `ft.pacsat`, owner
+DEV-FileTransfer; no new section, so no shared cfg file is touched): `pb_rx_enabled` (off), `pb_monitor` (off),
+`pb_rx_ports` ([]), `pb_rx_allow_calls` ([]), `pb_rx_deny_calls` ([]), `pb_rx_max_size_kb` (2048, at most 16383),
+`pb_rx_deny_types` ([6, 7]), `pb_rx_max_active` (32), `pb_store_budget_mb` (50), `pb_part_keep_days` (3).
+Internal limits, module constants (not settings): unknown budget 1 MiB and 60 min, refused keys 24 h, `pfh_max` 1024,
+at most 4096 intervals per key, 3 invalid headers per key, at least 5 % free disk. Planned, stage 2:
 `pb_req_enabled` (off), `pb_req_ports` ([]), `pb_req_idle_s` (120), `pb_req_delay_min`/`max` (10/60),
 `pb_req_min_gap_s` (300), `pb_req_max_per_hour` (6), `pb_req_min_hole` (32), `pb_req_server_seen_min` (10),
 `pb_req_dest` ({}); stage 3: `pb_tx_enabled` (off), `pb_tx_ports` ([]), `pb_tx_max_size`, `pb_tx_pfh_every` (32),

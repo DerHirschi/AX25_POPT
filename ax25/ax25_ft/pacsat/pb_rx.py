@@ -1,0 +1,462 @@
+"""
+PACSAT receiver, stage 1 (doc/protokolle/PACSAT_BROADCAST.md 3.1-3.4): passive collecting of file broadcast frames,
+acceptance rules, piece store, checks, quarantine. Sends nothing ([PB-21]); executes and unpacks nothing ([PB-23]).
+
+Entry from the port (ax25Port._rx_UI_handler, PID 0xBB/0xBD): ui_rx(popt_handler, port_id, frame_conf). Off from the
+factory (ft_cfg.pb_rx_enabled): it returns before anything is created. The port threads may call it at the same
+time: one lock around the receiver.
+
+Key states: provisional (no valid header yet) -> refused | active -> complete; dropped on timeout, budget, holes.
+"""
+import hashlib
+import json
+import logging
+import os
+import shutil
+import threading
+import time
+
+from ax25.ax25_ft.pacsat import pb_frame, pfh as pfh_mod
+from ax25.ax25_ft.pacsat.pb_store import PartStore, key_name
+from cfg.constant import CFG_data_path
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+ROOT = os.path.join(CFG_data_path, 'ft_pacsat')
+
+UNKNOWN_BUDGET = 1024 * 1024        # bytes of all provisional keys together (spec 3.1 step 4)
+UNKNOWN_KEEP_S = 60 * 60            # a provisional key without a frame for this long goes
+REFUSED_KEEP_S = 24 * 3600          # a refused key is remembered this long
+PFH_BAD_MAX = 3                     # invalid headers of one key before it is dropped
+MIN_FREE_RATIO = 0.05               # less free disk: refuse (spec 3.2 rule 7)
+CLEAN_EVERY_S = 60
+FLUSH_EVERY_S = 10
+
+# fixed positions inside a standard header (mandatory items have fixed lengths): file size and create time
+_SIZE_AT = 29
+_CREATE_AT = 36
+
+
+def _u32(buf: bytes, pos: int) -> int:
+    return int.from_bytes(buf[pos:pos + 4], 'little')
+
+
+class PacsatReceiver:
+    def __init__(self, root: str = ROOT, cfg_fn=None, now_fn=time.time, history_fn=None, free_fn=None):
+        self.root = root
+        self.store = PartStore(root)
+        self.store.load()
+        self._cfg_fn = cfg_fn
+        self._now = now_fn
+        self._history_fn = history_fn
+        self._free_fn = free_fn
+        self._lock = threading.RLock()
+        self.refused = {}               # key -> until
+        self.counters = {}
+        self._next_clean = 0.0
+        self._next_flush = 0.0
+        self._index = None              # sha256 hex -> {path, size, time}
+
+    # ================================================================ helpers
+    def cfg(self) -> dict:
+        if self._cfg_fn is not None:
+            return self._cfg_fn()
+        from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+        return load_ft_cfg()
+
+    def count(self, name: str, n: int = 1):
+        self.counters[name] = self.counters.get(name, 0) + n
+
+    @property
+    def in_dir(self) -> str:
+        return os.path.join(self.root, 'in')
+
+    def _index_path(self) -> str:
+        return os.path.join(self.root, 'in_index.json')
+
+    def index(self) -> dict:
+        if self._index is None:
+            try:
+                with open(self._index_path(), 'r', encoding='utf-8') as fh:
+                    data = json.load(fh)
+                self._index = data if isinstance(data, dict) else {}
+            except FileNotFoundError:
+                self._index = {}
+            except (OSError, ValueError) as ex:
+                logger.warning(f'PACSAT: quarantine index unreadable, starts empty: {ex!r}')
+                self._index = {}
+        return self._index
+
+    def _save_index(self):
+        os.makedirs(self.root, exist_ok=True)
+        tmp = self._index_path() + '.tmp'
+        try:
+            with open(tmp, 'w', encoding='utf-8') as fh:
+                json.dump(self._index, fh)
+            os.replace(tmp, self._index_path())
+        except OSError as ex:
+            logger.warning(f'PACSAT: quarantine index not written: {ex!r}')
+
+    def quarantine_bytes(self) -> int:
+        return sum(int(e.get('size', 0) or 0) for e in self.index().values() if isinstance(e, dict))
+
+    def _active_bytes(self) -> int:
+        total = 0
+        for entry in self.store.entries.values():
+            if entry.meta.get('state') == 'active':
+                total += int(entry.meta.get('file_size', 0) or 0)
+        return total
+
+    def _provisional_bytes(self) -> int:
+        return sum(e.intervals.present() for e in self.store.entries.values()
+                   if e.meta.get('state') == 'provisional')
+
+    def _disk_low(self) -> bool:
+        if self._free_fn is not None:
+            return bool(self._free_fn())
+        try:
+            os.makedirs(self.root, exist_ok=True)
+            usage = shutil.disk_usage(self.root)
+        except OSError:
+            return True             # cannot tell: refuse (fail closed)
+        return usage.total <= 0 or usage.free / usage.total < MIN_FREE_RATIO
+
+    # ================================================================ frames
+    def on_frame(self, port_id, from_call_str: str, to_call_str: str, pid: int, ctl_flag: str, payload,
+                 now: float = None):
+        """ one UI frame with PID 0xBB/0xBD (the caller checked the PID) """
+        now = self._now() if now is None else now
+        with self._lock:
+            if ctl_flag != 'UI':
+                self.count('not_ui')                # [PB-2]
+                return
+            if pid == pb_frame.PID_DIR:
+                self.count('dir')                   # [PB-17]: shown, counted, never stored
+                return
+            if not pb_frame.is_qst1_str(to_call_str):
+                self.count('request_heard')         # stage 2 listens to these
+                return
+            frame, reason = pb_frame.parse_broadcast(payload)
+            if frame is None:
+                self.count(reason)
+                return
+            cfg = self.cfg()
+            if not cfg.get('pb_rx_enabled'):
+                return
+            if int(port_id) not in [int(p) for p in cfg.get('pb_rx_ports') or ()]:
+                self.count('port_off')
+                return
+            self._piece(cfg, int(port_id), str(from_call_str or '').upper(), frame, now)
+            self._housekeeping(cfg, now)
+
+    def _piece(self, cfg: dict, port_id: int, source: str, frame, now: float):
+        key = key_name(port_id, source, frame.file_id)
+        until = self.refused.get(key)
+        if until is not None:
+            if until > now:
+                self.count('refused')
+                return
+            del self.refused[key]
+        entry = self.store.get(key)
+        if entry is not None and entry.meta.get('state') in ('active', 'complete') \
+                and self._new_header(entry, frame):
+            self.store.drop(key)            # the server reused the id for another file (spec 5)
+            self.count('id_reused')
+            entry = None
+        if entry is None:
+            entry = self.store.create(key, dict(state='provisional', port=port_id, source=source,
+                                                file_id=frame.file_id, file_type=frame.file_type,
+                                                first=now, last=now, pfh_bad=0))
+        if entry.meta.get('state') == 'complete':
+            self.count('after_complete')
+            return
+        entry.meta['last'] = now
+        data, offset = frame.data, frame.offset
+        size = entry.meta.get('file_size')
+        if size is not None:
+            if offset >= size:
+                self.count('beyond_size')           # [PB-20]
+                return
+            if offset + len(data) > size:
+                self.count('beyond_size')
+                data = data[:size - offset]
+        try:
+            _added, conflict = self.store.put(entry, offset, data)
+        except OverflowError:
+            self.count('too_many_holes')
+            self.store.drop(key)
+            return
+        except OSError as ex:
+            log_throttled(logger, logging.WARNING, ('pacsat_store', key),
+                          f'PACSAT: piece of {key} not stored: {ex!r}')
+            self.count('store_error')
+            return
+        if conflict:
+            self.count('conflict')
+        if entry.meta['state'] == 'provisional':
+            if not self._try_header(cfg, entry, now):
+                self._limit_provisional(keep=key)
+                return
+        if entry.meta['state'] == 'active':
+            if entry.intervals.covers(0, int(entry.meta['file_size'])):
+                self._complete(entry, now)
+
+    def _new_header(self, entry, frame) -> bool:
+        """ a piece at offset 0 with another file size or create time than the header we have """
+        raw = entry.meta.get('pfh_head')
+        if frame.offset != 0 or not raw or len(frame.data) < _CREATE_AT + 4:
+            return False
+        head = bytes.fromhex(raw)
+        if len(head) < _CREATE_AT + 4 or frame.data[:2] != pfh_mod.MAGIC:
+            return False
+        return (_u32(frame.data, _SIZE_AT), _u32(frame.data, _CREATE_AT)) != \
+            (_u32(head, _SIZE_AT), _u32(head, _CREATE_AT))
+
+    # ================================================================ header and rules
+    def _try_header(self, cfg: dict, entry, now: float) -> bool:
+        """ True if the key left 'provisional' (accepted); a refused or dropped key returns False """
+        prefix = entry.intervals.prefix_end()
+        if prefix < 5:
+            return False
+        limit = pfh_mod.PFH_MAX
+        buf = self.store.read(entry, 0, min(prefix, limit))
+        max_size = int(cfg.get('pb_rx_max_size_kb', 2048) or 2048) * 1024
+        header, reason = pfh_mod.parse_pfh(buf, limit, 0)
+        if header is None and reason == pfh_mod.INCOMPLETE:
+            return False
+        if header is None or not header.header_sum_ok():
+            self.count('pfh_bad')                   # [PB-13]: collect the header range again
+            entry.meta['pfh_bad'] = int(entry.meta.get('pfh_bad', 0)) + 1
+            self.store.forget(entry, 0, min(prefix, limit))
+            if entry.meta['pfh_bad'] >= PFH_BAD_MAX:
+                self.store.drop(entry.key)
+            return False
+        if header.file_number != entry.meta['file_id']:
+            log_throttled(logger, logging.INFO, ('pacsat_fid', entry.key),
+                          f'PACSAT: {entry.key}: header file number 0x{header.file_number:08X} '
+                          f'differs from the frames ([PB-12])')
+        verdict = self._rules(cfg, entry, header, max_size, now)
+        if verdict:
+            self.count('refused_' + verdict)
+            self.refused[entry.key] = now + REFUSED_KEEP_S
+            self.store.drop(entry.key)
+            return False
+        entry.meta.update(state='active', file_size=header.file_size, body_offset=header.body_offset,
+                          file_type=header.file_type, pfh_head=header.raw[:_CREATE_AT + 4].hex())
+        entry.dirty = True
+        end = entry.intervals.end()
+        if end > header.file_size:
+            self.store.forget(entry, header.file_size, end)        # [PB-20]
+        return True
+
+    def _rules(self, cfg: dict, entry, header, max_size: int, now: float) -> str:
+        """ '' = accept, else the reason (spec 3.2, first match decides) """
+        from cfg.ft_cfg import base_call
+        call = base_call(entry.meta.get('source', ''))
+        deny = set(cfg.get('pb_rx_deny_calls') or ())
+        allow = set(cfg.get('pb_rx_allow_calls') or ())
+        if call in deny or (allow and call not in allow):
+            return 'call'
+        if header.file_size > max_size:
+            return 'size'
+        if header.file_type in set(int(t) for t in cfg.get('pb_rx_deny_types') or ()):
+            return 'type'
+        if header.expire_time and header.expire_time < now:
+            return 'expired'
+        budget = int(cfg.get('pb_store_budget_mb', 50) or 50) * 1024 * 1024
+        if self._disk_low() or \
+                self._active_bytes() + self.quarantine_bytes() + header.file_size > budget:
+            return 'store'
+        active = sum(1 for e in self.store.entries.values() if e.meta.get('state') == 'active')
+        if active >= int(cfg.get('pb_rx_max_active', 32) or 32):
+            return 'active'
+        return ''
+
+    def _limit_provisional(self, keep: str):
+        """ provisional keys over UNKNOWN_BUDGET: the oldest go first (spec 3.1 step 4) """
+        while self._provisional_bytes() > UNKNOWN_BUDGET:
+            prov = [e for e in self.store.entries.values() if e.meta.get('state') == 'provisional']
+            if not prov:
+                return
+            oldest = min(prov, key=lambda e: (e.key == keep, e.meta.get('first', 0)))
+            self.count('provisional_budget')
+            self.store.drop(oldest.key)
+            if oldest.key == keep:
+                return
+
+    # ================================================================ completion
+    def _complete(self, entry, now: float):
+        size = int(entry.meta['file_size'])
+        data = self.store.read(entry, 0, size)
+        if len(data) != size:
+            self.count('store_error')
+            return
+        header, _reason = pfh_mod.parse_pfh(data, pfh_mod.PFH_MAX, 0)
+        if header is None or not header.header_sum_ok():
+            self.count('pfh_bad')
+            self.store.forget(entry, 0, int(entry.meta.get('body_offset', 0)) or size)
+            entry.meta['state'] = 'provisional'
+            return
+        body = data[header.body_offset:]
+        digest = hashlib.sha256(body).digest()
+        if pfh_mod.sum16(body) != header.body_sum or (header.sha256 and header.sha256 != digest):
+            self.count('body_bad')                  # [PB-19]: body again, header kept
+            self.store.forget(entry, header.body_offset, size)
+            return
+        self._store_file(entry, header, body, digest.hex(), now)
+
+    def _store_file(self, entry, header, body: bytes, sha_hex: str, now: float):
+        from cfg.ft_cfg import base_call
+        index = self.index()
+        source = entry.meta.get('source', '')
+        if sha_hex in index:
+            self.count('duplicate')
+            path = index[sha_hex].get('path', '')
+        else:
+            folder = os.path.join(self.in_dir, base_call(source) or 'NOCALL')
+            os.makedirs(folder, exist_ok=True)
+            path = _unique(folder, file_name(header, entry.meta['file_id']))
+            try:
+                with open(path, 'xb') as fh:
+                    fh.write(body)
+                with open(path + '.pfh.json', 'w', encoding='utf-8') as fh:
+                    json.dump(dict(header.to_dict(), source=source, port=entry.meta.get('port'),
+                                   received=int(now), sha256_body=sha_hex), fh, indent=1)
+            except OSError as ex:
+                log_throttled(logger, logging.WARNING, ('pacsat_store', entry.key),
+                              f'PACSAT: {entry.key} not stored: {ex!r}')
+                self.count('store_error')
+                return
+            index[sha_hex] = dict(path=path, size=len(body), time=int(now))
+            self._save_index()
+            self.count('complete')
+            logger.info(f'PACSAT: received {os.path.basename(path)} ({len(body)} B) from {source}')
+        entry.meta.update(state='complete', done=now, path=path)
+        entry.dirty = True
+        self.store.drop_part(entry.key)
+        entry.intervals.pairs = []
+        self.store.flush(entry)
+        self._history(source, os.path.basename(path), len(body), path)
+
+    def _history(self, source: str, name: str, size: int, path: str):
+        try:
+            if self._history_fn is not None:
+                self._history_fn(source, name, size, path)
+                return
+            from ax25.ax25_ft import ft_history
+            ft_history.record_entry(call=source, name=name, proto='PACSAT', size=size, path=path, direct=False)
+        except Exception as ex:             # the history must never stop reception
+            logger.warning(f'PACSAT: history entry failed: {ex!r}')
+
+    # ================================================================ housekeeping
+    def _housekeeping(self, cfg: dict, now: float):
+        if now >= self._next_flush:
+            self._next_flush = now + FLUSH_EVERY_S
+            self.store.flush()
+        if now >= self._next_clean:
+            self._next_clean = now + CLEAN_EVERY_S
+            self.cleanup(cfg, now)
+
+    def cleanup(self, cfg: dict = None, now: float = None):
+        """ timeouts, keep days, refused memory, budget (spec 3.3) """
+        cfg = self.cfg() if cfg is None else cfg
+        now = self._now() if now is None else now
+        with self._lock:
+            keep_s = int(cfg.get('pb_part_keep_days', 3) or 3) * 86400
+            for key, entry in list(self.store.entries.items()):
+                state = entry.meta.get('state')
+                last = float(entry.meta.get('last', 0) or 0)
+                if state == 'provisional' and now - last > UNKNOWN_KEEP_S:
+                    self.count('provisional_timeout')
+                    self.store.drop(key)
+                elif state == 'active' and now - last > keep_s:
+                    self.count('active_timeout')
+                    self.store.drop(key)
+                elif state == 'complete' and now - float(entry.meta.get('done', last) or last) > keep_s:
+                    self.store.drop(key)
+                elif state not in ('provisional', 'active', 'complete'):
+                    self.store.drop(key)
+            for key, until in list(self.refused.items()):
+                if until <= now:
+                    del self.refused[key]
+            budget = int(cfg.get('pb_store_budget_mb', 50) or 50) * 1024 * 1024
+            while self._active_bytes() + self.quarantine_bytes() > budget:
+                active = [e for e in self.store.entries.values() if e.meta.get('state') == 'active']
+                if not active:
+                    break
+                oldest = min(active, key=lambda e: e.meta.get('last', 0))
+                self.count('budget_drop')
+                self.store.drop(oldest.key)
+
+
+def file_name(header, file_id: int) -> str:
+    """ name in the quarantine: user file name (0x26), else name.ext, else pacsat_<id> - sanitised (spec 3.4) """
+    from ax25.ax25_ft.ft_rx_guard import sanitize_filename
+    for raw in (header.user_file_name, (header.name + ('.' + header.ext if header.ext else '')).encode('latin-1')):
+        name = sanitize_filename(bytes(raw)) if raw else ''
+        if name:
+            return name
+    return f'pacsat_{file_id & 0xFFFFFFFF:08x}'
+
+
+def _unique(folder: str, name: str) -> str:
+    """ a path that does not exist yet: 'a.txt', 'a_1.txt', ... (an existing file is never overwritten) """
+    base, ext = os.path.splitext(name)
+    path = os.path.join(folder, name)
+    n = 0
+    while os.path.exists(path) or os.path.exists(path + '.pfh.json'):
+        n += 1
+        path = os.path.join(folder, f'{base}_{n}{ext}')
+    return path
+
+
+# ==================================================================== port entry
+_RX = None
+_RX_LOCK = threading.Lock()
+
+
+def receiver() -> PacsatReceiver:
+    global _RX
+    with _RX_LOCK:
+        if _RX is None:
+            _RX = PacsatReceiver()
+        return _RX
+
+
+def frame_pid(conf: dict) -> int:
+    try:
+        return int(str(conf.get('pid_hex', '0') or '0'), 16)
+    except ValueError:
+        return 0
+
+
+def ui_rx(popt_handler, port_id, conf: dict) -> bool:
+    """ a received UI frame (port thread). Never raises; False: the frame goes on to the other UI handlers. """
+    try:
+        pid = frame_pid(conf)
+        if pid not in pb_frame.PIDS:
+            return False
+        from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+        if not load_ft_cfg().get('pb_rx_enabled'):
+            return False
+        receiver().on_frame(port_id, conf.get('from_call_str', ''), conf.get('to_call_str', ''), pid,
+                            conf.get('ctl_flag', ''), conf.get('payload', b''))
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('pacsat_rx', port_id), f'PACSAT: receive error: {ex!r}',
+                      exc_info=True)
+    return False
+
+
+def monitor_text(conf: dict) -> str:
+    """ monitor line of a PACSAT frame, '' if not one or ft_cfg.pb_monitor is off """
+    pid = frame_pid(conf)
+    if pid not in pb_frame.PIDS:
+        return ''
+    try:
+        from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+        if not load_ft_cfg().get('pb_monitor'):
+            return ''
+        return pb_frame.describe(pid, conf.get('to_call_str', ''), conf.get('payload', b''))
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('pacsat_mon',), f'PACSAT: monitor text failed: {ex!r}')
+        return ''
