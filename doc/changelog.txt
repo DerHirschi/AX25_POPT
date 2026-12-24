@@ -2924,6 +2924,9 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- BBS-Einstellungen, Reiter Routing: Die Listenfelder (Boxen dahinter, H-Routing, Rufzeichen, Verteiler, Rubriken)
+  waren im dunklen Theme (awdark) weiß auf weiß – getippter Text, Cursor und Auswahl unsichtbar. Sie nehmen jetzt
+  die Farben des Themes; gesperrte Felder werden aus diesen Farben abgetönt.
 - Sicherheit, Dateiempfang: Ein Telnet-Gast, der sich nur mit einem Rufzeichen ohne Passwort anmeldet, galt beim
   Dateiempfang (AutoBIN/YAPP/DIDADIT) als diese Station. Stand das Rufzeichen in der Liste bekannter Stationen,
   wurde seine Datei ohne Rückfrage angenommen. Jetzt gilt ein Telnet-Gast nie als bekannt. Die Rückfrage zeigt
