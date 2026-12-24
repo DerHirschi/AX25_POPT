@@ -1142,7 +1142,15 @@ class PoPTCore(object):
         logger.info('PH: GUI set')
         if gui is not None:
             self._gui = gui
-            self._subscribe_tk(gui)
+            own = getattr(gui, 'ui_event_sub', None)
+            if own is not None and callable(getattr(own, 'drain', None)):
+                # S1 U8 (DEV-GUI): the window subscribed itself in the Tk thread and drains it in its tasker; the
+                # core only keeps it (save_all, unsubscribe at close) - no Tk adapter
+                if self._ui_tk_sub is not None and self._ui_tk_sub is not own and self.ui_events is not None:
+                    self.ui_events.unsubscribe(self._ui_tk_sub)
+                self._ui_tk_sub = own
+            else:
+                self._subscribe_tk(gui)
             self._security_load_to_monitor()
             # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
             # go to the monitor as system messages

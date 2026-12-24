@@ -386,6 +386,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.switch_channel(self.channel_index)
 
         #################################
+        # S1 U8 (R51): the window collects the core's UI events itself, in the Tk thread (subscribed before
+        # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
+        self.ui_collector = self._make_ui_collector()
+        self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
         # set GUI Var to Port Handler
         self._popt_handler.set_gui(self)
         #######################
@@ -411,6 +415,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         logger.info(self._logTag + f"stop requested ({req.reason}), closing PoPT without asking")
         self._destroy_win()
         return True
+
+    def _make_ui_collector(self):
+        get_events = getattr(self._popt_handler, 'get_ui_events', None)
+        events = get_events() if callable(get_events) else None
+        if events is None:
+            return None
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        return TkUiCollector(self, events)
 
     def _destroy_win(self):
         if self._quit:
