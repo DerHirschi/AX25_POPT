@@ -15,6 +15,7 @@ WRITE_PREFIXES = ('set_', 'save_', 'del_', 'add_', 'merge_', 'reset_', 'clear_')
 
 WINDOWS = (
     'gui/settings/guiSettingsMain.py',
+    'gui/settings/guiDigiSettings.py',
 )
 # writes that remove a record: cfg.set never does that, the core command is still missing (list no. 2 and 23)
 LEFT = {
