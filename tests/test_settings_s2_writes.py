@@ -25,6 +25,7 @@ WINDOWS = (
     'gui/settings/guiGeneralSettings.py',
     'gui/settings/gui1WireSettings.py',
     'gui/settings/guiRxEchoSettings.py',
+    'gui/settings/guiNetInventorySettings.py',
 )
 # writes that remove a record: cfg.set never does that, the core command is still missing (list no. 2 and 23)
 LEFT = {

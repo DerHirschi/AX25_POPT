@@ -14,6 +14,7 @@ from tkinter import ttk
 
 from cfg.net_inventory_cfg import SWITCHES
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.settings import net_inventory_model as nm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state, state_color
 from gui.settings.settings_base import SettingsTab
@@ -151,11 +152,19 @@ class NetInventorySettings(SettingsTab):
         self.show_errors()
         if self.errors or cfg == POPT_CFG.get_net_inventory_cfg():
             return False
-        POPT_CFG.set_net_inventory_cfg(cfg)
+        with cfg_tx(self) as tx:
+            tx.set_net_inventory_cfg(cfg)
+            tx.on_done(lambda _failed: self._reload())      # the inventory reads the stored config
+        return True
+
+    def _reload(self):
         reload = getattr(self._ph, 'reload_net_inventory', None)
         if callable(reload):
-            self._watch(reload())
-        return True
+            thread = reload()
+            try:
+                self._watch(thread)
+            except tk.TclError:         # window closed with OK meanwhile: nothing to show
+                pass
 
     def _watch(self, thread):
         """ state shown again when the reload thread has ended (USERDB-38: not after a fixed time) """
