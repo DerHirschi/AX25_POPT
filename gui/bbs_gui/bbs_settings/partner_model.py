@@ -199,6 +199,8 @@ def field_states(form: dict, ports: dict = None) -> dict:
     via_node = bool(form.get('fwd_via_node'))
     states['axip_host'] = states['axip_port'] = is_axip and not via_node
     states['via_calls'] = not via_node
+    # R50 (BBS-84): the port goes to the own node only when the own node makes the connect
+    states['fwd_node_port'] = via_node
     for key in STALE_OPEN:
         if not states[key] and _has_value(form.get(key)):
             states[key] = True
@@ -209,6 +211,7 @@ def field_states(form: dict, ports: dict = None) -> dict:
     no_conn = bool(form.get('noConnect'))
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
+    states['t_o_script'] = not no_conn          # the wait of a script step: no connect, no script (R50)
     return states
 
 

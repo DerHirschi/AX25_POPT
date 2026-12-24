@@ -285,6 +285,8 @@ class BBSPartnerSettings(SettingsTab):
                            # 11 px too high (RU/UA, +10 % fonts), this group has room since the way hint is a tooltip
                            ('axip_no_addr_strict', 'bbs_axip_no_addr_strict'),
                            ('fwd_via_node', 'bbs_fwd_via_node'),
+                           # R50 (BBS-84): only with fwd_via_node; 'C <partner> <port>' instead of 'C <partner>'
+                           ('fwd_node_port', 'bbs_fwd_node_port'),
                            ('fwd_on_beacon', 'bbs_fwd_on_beacon'),
                            ('pn_fwd_alter_path', 'bbs_lbl_pn_fwd_alter_path')):
             # R48b (coordinator, Security condition + user decision): the way hint (AXIP/L4 prove nothing) is no
