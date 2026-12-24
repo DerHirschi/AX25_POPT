@@ -57,9 +57,18 @@ def _plain_row(row: dict) -> dict:
 @snapshot('bbs.attach_files', role='operator', dirty_on=('bbs_attach_changed',), local_only=True, refresh_s=30)
 def _attach_files(core):
     """ received 7plus files, newest last: name (in the folder), bytes, sender, receiver, bids, time (epoch),
-        repaired, unpacked (names below the folder), unzip ('' / 'ok' / 'refused: reason'). [] when the BBS is off """
+        repaired, unpacked (names below the folder), unzip ('' / 'ok' / 'refused: reason'); file = name and
+        files = unpacked (the same, for the leak scan). [] when the BBS is off """
     inbox = _inbox(core)
-    return [] if inbox is None else [_plain_row(e) for e in inbox.files()]
+    if inbox is None:
+        return []
+    rows = []
+    for entry in inbox.files():
+        row = _plain_row(entry)
+        # CORE>BBS-17: the leak scan takes values under file / files as file names (name may be a person's name)
+        row['file'], row['files'] = row.get('name'), list(row.get('unpacked') or [])
+        rows.append(row)
+    return rows
 
 
 @snapshot('bbs.attach_pending', role='operator', dirty_on=('bbs_attach_changed',), local_only=True, refresh_s=30)
@@ -83,7 +92,7 @@ def _index_names(inbox) -> set:
        local_only=True)
 def _attach_get(core, name, offset, length):
     """ a piece of a received file: name as in bbs.attach_files (name or one of unpacked). -> {name, size, offset,
-        data (base64), eof}. Only names of the index, at most 32 KiB a call """
+        data (base64), eof}; file = name. Only names of the index, at most 32 KiB a call """
     if offset < 0 or not 0 < length <= GET_MAX:
         raise ValueError(f'offset >= 0, length 1..{GET_MAX}')
     inbox = _inbox(core)
@@ -105,7 +114,7 @@ def _attach_get(core, name, offset, length):
             raise JobFailed('not a file')
         fh.seek(offset)
         data = fh.read(length)
-    return {'name': name, 'size': info.st_size, 'offset': offset,
+    return {'name': name, 'file': name, 'size': info.st_size, 'offset': offset,
             'data': base64.b64encode(data).decode('ascii'), 'eof': offset + len(data) >= info.st_size}
 
 

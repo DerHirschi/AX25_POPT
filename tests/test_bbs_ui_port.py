@@ -96,7 +96,6 @@ class World:
 class TestBbsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port'
     AREA = 'bbs'
-    # a name with a known file extension: leaks.HOSTNAME takes 'logbook.adi' for a host (reported to DEV-Core)
     SAMPLE_ARGS = {'name': 'logbook.txt', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ', 'paths': ['/nowhere/x.txt'],
                    'action': 'now', 'call': 'MD2BBS'}
 
@@ -104,6 +103,18 @@ class TestBbsUiPortContract(AreaContract, unittest.TestCase):
         world = World(self)
         world.feed(name='logbook.txt')
         return world.core
+
+    def test_file_fields(self):
+        """ CORE>BBS-17: the names are also under file / files, which the leak scan takes as file names """
+        world = World(self)
+        world.feed(name='logbook.adi')
+        world.inbox._index[-1]['unpacked'] = ['logbook_zip/a.adi']
+        tasker_round(world.core)
+        client = LocalClient(world.core, role='operator')
+        [row] = thaw(client.query('bbs.attach_files'))
+        self.assertEqual((row['file'], row['files'], row['name']), ('logbook.adi', ['logbook_zip/a.adi'],
+                                                                    'logbook.adi'))
+        self.assertEqual(thaw(client.query('bbs.attach_get', name='logbook.adi', length=4))['file'], 'logbook.adi')
 
 
 class TestRegistered(unittest.TestCase):
