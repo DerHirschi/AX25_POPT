@@ -12,6 +12,7 @@ from bbs.bbs_charset import display_text, display_addr, subject_from_bytes
 from bbs.bbs_fnc import generate_sid, reply_subject, display_body
 from bbs.bbs_status import format_cli as format_status_cli
 from bbs import bbs_hold, bbs_hold_cli
+from bbs import bbs_empty_at
 from bbs import bbs_fwdneg
 from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address, ROUTE_LOCAL
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
@@ -46,6 +47,21 @@ def body_text(body: bytes, encoding: str, errors: str = 'ignore') -> str:
         return display_text(body)
     except (UnicodeDecodeError, LookupError):     # display_text ends in latin-1 (never fails); keep the old way
         return body.decode(encoding, errors)
+
+
+def _nums_text(nums) -> str:
+    """ [1, 2, 3, 5] -> '1-3, 5' (ATFIX ALL may pick hundreds) """
+    parts, run = [], []
+    for n in sorted(set(nums)):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            parts.append(f'{run[0]}-{run[-1]}' if len(run) > 2 else ', '.join(str(x) for x in run))
+        run = [n]
+    if run:
+        parts.append(f'{run[0]}-{run[-1]}' if len(run) > 2 else ', '.join(str(x) for x in run))
+    return ', '.join(parts)
 
 
 class BoxCLI(DefaultCLI):
@@ -98,6 +114,9 @@ class BoxCLI(DefaultCLI):
                access=ACCESS_SYSOP, deny=(DENY_ALL,), help_key='hold'),
         CliCmd('KH',   2, '_cmd_box_kh', short='Discard held mails (Sysop) <no>', area='bbs',
                access=ACCESS_SYSOP, deny=(DENY_ALL,), help_key='hold'),
+        # KOORDINATION>BBS-106/111: bulletins stored with an empty @BBS before the fix; SYS login only
+        CliCmd('ATFIX', 5, '_cmd_box_atfix', short='Bulletins without @BBS (Sysop) [<@BBS> ALL|<no>]', area='bbs',
+               access=ACCESS_SYSOP, deny=(DENY_ALL,)),
     )
 
     HOLD_RIGHT_VIEW    = 'bbs_hold_view'
@@ -143,6 +162,9 @@ class BoxCLI(DefaultCLI):
         self._user_login_passed = False     # the BBS password login of this connection was answered right
         self._hold_map          = {}        # R41: number of the last LH list -> BID
         self._hold_pending      = None      # R41: (action, bids, numbers, deadline) waiting for J/N
+        self._atfix_map         = {}        # BBS-111: number of the last ATFIX preview -> MSGID
+        self._atfix_seen        = ()        # the MSGIDs of that preview, in order (a changed list asks again)
+        self._atfix_pending     = None      # (at, mids, numbers, deadline) waiting for J/N
         self._fwdneg            = None      # 58e: running FWDNEG negotiation (answerer side B)
         self._fwdneg_buf        = b''
 
@@ -745,6 +767,11 @@ class BoxCLI(DefaultCLI):
             return ''
         if self._hold_pending is not None:
             answer = self._hold_answer(self._raw_input)
+            if answer is not None:
+                self.send_output(answer, self._env_var_cmd)
+                return ''
+        if self._atfix_pending is not None:
+            answer = self._atfix_answer(self._raw_input)
             if answer is not None:
                 self.send_output(answer, self._env_var_cmd)
                 return ''
@@ -1537,6 +1564,103 @@ class BoxCLI(DefaultCLI):
 
     def _cmd_box_kh(self):
         return self._hold_cmd_discard(self._hold_words())
+
+    # ---- ATFIX (KOORDINATION>BBS-106/111): bulletins stored with an empty @BBS before the fix
+    def _atfix_texts(self) -> dict:
+        return {key: self._getTabStr_CLI('bbs_atfix_' + key) for key in ('head', 'cols', 'more', 'foot')}
+
+    def _atfix_rows(self):
+        """ the preview, and the number map of this session; None on an error (logged) """
+        fnc = getattr(self._bbs, 'empty_at_preview', None)
+        if not callable(fnc):
+            return None
+        try:
+            rows = list(fnc())
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_atfix_list', type(ex).__name__),
+                          self._logTag + f"ATFIX: preview failed ({ex!r})")
+            return None
+        self._atfix_map = {nr: r['mid'] for nr, r in enumerate(rows, 1)}
+        self._atfix_seen = tuple(r['mid'] for r in rows)
+        return rows
+
+    def _atfix_list(self, start=1) -> str:
+        rows = self._atfix_rows()
+        if rows is None:
+            return self._getTabStr_CLI('bbs_atfix_error')
+        if not rows:
+            return self._getTabStr_CLI('bbs_atfix_none')
+        return '\r' + bbs_empty_at.format_list(rows, self._atfix_texts(), start=start)
+
+    def _cmd_box_atfix(self):
+        """ ATFIX [<from no>]: preview (read only). ATFIX <@BBS> ALL|<no>[,<no>|<from>-<to>]: asks J/N, then sets
+            the @BBS; the numbers are those of the last preview of this session, a changed list is shown again """
+        if not self.sysop_right():
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        self._atfix_pending = None
+        words = self._hold_words()
+        if not words or (len(words) == 1 and words[0].isdigit()):
+            return self._atfix_list(int(words[0]) if words and int(words[0]) > 0 else 1)
+        if len(words) < 2:
+            return self._getTabStr_CLI('bbs_atfix_usage')
+        at = bbs_empty_at.clean_at(words[0])
+        if not at:
+            return self._getTabStr_CLI('bbs_atfix_bad_at').format(display_addr(words[0])[:40])
+        seen = self._atfix_seen
+        if not seen:
+            return self._getTabStr_CLI('bbs_atfix_first')
+        rows = self._atfix_rows()
+        if rows is None:
+            return self._getTabStr_CLI('bbs_atfix_error')
+        if self._atfix_seen != seen:
+            if not rows:
+                return self._getTabStr_CLI('bbs_atfix_changed') + self._getTabStr_CLI('bbs_atfix_none')
+            return (self._getTabStr_CLI('bbs_atfix_changed') +
+                    '\r' + bbs_empty_at.format_list(rows, self._atfix_texts()))
+        if [w.upper() for w in words[1:]] == ['ALL']:
+            nums = sorted(self._atfix_map)
+        else:
+            try:
+                nums = bbs_hold_cli.parse_numbers(words[1:])
+            except ValueError:
+                return self._getTabStr_CLI('bbs_atfix_usage')
+            unknown = [str(n) for n in nums if n not in self._atfix_map]
+            if unknown:
+                return self._getTabStr_CLI('bbs_atfix_bad_nr').format(', '.join(unknown))
+        mids = [self._atfix_map[n] for n in nums]
+        self._atfix_pending = (at, mids, nums, time.time() + self.HOLD_CONFIRM_S)
+        return self._getTabStr_CLI('bbs_atfix_ask').format(at=at, count=len(nums), nums=_nums_text(nums))
+
+    def _atfix_answer(self, raw):
+        """ the line after the J/N question, as with HOLD: J -> set, N / empty -> cancelled, too late -> cancelled,
+            any other line cancels and runs as a command (None) """
+        at, mids, nums, deadline = self._atfix_pending
+        self._atfix_pending = None
+        word = bytes(raw or b'').decode(self._encoding[0], 'ignore').strip().upper()
+        if time.time() > deadline:
+            return self._getTabStr_CLI('bbs_hold_cancel') if word in self.HOLD_YES else None
+        if word in self.HOLD_YES:
+            if not self.sysop_right():                                  # SYS may have ended meanwhile
+                return self._getTabStr_CLI('bbs_hold_no_right')
+            return self._atfix_do(at, mids, nums)
+        if word in ('N', 'NO', 'NEIN', ''):
+            return self._getTabStr_CLI('bbs_hold_cancel')
+        return None
+
+    def _atfix_do(self, at, mids, nums) -> str:
+        try:
+            changed = set(self._bbs.empty_at_apply(mids, at, by=bbs_user_login.base_call(self._to_call)))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_atfix_apply', type(ex).__name__),
+                          self._logTag + f"ATFIX: apply failed ({ex!r})")
+            return self._getTabStr_CLI('bbs_atfix_error')
+        self._atfix_map, self._atfix_seen = {}, ()          # the numbers are used up: ATFIX shows the rest
+        done = [n for n, mid in zip(nums, mids) if mid in changed]
+        skipped = [n for n, mid in zip(nums, mids) if mid not in changed]
+        ret = self._getTabStr_CLI('bbs_atfix_done').format(at=at, nums=_nums_text(done)) if done else ''
+        if skipped:
+            ret += self._getTabStr_CLI('bbs_atfix_unchanged').format(_nums_text(skipped))
+        return ret
 
     def _hold_cmd_list(self, words) -> str:
         if not self._hold_right(self.HOLD_RIGHT_VIEW):

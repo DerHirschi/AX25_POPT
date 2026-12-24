@@ -37,7 +37,7 @@ class TestEmptyAt(unittest.TestCase):
     def test_preview_lists_only_foreign_bulletins_without_at(self):
         rows = bbs_empty_at.preview(self.db, OWN)
         self.assertEqual(['WP1_MD3AAA', 'Z2_MD3AAA', 'N3_MD3AAA'], [r['bid'] for r in rows])
-        self.assertEqual(set(bbs_empty_at.PREVIEW_KEYS), set(rows[0]))
+        self.assertEqual(set(bbs_empty_at.PREVIEW_KEYS) | {'proposal'}, set(rows[0]))
         self.assertEqual(('WP', 'F', 'Test'), (rows[0]['to_call'], rows[0]['flag'], rows[0]['subject']))
         self.assertIsInstance(rows[0]['mid'], int)
 

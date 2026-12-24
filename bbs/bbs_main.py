@@ -56,7 +56,7 @@ from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST
 from bbs.bbs_bid import OwnBids
 from bbs import bbs_cfg_check
 from cfg.cfg_fnc import init_bbs_dir
-from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
+from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER, CFG_logging_path
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.port_kind import port_kind
@@ -4728,8 +4728,9 @@ class BBS:
     ##########################################
     # KOORDINATION>BBS-106 repair: bulletins stored with an empty @BBS before the fix (bbs/bbs_empty_at.py)
     def empty_at_preview(self) -> list:
-        """ read only: [{mid, bid, from_call, from_bbs, to_call, subject, rx_time, flag}] """
-        return bbs_empty_at.preview(self._db, self._pms_cfg.get('user', ''))
+        """ read only: [{mid, bid, from_call, from_bbs, to_call, subject, rx_time, flag, proposal}]; proposal is the
+            @BBS of the FB/FA proposal when the BBS logs still have it, else '' """
+        return bbs_empty_at.preview(self._db, self._pms_cfg.get('user', ''), log_dir=CFG_logging_path)
 
     def empty_at_apply(self, mids, to_bbs: str, by: str = '') -> list:
         """ explicit sysop command only: set the @BBS, then the forward check runs again -> [mid changed] """
