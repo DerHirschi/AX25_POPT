@@ -13,6 +13,7 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'UserDB.userdb_ui_port',        # DEV-UserDB: userdb.stations, userdb.state (GUI-294 Q8)
 )
 
 _loaded = {}
