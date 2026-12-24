@@ -171,6 +171,10 @@ class TkUiCollector:
         """ the Tk window shows no job result (the caller of submit() learns it from its own code) """
         return None
 
+    def _ev_snapshot_changed(self, f: dict):
+        """ S2: the Tk window still reads the core directly; it uses the snapshots once its windows move (S2 3) """
+        return None
+
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1

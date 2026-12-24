@@ -40,8 +40,9 @@ class JobRunner:
         self._next_id = 0
 
     # ------------------------------------------------------------ any thread
-    def submit(self, name: str, fnc, slow: bool = False, tag=None) -> int:
-        """ job id (> 0), or 0 when refused (same name still waiting, queue full, shutdown) """
+    def submit(self, name: str, fnc, slow: bool = False, tag=None, notify: bool = True) -> int:
+        """ job id (> 0), or 0 when refused (same name still waiting, queue full, shutdown).
+        notify=False: no job_done (S2 query jobs: the caller waits for the result itself) """
         name = str(name)
         with self._lock:
             if self._stopped or name in self._names:
@@ -53,7 +54,7 @@ class JobRunner:
                 full = False
                 self._next_id += 1
                 job_id = self._next_id
-                q.append((name, fnc, job_id, tag))
+                q.append((name, fnc, job_id, tag, notify))
                 self._names.add(name)
                 if slow:
                     self._ensure_worker()
@@ -110,7 +111,7 @@ class JobRunner:
                         self._thread = None
                         return
 
-    def _run(self, name: str, fnc, job_id: int = 0, tag=None):
+    def _run(self, name: str, fnc, job_id: int = 0, tag=None, notify: bool = True):
         ok, error = True, ''
         try:
             fnc()
@@ -118,7 +119,7 @@ class JobRunner:
             ok, error = False, f"{type(ex).__name__}: {ex}"
             log_throttled(logger, logging.ERROR, ('ui_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
-        if self._events is not None:
+        if self._events is not None and notify:
             # error: 'Type: text' of the exception - for the sysop, it may name paths (W4)
             self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag)
 

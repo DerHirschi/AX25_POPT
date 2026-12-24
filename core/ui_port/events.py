@@ -53,6 +53,7 @@ KINDS = {
     'aprs_msg':        ('pack',),                           # message / ack for the message window
     'aprs_ais_changed': (),                                 # the APRS-IS object was built anew
     'save_all':        (),                                  # autosave: the window stores its own state (U3)
+    'snapshot_changed': ('name', 'version'),               # S2: a snapshot query has a new version
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -72,9 +73,13 @@ def coalesce_key(kind: str, fields: dict):
 class Subscription:
     """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
 
-    def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX):
+    def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX, client=None,
+                 kinds=None):
         self.handler = handler
         self.name = str(name)
+        # S2: client id of a UiClient (job_done only for its own jobs, tag == client); kinds: filter at the source
+        self.client = None if client is None else str(client)
+        self.kinds = None if kinds is None else frozenset(kinds)
         self.owner = owner
         self.maxlen = int(maxlen)
         self.delivered = 0
@@ -91,7 +96,17 @@ class Subscription:
         return f"Subscription({self.name!r}, waiting={len(self._q)})"
 
     # ------------------------------------------------------------ publisher side
+    def _wants(self, kind: str, fields: dict) -> bool:
+        """ S2: filter per subscription at the source; 'resync' always comes """
+        if self.kinds is not None and kind not in self.kinds:
+            return False
+        if kind == 'job_done' and self.client is not None and fields.get('tag') != self.client:
+            return False                    # job_done only to the sender's subscription (M3)
+        return True
+
     def _offer(self, kind: str, fields: dict) -> bool:
+        if not self._wants(kind, fields):
+            return False
         key = coalesce_key(kind, fields)
         with self._lock:
             # owner thread: at once, but only if nothing older waits; else it queues behind the older events,
@@ -183,8 +198,12 @@ class UiEvents:
         self._lock = threading.Lock()
         self.published = 0
 
-    def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None) -> Subscription:
-        sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen)
+    def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
+                  kinds=None) -> Subscription:
+        """ client: a UiClient's id - it gets job_done only of its own jobs (tag == client), nobody else's;
+        kinds: only these kinds reach it (resync always) """
+        sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
+                           kinds=kinds)
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")

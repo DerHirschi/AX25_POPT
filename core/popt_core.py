@@ -28,6 +28,7 @@ from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_p
                                      stop_writer as stop_peer_params_writer)
 from UserDB.peer_params import close_peer_params
 from core.ui_port import JobRunner, UiEvents
+from core.ui_port.queries import Snapshots
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -128,6 +129,8 @@ class PoPTCore(object):
     _start_wall = float('inf')  # time.time() of this start (release requests written before it are refused)
     ui_events = None        # S1: core -> user interface events (core/ui_port); class default for tests (__new__)
     ui_jobs = None          # S1: commands that run off the user interface's thread
+    ui_snapshots = None     # S2: snapshot queries, built in the core tasker round (core/ui_port/queries)
+    ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
     _ui_tk_sub = None
 
     def __init__(self, gui_app=True, start_blocked=False):
@@ -164,6 +167,7 @@ class PoPTCore(object):
         # S1: the core never calls a user interface, it publishes (first: every part may publish from its init on)
         self.ui_events      = UiEvents()
         self.ui_jobs        = JobRunner(self.ui_events)
+        self.ui_snapshots   = Snapshots(self, self.ui_events)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
         prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
@@ -503,6 +507,8 @@ class PoPTCore(object):
             step('ui jobs', self.ui_jobs.stop, timeout=2.0)
         # nobody collects for the Tk window any more: events of other threads must not fill its queue
         step('ui unsubscribe', self._unsubscribe_tk)
+        if self.ui_snapshots is not None:
+            step('ui snapshots', self.ui_snapshots.close)
         if self._routing_engine is not None:
             step('routing', self._routing_engine.stop)
         if self._statistics is not None:
@@ -1205,8 +1211,12 @@ class PoPTCore(object):
 
     def ui_task(self):
         """ Core tasker, every round: UI events from other threads to the subscribers of this thread, then the
-        short UI jobs. The Tk window's own subscription is drained by the window itself (U8b: one drain a round) """
+        short UI jobs. The Tk window's own subscription is drained by the window itself (U8b: one drain a round).
+        S2: the snapshots marked dirty by those events are built again before the jobs run """
+        self.ui_tasker_thread = threading.current_thread()
         if self.ui_events is not None:
             self.ui_events.drain_owned(skip=(self._ui_tk_sub,))
+        if self.ui_snapshots is not None:
+            self.ui_snapshots.refresh()
         if self.ui_jobs is not None:
             self.ui_jobs.run_fast()

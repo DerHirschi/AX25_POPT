@@ -1,0 +1,237 @@
+"""
+S2 (Fern-GUI, M1): queries - what a user interface may read from the core. Always copies of plain data; a query
+never reads live core data in the caller's thread.
+
+Two kinds:
+  * snapshot  hot state (channels, ports, alarms, counters). Built in the core tasker round, only when something
+              changed (marked dirty by UI events, or every REFRESH_S as a fallback), as a frozen copy whose reference
+              is swapped atomically: any thread reads it without a lock. Every new version publishes
+              snapshot_changed(name, version).
+  * job       everything else. Runs as a short job of the core's JobRunner: in the core tasker thread at once,
+              from another thread the caller waits at most JOB_WAIT_S (QueryTimeout after that).
+
+    @snapshot('channels', dirty_on=('channel_changed', 'livepath'))
+    def _channels(core): return {...}
+
+    @query('channel', args={'ch_id': int})
+    def _channel(core, ch_id): return {...}
+
+Expensive queries (DB, large tables) come later as long jobs whose result arrives as job_done (S3/S4).
+
+Tk-free, standard library only (Python >= 3.8).
+"""
+import logging
+import threading
+import time
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from core.ui_port.commands import Command, CommandRefused, role_rank
+from core.ui_port.plain import freeze, plain
+
+JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
+REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)
+
+
+class QueryRefused(CommandRefused):
+    """ unknown query, role too low, wrong arguments """
+
+
+class QueryTimeout(TimeoutError):
+    """ the core tasker did not answer within JOB_WAIT_S (busy or stopped) """
+
+
+class _Query(Command):
+    __slots__ = ('kind', 'dirty_on')
+
+
+SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
+QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
+
+
+def _register(name, fnc, kind, role, args, dirty_on=()):
+    if name in QUERIES:
+        raise ValueError(f'query {name!r} registered twice')
+    role_rank(role)
+    q = _Query(name, fnc, role, False, False, args, (fnc.__doc__ or '').strip())
+    q.kind, q.dirty_on = kind, tuple(dirty_on)
+    QUERIES[name] = q
+    if kind == 'snapshot':
+        SNAPSHOTS[name] = q
+    return fnc
+
+
+def snapshot(name: str, role: str = 'viewer', dirty_on=()):
+    """ fnc(core) -> plain data; built in the core tasker round """
+    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on)
+
+
+def query(name: str, role: str = 'viewer', args=None):
+    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round """
+    return lambda fnc: _register(name, fnc, 'job', role, args)
+
+
+class Snapshots:
+    """ name -> (version, frozen value). Written only by the core tasker (refresh), read by any thread """
+
+    def __init__(self, core, events=None):
+        self._core = core
+        self._events = events
+        self._data = {}                 # replaced as a whole: readers need no lock
+        self._dirty = set(SNAPSHOTS)
+        self._built_at = {}
+        self._sub = None
+        self.failed = 0
+
+    def get(self, name: str) -> tuple:
+        """ (version, frozen value); version 0 and None before the first build """
+        return self._data.get(name, (0, None))
+
+    def mark_dirty(self, name: str = None):
+        if name is None:
+            self._dirty.update(SNAPSHOTS)
+        else:
+            self._dirty.add(name)
+
+    def _on_event(self, kind, fields):
+        for name, q in SNAPSHOTS.items():
+            if kind in q.dirty_on:
+                self._dirty.add(name)
+        if kind == 'resync':
+            self.mark_dirty()
+
+    def refresh(self, now: float = None) -> int:
+        """ core tasker round: builds the dirty and the stale snapshots; number of new versions """
+        if self._sub is None and self._events is not None:
+            kinds = {k for q in SNAPSHOTS.values() for k in q.dirty_on}
+            # owner: the core tasker thread (refresh runs there); ui_task drains it (drain_owned) before refresh
+            self._sub = self._events.subscribe(self._on_event, name='snapshots', kinds=kinds)
+        now = time.monotonic() if now is None else now
+        due = {n for n in SNAPSHOTS if now - self._built_at.get(n, -1e9) >= REFRESH_S} | self._dirty
+        self._dirty = set()
+        changed = 0
+        for name in sorted(due):
+            if name not in SNAPSHOTS:
+                continue
+            self._built_at[name] = now
+            try:
+                value = freeze(plain(SNAPSHOTS[name].fnc(self._core)))
+            except Exception as ex:
+                self.failed += 1
+                log_throttled(logger, logging.ERROR, ('ui_snapshot', name), f"UI queries: snapshot '{name}' "
+                              f"not built: {ex!r}", exc_info=True)
+                continue
+            version, old = self._data.get(name, (0, None))
+            if version and old == value:
+                continue
+            data = dict(self._data)
+            data[name] = (version + 1, value)
+            self._data = data
+            changed += 1
+            if self._events is not None:
+                self._events.publish('snapshot_changed', name=name, version=version + 1)
+        return changed
+
+    def close(self):
+        sub, self._sub = self._sub, None
+        if sub is not None and self._events is not None:
+            self._events.unsubscribe(sub)
+
+
+def run_query(core, role: str, name: str, args=None, client: str = 'gui'):
+    """ the query's answer (plain data, a snapshot frozen). QueryRefused / QueryTimeout; an error of the query
+    itself comes up as it is (the caller's thread got no live object either way) """
+    q = QUERIES.get(name)
+    if q is None:
+        raise QueryRefused(f'unknown query {name!r}')
+    if role_rank(role) < role_rank(q.role):
+        raise QueryRefused(f"{name}: needs role '{q.role}'")
+    try:
+        args = q.check_args(args)
+    except CommandRefused as ex:
+        raise QueryRefused(str(ex)) from None
+    if q.kind == 'snapshot':
+        snaps = getattr(core, 'ui_snapshots', None)
+        if snaps is None:
+            raise QueryRefused(f'{name}: the core keeps no snapshots')
+        return snaps.get(name)[1]
+    if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
+        return plain(q.fnc(core, **args))
+    jobs = getattr(core, 'ui_jobs', None)
+    if jobs is None:
+        raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
+    done, box = threading.Event(), {}
+
+    def job():
+        try:
+            box['value'] = plain(q.fnc(core, **args))
+        except BaseException as ex:     # handed to the caller, not logged as a failed job
+            box['error'] = ex
+        finally:
+            done.set()
+    job_id = jobs.submit(f'{client}:?{name}:{id(done)}', job, notify=False)
+    if not job_id:
+        raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
+    if not done.wait(JOB_WAIT_S):
+        raise QueryTimeout(f'{name}: no answer from the core within {JOB_WAIT_S} s')
+    if 'error' in box:
+        raise box['error']
+    return box['value']
+
+
+# ---------------------------------------------------------------------------------------------- the queries
+# First examples (S2 Auftrag 1); the window orders add theirs here, grouped by area.
+
+def _conn_port_id(conn):
+    port_id = getattr(conn, 'port_id', None)
+    if port_id is None:
+        port_id = getattr(getattr(conn, 'own_port', None), 'port_id', None)
+    return port_id
+
+
+def _conn_row(ch_id, conn) -> dict:
+    return {
+        'ch_id': int(ch_id),
+        'my_call': str(getattr(conn, 'my_call_str', '') or ''),
+        'to_call': str(getattr(conn, 'to_call_str', '') or ''),
+        'port_id': _conn_port_id(conn),
+        'is_link': bool(getattr(conn, 'is_link', False)),
+        'digi_call': str(getattr(conn, 'digi_call', '') or ''),
+        'cli_type': str(getattr(conn, 'cli_type', '') or ''),
+        'bell': bool(getattr(conn, 'noty_bell', False)),
+        'rnr': bool(getattr(conn, 'is_RNR', False)),
+    }
+
+
+@snapshot('channels', dirty_on=('channel_changed', 'livepath', 'alarm'))
+def _channels(core):
+    """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr) """
+    return {ch_id: _conn_row(ch_id, conn) for ch_id, conn in sorted(core.get_all_connections().items())
+            if conn is not None}
+
+
+@snapshot('ports', dirty_on=('port_block_hit',))
+def _ports(core):
+    """ {port_id: row} of the ports (row: name, type, running) """
+    out = {}
+    for port_id, port in sorted(getattr(core.port_manager, 'ax25_ports', {}).items()):
+        if port is None:
+            continue
+        out[int(port_id)] = {'port_id': int(port_id), 'name': str(getattr(port, 'portname', '') or ''),
+                             'type': str(getattr(port, 'port_typ', '') or ''),
+                             'running': bool(getattr(port, 'device_is_running', False))}
+    return out
+
+
+@query('channel', args={'ch_id': int})
+def _channel(core, ch_id):
+    """ one channel in more detail (PacLen, MaxFrame, incoming); None without a connection """
+    conn = core.get_all_connections().get(ch_id)
+    if conn is None:
+        return None
+    row = _conn_row(ch_id, conn)
+    row.update({'pac_len': int(getattr(conn, 'parm_PacLen', 0) or 0),
+                'max_frame': int(getattr(conn, 'parm_MaxFrame', 0) or 0)})
+    is_in = getattr(conn, 'is_incoming_connection', None)
+    row['incoming'] = bool(is_in()) if callable(is_in) else None
+    return row
