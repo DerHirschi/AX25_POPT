@@ -108,7 +108,8 @@ class TestFacts(unittest.TestCase):
         self.assertIn('Bereich 0–255', tip)
         self.assertIn('Standard 40', tip)
         self.assertIn('Range 0–255', P.tooltip('params.min_quality', 1))
-        self.assertEqual(P.tooltip('params.min_quality', 5), P.tooltip('params.min_quality', 1))   # other: EN
+        self.assertNotEqual(P.tooltip('params.min_quality', 5), P.tooltip('params.min_quality', 1))  # R50: PL
+        self.assertEqual(P.tooltip('params.min_quality', 99), P.tooltip('params.min_quality', 1))  # unknown: EN
         self.assertEqual(P.tooltip('nope'), '')
         self.assertIn('Standard aus', P.tooltip('enabled', 0))
 
