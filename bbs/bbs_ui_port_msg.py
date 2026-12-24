@@ -5,8 +5,8 @@ gui/bbs_gui/guiBBS_newMSG.py).
     bbs.compose_cfg     query     own BBS call, region and the home BBS list of the forward choice
     bbs.msg_save        slow query  saves the message (new, or the own draft again) and with send=True queues it
                                     for the forward; the answer is job_done.result (KOORDINATION>BBS-114, R55)
-    bbs.template_save   command   saves the window's fields as template (BbsCenterWrite.save_template); answers as
-                                  event bbs_msg_saved(mid, sent=False) right before job_done
+    bbs.template_save   slow query  saves the window's fields as template (BbsCenterWrite.save_template); the
+                                    answer is job_done.result like msg_save's (KOORDINATION>BBS-115, R55)
 
 The window builds the fields as before (addresses, line breaks, CC); the core encodes the text, writes the DB
 (slow: the worker thread) and queues. A mid given is saved again only if it is an own draft (flag E) of the
@@ -22,6 +22,9 @@ bbs.msg_save's answer (job_done of the asking client, its id the job id query() 
                 ('unknown field ...', 'subject: at most 200 characters', 'message_type one of ...',
                 'unknown encoding ...', 'mid >= 0', 'home_bbs: at most 60 characters')
     Refused at once (QueryRefused, no job): from the network, role below operator, wrong argument types.
+bbs.template_save answers the same way: ok True with result {'mid': the template, 'sent': False, 'error': ''};
+ok False without result: 'BBS is off', the writer's reason ('not an own draft or template', 'not saved', 'flag
+not set', 'bad MID', a field it refuses ...) or the reason of refused fields ('unknown field ...', 'mid >= 0').
 The events bbs_msg_saved(mid, sent) still go out (after the save, after the queueing) for other windows; the
 mid of the own save is the result's, never an event's.
 All operator (calls and texts of the own station), local only.
@@ -29,7 +32,6 @@ Tk-free, imports only core.ui_port, the BBS and the standard library.
 """
 import codecs
 
-from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -144,14 +146,17 @@ def _msg_save(core, msg, mid, send, home_bbs):
     return {'mid': mid, 'sent': True, 'error': ''}
 
 
-@command('bbs.template_save', role='operator', slow=True, local_only=True, key='',
-         args={'row': dict, 'mid': (int, 0)})
+@query('bbs.template_save', role='operator', slow=True, local_only=True, args={'row': dict, 'mid': (int, 0)})
 def _template_save(core, row, mid):
     """ row {from_call (an own call), to_call, to_bbs, typ, subject, msg}: saved as template (flag VL; mid: that
-        own template again). Event bbs_msg_saved(mid, sent=False); fails with the writer's reason """
-    fields = _fields(row, TEMPLATE_FIELDS)
-    if mid < 0:
-        raise ValueError('mid >= 0')
+        own template again). Event bbs_msg_saved(mid, sent=False); -> {mid, sent False, error ''}; fails (nothing
+        saved) with the writer's reason or the reason of refused fields (module text) """
+    try:
+        fields = _fields(row, TEMPLATE_FIELDS)
+        if mid < 0:
+            raise ValueError('mid >= 0')
+    except ValueError as ex:        # the window's fields: a reason for it, not an error with a trace in the log
+        raise JobFailed(str(ex)) from None
     bbs = _bbs(core)
     from bbs.bbs_center_write import BbsCenterWrite
     if mid:
@@ -160,3 +165,4 @@ def _template_save(core, row, mid):
     if not ok:
         raise JobFailed(str(got or 'not saved'))
     core.ui_events.publish('bbs_msg_saved', mid=int(got), sent=False)
+    return {'mid': int(got), 'sent': False, 'error': ''}

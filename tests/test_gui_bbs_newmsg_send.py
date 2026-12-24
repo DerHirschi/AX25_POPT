@@ -83,14 +83,35 @@ class TestSaveWatch(unittest.TestCase):
         self.tk.run(self.world)
         self.assertEqual(self.got, [(True, '', 41)])
 
-    def test_template_save_still_by_the_event(self):
+    def test_template_save_by_the_result(self):
+        """ R55 (KOORDINATION>BBS-115): the template's mid from job_done.result, another window's event ignored """
         writer = mock.Mock()
         writer.save_template.return_value = (True, 9)
         row = {'from_call': 'MD1USR', 'to_call': 'MD2ABC', 'typ': 'P', 'subject': 's', 'msg': 't'}
         with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer):
-            self.watch.start('bbs.template_save', self.done, row=row, mid=9)
+            self.assertTrue(self.watch.template_save(self.done, row=row, mid=9))
+            self.world.core.ui_events.publish('bbs_msg_saved', mid=99, sent=False)
             self.tk.run(self.world)
-        self.assertEqual(self.got, [(True, '', 9)])
+            writer.save_template.return_value = (False, 'not an own draft or template')
+            self.watch.template_save(self.done, row=row, mid=9)
+            self.tk.run(self.world)
+        self.assertEqual(self.got, [(True, '', 9), (False, 'not an own draft or template', 0)])
+
+    @unittest.skipIf(W is None, 'window class renamed')
+    def test_template_button_uses_the_slow_query(self):
+        """ R55 (KOORDINATION>BBS-115): the button goes through template_save, the mid from the result """
+        writer = mock.Mock()
+        writer.save_template.return_value = (True, 9)
+        var = lambda v: NS(get=lambda: v)
+        w = NS(_save_watch=self.watch, _from_call_var=var('MD1USR'), _to_call_var=var('MD2ABC'),
+               _msg_typ_var=var('P'), _subject_var=var('s'), _text=NS(get=lambda *a: 't\n'), _reply_msg={},
+               winfo_exists=lambda: True, _getTabStr=lambda k: k)
+        with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer), \
+                mock.patch.object(nm.messagebox, 'showinfo') as info:
+            W._btn_save_template(w)
+            self.tk.run(self.world)
+        self.assertEqual((w._template_mid, info.call_count), (9, 1))
+        self.assertEqual(writer.save_template.call_args[0][0]['from_call'], 'MD1USR')
 
     def test_not_queued_keeps_the_draft_mid(self):
         self.world.bbs.queued = False

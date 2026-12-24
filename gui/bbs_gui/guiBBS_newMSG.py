@@ -42,8 +42,9 @@ class SaveWatch:
         ui_access.core_query_then - the mid is its job_done.result {mid, sent, error}; error 'not queued' gives
         on_done(False, 'not queued', mid) as before; refused as busy (the client's open slow queries, shared by
         all windows) it goes again with the next poll.
-        start(name, on_done, **args): a command (bbs.template_save) - slow jobs run one after the other, so the
-        bbs_msg_saved right before the own job_done is the own one (bbs/bbs_ui_port_msg.py) """
+        template_save(on_done, **args): bbs.template_save, the same way (R55, KOORDINATION>BBS-115).
+        start(name, on_done, **args): a command - slow jobs run one after the other, so the bbs_msg_saved right
+        before the own job_done is the own one (no save command left since BBS-115) """
 
     def __init__(self, widget, owner, clock=None):
         import time
@@ -65,6 +66,13 @@ class SaveWatch:
 
     def msg_save(self, on_done, **args) -> bool:
         """ bbs.msg_save; False (and on_done(False, error, 0) unless busy) if it did not go out """
+        return self._query_save('bbs.msg_save', on_done, **args)
+
+    def template_save(self, on_done, **args) -> bool:
+        """ bbs.template_save, as msg_save """
+        return self._query_save('bbs.template_save', on_done, **args)
+
+    def _query_save(self, name: str, on_done, **args) -> bool:
         if self._job:
             return False
         token = object()
@@ -81,7 +89,7 @@ class SaveWatch:
             self._result = (ok, error)
 
         self._token, self._last_mid, self._result, self._on_done = token, 0, None, on_done
-        self._again = lambda: self.query_then('bbs.msg_save', answered, **args)
+        self._again = lambda: self.query_then(name, answered, **args)
         self._job, error = self._again()
         return self._started(on_done, error)
 
@@ -664,7 +672,7 @@ class BBS_newMSG(tk.Toplevel):
             else:
                 messagebox.showerror(title=self._getTabStr('mc_f_templates'),
                                      message=f"{self._getTabStr('not_save_draft_hint2')}\n{error or ''}", parent=self)
-        self._save_watch.start('bbs.template_save', done, row=row, mid=mid)
+        self._save_watch.template_save(done, row=row, mid=mid)
 
     def _btn_delete_all(self, event=None):
         # self.lower()
