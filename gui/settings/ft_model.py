@@ -22,8 +22,11 @@ from fnc.str_fnc import get_strTab
 
 LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
 # ft_cfg keys without a field (config only): compression types beyond gzip are not yet checked against WinSTOP
-# (ax25/ax25_ft/ft_compress.py)
-CONFIG_ONLY = frozenset(('didadit_compress_types',))
+# (ax25/ax25_ft/ft_compress.py); PACSAT broadcast (stage 1: config and schema only, the fields come with the tab)
+CONFIG_ONLY = frozenset(('didadit_compress_types',
+                         'pb_rx_enabled', 'pb_monitor', 'pb_rx_ports', 'pb_rx_allow_calls', 'pb_rx_deny_calls',
+                         'pb_rx_max_size_kb', 'pb_rx_deny_types', 'pb_rx_max_active', 'pb_store_budget_mb',
+                         'pb_part_keep_days'))
 COMP_FAMILIES = ('sp', 'top')    # online compression of a connection (ax25/ax25_comp, doc/protokolle/comp.md)
 
 # type: bool | int | calls | path | choice; extra: unit string key (int) or the choices (choice)

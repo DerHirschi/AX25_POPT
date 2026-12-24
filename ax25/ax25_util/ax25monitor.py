@@ -2,7 +2,10 @@ from ax25.ax25_netrom.ax25NetRom import NetRom_decode_UI_mon, NetRom_decode_I_mo
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from ax25.ax25_l2.ax25_xid import describe_xid
 from prp.prp_dec_fnc import decode_prp_metadata
+import logging
+
 from prp.prp_mon_decoder import render_prp_mon
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 # from ax25.ax25NetRom import NetRom_decode_I
 from ax25aprs.aprs_dec import format_aprs_f_monitor
@@ -10,6 +13,16 @@ from cfg.constant import ENCODINGS, PARAM_MAX_MON_WIDTH
 from UserDB.UserDBmain import USER_DB
 from cfg.popt_config import POPT_CFG
 from fnc.mon_decode import payload_text, CTRL_RATIO
+
+
+def _pacsat_text(ax25_frame_conf: dict) -> str:
+    """ PACSAT monitor line (pb_monitor on), '' otherwise or on any error: the frame is shown as before """
+    try:
+        from ax25.ax25_ft.pacsat.pb_rx import monitor_text
+        return monitor_text(ax25_frame_conf)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('mon_pacsat',), f'PACSAT monitor text failed: {ex!r}')
+        return ''
 
 
 def eax_mon_view(ax25_frame_conf: dict):
@@ -227,6 +240,10 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
             # XID parameters readable (PLAN_PROTOKOLL P4), not as text/<BIN>
             payload = describe_xid(bytes(payload))
             decoding = ''
+        elif pid_hex in ('0xbb', '0xbd') and _pacsat_text(ax25_frame_conf):
+            # PACSAT broadcast (B-0558, ft_cfg.pb_monitor; '' falls through to the branches below)
+            payload = _pacsat_text(ax25_frame_conf)
+            decoding = ''
         elif pid_hex in ('0xcc', '0xcd') and isinstance(payload, (bytes, bytearray)):
             # IP / ARP (TNN IPROUTE)
             from core.routing.ip.ip_codec import describe, describe_arp
@@ -386,6 +403,10 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
         elif ax25_frame_conf.get('ctl_flag') == 'XID' and isinstance(payload, (bytes, bytearray)):
             # XID parameters readable (PLAN_PROTOKOLL P4), not as text/<BIN>
             payload = describe_xid(bytes(payload))
+            decoding = ''
+        elif pid_hex in ('0xbb', '0xbd') and _pacsat_text(ax25_frame_conf):
+            # PACSAT broadcast (B-0558, ft_cfg.pb_monitor; '' falls through to the branches below)
+            payload = _pacsat_text(ax25_frame_conf)
             decoding = ''
         elif pid_hex in ('0xcc', '0xcd') and isinstance(payload, (bytes, bytearray)):
             # IP / ARP (TNN IPROUTE)

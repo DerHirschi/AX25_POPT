@@ -63,6 +63,18 @@ bin_abort_drain_s   #BIN# receiver, after our own abort: a sender that ignores '
                     0 = off
 bin_tx_ok_line      #BIN# sender: 'BIN-TX OK #<crc>' line at the end ('on' / 'off' / 'auto': not to
                     stations of type BBS/NODE/... in the user DB; Anhang A1.5)
+pb_rx_enabled       PACSAT broadcast (doc/protokolle/PACSAT_BROADCAST.md): collect file broadcast frames (PID 0xBB to
+                    QST-1) heard on the ports of pb_rx_ports; complete, checked files go to data/ft_pacsat/in/<CALL>/.
+                    Never sends anything. Off from the factory.
+pb_monitor          monitor: describe PACSAT frames (file id, offset, length, CRC; requests; directory frames)
+pb_rx_ports         port ids PACSAT frames are collected on ([] = none)
+pb_rx_allow_calls   PACSAT: if not empty, only files of these servers (calls without SSID)
+pb_rx_deny_calls    PACSAT: never files of these servers
+pb_rx_max_size_kb   PACSAT: largest file (header file size) in KiB, 1..PB_MAX_SIZE_KB
+pb_rx_deny_types    PACSAT: file types (header item 0x08) never kept, default 6/7 (MS-DOS .exe/.com)
+pb_rx_max_active    PACSAT: files collected at the same time
+pb_store_budget_mb  PACSAT: part files plus received files at most this many MiB
+pb_part_keep_days   PACSAT: a file that got no new piece for this many days is dropped
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not exported, an import keeps it (cfg/schema LOCAL_FIELDS, cfg_transfer NOT_EXPORTED_SUBKEYS)
 
@@ -87,6 +99,10 @@ MAX_CALLS = 500
 MAX_SIZE_KB = 4 * 1024 * 1024       # 4 GiB
 MAX_FREE_MB = 1024 * 1024
 SHARE_MAX_KB = 8 * 1024             # file area: largest file ever sent (8 MiB, read into RAM)
+PB_MAX_SIZE_KB = 16 * 1024 - 1     # PACSAT: 24-bit offsets, files below 16 MiB
+PB_MAX_PORT = 9                     # cfg.constant.MAX_PORTS - 1 (not imported here: ft_cfg stays light; a test checks)
+PB_MAX_PORTS = 10                   # entries of pb_rx_ports
+PB_MAX_TYPES = 32                   # entries of pb_rx_deny_types
 _CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
 
 
@@ -119,6 +135,11 @@ RANGES = {
     'share_upload_max_file_kb': (1, MAX_SIZE_KB),
     'share_upload_call_kb': (1, MAX_SIZE_KB),
     'share_upload_total_kb': (1, MAX_SIZE_KB),
+    # PACSAT broadcast reception (doc/protokolle/PACSAT_BROADCAST.md, stage 1)
+    'pb_rx_max_size_kb': (1, PB_MAX_SIZE_KB),
+    'pb_rx_max_active': (1, 256),
+    'pb_store_budget_mb': (1, 4096),
+    'pb_part_keep_days': (1, 365),
 }
 
 
@@ -162,6 +183,17 @@ def getNew_ft_cfg() -> dict:
         share_upload_total_kb=32768,
         comp_allow_peer=True,       # the peer may switch COMP on (like WinSTOP); per station: UserDB comp_peer
         comp_family='sp',           # COMP without a name: 'sp' (//COMP) or 'top' (#HUF#)
+        # PACSAT broadcast reception (stage 1): all off, no port
+        pb_rx_enabled=False,
+        pb_monitor=False,
+        pb_rx_ports=[],
+        pb_rx_allow_calls=[],
+        pb_rx_deny_calls=[],
+        pb_rx_max_size_kb=2048,
+        pb_rx_deny_types=[6, 7],    # MS-DOS .exe / .com
+        pb_rx_max_active=32,
+        pb_store_budget_mb=50,
+        pb_part_keep_days=3,        # as the PB ground program
     )
 
 
@@ -198,6 +230,20 @@ def _int(raw, default: int, lo: int, hi: int) -> int:
     if lo <= val <= hi:
         return val
     return default
+
+
+def _int_list(raw, lo: int, hi: int, max_len: int) -> list:
+    """ ints within [lo, hi], each once, in order, at most max_len; anything else is left out """
+    if not isinstance(raw, (list, tuple)):
+        return []
+    ret = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, int) or not lo <= item <= hi or item in ret:
+            continue
+        ret.append(item)
+        if len(ret) >= max_len:
+            break
+    return ret
 
 
 def didadit_link_cfg(cfg: dict, port_cfg=None) -> tuple:
@@ -271,4 +317,14 @@ def normalize_ft_cfg(raw) -> dict:
     ret['comp_family'] = raw.get('comp_family') if raw.get('comp_family') in ('sp', 'top') else default['comp_family']
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']
+    for key in ('pb_rx_enabled', 'pb_monitor'):
+        ret[key] = raw.get(key) if isinstance(raw.get(key), bool) else default[key]
+    ret['pb_rx_ports'] = _int_list(raw.get('pb_rx_ports'), 0, PB_MAX_PORT, PB_MAX_PORTS)
+    ret['pb_rx_allow_calls'] = _calls(raw.get('pb_rx_allow_calls'))
+    ret['pb_rx_deny_calls'] = _calls(raw.get('pb_rx_deny_calls'))
+    types = raw.get('pb_rx_deny_types')
+    ret['pb_rx_deny_types'] = _int_list(types, 0, 255, PB_MAX_TYPES) if isinstance(types, (list, tuple)) \
+        else list(default['pb_rx_deny_types'])
+    for key in ('pb_rx_max_size_kb', 'pb_rx_max_active', 'pb_store_budget_mb', 'pb_part_keep_days'):
+        ret[key] = _int(raw.get(key), default[key], *RANGES[key])
     return ret
