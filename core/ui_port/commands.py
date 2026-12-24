@@ -83,12 +83,22 @@ def _check_size(name, value, depth=0):
 
 
 class Command:
-    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc')
+    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key')
 
-    def __init__(self, name, fnc, role, slow, local_only, args, doc=''):
+    def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None):
         self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
         self.args = dict(args or {})        # name -> type | (type, default)
         self.doc = doc
+        self.key = _default_key(self.args) if key is None else (key or None)
+
+    def job_name(self, client_id: str, args: dict) -> str:
+        """ '<client>:<name>' or '<client>:<name>:<target>': the job queue holds one waiting job per name, so the
+        same command for another target (another channel, port, area, call) does not wait for the first one
+        (CONFIG>KOORDINATION-141 point 24) """
+        base = f'{client_id}:{self.name}'
+        if self.key and self.key in args:
+            return f'{base}:{str(args[self.key])[:64]}'
+        return base
 
     def check_args(self, args, origin: str = 'local') -> dict:
         """ plain, known, complete, of the right type and (from the network) not too large - else CommandRefused """
@@ -141,17 +151,26 @@ def local_only_for(name: str, local_only) -> bool:
 
 
 COMMANDS = {}
+TARGET_ARGS = ('ch_id', 'port_id', 'area', 'call')     # the first of these a command has is its target (job name)
 
 
-def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None):
-    """ registers fnc(core, **args) as command name. local_only: None = by area (S6) """
+def _default_key(args: dict):
+    for name in TARGET_ARGS:
+        if name in args:
+            return name
+    return None
+
+
+def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None, key=None):
+    """ registers fnc(core, **args) as command name. local_only: None = by area (S6). key: the argument that names
+    the target, part of the job name (None: the first of TARGET_ARGS the command has; '' or False: none) """
     role_rank(role)
     local_only = local_only_for(name, local_only)
 
     def deco(fnc):
         if name in COMMANDS:
             raise ValueError(f'command {name!r} registered twice')
-        COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip())
+        COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip(), key=key)
         return fnc
     return deco
 
@@ -240,16 +259,17 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise CommandRefused(f'{name}: the core takes no commands (no job runner)')
+    job_name = cmd.job_name(rec.id, args)
     if origin == 'net':
         refused = rec.take_rate()       # M5: commands cost rate like queries (no audit flood)
         if refused:
             _audit_net(rec.id, role, name, None, refused=refused)
             raise CommandRefused(f'{name}: {refused}')
         _audit_net(rec.id, role, name, args)
-        fnc = _net_guard(f'{rec.id}:{name}', lambda: cmd.fnc(core, **args))
+        fnc = _net_guard(job_name, lambda: cmd.fnc(core, **args))
     else:
         fnc = lambda: cmd.fnc(core, **args)     # noqa: E731
-    job_id = jobs.submit(f'{rec.id}:{name}', fnc, slow=cmd.slow, tag=rec.id, lane=origin)
+    job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin)
     if not job_id:
         raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')
     return job_id
@@ -273,7 +293,9 @@ def _alarm_reset(core, name):
     """ switches an alarm of the status bar off (the window's alarm button) """
     api = core.api
     setter = {'dx': api.set_dxAlarm, 'aprs_mail': api.set_aprsMailAlarm_PH, 'pms_mail': api.set_pmsMailAlarm,
-              'pms_fwd': api.set_pmsFwdAlarm, 'tracer': api.set_tracerAlarm, 'diesel': api.set_diesel}.get(name)
+              'pms_fwd': api.set_pmsFwdAlarm, 'tracer': api.set_tracerAlarm, 'diesel': api.set_diesel,
+              # the bell goes off when no channel rings any more (chan.bell_ack: one channel heard)
+              'bell': lambda _off: api.reset_noty_bell_PH()}.get(name)
     if setter is None:
         raise ValueError(f'unknown alarm {name!r}')
     setter(False)

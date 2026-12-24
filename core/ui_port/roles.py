@@ -26,9 +26,16 @@ KIND_ROLE = {
     'sysmsg': 'operator',               # QSO lines carry what was said
     'prp': 'admin',                     # remote monitor and PRP answers of another station
     'cfg_changed': 'admin',             # names config areas (cfg.* is local only anyway)
+    'qso_new': 'operator',              # channel and sequence number only (qso() itself is operator)
+    'mon_new': 'viewer',
+    'bbs_attach_changed': 'operator',   # the snapshots behind it carry calls of senders
 }
+# kinds only for a client the registry issued with origin 'local' (the window in this process), any role:
+# its autosave (KOORDINATION>CORE-62 point 3). Never over the network
+LOCAL_KINDS = frozenset({
+    'save_all',
+})
 NOT_FOR_CLIENTS = frozenset({
-    'save_all',                         # the Tk window's autosave, nobody else's business
     'resync',                           # comes from the bus itself, to every subscription
     # APRS packs still carry rx_time as datetime (not plain data, no JSON): for clients only after U8d
     # (DEV-APRS, epoch seconds). Then: aprs_monitor/aprs_tree/aprs_tab viewer, aprs_msg operator
@@ -43,6 +50,10 @@ def rank(role) -> int:
         raise ValueError(f'unknown role {role!r}') from None
 
 
-def may_receive(role, kind: str) -> bool:
+def may_receive(role, kind: str, origin: str = 'net') -> bool:
+    """ origin: as the client registry issued it (never what a caller says) """
+    if kind in LOCAL_KINDS:
+        rank(role)
+        return origin == 'local'
     need = KIND_ROLE.get(kind)
     return need is not None and rank(role) >= rank(need)

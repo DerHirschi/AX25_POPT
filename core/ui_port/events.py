@@ -57,6 +57,9 @@ KINDS = {
     'save_all':        (),                                  # autosave: the window stores its own state (U3)
     'snapshot_changed': ('name', 'version'),               # S2: a snapshot query has a new version
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
+    'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
+    'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
+    'bbs_attach_changed': (),                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -64,6 +67,9 @@ COALESCE = {
     'channel_changed': 'what',
     'port_block_hit': None,
     'cfg_changed': 'area',
+    'qso_new': 'ch_id',
+    'mon_new': None,
+    'bbs_attach_changed': None,
 }
 
 
@@ -78,7 +84,7 @@ class Subscription:
     """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
 
     def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX, client=None,
-                 kinds=None, role=None):
+                 kinds=None, role=None, origin='net'):
         self.handler = handler
         self.name = str(name)
         # S2: client id of a UiClient (job_done only for its own jobs, tag == client); kinds: filter at the source
@@ -88,6 +94,7 @@ class Subscription:
         if self.client is not None:
             rank(role)
         self.role = role
+        self.origin = 'local' if origin == 'local' else 'net'      # from the client registry (LOCAL_KINDS)
         self.owner = owner
         self.maxlen = int(maxlen)
         self.delivered = 0
@@ -108,7 +115,7 @@ class Subscription:
         """ S2: filter per subscription at the source; 'resync' always comes """
         if self.kinds is not None and kind not in self.kinds:
             return False
-        if self.client is not None and not may_receive(self.role, kind):
+        if self.client is not None and not may_receive(self.role, kind, self.origin):
             return False                    # allow-list per role (M1)
         if kind == 'job_done' and self.client is not None and fields.get('tag') != self.client:
             return False                    # job_done only to the sender's subscription (M3)
@@ -218,12 +225,12 @@ class UiEvents:
         self.published = 0
 
     def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
-                  kinds=None, role=None) -> Subscription:
+                  kinds=None, role=None, origin='net') -> Subscription:
         """ client: a UiClient's id (issued by the core) - it gets job_done only of its own jobs (tag == client),
         and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
         (resync always). Without client: an in-process collector (the Tk window), every kind """
         sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
-                           kinds=kinds, role=role)
+                           kinds=kinds, role=role, origin=origin)
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")
