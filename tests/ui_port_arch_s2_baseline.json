@@ -116,19 +116,6 @@
   "POPT_CFG_read": 2,
   "runtime_import": 1
  },
- "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_c_BBS.py": {
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_c_base.py": {
-  "live_derived": 13,
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_center.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 1,
-  "live_derived": 2,
-  "popt_handler": 2
- },
  "gui/bbs_gui/bbs_MSGcenter_gui/hold_view.py": {
   "runtime_import": 1
  },
