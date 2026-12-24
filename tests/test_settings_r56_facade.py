@@ -223,3 +223,40 @@ class LinkholderTest(unittest.TestCase):
         self.assertEqual(str(win.text.cget('state')), 'disabled')
         win.ok_btn_cmd()
         self.assertEqual(self.root.ui_client.calls, [])
+
+
+class McastLinkTest(unittest.TestCase):
+    """ R56: the MCast settings window's view of the server (gui/settings/mcast_link.py) """
+    def setUp(self):
+        from mcast_fake import settings_owner
+        cfgs = {'mcast_default_ch': 0, 'mcast_ch_conf': {0: {'ch_id': 0, 'ch_members': ['MD2ABC']}},
+                'mcast_axip_list': {'MD2ABC': ('192.0.2.10', 10093)}}
+        self.srv = SimpleNamespace(get_mcast_cfgs=lambda: cfgs, get_mcast_port_id=lambda: 3,
+                                   get_mcast_timeout_list=lambda: {'MD2ABC': 5.0}, is_fixed=lambda c: c == 'MD2ABC',
+                                   get_member_channel=lambda c: 0 if c == 'MD2ABC' else None,
+                                   del_member=lambda member_call: cfgs['mcast_ch_conf'][0]['ch_members'].remove(
+                                       member_call) or True)
+        self.owner = settings_owner(self.srv)
+
+    def test_reads_and_changes(self):
+        from gui.settings.mcast_link import McastLink
+        from mcast_fake import answer_jobs
+        link = McastLink(self.owner)
+        self.assertTrue(link.available())
+        self.assertEqual(link.get_mcast_cfgs()['mcast_axip_list'], {'MD2ABC': ('192.0.2.10', 10093)})   # tuples
+        self.assertEqual((link.get_mcast_port_id(), link.get_default_channel(), link.is_fixed('MD2ABC'),
+                          link.get_member_channel('MD2ABC'), link.get_mcast_timeout_list()),
+                         (3, 0, True, 0, {'MD2ABC': 5.0}))
+        got = []
+        self.assertTrue(link.change('mcast.del_member', lambda ok, error: got.append(
+            link.get_mcast_cfgs()['mcast_ch_conf'][0]['ch_members']), member_call='MD2ABC'))
+        answer_jobs(self.owner)
+        self.assertEqual(got, [[]])                         # fresh read after the answer
+
+    def test_no_core(self):
+        """ counter-check: no client - no server, nothing sent """
+        from gui.settings.mcast_link import McastLink
+        link = McastLink(SimpleNamespace())
+        self.assertFalse(link.available())
+        self.assertEqual((link.get_mcast_cfgs(), link.is_fixed('MD2ABC')), ({}, False))
+        self.assertEqual(link.change('mcast.del_member', None, member_call='MD2ABC'), 0)

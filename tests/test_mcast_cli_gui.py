@@ -146,8 +146,8 @@ class FakeTabs:
     def tab(self, what):
         return {'text': self.texts[self.current]}
 
-    def forget(self, ind):
-        self.forgotten.append(self.texts[ind])
+    def forget(self, what):
+        self.forgotten.append(self.texts[what] if isinstance(what, int) else what)
 
 
 class TestMcastSettingsTab(McastEnv):
@@ -159,25 +159,47 @@ class TestMcastSettingsTab(McastEnv):
         texts = [f'CH {i}' for i in ch_ids]
         cfg = mcast_cfg(members={}, channels={i: [] for i in ch_ids})
         self.make_server(cfg)
+        # R56: the window deletes the channel over the facade (mcast.del_channel), the config follows its answer
+        from gui.settings.mcast_link import McastLink
+        from mcast_fake import settings_owner
+        self.owner = settings_owner(self.srv)
         win = SimpleNamespace(
             _tabControl=FakeTabs(texts, texts.index(current_text)),
             _mcast_cfg=self.srv.get_mcast_cfgs(),
             _tab_list={i: object() for i in ch_ids},
-            _mcast=self.srv,
+            _mcast=McastLink(self.owner),
             _set_cfg_to_mcast=mock.Mock(),
         )
+        win._channel_deleted = lambda ch_id, ok, error: self.gm.MulticastSettings._channel_deleted(win, ch_id, ok, error)
         return win
 
     def test_del_channel_single_digit(self):
+        from mcast_fake import answer_jobs
         win = self.stand_in([0, 1, 2], 'CH 2')
         self.gm.MulticastSettings._del_ch_btn(win)
+        self.assertEqual(self.owner.ui_client.calls, [('mcast.del_channel', {'channel': 2})])
+        self.assertNotIn(2, self.srv.get_mcast_cfgs()['mcast_ch_conf'])         # the core's handler ran
+        self.assertIn(2, win._mcast_cfg['mcast_ch_conf'])                       # the window waits for the answer
+        answer_jobs(self.owner)
         self.assertNotIn(2, win._mcast_cfg['mcast_ch_conf'])
         self.assertEqual(sorted(win._tab_list), [0, 1])
+        win._set_cfg_to_mcast.assert_called_once_with()
+
+    def test_del_channel_refused_keeps_the_tab(self):
+        """ counter-check: the core refused - tab and config stay, nothing is written """
+        from mcast_fake import answer_jobs
+        win = self.stand_in([0, 1, 2], 'CH 2')
+        self.gm.MulticastSettings._del_ch_btn(win)
+        answer_jobs(self.owner, ok=False, error='CH 2: no channel')
+        self.assertEqual(sorted(win._tab_list), [0, 1, 2])
+        win._set_cfg_to_mcast.assert_not_called()
 
     def test_del_channel_two_digits(self):
         """ B10 (M1): the channel id is read from the first character of 'CH 12' """
+        from mcast_fake import answer_jobs
         win = self.stand_in(list(range(13)), 'CH 12')
         self.gm.MulticastSettings._del_ch_btn(win)
+        answer_jobs(self.owner)
         self.assertNotIn(12, win._mcast_cfg['mcast_ch_conf'])
         self.assertIn(1, win._mcast_cfg['mcast_ch_conf'])
 
