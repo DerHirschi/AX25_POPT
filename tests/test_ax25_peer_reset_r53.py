@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import cli  # noqa: F401  (import order)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection
-from ax25.ax25_l3.ax25Connection import PEER_RESET_BUNDLE_MAX_S, PEER_RESET_BUNDLE_S, PEER_RESET_BUNDLES_MAX
+from ax25.ax25_l3.ax25Connection import (PEER_RESET_BUNDLE_MAX_S, PEER_RESET_BUNDLE_S, PEER_RESET_BUNDLES_MAX,
+                                         PEER_SABM_REPEAT_S)
 from log_assert import assert_no_logs
 from test_ax25_l2_two_station_sim import Sim, SimConn, _data
 
@@ -202,6 +203,55 @@ class TestPeerReset(unittest.TestCase):
             self.assertEqual(conn.l3_state_id, 5)
             self.assertEqual(self._burst(conn), [('UA', True), ('I', True)])
             self.assertEqual(conn.__dict__.get('_peer_reset_bundles', 0), 0)
+
+
+class TestSabmCopy(unittest.TestCase):
+    """ R53 fix (spec 2a; mcast soak seeds 17/19, DEV-Koordination): a late copy of the peer's SABM on the
+        established link. Before the fix the called side reset a second time, its careful restart (k = 1) made
+        the peer's N(R) invalid, the link reset itself and part of the stream came twice """
+
+    def test_late_sabm_copy_data_exact(self):
+        for delay in (2, 4, 6, 10, 15, 19):                 # ticks of 0.1 s: up to 1.9 s as in the soak
+            with self.subTest(delay=delay), Sim() as sim:
+                seen = []
+
+                def hook(dst, frame, raw, sim=sim, seen=seen, delay=delay):
+                    if dst == 'B' and frame.ctl_byte.flag == 'SABM' and not seen:
+                        seen.append(raw)
+                        sim.chan.queue.append((sim.tick + delay, 'B', raw))     # the copy, late
+                    return True
+                sim.rx_hook = hook
+                self.assertTrue(sim.run_until(lambda: sim.b is not None and sim.b.l3_state_id == 5
+                                              and sim.a.l3_state_id == 5))
+                data_a, data_b = _data(3000, 3), _data(3000, 4)
+                sim.a.tx_raw += data_a
+                sim.b.tx_raw += data_b
+                done = lambda: (len(sim.b.rx_data) >= len(data_a) and len(sim.a.rx_data) >= len(data_b)
+                                and not sim.a.tx_buf_unACK and not sim.b.tx_buf_unACK)
+                self.assertTrue(sim.run_until(done, max_ticks=30000))
+                self.assertEqual(bytes(sim.b.rx_data), data_a)
+                self.assertEqual(bytes(sim.a.rx_data), data_b)
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(sim.chan.mon('B').count('UA+'), 2)     # the copy got its UA as well
+                self.assertNotIn('SABM+', sim.chan.mon('B'))            # no reset of B's own followed
+
+    def test_copy_changes_nothing(self):
+        """ unit: within PEER_SABM_REPEAT_S a second SABM gets a UA, numbers and open frames stay """
+        with Sim(with_b=False) as sim:
+            conn = TestPeerReset._established(TestPeerReset(), sim)
+            sim.clock.now += 1.0
+            conn.handle_rx(_frame('SABM'))
+            TestPeerReset._burst(conn)
+            conn.tx_raw += _data(256, 5)
+            state = (conn.vs, conn.vr, sorted(conn.tx_buf_unACK))
+            sim.clock.now += PEER_SABM_REPEAT_S - 0.5
+            conn.handle_rx(_frame('SABM'))
+            self.assertEqual([(f.ctl_byte.flag, bool(f.ctl_byte.pf)) for f in conn.tx_buf_ctl], [('UA', True)])
+            self.assertEqual((conn.vs, conn.vr, sorted(conn.tx_buf_unACK)), state)
+            sim.clock.now += PEER_SABM_REPEAT_S + 0.5         # later: a reset again
+            conn.tx_buf_ctl = []
+            conn.handle_rx(_frame('SABM'))
+            self.assertEqual((conn.vs, conn.tx_buf_unACK), (0, {}))
 
 
 if __name__ == '__main__':

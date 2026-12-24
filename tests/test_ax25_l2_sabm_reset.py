@@ -9,11 +9,27 @@ SABM/SABME on an established link (S5-S16) resets it, as AX.25 2.2 (SDL connecte
 Before: S5/S6 since N1 (TESTBBS), S7-S16 only sent UA and kept the counters.
 """
 import unittest
+from unittest import mock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from test_ax25_l2_two_station_sim import Sim
+from ax25.ax25_l3 import ax25Connection  # noqa: E402
 
 SELF_BUSY = (8, 10, 11, 13, 14, 16)
+
+
+# R53 fix (AX25_PEER_RESET.md 2a): these tests reset the link by SABM right after the connect, with the
+# clock standing; a real peer reset comes later than PEER_SABM_REPEAT_S. The repeat rule is off here
+# (tested in test_ax25_peer_reset_r53).
+_SABM_REPEAT_OFF = mock.patch.object(ax25Connection, 'PEER_SABM_REPEAT_S', 0.0)
+
+
+def setUpModule():
+    _SABM_REPEAT_OFF.start()
+
+
+def tearDownModule():
+    _SABM_REPEAT_OFF.stop()
 
 
 def _rx(sim, flag='SABM'):
