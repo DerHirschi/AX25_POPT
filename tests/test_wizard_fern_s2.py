@@ -8,6 +8,8 @@ import os
 import unittest
 from unittest import mock
 
+from ui_port_area_check import AreaContract
+from test_ui_port_s2_facade import fake_core
 from core.wizard import remote, wizard_ui_port
 from core.wizard.model import ApplyResult, PendingResult
 
@@ -268,6 +270,25 @@ class TestNoCoreAccessInWindows(unittest.TestCase):
                 self.assertEqual(made[-1].wizard.apply.__qualname__, 'remote_apply.<locals>.apply')
             mod._OPEN.clear()
             self.assertIsNone(opener(Gui(None)))         # no client: no window that can not save
+
+
+class _Converse:
+    def l4_available(self):
+        return True
+
+
+class TestWizardUiPortContract(AreaContract, unittest.TestCase):
+    """ core/ui_port/REGISTRIEREN.md 3: names, roles, docs, local_only, argument types and plain answers (also
+        over the JSON wire) of core.wizard.wizard_ui_port; the round-trip contract test takes these samples """
+    MODULE = 'core.wizard.wizard_ui_port'
+    AREA = 'wizard'
+    SAMPLE_ARGS = {'wizard': 'beacon', 'state': {}, 'lang': 0, 'token': '0123456789abcdef', 'call': 'MD2ABC',
+                   'index': 0}
+
+    def make_core(self):
+        core = fake_core()
+        core.get_loConverse = lambda: _Converse()        # wizard.converse_l4
+        return core
 
 
 class TestDonePage(unittest.TestCase):
