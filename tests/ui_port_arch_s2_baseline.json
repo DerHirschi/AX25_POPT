@@ -173,7 +173,7 @@
  },
  "gui/msgcenter/center_win.py": {
   "get_PH_mainGUI": 1,
-  "popt_handler": 2
+  "popt_handler": 1
  },
  "gui/planner/window.py": {
   "POPT_CFG_write": 2,
