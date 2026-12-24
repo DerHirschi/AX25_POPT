@@ -98,39 +98,57 @@ def core_query_then(owner, name: str, done, /, **args) -> int:
     keeps one (TkUiCollector.results_of). A query that is not slow answers at once: done(True, '', answer) now.
     The job id; -1 for a query that answered at once; 0 if refused or without client / collector (done is not
     called then) """
+    return core_query_try(owner, name, done, **args)[0]
+
+
+QUERY_BUSY = 'too many open queries'    # the core's M3 refusal (core/ui_port/clients.py): try again a bit later
+
+
+def core_query_try(owner, name: str, done, /, **args) -> tuple:
+    """ core_query_then, and why it was refused: (job, '') or (0, reason). A reason ending in QUERY_BUSY is the
+    client's limit of open slow queries (shared by all windows of the process): the caller may ask again soon,
+    that refusal is not logged """
     client, col = client_of(owner), _collector_of(owner)
     if client is None or col is None or not hasattr(col, 'result_waiters'):
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: query {name!r} not sent, no connection to the core (UiClient)")
-        return 0
+        return 0, 'no connection to the core'
     from core.ui_port.queries import QUERIES
     slow = bool(getattr(QUERIES.get(name), 'slow', False))
     if slow and not col.results_of(client):
-        return 0
+        return 0, 'no result subscription'
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
         answer = client.query(name, **args)
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
-        log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
-        return 0
+        if not str(ex).endswith(QUERY_BUSY):
+            log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
+        return 0, str(ex)
     if not slow:
         done(True, '', answer)
-        return -1
+        return -1, ''
     job = int(answer or 0)
     if job:
         waiters = col.result_waiters
         while len(waiters) >= JOB_WAITERS_MAX:
             waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
         waiters[job] = done
-    return job
+    return job, ''
 
 
 def core_query(owner, name: str, /, **args):
-    """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered """
+    """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered.
+    A slow query (its answer would be only the job id) is not sent: None and an ERROR - core_query_then is its
+    way (KOORDINATION>TESTWACHE-56) """
     client = client_of(owner)
     if client is None:
+        return None
+    from core.ui_port.queries import QUERIES
+    if getattr(QUERIES.get(name), 'slow', False):
+        log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
+                      f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
         return None
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed

@@ -114,12 +114,14 @@ class _Base(unittest.TestCase):
     def pump(self, win, until=None, timeout=3.0):
         end = time.time() + timeout
         while time.time() < end:
+            for hook in getattr(self, 'pump_hooks', ()):
+                hook()                      # the S2 tests: the core's round, the collector's drain
             win.update()
-            if not win._runner.busy and (until is None or until()):
+            if not win.busy and (until is None or until()):
                 win.update()
                 return
             time.sleep(0.01)
-        self.fail('helper thread did not finish')
+        self.fail('the reads did not finish')
 
 
 class TestWindow(_Base):

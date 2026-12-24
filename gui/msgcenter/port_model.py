@@ -3,17 +3,25 @@ Fern-GUI S2 (order 8): the message center over the core facade - DEV-BBS' names 
 (BBS>KOORDINATION-235). Two adapters with the methods of the old facades, so the window keeps its code:
     PortRead    folders, list, read, rubrics, queue_partners, route_why, status (as BbsCenterRead) + own_call
     PortWriter  the methods of BbsCenterWrite the window uses (for write_model.can) and run(plan, on_done)
-PortRead is called from the window's helper thread (a query waits for its answer there; DEV-Core's slow path with
-job_done.result takes over inside _ask later). PortWriter.run is called from the Tk thread only: the commands go
-out one after the other with core_call_then, each next one after the job_done of the one before.
-Until R54 brings the module in, the window keeps the old facades (has_query('bbs.msg_list')). Tk-free.
+PortRead is called from the Tk thread (R55, KOORDINATION>GUI-174): DEV-BBS' reads are slow queries, each method
+sends one with core_query_then (core_query_try) and gives done(answer, error) when its job_done.result came.
+PortWriter.run is called from the Tk thread only: the commands go out one after the other with core_call_then,
+each next one after the job_done of the one before.
+Without DEV-BBS' module (has_query('bbs.msg_list') false) the window keeps the old facades in its helper thread.
+Tk-free (the widget is anything with after / after_cancel).
 """
+import sys
 import time
+from collections import deque
 
-from gui.guiMain.ui_access import core_call_then, core_query
+from gui.guiMain.ui_access import QUERY_BUSY, core_call_then, core_query, core_query_try
 
 READ_ERRORS = (LookupError, ValueError, TypeError, RuntimeError, AttributeError)
 OWN_CALL_S = 10.0               # the PMS own call is asked again after so long
+READ_WAIT_MS = 30000           # a read whose job_done does not come gives (None, NO_ANSWER) after so long
+NO_ANSWER = 'no answer from the core'
+NO_BBS = ('BBS is off', 'not available')      # = bbs_ui_port_center OFF, NOT_AVAILABLE: 'no data' says it
+RETRY_MS = 150                  # a read refused as busy (the client's open slow queries) goes again after so long
 WRITE_WAIT_MS = 30000           # a write whose job_done does not come counts as failed after so long
 
 # write_model step -> (command, argument names)
@@ -27,6 +35,12 @@ COMMANDS = {
     'reroute': ('bbs.msg_reroute', ('fwd_id', 'partner')),
     'send_now': ('bbs.fwd_start', ('call',)),
 }
+
+
+def _widget_errors() -> tuple:
+    """ what after / after_cancel of a gone window raises (tkinter.TclError, if Tk is loaded at all) """
+    tk_mod = sys.modules.get('tkinter')
+    return (RuntimeError, ValueError) + ((tk_mod.TclError,) if tk_mod is not None else ())
 
 
 def plain_key(key):
@@ -62,54 +76,186 @@ def _args(step: str, args: tuple) -> dict:
 
 
 class PortRead:
-    """ BbsCenterRead's methods over the facade; None where the old facade said 'not available' """
+    """ BbsCenterRead's reads over the facade, from the Tk thread (R55, KOORDINATION>GUI-174): DEV-BBS' reads are
+    slow queries (job_done.result), so each method takes done(answer, error) and returns at once. done comes once,
+    in the Tk thread: (answer, None), or (None, error text) - refused, failed (the core's reason, e.g. 'BBS is
+    off') or no answer within READ_WAIT_MS of the ask. After close() nothing comes any more (a closed window).
+    One query at a time: the core lets a client have MAX_OPEN_QUERIES (2) slow queries open, shared by all
+    windows of the process - the second stays for the others (the compose window's bbs.msg_save); refused as
+    busy, the same query goes again after RETRY_MS. A query that is not slow (bbs.center_status) answers at once. """
 
-    def __init__(self, owner, clock=time.monotonic):
+    def __init__(self, owner, widget, clock=time.monotonic):
         self._owner = owner
+        self._widget = widget           # after / after_cancel of the window (Tk thread)
         self._clock = clock
         self._own = (None, '')          # (when asked, call)
+        self._open = {}                 # token -> after id of its time-out: asked, not answered
+        self._queue = deque()           # (token, name, args, answered) not sent yet
+        self._current = None            # token of the query on its way
+        self._retry_id = None
+        self._in_next = False
+        self._tree_out = False
+        self._closed = False
 
-    def _ask(self, name, **args):
+    @property
+    def busy(self) -> bool:
+        """ a query is asked and not answered """
+        return bool(self._open)
+
+    def close(self):
+        """ the window closes: no done any more, the timers go """
+        self._closed = True
+        for after_id in list(self._open.values()) + [self._retry_id]:
+            self._cancel(after_id)
+        self._open.clear()
+        self._queue.clear()
+        self._current = self._retry_id = None
+
+    def _cancel(self, after_id):
+        if after_id is None:
+            return
         try:
-            return unpack_bytes(core_query(self._owner, name, **args))
-        except READ_ERRORS:
-            return None                 # fail closed as the old facade: this part is 'no data'
+            self._widget.after_cancel(after_id)
+        except _widget_errors():
+            pass                        # the window is gone already
 
-    def folders(self):
-        rows = self._ask('bbs.folders')
-        if rows is None:
-            return None
-        return [{'id': r.get('folder'), 'count': r.get('total'), 'new': r.get('new')}
-                for r in rows if isinstance(r, dict)]
+    def query_then(self, name, done, convert=None, **args):
+        token = object()
 
-    def list(self, folder, before_id=None, limit=50, rubric=None, partner=None, query=None):
+        def finish(answer, error):
+            if token not in self._open:
+                return                  # answered already, timed out or closed
+            self._cancel(self._open.pop(token))
+            if self._current is token:
+                self._current = None
+            if not self._closed:
+                if error is None and convert is not None:
+                    answer = convert(answer)
+                done(answer, error)
+            self._next()
+
+        def answered(ok, error, result):
+            if not ok:
+                finish(None, str(error or '') or NO_ANSWER)
+                return
+            try:
+                answer = unpack_bytes(result)
+            except READ_ERRORS as ex:   # fail closed as the old facade: this part is 'no data'
+                finish(None, f'{type(ex).__name__}: {ex}')
+                return
+            finish(answer, None)
+
+        if self._closed:
+            return
+        self._open[token] = None
+        self._queue.append((token, name, args, answered, finish))
+        try:
+            self._open[token] = self._widget.after(READ_WAIT_MS, lambda: finish(None, NO_ANSWER))
+        except _widget_errors():
+            finish(None, NO_ANSWER)     # the window went in between
+            return
+        self._next()
+
+    def _retry(self):
+        self._retry_id = None
+        self._next()
+
+    def _next(self):
+        """ sends the next query when none is on its way """
+        if self._in_next:
+            return                      # a done of the loop below: the loop goes on itself
+        self._in_next = True
+        try:
+            while not self._closed and self._current is None and self._retry_id is None and self._queue:
+                entry = self._queue.popleft()
+                token, name, args, answered, finish = entry
+                if token not in self._open:
+                    continue            # timed out while waiting
+                self._current = token
+                try:
+                    job, reason = core_query_try(self._owner, name, answered, **args)
+                except READ_ERRORS as ex:
+                    job, reason = 0, f'{type(ex).__name__}: {ex}'
+                if job > 0:
+                    break               # its job_done comes later
+                if job < 0:
+                    continue            # answered at once (finish ran)
+                if reason.endswith(QUERY_BUSY):
+                    self._current = None
+                    self._queue.appendleft(entry)
+                    try:
+                        self._retry_id = self._widget.after(RETRY_MS, self._retry)
+                    except _widget_errors():
+                        finish(None, NO_ANSWER)
+                    break
+                finish(None, reason or NO_ANSWER)   # refused or no connection (logged by ui_access)
+        finally:
+            self._in_next = False
+
+    def folders(self, done):
+        def convert(rows):
+            if not isinstance(rows, list):
+                return None
+            # DEV-BBS' handler gives BbsCenterRead's rows {id, parent, count, new}; its module text says
+            # {folder, new, total} - both are taken
+            return [{'id': r.get('id', r.get('folder')), 'count': r.get('count', r.get('total')), 'new': r.get('new')}
+                    for r in rows if isinstance(r, dict)]
+        self.query_then('bbs.folders', done, convert)
+
+    def list(self, done, folder, before_id=None, limit=50, rubric=None, partner=None, query=None):
         # query is the search of the window as the old facade took it: {subject, from, to} or {text, fields}
-        # (data_model.search_query) - DEV-BBS' list says str (BBS>KOORDINATION-235), asked to take the dict
-        return self._ask('bbs.msg_list', folder=str(folder), before_id=int(before_id or 0), limit=int(limit),
-                         rubric=str(rubric or ''), partner=str(partner or ''),
-                         query=dict(query) if isinstance(query, dict) else {})
+        # (data_model.search_query)
+        self.query_then('bbs.msg_list', done, folder=str(folder), before_id=int(before_id or 0), limit=int(limit),
+                  rubric=str(rubric or ''), partner=str(partner or ''),
+                  query=dict(query) if isinstance(query, dict) else {})
 
-    def read(self, folder, key):
-        return self._ask('bbs.msg_read', folder=str(folder), key=plain_key(key))
+    def read(self, done, folder, key):
+        self.query_then('bbs.msg_read', done, folder=str(folder), key=plain_key(key))
 
-    def rubrics(self):
-        return self._ask('bbs.rubrics')
+    def rubrics(self, done):
+        self.query_then('bbs.rubrics', done)
 
-    def queue_partners(self):
-        return self._ask('bbs.queue_partners')
+    def queue_partners(self, done):
+        self.query_then('bbs.queue_partners', done)
 
-    def route_why(self, bid, partner=''):
-        return self._ask('bbs.route_why', bid=str(bid or ''), partner=str(partner or ''))
+    def route_why(self, done, bid, partner=''):
+        self.query_then('bbs.route_why', done, bid=str(bid or ''), partner=str(partner or ''))
 
-    def status(self):
-        return self._ask('bbs.center_status')
+    def status(self, done):
+        self.query_then('bbs.center_status', done)
+
+    def tree(self, done):
+        """ what the tree needs, asked side by side: done({folders, rubrics, partners, status}, error) once all
+        came; error is the folders' (no folders: no data), a missing other part is None as before """
+        parts = {'folders': self.folders, 'rubrics': self.rubrics, 'partners': self.queue_partners,
+                 'status': self.status}
+        got, errors = {}, {}
+
+        def one(key):
+            def came(answer, error):
+                got[key] = answer
+                if error is not None:
+                    errors[key] = error
+                if len(got) == len(parts):
+                    self._tree_out = False
+                    done(got, errors.get('folders'))
+            return came
+
+        if self._tree_out:
+            return                      # the last one is still on its way (the 5 s refresh)
+        self._tree_out = True
+        for key, ask in parts.items():
+            ask(one(key))
 
     def own_call(self) -> str:
-        """ the PMS own call (bbs.compose_cfg user), asked again after OWN_CALL_S """
+        """ the PMS own call (bbs.compose_cfg user, a plain query), asked again after OWN_CALL_S """
         asked, call = self._own
         now = self._clock()
         if asked is None or now - asked >= OWN_CALL_S:
-            cfg = self._ask('bbs.compose_cfg')
+            try:
+                cfg = unpack_bytes(core_query(self._owner, 'bbs.compose_cfg'))
+            except READ_ERRORS:
+                cfg = None
             call = str((cfg or {}).get('user', '') or '') if isinstance(cfg, dict) else ''
             self._own = (now, call)
         return call
