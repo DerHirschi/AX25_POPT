@@ -4,6 +4,7 @@ RuleApi over the fakes of tests/test_automation_rule_api. Calls MD<n>xxx, ports 
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
 import json
+import time
 import os
 import unittest
 from types import SimpleNamespace
@@ -113,7 +114,7 @@ class TestRuleOff(ActHelpers, WebEnv):
             self.assertEqual(self.guarded(rid, who=opr), (403, {'error': 403, 'key': 'role'}), rid)
         self.assertEqual((self.enabled('alarm'), self.enabled('fan')), (True, True))
         old = self.login()
-        self.clock.now += SUDO_WINDOW + 1
+        self.clock.now = time.monotonic() + SUDO_WINDOW + 1    # login stamps auth_at by the real clock
         self.assertEqual(self.guarded('alarm', who=old), (403, {'error': 403, 'key': 'sudo'}))
         self.assertTrue(self.enabled('alarm'))
         self.clock.now -= SUDO_WINDOW + 1                                   # the password just given again
@@ -394,7 +395,7 @@ class TestLoginUnlock(ActHelpers, WebEnv):
     def test_only_admin_with_sudo(self):
         self.assertEqual(self.unlock('telnet', 'MD3ABC', who=self.login('MD6OPR')), (403, {'error': 403, 'key': 'role'}))
         who = self.login()
-        self.clock.now += SUDO_WINDOW + 1
+        self.clock.now = time.monotonic() + SUDO_WINDOW + 1    # login stamps auth_at by the real clock
         self.assertEqual(self.unlock('telnet', 'MD3ABC', who=who), (403, {'error': 403, 'key': 'sudo'}))
         self.assertEqual(self.wsec.calls, [])
 

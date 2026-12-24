@@ -243,7 +243,7 @@ class TestSysActions(ActHelpers, WebEnv):
     def test_sudo_window(self):
         who = self.login()
         self.assertEqual(self.act('note_admin', who=who)[0], 200)                # login counts as the check
-        self.clock.now += SUDO_WINDOW + 1
+        self.clock.now = time.monotonic() + SUDO_WINDOW + 1    # login stamps auth_at by the real clock
         self.assertEqual(self.act('note_admin', who=who), (403, {'error': 403, 'key': 'sudo'}))
         self.assertEqual(self.act('note', who=who)[0], 200)                      # without sudo: still fine
         cookie, csrf = who
