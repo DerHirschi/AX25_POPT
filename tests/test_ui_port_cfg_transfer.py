@@ -190,6 +190,44 @@ class TestExportTarget(Base):
         self.assertFalse(os.path.exists(os.path.join(CFG_data_path, 'x.json')))
 
 
+class TestExportTargetFoldingFs(Base):
+    """ macOS: the file system folds case, normcase does not - '.../DATA/x.json' is the data folder """
+
+    def folding(self):
+        real = os.stat
+        return mock.patch.object(P, '_stat', side_effect=lambda p: real(str(p).lower()))
+
+    def test_upper_case_data_folder_refused(self):
+        from cfg.constant import CFG_data_path
+        upper = os.path.join(os.getcwd(), os.path.basename(os.path.normpath(CFG_data_path)).upper(), 'x.json')
+        with self.folding():
+            self.assertIn('cfg_export_data_dir', self.error('cfg.export', path=upper))
+            self.assertIn('cfg_export_data_dir',
+                          self.error('cfg.export', path=os.path.join(os.path.dirname(upper), 'USERDATA', 'x.json')))
+
+    def test_counter_check_name_compare_lets_it_pass(self):
+        """ the old name compare (normcase) does not see it: proof that the simulation hits the hole """
+        from cfg.constant import CFG_data_path
+        upper = os.path.join(os.getcwd(), os.path.basename(os.path.normpath(CFG_data_path)).upper(), 'x.json')
+        folder = os.path.normcase(os.path.abspath(CFG_data_path))
+        self.assertFalse(os.path.normcase(upper).startswith(folder.rstrip(os.sep) + os.sep))
+        with self.folding():
+            self.assertTrue(P._inside(upper, CFG_data_path))
+        self.assertFalse(P._inside(os.path.join(os.getcwd(), 'other', 'x.json'), CFG_data_path))
+
+
+class TestInsideByIdentity(Base):
+    def test_other_name_same_folder(self):
+        """ a folder that is the data folder under another name (bind mount, alias) - by st_dev/st_ino """
+        from cfg.constant import CFG_data_path
+        real = os.stat
+        alias = os.path.join(os.getcwd(), 'alias')
+        data = os.path.abspath(CFG_data_path)
+        with mock.patch.object(P, '_stat', side_effect=lambda p: real(data if str(p) == alias else p)):
+            self.assertTrue(P._inside(os.path.join(alias, 'x.json'), CFG_data_path))
+        self.assertFalse(P._inside(os.path.join(alias, 'x.json'), CFG_data_path))
+
+
 class TestExportAudit(Base):
     """ SECURITY>KOORDINATION-264 S1: an export with secrets is audited, names and flags only """
 

@@ -65,9 +65,32 @@ def _path(prefix: str, path: str) -> str:
     return path
 
 
+_stat = os.stat                 # tests simulate a case-folding file system (macOS) here
+
+
 def _inside(path: str, folder: str) -> bool:
-    path, folder = os.path.normcase(path), os.path.normcase(folder)
-    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+    """ path is folder or below it: by name case folded (a sibling 'DATA' next to 'data' is refused too), and by
+    file identity (st_dev/st_ino) of every existing ancestor, so a
+    case-folding file system (macOS '.../DATA/'), hard to see in the names, cannot slip past (SECURITY R55) """
+    low, top = os.path.abspath(path).casefold(), os.path.abspath(folder).casefold().rstrip(os.sep)
+    if low == top or low.startswith(top + os.sep):
+        return True                     # by name, case folded: also where the file system is not reachable
+    try:
+        mark = _stat(folder)
+    except OSError:
+        return False
+    node = os.path.abspath(path)
+    while True:
+        try:
+            st = _stat(node)
+            if (st.st_dev, st.st_ino) == (mark.st_dev, mark.st_ino):
+                return True
+        except OSError:
+            pass                        # not there (yet): its parent decides
+        parent = os.path.dirname(node)
+        if parent == node:
+            return False
+        node = parent
 
 
 def _export_target(path: str, overwrite: bool) -> str:
