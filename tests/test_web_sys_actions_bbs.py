@@ -4,6 +4,7 @@ Calls MD<n>xxx, addresses RFC 5737, ports 0 (the OS picks one). """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
 import json
+import time
 import os
 import unittest
 from types import SimpleNamespace
@@ -190,7 +191,7 @@ class TestHoldRelease(ActHelpers, WebEnv):
 
     def test_sudo_window(self):
         who = self.login()
-        self.clock.now += SUDO_WINDOW + 1
+        self.clock.now = time.monotonic() + SUDO_WINDOW + 1    # login stamps auth_at by the real clock
         self.assertEqual(self.release(['MD1AAA-1'], who=who), (403, {'error': 403, 'key': 'sudo'}))
         self.assertEqual(self.hold_db.calls, [])
 
