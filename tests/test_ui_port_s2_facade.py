@@ -369,7 +369,7 @@ class _SampleArgs(dict):
         raise KeyError(f'no sample value for query argument {key!r}: add one to SAMPLE_ARGS')
 
 
-SAMPLE_ARGS = _SampleArgs(ch_id=3, call='MD1XYZ', port_id=1, since=0)
+SAMPLE_ARGS = _SampleArgs(ch_id=3, call='MD1XYZ', port_id=1, since=0, text='Hallo')
 
 
 class TestJobQueries(unittest.TestCase):

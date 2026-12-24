@@ -719,6 +719,14 @@ class TestStateQueries(Base):
         self.core.api.get_stat_calls_fm_port.assert_called_once_with(1)
         self.assertTrue(QUERIES['port_calls'].local_only and QUERIES['core_state'].local_only)
 
+    def test_text_expand(self):
+        self.assertEqual(self.client.query('text.expand', text='kein Dollar'), 'kein Dollar')
+        with mock.patch('cli.StringVARS.replace_StringVARS', return_value='Hallo MD2ABC') as rep:
+            self.assertEqual(self.client.query('text.expand', text='Hallo $destCall', ch_id=3), 'Hallo MD2ABC')
+        self.assertIs(rep.call_args.kwargs['connection'], self.core.conns[3])
+        self.assertIs(rep.call_args.kwargs['port_handler'], self.core)
+        self.assertTrue(QUERIES['text.expand'].local_only)
+
 
 class TestStartAndSave(unittest.TestCase):
     """ KOORDINATION>CORE-64 (GUI>KOORDINATION-295 a/b) on the real PoPTCore methods """
