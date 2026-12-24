@@ -6,6 +6,7 @@ from cfg.bundled import bundled
 from cfg.constant import MAX_MCAST_CH
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN, WELCOME_COOLDOWN_MAX, clamp_cooldown, \
     WELCOME_MAX_PER_MIN, MEMBER_MAX_PPS, MEMBER_MAX_PPS_MAX
 from cfg.logger_config import logger
@@ -663,8 +664,7 @@ class MulticastSettings(ttk.Frame):
         box = getattr(self, '_default_ch_box', None)     # stand-ins of the tests have none
         if box is not None:
             box.configure(values=[str(ch_id) for ch_id in sorted(self._mcast_cfg.get('mcast_ch_conf', {}))])
-        self._set_cfg_to_mcast()
-        self._mcast.reinit_mcast_cfgs()
+        self._set_cfg_to_mcast()        # the server reloads it (after the core took it)
         try:
             self._tabControl.select(last_ch_id)
         except tk.TclError:
@@ -699,8 +699,7 @@ class MulticastSettings(ttk.Frame):
         box = getattr(self, '_default_ch_box', None)     # stand-ins of the tests have none
         if box is not None:
             box.configure(values=[str(ch_id) for ch_id in sorted(self._mcast_cfg.get('mcast_ch_conf', {}))])
-        self._set_cfg_to_mcast()
-        self._mcast.reinit_mcast_cfgs()
+        self._set_cfg_to_mcast()        # the server reloads it (after the core took it)
 
     ################################################
     ################################################
@@ -709,11 +708,16 @@ class MulticastSettings(ttk.Frame):
 
     ################################################
     def _set_cfg_to_mcast(self):
+        """ writes the edited config; the MCast server reloads it once the core took it """
         cfg = self._build_cfg()
+        mcast = self._mcast
         if getattr(self, 'errors', None):
             # a tab with an invalid channel id would lose that channel: write nothing, OK shows the error
+            mcast.reinit_mcast_cfgs()
             return
-        POPT_CFG.set_MCast_CFG(cfg)
+        with cfg_tx(self) as tx:
+            tx.set_MCast_CFG(cfg)
+            tx.on_done(lambda _failed: mcast.reinit_mcast_cfgs())
 
     def _build_cfg(self):
         """ MCast config as edited in this tab (not yet written).
@@ -830,8 +834,7 @@ class MulticastSettings(ttk.Frame):
         return port_id, dict(port_cfg, parm_Multicast_anti_spam=value)
 
     def _save_cfg(self):
-        self._set_cfg_to_mcast()
-        self._mcast.reinit_mcast_cfgs()
+        self._set_cfg_to_mcast()        # the server reloads it (after the core took it)
         # POPT_CFG.save_MAIN_CFG_to_file()
 
     def get_axip_list(self):
@@ -895,10 +898,12 @@ class MulticastSettings(ttk.Frame):
         cfg_change = mcast_cfg_changed(self._get_config(), new_cfg)
         if not cfg_change and port_change is None:
             return False
-        if port_change is not None:
-            # the port settings page keeps this value from the live config (port_settings/model.collect)
-            POPT_CFG.set_port_CFG_fm_id(*port_change)
-        if cfg_change:
-            POPT_CFG.set_MCast_CFG(new_cfg)
-        self._mcast.reinit_mcast_cfgs()     # also takes the duplicate window of the port
+        mcast = self._mcast
+        with cfg_tx(self) as tx:
+            if port_change is not None:
+                # the port settings page keeps this value from the live config (port_settings/model.collect)
+                tx.set_port_CFG_fm_id(*port_change)
+            if cfg_change:
+                tx.set_MCast_CFG(new_cfg)
+            tx.on_done(lambda _failed: mcast.reinit_mcast_cfgs())     # also takes the duplicate window of the port
         return True
