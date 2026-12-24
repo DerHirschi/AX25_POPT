@@ -262,7 +262,6 @@ def _epoch(value):
 
 def _conn_row(ch_id, conn) -> dict:
     link = getattr(conn, 'LINK_Connection', None)
-    ent = getattr(conn, 'user_db_ent', None)
     return {
         'ch_id': int(ch_id),
         'my_call': str(getattr(conn, 'my_call_str', '') or ''),
@@ -277,7 +276,7 @@ def _conn_row(ch_id, conn) -> dict:
         'time_start': _epoch(getattr(getattr(conn, 'cli', None), 'time_start', None)),
         'link_ch': int(getattr(link, 'ch_index', 0) or 0) if link is not None else None,
         'pipe': getattr(conn, 'pipe', None) is not None,
-        'user_name': str(getattr(ent, 'Name', '') or '') if ent else '',
+        # no UserDB name here (KOORDINATION, 24.12.): user data, not for net viewers - channel_detail has it
         'port_name': str(getattr(conn, 'port_name', '') or ''),
     }
 

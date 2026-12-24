@@ -425,9 +425,10 @@ class TestChannelStates(Base):
     def test_channels_q1_fields(self):
         self.core.ui_snapshots.refresh()
         row = self.client.query('channels')[3]
-        self.assertEqual({k: row[k] for k in ('time_start', 'link_ch', 'pipe', 'user_name', 'port_name')},
+        self.assertEqual({k: row[k] for k in ('time_start', 'link_ch', 'pipe', 'port_name')},
                          {'time_start': datetime.datetime(2026, 12, 24, 15, 0).timestamp(), 'link_ch': 7,
-                          'pipe': False, 'user_name': 'Erika', 'port_name': 'P1'})
+                          'pipe': False, 'port_name': 'P1'})
+        self.assertNotIn('user_name', row)                      # user data: channel_detail (operator) only
 
     def test_channel_detail(self):
         got = self.client.query('channel_detail', ch_id=3)
