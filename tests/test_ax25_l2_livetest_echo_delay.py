@@ -73,8 +73,8 @@ def _echo_delay(copies, after=None):
 class TestEchoAfterDuplicate(unittest.TestCase):
     def test_single_copy_is_fast(self):
         delay, mon, sim = _echo_delay(1)
-        # T2 at 1200 Bd is ~1.4 s; the echo goes out with or after the ack
-        self.assertLess(delay, 2.5, mon)
+        # T2 at 1200 Bd is ~2.0 s (R50 with reserve, before ~1.4 s); the echo goes out with or after the ack
+        self.assertLess(delay, 3.0, mon)
 
     def test_duplicates_do_not_hold_the_echo_until_t1(self):
         """ Live test: 6 copies -> REJ -> S6; the echo waited for T1 (3 x IRTT, here ~8.8 s) """
@@ -88,7 +88,7 @@ class TestEchoAfterDuplicate(unittest.TestCase):
             seen['state'] = sim.a.l3_state_id
             seen['i_again'] = [m for _t, s, m, _d in sim.chan.log[start:] if s == 'A' and m.startswith('I')]
         delay, mon, sim = _echo_delay(6, quiet)
-        self.assertLess(delay, 2.5, mon)
+        self.assertLess(delay, 3.0, mon)            # T2 ~2.0 s (R50); T1 would be ~8.8 s
         self.assertEqual(seen, {'rx_b': b'helloecho:L3RTT probe 1', 'state': 5, 'i_again': []})
 
     def test_rej_sent_state_still_takes_the_expected_frame(self):

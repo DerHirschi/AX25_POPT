@@ -1950,6 +1950,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             conn.tx_buf_ctl = []
             conn.tx_buf_2send = []
             conn.REJ_is_set = False
+            note_tx = getattr(type(conn), 't2_note_tx', None)     # R50 T2 gap check: our answer is handed
+            if note_tx is not None:
+                note_tx(conn)
             for el in snd_buf:
                 # if el.digi_call and conn.is_link:
                 try:

@@ -22,6 +22,10 @@ es aber selbst nicht. DAMA kann PoPT als Slave und als Master, beides ist ab Wer
 erst, wenn er nachweislich mit PoPT gesprochen hat. Gegen TNN, FlexNet, Dire Wolf oder Linux ist nichts davon
 gemessen, nur PoPT gegen PoPT in Simulation.
 
+T2 automatisch (Runde 50, L11): Auf Funkports rechnet PoPT die Luftzeit eines vollen Frames mit Bit-Stuffing plus
+Reserve für eine neue Tastung der Gegenstelle (TXD, Tail, ein Slot, höchstens 1 s); kommt ein Frame desselben
+Bursts erst nach unserem RR, steigt T2 der Verbindung auf das 1,2-Fache der gemessenen Lücke.
+
 ## 1. Purpose
 
 Collect the deliberate deviations of PoPT from the AX.25 specification (versions 2.0 and 2.2), so that sysops and
@@ -41,6 +45,7 @@ authors of other software know what to expect. The base protocol is foreign and 
 | L8 | DAMA master port | – | EAX.25 is always `off` on a DAMA master port | With modulo 128 both reserved bits of the SSID byte would be cleared and the DAMA mark would be lost (see section 4) | `eax_config.py` (`dama_master_wanted`) |
 | L9 | FRMR again and again on an established link | AX.25 2.0/2.2: FRMR -> link reset, no limit | FRMR after 3 own link resets with no progress in between (none of our frames acknowledged, no I frame of the peer taken) ends the link with DISC; the limit is the port key `parm_frmr_resets_max` (1–20, default 3) | Live TEST03 22.12.: about one reset per second until the path was cut; a peer stuck in its frame reject state is not helped by more resets. Counted without progress, not per minute (AX-FRMR1: on a busy channel a reset cycle took over 20 s and 47 resets ran before a 60 s window caught it) | `ax25Connection.py` `frmr_reset_loop` |
 | L10 | I frame on a modulo-128 link that does not fit modulo 128: one control octet, bit 0x40 of the source SSID set (modulo-8 mark), a known PID right after the control octet and none where modulo 128 has its PID; or, when the polled data itself starts with a known PID octet (YAPP/DIDADIT blocks), its N(R) read modulo 128 (PID octet >> 1) is not a valid N(R) of the link (Testwache AX-L10G1) | Not covered: a frame of the wrong modulus is a protocol error (2.2: FRMR/link reset; read modulo 128 it has an invalid N(S) and N(R)) | Takes no data from it and does not evaluate its N(R) or P bit; answers it as a poll with REJ V(R), F = 1 (response). The peer leaves its timer recovery and sends again from V(R), modulo 128 | TNN 1.79cb53 (EAXMODE 1, live TEST02 23.12., capture): in its timer recovery TNN polls with its oldest unacknowledged I frame (P = 1) but builds it modulo 8, `((N(S) << 1) | (N(R) << 5) | P) & 0xFF` (N(S) runs into the N(R) field). Read modulo 128, PoPT answered REJ without F and kept the data under a wrong N(S) (resequencing: wrong data later); TNN polled every T1 and never sent the frame again, the link hung until TNN gave up. A real modulo-128 I frame always has its PID in the third octet, so the check cannot take one from a station that clears the modulo-8 mark on its modulo-128 frames (2.2); with the mark set and a PID outside the known list a real frame could match (its second control octet can look like a known PID, e.g. 0xF0 for N(R) 120, P 0) | `ax25dec_enc.py` (`mod8_i_frame_on_eax`), `ax25Connection.py` (`_frame_for_modulo`, `_answer_mod8_poll`); `tests/test_ax25_eax_mod8_poll.py` |
+| L11 | T2 (response delay) on a half-duplex radio port with `parm_T2_auto` (factory) | 2.2: T2 is a local choice; it must stay shorter than the peer's T1 | T2 = air time of one full I frame with bit stuffing (PacLen + address field, as `port_group.estimate_airtime`) + 50 ms + reserve (own Kiss TXD + Tail + Slot, at most 1.0 s; none with Kiss TXD 0, no slot with persistence 255). Stage 2: an in-sequence I frame of the peer that comes after we handed our answer but too early to be a reaction to it raises T2 of the link to 1.2 x that gap + 50 ms (at most full frame + 1.5 s). A learned T2 (`parm_T2_learn`) is always the upper limit. While T2 runs the link sends nothing; a poll is answered at once | Up to round 49 T2 had no reserve and no bit stuffing: a peer keying each frame anew (host delivering late, digipeater, persistence) was interrupted by a partial RR (its N(R) is fixed when handed to the TNC, the peer repeats the rest), at 9600 Bd with a short TXD only about 50 ms were left. TNN 1.79 (manual p. 29): 2888 / (Baud / 100) x 10 ms = 2.41 s at 1200 Bd | `ax25Connection.py` `calc_irtt`, `_t2_calc`, `_t2_gap_check`; `ax25Port.py` `_tx_connection_buf` (`t2_note_tx`); `tests/test_ax25_t2_auto_r50.py` |
 
 Not a deviation: on connection setup (link free) PoPT answers an SABME with DM when `eax_mode` is `off`, as the
 specification says.
@@ -107,6 +112,39 @@ answering every repeated I frame with REJ.
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
   (S5, S8), `DefaultStat.cron`. Tests: `tests/test_ax25_fbb_live_2212.py` (replay of the
   capture).
+
+**T2 automatic (round 50, L11, KOORDINATION>AX25-78).** T2 starts again with every I frame of the peer; while it
+runs the link hands nothing to the port (also no data), so T2 has to bridge the gap between two I frames of the
+peer's burst as they arrive. That gap does not depend on MaxFrame (T2 starts again per frame); MaxFrame and the
+queue of the own TNC belong to T1 (`_t1_block_s`, TX confirmation rule 6).
+- *Stage 1 (factory).* `T2 = A + T2_LATENCY_S + min(Kiss_TXD + Kiss_Tail + Kiss_Slot, T2_RESERVE_MAX_S)` with
+  A = air time of one full I frame (PacLen + 16 + 7 per digi, +4 bytes and +10 % for flags and bit stuffing),
+  `T2_LATENCY_S = 0.05 s`, `T2_RESERVE_MAX_S = 1.0 s`; our own Kiss values stand for the peer's. Examples:
+  1200 Bd PacLen 160 factory 2.22 s (up to round 49: 1.62 s; TNN 2.41 s), PacLen 256 2.92 s, 9600 Bd PacLen 256
+  TXD 10 Tail 2 Slot 10 0.52 s (0.35 s; TNN 0.30 s). The reserve covers one new keying of the peer (TXD, tail,
+  one persistence slot); it is capped so that T2 + our RR on air stays below a peer T1 of 3 s at 1200 Bd factory.
+  No reserve with Kiss TXD 0 (no keying: cable, pty, fast link), no slot with persistence 255 (sends at once).
+  Cost on a clean channel: every turn-around waits the reserve longer (two-station sim 1200 Bd, 2.7 kB both ways:
+  120 -> 156 s, the same frames).
+- *Stage 2 (measured gap).* Checked for an I frame of the peer with N(S) = V(R), no P bit, N(S) = previous + 1
+  and no other frame of the peer since the previous one, in state 5 or higher: if the port handed frames of this
+  link after the previous I frame (`t2_note_tx`) and this frame came sooner than its own air time + our Kiss TXD
+  after that, it cannot be a reaction to our answer (that needs our RR on air and the peer's TXD as well) - it is
+  the same burst and T2 ran out inside it. T2 of the link becomes `min(T2_CAP, T2_GAP_FACTOR x gap +
+  T2_LATENCY_S)`, `T2_GAP_FACTOR = 1.2`, `T2_CAP = max(stage 1, A + T2_CAP_ADD_S)`, `T2_CAP_ADD_S = 1.5 s`. It
+  only rises, holds for the life of the link (a new calculation keeps it), one INFO per link and the diag event
+  `t2_gap`.
+- *Order.* `T2 = min(learned, max(stage 1, measured))`: the learned T2 (PRIO 50 F2, the peer repeats before our
+  T2 ran out, so its T1 is shorter) always wins.
+- *T1.* IRTT keeps the formula of round 49 (air time without reserve); `_t1_block_s` adds our T2 as the estimate of
+  the peer's T2 and so takes the new value (factory 1200 Bd: about 0.6 s more T1 in the data phase).
+- *Not changed:* AXIP (at most 0.2 s), full duplex (`parm_full_duplex`, `parm_kiss_F_Duplex`: formula of round
+  49), manual T2 (`parm_T2_auto` off), the answer to a poll (at once), DAMA slave (answers the master's poll).
+- *Planned, not built:* stage 3 - T2 ends early when the channel is free (DCD lines of a managed Dire Wolf, `-d o`),
+  port switch `parm_T2_dcd`, off by factory; needs DCD changes from the matcher of TX_BESTAETIGUNG.md (DEV-TNC).
+  KISS ACKMODE (0x0C, our own frame sent) is only noted as a further source for TX_BESTAETIGUNG.md (T1, not T2);
+  not tested, no TNC with it at hand.
+- Tests: `tests/test_ax25_t2_auto_r50.py`.
 
 **N(R) when sent (22.12., KOORDINATION>AX25-50).** N(R) of I, RR, RNR and REJ is V(R) at the moment the frame goes
 to the port, not when it was built (fix 665e5dfe: an I frame queued before an RR could carry an older N(R); TNN with

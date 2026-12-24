@@ -134,7 +134,9 @@ class TestRealPortLoop(unittest.TestCase):
         port._digi_TXD = 0.0
         sim.handler.port_manager.rx_echo[0] = SimpleNamespace(tx_buff=[_ui('MD0ECH')])
         loop.poll_at = loop.rx_txd_end - 0.15
-        loop.run(3.0)
+        # 5 s: the digi frame waits parm_TXD x 4 after the last RX; A's ack comes after A's T2 (R50 with reserve:
+        # about 1 s at 9600 Bd with the factory Kiss values, before 0.6 s)
+        loop.run(5.0)
         self.assertIn('RR P', [kind for t, kind in loop.received if t < loop.rx_txd_end])  # poll within the wait
         before = [kind for t, kind in loop.sent if t < loop.rx_txd_end]
         after = [kind for t, kind in loop.sent if t >= loop.rx_txd_end]

@@ -197,7 +197,10 @@ ENTRIES = [
                'up only after up to N2 x 150 s (N2 20: about 50 min). 0 to 3600.'), 's'),
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
-               ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
+               ('T2 aus Baudrate, PacLen, TXD, Tail und Slot berechnen (Funk: Luftzeit eines vollen Frames plus Reserve '
+                'für die Tastung der Gegenstelle; steigt je Verbindung, wenn ein Frame desselben Bursts zu spät kommt).',
+                'Compute T2 from baud rate, PacLen, TXD, tail and slot (radio: air time of one full frame plus a reserve '
+                'for the keying of the peer; rises per link when a frame of the same burst comes late).')),
     _port_bool('parm_T2_learn', 'ax25.timer', ('T2 lernen', 'Learn T2'),
                ('Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist (ihr T1 ist '
                 'kürzer als unser T2), senkt PoPT T2 dieser Verbindung auf den halben Wiederholabstand (mindestens '

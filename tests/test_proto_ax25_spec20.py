@@ -307,7 +307,7 @@ class TestDataTransfer(_Base):
                 link.send('I', ns=0, nr=0, payload=b'one\r')
                 link.send('I', ns=2, nr=0, payload=b'three\r')
                 link.send('I', ns=3, nr=0, payload=b'four\r')
-                link.run(2)
+                link.run(3)                                 # the REJ waits for T2 (1200 Bd since R50: 2.2 s)
                 self.assertEqual(bytes(link.a.rx_data), b'one\r')
                 rej = [c for _t, c in link.sent(m) if c['ctl_flag'] == 'REJ']
                 self.assertEqual(len(rej), 1, link.kinds(m))

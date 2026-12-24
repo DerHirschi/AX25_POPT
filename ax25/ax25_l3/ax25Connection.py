@@ -43,6 +43,14 @@ from fnc.loc_fnc import locator_distance
 AXIP_IRTT_MIN    = 500
 AXIP_T2_AUTO_MAX = 0.2
 T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
+# R50 (KOORDINATION>AX25-78, foreign_protocols_ax25.md L11): automatic T2 on a radio port =
+# air time of one full frame (bit stuffing) + T2_LATENCY_S + reserve for a peer keying each frame anew
+# (own Kiss TXD + Tail + Slot, at most T2_RESERVE_MAX_S). A gap of the peer's burst longer than T2 raises
+# T2 of the link to T2_GAP_FACTOR x gap + T2_LATENCY_S, at most air time + T2_CAP_ADD_S (the peer's T1)
+T2_LATENCY_S     = 0.05
+T2_RESERVE_MAX_S = 1.0
+T2_GAP_FACTOR    = 1.2
+T2_CAP_ADD_S     = 1.5
 AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
 # R41 (live capture 22.12.): lower limit of T1 on every port type, port parameter parm_T1_min (ms). Before only AXIP had
 # one (3 x AXIP_IRTT_MIN = 1.5 s); a fast KISS port (high baud, TXD 0) went down to 3 x 50 ms and repeated I frames and
@@ -1306,6 +1314,7 @@ class AX25Conn:
 
     def process_I_frame(self):
         self._t2_learn_check()
+        self._t2_gap_check()
         # every I frame (also a repeat) starts T2 again: on a shared channel more of the peer's burst may follow
         # (tests/test_ax25_portgroup_sim: without it the answer hits the burst). A poll is answered without
         # T2 all the same (_final_now, TESTBBS N1)
@@ -2946,6 +2955,86 @@ class AX25Conn:
     def _is_axip_link(self) -> bool:
         return getattr(getattr(self, 'own_port', None), 'port_typ', '') == 'AXIP'
 
+    # ====== T2 automatic (R50, KOORDINATION>AX25-78, foreign_protocols_ax25.md L11)
+    def _t2_radio(self) -> bool:
+        """ the R50 T2 applies: a half duplex port with a shared channel (not AXIP, not full duplex) """
+        if self._is_axip_link():
+            return False
+        return not (self._port_cfg.get('parm_full_duplex', False) or self._port_cfg.get('parm_kiss_F_Duplex', 0))
+
+    def _t2_full_frame_air(self) -> float:
+        """ s on air of one full I frame of the peer (PacLen + address field + control + PID), bit stuffing included """
+        return self._airtime(int(self.parm_PacLen) + 16 + 7 * len(self.via_calls))
+
+    def _t2_calc(self) -> float:
+        """ s: full frame + latency + reserve for a peer that keys each frame anew (TXD, tail, one slot; our own
+            values stand for the peer's), the reserve at most T2_RESERVE_MAX_S so our answer stays within the
+            peer's T1 (3 s at 1200 Bd: 2.22 s + RR). No reserve with Kiss TXD 0 (no keying: cable, pty, fast
+            link), no slot with persistence 255 (sends at once) """
+        from ax25.ax25_ports.port_limits import KISS_DEFAULTS
+        cfg = self._port_cfg
+        try:
+            txd = float(self._parm_Kiss_TXD)
+            reserve = 0.0
+            if txd > 0:
+                reserve = txd + float(self._parm_Kiss_Tail)
+                if int(cfg.get('parm_kiss_Pers', KISS_DEFAULTS['parm_kiss_Pers'])) < 255:
+                    reserve += float(cfg.get('parm_kiss_Slot', KISS_DEFAULTS['parm_kiss_Slot']))
+            reserve /= 100
+        except (TypeError, ValueError):
+            reserve = T2_RESERVE_MAX_S
+        return self._t2_full_frame_air() + T2_LATENCY_S + min(max(reserve, 0.0), T2_RESERVE_MAX_S)
+
+    def t2_note_tx(self):
+        """ the port handed frames of this link to the device (ax25Port._tx_connection_buf): our answer is out """
+        self._t2_tx_mark = time.time()      # the clock of the AX.25 timers (t2), as the sims set it
+
+    def _t2_gap_check(self):
+        """ R50 stage 2 (L11): an in-sequence I frame of the peer (no P, nothing else of the peer since the last
+            one) that comes after we handed our answer, but too early to be a reaction to it (sooner than its own
+            air time + our TXD), belongs to the same burst: T2 ran out inside it. T2 of the link rises to
+            T2_GAP_FACTOR x gap + T2_LATENCY_S, at most full frame + T2_CAP_ADD_S; never above a learned T2.
+            Called in process_I_frame before V(R) moves; it also notes this frame for the next check. """
+        now = time.time()
+        prev = self.__dict__.get('_t2_prev_i')
+        rx_count = int(getattr(self, 'rx_frame_count', 0) or 0)
+        pf = bool(getattr(self._l3_state_exec, '_pf', False))
+        in_seq = self._ns == self.vr
+        self._t2_prev_i = (now, int(self._ns), rx_count) if in_seq and not pf else None
+        if prev is None or not in_seq or pf:
+            return
+        if not self._port_cfg.get('parm_T2_auto', True) or not self._t2_radio():
+            return
+        if getattr(self._l3_state_exec, 'stat_index', 0) < 5:
+            return
+        prev_t, prev_ns, prev_count = prev
+        if self.seq_inc(prev_ns) != self._ns or rx_count != prev_count + 1:
+            return                              # another frame of the peer in between (RR, REJ, repeat ...)
+        tx_mark = self.__dict__.get('_t2_tx_mark')
+        if tx_mark is None or tx_mark <= prev_t:
+            return                              # we sent nothing since the previous frame: T2 was long enough
+        air = self._airtime(len(self._frame_payload) + 16 + 7 * len(self.via_calls))
+        if now - tx_mark >= air + float(self._parm_Kiss_TXD) / 100:
+            return                              # may be the peer's reaction to our answer
+        gap = now - prev_t
+        cap = max(self._t2_calc(), self._t2_full_frame_air() + T2_CAP_ADD_S)
+        measured = min(cap, gap * T2_GAP_FACTOR + T2_LATENCY_S)
+        if measured <= float(self.__dict__.get('_t2_measured') or 0.0) or measured <= float(self._parm_T2):
+            return
+        old = float(self._parm_T2)
+        self._t2_measured = measured
+        self.calc_irtt()
+        if float(self._parm_T2) <= old:
+            return                              # a learned T2 is the upper limit (L11)
+        if self.diag is not None:
+            self.diag.event('t2_gap', gap_ms=round(gap * 1000), t2_ms=round(float(self._parm_T2) * 1000),
+                            old_ms=round(old * 1000))
+        if not self.__dict__.get('_t2_gap_logged'):
+            self._t2_gap_logged = True
+            logger.info(f"Conn {self.uid}: {self.to_call_str} sent the next frame of its burst {gap * 1000:.0f} ms "
+                        f"after the previous one, our T2 {old * 1000:.0f} ms had run out: T2 of this link now "
+                        f"{float(self._parm_T2) * 1000:.0f} ms")
+
     def calc_irtt(self):
         header_len      = 16 + len(self.via_calls) * 7
         init_t2: float  = (((self.parm_PacLen + header_len) * 8) / self._parm_baud) * 1000
@@ -2962,6 +3051,9 @@ class AX25Conn:
                 # AXIP: no shared channel to wait for; a long T2 only delays every ack
                 # (live test 2026-12-20: 1200 Bd default -> 1.1-1.6 s, the peer repeated each frame)
                 self._parm_T2 = min(self._parm_T2, AXIP_T2_AUTO_MAX)
+            elif self._t2_radio():
+                # R50 (L11): with reserve; a measured gap of the peer's burst may raise it (_t2_gap_check)
+                self._parm_T2 = max(self._t2_calc(), float(self.__dict__.get('_t2_measured') or 0.0))
         else:
             self._parm_T2   = float(self._port_cfg.get('parm_T2', 2888)) / 1000
         learned = self.__dict__.get('_t2_learned')
