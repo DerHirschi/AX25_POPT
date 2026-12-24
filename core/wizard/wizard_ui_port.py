@@ -67,6 +67,7 @@ APPLY = {
     'bbs': _apply_of('bbs_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
     'fwd': _apply_of('fwd_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
     'beacon': _apply_of('beacon_wizard', lambda core, lang: {'popt_handler': core}),
+    'aprs': _apply_of('aprs_wizard', lambda core, lang: {'ais': _get(core, 'get_aprs_ais')}),
     'converse': _apply_of('converse_wizard', lambda core, lang: {'converse': _get(core, 'get_loConverse')}),
     'netrom': _apply_of('netrom_wizard', lambda core, lang: {'admin': _routing_admin(core), 'node': _netrom_node(),
                                                              'lang': lang}),

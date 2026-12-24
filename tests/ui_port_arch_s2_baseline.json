@@ -336,10 +336,6 @@
  "gui/wizard/access_app.py": {
   "USER_DB": 2
  },
- "gui/wizard/aprs_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
  "gui/wizard/port_app.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 1
