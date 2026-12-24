@@ -359,14 +359,19 @@ class BbsCenterRead:
                 'total': len(rows) if before is None else None}
 
     def _queue_rows(self, db) -> list:
+        """ the open entries (F, S=, SW, $), the newest SCAN_MAX: filtered BEFORE the limit - pms_fwd_q keeps its
+            done rows (S+, S-, DL), a long history must not push the open ones out (Testwache R49-MC-2). The DB
+            filters already (pms_get_fwd_q_for_GUI, R46); the flag check here stays as defence. """
+        fetch = getattr(db, 'pms_get_fwd_q_for_GUI', None)
+        rows = fetch(active_only=True) if callable(fetch) else db.pms_get_active_fwd_q_for_GUI()
         out = []
-        for raw in list(db.pms_get_active_fwd_q_for_GUI() or [])[:SCAN_MAX]:
+        for raw in list(rows or []):
             item = _row(_Q_FIELDS, tuple(raw)[:12], folder='fwd_q')
             if _text(item.get('flag')) not in QUEUE_OPEN:
                 continue
             out.append(item)
         out.sort(key=lambda r: (r['fwd_id'] if isinstance(r.get('fwd_id'), int) else 0), reverse=True)
-        return out
+        return out[:SCAN_MAX]
 
     def _hold_rows(self) -> list:
         out = []
