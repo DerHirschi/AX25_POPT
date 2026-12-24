@@ -296,6 +296,18 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
 - Code: `cli/cli_frontends/cliBOX.py` (`_input_has_bbs_sid`, `_refuse_fwd`, `_s9`), `bbs/bbs_main.py`
   (`note_refused_fwd`).
 
+**Addresses of a received mail (BBS-106, 2026-12-24):**
+
+- The FB/FA proposal decides sender, recipient and @BBS, and with them routing and forward. From:/To: lines in
+  the text only add to it: a call or topic cut to 6 characters in the proposal takes the full form from the text
+  (B0.13), and a To: @BBS that extends the proposal's (`EU` -> `EU.WW`) is kept.
+- A mail without From:/To: lines (WP updates, some box programs) or with a To: line without `@` takes the @BBS of
+  the proposal. A mail is never stored with an empty @BBS. Before this fix a bulletin `WP @ EU` without To: line
+  was stored as `WP@`, counted as local and never forwarded.
+- To: @BBS and proposal differ in another way: the proposal wins, with a log line.
+- Sender BBS: From: line, else the lowest R: line, else the BBS of the proposal's BID.
+- Code: `bbs/bbs_fwd_connection.py` (`proposal_bbs`, `_parse_msg`).
+
 **Raw text on errors:** if a received mail cannot be stored, the raw text is kept in `data/bbs/rx_error/` and
 the sysop gets a private mail.
 
@@ -510,6 +522,7 @@ not part of this specification; they change.
 | Case | Detection | Reaction | Timer / limit (default, config key) |
 |---|---|---|---|
 | peer silent | no data on the forward connection | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 5 min |
+| no answer to our `FF` | state 11: our `FF` has left the link, nothing comes in | `FQ`, disconnect, no error count | `FQ_WAIT_S`, 60 s |
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
 | connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |
 | node failure answer in a script step | `AutoConnTask.is_script_fail` (3.7) | disconnect at once, `connect_fail` | – |
