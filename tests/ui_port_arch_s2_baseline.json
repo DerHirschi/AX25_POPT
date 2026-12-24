@@ -12,13 +12,6 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 2
  },
- "gui/bbs_gui/guiBBS_fwd_q.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/bbs_gui/guiBBS_newMSG.py": {
-  "USER_DB": 2
- },
  "gui/converse_win/window.py": {
   "get_PH_mainGUI": 1
  },
@@ -88,10 +81,6 @@
  "gui/planner/window.py": {
   "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1
- },
- "gui/plots/guiBBS_fwdPath_Plot.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 2
  },
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1

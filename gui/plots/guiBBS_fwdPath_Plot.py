@@ -6,7 +6,6 @@ import networkx as nx
 
 from cfg.bundled import bundled
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
 #from matplotlib.backends._backend_tk import NavigationToolbar2Tk
 #from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from gui import FigureCanvasTkAgg
@@ -14,7 +13,7 @@ from gui.plots.compact_toolbar import CompactToolbar
 from gui.guiToplevelBase import theme_bg, theme_tk_widgets
 from matplotlib.lines import Line2D
 from fnc.gui_fnc import generate_random_hex_color
-from fnc.str_fnc import convert_str_to_datetime
+from gui.guiMain import ui_access
 
 # FIX: Tcl_AsyncDelete: async handler deleted by the wrong thread
 # FIX: https://stackoverflow.com/questions/27147300/matplotlib-tcl-asyncdelete-async-handler-deleted-by-the-wrong-thread
@@ -34,6 +33,9 @@ DEFAULT_COUNTRY_CFG = {
     'GBR': ((53.8, -2.3), 0.7, 'purple'),
     'FIN': ((63.7, 27.1), 0.7, 'grey'),
 }
+PATHS_QUERY = 'bbs.fwd_paths'            # bbs/bbs_ui_port_paths.py (KOORDINATION>BBS-116)
+LOCATIONS_QUERY = 'userdb.locations'     # DEV-UserDB: {call: [lat, lon, locator]}
+LOCATIONS_BATCH = 200                    # = userdb_ui_port.STATIONS_MAX
 DEFAULT_REGIO_DEU_CFG = {
     'SAA': (),
     'BAY': (),
@@ -45,7 +47,6 @@ class FwdGraph(tk.Toplevel):
         tk.Toplevel.__init__(self, master=root_win.main_win)
         self.wm_title("Forward Routes")
         self._root_win = root_win
-        self._popt_handler = root_win.get_PH_mainGUI()
         self.geometry(f"800x"
                       f"600+"
                       f"{self._root_win.main_win.winfo_x()}+"
@@ -59,9 +60,9 @@ class FwdGraph(tk.Toplevel):
             except Exception as ex:
                 logger.warning(ex)
         #######################################################################
-        self._db = self._popt_handler.get_database()
-        self._user_DB = self._popt_handler.get_userDB()
-        self._db_raw = self._db.bbs_get_fwdPaths()
+        self._db_raw = []                   # rows of bbs.fwd_paths (asked below, the answer comes in a job_done)
+        self._db_nodes = []
+        self._own_call = 'MYBBS'
         self._path_data = {}
         self._call_info_vars = {}
         self._call_color_map = {}
@@ -71,8 +72,6 @@ class FwdGraph(tk.Toplevel):
         for k in list(DEFAULT_COUNTRY_CFG.keys()):
             self._country_chk_vars[k] = tk.BooleanVar(self, value=True)
         self._node_dest_key_dict = {}
-        # self._init_node_vars_fm_db()
-        self._init_vars_fm_raw_data()
         self._seed = 0
         self._pos = None
         #######################################################################
@@ -101,15 +100,13 @@ class FwdGraph(tk.Toplevel):
                                      )
         style_option.pack(side=tk.LEFT, padx=10)
 
-        node_option = [''] + list(self._node_dest_key_dict)
-        node_option.sort()
         self._node_option_var = tk.StringVar(self, '')
-        node_optionmen = tk.OptionMenu(btn_frame,
-                                       self._node_option_var,
-                                       *node_option,
-                                       command=self._update_Graph
-                                       )
-        node_optionmen.pack(side=tk.LEFT, padx=10)
+        self._node_optionmen = tk.OptionMenu(btn_frame,
+                                             self._node_option_var,
+                                             '',
+                                             command=self._update_Graph
+                                             )
+        self._node_optionmen.pack(side=tk.LEFT, padx=10)
 
         self._full_address_name_var = tk.BooleanVar(self, value=True)
         full_add_chk = tk.Checkbutton(btn_frame,
@@ -165,6 +162,45 @@ class FwdGraph(tk.Toplevel):
         ##self._init_vars_fm_raw_data()
         self._g = nx.Graph()
         self._refresh_btn()
+        self._load_paths()
+
+    # ---------------------------------------------------------------- data (S2: through the facade, BBS-116)
+    def _load_paths(self):
+        """ asks the core for the paths (slow query); the plot is drawn again when the answer comes """
+        if not ui_access.core_query_then(self._root_win, PATHS_QUERY, self._on_paths):
+            logger.warning("FWD path plot: no forward paths from the core")
+
+    def _on_paths(self, ok, error, result):
+        """ job_done of bbs.fwd_paths (Tk thread) """
+        if not ok or not isinstance(result, dict):
+            logger.warning(f"FWD path plot: forward paths not read: {error or 'no answer'}")
+            return
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._own_call = str(result.get('own') or '') or 'MYBBS'
+        self._db_raw = [list(r) for r in result.get('paths') or () if isinstance(r, (list, tuple)) and len(r) >= 11]
+        self._db_nodes = [list(r) for r in result.get('nodes') or () if isinstance(r, (list, tuple)) and len(r) >= 9]
+        self._init_vars_fm_raw_data()
+        self._fill_node_option()
+        self._refresh_btn()
+
+    def _locations(self, calls) -> dict:
+        """ {call: [lat, lon, locator]} of the known places (userdb.locations, in batches) """
+        calls, out = list(calls), {}
+        for i in range(0, len(calls), LOCATIONS_BATCH):
+            got = ui_access.core_query(self._root_win, LOCATIONS_QUERY, calls=calls[i:i + LOCATIONS_BATCH])
+            if isinstance(got, dict):
+                out.update(got)
+        return out
+
+    def _fill_node_option(self):
+        menu = self._node_optionmen['menu']
+        menu.delete(0, 'end')
+        for node in [''] + sorted(self._node_dest_key_dict):
+            menu.add_command(label=node, command=tk._setit(self._node_option_var, node, self._update_Graph))
 
     def _init_chk_frame(self, root_frame):
 
@@ -175,9 +211,10 @@ class FwdGraph(tk.Toplevel):
                            command=self._refresh_btn, ).pack(padx=10, pady=5, anchor='w')
 
     def _init_node_vars_fm_db(self):
-        node_db_data = self._db.fwd_node_get()
+        node_db_data = self._db_nodes
         if not node_db_data:
             return
+        places = self._locations([e[0] for e in node_db_data if e[0] and e[0] not in self._call_info_vars])
 
         for entry in node_db_data:
             if entry[0]:
@@ -206,20 +243,19 @@ class FwdGraph(tk.Toplevel):
                     else:
                         # self._call_default_coordinates[call] = ()
                         logger.debug(f'FWD path plot: no default coordinates for {country_id} {k}')
-                if k not in self._call_info_vars.keys():
-                    userDB_data = self._user_DB.get_location(k)
-                    if userDB_data:
-                        self._call_info_vars[k] = self._user_DB.get_location(k)
+                if k not in self._call_info_vars.keys() and k in places:
+                    self._call_info_vars[k] = tuple(places[k])
 
     def _init_vars_fm_raw_data(self):
         if not self._db_raw:
             return
         self._path_data = {}
 
-        # Angenommen, die eigene Mailbox wird über PORT_HANDLER abgerufen
-        own_call = POPT_CFG.get_BBS_cfg().get('user', 'MYBBS')  # Methode muss existieren oder durch Konfigurationswert ersetzt werden
+        own_call = self._own_call
 
-        for el in self._db_raw:
+        for el in self._db_raw:             # newest first (bbs.fwd_paths): the newest path of a BBS is kept
+            if el[1] in self._path_data:
+                continue
             original_path = el[0].split('>')
             full_path = [own_call] + original_path
             self._path_data[el[1]] = dict(
@@ -233,7 +269,7 @@ class FwdGraph(tk.Toplevel):
                 r4=el[7],
                 r5=el[8],
                 r6=el[9],
-                lastUpdate=convert_str_to_datetime(el[10]),
+                lastUpdate=datetime.fromtimestamp(el[10]) if el[10] else datetime.now(),
             )
 
         self._init_node_vars_fm_db()

@@ -907,11 +907,8 @@ class BBS_fwd_Q(tk.Toplevel):
     # Connection History
     def _read_conn_his(self):
         """ (end, new entries) of the connection history, None if there is nothing to read. Through the facade
-            query mh.conn_hist (DEV-Statistik) when the core offers it: pages of at most 500 by sequence number, a
-            new gen (reset) clears the table and reads again from 0. Else from the core's MH list (old way) """
-        from core.ui_port.queries import QUERIES
-        if CONN_HIST_QUERY not in QUERIES:
-            return self._read_conn_his_mh()
+            query mh.conn_hist (DEV-Statistik): pages of at most 500 by sequence number, a new gen (reset) clears
+            the table and reads again from 0 """
         since, entries = self._old_conn_hist_len, []
         for _ in range(CONN_HIST_PAGES):
             page = ui_access.core_query(self._root_win, CONN_HIST_QUERY, since=since)
@@ -928,23 +925,6 @@ class BBS_fwd_Q(tk.Toplevel):
             if not page.get('more'):
                 break
         return since, entries
-
-    def _read_conn_his_mh(self):
-        mh = self._get_mh()
-        if hasattr(mh, 'get_conn_hist_seq'):
-            # Autosave V2: MH cuts its list, new entries are found by sequence number
-            gen, end, new_entries = mh.get_conn_hist_seq(self._old_conn_hist_len)
-            if gen != self._conn_hist_gen:
-                self._clear_conn_his()
-                self._conn_hist_gen = gen
-                gen, end, new_entries = mh.get_conn_hist_seq(0)
-        elif hasattr(mh, 'get_conn_hist'):
-            conn_history = mh.get_conn_hist()
-            end = len(conn_history)
-            new_entries = conn_history[self._old_conn_hist_len:]
-        else:
-            return None
-        return end, new_entries
 
     def _update_conn_his(self):
         got = self._read_conn_his()
@@ -1198,13 +1178,6 @@ class BBS_fwd_Q(tk.Toplevel):
             return ''
         return bbs_call
 
-    def _get_mh(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_MH
-        except Exception as ex:
-            logger.error(ex)
-            return None
     ###########################################
     #
     def _on_mainTab_change(self, event=None):

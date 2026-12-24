@@ -2,7 +2,6 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter import messagebox
 
-from UserDB.UserDBmain import USER_DB
 from cfg.bundled import bundled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
@@ -28,11 +27,6 @@ def owner_of(root_win):
     if ui_access.client_of(root_win) is not None:
         return root_win
     return getattr(root_win, '_root_win', root_win)
-
-
-def _offered(name: str) -> bool:
-    from core.ui_port.queries import QUERIES
-    return name in QUERIES
 
 
 class SaveWatch:
@@ -726,15 +720,12 @@ class BBS_newMSG(tk.Toplevel):
         return cc_msg
 
     def _prmail_all(self) -> list:
-        """ the home BBS addresses of the sysop entries (userdb.prmail_all of DEV-UserDB when the core offers it) """
-        if _offered('userdb.prmail_all'):
-            return [str(x) for x in (ui_access.core_query(self._owner, 'userdb.prmail_all') or ())]
-        return list(USER_DB.get_all_PRmail())
+        """ the home BBS addresses of the sysop entries (userdb.prmail_all); [] without an answer of the core """
+        return [str(x) for x in (ui_access.core_query(self._owner, 'userdb.prmail_all') or ())]
 
     def _prmail(self, call: str) -> str:
-        if _offered('userdb.prmail'):
-            return str(ui_access.core_query(self._owner, 'userdb.prmail', call=call) or '')
-        return USER_DB.get_PRmail(call)
+        """ the home BBS address of a call (userdb.prmail); '' without an answer of the core """
+        return str(ui_access.core_query(self._owner, 'userdb.prmail', call=call) or '')
 
     def _dest_call_check(self, msg_data=None):
         msg_data = self._msg_data if msg_data is None else msg_data
