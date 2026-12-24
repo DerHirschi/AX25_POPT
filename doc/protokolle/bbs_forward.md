@@ -612,6 +612,30 @@ overview has the hold count and error reasons that may name addresses, and the a
 * `bbs.action` publishes `bbs_changed(what='status')`. A failure gives `refused`. The call is taken in
   capitals, 1..9 characters.
 
+### 3.12 Compose window in the S2 facade (Fern-GUI S2 order 6)
+
+Module `bbs/bbs_ui_port_msg.py`. Everything is role operator and local only. The two commands are slow:
+the DB is written in the core's worker.
+
+| Name | Kind | Arguments | Answer / effect |
+|---|---|---|---|
+| `bbs.compose_cfg` | query | - | `{user, regio, home_bbs}`: the own BBS call, the region, the home BBS choice |
+| `bbs.msg_save` | command | msg, mid (0), send (false), home_bbs ('') | saves; with send also queues for the forward |
+| `bbs.template_save` | command | row, mid (0) | `BbsCenterWrite.save_template` (flag VL) |
+
+* `msg` carries sender, sender_bbs, receiver, recipient_bbs, subject, cc_add, message_type (`P`/`B`),
+  encoding and text (lines with CR). The window builds these fields as it did before. The core encodes the text
+  and writes it.
+* `mid` names an own draft (flag `E` in the outbox); only then is that draft saved again. Any other mid gives a
+  new message. This covers a received mail that is answered or forwarded: the old window wrote into the outbox
+  row with that number.
+* Answer: after saving, `bbs_msg_saved(mid, sent=False)`; after queueing, `bbs_msg_saved(mid, sent=True)`;
+  then `job_done`. Slow jobs run one after the other, so the `bbs_msg_saved` right before a job's `job_done`
+  belongs to that job.
+* Failures: `not saved`, or `not queued` (the draft stays), `unknown home BBS`, `BBS is off`. A field that
+  is not known or not text, or that is too long, is refused (subject 200, text 1,000,000 characters).
+* The CC copy is a second `bbs.msg_save` with mid 0, which the window sends after the first succeeded.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

@@ -81,9 +81,7 @@
   "popt_handler": 1
  },
  "gui/bbs_gui/guiBBS_newMSG.py": {
-  "USER_DB": 2,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 2
+  "USER_DB": 2
  },
  "gui/converse_win/window.py": {
   "get_PH_mainGUI": 1
