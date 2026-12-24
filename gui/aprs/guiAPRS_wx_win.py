@@ -8,6 +8,7 @@
     that the window empties in the Tk thread (after() timer) - no DB access in the Tk thread (S1).
     Model (Tk-free): gui/aprs/wx_view_model.py. Graph toolbar: gui/plots/compact_toolbar.py (DEV-Statistik).
 """
+import io
 import math
 import queue
 import threading
@@ -37,6 +38,7 @@ POLL_MS = 200
 # a request the hub has not answered by then is dropped and the poll stops when none is left
 HIT_WAIT_S = 5.0            # cache hit: a refresh may still come (stale entry), but not for long
 MISS_WAIT_S = 120.0         # no cache entry: the hub job runs (DB query)
+EXPORT_PAGE_ROWS = 1000     # CSV rows of one aprs.wx_export answer (worst row ~120 bytes: below 192 KiB)
 MIN_PANEL_PX = 60           # GUI>APRS-6 #3: below this height per graph, fewer graphs are drawn
 MIN_GRAPH_AREA_PX = 300     # the list never takes the graphs' room below this
 MARGIN_PX = {'left': 52, 'right': 44, 'top': 16, 'bottom': 34}    # date offset line fits below the axis
@@ -68,6 +70,15 @@ def load_wx_gui_cfg(owner=None) -> dict:
 def save_wx_gui_cfg(cfg: dict, owner=None):
     """ the GUI's own config, never sent to the core (ui_access.gui_cfg_merge: only a key the area has) """
     ui_access.gui_cfg_merge(aprs_ui.main_gui(owner), 'gui_main_parm', {CFG_KEY: dict(cfg)})
+
+
+def stats_client(widget, hub):
+    """ Fern-GUI S2 (KOORDINATION>APRS-48): stats.cached over the facade once the core registered it; until R54
+    brings it in, the direct path over the hub (ui_access.has_query; removed after the integration) """
+    if ui_access.has_query('stats.cached'):
+        from gui.aprs.wx_stats_client import StatsClient
+        return StatsClient(widget)
+    return HubClient(widget, hub)
 
 
 def _make_done(inbox, token):
@@ -487,7 +498,7 @@ class WXGraphWin(tk.Toplevel):
         self._on_close = None
         self.model = WXViewModel(cfg)
         self.model.station = call
-        self.client = HubClient(self, hub)
+        self.client = stats_client(self, hub)
         self.graph = WXGraphFrame(self, self.model, self.client)
         self.graph.pack(fill=tk.BOTH, expand=True)
         self.graph.set_info({'call': call})
@@ -506,12 +517,14 @@ class WXWin(tk.Toplevel):
     def __init__(self, root_win, hub=None):
         tk.Toplevel.__init__(self, master=root_win.main_win)
         self._root_win = root_win
-        self._core = root_win.get_PH_mainGUI()
-        if hub is None and hasattr(self._core, 'get_statistics'):
-            hub = self._core.get_statistics()
+        self._facade = ui_access.has_query('stats.cached')
+        if hub is None and not self._facade:
+            core = root_win.get_PH_mainGUI()        # direct path until R54 (stats_client)
+            if hasattr(core, 'get_statistics'):
+                hub = core.get_statistics()
         self._hub = hub
         self.model = WXViewModel(load_wx_gui_cfg(self))
-        self.client = HubClient(self, hub)
+        self.client = stats_client(self, hub)
         self.table = None
         self._last_of_station = None
         self._graph_wins = []
@@ -665,21 +678,75 @@ class WXWin(tk.Toplevel):
         if win in self._graph_wins:
             self._graph_wins.remove(win)
 
+    def stats_ready(self, kind: str, provider: str = PROVIDER):
+        """ event stats_ready (Fern-GUI S2): the waiting statistics requests of this window and its graph windows """
+        for client in [self.client] + [w.client for w in self._graph_wins]:
+            fnc = getattr(client, 'stats_ready', None)
+            if callable(fnc):
+                fnc(kind, provider)
+
     def _export_csv(self, iid):
         query = self.model.series_query(time.time(), iid)
         path = filedialog.asksaveasfilename(parent=self, defaultextension='.csv',
                                             initialfile=f'popt_wx_{iid}.csv',
                                             filetypes=[('CSV', '*.csv')])
-        if not path or query is None or self._hub is None:
+        if not path or query is None:
+            return
+        if ui_access.has_query('aprs.wx_export'):
+            self._export_over_facade(path, iid, query)
+            return
+        if self._hub is None:
             return
         hub = self._hub
+
+        def produce():                      # direct path until R54: DB in the thread
+            data = hub.series(PROVIDER, query)
+            buf = io.StringIO()
+            hub.export_csv(buf, data)
+            return buf.getvalue()
+        self._write_export(path, produce)
+
+    def _export_over_facade(self, path, iid, query):
+        """ Fern-GUI S2 (KOORDINATION>APRS-48): the core makes the CSV (slow query aprs.wx_export, pages of
+        EXPORT_PAGE_ROWS rows, each answer below the result limit), the window writes the file the user chose """
+        parts = []
+        query_then = getattr(ui_access, 'core_query_then', None)     # DEV-GUI's helper (R54)
+
+        def failed(error):
+            logger.error(f'APRS-WX: CSV export failed: {error}')
+            try:
+                messagebox.showerror(_tr('aprs_wx_title'), _tr('aprs_wx_csv_failed').format(error), parent=self)
+            except tk.TclError:
+                pass                        # window closed meanwhile
+
+        def ask(offset):
+            sent = query_then(aprs_ui.main_gui(self), 'aprs.wx_export', lambda ok, error, result: got(
+                offset, ok, error, result), call=iid, start=float(query.start), end=float(query.end),
+                resolution=str(query.resolution), offset=offset, limit=EXPORT_PAGE_ROWS) if callable(query_then) else 0
+            if not sent:
+                failed('no core connection')
+
+        def got(offset, ok, error, result):
+            if not ok or not isinstance(result, dict):
+                failed(error or 'no answer')
+                return
+            parts.append(str(result.get('csv') or ''))
+            rows = int(result.get('rows') or 0)
+            if rows and offset + rows < int(result.get('total') or 0):
+                ask(offset + rows)
+                return
+            self._write_export(path, lambda: ''.join(parts))
+        ask(0)
+
+    def _write_export(self, path, produce):
+        """ produce() -> the CSV text; it and the file run in a thread of their own, never in the Tk thread """
         done = queue.SimpleQueue()
 
-        def job():                          # own thread: DB and file, never the Tk thread
+        def job():
             try:
-                data = hub.series(PROVIDER, query)
+                text = produce()
                 with open(path, 'w', newline='', encoding='utf-8') as file:
-                    hub.export_csv(file, data)
+                    file.write(text)
             except Exception as ex:   # noqa: BLE001 - report, the window stays usable
                 logger.error(f'APRS-WX: CSV export failed: {ex}')
                 done.put(str(ex) or ex.__class__.__name__)

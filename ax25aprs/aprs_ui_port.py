@@ -4,6 +4,7 @@ beacon tracer and auto tracer on/off, their timers, the traces and the alarm his
 Queries only: the APRS events stay closed for clients until U8d, switching stays in the GUI for now.
 All local only until DEV-Security releases names for the network (S3). Tk-free (Python >= 3.8).
 """
+import dataclasses
 import re
 import time
 
@@ -499,3 +500,70 @@ def _wx_delete_call(core, call):
 def _wx_delete_all(core):
     """ delete all stored WX packets (WX window, 'delete all'); runs in the worker thread """
     _wx_db(core, 'aprsWX_delete_data')()
+
+
+# CSV export (KOORDINATION>APRS-48): the core makes the CSV text, the window writes the file the user chose. A slow
+# query with a result (KOORDINATION>CORE-94, 896b055db: at most 192 KiB in the wire form), so the rows come in pages;
+# the series of one export is kept a short while, so the pages do not ask the DB again.
+WX_EXPORT_METRICS = ('wx_temp', 'wx_pressure', 'wx_humidity', 'wx_wind', 'wx_gust', 'wx_wind_dir',
+                     'wx_rain_1h', 'wx_rain_24h', 'wx_rain_day', 'wx_lum')     # = gui/aprs/wx_view_model.SERIES_METRICS
+WX_EXPORT_LIMIT_MAX = 1000      # rows of one page (worst row ~120 bytes, JSON-escaped line ends included)
+WX_EXPORT_KEEP_S = 120.0
+_wx_series = {}                 # (call, start, end, resolution) -> (monotonic time, SeriesSet)
+
+
+def _slow_query(name, role, args):
+    """ @query(..., slow=True) where the core has slow queries (from R54); before that the name is not registered
+    (the window keeps its direct path, gui/guiMain/ui_access.has_query) """
+    import inspect
+    if 'slow' not in inspect.signature(query).parameters:
+        return lambda fnc: fnc
+    return query(name, role=role, local_only=True, slow=True, args=args)
+
+
+def _wx_export_series(core, call, start, end, resolution):
+    key = (call, start, end, resolution)
+    now = time.monotonic()
+    for old in [k for k, (stamp, _s) in _wx_series.items() if now - stamp > WX_EXPORT_KEEP_S]:
+        _wx_series.pop(old, None)
+    kept = _wx_series.get(key)
+    if kept is not None:
+        return kept[1]
+    getter = getattr(core, 'get_statistics', None)
+    hub = getter() if callable(getter) else None
+    if hub is None:
+        raise JobFailed('no statistics')
+    from core.statistics.types import Query
+    data = hub.series('aprs', Query(list(WX_EXPORT_METRICS), start, end, resolution, [call]))
+    if data is None:
+        raise JobFailed('no WX data')
+    while len(_wx_series) >= 4:
+        _wx_series.pop(next(iter(_wx_series)))
+    _wx_series[key] = (now, data)
+    return data
+
+
+@_slow_query('aprs.wx_export', role='operator',
+             args={'call': str, 'start': float, 'end': float, 'resolution': (str, 'auto'), 'offset': (int, 0),
+                   'limit': (int, WX_EXPORT_LIMIT_MAX)})
+def _wx_export(core, call, start, end, resolution='auto', offset=0, limit=WX_EXPORT_LIMIT_MAX):
+    """ CSV of the WX series of one station (as the hub's export, dialect rfc4180), one page of rows:
+    {'csv': text (the header only in the first page), 'rows': rows in this page, 'total': all rows} """
+    import io
+    from core.statistics import csv_export
+    from core.statistics.types import SeriesSet
+    call = str(call or '').strip()
+    if not call or len(call) > WX_CALL_MAX:
+        raise ValueError(f'call 1..{WX_CALL_MAX} characters')
+    if offset < 0 or not 1 <= limit <= WX_EXPORT_LIMIT_MAX:
+        raise ValueError(f'offset >= 0, limit 1..{WX_EXPORT_LIMIT_MAX}')
+    data = _wx_export_series(core, call, float(start), float(end), str(resolution or 'auto'))
+    buckets = list(data.buckets)[offset:offset + limit]
+    page = SeriesSet(data.resolution, buckets, source=data.source,
+                     series=[dataclasses.replace(s, values=list(s.values)[offset:offset + limit]) for s in data.series])
+    buf = io.StringIO()
+    csv_export.write(buf, page)
+    text = buf.getvalue()
+    if offset:
+        text = text.split('\r\n', 1)[1] if '\r\n' in text else ''        # the header only once
+    return {'csv': text, 'rows': len(buckets), 'total': len(data.buckets)}
