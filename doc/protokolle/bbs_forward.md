@@ -425,6 +425,65 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
 - Code: `core/routing/local_link.py`, `ax25/ax25_netrom/local_link.py`, `schedule/tasks/AutoConnTask.py`; tests
   `tests/test_bbs_fwd_via_node.py`, `tests/test_bbs_autoconn_script_fail_r49.py`.
 
+### 3.8 Route explanation and one-time reroute (R50, PRIO 86 stage B)
+
+Message center facade, `bbs/bbs_route_why.py`, `BBS.route_why` / `BBS.reroute`. No protocol change: both act only
+on the local forward queue.
+
+`route_why(bid, partner='')` runs the real forward lookup (`_get_fwd_bbs_pn` / `_get_fwd_bbs_bl`) on the stored mail
+(`pms_out_msg`: address, R: lines of the header) with a trace list. With a trace:
+
+* every partner of the partner list gets one entry `{partner, reason, arg}` in the order of the list;
+* the log lines of the lookup go to DEBUG, the sysop gets no NO ROUTE PN, nothing is written;
+* the auto path reads the path table (`fwdPaths`) only.
+
+Result keys: `partner` (default: the first queue entry of the BID, else the lookup's pick), `reason` (`direct`,
+`rule`, `auto_path`, `balance`, `manual`), `rule` (the trace reason of the partner), `arg`, `via` / `hops` (auto path),
+`learned_at` (always None: the path table is not read with its time), `hold_rule` (index of the matching hold rule
+of the reject table or None), `queued` (all queue rows of the BID), `picks` (the partners of the lookup now) and
+`candidates` (every other partner with its reason). `{}` if the mail is unknown.
+
+`manual`: the mail waits for a partner the lookup of today's config does not pick (rerouted by hand, moved by
+the 58d balance, or the rules changed since it was queued). Partners after the first hit of a PN were not looked at
+(`after_pick`): the lookup stops at the first hit, as in the forward.
+
+Trace reasons (text keys `bbs_rw_<reason>`):
+
+| Reason | Meaning |
+|---|---|
+| direct | the partner is the target BBS |
+| rule_call, rule_bbs, rule_h | PN rule: call, BBS, H address (arg: the value) |
+| rule_dist, rule_topic, rule_all | BL rule: distributor, topic; rule_all: no partner has distributor/topic rules |
+| auto_path | learned route (arg: most current / low hops, via, hops) |
+| balance | 58d balance, the fastest partner that is up (arg: the candidates) |
+| not_balanced | balance: another partner was faster (arg: the winner) |
+| skipped, pn_off, bl_off, on_path | left out, forward type off, already on the R: path / heard passively |
+| call_block, bbs_block, h_block, topic_block, dist_block | block rule of the partner |
+| global_block | global block list (all partners) |
+| no_rule, no_auto_path, auto_off | no rule; route known but auto path off for the partner; auto path off |
+| after_pick | not looked at, an earlier partner matched |
+| bl_group | BL partner group: another member gets it |
+
+`reroute(fwd_id, partner) -> (ok, key)`: one waiting entry to another partner, once. No fixed route (stage C).
+Checks in this order:
+
+1. the partner is entered (`bbs_reroute_no_partner`);
+2. the entry exists (`bbs_reroute_no_entry`) and waits, flag F or $ (`bbs_reroute_not_waiting`);
+3. the partner is another one (`bbs_reroute_same`);
+4. the partner takes the mail: global blocks, not on the R: path, forward type on, its block rules for call / BBS /
+   H address (PN) or topic / distributor (BL). Else the trace reason's key, e.g. `bbs_rw_on_path`. The route rules
+   do not matter: the sysop chose the partner;
+5. no forward session to the old partner runs (`bbs_reroute_running`): it may be sending the entry.
+
+The move is the one of the 58d balance. An entry loaded into memory leaves the old queue first, then one DB
+transaction (`bbs_fwd_q_move`, reserved) hands the row over, else it goes back unchanged. Two results are possible:
+
+* the move worked: `bbs_reroute_ok`;
+* the DB did not move it, mostly because the partner has the BID already: `bbs_reroute_not_moved`; a DB error gives
+  `bbs_reroute_failed`.
+
+The BBS log gets one INFO line `Reroute (sysop): <bid> moved from <old> to <new>`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

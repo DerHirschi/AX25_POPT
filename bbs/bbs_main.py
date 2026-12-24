@@ -49,6 +49,7 @@ from bbs import bbs_net_data as net_data
 from bbs import bbs_fwdneg as fwdneg
 from bbs.bbs_fwdneg_link import FwdNegLink
 from bbs import bbs_bl_group as bl_group
+from bbs import bbs_route_why as rw
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
@@ -3241,23 +3242,27 @@ class BBS:
     # PN #######################################################
     BALANCE_MAX = 8         # 58d: partners compared at most
 
-    def _get_fwd_bbs_pn(self, msg: dict, skip=()):
+    def _get_fwd_bbs_pn(self, msg: dict, skip=(), trace=None):
         """ Partner for a private mail. 58d stage 2 (off by default): is the first hit a partner with
             'fwd_balance_pn', the other hits with it are collected and the fastest one that is not down wins.
-            A direct partner (the target BBS itself) always wins; partners without the switch keep first-hit. """
-        first = self._pn_lookup(msg, skip)
+            A direct partner (the target BBS itself) always wins; partners without the switch keep first-hit.
+            trace: a list for route_why (BBS-86): every partner looked at with its reason, the log quiet """
+        first = self._pn_lookup(msg, skip, trace)
         if not first or first == msg.get('recipient_bbs_call', '') \
                 or not (self._fwd_cfg.get(first) or {}).get('fwd_balance_pn', False):
             return first
         cands, seen = [first], set(skip) | {first}
         while len(cands) < self.BALANCE_MAX:
-            nxt = self._pn_lookup(msg, seen)
+            nxt = self._pn_lookup(msg, seen, None if trace is None else [])
             if not nxt:
                 break
             seen.add(nxt)
             if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
                 cands.append(nxt)
-        return self._pick_balanced(cands)
+        best = self._pick_balanced(cands, quiet=trace is not None)
+        if trace is not None:
+            rw.balance(trace, best, cands)
+        return best
 
     BALANCE_MOVE_MAX = 20   # 58d: moves per run at most
 
@@ -3298,7 +3303,7 @@ class BBS:
                     recipient_bbs_call=entry.get('to_bbs_call', ''),
                     path=[line.decode('ASCII', 'ignore') for line in stamps])
 
-    def _balance_move_one(self, old: str, new: str, bid: str, entry: dict) -> bool:
+    def _balance_move_one(self, old: str, new: str, bid: str, entry: dict, label: str = 'PN balance') -> bool:
         q_vars = self._fwd_BBS_q.get(old, {})
         fwd_q = q_vars.get('bbs_fwd_q', {})
         next_q = q_vars.get('bbs_fwd_next_q', [])
@@ -3320,11 +3325,96 @@ class BBS:
             if was_next:
                 next_q.append(bid)
             log_throttled(BBS_LOG, logging.INFO, f'pn_balance_{bid}',
-                          self._logTag + f"PN balance: {bid} stays with {old} ({err or 'DB did not move it'})")
+                          self._logTag + f"{label}: {bid} stays with {old} ({err or 'DB did not move it'})")
             return False
-        BBS_LOG.info(self._logTag + f"PN balance: {bid} moved from {old} (down) to {new} ({res})")
+        BBS_LOG.info(self._logTag + f"{label}: {bid} moved from {old} to {new} ({res})")
         self._build_new_fwd_Q()
         return True
+
+    ###################################
+    # PRIO 86 stage B (KOORDINATION>BBS-86/87): why this partner, reroute one entry (bbs/bbs_route_why.py)
+    def route_why(self, bid: str, partner: str = '') -> dict:
+        """ Why the mail goes to partner (default: the first queue entry of the BID, else the lookup's pick).
+            The real lookup runs with a trace: quiet log, no sysop PN, nothing written. {} if the mail is unknown.
+            Keys: bid, typ, partner, reason (direct|rule|auto_path|balance|manual), rule (trace reason), arg, via,
+            hops, learned_at (None: the path table is not read with its time), hold_rule (index of the matching
+            hold rule or None), queued [{fwd_id, partner, flag, tx_time}], picks (the lookup now), candidates
+            [{partner, reason, arg}] (all others, with the reason they are out) """
+        bid = str(bid or '').strip()
+        rows = self._db.bbs_get_out_msg_for_GUI(bid) if bid else []
+        if not rows:
+            return {}
+        msg = rw.lookup_msg(rows[0])
+        typ = msg.get('message_type', '')
+        queued = []
+        for q in self._db.pms_get_fwd_q_for_GUI(active_only=False) or []:
+            if rw._text(q[1]) == bid:
+                queued.append(dict(fwd_id=rw._text(q[0]), partner=rw._text(q[6]), flag=rw._text(q[10]),
+                                   tx_time=rw._text(q[11])))
+        trace = []
+        if typ == 'P':
+            self._get_fwd_bbs_pn(msg, trace=trace)
+        elif typ == 'B':
+            self._get_fwd_bbs_bl(msg, trace=trace)
+        picks = [e['partner'] for e in trace if e.get('ok') and e.get('partner')]
+        seen = {e['partner'] for e in trace}
+        for call in self._fwd_cfg:
+            if call not in seen:
+                trace.append(dict(partner=call, reason=rw.AFTER_PICK if picks else rw.NO_RULE, arg='', ok=False))
+        partner = str(partner or '').strip().upper() or (queued[0]['partner'] if queued else (picks or [''])[0])
+        hit = next((e for e in trace if e.get('ok') and e.get('partner') == partner), None)
+        try:
+            hold_rule = self.reject_rule_index(msg)
+        except Exception as ex:      # a broken reject rule must not hide the explanation
+            BBS_LOG.debug(self._logTag + f'route_why {bid}: hold rule: {ex!r}')
+            hold_rule = None
+        return dict(bid=bid, typ=typ, partner=partner,
+                    reason=rw.why_of(hit) if hit else rw.WHY_MANUAL,
+                    rule=(hit or {}).get('reason', rw.MANUAL), arg=(hit or {}).get('arg', ''),
+                    via=(hit or {}).get('via', ''), hops=(hit or {}).get('hops'), learned_at=None,
+                    hold_rule=hold_rule, queued=queued, picks=picks,
+                    candidates=[dict(partner=e['partner'], reason=e['reason'], arg=e.get('arg', ''))
+                                for e in trace if e.get('partner') and e.get('partner') != partner])
+
+    def reroute(self, fwd_id: str, partner: str) -> tuple:
+        """ One waiting entry to another partner, once (no fixed route). (ok, key): key one of rw.REROUTE_*, or
+            'bbs_rw_<reason>' when the partner does not take the mail (the reason of the lookup, e.g. on_path) """
+        fwd_id, new = str(fwd_id or '').strip(), str(partner or '').strip().upper()
+        if new not in self._fwd_cfg:
+            return False, rw.REROUTE_NO_PARTNER
+        row = next((q for q in self._db.pms_get_fwd_q_for_GUI(active_only=False) or []
+                    if rw._text(q[0]) == fwd_id), None)
+        if row is None:
+            return False, rw.REROUTE_NO_ENTRY
+        bid, old, flag = rw._text(row[1]), rw._text(row[6]), rw._text(row[10])
+        if flag not in rw.MOVABLE_FLAGS:
+            return False, rw.REROUTE_NOT_WAITING
+        if old == new:
+            return False, rw.REROUTE_SAME
+        out = self._db.bbs_get_out_msg_for_GUI(bid)
+        msg = rw.lookup_msg(out[0]) if out else dict(message_type=rw._text(row[7]), receiver=rw._text(row[4]),
+                                                     recipient_bbs_call=rw._text(row[5]), bid_mid=bid)
+        blocks = self._global_block_list('block_bbs', 'block_call', 'reject_bbs', 'reject_call')
+        why, arg = rw.refuses(new, self._fwd_cfg.get(new), msg, self._path_and_heard(msg), blocks)
+        if why:
+            BBS_LOG.info(self._logTag + f"Reroute (sysop): {bid} not to {new} ({' '.join(filter(None, (why, arg)))})")
+            return False, rw.refused_key(why)
+        if self._get_fwd_conns(call=old):
+            return False, rw.REROUTE_RUNNING
+        entry = self._fwd_BBS_q.get(old, {}).get('bbs_fwd_q', {}).get(bid)
+        if entry is not None and entry.get('fwd_id', fwd_id) == fwd_id:
+            moved = self._balance_move_one(old, new, bid, entry, label='Reroute (sysop)')
+            return (True, rw.REROUTE_OK) if moved else (False, rw.REROUTE_NOT_MOVED)
+        try:
+            res = self._db.bbs_fwd_q_move(fwd_id, new, reserved=True)
+        except (TypeError, ValueError) as ex:
+            BBS_LOG.warning(self._logTag + f"Reroute (sysop): {bid} stays with {old} ({ex!r})")
+            return False, rw.REROUTE_FAILED
+        if not res:
+            return False, rw.REROUTE_NOT_MOVED
+        BBS_LOG.info(self._logTag + f"Reroute (sysop): {bid} moved from {old} to {new} ({res})")
+        self._build_new_fwd_Q()
+        return True, rw.REROUTE_OK
 
     def _balance_hours(self) -> float:
         try:
@@ -3332,17 +3422,18 @@ class BBS:
         except (TypeError, ValueError):
             return 6.0
 
-    def _bl_group_apply(self, targets: list, path_list, log_tag: str = '') -> list:
+    def _bl_group_apply(self, targets: list, path_list, log_tag: str = '', quiet=False) -> list:
         """ PRIO 58d: bulletin partner groups (bbs/bbs_bl_group.py), nothing changes without a confirmed group """
         active = bl_group.groups(self._fwd_cfg, self._pms_cfg)
         if not active:
             return targets
-        ret, notes = bl_group.reduce_targets(targets, path_list, active, self._pick_balanced)
+        ret, notes = bl_group.reduce_targets(targets, path_list, active,
+                                             lambda cands: self._pick_balanced(cands, quiet=quiet))
         for note in notes:
-            BBS_LOG.info(log_tag + 'BL ' + note)
+            (BBS_LOG.debug if quiet else BBS_LOG.info)(log_tag + 'BL ' + note)
         return ret
 
-    def _pick_balanced(self, cands: list) -> str:
+    def _pick_balanced(self, cands: list, quiet=False) -> str:
         """ The fastest partner that is not down for fwd_balance_fail_h; unmeasured ones after measured ones,
             among equals the first (rule order) """
         status = self._st()
@@ -3351,27 +3442,33 @@ class BBS:
         pool = up or cands
         best = max(pool, key=lambda c: (status.speed(c)['bps'] is not None, status.speed(c)['bps'] or 0,
                                         -pool.index(c)))
-        if len(cands) > 1:
+        if len(cands) > 1 and not quiet:
             BBS_LOG.info(self._logTag + f"PN balance: {best} of {cands}")
         return best
 
-    def _pn_lookup(self, msg: dict, skip=()):
+    def _pn_lookup(self, msg: dict, skip=(), trace=None):
+        """ trace (route_why, BBS-86): a list getting (partner, reason, arg) of every partner looked at; the log
+            lines go to DEBUG then. Same order and rules as the real lookup, so the explanation cannot drift. """
+        log = BBS_LOG if trace is None else rw.QUIET
+        note = rw.Note(trace, self._fwd_cfg)
         log_tag = self._logTag + 'Forward Lookup PN> '
         mid             = msg.get('mid',                0)
         recv_call       = msg.get('receiver',           '')
         recv_bbs        = msg.get('recipient_bbs',      '')
         recv_bbs_call   = msg.get('recipient_bbs_call', '')
         recv_bbs_regio  = spilt_regio(recv_bbs)
-        BBS_LOG.info(log_tag + f"Msg: {mid} - {recv_call}@{recv_bbs}")
+        log.info(log_tag + f"Msg: {mid} - {recv_call}@{recv_bbs}")
         if not recv_bbs_regio:
-            BBS_LOG.error(log_tag + f"Msg: {mid} - Regio-Error: {recv_bbs} - {recv_bbs_regio} - Maybe Bulletin as PN ?")
+            log.error(log_tag + f"Msg: {mid} - Regio-Error: {recv_bbs} - {recv_bbs_regio} - Maybe Bulletin as PN ?")
             return ''
         rej_bbs, rej_call = self._global_block_list('block_bbs'), self._global_block_list('block_call')
         if recv_bbs_call in rej_bbs:
-            BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - BBS-Rejected/Blocked: {recv_bbs_call} global")
+            log.warning(log_tag + f"Msg: {mid} - Global Rule - BBS-Rejected/Blocked: {recv_bbs_call} global")
+            note.all_out(rw.GLOBAL_BLOCK, recv_bbs_call)
             return ''
         if recv_call in rej_call:
-            BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - CALL-Rejected/Blocked: {recv_call} global")
+            log.warning(log_tag + f"Msg: {mid} - Global Rule - CALL-Rejected/Blocked: {recv_call} global")
+            note.all_out(rw.GLOBAL_BLOCK, recv_call)
             return ''
 
         path_list = self._path_and_heard(msg)
@@ -3379,6 +3476,7 @@ class BBS:
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
             if fwd_bbs in skip:
+                note.out(fwd_bbs, rw.SKIPPED)
                 continue
             h_route     = fwd_cfg.get('pn_fwd_h_out',           [])
             h_block     = fwd_cfg.get('pn_fwd_not_h_out',       [])
@@ -3391,28 +3489,35 @@ class BBS:
 
             # BL FWD is not allowed to this BBS
             if not pn_fwd:
-                BBS_LOG.warning(log_tag + f"Msg: {mid} - Private Mail Forward not enabled for {fwd_bbs}.")
+                log.warning(log_tag + f"Msg: {mid} - Private Mail Forward not enabled for {fwd_bbs}.")
+                note.out(fwd_bbs, rw.PN_OFF)
                 continue
             # PL Loop Check
             if fwd_bbs in path_list:
                 # TODO set Hold
-                BBS_LOG.error(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}. BBS already on Path !!??!!")
+                log.error(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}. BBS already on Path !!??!!")
+                note.out(fwd_bbs, rw.ON_PATH)
                 continue
             # Call Block
             if recv_call in call_block:
-                BBS_LOG.warning(log_tag + f"Msg: {mid} - Rule - Call-Rejected/Blocked: {recv_call} for {fwd_bbs}.")
+                log.warning(log_tag + f"Msg: {mid} - Rule - Call-Rejected/Blocked: {recv_call} for {fwd_bbs}.")
+                note.out(fwd_bbs, rw.CALL_BLOCK, recv_call)
                 continue
             # BBS Block
             if recv_bbs_call in bbs_block:
-                BBS_LOG.warning(log_tag + f"Msg: {mid} - Rule - BBS-Rejected/Blocked: {recv_bbs_call} for {fwd_bbs}.")
+                log.warning(log_tag + f"Msg: {mid} - Rule - BBS-Rejected/Blocked: {recv_bbs_call} for {fwd_bbs}.")
+                note.out(fwd_bbs, rw.BBS_BLOCK, recv_bbs_call)
                 continue
             # Regio Block H-Route (F4: a hit must skip this partner, not only the inner loop)
             regio_blocked = [el for el in recv_bbs_regio if el in h_block or '#' + el in h_block]
             if regio_blocked:
-                BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {regio_blocked[0]} ({recv_bbs_regio}) for {fwd_bbs}.")
+                log.info(log_tag + f"Msg: {mid} - Rule - BBS/REGIO-Rejected/Blocked: {regio_blocked[0]} "
+                                   f"({recv_bbs_regio}) for {fwd_bbs}.")
+                note.out(fwd_bbs, rw.H_BLOCK, regio_blocked[0])
                 continue
             if fwd_bbs == recv_bbs_call:
-                BBS_LOG.info(log_tag + f"Msg: {mid} - Direct FWD to {fwd_bbs}.")
+                log.info(log_tag + f"Msg: {mid} - Direct FWD to {fwd_bbs}.")
+                note.pick(fwd_bbs, rw.DIRECT, fwd_bbs)
                 return fwd_bbs
 
             # Call Check
@@ -3420,81 +3525,94 @@ class BBS:
                 recv_call in call_fwd,
                 not alt_route
             )):
-                BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - Call FWD to {fwd_bbs}.")
+                log.info(log_tag + f"Msg: {mid} - Rule - Call FWD to {fwd_bbs}.")
+                note.pick(fwd_bbs, rw.RULE_CALL, recv_call)
                 return fwd_bbs
             # BBS Check
             if all((
                     recv_bbs_call in bbs_fwd,
                     not alt_route
             )):
-                BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - BBS FWD to {fwd_bbs}.")
+                log.info(log_tag + f"Msg: {mid} - Rule - BBS FWD to {fwd_bbs}.")
+                note.pick(fwd_bbs, rw.RULE_BBS, recv_bbs_call)
                 return fwd_bbs
 
             # Regio Check H-Route
             for el in recv_bbs_regio:
                 if any((el in h_route , '#' + el in h_route)) \
                         and not alt_route:
-                    BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - H FWD to {fwd_bbs}.")
+                    log.info(log_tag + f"Msg: {mid} - Rule - H FWD to {fwd_bbs}.")
+                    note.pick(fwd_bbs, rw.RULE_H, el)
                     return fwd_bbs
+
+            note.out(fwd_bbs, rw.NO_RULE)
 
         ###################
         # Auto Path Lookup
         #
         if self._pms_cfg.get('pn_auto_path', 0) == 0:
             # Disabled
-            BBS_LOG.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath disabled")
+            log.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
+                                  f"AutoPath disabled")
+            note.no_auto()
             return ''
         if self._pms_cfg.get('pn_auto_path', 0) == 1:
             # most current
-            fwd_bbs = self._find_most_current_PN_route(recv_bbs_call, list(path_list) + list(skip))
+            fwd_bbs = self._find_most_current_PN_route(recv_bbs_call, list(path_list) + list(skip), note)
             if not fwd_bbs:
-                BBS_LOG.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath most current")
+                log.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
+                                      f"AutoPath most current")
                 return fwd_bbs
             return fwd_bbs
         if self._pms_cfg.get('pn_auto_path', 0) == 2:
             # best (low hops)
-            fwd_bbs = self._find_lowHop_PN_route(recv_bbs_call, list(path_list) + list(skip))
+            fwd_bbs = self._find_lowHop_PN_route(recv_bbs_call, list(path_list) + list(skip), note)
             if not fwd_bbs:
-                BBS_LOG.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath best (low hops)")
+                log.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
+                                      f"AutoPath best (low hops)")
                 return fwd_bbs
             return fwd_bbs
 
         # TODO Regio Lookup to send Msg to Regional BBS (optional)
 
-        BBS_LOG.warning(log_tag + f"Msg: {mid} - No FWD-Path found: {recv_call}@{recv_bbs}")
+        log.warning(log_tag + f"Msg: {mid} - No FWD-Path found: {recv_call}@{recv_bbs}")
         return ''
 
     # PN-Auto Routing ##########################################
-    def _find_lowHop_PN_route(self, bbs_address: str, excluded_bbs=None):
+    def _find_lowHop_PN_route(self, bbs_address: str, excluded_bbs=None, note=None):
         if not bbs_address:
             return ''
         if excluded_bbs is None:
             excluded_bbs = []
         is_excluded = False
         ret = self._db.bbs_get_fwdPaths_lowHop(bbs_address)
-        BBS_LOG.debug(f"_find_lowHop_PN_route res: {ret}")
+        (BBS_LOG if note is None else rw.QUIET).debug(f"_find_lowHop_PN_route res: {ret}")
         for bbs, hops, path in ret:
             fwd_bbs_cfg = self._fwd_cfg.get(bbs, {})
-            BBS_LOG.debug(f"_find_lowHop_PN_route: SUCHE: {bbs}")
-            BBS_LOG.debug(f"HOPS: {hops}")
-            BBS_LOG.debug(f"PATH: {path}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"_find_lowHop_PN_route: SUCHE: {bbs}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"HOPS: {hops}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"PATH: {path}")
+            if note is not None:
+                note.auto_seen(bbs, path, bbs in excluded_bbs, fwd_bbs_cfg)
             if bbs in excluded_bbs:
-                BBS_LOG.debug(f"BBS in exclude list: {bbs_address} - {excluded_bbs}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"BBS in exclude list: {bbs_address} - {excluded_bbs}")
                 is_excluded = True
                 continue
             if fwd_bbs_cfg.get('pn_fwd_auto_path', False):
-                BBS_LOG.debug(f"_find_lowHop_PN_route: Treffer, FWD via {bbs}")
-                BBS_LOG.debug(f"HOPS: {hops}")
-                BBS_LOG.debug(f"PATH: {path}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"_find_lowHop_PN_route: Treffer, FWD via {bbs}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"HOPS: {hops}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"PATH: {path}")
+                if note is not None:
+                    note.auto_pick(bbs, hops, path, 2)
                 return bbs
 
         if not is_excluded:
-            BBS_LOG.debug(f"_find_lowHop_PN_route: Kein Treffer !!: {bbs_address}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"_find_lowHop_PN_route: Kein Treffer !!: {bbs_address}")
             return ''
-        BBS_LOG.debug(f"_find_lowHop_PN_route: Excluded ..: {bbs_address}")
+        (BBS_LOG if note is None else rw.QUIET).debug(f"_find_lowHop_PN_route: Excluded ..: {bbs_address}")
         return None
 
-    def _find_most_current_PN_route(self, bbs_address: str, excluded_bbs=None):
+    def _find_most_current_PN_route(self, bbs_address: str, excluded_bbs=None, note=None):
         if not bbs_address:
             return ''
         if excluded_bbs is None:
@@ -3502,27 +3620,32 @@ class BBS:
         is_excluded = False
 
         ret = self._db.bbs_get_fwdPaths_mostCurrent(bbs_address)
-        BBS_LOG.debug(f"_find_most_current_PN_route res: {ret}")
+        (BBS_LOG if note is None else rw.QUIET).debug(f"_find_most_current_PN_route res: {ret}")
         for bbs, hops, path in ret:
             fwd_bbs_cfg = self._fwd_cfg.get(bbs, {})
-            BBS_LOG.debug(f"_find_most_current_PN_route: SUCHE: {bbs}")
-            BBS_LOG.debug(f"HOPS: {hops}")
-            BBS_LOG.debug(f"PATH: {path}")
-            BBS_LOG.debug(f"fwd_bbs_cfg: {fwd_bbs_cfg}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"_find_most_current_PN_route: SUCHE: {bbs}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"HOPS: {hops}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"PATH: {path}")
+            (BBS_LOG if note is None else rw.QUIET).debug(f"fwd_bbs_cfg: {fwd_bbs_cfg}")
+            if note is not None:
+                note.auto_seen(bbs, path, bbs in excluded_bbs, fwd_bbs_cfg)
             if bbs in excluded_bbs:
-                BBS_LOG.debug(f"BBS in exclude list: {bbs_address} - {excluded_bbs}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"BBS in exclude list: {bbs_address} - {excluded_bbs}")
                 is_excluded = True
                 continue
             if fwd_bbs_cfg.get('pn_fwd_auto_path', False):
-                BBS_LOG.debug(f"_find_most_current_PN_route: Treffer, FWD via {bbs}")
-                BBS_LOG.debug(f"HOPS: {hops}")
-                BBS_LOG.debug(f"PATH: {path}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"_find_most_current_PN_route: Treffer, FWD via {bbs}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"HOPS: {hops}")
+                (BBS_LOG if note is None else rw.QUIET).debug(f"PATH: {path}")
+                if note is not None:
+                    note.auto_pick(bbs, hops, path, 1)
                 return bbs
 
         if not is_excluded:
-            BBS_LOG.debug(f"_find_most_current_PN_route: Kein Treffer !!: {bbs_address}")
+            (BBS_LOG if note is None else rw.QUIET).debug(
+                f"_find_most_current_PN_route: Kein Treffer !!: {bbs_address}")
             return ''
-        BBS_LOG.debug(f"_find_most_current_PN_route: Excluded ..: {bbs_address}")
+        (BBS_LOG if note is None else rw.QUIET).debug(f"_find_most_current_PN_route: Excluded ..: {bbs_address}")
         return None
 
     def _global_block_list(self, *keys) -> list:
@@ -3536,7 +3659,10 @@ class BBS:
         return ret
 
     # BL #######################################################
-    def _get_fwd_bbs_bl(self, msg: dict):
+    def _get_fwd_bbs_bl(self, msg: dict, trace=None):
+        """ trace (route_why, BBS-86): see _pn_lookup; no NO ROUTE PN to the sysop then """
+        log = BBS_LOG if trace is None else rw.QUIET
+        note = rw.Note(trace, self._fwd_cfg)
         log_tag             = self._logTag + 'Forward Lookup BL> '
         mid                 = msg.get('mid', 0)
         subj                = msg.get('subject', '')
@@ -3546,14 +3672,16 @@ class BBS:
         rej_dist            = self._global_block_list('block_bbs',  'reject_bbs')
         rej_topic           = self._global_block_list('block_call', 'reject_call')
         no_route_msg        = True
-        BBS_LOG.info(log_tag + f"Msg: {mid} - {topic}@{distributor}")
+        log.info(log_tag + f"Msg: {mid} - {topic}@{distributor}")
 
         # Global Reject Checks
         if distributor in rej_dist:
-            BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - Distributor-Rejected/Blocked: {distributor} global")
+            log.warning(log_tag + f"Msg: {mid} - Global Rule - Distributor-Rejected/Blocked: {distributor} global")
+            note.all_out(rw.GLOBAL_BLOCK, distributor)
             return []
         if topic in rej_topic:
-            BBS_LOG.warning(log_tag + f"Msg: {mid} - Global Rule - Topic-Rejected/Blocked: {topic} global")
+            log.warning(log_tag + f"Msg: {mid} - Global Rule - Topic-Rejected/Blocked: {topic} global")
+            note.all_out(rw.GLOBAL_BLOCK, topic)
             return []
 
         path_list = self._path_and_heard(msg)
@@ -3574,45 +3702,55 @@ class BBS:
 
             # BL FWD is not allowed to this BBS
             if not cfg_bl_allowed:
-                BBS_LOG.info(log_tag + f"Msg: {mid} - Bulletin Forward not enabled for {fwd_bbs}.")
+                log.info(log_tag + f"Msg: {mid} - Bulletin Forward not enabled for {fwd_bbs}.")
                 no_route_msg = False
+                note.out(fwd_bbs, rw.BL_OFF)
                 continue
             # BL Loop Check
             if fwd_bbs in path_list:
-                BBS_LOG.info(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}. BBS already on Path.")
+                log.info(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}. BBS already on Path.")
                 no_route_msg = False
+                note.out(fwd_bbs, rw.ON_PATH)
                 continue
             # Topic Block
             if topic in cfg_topic_block:
-                BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - Topic-Rejected/Blocked: {topic} for {fwd_bbs}.")
+                log.info(log_tag + f"Msg: {mid} - Rule - Topic-Rejected/Blocked: {topic} for {fwd_bbs}.")
                 no_route_msg = False
+                note.out(fwd_bbs, rw.TOPIC_BLOCK, topic)
                 continue
             # Distributor Block
             if distributor in cfg_dist_block:
-                BBS_LOG.info(
+                log.info(
                     log_tag + f"Msg: {mid} - Rule - Distributor-Rejected/Blocked: {distributor} for {fwd_bbs}.")
                 no_route_msg = False
+                note.out(fwd_bbs, rw.DIST_BLOCK, distributor)
                 continue
 
             # Distributor Check
             if distributor in cfg_dist or (not any_dist_configured and not any_topic_configured and distributor not in cfg_dist_block):
                 if fwd_bbs not in ret:
-                    BBS_LOG.info(
+                    log.info(
                         log_tag + f"Msg: {mid} - Rule - Distributor-Check: {distributor} forward to {fwd_bbs}.")
                     ret.append(fwd_bbs)
+                    note.pick(fwd_bbs, rw.RULE_DIST if distributor in cfg_dist else rw.RULE_ALL, distributor)
 
             # Topic Check
             if topic in cfg_topic or (not any_dist_configured and not any_topic_configured and topic not in cfg_topic_block):
                 if fwd_bbs not in ret:
-                    BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - Topic-Check: {topic} forward to {fwd_bbs}.")
+                    log.info(log_tag + f"Msg: {mid} - Rule - Topic-Check: {topic} forward to {fwd_bbs}.")
                     ret.append(fwd_bbs)
+                    note.pick(fwd_bbs, rw.RULE_TOPIC if topic in cfg_topic else rw.RULE_ALL, topic)
+            if fwd_bbs not in ret:
+                note.out(fwd_bbs, rw.NO_RULE)
 
         if ret:
             no_route_msg = False
-        ret = self._bl_group_apply(ret, path_list, log_tag + f"Msg: {mid} - ")
+        before = list(ret)
+        ret = self._bl_group_apply(ret, path_list, log_tag + f"Msg: {mid} - ", quiet=trace is not None)
+        note.groups(before, ret)
         if not ret:
-            BBS_LOG.info(log_tag + f"Msg: {mid} - No BBS to FWD found: {topic}@{distributor}")
-        if no_route_msg:
+            log.info(log_tag + f"Msg: {mid} - No BBS to FWD found: {topic}@{distributor}")
+        if no_route_msg and trace is None:
             self.send_sysop_msg('NO ROUTE', "*** No BBS to FWD ***\r"
                                             f"Msg    : {mid}\r"
                                             f"Typ    : B\r"

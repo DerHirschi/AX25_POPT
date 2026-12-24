@@ -476,6 +476,17 @@ class BbsCenterRead:
             counts[name] = counts.get(name, 0) + 1
         return [{'partner': name, 'count': counts[name]} for name in sorted(counts)]
 
+    def route_why(self, bid, partner=''):
+        """ PRIO 86 stage B (KOORDINATION>BBS-86/87): why this mail goes to this partner - BBS.route_why, see
+            bbs/bbs_route_why.py. {} if the mail is unknown, None if not available. Text keys: 'bbs_rw_' + rule /
+            + candidate reason. """
+        return self._section('route_why', self._route_why, _text(bid).strip(), _text(partner).strip().upper())
+
+    def _route_why(self, bid, partner) -> dict:
+        if not bid:
+            return {}
+        return self._bbs().route_why(bid, partner) or {}
+
     def status(self):
         return self._section('status', self._status)
 
