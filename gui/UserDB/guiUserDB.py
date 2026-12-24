@@ -17,7 +17,6 @@ from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_access import UserDbAccess
 from gui.UserDB import overview_model as ovm
-from gui.guiMain.ui_access import channel_snap
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
@@ -570,10 +569,8 @@ class UserDB(tk.Toplevel):
         """ the entry of the station on the current channel (the link made it: userdb.entry of its call) """
         from gui.guiMain.ui_access import core_query
         row = core_query(self._root_win, 'channel', ch_id=int(getattr(self._root_win, 'channel_index', 0) or 0))
-        ent = self._user_db.get_entry(row.get('to_call', '')) if row else None
-        if ent is not None:
-            self.current_ent = ent
-            self._set_var_to_ent()
+        if row:
+            self._select_entry_fm_key(row.get('to_call', ''))
 
     def _select_entry_fm_key(self, key: str):
         keys = set(self._user_db.keys())
