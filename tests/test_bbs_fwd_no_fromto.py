@@ -4,7 +4,7 @@ KOORDINATION>BBS-106 (live 24.12.): bulletins without From:/To: lines in the tex
 dot, distribution areas (EU, WW, DEU) have none. Now the proposal decides, the text only extends it.
 
 Also: after our FF the partner has the turn (bbs_forward.md 2.4: proposals or FQ). A partner silent there held the
-port until the dead-connection timeout; now FQ after FQ_WAIT_S once our FF has left the link.
+port until the dead-connection timeout; now FQ after FQ_WAIT_S in the clear case only (KOORDINATION>BBS-110).
 
 Replay of the live proposals (anonymised, invented calls MD<n>xxx): 'FB B MD4BBB EU WP <bid> 245' and
 'FB B MD4BBB WW Z <bid> ...' from partner MD3AAA, mail text with R: lines only.
@@ -166,11 +166,16 @@ class TestSessionReplay(SessionBase):
 
 
 class TestFqWait(SessionBase):
-    """ state 11: our FF went out, the partner says nothing """
+    """ state 11: our FF went out. User rule (KOORDINATION>BBS-110, 24.12.): the 60 s count only in the clear case,
+        FF sent, TX buffer empty, all acknowledged, nothing from the partner since; any frame (also RR/poll) after
+        that ends the short wait, the long timeout applies. Then FQ, disconnect, no error count. """
 
     def _after_ff(self):
         box = Box('MD3AAA')
-        fwd, conn = self.called(box)
+        conn = link(box.partner)
+        conn.get_tx_buff_len, conn.get_unACK_buff_len, conn.rx_frame_count = 0, 0, 0
+        fwd = BBSConnection(box.bbs, conn, tx=False)
+        conn.bbs_connection = fwd
         self.feed(fwd, SID_FBB_B)
         take(conn)
         self.feed(fwd, proposals(b'FB B MD4BBB EU WP 4711_MD3AAA 245'))
@@ -181,52 +186,99 @@ class TestFqWait(SessionBase):
         fwd._fq_wait_from = None                    # the rounds above ran on the real clock
         return box, fwd, conn
 
-    def test_silent_partner_gets_fq_after_wait(self):
-        box, fwd, conn = self._after_ff()
-        with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
-            now.return_value = 1000.0
-            self.feed(fwd, b'')
-            now.return_value = 1000.0 + BBSConnection.FQ_WAIT_S - 1
-            self.feed(fwd, b'')
-            self.assertFalse(fwd.is_closed())
-            self.assertEqual(b'', take(conn))
-            now.return_value = 1000.0 + BBSConnection.FQ_WAIT_S + 1
-            self.feed(fwd, b'')
+    def _at(self, fwd, now, t, data=b''):
+        now.return_value = 1000.0 + t
+        self.feed(fwd, data)
+
+    def assert_fq_no_error(self, box, fwd, conn):
         self.assertTrue(fwd.is_closed())
         self.assertEqual(b'FQ\r', take(conn))
         self.assertEqual([True], conn.disco)
         self.assertEqual(0, box.errors())
 
-    def test_wait_counts_only_when_link_is_empty(self):
+    def test_clear_case_fq_after_wait(self):
         box, fwd, conn = self._after_ff()
-        pending = [300]
-        fwd._link_tx_pending = lambda: pending[0]
         with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
-            now.return_value = 1000.0
-            self.feed(fwd, b'')
-            now.return_value = 1000.0 + BBSConnection.FQ_WAIT_S + 5
-            self.feed(fwd, b'')
-            self.assertFalse(fwd.is_closed())                                   # FF still in the link
-            pending[0] = 0
-            self.feed(fwd, b'')
-            self.assertFalse(fwd.is_closed())                                   # starts counting now
-            now.return_value = 1000.0 + 2 * BBSConnection.FQ_WAIT_S + 10
-            self.feed(fwd, b'')
-        self.assertTrue(fwd.is_closed())
+            self._at(fwd, now, 0)
+            self._at(fwd, now, BBSConnection.FQ_WAIT_S - 1)
+            self.assertFalse(fwd.is_closed())
+            self.assertEqual(b'', take(conn))
+            self._at(fwd, now, BBSConnection.FQ_WAIT_S + 1)
+        self.assert_fq_no_error(box, fwd, conn)
+
+    def test_open_frames_no_count(self):
+        """ FF handed over, but I frames not yet acknowledged (L2 unACK, L4 circuit) """
+        for attr, value in (('get_unACK_buff_len', 2), ('l4_unacked', 1)):
+            with self.subTest(attr=attr):
+                box, fwd, conn = self._after_ff()
+                setattr(conn, attr, value)
+                with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
+                    self._at(fwd, now, 0)
+                    self._at(fwd, now, 10 * BBSConnection.FQ_WAIT_S)
+                    self.assertFalse(fwd.is_closed())
+                    setattr(conn, attr, 0)                                      # the ack comes: count starts
+                    self._at(fwd, now, 10 * BBSConnection.FQ_WAIT_S + 1)
+                    self._at(fwd, now, 11 * BBSConnection.FQ_WAIT_S)
+                    self.assertFalse(fwd.is_closed())
+                    self._at(fwd, now, 11 * BBSConnection.FQ_WAIT_S + 2)
+                self.assert_fq_no_error(box, fwd, conn)
+
+    def test_slow_link_ff_still_in_buffer(self):
+        box, fwd, conn = self._after_ff()
+        conn.get_tx_buff_len = 3
+        with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
+            for t in range(0, 20 * BBSConnection.FQ_WAIT_S, 30):
+                self._at(fwd, now, t)
+        self.assertFalse(fwd.is_closed())
+
+    def test_rr_shortly_before_expiry_ends_short_wait(self):
+        box, fwd, conn = self._after_ff()
+        with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
+            self._at(fwd, now, 0)
+            conn.rx_frame_count += 1                                            # RR/poll of the partner
+            self._at(fwd, now, BBSConnection.FQ_WAIT_S - 2)
+            self._at(fwd, now, 10 * BBSConnection.FQ_WAIT_S)
+            self.assertFalse(fwd.is_closed())
+        # the long timeout still ends it, with FQ and without error count
+        fwd._conn_to_timer -= 3600
+        self.feed(fwd, b'')
+        self.assert_fq_no_error(box, fwd, conn)
+
+    def test_link_without_counters_no_short_wait(self):
+        box, fwd, conn = self._after_ff()
+        del conn.rx_frame_count
+        with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
+            self._at(fwd, now, 0)
+            self._at(fwd, now, 10 * BBSConnection.FQ_WAIT_S)
+        self.assertFalse(fwd.is_closed())
 
     def test_partner_proposals_after_ff_go_on(self):
         box, fwd, conn = self._after_ff()
         with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
-            now.return_value = 1000.0
-            self.feed(fwd, b'')
-            now.return_value = 1000.0 + BBSConnection.FQ_WAIT_S - 5
-            self.feed(fwd, b'FB B MD4BBB WW Z 4712_MD3AAA 120\r')           # block not complete yet
-            now.return_value = 1000.0 + BBSConnection.FQ_WAIT_S + 5
-            self.feed(fwd, b'')
+            self._at(fwd, now, 0)
+            self._at(fwd, now, BBSConnection.FQ_WAIT_S - 5, b'FB B MD4BBB WW Z 4712_MD3AAA 120\r')  # block not complete
+            self._at(fwd, now, BBSConnection.FQ_WAIT_S + 5)
             self.assertFalse(fwd.is_closed())
-            self.feed(fwd, b'F>\r')
+            self._at(fwd, now, BBSConnection.FQ_WAIT_S + 6, b'F>\r')
         self.assertFalse(fwd.is_closed())
         self.assertEqual(b'FS +\r', take(conn))
+
+    def test_new_ff_turn_counts_again(self):
+        """ the abort holds for one turn only: after the partner's next block and our next FF it counts again """
+        box, fwd, conn = self._after_ff()
+        with mock.patch('bbs.bbs_fwd_connection.time.monotonic') as now:
+            self._at(fwd, now, 0)
+            conn.rx_frame_count += 1
+            self._at(fwd, now, 5)
+            self.assertTrue(fwd._fq_wait_off)
+            self._at(fwd, now, 6, proposals(b'FB B MD4BBB WW Z 4712_MD3AAA 120'))
+            self.assertEqual(b'FS +\r', take(conn))
+            self._at(fwd, now, 7, CR.join([b'Info', R_LINE, b'', b'Text']) + b'\x1a\r')
+            self.assertEqual(b'FF\r', take(conn))
+            self.assertFalse(fwd._fq_wait_off)
+            self._at(fwd, now, 8)
+            self._at(fwd, now, 9 + BBSConnection.FQ_WAIT_S)
+        self.assert_fq_no_error(box, fwd, conn)
 
     def test_partner_fq_ends_at_once(self):
         box, fwd, conn = self._after_ff()
