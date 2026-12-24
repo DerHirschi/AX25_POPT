@@ -40,6 +40,30 @@ QUICK_W = 14                    # chars of the quick filter
 ROUTE_H = 64                    # E8: the way of the mail under its head (APRS route drawing)
 SEARCH_WINDOWS = 20            # word search: at most so many windows by itself, then the 'more' button
 REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
+# KOORDINATION>GUI-163 (user): an unread mail selected alone this long is marked read, as in Thunderbird.
+# Seconds; 0 = at once, READ_NEVER = never. GUI config area (gui_main_parm), no core command.
+READ_DELAY_KEY = 'guiMsgC_parm_read_delay'
+READ_NEVER = -1.0
+READ_DELAY_DEF = 1.5
+READ_DELAYS = (READ_NEVER, 0.0, 1.0, READ_DELAY_DEF, 2.0, 3.0, 5.0)
+READ_FOLDERS = ('pms_in', 'pms_bl')
+
+
+def read_delay_cfg() -> float:
+    """ the stored delay (seconds), READ_NEVER for 'never'; anything unknown -> the default """
+    try:
+        value = float(POPT_CFG.load_guiPARM_main().get(READ_DELAY_KEY, READ_DELAY_DEF))
+    except (TypeError, ValueError):
+        return READ_DELAY_DEF
+    return READ_NEVER if value < 0 else value
+
+
+def read_delay_text(value: float, tr) -> str:
+    if value < 0:
+        return tr('mc_read_never')
+    if value == 0:
+        return tr('mc_read_now')
+    return f"{value:g} s".replace('.', tr('mc_dec_sep'))
 TIME_FMT = '%d.%m.%y %H:%M'
 STAR, NEW_MARK = '★', '●'
 # toolbar: action -> string key; the order is the order of the buttons
@@ -163,6 +187,7 @@ class MessageCenter(PoPTToplevel):
         self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
         self._runner = HoldRunner(name='MsgCenterGui')
         self._poll_id = self._refresh_id = None
+        self._read_timer = None             # GUI-163: the pending 'mark read' of the selected mail
         self._closing = False
         self._item = folder if folder in fm.FOLDER_IDS else 'pms_in'
         self._page = dm.ListPage()
@@ -291,6 +316,20 @@ class MessageCenter(PoPTToplevel):
                                     command=self._toggle_route)
         route_chk.grid(row=0, column=1, sticky='ne', padx=(8, 0))
         self._tips.append(Tooltip(route_chk, self._getTabStr('mc_tip_route')))
+        # GUI-163: 'mark read after' beside the subject (no row of its own: no scroll at 1280x720)
+        read_f = ttk.Frame(head)
+        read_f.grid(row=1, column=1, sticky='ne', padx=(8, 0))
+        ttk.Label(read_f, text=self._getTabStr('mc_read_after')).pack(side=tk.LEFT)
+        self._read_names = {d: read_delay_text(d, self._getTabStr) for d in READ_DELAYS}
+        delay = read_delay_cfg()
+        if delay not in self._read_names:
+            self._read_names[delay] = read_delay_text(delay, self._getTabStr)
+        self._read_delay_var = tk.StringVar(self, self._read_names[delay])
+        read_box = ttk.Combobox(read_f, textvariable=self._read_delay_var, state='readonly', width=7,
+                                values=list(self._read_names.values()))
+        read_box.pack(side=tk.LEFT, padx=(4, 0))
+        read_box.bind('<<ComboboxSelected>>', lambda _e: self._read_delay_chosen())
+        self._tips.append(Tooltip(read_f, self._getTabStr('mc_tip_read_after')))
         self._route = MailRouteSchema(head, width=1, height=ROUTE_H)
         self._route.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(2, 0))
         # R50 sketch 2.3a stage A: 'way of this mail' in the BBS folders, one line (the full text as tooltip);
@@ -537,22 +576,86 @@ class MessageCenter(PoPTToplevel):
 
     def _list_selected(self, _event=None):
         self._update_buttons()
+        self._cancel_read_timer()               # GUI-163: the selection moved on before the delay ran out
         rows = self.selected_rows()
         if len(rows) != 1:
-            return
+            return                              # several selected: nothing is marked
         folder, key = fm.folder_of(self._item), dm.key_of(self._item, rows[0])
         self._submit(lambda: self._facade.read(folder, key),
                      on_done=lambda mail, err: self._read_done(mail, err, key))
-        if rows[0].get('new') and folder in ('pms_in', 'pms_bl'):
-            self._submit(self._mark_read, folder, rows[0])
+        if rows[0].get('new') and folder in READ_FOLDERS:
+            self._arm_read(key)
 
-    def _mark_read(self, folder: str, row: dict):
-        """ helper thread: a read mail is no longer new (as the old center did) """
+    # ------------------------------------------------------------------ GUI-163: mark read after a delay
+    def read_delay(self) -> float:
+        """ the chosen delay in seconds, READ_NEVER for never """
+        name = self._read_delay_var.get()
+        return next((d for d, n in self._read_names.items() if n == name), READ_DELAY_DEF)
+
+    def _read_delay_chosen(self):
+        """ stored in the GUI config area at once (gui_main_parm), never through the core """
+        from gui.guiMain.ui_access import gui_cfg_set
+        cfg = dict(POPT_CFG.load_guiPARM_main())        # the whole area: the key may be new to the stored one
+        cfg[READ_DELAY_KEY] = float(self.read_delay())
+        gui_cfg_set(self._root_win, 'gui_main_parm', cfg)
+
+    def _cancel_read_timer(self):
+        if self._read_timer is not None:
+            try:
+                self.after_cancel(self._read_timer)
+            except tk.TclError:
+                pass                            # window closing: the timer is gone with it
+            self._read_timer = None
+
+    def _arm_read(self, key):
+        delay = self.read_delay()
+        if delay < 0:
+            return                              # never
+        if delay == 0:
+            self._read_due(key)
+            return
+        self._read_timer = self.after(int(delay * 1000), lambda: self._read_due(key))
+
+    def _read_due(self, key):
+        """ Tk thread: the delay ran out - still the same unread mail alone selected? Then mark it read """
+        self._read_timer = None
+        if self._closing or not self.winfo_exists():
+            return
+        rows = self.selected_rows()
+        if len(rows) != 1 or dm.key_of(self._item, rows[0]) != key or not rows[0].get('new'):
+            return
+        if fm.folder_of(self._item) not in READ_FOLDERS:
+            return
+        row = rows[0]
+        writer = self._writer()
+        if wm.can(writer, fm.A_UNREAD):
+            # the way of the button 'read/unread' (write facade set_new); the counts follow in _marked_read
+            self._submit(wm.run_plan, writer, [('set_new', (row['bid'], False))],
+                         on_done=lambda res, err: self._marked_read(row, res, err))
+        else:
+            self._submit(self._mark_read, row, on_done=lambda res, err: self._marked_read(row, res, err))
+
+    def _mark_read(self, row: dict):
+        """ helper thread, without the write facade: a read mail is no longer new (as the old center did) """
         bbs = self._get_bbs()
         setter = getattr(bbs, 'set_in_msg_notNew', None)
         if callable(setter) and row.get('bid'):
             setter(row['bid'])
-            row['new'] = False
+            return True, ''
+        return False, ''
+
+    def _marked_read(self, row: dict, result, error):
+        """ Tk thread: the dot of the row goes, the counts of the tree and the status line follow """
+        if self._closing or not self.winfo_exists():
+            return
+        ok = error is None and bool(result) and bool(result[0] if isinstance(result, tuple) else result)
+        if not ok:
+            return
+        row['new'] = False
+        for iid in self._list.get_children():
+            if iid.isdigit() and int(iid) < len(self._rows) and self._rows[int(iid)] is row:
+                self._list.set(iid, 'new', '')
+        self._refresh_tree()
 
     def _read_done(self, mail, error, key):
         if self._closing or not self.winfo_exists():
@@ -767,7 +870,7 @@ class MessageCenter(PoPTToplevel):
 
     def _stop(self):
         self._closing = True
-        for attr in ('_poll_id', '_refresh_id'):
+        for attr in ('_poll_id', '_refresh_id', '_read_timer'):
             after_id = getattr(self, attr, None)
             if after_id is not None:
                 try:

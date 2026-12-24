@@ -360,6 +360,36 @@ _MC = {
                    'Aucun autre partenaire saisi.', 'Žádný jiný partner není zadán.', 'Brak innego partnera.',
                    'Nenhum outro parceiro cadastrado.', 'Nessun altro partner inserito.',
                    'Других партнёров нет.', 'Інших партнерів немає.', 'Ningún otro socio introducido.'),
+    # ---- KOORDINATION>GUI-163: mark read after a delay
+    'mc_read_after': ('Gelesen nach', 'Read after', 'Gelezen na', 'Lu après', 'Přečteno po', 'Przeczytane po',
+                      'Lido após', 'Letto dopo', 'Прочитано через', 'Прочитано через', 'Leído tras'),
+    'mc_read_now': ('sofort', 'at once', 'direct', 'aussitôt', 'ihned', 'od razu', 'logo', 'subito', 'сразу',
+                    'одразу', 'al instante'),
+    'mc_read_never': ('nie', 'never', 'nooit', 'jamais', 'nikdy', 'nigdy', 'nunca', 'mai', 'никогда', 'ніколи',
+                      'nunca'),
+    'mc_dec_sep': (',', '.', ',', ',', ',', ',', ',', ',', ',', ',', ','),
+    'mc_tip_read_after': ('Eine ungelesene Mail, die so lange allein ausgewählt bleibt, gilt als gelesen. Wechselt '
+                          'die Auswahl vorher, bleibt sie ungelesen.',
+                          'An unread mail that stays selected alone this long counts as read. If the selection '
+                          'moves on before, it stays unread.',
+                          'Een ongelezen mail die zo lang als enige geselecteerd blijft, telt als gelezen. Wisselt '
+                          'de selectie eerder, dan blijft hij ongelezen.',
+                          'Un message non lu qui reste seul sélectionné aussi longtemps est considéré comme lu. Si '
+                          'la sélection change avant, il reste non lu.',
+                          'Nepřečtená zpráva, která zůstane takto dlouho jediná vybraná, se považuje za přečtenou. '
+                          'Změní-li se výběr dříve, zůstane nepřečtená.',
+                          'Nieprzeczytana wiadomość, która tak długo pozostaje jedyną zaznaczoną, uchodzi za '
+                          'przeczytaną. Jeśli zaznaczenie zmieni się wcześniej, pozostaje nieprzeczytana.',
+                          'Uma mensagem não lida que fica selecionada sozinha durante este tempo conta como lida. '
+                          'Se a seleção mudar antes, continua não lida.',
+                          'Un messaggio non letto che resta selezionato da solo così a lungo conta come letto. Se '
+                          'la selezione cambia prima, resta non letto.',
+                          'Непрочитанное письмо, которое столько времени выбрано одно, считается прочитанным. '
+                          'Если выбор сменится раньше, оно останется непрочитанным.',
+                          'Непрочитаний лист, який стільки часу вибраний один, вважається прочитаним. Якщо вибір '
+                          'зміниться раніше, він лишиться непрочитаним.',
+                          'Un mensaje no leído que sigue seleccionado solo este tiempo cuenta como leído. Si la '
+                          'selección cambia antes, sigue sin leer.'),
 }
 
 STR_TABLE_MC = dict(_MC)

@@ -137,7 +137,8 @@ class TestWindow(_Base):
         win._toggle_route()
         win.update()
         self.assertTrue(win._route.winfo_ismapped())
-        self.bbs.set_in_msg_notNew.assert_called_once_with('2_MD2BBS')   # read: no longer new
+        # GUI-163: 'read' only after the delay (default 1.5 s), see test_gui_msgcenter_read_delay
+        self.bbs.set_in_msg_notNew.assert_not_called()
 
     def test_folder_change_and_partner(self):
         win = self.open()
