@@ -458,7 +458,7 @@ class TestLocalClient(unittest.TestCase):
         self.assertEqual(client.query('channels')[3]['to_call'], 'MD2ABC')
         job_id = client.call('chan.set_rnr', ch_id=3, on=True)
         tasker_round(self.core)
-        self.assertIn(('job_done', {'name': f'{client.client_id}:chan.set_rnr', 'ok': True, 'error': '',
+        self.assertIn(('job_done', {'name': f'{client.client_id}:chan.set_rnr:3', 'ok': True, 'error': '',
                                     'id': job_id, 'tag': client.client_id}), got.got)
         self.assertEqual({k for k, _ in got.got}, {'job_done', 'snapshot_changed'})
         self.assertIn(sub, self.core.ui_events.subscribers())
@@ -522,6 +522,8 @@ class FakeCfg:
         self.versions = {'web_cfg': 3, 'bbs_main': 1}
         self.listeners = []
         self.saves = 0
+        self.refuse = set()             # areas whose next value set_area refuses (ValueError)
+        self._cfg_lock = threading.RLock()
 
     def cfg_areas(self):
         return tuple(sorted(self.data))
@@ -537,6 +539,9 @@ class FakeCfg:
             raise ValueError(f'unknown config area {area!r}')
         if base_version != self.versions[area]:
             raise self.Stale(f'{area}: base {base_version}, now {self.versions[area]}')
+        if area in self.refuse:
+            self.refuse.discard(area)
+            raise ValueError(f'{area}: invalid value')
         self.data[area] = value
         self.versions[area] += 1
         for fnc in list(self.listeners):
@@ -662,6 +667,47 @@ class TestCfgPort(unittest.TestCase):
                 self.assertIsInstance(got['version'], int)
                 self.assertEqual(wire.loads(wire.dumps(got)), got)       # travels unchanged (int keys too)
 
+
+    def test_set_many_all_or_nothing(self):
+        self.client.call('cfg.set_many', items=[{'area': 'web_cfg', 'value': {'port': 10094}, 'base_version': 3},
+                                               {'area': 'bbs_main', 'value': {'on': True}, 'base_version': 1}])
+        self.core.ui_jobs.run_fast()
+        self.assertTrue(self.done()['ok'], self.done())
+        self.assertEqual((self.cfg.data['web_cfg'], self.cfg.data['bbs_main'], self.cfg.saves),
+                         ({'port': 10094}, {'on': True}, 1))
+        # one stale area: nothing written, every stale area named
+        self.client.call('cfg.set_many', items=[{'area': 'web_cfg', 'value': {'port': 1}, 'base_version': 4},
+                                               {'area': 'bbs_main', 'value': {'on': False}, 'base_version': 1}])
+        self.core.ui_jobs.run_fast()
+        self.assertEqual((self.done()['ok'], self.done()['error']), (False, 'StaleVersion: bbs_main'))
+        self.assertEqual(self.cfg.data['web_cfg'], {'port': 10094})
+
+    def test_set_many_refused_value_sets_back(self):
+        self.cfg.refuse.add('bbs_main')
+        self.client.call('cfg.set_many', items=[{'area': 'web_cfg', 'value': {'port': 1}, 'base_version': 3},
+                                               {'area': 'bbs_main', 'value': {'on': 5}, 'base_version': 1}])
+        self.core.ui_jobs.run_fast()
+        self.assertFalse(self.done()['ok'])
+        self.assertIn('invalid value', self.done()['error'])
+        self.assertEqual(self.cfg.data['web_cfg'], {'port': 10093, 'hosts': ['192.0.2.1']})     # set back
+        self.assertEqual(self.cfg.versions['web_cfg'], 5)          # changed and set back: two new versions
+
+    def test_set_many_bad_items(self):
+        for items in ([], [{'area': 'web_cfg'}], [{'area': 'web_cfg', 'value': 1, 'base_version': 3}] * 2,
+                      [{'area': 'gui_main_parm', 'value': {}, 'base_version': 1}]):
+            with self.subTest(items=items):
+                self.client.call('cfg.set_many', items=items)
+                self.core.ui_jobs.run_fast()
+                self.assertFalse(self.done()['ok'])
+
+    def test_two_areas_do_not_wait_for_each_other(self):
+        """ CONFIG>KOORDINATION-141 (24): the area is part of the job name """
+        a = self.client.call('cfg.set', area='web_cfg', value={}, base_version=3)
+        b = self.client.call('cfg.set', area='bbs_main', value={'on': True}, base_version=1)
+        self.assertTrue(a and b)
+        with self.assertRaises(CommandRefused):                    # the same area still waits
+            self.client.call('cfg.set', area='web_cfg', value={}, base_version=4)
+        self.core.ui_jobs.run_fast()
 
 class TestWire(unittest.TestCase):
     def test_round_trip_keeps_int_keys(self):
