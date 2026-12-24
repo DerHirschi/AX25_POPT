@@ -36,6 +36,7 @@ NEW_COUNTS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl')     # folders whose bold c
 A_NEW, A_REPLY, A_FORWARD, A_DELETE, A_RESTORE = 'new', 'reply', 'forward', 'delete', 'restore'
 A_STAR, A_UNREAD, A_ARCHIVE, A_FROM_TEMPLATE = 'star', 'unread', 'archive', 'from_template'
 A_EDIT, A_HOLD, A_RELEASE, A_DEQUEUE, A_SEND_NOW = 'edit', 'hold', 'release', 'dequeue', 'send_now'
+A_REROUTE = 'reroute'           # R50 stage B: one waiting entry once to another partner (a dialog)
 _READ = (A_REPLY, A_FORWARD, A_STAR, A_UNREAD, A_DELETE)
 FOLDER_ACTIONS = {
     'pms_in': _READ + (A_ARCHIVE,),
@@ -49,7 +50,7 @@ FOLDER_ACTIONS = {
     'trash': (A_RESTORE,),
     'bbs_pn': (A_FORWARD, A_HOLD),
     'bbs_bl': (A_FORWARD, A_HOLD),
-    'fwd_q': (A_HOLD, A_DEQUEUE, A_SEND_NOW),
+    'fwd_q': (A_HOLD, A_REROUTE, A_DEQUEUE, A_SEND_NOW),
     'hold': (A_RELEASE, A_DELETE),
 }
 
@@ -123,7 +124,7 @@ def actions_for(item_id: str, selected: int = 0) -> frozenset:
     acts = {A_NEW}
     if selected:
         for act in FOLDER_ACTIONS.get(folder_of(item_id), ()):
-            if act in (A_REPLY, A_EDIT, A_FROM_TEMPLATE, A_SEND_NOW) and selected != 1:
+            if act in (A_REPLY, A_EDIT, A_FROM_TEMPLATE, A_SEND_NOW, A_REROUTE) and selected != 1:
                 continue
             acts.add(act)
     return frozenset(acts)

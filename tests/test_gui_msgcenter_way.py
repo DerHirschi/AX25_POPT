@@ -8,6 +8,7 @@ from unittest import mock
 
 from fnc.str_fnc import get_strTab
 from gui.msgcenter import data_model as dm
+from gui.msgcenter import folder_model as fm
 from gui.msgcenter import way_model as wy
 from log_assert import assert_no_logs
 
@@ -107,10 +108,13 @@ class TestWindow(_mw._Base):
         self.assertFalse(win._way.winfo_ismapped())
 
     def test_no_reroute_button(self):
-        """ coordinator: 'reroute...' only with stage B - no dead button now """
+        """ coordinator: 'reroute...' only with stage B - no dead button while the write facade lacks it
+            (R50 stage B: shown with it, test_gui_msgcenter_reroute) """
         win = self._queue_win()
-        texts = [str(b.cget('text')) for b in win._buttons.values()]
-        self.assertFalse([t for t in texts if 'mleit' in t or 'erout' in t.lower()], texts)
+        win._write_facade = mock.Mock(spec=['dequeue', 'send_now', 'release'])
+        win._update_buttons()
+        self.assertNotIn(fm.A_REROUTE, win.folder_buttons())
+        self.assertFalse(win._buttons[fm.A_REROUTE].winfo_ismapped())
 
 
 class TestFit(_mw._Base):

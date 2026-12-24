@@ -63,3 +63,69 @@ def way_parts(folder: str, row: dict, mail: dict, tr: Callable[[str], str],
 
 def way_line(folder: str, row: dict, mail: dict, tr, reason_text=None, time_text: str = '') -> str:
     return SEP.join(way_parts(folder, row, mail, tr, reason_text, time_text))
+
+
+# ---- R50 stage B (KOORDINATION>GUI-158): why this partner, from DEV-BBS' route_why (bbs/bbs_route_why.py)
+REROUTE_FLAGS = ('F', '$')          # = bbs_route_why.MOVABLE_FLAGS: only a waiting entry moves
+
+
+def reason_label(reason: str, arg, tr: Callable[[str], str]) -> str:
+    """ a trace reason of route_why -> 'rule: call (MD5XY)'; the texts are DEV-BBS' bbs_rw_* """
+    reason = _text(reason)
+    if not reason:
+        return ''
+    text = tr(f'bbs_rw_{reason}')
+    arg = _text(arg)
+    return f'{text} ({arg})' if arg else text
+
+
+def why_parts(why: dict, tr: Callable[[str], str]) -> List[str]:
+    """ the 'why' parts of the way line: the reason of the partner, via / hops of the auto path, learned at (shown
+        only once DEV-BBS gives it, None today), the hold rule the mail would match """
+    why = why or {}
+    if not why.get('partner'):
+        return []
+    parts = []
+    reason = reason_label(why.get('rule') or why.get('reason'), why.get('arg'), tr)
+    if reason:
+        parts.append(reason)
+    via = _text(why.get('via')).upper()
+    if via:
+        hops = why.get('hops')
+        parts.append(tr('mc_w_via').format(via) + (f" ({tr('mc_w_hops').format(hops)})"
+                                                   if isinstance(hops, int) and hops > 0 else ''))
+    learned = why.get('learned_at')
+    if learned:
+        parts.append(tr('mc_w_learned').format(_text(learned)))
+    rule = why.get('hold_rule')
+    if isinstance(rule, int) and not isinstance(rule, bool) and rule >= 0:
+        parts.append(tr('mc_w_hold_rule').format(rule + 1))
+    return parts
+
+
+def can_reroute(row: dict) -> bool:
+    """ a queue row that may move: waiting (F or $) with its queue id """
+    row = row or {}
+    return row.get('fwd_id') not in (None, '') and _text(row.get('flag')).upper() in REROUTE_FLAGS
+
+
+def reroute_choices(why: dict, current: str, tr: Callable[[str], str]) -> List[tuple]:
+    """ [(partner, 'PARTNER – reason')] for the dialog: the partners the lookup picks now first, then the others
+        in the order of the partner list; never the current one. The reason only informs: DEV-BBS checks again """
+    why, current = why or {}, _text(current).upper()
+    picks = [_text(p).upper() for p in why.get('picks') or []]
+    cands = {}
+    for cand in why.get('candidates') or []:
+        call = _text(cand.get('partner')).upper()
+        if call and call != current and call not in cands:
+            cands[call] = reason_label(cand.get('reason'), cand.get('arg'), tr)
+    order = [p for p in picks if p in cands] + [p for p in cands if p not in picks]
+    return [(p, f'{p} – {cands[p]}' if cands[p] else p) for p in order]
+
+
+def reroute_text(ok: bool, key: str, tr: Callable[[str], str]) -> str:
+    """ the answer of BbsCenterWrite.reroute -> its text (keys bbs_reroute_* / bbs_rw_*) """
+    key = _text(key)
+    if not key.startswith('bbs_'):
+        key = 'bbs_reroute_ok' if ok else 'bbs_reroute_failed'
+    return tr(key)
