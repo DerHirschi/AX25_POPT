@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routen-Audit, BBS-Routen: Der Vorschlag „Schleife im Weg“ (B3) nannte den Weg verkehrt herum, von der
+  Nachbarbox zum Absender. Jetzt steht er in Laufrichtung der Mail, vom Absender bis zur Nachbarbox. Die Tabelle
+  der Wege zeigt wie bisher den Weg von uns zum Ziel.
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein

@@ -489,7 +489,7 @@ def rule_b3(data, now, cfg):
         out.append(Suggestion(
             id=f'B3|bbs|{pid}', kind='bbs', rule='B3', title_key='ra_s_b3', params={'dest': p['dest']},
             reason_key='ra_s_b3_reason_own' if own else 'ra_s_b3_reason',
-            reason_params={'dest': p['dest'], 'path': ' > '.join(p['path'])}, benefit_key='ra_s_b3_benefit',
+            reason_params={'dest': p['dest'], 'path': br.flow_text(p['path'])}, benefit_key='ra_s_b3_benefit',
             risk='high', target=('route_audit', p['dest']), basis=('B3', pid), since=p['seen']))
     return out
 
