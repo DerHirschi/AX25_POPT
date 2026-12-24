@@ -25,6 +25,7 @@ User rule: no main-frame scrolling at 1280x720; only the list and the text field
 import copy
 import time
 import tkinter as tk
+from gui.gui_classes.text_colors import hint_fg, keep_theme, set_enabled
 from tkinter import ttk
 
 from cfg.logger_config import logger
@@ -161,7 +162,7 @@ class BBSRoutingSettings(SettingsTab):
         # the hint ('empty = all' / 'empty = nothing blocked') depends on the column only: once under its head,
         # not under every list (R40 fit: the PN group was up to 31 px too high at 1280x720, RU/UA)
         for n, field in enumerate(rows[0][1:]):
-            ttk.Label(frame, text=self._get(rm.LIST_HINT[field]), foreground='gray40', wraplength=HINT_WRAP,
+            ttk.Label(frame, text=self._get(rm.LIST_HINT[field]), foreground=hint_fg(frame), wraplength=HINT_WRAP,
                       justify='left').grid(row=r, column=n + 1, sticky='nw')
         r += 1
         for row_key, *fields in rows:
@@ -183,6 +184,7 @@ class BBSRoutingSettings(SettingsTab):
         box.grid(row=row, column=col, sticky='nsew', padx=(0, 4), pady=(2, 0))
         box.columnconfigure(0, weight=1)
         text = tk.Text(box, height=TEXT_HEIGHT, width=TEXT_WIDTH, wrap='none', undo=True)
+        keep_theme(text)            # KOORDINATION>GUI-2-65: the theme's colours, no fixed white
         bar = ttk.Scrollbar(box, orient=tk.VERTICAL, command=text.yview)
         text.configure(yscrollcommand=bar.set)
         text.grid(row=0, column=0, sticky='nsew')
@@ -527,8 +529,7 @@ class BBSRoutingSettings(SettingsTab):
         for field, enabled in rm.field_states(form).items():
             widget = self._widgets.get(field)
             if isinstance(widget, tk.Text):
-                widget.configure(state='normal' if enabled else 'disabled',
-                                 background='white' if enabled else 'gray90')
+                set_enabled(widget, enabled)
             elif widget is not None:
                 widget.state(['!disabled'] if enabled else ['disabled'])
         new, errors = rm.collect(self._pms_cfg, self._call, form)
