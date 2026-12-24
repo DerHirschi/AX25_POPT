@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routenprüfung: Automatische Prüfungen, die nacheinander ohne ok scheitern, machen den Weg nach „Fehler bis tot“
+  auch dann tot, wenn die Nachprüfungen nicht ins Fehler-Zeitfenster passen. Vorher blieb der Weg dann ewig verdächtig.
+  Der Reiter Prüfung weist auf so eine Einstellung hin. Eine offene Routenverfolgung von Hand hält die automatischen
+  Prüfungen nicht mehr an, außer sie gilt demselben Weg.
 - Routenprüfung: Routenverfolgungen von Hand zählen nicht mehr ins Byte-Budget der automatischen Prüfungen und
   blockieren sie damit nicht mehr. Der Reiter Prüfung zeigt sie getrennt. Ein offener L4-Circuit über einen Nachbarn
   hält Prüfungen nicht mehr an, nur noch einer mit Rückstand (Choke) oder eine volle Sendewarteschlange.

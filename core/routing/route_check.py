@@ -6,10 +6,12 @@ Per (destination, neighbour) pair a state  ok -> suspect -> dead -> ok  is kept 
     circuit connected, NRR results (manual or automatic);
   - active NRR checks of the planner (on demand after a suspicion, cyclic), both off by
     default and limited: one check at a time, minimum gap, once per destination and
-    interval, byte budget per hour, pause while circuits run or the first hop is busy.
+    interval, byte budget per hour (automatic checks only), pause while a circuit over the first hop has a
+    backlog (choke / busy), its TX queue is congested or it is down; manual NRR never hold them back.
 
 'dead' needs fail_count failures within fail_window, at least one of them from an NRR
-check (a single timeout or L4 failure never locks). Every NRR result counts, a manual one
+check (a single timeout or L4 failure never locks), or fail_count automatic NRR checks failed in a row
+without an ok in between, whatever their spacing (R50-RC-1: rechecks that do not fit into the window). Every NRR result counts, a manual one
 too with the passive signals off ('passive' only switches the L4 signals); a timeout ('no
 answer') is such a normal failure and makes the pair suspect. An NRR answer that came back with
 'no route' or 'loop' is a definite failure of that way: it makes the pair 'dead' at once and
@@ -90,7 +92,8 @@ class _ManualFail(_Fail):
 
 class PairState:
     __slots__ = ('dest', 'nbr', 'state', 'fails', 'oks', 'last_ok_count', 'since', 'last', 'events',
-                 'blocked', 'last_check', 'reported', 'level', 'factor', 'step_since', 'probes', 'lock')
+                 'blocked', 'last_check', 'reported', 'level', 'factor', 'step_since', 'probes', 'lock',
+                 'streak')
 
     def __init__(self, dest: str, nbr: str):
         self.dest, self.nbr = dest, nbr
@@ -108,6 +111,7 @@ class PairState:
         self.factor = 0               # probation: current penalty factor (0 = none)
         self.step_since = 0.0         # probation: start of the current step
         self.probes = 0               # verification NRRs sent in the current lock
+        self.streak = 0               # automatic NRR failures in a row without an ok (R50-RC-1, no window)
         self.lock = 0.0               # s, length of the current lock (dead)
 
     def snapshot(self) -> dict:
@@ -286,6 +290,7 @@ class RouteCheck:
         while state.fails and now - state.fails[0][0] > window:
             state.fails.popleft()
         if ok:
+            state.streak = 0
             if state.state in (OK, PROBATION):
                 state.fails.clear()
                 return
@@ -304,6 +309,8 @@ class RouteCheck:
         state.oks = 0
         manual = source == 'nrr-manual'
         state.fails.append(_Fail(now, active, manual))
+        if active and not manual:
+            state.streak += 1
         if state.state == DEAD:
             return
         if state.state == PROBATION:
@@ -322,6 +329,10 @@ class RouteCheck:
             self._set(state, SUSPECT, source)
             if self.cfg.get('on_demand') and (dest, nbr) not in self._demand:
                 self._demand.append((dest, nbr))
+        if state.state == SUSPECT and state.streak >= self.cfg.get('fail_count', 3):
+            # R50-RC-1 (KOORDINATION): automatic checks failed in a row count without the window
+            self._set_dead(state, f'{state.streak} automatic checks failed in a row')
+            return
         if state.state == SUSPECT and len(state.fails) >= self.cfg.get('fail_count', 3) \
                 and any(act for _t, act in state.fails):
             automatic = any(fail[1] and not getattr(fail, 'manual', False) for fail in state.fails)
@@ -339,6 +350,8 @@ class RouteCheck:
     def _set(self, state: PairState, new: str, reason: str):
         old, state.state = state.state, new
         state.since = time.time()
+        if new != SUSPECT:
+            state.streak = 0
         key = (state.dest, state.nbr)
         if new != SUSPECT:
             self._verify.pop(key, None)
@@ -490,8 +503,8 @@ class RouteCheck:
         if not (cfg.get('on_demand') or cfg.get('cyclic') or cfg.get('verify', True)):
             self.pause = 'off'
             return
-        if self.pending or self.e.nrr.pending:
-            self.pause = 'running'
+        if self._auto_open():
+            self.pause = 'running'      # one automatic check at a time; manual ones never hold it (R50-RC-2)
             return
         gap_ok = now >= self.next_auto              # min_gap: on demand, verification, probe
         cyclic_ok = bool(cfg.get('cyclic')) and self._cyclic_ready(now)
@@ -520,6 +533,9 @@ class RouteCheck:
         if reason:
             self.pause = reason
             return
+        if self._manual_open(dest, peer.call):
+            self.pause = 'running'      # R50-RC-2: a manual trace of the same pair is open, the automatic waits
+            return
         self._next_kind = kind
         uid, err = self.e.nrr.request(dest, 'AUTO', via=peer.call, probe=kind == 'probe')   # -> on_request()
         self._next_kind = ''
@@ -530,6 +546,15 @@ class RouteCheck:
             self.next_auto = now + cfg.get('min_gap', 60)
             if kind == 'cyclic':
                 self.next_cyclic = now + (self.cyclic_gap() or cfg.get('min_gap', 60))
+
+    def _auto_open(self) -> bool:
+        if any(info.get('auto') for info in self.pending.values()):
+            return True
+        return any(isinstance(req, dict) and req.get('requester') == 'AUTO' for req in self.e.nrr.pending.values())
+
+    def _manual_open(self, dest: str, via: str) -> bool:
+        return any(not info.get('auto') and info.get('dest') == dest and info.get('via') == via
+                   for info in self.pending.values())
 
     def _busy(self, peer) -> str:
         """Pause reasons for an automatic check over this first hop: link down, TX queue congested, a circuit
@@ -675,7 +700,14 @@ class RouteCheck:
             routes = [p.routes[call].quality for p in self.db.peers if call in p.routes and p.routes[call].quality]
             if routes and all(q == LEARN for q in routes):
                 learn_only.append(call)
-        return dict(learn_only=sorted(learn_only), unstable=self._unstable())
+        return dict(learn_only=sorted(learn_only), unstable=self._unstable(), recheck_window=self.recheck_window())
+
+    def recheck_window(self) -> dict:
+        """R50-RC-1: the (fail_count - 1) rechecks do not fit into fail_window -> {'need': s, 'window': s}, else {}.
+        Not an error: automatic failures in a row still count without the window, only scattered ones do not."""
+        need = self.recheck_gap() * max(0, int(self.cfg.get('fail_count', 3)) - 1)
+        window = self.cfg.get('fail_window', 30) * 60
+        return dict(need=need, window=window) if need > window else {}
 
     def _unstable(self) -> list:
         """Destinations with more than 4 route changes in the last 30 min (change log)."""

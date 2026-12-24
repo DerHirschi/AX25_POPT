@@ -1042,10 +1042,13 @@ DOC = {
     'check.fail_count': Doc('check', ('Fehler bis „tot“', 'Failures until "dead"'),
                             ('So viele Fehlschläge im Zeitfenster machen einen Weg tot.',
                              'This many failures within the window make a way dead.'),
-                            ('Mindestens einer davon muss aus einer NRR-Prüfung stammen. „no route“ oder „loop“ in '
-                             'der Antwort macht sofort tot.',
-                             'At least one of them must come from an NRR check. "no route" or "loop" in the answer '
-                             'makes it dead at once.'),
+                            ('Mindestens einer davon muss aus einer automatischen NRR-Prüfung stammen. So viele '
+                             'automatische Prüfungen in Folge ohne ok dazwischen machen ebenfalls tot, auch über das '
+                             'Zeitfenster hinaus. „no route“ in der Antwort macht sofort tot; „loop“ und „nicht '
+                             'erreicht“ zählen wie ein Timeout.',
+                             'At least one of them must come from an automatic NRR check. As many automatic checks in '
+                             'a row without an ok in between make it dead too, also beyond the window. "no route" in '
+                             'the answer makes it dead at once; "loop" and "not reached" count like a timeout.'),
         advice=(
             'Vorgabe 3; kleiner sperrt schneller, aber auch bei kurzen Störungen.',
             'Default 3; smaller locks faster, but also on short disturbances.'),
@@ -1055,7 +1058,14 @@ DOC = {
         gui=_CHECK),
     'check.fail_window': Doc('check', ('Fehler-Zeitfenster', 'Failure window'), ('Zeitfenster für „Fehler bis tot“.',
                                                                                   'Window for "failures until dead".'),
-                             ('Ältere Fehlschläge zählen nicht mehr.', 'Older failures no longer count.'),
+                             ('Ältere Fehlschläge zählen nicht mehr. Ausnahme: Automatische NRR-Prüfungen, die '
+                              'nacheinander ohne ok scheitern, zählen ohne Fenster. Ohne neuen Fehler im Fenster '
+                              'verfällt ein Verdacht. Passen die Nachprüfungen nicht ins Fenster, zeigt der Reiter '
+                              'Prüfung einen Hinweis.',
+                              'Older failures no longer count. Exception: automatic NRR checks failing one after the '
+                              'other without an ok count without the window. Without a new failure within the window a '
+                              'suspicion expires. If the rechecks do not fit into the window, the tab Check shows a '
+                              'note.'),
         effect=(
             'Größer: auch verstreute Fehlschläge machen einen Weg tot; bestimmt auch den automatischen '
              'Nachprüf-Abstand.',

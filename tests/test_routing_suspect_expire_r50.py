@@ -185,5 +185,84 @@ class TestOpenCircuitDoesNotBlock(RoutingSimBase):
         self.assertIn('von Hand', DOC['check.bytes_hour'].text[0])
 
 
+
+class TestFailuresInARow(TestSuspectExpires):
+    """R50-RC-1 (KOORDINATION): automatic NRR failures in a row count without fail_window"""
+
+    def _auto_fail(self, minutes_later):
+        for state in self.chk.pairs.values():
+            self._age(state, minutes_later)
+        self.chk.observe('CCC', 'BBB', False, 'nrr', 'loop', active=True)
+
+    def test_spaced_automatic_failures_become_dead(self):
+        self.cfg.update(recheck_min=20)
+        self.chk.configure(self.cfg)
+        state = self._suspect()
+        self._auto_fail(40)
+        self.assertEqual(state.state, 'suspect')
+        self._auto_fail(40)                                              # 80 min, 3 in a row
+        self.assertEqual(state.state, 'dead')
+        self.assertIn('in a row', self.a.db.changes[-1][2])
+
+    def test_counter_check_an_ok_breaks_the_row(self):
+        state = self._suspect()
+        self._auto_fail(40)
+        self.chk.observe('CCC', 'BBB', True, 'l4')                       # any ok in between
+        self._auto_fail(40)
+        self.assertEqual(state.state, 'suspect')
+
+    def test_counter_check_passive_and_manual_need_the_window(self):
+        state = self._suspect()
+        self._age(state, 40)
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self._age(state, 40)
+        self.chk.observe('CCC', 'BBB', False, 'nrr-manual', 'no answer', active=True)
+        self.assertEqual(state.state, 'suspect')
+        self.assertEqual(state.streak, 1)
+
+    def test_hint_when_rechecks_do_not_fit(self):
+        self.assertEqual(self.chk.recheck_window(), {})                  # default: 600 s x 2 <= 1800 s
+        self.cfg.update(recheck_min=20)
+        self.chk.configure(self.cfg)
+        self.assertEqual(self.chk.recheck_window(), dict(need=2400.0, window=1800))
+        self.assertEqual(self.chk.snapshot()['hints']['recheck_window']['need'], 2400.0)
+        from cfg.string_tab import STR_TABLE
+        texts = STR_TABLE['rt_check_recheck_window']
+        self.assertEqual(len(texts), 11)
+        self.assertTrue(all('{need}' in t and '{window}' in t for t in texts))
+
+    def test_docs(self):
+        from core.routing.param_doc import DOC
+        self.assertIn('in Folge', DOC['check.fail_count'].text[0])
+        self.assertNotIn('„loop“ in der Antwort macht sofort tot', DOC['check.fail_count'].text[0])
+        self.assertIn('ohne Fenster', DOC['check.fail_window'].text[0])
+        import core.routing.route_check as mod
+        self.assertNotIn('pause while circuits run', mod.__doc__)
+
+
+class TestManualTraceDoesNotPause(TestSuspectExpires):
+    """R50-RC-2: an open manual trace does not hold the automatic checks, except on the same pair"""
+
+    def test_manual_trace_elsewhere(self):
+        self.chk.on_request(4000, 'XXX', 'BBB', 2, auto=False)
+        self.a.nrr.pending[4000] = dict(requester='MD1ABC', dest='XXX', via='BBB')
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self.chk.tick()
+        self.assertEqual(self.chk.sent['auto'], 1)
+
+    def test_counter_check_same_pair_waits(self):
+        self.chk.on_request(4000, 'CCC', 'BBB', 2, auto=False)
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self.chk.tick()
+        self.assertEqual(self.chk.sent['auto'], 0)
+        self.assertEqual(self.chk.pause, 'running')
+
+    def test_counter_check_open_automatic_waits(self):
+        self.chk.pending[4001] = dict(dest='XXX', via='BBB', auto=True, cost=10, kind='')
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self.chk.tick()
+        self.assertEqual(self.chk.sent['auto'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

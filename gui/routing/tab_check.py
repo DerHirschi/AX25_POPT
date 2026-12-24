@@ -319,6 +319,9 @@ class CheckTab(ttk.Frame):
             lines.append(s('rt_check_learn_only').format(calls=' '.join(hints['learn_only'][:20])))
         if hints.get('unstable'):
             lines.append(s('rt_check_unstable').format(calls=' '.join(hints['unstable'][:20])))
+        if hints.get('recheck_window'):          # R50-RC-1
+            rw = hints['recheck_window']
+            lines.append(s('rt_check_recheck_window').format(need=round(rw['need'] / 60), window=round(rw['window'] / 60)))
         if not lines:
             lines.append(s('rt_check_no_detail'))
         if pair is None:

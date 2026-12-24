@@ -146,6 +146,12 @@ Only where PoPT differs from TNN.
   within `check.fail_window`, counted from its last failure, goes back to 'ok' with the history entry 'suspicion
   expired' (NETROM-115, live 2.127.65: before it stayed suspect for ever and was never checked again); an open
   verification or a running check of it waits. Rechecks on demand run inside that window.
+- Failures in a row (R50-RC-1, KOORDINATION): fail_count automatic NRR checks of a pair that failed one after the
+  other without an ok in between make it dead, whatever their spacing; the window applies only to passive
+  failures (L4, watching), to manual ones and to the expiry of a suspicion. If recheck_gap × (fail_count − 1) is
+  larger than fail_window, the tab Check shows a note (snapshot hints.recheck_window).
+- One check at a time means one automatic check: an open manual trace does not pause the planner; only a
+  manual trace of the same pair makes the automatic one wait (R50-RC-2).
 - No lock on manual checks alone (NETROM-113, KOORDINATION 24.12., live case 'suspect -> dead (3 fails, lock
   120 min)' after a manual NRR): with `check.verify` on (default), when `check.fail_count` is reached by a manual
   NRR failure (timeout, not reached) or no automatic NRR is among the failures, the way stays 'suspect' and one
