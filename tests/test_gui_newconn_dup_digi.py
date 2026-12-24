@@ -33,7 +33,7 @@ class TestDupDigi(unittest.TestCase):
 
     def test_checked_before_the_connect(self):
         src = inspect.getsource(ncw.NewConnWin._process_new_conn_win)
-        self.assertLess(src.index('self._refuse_dup_digi(via_calls, ch_id)'), src.index('new_outgoing_connection('))
+        self.assertLess(src.index('self._refuse_dup_digi(via_calls, ch_id)'), src.index("'chan.connect'"))
 
     def test_text_in_all_languages(self):
         texts = STR_TABLE_MON['gtab_newcon_dup_digi']
