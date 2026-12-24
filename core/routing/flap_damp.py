@@ -86,7 +86,8 @@ class FlapDamp:
             state['step_since'] = now
             state['flaps'] += 1
             self._log(f'{key[0]} port {key[1]}: flap while damped, x{old} -> x{state["factor"]}')
-            self._lock(key, f'x{old}', f'x{state["factor"]}', 'flap_more')
+            if state['factor'] != old:              # R50-LL-2: at factor_max no entry without a change
+                self._lock(key, f'x{old}', f'x{state["factor"]}', 'flap_more')
             return
         if len(flaps) >= self.cfg['flaps']:
             self.damped[key] = dict(factor=self.cfg['factor'], since=now, step_since=now, flaps=len(flaps))

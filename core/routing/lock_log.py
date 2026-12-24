@@ -37,6 +37,7 @@ WHY = dict(
     probation_passed='probation passed',
     expired='suspicion expired',
     effect_off='effect switched off',
+    effect_on='effect switched on',
     sysop='by the sysop',
     flaps='{n} flaps within {w} min',
     flap_more='flap while damped',
@@ -65,11 +66,14 @@ def record(db, src: str, dest: str, link: str, old: str, new: str, why: str, tex
 def why_text(entry: dict) -> str:
     """English reason of an entry (CLI)."""
     template = WHY.get(entry.get('w', ''), '')
+    args = entry.get('a')
     try:
-        text = template.format(**entry.get('a', {})) if template else ''
-    except (KeyError, IndexError, ValueError):
+        text = template.format(**args) if template and isinstance(args, dict) else ''
+    except (KeyError, IndexError, ValueError, TypeError):
         text = ''
-    return text or entry.get('x', '') or '-'
+    if not text and template and '{' not in template:
+        text = template
+    return text or str(entry.get('x', '') or '-')
 
 
 class LockLog:
@@ -103,7 +107,9 @@ class LockLog:
 
 def fmt_line(entry: dict, why: str | None = None) -> str:
     """one line: time, destination, link (port), old -> new, reason"""
-    link = entry.get('l', '') + (f" p{entry['p']}" if entry.get('p') not in (None, '') else '')
-    return (f"{time.strftime('%d.%m. %H:%M:%S', time.localtime(entry.get('t', 0)))}  {entry.get('s', ''):<6} "
+    link = str(entry.get('l', '')) + (f" p{entry['p']}" if entry.get('p') not in (None, '') else '')
+    t = entry.get('t', 0)
+    t = t if isinstance(t, (int, float)) and not isinstance(t, bool) else 0
+    return (f"{time.strftime('%d.%m. %H:%M:%S', time.localtime(t))}  {entry.get('s', ''):<6} "
             f"{entry.get('d') or '-':<9} {link or '-':<12} {entry.get('o', '')}->{entry.get('n', '')}  "
             f"{why if why is not None else why_text(entry)}")

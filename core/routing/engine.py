@@ -222,6 +222,17 @@ class RoutingEngine:
         self.load_config()
         with self.db.lock:
             self._guarded('locks', self._locks)    # locks of the config: 'since start', later ones timed
+        if self.history.enabled:
+            # NETROM-119 / R50-LL-5: load the lock log before the worker starts (newest first stays right);
+            # entries of load_config() stay behind the loaded, older ones
+            try:
+                loaded = self.history.load_locks(self.db.lock_log.ring.maxlen)
+                fresh = list(self.db.lock_log.ring)
+                self.db.lock_log.ring.clear()
+                self.db.lock_log.extend(loaded)
+                self.db.lock_log.extend(fresh)
+            except Exception as ex:     # a broken file must not stop the start
+                logger.warning(f'Routing: lock log not loaded: {ex!r}')
         self._running = True
         self._thread = threading.Thread(target=self._worker, name='RoutingWorker', daemon=True)
         self._thread.start()
@@ -229,10 +240,6 @@ class RoutingEngine:
         self._wd_thread = threading.Thread(target=self._watchdog_loop, name='RoutingWatchdog', daemon=True)
         self._wd_thread.start()
         if self.history.enabled:
-            try:                                            # NETROM-119: the lock log survives a restart
-                self.db.lock_log.extend(self.history.load_locks(self.db.lock_log.ring.maxlen))
-            except Exception as ex:     # a broken file must not stop the start
-                logger.warning(f'Routing: lock log not loaded: {ex!r}')
             self.history.start()
         logger.info(f'Routing: started (node={self.node_call or "-"}, enabled={self.enabled})')
 

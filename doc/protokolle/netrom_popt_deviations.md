@@ -553,10 +553,10 @@ Every automatic and manual start and end of a lock is one entry (`core/routing/l
 
 | Source | Entries (reason key) |
 |---|---|
-| check | suspect/probation -> dead or locked (fails_row, fails_window, hard, verify, probation_failed, probe_failed), dead -> ok/probation (lock_over, announced, probe_ok, ok_count, effect_off), probation -> ok (probation_passed), suspect -> ok (expired) |
-| manual | sysop lock and release of a way (sysop); the config locks at start are not logged |
-| flap | damping start (flaps), factor doubled (flap_more), end (flap_calm, flap_off) |
-| axip | address lock start (axip_lock) and end (axip_free, sysop); calls and port only, never the address |
+| check | suspect/probation -> dead or locked (fails_row, fails_window, hard, verify, probation_failed, probe_failed), dead -> ok/probation (lock_over, announced, probe_ok, ok_count, effect_off), probation -> ok (probation_passed), suspect -> ok (expired); switch effect: locked -> dead (effect_off), dead -> locked (effect_on) |
+| manual | sysop lock and release of a way (sysop), releases sorted; the config locks at start are not logged; a release while the check keeps its own lock says 'locked' |
+| flap | damping start (flaps), factor doubled (flap_more, only when it changes: not at factor_max), end (flap_calm, flap_off); the halving steps are no entries |
+| axip | address lock start (axip_lock) and end (axip_free, sysop), both with the locked calls only; port, never the address |
 
 suspect from one failure and ok by ok_count are no lock events (they stay in the history). An entry holds time,
 source, destination, link, port, old and new state, the reason key with its arguments and the English text of the
@@ -564,7 +564,8 @@ original reason; the GUI shows the reason in its language, an unknown key (newer
 - Memory: the last 500 entries (`RoutingDB.lock_log`), newest 200 in the check snapshot (`locklog`).
 - File: `data/routing/locks_YYYY-MM.jsonl` over the routing history (same switch `check.history`, same keep_days
   and clean-up), at most 5000 entries per month (more only in memory, one warning). At start the last 500 of this
-  and the last month are loaded.
+  and the last month are loaded, before the worker starts; a line that is no JSON or has no numeric time is skipped
+  and counted (`RoutingHistory.locks_bad`).
 - CLI: `ROUTING CHECK LOCKLOG [1..500]` (default 20, newest first, also for non-sysops: read only).
 - GUI tab Check: the frame title switches 'History and hints' / 'Lock log'; a selected way shows only its entries.
   Above the list of ways a filter all / without ok / locked only (manual, dead, blocked, probation); default

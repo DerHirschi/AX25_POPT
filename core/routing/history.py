@@ -281,6 +281,7 @@ class RoutingHistory:
         self._link_down_at = {}                     # link -> time of its last down (link flap, B14)
         self._locks_month = {}                      # month -> lock log entries written (NETROM-119, MONTH_MAX)
         self.locks_over = 0                         # lock log entries not written: month full
+        self.locks_bad = 0                          # lock log lines skipped at load (broken, R50-LL-4)
 
     # ------------------------------------------------------------------ worker side
     def on_change(self, kind: str, text: str):
@@ -332,9 +333,13 @@ class RoutingHistory:
                 try:
                     entry = json.loads(line)
                 except ValueError:
+                    self.locks_bad += 1
                     continue
-                if isinstance(entry, dict) and 't' in entry:
+                t = entry.get('t') if isinstance(entry, dict) else None
+                if isinstance(t, (int, float)) and not isinstance(t, bool):
                     found.append(entry)
+                else:
+                    self.locks_bad += 1                 # R50-LL-4: one bad line costs only itself
         found.sort(key=lambda e: e.get('t', 0))
         return found[-max(0, int(num)):] if num else []
 

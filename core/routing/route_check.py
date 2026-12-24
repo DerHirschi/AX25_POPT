@@ -150,11 +150,13 @@ class RouteCheck:
         self.cfg = dict(cfg)
         self.e.nrr.timeout = int(cfg.get('timeout', 120))
         manual = {tuple(pair) for pair in cfg.get('blocked', [])}
-        for dest, nbr in self._manual - manual:
+        for dest, nbr in sorted(self._manual - manual):            # sorted: a stable order in the lock log
             state = self.pairs.get((dest, nbr))
-            if state is None or not state.blocked or state.state != DEAD:
+            auto = state is not None and state.blocked and state.state == DEAD
+            if not auto:
                 self.db.unblock_route(dest, nbr)
-            lock_log.record(self.db, lock_log.SRC_MANUAL, dest, nbr, 'locked', 'free', 'sysop')   # NETROM-119
+            # NETROM-119: an automatic lock of the route check stays: the log says so, not 'free'
+            lock_log.record(self.db, lock_log.SRC_MANUAL, dest, nbr, 'locked', 'locked' if auto else 'free', 'sysop')
         if self._configured:                # not the locks of the config at start
             for dest, nbr in sorted(manual - self._manual):
                 lock_log.record(self.db, lock_log.SRC_MANUAL, dest, nbr, 'free', 'locked', 'sysop')
@@ -168,6 +170,9 @@ class RouteCheck:
                 if state.blocked and (state.dest, state.nbr) not in manual:
                     self.db.unblock_route(state.dest, state.nbr)
                     state.blocked = False
+                    if state.state == DEAD:     # R50-LL-1: the lock ends, the way stays dead (display only)
+                        lock_log.record(self.db, lock_log.SRC_CHECK, state.dest, state.nbr, 'locked', DEAD,
+                                        'effect_off', 'effect off')
                 if state.state == PROBATION:
                     self._set(state, OK, 'effect off', 'effect_off')
         else:
@@ -175,6 +180,8 @@ class RouteCheck:
                 if state.state == DEAD and not state.blocked:
                     self._apply_block(state.dest, state.nbr)
                     state.blocked = True
+                    lock_log.record(self.db, lock_log.SRC_CHECK, state.dest, state.nbr, DEAD, 'locked',
+                                    'effect_on', 'effect on')       # R50-LL-1
         if not cfg.get('cyclic'):
             self._cycle.clear()
         if not cfg.get('on_demand'):

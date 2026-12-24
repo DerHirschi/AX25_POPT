@@ -249,7 +249,8 @@ class AxipShare:
         self.e.db.log_change('link', f'{calls} port {key[0]}: locked, {HINT_EN}, next check in '
                                      f'{self._interval(stage) // 60} min')
         # NETROM-119 lock log: calls and port only, never the address
-        lock_log.record(self.e.db, lock_log.SRC_AXIP, '', calls, 'free', 'locked', 'axip_lock', HINT_EN,
+        lock_log.record(self.e.db, lock_log.SRC_AXIP, '', ', '.join(self.locks[key]['calls']), 'free', 'locked',
+                        'axip_lock', HINT_EN,
                         port=key[0], n=len(events))
         for peer in peers:
             if peer.conn is not None:

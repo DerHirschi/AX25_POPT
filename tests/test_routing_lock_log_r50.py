@@ -94,6 +94,20 @@ class TestRouteCheckEntries(RoutingSimBase):
         got = [(e['s'], e['o'], e['n'], e['w']) for e in entries(self.db)]
         self.assertEqual(got, [('manual', 'free', 'locked', 'sysop'), ('manual', 'locked', 'free', 'sysop')])
 
+    def test_sysop_release_while_auto_lock_stays(self):
+        """Testwache R50 note: the sysop frees a way the check also locked: the log says 'locked', not 'free'"""
+        self.chk.configure(dict(self.cfg, blocked=[['CCC', 'BBB']]))
+        self._dead()
+        self.chk.configure(dict(self.cfg, blocked=[]))
+        self.assertEqual(entries(self.db, s='manual')[-1]['n'], 'locked')
+
+    def test_sysop_releases_sorted(self):
+        ways = [['FFF', 'BBB'], ['DDD', 'BBB'], ['EEE', 'BBB']]
+        self.chk.configure(dict(self.cfg, blocked=ways))
+        self.chk.configure(dict(self.cfg, blocked=[]))
+        freed = [e['d'] for e in entries(self.db, s='manual') if e['n'] == 'free']
+        self.assertEqual(freed, ['DDD', 'EEE', 'FFF'])
+
     def test_counter_check_config_locks_at_start_not_logged(self):
         chk = type(self.chk)(self.a)
         chk.configure(dict(self.cfg, blocked=[['CCC', 'BBB']]))

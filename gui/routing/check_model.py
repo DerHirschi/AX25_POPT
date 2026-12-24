@@ -150,9 +150,10 @@ def lock_line(get, entry: dict) -> str:
     key = f"rt_lockwhy_{entry.get('w', '')}"
     text = get(key) if entry.get('w') not in ('', 'other') else ''
     if text and text != key:
+        args = entry.get('a')
         try:
-            text = text.format(**{'n': '', 'w': '', **entry.get('a', {})})
-        except (KeyError, IndexError, ValueError):
+            text = text.format(**{'n': '', 'w': '', **(args if isinstance(args, dict) else {})})
+        except (KeyError, IndexError, ValueError, TypeError):
             text = ''
     else:
         text = ''
