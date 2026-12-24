@@ -17,6 +17,7 @@ WINDOWS = (
     'gui/settings/guiSettingsMain.py',
     'gui/settings/guiDigiSettings.py',
     'gui/settings/guiFTextSettings.py',
+    'gui/settings/guiPRPSettings.py',
 )
 # writes that remove a record: cfg.set never does that, the core command is still missing (list no. 2 and 23)
 LEFT = {
