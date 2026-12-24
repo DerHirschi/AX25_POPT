@@ -268,6 +268,29 @@ class TestS3Sizes(Base):
 
 
 class TestS4Leaks(Base):
+    def test_hierarchical_bbs_address_is_no_host_name(self):
+        """ USERDB>CORE-12: the region part after '#' of a BBS address is radio data; a flat one stays a host """
+        self.assertEqual(leaks.find_secrets({'prmail': 'MD3OPS@MD4BBS.#XX.DEU.EU',
+                                             'r': 'R:261224/1600z @:MD4BBS.#XX.DEU.EU [Test] #12'}), [])
+        self.assertEqual(leaks.find_secrets({'prmail': 'MD3OPS@mail.example.org'}), [('prmail', 'host name')])
+        self.assertEqual(leaks.find_secrets({'x': 'see mail.example.org #XX.DEU.EU'}), [('x', 'host name')])
+
+    def test_file_names_are_no_host_names(self):
+        """ KOORDINATION>CORE-75 (BBS>CORE-15): received file names under a file name key are free """
+        free = {'name83': 'DATEI.7PL', 'file_name': 'logbook.adi', 'files': ['a.adi', 'MD2ABC.7pl'],
+                'rows': [{'file': 'qso.adif'}], 'attach_file': 'x.y',
+                'unpacked_files': ['logbook_zip/a.adi', 'logbook_zip/sub dir/b.adi']}    # BBS>CORE-19
+        self.assertEqual(leaks.find_secrets(free), [])
+        for path in ('mail.example.org/x.adi', '../mail.example.org', '/srv/mail.example.org',
+                     'a/../mail.example.org', 'C:x/mail.example.org', 'a.b/mail.example.org'):
+            with self.subTest(path):                   # not a plain file below a folder: still a host name
+                self.assertEqual(leaks.find_secrets({'files': [path]}), [('files[0]', 'host name')])
+        still = {'name': 'logbook.adi', 'file': '192.0.2.7', 'file_name': 'mail.example.org/x.adi',
+                 'files': {'x': 'logbook.adi'}, 'path': 'pop.example.org', 'filed': 'logbook.adi'}
+        self.assertEqual(sorted(leaks.find_secrets(still)),
+                         [('file', 'IPv4 address'), ('file_name', 'host name'), ('filed', 'host name'),
+                          ('files.x', 'host name'), ('name', 'host name'), ('path', 'host name')])
+
     def test_scanner(self):
         found = leaks.find_secrets({'web': {'password': 'x', 'host': '192.0.2.7', 'list': ['2001:db8::1']},
                                     'call': 'MD1XYZ', 'api_key': 'k', 'keys': 3, 'version': '2.127.69'})

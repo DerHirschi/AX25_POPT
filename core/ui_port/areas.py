@@ -14,6 +14,7 @@ from cfg.logger_config import logger
 
 AREA_MODULES = (
     'bbs.bbs_ui_port',          # DEV-BBS: 7plus attachments (PRIO 88 stage 4)
+    'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
 )
 
 _loaded = {}
