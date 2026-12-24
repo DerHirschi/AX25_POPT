@@ -19,6 +19,9 @@ Tk-free, Python >= 3.8.
 import dataclasses
 import datetime
 import enum
+import threading
+import time
+import weakref
 
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -34,6 +37,10 @@ ARGS = {'series': {'query'}, 'table': {'table_id', 'start', 'end', 'entity_ids',
 QUERY_KEYS = ('metric_ids', 'start', 'end', 'resolution', 'entity_ids')
 READY_EVENT = 'stats_ready'
 DEPTH_MAX = 12
+WAIT_MAX_S = 120.0               # a refresh not answered by then (hub stopped) no longer blocks a new callback
+
+_waiting = weakref.WeakKeyDictionary()   # hub -> {cache key: monotonic time the callback was handed in}
+_waiting_lock = threading.Lock()
 
 
 def _hub(core):
@@ -111,11 +118,26 @@ def _cached(core, kind, provider, args):
         raise ValueError('provider at most 64 characters')
     hub = _hub(core)
     events = getattr(core, 'ui_events', None)
+    hargs = hub_args(kind, args)
+    key = hub._cache_key(kind, provider, hargs)
+    now = time.monotonic()
+    with _waiting_lock:
+        keys = _waiting.setdefault(hub, {})
+        handed = keys.get(key)
+        first = handed is None or now - handed > WAIT_MAX_S
+        if first:
+            keys[key] = now
 
     def ready(_result):          # hub thread; publish never blocks or raises
+        with _waiting_lock:
+            _waiting.get(hub, {}).pop(key, None)
         if events is not None:
             events.publish(READY_EVENT, kind=kind, provider=provider)
-    value, pending = hub.lookup(kind, provider, callback=ready, **hub_args(kind, args))
+    # one callback per running refresh: asking again while it runs must not add a second stats_ready
+    value, pending = hub.lookup(kind, provider, callback=ready if first else None, **hargs)
+    if first and not pending:    # fresh hit: the hub never calls ready
+        with _waiting_lock:
+            _waiting.get(hub, {}).pop(key, None)
     return {'value': to_plain(value), 'pending': bool(pending)}
 
 

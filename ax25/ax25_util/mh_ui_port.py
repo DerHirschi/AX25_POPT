@@ -15,7 +15,7 @@ GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read 
     query   mh.by_port(port_id, offset, limit)               operator  the stations of one port (plot), as mh.list
     query   mh.paths(port_id, search, offset, limit)         operator  last route per station (path plot)
     query   mh.netplan(port_id)                              operator  netplan paths {port_id: {node: [[hops]]}}
-    query   mh.dama_masters                                  viewer    {port_id: [calls]} heard DAMA masters
+    query   mh.dama_masters                                  operator  {port_id: [calls]} heard DAMA masters
 
 Big answers come in pages: {'total', 'offset', 'rows'} with at most LIST_MAX rows. Times are epoch seconds;
 the connection history entries are streams.pack()ed (datetimes as {'__time__': epoch}). AXIP addresses only in
@@ -283,7 +283,7 @@ def _netplan(core, port_id):
     return out
 
 
-@query('mh.dama_masters', role='viewer', local_only=True, args={})
+@query('mh.dama_masters', role='operator', local_only=True, args={})
 def _dama_masters(core):
     """ the DAMA masters the MH list heard: {port_id: [calls]} """
     from ax25.ax25_ports.dama_diag import mh_masters_by_port

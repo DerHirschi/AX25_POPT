@@ -105,6 +105,23 @@ class TestStats(Base):
         self.assertEqual(got['value'], {'table_id': 't', 'rows': [['MD1AAA', 3]], 'total': ['', 3]})
         self.assertIn(('stats_ready', {'kind': 'table', 'provider': 'demo'}), events)
 
+    def test_one_event_per_refresh(self):
+        gate = threading.Event()
+        orig = Prov.kpis
+        self.addCleanup(setattr, Prov, 'kpis', orig)
+        Prov.kpis = lambda s, start, end: gate.wait(5.0) and orig(s, start, end)
+        events = []
+        self.core.ui_events.publish = lambda name, /, **f: events.append(name) or 1
+        args = {'start': 0.0, 'end': 10.0}
+        for _ in range(3):           # the window asks again while the refresh runs
+            self.assertTrue(self.q('stats.cached', kind='kpis', provider='demo', args=args)['pending'])
+        gate.set()
+        self.wait_value(kind='kpis', provider='demo', args=args)
+        time.sleep(0.1)
+        self.assertEqual(events, ['stats_ready'])
+        self.assertTrue(self.q('stats.cached', kind='kpis', provider='demo', args=args)['value'])
+        self.assertEqual(su._waiting.get(self.core.hub), {})
+
     def test_series_query_from_a_dict(self):
         args = {'query': {'metric_ids': ['frames'], 'start': 100.0, 'end': 200.0, 'resolution': '1h'}}
         self.q('stats.cached', kind='series', provider='demo', args=args)
