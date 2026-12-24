@@ -15,6 +15,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg import pms_compose_cfg as pcc
+from cfg.constant import DEF_TEXTSIZE
+from cfg.schema.gui import MSGC_TEXT_SIZE_RANGE
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
@@ -46,6 +48,7 @@ REFRESH_MS = 5000               # tree counts and status line; the facade caches
 # KOORDINATION>GUI-163 (user): an unread mail selected alone this long is marked read, as in Thunderbird.
 # Seconds; 0 = at once, READ_NEVER = never. GUI config area (gui_main_parm), no core command.
 READ_DELAY_KEY = 'guiMsgC_parm_read_delay'
+TEXT_SIZE_KEY = 'guiMsgC_parm_text_size'     # gap audit r53: font size of the mail text (A- / A+)
 READ_NEVER = -1.0
 READ_DELAY_DEF = 1.5
 READ_DELAYS = (READ_NEVER, 0.0, 1.0, READ_DELAY_DEF, 2.0, 3.0, 5.0)
@@ -166,6 +169,21 @@ class MailRouteSchema(RouteSchema):
         return super()._label_width([line for text in texts for line in str(text).split('\n')])
 
 
+def clamp_text_size(value, default=DEF_TEXTSIZE) -> int:
+    """ gap audit r53: a font size inside MSGC_TEXT_SIZE_RANGE (the schema's limits); a bad value: default """
+    low, high = MSGC_TEXT_SIZE_RANGE
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = int(default)
+    return max(low, min(high, value))
+
+
+def text_size_cfg(default=DEF_TEXTSIZE) -> int:
+    """ gui_main_parm.guiMsgC_parm_text_size, clamped """
+    return clamp_text_size(POPT_CFG.load_guiPARM_main().get(TEXT_SIZE_KEY, default), default)
+
+
 class MessageCenter(PoPTToplevel):
     def __init__(self, root_win, folder: str = 'pms_in'):
         super().__init__(root_win, size=WIN_SIZE, offset=(20, 20), manager_attr='MSG_Center_win')
@@ -175,8 +193,7 @@ class MessageCenter(PoPTToplevel):
         # what the compose window BBS_newMSG takes from its parent window
         self.main_win = root_win.main_win
         self.style_name = getattr(root_win, 'style_name', '')
-        self.text_size = int(POPT_CFG.load_guiPARM_main().get('guiMsgC_parm_text_size',
-                                                               getattr(root_win, 'text_size', 10)))
+        self.text_size = text_size_cfg(getattr(root_win, 'text_size', DEF_TEXTSIZE))
         self.toplevel_manager = root_win.toplevel_manager
         self._ph = root_win.get_PH_mainGUI()
         core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
@@ -345,6 +362,14 @@ class MessageCenter(PoPTToplevel):
         read_box.pack(side=tk.LEFT, padx=(4, 0))
         read_box.bind('<<ComboboxSelected>>', lambda _e: self._read_delay_chosen())
         self._tips.append(Tooltip(read_f, self._getTabStr('mc_tip_read_after')))
+        # gap audit r53 (KOORDINATION>GUI-2-66 point 7): font size of the mail text, beside 'mark read after'
+        self._font_btns = {}
+        for step, key, text in ((-1, 'mc_tip_font_smaller', 'A−'), (1, 'mc_tip_font_bigger', 'A+')):
+            btn = ttk.Button(read_f, text=text, width=3, command=lambda d=step: self.change_text_size(d))
+            btn.pack(side=tk.LEFT, padx=(6 if step < 0 else 2, 0))
+            self._font_btns[step] = btn
+            self._tips.append(Tooltip(btn, lambda k=key: self._getTabStr(k).format(self.text_size,
+                                                                                  *MSGC_TEXT_SIZE_RANGE)))
         self._route = MailRouteSchema(head, width=1, height=ROUTE_H)
         self._route.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(2, 0))
         # R50 sketch 2.3a stage A: 'way of this mail' in the BBS folders, one line (the full text as tooltip);
@@ -358,8 +383,12 @@ class MessageCenter(PoPTToplevel):
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
         fg, bg, cursor = text_colors(self)
+        import tkinter.font as tkfont
+        self._text_font = tkfont.Font(self, font=tkfont.nametofont('TkTextFont'))
+        self._text_font.configure(size=self.text_size)
         self._preview = tk.Text(bottom, wrap='word', height=12, state='disabled', foreground=fg, background=bg,
-                                insertbackground=cursor, borderwidth=0, highlightthickness=0)
+                                insertbackground=cursor, borderwidth=0, highlightthickness=0, font=self._text_font)
+        self._update_font_btns()
         pre_sb = ttk.Scrollbar(bottom, orient=tk.VERTICAL, command=self._preview.yview)
         self._preview.configure(yscrollcommand=pre_sb.set)
         pre_sb.pack(side=tk.RIGHT, fill=tk.Y)
@@ -655,6 +684,27 @@ class MessageCenter(PoPTToplevel):
         cfg = dict(POPT_CFG.load_guiPARM_main())        # the whole area: the key may be new to the stored one
         cfg[READ_DELAY_KEY] = float(self.read_delay())
         gui_cfg_set(self._root_win, 'gui_main_parm', cfg)
+
+    # ------------------------------------------------------------------ gap audit r53: font size of the mail text
+    def change_text_size(self, step: int):
+        """ A- / A+: one point smaller or bigger, inside MSGC_TEXT_SIZE_RANGE; stored at once in the GUI config
+        area (gui_main_parm), never through the core """
+        size = clamp_text_size(self.text_size + step)
+        if size == self.text_size:
+            return
+        self.text_size = size
+        self._text_font.configure(size=size)
+        self._update_font_btns()
+        from gui.guiMain.ui_access import gui_cfg_set
+        cfg = dict(POPT_CFG.load_guiPARM_main())        # the whole area: the key may be new to the stored one
+        cfg[TEXT_SIZE_KEY] = size
+        gui_cfg_set(self._root_win, 'gui_main_parm', cfg)
+
+    def _update_font_btns(self):
+        low, high = MSGC_TEXT_SIZE_RANGE
+        for step, btn in getattr(self, '_font_btns', {}).items():
+            at_end = self.text_size <= low if step < 0 else self.text_size >= high
+            btn.configure(state='disabled' if at_end else 'normal')
 
     def _cancel_read_timer(self):
         if self._read_timer is not None:
