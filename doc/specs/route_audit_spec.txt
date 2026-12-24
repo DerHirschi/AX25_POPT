@@ -364,11 +364,18 @@ Höchstens 30 Punkte, Zeilen höchstens 79 Zeichen. Sprache: UserDB-Language
 der Box (Deutsch), sonst Englisch.
 Beteiligt: B1a das Ziel, B1b/B4/B5 der Partner, B1c die Partner ohne Weg,
 B2 der Partner des langen Wegs, B3 jede Box im Schleifenweg.
-Versand: PN an SYSOP@<Box>, Absender die eigene Box (pms_cfg user), über
-BBS.submit_user_msg (DEV-BBS: Adress- und Textprüfung, Speichern, Forward
-binnen 2 s). Nie im Tk-Thread.
+Versand: PN an SYSOP@<volle H-Adresse>, Absender der Sysop-Call der Station
+(pms_cfg sysop, leer: die eigene Box), über BBS.submit_user_msg mit origin
+'route_audit' (DEV-BBS: Adress- und Textprüfung, Speichern, Forward binnen
+2 s). Nie im Tk-Thread. Vor der Vorschau und noch einmal direkt vor dem
+Senden fragt der Bericht BBS.pn_route('SYSOP', Box) (DEV-BBS, nur lesen):
+{ok, partner, reason, at_full}. Ohne at_full: „Adresse unbekannt“, ohne
+Route: „keine Route (Grund)“ - beides wird nicht gesendet (sonst lehnte die
+BBS die Adresse ab bzw. die PN bliebe im Postausgang), im Protokoll steht
+„not sent: …“. Ohne pn_route (ältere BBS) wird nichts gesendet. Längere
+Texte als 32768 Bytes (WEB_MAX_BYTES) werden gekürzt, am Ende „[gekürzt]“.
 Händisch: Knopf „Bericht an Sysop …“ im Bereich Vorschläge. Vorschau je Box
-(An, Sprache, Punkte, zuletzt gesendet), Umfang markierter Vorschlag oder
+(An, Sprache, Punkte, zuletzt gesendet, über <Partner> bzw. Grund), Umfang markierter Vorschlag oder
 alle Boxen, Senden erst nach Bestätigung. Fassade (admin, local_only):
 query routeaudit.report_preview(scope) -> {value: [Bericht] | None, pending}
 (pending: die Vorschläge rechnen, danach Ereignis stats_ready mit kind

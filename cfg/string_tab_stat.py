@@ -3725,10 +3725,12 @@ _SYSOP_REPORT = {
     'ra_rp_button': ('Bericht an Sysop …', 'Report to sysop …'),
     'ra_rp_title': ('Bericht an die Sysops der beteiligten Boxen', 'Report to the sysops of the boxes involved'),
     'ra_rp_help': ('Je Box ein Text aus den offenen BBS-Vorschlägen (ausgeblendete nicht), als PN an SYSOP@Box über '
-                   'den normalen Forward, Absender die eigene Box. Sprache nach UserDB der Box (Deutsch, sonst '
+                   'den normalen Forward, Absender der Sysop-Call der Station. Sprache nach UserDB der Box '
+                   '(Deutsch, sonst '
                    'Englisch). Erst „Senden“ verschickt etwas.',
                    'One text per box from the open BBS suggestions (hidden ones not), as PN to SYSOP@box over the '
-                   'normal forward, sender the own box. Language from the UserDB of the box (German, else '
+                   'normal forward, sender the sysop call of the station. Language from the UserDB of the box '
+                   '(German, else '
                    'English). Nothing goes out before “Send”.'),
     'ra_rp_scope_row': ('nur markierter Vorschlag', 'marked suggestion only'),
     'ra_rp_scope_all': ('alle Boxen', 'all boxes'),
@@ -3736,6 +3738,10 @@ _SYSOP_REPORT = {
     'ra_rp_to': ('An: {to} · Sprache: {lang} · Punkte: {n} · zuletzt: {last}',
                  'To: {to} · language: {lang} · points: {n} · last: {last}'),
     'ra_rp_never': ('noch nie', 'never'),
+    'ra_rp_via': ('über {partner}', 'via {partner}'),
+    'ra_rp_no_route': ('keine Route ({reason}) – wird nicht gesendet', 'no route ({reason}) - not sent'),
+    'ra_rp_addr_unknown': ('Adresse unbekannt – wird nicht gesendet', 'address unknown - not sent'),
+    'ra_rp_cut': ('[gekürzt]', '[shortened]'),
     'ra_rp_none': ('Keine offenen BBS-Vorschläge, die andere Boxen betreffen.',
                    'No open BBS suggestions that concern other boxes.'),
     'ra_rp_send_one': ('Diese Box senden', 'Send this box'),

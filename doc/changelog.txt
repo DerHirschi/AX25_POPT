@@ -6,7 +6,9 @@ Neu:
   der Wege zeigt wie bisher den Weg von uns zum Ziel.
 - Routen-Audit, Bereich Vorschläge: neuer Knopf „Bericht an Sysop …“. Er schreibt den Sysops der beteiligten
   Boxen ihre offenen BBS-Vorschläge (Regel, Weg in Laufrichtung, Befund, Hinweis, seit) als PN an SYSOP@Box über
-  den normalen Forward, auf Deutsch oder Englisch nach der UserDB. Erst eine Vorschau, gesendet wird nach
+  den normalen Forward, auf Deutsch oder Englisch nach der UserDB. Absender ist der Sysop-Call der Station. Die
+  Vorschau zeigt je Box die volle Adresse und den Weg („über …“); ist die Adresse unbekannt oder gibt es keine
+  Route, wird für diese Box nichts gesendet. Zu lange Berichte werden gekürzt. Gesendet wird erst nach
   Bestätigung, für den markierten Vorschlag oder alle Boxen. Auf Wunsch automatisch (ab Werk aus): je Box höchstens
   einmal im Intervall (ab Werk 30 Tage) und nur bei Änderungen. Ausgeblendete Vorschläge gehen nie mit. Protokoll in
   data/route_audit/sysop_reports.json.

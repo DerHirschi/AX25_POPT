@@ -37,16 +37,32 @@ def suggestions():
     return out
 
 
+SYSOP_CALL = 'MD6SYS'
+REGIO = '.#XX.DEU.EU'
+
+
+def full(box):
+    return box + REGIO
+
+
 class FakeBBS:
+    """ stand-in for DEV-BBS: pn_route(to, at) -> {ok, partner, reason, at_full} (read only), submit_user_msg """
+
     def __init__(self, ok=True):
         self.sent = []
+        self.origins = []
         self.ok = ok
+        self.routes = {}            # box -> pn_route answer; default: routable over MD2BBB with a full address
 
     def get_pms_cfg(self):
-        return {'user': OWN}
+        return {'user': OWN, 'sysop': SYSOP_CALL}
 
-    def submit_user_msg(self, sender, typ, to, at, subject, body, sync=False):
+    def pn_route(self, to, at):
+        return self.routes.get(at, {'ok': True, 'partner': 'MD2BBB', 'reason': '', 'at_full': full(at)})
+
+    def submit_user_msg(self, sender, typ, to, at, subject, body, sync=False, origin=''):
         self.sent.append((sender, typ, to, at, subject, body, sync))
+        self.origins.append(origin)
         return {'ok': self.ok, 'mid': len(self.sent), 'text_key': '' if self.ok else 'bbs_err_no_route'}
 
 
@@ -109,12 +125,62 @@ class TestSendAndLog(TmpStore):
         done = sr.send_all(bbs, reports[:2], self.store, 'manual', now=NOW)
         self.assertTrue(all(res['ok'] for _box, res in done))
         sender, typ, to, at, subject, body, sync = bbs.sent[0]
-        self.assertEqual((sender, typ, to, at, sync), (OWN, 'P', 'SYSOP', reports[0]['box'], False))
+        self.assertEqual((sender, typ, to, at, sync), (SYSOP_CALL, 'P', 'SYSOP', full(reports[0]['box']), False))
+        self.assertEqual(bbs.origins, ['route_audit', 'route_audit'])
         self.assertNotIn('\n', body)                                      # CR line ends like the prompt
         self.assertEqual(self.store.last(reports[0]['box']), (NOW, reports[0]['sig']))
         again = sr.ReportStore(self.store.path)                           # read back from the file
         self.assertEqual(again.last(reports[1]['box']), (NOW, reports[1]['sig']))
         self.assertEqual([e['how'] for e in again.log()], ['manual', 'manual'])
+
+    def test_no_route_or_no_address_is_not_sent(self):
+        """ DEV-BBS review: without a route the PN would stay in the outbox, without a full address the BBS
+            refuses it - neither is sent, the log says why """
+        bbs = FakeBBS()
+        reports = sr.build(suggestions(), OWN)[:2]
+        a, b = reports[0]['box'], reports[1]['box']
+        bbs.routes[a] = {'ok': False, 'partner': '', 'reason': 'no partner', 'at_full': full(a)}
+        bbs.routes[b] = {'ok': True, 'partner': 'MD2BBB', 'reason': '', 'at_full': ''}
+        sr.add_routes(bbs, reports)
+        tr = lambda key: sr.text(key, sr.LANG_DE)
+        self.assertEqual(sr.route_note(reports[0], tr), 'keine Route (no partner) – wird nicht gesendet')
+        self.assertEqual(sr.route_note(reports[1], tr), 'Adresse unbekannt – wird nicht gesendet')
+        self.assertFalse(any(map(sr.sendable, reports)))
+        done = dict(sr.send_all(bbs, reports, self.store, 'manual', now=NOW))
+        self.assertEqual(bbs.sent, [])
+        self.assertEqual(done[a]['error'], 'not sent: no route (no partner)')
+        self.assertEqual(done[b]['error'], 'not sent: address unknown')
+        self.assertEqual([e['ok'] for e in self.store.log()], [False, False])
+        self.assertIsNone(self.store.last(a))
+        bbs.routes.clear()
+        self.assertEqual(sr.route_note(sr.add_routes(bbs, reports)[0], tr), 'über MD2BBB')
+
+    def test_bbs_without_pn_route_sends_nothing(self):
+        bbs = FakeBBS()
+        bbs.pn_route = None
+        reports = sr.build(suggestions(), OWN)[:1]
+        self.assertFalse(sr.send_all(bbs, reports, self.store, 'manual', now=NOW)[0][1]['ok'])
+        self.assertEqual(bbs.sent, [])
+
+    def test_long_report_cut_to_32k(self):
+        body = ('Zeile mit Umlaut äöü ' * 4) + '\r'
+        long_text = body * 2000
+        for lang, mark in (('de', '[gekürzt]'), ('en', '[shortened]')):
+            out = sr.fit(long_text, lang)
+            self.assertLessEqual(len(out.encode('utf-8')), sr.TEXT_MAX)
+            self.assertTrue(out.rstrip('\r').endswith(mark))
+            out.encode('utf-8').decode('utf-8')                     # no broken character at the cut
+        self.assertEqual(sr.fit('kurz\r', 'de'), 'kurz\r')
+        bbs = FakeBBS()
+        rep = dict(sr.build(suggestions(), OWN)[0], text=long_text)
+        self.assertTrue(sr.send(bbs, SYSOP_CALL, rep)['ok'])
+        self.assertLessEqual(len(bbs.sent[0][5].encode('utf-8')), sr.TEXT_MAX)
+
+    def test_sender_is_the_sysop_call(self):
+        bbs = FakeBBS()
+        self.assertEqual(sr.sender_call(bbs), SYSOP_CALL)
+        bbs.get_pms_cfg = lambda: {'user': OWN, 'sysop': ''}
+        self.assertEqual(sr.sender_call(bbs), OWN)                 # no sysop call set: the box
 
     def test_failed_send_is_logged_not_state(self):
         reports = sr.build(suggestions(), OWN)[:1]
@@ -239,10 +305,12 @@ class TestFacade(unittest.TestCase):
     def test_preview_then_send(self):
         reps = {r['box']: r for r in self.preview()}
         self.assertEqual(reps['MD5BBE']['lang'], 'de')
+        self.assertEqual((reps['MD5BBE']['to'], reps['MD5BBE']['via'], reps['MD5BBE']['route_ok']),
+                         ('SYSOP@' + full('MD5BBE'), 'MD2BBB', True))
         self.assertIsNone(reps['MD5BBE']['last'])
         self.assertEqual([r['box'] for r in self.preview(scope='B4|bbs|MD5BBE')], ['MD5BBE'])
         self.assertTrue(self.cmd(boxes=['MD5BBE'])['ok'])
-        self.assertEqual([s[3] for s in self.core.bbs.sent], ['MD5BBE'])
+        self.assertEqual([s[3] for s in self.core.bbs.sent], [full('MD5BBE')])
         self.assertIsNotNone({r['box']: r for r in self.preview()}['MD5BBE']['last'])
 
     def test_refused(self):

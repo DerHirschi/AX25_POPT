@@ -97,7 +97,7 @@ class ReportDialog(tk.Toplevel):
 
     def _fill(self):
         only = {self._chosen_id} if self.scope_var.get() == 'row' and self._chosen_id else None
-        self._reports = sr.build(self._sugs, self._own, self._lang_of, only_ids=only)
+        self._reports = sr.add_routes(self._bbs, sr.build(self._sugs, self._own, self._lang_of, only_ids=only))
         self.box_list.delete(0, tk.END)
         for rep in self._reports:
             self.box_list.insert(tk.END, rep['box'])
@@ -121,11 +121,13 @@ class ReportDialog(tk.Toplevel):
             last = self._store.last(rep['box'])
             when = datetime.fromtimestamp(last[0]).strftime('%Y-%m-%d %H:%M') if last else self._tr('ra_rp_never')
             self.info.configure(text=self._tr('ra_rp_to').format(to=rep['to'], lang=rep['lang'], n=rep['n'],
-                                                                 last=when))
+                                                                 last=when) + ' · ' + sr.route_note(rep, self._tr))
             self.preview.insert('1.0', f"{rep['subject']}\n\n{rep['text']}")
         self.preview.configure(state=tk.DISABLED)
-        self.send_one_btn.configure(state=tk.NORMAL if ready and rep is not None else tk.DISABLED)
-        self.send_all_btn.configure(state=tk.NORMAL if ready and self._reports else tk.DISABLED)
+        self.send_one_btn.configure(state=tk.NORMAL if ready and rep is not None and sr.sendable(rep)
+                                    else tk.DISABLED)
+        self.send_all_btn.configure(state=tk.NORMAL if ready and any(map(sr.sendable, self._reports))
+                                    else tk.DISABLED)
 
     # ---------------------------------------------------------------- actions
     def save_auto(self):
@@ -144,7 +146,7 @@ class ReportDialog(tk.Toplevel):
 
     def send(self, all_: bool, confirm=None):
         """ after a confirmation (confirm(text) -> bool, default a message box) in a thread of its own """
-        reports = list(self._reports) if all_ else [r for r in [self._chosen()] if r is not None]
+        reports = [r for r in (self._reports if all_ else [self._chosen()]) if r is not None and sr.sendable(r)]
         if not reports or self._busy or not self._own:
             return False
         text = self._tr('ra_rp_confirm').format(n=len(reports), to=', '.join(r['to'] for r in reports))

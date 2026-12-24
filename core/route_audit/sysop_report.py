@@ -14,6 +14,7 @@
     Core module: no Tk, Python >= 3.8. Building is pure; sending and the log do I/O (never in the Tk thread).
 """
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -35,6 +36,8 @@ LOG_MAX = 500                       # entries kept in the log
 STORE_PATH = os.path.join(CFG_data_path, 'route_audit', 'sysop_reports.json')
 AUTO_CHECK_S = 3600.0               # the hub asks at most this often whether a report is due
 FIRST_CHECK_S = 600.0               # first check after the start
+TEXT_MAX = 32768                    # bytes; BBS WEB_MAX_BYTES, longer texts are refused (DEV-BBS check_text)
+ORIGIN = 'route_audit'              # submit_user_msg origin (BBS log)
 WIDTH = 79                          # line length of the report (packet mail)
 MAX_ITEMS = 30                      # findings in one report (the rest: one line 'and n more')
 SUBJECT_KEY = 'ra_rp_subject'
@@ -246,14 +249,90 @@ def own_call(bbs) -> str:
         return ''
 
 
+def sender_call(bbs) -> str:
+    """ the sysop call of the station (BBS cfg 'sysop', DEV-BBS) - a reply of the other sysop reaches a person;
+        without one the box call """
+    try:
+        cfg = bbs.get_pms_cfg() or {}
+    except Exception:       # noqa: BLE001  BBS of another owner: no sender, nothing is sent
+        return ''
+    return _call(cfg.get('sysop', '')) or _call(cfg.get('user', ''))
+
+
+def route(bbs, box: str) -> dict:
+    """ {'ok', 'partner', 'reason', 'at_full'} of a PN to SYSOP@box from BBS.pn_route (DEV-BBS, read only):
+        without a route the PN would stay in the outbox, without at_full the BBS refuses the address """
+    fn = getattr(bbs, 'pn_route', None)
+    if not callable(fn):
+        return {'ok': False, 'partner': '', 'reason': 'pn_route missing', 'at_full': ''}
+    try:
+        res = fn('SYSOP', box)
+    except Exception as ex:     # noqa: BLE001  BBS of another owner: no route, nothing is sent
+        logger.warning(f'Route audit: route check for {box} failed: {ex!r}')
+        return {'ok': False, 'partner': '', 'reason': type(ex).__name__, 'at_full': ''}
+    res = res if isinstance(res, dict) else {}
+    return {'ok': bool(res.get('ok')), 'partner': str(res.get('partner') or ''),
+            'reason': str(res.get('reason') or ''), 'at_full': str(res.get('at_full') or '').upper()}
+
+
+def add_routes(bbs, reports) -> list:
+    """ route and full address into each report ('route'; 'to' SYSOP@<full address> when known) """
+    for rep in reports:
+        rep['route'] = route(bbs, rep['box'])
+        rep['to'] = f"SYSOP@{rep['route']['at_full'] or rep['box']}"
+    return reports
+
+
+def route_note(rep: dict, tr) -> str:
+    """ 'via <partner>' / 'no route (reason)' / 'address unknown' for the preview; tr(key) -> text """
+    r = rep.get('route') or {}
+    if not r.get('at_full'):
+        return tr('ra_rp_addr_unknown')
+    if not r.get('ok'):
+        return tr('ra_rp_no_route').format(reason=r.get('reason') or '?')
+    return tr('ra_rp_via').format(partner=r.get('partner') or '?')
+
+
+def sendable(rep: dict) -> bool:
+    r = rep.get('route') or {}
+    return bool(r.get('ok') and r.get('at_full'))
+
+
+def fit(body: str, lang: str) -> str:
+    """ at most TEXT_MAX bytes (UTF-8); longer: cut, '[gekürzt]' / '[shortened]' at the end """
+    if len(body.encode('utf-8')) <= TEXT_MAX:
+        return body
+    mark = '\r' + text('ra_rp_cut', LANG_DE if lang == 'de' else LANG_EN) + '\r'
+    room = TEXT_MAX - len(mark.encode('utf-8'))
+    return body.encode('utf-8')[:room].decode('utf-8', 'ignore') + mark
+
+
+def _accepts_origin(fn) -> bool:
+    try:
+        return 'origin' in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def send(bbs, own: str, report: dict) -> dict:
-    """ one report as PN to SYSOP@box through the BBS (DEV-BBS submit_user_msg; forward follows within 2 s)
-        -> {'ok', 'mid', 'error'} """
+    """ one report as PN to SYSOP@<full address> through the BBS (DEV-BBS submit_user_msg; forward follows
+        within 2 s); only with a known route and address, checked again right before -> {'ok', 'mid', 'error'}.
+        own: the sender (sysop call of the station) """
     if bbs is None or not own or not callable(getattr(bbs, 'submit_user_msg', None)):
         return {'ok': False, 'mid': None, 'error': 'no BBS'}
+    r = route(bbs, report['box'])
+    report['route'] = r
+    if not r['at_full']:
+        return {'ok': False, 'mid': None, 'error': 'not sent: address unknown'}
+    if not r['ok']:
+        return {'ok': False, 'mid': None, 'error': f"not sent: no route ({r['reason'] or '?'})"}
+    report['to'] = f"SYSOP@{r['at_full']}"
+    kwargs = {'sync': False}
+    if _accepts_origin(bbs.submit_user_msg):
+        kwargs['origin'] = ORIGIN
     try:
-        res = bbs.submit_user_msg(own, 'P', 'SYSOP', report['box'], report['subject'],
-                                  report['text'].replace('\n', '\r'), sync=False)
+        res = bbs.submit_user_msg(own, 'P', 'SYSOP', r['at_full'], report['subject'],
+                                  fit(report['text'].replace('\n', '\r'), report.get('lang', 'en')), **kwargs)
     except Exception as ex:     # noqa: BLE001  the BBS of another owner: one failed report, logged
         logger.warning(f"Route audit: sysop report to {report['box']} failed: {ex!r}")
         return {'ok': False, 'mid': None, 'error': type(ex).__name__}
@@ -264,15 +343,17 @@ def send(bbs, own: str, report: dict) -> dict:
 
 def send_all(bbs, reports, store: ReportStore, how: str, now=None) -> list:
     """ send reports, log each; -> [(box, result)] """
-    own = own_call(bbs)
+    sender = sender_call(bbs)
     out = []
     for report in reports:
         now_ = time.time() if now is None else now
-        result = send(bbs, own, report)
+        result = send(bbs, sender, report)
         store.record(report, result, how, now_)
         if result['ok']:
-            logger.info(f"Route audit: sysop report ({report['n']} findings) to {report['to']} queued, "
-                        f"mail {result['mid']} ({how})")
+            logger.info(f"Route audit: sysop report ({report['n']} findings) to {report['to']} queued via "
+                        f"{report['route']['partner']}, mail {result['mid']} ({how})")
+        else:
+            logger.info(f"Route audit: sysop report to {report['box']} {result['error']} ({how})")
         out.append((report['box'], result))
     return out
 

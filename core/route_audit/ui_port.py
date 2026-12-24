@@ -47,7 +47,8 @@ def _reports(core, scope):
     value, pending = lookup(core, KIND, '', {})
     if not isinstance(value, dict):
         return None, pending, bbs
-    reports = sr.build(value.get('open') or [], sr.own_call(bbs), sr.userdb_lang(userdb), only_ids=only)
+    reports = sr.add_routes(bbs, sr.build(value.get('open') or [], sr.own_call(bbs), sr.userdb_lang(userdb),
+                                          only_ids=only))
     return reports, pending, bbs
 
 
@@ -68,7 +69,8 @@ def _preview(core, scope):
         last = store.last(rep['box'])
         out.append({'box': rep['box'], 'lang': rep['lang'], 'to': rep['to'], 'subject': rep['subject'],
                     'text': rep['text'], 'n': rep['n'], 'ids': list(rep['ids']),
-                    'last': float(last[0]) if last else None})
+                    'last': float(last[0]) if last else None, 'route_ok': sr.sendable(rep),
+                    'via': rep['route']['partner'], 'route_reason': rep['route']['reason']})
     return {'value': out, 'pending': pending}
 
 
