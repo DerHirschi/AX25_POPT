@@ -1,10 +1,12 @@
 # gui/UserDB/guiRightLevelEditor.py
+import copy
+import logging
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from UserDB.UserDBmain import USER_DB, save_soon
 from cfg.constant import COLOR_MAP
-from cfg.popt_config import POPT_CFG
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
@@ -14,7 +16,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.guiCL_cmd_rights import CmdRights, confirm_no_login
 from gui import rights_block_list as rbl
 from UserDB.rights_manager import level_edit_error
-from core.rights.legacy import level_notes, all_report, no_login_warn_rights
+from core.rights.legacy import level_notes, no_login_warn_rights
 
 
 # Groups of the list: the help areas of the CLI commands (CliCmd.area); PRP functions, function rights, converse
@@ -76,15 +78,137 @@ def rights_rows(cmds, prp_fncs, function_rights, conv_cmds, areas=None) -> list:
     return out
 
 
+# Fern-S2 (KOORDINATION>RECHTE-35): the window reaches the core only through the facade - the config areas with
+# cfg.set (CfgMirror of the main window), the User-DB with the rights.* queries and commands (UserDB/rights_ui_port)
+AREA_LEVELS = 'right_level_tab'
+AREA_GLB = 'glb_rights'
+POLL_MS = 40
+
+
+class FacadeWriter:
+    """ The writes of the window over the main window's UiClient and CfgMirror. One cfg.set per area at a time:
+    a newer value of the same area waits for the job_done of the one before and is then sent with the version
+    read again (else every write after the first one of a burst - closing saves every level - was stale). A value
+    equal to the last one known for the area is not sent. Failures go to on_error(text), also of the rights.*
+    commands. Tk-free: poll() is called by the window (after()) while busy() is true. """
+
+    def __init__(self, client, mirror, on_error):
+        self._client = client
+        self._mirror = mirror
+        self._on_error = on_error
+        self._known = {}            # area -> last value loaded or sent
+        self._pending = {}          # area -> newest value waiting for the job before
+        self._jobs = {}             # job id -> area or command name
+        self._sub = client.subscribe(self._on_event, kinds={'job_done'})
+
+    def known(self, area: str, value):
+        self._known[area] = copy.deepcopy(value)
+
+    def put(self, area: str, value):
+        """ the area gets this value (now, or after the job running for it) """
+        if area in self._jobs.values():
+            self._pending[area] = copy.deepcopy(value)
+            return
+        self._pending.pop(area, None)
+        if self._known.get(area) == value:
+            return
+        self._read(area)            # the mirror learns the current version (base_version of cfg.set)
+        self._send(area, lambda: self._mirror.set(area, value))
+        self._known[area] = copy.deepcopy(value)
+
+    def latest(self, area: str, read):
+        """ the area as the core will have it: the newest value put while a write of it is open (the mirror
+        still has the one before), else read() """
+        if area in self._pending:
+            return copy.deepcopy(self._pending[area])
+        if area in self._jobs.values() and area in self._known:
+            return copy.deepcopy(self._known[area])
+        return read()
+
+    def command(self, name: str, **args):
+        self._send(name, lambda: self._client.call(name, **args))
+
+    def query(self, name: str, **args):
+        """ the answer, None if refused, failed or not answered (on_error has the reason) """
+        from core.ui_port.commands import CommandRefused
+        from core.ui_port.jobs import JobFailed
+        from core.ui_port.queries import QueryTimeout
+        try:
+            return self._client.query(name, **args)
+        except (CommandRefused, QueryTimeout, JobFailed) as ex:
+            self._on_error(f'{name}: {ex}')
+            return None
+
+    def busy(self) -> bool:
+        return bool(self._jobs or self._pending)
+
+    def poll(self):
+        drain = getattr(self._sub, 'drain', None)
+        if callable(drain):
+            drain()
+
+    def close(self):
+        """ no more events (the window is gone and nothing is open) """
+        if self._sub is not None:
+            self._client.unsubscribe(self._sub)
+            self._sub = None
+
+    # -- inside
+    def _read(self, area: str):
+        try:
+            getattr(self._mirror, 'right_level_tab' if area == AREA_LEVELS else 'global_rights')
+        except Exception as ex:     # noqa: reading only refreshes the version; cfg.set reports a stale one
+            logger.debug(f'RightLevelEditor: {area} not read again: {ex!r}')
+
+    def _send(self, what: str, send):
+        from core.ui_port.commands import CommandRefused
+        try:
+            job_id = send()
+        except (CommandRefused, RuntimeError) as ex:        # MirrorWriteError is a RuntimeError
+            self._on_error(f'{what}: {ex}')
+            return
+        if job_id:
+            self._jobs[job_id] = what
+
+    def _on_event(self, kind, fields):
+        what = self._jobs.pop(fields.get('id'), None)
+        if what is None:
+            return
+        if not fields.get('ok'):
+            self._known.pop(what, None)         # not stored: the same value again is sent again
+            self._on_error(str(fields.get('error') or what))
+        if what in self._pending:
+            self.put(what, self._pending.pop(what))
+
+
+def facade_of(root):
+    """ (UiClient, CfgMirror) of the main window; (None, None) without them """
+    get_client = getattr(root, 'get_ui_client', None)
+    client = get_client() if callable(get_client) else None
+    mirror = getattr(root, 'cfg_mirror', None)
+    if client is None or mirror is None:
+        return None, None
+    return client, mirror
+
+
 class RightLevelEditor(PoPTToplevel):
     """
     Toplevel-Fenster zum Bearbeiten der globalen Rechte-Level und glb_rights
     """
 
     def __init__(self, parent):
+        # Fern-S2: client and mirror of the main window; without them nothing is written (log and one error)
+        client, mirror = facade_of(parent)
+        if mirror is None:
+            from cfg.cfg_mirror import CfgMirror
+            mirror = CfgMirror()        # reading only; a mirror of its own, no cache shared with other windows
+        self._cfg = mirror
+        self._no_core_shown = False
+        self._writer = FacadeWriter(client, mirror, self._write_failed) if client is not None else None
+        self._poll_widget = getattr(parent, 'main_win', None)
         # AP-9b (USERDB>GUI-2): window class only; contents and rights logic unchanged (DEV-UserDB)
         super().__init__(parent,
-                         title=get_strTab("right_level_editor_title", POPT_CFG.get_guiCFG_language()),
+                         title=get_strTab("right_level_editor_title", self._cfg.get_guiCFG_language()),
                          size=(1000, 650),
                          offset=(0, 0),
                          manager_attr='right_level_win')
@@ -104,13 +228,16 @@ class RightLevelEditor(PoPTToplevel):
         self._row_keys = [key for key, _group in rows]
 
         # Level und Vars
-        self._levels = dict(POPT_CFG.right_level_tab)
+        self._levels = dict(self._cfg.right_level_tab)
         self._no_login_vars = {}        # level name -> CmdRights (without login)
         self._with_login_vars = {}      # level name -> CmdRights (with login)
         self._note_labels = {}      # R5': level name -> label with the notes
 
         # Globale Rechte laden
-        self._glb_rights = dict(POPT_CFG.global_rights)
+        self._glb_rights = dict(self._cfg.global_rights)
+        if self._writer is not None:
+            self._writer.known(AREA_LEVELS, self._levels)
+            self._writer.known(AREA_GLB, self._glb_rights)
 
         self._create_widgets()
         self._load_all_levels()
@@ -187,7 +314,7 @@ class RightLevelEditor(PoPTToplevel):
 
     def _load_glb_rights(self):
         """Lädt die globalen Rechte in die GUI"""
-        self._glb_rights = dict(POPT_CFG.global_rights)
+        self._glb_rights = dict(self._cfg.global_rights)
         self._default_level_var.set(self._glb_rights.get('default_level', 'basic'))
         self._remote_allowed_var.set(self._glb_rights.get('remote_access_allowed', True))
         self._login_required_var.set(self._glb_rights.get('login_required_for_extended', True))
@@ -200,7 +327,7 @@ class RightLevelEditor(PoPTToplevel):
         """Speichert globale Rechte sofort"""
 
         # keys without a field here (block_list, ...) stay as they are - before, block_list was set to []
-        new_glb = dict(POPT_CFG.global_rights)
+        new_glb = self._glb_now()
         new_glb.update({
             'default_level': self._default_level_var.get(),
             'remote_access_allowed': self._remote_allowed_var.get(),
@@ -208,14 +335,14 @@ class RightLevelEditor(PoPTToplevel):
         })
         new_glb.setdefault('block_list', [])
 
-        POPT_CFG.set_global_rights(new_glb)
+        self._put(AREA_GLB, new_glb)
         self._update_notes()        # R5': the note 'default level' moves with it
 
     def _save_block_list(self):
         """ A23: the field into glb_rights['block_list'] - valid calls only, never an own call; the field shows
         what was saved, the hint line what was not taken; every change into the security audit """
-        calls, invalid, own = rbl.parse(self.block_list_var.get(), POPT_CFG.get_stat_CFG_keys())
-        new_glb = dict(POPT_CFG.global_rights)
+        calls, invalid, own = rbl.parse(self.block_list_var.get(), self._cfg.get_stat_CFG_keys())
+        new_glb = self._glb_now()
         old = list(new_glb.get('block_list') or [])
         self.block_list_var.set(rbl.as_text(calls))
         notes = []
@@ -229,8 +356,8 @@ class RightLevelEditor(PoPTToplevel):
         if not added and not removed:
             return
         new_glb['block_list'] = calls
-        POPT_CFG.set_global_rights(new_glb)
-        rbl.audit_change(added, removed)
+        if self._put(AREA_GLB, new_glb):
+            rbl.audit_change(added, removed)
 
     # --- Rest wie zuvor, nur Scroll-Logik verbessert ---
 
@@ -342,9 +469,11 @@ class RightLevelEditor(PoPTToplevel):
             if label is not None and label.winfo_exists():
                 label.configure(text=self._notes_text(name))
 
-    def _report_text(self, max_calls: int = 30) -> str:
-        db = getattr(USER_DB, 'db', None)
-        report = all_report(self._levels, dict(POPT_CFG.global_rights), db if isinstance(db, dict) else {})
+    def _report_text(self, max_calls: int = 30):
+        """ the report text; None if the core gave no report (the error is shown) """
+        report = self._query('rights.report', levels=self._levels, glb_rights=self._glb_now())
+        if not isinstance(report, dict):
+            return None
 
         def calls(rows):
             if not rows:
@@ -360,7 +489,89 @@ class RightLevelEditor(PoPTToplevel):
                           self._getTabStr('rights_report_default').format(following, level)))
 
     def _show_report(self):
-        messagebox.showinfo(self._getTabStr('rights_report_title'), self._report_text(), parent=self)
+        text = self._report_text()
+        if text is not None:
+            messagebox.showinfo(self._getTabStr('rights_report_title'), text, parent=self)
+
+    # --- Fern-S2: writing and asking over the facade ---
+    def _glb_now(self) -> dict:
+        """ glb_rights with this window's own write that the core has not answered yet """
+        def read():
+            return dict(self._cfg.global_rights)
+        return dict(self._writer.latest(AREA_GLB, read)) if self._writer is not None else read()
+
+    def _put(self, area: str, value) -> bool:
+        """ the config area gets value (cfg.set); False without connection to the core """
+        if self._writer is None:
+            self._no_core(area)
+            return False
+        self._writer.put(area, value)
+        self._watch()
+        return True
+
+    def _command(self, name: str, **args) -> bool:
+        if self._writer is None:
+            self._no_core(name)
+            return False
+        self._writer.command(name, **args)
+        self._watch()
+        return True
+
+    def _query(self, name: str, **args):
+        if self._writer is None:
+            self._no_core(name)
+            return None
+        return self._writer.query(name, **args)
+
+    def _no_core(self, what: str):
+        log_throttled(logger, logging.WARNING, ('right_level_editor_no_core', what),
+                      f"RightLevelEditor: {what} not written, the main window has no UI client / config mirror")
+        if not self._no_core_shown:
+            self._no_core_shown = True
+            self._show_error(self._getTabStr('rights_level_no_core'))
+
+    def _write_failed(self, text: str):
+        logger.warning(f"RightLevelEditor: {text}")
+        self._show_error(self._getTabStr('rights_level_failed').format(text))
+
+    def _show_error(self, text: str):
+        try:
+            parent = self if self.winfo_exists() else None
+        except tk.TclError:
+            parent = None
+        messagebox.showerror(self._getTabStr('error'), text, parent=parent)
+
+    def _watch(self):
+        """ job_done of the writes is read in the Tk thread - also after the window closed (main window) """
+        if getattr(self, '_watching', False):
+            return
+        self._watching = True
+        self._after(self._poll)
+
+    def _after(self, fnc):
+        for widget in (self._poll_widget, self):
+            try:
+                widget.after(POLL_MS, fnc)
+                return
+            except (AttributeError, tk.TclError):
+                continue
+        self._watching = False
+
+    def _poll(self):
+        writer = self._writer
+        if writer is None:
+            return
+        writer.poll()
+        if writer.busy():
+            self._after(self._poll)
+            return
+        self._watching = False
+        try:
+            gone = not self.winfo_exists()
+        except tk.TclError:
+            gone = True
+        if gone:
+            writer.close()
 
     def _save_level(self, level_name: str):
         no_set = self._no_login_vars[level_name].get()
@@ -374,7 +585,7 @@ class RightLevelEditor(PoPTToplevel):
         with_login += [f for f in old.get('with_login', []) if f not in rows]
 
         self._levels[level_name] = {'no_login': no_login, 'with_login': with_login}
-        POPT_CFG.set_right_level_tab(self._levels)
+        self._put(AREA_LEVELS, self._levels)
         self._update_notes(level_name)
 
         # Default-Level-Combobox aktualisieren
@@ -415,22 +626,24 @@ class RightLevelEditor(PoPTToplevel):
             messagebox.showwarning(self._getTabStr('already_exists'), self._getTabStr('new_level_name').format(new_name))
             return
 
-        # == Level Namen in allen UserDB Einträgen ändern
-        changed = USER_DB.rename_right_level(old_level_name=current_name, new_level_name=new_name)
+        # == Level Namen in allen UserDB Einträgen ändern (Fern-S2: who is affected is asked first, then the
+        # command renames them in the core; None: no answer, nothing is changed)
+        changed = self._query('rights.level_calls', level=current_name)
+        if changed is None or not self._command('rights.level_rename', old=current_name, new=new_name):
+            return
 
         self._levels[new_name]          = self._levels.pop(current_name)
         self._no_login_vars[new_name]   = self._no_login_vars.pop(current_name)
         self._with_login_vars[new_name] = self._with_login_vars.pop(current_name)
 
         self._level_notebook.tab(current_tab_id, text=new_name)
-        POPT_CFG.set_right_level_tab(self._levels)
+        self._put(AREA_LEVELS, self._levels)
         # Default-Combo aktualisieren
         self._default_level_combo['values'] = list(self._levels.keys())
         # U18: the default level follows the rename (else new stations fell back to 'guest')
         if self._default_level_var.get() == current_name:
             self._default_level_var.set(new_name)
             self._save_glb_rights()
-        self._save_together()
         if changed:
             messagebox.showinfo(self._getTabStr('rename_level'),
                                 self._getTabStr('level_rename_affected').format(len(changed),
@@ -440,12 +653,6 @@ class RightLevelEditor(PoPTToplevel):
     @staticmethod
     def _call_list(calls: list, limit=20) -> str:
         return ', '.join(calls[:limit]) + (' …' if len(calls) > limit else '')
-
-    @staticmethod
-    def _save_together():
-        """ U18: level names live in the config and in the User-DB entries - save both now. """
-        save_soon(USER_DB)          # background, within 1 s (GUI held 1-2 s with big user DBs)
-        POPT_CFG.request_save()
 
     def _delete_level(self):
         current_tab_id = self._level_notebook.select()
@@ -459,7 +666,9 @@ class RightLevelEditor(PoPTToplevel):
             return
 
         question = self._getTabStr('ask_delete_level').format(level_name)
-        affected = USER_DB.get_calls_by_right_level(level_name)
+        affected = self._query('rights.level_calls', level=level_name)
+        if affected is None:            # no answer: who would lose the level is unknown - nothing is deleted
+            return
         if affected:    # U18: show who loses the level
             question += '\n\n' + self._getTabStr('level_delete_affected').format(len(affected),
                                                                                   self._call_list(affected))
@@ -469,11 +678,11 @@ class RightLevelEditor(PoPTToplevel):
             self._no_login_vars.pop(level_name, None)
             self._with_login_vars.pop(level_name, None)
 
-            POPT_CFG.set_right_level_tab(self._levels)
+            self._put(AREA_LEVELS, self._levels)
             self._default_level_combo['values'] = list(self._levels.keys())
             # R17: the entries lose the name, else a new level of the same name would give them its rights
-            USER_DB.clear_right_level(level_name)
-            self._save_together()
+            # (U18: the User-DB is saved by the command, the config by cfg.set)
+            self._command('rights.level_clear', level=level_name)
 
     def _close_by_x(self):
         try:
