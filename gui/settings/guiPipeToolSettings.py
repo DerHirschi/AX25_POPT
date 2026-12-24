@@ -7,6 +7,7 @@ from tkinter import messagebox
 import serial.tools.list_ports
 
 from ax25.ax25_l2.ax25dec_enc import PIDByte
+from cfg.bundled import bundled
 from cfg.constant import COLOR_MAP
 from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.popt_config import POPT_CFG
@@ -464,10 +465,10 @@ class PipeToolSettings(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._destroy_win)
         self.resizable(False, False)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

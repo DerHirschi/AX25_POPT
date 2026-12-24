@@ -13,6 +13,7 @@ import functools
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from bbs.bbs_fwd_pw import has_bbs_pw
 from cfg.popt_config import POPT_CFG
@@ -49,10 +50,10 @@ class BBSSettingsMain(tk.Toplevel):
         # self.attributes("-topmost", True)
         self.resizable(True, True)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

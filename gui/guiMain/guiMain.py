@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
 from core.popt_core import PoPTCore
+from cfg.bundled import bundled
 from cfg.logger_config import logger, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
@@ -129,7 +130,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.geometry(f"{guiCfg.get('gui_parm_main_width', 1400)}x{guiCfg.get('gui_parm_main_height', 850)}")
         # self.main_win.attributes('-topmost', 0)
         try:
-            self.main_win.iconbitmap("favicon.ico")
+            self.main_win.iconbitmap(bundled('favicon.ico'))
         except Exception as ex:
             # .ico is not supported on every platform (Linux): expected, popt.png follows
             logger.debug(self._logTag + f"favicon.ico not loaded ({ex}), using popt.png")

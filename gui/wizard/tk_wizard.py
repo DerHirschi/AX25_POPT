@@ -14,6 +14,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, messagebox, filedialog
 
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_FILE, KIND_INFO, KIND_LIST, KIND_MEMO, KIND_PASSWORD,
                                PROBE_FAIL, PROBE_OK, PROBE_WARN)
@@ -22,6 +23,7 @@ from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
 from gui.xft_emoji_guard import apply as xft_guard
 
 WIN_W, WIN_H = 820, 580
+STOP_POLL_MS = 200     # ms: check for Ctrl+C / SIGTERM (own root only)
 SIDE_W = 230
 TEXT_W = 430      # wrap width of help/error lines in the body
 LIST_SHORT = 30     # check box lists: three per line only while every text is shorter
@@ -32,7 +34,8 @@ TILE_PIC = 52     # picture of a choice tile
 class WizardWindow:
 
     def __init__(self, run, master=None, lang_key='lang', lang=1, on_close=None, title_key='',
-                 theme_fnc=None, cancel_text_key='wz_cancel_ask', before_show=None, followups=()):
+                 theme_fnc=None, cancel_text_key='wz_cancel_ask', before_show=None, followups=(),
+                 stop_request=None):
         """
         run:      core.wizard.model.WizardRun
         lang_key: state key of a language field (texts switch at once), '' = fixed lang
@@ -41,6 +44,8 @@ class WizardWindow:
         before_show(window): called after the Tk window exists, before the content is built (theme)
         followups: [(text_key, fnc)] buttons on the done page when everything went well (e.g. 'add a
                    NET/ROM link' after the node setup); the button closes this window, then calls fnc()
+        stop_request: core.headless.ShutdownRequest (own root only): Ctrl+C / SIGTERM close the window like
+                   cancel, without the question (R53; Tk's mainloop alone never runs the Python handler)
         """
         self.run = run
         self._lang_key = lang_key
@@ -56,6 +61,7 @@ class WizardWindow:
         self._probe_threads = {}
         self._poll_labels = {}
         self._own_root = master is None
+        self._stop_request = stop_request if self._own_root else None
         if self._own_root:
             xft_guard()             # R53: old libXft and colour emoji
             self.win = tk.Tk()
@@ -80,7 +86,26 @@ class WizardWindow:
                 pass
             raise
         if self._own_root:
+            if self._stop_request is not None:
+                self.win.after(STOP_POLL_MS, self._poll_stop)
             self.win.mainloop()
+
+    def _poll_stop(self):
+        """ Tk thread: a stop signal arrived -> cancel (nothing saved) and close, no question. The poll also
+            gives Python the chance to run its signal handler while Tk waits for events. """
+        if self._closed:
+            return
+        req = self._stop_request
+        if not req.is_set():
+            try:
+                self.win.after(STOP_POLL_MS, self._poll_stop)
+            except tk.TclError:
+                pass
+            return
+        logger.info(f'Wizard: stop requested ({req.reason}), closing without saving')
+        if not self.run.finished:
+            self.run.cancel()
+        self.close()
 
     # ------------------------------------------------------------ helpers
     def _t(self, key, *args):
@@ -154,7 +179,7 @@ class WizardWindow:
         """ popt.png from the program folder (part of the repo), scaled; False if not there. """
         try:
             from fnc.gui_fnc import get_image
-            img = get_image('popt.png', (size, size), master=canvas)    # the image belongs to this window's Tk
+            img = get_image(bundled('popt.png'), (size, size), master=canvas)    # the image belongs to this window's Tk
         except Exception:
             img = None
         if img is None:

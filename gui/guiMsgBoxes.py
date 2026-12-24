@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import messagebox, font, filedialog
 import sys
 
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
@@ -95,7 +96,7 @@ class ErrorMsg(tk.Toplevel):
             self.resizable(False, False)
             self.attributes("-topmost", True)
             try:
-                self.iconbitmap("favicon.ico")
+                self.iconbitmap(bundled('favicon.ico'))
             except tk.TclError:
                 pass
             self.lift()  # Puts Window on top

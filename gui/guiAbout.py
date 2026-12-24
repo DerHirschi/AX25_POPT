@@ -1,4 +1,5 @@
 from tkinter import ttk
+from cfg.bundled import bundled
 from cfg.constant import VER
 from PIL import Image, ImageTk  # Für bessere Bildbehandlung (optional aber empfohlen)
 
@@ -28,7 +29,7 @@ class About(PoPTToplevel):
 
         # PoPT Logo
         try:
-            img = Image.open("popt.png")
+            img = Image.open(bundled('popt.png'))
             img = img.resize((90, 90), Image.Resampling.LANCZOS)
             self.logo_img = ImageTk.PhotoImage(img)
 

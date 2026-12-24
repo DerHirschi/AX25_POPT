@@ -6,6 +6,7 @@ FIXME:
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.one_wire_fnc import is_1wire_device
@@ -57,10 +58,10 @@ class SettingsMain(tk.Toplevel):
         # self.attributes("-topmost", True)
         self.resizable(True, True)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

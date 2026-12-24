@@ -19,6 +19,7 @@ import matplotlib.dates as mdates
 from matplotlib.figure import Figure
 
 from ax25aprs.aprs_wx import wx_keep_days
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
@@ -519,7 +520,7 @@ class WXWin(tk.Toplevel):
         self.minsize(760, 540)          # GUI>APRS-6 #3: controls and at least two graphs stay usable
         self._wait_ids = set()
         try:
-            self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+            self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
         except Exception as ex:   # noqa: BLE001 - icon is optional
             logger.debug(ex)
         self._build()

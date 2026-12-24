@@ -9,6 +9,7 @@ from tkinter.scrolledtext import ScrolledText
 from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
+from cfg.bundled import bundled
 from cfg.constant import FONT, APRS_MAX_TREE_ITEMS
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -84,10 +85,10 @@ class AISmonitor(tk.Toplevel):
                       f"{self._root_cl.main_win.winfo_y()}")
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         # self.resizable(False, False)

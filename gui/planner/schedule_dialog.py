@@ -9,6 +9,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.bundled import bundled
 from cfg.constant import WEEK_DAYS_GE
 from cfg.logger_config import logger
 from schedule.popt_sched import getNew_schedule_config
@@ -120,10 +121,10 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self.attributes("-topmost", True)
         self.attributes("-topmost", False)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

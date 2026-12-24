@@ -88,13 +88,17 @@ class TestPoPTToplevel(unittest.TestCase):
         self.assertIsNone(self.manager.my_win)
 
     def test_set_popt_icon_never_raises(self):
-        # icon files missing in cwd -> one warning, no exception
+        # icon files missing everywhere (cwd, bundle, source: cfg.bundled, R53) -> one warning, no exception
+        from unittest import mock
+        from cfg import bundled
         win = tk.Toplevel(self.tk_root)
         old_cwd = os.getcwd()
         with tempfile.TemporaryDirectory() as tmp:
             os.chdir(tmp)
             try:
-                with self.assertLogs('PoPT', level='WARNING'):
+                with mock.patch.object(bundled, 'SOURCE_DIR', tmp), \
+                        mock.patch.object(bundled.sys, '_MEIPASS', None, create=True), \
+                        self.assertLogs('PoPT', level='WARNING'):
                     set_popt_icon(win)
             finally:
                 os.chdir(old_cwd)

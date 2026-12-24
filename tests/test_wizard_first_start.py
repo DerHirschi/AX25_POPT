@@ -352,7 +352,7 @@ import sys, types
 sys.path.insert(0, sys.argv[1])
 calls = []
 new = types.ModuleType('gui.wizard.first_start_app')
-def boom():
+def boom(*_args):          # R53: run_first_start(stop_request)
     calls.append('new')
     raise RuntimeError('no display')
 new.run_first_start = boom

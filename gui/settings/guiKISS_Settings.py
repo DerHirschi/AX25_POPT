@@ -9,6 +9,7 @@ from ax25.ax25_ports.ax25Port_MultiCH_TNC import used_channels
 from ax25.ax25_ports.port_limits import PORT_LIMITS, KISS_DEFAULTS as KD
 
 KISS_UNIT_10MS = '×10ms'      # TXD/SLOT/TAIL go to the TNC in 10 ms steps (KISS spec)
+from cfg.bundled import bundled
 from cfg.constant import TNC_KISS_CMD, TNC_KISS_CMD_END, TNC_KISS_START_CMD, TNC_KISS_END_CMD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -38,10 +39,10 @@ class GuiKissSettings(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.destroy_win)
         self.resizable(True, True)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

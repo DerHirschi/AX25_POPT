@@ -47,7 +47,7 @@ def apply_theme(win, theme_name: str) -> str:
 class _FirstStartWindow:
     """ Builds the run, shows the window, remembers the result. """
 
-    def __init__(self):
+    def __init__(self, stop_request=None):
         from gui.wizard.tk_wizard import WizardWindow
         cur_theme = POPT_CFG.get_guiCFG_style_name()
         wizard = first_start.build(themes=available_themes(cur_theme), cur_theme=cur_theme,
@@ -58,7 +58,7 @@ class _FirstStartWindow:
         self.window = None
         WizardWindow(self.run, master=None, lang_key='lang', lang=POPT_CFG.get_guiCFG_language(),
                      theme_fnc=self._theme, on_close=self._closed, cancel_text_key='wz_cancel_ask_first',
-                     before_show=self._before_show)
+                     before_show=self._before_show, stop_request=stop_request)
 
     def _before_show(self, window):
         self.window = window
@@ -75,7 +75,8 @@ class _FirstStartWindow:
             logger.info('First start wizard: cancelled, nothing saved (asked again on the next start)')
 
 
-def run_first_start() -> bool:
-    """ Shows the first start wizard. True if the setup was saved. """
-    app = _FirstStartWindow()
+def run_first_start(stop_request=None) -> bool:
+    """ Shows the first start wizard. True if the setup was saved. stop_request: core.headless.ShutdownRequest,
+        Ctrl+C / SIGTERM close the wizard like cancel (R53) """
+    app = _FirstStartWindow(stop_request)
     return bool(app.run.finished and all(r.ok for r in app.run.results))
