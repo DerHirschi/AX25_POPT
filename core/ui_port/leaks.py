@@ -4,8 +4,8 @@ S2 (Fern-GUI, security review S4/S5): no secret crosses the facade.
     find_secrets(value) -> [(path, reason), ...]    keys that name a secret, values that look like an IP address
     redact(value)                                   copy with the values of secret keys replaced by '***' (audit)
 
-The rule: no query and no snapshot below the role admin returns a password, token, host mask, AXIP/Telnet address
-or a live link parameter. The test runs every registered query with sample data through find_secrets (window orders
+The rule: no query and no snapshot below the role admin returns a password, token, host mask, AXIP/Telnet address,
+host name or a live link parameter. The test runs every registered query with sample data through find_secrets (window orders
 add their sample data when they add queries).
 
 Tk-free, standard library only (Python >= 3.8).
@@ -15,10 +15,18 @@ import re
 # a key that names a secret: pw, passwd, password, pass, secret, token, api_key, apikey, host_mask, priv(ate)_key
 SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key|host_?mask|priv\w*_?key'
                         r'|cookie|session_?id)($|[_\-.])')
+# a host name: labels and a top-level domain people use for stations and links (not file names like x.txt)
+HOST_TLDS = ('de', 'at', 'ch', 'eu', 'uk', 'nl', 'be', 'fr', 'it', 'pl', 'cz', 'dk', 'se', 'no', 'fi', 'us', 'ca',
+             'com', 'net', 'org', 'info', 'io', 'biz', 'ham', 'radio', 'local', 'lan', 'home', 'arpa', 'test',
+             'example', 'invalid', 'internal', 'ampr')
+HOSTNAME = re.compile(r'(?i)(?<![\w.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:' + '|'.join(HOST_TLDS) +
+                      r')(?![\w-])|(?i:\blocalhost\b)')
 IPV4 = re.compile(r'(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])')
-# full form, or shortened with '::' (a time like 12:30:45 is neither)
-IPV6 = re.compile(r'(?i)(?<![0-9a-f:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}'
-                  r'|(?:[0-9a-f]{1,4}:){0,6}:(?::?[0-9a-f]{1,4}){0,6}(?=$|[^0-9a-f:]))')
+# full form, or shortened with '::' and a group after it (a time like 12:30:45, a port :10093 or std::string is
+# none)
+_H = r'[0-9a-f]{1,4}'
+IPV6 = re.compile(r'(?i)(?<![0-9a-f:])(?:(?:' + _H + r':){7}' + _H +
+                  r'|(?:' + _H + r'(?::' + _H + r'){0,6})?::' + _H + r'(?::' + _H + r'){0,6})(?![0-9a-f:])')
 
 
 def _walk(value, path):
@@ -50,6 +58,8 @@ def _scan_str(path, text):
         out.append((path, 'IPv4 address'))
     if IPV6.search(text):
         out.append((path, 'IPv6 address'))
+    if HOSTNAME.search(text):
+        out.append((path, 'host name'))
     return out
 
 

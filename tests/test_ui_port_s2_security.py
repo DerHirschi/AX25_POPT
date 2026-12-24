@@ -320,5 +320,69 @@ class TestS6LocalOnly(unittest.TestCase):
             self.assertTrue((QUERIES.get(name) or COMMANDS.get(name)).local_only, name)
 
 
+class TestR53Recheck(Base):
+    """ SECURITY>KOORDINATION-251 (recheck of 25c9e843b): M5 and SOLL 1-5 """
+
+    def test_m5_net_commands_cost_rate(self):
+        net = NetSession(self.core, 'operator')
+        accepted = 0
+        with self.assertLogs('PoPT', 'INFO'):
+            for _ in range(int(RATE_BURST) + 10):
+                try:
+                    net.call('chan.bell_ack', ch_id=3)
+                    accepted += 1
+                except CommandRefused as ex:
+                    self.assertIn('too many', str(ex))
+                self.core.ui_jobs.run_fast()
+        self.assertLessEqual(accepted, int(RATE_BURST) + 1)
+        loc = LocalClient(self.core)
+        for _ in range(int(RATE_BURST) + 10):                     # the local sysop has no rate
+            loc.call('chan.bell_ack', ch_id=3)
+            self.core.ui_jobs.run_fast()
+
+    def test_s1_client_events_are_plain_copies(self):
+        got = Rec()
+        NetSession(self.core, 'viewer').subscribe(got)
+        fields = {'name': 'dx', 'on': True}
+        th, _ = in_thread(lambda: self.core.ui_events.publish('alarm', **fields))
+        th.join(5)
+        fields['on'] = False                                      # the publisher changes its dict afterwards
+        for sub in self.core.ui_events.subscribers():
+            if sub.owner is threading.current_thread():
+                sub.drain()
+        self.assertEqual(got.got, [('alarm', {'name': 'dx', 'on': True})])
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.core.ui_events.publish('alarm', name='dx', on=True, conn=Conn(3))   # a live object: not delivered
+        self.assertEqual(len(got.got), 1)
+
+    def test_s2_wire_refuses_nan_depth_size_and_bad_int_keys(self):
+        from core.ui_port import wire
+        for text in ('{"a": NaN}', '[Infinity]', '-Infinity', '[' * (wire.MAX_DEPTH + 1) + ']' * (wire.MAX_DEPTH + 1),
+                     '{"__int_keys__": [[[1], 1]]}', '{"__int_keys__": [[true, 1]]}', 'x' * 10,
+                     '"' + 'x' * wire.MAX_TEXT_BYTES + '"', b'\xff', 5):
+            with self.subTest(text=repr(text)[:40]), self.assertRaises(ValueError):
+                wire.loads(text)
+        deep_text = '{"a": "' + '[' * 100 + '"}'                    # brackets in a string are text
+        self.assertEqual(wire.loads(deep_text), {'a': '[' * 100})
+        self.assertEqual(wire.loads(b'{"__int_keys__": [[3, "x"]]}'), {3: 'x'})
+
+    def test_s3_audit_with_any_client_value(self):
+        from cfg.log_helpers import Throttle
+        p = mock.patch('cfg.log_helpers._THROTTLE', Throttle(interval=60))
+        p.start()
+        self.addCleanup(p.stop)
+        for bad in (['net1'], {'a': 1}, b'net1', 'x' * 500 + '\n\x00'):
+            with self.subTest(bad=repr(bad)[:20]), self.assertLogs('PoPT', 'WARNING') as cm, \
+                    self.assertRaises(CommandRefused):
+                dispatch(self.core, 'net', 'admin', 'x' * 300, {}, client=bad)
+            self.assertLess(len(cm.output[0]), 400)
+            self.assertNotIn('\x00', cm.output[0])
+
+    def test_s4_host_names_in_the_leak_scan(self):
+        found = leaks.find_secrets({'link': 'db0xyz.ampr.org', 'peer': 'node.example.net:10093', 'me': 'localhost',
+                                    'file': 'popt_cfg.popt', 'call': 'MD1XYZ', 'ver': '2.127.69'})
+        self.assertEqual(sorted(p for p, _ in found), ['link', 'me', 'peer'])
+
+
 if __name__ == '__main__':
     unittest.main()

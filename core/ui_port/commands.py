@@ -19,7 +19,7 @@ Rules:
     thread), network clients in their own lane after the local one (M3). The job name carries the client
     ('local1:chan.set_rnr'), so one client does not block another; the result is the event
     job_done(name, ok, error, id, tag=client), sent only to that client's subscriptions.
-  * 'net': every command is audited (client, role, name, redacted arguments; refusals throttled, S5); a failure
+  * 'net': commands share the client's rate with its queries (clients.RATE_PER_S, M5); every command is audited (client, role, name, redacted arguments; refusals throttled, S5); a failure
     reaches the client as a general text, the details stay in the local log (S1).
   * A command gets plain arguments and returns nothing to the caller: no live object ever goes back.
 
@@ -103,7 +103,11 @@ class Command:
         if origin != 'local':
             _check_size(self.name, args)
             from core.ui_port.wire import dumps
-            if len(dumps(args).encode('utf-8')) > NET_MAX_BYTES:
+            try:
+                size = len(dumps(args).encode('utf-8'))
+            except (TypeError, ValueError):     # NaN / Infinity: not JSON, not from a network client
+                raise CommandRefused(f'{self.name}: arguments are not wire data') from None
+            if size > NET_MAX_BYTES:
                 raise CommandRefused(f'{self.name}: arguments too large')
         unknown = sorted(set(args) - set(self.args))
         if unknown:
@@ -191,10 +195,18 @@ def set_audit_hook(fnc):
         _audit['hook'] = fnc or _log_audit
 
 
+def _short(value, n: int = 40) -> str:
+    """ what a network client sent, safe for the log: repr, cut """
+    text = value if isinstance(value, str) else repr(value)
+    text = text.encode('unicode_escape', 'replace').decode('ascii', 'replace')
+    return text if len(text) <= n else text[:n] + '...'
+
+
 def _audit_net(client, role, name, args, refused: str = ''):
     if refused:
-        log_throttled(logger, logging.WARNING, ('ui_net_refused', client),
-                      f"UI audit: {client} ({role}) {name} refused: {refused}")
+        # the client may be anything a network client sent: a str key for the throttle (SOLL 3, R53 hunt)
+        log_throttled(logger, logging.WARNING, ('ui_net_refused', _short(client)),
+                      f"UI audit: {_short(client)} ({_short(role, 12)}) {_short(name)} refused: {_short(refused, 120)}")
         return
     try:
         _audit['hook'](client, role, name, leaks.redact(args))
@@ -229,6 +241,10 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     if jobs is None:
         raise CommandRefused(f'{name}: the core takes no commands (no job runner)')
     if origin == 'net':
+        refused = rec.take_rate()       # M5: commands cost rate like queries (no audit flood)
+        if refused:
+            _audit_net(rec.id, role, name, None, refused=refused)
+            raise CommandRefused(f'{name}: {refused}')
         _audit_net(rec.id, role, name, args)
         fnc = _net_guard(f'{rec.id}:{name}', lambda: cmd.fnc(core, **args))
     else:

@@ -20,6 +20,13 @@ from core.ui_port.plain import plain
 
 INT_KEYS = '__int_keys__'
 
+# Limits for what comes in from the network (S3 transport, R53 security SOLL 5). The transport refuses a request
+# body larger than MAX_TEXT_BYTES before it reads it; loads() checks it again, and the depth (MAX_DEPTH, also
+# against RecursionError). The arguments of a command or query are checked once more by the facade
+# (commands.NET_MAX_*: text 4096, 1000 items, depth 8, 64 KiB). Events and answers going out are not limited here.
+MAX_TEXT_BYTES = 256 * 1024
+MAX_DEPTH = 32
+
 
 def _encode(value):
     if isinstance(value, dict):
@@ -33,14 +40,28 @@ def _encode(value):
     return value
 
 
-def _decode(value):
+def _decode(value, depth: int = 0):
+    if depth > MAX_DEPTH:
+        raise ValueError('wire: nested too deep')
     if isinstance(value, dict):
         if set(value) == {INT_KEYS}:
-            return {k: _decode(v) for k, v in value[INT_KEYS]}
-        return {k: _decode(v) for k, v in value.items()}
+            pairs = value[INT_KEYS]
+            if not isinstance(pairs, list):
+                raise ValueError(f'wire: {INT_KEYS} must be a list of pairs')
+            out = {}
+            for pair in pairs:
+                if not isinstance(pair, list) or len(pair) != 2 or type(pair[0]) not in (int, str):
+                    raise ValueError(f'wire: {INT_KEYS} must be a list of [key, value] pairs (int or str keys)')
+                out[pair[0]] = _decode(pair[1], depth + 1)
+            return out
+        return {k: _decode(v, depth + 1) for k, v in value.items()}
     if isinstance(value, list):
-        return [_decode(v) for v in value]
+        return [_decode(v, depth + 1) for v in value]
     return value
+
+
+def _no_constant(name):
+    raise ValueError(f'wire: {name} is not JSON')
 
 
 def dumps(value) -> str:
@@ -48,8 +69,43 @@ def dumps(value) -> str:
     return json.dumps(_encode(plain(value)), ensure_ascii=False, allow_nan=False, separators=(',', ':'))
 
 
-def loads(text: str):
-    return _decode(json.loads(text))
+def _check_depth(text: str):
+    """ bracket depth outside of strings, before the parser recurses """
+    depth, in_str, esc = 0, False, False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == '\\':
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in '[{':
+            depth += 1
+            if depth > MAX_DEPTH:
+                raise ValueError('wire: nested too deep')
+        elif ch in ']}':
+            depth -= 1
+
+
+def loads(text):
+    """ ValueError for anything that is not wire data: too large, too deep, NaN/Infinity, broken int keys """
+    if isinstance(text, (bytes, bytearray)):
+        if len(text) > MAX_TEXT_BYTES:
+            raise ValueError('wire: too large')
+        text = text.decode('utf-8')
+    if not isinstance(text, str):
+        raise ValueError('wire: text expected')
+    if len(text.encode('utf-8')) > MAX_TEXT_BYTES:
+        raise ValueError('wire: too large')
+    _check_depth(text)
+    try:
+        value = json.loads(text, parse_constant=_no_constant)
+    except RecursionError:
+        raise ValueError('wire: nested too deep') from None
+    return _decode(value)
 
 
 def _error_classes() -> dict:
