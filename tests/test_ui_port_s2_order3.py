@@ -430,6 +430,29 @@ class TestChannelStates(Base):
                           'pipe': False, 'port_name': 'P1'})
         self.assertNotIn('user_name', row)                      # user data: channel_detail (operator) only
 
+    def test_via_and_ft_last_tx(self):
+        """ GUI>KOORDINATION-302 (6): digipeater path in channel_states, last_tx in the ft rows of channel_detail """
+        self.conn.via_calls = ['MD3ABC', 'MD4ABC-2']
+        self.core.ui_snapshots.refresh()
+        self.assertEqual(list(self.client.query('channel_states')[3]['via']), ['MD3ABC', 'MD4ABC-2'])
+        ft = SimpleNamespace(last_tx=1234.5)
+        self.conn.ft_obj = ft
+        rows = [{'key': id(ft), 'wait': 20}, {'key': 1, 'wait': 0}]
+        with mock.patch('ax25.ax25_ft.ft_status.active_rows', return_value=rows):
+            got = self.client.query('channel_detail', ch_id=3)['ft']
+        self.assertEqual([(r['wait'], r['last_tx']) for r in got], [(20, 1234.5), (0, 0.0)])
+
+    def test_channels_uid_incoming_and_state_encoding(self):
+        """ GUI>KOORDINATION-301 (3): uid/incoming in channels; the encoding (UserDB) only in the local
+        channel_states """
+        self.conn.uid, self.conn.is_incoming_connection = 'MD2ABC:MD1XYZ', lambda: True
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('channels')[3]
+        self.assertEqual((row['uid'], row['incoming']), ('MD2ABC:MD1XYZ', True))
+        self.assertNotIn('encoding', row)
+        self.assertEqual(self.client.query('channel_states')[3]['encoding'], 'UTF-8')
+        self.assertTrue(QUERIES['channel_states'].local_only)
+
     def test_channel_detail(self):
         got = self.client.query('channel_detail', ch_id=3)
         self.assertEqual(got['userdb'], {'name': 'Erika', 'qth': 'Musterstadt', 'loc': 'JO00AA', 'distance': 12.3,
@@ -707,11 +730,14 @@ class TestStateQueries(Base):
         self.core.can_restart = True
         self.core.port_manager.rx_echo_on = True
         self.core.ui_snapshots.refresh()
-        self.assertEqual(self.client.query('core_state'), {'ending': False, 'can_restart': True, 'rx_echo': True})
+        self.assertEqual(self.client.query('core_state'), {'ending': False, 'can_restart': True, 'rx_echo': True,
+                                                           'glb_port_blocking': 0})
+        self.core.port_manager._glb_port_blocking = 2           # GUI>KOORDINATION-302 (5)
         self.core.get_ph_end = lambda: True
         self.core.ui_snapshots.mark_dirty('core_state')
         self.core.ui_snapshots.refresh()
         self.assertTrue(self.client.query('core_state')['ending'])
+        self.assertEqual(self.client.query('core_state')['glb_port_blocking'], 2)
 
     def test_port_calls(self):
         self.core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ', 'MD1XYZ-7']
@@ -951,6 +977,21 @@ class TestMhQueries(Base):
         self.core.ui_snapshots.refresh()
         row = thaw(self.client.query('ports'))[1]
         self.assertEqual((row['radio'], row['baud'], row['calls']), (True, 9600, ['MD1XYZ']))
+        self.assertEqual((row['device_state'], row['device_retries']), ('', 0))       # no device_status
+
+    def test_ports_device_state(self):
+        """ GUI>KOORDINATION-302 (4): ax25Port.device_status; a broken one gives '' / 0 """
+        good = SimpleNamespace(portname='P1', port_typ='KISSTCP', device_is_running=False, _port_cfg={},
+                               device_status=lambda: {'state': 'reconnecting', 'error': 'x', 'retries': 3,
+                                                      'next_try': 5.0})
+        bad = SimpleNamespace(portname='P2', port_typ='KISSTCP', device_is_running=False, _port_cfg={},
+                              device_status=lambda: 1 / 0)
+        self.core.port_manager = SimpleNamespace(ax25_ports={1: good, 2: bad})
+        self.core.ui_snapshots.refresh()
+        rows = self.client.query('ports')
+        self.assertEqual((rows[1]['device_state'], rows[1]['device_retries']), ('reconnecting', 3))
+        self.assertEqual((rows[2]['device_state'], rows[2]['device_retries']), ('', 0))
+        self.assertNotIn('error', rows[1])                      # the error text may carry a device path / address
 
 
 class TestDxPort(Base):
@@ -958,7 +999,7 @@ class TestDxPort(Base):
 
     def setUp(self):
         super().setUp()
-        self.dx = mock.Mock(_clock=lambda: 100.0)
+        self.dx = mock.Mock(_clock=lambda: 100.0, was_active=0.0)
         self.dx.status.return_value = {'ports': [1], 'by': 'hand', 'since': 50.0, 'until': 400.0, 'left_s': 300,
                                        'tail_until': 130.0, 'auto': True, 'auto_reasons': ['dx_alarm']}
         p = mock.patch('automation.dx_mode_view.get_dx', side_effect=lambda core: self.dx)
@@ -969,14 +1010,42 @@ class TestDxPort(Base):
         self.core.ui_snapshots.refresh()
         self.assertEqual(thaw(self.client.query('dx_state')),
                          {'available': True, 'active': True, 'ports': [1], 'by': 'hand', 'left_s': 300,
-                          'tail_left_s': 30, 'auto': True, 'auto_reasons': ['dx_alarm']})
+                          'tail_left_s': 30, 'auto': True, 'auto_reasons': ['dx_alarm'],
+                          'since': 50.0, 'end': 130.0, 'was_active': 0.0})
+
+    def test_state_since_end_was_active(self):
+        """ GUI>KOORDINATION-302 (7), GUI-2>CORE-5 (2): epochs; end the maximum time without a tail; off: 0 """
+        self.dx.status.return_value = dict(self.dx.status.return_value, tail_until=0.0)
+        self.dx.was_active = 1700.0
+        self.core.ui_snapshots.refresh()
+        state = self.client.query('dx_state')
+        self.assertEqual((state['since'], state['end'], state['was_active']), (50.0, 400.0, 1700.0))
+        self.dx.status.return_value = {'ports': [], 'by': '', 'since': 0.0, 'until': 0.0, 'left_s': 0,
+                                       'tail_until': 0.0, 'auto': False, 'auto_reasons': []}
+        self.core.ui_snapshots.mark_dirty('dx_state')
+        self.core.ui_snapshots.refresh()
+        state = self.client.query('dx_state')
+        self.assertEqual((state['active'], state['since'], state['end']), (False, 0.0, 0.0))
+
+    def test_max_min_reason_ack(self):
+        """ GUI-2>CORE-5 (1, 3), GUI>KOORDINATION-302 (7) """
+        self.dx.start.return_value = True
+        self.assertTrue(self.run_job(self.client, 'dx.start', ports=[1], max_min=0)['ok'])
+        self.dx.start.assert_called_with(ports=[1], by='hand', max_min=0)
+        self.assertIn('max_min', self.run_job(self.client, 'dx.start', max_min=1441)['error'])
+        self.dx.stop.return_value = True
+        self.assertTrue(self.run_job(self.client, 'dx.stop', reason='Contest\nende')['ok'])
+        self.dx.stop.assert_called_with(by='hand', reason='Contest ende')
+        self.assertTrue(self.run_job(self.client, 'dx.ack_hint')['ok'])
+        self.dx.ack_was_active.assert_called_once_with()
+        self.assertTrue(COMMANDS['dx.ack_hint'].local_only)
 
     def test_start_stop(self):
         self.dx.start.return_value = True
         self.assertTrue(self.run_job(self.client, 'dx.start')['ok'])
-        self.dx.start.assert_called_once_with(ports=None, by='hand')
+        self.dx.start.assert_called_once_with(ports=None, by='hand', max_min=None)
         self.assertTrue(self.run_job(self.client, 'dx.start', ports=[1, 2])['ok'])
-        self.dx.start.assert_called_with(ports=[1, 2], by='hand')
+        self.dx.start.assert_called_with(ports=[1, 2], by='hand', max_min=None)
         self.dx.stop.return_value = False
         self.assertIn('not on', self.run_job(self.client, 'dx.stop')['error'])
         for name in ('dx.start', 'dx.stop'):
@@ -988,6 +1057,32 @@ class TestDxPort(Base):
         self.core.ui_snapshots.refresh()
         self.assertFalse(self.client.query('dx_state')['available'])
         self.assertIn('no DX mode', self.run_job(self.client, 'dx.stop')['error'])
+
+
+class TestQsoDrainChannel0WithWindow(unittest.TestCase):
+    """ GUI>KOORDINATION-301 (1): with the QSO stream on, the core drains channel 0 into the QSO store with a
+    window too; without the stream the window still does it (as before) """
+
+    def core(self, streamed):
+        from core.popt_core import PoPTCore
+        c0, c3 = SimpleNamespace(ch_index=0), SimpleNamespace(ch_index=3)
+        store = mock.Mock()
+        store.drain_conn.return_value = 1
+        core = SimpleNamespace(_gui=object(), ui_streams=SimpleNamespace(qso_on=streamed), _qso_store=store,
+                               port_manager=SimpleNamespace(ax25_ports={1: SimpleNamespace(connections={'a': c0,
+                                                                                                         'b': c3})}),
+                               connection_manager=SimpleNamespace(l4_sessions={}))
+        return PoPTCore.qso_drain_task(core), store, c0
+
+    def test_streamed(self):
+        n, store, c0 = self.core(True)
+        self.assertEqual(n, 1)
+        store.drain_conn.assert_called_once_with(c0)
+
+    def test_not_streamed(self):
+        n, store, _c0 = self.core(False)
+        self.assertEqual(n, 0)
+        store.drain_conn.assert_not_called()
 
 
 try:
