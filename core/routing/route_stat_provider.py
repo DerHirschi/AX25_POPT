@@ -29,6 +29,9 @@ except ImportError:                     # tree without route audit R1 (DEV-Stati
 DETAIL_MAX = 100            # events listed in route_detail
 FLAP_DAY = 6                # best neighbour changes per destination in 24 h that count as flapping (rule N1)
 DAY = 86400.0
+SNAP_NEED = ('nodes', 'check')     # snapshot parts the route audit reads
+SNAP_WAIT_S = 2.5           # wait at most this long for a snapshot with them (hub thread)
+SNAP_POLL_S = 0.05
 DEAD = 'dead'               # route_check state
 HOUR = 3600.0
 PINGPONG_MIN = 3            # changes of a destination's best neighbour within one hour, only between two
@@ -86,14 +89,26 @@ class NetRomRoutesProvider(RouteProvider):
         except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
             return None
 
-    def _snapshot(self) -> dict:
-        """Last published worker snapshot (no lock); asks for the next one with nodes and check."""
+    def _snapshot(self):
+        """Worker snapshot with nodes and check (no lock), None if the worker published none in time.
+        The worker builds only the parts asked for within SNAP_WANT_TTL (3 s); the window asks every 60 s, so
+        the last snapshot mostly lacks the nodes ('nodes' is then an empty list, snap['parts'] tells). Wait up
+        to SNAP_WAIT_S for one with them (hub thread, never the core thread) instead of answering 'no routes'
+        (user find 24.12.: the route audit emptied its NET/ROM tables on refresh)."""
         engine = self._engine()
         if engine is None:
             return {}
+        deadline = time.monotonic() + SNAP_WAIT_S
         try:
-            engine.want_snapshot('nodes', 'check')
-            return engine.latest_snapshot() or {}
+            while True:
+                engine.want_snapshot(*SNAP_NEED)
+                snap = engine.latest_snapshot()
+                parts = (snap or {}).get('parts')
+                if snap is not None and (parts is None or set(SNAP_NEED) <= set(parts)):
+                    return snap             # parts None: an engine without the marker (tests, older ones)
+                if time.monotonic() >= deadline:
+                    return None
+                time.sleep(SNAP_POLL_S)
         except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
             return {}
 
@@ -169,8 +184,11 @@ class NetRomRoutesProvider(RouteProvider):
                 default_sort='nbr', public=False)]
 
     # ---------------------------------------------------------------- reading
-    def _rows(self, filters=None) -> list:
+    def _rows(self, filters=None):
+        """ route rows of the snapshot, None without one (the window keeps what it shows) """
         snap = self._snapshot()
+        if snap is None:
+            return None
         filters = filters or {}
         want_port = str(filters.get('port') or '')
         needle = str(filters.get('search') or '').strip().upper()
@@ -195,13 +213,16 @@ class NetRomRoutesProvider(RouteProvider):
     def routes(self, start, end, filters=None):
         if self._engine() is None:
             return None
-        return Table('routes', self._rows(filters))
+        rows = self._rows(filters)
+        return None if rows is None else Table('routes', rows)
 
     def route_detail(self, rid, start, end):
         dest, peer, port_id = split_id(rid)
         if not dest or self._engine() is None:
             return None
         snap = self._snapshot()
+        if snap is None:
+            return None
         node = next((n for n in snap.get('nodes', []) or [] if n.get('call') == dest), None)
         route = next((r for r in (node or {}).get('routes', []) or [] if r.get('peer') == peer), None)
         nrr = self._paths().get(dest, [])
@@ -343,6 +364,8 @@ class NetRomRoutesProvider(RouteProvider):
         if self._engine() is None:
             return []
         snap = self._snapshot()
+        if snap is None:
+            return None                 # no snapshot in time: the window keeps its tiles
         nodes = snap.get('nodes', []) or []
         alt = [n for n in nodes if sum(1 for r in n.get('routes', []) or [] if r.get('quality')) >= 2]
         changes = self.best_changes(self._events(start, end))
@@ -374,6 +397,8 @@ class NetRomRoutesProvider(RouteProvider):
         except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
             history, changes = {}, {}
         snap = self._snapshot()
+        if snap is None:
+            return None                 # no snapshot in time: the engine keeps its last NET/ROM findings
         return {'kind': self.route_kind,
                 'best_changes_24h': changes,
                 'flapping': sorted(d for d, n in changes.items() if n >= FLAP_DAY),

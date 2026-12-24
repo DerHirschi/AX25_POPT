@@ -1,5 +1,6 @@
 """Route audit (PRIO 73 R3): E2 'best' events of the routing and the provider 'netrom_routes'."""
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from core.routing import history as H
@@ -230,8 +231,14 @@ class TestProvider(unittest.TestCase):
                                               'changes': 3}])
 
     def test_without_snapshot_or_history(self):
+        # user find 24.12.: no snapshot published (yet) is no answer (None), not 'no routes' - the window
+        # keeps what it shows; with a snapshot but without history the detail has no rows
         prov, eng = make_provider(snap=None, events=[])
-        self.assertEqual(prov.routes(0, 1).rows, [])
+        with mock.patch.object(R, 'SNAP_WAIT_S', 0.05), mock.patch.object(R, 'SNAP_POLL_S', 0.005):
+            self.assertIsNone(prov.routes(0, 1))
+            self.assertIsNone(prov.facts())
+            self.assertIsNone(prov.route_detail('MD4FAR|MD2NBR|2', 0, 1))
+        eng.snap = dict(SNAP)
         self.assertEqual(prov.facts()['best_changes_24h'], {})
         eng.history = None
         self.assertEqual(prov.route_detail('MD4FAR|MD2NBR|2', 0, 1)['rows'], [])

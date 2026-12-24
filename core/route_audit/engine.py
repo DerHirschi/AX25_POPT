@@ -124,6 +124,8 @@ class RouteAuditEngine:
             table = self._hub.routes(desc['id'], start, now)
             facts = self._hub._call(prov, 'facts') if hasattr(prov, 'facts') else None
             entry = data.setdefault(kind, {'routes': [], 'facts': {}})
+            if table is None or (hasattr(prov, 'facts') and facts is None):
+                entry['incomplete'] = True      # no answer in time: suggestions() keeps the last ones
             entry['routes'].extend(list(getattr(table, 'rows', None) or []))
             if isinstance(facts, dict):
                 entry['facts'].update(facts)
@@ -141,7 +143,13 @@ class RouteAuditEngine:
             last = self._last
             cfg = dict(self._cfg)
         if force or last is None or now - last[0] >= THROTTLE_S:
-            found = rl.evaluate(self.collect(now), now, cfg, self._rules, self._rule_failed)
+            data = self.collect(now)
+            found = rl.evaluate(data, now, cfg, self._rules, self._rule_failed)
+            gaps = {kind for kind, entry in data.items() if entry.get('incomplete')}
+            if gaps and last is not None:
+                # a provider without an answer (NET/ROM snapshot not ready) must not empty its suggestions
+                found = [s for s in found if s.kind not in gaps] + [s for s in last[1] if s.kind in gaps]
+                found.sort(key=lambda s: (rl.RISK_ORDER.get(s.risk, 9), s.rule, s.id))
             last = (now, found)
             with self._lock:
                 self._last = last

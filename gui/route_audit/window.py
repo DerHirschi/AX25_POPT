@@ -81,6 +81,8 @@ class RouteAuditWindow(PoPTToplevel):
         self._other_rows = []               # rows of the sub tab shown (export)
         self._other_id = ''                 # table id the sub tab tree is built for
         self._sug = None                    # last result of hub 'suggestions' (R6)
+        self._kpis_area = None              # area the tiles in _kpis belong to (kept over a refresh)
+        self._detail_for = ''               # route id the detail shows
         self._sug_rows = []                 # [(Suggestion, hidden)] as listed
         self.model = RouteAuditModel(self._hub) if self._hub is not None else None
         self._build()
@@ -248,7 +250,9 @@ class RouteAuditWindow(PoPTToplevel):
         if what == 'suggestion':
             self._show_suggestion()
             return
-        if what in ('area', 'range'):
+        if what == 'area':
+            # only a new area empties: a refresh ('range', every REFRESH_MS) keeps what is shown until the
+            # answers are there - a missing answer never empties a view (user find 24.12.)
             self._clear_detail()
             self._tables = {}
         if what == 'area':
@@ -318,7 +322,9 @@ class RouteAuditWindow(PoPTToplevel):
             btn.state(['pressed'] if name == m.period_name else ['!pressed'])
         requests = m.requests()
         self._pending = len(requests)
-        self._kpis = {}
+        if self._kpis_area != m.area:
+            self._kpis = {}
+            self._kpis_area = m.area
         if m.area in (OVERVIEW, SUGGESTIONS):
             self._rows = []
             self._table.set_rows([])
@@ -391,20 +397,30 @@ class RouteAuditWindow(PoPTToplevel):
 
     # ================================================================ drawing
     def _show(self, req, result):
+        """ result None: the provider had no answer (hub busy, snapshot not ready, provider failed) - the view
+            keeps what it shows; only a real answer (an empty one too) replaces it """
         if req.kind == 'kpis':
-            self._kpis[req.provider_id] = list(result or [])        # [(provider id, Kpi)]
+            if result is not None or req.provider_id not in self._kpis:
+                self._kpis[req.provider_id] = list(result or [])    # [(provider id, Kpi)]
             self._show_tiles()
         elif req.kind == 'routes':
-            self._show_routes(result)
+            if result is not None or not self._rows:
+                self._show_routes(result)
             self._show_tiles()
         elif req.kind == 'route_detail':
-            self._show_detail(result)
+            rid = req.args.get('route_id', '')
+            if result is not None or rid != self._detail_for:
+                self._show_detail(result)
+                self._detail_for = rid if result is not None else ''
         elif req.kind == 'table':
-            self._tables[req.args.get('table_id')] = result
+            table_id = req.args.get('table_id')
+            if result is not None or table_id not in self._tables:
+                self._tables[table_id] = result
             self._show_tiles()
             self._show_other()
         elif req.kind == 'suggestions':
-            self._sug = result if isinstance(result, dict) else None
+            if isinstance(result, dict) or self._sug is None:
+                self._sug = result if isinstance(result, dict) else None
             self._show_tiles()
             self._show_suggestions()
 
@@ -581,6 +597,7 @@ class RouteAuditWindow(PoPTToplevel):
         self._table.set_rows(rows)
 
     def _clear_detail(self):
+        self._detail_for = ''
         for child in self._chain.winfo_children():
             child.destroy()
         self._detail.set_rows([])
