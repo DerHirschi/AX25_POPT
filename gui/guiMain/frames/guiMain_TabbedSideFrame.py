@@ -13,7 +13,7 @@ from gui.guiMain import conn_icons
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
-from gui.gui_classes.table_models import traces_change_key, side_mh_key
+from gui.gui_classes.table_models import traces_change_key, side_mh_key, trace_rows
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
 from gui.gui_classes.guiCL_tooltip import TabTip
@@ -23,7 +23,8 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
-from gui.guiMain.ui_access import channel_row, channel_state, core_call, gui_cfg_merge
+from gui.guiMain.ui_access import (channel_row, channel_state, core_call, core_call_then, core_query,
+                                   gui_cfg_merge, has_query, snapshot)
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
@@ -585,6 +586,12 @@ class SideTabbedFrame:
 
     def _update_routing_status(self):
         """Routing tab: published engine snapshot, no lock in the Tk thread."""
+        if has_query('routing.status'):
+            # S2 (area module of DEV-NetRom): the last published parts as plain data; None: not yet (or no engine)
+            snap = core_query(self._root_class, 'routing.status')
+            if snap is not None:
+                self._routing_status.update_snapshot(snap)
+            return False
         engine = self._root_class.get_PH_mainGUI().get_routing_engine()
         if engine is None:
             self._routing_status.update_snapshot(None)
@@ -602,12 +609,22 @@ class SideTabbedFrame:
 
     def _update_bbs_status(self):
         """BBS tab: BBS.get_status_snapshot() reads memory only (cached 1 s), no DB in the Tk thread."""
+        if has_query('bbs.state'):
+            # S2 (area module of DEV-BBS): snapshot bbs.state, {'on': False} when the BBS is off
+            snap = snapshot(self._root_class, 'bbs.state')
+            self._bbs_status.update_snapshot(snap if snap and snap.get('on') else None)
+            return False
         bbs = self._get_bbs()
         self._bbs_status.update_snapshot(bbs.get_status_snapshot() if bbs is not None else None)
         return False
 
     def _bbs_action(self, action: str, call: str):
         """Right-click on a partner: forward now / block / release (as the FWD queue window does)."""
+        if has_query('bbs.state'):
+            # S2: command bbs.action, the view follows when the core ran it
+            core_call_then(self._root_class, 'bbs.action', lambda _ok, _err: self._update_bbs_status(),
+                           action=action, call=call)
+            return
         if bbs_run_action(self._get_bbs(), action, call):
             self._update_bbs_status()
 
@@ -857,6 +874,13 @@ class SideTabbedFrame:
         # self._update_trace_tree()
 
     def _format_trace_tree_data(self):
+        if has_query('aprs.traces'):
+            # S2 (area module of DEV-APRS): the newest trace per station, newest first
+            rows = trace_rows(snapshot(self._root_class, 'aprs.traces'))
+            if rows != self._trace_tree_data:
+                self._trace_tree_data = rows
+                self._update_trace_tree()
+            return
         ais = self._root_class.get_PH_mainGUI().get_aprs_ais()
         if ais is None:         # APRS init failed (DEV-Core STARTREIHENFOLGE P4): no traces
             return
