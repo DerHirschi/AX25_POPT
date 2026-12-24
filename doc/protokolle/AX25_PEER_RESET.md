@@ -19,6 +19,8 @@ PoPT antwortet wie bisher mit UA, setzt die Zähler auf 0 und schickt die unquit
 - **Vorsichtiger Neustart:** Bis zur ersten gültigen Quittung geht nur **ein** I-Frame raus, und zwar mit
   P=1. Vorher hing hinter dem UA das volle Fenster (bis 7 Rahmen, auf 1200 Bd rund 13 s Sendung). Mit P
   antwortet die Gegenstation mit F, und wir sehen, ob sie uns hört. Danach gilt wieder das normale Fenster.
+- **SABM-Kopie:** Ein SABM weniger als 3 s nach dem letzten bekommt nur UA, ohne zweiten Reset (Duplikate auf
+  AXIP/MCast, verlorener UA).
 - **DAMA-Slave:** kein P; nach dem Reset ein I-Frame, dann wartet PoPT auf den Poll des Masters.
 - **Abbruch:** SABM, die weniger als 30 s auseinander liegen, zählen als ein Versuch („Bündel“). Ein Bündel
   endet spätestens 60 s nach seinem ersten SABM (wer alle 25 s SABM schickt, bildet neue Bündel). Nach 3
@@ -56,6 +58,23 @@ On SABM/SABME in states 5-16 (`link_reset_by_peer`), everything stays as in `for
 AX.25 2.2 (SDL, SABM in connected and timer recovery) prescribes UA and cleared counters, and says nothing
 about how many I frames may follow; the window k is a local value. Linux requeues and sends the full window.
 PoPT's deviation is only that after a peer reset the window is 1 until the first acknowledgement.
+
+## 2a. A SABM again within 3 s: UA, no second reset
+
+A SABM(E) on an established link less than `PEER_SABM_REPEAT_S` (3 s) after the last SABM(E) of the peer
+(the same kind; also the one that set the link up) is answered with UA (and RNR after it while we are busy),
+and nothing else changes: no requeue, no counters to 0, no careful restart, not counted in section 3, no
+reset event to NET/ROM (`AX25Conn._sabm_is_repeat`).
+
+- A late copy (AXIP/MCast duplicate): the peer is already in the information transfer state and counts from
+  the first SABM. A second reset puts us out of step with it. Before the careful restart this went well by
+  chance (the whole window went out again with the same N(S) and data, the peer's old N(R) took it); with
+  k = 1 the peer's N(R) lay beyond V(S), the link reset itself and part of the stream came twice (MCast soak,
+  10 % loss and duplicates, seeds 17 and 19, found by DEV-Koordination 2026-12-24).
+- A repeat because our UA was lost: the peer is still in state 2 and took nothing of ours; our numbers count
+  from its first SABM, so they fit once this UA arrives.
+- A peer with T1 under 3 s whose SABM bundle comes faster (live: 2.4 s): the further SABMs of the bundle are
+  repeats, the first one reset the link already.
 
 ## 3. Give up after resets without progress
 
@@ -99,4 +118,4 @@ What the peer does after the DISC (connect again) is its business.
 `tests/test_ax25_peer_reset_r53.py`: frames sent after a SABM (UA, one I frame with P), the normal window after
 the acknowledgement, bundles (three SABMs 2.4 s apart = one), DISC at the fourth bundle, the count back to 0 on
 progress, idle link not counted, a SABM every 25 s (bundle limit 60 s), DAMA slave without P, the crossing
-in state 2. Counter-check: the tests fail on the code before R53.
+in state 2, a late SABM copy (data exact, 2a). Counter-check: the tests fail on the code before R53.

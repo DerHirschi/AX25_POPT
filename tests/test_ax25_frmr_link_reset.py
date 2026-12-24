@@ -24,6 +24,20 @@ from tests.test_ax25_l2_two_station_sim import Sim, _data
 from tests.log_assert import assert_no_logs
 
 
+# R53 fix (AX25_PEER_RESET.md 2a): these tests reset the link by SABM right after the connect, with the
+# clock standing; a real peer reset comes later than PEER_SABM_REPEAT_S. The repeat rule is off here
+# (tested in test_ax25_peer_reset_r53).
+_SABM_REPEAT_OFF = mock.patch.object(ax25Connection, 'PEER_SABM_REPEAT_S', 0.0)
+
+
+def setUpModule():
+    _SABM_REPEAT_OFF.start()
+
+
+def tearDownModule():
+    _SABM_REPEAT_OFF.stop()
+
+
 class _TnnFrameReject:
     """ B like TNN: XID (or the n-th I frame, frmr_on_i) -> FRMR with 5 octets (modulo 128), then FRMR to every
     I/S frame until SABM(E); counts what it rejected """

@@ -19,7 +19,7 @@ from gui.guiMain.guiMain_Tasker import GuiTasker
 
 def make_tasker(toplevel_prio=None):
     root = mock.MagicMock()
-    root.get_PH_mainGUI.return_value.get_monitor_data.return_value = []
+    root.ui_streams.monitor_confs.return_value = []         # Fern-GUI S2: the monitor stream
     if toplevel_prio is not None:
         root.toplevel_manager.tasker_prio.side_effect = toplevel_prio
     else:
@@ -51,7 +51,7 @@ class TestTaskerSurvives(unittest.TestCase):
                 tasker.tasker()
         self.assertEqual(root.main_win.after.call_count, 3, 'the loop stopped planning itself')
         self.assertEqual(core.call_count, 3)
-        self.assertEqual(root.get_PH_mainGUI.return_value.get_monitor_data.call_count, 3,
+        self.assertEqual(root.ui_streams.monitor_confs.call_count, 3,
                          'the monitor task after the broken one did not run')
         text = '\n'.join(logs.output)
         self.assertIn('toplevel_prio', text)

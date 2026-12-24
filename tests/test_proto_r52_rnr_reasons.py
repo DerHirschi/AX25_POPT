@@ -8,19 +8,29 @@ Also the helpers of the other test_proto_r52_rnr_* modules (no test classes are 
 """
 import logging
 import unittest
+from unittest import mock
 
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from tests.test_ax25_fbb_live_2212 import _Link, _frame
+from ax25.ax25_l3 import ax25Connection  # noqa: E402
 
 REASONS = ('app', 'digi', 'ft', 'user', 'courtesy')
 
 
+# R53 fix (AX25_PEER_RESET.md 2a): these tests reset the link by SABM right after the connect, with the
+# clock standing; a real peer reset comes later than PEER_SABM_REPEAT_S. The repeat rule is off here
+# (tested in test_ax25_peer_reset_r53).
+_SABM_REPEAT_OFF = mock.patch.object(ax25Connection, 'PEER_SABM_REPEAT_S', 0.0)
+
+
 def setUpModule():
     logging.disable(logging.CRITICAL)
+    _SABM_REPEAT_OFF.start()
 
 
 def tearDownModule():
+    _SABM_REPEAT_OFF.stop()
     logging.disable(logging.NOTSET)
 
 

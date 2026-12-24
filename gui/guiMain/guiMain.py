@@ -47,6 +47,7 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
+from gui.guiMain.ui_access import busy_channels, channel_row, core_call, core_query, gui_cfg_set
 
 
 
@@ -145,6 +146,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ######################################
         ######################################
         self._popt_handler = popt_handler
+        # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
+        # the window's build already sends commands (RX echo)
+        self.ui_client, self.cfg_mirror = self._make_ui_client()
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._get_colorMap = lambda : COLOR_MAP.get(self.style_name, ('#000000',  '#d9d9d9'))
         ######################################
@@ -393,6 +397,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
         self.ui_collector = self._make_ui_collector()
         self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
+        # S2 (order 3): QSO and monitor as streams of the UI client, read on the collector's qso_new / mon_new
+        from gui.guiMain.ui_streams_tk import StreamReader
+        self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
         self._popt_handler.set_gui(self)
         #######################
@@ -400,7 +407,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)
         logger.info(self._logTag + 'Init Done')
         logger.info(self._logTag + "Unblocking Ports")
-        self._popt_handler.port_manager.unblock_all_ports()
+        core_call(self, 'port.unblock_all')                 # S2: runs in the first core round
         logger.info(self._logTag + 'Start Tasker')
         self.main_win.mainloop()
 
@@ -418,6 +425,30 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         logger.info(self._logTag + f"stop requested ({req.reason}), closing PoPT without asking")
         self._destroy_win()
         return True
+
+    def _make_ui_client(self):
+        """ (LocalClient, CfgMirror): the only way of the window to the core (S2); (None, mirror) if the core
+        has no UI port (the mirror still writes the GUI's own areas) """
+        from cfg.cfg_mirror import CfgMirror
+        try:
+            from core.ui_port.client import LocalClient
+            client = LocalClient(self._popt_handler)
+        except (ImportError, AttributeError, TypeError, ValueError) as ex:
+            logger.warning(self._logTag + f"no UI client for the core ({ex!r}), commands are not sent")
+            client = None
+        return client, CfgMirror(client=client)
+
+    def get_ui_client(self):
+        """ the one UiClient of the GUI (KOORDINATION>GUI-162): every window reaches the core through it -
+        query(), call(), subscribe(); None if the core has no UI port. Events of a window: its own
+        get_ui_client().subscribe(handler, kinds=...) in the Tk thread, drained in its tasker """
+        return getattr(self, 'ui_client', None)
+
+    def close_ui_client(self):
+        """ the client id and its subscriptions go away (quit) """
+        client, self.ui_client = getattr(self, 'ui_client', None), None
+        if client is not None:
+            client.close()
 
     def _make_ui_collector(self):
         get_events = getattr(self._popt_handler, 'get_ui_events', None)
@@ -506,7 +537,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
-        POPT_CFG.save_guiPARM_main(guiCfg)
+        gui_cfg_set(self, 'gui_main_parm', guiCfg)
 
     def save_all_data(self, save_cfg=True):
         """ GUI state into the config; save_cfg: then hand the main config to the background
@@ -520,7 +551,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
         # non-blocking, the writer keeps only the newest snapshot per file
         if save_cfg:
-            POPT_CFG.request_save()
+            core_call(self, 'cfg.save')
 
     def add_save_all_data_task(self) -> bool:
         """ Autosave: queue the GUI part. True = save_all_data() requests the config save after the
@@ -540,7 +571,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_bake.set(guiCfg.get('gui_cfg_beacon', False))
         self.setting_rx_echo.set(guiCfg.get('gui_cfg_rx_echo', False))
         self.set_rxEcho_icon(self.setting_rx_echo.get())
-        self._popt_handler.port_manager.rx_echo_on = bool(self.setting_rx_echo.get())
+        core_call(self, 'monitor.rx_echo', on=bool(self.setting_rx_echo.get()))
         """
         if is_linux() and not is_macos():
             self.setting_sprech.set(guiCfg.get('gui_cfg_sprech', False))
@@ -695,7 +726,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 guiCfg['gui_parm_mon_pw_ratio'] = self._mon_pw.sashpos(tree_sash) / mon_h
             guiCfg['gui_parm_mon_pw_pos'] = int(self._mon_pw.sashpos(tree_sash))
 
-        POPT_CFG.save_guiPARM_main(guiCfg)
+        gui_cfg_set(self, 'gui_main_parm', guiCfg)
 
     ###############################################################
     # GUI Init Stuff
@@ -769,9 +800,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._kanal_switch_sprech_th()
 
     def _kanal_switch_sprech_th(self):
-        conn = self.get_conn(self.channel_index)
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        if conn is not None:
+        if channel_row(self, self.channel_index) is not None:
             if ch_vars.t2speech \
                     and ch_vars.t2speech_buf:
                 # to_speech = 'Kanal {} .'.format(self.channel_index)
@@ -799,9 +829,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 SOUND.sprech('{} {} .'.format(self._getTabStr('channel'), self.channel_index), wait=False)
 
     def check_sprech_ch_buf(self):
-        conn = self.get_conn(self.channel_index)
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        if conn is not None:
+        if int(self.channel_index) in busy_channels(self):            # every round: the snapshot
             if ch_vars.t2speech and ch_vars.t2speech_buf:
                 to_speech = str(ch_vars.t2speech_buf)
                 if SOUND.master_sprech_on and SOUND.master_sound_on:
@@ -1079,15 +1108,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     #######################################################################
     # DISCO
     def disco_conn(self):
-        conn = self.get_conn(self.channel_index)
-        if conn is not None:
-            conn.conn_disco()
+        if channel_row(self, self.channel_index) is not None:          # no connection: nothing, as before
+            core_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
         if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
                                   message=self._getTabStr('disconnect_all_ask'),
                                   parent=self.main_win):
-            self._popt_handler.connection_manager.disco_all_Conn()
+            core_call(self, 'chan.disconnect_all')
 
     # DISCO ENDE
     def kaffee(self):
@@ -1096,13 +1124,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #self.open_RoutingTab_win()
 
     def do_priv(self, event=None):
-        conn = self.get_conn()
-        if conn is not None:
-            if conn.user_db_ent:
-                if conn.user_db_ent.sys_pw:
-                    conn.cli.start_baycom_login()
-                else:
-                    self.toplevel_manager.open_settings_window('priv_win')
+        # S2: query chan_priv (None without connection or UserDB entry); with a password the command
+        # chan.priv_login (the stored values again) starts the login, without one the Priv window opens
+        ch_id = int(self.channel_index or 0)
+        priv = core_query(self, 'chan_priv', ch_id=ch_id) if ch_id else None
+        if priv:
+            if priv['sys_pw']:
+                core_call(self, 'chan.priv_login', ch_id=ch_id, sys_pw=priv['sys_pw'], attempts=priv['attempts'],
+                          fill=priv['fill'], login_cmd=priv['login_cmd'])
+            else:
+                self.toplevel_manager.open_settings_window('priv_win')
 
     #######################################################################
     #######################################################################
@@ -1133,8 +1164,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._GuiTasker.add_tasker_q(self.conn_btn_update_task)
 
     def conn_btn_update_task(self):
-        conn = self.get_conn(self.channel_index)
-        if conn:
+        if channel_row(self, self.channel_index) is not None:
             if self._conn_btn.cget('bg') != "red":
                 self._conn_btn.configure(bg="red", text="Disconnect", command=self.disco_conn)
         elif self._conn_btn.cget('bg') != "green":

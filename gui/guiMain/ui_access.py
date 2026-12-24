@@ -1,0 +1,143 @@
+"""Fern-GUI S2 Auftrag 3 (Pilot main window, SKIZZE_FERN_GUI §3): how the main window and its frames reach the core.
+
+    core_call(owner, 'alarm.reset', name='dx')     command over the window's UiClient (job_done answers)
+    core_query(owner, 'channel', ch_id=3)          query (a copy of plain data), None if refused or no answer
+    gui_cfg_set(owner, 'gui_main_parm', value)     the GUI's own config (GUI_AREAS): written by the CfgMirror
+    gui_cfg_merge(owner, 'gui_main_parm', {...})   the same, only the given keys of the area
+
+owner is the main window or anything that has it as ui_client / cfg_mirror (frames get it from their root).
+Never raises: a refused command or query is logged (throttled) and answered with 0 / None, like a core that does
+not take it. Tk-free.
+"""
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+_LOCAL_MIRROR = []          # CfgMirror without client: GUI areas only (windows built without the main window)
+
+
+def client_of(owner):
+    """ the UiClient of the main window (owner itself or its root), None without """
+    from core.ui_port.client import UiClient
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+        client = getattr(obj, 'ui_client', None) if obj is not None else None
+        if isinstance(client, UiClient):
+            return client
+    return None
+
+
+def mirror_of(owner):
+    """ the CfgMirror of the main window; a local one for GUI areas if the owner has none """
+    from cfg.cfg_mirror import CfgMirror
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None)):
+        mirror = getattr(obj, 'cfg_mirror', None) if obj is not None else None
+        if isinstance(mirror, CfgMirror):
+            return mirror
+    if not _LOCAL_MIRROR:
+        _LOCAL_MIRROR.append(CfgMirror())
+    return _LOCAL_MIRROR[0]
+
+
+def core_call(owner, name: str, /, **args) -> int:
+    """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it """
+    client = client_of(owner)
+    if client is None:
+        log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
+                      f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
+        return 0
+    from core.ui_port.commands import CommandRefused
+    try:
+        return int(client.call(name, **args) or 0)
+    except CommandRefused as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
+        return 0
+
+
+def core_query(owner, name: str, /, **args):
+    """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered """
+    client = client_of(owner)
+    if client is None:
+        return None
+    from core.ui_port.commands import CommandRefused
+    from core.ui_port.jobs import JobFailed
+    from core.ui_port.queries import QueryTimeout
+    try:
+        return client.query(name, **args)
+    except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
+        return None
+
+
+def gui_cfg_set(owner, area: str, value):
+    """ the GUI's own config area (gui_main_parm, gui_channel_vars ...): never sent to the core """
+    mirror_of(owner).set_gui(area, value)
+
+
+def gui_cfg_merge(owner, area: str, values: dict) -> bool:
+    """ only the keys the area already has (as set_guiPARM_main did); False if nothing to change """
+    if not values:
+        return False
+    mirror = mirror_of(owner)
+    current = dict(mirror.get_CFG_by_key(area) or {})        # a copy of the mirror
+    current.update({k: v for k, v in values.items() if k in current})
+    mirror.set_gui(area, current)
+    return True
+
+
+# ------------------------------------------------------------------------------------------------- channels
+def snapshot(owner, name: str):
+    """ a snapshot query, read again only when its version changed (snapshot_version costs no rate token:
+    the window reads channels in every tasker round); None without client or answer """
+    client = client_of(owner)
+    if client is None:
+        return None
+    get_version = getattr(client, 'snapshot_version', None)
+    version = get_version(name) if callable(get_version) else 0
+    cache = client.__dict__.setdefault('_gui_snapshots', {})
+    hit = cache.get(name)
+    if hit is not None and version and hit[0] == version:
+        return hit[1]
+    value = core_query(owner, name)
+    if value is None and hit is not None:
+        return hit[1]                   # refused (rate) or no answer: the last one is better than nothing
+    cache[name] = (version, value)
+    return value
+
+
+def busy_channels(owner) -> frozenset:
+    """ the channel ids with a connection (snapshot 'channels': for reads in every round and the free-channel
+    search; it follows a new connection within one core round) """
+    rows = snapshot(owner, 'channels') or {}
+    return frozenset(int(ch_id) for ch_id in rows)
+
+
+def channel_row(owner, ch_id: int):
+    """ the channel as it is now (query 'channel', a copy): for reads after an event (bell, buttons, switch);
+    None without connection """
+    if not ch_id:
+        return None
+    return core_query(owner, 'channel', ch_id=int(ch_id))
+
+
+def _row_of(rows, ch_id):
+    rows = rows or {}
+    return rows.get(int(ch_id), rows.get(str(int(ch_id))))      # int keys here, str keys after JSON
+
+
+def channel_state(owner, ch_id: int):
+    """ the state row of a channel (snapshot 'channel_states': L3 state, PacLen, MaxFrame, T2, RTT, buffers, RNR,
+    link holder ...) for reads in every round; None without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channel_states'), ch_id)
+
+
+def channel_snap(owner, ch_id: int):
+    """ the row of the snapshot 'channels' (calls, port, start time, link, pipe) for reads in every round; None
+    without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channels'), ch_id)

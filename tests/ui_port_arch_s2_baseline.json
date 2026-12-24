@@ -134,11 +134,7 @@
   "popt_handler": 1
  },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
-  "get_PH_mainGUI": 1,
-  "get_conn": 4
- },
- "gui/guiMain/frames/guiMain_DwMonitor.py": {
-  "get_conn": 1
+  "get_PH_mainGUI": 1
  },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
   "get_PH_mainGUI": 1,
@@ -148,21 +144,14 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 2
  },
- "gui/guiMain/frames/guiMain_PreTxtFrame.py": {
+ "gui/guiMain/frames/guiMain_QsoFrame.py": {
+  "buffers": 1,
   "get_PH_mainGUI": 1,
-  "get_conn": 1,
   "popt_handler": 2
  },
- "gui/guiMain/frames/guiMain_QsoFrame.py": {
-  "buffers": 3,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 3
- },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 11,
-  "get_conn": 9,
-  "popt_handler": 13
+  "get_PH_mainGUI": 9,
+  "popt_handler": 11
  },
  "gui/guiMain/frames/side_global.py": {
   "get_PH_mainGUI": 2
@@ -171,36 +160,26 @@
   "popt_handler": 1
  },
  "gui/guiMain/guiMain.py": {
-  "POPT_CFG_write": 3,
-  "get_conn": 6,
-  "popt_handler": 16
+  "get_conn": 1,
+  "popt_handler": 13
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
-  "get_conn": 3,
-  "popt_handler": 6
+  "popt_handler": 5
  },
  "gui/guiMain/guiMain_ChVars.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 1,
-  "get_conn": 3
- },
- "gui/guiMain/guiMain_QsoExportWin.py": {
-  "get_conn": 1
+  "get_PH_mainGUI": 1
  },
  "gui/guiMain/guiMain_Tasker.py": {
-  "buffers": 1,
   "get_PH_mainGUI": 1,
-  "popt_handler": 4
+  "popt_handler": 3
  },
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
-  "get_conn": 1,
-  "popt_handler": 2
+  "popt_handler": 1
  },
  "gui/guiMain/guiMain_Utilities.py": {
-  "get_PH_mainGUI": 3,
-  "get_conn": 2,
-  "popt_handler": 3
+  "get_PH_mainGUI": 1,
+  "popt_handler": 1
  },
  "gui/guiMain/ui_events_tk.py": {
   "POPT_CFG_write": 1

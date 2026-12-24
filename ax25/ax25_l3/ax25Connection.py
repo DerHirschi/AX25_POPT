@@ -136,6 +136,9 @@ NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an 
 PEER_RESET_BUNDLE_S = 30.0
 PEER_RESET_BUNDLE_MAX_S = 60.0    # ... and a bundle ends 60 s after its first SABM (a SABM every 25 s: new bundles)
 PEER_RESET_BUNDLES_MAX = 3
+# R53 fix (mcast soak seeds 17/19): a SABM(E) less than this after the last one of the peer, on an established
+# link, is a copy or a repeat of it - UA, no second reset (spec AX25_PEER_RESET.md 2a)
+PEER_SABM_REPEAT_S = 3.0
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its final (TX confirmation: no samples)
@@ -1160,9 +1163,12 @@ class AX25Conn:
         self._rx_pid = int(ax25_frame.pid_byte.hex)
         # R43 AX25-52: an AXIP port hangs a callback on the frame; called once the frame is taken as new (V(R) moves)
         self._rx_i_taken = getattr(ax25_frame, 'axip_i_taken', None)
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
+            self._sabm_repeat = AX25Conn._sabm_is_repeat(self, ax25_frame.ctl_byte.flag)
         # SABM on an established link = link reset by the other side (TNN L2MLRESF)
         l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
-                    and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
+                    and ax25_frame.ctl_byte.flag in ('SABM', 'SABME')
+                    and not self.__dict__.get('_sabm_repeat'))
         if ax25_frame.ctl_byte.flag in ('DISC', 'DM') and self.l3_state_id >= 5 and \
                 not self.__dict__.get('l2_end_cause'):
             # NETROM-105: why the link ended, for the routing log ("down" without a reason before)
@@ -3549,6 +3555,24 @@ class AX25Conn:
         self._final_now(pf_bit, cmd_bit)
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
+
+    def _sabm_is_repeat(self, flag: str) -> bool:
+        """ R53 fix (spec AX25_PEER_RESET.md 2a): True - this SABM(E) comes less than PEER_SABM_REPEAT_S after
+            the last SABM(E) of the peer (the same kind) and the link is established: a late copy (AXIP/MCast
+            duplicate) or the peer's repeat of it (our UA lost). Both are answered with UA and change nothing:
+            - a copy: the peer is in the information transfer state with the numbers since the first SABM; a
+              second reset here (V(S) = V(R) = 0, open frames again) puts us out of step with it. Before the
+              careful restart the full window went out again with the same N(S) and the peer's old N(R) took
+              it by chance; with k = 1 that N(R) lay beyond V(S), the link reset itself and data came twice
+              (mcast soak seeds 17/19)
+            - a repeat: the peer is still in state 2 and took nothing; our numbers count from that SABM, so it
+              fits once the UA arrives """
+        now = time.time()
+        last = self.__dict__.get('_sabm_rx_last')
+        self._sabm_rx_last = (now, flag)
+        if getattr(self, 'l3_state_id', 0) < 5 or last is None:
+            return False
+        return last[1] == flag and now - last[0] < PEER_SABM_REPEAT_S
 
     def _dama_slave_now(self) -> bool:
         """ R53 (spec AX25_PEER_RESET.md 2.5): the port is a DAMA slave with an active master - no P of ours,

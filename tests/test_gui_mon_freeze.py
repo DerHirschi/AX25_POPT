@@ -115,7 +115,7 @@ class TestTaskerHolds(unittest.TestCase):
             set_mon_frozen=lambda on, reason='': self.calls.append(('resume', reason)))
         self.tasker = GuiTasker.__new__(GuiTasker)
         self.tasker._gui_root = self.root
-        self.tasker._popt_handler = SimpleNamespace(get_monitor_data=lambda: self.batches.pop(0))
+        self.root.ui_streams = SimpleNamespace(monitor_confs=lambda: self.batches.pop(0))     # Fern-GUI S2
         self.tasker.add_tasker_q = lambda fnc, arg=None, prio=True: self.calls.append((fnc, [f['nr'] for f in arg]))
 
     def test_paused_frames_are_held(self):

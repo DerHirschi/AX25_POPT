@@ -75,7 +75,7 @@ class TestApply(unittest.TestCase):
             self.assertEqual(self.run_apply(20303, env), ('guarded', 20303))      # once per process
         self.assertEqual(len(logs.output), 1)
         self.assertIn('2.3.3', logs.output[0])
-        with open(env['FONTCONFIG_FILE']) as conf:
+        with open(env['FONTCONFIG_FILE'], encoding='utf-8') as conf:
             text = conf.read()
         self.assertIn(f'<include ignore_missing="yes">{guard.BASE_CONF}</include>', text)
         self.assertIn('<patelt name="color"><bool>true</bool></patelt>', text)
@@ -84,7 +84,7 @@ class TestApply(unittest.TestCase):
     def test_own_fontconfig_file_kept_inside(self):
         env = {'FONTCONFIG_FILE': '/home/md1xyz/fonts.conf'}
         self.run_apply(20303, env)
-        with open(env['FONTCONFIG_FILE']) as conf:
+        with open(env['FONTCONFIG_FILE'], encoding='utf-8') as conf:
             self.assertIn('<include ignore_missing="yes">/home/md1xyz/fonts.conf</include>', conf.read())
 
     def test_fixed_xft_changes_nothing(self):
@@ -118,7 +118,7 @@ class TestFontconfig(unittest.TestCase):
     def conf(self, families):
         fd, path = tempfile.mkstemp(suffix='.conf')
         self.addCleanup(os.remove, path)
-        with mock.patch.object(guard, 'COLOR_FAMILIES', families), os.fdopen(fd, 'w') as conf:
+        with mock.patch.object(guard, 'COLOR_FAMILIES', families), os.fdopen(fd, 'w', encoding='utf-8') as conf:
             conf.write(guard.conf_text(os.environ.get('FONTCONFIG_FILE') or guard.BASE_CONF))
         return dict(os.environ, FONTCONFIG_FILE=path)
 

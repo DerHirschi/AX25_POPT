@@ -5,6 +5,7 @@ from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, PARAM_MAX_PRE_LEN
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_all_tags
 from gui.guiMain.frames import text_font
+from gui.guiMain.ui_access import core_call, core_query, snapshot
 
 
 class PreTxtFrame(ttk.Frame):
@@ -13,7 +14,6 @@ class PreTxtFrame(ttk.Frame):
         self.pack(side='top', fill='both', expand=True)
         # ================================
         self._gui_root      = gui_root_cl
-        self._popt_handler  = gui_root_cl.get_PH_mainGUI()
         # ================================
         self._text_size     = gui_root_cl.text_size
         # self._channel_index = gui_root_cl.channel_index
@@ -82,7 +82,8 @@ class PreTxtFrame(ttk.Frame):
     # ================================
     def snd_text(self):
         if self._gui_root.channel_index:
-            station = self._gui_root.get_conn(self._gui_root.channel_index)
+            ch_id = int(self._gui_root.channel_index)
+            station = core_query(self._gui_root, 'channel_detail', ch_id=ch_id)        # S2: a copy, None: no link
             if station:
                 ch_vars = self._gui_root.get_ch_var(ch_index=self._gui_root.channel_index)
                 ind = str(ch_vars.input_win_index)
@@ -93,14 +94,12 @@ class PreTxtFrame(ttk.Frame):
                 else:
                     ind = '1.0'
 
-                txt_enc = self._gui_root.stat_info_encoding_var.get()
-                if station.user_db_ent:
-                    txt_enc = station.user_db_ent.Encoding
+                # the station's UserDB encoding wins (encoding '' = the core takes it), else the window's choice
+                txt_enc = '' if station.get('userdb') else str(self._gui_root.stat_info_encoding_var.get())
                 # ind = str(int(float(self._inp_txt.index(tk.INSERT)))) + '.0'
                 tmp_txt = self._inp_txt.get(ind, tk.INSERT)
-
-                tmp_txt = (tmp_txt.replace('\n', '\r')).encode(txt_enc, 'ignore')
-                station.send_data(tmp_txt, use_prp=True)
+                # S2: command chan.send ('\n' -> '\r' and the encoding in the core, as here before)
+                core_call(self._gui_root, 'chan.send', ch_id=ch_id, text=tmp_txt, encoding=txt_enc, use_prp=True)
                 # self._update_qso_tx(station, tmp_txt)
                 self._inp_txt.tag_remove('send', ind, str(self._inp_txt.index(tk.INSERT)))
                 self._inp_txt.tag_add('send', ind, str(self._inp_txt.index(tk.INSERT)))
@@ -129,8 +128,7 @@ class PreTxtFrame(ttk.Frame):
         tmp_txt = self._inp_txt.get(ind, self._inp_txt.index(tk.INSERT))
         tmp_txt = tmp_txt.replace('\n', '\r')
         port_id = int(self._gui_root.mon_port_var.get())
-        if port_id in self._popt_handler.get_all_ports().keys():
-            port = self._popt_handler.get_all_ports()[port_id]
+        if port_id in (snapshot(self._gui_root, 'ports') or {}):
             add = str(self._gui_root.mon_to_add_var.get()).upper()
             own_call = str(self._gui_root.mon_call_var.get())
             poll = bool(self._gui_root.mon_poll_var.get())
@@ -138,17 +136,10 @@ class PreTxtFrame(ttk.Frame):
             pid = self._gui_root.mon_pid_var.get()
             pid = pid.split('>')[0]
             pid = int(pid, 16)
-            text = tmp_txt.encode()
-            if add and own_call and text:
-                text_list = [text[i:i + 256] for i in range(0, len(text), 256)]
-                for el in text_list:
-                    port.send_UI_frame(
-                        own_call=own_call,
-                        add_str=add,
-                        text=el,
-                        cmd_poll=(cmd, poll),
-                        pid=pid
-                    )
+            if add and own_call and tmp_txt:
+                # S2: command ui.send - 256-byte frames in the core, as here before
+                core_call(self._gui_root, 'ui.send', port_id=port_id, own_call=own_call, dest=add, text=tmp_txt,
+                          cmd=cmd, poll=poll, pid=pid)
                 # self._inp_txt.tag_add('send', ind, str(self._inp_txt.index(tk.INSERT)))
         ch_vars.input_win_index = str(self._inp_txt.index(tk.INSERT))
         if int(float(self._inp_txt.index(tk.INSERT))) != int(float(self._inp_txt.index(tk.END))) - 1:

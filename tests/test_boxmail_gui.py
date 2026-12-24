@@ -80,9 +80,10 @@ class TestHook(_Base):
         calls = []
         frame._update_qso_rx = lambda conn, data: calls.append(('rx', data))
         frame._update_qso_tx = lambda conn, data: calls.append(('tx', data))
-        self.conn.rx_tx_buf_guiData = NS(buffer_read_all=lambda: [('TX', b'R 12\r'),
-                                                                  ('RX', popt_read(12).encode())])
-        frame._update_qso_spooler(self.conn)
+        # Fern-GUI S2: entries of the QSO stream (core/ui_port/streams.py) for the channel of the connection
+        frame.conn_view = lambda ch_id, uid: self.conn
+        frame.spool_entries(self.conn.ch_index, [{'dir': 'TX', 'uid': 'u1', 'raw': b'R 12\r'.hex()},
+                                                 {'dir': 'RX', 'uid': 'u1', 'raw': popt_read(12).encode().hex()}])
         self.hub.observer.close(1)                    # connection gone: the read with its end marker is kept
         self.assertEqual([c[0] for c in calls], ['tx', 'rx'])
         self.assertTrue(self._store('MD1USR').rows('MD1BBS')[12]['complete'])

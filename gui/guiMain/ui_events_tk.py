@@ -67,6 +67,10 @@ class TkUiCollector:
         self._events = events
         self._unknown = set()
         self.resyncs = 0
+        # S2 streams (order 3): what is new to read - the QSO and monitor windows take it (ui_streams_tk)
+        self.qso_pending = set()            # channel ids with new QSO entries
+        self.mon_pending = False
+        self.streams_lost = False           # resync: read every stream again
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
@@ -164,8 +168,15 @@ class TkUiCollector:
         """ U3: True from the window: its save task requests the config save after the GUI state. Else the save is
         requested here, exactly once """
         if self._call('add_save_all_data_task') is not True:
-            from cfg.popt_config import POPT_CFG
-            POPT_CFG.request_save()
+            # the window declined (quitting): the core decides whether the config is written now (CORE-64 b;
+            # while close_popt runs its own save writes it, nothing twice)
+            from gui.guiMain.ui_access import client_of, core_call
+            if client_of(self._gui) is not None:
+                core_call(self._gui, 'core.save_declined')
+            else:
+                # a window without UI client (its making failed): the save must not get lost
+                from cfg.popt_config import POPT_CFG
+                POPT_CFG.request_save()
 
     def _ev_job_done(self, f: dict):
         """ the Tk window shows no job result (the caller of submit() learns it from its own code) """
@@ -180,14 +191,15 @@ class TkUiCollector:
         return None
 
     def _ev_qso_new(self, f: dict):
-        """ S2 (DEV-Core, order 3 part 4): the QSO stream has new entries; the Tk QSO window still reads the
-        connection's buffer until it moves to the stream (qso(ch_id, since)) """
-        return None
+        """ S2 (order 3): the QSO stream of a channel has new entries - the QSO window reads them in its round """
+        try:
+            self.qso_pending.add(int(f.get('ch_id')))
+        except (TypeError, ValueError):
+            self.streams_lost = True        # no usable channel: read all of them again
 
     def _ev_mon_new(self, f: dict):
-        """ S2 (DEV-Core, order 3 part 4): the monitor stream has new frames; the Tk monitor still reads
-        get_monitor_data until it moves to the stream (monitor(since)) """
-        return None
+        """ S2 (order 3): the monitor stream has new frames - the monitor reads them in its round """
+        self.mon_pending = True
 
     def _ev_port_cfg_applied(self, f: dict):
         """ S2 (DEV-Core, CORE-65): result of port.apply_cfg/reinit/delete; the settings window reads it itself """
@@ -208,6 +220,8 @@ class TkUiCollector:
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1
+        self.streams_lost = True
+        self.mon_pending = True
         log_throttled(logger, logging.WARNING, 'tk_ui_resync',
                       f"UI events: {f.get('dropped', 0)} lost, the window reads the state again")
         self._call('ch_status_update')
