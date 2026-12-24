@@ -193,10 +193,12 @@ class TestDxModeWindow(unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         self.root.withdraw()
         self.dx = FakeDx()
-        handler = SimpleNamespace(get_dx_mode=lambda: self.dx, get_all_port_ids=lambda: [1, 2, 3])
+        # Fern-S2 order 8: the window reaches the core only through the facade (tests/dx_facade_fake.py)
+        from dx_facade_fake import DxFacade
+        self.ui = DxFacade(self.dx)
         self.manager = SimpleNamespace(dx_mode_win=None)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: handler)
+                                        get_ui_client=lambda: self.ui)
         p = mock.patch('automation.dx_mode_view._is_radio', side_effect=lambda c: c.get('radio', False))
         p.start()
         self.addCleanup(p.stop)
@@ -204,7 +206,7 @@ class TestDxModeWindow(unittest.TestCase):
                 3: {'parm_PortName': 'AXIP'}}
         p2 = mock.patch('gui.automation.guiDxMode.POPT_CFG',
                         SimpleNamespace(get_port_CFG_fm_id=lambda port_id: cfgs[port_id],
-                                        get_guiCFG_language=lambda: 0))
+                                        get_dx_mode_cfg=lambda: self.dx.cfg(), get_guiCFG_language=lambda: 0))
         p2.start()
         self.addCleanup(p2.stop)
         from gui.automation.guiDxMode import DxModeWin
@@ -229,12 +231,45 @@ class TestDxModeWindow(unittest.TestCase):
         self.win._port_vars[3][0].set(True)                            # disabled, never sent
         self.win._max_var.set('60')
         self.win._start()
+        self.assertEqual(self.ui.calls_named('dx.start'), [{'ports': [1], 'max_min': 60}])
         self.assertEqual(self.dx.calls[-1], ('start', [1], 'hand', 60))
+        self.win._poll()                                                # job_done of dx.start
         self.assertTrue(self.win._state.get().startswith('DX'))
+        self.assertIn(view._ports_text([1], self.win._lang), self.win._msg.get())   # 'started ... until hh:mm'
         self.assertNotIn('disabled', self.win._btn_stop.state())
         self.win._stop()
         self.assertEqual(self.dx.calls[-1][0], 'stop')
+        self.win._poll()
         self.assertEqual(self.dx.ports, [])
+        self.assertEqual(self.win._msg.get(), view.t('stopped', self.win._lang))
+
+    def test_start_refused_by_the_core(self):
+        self.dx._radio = set()                                          # the core finds no radio port
+        self.win._port_vars[1][0].set(True)
+        self.win._start()
+        self.win._poll()
+        self.assertEqual(self.win._msg.get(), view.t('not_started', self.win._lang))
+
+    def test_no_port_chosen_nothing_sent(self):
+        self.win._start()
+        self.assertEqual(self.ui.calls_named('dx.start'), [])
+        self.assertEqual(self.win._msg.get(), view.t('no_port', self.win._lang))
+
+    def test_core_without_dx_mode(self):
+        self.ui.dx = None
+        self.win._last = None
+        self.win._refresh(reschedule=False)
+        self.assertEqual(self.win._state.get(), self.win._getTabStr('dx_na'))
+        self.assertIn('disabled', self.win._btn_start.state())
+        self.win._stop()
+        self.assertEqual(self.ui.calls_named('dx.stop'), [])
+
+    def test_no_core_access_left(self):
+        import inspect
+        from gui.automation import guiDxMode
+        src = inspect.getsource(guiDxMode)
+        for name in ('get_PH_mainGUI', 'get_dx_mode()', 'get_all_port_ids', 'view.get_dx', 'view.start('):
+            self.assertNotIn(name, src)
 
     def test_hint_acknowledged_on_close(self):
         self.win.destroy_win()
@@ -249,6 +284,7 @@ class TestDxModeWindow(unittest.TestCase):
         self.assertIn('21.12. 21:50', self.win._msg.get())          # GUI language of the test box: any
         self.assertEqual(self.dx.acks, 0)
         self.win.destroy_win()
+        self.assertEqual(self.ui.calls_named('dx.ack_hint'), [{}])
         self.assertEqual(self.dx.acks, 1)
         self.root.destroy()
         del self.win

@@ -63,10 +63,6 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 2
  },
- "gui/automation/guiDxMode.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
  "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_center.py": {
   "POPT_CFG_write": 1,
   "get_PH_mainGUI": 1,
