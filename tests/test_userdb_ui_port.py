@@ -97,6 +97,19 @@ class TestUserDbQueries(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual({n: COMMANDS[n].role for n in want_c}, want_c)
         self.assertTrue(all(QUERIES[n].local_only for n in want_q) and all(COMMANDS[n].local_only for n in want_c))
 
+    def test_distance_for_monitor_rows(self):
+        """ R56 (USERDB-67): km of every call asked, None without entry or distance; never a place; limit """
+        from core.ui_port.queries import QUERIES
+        self.assertEqual((QUERIES['userdb.distance'].role, QUERIES['userdb.distance'].local_only,
+                          QUERIES['userdb.distance'].slow), ('operator', True, False))
+        self.db.get_entry('MD1ABC', add_new=False).LOC = 'JO31AB'
+        got = self.client.query('userdb.distance', calls=['md1abc', 'MD1ABC-7', 'MD2XYZ', 'MD9ZZZ', '', 'MD1ÄB', 7])
+        self.assertEqual(got, {'MD1ABC': 123.5, 'MD1ABC-7': None, 'MD2XYZ': None, 'MD9ZZZ': None})
+        self.assertNotIn('JO31', repr(got))
+        self.assertNotIn('MD9ZZZ', self.db.db)                          # reading never makes an entry
+        with self.assertRaises(Exception):
+            self.client.query('userdb.distance', calls=['MD1ABC'] * 201)
+
     def test_bbs_windows(self):
         """ BBS>USERDB-8: AXIP proposal, BBS password yes/no (never the password), places of the path plot """
         admin = LocalClient(self.core)

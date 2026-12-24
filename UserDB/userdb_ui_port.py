@@ -72,6 +72,25 @@ def _stations(core, calls):
     return out
 
 
+@query('userdb.distance', role='operator', args={'calls': list}, local_only=True)
+def _distance(core, calls):
+    """ {call: km or None} for every call asked (at most 200; not a call: left out) - the monitor rows (R56,
+        USERDB-67); the distance of the exact entry, as UserDB.get_distance; never a place or locator. A dict
+        lookup per call: fast enough for a monitor batch without a cache """
+    if len(calls) > STATIONS_MAX:
+        raise ValueError(f'at most {STATIONS_MAX} calls')
+    udb = core.get_userDB()
+    out = {}
+    for raw in calls:
+        if not isinstance(raw, str) or not raw.strip() or not raw.isascii():
+            continue
+        call = raw.strip().upper()[:CALL_MAX]
+        if call not in out:
+            ent = udb.get_entry(call, add_new=False)
+            out[call] = _dist(getattr(ent, 'Distance', None)) if ent else None
+    return out
+
+
 @query('userdb.state', role='viewer', local_only=True)
 def _state(core):
     """ {save_blocked}: True when the User-DB file could not be read at start (PoPT runs with an empty User-DB and
