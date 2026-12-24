@@ -39,6 +39,8 @@ class FlapDamp:
     # ---- config ---------------------------------------------------------------------------------------------
     def configure(self, cfg):
         self.cfg = normalize_flap_damp_cfg(cfg)
+        for state in self.damped.values():                  # a lowered cap applies to running dampings too
+            state['factor'] = min(state['factor'], self.cfg['factor_max'])
         if not self.cfg['on']:
             for key in list(self.damped):
                 self._end(key, 'switched off')

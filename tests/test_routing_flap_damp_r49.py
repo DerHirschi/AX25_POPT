@@ -161,6 +161,14 @@ class TestSteps(unittest.TestCase):
         damp.tick(now=t + 600)
         self.assertEqual(damp.factor(peer), 8)
 
+    def test_lowered_cap_applies_to_running_damping(self):
+        damp, _log, peer, t = self._damped(factor_max=16)
+        for _ in range(2):
+            t = _flap(damp, peer, t + 10)
+        self.assertEqual(damp.factor(peer), 16)
+        damp.configure(dict(on=True, factor=4, factor_max=8))
+        self.assertEqual(damp.factor(peer), 8)
+
     def test_switching_off_ends_every_damping(self):
         damp, log, peer, _t = self._damped()
         damp.configure(dict(on=False))
