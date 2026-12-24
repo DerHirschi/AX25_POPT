@@ -13,6 +13,11 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'core.ext_process.ext_ui_port',          # DEV-AX25 (Fern-S2 B): Dire Wolf instances
+    'schedule.beacon_ui_port',               # DEV-AX25 (Fern-S2 C): beacons
+    'schedule.sched_ui_port',                # DEV-AX25 (Fern-S2 C, GUI Q12): next planned run
+    'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
+    'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
 )
 
 _loaded = {}
