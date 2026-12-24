@@ -286,11 +286,16 @@ if __name__ == '__main__':
 
 class TestRunningReload(unittest.TestCase):
     def test_import_reloads_rules_without_save(self):
-        from gui.settings.cfg_transfer import model
+        # R55: the core's cfg.import does it (core/ui_port/cfg_transfer_port, was the settings tab's model)
+        from core.ui_port import cfg_transfer_port as P
         calls = []
         man = SimpleNamespace(reload_rules=lambda: calls.append('reload'))
-        handler = SimpleNamespace(get_automation=lambda: man)
-        self.assertEqual(model.fetch_running(handler, ['automation']), [])     # nothing to save
-        self.assertTrue(model.reload_running(handler, 'automation'))
-        self.assertEqual(calls, ['reload'])
-        self.assertFalse(model.reload_running(SimpleNamespace(get_automation=lambda: None), 'automation'))
+        core = SimpleNamespace(get_automation=lambda: man)
+        P._fetch_running(core, ['automation'])                              # nothing to save
+        self.assertEqual(calls, [])
+        reloaded = []
+        P._reload_running(core, 'automation', reloaded)
+        self.assertEqual((calls, reloaded), (['reload'], ['automation']))
+        reloaded = []
+        P._reload_running(SimpleNamespace(get_automation=lambda: None), 'automation', reloaded)
+        self.assertEqual(reloaded, [])

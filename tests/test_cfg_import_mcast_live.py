@@ -4,15 +4,19 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 The server keeps its own copy of mcast_cfg. The import must start from the running state (else changes
 made since the last save, e.g. a SETAXIP address, are lost at the reload) and the server must reload the
 imported state (else it writes its old copy back at shutdown).
+R55: the core's command cfg.import does both (core/ui_port/cfg_transfer_port, was the settings tab's model);
+the tests call its handler with a core that has the running server.
 
 Example values only: RFC 5737 addresses, UDP ports 10093+n, calls MD<n>xxx.
 """
+import os
 import unittest
+from unittest import mock
 
 from cfg import cfg_transfer as T
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
-from gui.settings.cfg_transfer import model
+from core.ui_port import cfg_transfer_port as P
 from mcast_fake import McastEnv, make_frame, mcast_cfg, SERVER_CALL, IP_A, IP_B, IP_C
 
 
@@ -51,6 +55,8 @@ class ImportWhileServerRuns(TmpDataDirMixin, McastEnv):
         src = Main_CFG()
         src.set_MCast_CFG(dict(start, mcast_member_timeout=77))
         self.doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['mcast'])))
+        self.file = os.path.join(os.getcwd(), 'mcast.json')
+        T.save_export(self.file, self.doc)
         # this installation: saved state = start, server running on it
         self.local = Main_CFG()
         self.local.set_MCast_CFG(dict(start))
@@ -58,13 +64,17 @@ class ImportWhileServerRuns(TmpDataDirMixin, McastEnv):
         self.store = _CfgStore(self.local)          # from now on the server reads/writes self.local
         self.srv.reinit_mcast_cfgs()
         self.wake_all()
-        self.form = model.import_form(self.doc)
-        self.form['selected'] = {name: name == 'mcast' for name in self.form['selected']}
+        patcher = mock.patch.object(P, '_cfg', return_value=self.local)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _run(self, core, dry_run=False):
+        return P._cfg_import(core, path=self.file, sections=['mcast'], modes=None, dry_run=dry_run)
 
     def _import(self):
-        result, errors = model.run_import(self.local, self.doc, self.form, popt_handler=_Handler(self.srv))
-        self.assertEqual(errors, [])
+        result = self._run(_Handler(self.srv))
         self.assertEqual(result['sections'], ['mcast'])
+        self.assertEqual(result['reloaded'], ['mcast'])
         return result
 
     def test_imported_value_reaches_the_server_and_survives_shutdown(self):
@@ -76,7 +86,7 @@ class ImportWhileServerRuns(TmpDataDirMixin, McastEnv):
     def test_runtime_address_is_the_local_value_kept(self):
         # SETAXIP at runtime (not saved yet): mcast_axip_list is a local field, the running value counts
         self.assertTrue(self.srv.set_member_ip('MD1AAA', (IP_C, 10096)))
-        rows = model.import_rows(self.local, self.doc, self.form, popt_handler=_Handler(self.srv))
+        rows = self._run(_Handler(self.srv), dry_run=True)['preview']
         self.assertIn('mcast_cfg.mcast_axip_list', rows[0].get('kept_local', []))
         self._import()
         self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_C, 10096))
@@ -99,8 +109,8 @@ class ImportWhileServerRuns(TmpDataDirMixin, McastEnv):
             def reinit_mcast_cfgs(self):
                 raise RuntimeError('boom')
         with self.assertLogs('PoPT', 'ERROR'):
-            result, errors = model.run_import(self.local, self.doc, self.form, popt_handler=_Handler(Broken()))
-        self.assertEqual(errors, [])
+            result = self._run(_Handler(Broken()))
+        self.assertEqual((result['sections'], result['reloaded']), (['mcast'], []))
         self.assertEqual(self.local.get_MCast_CFG()['mcast_member_timeout'], 77)
 
     def test_fixed_mark_stays_local(self):
@@ -115,15 +125,18 @@ class ImportWhileServerRuns(TmpDataDirMixin, McastEnv):
 
     def test_preview_without_handler_and_failing_fetch(self):
         # without a running part: the stored state, as before; a failing fetch is logged, never raised
-        self.assertEqual(model.fetch_running(None, ['mcast']), [])
-        self.assertEqual(model.fetch_running(_Handler(self.srv), ['gui', 'mcast']), ['mcast'])
+        P._fetch_running(object(), ['mcast'])                       # a core without MCast server
+        saved = []
+        self.srv.mcast_save_cfgs = lambda: saved.append(1)
+        P._fetch_running(_Handler(self.srv), ['gui', 'mcast'])
+        self.assertEqual(saved, [1])
 
         class Broken:
             def mcast_save_cfgs(self):
                 raise RuntimeError('boom')
         with self.assertLogs('PoPT', 'ERROR'):
-            self.assertEqual(model.fetch_running(_Handler(Broken()), ['mcast']), [])
-        rows = model.import_rows(self.local, self.doc, self.form)
+            P._fetch_running(_Handler(Broken()), ['mcast'])
+        rows = self._run(object(), dry_run=True)['preview']
         self.assertEqual([r['name'] for r in rows], ['mcast'])
 
 

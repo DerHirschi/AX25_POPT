@@ -1,39 +1,48 @@
 """
 Settings tab "Export/Import" – Tk-free model (K6).
 
-Everything the tab decides lives here, so it can be tested without a display; the work is done
-by the core cfg/cfg_transfer.py. Errors are lists of (field, string-table key, format args),
-like gui/settings/port_settings/model.py.
+Everything the tab decides lives here, so it can be tested without a display. The work is done by the core through
+the facade (Fern-GUI S2, R55): the commands cfg.export / cfg.import (core/ui_port/cfg_transfer_port.py, slow, with a
+result in job_done). This module builds their arguments and reads their answers; it never calls cfg/cfg_transfer
+(the names SECTIONS / MODES are plain data). Errors are lists of (field, string-table key, format args), like
+gui/settings/port_settings/model.py.
 
 Export form:  {'sections': {name: bool}, 'with_secrets': bool, 'strip_addresses': bool}
 Import form:  {'selected': {name: bool}, 'modes': {name: 'merge'|'replace'}}
 """
 import datetime
+import re
 
 from cfg import cfg_transfer as T
-from cfg.constant import VER
-from cfg.logger_config import logger
 
 MAX_DETAIL_LINES = 40
 CHANGE_SYMBOL = {'added': '+', 'removed': '-', 'changed': '~'}
+# sections of the GUI's own areas (cfg_mirror.GUI_AREAS): they live on the GUI's computer, the core's
+# cfg.export / cfg.import never take them (core/ui_port/cfg_transfer_port._ui_sections)
+UI_SECTIONS = ('gui',)
 
 
 def section_label_key(name: str) -> str:
     return 'cfg_sec_' + name
 
 
+def core_sections() -> list:
+    """ the sections the core exports and imports """
+    return [name for name in T.SECTIONS if name not in UI_SECTIONS]
+
+
 # ---------------------------------------------------------------- export
 
 def export_form() -> dict:
     return dict(
-        sections={name: True for name in T.SECTIONS},
+        sections={name: True for name in core_sections()},
         with_secrets=False,
         strip_addresses=False,
     )
 
 
 def chosen_sections(form: dict) -> list:
-    return [name for name in T.SECTIONS if form.get('sections', {}).get(name)]
+    return [name for name in core_sections() if form.get('sections', {}).get(name)]
 
 
 def export_errors(form: dict) -> list:
@@ -47,53 +56,81 @@ def default_filename(now=None) -> str:
     return 'popt_config_{}.json'.format(now.strftime('%Y%m%d-%H%M'))
 
 
-def run_export(cfg, form: dict, filename: str) -> list:
-    """ Writes the export file; returns errors (empty = done). """
-    errors = export_errors(form)
-    if errors:
-        return errors
-    if not filename:
-        return [('file', 'cfg_err_no_file', ())]
-    try:
-        doc = T.build_export(cfg, sections=chosen_sections(form),
-                             with_secrets=bool(form.get('with_secrets')),
-                             strip_addresses=bool(form.get('strip_addresses')),
-                             popt_version=VER)
-        T.save_export(filename, doc)
-    except T.TransferError as e:
-        return [('file', 'cfg_err_invalid', (str(e),))]
-    except OSError as e:
-        return [('file', 'cfg_err_write', (e.strerror or str(e),))]
-    return []
+def export_args(form: dict, path: str, overwrite: bool = False) -> dict:
+    """ the arguments of the command cfg.export """
+    return dict(path=path, sections=chosen_sections(form), with_secrets=bool(form.get('with_secrets')),
+                strip_addresses=bool(form.get('strip_addresses')), overwrite=bool(overwrite))
+
+
+# kind of the core's error code (job_done.error 'cfg_export_<kind>: ...') -> (string-table key, takes the detail)
+_ERRORS = {
+    'path': ('cfg_err_path', False),
+    'data_dir': ('cfg_err_data_dir', False),
+    'exists': ('cfg_err_exists_foreign', False),
+    'invalid': ('cfg_err_invalid', True),
+    'write': ('cfg_err_write', True),
+    'read': ('cfg_err_read', True),
+}
+NO_CORE = 'no connection to the core'
+
+
+_CODE = re.compile(r'cfg_(export|import)_([a-z_]+)$')
+
+
+def error_kind(error: str) -> str:
+    """ the kind of a core error code: 'exists' of 'cfg_export_exists: the file exists ...' ('' without a code) """
+    match = _CODE.match(str(error or '').split(':', 1)[0].strip())
+    return match.group(2) if match else ''
+
+
+def asks_overwrite(error: str, overwrite: bool) -> bool:
+    """ the export target exists: ask, then send again with overwrite=True (a second refusal: not a PoPT export) """
+    return not overwrite and error_kind(error) == 'exists'
+
+
+def job_errors(error: str) -> list:
+    """ the error of a refused or failed cfg.export / cfg.import -> [('file', key, args)] """
+    error = str(error or '')
+    if error == NO_CORE or not error:
+        return [('file', 'cfg_err_no_core', ())]
+    kind = error_kind(error)
+    detail = error.split(':', 1)[1].strip() if kind and ':' in error else error
+    key, with_detail = _ERRORS.get(kind, ('cfg_err_refused', True))
+    return [('file', key, (detail,) if with_detail else ())]
 
 
 # ---------------------------------------------------------------- import
 
-def load_file(filename: str):
-    """ -> (doc or None, errors) """
-    if not filename:
-        return None, [('file', 'cfg_err_no_file', ())]
-    try:
-        return T.load_export(filename), []
-    except T.TransferError as e:
-        return None, [('file', 'cfg_err_invalid', (str(e),))]
-    except OSError as e:
-        return None, [('file', 'cfg_err_read', (e.strerror or str(e),))]
+def preview_args(path: str, form=None) -> dict:
+    """ the arguments of cfg.import with dry_run (what an import would change). Without a form (a new file): every
+    section of the file, mode merge. The modes go only for the chosen sections (the core refuses others). """
+    if form is None:
+        return dict(path=path, dry_run=True)        # sections / modes left out: the core's default (all, merge)
+    names = selected_sections(form)
+    return dict(path=path, sections=names, modes={n: form.get('modes', {}).get(n, T.MODE_MERGE) for n in names},
+                dry_run=True)
 
 
-def file_info(doc: dict) -> dict:
+def import_args(path: str, form: dict) -> dict:
+    """ the arguments of cfg.import that imports the chosen sections """
+    return dict(preview_args(path, form), dry_run=False)
+
+
+def file_info(info: dict) -> dict:
+    """ the 'file' part of the core's preview answer, as the tab shows it """
     return dict(
-        created=str(doc.get('created', '')).replace('T', ' '),
-        popt_ver=str(doc.get('popt_ver', '') or '?'),
-        with_secrets=bool(doc.get('with_secrets')),
-        strip_addresses=bool(doc.get('strip_addresses')),
-        ignored=list(doc.get('ignored', [])),
-        sections=list(doc.get('sections', {}).keys()),
+        created=str(info.get('created', '')).replace('T', ' '),
+        popt_ver=str(info.get('popt_ver', '') or '?'),
+        with_secrets=bool(info.get('with_secrets')),
+        strip_addresses=bool(info.get('strip_addresses')),
+        ignored=list(info.get('ignored', [])),
+        sections=list(info.get('sections', [])),
     )
 
 
-def import_form(doc: dict) -> dict:
-    names = list(doc.get('sections', {}).keys())
+def import_form(info: dict) -> dict:
+    """ every section of the file (the core's preview answer 'file') chosen, mode merge """
+    names = list(info.get('sections', []))
     return dict(
         selected={name: True for name in names},
         modes={name: T.MODE_MERGE for name in names},
@@ -109,8 +146,8 @@ def selected_sections(form: dict) -> list:
     return [name for name, on in form.get('selected', {}).items() if on]
 
 
-def import_errors(doc, form: dict) -> list:
-    if doc is None:
+def import_errors(info, form: dict) -> list:
+    if info is None:
         return [('file', 'cfg_err_no_file', ())]
     if not selected_sections(form):
         return [('sections', 'cfg_err_no_section', ())]
@@ -126,22 +163,20 @@ def change_lines(changes, limit=MAX_DETAIL_LINES) -> list:
     return ['{} {}'.format(CHANGE_SYMBOL.get(kind, '?'), path_text(path)) for kind, path in changes[:limit]]
 
 
-def import_rows(cfg, doc: dict, form: dict, popt_handler=None) -> list:
-    """ One row per section of the file: name, label key, mode, number of changes, restart, details.
-    popt_handler: running parts first put their current state into the config (fetch_running). """
-    fetch_running(popt_handler, doc.get('sections', {}))
-    preview = T.preview_import(cfg, doc, form.get('modes', {}), sections=selected_sections(form))
+def import_rows(preview, form: dict) -> list:
+    """ the core's preview rows (cfg.import dry_run) -> one row per section of the file: name, label key, mode of
+    the form, number of changes, restart, detail lines (cut by the core after MAX_DETAIL_LINES, 'more' the rest) """
     rows = []
-    for name, info in preview.items():
-        changes = info['changes']
+    for info in preview or ():
+        name = info['name']
         rows.append(dict(
             name=name,
             label_key=section_label_key(name),
-            mode=info['mode'],
-            changes=len(changes),
-            restart=info['restart'],
-            details=change_lines(changes),
-            more=max(0, len(changes) - MAX_DETAIL_LINES),
+            mode=form.get('modes', {}).get(name, info.get('mode') or T.MODE_MERGE),
+            changes=int(info.get('changes') or 0),
+            restart=bool(info.get('restart')),
+            details=change_lines([(kind, path) for kind, path in info.get('details', ())]),
+            more=int(info.get('more') or 0),
             kept_local=list(info.get('kept_local', ())),
             weaker=list(info.get('weaker', ())),
             refused=list(info.get('refused', ())),
@@ -156,71 +191,3 @@ def kept_local_text(kept, limit=MAX_DETAIL_LINES) -> str:
     if len(kept) > limit:
         text += f', … (+{len(kept) - limit})'
     return text
-
-
-# Sections a running part keeps its own copy of: getter on the popt handler, method that reloads the
-# copy from POPT_CFG, method that puts the running copy into POPT_CFG. Before the preview and the import
-# the running state is fetched (else the import starts from the last saved state and the reload drops
-# what changed since, e.g. a SETAXIP address: MULTICAST>CONFIG-7); after the import the part reloads
-# (else it writes its old copy back at shutdown: MULTICAST>CONFIG-6).
-RUNNING_RELOAD = {
-    'mcast': ('get_mcast_server', 'reinit_mcast_cfgs', 'mcast_save_cfgs'),
-    'automation': ('get_automation', 'reload_rules', None),     # rules are loaded again; nothing to save
-}
-
-
-def fetch_running(popt_handler, names) -> list:
-    """ Running parts of the sections names put their current state into the config (memory only).
-    -> the sections fetched. Never raises: on an error the saved state is used, logged. """
-    fetched = []
-    if popt_handler is None:
-        return fetched
-    for name in names:
-        getter, _reload, save = RUNNING_RELOAD.get(name, (None, None, None))
-        if getter is None or save is None:
-            continue
-        try:
-            part = getattr(popt_handler, getter)()
-            if part is not None:
-                getattr(part, save)()
-                fetched.append(name)
-        except Exception as ex:
-            logger.error(f'Config import: could not read the running state of {name}, the saved one is '
-                         f'used: {ex!r}', exc_info=True)
-    return fetched
-
-
-def reload_running(popt_handler, name: str) -> bool:
-    """ After an import of section name: the running part reloads it. True if it did. Never raises:
-    the import is written already, a failing reload is logged. """
-    getter, method, _save = RUNNING_RELOAD.get(name, (None, None, None))
-    if getter is None or popt_handler is None:
-        return False
-    try:
-        part = getattr(popt_handler, getter)()
-        if part is None:
-            return False
-        getattr(part, method)()
-        return True
-    except Exception as ex:
-        logger.error(f'Config import: {name} written, but the running part did not reload it: {ex!r} '
-                     f'- restart PoPT', exc_info=True)
-        return False
-
-
-def run_import(cfg, doc, form: dict, popt_handler=None):
-    """ -> (result or None, errors); result from cfg_transfer.apply_import (backup, sections, restart).
-    popt_handler: running parts reload what they keep a copy of (RUNNING_RELOAD). """
-    errors = import_errors(doc, form)
-    if errors:
-        return None, errors
-    names = selected_sections(form)
-    modes = {name: form.get('modes', {}).get(name, T.MODE_MERGE) for name in names}
-    fetch_running(popt_handler, names)
-    try:
-        return T.apply_import(cfg, doc, modes=modes, sections=names, who='GUI',
-                              on_written=lambda name: reload_running(popt_handler, name)), []
-    except T.TransferError as e:
-        return None, [('file', 'cfg_err_invalid', (str(e),))]
-    except OSError as e:
-        return None, [('file', 'cfg_err_write', (e.strerror or str(e),))]

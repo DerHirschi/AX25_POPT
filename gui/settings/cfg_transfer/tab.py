@@ -6,6 +6,10 @@ imported and every check comes from model.py (Tk-free); this module only builds 
 for files and confirmation, and shows results. The tab has no save_config(): an import writes
 and saves at once (after a backup), then the settings window rebuilds its tabs so "Save"
 cannot write old form values over the imported ones.
+
+Fern-GUI S2 (R55): the core does the work - the commands cfg.export and cfg.import (preview with dry_run first,
+then the import) over the main window's client (facade.call_result); their answer comes in the Tk thread. While
+one runs, the buttons wait. The GUI's own section (model.UI_SECTIONS) stays on this computer: never offered.
 """
 import os
 import tkinter as tk
@@ -15,6 +19,7 @@ from cfg import cfg_transfer as T
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.settings.cfg_transfer import model
+from gui.settings.cfg_transfer.facade import call_result
 from gui.settings.port_settings.common import show_state, text_colors
 
 SECTION_COLUMNS = 5
@@ -30,10 +35,15 @@ class ConfigTransferTab(ttk.Frame):
         self._lang = POPT_CFG.get_guiCFG_language()
         self._export_form = model.export_form()
         self._section_vars = {}
-        self._doc = None
+        self._doc = None                # the 'file' part of the core's preview answer
+        self._doc_path = ''
         self._doc_name = ''
+        self._ui_sections = []          # sections of the file the core leaves out (the GUI's own)
         self._import_form = None
         self._rows = []
+        self._seq = 0                   # the newest request: an older answer is dropped
+        self._busy = False
+        self._buttons = []
         self.errors = []
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -57,11 +67,15 @@ class ConfigTransferTab(ttk.Frame):
         sections = ttk.Frame(frame)
         sections.grid(row=1, column=0, sticky='w', pady=(4, 0))
         for i, name in enumerate(T.SECTIONS):
-            var = tk.BooleanVar(self, value=self._export_form['sections'][name])
+            local = name in model.UI_SECTIONS       # the GUI's own: stays on this computer, the core never takes it
+            var = tk.BooleanVar(self, value=bool(self._export_form['sections'].get(name)))
+            check = ttk.Checkbutton(sections, text=self._get(model.section_label_key(name)), variable=var)
+            check.grid(row=i // SECTION_COLUMNS, column=i % SECTION_COLUMNS, sticky='w', padx=(0, 14))
+            if local:
+                check.state(['disabled'])
+                continue
             var.trace_add('write', lambda *_args: self._update_export_form())
             self._section_vars[name] = var
-            ttk.Checkbutton(sections, text=self._get(model.section_label_key(name)), variable=var).grid(
-                row=i // SECTION_COLUMNS, column=i % SECTION_COLUMNS, sticky='w', padx=(0, 14))
 
         options = ttk.Frame(frame)
         options.grid(row=2, column=0, sticky='w', pady=(4, 0))
@@ -84,7 +98,9 @@ class ConfigTransferTab(ttk.Frame):
         action = ttk.Frame(frame)
         action.grid(row=4, column=0, sticky='we', pady=(4, 0))
         action.columnconfigure(1, weight=1)
-        ttk.Button(action, text=self._get('cfg_export_btn'), command=self._export).grid(row=0, column=0)
+        self._export_btn = ttk.Button(action, text=self._get('cfg_export_btn'), command=self._export)
+        self._export_btn.grid(row=0, column=0)
+        self._buttons.append(self._export_btn)
         self._export_state = ttk.Label(action, anchor='w', wraplength=760, justify='left')
         self._export_state.grid(row=0, column=1, sticky='we', padx=(10, 0))
 
@@ -107,16 +123,44 @@ class ConfigTransferTab(ttk.Frame):
         if self.errors:
             self._show_errors(self._export_state)
             return
-        filename = filedialog.asksaveasfilename(
-            parent=self, defaultextension='.json', initialfile=model.default_filename(),
-            filetypes=[('JSON', '*.json'), ('*', '*')])
+        filename = self._ask_save_name()
         if not filename:
             return
-        self.errors = model.run_export(POPT_CFG, self._export_form, filename)
-        if self.errors:
+        self._run_export(os.path.abspath(filename), overwrite=False)
+
+    def _ask_save_name(self) -> str:
+        """ the file to export to; an existing one is asked about once the core said so (model.asks_overwrite) """
+        opts = dict(parent=self, defaultextension='.json', initialfile=model.default_filename(),
+                    filetypes=[('JSON', '*.json'), ('*', '*')])
+        try:
+            return filedialog.asksaveasfilename(confirmoverwrite=False, **opts)
+        except tk.TclError:                 # a Tk without -confirmoverwrite: its own question, then ours
+            return filedialog.asksaveasfilename(**opts)
+
+    def _run_export(self, path: str, overwrite: bool):
+        seq = self._start(self._export_state)
+        job, reason = call_result(self._owner(), 'cfg.export',
+                                  lambda ok, error, result: self._export_done(seq, path, overwrite, ok, error, result),
+                                  **model.export_args(self._export_form, path, overwrite))
+        if not job:
+            self._export_done(seq, path, overwrite, False, reason, None)
+
+    def _export_done(self, seq, path, overwrite, ok, error, result):
+        if not self._answer(seq):
+            return
+        if not ok:
+            if model.asks_overwrite(error, overwrite):
+                if messagebox.askyesno(self._get('cfg_export_title'),
+                                       self._get('cfg_export_overwrite').format(os.path.basename(path)), parent=self):
+                    self._run_export(path, overwrite=True)
+                else:
+                    self._export_state.configure(text='')
+                return
+            self.errors = model.job_errors(error)
             self._show_errors(self._export_state)
             return
-        show_state(self._export_state, 'up', self._get('cfg_export_done').format(filename))
+        self.errors = []
+        show_state(self._export_state, 'up', self._get('cfg_export_done').format(path))
 
     # ------------------------------------------------------------------ import
     def _build_import(self):
@@ -130,7 +174,9 @@ class ConfigTransferTab(ttk.Frame):
         head = ttk.Frame(frame)
         head.grid(row=1, column=0, sticky='we', pady=(4, 0))
         head.columnconfigure(1, weight=1)
-        ttk.Button(head, text=self._get('cfg_open_btn'), command=self._open).grid(row=0, column=0)
+        self._open_btn = ttk.Button(head, text=self._get('cfg_open_btn'), command=self._open)
+        self._open_btn.grid(row=0, column=0)
+        self._buttons.append(self._open_btn)
         self._file_label = ttk.Label(head, anchor='w', wraplength=760, justify='left')
         self._file_label.grid(row=0, column=1, sticky='we', padx=(10, 0))
 
@@ -199,21 +245,48 @@ class ConfigTransferTab(ttk.Frame):
         self.load_file(filename)
 
     def load_file(self, filename: str):
-        """ Reads and checks the file, shows its sections with the changes they would make. """
-        doc, self.errors = model.load_file(filename)
-        self._doc = doc
-        self._doc_name = os.path.basename(filename)
-        self._import_state.configure(text='')
-        if self.errors:
-            self._file_label.configure(text='')
-            self._import_form = None
-            self._rows = []
-            self._build_rows()
+        """ The core reads and checks the file (cfg.import dry_run); its answer shows the sections of the file with
+        the changes they would make. """
+        self._doc, self._import_form, self._rows, self._ui_sections = None, None, [], []
+        self._doc_path = os.path.abspath(filename) if filename else ''
+        self._doc_name = os.path.basename(filename or '')
+        self._file_label.configure(text='')
+        self._build_rows()
+        if not filename:
+            self.errors = [('file', 'cfg_err_no_file', ())]
             self._show_errors(self._import_state)
             return
-        self._import_form = model.import_form(doc)
-        self._show_file_info()
-        self._refresh_rows()
+        self._preview(new_file=True)
+
+    def _preview(self, new_file=False, select=None):
+        seq = self._start(self._import_state)
+        args = model.preview_args(self._doc_path, None if new_file else self._import_form)
+        job, reason = call_result(self._owner(), 'cfg.import',
+                                  lambda ok, error, result: self._preview_done(seq, new_file, select, ok, error, result),
+                                  **args)
+        if not job:
+            self._preview_done(seq, new_file, select, False, reason, None)
+
+    def _preview_done(self, seq, new_file, select, ok, error, result):
+        if not self._answer(seq):
+            return
+        if not ok or not isinstance(result, dict):
+            self.errors = model.job_errors(error)
+            if new_file:
+                self._doc, self._import_form, self._rows = None, None, []
+                self._file_label.configure(text='')
+            self._build_rows(select)
+            self._show_errors(self._import_state)
+            return
+        self.errors = []
+        self._import_state.configure(text='')
+        if new_file:
+            self._doc = result.get('file') or {}
+            self._ui_sections = list(result.get('ui_sections') or ())
+            self._import_form = model.import_form(self._doc)
+            self._show_file_info()
+        self._rows = model.import_rows(result.get('preview'), self._import_form)
+        self._build_rows(select)
 
     def _show_file_info(self):
         info = model.file_info(self._doc)
@@ -227,23 +300,27 @@ class ConfigTransferTab(ttk.Frame):
             text += ' (' + ', '.join(extra) + ')'
         if info['ignored']:
             text += '\n' + self._get('cfg_file_ignored').format(', '.join(info['ignored']))
+        if self._ui_sections:
+            text += '\n' + self._ui_sections_text()
         show_state(self._file_label, 'off', text)
 
+    def _ui_sections_text(self) -> str:
+        names = ', '.join(self._get(model.section_label_key(n)) for n in self._ui_sections)
+        return self._get('cfg_ui_sections').format(names)
+
     def _refresh_rows(self, select=None):
-        try:
-            get_handler = getattr(self._settings_win, 'get_popt_handler', None)
-            self._rows = model.import_rows(POPT_CFG, self._doc, self._import_form,
-                                           popt_handler=get_handler() if callable(get_handler) else None)
-        except T.TransferError as e:
-            self._rows = []
-            self.errors = [('file', 'cfg_err_invalid', (str(e),))]
-            self._show_errors(self._import_state)
-        self._build_rows(select)
+        """ the preview again for the chosen sections and modes (the core computes it); none chosen: nothing to
+        compute, the rows stay """
+        if self._doc is None or not model.selected_sections(self._import_form or {}):
+            self._build_rows(select)
+            return
+        self._preview(select=select)
 
     def _build_rows(self, select=None):
         self._tree.delete(*self._tree.get_children())
         self._set_details([])
         for row in self._rows:
+            row['mode'] = (self._import_form or {}).get('modes', {}).get(row['name'], row['mode'])
             name = row['name']
             self._tree.insert('', 'end', iid=name, values=(
                 '☑' if self._import_form['selected'].get(name) else '☐',
@@ -287,8 +364,11 @@ class ConfigTransferTab(ttk.Frame):
         if row is None:
             return
         self._import_form['selected'][row['name']] = bool(self._sel_var.get())
-        if row['name'] in model.PREVIEW_DEPENDS_ON:
-            # other sections depend on this choice (automation rules on ports of the same file)
+        replace = self._import_form['modes'].get(row['name']) == T.MODE_REPLACE
+        if (row['name'] in model.PREVIEW_DEPENDS_ON or (replace and self._sel_var.get())) \
+                and model.selected_sections(self._import_form):
+            # other sections depend on this choice; a section the core looked at as merge (not chosen) needs its
+            # preview in the chosen mode
             self._refresh_rows(select=row['name'])
             return
         self._tree.set(row['name'], 'sel', '☑' if self._sel_var.get() else '☐')
@@ -302,6 +382,9 @@ class ConfigTransferTab(ttk.Frame):
         if self._import_form['modes'].get(row['name']) == mode:
             return
         self._import_form['modes'][row['name']] = mode
+        if not self._import_form['selected'].get(row['name']):
+            self._tree.set(row['name'], 'mode', self._mode_text(mode))   # not chosen: the core does not look at it
+            return
         self._refresh_rows(select=row['name'])
 
     def select_row(self, name: str):
@@ -309,7 +392,7 @@ class ConfigTransferTab(ttk.Frame):
         self._on_row_select()
 
     def _update_import_btn(self):
-        ok = self._doc is not None and bool(model.selected_sections(self._import_form or {}))
+        ok = not self._busy and self._doc is not None and bool(model.selected_sections(self._import_form or {}))
         self._import_btn.configure(state='normal' if ok else 'disabled')
 
     def _show_details(self, row: dict):
@@ -345,12 +428,22 @@ class ConfigTransferTab(ttk.Frame):
         if not messagebox.askyesno(self._get('cfg_import_confirm_title'),
                                    self._get('cfg_import_confirm').format(summary), parent=self):
             return
-        get_handler = getattr(self._settings_win, 'get_popt_handler', None)
-        result, self.errors = model.run_import(POPT_CFG, self._doc, self._import_form,
-                                               popt_handler=get_handler() if callable(get_handler) else None)
-        if self.errors:
+        seq = self._start(self._import_state)
+        job, reason = call_result(self._owner(), 'cfg.import',
+                                  lambda ok, error, result: self._import_done(seq, ok, error, result),
+                                  **model.import_args(self._doc_path, self._import_form))
+        if not job:
+            self._import_done(seq, False, reason, None)
+
+    def _import_done(self, seq, ok, error, result):
+        if not self._answer(seq):
+            return
+        if not ok or not isinstance(result, dict):
+            self.errors = model.job_errors(error)
             self._show_errors(self._import_state)
             return
+        self.errors = []
+        self._import_state.configure(text='')
         text = self._get('cfg_import_done').format(result['backup'])
         if result['restart']:
             text += '\n' + self._get('cfg_restart_hint')
@@ -366,6 +459,8 @@ class ConfigTransferTab(ttk.Frame):
         if result.get('refused'):
             # automation rules not taken (R41)
             text += '\n' + self._get('cfg_import_refused').format(model.kept_local_text(result['refused']))
+        if self._ui_sections:
+            text += '\n' + self._ui_sections_text()
         self._sys_msg(text)
         messagebox.showinfo(self._get('cfg_import_title'), text, parent=self)
         # the other tabs still hold the old values: rebuild them (this tab included)
@@ -374,6 +469,36 @@ class ConfigTransferTab(ttk.Frame):
             self._settings_win.after_idle(reinit)
 
     # ------------------------------------------------------------------ helpers
+    def _owner(self):
+        """ the main window: its client and collector carry the commands and their answers """
+        get_root = getattr(self._settings_win, 'get_root_gui', None)
+        return get_root() if callable(get_root) else None
+
+    def _start(self, label) -> int:
+        """ a new request: buttons wait until its answer (or a newer request) """
+        self._seq += 1
+        self._set_busy(True)
+        show_state(label, 'wait', self._get('cfg_busy'))
+        return self._seq
+
+    def _answer(self, seq) -> bool:
+        """ the answer of request seq arrived: True if it is the newest and the tab still exists """
+        if seq != self._seq:
+            return False
+        try:
+            if not self.winfo_exists():
+                return False
+        except tk.TclError:
+            return False                    # the settings window was closed meanwhile
+        self._set_busy(False)
+        return True
+
+    def _set_busy(self, busy: bool):
+        self._busy = busy
+        for btn in self._buttons:
+            btn.configure(state='disabled' if busy else 'normal')
+        self._update_import_btn()
+
     def _sys_msg(self, text: str):
         try:
             self._settings_win.get_root_gui().sysMsg_to_monitor(text)

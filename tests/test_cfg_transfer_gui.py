@@ -8,7 +8,6 @@ Each test works in its own temporary data/ dir with a fresh Main_CFG patched in.
 Addresses are documentation examples (RFC 5737), the port is the usual example 10093.
 """
 import ast
-import json
 import os
 import re
 import unittest
@@ -86,167 +85,117 @@ class StringTableTest(unittest.TestCase):
         self.assertFalse({n for n in names | modules if n and n.startswith('tk')})
 
 
-class ModelTest(TmpDataDirMixin, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.cfg = filled_cfg()
+def preview_row(name, changes=(), **extra):
+    """ one row of the core's cfg.import preview (core/ui_port/cfg_transfer_port._rows) """
+    return dict(dict(name=name, mode=T.MODE_MERGE, changes=len(changes), restart=False,
+                     details=[[kind, list(path)] for kind, path in changes], more=0, kept_local=[], weaker=[],
+                     refused=[]), **extra)
 
-    def test_export_form_and_errors(self):
+
+class ModelTest(unittest.TestCase):
+    """ the Tk-free model builds the commands' arguments and reads their answers; it never calls cfg_transfer """
+
+    def test_export_form_args_and_errors(self):
         form = model.export_form()
-        self.assertEqual(model.chosen_sections(form), list(T.SECTIONS))
+        self.assertEqual(model.chosen_sections(form), [n for n in T.SECTIONS if n != 'gui'])
         self.assertFalse(form['with_secrets'] or form['strip_addresses'])
         self.assertEqual(model.export_errors(form), [])
+        form['sections']['gui'] = True                          # never offered, never sent
+        form['with_secrets'] = True
+        args = model.export_args(form, '/x/e.json')
+        self.assertNotIn('gui', args['sections'])
+        self.assertEqual((args['path'], args['with_secrets'], args['strip_addresses'], args['overwrite']),
+                         ('/x/e.json', True, False, False))
+        self.assertTrue(model.export_args(form, '/x/e.json', overwrite=True)['overwrite'])
         form['sections'] = {name: False for name in T.SECTIONS}
         self.assertEqual(model.export_errors(form), [('sections', 'cfg_err_no_section', ())])
-        self.assertEqual(model.run_export(self.cfg, form, 'x.json'), [('sections', 'cfg_err_no_section', ())])
-        self.assertFalse(os.path.exists('x.json'))
+
+    def test_ui_sections_are_the_cores(self):
+        from core.ui_port.cfg_transfer_port import _ui_sections
+        self.assertEqual(set(model.UI_SECTIONS), _ui_sections())
+
+    def test_model_and_tab_never_call_cfg_transfer(self):
+        """ the work is the core's (cfg.export / cfg.import): only the names of cfg_transfer are used here """
+        for rel in ('gui/settings/cfg_transfer/model.py', 'gui/settings/cfg_transfer/tab.py',
+                    'gui/settings/cfg_transfer/facade.py'):
+            with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
+                tree = ast.parse(f.read())
+            used = {node.attr for node in ast.walk(tree)
+                    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'T'}
+            imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+                        and node.module == 'cfg.cfg_transfer' for alias in node.names}
+            with self.subTest(rel=rel):
+                self.assertEqual(used - {'SECTIONS', 'MODE_MERGE', 'MODE_REPLACE'}, set())
+                self.assertEqual(imported, set())
+        self.assertIn('apply_import', dir(T))                   # counter-check: the AST sees attribute names
 
     def test_default_filename(self):
         import datetime
         self.assertEqual(model.default_filename(datetime.datetime(2026, 12, 19, 6, 5)),
                          'popt_config_20261219-0605.json')
 
-    def test_export_writes_file_with_options(self):
-        form = model.export_form()
-        form['sections'] = {name: name in ('ports', 'general') for name in T.SECTIONS}
-        form['strip_addresses'] = True
-        self.assertEqual(model.run_export(self.cfg, form, 'out/e.json'), [])
-        with open('out/e.json', encoding='utf-8') as f:
-            raw = json.load(f)
-        self.assertEqual(list(raw['sections']), ['ports', 'general'])
-        self.assertTrue(raw['strip_addresses'])
-        self.assertNotIn('203.0.113.7', json.dumps(raw))
+    def test_preview_and_import_args(self):
+        self.assertEqual(model.preview_args('/x/e.json'), dict(path='/x/e.json', dry_run=True))
+        info = {'sections': ['ports', 'automation', 'mcast']}
+        form = model.import_form(info)
+        form['selected']['mcast'] = False
+        form['modes']['mcast'] = T.MODE_REPLACE                 # not chosen: the core refuses its mode
+        form['modes']['ports'] = T.MODE_REPLACE
+        args = model.preview_args('/x/e.json', form)
+        self.assertEqual(args['sections'], ['ports', 'automation'])
+        self.assertEqual(args['modes'], {'ports': T.MODE_REPLACE, 'automation': T.MODE_MERGE})
+        self.assertTrue(args['dry_run'])
+        self.assertEqual(model.import_args('/x/e.json', form), dict(args, dry_run=False))
+        self.assertEqual(model.PREVIEW_DEPENDS_ON, ('ports',))
 
-    def test_export_write_error(self):
-        os.makedirs('blocked')
-        errors = model.run_export(self.cfg, model.export_form(), 'blocked')     # a directory
-        self.assertEqual(errors[0][:2], ('file', 'cfg_err_write'))
+    def test_job_errors(self):
+        cases = {
+            'cfg_export_path: an absolute file path': ('cfg_err_path', ()),
+            'cfg_export_data_dir: never into the PoPT data folder': ('cfg_err_data_dir', ()),
+            'cfg_export_exists: not a PoPT export, never replaced': ('cfg_err_exists_foreign', ()),
+            'cfg_export_write: Permission denied': ('cfg_err_write', ('Permission denied',)),
+            'cfg_import_read: No such file or directory': ('cfg_err_read', ('No such file or directory',)),
+            'cfg_import_invalid: not a PoPT export': ('cfg_err_invalid', ('not a PoPT export',)),
+            'cfg_import_sections: unknown nope': ('cfg_err_refused', ('unknown nope',)),
+            'cfg.import: unknown command': ('cfg_err_refused', ('cfg.import: unknown command',)),
+            model.NO_CORE: ('cfg_err_no_core', ()),
+            '': ('cfg_err_no_core', ()),
+        }
+        for error, (key, args) in cases.items():
+            with self.subTest(error=error):
+                self.assertEqual(model.job_errors(error), [('file', key, args)])
+                self.assertIn(key, STR_TABLE_CONFIG)
+                self.assertEqual(STR_TABLE[key][1].count('{}'), len(args))
+        self.assertTrue(model.asks_overwrite('cfg_export_exists: the file exists', False))
+        self.assertFalse(model.asks_overwrite('cfg_export_exists: the file exists', True))   # second time: foreign
+        self.assertFalse(model.asks_overwrite('cfg_export_write: x', False))
 
-    def test_load_errors(self):
-        self.assertEqual(model.load_file(''), (None, [('file', 'cfg_err_no_file', ())]))
-        doc, errors = model.load_file('missing.json')
-        self.assertIsNone(doc)
-        self.assertEqual(errors[0][:2], ('file', 'cfg_err_read'))
-        with open('bad.json', 'w') as f:
-            f.write('{"format": "other"}')
-        doc, errors = model.load_file('bad.json')
-        self.assertEqual(errors[0][:2], ('file', 'cfg_err_invalid'))
-        self.assertTrue(errors[0][2][0])
+    def test_rows_from_the_cores_preview(self):
+        info = model.file_info({'created': '2026-12-24T10:00:00', 'popt_ver': '', 'with_secrets': False,
+                                'sections': ['ports', 'aprs']})
+        self.assertEqual((info['created'], info['popt_ver'], info['sections']),
+                         ('2026-12-24 10:00:00', '?', ['ports', 'aprs']))
+        form = model.import_form(info)
+        form['modes']['aprs'] = T.MODE_REPLACE
+        rows = model.import_rows([preview_row('ports', [('added', ('port_cfgs', 0))], restart=True, more=3),
+                                  preview_row('aprs', kept_local=['aprs_ais.ais_host'])], form)
+        self.assertEqual([r['name'] for r in rows], ['ports', 'aprs'])
+        self.assertEqual(rows[0]['details'], ['+ port_cfgs › 0'])
+        self.assertEqual((rows[0]['changes'], rows[0]['restart'], rows[0]['more']), (1, True, 3))
+        self.assertEqual(rows[0]['label_key'], 'cfg_sec_ports')
+        self.assertEqual(rows[1]['mode'], T.MODE_REPLACE)           # the form's mode
+        self.assertEqual(rows[1]['kept_local'], ['aprs_ais.ais_host'])
+        self.assertEqual(model.import_rows(None, form), [])
 
-    def test_rows_info_and_import(self):
-        model.run_export(self.cfg, model.export_form(), 'e.json')
-        doc, errors = model.load_file('e.json')
-        self.assertEqual(errors, [])
-        info = model.file_info(doc)
-        self.assertFalse(info['with_secrets'])
-        self.assertEqual(info['sections'], list(T.SECTIONS))
-        form = model.import_form(doc)
-        rows = model.import_rows(self.cfg, doc, form)
-        self.assertEqual([r['name'] for r in rows], list(T.SECTIONS))
-        self.assertTrue(all(r['changes'] == 0 and not r['restart'] for r in rows))
-        # into another installation: ports and stations are new
-        other = Main_CFG()
-        other._config['port_cfgs'] = {}
-        other._config['stat_cfgs'] = {}
-        rows = {r['name']: r for r in model.import_rows(other, doc, form)}
-        self.assertTrue(rows['ports']['restart'])
-        self.assertIn('+ port_cfgs › 0', rows['ports']['details'])
-        form['selected'] = {name: name == 'ports' for name in form['selected']}
-        result, errors = model.run_import(other, doc, form)
-        self.assertEqual(errors, [])
-        self.assertEqual(result['sections'], ['ports'])
-        self.assertTrue(result['restart'])
-        self.assertTrue(os.path.isdir(result['backup']))
-        self.assertEqual(other.get_port_CFG_fm_id(0)['parm_PortName'], 'P0')
-        self.assertEqual(other.get_stat_CFGs(), {})
-
-    def test_kept_local_in_rows_and_text(self):
-        # pipe finding M10: the dialog names the local fields the import does not take
-        src = Main_CFG()
-        ais = src.get_CFG_aprs_ais()
-        ais['ais_host'] = ('aprs.example.org', 10093)
-        src.set_CFG_aprs_ais(ais)
-        doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['aprs'])))
-        ais['ais_host'] = ('aprs.example.net', 10094)
-        src.set_CFG_aprs_ais(ais)
-        rows = model.import_rows(src, doc, model.import_form(doc))
-        self.assertEqual(rows[0]['kept_local'], ['aprs_ais.ais_host'])
+    def test_kept_local_text_and_import_errors(self):
         self.assertEqual(model.kept_local_text(['a', 'b', 'c'], limit=2), 'a, b, … (+1)')
         self.assertEqual(model.kept_local_text([]), '')
         for row in STR_TABLE['cfg_import_kept_local']:
             self.assertIn('{}', row)
-
-    def test_rows_follow_the_chosen_sections(self):
-        # PLAN-AUTOMATION>CONFIG-9 KANN 1: the preview passes the chosen sections (automation rules on ports of
-        # the same file); toggling 'ports' computes the rows again (TabTest.test_toggling_ports_refreshes_rows)
-        doc = T.loads_export(T.dumps_export(T.build_export(Main_CFG(), sections=['ports', 'automation'])))
-        form = model.import_form(doc)
-        form['selected'] = {'ports': False, 'automation': True}
-        with patch.object(T, 'preview_import', wraps=T.preview_import) as preview:
-            model.import_rows(Main_CFG(), doc, form)
-        self.assertEqual(preview.call_args[1]['sections'], ['automation'])
-        self.assertEqual(model.PREVIEW_DEPENDS_ON, ('ports',))
-
-    def test_import_reloads_the_running_mcast_server(self):
-        # MULTICAST>CONFIG-6: the server keeps its own copy and wrote it back at shutdown
-        self.cfg.set_MCast_CFG(dict(self.cfg.get_MCast_CFG(), mcast_member_timeout=77))
-        model.run_export(self.cfg, model.export_form(), 'e.json')
-        doc, _ = model.load_file('e.json')
-        other = Main_CFG()
-        other.set_MCast_CFG(dict(other.get_MCast_CFG(), mcast_member_timeout=5))
-        seen = []
-
-        class Server:
-            def reinit_mcast_cfgs(self):
-                seen.append(other.get_MCast_CFG()['mcast_member_timeout'])      # imported state already there
-
-        class Handler:
-            def get_mcast_server(self):
-                return Server()
-
-        form = model.import_form(doc)
-        form['selected'] = {name: name in ('mcast', 'gui') for name in form['selected']}
-        result, errors = model.run_import(other, doc, form, popt_handler=Handler())
-        self.assertEqual(errors, [])
-        self.assertEqual(seen, [77])                    # once, only for mcast
-        # without a handler (tests, no core) the import still works
-        result, errors = model.run_import(other, doc, form)
-        self.assertEqual((errors, result['sections']), ([], ['mcast', 'gui']))
-
-    def test_reload_running(self):
-        calls = []
-
-        class Server:
-            def reinit_mcast_cfgs(self):
-                calls.append('reinit')
-
-        class Handler:
-            def __init__(self, server):
-                self.server = server
-
-            def get_mcast_server(self):
-                return self.server
-
-        self.assertTrue(model.reload_running(Handler(Server()), 'mcast'))
-        self.assertEqual(calls, ['reinit'])
-        self.assertFalse(model.reload_running(Handler(Server()), 'gui'))        # nothing keeps a copy
-        self.assertFalse(model.reload_running(None, 'mcast'))
-        self.assertFalse(model.reload_running(Handler(None), 'mcast'))
-
-        class Broken:
-            def reinit_mcast_cfgs(self):
-                raise RuntimeError('boom')
-        with self.assertLogs('PoPT', 'ERROR'):
-            self.assertFalse(model.reload_running(Handler(Broken()), 'mcast'))   # never raises
-        self.assertEqual(calls, ['reinit'])
-
-    def test_import_errors(self):
         self.assertEqual(model.import_errors(None, {}), [('file', 'cfg_err_no_file', ())])
-        model.run_export(self.cfg, model.export_form(), 'e.json')
-        doc, _ = model.load_file('e.json')
-        form = model.import_form(doc)
-        form['selected'] = {name: False for name in form['selected']}
-        self.assertEqual(model.run_import(self.cfg, doc, form), (None, [('sections', 'cfg_err_no_section', ())]))
+        form = model.import_form({'sections': ['ports']})
+        form['selected']['ports'] = False
+        self.assertEqual(model.import_errors({}, form), [('sections', 'cfg_err_no_section', ())])
 
     def test_change_lines_cut(self):
         changes = [('changed', ('a', i)) for i in range(model.MAX_DETAIL_LINES + 5)]
@@ -258,22 +207,42 @@ class ModelTest(TmpDataDirMixin, unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
 class TabTest(TmpDataDirMixin, unittest.TestCase):
+    """ the tab against the real commands cfg.export / cfg.import (core/ui_port/cfg_transfer_port.py) over a
+    LocalClient and the main window's TkUiCollector: the answers come in the Tk thread """
+
     def setUp(self):
         super().setUp()
+        import threading
         import tkinter as tk
+        from types import SimpleNamespace
+        from core.ui_port import LocalClient
+        from core.ui_port import cfg_transfer_port as P
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        from test_ui_port_s2_facade import fake_core
         try:
             self.root = tk.Tk()
         except tk.TclError:
             self.skipTest('Tk not available')
         self.root.withdraw()
         self.cfg = filled_cfg()
-        self._patch = patch('gui.settings.cfg_transfer.tab.POPT_CFG', self.cfg)
-        self._patch.start()
+        for patcher in (patch('gui.settings.cfg_transfer.tab.POPT_CFG', self.cfg),
+                        patch.object(P, '_cfg', return_value=self.cfg)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.core = fake_core()
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.client = LocalClient(self.core)
+        self.addCleanup(self.client.close)
+        self.col = TkUiCollector(SimpleNamespace(), self.core.ui_events, name='test-tk')
+        self.addCleanup(self.col.close)
         from tkinter import ttk
         from gui.settings.cfg_transfer.tab import ConfigTransferTab
         self.reinit_calls = []
         self.messages = []
         test = self
+        self.main = SimpleNamespace(ui_client=self.client, ui_collector=self.col,
+                                    sysMsg_to_monitor=lambda text: test.messages.append(text))
 
         class FakeSettingsWin:
             def reinit_tabs(self):
@@ -283,32 +252,88 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
                 fn()
 
             def get_root_gui(self):
-                class Root:
-                    def sysMsg_to_monitor(self, text):
-                        test.messages.append(text)
-                return Root()
+                return test.main
 
         notebook = ttk.Notebook(self.root)
         self.tab = ConfigTransferTab(notebook, FakeSettingsWin())
         notebook.add(self.tab, text='x')
         notebook.pack()
         self.root.update()
+        self.addCleanup(self.root.destroy)
 
-    def tearDown(self):
-        self._patch.stop()
-        self.root.destroy()
-        super().tearDown()
+    def wait(self):
+        """ the main window's loop: drain the collector until the tab got its answer """
+        import time
+        end = time.monotonic() + 10.0
+        while time.monotonic() < end:
+            self.col.drain()
+            self.root.update()
+            if not self.tab._busy:
+                return
+            time.sleep(0.01)
+        self.fail('no answer from the core')
 
-    def test_export_via_dialog(self):
+    def export(self, path, ask=None, **form):
+        for key, value in form.items():
+            getattr(self.tab, key).set(value)
+        ask = ask if ask is not None else True
+        with patch('gui.settings.cfg_transfer.tab.filedialog.asksaveasfilename', return_value=path), \
+                patch('gui.settings.cfg_transfer.tab.messagebox.askyesno', return_value=ask) as question:
+            self.tab._export()
+            self.wait()
+            self.wait()                             # a second request after the question
+        return question
+
+    def test_export_via_the_core(self):
         path = os.path.abspath('exp.json')
         self.tab._secrets_var.set(True)
         self.root.update()
         self.assertTrue(self.tab._secrets_warn.cget('text'))
-        with patch('gui.settings.cfg_transfer.tab.filedialog.asksaveasfilename', return_value=path):
-            self.tab._export()
+        question = self.export(path)
         self.assertEqual(self.tab.errors, [])
-        self.assertTrue(T.load_export(path)['with_secrets'])
+        question.assert_not_called()
+        doc = T.load_export(path)
+        self.assertTrue(doc['with_secrets'])
+        self.assertNotIn('gui', doc['sections'])                # the GUI's own section stays here
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)  # written by the core (write_private)
         self.assertIn(path, self.tab._export_state.cget('text'))
+        self.assertEqual(str(self.tab._export_btn.cget('state')), 'normal')
+
+    def test_existing_file_is_asked_about(self):
+        path = os.path.abspath('exp.json')
+        self.export(path)
+        self.assertFalse(T.load_export(path)['strip_addresses'])
+        question = self.export(path, ask=False, _strip_var=True)          # no: the old file stays
+        question.assert_called_once()
+        self.assertIn('exp.json', question.call_args[0][1])
+        self.assertFalse(T.load_export(path)['strip_addresses'])
+        self.export(path, ask=True, _strip_var=True)                      # yes: overwrite=True
+        self.assertEqual(self.tab.errors, [])
+        self.assertTrue(T.load_export(path)['strip_addresses'])
+        with open('foreign.json', 'w') as f:                               # not a PoPT export: never replaced
+            f.write('{"other": 1}')
+        self.export(os.path.abspath('foreign.json'), ask=True)
+        self.assertEqual(self.tab.errors, [('file', 'cfg_err_exists_foreign', ())])
+        with open('foreign.json') as f:
+            self.assertEqual(f.read(), '{"other": 1}')
+
+    def test_export_refusals_of_the_core(self):
+        self.export(os.path.abspath(os.path.join('data', 'x.json')))
+        self.assertEqual(self.tab.errors, [('file', 'cfg_err_data_dir', ())])
+        self.export(os.path.abspath(os.path.join('no_such_dir', 'x.json')))
+        self.assertEqual(self.tab.errors, [('file', 'cfg_err_path', ())])
+        self.assertTrue(self.tab._export_state.cget('text'))
+        self.assertFalse(os.path.exists(os.path.join('data', 'x.json')))
+
+    def test_without_core_nothing_is_written(self):
+        """ counter-check: no client, no work (the tab never writes itself) """
+        self.main.ui_client = None
+        with patch('gui.settings.cfg_transfer.tab.filedialog.asksaveasfilename',
+                   return_value=os.path.abspath('exp.json')), self.assertLogs('PoPT', 'WARNING'):
+            self.tab._export()
+        self.assertEqual(self.tab.errors, [('file', 'cfg_err_no_core', ())])
+        self.assertFalse(os.path.exists('exp.json'))
+        self.assertFalse(self.tab._busy)
 
     def test_export_cancel_and_no_section(self):
         with patch('gui.settings.cfg_transfer.tab.filedialog.asksaveasfilename', return_value=''):
@@ -319,81 +344,99 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.tab.errors, [('sections', 'cfg_err_no_section', ())])
         self.assertTrue(self.tab._export_state.cget('text'))
 
-    def test_toggling_ports_refreshes_rows(self):
-        path = os.path.abspath('exp.json')
-        model.run_export(self.cfg, model.export_form(), path)
+    def load(self, path):
         self.tab.load_file(path)
-        self.root.update()
-        with patch.object(model, 'import_rows', wraps=model.import_rows) as rows:
-            self.tab.select_row('gui')
+        self.wait()
+
+    def test_toggling_ports_asks_the_core_again(self):
+        path = os.path.abspath('exp.json')
+        self.export(path)
+        self.load(path)
+        with patch('gui.settings.cfg_transfer.tab.call_result', wraps=call_result_of_tab()) as call:
+            self.tab.select_row('aprs')
             self.tab._sel_var.set(False)
             self.tab._on_sel_change()
-            self.assertEqual(rows.call_count, 0)                # no other section depends on 'gui'
+            self.assertEqual(call.call_count, 0)                # no other section depends on 'aprs'
             self.tab.select_row('ports')
             self.tab._sel_var.set(False)
             self.tab._on_sel_change()
-            self.assertEqual(rows.call_count, 1)
+            self.wait()
+            self.assertEqual(call.call_count, 1)
+        self.assertNotIn('ports', call.call_args[1]['sections'])
+        self.assertTrue(call.call_args[1]['dry_run'])
         self.assertEqual(self.tab._tree.selection(), ('ports',))
         self.assertEqual(self.tab._tree.set('ports', 'sel'), '☐')
         self.assertFalse(self.tab._import_form['selected']['ports'])
 
-    def test_load_select_mode_and_import(self):
+    def test_preview_then_import(self):
         path = os.path.abspath('exp.json')
-        model.run_export(self.cfg, model.export_form(), path)
-        # change the local config so the import shows a change
-        gui = self.cfg.load_guiPARM_main()
-        gui['gui_cfg_qth'] = 'Lokal'
-        self.cfg.set_guiPARM_main(gui)
-        self.tab.load_file(path)
-        self.root.update()
+        self.export(path)
+        st = self.cfg.get_stat_CFGs()['MD1ABC']
+        self.cfg.set_stat_CFG_fm_conf(dict(st, stat_parm_Name='Lokal'))     # the import shows and undoes it
+        self.load(path)
         self.assertEqual(self.tab.errors, [])
-        self.assertEqual(len(self.tab._tree.get_children()), len(T.SECTIONS))
+        sections = [n for n in T.SECTIONS if n != 'gui']
+        self.assertEqual(list(self.tab._tree.get_children()), sections)
         self.assertIn('exp.json', self.tab._file_label.cget('text'))
         self.assertEqual(str(self.tab._import_btn.cget('state')), 'normal')
-        # select the GUI row: details list the change
-        self.tab.select_row('gui')
+        self.tab.select_row('stations')
         self.root.update()
-        self.assertIn('gui_cfg_qth', self.tab._details.get('1.0', 'end'))
-        # mode replace for this row
+        self.assertIn('stat_parm_Name', self.tab._details.get('1.0', 'end'))
         self.tab._mode_var.set(self.tab._mode_text(T.MODE_REPLACE))
         self.tab._on_mode_change()
-        self.root.update()
-        self.assertEqual(self.tab._import_form['modes']['gui'], T.MODE_REPLACE)
-        self.assertEqual(self.tab._tree.selection(), ('gui',))
-        # only the GUI section
-        for name in T.SECTIONS:
-            self.tab._import_form['selected'][name] = name == 'gui'
+        self.wait()
+        self.assertEqual(self.tab._import_form['modes']['stations'], T.MODE_REPLACE)
+        self.assertEqual(self.tab._tree.selection(), ('stations',))
+        self.assertEqual(self.tab._tree.set('stations', 'mode'), self.tab._mode_text(T.MODE_REPLACE))
+        for name in sections:
+            self.tab._import_form['selected'][name] = name == 'stations'
         with patch('gui.settings.cfg_transfer.tab.messagebox.askyesno', return_value=True) as ask, \
                 patch('gui.settings.cfg_transfer.tab.messagebox.showinfo') as info:
             self.tab._import()
+            self.wait()
         self.assertEqual(self.tab.errors, [])
-        self.assertIn(self.tab._get('cfg_sec_gui'), ask.call_args[0][1])
+        self.assertIn(self.tab._get('cfg_sec_stations'), ask.call_args[0][1])
         info.assert_called_once()
-        self.assertEqual(self.cfg.get_guiCFG_qth(), '')
+        self.assertEqual(self.cfg.get_stat_CFGs()['MD1ABC']['stat_parm_Name'], 'Alpha')
         self.assertEqual(self.reinit_calls, [1])
         self.assertTrue(self.messages)
         self.assertTrue(os.path.isdir(os.path.join('data', 'backup')))
 
+    def test_gui_section_of_a_file_stays_here(self):
+        path = os.path.abspath('old.json')
+        T.save_export(path, T.build_export(self.cfg, sections=['gui', 'aprs']))   # a file of an older PoPT
+        self.load(path)
+        self.assertEqual(list(self.tab._tree.get_children()), ['aprs'])
+        self.assertIn(self.tab._get('cfg_sec_gui'), self.tab._file_label.cget('text'))
+
     def test_import_declined_changes_nothing(self):
         path = os.path.abspath('exp.json')
-        model.run_export(self.cfg, model.export_form(), path)
-        self.cfg.set_guiCFG_qth('Lokal')
-        self.tab.load_file(path)
+        self.export(path)
+        st = self.cfg.get_stat_CFGs()['MD1ABC']
+        self.cfg.set_stat_CFG_fm_conf(dict(st, stat_parm_Name='Lokal'))
+        self.load(path)
         with patch('gui.settings.cfg_transfer.tab.messagebox.askyesno', return_value=False):
             self.tab._import()
-        self.assertEqual(self.cfg.get_guiCFG_qth(), 'Lokal')
+        self.assertFalse(self.tab._busy)
+        self.assertEqual(self.cfg.get_stat_CFGs()['MD1ABC']['stat_parm_Name'], 'Lokal')
         self.assertEqual(self.reinit_calls, [])
         self.assertFalse(os.path.exists(os.path.join('data', 'backup')))
 
     def test_bad_file(self):
         with open('bad.json', 'w') as f:
             f.write('not json')
-        self.tab.load_file('bad.json')
-        self.root.update()
+        self.load(os.path.abspath('bad.json'))
         self.assertEqual(self.tab.errors[0][:2], ('file', 'cfg_err_invalid'))
         self.assertEqual(self.tab._tree.get_children(), ())
         self.assertEqual(str(self.tab._import_btn.cget('state')), 'disabled')
         self.assertTrue(self.tab._import_state.cget('text'))
+        self.load(os.path.abspath('missing.json'))
+        self.assertEqual(self.tab.errors[0][:2], ('file', 'cfg_err_read'))
+
+
+def call_result_of_tab():
+    from gui.settings.cfg_transfer import facade
+    return facade.call_result
 
 
 if __name__ == '__main__':
