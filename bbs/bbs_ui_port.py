@@ -23,6 +23,7 @@ inbox's worker publishes after the index or the spool changed.
 Tk-free, imports only core.ui_port, the BBS facade and the standard library.
 """
 import base64
+import itertools
 import os
 import stat
 
@@ -227,10 +228,15 @@ QUEUE_ATTR = '_bbs_fwd_queue'   # on the core: {'active_only', 'rows', 'ts'} of 
 QUEUE_NEXT_ATTR = '_bbs_fwd_queue_next'     # loaded by the worker, taken over in the core round
 
 
-def _in_core_round(core, name: str, fnc) -> bool:
+_core_round_n = itertools.count(1)
+
+
+def _in_core_round(core, name: str, fnc, refused: str):
     """ fnc() as a fast job: in the core tasker round, where the BBS tasker reads its memory too (no race with
-        a slow job in the worker thread; KOORDINATION>BBS-102) """
-    return bool(core.ui_jobs.submit(name, fnc, slow=False, notify=False))
+        a slow job in the worker thread; KOORDINATION>BBS-102). A unique job name, so a refusal can only mean a
+        full queue or shutdown: then JobFailed(refused) - the user learns that this part was not done (BBS-103) """
+    if not core.ui_jobs.submit(f'{name}#{next(_core_round_n)}', fnc, slow=False, notify=False):
+        raise JobFailed(refused)
 
 
 def _num(value, default=0):
@@ -293,7 +299,8 @@ def _fwd_queue_load(core, active_only):
     rows = [['' if v is None else str(v) for v in row]
             for row in list(bbs.get_active_fwd_q_tab(active_only=active_only) or [])[-QUEUE_ROWS_MAX:]]
     setattr(core, QUEUE_NEXT_ATTR, {'active_only': active_only, 'rows': rows, 'ts': time.time()})
-    _in_core_round(core, 'bbs.fwd_queue_load:store', lambda: _store_queue(core))
+    _in_core_round(core, 'bbs.fwd_queue_load:store', lambda: _store_queue(core),
+                   'core busy: the loaded table was not taken over, please load again')
 
 
 def _store_queue(core):
@@ -339,7 +346,8 @@ def _fwd_q_delete(core, fwd_ids, calls):
             if mem is not None:
                 mem.del_bbs_fwdQ(call)
         _changed(core)
-    _in_core_round(core, 'bbs.fwd_q_delete:' + ','.join(calls), clear_memory)
+    _in_core_round(core, 'bbs.fwd_q_delete:' + ','.join(calls), clear_memory,
+                   'core busy: deleted in the database, but the partners\' queues in memory were not cleared')
 
 
 @command('bbs.timeout_reset', role='admin', local_only=True, args={'call': str})

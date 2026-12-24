@@ -491,6 +491,27 @@ class TestQueueWindow(unittest.TestCase):
         self.assertIsNot(threads['db'], threading.current_thread())
         self.assertIs(threads['mem'], threading.current_thread())
 
+    def test_core_round_refused_is_reported(self):
+        """ KOORDINATION>BBS-103: the fast queue full -> the DB part is done, the memory part not: job_done tells
+            it (JobFailed) instead of saying nothing """
+        fnc = COMMANDS['bbs.fwd_q_delete'].fnc
+        with mock.patch.object(self.core.ui_jobs, 'submit', return_value=0):
+            with self.assertRaises(JobFailed) as ctx:
+                fnc(self.core, fwd_ids=['B1-MD4BBS'], calls=['MD4BBS'])
+            self.assertIn('not cleared', str(ctx.exception))
+            self.bbs.del_fwd_q_by_FWD_ID.assert_called_once_with(['B1-MD4BBS'])
+            with self.assertRaises(JobFailed) as ctx:
+                COMMANDS['bbs.fwd_queue_load'].fnc(self.core, active_only=True)
+            self.assertIn('load again', str(ctx.exception))
+        self.bbs.del_bbs_fwdQ.assert_not_called()
+
+    def test_two_deletes_of_the_same_partner_both_queued(self):
+        fnc = COMMANDS['bbs.fwd_q_delete'].fnc
+        fnc(self.core, fwd_ids=['B1-MD4BBS'], calls=['MD4BBS'])
+        fnc(self.core, fwd_ids=['B2-MD4BBS'], calls=['MD4BBS'])      # same job name would be refused
+        tasker_round(self.core)
+        self.assertEqual(self.bbs.del_bbs_fwdQ.call_count, 2)
+
     def test_queue_snapshot_not_rebuilt_by_status_events(self):
         """ SOLL 2: the big table is frozen again only when a load arrived, not on every bbs_changed """
         built = []
