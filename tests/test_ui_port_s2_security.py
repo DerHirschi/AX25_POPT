@@ -44,6 +44,14 @@ class TestM1EventsPerRole(Base):
         self.assertEqual(set(KIND_ROLE) | NOT_FOR_CLIENTS, set(KINDS))
         self.assertFalse(set(KIND_ROLE) & NOT_FOR_CLIENTS)
 
+    def test_aprs_not_for_clients_before_u8d(self):
+        got = Rec()
+        NetSession(self.core, 'admin').subscribe(got)
+        import datetime
+        self.core.ui_events.publish('aprs_monitor', pack={'from': 'MD2ABC', 'rx_time': datetime.datetime.now()})
+        self.core.ui_events.publish('aprs_msg', pack={'from': 'MD2ABC'})
+        self.assertEqual(got.got, [])
+
     def test_client_subscription_needs_a_role(self):
         with self.assertRaises(ValueError):
             self.core.ui_events.subscribe(Rec(), client='net1')
