@@ -272,6 +272,11 @@ class RoutingWindow:
                 break
         return out
 
+    def link_addresses(self) -> dict:
+        """ AXIP addresses and full texts of the links (admin query routing.link_addresses), {} without """
+        got = core_query(self, 'routing.link_addresses')
+        return got if isinstance(got, dict) else {}
+
     def port_choices(self) -> dict:
         """ {port_id: (name, type)} of the ports that can carry routing (query routing.ports) """
         rows = core_query(self, 'routing.ports')

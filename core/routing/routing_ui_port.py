@@ -47,7 +47,39 @@ def _routing_status(core):
     snap = engine.latest_snapshot()
     if not snap or not {'status', 'peers'} <= set(snap.get('parts', ())):
         return None
-    return _plain({key: snap[key] for key in PARTS + ('parts',) if key in snap})
+    return _operator_view(_plain({key: snap[key] for key in PARTS + ('parts',) if key in snap}))
+
+
+# ---- addresses stay below admin (SECURITY>KOORDINATION-269 M1) ------------------------------------------------
+PEER_ADDR_KEYS = ('axip',)              # (host, port) of an AXIP link: only routing.link_addresses (admin)
+PEER_TEXT_KEYS = ('info', 'last_error')  # free texts of a link row: addresses in them are masked
+ADDR_MASK = '…'
+
+
+def _mask_text(text: str) -> str:
+    """ IPv4/IPv6 addresses and host names in a free text replaced by ADDR_MASK (leak scanner patterns) """
+    from core.ui_port import leaks
+    for pattern in (leaks.IPV4, leaks.IPV6, leaks.HOSTNAME):
+        text = pattern.sub(ADDR_MASK, text)
+    return text
+
+
+def _operator_view(snap):
+    """ a plain snapshot for the operator role: the link rows without their AXIP address (tunnel says whether
+    one is configured), addresses in their free texts masked """
+    if not isinstance(snap, dict) or not isinstance(snap.get('peers'), list):
+        return snap
+    rows = []
+    for row in snap['peers']:
+        if isinstance(row, dict):
+            row = dict(row)
+            addr = row.pop('axip', None)
+            row['tunnel'] = bool(addr and addr[0])
+            for key in PEER_TEXT_KEYS:
+                if isinstance(row.get(key), str):
+                    row[key] = _mask_text(row[key])
+        rows.append(row)
+    return dict(snap, peers=rows)
 
 
 def _count(value):
@@ -182,7 +214,32 @@ def _routing_snapshot(core, parts):
     snap = engine.latest_snapshot()
     if not snap or not set(parts) <= set(snap.get('parts', ())):
         return None
-    return _plain(snap)
+    keys = {PART_KEYS.get(part, part) for part in parts} | {'time'}
+    out = _plain({key: value for key, value in snap.items() if key in keys})
+    out['parts'] = sorted(set(parts))
+    return _operator_view(out)
+
+
+# snapshot part -> its keys in the snapshot (most parts are one key of the same name)
+PART_KEYS = {'heard': 'heard_nodes'}
+
+
+@query('routing.link_addresses', role='admin', local_only=True)
+def _link_addresses(core):
+    """ the AXIP addresses and full texts of the link rows (admin): {'CALL|port_id': {host, port, info,
+    last_error}}; {} before the peers are published """
+    engine = core.get_routing_engine()
+    if engine is None:
+        return {}
+    engine.want_snapshot('peers')
+    snap = engine.latest_snapshot() or {}
+    out = {}
+    for row in snap.get('peers', []) or []:
+        addr = tuple(row.get('axip') or ('', 0))
+        out[f"{row.get('call')}|{row.get('port_id')}"] = dict(
+            host=str(addr[0] or ''), port=int(addr[1] or 0) if len(addr) > 1 else 0,
+            info=str(row.get('info') or ''), last_error=str(row.get('last_error') or ''))
+    return out
 
 
 @query('routing.ports', role='operator', local_only=True)
@@ -356,9 +413,24 @@ LINK_KEYS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'a
 def _link_put(core, link, orig):
     """ store one complete link (the link dialog); orig [call, port_id] is replaced when the dialog changed call or
     port; the text for the sysop """
+    from core.routing.config import LINK_TYPES
     unknown = set(link) - set(LINK_KEYS)
     if unknown:
         raise ValueError(f'link: unknown keys {sorted(unknown)}')
+    for key in LINK_BOOLS:                  # never a silent conversion ('no' must not mean on, SOLL S2)
+        if key in link and not isinstance(link[key], bool):
+            raise ValueError(f'link.{key}: true or false')
+    if 'typ' in link and link['typ'] not in LINK_TYPES:
+        raise ValueError(f'link.typ: one of {", ".join(LINK_TYPES)}')
+    alias = link.get('alias', '')
+    if not isinstance(alias, str) or len(alias) > 7 or not alias.isascii() \
+            or any(not (ch.isalnum() or ch in '#-_') for ch in alias):
+        raise ValueError('link.alias: up to 6 letters, digits, - or _ (a leading # hides it)')
+    if 'axip_port' in link and (not isinstance(link['axip_port'], int) or isinstance(link['axip_port'], bool)
+                                or not 0 <= link['axip_port'] <= 65535):
+        raise ValueError('link.axip_port: 0..65535')
+    if 'axip_ip' in link:
+        _axip_host(link['axip_ip'])
     clean = dict(link, call=_call(link.get('call'), 'link.call'), port_id=_port(link.get('port_id')))
     for key in ('digis', 'no_export_via', 'no_transit_with'):
         if key in clean:
@@ -370,6 +442,29 @@ def _link_put(core, link, orig):
             raise ValueError('orig: [call, port_id]')
         orig = (_call(orig[0], 'orig'), _port(orig[1]))
     return str(_admin_run(_admin(core).link_put, clean, orig))
+
+
+LINK_BOOLS = ('hidden', 'enabled', 'constatus', 'export_self_only', 'transit_self_only')
+HOST_MAX = 253
+
+
+def _axip_host(value):
+    """ AXIP host of a link (SOLL S1): '' (from MH / UserDB), an IPv4/IPv6 address or a host name; no blanks or
+    control characters, at most HOST_MAX characters """
+    import ipaddress
+    import re
+    if not isinstance(value, str) or len(value) > HOST_MAX or not value.isascii():
+        raise ValueError(f'link.axip_ip: address or host name of at most {HOST_MAX} characters')
+    if value == '':
+        return
+    try:
+        ipaddress.ip_address(value)
+        return
+    except ValueError:
+        pass                    # no address: checked as a host name below
+    label = r'(?!-)[A-Za-z0-9-]{1,63}(?<!-)'
+    if not re.fullmatch(rf'{label}(\.{label})*\.?', value):
+        raise ValueError('link.axip_ip: no valid address or host name')
 
 
 @command('routing.link_delete', role='admin', slow=True, result=True, key='call', local_only=True,

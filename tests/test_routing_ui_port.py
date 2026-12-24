@@ -145,7 +145,7 @@ class TestWindowQueries(unittest.TestCase):
         engine = FakeEngine(dict(SNAP, time=1.5))
         got = self.m._routing_snapshot(_core(engine), parts=['status', 'peers'])
         self.assertEqual(engine.wanted, [('status', 'peers')])
-        self.assertEqual(got['parts'], ['circuits', 'peers', 'status'])
+        self.assertEqual(got['parts'], ['peers', 'status'])            # only the asked parts (M1)
         self.assertEqual(got['time'], 1.5)
         with self.assertRaises(ValueError):
             self.m._routing_snapshot(_core(engine), parts=['status', 'secret'])
@@ -377,6 +377,58 @@ class TestStage2(unittest.TestCase):
         cfg.set_CFG_by_key.assert_called_once()
         self.assertEqual(cfg.set_CFG_by_key.call_args[0][0], CFG_KEY)
         cfg.save_MAIN_CFG_to_file.assert_called_once_with()
+
+
+class TestAddressesBelowAdmin(unittest.TestCase):
+    """ SECURITY>KOORDINATION-269: M1 no AXIP address for the operator, S1/S2 strict link values """
+
+    def setUp(self):
+        from core.routing import routing_ui_port
+        from core.routing.routing_db import Peer
+        self.m = routing_ui_port
+        peer = Peer({'call': 'MD2ABC', 'port_id': 3, 'axip_ip': '192.0.2.44', 'axip_port': 10093,
+                     'info': 'via host.example.org'}).snapshot()
+        peer['last_error'] = 'connect to 192.0.2.44:10093 refused'
+        self.snap = dict(parts={'status', 'peers', 'ip'}, status=dict(enabled=True), peers=[peer],
+                         ip={'gw': '192.0.2.77'}, time=5.0)
+        self.core = _core(FakeEngine(self.snap))
+
+    def test_operator_rows_without_address(self):
+        from core.ui_port import leaks
+        for got in (self.m._routing_snapshot(self.core, parts=['status', 'peers']), self.m._routing_status(self.core)):
+            row = got['peers'][0]
+            self.assertNotIn('axip', row)
+            self.assertTrue(row['tunnel'])
+            self.assertNotIn('192.0.2.44', repr(got))
+            self.assertEqual(row['info'], 'via …')
+            self.assertEqual(leaks.find_secrets(got['peers']), [])
+        self.assertEqual(self.snap['peers'][0]['axip'], ('192.0.2.44', 10093))       # the published one untouched
+
+    def test_snapshot_only_the_asked_parts(self):
+        got = self.m._routing_snapshot(self.core, parts=['status'])
+        self.assertEqual(set(got), {'status', 'parts', 'time'})
+        self.assertEqual(got['parts'], ['status'])
+
+    def test_admin_query_has_the_address(self):
+        from core.ui_port import QUERIES
+        self.assertEqual(QUERIES['routing.link_addresses'].role, 'admin')
+        got = self.m._link_addresses(self.core)
+        self.assertEqual(got['MD2ABC|3'], dict(host='192.0.2.44', port=10093, info='via host.example.org',
+                                              last_error='connect to 192.0.2.44:10093 refused'))
+        self.assertEqual(self.m._link_addresses(_core(None)), {})
+
+    def test_link_put_host_and_types(self):
+        link = dict(call='MD2ABC', port_id=3)
+        for host in ('', '192.0.2.1', '2001:db8::1', 'node.example.org', 'node-1'):
+            self.assertTrue(self.m._link_put(self.core, link=dict(link, axip_ip=host, axip_port=10093), orig=None))
+        for bad in ({'axip_ip': '192.0.2.1\r\nX'}, {'axip_ip': 'a' * 300}, {'axip_ip': 'with blank'},
+                    {'axip_ip': '\x1b[2J'}, {'axip_ip': '-bad.example'}, {'axip_ip': 5}, {'axip_port': 'x'},
+                    {'axip_port': 70000}, {'axip_port': True}, {'alias': ['x']}, {'alias': 'TOOLONG1'},
+                    {'hidden': 'yes'}, {'enabled': 'no'}, {'enabled': 1}, {'typ': 5}, {'typ': 'X'}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.m._link_put(self.core, link=dict(link, **bad), orig=None)
+        self.assertTrue(self.m._link_put(self.core, link=dict(link, alias='#BBS-1', enabled=False, typ='N+'),
+                                         orig=None))
 
 
 if __name__ == '__main__':

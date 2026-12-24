@@ -87,9 +87,19 @@ class LinksTab(ttk.Frame):
             self.table.tree.selection_set(iid)
             self.table.tree.see(iid)
 
+    def _axip_text(self, peer) -> str:
+        """ the AXIP address of a link for the detail lines (routing.link_addresses; without it only whether one is
+        configured) """
+        full = getattr(self, '_addr', {}).get(f"{peer['call']}|{peer['port_id']}")
+        if full is None:
+            return '…' if peer.get('tunnel') else '(MH/UserDB)'
+        return f"{full['host'] or '(MH/UserDB)'}:{full['port'] or ''}"
+
     def update_snapshot(self, snap: dict):
         s = self._getTabStr
         self._snap = snap
+        fetch = getattr(self._win, 'link_addresses', None)  # admin query: AXIP address and full texts per link
+        self._addr = fetch() if callable(fetch) else {}
         dst_count = {}
         for node in snap.get('nodes', []):
             if node['best_peer']:
@@ -100,7 +110,8 @@ class LinksTab(ttk.Frame):
             tag = peer_tag(peer)
             alias = (('#' if peer['hidden'] and not peer['alias'].startswith('#') else '') + peer['alias'])
             typ = peer['soll_typ'] if peer['soll_typ'] == peer['typ'] else f"{peer['soll_typ']}/{peer['typ']}"
-            info = peer['last_error'] or peer['info']
+            full = self._addr.get(f"{peer['call']}|{peer['port_id']}", {})
+            info = full.get('last_error', peer['last_error']) or full.get('info', peer['info'])
             share = share_model.state_line(peer, s)
             if peer['soll_typ'] == 'F' and not peer['last_error']:
                 ssid_low = peer['call'].partition('-')[2] or '0'
@@ -172,7 +183,7 @@ class LinksTab(ttk.Frame):
             s('rt_link_detail_1').format(call=peer['call'], alias=peer['alias'] or '-', soll=peer['soll_typ'],
                                          name=peer['type_name'], typ=peer['typ'], port=peer['port_id'],
                                          digis=' '.join(peer['digis']) or '-'),
-            s('rt_link_detail_2').format(axip=f"{peer['axip'][0] or '(MH/UserDB)'}:{peer['axip'][1] or ''}",
+            s('rt_link_detail_2').format(axip=self._axip_text(peer),
                                          hidden=s('rt_yes') if peer['hidden'] else s('rt_no'),
                                          enabled=s('rt_yes') if peer['enabled'] else s('rt_no'),
                                          conn=peer['conn_uid'] or '-'),
