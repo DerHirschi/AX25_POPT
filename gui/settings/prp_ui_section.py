@@ -10,7 +10,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from fnc.ax25_fnc import validate_ax25Call
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from prp.prp_ui.burst import MODES, DEFAULT_MODE
+from prp.prp_ui.obj_cfg import BC_FROM_MAX
 from prp.prp_ui.service import UI_AVAILABLE
 from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call, FILE_NAME
 
@@ -32,6 +34,26 @@ def check_pair(own, peer, key_text):
     except ValueError:
         return None, None, None, 'prp_ui_err_key'
     return own, peer, key, None
+
+
+OBJ_DEFAULT_MODE = 'passive'                # prp/prp_ui/obj_cfg.py
+
+
+def parse_bc_from(text):
+    """ Tk-free: 'MD1ABC, MD2XYZ' -> (['MD1ABC', 'MD2XYZ'], None) or (None, the bad entry); without SSID
+        (obj_cfg cuts it), no doubles, at most BC_FROM_MAX (more: the first bad one is the BC_FROM_MAX+1st) """
+    out = []
+    for item in str(text or '').replace(';', ',').replace(' ', ',').split(','):
+        call = item.strip().upper()
+        if not call:
+            continue
+        if '-' in call or not validate_ax25Call(call):
+            return None, call
+        if call not in out:
+            out.append(call)
+        if len(out) > BC_FROM_MAX:
+            return None, call
+    return out, None
 
 
 class PRPUISection(ttk.LabelFrame):
@@ -56,8 +78,9 @@ class PRPUISection(ttk.LabelFrame):
         ttk.Label(self, text=get_str('prp_ui_mode')).grid(row=2, column=0, sticky='w', padx=15, pady=4)
         ttk.Combobox(self, textvariable=self.mode_var, values=self._mode_texts, state='readonly',
                      width=max(len(t) for t in self._mode_texts) + 2).grid(row=2, column=1, sticky='w', pady=4)
+        self._build_objects(row=2)          # gap audit r53: ui_obj_* (right of the mode, no extra row)
 
-        ttk.Label(self, text=get_str('prp_ui_pairs')).grid(row=3, column=0, columnspan=4, sticky='w', padx=15,
+        ttk.Label(self, text=get_str('prp_ui_pairs')).grid(row=3, column=0, columnspan=2, sticky='w', padx=15,
                                                            pady=(8, 2))
         self.tree = ttk.Treeview(self, columns=('a', 'b'), show='headings', height=3, selectmode='browse')
         self.tree.heading('a', text=get_str('prp_ui_call'))
@@ -83,6 +106,39 @@ class PRPUISection(ttk.LabelFrame):
         if not AVAILABLE:
             self._grey_out(self)
         self.refresh()
+
+    def _build_objects(self, row: int):
+        """ objects over UI (spec appendix C): switch, passive, mode beside the datagram mode; broadcast senders
+            in the row of the pair keys' title """
+        self.obj_enabled_var = tk.BooleanVar(self)
+        self.obj_passive_var = tk.BooleanVar(self)
+        self.obj_mode_var = tk.StringVar(self)
+        self.obj_bc_var = tk.StringVar(self)
+        box = ttk.Frame(self)
+        box.grid(row=row, column=2, columnspan=2, sticky='w', padx=(10, 0), pady=4)
+        tips = []
+        w = ttk.Checkbutton(box, text=self._get('prp_ui_obj_enabled'), variable=self.obj_enabled_var)
+        w.grid(row=0, column=0, sticky='w')
+        tips.append((w, 'prp_ui_obj_enabled_tip'))
+        w = ttk.Checkbutton(box, text=self._get('prp_ui_obj_passive'), variable=self.obj_passive_var)
+        w.grid(row=0, column=1, sticky='w', padx=(8, 0))
+        tips.append((w, 'prp_ui_obj_passive_tip'))
+        w = ttk.Label(box, text=self._get('prp_ui_obj_mode'))
+        w.grid(row=1, column=0, sticky='w', pady=(2, 0))
+        combo = ttk.Combobox(box, textvariable=self.obj_mode_var, values=self._mode_texts, state='readonly',
+                             width=max(len(t) for t in self._mode_texts) + 2)
+        combo.grid(row=1, column=1, sticky='w', padx=(8, 0), pady=(2, 0))
+        tips += [(w, 'prp_ui_obj_mode_tip'), (combo, 'prp_ui_obj_mode_tip')]
+        bc = ttk.Frame(self)
+        bc.grid(row=3, column=2, columnspan=2, sticky='w', padx=(10, 0), pady=(8, 2))
+        w = ttk.Label(bc, text=self._get('prp_ui_obj_bc_from'))
+        w.grid(row=0, column=0, sticky='w')
+        entry = ttk.Entry(bc, textvariable=self.obj_bc_var, width=24)
+        entry.grid(row=0, column=1, sticky='w', padx=(6, 0))
+        tips += [(w, 'prp_ui_obj_bc_from_tip'), (entry, 'prp_ui_obj_bc_from_tip')]
+        for widget, key in tips:
+            text = self._get(key)
+            Tooltip(widget, text.format(BC_FROM_MAX) if '{}' in text else text)
 
     def _grey_out(self, parent):
         """ until R43 (A8-A11): every input disabled, the list and the messages stay readable """
@@ -166,8 +222,40 @@ class PRPUISection(ttk.LabelFrame):
         self.enabled_var.set(prp_cfg.get('ui_enabled', False) is True)
         mode = prp_cfg.get('ui_mode', DEFAULT_MODE)
         self.mode_var.set(self._mode_texts[MODE_KEYS.index(mode if mode in MODE_KEYS else DEFAULT_MODE)])
+        self.obj_enabled_var.set(prp_cfg.get('ui_obj_enabled', False) is True)
+        self.obj_passive_var.set(prp_cfg.get('ui_obj_passive', False) is True)
+        mode = prp_cfg.get('ui_obj_mode', OBJ_DEFAULT_MODE)
+        self.obj_mode_var.set(self._mode_texts[MODE_KEYS.index(mode if mode in MODE_KEYS else OBJ_DEFAULT_MODE)])
+        calls = prp_cfg.get('ui_obj_bc_from', [])
+        self.obj_bc_var.set(', '.join(str(c) for c in calls) if isinstance(calls, (list, tuple)) else '')
+        self._obj_loaded = self._obj_values()
+
+    def _obj_values(self) -> dict:
+        text = self.obj_mode_var.get()
+        calls, _bad = parse_bc_from(self.obj_bc_var.get())
+        return {'ui_obj_enabled': bool(self.obj_enabled_var.get()),
+                'ui_obj_passive': bool(self.obj_passive_var.get()),
+                'ui_obj_mode': (MODE_KEYS[self._mode_texts.index(text)] if text in self._mode_texts
+                                else OBJ_DEFAULT_MODE),
+                'ui_obj_bc_from': calls}
+
+    def check(self):
+        """ None, or the message of the first bad field (shown in the section) """
+        _calls, bad = parse_bc_from(self.obj_bc_var.get())
+        if bad is not None:
+            text = self._get('prp_ui_err_bc_from').format(bad)
+            self._say(text, error=True)
+            return text
+        return None
 
     def save_into(self, cfg: dict):
+        """ the fields into cfg; call check() first (a bad broadcast list keeps the stored one) """
         cfg['ui_enabled'] = bool(self.enabled_var.get())
         text = self.mode_var.get()
         cfg['ui_mode'] = MODE_KEYS[self._mode_texts.index(text)] if text in self._mode_texts else DEFAULT_MODE
+        loaded = getattr(self, '_obj_loaded', {})
+        for key, value in self._obj_values().items():
+            if value is None:               # bad broadcast list: the stored one stays
+                continue
+            if key in cfg or value != loaded.get(key):  # a key the config never had is not added unchanged
+                cfg[key] = value

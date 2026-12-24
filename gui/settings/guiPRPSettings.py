@@ -159,6 +159,8 @@ class PRPSettings(ttk.Frame):
         timeout = max(60, min(timeout, 3600))
         self._handshake_timeout_var.set(timeout)
 
+        if self.ui_section.check() is not None:     # gap audit r53: bad broadcast senders, nothing saved
+            return False
         cfg = dict(POPT_CFG.prp_cfg)
         cfg['handshake_always'] = bool(self._handshake_always_var.get())
         cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
