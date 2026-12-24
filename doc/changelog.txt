@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routenprüfung: Ein verdächtiger Weg blieb für immer verdächtig und wurde nach dem Fehler-Zeitfenster nie mehr
+  nachgeprüft. Jetzt verfällt der Verdacht ohne neuen Fehler im Fenster (gezählt ab dem letzten Fehler), mit dem
+  Eintrag „Verdacht verfallen“ im Verlauf. Die Nachprüfungen laufen bis dahin weiter.
 - Routenprüfung: Eine Routenverfolgung von Hand sperrt keinen Weg mehr allein. Wäre sie der entscheidende Fehler,
   oder ist unter den Fehlern keine automatische NRR-Prüfung, bleibt der Weg verdächtig. Eine automatische
   Gegenprobe entscheidet dann, wie schon bei „kein Weg“ und „Schleife“. Mit „Gegenprobe“ aus wie bisher.

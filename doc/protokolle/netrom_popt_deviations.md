@@ -137,6 +137,11 @@ Only where PoPT differs from TNN.
   - a released route counts worse by `check.probation_factor` (4) during probation, also in the reports
     (`routing_db.py`).
 - Automatic locks only with `check.effect` on (default off); states in `route_check.py`.
+- Suspect: an NRR failure, or with `check.passive` (default on) an L4 failure (circuit set-up or data timeout;
+  watching only, no radio traffic), makes a way 'suspect'. L4 alone never locks. A suspect way without a failure
+  within `check.fail_window`, counted from its last failure, goes back to 'ok' with the history entry 'suspicion
+  expired' (NETROM-115, live 2.127.65: before it stayed suspect for ever and was never checked again); an open
+  verification or a running check of it waits. Rechecks on demand run inside that window.
 - No lock on manual checks alone (NETROM-113, KOORDINATION 24.12., live case 'suspect -> dead (3 fails, lock
   120 min)' after a manual NRR): with `check.verify` on (default), when `check.fail_count` is reached by a manual
   NRR failure (timeout, not reached) or no automatic NRR is among the failures, the way stays 'suspect' and one

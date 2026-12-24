@@ -525,13 +525,16 @@ class TestHardNrrFailure(RoutingSimBase):
         self.assertEqual(chk.sent['auto'], 2)           # again, not only after per_dest (6 h)
         chk.pending.clear()
         self.a.nrr.pending.clear()
-        # outside fail_window: no more checks on demand
+        # outside fail_window (counted from the last failure, NETROM-115): the suspicion expires, no more checks
+        from core.routing.route_check import _Fail
         state.since -= 31 * 60
+        state.fails = type(state.fails)(_Fail(f[0] - 31 * 60, f[1]) for f in state.fails)
         state.last_check -= 601
         chk.next_auto = 0
         chk.tick()
         self.assertEqual(chk.sent['auto'], 2)
         self.assertFalse(chk._demand)
+        self.assertEqual(state.state, 'ok')
 
 
 class TestVerifyProbation(RoutingSimBase):

@@ -21,6 +21,9 @@ check); cyclic checks have their own gap cyclic_gap after the last cyclic check,
 often than the rechecks. cyclic_gap 0 (factory, old configs) keeps the former rule: a cyclic check waits
 min_gap after every automatic check.
 
+A suspect pair without a failure within fail_window (counted from its last failure) goes back to ok,
+'suspicion expired' (NETROM-115), unless a verification or a check of it is still open.
+
 On demand a suspect pair is checked again over the same neighbour every
 max(min_gap, fail_window / fail_count) while it is suspect and inside fail_window, so that
 fail_count checks fit into the window; alternatives and cyclic checks keep per_dest.
@@ -432,6 +435,9 @@ class RouteCheck:
                         self.db.penalize_route(state.dest, state.nbr, factor)
                         self.db.log_change('check', f'{state.dest} via {state.nbr}: probation x{factor}')
                 continue
+            if state.state == SUSPECT:
+                self._expire_suspect(state, now)
+                continue
             if state.state != DEAD:
                 continue
             if now - state.since > (state.lock or self.lock_time(state.level)):
@@ -446,6 +452,24 @@ class RouteCheck:
                     continue
                 state.reported = reported
         self._planner(now)
+
+    def _suspect_since(self, state: PairState) -> float:
+        """start of the current suspicion window: the last failure, at least the time it became suspect"""
+        return max(state.since, state.fails[-1][0] if state.fails else 0.0)
+
+    def _expire_suspect(self, state: PairState, now: float):
+        """NETROM-115 (live 2.127.65): a suspect way without a failure within fail_window goes back to ok
+        ('suspicion expired'); before, it stayed suspect for ever and was never checked again. A pending
+        verification or a running check of this pair waits."""
+        window = self.cfg.get('fail_window', 30) * 60
+        while state.fails and now - state.fails[0][0] > window:
+            state.fails.popleft()
+        if state.fails or now - state.since <= window:
+            return
+        key = (state.dest, state.nbr)
+        if key in self._verify or any(i['dest'] == state.dest and i['via'] == state.nbr for i in self.pending.values()):
+            return
+        self._set(state, OK, f'suspicion expired (no failure in {window // 60:.0f} min)')
 
     def _probe_running(self, state: PairState) -> bool:
         return any(i.get('kind') == 'probe' and i['dest'] == state.dest and i['via'] == state.nbr
@@ -572,8 +596,8 @@ class RouteCheck:
         recheck = self.recheck_gap()
         for key in list(self._demand):
             state = self.pairs.get(key)
-            if state is None or state.state != SUSPECT or now - state.since > window:
-                self._demand.remove(key)
+            if state is None or state.state != SUSPECT or now - self._suspect_since(state) > window:
+                self._demand.remove(key)     # NETROM-115: window from the last failure; the pair expires in tick()
                 continue
             dest, nbr = key
             ways = self._ways(dest, with_alternatives=self.cfg.get('alternatives', True), first=nbr)

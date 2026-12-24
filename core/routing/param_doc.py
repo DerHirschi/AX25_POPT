@@ -887,8 +887,11 @@ DOC = {
     'check.passive': Doc(
         'check', ('Beobachten', 'Watch'), ('Gelingende und scheiternde L4-Verbindungen zählen als Prüfung, ohne Funkverkehr.',
                                            'Working and failing L4 connections count as checks, without radio traffic.'),
-        ('Ein einzelner Fehlschlag sperrt nie; dafür braucht es mindestens eine NRR-Prüfung.',
-         'A single failure never locks; that needs at least one NRR check.'),
+        ('Ein L4-Fehlschlag macht den Weg verdächtig (nur Beobachtung, kein Funkverkehr). Gesperrt wird nie allein '
+         'durch L4: Dafür braucht es mindestens eine automatische NRR-Prüfung. Ohne neuen Fehler im Fehler-Zeitfenster '
+         'verfällt der Verdacht wieder.',
+         'An L4 failure makes the way suspect (watching only, no radio traffic). L4 alone never locks: that needs at '
+         'least one automatic NRR check. Without a new failure within the failure window the suspicion expires.'),
         advice=(
             'Eingeschaltet lassen (Vorgabe): kostet keinen Funkverkehr.',
             'Leave it on (default): it costs no radio traffic.'),
