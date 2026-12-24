@@ -79,9 +79,14 @@ class TestSlowWay(_World):
         self.assertFalse(facade.busy)
 
 
+# GUI-176: longer than any reason of DEV-BBS' facade, so that the fit holds with the wider fonts of vps too
+LONG_REASON = 'subject: at most 200 characters - ' + 'unknown field xxxxxxxxxxxxxxxx, ' * 3
+
+
 class TestFit(_mw._Base):
     def test_the_reasons_fit(self):
-        """ no window scroll, nothing cut: 'no answer' and a reason in brackets in status line, count and preview
+        """ no window scroll, nothing cut: 'no answer' and a long reason in brackets - the status line wraps it,
+        the count shows the short text (the reason in its tip), the preview scrolls in itself;
         at 1280x720 / 1536x810, 11 languages, +10 % fonts """
         from cfg.constant import LANG_IND
         from cfg.popt_config import POPT_CFG
@@ -97,12 +102,14 @@ class TestFit(_mw._Base):
                     with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
                         win = self.open()
                         win.geometry(geo)
-                        for reason in (pm.NO_ANSWER, 'subject: at most 200 characters'):
+                        for reason in (pm.NO_ANSWER, LONG_REASON):
                             text = win._no_data(reason)
+                            win._list_error, win._page.failed = reason, True      # the list read failed
+                            win._show_rows()
                             win._status.configure(text=text)
-                            win._count_label.configure(text=text)
                             win._set_preview(text)
                             win.update()
+                            self.assertEqual(win._count_tip, text)                # the count's tip says why
                             bad += [dict(r, geo=geo, lang=lang, reason=reason) for r in guiCL_fit.fit_report(win)]
                         win.destroy_win()
         self.assertEqual(bad, [], bad[:5])

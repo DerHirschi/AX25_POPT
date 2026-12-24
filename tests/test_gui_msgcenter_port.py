@@ -375,7 +375,8 @@ class TestWindowOverTheFacade(unittest.TestCase):
         win = self.base.open()
         no_data = win._getTabStr('mc_no_data')
         self.assertEqual(win._status.cget('text'), f'{no_data} (limit 1..200)')
-        self.assertEqual(win._count_label.cget('text'), f'{no_data} (limit 1..200)')
+        self.assertEqual(win._count_label.cget('text'), no_data)        # GUI-176: the row has no room for why
+        self.assertEqual(win._count_tip, f'{no_data} (limit 1..200)')
         self.client.fail = {'bbs.msg_read': 'not available'}       # 'no data' says it (the BBS not ready)
         win.show('pms_in')
         self.base.pump(win)
