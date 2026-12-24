@@ -20,8 +20,7 @@ MAIN_FILE = CFG_data_path + CFG_MAIN_data_file
 WAIT = 30   # upper bound only
 
 # files whose saves run in the GUI (directly or from a wizard window)
-BACKGROUND_FILES = (
-    'gui/settings/guiSettingsMain.py',
+BACKGROUND_FILES = (      # gui/settings/guiSettingsMain.py: saves through cfg.set (test_settings_ok)
     'gui/portgroup/window.py',                  # PG-4: replaces guiDualPortSettings
     'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Main.py',
     'core/wizard/aprs_wizard.py',
@@ -120,13 +119,16 @@ class GuiCallerTest(unittest.TestCase):
         return cfg
 
     def test_settings_ok(self):
+        """ Fern-GUI S2 Auftrag 4: OK saves nothing itself - the tabs' transaction ends in cfg.set, the core saves """
         from gui.settings import guiSettingsMain as mod
         win = MagicMock(_lang=0)
         win._save_cfg.return_value = None
         cfg = self._cfg()
         with patch.object(mod, 'POPT_CFG', cfg):
             self.assertTrue(mod.SettingsMain._save_btn(win))
-        cfg.request_save.assert_called_once_with()
+        win._save_cfg.assert_called_once_with()
+        cfg.request_save.assert_not_called()
+        cfg.save_PORT_CFG_to_file.assert_not_called()
 
     def test_no_synchronous_save_left(self):
         # a sync save stays only as the fallback for config objects without request_save (test fakes)
