@@ -107,6 +107,29 @@ class Snapshots:
         if kind == 'resync':
             self.mark_dirty()
 
+    def prime(self) -> int:
+        """ builds the snapshots that have none yet, in the caller's thread and without subscribing to the bus
+        (PoPTCore.set_gui: windows read them while they are built, before the first core round;
+        GUI>KOORDINATION-295 a). Publishes nothing; the first round builds them all again. Number built """
+        built = 0
+        for name in sorted(SNAPSHOTS):
+            if name in self._data:
+                continue
+            try:
+                value = freeze(plain(SNAPSHOTS[name].fnc(self._core)))
+            except Exception as ex:
+                self.failed += 1
+                log_throttled(logger, logging.ERROR, ('ui_snapshot', name), f"UI queries: snapshot '{name}' "
+                              f"not built at the start: {ex!r}", exc_info=True)
+                continue
+            if name in self._data:      # a core round was quicker
+                continue
+            data = dict(self._data)
+            data[name] = (1, value)
+            self._data = data
+            built += 1
+        return built
+
     def refresh(self, now: float = None) -> int:
         """ core tasker round: builds the dirty and the stale snapshots; number of new versions """
         if self._sub is None and self._events is not None:

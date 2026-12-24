@@ -462,7 +462,7 @@ class TestMainWindowCommands(Base):
     def test_all_local_only(self):
         from core.ui_port import actions
         names = [n for n, c in COMMANDS.items() if c.fnc.__module__ == actions.__name__]
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), 15)
         for name in names:
             self.assertTrue(COMMANDS[name].local_only, name)
         self.assertEqual((COMMANDS['core.quit'].role, COMMANDS['core.restart'].role), ('admin', 'admin'))
@@ -544,6 +544,12 @@ class TestMainWindowCommands(Base):
         self.core.request_restart.assert_called_once_with(by='ui')
         self.core.request_restart.return_value = False
         self.assertIn('no restart', self.failed(self.admin, 'core.restart'))
+
+    def test_save_declined(self):
+        """ GUI>KOORDINATION-295 b: the core decides about the config save """
+        self.core.ui_save_declined = mock.Mock(return_value=True)
+        self.ok(self.client, 'core.save_declined')
+        self.core.ui_save_declined.assert_called_once_with()
 
 
 class _Buf:
@@ -681,6 +687,41 @@ class TestStateQueries(Base):
         self.assertEqual(self.client.query('port_calls', port_id=1), ['MD1XYZ', 'MD1XYZ-7'])
         self.core.api.get_stat_calls_fm_port.assert_called_once_with(1)
         self.assertTrue(QUERIES['port_calls'].local_only and QUERIES['core_state'].local_only)
+
+
+class TestStartAndSave(unittest.TestCase):
+    """ KOORDINATION>CORE-64 (GUI>KOORDINATION-295 a/b) on the real PoPTCore methods """
+
+    def test_prime_builds_without_subscribing(self):
+        core = fake_core()
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        snaps = core.ui_snapshots
+        self.assertIsNone(snaps.get('ports')[1])
+        got = []
+        core.ui_events.subscribe(lambda k, f: got.append(k), kinds={'snapshot_changed'})
+        self.assertGreater(snaps.prime(), 0)
+        self.assertEqual(snaps.get('ports')[0], 1)
+        self.assertIsNone(snaps._sub)                     # the core tasker subscribes on its first refresh
+        self.assertEqual(snaps.prime(), 0)                # once
+        snaps.refresh()
+        self.assertEqual(snaps.get('ports')[0], 1)        # same value: same version, no event
+        core.ui_events.drain_owned()
+        self.assertNotIn('ports', [k for k in got])
+
+    def test_set_gui_primes(self):
+        from core.popt_core import PoPTCore
+        core = SimpleNamespace(ui_snapshots=mock.Mock(), _keep_tk_sub=mock.Mock(),
+                               _security_load_to_monitor=mock.Mock(), _show_cfg_notice=None)
+        with mock.patch('core.popt_core.cfg_notices'):
+            PoPTCore.set_gui(core, gui=SimpleNamespace(ui_event_sub=None))
+        core.ui_snapshots.prime.assert_called_once_with()
+
+    def test_save_declined_decision(self):
+        from core.popt_core import PoPTCore
+        with mock.patch('core.popt_core.POPT_CFG') as cfg:
+            self.assertTrue(PoPTCore.ui_save_declined(SimpleNamespace(_closing=False)))
+            self.assertFalse(PoPTCore.ui_save_declined(SimpleNamespace(_closing=True)))     # close_popt saves
+        self.assertEqual(cfg.request_save.call_count, 1)
 
 
 try:
