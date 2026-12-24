@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from cfg.popt_config import POPT_CFG
+from fake_ui_client import FakeUiClient
 from gui.portgroup import window as w
 
 PORTS = {
@@ -38,10 +39,28 @@ class FakeGroup:
                              dict(port=2, rx_only=False, rx=4, first=2, dup=2, echo=0, tx=0, tx_wait=0, only_here=0)])
 
     def station_rows(self):
-        return [dict(call='MD1TES', ports={1: 2, 2: 1}, first_port=1, tx_port=1, tx_reason='primary', age_s=3)]
+        return [dict(call='MD1XYZ', ports={1: 2, 2: 1}, first_port=1, tx_port=1, tx_reason='primary', age_s=3)]
 
     def reset_counters(self):
         self.resets += 1
+
+
+class PgFacade(FakeUiClient):
+    """ Fern-S2 order 8: cfg.set and portgroup.apply as the core does them, job_done at once (next drain) """
+
+    def __init__(self, test):
+        super().__init__()
+        self.test = test
+        self.set_error = ''             # cfg.set fails with this text (e.g. StaleVersion)
+
+    def call(self, name, /, **args):
+        job_id = super().call(name, **args)
+        if name == 'cfg.set' and not self.set_error:
+            self.test.saved.update(cfg=args['value'])
+        elif name == 'portgroup.apply':
+            self.test.port_manager.set_portGroup_fm_cfg()
+        self.finish(ok=not (name == 'cfg.set' and self.set_error), error=self.set_error, job_id=job_id)
+        return job_id
 
 
 class TestPortGroupWindow(unittest.TestCase):
@@ -54,13 +73,15 @@ class TestPortGroupWindow(unittest.TestCase):
         self.port_manager = SimpleNamespace(get_port_groups=lambda: dict(self.live),
                                             set_portGroup_fm_cfg=mock.Mock())
         self.manager = SimpleNamespace(port_group_win=None, open_window=mock.Mock())
+        self.ui = PgFacade(self)
         self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: SimpleNamespace(port_manager=self.port_manager))
+                                        get_PH_mainGUI=lambda: SimpleNamespace(port_manager=self.port_manager),
+                                        get_ui_client=lambda: self.ui)
         patches = [
             mock.patch.object(POPT_CFG, 'get_portGroup_CFG', lambda: dict(self.groups_cfg)),
             mock.patch.object(POPT_CFG, 'get_port_CFGs', lambda: dict(PORTS)),
-            mock.patch.object(POPT_CFG, 'set_portGroup_CFG', lambda cfg: self.saved.update(cfg=cfg)),
-            mock.patch.object(POPT_CFG, 'request_save', mock.Mock()),
+            mock.patch.object(POPT_CFG, 'set_portGroup_CFG', mock.Mock(side_effect=AssertionError('direct write'))),
+            mock.patch.object(POPT_CFG, 'request_save', mock.Mock(side_effect=AssertionError('direct save'))),
         ]
         for patch in patches:
             patch.start()
@@ -105,10 +126,13 @@ class TestPortGroupWindow(unittest.TestCase):
         self._port_widget(3, 5).invoke()        # port 3 rx only
         self.win.settings.num_vars['dedup_ms'].set('99999')     # still in the spinbox: pulled on save
         self.assertTrue(self.win.save())
+        self.assertNotIn(self.win.tr('pg_saved'), self.win.msg_text())      # not before the core said so
+        self.win.tasker()                                                   # job_done: cfg.set, portgroup.apply
         cfg = self.saved['cfg'][1]
         self.assertEqual((cfg['members'], cfg['rx_only'], cfg['dedup_ms']), ([1, 2, 3], [3], 5000))
+        self.assertEqual([n for n, _a, _i in self.ui.calls], ['cfg.set', 'portgroup.apply'])
+        self.assertEqual(self.ui.calls[0][1]['area'], 'portGroup_cfg')
         self.port_manager.set_portGroup_fm_cfg.assert_called_once_with()
-        POPT_CFG.request_save.assert_called_once_with()
         self.assertFalse(self.win.form.changed())
         self.assertIn(self.win.tr('pg_saved'), self.win.msg_text())
         self.assertEqual(self.win.settings.num_vars['dedup_ms'].get(), '5000')
@@ -143,7 +167,33 @@ class TestPortGroupWindow(unittest.TestCase):
         self.assertEqual(self.win.form.ids(), [])
         self.assertIsNone(self.win.gid)
         self.assertTrue(self.win.save())
+        self.win.tasker()
         self.assertEqual(self.saved['cfg'], {})
+
+    def test_save_refused_by_the_core_stays_changed(self):
+        self.ui.set_error = 'StaleVersion: portGroup_cfg: base version 3, current 4'
+        self.win.settings.name_var.set('West')
+        self.assertTrue(self.win.save())
+        self.win.tasker()
+        self.assertNotIn('cfg', self.saved)
+        self.assertEqual([n for n, _a, _i in self.ui.calls], ['cfg.set'])          # no apply
+        self.assertTrue(self.win.form.changed())
+        self.assertIn('StaleVersion', self.win.msg_text())
+        self.assertIn(self.win.tr('rt_cfg_not_saved'), self.win.msg_text())
+
+    def test_apply_not_there_yet_saved_with_a_warning(self):
+        self.ui.refuse.add('portgroup.apply')
+        self.assertTrue(self.win.save())
+        self.win.tasker()
+        self.assertIn('cfg', self.saved)
+        self.assertFalse(self.win.form.changed())
+        self.assertNotIn(self.win.tr('pg_saved'), self.win.msg_text())
+        self.assertIn('portgroup.apply', self.win.msg_text())
+
+    def test_no_core_nothing_saved(self):
+        self.win._mirror = None
+        self.assertFalse(self.win.save())
+        self.assertIn(self.win.tr('rt_cfg_not_saved'), self.win.msg_text())
 
     def test_status_tab(self):
         self.win.tabs.select(self.win.status)
@@ -172,17 +222,18 @@ class TestPortGroupWindow(unittest.TestCase):
     def test_stations_tab_and_station_tx(self):
         self.win.tabs.select(self.win.stations)
         self.win.refresh_live()
-        self.assertEqual(list(self.win.stations.table.tree.get_children()), ['MD1TES'])
-        entries = self.win.stations.menu_entries('MD1TES')
+        self.assertEqual(list(self.win.stations.table.tree.get_children()), ['MD1XYZ'])
+        entries = self.win.stations.menu_entries('MD1XYZ')
         self.assertEqual([p for _label, p in entries], [1, 2])
-        self.assertTrue(self.win.set_station_tx('MD1TES', 2))
-        self.assertEqual(self.saved['cfg'][1]['station_tx'], {'MD1TES': 2})
-        self.assertEqual(self.win.stations.table.tree.set('MD1TES', 'fixed'), '2')
-        self.assertEqual([p for _label, p in self.win.stations.menu_entries('MD1TES')], [1, 2, None])
+        self.assertTrue(self.win.set_station_tx('MD1XYZ', 2))
+        self.win.tasker()
+        self.assertEqual(self.saved['cfg'][1]['station_tx'], {'MD1XYZ': 2})
+        self.assertEqual(self.win.stations.table.tree.set('MD1XYZ', 'fixed'), '2')
+        self.assertEqual([p for _label, p in self.win.stations.menu_entries('MD1XYZ')], [1, 2, None])
         # unsaved changes in the settings tab: refused, nothing saved
         self.win.form.set_field(self.win.gid, 'name', 'West')
         self.saved.clear()
-        self.assertFalse(self.win.set_station_tx('MD1TES', None))
+        self.assertFalse(self.win.set_station_tx('MD1XYZ', None))
         self.assertNotIn('cfg', self.saved)
         self.assertIn(self.win.tr('pg_save_first'), self.win.msg_text())
 

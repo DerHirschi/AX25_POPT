@@ -2,14 +2,18 @@
 
 Group list on the left; tabs Settings, Status and Stations. Reads at runtime only through
 port_manager.get_port_groups() -> snapshot() / station_rows() (cheap, thread-safe), every 2 s and only
-for the visible tab. Saving: check with validate_groups() (errors stop it, warnings do not), then
-POPT_CFG.set_portGroup_CFG(), port_manager.set_portGroup_fm_cfg() and POPT_CFG.request_save().
+for the visible tab. Saving: check with validate_groups() (errors stop it, warnings do not), then through the facade
+(Fern-S2 order 8, KOORDINATION>GUI-2-59): cfg.set('portGroup_cfg') through the config mirror (stored with
+set_portGroup_CFG, old dualPort_cfg kept in step, saved by the core) and, after its job_done, portgroup.apply (DEV-Core:
+the port manager takes the groups over). 'Saved and applied' when both are done; an error stays in the message box.
 The old window guiDualPortSettings was removed with PG-4 (R33).
 """
 import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+from cfg.cfg_mirror import CfgMirror
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.guiToplevelBase import PoPTToplevel
 from gui.portgroup import model as m
@@ -29,7 +33,13 @@ class PortGroupWin(PoPTToplevel):
         self.title(self.tr('pg_title'))
         self.minsize(820, 480)
         self.protocol("WM_DELETE_WINDOW", self.close)
-        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
+        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None    # live reads only
+        get = getattr(root_win, 'get_ui_client', None)
+        self._ui = get() if callable(get) else None
+        self._sub = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='port_group_win')
+                     if self._ui is not None else None)
+        self._mirror = CfgMirror(client=self._ui) if self._ui is not None else None
+        self._jobs = {}             # job id -> (step, check items, then) of a save until its job_done
         self.form = m.GroupForm(POPT_CFG.get_portGroup_CFG(), POPT_CFG.get_port_CFGs())
         self.gid = None
         self._next = 0.0
@@ -168,17 +178,54 @@ class PortGroupWin(PoPTToplevel):
         if any(level == m.LEVEL_ERROR for _g, level, _t in items):
             self.show_msgs(items + [(None, m.LEVEL_ERROR, self.tr('pg_save_blocked'))])
             return False
-        self._apply()
-        self.show_msgs(items, ok_text=self.tr('pg_saved'))
+        if not self._apply(items):
+            return False
+        self.show_msgs(items, quiet_ok=True)            # 'saved and applied' follows with the job_done
         return True
 
-    def _apply(self):
-        POPT_CFG.set_portGroup_CFG(self.form.to_cfg())
-        port_manager = getattr(self._ph, 'port_manager', None)
-        if port_manager is not None:
-            port_manager.set_portGroup_fm_cfg()
-        POPT_CFG.request_save()         # background writer, the GUI does not wait for the disk (R28 S1)
-        self.form.mark_saved()
+    def _apply(self, items=(), then=None) -> bool:
+        """ cfg.set of the group config; portgroup.apply follows its job_done (_on_ui_event) """
+        items = list(items)
+        if self._mirror is None:
+            self._not_saved(items, 'no core')
+            return False
+        try:
+            job = self._mirror.set('portGroup_cfg', self.form.to_cfg())
+        except Exception as ex:
+            logger.warning(f"Port group window: cfg.set refused: {ex}")
+            self._not_saved(items, str(ex))
+            return False
+        self._jobs[job] = ('set', items, then)
+        return True
+
+    def _not_saved(self, items, error):
+        self.show_msgs(items + [(None, m.LEVEL_ERROR, f"{self.tr('rt_cfg_not_saved')}: {error}")])
+
+    def _on_ui_event(self, kind, fields):
+        job = self._jobs.pop(fields.get('id'), None)
+        if kind != 'job_done' or job is None:
+            return
+        step, items, then = job
+        ok, error = bool(fields.get('ok')), str(fields.get('error') or '')
+        if step == 'set':
+            if not ok:
+                self._not_saved(items, error)       # e.g. StaleVersion: changed meanwhile, nothing written
+                return
+            self.form.mark_saved()
+            try:
+                self._jobs[self._ui.call('portgroup.apply')] = ('apply', items, then)
+            except Exception as ex:
+                logger.warning(f"Port group window: portgroup.apply refused: {ex}")
+                self.show_msgs(items + [(None, m.LEVEL_WARN, str(ex))], quiet_ok=True)
+                if then is not None:
+                    then()
+            return
+        if ok:
+            self.show_msgs(items, ok_text=self.tr('pg_saved'))
+        else:
+            self.show_msgs(items + [(None, m.LEVEL_WARN, error)], quiet_ok=True)     # stored, not taken over
+        if then is not None:
+            then()
 
     def set_station_tx(self, call: str, port_id):
         """ Stations tab: fixed TX member of a station (port_id None removes it); saved at once """
@@ -189,9 +236,7 @@ class PortGroupWin(PoPTToplevel):
             return False
         if not self.form.set_station_tx(self.gid, call, port_id):
             return False
-        self._apply()
-        self.refresh_live()
-        return True
+        return self._apply(then=self.refresh_live)
 
     # ------------------------------------------------------------ live data
     def live_group(self):
@@ -224,6 +269,8 @@ class PortGroupWin(PoPTToplevel):
             self.stations.refresh(group, station_tx)
 
     def tasker(self) -> bool:
+        if self._sub is not None and self._jobs:
+            self._sub.drain()                       # job_done of a save (cfg.set, portgroup.apply)
         now = time.time()
         if now < self._next:
             return False
@@ -241,6 +288,12 @@ class PortGroupWin(PoPTToplevel):
         manager = getattr(self._root_win, 'toplevel_manager', None)
         if manager is not None:
             manager.open_window('dualPort_monitor')
+
+    def destroy_win(self):
+        if self._sub is not None:
+            self._ui.unsubscribe(self._sub)
+            self._sub = None
+        super().destroy_win()
 
     def close(self):
         """ Close button / window manager: asks before unsaved changes are dropped. destroy_win() does

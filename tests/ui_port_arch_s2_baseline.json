@@ -232,7 +232,6 @@
   "get_PH_mainGUI": 2
  },
  "gui/portgroup/window.py": {
-  "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1
  },
  "gui/prp/admin/admin_window.py": {
