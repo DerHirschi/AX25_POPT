@@ -152,6 +152,98 @@ class TestSameAnswers(Base):
         self.assertEqual(r[1]['value'][1]['parm_axip_hosts'], [['192.0.2.1', 10094]])
 
 
+def _area_module(q) -> str:
+    """ the area module that registered a query or command ('' for the core's own, core/ui_port/*) """
+    mod = getattr(q.fnc, '__module__', '') or ''
+    return '' if mod.startswith('core.ui_port') or mod.startswith('tests.') or mod == __name__ else mod
+
+
+def _has_default(q, arg) -> bool:
+    return isinstance(q.args.get(arg), tuple)
+
+
+def _area_contracts() -> dict:
+    """ {area module: (test module, class name)} of every AreaContract test under tests/, found by reading the
+        sources (ast), not by importing them all """
+    import ast
+    import os
+    found = {}
+    here = os.path.dirname(os.path.abspath(__file__))
+    for fn in sorted(os.listdir(here)):
+        if not (fn.startswith('test') and fn.endswith('.py')):
+            continue
+        try:
+            with open(os.path.join(here, fn), encoding='utf-8') as f:
+                tree = ast.parse(f.read())
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if not any(getattr(b, 'id', getattr(b, 'attr', '')) == 'AreaContract' for b in node.bases):
+                continue
+            for st in node.body:
+                if (isinstance(st, ast.Assign) and any(getattr(t, 'id', '') == 'MODULE' for t in st.targets)
+                        and isinstance(st.value, ast.Constant) and isinstance(st.value.value, str)):
+                    found[st.value.value] = ('tests.' + fn[:-3], node.name)
+    return found
+
+
+def _registered_area_modules() -> list:
+    try:
+        from core.ui_port import areas
+    except ImportError:                                 # facade before the area modules
+        return []
+    areas.load()
+    mods = set(areas.AREA_MODULES)
+    for table in (QUERIES, commands.COMMANDS):
+        mods |= {_area_module(c) for c in table.values()} - {''}
+    return sorted(mods)
+
+
+class TestAreaModulesOverTheWire(unittest.TestCase):
+    """ every area module (core/ui_port/areas.py AREA_MODULES) has an AreaContract test with its own sample values;
+        its queries answer the same plain data directly and through the round-trip client (JSON wire) """
+
+    def test_every_area_module_has_a_contract_test(self):
+        contracts = _area_contracts()
+        for mod in _registered_area_modules():
+            with self.subTest(mod):
+                self.assertIn(mod, contracts, f'{mod}: no AreaContract test (core/ui_port/REGISTRIEREN.md 3)')
+
+    def test_area_queries_over_the_wire(self):
+        import importlib
+        contracts = _area_contracts()
+        for mod in _registered_area_modules():
+            if mod not in contracts:
+                continue                                # reported by the test above
+            test_mod, cls_name = contracts[mod]
+            cls = getattr(importlib.import_module(test_mod), cls_name)
+            inst = cls('test_module_registers_something')
+            inst.setUp()                                # mixins of the contract (e.g. a temporary data dir)
+            self.addCleanup(inst.doCleanups)
+            self.addCleanup(inst.tearDown)
+            core = inst.make_core()
+            if hasattr(core, 'ui_tasker_thread'):
+                core.ui_tasker_thread = threading.current_thread()
+            tasker_round(core)
+            sample = dict(cls.SAMPLE_ARGS)
+            direct, rt = LocalClient(core), RoundTripClient(inner=LocalClient(core))
+            for name, q in sorted(QUERIES.items()):
+                if _area_module(q) != mod:
+                    continue
+                with self.subTest(name):
+                    missing = [a for a in q.args if a not in sample and not _has_default(q, a)]
+                    self.assertEqual(missing, [], f'{name}: SAMPLE_ARGS of {test_mod}.{cls_name} lacks them')
+                    args = {a: sample[a] for a in q.args if a in sample}
+                    d = direct.query(name, **args)
+                    self.assertEqual(foreign(d), [], f'{name}: direct answer')
+                    r = rt.query(name, **args)
+                    self.assertEqual(foreign(r, frozen_ok=False), [], f'{name}: after the wire')
+                    self.assertEqual(thaw(r), thaw(d), f'{name}: changed on the wire')
+            self.assertEqual(rt.event_errors, [])
+
+
 def job_name(client_id, name, args) -> str:
     """ the job name of a command: '<client>:<name>', since DEV-Core 1260db010 with its target
         ('net1:chan.set_rnr:3', CONFIG>KOORDINATION-141 24) - the facade's own rule where it has one """
@@ -198,11 +290,14 @@ class TestTypeCheckM1(Base):
                    'call': 'MD1XYZ', 'port_id': 1, 'since': 0, 'text': 'Hallo',
                    'level': 'basic', 'levels': {'basic': {'no_login': [], 'with_login': []}},
                    'glb_rights': {'default_level': 'basic'}}
-        missing = sorted({a for q in QUERIES.values() for a in q.args} - set(samples))
-        self.assertEqual(missing, [], 'query arguments without a sample value: add them to samples')
+        # only the core's own queries here; an area module brings its sample values in its AreaContract test
+        # (core/ui_port/REGISTRIEREN.md 3) and runs over the wire in TestAreaModulesOverTheWire (KOORDINATION, DEV-BBS)
+        own = {n: q for n, q in QUERIES.items() if not _area_module(q)}
+        missing = sorted({a for q in own.values() for a in q.args if not _has_default(q, a)} - set(samples))
+        self.assertEqual(missing, [], 'core query arguments without a sample value: add them to samples')
         direct, rt = LocalClient(self.core), RoundTripClient(inner=LocalClient(self.core))
-        for name, q in sorted(QUERIES.items()):
-            args = {a: samples[a] for a in q.args}
+        for name, q in sorted(own.items()):
+            args = {a: samples[a] for a in q.args if a in samples}
             with self.subTest(name):
                 d = direct.query(name, **args)
                 self.assertEqual(foreign(d), [], f'{name}: direct answer')
