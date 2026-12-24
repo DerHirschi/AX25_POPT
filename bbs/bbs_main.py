@@ -2198,6 +2198,27 @@ class BBS:
                 encode=lambda content, title: encode_fa_header(mail_content=content, title=title))
         return enc.get(bid, title, content)
 
+    def _note_gone_partners(self, gone: dict, log_tag: str):
+        """ mails in the forward queue of a partner that is no longer entered (KOORDINATION r50, TestBBS-112 b).
+            Before: one ERROR per mail every minute. Now once per partner and run a WARNING and a sysop PN, after that
+            DEBUG only (memory: the note comes again after a restart, while the mails still wait). """
+        noted = self.__dict__.setdefault('_gone_partner_noted', set())
+        for call, count in sorted(gone.items()):
+            if call in noted:
+                BBS_LOG.debug(log_tag + f"No BBS FWD-Q-CFG for: {call} ({count} mails waiting, noted)")
+                continue
+            noted.add(call)
+            BBS_LOG.warning(log_tag + f"{count} mails wait for {call}, which is no forward partner any more")
+            try:
+                self.send_sysop_msg(topic=f'MAILS FOR REMOVED PARTNER {call}',
+                                    msg=f"{count} mails in the forward queue wait for {call}, which is no forward "
+                                        f"partner any more.\rDelete them or route them to another partner "
+                                        f"(forward queue), or enter {call} again.\r")
+            except Exception as ex:         # the note must never stop the queue build
+                BBS_LOG.warning(log_tag + f"sysop PN for {call}: {ex!r}")
+        for call in [c for c in noted if c not in gone]:
+            noted.discard(call)             # nothing waits any more: a later case is noted again
+
     def _build_new_fwd_Q_task(self):
         """
         Get active Fwd-Msg fm DB and prepare them for BBS-FWD-Q (self._fwd_cfg[bbs_call])
@@ -2218,6 +2239,7 @@ class BBS:
         if msg_tab:
             BBS_LOG.debug(log_tag + f"msg_tab.keys()  : {msg_tab.keys()}")
         new_fwd_id_s   = []
+        gone_partners  = {}         # KOORDINATION r50 (TestBBS-112 b): call -> mails waiting for a removed partner
         for fwd_task in db_fwd_q:
             fwd_id          = fwd_task[0]
             bid             = fwd_task[1]
@@ -2235,8 +2257,7 @@ class BBS:
                 BBS_LOG.error(log_tag + f"  skipping BID: {bid}") # TODO Delete/Mark BID in db.fwd_q_tab
                 continue
             if not bbs_fwd_q_cfg:
-                BBS_LOG.error(log_tag + f"No BBS FWD-Q-CFG for: {fwd_bbs_call}")
-                # TODO Flag in BBS ?'EE'?
+                gone_partners[fwd_bbs_call] = gone_partners.get(fwd_bbs_call, 0) + 1
                 continue
             if not fwd_bbs:
                 BBS_LOG.error(log_tag + f"Error FWD-CFG ID for ({bid})")
@@ -2360,6 +2381,7 @@ class BBS:
             if fwd_id not in new_fwd_id_s:
                 new_fwd_id_s.append(fwd_id)
 
+        self._note_gone_partners(gone_partners, log_tag)
         seen = self.__dict__.get('_fwd_q_seen')
         if seen:            # PRIO 87: only the entries still active in the DB keep their first sight
             active = {task[0] for task in db_fwd_q}
