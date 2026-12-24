@@ -50,9 +50,11 @@ TOOLBAR = ((fm.A_NEW, 'mc_a_new'), (fm.A_REPLY, 'mc_a_reply'), (fm.A_FORWARD, 'm
 COMPOSE_ACTIONS = (fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE)
 # these change data: they need DEV-BBS' write facade (gui/msgcenter/write_model)
 WRITE_ACTIONS = frozenset(wm.METHOD)
-COLUMNS = (('star', '', 26, 'center'), ('new', '', 26, 'center'), ('from', 'mc_c_from', 200, 'w'),
-           ('to', 'mc_c_to', 160, 'w'), ('subject', 'mc_c_subject', 330, 'w'), ('time', 'mc_c_date', 110, 'w'),
-           ('size', 'mc_c_size', 60, 'e'))
+COLUMNS = (('star', '', 26, 'center'), ('new', '', 26, 'center'), ('bid', 'mc_c_bid', 130, 'w'),
+           ('from', 'mc_c_from', 200, 'w'), ('to', 'mc_c_to', 160, 'w'), ('typ', 'mc_c_typ', 45, 'center'),
+           ('subject', 'mc_c_subject', 330, 'w'), ('time', 'mc_c_date', 110, 'w'), ('size', 'mc_c_size', 60, 'e'))
+# forward queue (sketch 2.3): other headings and the address column takes the free width
+QUEUE_HEADINGS = {'to': 'mc_c_to_bbs', 'time': 'mc_c_waiting'}
 
 
 def fmt_time(row: dict) -> str:
@@ -68,8 +70,10 @@ def fmt_size(size) -> str:
 
 
 def row_values(row: dict) -> tuple:
-    return (STAR if row.get('important') else '', NEW_MARK if row.get('new') else '', row.get('from', ''),
-            row.get('to', ''), row.get('subject', ''), fmt_time(row), fmt_size(row.get('size')))
+    """ values in the order of COLUMNS; which of them show is the folder's choice (displaycolumns) """
+    return (STAR if row.get('important') else '', NEW_MARK if row.get('new') else '', row.get('bid', ''),
+            row.get('from', ''), row.get('to', ''), row.get('typ', ''), row.get('subject', ''), fmt_time(row),
+            fmt_size(row.get('size')))
 
 
 def quote_cfg() -> dict:
@@ -427,12 +431,25 @@ class MessageCenter(PoPTToplevel):
     def _load_list(self):
         if self._item in (fm.PMS_ROOT, fm.BBS_ROOT):
             return
+        self._set_columns()
         item, query = self._item, self._query()
         args = self._page.first_args(item, query)
         self._windows = 0
         self._show_rows()
         self._count_label.configure(text=self._getTabStr('mc_loading'))
         self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
+
+    def _set_columns(self):
+        """ the folder decides the columns (sketch 2.3: the forward queue shows BID, type, waiting since) """
+        shown = fm.list_columns(self._item)
+        if tuple(self._list['displaycolumns']) == shown:
+            return
+        queue = shown == fm.QUEUE_COLUMNS
+        for col, key, _width, _anchor in COLUMNS:
+            if key:
+                self._list.heading(col, text=self._getTabStr(QUEUE_HEADINGS.get(col, key) if queue else key))
+            self._list.column(col, stretch=col == ('to' if queue else 'subject'))
+        self._list.configure(displaycolumns=shown)
 
     def _load_more(self):
         args = self._page.more_args()

@@ -95,6 +95,15 @@ class TestTree(unittest.TestCase):
         for t in tree:                                                # parents before children
             self.assertTrue(not t.parent or t.parent in ids[:ids.index(t.id)], t)
 
+    def test_list_columns(self):
+        """ sketch 2.3: queue and its partners show BID/type/waiting since, every other folder the mail columns """
+        from gui.msgcenter import folder_model as fm
+        self.assertEqual(fm.list_columns('fwd_q'), fm.QUEUE_COLUMNS)
+        self.assertEqual(fm.list_columns(fm.PARTNER_PREFIX + 'MD2BBS'), fm.QUEUE_COLUMNS)
+        for item in ('pms_in', 'hold', 'bbs_pn', fm.RUBRIC_PREFIX + 'TECHNIK'):
+            self.assertEqual(fm.list_columns(item), fm.MAIL_COLUMNS, item)
+        self.assertNotIn('subject', fm.QUEUE_COLUMNS)
+
     def test_pms_only(self):
         ids = [t.id for t in fm.build_tree(bbs_on=False)]
         self.assertNotIn('bbs', ids)

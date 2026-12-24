@@ -11,10 +11,17 @@ from unittest import mock
 
 from log_assert import assert_no_logs
 import test_bbs_settings_bs3 as _bs3
+from gui.msgcenter import center_win as cw
 from gui.msgcenter import data_model as dm
+from gui.msgcenter import folder_model as fm
 
 THEMES = ('default', 'clam', 'alt', 'classic')
 BODY = 'Hallo Max,\nSamstag passt.\n\nMD1HST schrieb:\n> Passt Samstag?\n\n-- \n73 de MD2ABC'.encode()
+
+
+def cell(win, iid: str, col: str) -> str:
+    """ a list cell by column name (the shown columns depend on the folder) """
+    return win._list.set(iid, col)
 
 
 class FakeFacade:
@@ -113,7 +120,7 @@ class TestWindow(_Base):
         self.assertIn('(3)', tree.item('fwd_q', 'text'))
         self.assertIn('3', win._status.cget('text'))
         self.assertEqual(len(win._list.get_children()), 2)
-        self.assertEqual(win._list.item('0', 'values')[2], 'MD2ABC@MD2BBS')
+        self.assertEqual(cell(win, '0', 'from'), 'MD2ABC@MD2BBS')
         win._list.selection_set('0')
         self.pump(win, until=lambda: win._mail is not None)
         text = win._preview.get('1.0', 'end')
@@ -137,7 +144,25 @@ class TestWindow(_Base):
         win._tree.selection_set('partner:MD2BBS')
         self.pump(win)
         self.assertIn(('list', 'fwd_q', 'MD2BBS', None), FakeFacade.calls)
-        self.assertEqual(win._list.item('0', 'values')[3], 'MD5XY@MD5BBS')
+        self.assertEqual(cell(win, '0', 'to'), 'MD5XY@MD5BBS')
+
+    def test_queue_has_its_own_columns(self):
+        """ sketch 2.3 (KOORDINATION 24.12.): the forward queue shows BID, from, to / @BBS, type, waiting since,
+            size; back in a mail folder the mail columns return """
+        win = self.open()
+        self.assertEqual(tuple(win._list['displaycolumns']), fm.MAIL_COLUMNS)
+        win.show('partner:MD2BBS')
+        self.pump(win)
+        self.assertEqual(tuple(win._list['displaycolumns']), fm.QUEUE_COLUMNS)
+        self.assertEqual(win._list.heading('time', 'text'), win._getTabStr('mc_c_waiting'))
+        self.assertEqual(win._list.heading('to', 'text'), win._getTabStr('mc_c_to_bbs'))
+        first = win._list.get_children()[0]
+        self.assertTrue(cell(win, first, 'bid'))
+        self.assertIn(cell(win, first, 'typ'), ('P', 'B'))
+        win.show('pms_in')
+        self.pump(win)
+        self.assertEqual(tuple(win._list['displaycolumns']), fm.MAIL_COLUMNS)
+        self.assertEqual(win._list.heading('time', 'text'), win._getTabStr('mc_c_date'))
 
     def test_show_opens_the_parent(self):
         """ screenshot check 24.12.: a partner folder chosen from outside must not hide in a closed branch """
@@ -163,7 +188,7 @@ class TestWindow(_Base):
         self.pump(win, until=lambda: not win._page.searching)
         texts = [c for c in FakeFacade.calls if c[0] == 'list' and c[3] and 'text' in c[3]]
         self.assertEqual(len(texts), 4)                                # windows until done, no click needed
-        self.assertEqual([win._list.item(i, 'values')[4] for i in win._list.get_children()], ['Kabel'])
+        self.assertEqual([cell(win, i, 'subject') for i in win._list.get_children()], ['Kabel'])
 
     def test_buttons_follow_folder_and_writer(self):
         from gui.msgcenter import folder_model as fm
@@ -289,6 +314,10 @@ class TestFit(_Base):
                             win.show('templates')       # other buttons
                             self.pump(win)
                             bad += [dict(r, theme=theme, lang=lang, folder='templates')
+                                    for r in guiCL_fit.fit_report(win)]
+                            win.show('partner:MD2BBS')  # queue columns and buttons
+                            self.pump(win)
+                            bad += [dict(r, theme=theme, lang=lang, folder='fwd_q')
                                     for r in guiCL_fit.fit_report(win)]
                             win.destroy_win()
         finally:

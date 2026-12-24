@@ -172,6 +172,17 @@ def filter_rows(rows: Iterable[dict], text: str = '', quick: str = 'all', now: O
 SORT_KEYS = ('time', 'from', 'to', 'subject', 'size', 'new', 'important')
 
 
+# list columns: mail folders show the subject; the forward queue shows what the forwarder needs (sketch 2.3):
+# BID, from, to / @BBS, type, waiting since, size
+MAIL_COLUMNS = ('star', 'new', 'from', 'to', 'subject', 'time', 'size')
+QUEUE_COLUMNS = ('new', 'bid', 'from', 'to', 'typ', 'time', 'size')
+
+
+def list_columns(item_id: str) -> tuple:
+    """ the columns the list shows for a tree item (the forward queue and its partners: QUEUE_COLUMNS) """
+    return QUEUE_COLUMNS if folder_of(item_id) == 'fwd_q' else MAIL_COLUMNS
+
+
 def sort_rows(rows: Iterable[dict], key: str = 'time', descending: bool = True) -> list:
     """ sorted by one column; texts without case, numbers as numbers, missing values last either way """
     rows = list(rows)
