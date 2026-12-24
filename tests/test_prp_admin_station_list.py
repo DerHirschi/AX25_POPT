@@ -20,10 +20,11 @@ NODE = '{PoPTNode-' + PRP_VER_ADM_SIG + '-4}'
 
 
 def _listed(conns):
-    ph = SimpleNamespace(connection_manager=SimpleNamespace(
-        get_all_connections=lambda with_null=True: {i: c for i, c in enumerate(conns)}))
-    win = SimpleNamespace(_gui_root=SimpleNamespace(get_PH_mainGUI=lambda: ph))
-    return set(aw.PRPAdminWindow._all_prp(win))
+    """ the uids the admin window lists (R56: snapshot prp.station_states of prp/prp_ui_port.py, which applies the
+    station rule of prp/prp_station_view.py; the window shows its rows) """
+    from prp.prp_ui_port import _station_states
+    core = SimpleNamespace(get_all_connections=lambda: {i: c for i, c in enumerate(conns)})
+    return set(_station_states(core))
 
 
 def _setup(own_a, own_b):

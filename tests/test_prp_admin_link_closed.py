@@ -120,13 +120,19 @@ class _Tree:
 
 class TestWindowReportsBeforeLeaving(unittest.TestCase):
 
+    # R56: the window reads rows of prp.station_states and keeps one StationProxy per uid; a new PRP instance on
+    # the same uid (quick reconnect) has another 'inst'
+    ROW = {'uid': 'U1', 'inst': 1, 'ch_id': 1, 'call': 'MD1ABC', 'state': 'admin'}
+
     def _win(self, found):
+        from gui.prp.admin.station_proxy import StationProxy
         polled = []
-        old = SimpleNamespace(to_call_str='MD1ABC')
+        old = StationProxy(None, self.ROW)
         win = SimpleNamespace(
-            _last_station_scan=0.0, _all_prp=lambda: found, _st_tree=_Tree(['U1']), _uid='U1', _prp=old,
+            _all_prp=lambda: found, _st_tree=_Tree(['U1']), _uid='U1', _prp=old, _gui_root=None,
             _stations={'U1': old}, _st_empty=mock.Mock(), _poll_client=lambda: polled.append(1),
-            _select=lambda uid: polled.append(('select', uid)))
+            _select=lambda uid: polled.append(('select', uid)), _command_failed=lambda *a: None,
+            _station_state=lambda prp: 'admin')
         return win, old, polled
 
     def test_station_gone_polled_before_switch(self):
@@ -135,17 +141,15 @@ class TestWindowReportsBeforeLeaving(unittest.TestCase):
         self.assertEqual(polled[0], 1)
 
     def test_station_replaced_polled_before_select(self):
-        win, _old, polled = self._win({'U1': (SimpleNamespace(ch_index=1), SimpleNamespace(to_call_str='MD1ABC'))})
-        win._station_state = lambda prp: 'admin'
+        win, _old, polled = self._win({'U1': dict(self.ROW, inst=2)})
         aw.PRPAdminWindow._scan_stations(win)
         self.assertEqual(polled, [1, ('select', 'U1')])
 
     def test_station_still_there_not_polled_counter_check(self):
-        win, old, polled = self._win({})
-        win._all_prp = lambda: {'U1': (SimpleNamespace(ch_index=1), old)}
-        win._station_state = lambda prp: 'admin'
+        win, old, polled = self._win({'U1': dict(self.ROW)})
         aw.PRPAdminWindow._scan_stations(win)
         self.assertEqual(polled, [])
+        self.assertIs(win._stations['U1'], old)             # the same proxy, its row updated
         win._all_prp = lambda: {}                           # and then gone: polled once
         aw.PRPAdminWindow._scan_stations(win)
         self.assertEqual(polled[:1], [1])

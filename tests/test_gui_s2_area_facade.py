@@ -203,6 +203,11 @@ class TestPrp(unittest.TestCase):
             self.assertEqual(self.control({'channels': {}, 'prp.chan': self.LINK})._admin_uid(), '')
 
     def test_side_bar_without_the_module_reads_directly(self):
+        from core.ui_port.queries import QUERIES
+        # R56: the admin window imports prp/prp_ui_port.py, so prp.chan is registered in this process - take it
+        # out here, this test is about a core without the module
+        saved = {n: QUERIES.pop(n) for n in [n for n in QUERIES if n.startswith('prp.')]}
+        self.addCleanup(QUERIES.update, saved)
         frame = self.control({})
         conn = SimpleNamespace(uid='conn-uid-2', prp=SimpleNamespace(uid='prp-uid-2'))
         frame._get_conn = lambda: conn

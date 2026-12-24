@@ -31,6 +31,10 @@ def test_login_nack_feedback(setup):
     s.a.prp._rights.get_auth_password = lambda c: 'falsch'
     s.win._auth_action()
     s.pump(40)
+    end = time.time() + 3.0                 # R56: the window gives the snapshot LOGIN_GRACE_S to show login_ok
+    while not s.win._login_failed and time.time() < end:
+        s.pump(1)
+        time.sleep(0.02)
     assert not s.a.prp.get_rem_state_by_key('login_ok')
     assert s.win._login_failed > 0.0
 
@@ -42,7 +46,7 @@ def test_login_own_route_message(setup):
     _hs(s)
     s.win._login_sent = time.time()
     s.a.prp.prp_auth.login_refusal = 'own_route'
-    s.win._update_lights(time.time())
+    s.pump(1)                                       # R56: the window sees it in the next snapshot
     assert s.win._login_sent == 0.0 and s.win._login_failed > 0.0
     texts = STR_TABLE_PRP['prpa_login_own_route']
     assert s.win._status.cget('text') in texts
@@ -71,11 +75,10 @@ def test_stale_prp_after_fast_reconnect(setup):
     b2.cli.get_own_stat_identy = s.b.cli.get_own_stat_identy
     a2.cli.stat_identifier = s.a.cli.stat_identifier
     a2.ch_index = 1
-    ph = SimpleNamespace(connection_manager=SimpleNamespace(get_all_connections=lambda with_null=True: {1: a2}))
-    s.gui_root.get_PH_mainGUI = lambda: ph
-    win._last_station_scan = 0
-    win.tasker()
-    assert win._prp is a2.prp              # neue Instanz übernommen, nicht die tote
+    s.core.conns = {1: a2}                  # R56: the window sees the core's connections in prp.station_states
+    s.pump(1)
+    assert win._prp is not old and win._prp.inst == id(a2.prp)     # neue Instanz übernommen, nicht die tote
+    assert win._client is not None and win._client._prp_root is a2.prp
 
 
 def test_console_raw_result(setup):

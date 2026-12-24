@@ -9,6 +9,11 @@ Lebenszyklus wie die übrigen PoPT-Fenster: ToplevelManager.prp_admin_win, taske
 destroy_win(). PRP-Antworten kommen im RX-Thread an und werden über den Admin-Client im
 Tk-Thread ausgeliefert (client.poll()). Remote-Monitor-Pakete und PRP-Antworten (Login/Logout) reicht
 der ToplevelManager im Tk-Thread über rem_mon_update() / gui_prp_response_handler() herein.
+
+R56 Schritt 1 (KOORDINATION>PRP-58): Stationen, Zustand, Leuchten und Anmeldung nur über die Fassade
+(prp/prp_ui_port.py): Momentaufnahme prp.station_states, Befehle prp.handshake / login / logout /
+state_update / rem_mon_wish. Jede Station ist ein StationProxy (station_proxy.py). Übergang bis Schritt 2:
+Admin-Client und Log-Stream der Tabs kommen noch von der lebenden Verbindung (prp_ui_port.live_prp).
 """
 import time
 import tkinter as tk
@@ -16,11 +21,14 @@ from tkinter import ttk
 
 from cfg.bundled import bundled
 from cfg.constant import SERVICE_CH_START
-from gui.guiMain.ui_access import core_query, has_query
-from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_ADMIN
-from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
+from core.ui_port.plain import thaw
+from gui.guiMain.ui_access import client_of, core_query, snapshot
+from prp.prp_const import PRP_VER_ADMIN
+from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
-from prp.prp_station_view import controls_remote, user_channel, prp_capable, station_state
+from prp.prp_station_view import controls_remote, user_channel, prp_capable  # noqa: F401  (tests read them here)
+from prp.prp_ui_port import live_prp
+from .station_proxy import StationProxy
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
 from . import row_menu as rmenu
 from .channel_strip import ChannelStrip
@@ -34,22 +42,12 @@ from .tab_system import SystemTab
 from .tab_console import ConsoleTab
 from .tab_extproc import ExtProcTab
 
-STATION_REFRESH_S = 1.0
+LOGIN_GRACE_S     = 1.0        # nach der Login-Antwort: so lange, bis login_ok in der Momentaufnahme stehen muss
 STATUS_HOLD_S     = 20.0
 LOGIN_WAIT_S      = 120.0
 FAIL_SHOW_S       = 30.0       # so lange blinkt eine Leuchte nach abgelehnter Anmeldung / gescheitertem Handshake
 
 
-
-
-def _signs(prp) -> bool:
-    """ Admin-Anfragen an diese Station gehen signiert raus (Schlüssel da, Gegenstelle kann es) """
-    try:
-        from prp.prp_admin.prpAdmin_sig import remote_supports_sig
-        return bool(prp.prp_auth.admin_sig.can_sign and
-                    remote_supports_sig(prp.prp_state_manager.get_remote('stat_identy')))
-    except (AttributeError, KeyError):
-        return False
 
 
 class PRPAdminWindow(tk.Toplevel):
@@ -72,17 +70,18 @@ class PRPAdminWindow(tk.Toplevel):
         self.fonts = Fonts(self)
         self.pal = setup_styles(self, self.fonts)
         self.configure(background=theme_bg(self))      # tk.Toplevel ist kein ttk-Widget
-        self._stations = {}          # uid -> PRPremote
+        self._stations = {}          # uid -> StationProxy
         self._uid = None
         self._prp = None
         self._client = None
-        self._last_station_scan = 0.0
         self._status_until = 0.0
         self._login_sent = 0.0
         self._view = None
         self._login_failed = 0.0
         self._hs_failed = 0.0
         self._hs_was_pending = False
+        self._snap_seen = None        # version of prp.station_states the list was built from
+        self._login_check = 0.0       # time of the last login answer: login_ok must show within LOGIN_GRACE_S
 
         self._build()
         self._scan_stations(prefer=self._current_channel_uid())
@@ -179,68 +178,54 @@ class PRPAdminWindow(tk.Toplevel):
     # Stationen
     # ======================================================================
     def _current_channel_uid(self):
-        # S2: query prp.chan (DEV-PRP), the PRP uid of the channel; until R54 brings it in, read directly
-        if has_query('prp.chan'):
-            ch_id = int(getattr(self._gui_root, 'channel_index', 0) or 0)
-            link = core_query(self._gui_root, 'prp.chan', ch_id=ch_id) if ch_id else None
-            return str(link['uid']) if link and link.get('uid') else None
-        try:
-            conn = self._gui_root.get_conn()
-        except (AttributeError, TypeError):
-            return None
-        if conn is not None and isinstance(getattr(conn, 'prp', None), PRPremote):
-            return str(conn.prp.uid)
-        return None
+        """ the PRP uid of the channel open in the main window (query prp.chan), None without """
+        ch_id = int(getattr(self._gui_root, 'channel_index', 0) or 0)
+        link = core_query(self._gui_root, 'prp.chan', ch_id=ch_id) if ch_id else None
+        return str(link['uid']) if link and link.get('uid') else None
 
     def _all_prp(self):
-        ph = self._gui_root.get_PH_mainGUI()
-        if not hasattr(ph, 'connection_manager'):
-            return {}
-        res = {}
-        for conn in ph.connection_manager.get_all_connections(with_null=True).values():
-            prp = getattr(conn, 'prp', None)
-            if not isinstance(prp, PRPremote):     # NetRom-L4 hat ein Dummy ohne Admin
-                continue
-            if not controls_remote(prp):
-                continue
-            if not user_channel(conn) or not prp_capable(prp):
-                continue
-            # Schlüssel ist die PRP-UID: beim Loopback haben beide Verbindungen dieselbe
-            # Verbindungs-UID (eine hätte die andere verdrängt), die PRP-UID ist eindeutig
-            # und ist auch die, mit der PRP Monitor-Daten und Antworten meldet.
-            res[str(prp.uid)] = (conn, prp)
-        return res
+        """ {uid: row} of the snapshot prp.station_states (the station rule is prp_station_view's) """
+        rows = thaw(snapshot(self._gui_root, 'prp.station_states') or {})     # frozen in the core: a copy
+        return {str(uid): row for uid, row in rows.items() if isinstance(row, dict)}
 
     @staticmethod
     def _station_state(prp):
-        return station_state(prp)
+        return str(prp.row.get('state') or 'none')
 
     def _scan_stations(self, prefer=None):
-        self._last_station_scan = time.time()
-        found = self._all_prp()
+        rows = self._all_prp()
+        found = {}
+        for uid, row in rows.items():
+            proxy = self._stations.get(uid)
+            if proxy is None or proxy.inst != row.get('inst'):
+                proxy = StationProxy(self._gui_root, row)       # new or replaced link (same uid, new PRP)
+                proxy.on_failed = self._command_failed
+            else:
+                proxy.update(row)
+            found[uid] = proxy
         tree = self._st_tree
         for uid in [u for u in tree.get_children('') if u not in found]:
             tree.delete(uid)
-        for uid, (conn, prp) in sorted(found.items(), key=lambda kv: int(getattr(kv[1][0], 'ch_index', 0))):
+        for uid, prp in sorted(found.items(), key=lambda kv: kv[1].ch_id):
             state = self._station_state(prp)
             symbol = STATION_SYMBOL[state][0]
             text = f'{symbol} {prp.to_call_str}'
-            ch = tr('prpa_ch').format(int(getattr(conn, 'ch_index', 0)))
+            ch = tr('prpa_ch').format(prp.ch_id)
             if tree.exists(uid):
                 if (tree.item(uid, 'text') != text or tree.item(uid, 'tags') != (state,)
                         or tuple(tree.item(uid, 'values')) != (ch,)):
                     tree.item(uid, text=text, values=(ch,), tags=(state,))
             else:
                 tree.insert('', 'end', iid=uid, text=text, values=(ch,), tags=(state,))
-        self._stations = {uid: prp for uid, (_c, prp) in found.items()}
-        if self._prp is not None and (self._uid not in found or found[self._uid][1] is not self._prp):
+        self._stations = found
+        if self._prp is not None and (self._uid not in found or found[self._uid] is not self._prp):
             self._poll_client()     # station gone or replaced: report its jobs ended by 'link closed' first
         if found:
             self._st_empty.grid_remove()
         else:
             self._st_empty.grid(row=1, column=0, sticky='nw', pady=(4, 0))
             self._st_empty.lift()
-        if self._uid in found and found[self._uid][1] is not self._prp:
+        if self._uid in found and found[self._uid] is not self._prp:
             # Schnell neu verbunden, gleiche UID: neue PRP-Instanz übernehmen (die alte ist tot)
             self._select(self._uid)
         elif self._uid not in found:
@@ -270,7 +255,8 @@ class PRPAdminWindow(tk.Toplevel):
     def _select(self, uid):
         self._uid = uid
         self._prp = self._stations.get(uid) if uid else None
-        self._client = get_admin_client(self._prp) if self._prp is not None else None
+        live = live_prp(uid) if self._prp is not None else None        # TRANSITIONAL until step 2
+        self._client = get_admin_client(live) if live is not None else None
         self._login_sent = 0.0
         self._login_failed = 0.0
         self._hs_failed = 0.0
@@ -292,7 +278,7 @@ class PRPAdminWindow(tk.Toplevel):
             view = 'empty'
         elif not self._prp.is_handshake:
             view = 'gate'
-        elif self._client is not None and self._client.remote_too_old():
+        elif self._prp.row.get('remote_too_old'):
             view = 'old'        # PRP_VER_ADMIN: it would answer no request - no tabs, say why
         else:
             view = 'tabs'
@@ -310,7 +296,7 @@ class PRPAdminWindow(tk.Toplevel):
             self._empty.grid(row=0, column=0, rowspan=3, sticky='nw', pady=(4, 0))
         elif view == 'old':
             self._empty_title.configure(text=tr('prpa_old_title'))
-            self._empty_text.configure(text=tr('prpa_old_text').format(self._client.remote_version(),
+            self._empty_text.configure(text=tr('prpa_old_text').format(self._prp.row.get('remote_version'),
                                                                        PRP_VER_ADMIN))
             self._empty.grid(row=2, column=0, sticky='nw', pady=(18, 0))
         else:
@@ -322,7 +308,7 @@ class PRPAdminWindow(tk.Toplevel):
     # Kopf / Anmeldung
     # ======================================================================
     def _update_header(self):
-        prp, client = self._prp, self._client
+        prp = self._prp
         if prp is None:
             self._auth_btn.grid_remove()
             self._auth_hint.configure(text='')
@@ -335,10 +321,11 @@ class PRPAdminWindow(tk.Toplevel):
             text = tr('prpa_state_handshake')
             style = 'TLabel'
         else:
-            if client.admin_ok is True:
+            admin_ok = prp.row.get('admin_ok')
+            if admin_ok is True:
                 text = tr('prpa_state_admin_ok')
                 style = 'PRPReady.TLabel'
-            elif client.admin_ok is False:
+            elif admin_ok is False:
                 text = tr('prpa_state_admin_nack')
                 style = 'PRPDanger.TLabel'
             else:
@@ -346,7 +333,7 @@ class PRPAdminWindow(tk.Toplevel):
                 style = 'PRPReady.TLabel'
         if self._state_lbl.cget('text') != text:
             self._state_lbl.configure(text=text, style=style)
-        rate, measured = client.link_rate()
+        rate, measured = (prp.row.get('link_rate') or [0.0, False])[:2]
         self._rate_lbl.configure(text=tr('prpa_rate_measured' if measured else 'prpa_rate_estimated')
                                  .format(int(round(rate * 8))))
         # Anmelde-Knopf je nach Zustand
@@ -374,32 +361,36 @@ class PRPAdminWindow(tk.Toplevel):
             prp.manual_handshake()
         elif state == 'handshake':
             self._login_failed = 0.0
-            if prp.cmd_login_request():
-                self._login_sent = time.time()
-            else:
-                # nichts gesendet (meist kein Passwort hinterlegt): sagen, statt 120 s zu warten
-                self.set_status(tr('prpa_login_no_pw').format(prp.to_call_str), 'danger')
+            self._login_sent = time.time()
+
+            def done(ok, _error, _prp=prp):
+                if not ok and self._prp is _prp:
+                    # nichts gesendet (meist kein Passwort hinterlegt): sagen, statt 120 s zu warten
+                    self._login_sent = 0.0
+                    self.set_status(tr('prpa_login_no_pw').format(_prp.to_call_str), 'danger')
+            if not prp.cmd_login_request(done):
+                self._login_sent = 0.0
         else:
-            prp.cmd_logout()
-            if self._client is not None:
-                self._client.admin_ok = None
+            prp.cmd_logout()        # the core resets the admin answer state (prp.logout)
         self._update_header()
+
+    def _command_failed(self, name, error):
+        """ a prp.* command the core did not do (job_done not ok): say it in the status line """
+        if self._prp is not None:
+            self.set_status(f'{name}: {error}' if error else name, 'danger')
 
     # ======================================================================
     # Statusleuchten
     # ======================================================================
     def _update_lights(self, now):
-        prp, client, lights = self._prp, self._client, self._lights
+        prp, lights = self._prp, self._lights
         if prp is None:
             lights.grid_remove()
             return
         lights.grid()
         rem = prp.get_rem_states
         own = prp.get_own_states
-        try:
-            pending_states = dict(prp.prp_state_manager.pending_states).get(PRP_OPT_STATE_UPDATE) or {}
-        except AttributeError:
-            pending_states = {}
+        pending_states = set(prp.row.get('pending') or ())
 
         # == Handshake
         hs_pending = bool(prp.is_handshake_pending)
@@ -418,8 +409,7 @@ class PRPAdminWindow(tk.Toplevel):
 
         # == Anmeldung
         # R37: our own server's challenge came over a foreign way (node): no answer comes, say why now
-        auth = getattr(prp, 'prp_auth', None)
-        if self._login_sent and getattr(auth, 'login_refusal', '') == 'own_route':
+        if self._login_sent and prp.row.get('login_refusal') == 'own_route':
             self._login_sent = 0.0
             self._login_failed = now
             self.set_status(tr('prpa_login_own_route'), 'danger')
@@ -427,10 +417,11 @@ class PRPAdminWindow(tk.Toplevel):
         waiting = bool(self._login_sent) and now - self._login_sent < LOGIN_WAIT_S and not login_ok
         if not prp.is_handshake:
             lights.set('login', 'off', tip=tr('prpa_led_login_off'))
-        elif login_ok and client is not None and client.admin_ok is False:
+        elif login_ok and prp.row.get('admin_ok') is False:
             lights.set('login', 'danger', tip=tr('prpa_led_login_nack'))
         elif login_ok:
-            lights.set('login', 'ready', tip=tr('prpa_led_login_signed' if _signs(prp) else 'prpa_led_login_ok'))
+            lights.set('login', 'ready', tip=tr('prpa_led_login_signed' if prp.row.get('signs')
+                                                else 'prpa_led_login_ok'))
         elif waiting:
             lights.set('login', 'air', 'slow', tr('prpa_led_login_wait'))
         elif self._login_failed and now - self._login_failed < FAIL_SHOW_S:
@@ -459,8 +450,7 @@ class PRPAdminWindow(tk.Toplevel):
             lights.set('monitor', 'off', tip=tr('prpa_led_mon_off'))
 
         # == Log-Stream
-        stream = getattr(prp, 'prp_log_stream', None)
-        if not prp.is_handshake or stream is None or not stream.remote_supports():
+        if not prp.is_handshake or not prp.row.get('log_supported'):
             lights.set('log', 'off', tip=tr('prpa_led_log_off'))
         elif any(k.startswith('log_') for k in list(pending_states)):
             lights.set('log', 'air', 'slow', tr('prpa_led_log_wait'))
@@ -470,7 +460,7 @@ class PRPAdminWindow(tk.Toplevel):
             lights.set('log', 'off', tip=tr('prpa_led_log_off'))
 
         # == Offen: Admin-Aufträge, Zustandsänderungen, Anmeldung
-        jobs = sum(1 for j in client.get_jobs() if not j.is_final) if client is not None else 0
+        jobs = int(prp.row.get('open_jobs') or 0)
         open_items = jobs + (1 if pending_states else 0) + (1 if waiting else 0)
         if open_items:
             lights.set('pending', 'queued', 'slow', tr('prpa_led_pending').format(open_items))
@@ -504,11 +494,30 @@ class PRPAdminWindow(tk.Toplevel):
             return
         if response == PRP_RM_RESP_LOGIN:
             self._login_sent = 0.0
-            if not self._prp.get_rem_state_by_key('login_ok'):
-                self._login_failed = time.time()
-                self.set_status(tr('prpa_login_refused'), 'danger')
+            # login_ok reaches the snapshot within a core round (0.2 s): look a little later, not now
+            self._login_check = time.time()
         elif response == PRP_RM_RESP_LOGOUT:
             self._login_sent = 0.0
+
+    def _snap_version(self) -> int:
+        client = client_of(self._gui_root)
+        get = getattr(client, 'snapshot_version', None)
+        return int(get('prp.station_states') or 0) if callable(get) else 0
+
+    def _check_login(self):
+        """ after a login answer: login_ok in the snapshot - fine; still not there after LOGIN_GRACE_S - refused
+        (a refusal changes nothing in the snapshot, so there is no newer version to wait for) """
+        if not self._login_check:
+            return
+        prp = self._prp
+        if prp is None or prp.get_rem_state_by_key('login_ok'):
+            self._login_check = 0.0
+            return
+        if time.time() - self._login_check < LOGIN_GRACE_S:
+            return
+        self._login_check = 0.0
+        self._login_failed = time.time()
+        self.set_status(tr('prpa_login_refused'), 'danger')
 
     def _monitor_tab(self):
         return self._tabs[1][0]
@@ -537,8 +546,11 @@ class PRPAdminWindow(tk.Toplevel):
     # ======================================================================
     def tasker(self):
         now = time.time()
-        if now - self._last_station_scan >= STATION_REFRESH_S:
-            self._scan_stations()
+        version = self._snap_version()
+        if version != self._snap_seen or not version:
+            self._snap_seen = version
+            self._scan_stations()       # only for a new version of the snapshot
+        self._check_login()
         self._poll_client()
         self._update_view()
         self._update_header()

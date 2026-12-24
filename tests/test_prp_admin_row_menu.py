@@ -56,7 +56,7 @@ def test_station_list_open_and_copy_name(setup):
     picked = []
     tree.bind('<<TreeviewSelect>>', lambda e: picked.append(tree.selection()), add='+')
     lines[0][3][0](lines[0][3][1])                      # open = like a left click
-    s.pump(3)
+    s.root.update()         # Tk events only: a core round (R56: new snapshot) would drop the made-up row x1
     assert tree.selection() == ('x1',) and picked
 
 

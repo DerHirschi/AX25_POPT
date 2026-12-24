@@ -96,11 +96,6 @@
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1
  },
- "gui/prp/admin/admin_window.py": {
-  "get_PH_mainGUI": 1,
-  "get_conn": 1,
-  "popt_handler": 1
- },
  "gui/routing/routing_window.py": {
   "popt_handler": 1
  },

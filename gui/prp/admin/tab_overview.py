@@ -114,8 +114,7 @@ class OverviewTab(TabBase):
         if self.prp is None:
             return
         value = bool(self._esc_var.get())
-        self.prp.update_own_states({'cli_esc': value})
-        self.prp.send_remote_state_update({'cli_esc': value})
+        self.prp.set_cli_esc(value)         # own state and the remote's (prp.state_update own=True)
 
     def _load_sysinfo(self):
         self.request('SYS_INFO', {}, label=tr('prpa_job_sysinfo'), cache_key=CK_SYSINFO,
