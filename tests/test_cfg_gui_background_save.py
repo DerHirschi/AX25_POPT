@@ -21,7 +21,7 @@ WAIT = 30   # upper bound only
 
 # files whose saves run in the GUI (directly or from a wizard window)
 BACKGROUND_FILES = (      # gui/settings/guiSettingsMain.py: saves through cfg.set (test_settings_ok)
-    'gui/portgroup/window.py',                  # PG-4: replaces guiDualPortSettings
+    # gui/portgroup/window.py saves through cfg.set too since Fern-S2 order 8: test_portgroup_saves_through_the_facade
     'ax25aprs/aprs_ui_port.py',             # the APRS settings window saves over aprs.settings_save (Fern-GUI S2)
     'core/wizard/aprs_wizard.py',
     'core/wizard/beacon_wizard.py',
@@ -129,6 +129,15 @@ class GuiCallerTest(unittest.TestCase):
         win._save_cfg.assert_called_once_with()
         cfg.request_save.assert_not_called()
         cfg.save_PORT_CFG_to_file.assert_not_called()
+
+    def test_portgroup_saves_through_the_facade(self):
+        """ Fern-S2 order 8: the port group window stores with cfg.set, the core saves - no save call of its own """
+        with open(os.path.join(ROOT, 'gui', 'portgroup', 'window.py'), encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        calls = [n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        self.assertIn('portGroup_cfg', [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)])
+        self.assertIn('set', calls)                     # self._mirror.set('portGroup_cfg', ...) = cfg.set
+        self.assertEqual([], [c for c in calls if c.startswith('save_') or c in ('request_save', 'save_MAIN_CFG_to_file')])
 
     def test_no_synchronous_save_left(self):
         # a sync save stays only as the fallback for config objects without request_save (test fakes)
