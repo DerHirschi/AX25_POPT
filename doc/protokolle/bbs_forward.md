@@ -636,6 +636,40 @@ the DB is written in the core's worker.
   is not known or not text, or that is too long, is refused (subject 200, text 1,000,000 characters).
 * The CC copy is a second `bbs.msg_save` with mid 0, which the window sends after the first succeeded.
 
+### 3.13 Message center in the S2 facade (KOORDINATION>BBS-104)
+
+Module `bbs/bbs_ui_port_center.py`. Each name is one method of `BbsCenterRead` / `BbsCenterWrite`; their rules
+stay as they are (own calls, fail closed, N5). Everything is local only.
+
+| Name | Kind | Role | Arguments | Answer / effect |
+|---|---|---|---|---|
+| `bbs.folders` | read | operator | - | `[{folder, new, total}]` |
+| `bbs.msg_list` | read | operator | folder, before_id (0), limit (50, max 100), rubric (''), partner (''), query ({}) | `{items, next, total}` |
+| `bbs.msg_read` | read | operator | folder, key | one mail or None |
+| `bbs.rubrics` | read | operator | - | the rubrics with counts |
+| `bbs.queue_partners` | read | operator | - | the partners with waiting mail |
+| `bbs.route_why` | read | operator | bid, partner ('') | `BBS.route_why`, `{}` when unknown |
+| `bbs.center_status` | snapshot | operator | - | `{new, queue, active, hold, fwd_on}` |
+| `bbs.msg_flag` | command | admin | bid, mark (`I`/`A`), on | `set_flag` |
+| `bbs.msg_set_new` | command | admin | bid, on | `set_new` |
+| `bbs.msg_delete` | command | admin | folder, keys (1..50) | `delete` |
+| `bbs.msg_restore` | command | admin | keys (1..50, `[mid, 'IN']`) | `restore` |
+| `bbs.msg_release` | command | admin | bids (1..50) | `release` |
+| `bbs.msg_dequeue` | command | admin | fwd_ids (1..50) | `dequeue` (flag DL) |
+| `bbs.msg_reroute` | command | admin | fwd_id, partner | `reroute`; the error is the text key |
+
+* The reads are database queries. They are registered as soon as the facade has slow queries with a result
+  (DEV-Core). Until then `READS` holds them, and the tests call them directly as a stand-in. They never run as
+  a short job in the core round.
+* A key is a mid (int), a bid or fwd_id (text, in `fwd_q` / `hold`), or `[mid, 'IN'/'OUT']` in the trash. query is
+  `{subject, from, to}` or `{text, fields}`, as `BbsCenterRead.list` takes it.
+* Bytes (subject, header, msg) and times go out as `streams.pack` writes them (`{'__bytes__': hex}`,
+  `{'__time__': epoch}`); the window unpacks them with `streams.unpack` and decodes as before.
+* The writes are slow. Each one publishes `bbs_changed(what='mail')`. The writer's `(False, text)` becomes
+  `JobFailed(text)`.
+* The own PMS call is `bbs.compose_cfg`'s `user`, send now is `bbs.fwd_start`, a draft is `bbs.msg_save`, a
+  template is `bbs.template_save`, and the attachments are `bbs.attach_*`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
