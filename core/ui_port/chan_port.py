@@ -82,8 +82,13 @@ def state_row(conn) -> dict:
         't3_parm': _int(getattr(conn, '_parm_T3', 0)),
         't2_ms': int(_float(getattr(conn, 'get_param_T2', 0)) * 1000),
         't2_auto': bool(port_cfg.get('parm_T2_auto', True)),
+        't2_set_ms': _int(port_cfg.get('parm_T2', 0)),                  # the value set by hand (port config)
         'rtt_last': round(_float(getattr(rtt, 'rtt_last', 0)), 2),
         'rtt_avg': round(_float(getattr(rtt, 'rtt_average', 0)), 2),
+        'rtt_best': round(_float(getattr(rtt, 'rtt_best', 999.0), 999.0), 2),     # 999.0: none yet
+        'rtt_worst': round(_float(getattr(rtt, 'rtt_worst', 0)), 2),
+        'conn_start': _epoch(getattr(conn, 'time_start', None)),
+        'cli_remote': bool(getattr(conn, 'cli_remote', False)),
         'tx_buff': _int(getattr(conn, 'get_tx_buff_len', 0)),
         'tx_bytes': _int(getattr(conn, 'tx_byte_count', 0)), 'rx_bytes': _int(getattr(conn, 'rx_byte_count', 0)),
         'rnr': bool(getattr(conn, 'is_RNR', False)),

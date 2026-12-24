@@ -57,6 +57,12 @@ KINDS = {
     'save_all':        (),                                  # autosave: the window stores its own state (U3)
     'snapshot_changed': ('name', 'version'),               # S2: a snapshot query has a new version
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
+    'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
+    'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
+    'port_cfg_applied': ('port_id', 'result', 'connections'),   # S2: port.apply_cfg/reinit/delete done
+    'bbs_attach_changed': (),
+    'bbs_changed':     ('what',),                           # S2 (DEV-BBS): forward partners / status changed
+    'bbs_msg_saved':   ('mid', 'sent'),                     # S2 (DEV-BBS): answer to bbs.msg_save/msg_send                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -64,6 +70,10 @@ COALESCE = {
     'channel_changed': 'what',
     'port_block_hit': None,
     'cfg_changed': 'area',
+    'qso_new': 'ch_id',
+    'mon_new': None,
+    'bbs_attach_changed': None,
+    'bbs_changed': 'what',
 }
 
 

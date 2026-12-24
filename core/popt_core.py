@@ -28,9 +28,11 @@ from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_p
                                      stop_writer as stop_peer_params_writer)
 from UserDB.peer_params import close_peer_params
 from core.ui_port import JobRunner, UiEvents
+from core.ui_port import areas as ui_areas
 from core.ui_port import cfg_port
 from core.ui_port.clients import ClientRegistry
 from core.ui_port.queries import Snapshots
+from core.ui_port.streams import ui_round as ui_streams_round
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -136,6 +138,7 @@ class PoPTCore(object):
     _ui_cfg_detach = None   # S2: removes the cfg_changed listener from POPT_CFG
     ui_clients = None       # S2: client ids issued by the core, limits per client (core/ui_port/clients)
     ui_dualport = None      # S2: port group monitor rings, made at the first read (core/ui_port/dualport)
+    ui_streams = None       # S2: QSO and monitor streams, switched on by their first read (core/ui_port/streams)
     _ui_tk_sub = None
 
     def __init__(self, gui_app=True, start_blocked=False):
@@ -175,6 +178,7 @@ class PoPTCore(object):
         self.ui_snapshots   = Snapshots(self, self.ui_events)
         self.ui_clients     = ClientRegistry()
         self._ui_cfg_detach = cfg_port.attach(self.ui_events, POPT_CFG)
+        ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
         prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
@@ -885,8 +889,12 @@ class PoPTCore(object):
             MON_DECODER.feed(ax25frame_conf)
         except Exception as e:
             logger.warning(f"PRP-Mon decoder: {e}")
+        # S2 monitor stream (core/ui_port/streams): once read, it replaces the GUI monitor buffer
+        streams = self.ui_streams
+        if streams is not None and streams.mon_on:
+            streams.feed_monitor(ax25frame_conf)
         # GUI Monitor: without GUI nobody reads it (it would only fill up and report drops every minute)
-        if self._gui_app or self._gui is not None:
+        elif self._gui_app or self._gui is not None:
             self._monitor_buffer.buffer_write(dict(ax25frame_conf))
         # PRP Monitor
         self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
@@ -926,17 +934,19 @@ class PoPTCore(object):
         """
         if self._gui is not None:
             return 0
+        # S2 QSO stream switched on: the core tasker drains the connections with a channel (ui_task)
+        streamed = getattr(self.ui_streams, 'qso_on', False)
         n = 0
         for port in list(self.port_manager.ax25_ports.values()):
             conns = getattr(port, 'connections', None)
             if not conns:
                 continue
             for conn in list(conns.values()):
-                if conn is not None:
+                if conn is not None and not (streamed and getattr(conn, 'ch_index', 0)):
                     n += self._qso_store.drain_conn(conn)
         l4_sessions = getattr(self.connection_manager, 'l4_sessions', {})
         for conn in list(l4_sessions.values()):
-            if conn is not None:
+            if conn is not None and not (streamed and getattr(conn, 'ch_index', 0)):
                 n += self._qso_store.drain_conn(conn)
         return n
 
@@ -1158,6 +1168,9 @@ class PoPTCore(object):
         if gui is not None:
             self._gui = gui
             self._keep_tk_sub(getattr(gui, 'ui_event_sub', None))
+            if self.ui_snapshots is not None:
+                # GUI>KOORDINATION-295 a: windows read snapshots while they are built, before the first core round
+                self.ui_snapshots.prime()
             self._security_load_to_monitor()
             # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
             # go to the monitor as system messages
@@ -1218,6 +1231,14 @@ class PoPTCore(object):
         events.publish('save_all')
         return True
 
+    def ui_save_declined(self) -> bool:
+        """ S2 (GUI>KOORDINATION-295 b): the window heard save_all but stores nothing (quitting; command
+        core.save_declined). The core decides: while close_popt runs, its own save writes the config (nothing
+        here); else the config is written now without the window's state. True = a save was requested """
+        if getattr(self, '_closing', False):
+            return False
+        return POPT_CFG.request_save() is not False
+
     def ui_task(self):
         """ Core tasker, every round: UI events from other threads to the subscribers of this thread, then the
         short UI jobs. The Tk window's own subscription is drained by the window itself (U8b: one drain a round).
@@ -1225,6 +1246,8 @@ class PoPTCore(object):
         self.ui_tasker_thread = threading.current_thread()
         if self.ui_events is not None:
             self.ui_events.drain_owned(skip=(self._ui_tk_sub,))
+        if self.ui_streams is not None:
+            ui_streams_round(self)                  # S2: QSO buffers into the streams, qso_new / mon_new
         if self.ui_snapshots is not None:
             self.ui_snapshots.refresh()
         if self.ui_jobs is not None:

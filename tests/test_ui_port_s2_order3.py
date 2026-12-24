@@ -12,6 +12,7 @@ from unittest import mock
 from core.ui_port import COMMANDS, QUERIES, CommandRefused, LocalClient, NetSession, QueryRefused
 from core.ui_port import dualport
 from core.ui_port.dualport import SeqRing, compact_side, decode_side
+from core.ui_port.plain import thaw
 from device_fakes import ui_frame_bytes
 from test_ui_port_s2_facade import Conn, Rec, fake_core
 
@@ -356,7 +357,8 @@ class TestChannelStates(Base):
         c.l3_state_id, c.n2, c.parm_N2, c.vs, c.vr = 5, 1, 20, 3, 2
         c.get_unACK_buff_len, c.parm_MaxFrameAuto, c.modulo = 2, True, 8
         c.t1, c.t3, c._parm_T3, c.get_param_T2 = 1700000010.5, 1700000180.0, 180, 0.7
-        c.get_port_cfg = {'parm_T2_auto': False}
+        c.get_port_cfg = {'parm_T2_auto': False, 'parm_T2': 1500}
+        c.time_start = datetime.datetime(2026, 12, 24, 14, 59)
         c.RTT_Timer, c.get_tx_buff_len, c.tx_byte_count, c.rx_byte_count = _Rtt(), 10, 2048, 4096
         c.pipe, c.ft_obj, c.link_holder_on = None, None, True
         c.cli = SimpleNamespace(sysop_priv=True, time_start=datetime.datetime(2026, 12, 24, 15, 0), cli_name='NODE')
@@ -377,6 +379,34 @@ class TestChannelStates(Base):
                   'sysop_priv': True, 'link_holder': True, 'comp': None, 'my_call': 'MD1XYZ'}
         self.assertEqual({k: row[k] for k in expect}, expect)
 
+    def test_state_row_r54_fields(self):
+        """ KOORDINATION>CORE-68 (GUI>KOORDINATION-297) """
+        self.conn.cli_remote = True
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('channel_states')[3]
+        self.assertEqual({k: row[k] for k in ('cli_remote', 't2_set_ms', 'rtt_best', 'rtt_worst')},
+                         {'cli_remote': True, 't2_set_ms': 1500, 'rtt_best': 999.0, 'rtt_worst': 0.0})
+        self.assertEqual(row['conn_start'], datetime.datetime(2026, 12, 24, 14, 59).timestamp())
+
+    def test_userdb_typ_and_encoding(self):
+        ent = SimpleNamespace(call_str='MD2ABC', TYP='', Encoding='UTF-8')
+        with mock.patch('UserDB.UserDBmain.USER_DB') as db:
+            db.get_entry.side_effect = lambda call, add_new: ent if call == 'MD2ABC' else None
+            db.update.return_value = ['typ']
+            self.assertTrue(self.run_job(self.client, 'userdb.set_typ', call='MD2ABC', typ='BBS')['ok'])
+            db.update.assert_called_once_with('MD2ABC', {'typ': 'BBS'}, 'M')
+            db.update.return_value = []
+            self.assertIn('not taken', self.run_job(self.client, 'userdb.set_typ', call='MD2ABC', typ='XX')['error'])
+            self.assertIn('no UserDB entry',
+                          self.run_job(self.client, 'userdb.set_typ', call='MD9ABC', typ='BBS')['error'])
+            self.assertTrue(self.run_job(self.client, 'userdb.set_encoding', call='MD2ABC', encoding='CP437')['ok'])
+            self.assertEqual(ent.Encoding, 'CP437')
+            with self.assertLogs(level='ERROR'):
+                self.assertFalse(self.run_job(self.client, 'userdb.set_encoding', call='MD2ABC',
+                                              encoding='EBCDIC')['ok'])
+        self.assertEqual(ent.Encoding, 'CP437')
+        self.assertTrue(COMMANDS['userdb.set_typ'].local_only and COMMANDS['userdb.set_encoding'].local_only)
+
     def test_version_only_on_change_and_fast_refresh(self):
         from core.ui_port.chan_port import STATES_REFRESH_S
         snaps = self.core.ui_snapshots
@@ -395,9 +425,10 @@ class TestChannelStates(Base):
     def test_channels_q1_fields(self):
         self.core.ui_snapshots.refresh()
         row = self.client.query('channels')[3]
-        self.assertEqual({k: row[k] for k in ('time_start', 'link_ch', 'pipe', 'user_name', 'port_name')},
+        self.assertEqual({k: row[k] for k in ('time_start', 'link_ch', 'pipe', 'port_name')},
                          {'time_start': datetime.datetime(2026, 12, 24, 15, 0).timestamp(), 'link_ch': 7,
-                          'pipe': False, 'user_name': 'Erika', 'port_name': 'P1'})
+                          'pipe': False, 'port_name': 'P1'})
+        self.assertNotIn('user_name', row)                      # user data: channel_detail (operator) only
 
     def test_channel_detail(self):
         got = self.client.query('channel_detail', ch_id=3)
@@ -462,7 +493,7 @@ class TestMainWindowCommands(Base):
     def test_all_local_only(self):
         from core.ui_port import actions
         names = [n for n, c in COMMANDS.items() if c.fnc.__module__ == actions.__name__]
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), 15)
         for name in names:
             self.assertTrue(COMMANDS[name].local_only, name)
         self.assertEqual((COMMANDS['core.quit'].role, COMMANDS['core.restart'].role), ('admin', 'admin'))
@@ -545,6 +576,374 @@ class TestMainWindowCommands(Base):
         self.core.request_restart.return_value = False
         self.assertIn('no restart', self.failed(self.admin, 'core.restart'))
 
+    def test_save_declined(self):
+        """ GUI>KOORDINATION-295 b: the core decides about the config save """
+        self.core.ui_save_declined = mock.Mock(return_value=True)
+        self.ok(self.client, 'core.save_declined')
+        self.core.ui_save_declined.assert_called_once_with()
+
+
+class _Buf:
+    """ conn.rx_tx_buf_guiData (ListBuffer) """
+
+    def __init__(self, items=()):
+        self.items = list(items)
+
+    @property
+    def is_empty(self):
+        return not self.items
+
+    def buffer_read_all(self):
+        out, self.items = self.items, []
+        return out
+
+
+class TestStreams(Base):
+    """ part 4 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 Q3/Q4, sketch 3.5) """
+
+    def setUp(self):
+        super().setUp()
+        from core.ui_port import streams as st_mod
+        self.st_mod = st_mod
+        self.conn = self.core.conns[3]
+        self.conn.uid = 'MD2ABC:MD1XYZ'
+        self.conn.rx_tx_buf_guiData = _Buf([('SYS', '*** Connected'), ('RX', 'Grüße'.encode('cp437'))])
+        self.got = Rec()
+        self.client.subscribe(self.got, kinds={'qso_new', 'mon_new'})
+
+    def round(self):
+        self.st_mod.ui_round(self.core)
+        for sub in self.core.ui_events.subscribers():
+            if sub.owner is threading.current_thread():
+                sub.drain()
+
+    def test_qso_off_until_read(self):
+        self.round()
+        self.assertEqual(len(self.conn.rx_tx_buf_guiData.items), 2)          # left to the Tk window
+        self.assertIsNone(getattr(self.core, 'ui_streams', None))
+
+    def test_qso_in_order_with_notes(self):
+        got = self.client.query('qso', ch_id=3, since=0)                  # switches on, drains at once
+        self.assertEqual([e['dir'] for e in got['entries']], ['SYS', 'RX'])
+        self.assertEqual(self.st_mod.decode_qso(got['entries'][1], 'cp437'), 'Grüße')
+        self.assertEqual(got['entries'][1]['uid'], 'MD2ABC:MD1XYZ')
+        self.conn.rx_tx_buf_guiData.items.append(('TX', b'hallo\r'))
+        self.run_job(self.client, 'qso.note', ch_id=3, text='*** Error. No valid Address.')
+        self.round()
+        nxt = self.client.query('qso', ch_id=3, since=got['seq'])
+        self.assertEqual([(e['dir'], self.st_mod.decode_qso(e)) for e in nxt['entries']],
+                         [('TX', 'hallo\r'), ('SYS', '*** Error. No valid Address.')])
+        self.assertEqual([f for k, f in self.got.got if k == 'qso_new'][-1], {'ch_id': 3, 'seq': nxt['seq']})
+
+    def test_qso_new_once_per_round(self):
+        self.client.query('qso', ch_id=3, since=0)
+        self.round()
+        n = len([1 for k, _ in self.got.got if k == 'qso_new'])
+        self.round()
+        self.assertEqual(len([1 for k, _ in self.got.got if k == 'qso_new']), n)     # nothing new: no event
+
+    def test_prp_and_channel_0(self):
+        from cfg.constant import TAG_QSO_PRP_STATUS_TX
+        self.conn.rx_tx_buf_guiData.items = [(TAG_QSO_PRP_STATUS_TX, 'PRP ok')]
+        zero = Conn(0)
+        zero.rx_tx_buf_guiData = _Buf([('RX', b'x')])
+        self.core.conns[0] = zero
+        got = self.client.query('qso', ch_id=3, since=0)
+        self.assertEqual([(e['dir'], e['text']) for e in got['entries']], [('PRP_TX', 'PRP ok')])
+        self.assertEqual(zero.rx_tx_buf_guiData.items, [(  'RX', b'x')])          # channel 0: the QSO store's
+
+    def test_monitor_stream(self):
+        conf = _side(ui_frame_bytes('MD1ABC', 'MD2XYZ', b'mon'))['ax25frame']
+        conf.update(tx=True, port=1, prp_mon={'dup': False, 'items': [{'k': 'head', 'got': b'\x01'}], 'rest': b''},
+                    axip_add=('192.0.2.7', 10093))
+        st = self.st_mod.streams(self.core)
+        st.feed_monitor(conf)                                              # off: nothing kept
+        self.assertEqual(self.client.query('monitor', since=0)['entries'], [])
+        st.feed_monitor(conf)
+        got = self.client.query('monitor', since=0)
+        self.assertEqual(got['seq'], 1)
+        entry = got['entries'][0]
+        self.assertEqual((entry['port'], entry['tx'], entry['axip']), (1, True, ['192.0.2.7', 10093]))
+        back = self.st_mod.decode_mon(entry)
+        self.assertEqual((back['from_call_str'], back['payload'], back['tx'], back['port']), ('MD1ABC', b'mon', True, 1))
+        self.assertEqual(back['prp_mon'], {'dup': False, 'items': [{'k': 'head', 'got': b'\x01'}], 'rest': b''})
+        self.round()
+        self.assertIn(('mon_new', {'seq': 1}), self.got.got)
+        from core.ui_port import wire
+        self.assertEqual(wire.loads(wire.dumps(got)), got)
+
+    def test_monitor_feed_never_raises(self):
+        st = self.st_mod.streams(self.core)
+        st.mon_on = True
+        st.feed_monitor({'ax25_raw': object()})
+        st.feed_monitor({})
+        self.assertEqual(st.mon.seq, 1)
+
+    def test_pack_unpack(self):
+        value = {'b': b'\x00\xff', 't': datetime.datetime(2026, 12, 24, 16, 0), 'l': (1, [b'a'])}
+        packed = self.st_mod.pack(value)
+        from core.ui_port.plain import plain
+        self.assertEqual(plain(packed), packed)
+        self.assertEqual(self.st_mod.unpack(packed), {'b': b'\x00\xff', 't': datetime.datetime(2026, 12, 24, 16, 0),
+                                                       'l': [1, [b'a']]})
+        with self.assertRaises(TypeError):
+            self.st_mod.pack({'x': object()})
+
+    def test_events_known_and_roles(self):
+        from core.ui_port.events import COALESCE, KINDS
+        from core.ui_port.roles import KIND_ROLE
+        self.assertEqual((KINDS['qso_new'], KINDS['mon_new']), (('ch_id', 'seq'), ('seq',)))
+        self.assertEqual((COALESCE['qso_new'], KIND_ROLE['qso_new'], KIND_ROLE['mon_new']),
+                         ('ch_id', 'operator', 'viewer'))
+        self.assertTrue(QUERIES['qso'].local_only and QUERIES['monitor'].local_only and
+                        COMMANDS['qso.note'].local_only)
+
+
+class TestStateQueries(Base):
+    """ part 5 (GUI>KOORDINATION-294 Q9/Q14) """
+
+    def test_core_state(self):
+        self.core.get_ph_end = lambda: False
+        self.core.can_restart = True
+        self.core.port_manager.rx_echo_on = True
+        self.core.ui_snapshots.refresh()
+        self.assertEqual(self.client.query('core_state'), {'ending': False, 'can_restart': True, 'rx_echo': True})
+        self.core.get_ph_end = lambda: True
+        self.core.ui_snapshots.mark_dirty('core_state')
+        self.core.ui_snapshots.refresh()
+        self.assertTrue(self.client.query('core_state')['ending'])
+
+    def test_port_calls(self):
+        self.core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ', 'MD1XYZ-7']
+        self.assertEqual(self.client.query('port_calls', port_id=1), ['MD1XYZ', 'MD1XYZ-7'])
+        self.core.api.get_stat_calls_fm_port.assert_called_once_with(1)
+        self.assertTrue(QUERIES['port_calls'].local_only and QUERIES['core_state'].local_only)
+
+
+class TestStartAndSave(unittest.TestCase):
+    """ KOORDINATION>CORE-64 (GUI>KOORDINATION-295 a/b) on the real PoPTCore methods """
+
+    def test_prime_builds_without_subscribing(self):
+        core = fake_core()
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        snaps = core.ui_snapshots
+        self.assertIsNone(snaps.get('ports')[1])
+        got = []
+        core.ui_events.subscribe(lambda k, f: got.append(k), kinds={'snapshot_changed'})
+        self.assertGreater(snaps.prime(), 0)
+        self.assertEqual(snaps.get('ports')[0], 1)
+        self.assertIsNone(snaps._sub)                     # the core tasker subscribes on its first refresh
+        self.assertEqual(snaps.prime(), 0)                # once
+        snaps.refresh()
+        self.assertEqual(snaps.get('ports')[0], 1)        # same value: same version, no event
+        core.ui_events.drain_owned()
+        self.assertNotIn('ports', [k for k in got])
+
+    def test_set_gui_primes(self):
+        from core.popt_core import PoPTCore
+        core = SimpleNamespace(ui_snapshots=mock.Mock(), _keep_tk_sub=mock.Mock(),
+                               _security_load_to_monitor=mock.Mock(), _show_cfg_notice=None)
+        with mock.patch('core.popt_core.cfg_notices'):
+            PoPTCore.set_gui(core, gui=SimpleNamespace(ui_event_sub=None))
+        core.ui_snapshots.prime.assert_called_once_with()
+
+    def test_save_declined_decision(self):
+        from core.popt_core import PoPTCore
+        with mock.patch('core.popt_core.POPT_CFG') as cfg:
+            self.assertTrue(PoPTCore.ui_save_declined(SimpleNamespace(_closing=False)))
+            self.assertFalse(PoPTCore.ui_save_declined(SimpleNamespace(_closing=True)))     # close_popt saves
+        self.assertEqual(cfg.request_save.call_count, 1)
+
+
+class TestPortSettingsCommands(Base):
+    """ KOORDINATION>CORE-65 (CONFIG>KOORDINATION-140 A1-A5) """
+
+    def setUp(self):
+        super().setUp()
+        from core.ui_port import port_cfg_port
+        self.port = SimpleNamespace(connections={1: object(), 2: object()}, portname='P1', port_typ='KISSSER',
+                                    device_is_running=True, _port_cfg={'parm_kiss_multi_ch': True,
+                                                                       'parm_kiss_multi_master': 0},
+                                    is_dualPort_primary=lambda: True)
+        self.pm = mock.Mock(ax25_ports={1: self.port})
+        self.core.port_manager = self.pm
+        self.core.connection_manager = mock.Mock()
+        self.cfg = mock.Mock()
+        self.cfg.get_port_CFG_fm_id.side_effect = lambda pid: {'parm_ext_instance': 'dw1'} if pid == 1 else {}
+        p = mock.patch.object(port_cfg_port, '_cfg', return_value=self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+        self.applied = Rec()
+        self.admin.subscribe(self.applied, kinds={'port_cfg_applied'})          # admin only
+
+    def wait_done(self):
+        """ port.delete is slow: it runs in the job thread """
+        import time
+        end = time.monotonic() + 5.0
+        while time.monotonic() < end:
+            self.core.ui_events.drain_owned()
+            got = [f for k, f in self.rec.got if k == 'job_done']
+            if got:
+                return got[-1]
+            time.sleep(0.01)
+        self.fail('no job_done')
+
+    def results(self):
+        for sub in self.core.ui_events.subscribers():
+            if sub.owner is threading.current_thread():
+                sub.drain()
+        return [f for k, f in self.applied.got if k == 'port_cfg_applied']
+
+    def test_apply_live_and_reinit(self):
+        self.pm.apply_port_cfg.return_value = 'live'
+        self.assertTrue(self.run_job(self.admin, 'port.apply_cfg', port_id=1)['ok'])
+        self.pm.reinit_port.assert_not_called()
+        self.pm.apply_port_cfg.return_value = 'reinit'
+        self.assertTrue(self.run_job(self.admin, 'port.apply_cfg', port_id=1, reinit=False)['ok'])
+        self.pm.reinit_port.assert_not_called()
+        self.assertTrue(self.run_job(self.admin, 'port.apply_cfg', port_id=1)['ok'])
+        self.pm.reinit_port.assert_called_once_with(1)
+        self.assertEqual([(r['result'], r['connections']) for r in self.results()],
+                         [('live', 2), ('reinit_needed', 2), ('reinit', 2)])
+
+    def test_unknown_port_and_role(self):
+        self.assertIn('no saved config', self.run_job(self.admin, 'port.apply_cfg', port_id=9)['error'])
+        self.assertIn('no saved config', self.run_job(self.admin, 'port.reinit', port_id=9)['error'])
+        with self.assertRaises(CommandRefused):
+            self.client.call('port.reinit', port_id=1)                     # operator: no
+        for name in ('port.apply_cfg', 'port.reinit', 'port.delete'):
+            self.assertTrue(COMMANDS[name].local_only and COMMANDS[name].role == 'admin', name)
+
+    def test_reinit(self):
+        self.assertTrue(self.run_job(self.admin, 'port.reinit', port_id=1)['ok'])
+        self.pm.reinit_port.assert_called_once_with(1)
+
+    def test_delete(self):
+        self.cfg.del_port_CFG_fm_id.return_value = True
+        with mock.patch('cfg.cfg_fnc.del_port_data') as del_data, \
+                mock.patch('core.ext_process.direwolf_setup.release_port_instance') as release:
+            self.admin.call('port.delete', port_id=1)
+            done = self.wait_done()
+        self.assertTrue(done['ok'], done)
+        self.core.connection_manager.disco_conn_fm_port.assert_called_once_with(1)
+        self.pm.close_port.assert_called_once_with(1)
+        del_data.assert_called_once_with(1)
+        self.assertEqual(release.call_args[0][1], 'dw1')
+        self.cfg.request_save.assert_called_once_with()
+        self.assertEqual(self.results()[-1]['result'], 'deleted')
+
+    def test_delete_refused(self):
+        self.cfg.del_port_CFG_fm_id.return_value = False
+        with mock.patch('cfg.cfg_fnc.del_port_data') as del_data:
+            self.admin.call('port.delete', port_id=1)
+            done = self.wait_done()
+        self.assertFalse(done['ok'])
+        del_data.assert_not_called()
+
+    def test_ports_snapshot_fields(self):
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('ports')[1]
+        self.assertEqual({k: row[k] for k in ('connections', 'multi_ch_master', 'dual_primary', 'mcast')},
+                         {'connections': 2, 'multi_ch_master': 0, 'dual_primary': True, 'mcast': False})
+
+
+class TestSettingsCommands(Base):
+    """ KOORDINATION>CORE-66 part 3 (CONFIG>KOORDINATION-140 H17/K23, -141 25/26) """
+
+    def setUp(self):
+        super().setUp()
+        from core.ui_port import settings_port
+        self.cfg = mock.Mock()
+        p = mock.patch.object(settings_port, '_cfg', return_value=self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_all_admin_local(self):
+        for name in ('core.autosave_reinit', 'stat.delete', 'web.apply', 'dx.set_cfg'):
+            self.assertTrue(COMMANDS[name].local_only and COMMANDS[name].role == 'admin', name)
+
+    def test_autosave(self):
+        self.assertTrue(self.run_job(self.admin, 'core.autosave_reinit')['ok'])
+        self.core.api.set_autosave_param.assert_called_once_with()
+
+    def test_stat_delete(self):
+        import time
+        self.cfg.del_stat_CFG_fm_call.side_effect = lambda call: call == 'MD1XYZ'
+        for call, ok in (('MD1XYZ', True), ('MD9XYZ', False)):
+            self.rec.got.clear()
+            self.admin.call('stat.delete', call=call)
+            end = time.monotonic() + 5.0
+            while not [1 for k, _ in self.rec.got if k == 'job_done'] and time.monotonic() < end:
+                self.core.ui_events.drain_owned()
+                time.sleep(0.01)
+            self.assertEqual([f['ok'] for k, f in self.rec.got if k == 'job_done'], [ok])
+
+    def test_web_apply(self):
+        import time
+        for status, ok in (({'http': {}}, True), (None, False)):
+            self.rec.got.clear()
+            with mock.patch('web.service.apply_web', return_value=status) as apply:
+                self.admin.call('web.apply')
+                end = time.monotonic() + 5.0
+                while not [1 for k, _ in self.rec.got if k == 'job_done'] and time.monotonic() < end:
+                    self.core.ui_events.drain_owned()
+                    time.sleep(0.01)
+            apply.assert_called_once_with('ui')
+            self.assertEqual([f['ok'] for k, f in self.rec.got if k == 'job_done'], [ok])
+
+    def test_dx_set_cfg(self):
+        dx = mock.Mock()
+        with mock.patch('automation.dx_mode_view.get_dx', return_value=dx):
+            self.assertTrue(self.run_job(self.admin, 'dx.set_cfg', changes={'auto_on_dx_alarm': True})['ok'])
+        dx.set_cfg.assert_called_once_with({'auto_on_dx_alarm': True}, by='ui', save=False)
+        self.cfg.request_save.assert_called_once_with()
+        with mock.patch('automation.dx_mode_view.get_dx', return_value=None):
+            self.cfg.get_dx_mode_cfg.return_value = {'a': 1}
+            self.assertTrue(self.run_job(self.admin, 'dx.set_cfg', changes={'b': 2})['ok'])
+        self.cfg.set_dx_mode_cfg.assert_called_once_with({'a': 1, 'b': 2})
+
+
+class TestMhQueries(Base):
+    """ GUI>KOORDINATION-294 Q5/Q6 """
+
+    def setUp(self):
+        super().setUp()
+        ent = SimpleNamespace(own_call='MD2ABC', last_seen=datetime.datetime(2026, 12, 24, 15, 0), distance=12.5,
+                              port='P1', port_id=1, pac_n=7, route=['MD3DIG'])
+        self.mh = mock.Mock()
+        self.mh.output_sort_entr.return_value = [ent]
+        self.mh.is_dx_alarm_f_call.side_effect = lambda call: call == 'MD2ABC'
+        self.mh.get_bandwidth_all.return_value = (4, {1: [0.0, 12.5]})
+        self.core.get_mh = lambda: self.mh
+
+    def test_mh_recent(self):
+        self.core.ui_snapshots.refresh()
+        self.assertEqual(thaw(self.client.query('mh_recent')),
+                         [{'call': 'MD2ABC', 'last_seen': datetime.datetime(2026, 12, 24, 15, 0).timestamp(),
+                           'distance': 12.5, 'port': 'P1', 'port_id': 1, 'pac_n': 7, 'route': ['MD3DIG'],
+                           'dx_alarm': True}])
+        self.mh.output_sort_entr.assert_called_with(20)
+
+    def test_mh_bandwidth_radio_ports_only(self):
+        from core.ui_port import mh_port
+        with mock.patch('cfg.popt_config.POPT_CFG') as cfg:
+            cfg.get_port_CFG_fm_id.side_effect = lambda pid: {1: {'parm_PortTyp': 'KISSSER', 'parm_baud': 9600},
+                                                              2: {'parm_PortTyp': 'AXIP'}}.get(pid, {})
+            self.core.port_manager.ax25_ports = {1: object(), 2: object()}
+            self.assertEqual(mh_port.radio_bauds(self.core), {1: 9600})
+            self.assertEqual(self.client.query('mh_bandwidth'), {'generation': 4, 'ports': {1: [0.0, 12.5]}})
+        self.mh.get_bandwidth_all.assert_called_with({1: 9600})
+        self.assertTrue(QUERIES['mh_bandwidth'].local_only and QUERIES['mh_recent'].local_only)
+
+    def test_ports_radio_baud_calls(self):
+        port = SimpleNamespace(portname='P1', port_typ='KISSSER', device_is_running=True,
+                               _port_cfg={'parm_PortTyp': 'KISSSER', 'parm_baud': 9600})
+        self.core.port_manager = SimpleNamespace(ax25_ports={1: port})
+        self.core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ']
+        self.core.ui_snapshots.refresh()
+        row = thaw(self.client.query('ports'))[1]
+        self.assertEqual((row['radio'], row['baud'], row['calls']), (True, 9600, ['MD1XYZ']))
+
 
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
@@ -569,7 +968,7 @@ class TestOverTheWire(TestDualPort):
                            ('port_groups', {}), ('chan_priv', {'ch_id': 3}), ('ports', {})):
             with self.subTest(name):
                 self.core.ui_snapshots.refresh()
-                self.assertEqual(self.rt.query(name, **args), self.admin.query(name, **args))
+                self.assertEqual(self.rt.query(name, **args), thaw(self.admin.query(name, **args)))
         got = self.rt.query('dualport_monitor', port_id=5, since=0)
         self.assertEqual((got['seq'], len(got['entries'])), (2, 2))
         self.assertEqual(self.rt.query('port_groups'), {5: {'primary': 5, 'secondary': 6, 'members': [5, 6]}})

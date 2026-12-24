@@ -216,8 +216,9 @@ with `FC` replaced by space. Damage only in positions 67..68 does not need a rep
 ## 4. States and flow
 
 The codec has no protocol states; one call of `decode_mails()` handles the texts it is given. Collecting
-mails over time, re-decoding when a new part arrives and asking for missing parts belong to the BBS
-integration (DEV-BBS, **(open)**).
+mails over time and re-decoding when a new part arrives belong to the BBS integration: sending
+`doc/protokolle/bbs_forward.md` 3.9, receiving 3.10 (`bbs/bbs_attach.py`, `bbs/bbs_7plus_rx.py`). Asking for
+missing parts (`.err`/`.cor`) is **(open)**.
 
 Flow inside one call: mail text → lines → part blocks (header … footer) → grouping by file key → per file:
 merge copies, list missing parts and lines, join data only if complete.

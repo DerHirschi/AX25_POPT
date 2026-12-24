@@ -181,6 +181,32 @@ class TkUiCollector:
         """ S2: the Tk window still reads POPT_CFG directly; the config mirror (DEV-Config) takes this over """
         return None
 
+    def _ev_qso_new(self, f: dict):
+        """ S2 (DEV-Core, order 3 part 4): the QSO stream has new entries; the Tk QSO window still reads the
+        connection's buffer until it moves to the stream (qso(ch_id, since)) """
+        return None
+
+    def _ev_mon_new(self, f: dict):
+        """ S2 (DEV-Core, order 3 part 4): the monitor stream has new frames; the Tk monitor still reads
+        get_monitor_data until it moves to the stream (monitor(since)) """
+        return None
+
+    def _ev_port_cfg_applied(self, f: dict):
+        """ S2 (DEV-Core, CORE-65): result of port.apply_cfg/reinit/delete; the settings window reads it itself """
+        return None
+
+    def _ev_bbs_changed(self, f: dict):
+        """ S2 (DEV-BBS): BBS snapshots are dirty; windows read bbs.* themselves """
+        return None
+
+    def _ev_bbs_msg_saved(self, f: dict):
+        """ S2 (DEV-BBS): answer to bbs.msg_save/msg_send for the window that sent it """
+        return None
+
+    def _ev_bbs_attach_changed(self, f: dict):
+        """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
+        return None
+
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1

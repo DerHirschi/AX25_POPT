@@ -107,6 +107,29 @@ class Snapshots:
         if kind == 'resync':
             self.mark_dirty()
 
+    def prime(self) -> int:
+        """ builds the snapshots that have none yet, in the caller's thread and without subscribing to the bus
+        (PoPTCore.set_gui: windows read them while they are built, before the first core round;
+        GUI>KOORDINATION-295 a). Publishes nothing; the first round builds them all again. Number built """
+        built = 0
+        for name in sorted(SNAPSHOTS):
+            if name in self._data:
+                continue
+            try:
+                value = freeze(plain(SNAPSHOTS[name].fnc(self._core)))
+            except Exception as ex:
+                self.failed += 1
+                log_throttled(logger, logging.ERROR, ('ui_snapshot', name), f"UI queries: snapshot '{name}' "
+                              f"not built at the start: {ex!r}", exc_info=True)
+                continue
+            if name in self._data:      # a core round was quicker
+                continue
+            data = dict(self._data)
+            data[name] = (1, value)
+            self._data = data
+            built += 1
+        return built
+
     def refresh(self, now: float = None) -> int:
         """ core tasker round: builds the dirty and the stale snapshots; number of new versions """
         if self._sub is None and self._events is not None:
@@ -239,7 +262,6 @@ def _epoch(value):
 
 def _conn_row(ch_id, conn) -> dict:
     link = getattr(conn, 'LINK_Connection', None)
-    ent = getattr(conn, 'user_db_ent', None)
     return {
         'ch_id': int(ch_id),
         'my_call': str(getattr(conn, 'my_call_str', '') or ''),
@@ -254,7 +276,7 @@ def _conn_row(ch_id, conn) -> dict:
         'time_start': _epoch(getattr(getattr(conn, 'cli', None), 'time_start', None)),
         'link_ch': int(getattr(link, 'ch_index', 0) or 0) if link is not None else None,
         'pipe': getattr(conn, 'pipe', None) is not None,
-        'user_name': str(getattr(ent, 'Name', '') or '') if ent else '',
+        # no UserDB name here (KOORDINATION, 24.12.): user data, not for net viewers - channel_detail has it
         'port_name': str(getattr(conn, 'port_name', '') or ''),
     }
 
@@ -270,16 +292,48 @@ def _channels(core):
 @snapshot('ports', dirty_on=('port_block_hit',))
 def _ports(core):
     """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
-        internal) """
+        internal; connections: number (a restart disconnects them), multi_ch_master: the master port of a Multi-CH
+        slave else None, dual_primary, mcast: the port of the MCast server; radio: a radio channel (not AXIP/
+        Telnet), baud, calls: the own station calls on the port) """
     out = {}
+    get_mcast = getattr(core, 'get_mcast_server', None)
+    mcast = get_mcast() if callable(get_mcast) else None
+    get_mcast_id = getattr(mcast, 'get_mcast_port_id', None)
+    mcast_id = get_mcast_id() if callable(get_mcast_id) else None
     for port_id, port in sorted(getattr(core.port_manager, 'ax25_ports', {}).items()):
         if port is None:
             continue
+        cfg = getattr(port, '_port_cfg', None)
+        cfg = cfg if isinstance(cfg, dict) else {}
+        is_primary = getattr(port, 'is_dualPort_primary', None)
+        conns = getattr(port, 'connections', None)
         out[int(port_id)] = {'port_id': int(port_id), 'name': str(getattr(port, 'portname', '') or ''),
                              'type': str(getattr(port, 'port_typ', '') or ''),
                              'running': bool(getattr(port, 'device_is_running', False)),
-                             'virtual': getattr(port, 'is_virtual_port', False) is True}
+                             'virtual': getattr(port, 'is_virtual_port', False) is True,
+                             'connections': len(conns) if isinstance(conns, dict) else 0,
+                             'multi_ch_master': (int(cfg.get('parm_kiss_multi_master', -1))
+                                                 if cfg.get('parm_kiss_multi_ch', False) is True else None),
+                             'dual_primary': callable(is_primary) and is_primary() is True,
+                             'mcast': mcast_id is not None and mcast_id == port_id,
+                             'radio': str(cfg.get('parm_PortTyp', getattr(port, 'port_typ', '')) or '').upper()
+                             not in ('AXIP', 'TELNET'),
+                             'baud': _baud(cfg.get('parm_baud', 1200)),
+                             'calls': _port_calls(core, port_id)}
     return out
+
+
+def _baud(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 1200
+
+
+def _port_calls(core, port_id) -> list:
+    """ the own station calls on a port (monitor port filter, UI send targets) """
+    try:
+        calls = core.api.get_stat_calls_fm_port(port_id)
+        return [str(c) for c in calls] if isinstance(calls, (list, tuple)) else []
+    except Exception:       # noqa: a snapshot row never fails on one port
+        return []
 
 
 @query('channel', args={'ch_id': int})
