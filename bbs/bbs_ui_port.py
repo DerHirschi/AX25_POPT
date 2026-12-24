@@ -10,6 +10,11 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS 
     bbs.action          command   forward now / block / release a partner (the status view's right click; admin)
     bbs.fwd_partners    snapshot  the forward partners: call, connect (outgoing connect allowed) (Fern-GUI S2 order 6)
     bbs.fwd_start       command   forward to one partner now; job_done error = the bbs_fwd_start_* key (admin)
+    bbs.fwd_q_state     snapshot  the forward queue window: port blocks and per partner counters, queue, statistic
+    bbs.fwd_queue       snapshot  the rows of the forward queue table of the last bbs.fwd_queue_load
+    bbs.fwd_queue_load  command   reads the forward queue table from the DB (slow), then bbs_changed('fwd_queue')
+    bbs.fwd_q_delete    command   deletes forward entries by FWDID and rebuilds the partners' queues (slow)
+    bbs.timeout_reset / bbs.port_block_reset / bbs.statistic_reset   commands of the queue window (admin)
 
 The attachments are operator (sender calls are QSO content); state and action are admin (hold count, error
 reasons with addresses, sysop actions). All local only: paths on the PoPT computer never leave it; a network
@@ -216,3 +221,134 @@ def _fwd_start(core, call):
     core.ui_events.publish('bbs_changed', what='status')
     if not ok:
         raise JobFailed(str(reason))
+
+
+QUEUE_ROWS_MAX = 10000          # rows of bbs.fwd_queue (newest kept)
+FWD_IDS_MAX = 500               # entries of one bbs.fwd_q_delete
+_queue_cache = {}               # id(core) -> {'active_only', 'rows', 'ts'}; filled by bbs.fwd_queue_load
+
+
+def _num(value, default=0):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+
+@snapshot('bbs.fwd_q_state', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=1)
+def _fwd_q_state(core):
+    """ the forward queue window (memory only): ports {port_id: {block_timer (epoch), block_byte_c, block_tasks}},
+        partners {call: {port_id, byte_c, error_c, timeout (epoch), queue [[bid, typ, msg_size, bytes_to_send]]
+        (flag F / S=), done, next_q [bid], statistic {counter: n}}}. {} parts when the BBS is off """
+    bbs = _bbs(core)
+    if bbs is None:
+        return {'ports': {}, 'partners': {}}
+    ports = {}
+    for port_id, var in dict(bbs.get_fwdPort_vars() or {}).items():
+        var = dict(var or {})
+        ports[int(port_id)] = {'block_timer': _num(var.get('block_timer')),
+                               'block_byte_c': _num(var.get('block_byte_c')),
+                               'block_tasks': len(list(var.get('block_fwd_tasks') or []))}
+    partners = {}
+    for call, var in dict(bbs.get_bbsQ_vars() or {}).items():
+        var = dict(var or {})
+        queue, done = [], 0
+        for entry in list(dict(var.get('bbs_fwd_q') or {}).values()):
+            entry = dict(entry or {})
+            if entry.get('flag', '') in ('F', 'S='):
+                queue.append([str(entry.get('bid', '')), str(entry.get('typ', '')), _num(entry.get('msg_size')),
+                              _num(entry.get('bytes_to_send'))])
+            else:
+                done += 1
+        port_id = dict(bbs.get_fwdCfg(call) or {}).get('port_id', -1)
+        partners[str(call)] = {
+            'port_id': port_id if isinstance(port_id, int) else -1,
+            'byte_c': _num(var.get('bbs_fwd_byte_c')), 'error_c': _num(var.get('bbs_fwd_error_c')),
+            'timeout': _num(var.get('bbs_fwd_timeout')), 'queue': queue,
+            'done': done + int(_num(var.get('bbs_fwd_done_c'))),
+            'next_q': [str(b) for b in list(var.get('bbs_fwd_next_q') or [])],
+            'statistic': {str(k): _num(v) for k, v in dict(var.get('bbs_fwd_statistic') or {}).items()}}
+    return {'ports': ports, 'partners': partners}
+
+
+@snapshot('bbs.fwd_queue', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=30)
+def _fwd_queue(core):
+    """ the forward queue table of the last bbs.fwd_queue_load: {active_only, ts (epoch, 0 = never loaded),
+        rows [[FWDID, BID, from_call, from_bbs, to_call, to_bbs, fwd_bbs, typ, subject, size, flag, tx_time]]
+        as text, newest last, at most 10000 }"""
+    hit = _queue_cache.get(id(core)) or {}
+    return {'active_only': bool(hit.get('active_only', True)), 'ts': hit.get('ts', 0), 'rows': hit.get('rows', [])}
+
+
+@command('bbs.fwd_queue_load', role='admin', slow=True, local_only=True, key='', args={'active_only': (bool, True)})
+def _fwd_queue_load(core, active_only):
+    """ reads the forward queue table from the DB (worker thread); the window gets it as bbs.fwd_queue after
+        bbs_changed(what='fwd_queue') """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    import time
+    rows = [['' if v is None else str(v) for v in row]
+            for row in list(bbs.get_active_fwd_q_tab(active_only=active_only) or [])[-QUEUE_ROWS_MAX:]]
+    _queue_cache[id(core)] = {'active_only': active_only, 'rows': rows, 'ts': time.time()}
+    core.ui_events.publish('bbs_changed', what='fwd_queue')
+
+
+def _call_arg(call: str) -> str:
+    call = call.strip().upper()
+    if not 0 < len(call) <= 9:
+        raise ValueError('call: 1..9 characters')
+    return call
+
+
+def _changed(core, what='status'):
+    core.ui_events.publish('bbs_changed', what=what)
+
+
+@command('bbs.fwd_q_delete', role='admin', slow=True, local_only=True, key='',
+         args={'fwd_ids': list, 'calls': (list, [])})
+def _fwd_q_delete(core, fwd_ids, calls):
+    """ deletes forward entries (FWDID) from the queue table and clears the memory queue of the partners (calls),
+        which the BBS then builds again - as the queue window's 'delete' did """
+    if not 0 < len(fwd_ids) <= FWD_IDS_MAX or not all(isinstance(f, str) and 0 < len(f) <= 64 for f in fwd_ids):
+        raise ValueError(f'fwd_ids: 1..{FWD_IDS_MAX} texts')
+    calls = sorted({_call_arg(c) for c in calls if isinstance(c, str)})
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    bbs.del_fwd_q_by_FWD_ID(list(fwd_ids))
+    for call in calls:
+        bbs.del_bbs_fwdQ(call)
+    _changed(core, 'fwd_queue')
+
+
+@command('bbs.timeout_reset', role='admin', local_only=True, args={'call': str})
+def _timeout_reset(core, call):
+    """ the partner's forward timeout ends now (the queue window's 'reset timeout') """
+    call = _call_arg(call)
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    if call not in dict(bbs.get_bbsQ_vars() or {}):
+        raise JobFailed('unknown partner')
+    bbs.reset_bbs_timeout_fnc(call)
+    _changed(core)
+
+
+@command('bbs.port_block_reset', role='admin', local_only=True, args={'port_id': int})
+def _port_block_reset(core, port_id):
+    """ the forward block of the port ends now (the queue window's 'Reset Block') """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    if port_id not in dict(bbs.get_fwdPort_vars() or {}):
+        raise JobFailed('no forward port')
+    bbs.reset_port_block_fnc(port_id)
+    _changed(core)
+
+
+@command('bbs.statistic_reset', role='admin', local_only=True, key='')
+def _statistic_reset(core):
+    """ the forward statistic of every partner starts again from 0 (the window asked before) """
+    bbs = _bbs(core)
+    if bbs is None:
+        raise JobFailed(OFF)
+    bbs.reset_bbs_statistic()
+    _changed(core)

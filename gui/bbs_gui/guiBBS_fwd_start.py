@@ -6,7 +6,8 @@ fwd_start_all -> (ok, string key)); the dialog and the forward queue window show
 no message box per partner. Start logic and text are free of Tk (start_selected, result_text) for the tests.
 Fern-GUI S2 order 6: the dialog reaches the BBS only through the window's UiClient - the snapshot bbs.fwd_partners
 and one command bbs.fwd_start per partner; the answers come as job_done of its own subscription (StartJobs).
-start_selected / partner_calls stay for the forward queue window until it moves too.
+StartWatch does the same for the forward queue window. start_selected / partner_calls (direct on a BBS object)
+remain for callers outside the GUI windows.
 """
 import time
 import tkinter as tk
@@ -80,6 +81,53 @@ class StartJobs:
                 self.results[call] = (False, FAILED)
             self.pending.clear()
         return not self.pending
+
+
+class StartWatch:
+    """ for a window with start buttons (forward queue window): start(calls, on_done) sends the bbs.fwd_start jobs,
+        watches their job_done in the window's Tk loop and calls on_done({call: (ok, key)}); one start at a time """
+
+    def __init__(self, widget, owner):
+        self._widget = widget
+        self._owner = owner
+        self._sub = None
+        self._jobs = None
+        self._on_done = None
+
+    def start(self, calls, on_done) -> bool:
+        if self._jobs is not None:
+            return False
+        client = ui_access.client_of(self._owner)
+        if client is None:
+            on_done({call: (False, FAILED) for call in calls})
+            return False
+        if self._sub is None:
+            self._sub = client.subscribe(self._on_event, kinds={'job_done'})   # before the calls: no answer lost
+        self._on_done = on_done
+        self._jobs = StartJobs(self._owner, calls)
+        self.poll()
+        return True
+
+    def _on_event(self, kind, fields):
+        if self._jobs is not None:
+            self._jobs.on_event(kind, fields)
+
+    def poll(self):
+        if self._sub is not None:
+            self._sub.drain()
+        if self._jobs is None:
+            return
+        if not self._jobs.done():
+            self._widget.after(100, self.poll)
+            return
+        results, self._jobs = self._jobs.results, None
+        self._on_done(results)
+
+    def close(self):
+        client = ui_access.client_of(self._owner)
+        if self._sub is not None and client is not None:
+            client.unsubscribe(self._sub)
+        self._sub = self._jobs = None
 
 
 def result_text(results: dict, s) -> str:

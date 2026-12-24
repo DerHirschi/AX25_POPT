@@ -24,7 +24,9 @@ from ui_port_area_check import AreaContract
 
 DATA = bytes((i * 7 + 3) % 256 for i in range(70000))           # more than two pieces of 32 KiB
 NAMES = ('bbs.attach_files', 'bbs.attach_pending', 'bbs.attach_get', 'bbs.attach_folder', 'bbs.attach_send')
-ADMIN_NAMES = ('bbs.state', 'bbs.action', 'bbs.fwd_partners', 'bbs.fwd_start')
+ADMIN_NAMES = ('bbs.state', 'bbs.action', 'bbs.fwd_partners', 'bbs.fwd_start', 'bbs.fwd_q_state', 'bbs.fwd_queue',
+               'bbs.fwd_queue_load', 'bbs.fwd_q_delete', 'bbs.timeout_reset', 'bbs.port_block_reset',
+               'bbs.statistic_reset')
 
 
 def mail(body, n, sender='MD2XYZ'):
@@ -54,6 +56,12 @@ class FakeBbs:
     def fwd_start(self, call):
         self.done.append(('now', call))
         return (False, 'bbs_fwd_start_connected') if call == 'MD3BBS' else (True, 'bbs_fwd_start_ok')
+
+    def get_fwdPort_vars(self):
+        return {}
+
+    def get_bbsQ_vars(self):
+        return {}
 
     def get_fwd_partner_calls(self):
         return ['MD2BBS', 'MD3BBS', 'MD4BBS']
@@ -393,6 +401,91 @@ class TestState(unittest.TestCase):
             operator.query('bbs.state')
         with self.assertRaises(CommandRefused):
             operator.call('bbs.action', action='now', call='MD2BBS')
+
+
+class TestQueueWindow(unittest.TestCase):
+    """ Fern-GUI S2 order 6: what the forward queue window reads and does """
+
+    def setUp(self):
+        self.bbs = mock.MagicMock()
+        self.bbs.get_fwdPort_vars.return_value = {1: {'block_timer': 1.5, 'block_byte_c': 2048,
+                                                      'block_fwd_tasks': ['x', 'y']}}
+        self.bbs.get_bbsQ_vars.return_value = {'MD4BBS': {
+            'bbs_fwd_q': {'B1': {'bid': 'B1', 'typ': 'P', 'msg_size': 10, 'bytes_to_send': 5, 'flag': 'F'},
+                          'B2': {'bid': 'B2', 'typ': 'B', 'flag': 'S='},
+                          'B3': {'bid': 'B3', 'flag': 'S+'}},
+            'bbs_fwd_done_c': 3, 'bbs_fwd_next_q': ['B1'], 'bbs_fwd_statistic': {'mail_pn_rx': 4, 'bad': 'x'},
+            'bbs_fwd_byte_c': 100, 'bbs_fwd_error_c': 2, 'bbs_fwd_timeout': 9.5}}
+        self.bbs.get_fwdCfg.return_value = {'port_id': 1}
+        self.bbs.get_status_snapshot.return_value = {}
+        self.bbs.get_fwd_partner_calls.return_value = []
+        self.bbs.sevenplus_inbox.return_value.files.return_value = []
+        self.bbs.sevenplus_inbox.return_value.pending.return_value = []
+        self.core = fake_core()
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.get_bbs = lambda: self.bbs
+        tasker_round(self.core)
+        self.admin = LocalClient(self.core)
+
+    def cmd(self, name, **args):
+        return COMMANDS[name].fnc(self.core, **dict({k: v[1] for k, v in COMMANDS[name].args.items()
+                                                      if isinstance(v, tuple)}, **args))
+
+    def test_state(self):
+        state = thaw(self.admin.query('bbs.fwd_q_state'))
+        self.assertEqual(state['ports'], {1: {'block_timer': 1.5, 'block_byte_c': 2048, 'block_tasks': 2}})
+        self.assertEqual(state['partners']['MD4BBS'], {
+            'port_id': 1, 'byte_c': 100, 'error_c': 2, 'timeout': 9.5,
+            'queue': [['B1', 'P', 10, 5], ['B2', 'B', 0, 0]], 'done': 4, 'next_q': ['B1'],
+            'statistic': {'mail_pn_rx': 4, 'bad': 0}})
+
+    def test_queue_load_and_table(self):
+        self.assertEqual(thaw(self.admin.query('bbs.fwd_queue'))['ts'], 0)        # never loaded
+        self.bbs.get_active_fwd_q_tab.return_value = [(7, 'BID7', None, 'MD1BBS', 'MD3ABC', '', 'MD4BBS', 'P',
+                                                       'Test', 100, 'F', None)]
+        self.cmd('bbs.fwd_queue_load', active_only=False)
+        self.bbs.get_active_fwd_q_tab.assert_called_once_with(active_only=False)
+        tasker_round(self.core)
+        table = thaw(self.admin.query('bbs.fwd_queue'))
+        self.assertEqual((table['active_only'], bool(table['ts'])), (False, True))
+        self.assertEqual(table['rows'], [['7', 'BID7', '', 'MD1BBS', 'MD3ABC', '', 'MD4BBS', 'P', 'Test', '100',
+                                          'F', '']])
+        with mock.patch.object(port, 'QUEUE_ROWS_MAX', 2):
+            self.bbs.get_active_fwd_q_tab.return_value = [(n,) for n in range(5)]
+            self.cmd('bbs.fwd_queue_load')
+        tasker_round(self.core)
+        self.assertEqual(thaw(self.admin.query('bbs.fwd_queue'))['rows'], [['3'], ['4']])     # the newest
+
+    def test_delete(self):
+        self.cmd('bbs.fwd_q_delete', fwd_ids=['B1-MD4BBS'], calls=['md4bbs', 'MD4BBS'])
+        self.bbs.del_fwd_q_by_FWD_ID.assert_called_once_with(['B1-MD4BBS'])
+        self.bbs.del_bbs_fwdQ.assert_called_once_with('MD4BBS')
+        for args in ({'fwd_ids': []}, {'fwd_ids': ['x'] * (port.FWD_IDS_MAX + 1)}, {'fwd_ids': [7]},
+                     {'fwd_ids': ['x' * 65]}, {'fwd_ids': ['x'], 'calls': ['']}):
+            with self.subTest(args), self.assertRaises(ValueError):
+                self.cmd('bbs.fwd_q_delete', **args)
+        self.assertEqual(self.bbs.del_fwd_q_by_FWD_ID.call_count, 1)
+
+    def test_resets(self):
+        self.cmd('bbs.timeout_reset', call='md4bbs')
+        self.bbs.reset_bbs_timeout_fnc.assert_called_once_with('MD4BBS')
+        with self.assertRaisesRegex(JobFailed, 'unknown partner'):
+            self.cmd('bbs.timeout_reset', call='MD9BBS')
+        self.cmd('bbs.port_block_reset', port_id=1)
+        self.bbs.reset_port_block_fnc.assert_called_once_with(1)
+        with self.assertRaisesRegex(JobFailed, 'no forward port'):
+            self.cmd('bbs.port_block_reset', port_id=5)
+        self.cmd('bbs.statistic_reset')
+        self.bbs.reset_bbs_statistic.assert_called_once_with()
+
+    def test_off(self):
+        self.core.get_bbs = lambda: None
+        self.assertEqual(QUERIES['bbs.fwd_q_state'].fnc(self.core), {'ports': {}, 'partners': {}})
+        for name, args in (('bbs.fwd_queue_load', {}), ('bbs.fwd_q_delete', {'fwd_ids': ['x']}),
+                           ('bbs.timeout_reset', {'call': 'MD4BBS'}), ('bbs.port_block_reset', {'port_id': 1}),
+                           ('bbs.statistic_reset', {})):
+            with self.subTest(name), self.assertRaisesRegex(JobFailed, port.OFF):
+                self.cmd(name, **args)
 
 
 class TestBbsOff(unittest.TestCase):

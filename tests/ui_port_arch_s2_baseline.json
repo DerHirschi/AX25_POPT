@@ -77,8 +77,8 @@
   "popt_handler": 2
  },
  "gui/bbs_gui/guiBBS_fwd_q.py": {
-  "get_PH_mainGUI": 2,
-  "popt_handler": 2
+  "get_PH_mainGUI": 1,
+  "popt_handler": 1
  },
  "gui/bbs_gui/guiBBS_newMSG.py": {
   "USER_DB": 2,

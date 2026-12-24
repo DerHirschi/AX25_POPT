@@ -84,27 +84,33 @@ class TestWindows(unittest.TestCase):
 
     def queue_win(self):
         from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
-        ph = mock.MagicMock()
-        ph.get_bbs.return_value = self.bbs
-        root_win = mock.MagicMock(main_win=self.root, style=None)
-        root_win.get_PH_mainGUI.return_value = ph
+        self.bbs.get_fwd_partner_calls.return_value = sorted(RESULTS)
+        self.world = FacadeWorld(self, self.bbs)        # S2 order 6: the queue window through the facade
+        root_win = mock.MagicMock(main_win=self.root, style=None, ui_client=self.world.client)
         win = BBS_fwd_Q(root_win)
         self.addCleanup(lambda: win.winfo_exists() and win.destroy())
         return win
 
     def test_queue_window_start_buttons_show_the_answer(self):
         win = self.queue_win()
+        def answer():
+            self.world.pump()
+            win._start_watch.poll()
+
         win._selected_bbs = []
         win._do_fwd()                                   # nothing selected: all partners
-        self.bbs.fwd_start_all.assert_called_once_with()
+        answer()
+        self.assertEqual(sorted(c.args[0] for c in self.bbs.fwd_start.call_args_list), sorted(RESULTS))
         self.assertIn(f"{s_de('bbs_fwd_start_connected')}: MD5BBS", win.fwd_info.cget('text'))
         self.assertEqual(win.fwd_info.cget('text').count('   ·   '), 2)      # one status line, three reasons
         win._selected_bbs = ['MD3BBS']
         win._do_fwd()
+        answer()
         self.assertEqual(win.fwd_info.cget('text'), f"{s_de('bbs_fwd_start_running')}: MD3BBS")
         win._bbs_vars['MD2BBS'] = {}
         with mock.patch.object(type(win), '_get_bbs_tab', lambda _self: 'MD2BBS'):
             win._do_fwd_to()
+        answer()
         self.assertEqual(win.fwd_info.cget('text'), f"{s_de('bbs_fwd_start_ok')}: MD2BBS")
         self.bbs.start_autoFwd.assert_not_called()          # the old calls threw the answer away
         self.bbs.start_man_autoFwd.assert_not_called()
