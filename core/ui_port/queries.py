@@ -278,7 +278,18 @@ def _conn_row(ch_id, conn) -> dict:
         'pipe': getattr(conn, 'pipe', None) is not None,
         # no UserDB name here (KOORDINATION, 24.12.): user data, not for net viewers - channel_detail has it
         'port_name': str(getattr(conn, 'port_name', '') or ''),
+        # GUI>KOORDINATION-301 (3): the QSO lines of a connection without channel/channel_detail jobs
+        'uid': str(getattr(conn, 'uid', '') or ''),
+        'incoming': _incoming(conn),
     }
+
+
+def _incoming(conn):
+    fnc = getattr(conn, 'is_incoming_connection', None)
+    if not callable(fnc):
+        return None
+    value = fnc()
+    return value if isinstance(value, bool) else None
 
 
 @snapshot('channels', dirty_on=('channel_changed', 'livepath', 'alarm'))
