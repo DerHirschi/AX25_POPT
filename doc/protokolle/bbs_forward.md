@@ -367,7 +367,8 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
 
 - **What it is:** node and box run in one PoPT. A partner with `fwd_via_node` (default off) is called the TNN way:
   the box connects its own node over a local link (no frame, no port) and sends the connect script, by default
-  `C <dest_call>`. The node finds the way (radio, AXIP, NET/ROM L4). The box needs neither the neighbour nor an
+  `C <dest_call>` (with the partner's port, see below). The node finds the way (radio, AXIP, NET/ROM L4). The box
+  needs neither the neighbour nor an
   AXIP address; `via_calls` and `axip_add` are not used and not checked for the partner.
 - **Flow:**
   1. `core/routing/local_link.connect_outgoing(engine, box, channel, port_id)`: a pair of local link sessions.
@@ -409,8 +410,13 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
     `t_o_dead_conn` (a live partner had 30 min); `t_o_dead_conn` is now only the silence limit of the forward
     session itself. With the failure answers the timeout is only the fallback for a node that does not answer at
     all; a long L2 retry time of the node's port (live: failure after 10 min) needs a higher `t_o_script`.
-  - The port of the partner is not passed to the node (open proposal: `C <call> <port>`, which the PoPT node
-    understands).
+- **Port of the partner (R49, KOORDINATION>BBS-84):** the default script is `C <dest_call> [<via_calls>] <port_id>`
+  when the partner has a port (`port_id` >= 0), else `C <dest_call>` as before. The PoPT node reads a last word that
+  is a number or a port name as the port (TNN form) and connects there directly; it no longer picks the port by MH
+  or route (live: AXIP instead of the radio port the partner is heard on). Consequence: with a port the PoPT node
+  does no NET/ROM L4 connect for this command (its routed connect takes only `C <call>`). The onward expectation
+  is announced by the script step itself with the exact call, SSID included (step key `expect`,
+  `expect_onward_connect`): `fwd_connect.command_target` does not read a trailing port.
 - Code: `core/routing/local_link.py`, `ax25/ax25_netrom/local_link.py`, `schedule/tasks/AutoConnTask.py`; tests
   `tests/test_bbs_fwd_via_node.py`, `tests/test_bbs_autoconn_script_fail_r49.py`.
 

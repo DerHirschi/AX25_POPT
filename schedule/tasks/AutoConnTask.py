@@ -57,10 +57,26 @@ class ScriptCLI(NoneCLI):
         self.watch, self._script_buf = False, b''
 
 
-def via_node_script(dest_call: str) -> list:
-    """ the default connect script of a forward over the own node: the node connects the partner """
+def via_node_script(dest_call: str, port_id=None, via_calls=None) -> list:
+    """ the default connect script of a forward over the own node: the node connects the partner.
+        KOORDINATION>BBS-84: with the partner's port (port_id >= 0) 'C <dest> [<vias>] <port>' (PoPT node syntax,
+        port at the end as in TNN), so the node does not pick the port by MH/route itself (live: AXIP instead of
+        the radio port the partner is heard on). Without a port as before: 'C <dest>'. """
     dest = str(dest_call or '').strip().upper()
-    return [{'cmd': f'C {dest}', 'dest_call': dest.split('-')[0], 'wait': 0}] if dest else []
+    if not dest:
+        return []
+    words = [dest]
+    try:
+        port = int(port_id)
+    except (TypeError, ValueError):
+        port = -1
+    step = {'cmd': f'C {dest}', 'dest_call': dest.split('-')[0], 'wait': 0}
+    if port >= 0:
+        words += [str(v).strip().upper() for v in (via_calls or []) if str(v or '').strip()]
+        words.append(str(port))
+        # fwd_connect.command_target reads no trailing port, so the exact call (SSID) is announced by the step
+        step.update(cmd='C ' + ' '.join(words), expect=dest)
+    return [step]
 
 
 class AutoConnTask:
@@ -85,7 +101,8 @@ class AutoConnTask:
         if self._conf.get('via_node'):
             # R48 (BBS-74 c): over the own node, as under TNN: local link box -> node, then the script ('C P')
             if not self._conf.get('conn_script'):
-                self._conf = dict(self._conf, conn_script=via_node_script(self._conf.get('dest_call', '')))
+                self._conf = dict(self._conf, conn_script=via_node_script(
+                    self._conf.get('dest_call', ''), self._conf.get('port_id', -1), self._conf.get('via_calls')))
             connection = self._via_node_connect()
         else:
             if not self._conf.get('conn_script', {}):
@@ -253,13 +270,14 @@ class AutoConnTask:
                 if not self._conn_script_w_state:
                     cmd += '\r'
                     cmd = cmd.encode('UTF-8', 'ignore')
-                    if dest_call:
+                    expect_call = step.get('expect') or dest_call
+                    if expect_call:
                         # AX25-34: the node's 'connected to' line counts only when expected. A step without 'C'
                         # (a bare alias like 'BOX') announces its target here; a 'C <call>' line is noted by
                         # send_data itself and then wins.
                         expect = getattr(self._connection, 'expect_onward_connect', None)
                         if callable(expect):
-                            expect(dest_call)
+                            expect(expect_call)
                     watch = getattr(self._connection.cli, 'start_watch', None)
                     if callable(watch):
                         watch()                         # only the answers to this step count

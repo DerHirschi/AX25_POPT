@@ -128,6 +128,34 @@ class TestScriptStep(unittest.TestCase):
         self.assertEqual(task2._conn_script_to_param, 120)
 
 
+class TestViaNodePort(unittest.TestCase):
+    """ KOORDINATION>BBS-84 a): the node gets the partner's port, it no longer picks it by MH/route """
+    def test_script_with_port(self):
+        self.assertEqual(act.via_node_script('md2bbs', 0),
+                         [{'cmd': 'C MD2BBS 0', 'dest_call': 'MD2BBS', 'wait': 0, 'expect': 'MD2BBS'}])
+        self.assertEqual(act.via_node_script('MD2BBS-3', 1, ['md5nod'])[0]['cmd'], 'C MD2BBS-3 MD5NOD 1')
+
+    def test_without_port_as_before(self):
+        for port in (-1, None, 'x'):
+            self.assertEqual(act.via_node_script('MD2BBS', port, ['MD5NOD'])[0]['cmd'], 'C MD2BBS', port)
+        self.assertEqual(act.via_node_script('', 0), [])
+
+    def test_expectation_with_the_port(self):
+        """ fwd_connect.command_target does not read a trailing port ('C MD2BBS 0' -> None, DEV-AX25); the script
+            step announces its exact destination (SSID) itself before the command goes out """
+        seen = []
+        conn = Conn()
+        conn.send_data = lambda data: seen.append((data, (fwd_state(conn).expect or {}).get('target')))
+        ph = MagicMock()
+        ph.connection_manager.new_outgoing_connection.return_value = (conn, 'ok')
+        conf = {'task_typ': TASK_TYP_FWD, 'port_id': 0, 'own_call': 'MD1BBS', 'dest_call': 'MD2BBS',
+                'via_calls': ['MD5NOD'], 'conn_script': act.via_node_script('MD2BBS-8', 0)}
+        with patch.object(act, 'POPT_CFG') as cfg, patch.object(act, 'ScriptCLI'):
+            cfg.get_BBS_FWD_cfg.return_value = {}
+            act.AutoConnTask(ph, conf)
+        self.assertEqual(seen, [(b'C MD2BBS-8 0\r', 'MD2BBS-8')])     # the exact call, not the base call
+
+
 class TestCfg(unittest.TestCase):
     def test_minutes(self):
         self.assertEqual([chk.script_step_minutes(v) for v in (None, 'x', 0, -3, 1, 7, 61, 999)],

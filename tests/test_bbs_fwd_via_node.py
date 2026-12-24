@@ -244,7 +244,7 @@ class TestAutoConnTask(Base):
         self.assertIsInstance(uplink, LocalLinkSession)
         self.assertEqual(uplink.port_id, 3)
         self.run_core()
-        self.assertEqual(uplink._wire.cli.inp, b'C MD6BOX\r')
+        self.assertEqual(uplink._wire.cli.inp, b'C MD6BOX 3\r')       # with the partner's port (BBS-84)
         self.link_partner(uplink)
         self.answer(uplink, b'*** connected to MD6BOX\r')
         task.crone()                    # script step done -> forward init

@@ -249,7 +249,7 @@ class TestOutgoingExactSsid(vn.TestAutoConnTask):
     def test_over_the_own_node(self):
         task = self.task(dest_call='MD6BOX-3')
         self.run_core()
-        self.assertEqual(task._connection._wire.cli.inp, b'C MD6BOX-3\r')
+        self.assertEqual(task._connection._wire.cli.inp, b'C MD6BOX-3 3\r')     # partner port (BBS-84)
 
     def test_bbs_conf_keeps_the_ssid(self):
         from bbs import bbs_main
