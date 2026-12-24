@@ -17,6 +17,7 @@ from core.ui_port.client import UiClient
 from core.ui_port.commands import CommandRefused
 from core.ui_port.queries import QueryTimeout
 from gui.guiMain import ui_access
+from gui_fake_client import FakeUiClient
 
 
 class RecClient(UiClient):
@@ -171,6 +172,99 @@ class TestMainWindow(unittest.TestCase):
         gui.add_save_all_data_task = lambda: True
         TkUiCollector(gui, UiEvents()).handle('save_all', {})
         self.assertEqual(client.calls, [])
+
+
+class TestChannels(unittest.TestCase):
+    """ step 2: presence, calls and alarms over the snapshot 'channels', the query 'channel' and commands """
+
+    def test_snapshot_read_once_per_version(self):
+        client = FakeUiClient({1: {}, 4: {}})
+        win = SimpleNamespace(ui_client=client)
+        for _ in range(5):
+            self.assertEqual(ui_access.busy_channels(win), {1, 4})
+        self.assertEqual(client.queries, [('channels', {})])             # no rate token per round
+        client.set_channels({2: {}})
+        self.assertEqual(ui_access.busy_channels(win), {2})
+        self.assertEqual(len(client.queries), 2)
+        self.assertEqual(ui_access.busy_channels(SimpleNamespace()), frozenset())
+
+    def test_snapshot_refused_keeps_the_last(self):
+        client = FakeUiClient({1: {}})
+        win = SimpleNamespace(ui_client=client)
+        self.assertEqual(ui_access.busy_channels(win), {1})
+        client.version += 1
+        client.query = mock.Mock(side_effect=CommandRefused('too many queries'))
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(ui_access.busy_channels(win), {1})
+
+    def test_channel_row(self):
+        win = SimpleNamespace(ui_client=FakeUiClient({3: {'to_call': 'MD2ABC'}}))
+        self.assertEqual(ui_access.channel_row(win, 3)['to_call'], 'MD2ABC')
+        self.assertIsNone(ui_access.channel_row(win, 4))
+        self.assertIsNone(ui_access.channel_row(win, 0))
+
+    def test_free_channels(self):
+        from gui.guiMain.guiMain_ChVars import GUIChannels as MainGuiChVars
+        client = FakeUiClient({1: {}, 2: {}, 4: {}})
+        vars_ = SimpleNamespace(_gui_root=SimpleNamespace(ui_client=client))
+        self.assertEqual(MainGuiChVars.get_free_channel(vars_, 1), 3)
+        self.assertEqual(MainGuiChVars.get_free_channel(vars_, 5), 5)
+        self.assertEqual(MainGuiChVars.get_free_channel(vars_, 0), 3)
+        free = MainGuiChVars.get_all_free_channels(vars_)
+        self.assertNotIn(4, free)
+        self.assertEqual(free[:2], [3, 5])
+        self.assertEqual(len(client.queries), 1)
+
+    def test_bell_ack_is_a_command(self):
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        win = SimpleNamespace(ui_client=FakeUiClient({3: {'bell': True}}), channel_index=3)
+        PoPT_GUI_Main._reset_noty_bell(win)
+        self.assertEqual(win.ui_client.calls, [('chan.bell_ack', {'ch_id': 3})])
+        win.channel_index = 0
+        PoPT_GUI_Main._reset_noty_bell(win)
+        self.assertEqual(len(win.ui_client.calls), 1)
+
+    def test_mh_window_resets_the_dx_alarm(self):
+        from gui.guiMain.guiMain_ToplevelManager import ToplevelManager as GuiToplevelManager
+        client = FakeUiClient()
+        root = SimpleNamespace(ui_client=client, reset_tracer_alarm=mock.Mock())
+        mgr = SimpleNamespace(_gui_root=root, mh_window=SimpleNamespace(lift=mock.Mock()))
+        GuiToplevelManager.open_MH_win(mgr)
+        self.assertEqual(client.calls, [('alarm.reset', {'name': 'dx'})])
+        mgr.mh_window.lift.assert_called_once_with()
+
+    def test_user_db_window_for_the_station_of_the_channel(self):
+        from gui.guiMain import guiMain_ToplevelManager as tm
+        root = SimpleNamespace(ui_client=FakeUiClient({2: {'to_call': 'MD2ABC'}}), channel_index=2)
+        mgr = SimpleNamespace(_gui_root=root, userdb_win=None)
+        with mock.patch.object(tm, 'UserDB') as udb:
+            tm.ToplevelManager.open_user_db_win(mgr)
+        udb.assert_called_once_with(root, 'MD2ABC')
+
+    def test_connect_button(self):
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        btn = mock.Mock()
+        btn.cget.return_value = 'green'
+        win = SimpleNamespace(ui_client=FakeUiClient({2: {}}), channel_index=2, _conn_btn=btn,
+                              disco_conn=object(), chBtn_frame=mock.Mock(),
+                              toplevel_manager=SimpleNamespace(open_new_conn_win=object()))
+        PoPT_GUI_Main.conn_btn_update_task(win)
+        btn.configure.assert_called_once_with(bg='red', text='Disconnect', command=win.disco_conn)
+        btn.reset_mock()
+        btn.cget.return_value = 'red'
+        win.channel_index = 5
+        PoPT_GUI_Main.conn_btn_update_task(win)
+        btn.configure.assert_called_once_with(text='Connect', bg='green',
+                                              command=win.toplevel_manager.open_new_conn_win)
+
+    def test_qso_export_title(self):
+        from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
+        root = SimpleNamespace(ui_client=FakeUiClient({2: {'my_call': 'MD1XYZ', 'to_call': 'MD2ABC'}}),
+                               channel_index=2)
+        win = SimpleNamespace(_root_win=root, _getTabStr=lambda k: k)
+        self.assertIn('MD1XYZ > MD2ABC', QsoExportWin._title_line(win))
+        root.channel_index = 3
+        self.assertNotIn('>', QsoExportWin._title_line(win))
 
 
 class TestGuard(unittest.TestCase):

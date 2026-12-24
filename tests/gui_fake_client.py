@@ -1,0 +1,55 @@
+"""Test helper (Fern-GUI S2, main window): a UiClient with fixed channel rows instead of a core. Calls MD<n>xxx only.
+
+    client = FakeUiClient({3: {'to_call': 'MD2ABC'}})
+    win = SimpleNamespace(ui_client=client, ...)
+    client.calls      -> [(command, args)]
+    client.queries    -> [(query, args)]
+"""
+from core.ui_port.client import UiClient
+from core.ui_port.commands import CommandRefused
+
+
+def row(ch_id, **fields):
+    """ a channel row like the core's query 'channel' (only the fields a test needs, the rest neutral) """
+    base = {'ch_id': ch_id, 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC', 'port_id': 0, 'is_link': False,
+            'digi_call': '', 'cli_type': '', 'bell': False, 'rnr': False}
+    base.update(fields)
+    return base
+
+
+class FakeUiClient(UiClient):
+    origin = 'local'
+    role = 'admin'
+    client_id = 'local1'
+
+    def __init__(self, channels=None, refuse=()):
+        self.channels = {int(k): (v if 'ch_id' in v else row(int(k), **v)) for k, v in (channels or {}).items()}
+        self.refuse = set(refuse)
+        self.calls, self.queries = [], []
+        self.version = 1
+        self.closed = False
+
+    def set_channels(self, channels):
+        self.channels = {int(k): (v if 'ch_id' in v else row(int(k), **v)) for k, v in channels.items()}
+        self.version += 1
+
+    def snapshot_version(self, name):
+        return self.version
+
+    def query(self, name, /, **args):
+        self.queries.append((name, args))
+        if name == 'channels':
+            return {ch_id: dict(r) for ch_id, r in self.channels.items()}
+        if name == 'channel':
+            r = self.channels.get(args.get('ch_id'))
+            return dict(r) if r is not None else None
+        raise CommandRefused(f'unknown query {name!r}')
+
+    def call(self, name, /, **args):
+        if name in self.refuse:
+            raise CommandRefused(f'{name}: refused')
+        self.calls.append((name, args))
+        return len(self.calls)
+
+    def close(self):
+        self.closed = True
