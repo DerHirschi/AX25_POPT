@@ -19,6 +19,7 @@ from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_FILE, KIND_INFO, KIN
                                PROBE_FAIL, PROBE_OK, PROBE_WARN)
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
+from gui.xft_emoji_guard import apply as xft_guard
 
 WIN_W, WIN_H = 820, 580
 SIDE_W = 230
@@ -56,6 +57,7 @@ class WizardWindow:
         self._poll_labels = {}
         self._own_root = master is None
         if self._own_root:
+            xft_guard()             # R53: old libXft and colour emoji
             self.win = tk.Tk()
         else:
             self.win = tk.Toplevel(master)

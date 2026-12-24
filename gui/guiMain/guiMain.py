@@ -45,6 +45,7 @@ from sound.popt_sound import SOUND
 from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
+from gui.xft_emoji_guard import apply as xft_guard
 
 
 
@@ -80,6 +81,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._logTag = 'GUI-Main: '
         logger.info(self._logTag + 'start..')
         ###########################################
+        xft_guard()                 # R53: old libXft and colour emoji (no-op when PoPT.main did it)
         self.main_win   = tk.Tk()
         self.main_win.report_callback_exception = tk_report_callback_exception
         # GUI-92: Cut/Copy/Paste/Select all on every text field and entry line (all windows)

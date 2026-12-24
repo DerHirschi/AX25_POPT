@@ -12,9 +12,11 @@ from fnc.gui_fnc import get_image
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import get_strTab
 from UserDB.UserDBmain import USER_DB
+from gui.xft_emoji_guard import apply as xft_guard
 
 class SetupWizardAPP:
     def __init__(self):
+        xft_guard()                 # R53: old libXft and colour emoji
         self.app_win = tk.Tk()
         # Window setup
         self.app_win.attributes('-topmost', True)

@@ -461,6 +461,11 @@ def main(argv=None, nogui=None):
     args = parse_args(argv, nogui_default=nogui)
     gui  = GUI and not args.nogui
     _log_start()
+    if gui:
+        # R53: before the first Tk window (wizard, message box, main window): an old libXft ends the process on
+        # a colour emoji glyph
+        from gui.xft_emoji_guard import apply as xft_guard
+        xft_guard()
     if not gui:
         logger.info("PoPT: no GUI (--nogui)")
 
@@ -520,6 +525,8 @@ def _show_gui_error(text):
     try:
         import tkinter
         from tkinter import messagebox
+        from gui.xft_emoji_guard import apply as xft_guard
+        xft_guard()                                         # R53: no-op after main()
         root = tkinter.Tk()
         root.withdraw()
         messagebox.showerror('PoPT', text, parent=root)
