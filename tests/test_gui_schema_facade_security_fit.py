@@ -50,7 +50,7 @@ class TestFacadeSecurityFits(unittest.TestCase):
         self.lang = 0
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: self.lang),
                       mock.patch.object(POPT_CFG, 'get_guiPARM_main_param_by_key', lambda key: None),
-                      mock.patch.object(POPT_CFG, 'set_guiPARM_main', lambda data: None)):
+                      mock.patch('gui.schema.frame.gui_cfg_merge', lambda *a: None)):
             patch.start()
             self.addCleanup(patch.stop)
         self.ui = FakeUiClient(queries={'schema.state': facade_state})

@@ -99,6 +99,24 @@ class TestModel(unittest.TestCase):
         self.assertEqual([k for k, _c in SystemSchemaFrame.menu_items(frame, 'mcast')], ['sy_d_open'])
 
 
+def facade(core, asked):
+    """ core_query_then over the real schema.* handler with a fake core (GUI-2-68): answers at once """
+    import importlib
+    from core.ui_port.queries import QUERIES
+    importlib.import_module('core.ui_port.schema_port')     # registers schema.* (no 'import core...': core is the arg)
+
+    def then(owner, name, done, **args):
+        asked.append(name)
+        try:
+            result = QUERIES[name].fnc(core, **args)
+        except Exception as ex:     # noqa: BLE001 - the job's ok=False
+            done(False, str(ex), None)
+        else:
+            done(True, '', result)
+        return -1
+    return then
+
+
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
 class TestWindow(unittest.TestCase):
     def test_failed_read_keeps_the_last_picture(self):
@@ -113,10 +131,11 @@ class TestWindow(unittest.TestCase):
         server.mcast_member_rows.return_value = [{'call': 'MD1AAA', 'ch_id': 0, 'active': True,
                                                   'host': 'host-1a2b3c'}]
         manager = NS(schema_detail_mcast=None)
-        root_win = NS(main_win=root, toplevel_manager=manager, style=None,
-                      get_PH_mainGUI=lambda: NS(get_mcast_server=lambda: server))
+        root_win = NS(main_win=root, toplevel_manager=manager, style=None)
+        core = NS(get_mcast_server=lambda: server)
+        asked = []
         try:
-            with mock.patch('gui.schema.sources.Background._thread', lambda self, target: target()):
+            with mock.patch('gui.schema.detail_win.core_query_then', facade(core, asked)):
                 win = McastDetailWin(root_win)
                 for _ in range(2):
                     win._next = 0.0
@@ -136,6 +155,7 @@ class TestWindow(unittest.TestCase):
                 win.update()
                 self.assertTrue(win.frame.canvas.find_withtag('n:m:0:MD1AAA'))      # last picture stays
                 self.assertIn('(', win.frame._summary.cget('text'))                  # ... marked with its time
+            self.assertEqual(set(asked), {'schema.mcast'})
             win.destroy_win()
             self.assertIsNone(manager.schema_detail_mcast)
         finally:

@@ -2,8 +2,9 @@
 
 Opened from the overall system: right-click on a box -> 'Detail-Schema …' (ToplevelManager.open_schema_detail).
 One window per kind (key schema_detail_<kind> in the ToplevelManager), refreshed every 2 s by the manager's
-tasker while it is open. The picture comes from a Tk-free model (gui/schema/detail_*.py -> DetailView); this
-window only refreshes it; gui/schema/detail_frame.py draws it: boxes with lines of text, lines with a label,
+tasker while it is open. The data come over the S2 facade (GUI-2-68): schema.circuits, schema.converse and
+schema.mcast (core/ui_port/schema_port.py), asked with core_query_then - the window reads no core object.
+The picture comes from a Tk-free model (gui/schema/detail_*.py -> DetailView); this window only refreshes it; gui/schema/detail_frame.py draws it: boxes with lines of text, lines with a label,
 zoom (wheel, +/-) and move (drag) like the routing net schema. Click on a box: its values in the detail panel;
 double-click: the window it belongs to.
 """
@@ -15,7 +16,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
 from gui.schema import detail_circuits, detail_converse, detail_mcast
-from gui.schema.sources import Background
+from gui.guiMain.ui_access import core_query_then
 from gui.schema.detail_frame import DetailSchemaFrame, LABEL_MIN_WIDTH
 from gui.schema.detail_view import DetailView
 
@@ -40,8 +41,13 @@ class SchemaDetailWin(PoPTToplevel):
     TITLE_KEY = ''
     LABEL_MIN_WIDTH = 0         # line labels at any width (D1/D2); D3: as the converse network plan
 
+    QUERY = ''                  # the facade query of the window's data (schema.*)
+
     def __init__(self, root_win, source=None):
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
+        self._value = None          # the last answer of QUERY
+        self._pending = False       # a query is on its way: no second one
+        self._fresh = False         # an answer came since the last tick
         super().__init__(root_win, title=self._tr(self.TITLE_KEY), size=(1000, 620),
                          manager_attr=f'schema_detail_{self.KIND}')
         self.minsize(560, 360)
@@ -56,8 +62,23 @@ class SchemaDetailWin(PoPTToplevel):
 
     # ---------------------------------------------------------------- to override
     def collect(self):
-        """data for build(); Tk thread, so only lock-free reads (or a sources.Background)"""
-        return None
+        """data for build(): the last answer of QUERY; asks for the next one (Tk thread, never waits)"""
+        self.ask()
+        return self._value
+
+    def ask(self):
+        """QUERY over the facade; a slow one answers later (job_done), a fast one at once. Refused (no client,
+        role): no answer, the window keeps its picture."""
+        if not self.QUERY or self._pending:
+            return
+        self._pending = True
+        if core_query_then(self._root_win, self.QUERY, self._answer) == 0:
+            self._pending = False
+
+    def _answer(self, ok, _error, result):
+        self._pending = False
+        if ok:
+            self._value, self._fresh = result, True
 
     def build(self, data) -> DetailView:
         return DetailView()
@@ -78,74 +99,58 @@ class SchemaDetailWin(PoPTToplevel):
 
 
 class CircuitsDetailWin(SchemaDetailWin):
-    """D1: routing circuits (published routing snapshot: lock-free, read in the Tk thread)."""
+    """D1: routing circuits (published routing snapshot: lock-free, query schema.circuits)."""
     KIND = 'circuits'
     TITLE_KEY = 'sy_d_cir_title'
-
-    def collect(self):
-        try:
-            engine = self._root_win.get_PH_mainGUI().get_routing_engine()
-        except Exception:           # no core / no routing (tests, start-up): the window shows "no data"
-            return None
-        if engine is None:
-            return None
-        engine.want_snapshot(*detail_circuits.PARTS)
-        return engine.latest_snapshot()
+    QUERY = 'schema.circuits'
 
     def build(self, data) -> DetailView:
         return detail_circuits.build(data, self._tr)
 
 
+def from_facade(data):
+    """schema.converse -> the input of detail_converse.build: own_node/node back to hostname/host"""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data, hostname=data.get('own_node', ''))
+    for key in ('links', 'remote_users'):
+        out[key] = [dict(r, host=r['node']) if 'node' in r else dict(r)
+                    for r in data.get(key) or () if isinstance(r, dict)]
+    return out
+
+
 class ConverseDetailWin(SchemaDetailWin):
-    """D3: converse host network. LocalConverse takes its locks: read in a thread of its own (sources.Background,
-    like the CONVERSE box), the window shows the last finished value."""
+    """D3: converse host network. LocalConverse takes its locks: the slow query schema.converse (worker thread of
+    the core), the window shows the last finished value."""
     KIND = 'converse'
     TITLE_KEY = 'sy_d_conv_title'
     LABEL_MIN_WIDTH = LABEL_MIN_WIDTH
-
-    def __init__(self, root_win, source=None):
-        self._bg = Background('detail-converse', self._read)
-        super().__init__(root_win, source=source)
-
-    def _read(self):
-        conv = self._root_win.get_PH_mainGUI().get_loConverse()
-        if conv is None:
-            return None
-        status, snap = conv.host_status(), conv.snapshot()
-        return {'hostname': status.get('hostname', ''), 'partners': conv.link_rows(),
-                'links': snap.get('links'), 'dests': snap.get('dests'),
-                'users': snap.get('users'), 'remote_users': snap.get('remote_users')}   # host -> channels only
-
-    def collect(self):
-        return self._bg.get()
+    QUERY = 'schema.converse'
 
     def build(self, data) -> DetailView:
-        return detail_converse.build(data, self._tr)
+        return detail_converse.build(from_facade(data), self._tr)
 
 
 class McastDetailWin(SchemaDetailWin):
-    """D2: MCast server, channels and members (MULTICAST>GUI-4). Read in a thread of its own, never in the Tk
-    thread (server lock); a failed read keeps the last picture, no log per tick."""
+    """D2: MCast server, channels and members (MULTICAST>GUI-4). The slow query schema.mcast (server lock: the
+    core's worker thread, never the Tk thread); no new answer keeps the last picture, marked with its time."""
     KIND = 'mcast'
     TITLE_KEY = 'sy_d_mc_title'
+    QUERY = 'schema.mcast'
 
     def __init__(self, root_win, source=None):
-        self._bg = Background('detail-mcast', self._read)
-        self._last = None
         self._last_at = ''
         super().__init__(root_win, source=source)
 
-    def _read(self):
-        return detail_mcast.read(self._root_win.get_PH_mainGUI().get_mcast_server())
-
     def collect(self):
-        value = self._bg.get()
-        if value is not None:
-            self._last, self._last_at = value, time.strftime('%H:%M:%S')
-            return value
-        if self._last is None:
+        self.ask()                                      # a fast answer comes at once, a slow one by the next tick
+        fresh, self._fresh = self._fresh, False
+        if self._value is None:
             return None
-        return dict(self._last, stale=self._last_at)     # MULTICAST>GUI-5 a): last picture, with its time
+        if fresh:
+            self._last_at = time.strftime('%H:%M:%S')
+            return self._value
+        return dict(self._value, stale=self._last_at)    # MULTICAST>GUI-5 a): last picture, with its time
 
     def build(self, data) -> DetailView:
         return detail_mcast.build(data, self._tr)

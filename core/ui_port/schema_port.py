@@ -12,6 +12,16 @@ S2 (Fern-GUI), system schema (KOORDINATION>CORE-78 o, GUI-2>CORE-5):
                            The window builds its sentences from them (gui/security/model.line_sentence).
                            A failing security part gives None for both, the rest of the schema stays.
 
+    query schema.circuits()   D1 detail window: {status, peers, nodes, circuits, parts} of the published routing
+                              snapshot (lock-free, core thread); None without an engine / before the worker
+                              published these parts (the window shows "no data", asks again in 2 s)
+    query schema.converse()   D3 detail window, slow (LocalConverse takes its locks): hostname, partners, links,
+                              dests, users, remote_users - only the fields the window shows (no address, no TCP
+                              port); the host names as own_node / node; None without a converse
+    query schema.mcast()      D2 detail window, slow (server lock): {snap, channels, members} with the shown fields
+                              only (never host, addresses, ports); {'off': True} without a server
+                              (GUI-2-68: the detail windows read no core object any more)
+
 One SchemaSources per core: the digi history, the skip counters of slow sources and the background threads of
 the sources that take a core lock (connections, converse) live across calls, as they did in the window.
 The parts of other owners are read through their own read-only state functions, unchanged.
@@ -57,6 +67,92 @@ def _security_lines(core) -> tuple:
     if not isinstance(out, dict):
         return None, None
     return out.get('lines'), out.get('system')
+
+
+CIRCUIT_PARTS = ('status', 'peers', 'nodes', 'circuits')
+CIRCUIT_FIELDS = {          # what the D1 window shows (gui/schema/detail_circuits.py): never a peer address
+    'status': ('node_call',),
+    'peers': ('call',),
+    'nodes': ('call', 'best_peer'),
+    'circuits': ('index', 'my_id', 'part_idx', 'part_id', 'state', 'outgoing', 'user_call', 'local_call',
+                 'origin_node', 'l3node', 'uplink', 'downlink', 'window', 'vs', 'vr', 'unacked', 'txq', 'rx_os',
+                 'busy', 'peer_busy', 'srtt', 'stats'),
+}
+CIRCUIT_STATS = ('rx_bytes', 'tx_bytes', 'retries', 'naks', 'chokes')
+CONV_FIELDS = {             # the converse host names go as 'node' (a host key looks like an address to the leak scan)
+    'partners': ('name', 'state', 'locked', 'call', 'mode', 'port_id', 'via', 'reason'),
+    'links': ('peer', 'node', 'rev', 'features', 'users', 'lines_rx', 'lines_tx', 'bytes_rx', 'bytes_tx', 'outgoing'),
+    'dests': ('name', 'via', 'rev', 'rtt'),
+    'users': ('channel', 'channels'),
+    'remote_users': ('node', 'channels'),
+}
+MCAST_SNAP_KEYS = ('active', 'members', 'members_active', 'learned', 'rx_pkts', 'tx_pkts', 'dups', 'spoofed',
+                   'notices')
+MCAST_MEMBER_KEYS = ('call', 'ch_id', 'idle_s', 'active', 'fixed')     # everything else is dropped when read
+MCAST_CHANNEL_KEYS = ('ch_id', 'name', 'private', 'rx_feed', 'members', 'active')
+
+
+def _getter(core, name):
+    get = getattr(core, name, None)
+    return get() if callable(get) else None
+
+
+def _rows(rows, keys, rename=None) -> list:
+    """ only the given fields of each dict row that it has (anything else is dropped where it is read; a missing
+    field stays missing: the window uses its default); rename: {old: new} """
+    back = {new: old for old, new in (rename or {}).items()}
+    return [{k: r[back.get(k, k)] for k in keys if back.get(k, k) in r} for r in rows or () if isinstance(r, dict)]
+
+
+@query('schema.circuits', role='operator', local_only=True)
+def _schema_circuits(core):
+    """ D1 detail window: status, peers, nodes and circuits of the published routing snapshot; None without a
+    routing engine or before the worker published these parts """
+    engine = _getter(core, 'get_routing_engine')
+    if engine is None:
+        return None
+    engine.want_snapshot(*CIRCUIT_PARTS)
+    snap = engine.latest_snapshot()
+    if not isinstance(snap, dict) or not set(CIRCUIT_PARTS) & set(snap):
+        return None
+    status = snap.get('status') if isinstance(snap.get('status'), dict) else {}
+    out = {'status': {k: status[k] for k in CIRCUIT_FIELDS['status'] if k in status}, 'parts': snap.get('parts') or ()}
+    for key in ('peers', 'nodes', 'circuits'):
+        out[key] = _rows(snap.get(key), CIRCUIT_FIELDS[key])
+    for cir in out['circuits']:
+        stats = cir.get('stats') if isinstance(cir.get('stats'), dict) else {}
+        if 'stats' in cir:
+            cir['stats'] = {k: stats[k] for k in CIRCUIT_STATS if k in stats}
+    return _plain(out)
+
+
+@query('schema.converse', role='operator', local_only=True, slow=True)
+def _schema_converse(core):
+    """ D3 detail window: the converse host network (hostname, partners, links, dests, users, remote_users),
+    only the shown fields; None without a converse """
+    conv = _getter(core, 'get_loConverse')
+    if conv is None:
+        return None
+    status, snap = conv.host_status() or {}, conv.snapshot() or {}
+    out = {'own_node': str(status.get('hostname', '') or ''),
+           'partners': _rows(conv.link_rows(), CONV_FIELDS['partners'])}
+    for key in ('links', 'dests', 'users', 'remote_users'):
+        out[key] = _rows(snap.get(key), CONV_FIELDS[key], {'host': 'node'})
+    return _plain(out)
+
+
+@query('schema.mcast', role='operator', local_only=True, slow=True)
+def _schema_mcast(core):
+    """ D2 detail window: MCast counters, channels and members (only the shown fields, never a host or an
+    address); {'off': True} without a server """
+    srv = _getter(core, 'get_mcast_server')
+    if srv is None:
+        return {'off': True}
+    snap = srv.mcast_snapshot()
+    snap = snap if isinstance(snap, dict) else {}
+    return _plain({'snap': {k: snap[k] for k in MCAST_SNAP_KEYS if k in snap},
+                   'channels': _rows(srv.mcast_channel_rows(), MCAST_CHANNEL_KEYS),
+                   'members': _rows(srv.mcast_member_rows(), MCAST_MEMBER_KEYS)})
 
 
 @query('schema.state', role='operator', local_only=True, args={})

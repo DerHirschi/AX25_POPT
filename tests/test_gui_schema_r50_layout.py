@@ -75,7 +75,8 @@ class TestTableSwitch(unittest.TestCase):
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: self.lang),
                       mock.patch.object(POPT_CFG, 'get_guiPARM_main_param_by_key',
                                         lambda key: self.stored if key == 'gui_schema_table' else None),
-                      mock.patch.object(POPT_CFG, 'set_guiPARM_main', lambda data: self.saved.update(data))):
+                      mock.patch('gui.schema.frame.gui_cfg_merge',
+                                 lambda owner, area, data: self.saved.update(data) if area == 'gui_main_parm' else None)):
             patch.start()
             self.addCleanup(patch.stop)
 

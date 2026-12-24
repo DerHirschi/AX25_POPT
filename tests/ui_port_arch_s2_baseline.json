@@ -88,13 +88,6 @@
  "gui/routing/routing_window.py": {
   "popt_handler": 1
  },
- "gui/schema/detail_win.py": {
-  "get_PH_mainGUI": 3,
-  "popt_handler": 3
- },
- "gui/schema/frame.py": {
-  "POPT_CFG_write": 1
- },
  "gui/settings/cfg_source.py": {
   "popt_handler": 2
  },
