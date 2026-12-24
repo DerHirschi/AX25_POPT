@@ -15,7 +15,8 @@ from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
 from core.security.config import parse_net
 from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
-from core.security.rules import ANY, RULE_DEFS, TCP_SERVICES
+from core.security.lines import BUSY_EVENTS_HOUR, WHITELIST_SERVICES  # one source: the core (SECURITY-117)
+from core.security.rules import RULE_DEFS
 from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)
 from fnc.str_fnc import get_strTab
 
@@ -42,11 +43,9 @@ STATE_SYMBOL = {'ok': '●', 'busy': '◐', 'off': '○', 'down': '✕'}
 RULE_GROUP = {'axip_garbage': 'garbage', 'flood': 'flood', 'protocol_probe': 'probe', 'conn_flood': 'probe',
               'login_fail': 'login', 'login_fail_series': 'login', 'cmd_probe': 'probe', 'not_whitelisted': 'probe',
               'mcast_new_member': 'other'}
-BUSY_EVENTS_HOUR = 100          # more events in the last hour = "noticeable"
 MAX_EVENT_ROWS = 2000           # events table (live + archive)
 RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
           '180d': (180 * 86400, 86400)}           # range -> (span, bucket) in seconds
-WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
 PROXY_SERVICES = ('web_bbs', 'web_sys')     # services that can run behind a reverse proxy (A4)
 
 
@@ -862,156 +861,30 @@ def load_stats(sec, range_key: str, snap_hours: list, now=None) -> dict:
 
 
 # ---------------------------------------------------------------------- system schema (DEV-GUI frame)
-# Lines of the schema: transport services (one per registered instance), the radio side ('ax25'),
-# logins/console as one node with a small circle each, and IP clients PoPT does not watch (roadmap S8).
-LOGIN_SERVICES = ('sys_login', 'prp', 'bbs_login', 'cli')
-RADIO_SERVICE = 'ax25'
-UNWATCHED_CLIENTS = ('kiss_tcp', 'tnc_emu_cl', 'agwpe', 'aprs_is', 'mqtt')   # tnc_emu_cl: port type TNC-EMU-TCP-CL
-# Event kinds a service can produce: decides which rules for all services ('*') matter for its line.
-# A service not listed here gets every rule for all services.
-SERVICE_EVENTS = {
-    'axip': ('crc_error', 'decode_error', 'oversize', 'flood', 'protocol_probe'),
-    'mcast': ('crc_error', 'decode_error', 'oversize', 'flood', 'mcast_new_member', 'mcast_notice_limit', 'ip_change',
-              'mcast_member_rate'),
-    'sys_login': ('login_fail', 'login_fail_series'),
-    'prp': ('login_fail',),
-    'bbs_login': ('login_fail',),
-    'web_bbs': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
-    'web_sys': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
-    'cli': ('cmd_unknown', 'cmd_denied'),
-    'ax25': (),
-    # S2: host links without password (TNN/conversd); login_fail comes with S4 (user clients)
-    'converse_tcp': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'decode_error'),
-    # PRIO 74 S8: failed logins slow down (login_wait_ip), login_fail only warns by default
-    'aprs_srv': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'decode_error'),
-}
-for _svc in TCP_SERVICES:
-    SERVICE_EVENTS.setdefault(_svc, ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail'))
-# Rules that do not make a line "full": protocol_probe bans at once on every service by default,
-# a full circle everywhere would say nothing (decision KOORDINATION>SECURITY-19).
-NOT_FULL_RULES = ('protocol_probe',)
-
-
-def rules_of_service(service: str, cfg: dict) -> list:
-    """ [(rule_id, mode)] of the rules that can fire on this service (modes from cfg['rules']). """
-    known = SERVICE_EVENTS.get(service)
-    modes = (cfg or {}).get('rules') or {}
-    ret = []
-    for rule_id, base in RULE_DEFS.items():
-        services = base['services']
-        if service in services:
-            pass
-        elif ANY in services:
-            if known is not None and not set(base['events']) & set(known):
-                continue
-        else:
-            continue
-        ent = modes.get(rule_id) or {}
-        own = (ent.get('per_service') or {}).get(service) or {}
-        ret.append((rule_id, own.get('mode', ent.get('mode', base['mode']))))
-    return ret
-
-
-def _line_level(service: str, rules: list, cfg: dict, calls: int):
-    """ (level, reason key, number) – what the system would do on this line. """
-    if service == RADIO_SERVICE:
-        return ('full', 'sec_line_calls', calls) if calls else ('half', 'sec_line_radio', 0)
-    banning = [r for r, mode in rules if mode == 'ban' and r not in NOT_FULL_RULES]
-    if banning:
-        return 'full', 'sec_line_bans', len(banning)
-    white = ((cfg or {}).get('whitelist') or {}).get(service) or {}
-    if white.get('enabled'):
-        return 'full', 'sec_line_whitelist', 0
-    if any(mode != 'off' for _r, mode in rules):
-        return 'half', 'sec_line_warns', 0
-    return 'empty', 'sec_line_no_rule', 0
+# Lines of the schema: the language-free part lives in core/security/lines.py (KOORDINATION>SECURITY-117, also the
+# query security.lines); the names stay importable from here for the window and its tests.
+from core.security.lines import (LOGIN_SERVICES, NOT_FULL_RULES, RADIO_SERVICE, SERVICE_EVENTS,  # noqa: E402,F401
+                                 UNWATCHED_CLIENTS, line_level as _line_level, line_rows, rules_of_service)
 
 
 def line_states(snap: dict, cfg: dict, now=None, s=tr) -> list:
-    """ One dict per line of the system schema (Tk-free, read only, from the published snapshot):
+    """ One dict per line of the system schema: core.security.lines.line_rows (with the local address, this is the
+        local window) plus sentence, the state as text in the window's language (colour is never the only signal). """
+    return [dict(row, sentence=line_sentence(row, s)) for row in line_rows(snap, cfg, now, with_local=True)]
 
-        service, port_id, proto, local, group ('transport' | 'radio' | 'login' | 'unwatched'),
-        level   'empty' | 'half' | 'full'   what the system would do on this line
-                (full: a rule other than protocol_probe bans, or the whitelist is on; half: rules only
-                warn; empty: system off/not running, all rules off, or the service is not watched),
-        alarm   'calm' | 'busy' | 'alert'   what happens now (alert: rule hit in the last hour;
-                busy: more than BUSY_EVENTS_HOUR events in the last hour),
-        events_1h, alerts_1h, bans, last_event, rules [(rule_id, mode)], whitelist (True/False/None),
-        sentence  the state as text (colour is never the only signal).
-    """
-    now = now or time.time()
-    snap = snap or {}
-    st = snap.get('status') or {}
-    running = bool(st) and st.get('running', True)
-    enabled = running and st.get('enabled', True)
-    per = st.get('per_service')
-    lines_cnt = (per or {}).get('lines', {})
-    bans_cnt = (per or {}).get('bans', {})
-    if per is None:
-        # older engine without per_service: count from the live lists of the snapshot
-        lines_cnt, bans_cnt = {}, {}
-        for ev in snap.get('events', []):
-            if ev.get('t', 0) >= now - 3600:
-                ent = lines_cnt.setdefault((ev.get('service', ''), ev.get('port', -1)),
-                                           {'events_1h': 0, 'alerts_1h': 0, 'last': 0})
-                ent['events_1h'] += 1
-                ent['last'] = max(ent['last'], ev.get('t', 0))
-        for al in snap.get('alerts', []):
-            if al.get('t', 0) >= now - 3600:
-                ent = lines_cnt.setdefault((al.get('service', ''), al.get('port', -1)),
-                                           {'events_1h': 0, 'alerts_1h': 0, 'last': 0})
-                ent['alerts_1h'] += 1
-        for ban in snap.get('bans', []):
-            name = ban.get('service') or ''
-            bans_cnt[name] = bans_cnt.get(name, 0) + 1
 
-    regs = {(v.get('service', ''), v.get('port_id', -1)): v for v in snap.get('services', [])}
-    keys = set(regs)
-    keys |= {k for k in lines_cnt if k[0] not in LOGIN_SERVICES and k[0] != RADIO_SERVICE}
-    entries = [(k, 'transport') for k in sorted(keys, key=lambda k: (k[0], k[1] if k[1] is not None else -1))]
-    entries.append(((RADIO_SERVICE, -1), 'radio'))
-    entries += [((svc, -1), 'login') for svc in LOGIN_SERVICES]
-    entries += [((svc, -1), 'unwatched') for svc in UNWATCHED_CLIENTS if not any(k[0] == svc for k in keys)]
-
-    ret = []
-    for (service, port_id), group in entries:
-        if group in ('radio', 'login'):
-            counts = [v for k, v in lines_cnt.items() if k[0] == service]
-        else:
-            counts = [lines_cnt.get((service, port_id))] if (service, port_id) in lines_cnt else []
-        events_1h = sum(c.get('events_1h', 0) for c in counts)
-        alerts_1h = sum(c.get('alerts_1h', 0) for c in counts)
-        last = max((c.get('last', 0) for c in counts), default=0)
-        reg = regs.get((service, port_id)) or {}
-        rules = rules_of_service(service, cfg) if group != 'unwatched' else []
-        white = None
-        if service in WHITELIST_SERVICES:
-            white = bool((((cfg or {}).get('whitelist') or {}).get(service) or {}).get('enabled'))
-        if group == 'unwatched':
-            level, reason, num = 'empty', 'sec_line_unwatched', 0
-        elif not running:
-            level, reason, num = 'empty', 'sec_line_down', 0
-        elif not enabled:
-            level, reason, num = 'empty', 'sec_line_off', 0
-        else:
-            level, reason, num = _line_level(service, rules, cfg, st.get('calls', 0))
-        alarm = 'alert' if alerts_1h else ('busy' if events_1h > BUSY_EVENTS_HOUR else 'calm')
-        bans = bans_cnt.get(service, 0) if group != 'unwatched' else 0
-        local = reg.get('local') or ()
-        named = group in ('radio', 'login', 'unwatched') or f'sec_svc_{service}' in STR_TABLE_SECURITY
-        name = s(f'sec_svc_{service}') if named else service.upper()
-        if port_id is not None and port_id >= 0:
-            name = f"{name} {s('sec_port_n').format(port_id)}"
-        sentence = f"{name}: {s(reason).format(num)}"
-        if (group != 'unwatched' and level != 'empty') or events_1h or alerts_1h:
-            sentence += '; ' + s('sec_line_counts').format(events_1h, alerts_1h, bans)
-        ret.append({
-            'service': service, 'port_id': port_id, 'proto': reg.get('proto', ''),
-            'local': f'{local[0]}:{local[1]}' if len(local) >= 2 else '', 'group': group,
-            'level': level, 'alarm': alarm, 'events_1h': events_1h, 'alerts_1h': alerts_1h, 'bans': bans,
-            'last_event': last, 'rules': rules, 'whitelist': white, 'sentence': sentence + '.',
-        })
-    return ret
+def line_sentence(row: dict, s=tr) -> str:
+    """ the sentence of one line of line_rows / the query security.lines """
+    service, port_id, group = row.get('service', ''), row.get('port_id'), row.get('group', '')
+    named = group in ('radio', 'login', 'unwatched') or f'sec_svc_{service}' in STR_TABLE_SECURITY
+    name = s(f'sec_svc_{service}') if named else str(service).upper()
+    if port_id is not None and port_id >= 0:
+        name = f"{name} {s('sec_port_n').format(port_id)}"
+    sentence = f"{name}: {s(row.get('reason', 'sec_line_down')).format(row.get('num', 0))}"
+    events_1h, alerts_1h = row.get('events_1h', 0), row.get('alerts_1h', 0)
+    if (group != 'unwatched' and row.get('level') != 'empty') or events_1h or alerts_1h:
+        sentence += '; ' + s('sec_line_counts').format(events_1h, alerts_1h, row.get('bans', 0))
+    return sentence + '.'
 
 
 def system_state(snap: dict, now=None, s=tr):

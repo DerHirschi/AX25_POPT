@@ -14,6 +14,7 @@ from cfg.logger_config import logger
 
 AREA_MODULES = (
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
+    'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
 )
 
 _loaded = {}
