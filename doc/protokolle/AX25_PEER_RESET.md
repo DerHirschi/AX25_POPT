@@ -65,8 +65,8 @@ PoPT's deviation is only that after a peer reset the window is 1 until the first
 ## 2a. A SABM again within 3 s: UA, no second reset
 
 A SABM(E) on an established link less than `PEER_SABM_REPEAT_S` (3 s) after the last SABM(E) of the peer
-(the same kind; also the one that set the link up) is answered with UA (and RNR after it while we are busy),
-and nothing else changes: no requeue, no counters to 0, no careful restart, not counted in section 3, no
+(the same kind; also the one that set the link up) is answered with UA (and RNR after it while we are busy,
+but not while the repeat is undecided, see below), and nothing else changes: no requeue, no counters to 0, no careful restart, not counted in section 3, no
 reset event to NET/ROM (`AX25Conn._sabm_is_repeat`).
 
 - A late copy (AXIP/MCast duplicate): the peer is already in the information transfer state and counts from
@@ -98,8 +98,15 @@ after the reset are out of sequence for us, and with UA only they were lost with
   second UA (one still waiting stays); the NET/ROM node gets its reset event. Then the frame is taken as
   usual: with V(R) 0 its N(S) 0 fits. The delayed reset is not counted in section 3 (it belongs to the bundle
   of the SABM before, less than 3 s earlier).
-- In doubt the reset: a copy taken as a reset costs a duplicate (the link heals with an own reset), a reset
-  taken as a copy loses data silently.
+- In doubt the reset: a copy taken as a reset costs duplicates - up to one window of ours (k = 7: 7 frames)
+  sent again, plus one own reset of the peer when it had sent itself (R53-REP-5, measured by DEV-Testwache);
+  nothing is lost and the link heals. A reset taken as a copy loses data silently.
+- Busy (R53-REP-7): while undecided no RNR goes out after the UA. Its N(R) would be the old one; a peer that
+  reset for real takes it as an N(R) error and resets again - within 3 s again a repeat, again UA + RNR (30 s
+  busy: 295 resets of the peer). The RNR follows the decision: with the delayed reset (link_reset_by_peer,
+  state 8), or after a copy with the next frame in state 8.
+- Our own reset (`link_reset_own`, N(R) error, FRMR) ends the undecided state (R53-REP-6): both sides count from
+  the new SABM, a later N(R) 0 of the peer must not reset a second time.
 - No time limit (R53-REP-4, decision DEV-Koordination 2026-12-24): only a frame of the peer decides, also its
   answer to our T3 poll. The undecided state never ends as "copy" by time (before: after 60 s; the first I
   frame of a peer that had reset and kept silent was then dropped, our N(R) acknowledged it - lost). A silent

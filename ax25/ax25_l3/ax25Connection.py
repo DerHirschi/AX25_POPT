@@ -1034,6 +1034,7 @@ class AX25Conn:
         self.vs = self.vr = 0
         self._nr = -1
         self._nr_bad = None                 # a fresh count after the reset (PLAN-PROTOKOLL>AX25-13 KANN 3)
+        self._sabm_pending = None           # R53-REP-6: our own reset decides it (no second, wrong reset later)
         self.__dict__.pop('_reseq', None)
         self.__dict__.pop('_k_peer', None)
         self.REJ_is_set = False

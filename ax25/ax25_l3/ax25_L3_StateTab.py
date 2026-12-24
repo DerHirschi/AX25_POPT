@@ -135,7 +135,10 @@ class DefaultStat(object):
             if waiting:                         # one UA however often the SABM comes (TNN repeats, TESTBBS N1)
                 return
             conn.send_UA(self._pf)
-            if conn.is_RNR:
+            if conn.is_RNR and conn.__dict__.get('_sabm_pending') is None:
+                # R53-REP-7: not while undecided - after a real reset the RNR's old N(R) is an N(R) error for
+                # the peer, it resets again (busy 30 s: 295 resets). The RNR follows the decision (reset:
+                # link_reset_by_peer; copy: the next frame in state 8)
                 ua = conn.tx_buf_ctl[-1]
                 conn.send_RNR()                 # replaces the buffer: the UA goes first
                 conn.tx_buf_ctl.insert(0, ua)
