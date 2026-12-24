@@ -180,6 +180,14 @@ class TestAlarmBar(unittest.TestCase):
         self.frame.dx_tasker()
         self.assertIsNone(self.frame._dx)
 
+    def test_no_answer_keeps_the_line(self):
+        self.view.line = 'DX bis 23:45'
+        self.frame.dx_tasker()
+        self.frame._main_gui = NS()                                     # no client: no answer
+        self.frame.dx_tasker()
+        self.root.update()
+        self.assertTrue(self.frame._dx_frame.winfo_ismapped())
+
     def test_without_the_view_nothing_happens(self):
         self.frame._dx_view = None
         self.frame.dx_tasker()

@@ -612,7 +612,8 @@ class SideTabbedFrame:
         if has_query('bbs.state'):
             # S2 (area module of DEV-BBS): snapshot bbs.state, {'on': False} when the BBS is off
             snap = snapshot(self._root_class, 'bbs.state')
-            self._bbs_status.update_snapshot(snap if snap and snap.get('on') else None)
+            if snap is not None:        # None: no answer (no client, refused) - keep the view
+                self._bbs_status.update_snapshot(snap if snap.get('on') else None)
             return False
         bbs = self._get_bbs()
         self._bbs_status.update_snapshot(bbs.get_status_snapshot() if bbs is not None else None)
@@ -876,7 +877,10 @@ class SideTabbedFrame:
     def _format_trace_tree_data(self):
         if has_query('aprs.traces'):
             # S2 (area module of DEV-APRS): the newest trace per station, newest first
-            rows = trace_rows(snapshot(self._root_class, 'aprs.traces'))
+            snap = snapshot(self._root_class, 'aprs.traces')
+            if snap is None:            # no answer (no client, refused): keep the table, as without APRS
+                return
+            rows = trace_rows(snap)
             if rows != self._trace_tree_data:
                 self._trace_tree_data = rows
                 self._update_trace_tree()

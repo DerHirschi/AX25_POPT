@@ -98,6 +98,12 @@ class TestBbs(unittest.TestCase):
         self.assertEqual([c.args[0] for c in s._bbs_status.update_snapshot.call_args_list],
                          [None, {'on': True, 'fwd_on': True, 'h_addr': 'MD1XYZ'}])
 
+    def test_no_answer_keeps_the_view(self):
+        s = side({'bbs.state': None})
+        with _registered(*AREA):
+            s._update_bbs_status()
+        s._bbs_status.update_snapshot.assert_not_called()
+
     def test_action_is_a_command_and_the_view_follows(self):
         from gui.bbs_gui.bbs_status_view import ACT_BLOCK
         from gui.guiMain.ui_events_tk import TkUiCollector
@@ -120,6 +126,15 @@ class TestAprs(unittest.TestCase):
         self.assertEqual(trace_rows(rows, now), [('15:58:59', 'MD2ABC', '1', 12.5, 'MD3DIG, WIDE1')])
         self.assertEqual(trace_rows(None, now), [])
 
+    def test_no_answer_keeps_the_table(self):
+        """ DEV-APRS finding: a missing snapshot (no client, refused) must not empty the table """
+        s = side({'aprs.traces': None})
+        s._trace_tree_data = [('12:00:00', 'MD2ABC', '1', 1.0, '')]
+        with _registered(*AREA):
+            s._format_trace_tree_data()
+        self.assertEqual(s._trace_tree_data, [('12:00:00', 'MD2ABC', '1', 1.0, '')])
+        s._update_trace_tree.assert_not_called()
+
     def test_side_table_redrawn_only_on_change(self):
         rows = [{'call': 'MD2ABC', 'port_id': '1', 'distance': 1.0, 'path': [], 'rx_time': time.time() - 5}]
         s = side({'aprs.traces': rows})
@@ -136,6 +151,10 @@ class TestAprs(unittest.TestCase):
                                set_autoTracer=MagicMock(),
                                _popt_handler=SimpleNamespace(get_aprs_ais=lambda: self.fail('direct read')))
         with _registered(*AREA):
+            client.answers['aprs.state'] = None                              # no answer: icon untouched
+            AlarmIconFrame._TracerIcon_tasker(icon)
+            icon.set_Tracer.assert_not_called()
+            client.answers['aprs.state'] = {'available': False}
             AlarmIconFrame._TracerIcon_tasker(icon)
             icon.set_Tracer.assert_called_once_with(False)
             client.answers['aprs.state'] = {'available': True, 'tracer': True, 'auto_tracer': False}

@@ -357,7 +357,10 @@ class AlarmIconFrame(tk.Frame):
         """ every second: show or hide the DX line; Tk only gets a new text when it changed """
         if self._dx_view is None:
             return
-        self._dx = dx_status_of(snapshot(getattr(self, '_main_gui', None), 'dx_state'))
+        state = snapshot(getattr(self, '_main_gui', None), 'dx_state')
+        if state is None:               # no answer (no client, refused): the line stays as it is
+            return
+        self._dx = dx_status_of(state)
         line = self._dx_view.status_line(self._dx) if self._dx is not None else ''
         if line == self._dx_shown:
             return
@@ -608,7 +611,9 @@ class AlarmIconFrame(tk.Frame):
         """ tracer icon: beacon tracer / auto tracer on """
         if has_query('aprs.state'):
             # S2 (area module of DEV-APRS): snapshot aprs.state
-            state = snapshot(getattr(self, '_main_gui', None), 'aprs.state') or {}
+            state = snapshot(getattr(self, '_main_gui', None), 'aprs.state')
+            if state is None:           # no answer (no client, refused): the icon stays as it is
+                return
             if not state.get('available'):
                 self.set_Tracer(False)
                 return
