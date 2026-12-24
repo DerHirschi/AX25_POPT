@@ -42,10 +42,10 @@ MAX_CMDS_PER_LOOP = 200
 # a new login of a call whose last link to the node is still ending (DISC/UA, cleanup) waits this long for it:
 # a SABM on the old link would get DM ("Node refused the connection") - R42 soak
 OPEN_WAIT_SEC = 10.0
-OPEN_WAIT_MAX_DATA = 16 * 1024
+OPEN_WAIT_MAX_DATA = 16 * 1024   # input kept while a login waits for the old link of its call
 # a link of the node whose virtual station is gone this long is ended by the port: a DISC in the name of the
 # station (KOORDINATION>AX25-90, soak R54: a link outlived its station until T1 x N2 ran out)
-ORPHAN_SEC = 10.0   # input kept while a login waits for the old link of its call
+ORPHAN_SEC = 10.0
 
 
 def enforce_fixed_params(port_id: int) -> dict:
