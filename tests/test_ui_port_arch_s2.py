@@ -81,6 +81,12 @@ LIVE_GETTERS = frozenset(('get_PH_mainGUI', 'get_popt_handler', 'get_port_handle
                           'get_ph_end'))
 LIVE_ATTRS = frozenset(('port_manager', 'bbs_obj', 'ais_obj', 'MH_db'))
 WRAPPERS = frozenset(('engine_call', 'submit'))
+# GUI accessors known as live whoever defines them (KOORDINATION>TESTWACHE-60, NETROM>KOORDINATION-233): found on
+# R56 772ca65fe; without the list a rebuild of the defining window (routing_window) silently lowered the counts
+# of files that only call them (gui/security tabs, converse_win/model). live_accessors adds the ones found in gui/
+KNOWN_ACCESSORS = frozenset(('admin', 'engine', 'popt', 'popt_handler', 'get_root_bbs_obj', '_get_bbs', '_get_mh',
+                             'get_mh', 'get_MH', 'get_AIS_mainGUI', 'get_PH', 'get_PH_mainGUI', 'get_conn',
+                             'get_popt_handler', 'get_port_handler'))
 LIVE_ELEMENTS = frozenset(('values', 'items', 'get', 'copy'))    # of a live dict: its live objects (not keys)
 SINGLETONS = frozenset(('SOUND', 'READ_MARKS'))
 CFG_READ_ALLOWED = frozenset((        # read only gui_main_parm / gui_channel_vars (cfg_mirror.GUI_AREAS)
@@ -443,8 +449,9 @@ class _LiveScan:
 
 
 def live_accessors(trees) -> frozenset:
-    """ the GUI accessors over all trees: method names that return a live value, to a fixed point """
-    acc = frozenset()
+    """ the GUI accessors: KNOWN_ACCESSORS and the method names over all trees that return a live value, to a
+    fixed point """
+    acc = KNOWN_ACCESSORS
     for _ in range(8):
         new = set(acc)
         for tree in trees:
@@ -717,6 +724,18 @@ class TestScanPatterns(unittest.TestCase):
             "    POPT_CFG.set_gpio_cfg({})",                            # write, not read
         ))
         self.assertEqual(self._scan_file(src), {'POPT_CFG_read': 2, 'POPT_CFG_write': 1, 'runtime_import': 3})
+
+    def test_known_accessor_without_its_definition(self):
+        # TESTWACHE-60: a tab that calls win.admin() counts even when no file defines admin() any more
+        src = '\n'.join((
+            "class Tab:",
+            "    def go(self, win):",
+            "        admin = win.admin()",
+            "        admin.link_put({})",                                   # derived 1
+            "        win.engine.route_trace('MD1XYZ')",                     # derived 2
+            "        port_choices(win.popt)",                               # handed 1
+        ))
+        self.assertEqual(self._scan_file(src), {'live_derived': 2, 'live_handed': 1})
 
     def test_new_file_is_red(self):
         found = {'gui/new.py': {'get_conn': 1}}
