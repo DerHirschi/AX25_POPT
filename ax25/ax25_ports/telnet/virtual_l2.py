@@ -73,6 +73,8 @@ class VirtualStation:
         # our SABM reached PoPT (taken by the port): an UA/DM before that answers an older frame of this call
         # (the DISC of its last session, R42 soak), not our connect
         self._sabm_out = False
+        self._sabm_taken = False    # any SABM of ours reached PoPT (a UA after it answers our connect)
+        self._dm_again = False      # a DM after our SABM got one more SABM (KOORDINATION>AX25-89)
         self.rx_bytes = 0       # user -> PoPT payload
         self.tx_bytes = 0       # PoPT -> user payload
 
@@ -106,8 +108,22 @@ class VirtualStation:
         frames = list(self._rx)
         self._rx.clear()
         if frames and self.state == CONNECTING:
-            self._sabm_out = True
+            self._sabm_out = self._sabm_taken = True
         return frames
+
+    def _drop_queued(self, flag: str):
+        """ frames of this kind not yet taken by the port are dropped """
+        keep = deque()
+        for raw in self._rx:
+            frame = AX25Frame()
+            try:
+                frame.decode_ax25frame(bytes(raw))
+                if frame.ctl_byte.flag == flag:
+                    continue
+            except (AX25DecodingERROR, IndexError, ValueError):
+                pass
+            keep.append(raw)
+        self._rx = keep
 
     def has_rx(self) -> bool:
         return bool(self._rx) or (self._ack_due and self.state == CONNECTED)
@@ -226,10 +242,20 @@ class VirtualStation:
             return
         ctl = frame.ctl_byte
         flag = ctl.flag
-        if self.state == CONNECTING and not self._sabm_out and flag in ('UA', 'DM'):
+        if self.state == CONNECTING and ((flag == 'UA' and not self._sabm_taken)
+                                         or (flag == 'DM' and not self._sabm_out)):
             # PoPT has not seen our SABM yet: the answer to a frame of the call's last session (its DISC
             # met no link -> DM). Taken as refusal it ended a new login ("Node refused the connection").
             logger.debug(f'Telnet VS {self.user_call}: {flag} before our SABM ignored')
+            return
+        if self.state == CONNECTING and flag == 'DM' and not self._dm_again:
+            # KOORDINATION>AX25-89 (Telnet soak R53): the last session of the call repeated its DISC under load
+            # (RETRY_SEC) and the repeat met no link: PoPT's DM to it can come after our SABM was taken. One
+            # more SABM: a real refusal answers it with DM again, a stray DM does not repeat
+            logger.debug(f'Telnet VS {self.user_call}: DM after our SABM, one more SABM')
+            self._dm_again = True
+            self._sabm_out = False
+            self._send_sabm()
             return
         if flag == 'UA':
             if self.state == CONNECTING:
@@ -237,6 +263,7 @@ class VirtualStation:
                 self._retries = 0
                 self._pump()
             elif self.state == DISCONNECTING:
+                self._drop_queued('DISC')       # a repeat not yet taken would meet no link: DM (AX25-89)
                 self._close('client')
             return
         if flag == 'DM':

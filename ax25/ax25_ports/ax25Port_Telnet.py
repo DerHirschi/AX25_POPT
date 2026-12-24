@@ -431,8 +431,23 @@ class TelnetPort(AX25Port):
         now = time.monotonic()
         for call, (session, deadline) in list(self._open_wait.items()):
             if not node or now >= deadline or not self._old_link(call, node):
+                if node and now >= deadline:
+                    self._log_old_link(call, node)
                 self._open(session)
                 self._open_wait.pop(call, None)
+
+    def _log_old_link(self, call: str, node: str):
+        """ KOORDINATION>AX25-89: a login opens although the old link of its call is still there (waited
+            OPEN_WAIT_SEC) - its SABM may get DM. State of the old link for the cause """
+        for conn in list(self.connections.values()):
+            if getattr(conn, 'uid', '') in (f'{call}:{node}', f'{node}:{call}'):
+                state = getattr(conn, '_l3_state_exec', None)
+                since = getattr(state, '_since', None)
+                log_throttled(logger, logging.INFO, ('telnet_old_link', self.port_id, call),
+                              f'Port {self.port_id}: Telnet: login {call} opens after {OPEN_WAIT_SEC:.0f} s, the '
+                              f'old link is still in state {getattr(state, "stat_index", "?")} '
+                              f'({type(state).__name__}) for '
+                              f'{(time.time() - since) if since else -1:.1f} s, N2 {getattr(conn, "n2", "?")}')
 
     def _station_closed(self, call: str, session, by: str):
         entry = self._stations.pop(call, None)

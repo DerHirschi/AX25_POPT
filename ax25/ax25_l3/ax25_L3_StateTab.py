@@ -2,8 +2,10 @@
 PoPT - AX25 L3 State Tab
 """
 
+import logging
 import time
 from ax25.ax25_l2.ax25dec_enc import describe_frmr
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 ###########################################################################
@@ -14,6 +16,8 @@ class DefaultStat(object):
 
     def __init__(self, ax25_conn):
         self._ax25conn = ax25_conn
+        self._since = time.time()       # entered this state (DM cause log, KOORDINATION>AX25-89)
+        self._rx_flag = ''
         # Incoming Frame
         self._pf     = False
         self._cmd    = False
@@ -44,6 +48,7 @@ class DefaultStat(object):
             return
         self._pf    = ax25_frame.ctl_byte.pf
         self._cmd   = ax25_frame.ctl_byte.cmd
+        self._rx_flag = ax25_frame.ctl_byte.flag
         if getattr(self._ax25conn, 'app_bind', None) is not None:
             self._app_event(ax25_frame)
         diag = self._ax25conn.__dict__.get('diag')      # D3b; __dict__: stand-ins of tests record every getattr
@@ -296,8 +301,20 @@ class DefaultStat(object):
         self._cleanup()
 
     def _reject(self):
+        self._log_dm()
         self._ax25conn.send_DM()
         self.S1_end_connection()
+
+    def _log_dm(self):
+        """ KOORDINATION>AX25-89 (Telnet soak: rare DM on the SABM of a new login): why a frame of the peer got DM -
+            the state of the link, how long it is in it, its DISC count and a pending 2a decision. INFO, throttled
+            per link and state """
+        conn = self._ax25conn
+        uid = str(getattr(conn, 'uid', '?'))
+        log_throttled(logger, logging.INFO, ('l2_dm', uid, self.stat_index, self._rx_flag),
+                      f"Conn {uid}: DM to {self._rx_flag or '?'}{'+' if self._pf else ''} in state "
+                      f"{self.stat_index} ({type(self).__name__}) for {time.time() - self._since:.1f} s, "
+                      f"N2 {getattr(conn, 'n2', '?')}, 2a pending {conn.__dict__.get('_sabm_pending') is not None}")
 
     def _prozess_I_frame(self):
         return self._ax25conn.process_I_frame()
