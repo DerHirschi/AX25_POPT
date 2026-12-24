@@ -270,12 +270,33 @@ class TestCountingLikeTimeout(_Base):
         fresh = RouteCheck(self.eng)                             # restart: new check object, nothing counted
         self.assertEqual(fresh.pairs, {})
 
-    def test_old_failures_leave_the_window(self):
-        self.loops(2)
-        self.pair().fails = type(self.pair().fails)((t - 31 * 60, a) for t, a in self.pair().fails)
-        self.loops(1)
+    def _age_fails(self, minutes=31):
+        state = self.pair()
+        state.fails = type(state.fails)(type(f)(f[0] - minutes * 60, f[1], f.manual) for f in state.fails)
+
+    def test_old_passive_failures_leave_the_window(self):
+        # KOORDINATION R50-RC-1: the window holds only for passive failures (L4) and the expiry
+        for _ in range(2):
+            self.chk.observe(DEST, N1, False, 'l4', 'failure')
+        self._age_fails()
+        self.chk.observe(DEST, N1, False, 'l4', 'failure')
         self.assert_alive()
         self.assertEqual(len(self.pair().fails), 1)
+
+    def test_active_auto_failures_in_a_row_count_without_the_window(self):
+        # R50-RC-1: three automatic failures in a row, no ok between them, are dead even 31 min apart
+        self.loops(1)
+        self._age_fails()
+        self.loops(1)
+        self._age_fails()
+        self.loops(1)
+        self.assert_dead()
+
+    def test_an_ok_between_resets_the_row(self):
+        self.loops(2)
+        self.oks(1)
+        self.loops(1)
+        self.assert_alive()
 
     def test_no_success_in_statistics_or_rtt(self):
         before = (self.n1.last_rtt, dict(self.n1.stats), self.n1.quality)
