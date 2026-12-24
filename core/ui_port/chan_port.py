@@ -156,6 +156,8 @@ def _channel_detail(core, ch_id):
         'cli_type': str(getattr(conn, 'cli_type', '') or ''),
         'cli_name': str(getattr(cli, 'cli_name', '') or ''),
         'cli_remote': bool(getattr(conn, 'cli_remote', False)),
+        'link_holder_on': bool(getattr(conn, 'link_holder_on', False)),
+        'link_holder_text': str(getattr(conn, 'link_holder_text', '') or '').replace('\r', '\n'),
         'link_holder_min': _int(getattr(conn, 'link_holder_interval', 0)),
         'link_holder_at': _float(getattr(conn, 'link_holder_timer', 0)),
         'userdb': _userdb_row(getattr(conn, 'user_db_ent', None)),

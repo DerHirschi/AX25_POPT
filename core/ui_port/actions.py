@@ -6,7 +6,7 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
     ui.send(port_id, own_call, dest, text, cmd=True, poll=False, pid=0xF0)    UI frames (256 bytes each)
     chan.disconnect(ch_id), chan.disconnect_all()
     chan.set_t2(ch_id, ms=0, auto=False), chan.set_paclen(ch_id, pac_len), chan.set_maxframe(ch_id, max_frame)
-    chan.linkholder(ch_id, on, interval_min=0)        interval_min 0: unchanged
+    chan.linkholder(ch_id, on, interval_min=0, text=None)    interval_min 0 / text None: unchanged
     chan.cli_remote(ch_id, on)
     port.unblock_all(), port.block_all(state=1)       the start and the end of the window (local only by area)
     monitor.rx_echo(on)
@@ -112,15 +112,24 @@ def _chan_set_maxframe(core, ch_id, max_frame):
     conn.parm_MaxFrame = max_frame
 
 
+LINK_HOLDER_TEXT_MAX = 512     # characters of the link holder text (GUI>KOORDINATION-309 2)
+
+
 @command('chan.linkholder', role='operator', local_only=True,
-         args={'ch_id': int, 'on': bool, 'interval_min': (int, 0)})
-def _chan_linkholder(core, ch_id, on, interval_min):
-    """ the link holder of a channel on/off (on: the first text goes out at once); interval_min > 0 sets it """
+         args={'ch_id': int, 'on': bool, 'interval_min': (int, 0), 'text': (str, None)})
+def _chan_linkholder(core, ch_id, on, interval_min, text):
+    """ the link holder of a channel on/off (on: the first text goes out in the next round, as the old window and
+        the side frame did - KOORDINATION>CORE-93 a); interval_min > 0 sets it,
+        text (1..512 characters, '\\n' -> '\\r' as the window's text field did) sets the text sent """
     conn = _live_conn(core, ch_id)
     if interval_min < 0 or interval_min > 24 * 60:
         raise ValueError('interval_min 0-1440')
+    if text is not None and not 0 < len(text) <= LINK_HOLDER_TEXT_MAX:
+        raise ValueError(f'text 1-{LINK_HOLDER_TEXT_MAX} characters')
     if interval_min:
         conn.link_holder_interval = interval_min
+    if text is not None:
+        conn.link_holder_text = text.replace('\r\n', '\r').replace('\n', '\r')
     conn.link_holder_on = bool(on)
     if on:
         conn.link_holder_timer = 0

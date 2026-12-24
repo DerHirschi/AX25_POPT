@@ -5,6 +5,7 @@ Fake core, no Tk; the dual port frames go through the real AX.25 codec. Inventio
 """
 import datetime
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -366,6 +367,7 @@ class TestChannelStates(Base):
         c.user_db_ent = SimpleNamespace(Name='Erika', QTH='Musterstadt', LOC='JO00AA', Distance=12.34, TYP='SYSOP',
                                         Software='PoPT', Encoding='UTF-8')
         c.cli_remote, c.link_holder_interval, c.link_holder_timer = False, 30, 1700001000.0
+        c.link_holder_text = 'Test\rline 2'
         self.conn = c
 
     def test_state_row(self):
@@ -459,6 +461,7 @@ class TestChannelStates(Base):
                                          'typ': 'SYSOP', 'software': 'PoPT', 'encoding': 'UTF-8'})
         self.assertEqual((got['cli_name'], got['cli_remote'], got['link_holder_min'], got['link_holder_at'],
                           got['link_ch'], got['ft']), ('NODE', False, 30, 1700001000.0, 7, []))
+        self.assertEqual((got['link_holder_on'], got['link_holder_text']), (True, 'Test\nline 2'))   # GUI-309 2
         self.assertIsNone(self.client.query('channel_detail', ch_id=9))
         self.conn.user_db_ent = False
         self.assertIsNone(self.client.query('channel_detail', ch_id=3)['userdb'])
@@ -568,8 +571,27 @@ class TestMainWindowCommands(Base):
                          (True, 10, 0))
         self.ok(self.client, 'chan.linkholder', ch_id=3, on=False)
         self.assertEqual((self.conn.link_holder_on, self.conn.link_holder_interval), (False, 10))
+        self.assertFalse(hasattr(self.conn, 'link_holder_text'))           # text None: unchanged
+        self.ok(self.client, 'chan.linkholder', ch_id=3, on=False, text='hold\nline 2\r\n')
+        self.assertEqual(self.conn.link_holder_text, 'hold\rline 2\r')    # as the window's text field did
+        for bad in ('', 'x' * 513):
+            self.assertIn('text 1-512', self.failed(self.client, 'chan.linkholder', ch_id=3, on=True, text=bad))
+        self.assertEqual(self.conn.link_holder_text, 'hold\rline 2\r')
         self.ok(self.client, 'chan.cli_remote', ch_id=3, on=False)
         self.assertFalse(self.conn.cli_remote)
+
+    def test_linkholder_first_text_at_once(self):
+        """ KOORDINATION>CORE-93 a (decision A): switched on, the first text goes out in the next core round, as the
+        old window (timer=time.time()) and the side frame (timer=0) did - not after the interval """
+        from ax25.ax25_l3.ax25Connection import AX25Conn
+        sent = []
+        self.conn.tx_buf_rawData = SimpleNamespace(buffer_write=sent.append)
+        self.ok(self.client, 'chan.linkholder', ch_id=3, on=True, interval_min=30, text='hold')
+        AX25Conn._link_holder_cron(self.conn)                           # the connection's next round
+        self.assertEqual(sent, ['hold'.encode('cp437')])
+        self.assertGreater(self.conn.link_holder_timer, time.time() + 29 * 60)     # then every 30 min
+        AX25Conn._link_holder_cron(self.conn)
+        self.assertEqual(len(sent), 1)
 
     def test_ports_and_echo(self):
         self.ok(self.client, 'port.unblock_all')
