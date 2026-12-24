@@ -1,10 +1,10 @@
-"""Port lists of the routing GUI (gui/routing/port_model.py, used by link_dialog.port_choices):
+"""Port lists of the routing GUI (core/routing/port_model.py, query routing.ports):
 virtual ports (Telnet, no radio) are never offered for links, autorouting or IP/ARP."""
 import unittest
 from types import SimpleNamespace
 
 from core.routing.config_check import validate, ERROR
-from gui.routing import port_model as pm
+from core.routing import port_model as pm
 from tests.test_routing_config_check import draft, keys
 
 PORT_CFGS = {

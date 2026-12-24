@@ -496,7 +496,6 @@
   "runtime_import": 1
  },
  "gui/routing/link_dialog.py": {
-  "POPT_CFG_read": 1,
   "runtime_import": 1
  },
  "gui/routing/locks_model.py": {

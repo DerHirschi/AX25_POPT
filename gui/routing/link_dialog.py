@@ -12,7 +12,6 @@ from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.common import param_tip
 from gui.routing.param_tips import link_key
-from gui.routing.port_model import routing_ports, running_ports
 
 TYPE_CHOICES = [
     ('L', 'rt_type_L'),
@@ -39,13 +38,6 @@ def _wrap(check: ttk.Checkbutton):
         check.configure(style=WRAP_STYLE)
     except tk.TclError:
         pass        # style not available: the text stays in one line, the dialog only gets wider
-
-
-def port_choices(popt=None) -> dict:
-    """{port_id: (name, type)} of the configured PoPT ports that can carry routing (links,
-    autorouting, IP/ARP). Virtual ports (Telnet) are left out; `popt` (optional) also asks
-    the running port objects."""
-    return routing_ports(POPT_CFG.get_port_CFGs(), running_ports(popt) if popt is not None else None)
 
 
 class LinkDialog(tk.Toplevel):
