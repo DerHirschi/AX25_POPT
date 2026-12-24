@@ -79,7 +79,8 @@ def _core(ais):
 class TestAprsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'ax25aprs.aprs_ui_port'
     AREA = 'aprs'
-    SAMPLE_ARGS = {'call': 'MD2ABC', 'text': 'MD2ABC>APDR16:>status', 'start': 0.0, 'end': 3600.0,
+    WX_START = datetime(2026, 12, 24, 12, 0).timestamp()     # local time, as the WX DB stores it
+    SAMPLE_ARGS = {'call': 'MD2ABC', 'text': 'MD2ABC>APDR16:>status', 'start': WX_START, 'end': WX_START + 3600,
                    'resolution': 'minute', 'offset': 0, 'limit': 10}      # aprs.wx_export (slow, from R54)
 
     def make_core(self):
@@ -92,13 +93,32 @@ class TestAprsUiPortContract(AreaContract, unittest.TestCase):
         # DB of the WX window tests (KOORDINATION>APRS-50)
         from ax25aprs.aprs_stat_provider import APRSStatProvider
         from core.statistics.hub import StatisticsHub
-        from test_aprs_wx_window import _DB
+        from test_aprs_wx_window import _DB, wx_row
         db = _DB()
+        for minute, temp in ((1, '3.5'), (5, '4.0'), (9, '4.5')):  # MD2ABC in the sample range: real values
+            row = list(wx_row('MD2ABC', 0, temp))
+            row[15] = datetime(2026, 12, 24, 12, minute).strftime('%Y-%m-%d %H:%M:%S')
+            db.rows.append(tuple(row))
         hub = StatisticsHub(None, factories=())
         hub.register(APRSStatProvider(get_db=lambda: db))
         self.addCleanup(hub.stop, timeout=2.0)
         core.get_statistics = lambda: hub
         return core
+
+
+class TestWxExportSample(unittest.TestCase):
+    def test_contract_core_exports_real_values(self):
+        """ the contract's sample call gets a real export (KOORDINATION>APRS-50), not only empty buckets """
+        import ax25aprs.aprs_ui_port as port
+        contract = TestAprsUiPortContract('test_queries_answer_plain_and_wire_data')
+        core = contract.make_core()
+        self.addCleanup(contract.doCleanups)
+        args = {k: v for k, v in contract.SAMPLE_ARGS.items() if k in ('call', 'start', 'end', 'resolution')}
+        page = port._wx_export(core, offset=0, limit=port.WX_EXPORT_LIMIT_MAX, **args)
+        self.assertEqual(page['total'], 60)
+        self.assertEqual(page['csv'].count('\r\n'), 61)
+        self.assertIn('4.5', page['csv'])
+        self.assertIn('3.5', page['csv'])
 
 
 class TestAprsUiPortValues(unittest.TestCase):
