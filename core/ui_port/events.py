@@ -34,6 +34,8 @@ from core.ui_port.roles import may_receive, rank
 QUEUE_MAX = 2000            # events waiting per subscriber
 DRAIN_BUDGET_S = 0.05       # one drain() call: at most this long (the rest waits for the next round)
 DRAIN_MAX = 500             # ... and at most this many events
+RESULTS_WAITING_MAX = 2     # job_done with a slow query's result waiting unread per subscription (each <= 192 KiB;
+                            # SECURITY>KOORDINATION-261 S3): a further one comes without its result
 
 # Event kinds and their fields (WEB>CORE-5 W5). Fields are plain data. Optional fields in brackets in the comment.
 KINDS = {
@@ -43,7 +45,8 @@ KINDS = {
     'livepath':        ('ch_id',),                          # node, port_id, path | reset=True
     'port_block_hit':  ('port_id',),
     'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4);
-                                                                # the Tk window shows none on purpose
+                                                                # the Tk window shows none on purpose; [result]
+                                                                # of a slow query: only to client tag (CORE-94)
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
     # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);
@@ -57,6 +60,14 @@ KINDS = {
     'save_all':        (),                                  # autosave: the window stores its own state (U3)
     'snapshot_changed': ('name', 'version'),               # S2: a snapshot query has a new version
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
+    'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
+    'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
+    'port_cfg_applied': ('port_id', 'result', 'connections'),   # S2: port.apply_cfg/reinit/delete done
+    'bbs_attach_changed': (),                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
+    'bbs_changed':     ('what',),                           # S2 (DEV-BBS): forward partners / status changed
+    'bbs_msg_saved':   ('mid', 'sent'),                     # S2 (DEV-BBS): answer to bbs.msg_save/msg_send
+    'stats_ready':     ('kind', 'provider'),                # S2 (DEV-Statistik): a stats.cached refresh is done
+    'station_dump_done': ('call', 'path', 'error'),         # S2: answer to station.dump (local windows only)
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -64,6 +75,10 @@ COALESCE = {
     'channel_changed': 'what',
     'port_block_hit': None,
     'cfg_changed': 'area',
+    'qso_new': 'ch_id',
+    'mon_new': None,
+    'bbs_attach_changed': None,
+    'bbs_changed': 'what',
 }
 
 
@@ -78,7 +93,7 @@ class Subscription:
     """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
 
     def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX, client=None,
-                 kinds=None, role=None):
+                 kinds=None, role=None, origin='net'):
         self.handler = handler
         self.name = str(name)
         # S2: client id of a UiClient (job_done only for its own jobs, tag == client); kinds: filter at the source
@@ -88,6 +103,7 @@ class Subscription:
         if self.client is not None:
             rank(role)
         self.role = role
+        self.origin = 'local' if origin == 'local' else 'net'      # from the client registry (LOCAL_KINDS)
         self.owner = owner
         self.maxlen = int(maxlen)
         self.delivered = 0
@@ -98,6 +114,7 @@ class Subscription:
         self._lock = threading.Lock()
         self._ready = threading.Event()  # set while events wait (wait())
         self._resync = 0                # events dropped since the last 'resync' event
+        self._results = 0               # queued job_done events that carry a result (RESULTS_WAITING_MAX)
         self.active = True
 
     def __repr__(self):
@@ -108,15 +125,23 @@ class Subscription:
         """ S2: filter per subscription at the source; 'resync' always comes """
         if self.kinds is not None and kind not in self.kinds:
             return False
-        if self.client is not None and not may_receive(self.role, kind):
+        if self.client is not None and not may_receive(self.role, kind, self.origin):
             return False                    # allow-list per role (M1)
         if kind == 'job_done' and self.client is not None and fields.get('tag') != self.client:
             return False                    # job_done only to the sender's subscription (M3)
         return True
 
+    def _fields_for(self, kind: str, fields: dict) -> dict:
+        """ a slow query's result goes only to the asking client (CORE-94): a subscription without a client (the
+        Tk collector, the snapshots, a log) gets its job_done without it """
+        if kind == 'job_done' and 'result' in fields and self.client is None:
+            return {k: v for k, v in fields.items() if k != 'result'}
+        return fields
+
     def _offer(self, kind: str, fields: dict) -> bool:
         if not self._wants(kind, fields):
             return False
+        fields = self._fields_for(kind, fields)
         if self.client is not None:
             # a client's subscription gets a plain copy, made now (R53 security SOLL 1): no live object, and a
             # later change of the published dict cannot reach it; not plain -> not delivered
@@ -137,6 +162,11 @@ class Subscription:
         with self._lock:
             if key is not None and key in self._pending:
                 return True
+            carries = kind == 'job_done' and fields.get('result') is not None
+            if carries and self._results >= RESULTS_WAITING_MAX:
+                fields = dict(fields, ok=False, result=None,
+                              error=f'result not delivered: {self._results} earlier results not read yet')
+                carries = False
             if len(self._q) >= self.maxlen:
                 self.dropped += 1
                 self._resync += 1
@@ -146,6 +176,8 @@ class Subscription:
                 self._q.append((kind, fields, key))
                 if key is not None:
                     self._pending.add(key)
+                if carries:
+                    self._results += 1
                 self._ready.set()
                 return True
         log_throttled(logger, logging.WARNING, ('ui_events_full', self.name),
@@ -186,6 +218,8 @@ class Subscription:
                     kind, fields, key = self._q.popleft()
                     if key is not None:
                         self._pending.discard(key)
+                    if kind == 'job_done' and fields.get('result') is not None:
+                        self._results = max(0, self._results - 1)
             self._deliver(kind, fields)
             n += 1
             if time.monotonic() >= deadline:
@@ -218,12 +252,12 @@ class UiEvents:
         self.published = 0
 
     def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
-                  kinds=None, role=None) -> Subscription:
+                  kinds=None, role=None, origin='net') -> Subscription:
         """ client: a UiClient's id (issued by the core) - it gets job_done only of its own jobs (tag == client),
         and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
         (resync always). Without client: an in-process collector (the Tk window), every kind """
         sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
-                           kinds=kinds, role=role)
+                           kinds=kinds, role=role, origin=origin)
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")

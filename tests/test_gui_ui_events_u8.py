@@ -57,7 +57,10 @@ class TestMapping(unittest.TestCase):
     def test_every_kind_has_a_handler(self):
         missing = [k for k in KINDS if not callable(getattr(ue.TkUiCollector, '_ev_' + k, None))]
         self.assertEqual(missing, [])
-        self.assertEqual({k for k, _f in SAMPLES} | {'resync', 'save_all', 'snapshot_changed', 'cfg_changed'}, set(KINDS))
+        self.assertEqual({k for k, _f in SAMPLES} | {'resync', 'save_all', 'snapshot_changed', 'cfg_changed',
+                                                    'qso_new', 'mon_new', 'bbs_attach_changed',
+                                                    'port_cfg_applied', 'bbs_changed', 'bbs_msg_saved',
+                                                    'stats_ready', 'station_dump_done'}, set(KINDS))
 
     def test_window_has_every_method(self):
         """ a renamed window method would show nothing without an error: they all exist on the main window """
@@ -133,6 +136,14 @@ class TestThreadsAndOrder(unittest.TestCase):
 
 
 class TestResync(unittest.TestCase):
+    def setUp(self):
+        # the resync warning is throttled (log_throttled 'tk_ui_resync', 60 s): a fresh throttle per test, so an
+        # earlier test in the same process cannot swallow the warning these tests expect (flake, DEV-GUI 1 of 5)
+        from cfg import log_helpers
+        patcher = mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_lost_events_read_the_state_again(self):
         events = UiEvents(maxlen=5)
         gui = FakeGui()
@@ -157,8 +168,21 @@ class TestResync(unittest.TestCase):
     def test_window_without_core_api(self):
         gui = FakeGui()
         gui._popt_handler = None
-        ue.TkUiCollector(gui, UiEvents()).handle('resync', {'dropped': 1})       # the warning is throttled
+        col = ue.TkUiCollector(gui, UiEvents())
+        with self.assertLogs('PoPT', 'WARNING'):
+            col.handle('resync', {'dropped': 1})
         self.assertEqual([c[0] for c in gui.calls], ['ch_status_update', 'conn_btn_update'])
+
+    def test_resync_warning_throttled(self):
+        """ a second resync within the throttle interval reads the state again, but logs nothing """
+        gui = FakeGui()
+        gui._popt_handler = None
+        col = ue.TkUiCollector(gui, UiEvents())
+        with self.assertLogs('PoPT', 'WARNING'):
+            col.handle('resync', {'dropped': 1})
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            col.handle('resync', {'dropped': 2})
+        self.assertEqual([c[0] for c in gui.calls], ['ch_status_update', 'conn_btn_update'] * 2)
 
 
 class TestAprsTime(unittest.TestCase):
