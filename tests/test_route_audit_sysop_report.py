@@ -155,6 +155,19 @@ class TestSendAndLog(TmpStore):
         bbs.routes.clear()
         self.assertEqual(sr.route_note(sr.add_routes(bbs, reports)[0], tr), 'über MD2BBB')
 
+    def test_local_and_retry(self):
+        """ DEV-BBS pn_route: 'local' (ok without partner) is not sent; 'retry' asks once more """
+        bbs = FakeBBS()
+        rep = sr.build(suggestions(), OWN)[0]
+        box = rep['box']
+        bbs.routes[box] = {'ok': True, 'partner': '', 'reason': 'local', 'at_full': full(box)}
+        self.assertFalse(sr.send(bbs, SYSOP_CALL, rep)['ok'])
+        self.assertEqual(bbs.sent, [])
+        answers = [{'ok': False, 'partner': '', 'reason': 'retry', 'at_full': ''},
+                   {'ok': True, 'partner': 'MD2BBB', 'reason': 'direct', 'at_full': full(box)}]
+        bbs.pn_route = lambda to, at: answers.pop(0)
+        self.assertTrue(sr.send(bbs, SYSOP_CALL, rep)['ok'])
+
     def test_bbs_without_pn_route_sends_nothing(self):
         bbs = FakeBBS()
         bbs.pn_route = None
@@ -181,6 +194,8 @@ class TestSendAndLog(TmpStore):
         self.assertEqual(sr.sender_call(bbs), SYSOP_CALL)
         bbs.get_pms_cfg = lambda: {'user': OWN, 'sysop': ''}
         self.assertEqual(sr.sender_call(bbs), OWN)                 # no sysop call set: the box
+        bbs.sysop_call = lambda: 'md7sys'                          # DEV-BBS BBS.sysop_call() first
+        self.assertEqual(sr.sender_call(bbs), 'MD7SYS')
 
     def test_failed_send_is_logged_not_state(self):
         reports = sr.build(suggestions(), OWN)[:1]

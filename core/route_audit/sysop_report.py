@@ -252,7 +252,10 @@ def own_call(bbs) -> str:
 def sender_call(bbs) -> str:
     """ the sysop call of the station (BBS cfg 'sysop', DEV-BBS) - a reply of the other sysop reaches a person;
         without one the box call """
+    fn = getattr(bbs, 'sysop_call', None)
     try:
+        if callable(fn):
+            return _call(fn())      # DEV-BBS: pms cfg 'sysop' if a valid call, else the box call
         cfg = bbs.get_pms_cfg() or {}
     except Exception:       # noqa: BLE001  BBS of another owner: no sender, nothing is sent
         return ''
@@ -267,11 +270,14 @@ def route(bbs, box: str) -> dict:
         return {'ok': False, 'partner': '', 'reason': 'pn_route missing', 'at_full': ''}
     try:
         res = fn('SYSOP', box)
+        if isinstance(res, dict) and res.get('reason') == 'retry':     # partner cfg changed while reading
+            res = fn('SYSOP', box)
     except Exception as ex:     # noqa: BLE001  BBS of another owner: no route, nothing is sent
         logger.warning(f'Route audit: route check for {box} failed: {ex!r}')
         return {'ok': False, 'partner': '', 'reason': type(ex).__name__, 'at_full': ''}
     res = res if isinstance(res, dict) else {}
-    return {'ok': bool(res.get('ok')), 'partner': str(res.get('partner') or ''),
+    # reason 'local' (ok, no partner): the PN would stay here - not a route to another box
+    return {'ok': bool(res.get('ok') and res.get('partner')), 'partner': str(res.get('partner') or ''),
             'reason': str(res.get('reason') or ''), 'at_full': str(res.get('at_full') or '').upper()}
 
 
