@@ -21,6 +21,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   mh_port.py     S2: mh_recent (side bar MH), mh_bandwidth (load plot of the radio ports)
   portgroup_port.py  S2: portgroup.apply, portgroup.state, portgroup.reset_counters (port group window)
   station_port.py    S2: station.snapshot, station.dump, station.debug (station monitor)
+  schema_port.py     S2: schema.state (system schema; collect() of core/schema_sources.py)
   settings_port.py S2: core.autosave_reinit, stat.delete, web.apply, dx.set_cfg (settings windows)
   state_port.py  S2: core_state (ending, can_restart, rx_echo), port_calls
   chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
@@ -58,3 +59,4 @@ from core.ui_port import mh_port  # noqa: F401  (mh_recent, mh_bandwidth: GUI-29
 from core.ui_port import dx_port  # noqa: F401  (dx_state, dx.start/stop: GUI-294 Q13)
 from core.ui_port import portgroup_port  # noqa: F401  (portgroup.*: Fern-S2 order 8 i/j/k)
 from core.ui_port import station_port  # noqa: F401  (station.*: Fern-S2 order 8 n)
+from core.ui_port import schema_port  # noqa: F401  (schema.state: Fern-S2 order 8 o)
