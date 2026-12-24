@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft, stage 0 (specification before code), KOORDINATION>FILETRANSFER-38 |
+| Status | stage 1 implemented (receiver), O1–O6 answered by a TNN capture (section 9), Testwache findings PB-SPEC-1..5 worked in; KOORDINATION>FILETRANSFER-38/41/42 |
 | Version | no version field of its own; the wire format is PACSAT Broadcast Protocol version 0 (flags VV = 0). Document 2026-12-24, base `integration/2026-12-24-r53` (678a6f509) |
 | Owner | DEV-FileTransfer (PID table: DEV-AX25, security review: DEV-Security, tests: DEV-Testwache) |
 | Code | `ax25/ax25_ft/pacsat/` stage 1: `pb_frame.py` codec, `pfh.py` file header, `pb_store.py` piece store, `pb_rx.py` receiver; planned: `pb_req.py` hole requests, `pb_tx.py` server. Hooks (B-0558, DEV-AX25 files): `ax25Port._rx_UI_handler` (PID 0xBB/0xBD), `ax25monitor` (`pb_monitor`). PID names in `PIDByte` left out: they would change the legacy codec equivalence tests of DEV-AX25 |
 | Layer | AX.25 UI frames, PID 0xBB (file frames, requests) and 0xBD (directory frames), destination QST-1 for broadcasts |
-| Tests | planned: `tests/test_pb_frame.py`, `tests/test_pb_pfh.py`, `tests/test_pb_store.py`, `tests/test_pb_rx.py`, `tests/test_pb_req.py`, `tests/test_pb_tx.py`; independent protocol tests by DEV-Testwache from this document (section 10) |
+| Tests | `tests/test_ft_pacsat.py` (developer tests, 2.7 vectors, TNN capture replay); independent protocol tests by DEV-Testwache from this document (section 10, `tests/test_proto_pacsat_*.py`, bound by `tests/pacsat_spec_adapter.py`) |
 | Sources | Price/Ward: *PACSAT Broadcast Protocol*, ARRL/TAPR CNC 1990 (`AGENTS/spezifikationen/volltext/PacSatBroadcast_CNC1990.txt`, scan of the TAPR PDF for the bit diagrams); Ward/Price: *Pacsat File Header Definition*, CNC 1990 (TAPR, `files.tapr.org/meetings/CNC_1990/`); Price/Ward: *PACSAT Data Specification Standards*, CNC 1990 (TAPR); TNN 1.79 handbook, Anhang E (operation only); PB ground program user manual rev. 0.03 (1992, public archive) for operating hints. No foreign source code was read. |
 
 ## Kurzfassung (Deutsch)
@@ -30,9 +30,11 @@ entpackt; Namen werden wie bei den anderen FT-Protokollen bereinigt.
 Kompatibel sein muss: Rahmen 0xBB (Kopf, Offset, CRC), PFH (Pflicht-, erweiterte und optionale Einträge, Summen),
 Lückenanforderung. **PoPT-eigen** sind: NAK-Unterdrückung, Drosseln, Annahme-Regeln, Speicher, ein optionaler
 PFH-Eintrag mit SHA-256 (Benutzer-Eintrag, Bit 15 gesetzt, fremde Empfänger überspringen ihn) und die
-Server-Regeln. **Offen** und erst durch Mitschnitte (DEV-TestBBS, TEST02/03) zu klären: die Lage des E-Bits im
-Flag-Byte, der Aufbau der 0xBD-Verzeichnis-Frames, ob und unter welchem Rufzeichen TNN Anforderungen annimmt, und
-ob TNN den Block-Modus benutzt. Bis dahin wertet PoPT nur aus, was ohne diese Punkte sicher geht (Abschnitt 9).
+Server-Regeln. Ein **Mitschnitt eines TNN-Servers** im Testnetz (24.12.2026) hat die offenen Punkte geklärt
+(Abschnitt 9): TNN sendet unter dem Knoten-Rufzeichen an QST-1, Flags immer 0x02 (nie E, nie Block-Modus), CRC mit
+dem höherwertigen Byte zuerst, 244 Byte Daten je Rahmen; die 0xBD-Rahmen tragen nach 17 Byte Kopf den PFH der Datei
+ohne Ende-Eintrag (0x40 = neueste Datei); Anforderungen beantwortet TNN nicht. Offen bleiben nur die Lage des E-Bits
+und der Aufbau von Verzeichnis-Anforderungen. Stufe 1 setzt beide Dateien des Mitschnitts unverändert zusammen.
 
 ## 1. Purpose
 
@@ -93,7 +95,7 @@ Flags (decision of this document, see 9, open point O1):
 | 1 | 0x02 | O | 1 = offset is a byte offset; 0 = offset is a block number (block mode) |
 | 2–3 | 0x0C | VV | version, MUST be 0 |
 | 4 | 0x10 | – | always 0 in broadcast frames (always 1 in request frames) |
-| 5–7 | 0xE0 | E, reserved | the E flag ("last byte of this frame is the last byte of the file") lies in this range; its exact bit is open (O1) |
+| 5–7 | 0xE0 | E, reserved | the E flag ("last byte of this frame is the last byte of the file") lies in this range; its exact bit is open (O1: TNN never sets it, section 9) |
 
 The source paper draws the flags as a box of seven cells `* * 0 V V O L` over the numbers `7 6 5 4 3 2 1` and lists
 E only in the legend. Read from bit 0 upward, the cells give L=0, O=1, VV=2–3, "always 0"=4 – the same position at
@@ -105,7 +107,7 @@ size comes from the PFH) and PoPT does not send it until a capture shows its pos
 * **[PB-4]** Bits 5–7 MUST NOT make a receiver drop the frame (E lies there; other servers may set it).
 * **[PB-5]** O = 0 (block mode): the receiver drops the frame and counts it (`block_mode` counter). Reason: the paper
   defines the byte position as `block * frame size`, which is ambiguous for a shorter last block; PoPT never sends
-  block mode. Open point O4.
+  block mode. O4: TNN never uses it (section 9).
 * **[PB-6]** L = 1: the frame is used only if `length` is a multiple of 8 and `length / 8 == n`; otherwise it is
   dropped (PoPT does not use bit-granular data).
 * **[PB-7]** The 24-bit offset plus n MUST NOT exceed 2^24 (16 MiB); otherwise drop.
@@ -165,10 +167,15 @@ checks it in addition to the two sums (**[PB-15]**).
 
 * **[PB-9]** PFH parse (receiver), all MUST hold, otherwise the PFH is invalid: bytes 0–1 are `AA 55`; items are read
   only within the received bytes and within `pfh_max` (default 1024 bytes); the end item is found; the mandatory
-  items 0x01–0x0B are present, each exactly once, in ascending order, with the lengths of the table; item 0x0B equals
-  the position after the end item; `file size ≥ body offset`; `file size ≤ rx_max_size`.
+  items 0x01–0x0B come first, directly after `AA 55`, each exactly once, in ascending order, with no other item
+  between them, with the lengths of the table; none of them appears again later; item 0x0B equals the position after
+  the end item; `file size ≥ body offset`; `file size ≤ 2^24` (the 24-bit offset limit).
+  The configured largest file (`pb_rx_max_size`) is not a parse rule: a valid PFH of a larger file is **refused** by
+  3.2 rule 4 (remembered for `rx_refused_keep_h`), not collected again as invalid (PB-SPEC-3).
 * **[PB-10]** An item whose length runs past the end of the PFH makes the PFH invalid (no read beyond).
-* **[PB-11]** Unknown items (system or user-defined) are skipped by their length; they never make the PFH invalid.
+* **[PB-11]** Unknown items (system or user-defined) after the mandatory block are skipped by their length; they
+  never make the PFH invalid. An unknown item between the mandatory items breaks [PB-9] (PB-SPEC-4; TNN and the
+  paper put the mandatory block first).
 * **[PB-12]** Item 0x01 and the file_id of the frames SHOULD be equal; if not, PoPT keeps the file under the frame's
   file_id and logs the mismatch once.
 * **[PB-13]** The header checksum is checked as soon as the PFH bytes are complete; a wrong sum discards the PFH bytes
@@ -209,24 +216,41 @@ from the frame length. The paper has **no CRC** on request frames; PoPT sends no
 
 * **[PB-16]** A request frame is valid only with VV = 0, bit 4 = 1, CC ≠ 3, length ≥ 7, and for CC = 2 a length of
   `7 + 5k` with k ≥ 1. Each pair: length ≥ 1, offset + length ≤ 2^24. Anything else is dropped (counter).
+  CC = 0/1: bytes after `block_size` are ignored (the frame stays valid). Bits 5–7 are ignored as in [PB-4].
 
 ### 2.6 Directory frames (PID 0xBD)
 
 The source paper of 1990 does not define them; later servers and TNN send them ("DIR entry before the file", TNN
-handbook). Their layout was not found in a published document (open point O2). Until it is known:
+handbook). Layout as a TNN server sends it (capture 24.12.2026, section 9, O2), all little-endian, CRC as 2.4:
 
-* **[PB-17]** PID 0xBD frames are shown in the monitor as `PACSAT DIR` with their length and are counted. They are
-  never stored or answered, and PoPT sends none. The receiver gets the PFH from offset 0 of the file frames instead.
+```
+flags 1 | file_id 4 | offset 4 | t_old 4 | t_new 4 | header bytes | crc 2 (high byte first)
+```
+
+| field | seen at TNN |
+|---|---|
+| flags | 0x20 in every frame; 0x40 in addition on the entry of the newest file (it moves to the next file when that comes). PoPT reads 0x20 as "this frame carries the end of the entry" (the whole entry fits into one frame) and 0x40 as "newest"; bits 0–4 were always 0 |
+| file_id | the file_id of the file frames |
+| offset | 0 (offset of these header bytes inside the entry) |
+| t_old, t_new | equal; the file's create time, a few seconds later in a repeat |
+| header bytes | the file's PFH byte for byte, without its end item `00 00 00` (214–215 bytes) |
+
+The directory frames repeat at the rate of the file frames, one per file in turn. Directory requests (0xBD to the
+server) were not answered by TNN; their layout stays open.
+
+* **[PB-17]** PID 0xBD frames are shown in the monitor (`PACSAT DIR id=… off=… len=… flags=… newest crc ok`) and
+  counted. They are never stored or answered, and PoPT sends none. The receiver gets the PFH from offset 0 of the
+  file frames (a directory list from them is stage 4).
 
 ### 2.7 Examples (test vectors)
 
-PFH + body of a 98-byte file "test.txt" (mandatory items, user file name 0x26, body `Hallo PACSAT\r\n`, times
-2026-12-24 00:00 UTC = 1798070400). PFH length 84 = body offset, file size 98, body checksum 0x03E3, header checksum
-0x0C2A:
+PFH + body of a 98-byte file "test.txt" (file number 0x00000123 = the file_id of the frames [PB-12], mandatory
+items, user file name 0x26, body `Hallo PACSAT\r\n`, times 2026-12-24 00:00 UTC = 1798070400). PFH length 84 = body
+offset, file size 98, body checksum 0x03E3, header checksum 0x0C4E:
 
 ```
-aa55 010004 00000000 020008 5445535420202020 030003 545854 040004 62000000 050004 80602c6b 060004 80602c6b
-070001 00 080001 00 090002 e303 0a0002 2a0c 0b0002 5400 260008 746573742e747874 000000
+aa55 010004 23010000 020008 5445535420202020 030003 545854 040004 62000000 050004 80602c6b 060004 80602c6b
+070001 00 080001 00 090002 e303 0a0002 4e0c 0b0002 5400 260008 746573742e747874 000000
 48616c6c6f205041435341540d0a
 ```
 
@@ -234,15 +258,15 @@ The same file in two broadcast frames (flags 0x02 = byte offsets, file_id 0x0000
 CRC register over each whole frame is 0):
 
 ```
-frame 0: 02 23010000 00 0000 00 | aa55…2c6b (40 bytes, file bytes 0..39) | b228
-frame 1: 02 23010000 00 2800 00 | 0006…0d0a (58 bytes, file bytes 40..97) | b045
+frame 0: 02 23010000 00 0000 00 | aa55…2c6b (40 bytes, file bytes 0..39) | a07e
+frame 1: 02 23010000 00 2800 00 | 0600…0d0a (58 bytes, file bytes 40..97) | 55c4
 ```
 
 Complete frames (info field of the UI frame):
 
 ```
-022301000000000000aa550100040000000002000854455354202020200300035458540400046200000005000480602c6bb228
-02230100000028000006000480602c6b0700010008000100090002e3030a00022a0c0b00025400260008746573742e74787400000048616c6c6f205041435341540d0ab045
+022301000000000000aa550100042301000002000854455354202020200300035458540400046200000005000480602c6ba07e
+02230100000028000006000480602c6b0700010008000100090002e3030a00024e0c0b00025400260008746573742e74787400000048616c6c6f205041435341540d0a55c4
 ```
 
 Hole request for bytes 40..97 of that file, block size 200: `12 23010000 c800 2800 00 3a00`.
@@ -284,7 +308,7 @@ Checked once, when the PFH is valid, in this order; the first that matches decid
 6. Expire time (0x17) set and already passed → refuse.
 7. Not enough room: active part files + quarantine would exceed `pb_store_budget` (default 50 MiB), or the disk has
    less than 5 % free → refuse (`store` reason).
-8. More than `pb_rx_max_active` (default 32) active keys → refuse.
+8. `pb_rx_max_active` (default 32) active keys already → refuse (32 may be active, the 33rd is refused).
 9. Otherwise accept.
 
 ### 3.3 Piece store
@@ -300,7 +324,8 @@ Checked once, when the PFH is valid, in this order; the first that matches decid
 ### 3.4 Quarantine and naming
 
 * Complete files go to `data/ft_pacsat/in/<SOURCE_BASECALL>/` **with** their PFH stripped; the PFH is kept as
-  `<name>.pfh.json` next to it (all items decoded, unknown items as hex).
+  `<name>.pfh.json` next to it (all items decoded, unknown items as hex; `source` is item 0x10, `heard_from` the
+  AX.25 source of the frames, plus port, receive time and the SHA-256 of the body).
 * Name: item 0x26 if present, else `<0x02 trimmed>.<0x03 trimmed>`, else `pacsat_<file_id hex>`. The name passes
   the same sanitising as other received names (`ft_rx_guard.sanitize_filename`, `decode_peer_name`: no path, no
   drive, reserved names, `:` → `_`). An existing file is never overwritten: a counter is appended.
@@ -324,16 +349,19 @@ and never CC = 1 (stop).
    or (b) the server sends pieces of this key again (it is still rotating, or answering someone else). After (a) the
    station waits for the pieces as if it had asked itself.
 3. **Limits [PB-25]:** at most one request per key per `pb_req_min_gap_s` (default 300 s); at most
-   `pb_req_max_per_hour` (default 6) requests per port; the hole list is cut to what fits into the port's PACLEN
-   (`7 + 5k ≤ paclen`, at most 32 pairs), the lowest offsets first; holes smaller than `pb_req_min_hole` (default 32
-   bytes) are merged with their neighbours if that costs less than one pair.
+   `pb_req_max_per_hour` (default 6) requests per port in any 3600 s (a sliding window, not the clock hour); the
+   hole list is cut to what fits into the port's PACLEN (`7 + 5k ≤ paclen`, at most 32 pairs), the lowest offsets
+   first. Two neighbouring holes are merged into one pair when one of them is smaller than `pb_req_min_hole`
+   (default 32 bytes) and the bytes between them are fewer than `pb_req_min_hole` (measured in bytes: asking for a
+   few present bytes again is cheaper than a pair of 5 bytes and the frames it costs).
 4. **Channel:** the request is a single UI frame to the server call, without digipeater path, only when the port has
    heard no foreign frame for `pb_quiet_s` (default 5 s), and never while a connected frame of the same port waits to
    be sent (connected traffic first).
 5. `block_size` = the port's PACLEN minus 13.
 6. **Destination:** the source call of the key's broadcast frames, unless `pb_req_dest` maps this server to another
-   call (the PB manual addresses requests to a separate "broadcast call" of the satellite, e.g. `<sat>-11`; open
-   point O3 for TNN).
+   call (the PB manual addresses requests to a separate "broadcast call" of the satellite, e.g. `<sat>-11`).
+   `pb_req_dest` keys are looked up with the source call as heard (with SSID) first, then with its base call.
+   A TNN server does not answer requests (O3); stage 2 must not expect an answer from it.
 
 ### 3.6 Server (stage 3, off by default)
 
@@ -369,8 +397,8 @@ Receiver key: `provisional` → (`refused` | `active`) → `complete` | `dropped
 | provisional | first valid piece of an unknown key | PFH valid → rules; timeout / budget → dropped |
 | refused | rules refused | after `rx_refused_keep_h` (forgotten) |
 | active | rules accepted | interval list full + sums right → complete; keep days / budget → dropped |
-| complete | moved to quarantine | – (a later rotation of the same key is ignored, counted) |
-| dropped | timeout, budget, too many holes | – |
+| complete | moved to quarantine | after `pb_part_keep_days` forgotten (until then a later rotation of the same key is ignored, counted) |
+| dropped | timeout, budget, too many holes, 3 invalid PFHs | at once: the key is forgotten (`state` gives none); a later frame of it starts a new provisional key (PB-SPEC-5) |
 
 Request planner per key: `idle` → `waiting` (random delay) → `sent` | `cancelled` → `idle` (after the gap).
 Server file: `queued` → `rotating` → `removed` (file deleted or disabled by the sysop).
@@ -449,16 +477,27 @@ are UI frames with an unknown PID).
 
 Interop status: **loopback only** until DEV-TestBBS has captures from TEST02/03 (plan R-B4).
 
-## 9. Open points (to be closed by captures before the stage that needs them)
+## 9. Open points, answered by a capture
 
-| # | Question | Needed for | Until then |
+O1–O6 were answered by a capture of a TNN PACSAT server in the testnet (DEV-TestBBS, 24.12.2026, KISS port of its
+own, nothing on the live net; report TESTBBS>KOORDINATION-120): 1304 file frames and 265 directory frames of two files
+(289 and 1920 bytes), plus 8 requests of a test station. Replay excerpt (the 23 different frames and the order of all
+1577 heard, node call renamed MD3TNN in the AX.25 header only): `tests/replay_pacsat_tnn_excerpt.json.gz`, used by
+`tests/test_ft_pacsat.py` (TestTnnCapture). PoPT's stage 1 receiver puts both files together unchanged.
+
+| # | Question | Answer (TNN) | Consequence |
 |---|---|---|---|
-| O1 | Bit of the E flag (5, 6 or 7) | stage 3 (sending E) | receiver ignores bits 5–7 [PB-4]; server never sets E |
-| O2 | Layout of the 0xBD directory frames and directory requests | stage 4 (directory list) | 0xBD only shown and counted [PB-17] |
-| O3 | Call TNN broadcasts from; whether and under which call it accepts requests | stage 2 against TNN | requests go to the source call; per-server mapping `pb_req_dest` |
-| O4 | Does any server use block mode (O = 0)? | stage 1 | block-mode frames dropped and counted [PB-5] |
-| O5 | Byte order of the CRC as TNN sends it (2.4 derives MSB first) | stage 1 | `crc_swapped` counter shows a LE server |
-| O6 | Status frames of satellite servers (queue lists to special destinations) | – | not used, not sent |
+| O1 | Bit of the E flag (5, 6 or 7) | flags are 0x02 in every file frame, the last one too: TNN never sets E | the bit stays unknown; receiver ignores bits 5–7 [PB-4]; PoPT never sets E |
+| O2 | Layout of the 0xBD directory frames | see 2.6: header 17 bytes, then the PFH without its end item, CRC; 0x20 always, 0x40 = newest | monitor describes them [PB-17]; directory requests stay open (not answered) |
+| O3 | Call TNN broadcasts from; requests | sent under the **node call** to QST-1, not under the PAC server call; requests (0xBB and 0xBD, to the node call and to the server call, with and without CRC) got no answer, the rotation did not change | key = node call; stage 2 must not expect an answer from TNN (3.5.6); `pb_req_dest` kept for other servers |
+| O4 | Block mode (O = 0) | never, O = 1 in every frame | [PB-5] unchanged |
+| O5 | Byte order of the CRC | CRC-16/XMODEM over flags … last data byte, high byte first, in all 1569 frames | 2.4 confirmed; `crc_swapped` stays as a counter |
+| O6 | Status frames | none; the node sent to QST-1 only | not used, not sent |
+
+Further data of the capture: 244 bytes of data per file frame (header 9 bytes, CRC 2; the last frame shorter), file
+type 0, the PFH with the extended items 0x10–0x18, BID (0x21), title (0x22) and the server's path as user file name
+(0x26: PoPT keeps only the last element), a frame every ~2 s per burst, the directory entry of a file in step with its
+file frames. Still open, not needed for stage 1: the position of E, the layout of directory requests.
 
 ## 10. Test rules for DEV-Testwache
 
@@ -482,15 +521,26 @@ exact. Minimum set:
 9. Server (stage 3): quiet time, burst size, pause, air-time cap; hole requests served first; stop from a listener
    ignored; request flood limited [PB-26] [PB-27].
 
+Contract names for the adapter (`tests/pacsat_spec_adapter.py` BINDINGS), stage 1:
+`crc16`, `decode_broadcast`, `encode_broadcast`, `classify`, `decode_request`, `encode_request` in `pb_frame`;
+`pfh_fields` in `pfh` (contract `parse_pfh`: None or a dict, `header_sum_ok` a flag, name/ext raw bytes);
+`config_defaults`, `make_receiver` in `pb_rx`. Request tests belong to stage 2 and need a binding of their own
+(`pb_req` does not exist yet), not `make_receiver`.
+
 ## 11. Configuration (all off)
 
-Stage 1 keys live in the FT section `ft_cfg` (cfg/ft_cfg.py, schema cfg/schema/ft.py group `ft.pacsat`, owner
-DEV-FileTransfer; no new section, so no shared cfg file is touched): `pb_rx_enabled` (off), `pb_monitor` (off),
-`pb_rx_ports` ([]), `pb_rx_allow_calls` ([]), `pb_rx_deny_calls` ([]), `pb_rx_max_size_kb` (2048, at most 16383),
-`pb_rx_deny_types` ([6, 7]), `pb_rx_max_active` (32), `pb_store_budget_mb` (50), `pb_part_keep_days` (3).
-Internal limits, module constants (not settings): unknown budget 1 MiB and 60 min, refused keys 24 h, `pfh_max` 1024,
-at most 4096 intervals per key, 3 invalid headers per key, at least 5 % free disk. Planned, stage 2:
+The receiver works with the names below, sizes in **bytes** (`pb_rx.RX_DEFAULTS`, `pb_rx.config_defaults()`; the
+Testwache adapter passes them directly). PoPT stores the user-settable ones in the FT section `ft_cfg` (cfg/ft_cfg.py,
+schema cfg/schema/ft.py group `ft.pacsat`, owner DEV-FileTransfer; no new section) and converts them
+(`pb_rx.effective_cfg`): `pb_rx_max_size_kb` → `pb_rx_max_size` (× 1024), `pb_store_budget_mb` → `pb_store_budget`
+(× 2^20); the others have the same name.
+
+Stage 1: `pb_rx_enabled` (off), `pb_monitor` (off), `pb_rx_ports` ([]), `pb_rx_allow_calls` ([]), `pb_rx_deny_calls`
+([]), `pb_rx_max_size` (2 MiB, at most 16 MiB − 1), `pb_rx_deny_types` ([6, 7]), `pb_rx_max_active` (32),
+`pb_store_budget` (50 MiB), `pb_part_keep_days` (3); not in ft_cfg (internal limits, settable only for tests):
+`rx_unknown_budget` (1 MiB), `rx_unknown_keep_min` (60), `rx_refused_keep_h` (24), `pfh_max` (1024),
+`pb_max_intervals` (4096); fixed: 3 invalid headers per key, at least 5 % free disk. Planned, stage 2:
 `pb_req_enabled` (off), `pb_req_ports` ([]), `pb_req_idle_s` (120), `pb_req_delay_min`/`max` (10/60),
 `pb_req_min_gap_s` (300), `pb_req_max_per_hour` (6), `pb_req_min_hole` (32), `pb_req_server_seen_min` (10),
-`pb_req_dest` ({}); stage 3: `pb_tx_enabled` (off), `pb_tx_ports` ([]), `pb_tx_max_size`, `pb_tx_pfh_every` (32),
+`pb_req_dest` ({}); stage 3: `pb_tx_enabled` (off), `pb_tx_ports` ([]), `pb_tx_max_size` (2 MiB), `pb_tx_pfh_every` (32),
 `pb_quiet_s` (5), `pb_tx_airtime_pct` (20), `pb_tx_hole_gap_s` (60), `pb_tx_req_per_call_h` (12), `pb_tx_path` ('').

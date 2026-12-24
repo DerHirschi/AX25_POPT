@@ -182,7 +182,7 @@ class PartStore:
             logger.warning(f'PACSAT: cannot remove part of {key}: {ex!r}')
 
     # ------------------------------------------------------------------ bytes
-    def put(self, entry: Entry, offset: int, data: bytes) -> tuple:
+    def put(self, entry: Entry, offset: int, data: bytes, max_intervals: int = MAX_INTERVALS) -> tuple:
         """
         (bytes added, conflict): only missing ranges are written; where bytes are present already the piece is
         compared, a difference is a conflict and nothing of that range is changed ([PB-18]).
@@ -208,7 +208,7 @@ class PartStore:
                     break
         if not gaps:
             return 0, conflict
-        if len(entry.intervals) + len(gaps) > MAX_INTERVALS:
+        if len(entry.intervals) + len(gaps) > max_intervals:
             raise OverflowError('too many holes')
         os.makedirs(self.part_dir, exist_ok=True)
         path = self._part_path(entry.key)

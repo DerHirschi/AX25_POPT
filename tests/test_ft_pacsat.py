@@ -1,5 +1,7 @@
 """PACSAT broadcast, stage 1 (doc/protokolle/PACSAT_BROADCAST.md): codec, file header, piece store, receiver.
 Developer tests of DEV-FileTransfer; the independent protocol tests of DEV-Testwache follow section 10."""
+import gzip
+import hashlib
 import json
 import os
 import random
@@ -19,12 +21,12 @@ from cfg import ft_cfg
 
 # test vectors of the specification, section 2.7
 SPEC_FILE = bytes.fromhex(
-    'aa550100040000000002000854455354202020200300035458540400046200000005000480602c6b06000480602c6b07000100'
-    '08000100090002e3030a00022a0c0b00025400260008746573742e74787400000048616c6c6f205041435341540d0a')
-SPEC_FRAME0 = bytes.fromhex('022301000000000000aa550100040000000002000854455354202020200300035458540400046200000005'
-                            '000480602c6bb228')
-SPEC_FRAME1 = bytes.fromhex('02230100000028000006000480602c6b0700010008000100090002e3030a00022a0c0b00025400260008'
-                            '746573742e74787400000048616c6c6f205041435341540d0ab045')
+    'aa550100042301000002000854455354202020200300035458540400046200000005000480602c6b06000480602c6b07000100'
+    '08000100090002e3030a00024e0c0b00025400260008746573742e74787400000048616c6c6f205041435341540d0a')
+SPEC_FRAME0 = bytes.fromhex('022301000000000000aa550100042301000002000854455354202020200300035458540400046200000005'
+                            '000480602c6ba07e')
+SPEC_FRAME1 = bytes.fromhex('02230100000028000006000480602c6b0700010008000100090002e3030a00024e0c0b00025400260008'
+                            '746573742e74787400000048616c6c6f205041435341540d0a55c4')
 SPEC_REQ = bytes.fromhex('1223010000c8002800003a00')
 
 
@@ -87,7 +89,8 @@ class TestCrcAndFrames(unittest.TestCase):
         self.assertTrue(F.is_qst1('QST', 1))
         self.assertIn('id=0x00000123 type=0 off=0 len=40', F.describe(0xBB, 'QST-1', SPEC_FRAME0))
         self.assertIn('holes=1 (58 B) block=200', F.describe(0xBB, 'MD1SRV', SPEC_REQ))
-        self.assertEqual(F.describe(0xBD, 'QST-1', b'abc'), 'PACSAT DIR 3 B')
+        self.assertEqual(F.describe(0xBD, 'QST-1', b'abc'), 'PACSAT DIR dropped: short (3 B)')
+        self.assertEqual(F.describe(0xBD, 'MD1SRV', b'abc'), 'PACSAT DIR request 3 B')
         self.assertIn('dropped: crc_bad', F.describe(0xBB, 'QST-1', SPEC_FRAME0[:-1] + b'\x00'))
 
 
@@ -96,8 +99,8 @@ class TestPfh(unittest.TestCase):
         pfh, reason = P.parse_pfh(SPEC_FILE)
         self.assertEqual(reason, '')
         self.assertEqual((pfh.file_number, pfh.name, pfh.ext, pfh.file_size, pfh.body_offset),
-                         (0, 'TEST', 'TXT', 98, 84))
-        self.assertEqual((pfh.create_time, pfh.body_sum, pfh.header_sum), (1798070400, 0x03E3, 0x0C2A))
+                         (0x123, 'TEST', 'TXT', 98, 84))                  # PB-SPEC-2: file number = file_id
+        self.assertEqual((pfh.create_time, pfh.body_sum, pfh.header_sum), (1798070400, 0x03E3, 0x0C4E))
         self.assertEqual(pfh.user_file_name, b'test.txt')
         self.assertTrue(pfh.header_sum_ok())
         self.assertEqual(P.sum16(SPEC_FILE[84:]), pfh.body_sum)
@@ -186,7 +189,7 @@ class Rx(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix='pb_rx_')
         self.addCleanup(shutil.rmtree, self.dir, True)
-        self.cfg = ft_cfg.getNew_ft_cfg()
+        self.cfg = pb_rx.config_defaults()
         self.cfg.update(pb_rx_enabled=True, pb_rx_ports=[1])
         self.history = []
         self.low_disk = False
@@ -195,7 +198,8 @@ class Rx(unittest.TestCase):
 
     def new_rx(self):
         return pb_rx.PacsatReceiver(self.dir, cfg_fn=lambda: self.cfg, now_fn=lambda: self.now,
-                                    history_fn=lambda *a: self.history.append(a), free_fn=lambda: self.low_disk)
+                                    history_fn=lambda *a: self.history.append(a), free_fn=lambda: self.low_disk,
+                                    own_calls_fn=lambda: ['MD1ABC-3'])
 
     def feed(self, infos, src='MD1SRV', port=1, to='QST-1', pid=0xBB, ctl='UI'):
         for info in infos:
@@ -250,9 +254,9 @@ class TestReceive(Rx):
         cases = [
             (dict(pb_rx_deny_calls=['MD1SRV']), {}, 'refused_call'),
             (dict(pb_rx_allow_calls=['MD2XYZ']), {}, 'refused_call'),
-            (dict(pb_rx_max_size_kb=1), dict(body=b'x' * 2000), 'refused_size'),
+            (dict(pb_rx_max_size=1024), dict(body=b'x' * 2000), 'refused_size'),
             ({}, dict(file_type=6), 'refused_type'),
-            (dict(pb_store_budget_mb=1), dict(body=b'y' * 600 * 1024 * 2), 'refused_store'),
+            (dict(pb_store_budget=pb_rx.MIB), dict(body=b'y' * 600 * 1024 * 2), 'refused_store'),
         ]
         for cfg, file_kw, counter in cases:
             with self.subTest(counter=counter, cfg=cfg):
@@ -271,7 +275,7 @@ class TestReceive(Rx):
         self.feed(frames(data, 9, 100))
         self.assertEqual(self.rx.counters.get('refused_store'), 1)
         self.setUp()
-        self.cfg['pb_store_budget_mb'] = 1
+        self.cfg['pb_store_budget'] = pb_rx.MIB
         data, _b = self.file(b'q' * 900 * 1024)
         self.feed(frames(data, 9, 250)[:5])
         data2, _b = self.file(b'r' * 300 * 1024)
@@ -296,7 +300,8 @@ class TestReceive(Rx):
         self.cfg['pb_rx_deny_calls'] = []
         self.feed(frames(data, 9, 100))
         self.assertEqual(self.received(), [])
-        self.now += pb_rx.REFUSED_KEEP_S + 1
+        self.assertEqual(self.rx.state('MD1SRV', 1, 9), 'refused')
+        self.now += 24 * 3600 + 1
         self.feed(frames(data, 9, 100))
         self.assertEqual(self.received(), ['gruss.txt', 'gruss.txt.pfh.json'])
 
@@ -339,9 +344,9 @@ class TestReceive(Rx):
         self.assertGreater(self.rx.counters.get('beyond_size', 0), 0)
 
     def test_provisional_budget(self):
-        with mock.patch.object(pb_rx, 'UNKNOWN_BUDGET', 1000):
-            for fid in range(5):
-                self.feed([F.build_broadcast(fid, 0, 500, b'p' * 300)])
+        self.cfg['rx_unknown_budget'] = 1000
+        for fid in range(5):
+            self.feed([F.build_broadcast(fid, 0, 500, b'p' * 300)])
         prov = [e for e in self.rx.store.entries.values() if e.meta['state'] == 'provisional']
         self.assertEqual(len(prov), 3)
         self.assertEqual(self.rx.counters.get('provisional_budget'), 2)
@@ -386,17 +391,24 @@ class TestReceive(Rx):
         data, body = self.file(b'restart' * 100)
         infos = frames(data, 9, 100)
         self.feed(infos[:4])
-        self.rx.store.flush()
-        self.rx = self.new_rx()
+        self.rx = self.new_rx()                              # no flush, no shutdown: the state is on disk
+        self.assertEqual(self.rx.state('MD1SRV', 1, 9), 'active')
         self.feed(infos[4:])
         with open(os.path.join(self.dir, 'in', 'MD1SRV', 'gruss.txt'), 'rb') as fh:
             self.assertEqual(fh.read(), body)
+
+    def test_own_call_ignored(self):
+        data, _b = self.file()
+        self.feed(frames(data, 9, 100), src='MD1ABC-7')       # echo over a digipeater
+        self.assertEqual((self.received('MD1ABC'), self.rx.state('MD1ABC-7', 1, 9)), ([], None))
+        self.assertGreater(self.rx.counters['own_call'], 0)
 
     def test_cleanup(self):
         data, _b = self.file(b'c' * 1000)
         self.feed(frames(data, 9, 100)[:3])
         self.feed([F.build_broadcast(50, 0, 300, b'p' * 10)])
-        self.now += pb_rx.UNKNOWN_KEEP_S + 1
+        self.assertEqual(self.rx.state('MD1SRV', 1, 50), 'provisional')
+        self.now += 60 * 60 + 1
         self.rx.cleanup()
         self.assertNotIn(key_name(1, 'MD1SRV', 50), self.rx.store.entries)
         self.assertIn(key_name(1, 'MD1SRV', 9), self.rx.store.entries)
@@ -499,6 +511,147 @@ class TestHooks(unittest.TestCase):
                 self.assertIn('Payload', out)
         for out in self._mon(self._conf(SPEC_FRAME0[:-1] + b'\x00'), pb_monitor=True):
             self.assertIn('dropped: crc_bad', out)
+
+
+REPLAY = 'replay_pacsat_tnn_excerpt.json.gz'         # next to this file
+# the two files of the capture (TESTBBS>KOORDINATION-120): name, header length, body length, SHA-256 of the body
+TNN_FILES = {0x6B2966B1: ('6b2966b1.dat', 218, 71, 'f31ecb22ee99c2d3e83973c608154a2a925f7913d24a56ae9fc7ffd71441406b'),
+             0x6B2966B2: ('6b2966b2.dat', 217, 1703,
+                          'c2036e65f91ec9a7b7a8f6f0ad8a0e5f6b770fd11da769263881451f42db1872')}
+
+
+def replay():
+    """ (frames, heard order): the capture excerpt of a TNN PACSAT server (node call renamed MD3TNN) """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), REPLAY)
+    with gzip.open(path, 'rt', encoding='utf-8') as fh:
+        doc = json.load(fh)
+    frames = [dict(f, info=bytes.fromhex(f['info'])) for f in doc['frames']]
+    return frames, doc['order']
+
+
+class TestTnnCapture(Rx):
+    """ spec section 9: O1-O6 answered by a TNN capture (testnet, 24.12.2026); replayed as heard """
+
+    def setUp(self):
+        super().setUp()
+        self.frames, self.order = replay()
+
+    def of(self, pid, to_qst=True):
+        return [f for f in self.frames if f['pid'] == pid and F.is_qst1_str(f['dst']) == to_qst]
+
+    def test_replay_as_heard(self):
+        for index in self.order:
+            frame = self.frames[index]
+            self.now += 0.5
+            self.rx.on_frame(1, frame['src'], frame['dst'], frame['pid'], 'UI', frame['info'])
+        self.assertEqual(self.received('MD3TNN'), ['6b2966b1.dat', '6b2966b1.dat.pfh.json',
+                                                   '6b2966b2.dat', '6b2966b2.dat.pfh.json'])
+        for name, _plen, size, sha in TNN_FILES.values():
+            with open(os.path.join(self.dir, 'in', 'MD3TNN', name), 'rb') as fh:
+                body = fh.read()
+            self.assertEqual((len(body), hashlib.sha256(body).hexdigest()), (size, sha))
+        with open(os.path.join(self.dir, 'in', 'MD3TNN', '6b2966b2.dat.pfh.json'), encoding='utf-8') as fh:
+            side = json.load(fh)
+        self.assertEqual((side['source'], side['heard_from'], side['title']), ('MD9BBS', 'MD3TNN', 'PACSAT Bulletin 2'))
+        c = self.rx.counters
+        self.assertEqual((c['complete'], c['dir'], c['request_heard']), (2, 269, 4))
+        self.assertFalse({'crc_bad', 'crc_swapped', 'block_mode', 'pfh_bad', 'body_bad', 'conflict'} & set(c))
+
+    def test_o1_o4_o5_file_frames(self):
+        frames = self.of(F.PID_FILE)
+        self.assertEqual(len(frames), 10)
+        for frame in frames:
+            parsed, reason = F.parse_broadcast(frame['info'])
+            self.assertEqual(reason, '')                            # O5: CRC-16, high byte first, every frame
+            self.assertEqual(parsed.flags, F.FLAG_O)                # O1/O4: 0x02 only, byte offsets, no E
+            self.assertEqual(parsed.file_type, 0)
+            self.assertLessEqual(len(parsed.data), 244)             # 244 bytes of data per frame
+        self.assertEqual({f['src'] for f in frames}, {'MD3TNN'})    # O3: the node call, to QST-1
+
+    def test_o2_directory_frames(self):
+        frames = self.of(F.PID_DIR)
+        self.assertEqual(len(frames), 5)
+        headers = {}
+        for frame in self.of(F.PID_FILE):
+            parsed, _ = F.parse_broadcast(frame['info'])
+            if parsed.offset == 0:
+                headers[parsed.file_id] = parsed.data[:TNN_FILES[parsed.file_id][1]]
+        newest = []
+        for frame in frames:
+            entry, reason = F.parse_dir(frame['info'])
+            self.assertEqual((reason, entry.offset, entry.t_old), ('', 0, entry.t_new))
+            self.assertTrue(entry.flags & F.DIR_FLAG_E)             # bit 5 in every frame
+            self.assertEqual(entry.flags & ~(F.DIR_FLAG_E | F.DIR_FLAG_N), 0)
+            # the file's header without its end item 00 00 00
+            self.assertEqual(entry.data, headers[entry.file_id][:-3])
+            self.assertEqual(P.parse_pfh(entry.data), (None, P.INCOMPLETE))
+            self.assertEqual(P.parse_pfh(entry.data + P.END_ITEM)[0].file_number, entry.file_id)
+            newest.append((entry.file_id, bool(entry.flags & F.DIR_FLAG_N)))
+        # bit 6: the newest file; 0x...B1 loses it when 0x...B2 comes
+        self.assertEqual(newest, [(0x6B2966B1, True), (0x6B2966B1, True), (0x6B2966B1, False), (0x6B2966B2, True),
+                                  (0x6B2966B2, True)])
+        self.assertIn('newest crc ok', F.describe(F.PID_DIR, 'QST-1', frames[0]['info']))
+
+    def test_o3_requests_are_only_heard(self):
+        requests = self.of(F.PID_FILE, to_qst=False) + self.of(F.PID_DIR, to_qst=False)
+        self.assertEqual(len(requests), 8)
+        for frame in self.of(F.PID_FILE, to_qst=False):
+            req = F.decode_request(frame['info'])
+            self.assertEqual((req['cc'], req['block_size']), (F.CC_START, 244))
+            self.assertEqual(F.classify(frame['dst'], frame['pid'], True), 'request')
+        for frame in requests:
+            self.rx.on_frame(1, frame['src'], frame['dst'], frame['pid'], 'UI', frame['info'])
+        self.assertEqual(self.rx.counters, {'request_heard': 4, 'dir': 4})
+        self.assertFalse(os.path.isdir(os.path.join(self.dir, 'part')))
+
+
+class TestContract(unittest.TestCase):
+    """ the names tests/pacsat_spec_adapter.py (DEV-Testwache) binds """
+
+    def test_frame_functions(self):
+        self.assertEqual(F.crc16(b'123456789'), 0x31C3)
+        self.assertEqual(F.decode_broadcast(SPEC_FRAME0)[:2], (True, None))
+        self.assertEqual(F.decode_broadcast(SPEC_FRAME0)[2]['data'], SPEC_FILE[:40])
+        self.assertEqual(F.decode_broadcast(SPEC_FRAME0[:-1] + b'\x00')[:2], (False, 'crc_bad'))
+        self.assertEqual(F.encode_broadcast(0x123, 0, 0, SPEC_FILE[:40]), SPEC_FRAME0)
+        self.assertEqual(F.encode_request(0x123, 200, [(40, 58)]), SPEC_REQ)
+        self.assertEqual(F.decode_request(SPEC_REQ)['holes'], [(40, 58)])
+        self.assertEqual([F.classify(d, p, ui) for d, p, ui in (('QST-1', 0xBB, True), ('MD1SRV', 0xBB, True),
+                                                                 ('QST-1', 0xBD, True), ('MD1SRV', 0xBD, True),
+                                                                 ('QST-1', 0xBB, False), ('QST-1', 0xF0, True))],
+                         ['broadcast', 'request', 'dir', 'dir_request', None, None])
+
+    def test_pfh_fields(self):
+        fields = P.pfh_fields(SPEC_FILE)
+        self.assertEqual((fields['body_offset'], fields['header_sum_ok'], fields['items'][0x26]),
+                         (84, True, [b'test.txt']))
+        bad = bytearray(SPEC_FILE)
+        bad[12] ^= 1                                        # a name byte: valid, wrong header sum
+        self.assertFalse(P.pfh_fields(bytes(bad))['header_sum_ok'])
+        self.assertIsNone(P.pfh_fields(SPEC_FILE, max_size=97))
+
+    def test_config_defaults(self):
+        cfg = pb_rx.config_defaults()
+        self.assertEqual((cfg['pb_rx_max_size'], cfg['pb_store_budget'], cfg['pb_rx_enabled']),
+                         (2 * pb_rx.MIB, 50 * pb_rx.MIB, False))
+        self.assertIn('pb_tx_max_size', cfg)
+        eff = pb_rx.effective_cfg(dict(ft_cfg.getNew_ft_cfg(), pb_rx_max_size_kb=3, pb_store_budget_mb=2))
+        self.assertEqual((eff['pb_rx_max_size'], eff['pb_store_budget']), (3072, 2 * pb_rx.MIB))
+
+    def test_make_receiver(self):
+        root = tempfile.mkdtemp(prefix='pb_contract_')
+        self.addCleanup(shutil.rmtree, root, True)
+        clock = [1798070400.0]
+        sent = []
+        rx = pb_rx.make_receiver({'pb_rx_enabled': True, 'pb_rx_ports': ['0']}, lambda: clock[0],
+                                 lambda *a: sent.append(a), root, rng=random.Random(53))
+        rx.feed('MD2ABC', 'QST-1', 0xBB, SPEC_FRAME1, port='0')
+        self.assertEqual(rx.state('MD2ABC', '0', 0x123), 'provisional')
+        rx.feed('MD2ABC', 'QST-1', 0xBB, SPEC_FRAME0, port='0')
+        rx.housekeeping()
+        self.assertEqual(rx.state('MD2ABC', '0', 0x123), 'complete')
+        self.assertTrue(os.path.isfile(os.path.join(root, 'ft_pacsat', 'in', 'MD2ABC', 'test.txt')))
+        self.assertEqual((rx.counters()['complete'], sent), (1, []))
 
 
 class TestConfig(unittest.TestCase):

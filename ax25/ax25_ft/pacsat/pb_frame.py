@@ -30,8 +30,13 @@ REQ_HEADER_LEN = 7
 PAIR_LEN = 5
 OFFSET_LIMIT = 1 << 24          # 24-bit offsets: files up to 16 MiB
 
+DIR_HEADER_LEN = 17
+DIR_FLAG_E = 0x20               # directory frame: this frame carries the end of the header (every TNN frame, O2)
+DIR_FLAG_N = 0x40               # directory frame: entry of the newest file (O2)
+
 Broadcast = namedtuple('Broadcast', 'flags file_id file_type offset data')
 Request = namedtuple('Request', 'flags cc file_id block_size holes')
+DirEntry = namedtuple('DirEntry', 'flags file_id offset t_old t_new data')
 
 # reasons of a dropped frame (receiver counters, spec section 5)
 R_SHORT = 'short'
@@ -144,6 +149,21 @@ def parse_request(info) -> tuple:
     return Request(flags, cc, file_id, block_size, tuple(holes)), ''
 
 
+def parse_dir(info) -> tuple:
+    """
+    (DirEntry or None, reason) of a directory broadcast frame (PID 0xBD to QST-1, spec 2.6 from the TNN capture):
+    flags 1 | file_id 4 LE | offset 4 LE | t_old 4 LE | t_new 4 LE | header bytes | crc 2 (high first)
+    """
+    info = bytes(info)
+    if len(info) < DIR_HEADER_LEN + CRC_LEN:
+        return None, R_SHORT
+    error = check_crc(info)
+    if error:
+        return None, error
+    flags, file_id, offset, t_old, t_new = struct.unpack('<BIIII', info[:DIR_HEADER_LEN])
+    return DirEntry(flags, file_id, offset, t_old, t_new, info[DIR_HEADER_LEN:-CRC_LEN]), ''
+
+
 def build_broadcast(file_id: int, file_type: int, offset: int, data: bytes, flags: int = FLAG_O) -> bytes:
     """ info field of a file broadcast frame, byte offsets (flags O), CRC high byte first """
     head = struct.pack('<BIBHB', flags & 0xFF, file_id & 0xFFFFFFFF, file_type & 0xFF, offset & 0xFFFF,
@@ -167,7 +187,14 @@ def describe(pid: int, to_call_str: str, info) -> str:
     """ one monitor line of a PACSAT frame (PID 0xBB / 0xBD) """
     info = bytes(info or b'')
     if pid == PID_DIR:
-        return f'PACSAT DIR {len(info)} B'
+        if not is_qst1_str(to_call_str):
+            return f'PACSAT DIR request {len(info)} B'
+        entry, reason = parse_dir(info)
+        if entry is None:
+            return f'PACSAT DIR dropped: {reason} ({len(info)} B)'
+        newest = ' newest' if entry.flags & DIR_FLAG_N else ''
+        return (f'PACSAT DIR id=0x{entry.file_id:08X} off={entry.offset} len={len(entry.data)} '
+                f'flags=0x{entry.flags:02X}{newest} crc ok')
     if pid != PID_FILE:
         return ''
     if is_qst1_str(to_call_str):
@@ -183,3 +210,41 @@ def describe(pid: int, to_call_str: str, info) -> str:
     if what is None:
         what = f'holes={len(req.holes)} ({sum(length for _off, length in req.holes)} B)'
     return f'PACSAT request id=0x{req.file_id:08X} {what} block={req.block_size}'
+
+
+# ==================================================================== Testwache contract (tests/pacsat_spec_adapter.py)
+crc16 = crc16_xmodem
+
+
+def decode_broadcast(info) -> tuple:
+    """ (ok, counter or None, fields dict) """
+    frame, reason = parse_broadcast(info)
+    if frame is None:
+        return False, reason, {}
+    return True, None, dict(flags=frame.flags, file_id=frame.file_id, file_type=frame.file_type,
+                            offset=frame.offset, data=bytes(frame.data))
+
+
+def encode_broadcast(file_id: int, file_type: int, offset: int, data: bytes) -> bytes:
+    return build_broadcast(file_id, file_type, offset, data)
+
+
+def classify(dest: str, pid: int, is_ui: bool):
+    """ 'broadcast' | 'request' | 'dir' | 'dir_request' | None (spec 2.1, [PB-1], [PB-2], [PB-16]) """
+    if not is_ui or pid not in PIDS:
+        return None
+    to_qst = is_qst1_str(dest)
+    if pid == PID_FILE:
+        return 'broadcast' if to_qst else 'request'
+    return 'dir' if to_qst else 'dir_request'
+
+
+def decode_request(info):
+    req, _reason = parse_request(info)
+    if req is None:
+        return None
+    return dict(cc=req.cc, file_id=req.file_id, block_size=req.block_size, holes=list(req.holes))
+
+
+def encode_request(file_id: int, block_size: int, holes) -> bytes:
+    return build_request(file_id, CC_HOLES, block_size, holes)

@@ -213,3 +213,23 @@ def build_pfh(body: bytes, file_number: int = 0, name: str = '', ext: str = '', 
     raw = head(body_sum, 0, size, size + len(body))
     raw = head(body_sum, sum16(raw), size, size + len(body))
     return raw + body
+
+
+def pfh_fields(data, pfh_max: int = PFH_MAX, max_size: int = 2 * 1024 * 1024):
+    """
+    Testwache contract (tests/pacsat_spec_adapter.py, parse_pfh): None if INCOMPLETE/INVALID, else a dict of the
+    values (name/ext raw bytes) with header_sum_ok as a flag (a wrong header checksum is not None) and
+    items {id: [bytes, ...]}.
+    """
+    header, _reason = parse_pfh(data, pfh_max, max_size)
+    if header is None:
+        return None
+    items = {}
+    for item_id, raw in header.items:
+        items.setdefault(item_id, []).append(raw)
+    # name and ext as the raw, space padded item bytes (the contract compares bytes)
+    return dict(file_number=header.file_number, name=items[ID_NAME][0], ext=items[ID_EXT][0],
+                file_size=header.file_size,
+                create_time=header.create_time, modified_time=header.modified_time, seu=header.seu,
+                file_type=header.file_type, body_checksum=header.body_sum, header_checksum=header.header_sum,
+                body_offset=header.body_offset, header_sum_ok=header.header_sum_ok(), items=items)

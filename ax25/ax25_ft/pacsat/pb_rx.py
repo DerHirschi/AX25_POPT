@@ -7,6 +7,10 @@ factory (ft_cfg.pb_rx_enabled): it returns before anything is created. The port 
 time: one lock around the receiver.
 
 Key states: provisional (no valid header yet) -> refused | active -> complete; dropped on timeout, budget, holes.
+
+Configuration: the receiver reads an "effective" dict with the names of spec section 11, sizes in bytes
+(RX_DEFAULTS). In PoPT it is built from ft_cfg (pb_* keys in KiB/MiB, effective_cfg); tests and the Testwache
+adapter give it directly (make_receiver).
 """
 import hashlib
 import json
@@ -17,16 +21,15 @@ import threading
 import time
 
 from ax25.ax25_ft.pacsat import pb_frame, pfh as pfh_mod
-from ax25.ax25_ft.pacsat.pb_store import PartStore, key_name
+from ax25.ax25_ft.pacsat.pb_store import MAX_INTERVALS, PartStore, key_name
 from cfg.constant import CFG_data_path
+from cfg.ft_cfg import base_call
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 ROOT = os.path.join(CFG_data_path, 'ft_pacsat')
 
-UNKNOWN_BUDGET = 1024 * 1024        # bytes of all provisional keys together (spec 3.1 step 4)
-UNKNOWN_KEEP_S = 60 * 60            # a provisional key without a frame for this long goes
-REFUSED_KEEP_S = 24 * 3600          # a refused key is remembered this long
+MIB = 1024 * 1024
 PFH_BAD_MAX = 3                     # invalid headers of one key before it is dropped
 MIN_FREE_RATIO = 0.05               # less free disk: refuse (spec 3.2 rule 7)
 CLEAN_EVERY_S = 60
@@ -41,9 +44,52 @@ def _u32(buf: bytes, pos: int) -> int:
     return int.from_bytes(buf[pos:pos + 4], 'little')
 
 
+# ==================================================================== configuration (spec section 11)
+RX_DEFAULTS = dict(
+    pb_rx_enabled=False, pb_monitor=False, pb_rx_ports=[], pb_rx_allow_calls=[], pb_rx_deny_calls=[],
+    pb_rx_max_size=2 * MIB,             # bytes, file size of the header ([PB-9] / 3.2 rule 4)
+    pb_rx_deny_types=[6, 7], pb_rx_max_active=32,
+    pb_store_budget=50 * MIB,           # bytes, active keys (file size) plus the quarantine
+    pb_part_keep_days=3,
+    rx_unknown_budget=1 * MIB,          # bytes of all provisional keys together (3.1 step 4)
+    rx_unknown_keep_min=60,             # a provisional key without a frame for this long goes
+    rx_refused_keep_h=24,               # a refused key is remembered this long
+    pfh_max=pfh_mod.PFH_MAX, pb_max_intervals=MAX_INTERVALS,
+)
+# stages 2 and 3 (not used yet; listed so the section is complete, spec section 11)
+PLANNED_DEFAULTS = dict(
+    pb_req_enabled=False, pb_req_ports=[], pb_req_idle_s=120, pb_req_delay_min=10, pb_req_delay_max=60,
+    pb_req_min_gap_s=300, pb_req_max_per_hour=6, pb_req_min_hole=32, pb_req_server_seen_min=10, pb_req_dest={},
+    pb_tx_enabled=False, pb_tx_ports=[], pb_tx_max_size=2 * MIB, pb_tx_pfh_every=32, pb_quiet_s=5,
+    pb_tx_airtime_pct=20, pb_tx_hole_gap_s=60, pb_tx_req_per_call_h=12, pb_tx_path='',
+)
+
+
+def config_defaults() -> dict:
+    """ the effective configuration from the shipped ft_cfg, plus the planned stage 2/3 keys """
+    from cfg.ft_cfg import getNew_ft_cfg
+    return dict(PLANNED_DEFAULTS, **effective_cfg(getNew_ft_cfg()))
+
+
+def effective_cfg(ft_cfg: dict) -> dict:
+    """ ft_cfg (normalized, pb_* keys in KiB/MiB) -> the receiver's dict (RX_DEFAULTS names, bytes) """
+    out = {key: (list(value) if isinstance(value, list) else value) for key, value in RX_DEFAULTS.items()}
+    for key in ('pb_rx_enabled', 'pb_monitor', 'pb_rx_ports', 'pb_rx_allow_calls', 'pb_rx_deny_calls',
+                'pb_rx_deny_types', 'pb_rx_max_active', 'pb_part_keep_days'):
+        if key in ft_cfg:
+            out[key] = ft_cfg[key]
+    if 'pb_rx_max_size_kb' in ft_cfg:
+        out['pb_rx_max_size'] = int(ft_cfg['pb_rx_max_size_kb']) * 1024
+    if 'pb_store_budget_mb' in ft_cfg:
+        out['pb_store_budget'] = int(ft_cfg['pb_store_budget_mb']) * MIB
+    return out
+
+
 class PacsatReceiver:
-    def __init__(self, root: str = ROOT, cfg_fn=None, now_fn=time.time, history_fn=None, free_fn=None):
+    def __init__(self, root: str = ROOT, cfg_fn=None, now_fn=time.time, history_fn=None, free_fn=None,
+                 own_calls_fn=None):
         self.root = root
+        self._own_calls_fn = own_calls_fn
         self.store = PartStore(root)
         self.store.load()
         self._cfg_fn = cfg_fn
@@ -59,10 +105,20 @@ class PacsatReceiver:
 
     # ================================================================ helpers
     def cfg(self) -> dict:
+        """ the effective configuration (RX_DEFAULTS names, bytes) """
         if self._cfg_fn is not None:
-            return self._cfg_fn()
+            return dict(RX_DEFAULTS, **self._cfg_fn())
         from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
-        return load_ft_cfg()
+        return effective_cfg(load_ft_cfg())
+
+    def own_calls(self) -> set:
+        """ base calls of this station (frames from them are echoes, spec section 5) """
+        if self._own_calls_fn is not None:
+            calls = self._own_calls_fn()
+        else:
+            from ax25.ax25_ports.telnet.own_calls import own_station_calls
+            calls = own_station_calls()
+        return {base_call(c) for c in calls or ()}
 
     def count(self, name: str, n: int = 1):
         self.counters[name] = self.counters.get(name, 0) + n
@@ -143,13 +199,16 @@ class PacsatReceiver:
             cfg = self.cfg()
             if not cfg.get('pb_rx_enabled'):
                 return
-            if int(port_id) not in [int(p) for p in cfg.get('pb_rx_ports') or ()]:
+            if str(port_id) not in [str(p) for p in cfg.get('pb_rx_ports') or ()]:
                 self.count('port_off')
                 return
-            self._piece(cfg, int(port_id), str(from_call_str or '').upper(), frame, now)
-            self._housekeeping(cfg, now)
+            if base_call(from_call_str) in self.own_calls():
+                self.count('own_call')
+                return
+            self._piece(cfg, port_id, str(from_call_str or '').upper(), frame, now)
+            self.housekeeping(now, cfg)
 
-    def _piece(self, cfg: dict, port_id: int, source: str, frame, now: float):
+    def _piece(self, cfg: dict, port_id, source: str, frame, now: float):
         key = key_name(port_id, source, frame.file_id)
         until = self.refused.get(key)
         if until is not None:
@@ -181,7 +240,7 @@ class PacsatReceiver:
                 self.count('beyond_size')
                 data = data[:size - offset]
         try:
-            _added, conflict = self.store.put(entry, offset, data)
+            added, conflict = self.store.put(entry, offset, data, int(cfg['pb_max_intervals']))
         except OverflowError:
             self.count('too_many_holes')
             self.store.drop(key)
@@ -193,13 +252,14 @@ class PacsatReceiver:
             return
         if conflict:
             self.count('conflict')
-        if entry.meta['state'] == 'provisional':
-            if not self._try_header(cfg, entry, now):
-                self._limit_provisional(keep=key)
-                return
-        if entry.meta['state'] == 'active':
-            if entry.intervals.covers(0, int(entry.meta['file_size'])):
-                self._complete(entry, now)
+        if not added:
+            return
+        if entry.meta['state'] == 'provisional' and not self._try_header(cfg, entry, now):
+            self._limit_provisional(key, int(cfg['rx_unknown_budget']))
+        if entry.meta.get('state') == 'active' and entry.intervals.covers(0, int(entry.meta['file_size'])):
+            self._complete(entry, now)
+        if self.store.get(key) is entry:
+            self.store.flush(entry)         # the state on disk follows each new piece (restart, spec 3.3)
 
     def _new_header(self, entry, frame) -> bool:
         """ a piece at offset 0 with another file size or create time than the header we have """
@@ -218,10 +278,10 @@ class PacsatReceiver:
         prefix = entry.intervals.prefix_end()
         if prefix < 5:
             return False
-        limit = pfh_mod.PFH_MAX
+        limit = int(cfg['pfh_max'])
         buf = self.store.read(entry, 0, min(prefix, limit))
-        max_size = int(cfg.get('pb_rx_max_size_kb', 2048) or 2048) * 1024
-        header, reason = pfh_mod.parse_pfh(buf, limit, 0)
+        # the parser checks the 24-bit limit; the configured largest file is a refusal (3.2 rule 4, PB-SPEC-3)
+        header, reason = pfh_mod.parse_pfh(buf, limit, pb_frame.OFFSET_LIMIT)
         if header is None and reason == pfh_mod.INCOMPLETE:
             return False
         if header is None or not header.header_sum_ok():
@@ -235,10 +295,10 @@ class PacsatReceiver:
             log_throttled(logger, logging.INFO, ('pacsat_fid', entry.key),
                           f'PACSAT: {entry.key}: header file number 0x{header.file_number:08X} '
                           f'differs from the frames ([PB-12])')
-        verdict = self._rules(cfg, entry, header, max_size, now)
+        verdict = self._rules(cfg, entry, header, now)
         if verdict:
             self.count('refused_' + verdict)
-            self.refused[entry.key] = now + REFUSED_KEEP_S
+            self.refused[entry.key] = now + int(cfg['rx_refused_keep_h']) * 3600
             self.store.drop(entry.key)
             return False
         entry.meta.update(state='active', file_size=header.file_size, body_offset=header.body_offset,
@@ -249,32 +309,31 @@ class PacsatReceiver:
             self.store.forget(entry, header.file_size, end)        # [PB-20]
         return True
 
-    def _rules(self, cfg: dict, entry, header, max_size: int, now: float) -> str:
+    def _rules(self, cfg: dict, entry, header, now: float) -> str:
         """ '' = accept, else the reason (spec 3.2, first match decides) """
-        from cfg.ft_cfg import base_call
         call = base_call(entry.meta.get('source', ''))
-        deny = set(cfg.get('pb_rx_deny_calls') or ())
-        allow = set(cfg.get('pb_rx_allow_calls') or ())
+        deny = {base_call(c) for c in cfg.get('pb_rx_deny_calls') or ()}
+        allow = {base_call(c) for c in cfg.get('pb_rx_allow_calls') or ()}
         if call in deny or (allow and call not in allow):
             return 'call'
-        if header.file_size > max_size:
+        if header.file_size > int(cfg['pb_rx_max_size']):
             return 'size'
         if header.file_type in set(int(t) for t in cfg.get('pb_rx_deny_types') or ()):
             return 'type'
         if header.expire_time and header.expire_time < now:
             return 'expired'
-        budget = int(cfg.get('pb_store_budget_mb', 50) or 50) * 1024 * 1024
+        budget = int(cfg['pb_store_budget'])
         if self._disk_low() or \
                 self._active_bytes() + self.quarantine_bytes() + header.file_size > budget:
             return 'store'
         active = sum(1 for e in self.store.entries.values() if e.meta.get('state') == 'active')
-        if active >= int(cfg.get('pb_rx_max_active', 32) or 32):
+        if active >= int(cfg['pb_rx_max_active']):
             return 'active'
         return ''
 
-    def _limit_provisional(self, keep: str):
-        """ provisional keys over UNKNOWN_BUDGET: the oldest go first (spec 3.1 step 4) """
-        while self._provisional_bytes() > UNKNOWN_BUDGET:
+    def _limit_provisional(self, keep: str, budget: int):
+        """ provisional keys over rx_unknown_budget: the oldest go first (spec 3.1 step 4) """
+        while self._provisional_bytes() > budget:
             prov = [e for e in self.store.entries.values() if e.meta.get('state') == 'provisional']
             if not prov:
                 return
@@ -306,7 +365,6 @@ class PacsatReceiver:
         self._store_file(entry, header, body, digest.hex(), now)
 
     def _store_file(self, entry, header, body: bytes, sha_hex: str, now: float):
-        from cfg.ft_cfg import base_call
         index = self.index()
         source = entry.meta.get('source', '')
         if sha_hex in index:
@@ -320,7 +378,7 @@ class PacsatReceiver:
                 with open(path, 'xb') as fh:
                     fh.write(body)
                 with open(path + '.pfh.json', 'w', encoding='utf-8') as fh:
-                    json.dump(dict(header.to_dict(), source=source, port=entry.meta.get('port'),
+                    json.dump(dict(header.to_dict(), heard_from=source, port=entry.meta.get('port'),
                                    received=int(now), sha256_body=sha_hex), fh, indent=1)
             except OSError as ex:
                 log_throttled(logger, logging.WARNING, ('pacsat_store', entry.key),
@@ -349,7 +407,10 @@ class PacsatReceiver:
             logger.warning(f'PACSAT: history entry failed: {ex!r}')
 
     # ================================================================ housekeeping
-    def _housekeeping(self, cfg: dict, now: float):
+    def housekeeping(self, now: float = None, cfg: dict = None):
+        """ flush and cleanup when due (called after each frame; the Testwache clock calls it every second) """
+        now = self._now() if now is None else now
+        cfg = self.cfg() if cfg is None else cfg
         if now >= self._next_flush:
             self._next_flush = now + FLUSH_EVERY_S
             self.store.flush()
@@ -362,11 +423,12 @@ class PacsatReceiver:
         cfg = self.cfg() if cfg is None else cfg
         now = self._now() if now is None else now
         with self._lock:
-            keep_s = int(cfg.get('pb_part_keep_days', 3) or 3) * 86400
+            keep_s = int(cfg['pb_part_keep_days']) * 86400
+            unknown_s = int(cfg['rx_unknown_keep_min']) * 60
             for key, entry in list(self.store.entries.items()):
                 state = entry.meta.get('state')
                 last = float(entry.meta.get('last', 0) or 0)
-                if state == 'provisional' and now - last > UNKNOWN_KEEP_S:
+                if state == 'provisional' and now - last > unknown_s:
                     self.count('provisional_timeout')
                     self.store.drop(key)
                 elif state == 'active' and now - last > keep_s:
@@ -379,7 +441,7 @@ class PacsatReceiver:
             for key, until in list(self.refused.items()):
                 if until <= now:
                     del self.refused[key]
-            budget = int(cfg.get('pb_store_budget_mb', 50) or 50) * 1024 * 1024
+            budget = int(cfg['pb_store_budget'])
             while self._active_bytes() + self.quarantine_bytes() > budget:
                 active = [e for e in self.store.entries.values() if e.meta.get('state') == 'active']
                 if not active:
@@ -387,6 +449,16 @@ class PacsatReceiver:
                 oldest = min(active, key=lambda e: e.meta.get('last', 0))
                 self.count('budget_drop')
                 self.store.drop(oldest.key)
+
+
+    def state(self, source: str, port_id, file_id: int):
+        """ 'provisional' | 'refused' | 'active' | 'complete' | None (unknown or forgotten) """
+        key = key_name(port_id, str(source or '').upper(), file_id)
+        with self._lock:
+            if key in self.refused:
+                return 'refused'
+            entry = self.store.get(key)
+            return entry.meta.get('state') if entry is not None else None
 
 
 def file_name(header, file_id: int) -> str:
@@ -408,6 +480,46 @@ def _unique(folder: str, name: str) -> str:
         n += 1
         path = os.path.join(folder, f'{base}_{n}{ext}')
     return path
+
+
+# ==================================================================== Testwache contract
+class ContractReceiver:
+    """
+    The receiver as tests/pacsat_spec_adapter.py (DEV-Testwache) wants it: no GUI, no port, a virtual clock.
+    send, mycall, paclen and rng are for stage 2 (requests); stage 1 never calls send ([PB-21]).
+    """
+
+    def __init__(self, cfg: dict, clock, send, data_dir: str, mycall: str = '', paclen=None, rng=None,
+                 disk_low=None, history=None):
+        self.cfg = dict(RX_DEFAULTS, **(cfg or {}))
+        self.clock = clock
+        self.send = send
+        self.mycall = mycall
+        self.paclen = dict(paclen or {})
+        self.rng = rng
+        self.history = []
+        self.rx = PacsatReceiver(os.path.join(data_dir, 'ft_pacsat'), cfg_fn=lambda: self.cfg, now_fn=clock,
+                                 history_fn=history or (lambda *entry: self.history.append(entry)),
+                                 free_fn=disk_low or (lambda: False), own_calls_fn=lambda: [mycall] if mycall else [])
+
+    def feed(self, src: str, dest: str, pid: int, info: bytes, port='0', ui: bool = True, digis=()):
+        self.rx.on_frame(port, src, dest, pid, 'UI' if ui else 'I', info)
+
+    def housekeeping(self):
+        self.rx.housekeeping()
+
+    def state(self, src: str, port, file_id: int):
+        return self.rx.state(src, port, file_id)
+
+    def counters(self) -> dict:
+        return dict(self.rx.counters)
+
+    def connected_pending(self, port, flag: bool):
+        """ stage 2 (3.5.4): requests wait while a connected frame waits; nothing to do while receiving only """
+
+
+def make_receiver(cfg: dict, clock, send, data_dir: str, mycall: str = 'MD1XYZ', paclen=None, rng=None):
+    return ContractReceiver(cfg, clock, send, data_dir, mycall, paclen, rng)
 
 
 # ==================================================================== port entry
