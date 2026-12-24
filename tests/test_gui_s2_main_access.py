@@ -257,6 +257,19 @@ class TestChannels(unittest.TestCase):
         btn.configure.assert_called_once_with(text='Connect', bg='green',
                                               command=win.toplevel_manager.open_new_conn_win)
 
+    def test_rnr_switch(self):
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        root = SimpleNamespace(ui_client=FakeUiClient({2: {}}), channel_index=2)
+        side = SimpleNamespace(_root_class=root, _rnr_var=SimpleNamespace(get=lambda: 1))
+        SideTabbedFrame._chk_rnr(side)
+        side._rnr_var = SimpleNamespace(get=lambda: 0)
+        SideTabbedFrame._chk_rnr(side)
+        self.assertEqual(root.ui_client.calls, [('chan.set_rnr', {'ch_id': 2, 'on': True}),
+                                                ('chan.set_rnr', {'ch_id': 2, 'on': False})])
+        root.channel_index = 4                                         # no connection: nothing, as before
+        SideTabbedFrame._chk_rnr(side)
+        self.assertEqual(len(root.ui_client.calls), 2)
+
     def test_qso_export_title(self):
         from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
         root = SimpleNamespace(ui_client=FakeUiClient({2: {'my_call': 'MD1XYZ', 'to_call': 'MD2ABC'}}),
