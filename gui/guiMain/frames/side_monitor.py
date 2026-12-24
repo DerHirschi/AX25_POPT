@@ -1,10 +1,13 @@
 """
-Side frame, page 'Monitor': the old inner tab 'Options/Filter' (placed by x/y down to y~276, the side frame has
-~130 px at 1280x720) is now two inner tabs (user rule 22.12., sketch GUI-2>GUI-18 accepted). Nothing was left out.
+Side frame, page 'Monitor': two inner tabs (user R50, KOORDINATION>GUI-2-46/49: fewer tabs, more room; before three
+tabs TX (UI) / Display / Filter, sketch GUI-2>GUI-18). Nothing was left out.
 
-    TX (UI): to + CMD/RPT | PID + Poll | port, call (was placed down to y~140)
-    Display: scrolling, APRS + symbols, NetRom, distance | HEX, decoding, PRP decoding
-    Filter : filter on, [edit], short info (full text as tooltip) | the ports, 3 a column
+    Display + Filter: frame 'Display' above frame 'Filter' (the user moves the side frame divider for room; it fits
+                      the lower notebook at its factory divider position at 1280x720 and 1536x810)
+        Display: scrolling, APRS + symbols, NetRom, distance | HEX, decoding, PRP decoding
+        Filter : filter on, [edit], short info (full text as tooltip) | the ports, 3 a column
+    TX (UI): to + CMD/RPT | PID + Poll | port, call
+Room as on Set > CH (N149): PAGE_PAD inside the tab, GROUP_GAP between the frames, ROW_PADY per row.
 """
 import tkinter as tk
 from tkinter import ttk
@@ -17,6 +20,10 @@ from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.common import Tooltip
 
 PORTS_A_COLUMN = 3
+PAGE_PAD = 8                    # inside an inner tab
+GROUP_GAP = 16                  # between the frames 'Display' and 'Filter'
+GROUP_PAD = (8, 2, 8, 4)        # inside a frame
+ROW_PADY = 2                    # every row
 
 
 def build_mon_tx(nb, side, pid_vals, port_vals):
@@ -24,7 +31,7 @@ def build_mon_tx(nb, side, pid_vals, port_vals):
     compact_check_style(nb)
     tab_str = side._getTabStr
     root = side._root_class
-    tx = ttk.Frame(nb)
+    tx = ttk.Frame(nb, padding=PAGE_PAD)
     nb.add(tx, text='TX (UI)')
     ttk.Label(tx, text=f"{tab_str('to')}:").grid(row=0, column=0, sticky='w')
     ttk.Entry(tx, textvariable=root.mon_to_add_var, width=18).grid(row=0, column=1, columnspan=3, sticky='w')
@@ -41,6 +48,7 @@ def build_mon_tx(nb, side, pid_vals, port_vals):
     side._mon_call_ent.grid(row=2, column=2, columnspan=2, sticky='w', padx=(6, 0))
     compact_check(tx, 'CMD/RPT', root.mon_cmd_var).grid(row=0, column=4, sticky='w', padx=(12, 0))
     compact_check(tx, 'Poll', root.mon_poll_var).grid(row=1, column=4, sticky='w', padx=(12, 0))
+    _row_pady(tx)
     return tx
 
 
@@ -49,10 +57,14 @@ def build_mon_options(nb, side, port_ids):
     compact_check_style(nb)
     tab_str = side._getTabStr
     root = side._root_class
-    display = ttk.Frame(nb)
-    nb.add(display, text=tab_str('mon_sub_display'))
-    filt = ttk.Frame(nb)
-    nb.add(filt, text=tab_str('mon_sub_filter'))
+    page = ttk.Frame(nb, padding=PAGE_PAD)
+    # the first inner tab (before 'TX (UI)'): what one looks at most
+    nb.insert(0, page, text=f"{tab_str('mon_sub_display')} + {tab_str('mon_sub_filter')}")
+    nb.select(page)
+    display = ttk.LabelFrame(page, text=tab_str('mon_sub_display'), padding=GROUP_PAD)
+    display.grid(row=0, column=0, sticky='nwe')
+    filt = ttk.LabelFrame(page, text=tab_str('mon_sub_filter'), padding=GROUP_PAD)
+    filt.grid(row=1, column=0, sticky='nwe', pady=(GROUP_GAP, 0))
     #########################
     # Display
     compact_check(display, tab_str('scrolling'), root.mon_scroll_var).grid(row=0, column=0, sticky='w')
@@ -102,7 +114,16 @@ def build_mon_options(nb, side, port_ids):
     for i, port_id in enumerate(port_ids):
         compact_check(filt, f"Port {port_id}", root.mon_port_on_vars[port_id]).grid(
             row=i % PORTS_A_COLUMN, column=1 + i // PORTS_A_COLUMN, sticky='w', padx=(12, 0))
+    for frame in (display, filt):
+        _row_pady(frame)
     return display, filt
+
+
+def _row_pady(frame):
+    """ ROW_PADY above and below every gridded row of frame (one place instead of each grid() call) """
+    for child in frame.grid_slaves():
+        if not child.grid_info().get('pady') or str(child.grid_info().get('pady')) in ('0', '0 0'):
+            child.grid_configure(pady=ROW_PADY)
 
 
 def fit_place_frame(frame, min_w=160, min_h=46):
