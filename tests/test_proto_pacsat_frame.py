@@ -9,7 +9,9 @@ against the implementation bound in tests/pacsat_spec_adapter.py (skipped until 
      bits 5-7 -> kept [PB-3]..[PB-8]; no log line per dropped frame (PB-3).
   3. Envelope: PID 0xBB to QST-1 broadcast, other destination request, not UI -> not evaluated; 0xBD directory
      [PB-1] [PB-2] [PB-17].
-  Request frames [PB-16]. Encoder (stage 3) reproduces 2.7 byte for byte.
+  Request frames [PB-16] (CC 0/1: bytes after block_size ignored; bits 5-7 ignored). Encoder (stage 3)
+  reproduces 2.7 byte for byte. Frames are the corrected 2.7 vectors (ac0c9e43e), recomputed in
+  test_proto_pacsat_ref.py.
 """
 import unittest
 
@@ -22,10 +24,10 @@ except ImportError:
     from tests import pacsat_spec_adapter as adapter
     from tests.log_assert import assert_no_logs
 
-FRAME0 = bytes.fromhex('022301000000000000aa550100040000000002000854455354202020200300035458540400046200000005000480'
-                       '602c6bb228')
-FRAME1 = bytes.fromhex('02230100000028000006000480602c6b0700010008000100090002e3030a00022a0c0b00025400260008746573742e'
-                       '74787400000048616c6c6f205041435341540d0ab045')
+FRAME0 = bytes.fromhex('022301000000000000aa550100042301000002000854455354202020200300035458540400046200000005000480'
+                       '602c6ba07e')
+FRAME1 = bytes.fromhex('02230100000028000006000480602c6b0700010008000100090002e3030a00024e0c0b00025400260008746573742e'
+                       '74787400000048616c6c6f205041435341540d0a55c4')
 REQUEST = bytes.fromhex('1223010000c8002800003a00')        # 2.7: 12 23010000 c800 2800 00 3a00
 
 
@@ -173,6 +175,24 @@ class FrameRules:
             req = self.c.decode_request(ref.encode_request(0x123, 200, cc=cc))
             self.assertIsNotNone(req)
             self.assertEqual(req['cc'], cc)
+
+    def test_request_start_stop_extra_bytes_ignored(self):
+        # PB-16 (PB-SPEC-5): CC = 0/1, bytes after block_size are ignored, the frame stays valid
+        for cc in (0, 1):
+            for tail in (b'\x00', b'\x01\x02\x03\x04\x05', REQUEST[7:]):
+                req = self.c.decode_request(ref.encode_request(0x123, 200, cc=cc) + tail)
+                self.assertIsNotNone(req, (cc, tail.hex()))
+                self.assertEqual((req['cc'], req['file_id'], req['block_size']), (cc, 0x123, 200))
+
+    def test_request_bits_5_to_7_ignored(self):
+        # PB-16: bits 5-7 are ignored as in PB-4
+        for high in (0x20, 0x40, 0x80, 0xE0):
+            req = self.c.decode_request(bytes([REQUEST[0] | high]) + REQUEST[1:])
+            self.assertIsNotNone(req, hex(high))
+            self.assertEqual((req['cc'], req['file_id']), (2, 0x123))
+            self.assertEqual([tuple(p) for p in req['holes']], [(40, 58)])
+            for cc in (0, 1):
+                self.assertIsNotNone(self.c.decode_request(ref.encode_request(0x123, 200, cc=cc, flags_extra=high)))
 
     def test_request_invalid(self):
         bad = [

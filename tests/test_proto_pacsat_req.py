@@ -1,15 +1,19 @@
 """
 PACSAT hole requests, stage 2 (doc/protokolle/PACSAT_BROADCAST.md 3.5, 2.5; section 10 point 8).
-Against the implementation (contract make_receiver, skipped until bound in tests/pacsat_spec_adapter.py);
+Against the implementation (contract make_receiver plus the stage 2 gate 'requests' in
+tests/pacsat_spec_adapter.py: skipped while 'requests' is None - stage 1 has no pb_req);
 virtual clock, random delay from random.Random(53), housekeeping every virtual second.
   - first request only after pb_req_idle_s + pb_req_delay_min, then exactly one: UI to the source call, PID 0xBB,
     no path, CC = 2, block size PACLEN - 13, holes ascending and covering the missing bytes;
   - NAK suppression [PB-24]: covering foreign request to the same server cancels, a non-covering one or one to
     another server does not; new pieces of the key cancel;
-  - limits [PB-25]: one request per key per pb_req_min_gap_s, at most pb_req_max_per_hour per port, hole list cut
-    to PACLEN (7 + 5k <= paclen, k <= 32) lowest offsets first;
+  - limits [PB-25]: one request per key per pb_req_min_gap_s, at most pb_req_max_per_hour per port in any 3600 s
+    (sliding window, PB-SPEC-5), hole list cut to PACLEN (7 + 5k <= paclen, k <= 32) lowest offsets first;
+    neighbouring holes merged when one is < pb_req_min_hole and the bytes between are < pb_req_min_hole
+    (counted in bytes, PB-SPEC-5);
   - never CC = 0 / CC = 1 (checked on every sent frame); off / port not listed -> nothing; pb_req_dest; quiet
-    time; provisional key: PFH range only while the server was heard within pb_req_server_seen_min.
+    time; provisional key: PFH range only while the server was heard within pb_req_server_seen_min;
+    pb_req_dest looked up with the call as heard (SSID) first, then the base call (PB-SPEC-5).
 """
 import unittest
 
@@ -53,7 +57,7 @@ def holes_of(size, pieces):
     return out
 
 
-@adapter.skip_unless('make_receiver')
+@adapter.skip_unless('make_receiver', 'requests')
 class _ReqBase(adapter.RxBase):
     SENDS_ALLOWED = True
     CFG = {'pb_req_enabled': True, 'pb_req_ports': ['0']}
@@ -132,6 +136,21 @@ class RequestTimingTest(_ReqBase):
         self.with_holes()
         self.run_for(IDLE + DMAX + QUIET + 10)
         self.assertEqual([d.upper() for d, _, _ in self.requests()], [SERVER + '-11'])
+
+    def test_dest_mapping_ssid_first_then_base_call(self):
+        src = SERVER + '-3'
+        # base call only: applies to the source with SSID
+        self.rx = self.new_receiver(pb_req_dest={SERVER: 'MD7ABC-11'})
+        self.with_holes(src=src)
+        self.run_for(IDLE + DMAX + QUIET + 10)
+        self.assertEqual([d.upper() for d, _, _ in self.requests()], ['MD7ABC-11'])
+        # both: the key with SSID wins
+        self.sent.frames.clear()
+        self.rx = self.new_receiver(pb_req_dest={SERVER: 'MD7ABC-11', src: 'MD8ABC-11'})
+        self.with_holes(make_file(file_number=FID + 1, seed=9), src=src, file_id=FID + 1)
+        self.run_for(IDLE + DMAX + QUIET + 10)
+        self.assertIn('MD8ABC-11', [d.upper() for d, _, _ in self.requests()])
+        self.assertNotIn('MD7ABC-11', [d.upper() for d, _, _ in self.requests()])
 
     def test_quiet_time(self):
         self.with_holes()
@@ -244,6 +263,25 @@ class LimitTest(_ReqBase):
         self.assertGreaterEqual(len(reqs), 1)
         self.assertLessEqual(len(reqs), 6, 'pb_req_max_per_hour 6')
 
+    def test_hourly_limit_sliding_window(self):
+        """PB-25 (PB-SPEC-5): at most 6 requests in ANY 3600 s, not per clock hour."""
+        # start 50 min into a clock hour: a per-clock-hour counter would allow 6 + 6 around the hour boundary
+        self.clock.advance(50 * 60)
+        for n in range(16):
+            fid = 0x500 + n
+            self.with_holes(make_file(file_number=fid, seed=n), skip=(2, 9), file_id=fid)
+        times = []
+        sent = 0
+        for _ in range(3 * 3600):
+            self.run_for(1)
+            if len(self.sent.frames) > sent:
+                times += [self.clock.now] * (len(self.sent.frames) - sent)
+                sent = len(self.sent.frames)
+        self.assertGreater(len(times), 6, 'the limit is per hour, not for ever')
+        for i, start in enumerate(times):
+            in_window = [t for t in times[i:] if t - start < 3600]
+            self.assertLessEqual(len(in_window), 6, 'more than 6 requests within 3600 s from %s' % start)
+
     def test_hole_list_cut_to_paclen(self):
         self.PACLEN = {'0': 64}
         self.rx = self.new_receiver()
@@ -275,7 +313,7 @@ class LimitTest(_ReqBase):
         self.assertLessEqual(len(self.sent.frames[0][2]), 7 + 5 * 32)
 
     def test_small_holes_merged_not_lost(self):
-        # 20 holes of 2 bytes, 3 bytes apart: merging costs less than a 5-byte pair under any reading
+        # 21 holes of 2 bytes, 3 bytes apart: each hole < 32 and each gap < 32 bytes -> one pair (PB-SPEC-5)
         file_bytes = make_file(3000)
         plen = ref.parse_pfh(file_bytes)['body_offset']
         base = plen + 100
@@ -289,6 +327,23 @@ class LimitTest(_ReqBase):
         req = ref.decode_request(self.sent.frames[0][2])
         self.assertCovers(req['holes'], missing, len(file_bytes))
         self.assertLess(len(req['holes']), len(missing), 'holes < pb_req_min_hole merged')
+        self.assertEqual([tuple(p) for p in req['holes']], [(base, 102)], 'all merged into one pair, in bytes')
+
+    def test_large_holes_or_large_gaps_not_merged(self):
+        """PB-25: merge only if one hole < pb_req_min_hole AND the bytes between < pb_req_min_hole."""
+        file_bytes = make_file(3000)
+        plen = ref.parse_pfh(file_bytes)['body_offset']
+        b = plen + 100
+        # holes: [b, b+40) and [b+50, b+90): both >= 32, gap 10 -> two pairs
+        #        [b+200, b+202) and [b+240, b+242): small holes, gap 38 >= 32 -> two pairs
+        pieces = [(0, b), (b + 40, 10), (b + 90, 110), (b + 202, 38), (b + 242, len(file_bytes) - b - 242)]
+        self.feed_pieces(file_bytes, FID, pieces)
+        missing = holes_of(len(file_bytes), pieces)
+        self.assertEqual(missing, [(b, b + 40), (b + 50, b + 90), (b + 200, b + 202), (b + 240, b + 242)])
+        self.run_for(IDLE + DMAX + QUIET + 5)
+        self.assertEqual(len(self.sent.frames), 1)
+        req = ref.decode_request(self.sent.frames[0][2])
+        self.assertEqual([tuple(p) for p in req['holes']], [(lo, hi - lo) for lo, hi in missing])
 
 
 if __name__ == '__main__':

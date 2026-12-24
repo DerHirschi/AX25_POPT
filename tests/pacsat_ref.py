@@ -14,6 +14,7 @@ Contents
     classify(dest, pid, is_ui)      envelope (2.1) PB-1, PB-2, PB-17
     encode_request / decode_request file request frame (2.5), PB-16
     encode_items / fix_pfh / build_pfh / parse_pfh   PACSAT file header (2.3), PB-9..PB-11, PB-13 sum
+                                    (PB-9 as corrected for PB-SPEC-3/-4: size limit 2^24, mandatory block first)
     split_file(file, piece)         (offset, data) pieces
 """
 import hashlib
@@ -302,9 +303,10 @@ def build_file(body, extra=(), **kw):
     return build_pfh(body, extra, **kw) + body
 
 
-def parse_pfh(data, pfh_max=PFH_MAX_DEFAULT, max_size=RX_MAX_SIZE_DEFAULT):
+def parse_pfh(data, pfh_max=PFH_MAX_DEFAULT, max_size=MAX_OFFSET):
     """
-    PB-9/PB-10/PB-11 on the (possibly partial) received bytes from offset 0.
+    PB-9/PB-10/PB-11 on the (possibly partial) received bytes from offset 0. The parse limit of the file size is
+    2^24 (PB-SPEC-3); the configured pb_rx_max_size is an acceptance rule (3.2 rule 4), not a parse rule.
     Returns None (invalid or incomplete) or a dict: items {id: [data, ...]} in order list 'order', file_number,
     name, ext, file_size, create_time, modified_time, seu, file_type, body_checksum, header_checksum,
     body_offset, header_sum_ok (PB-13), pfh (the PFH bytes).
@@ -329,9 +331,12 @@ def parse_pfh(data, pfh_max=PFH_MAX_DEFAULT, max_size=RX_MAX_SIZE_DEFAULT):
         pos += 3 + ln
     if end is None:
         return None
-    mand = [i for i in order if i in MANDATORY_LEN]
-    if mand != [i for i, _ in MANDATORY]:
-        return None                                         # missing, doubled or out of order
+    # PB-9 (PB-SPEC-4): the mandatory block comes first, directly after AA 55, in ascending order, nothing between,
+    # and none of its items appears again later
+    if order[:len(MANDATORY)] != [i for i, _ in MANDATORY]:
+        return None                                         # missing, out of order or a foreign item between
+    if any(i in MANDATORY_LEN for i in order[len(MANDATORY):]):
+        return None                                         # doubled
     for item_id, ln in MANDATORY:
         if len(items[item_id][0]) != ln:
             return None
@@ -351,7 +356,7 @@ def parse_pfh(data, pfh_max=PFH_MAX_DEFAULT, max_size=RX_MAX_SIZE_DEFAULT):
     }
 
 
-def check_file(file_bytes, pfh_max=PFH_MAX_DEFAULT, max_size=RX_MAX_SIZE_DEFAULT):
+def check_file(file_bytes, pfh_max=PFH_MAX_DEFAULT, max_size=MAX_OFFSET):
     """PB-19/PB-15 on a complete file: (ok, reason)."""
     info = parse_pfh(file_bytes, pfh_max, max_size)
     if info is None:

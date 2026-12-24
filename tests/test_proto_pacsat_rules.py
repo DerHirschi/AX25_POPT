@@ -4,10 +4,13 @@ section 10 points 6 and 7). Against the implementation (skipped until bound in t
   - section 11: every planned key with its default, all switches off;
   - shipped defaults: nothing received, stored or sent;
   - each rule of 3.2 refuses on its own (the other rules permissive); refused keys forgotten after
-    rx_refused_keep_h (virtual clock);
+    rx_refused_keep_h (virtual clock); rule 4 is a refusal, not an invalid PFH (PB-SPEC-3); rule 8: 32 active
+    keys allowed, the 33rd refused (PB-SPEC-5); rule 7 disk < 5 % free (hook disk_low, DEV-FileTransfer);
   - nothing sent with only the receiver on, whatever is heard [PB-21];
   - nothing executed, opened or unpacked; .exe/.com and compressed bodies stored as received [PB-23].
-Not testable from the spec: the 5 % free-disk branch of rule 7 (no injection point), the refuse reason.
+Refuse reasons as counters refused_<reason> (call, size, type, expired, store, active): names from
+DEV-FileTransfer, not the spec (3.2 names only the 'store' reason). Not testable here: the marking of
+.exe/.com in the list (PB-23, GUI).
 """
 import os
 import struct
@@ -35,9 +38,9 @@ DEFAULTS = {
     'pb_req_delay_max': 60, 'pb_req_min_gap_s': 300, 'pb_req_max_per_hour': 6, 'pb_req_min_hole': 32,
     'pb_req_server_seen_min': 10, 'pb_req_dest': {},
     'pb_tx_enabled': False, 'pb_tx_ports': [], 'pb_tx_pfh_every': 32, 'pb_quiet_s': 5, 'pb_tx_airtime_pct': 20,
-    'pb_tx_hole_gap_s': 60, 'pb_tx_req_per_call_h': 12, 'pb_tx_path': '',
+    'pb_tx_hole_gap_s': 60, 'pb_tx_req_per_call_h': 12, 'pb_tx_path': '', 'pb_tx_max_size': 2 * MIB,
 }
-KEYS_WITHOUT_DEFAULT = ('pb_tx_max_size',)
+KEYS_WITHOUT_DEFAULT = ()
 
 
 def make_file(size_body=600, file_number=0x123, file_type=0, extra=(), name=b'file.txt', seed=3):
@@ -129,13 +132,58 @@ class AcceptanceRulesTest(adapter.RxBase):
         self.rx = self.new_receiver(pb_rx_allow_calls=['MD2ABC'], pb_rx_deny_calls=['MD2ABC'])
         self.assertRefused(self.receive(make_file()[0]))
 
+    def test_refuse_reasons_counted(self):
+        """One refusal per rule 3-6, each counted under its own reason (names refused_*: DEV-FileTransfer)."""
+        self.rx = self.new_receiver(pb_rx_deny_calls=['MD4ABC'], pb_rx_max_size=5000)
+        self.receive(make_file(file_number=0x1)[0], file_id=0x1, src='MD4ABC')
+        self.receive(make_file(6000, file_number=0x2)[0], file_id=0x2)
+        self.receive(make_file(file_number=0x3, file_type=6)[0], file_id=0x3)
+        self.receive(make_file(file_number=0x4, extra=extended(T0 - 10))[0], file_id=0x4)
+        counters = self.rx.counters()
+        for reason in ('call', 'size', 'type', 'expired'):
+            self.assertEqual(counters.get('refused_' + reason), 1, reason)
+        for fid, src in ((1, 'MD4ABC'), (2, SERVER), (3, SERVER), (4, SERVER)):
+            self.assertEqual(self.rx.state(src, '0', fid), 'refused')
+        self.assertEqual(self.quarantine(), {})
+
     def test_4_max_size(self):
         small, _ = make_file(500)
         self.rx = self.new_receiver(pb_rx_max_size=len(small))
         self.assertEqual(self.receive(small), 'complete')
         big, _ = make_file(501, file_number=0x124)
-        # PB-SPEC-3: PB-9 calls this an invalid PFH, 3.2 rule 4 a refusal; both must keep the file out
-        self.assertRefused(self.receive(big, file_id=0x124))
+        # PB-SPEC-3: a valid PFH of a larger file is refused (rule 4), not collected again as invalid
+        state = self.receive(big, file_id=0x124)
+        self.assertRefused(state)
+        self.assertEqual(state, 'refused')
+        counters = self.rx.counters()
+        self.assertEqual(counters.get('refused_size'), 1, 'refused_size (DEV-FileTransfer)')
+        self.assertEqual(counters.get('pfh_bad', 0), 0, 'not an invalid PFH (PB-SPEC-3)')
+
+    def test_4_default_2_mib_refused_not_invalid(self):
+        # PFH of a 3 MiB file: valid for the parser (<= 2^24), refused by the default pb_rx_max_size 2 MiB
+        body = make_file(100)[1]
+        items = ref.mandatory_items(file_number=0x123, create=T0, modified=T0) + [(0x26, b'big.bin')]
+        pfh = ref.fix_pfh(items, body, file_size=3 * MIB)
+        self._before = {}
+        self.feed(ref.encode_broadcast(0x123, 0, 0, pfh))
+        self.assertEqual(self.state(0x123), 'refused')
+        self.assertEqual(self.rx.counters().get('pfh_bad', 0), 0)
+        # raised limit: the same PFH is accepted
+        self.rx = self.new_receiver(pb_rx_max_size=4 * MIB)
+        self.feed(ref.encode_broadcast(0x124, 0, 0, ref.fix_pfh(
+            ref.mandatory_items(file_number=0x124, create=T0, modified=T0), body, file_size=3 * MIB)))
+        self.assertEqual(self.state(0x124), 'active')
+
+    def test_4_over_2_24_is_invalid_not_refused(self):
+        # file size > 2^24: PB-9 (invalid PFH, collected again), never a refusal
+        body = make_file(100)[1]
+        items = ref.mandatory_items(file_number=0x123, create=T0, modified=T0)
+        pfh = ref.fix_pfh(items, body, file_size=(1 << 24) + 1)
+        self.feed(ref.encode_broadcast(0x123, 0, 0, pfh))
+        self.assertNotEqual(self.state(0x123), 'refused')
+        self.assertNotIn(self.state(0x123), ('active', 'complete'))
+        self.assertEqual(self.rx.counters().get('refused_size', 0), 0)
+        self.assertGreaterEqual(self.rx.counters().get('pfh_bad', 0), 1, 'pfh_bad (DEV-FileTransfer)')
 
     def test_5_deny_types_default(self):
         for ftype in (6, 7):
@@ -163,7 +211,22 @@ class AcceptanceRulesTest(adapter.RxBase):
     def test_7_store_budget(self):
         file_bytes, _ = make_file(5000)
         self.rx = self.new_receiver(pb_store_budget=3000)
-        self.assertRefused(self.receive(file_bytes))
+        state = self.receive(file_bytes)
+        self.assertRefused(state)
+        self.assertEqual(state, 'refused')
+        self.assertEqual(self.rx.counters().get('refused_store'), 1, 'refused_store (DEV-FileTransfer)')
+
+    def test_7_disk_low(self):
+        """3.2 rule 7: less than 5 % free disk -> refuse ('store' reason). Hook disk_low from DEV-FileTransfer."""
+        self.rx = self.new_receiver(hooks={'disk_low': lambda: True})
+        file_bytes, _ = make_file(600)
+        state = self.receive(file_bytes)
+        self.assertRefused(state)
+        self.assertEqual(state, 'refused')
+        self.assertEqual(self.rx.counters().get('refused_store'), 1)
+        # enough disk again: a new key is accepted (the refused one stays refused for rx_refused_keep_h)
+        self.rx = self.new_receiver(hooks={'disk_low': lambda: False})
+        self.assertEqual(self.receive(make_file(600, file_number=0x124, seed=4)[0], file_id=0x124), 'complete')
 
     def test_7_budget_counts_quarantine(self):
         f1, _ = make_file(3000, file_number=0x1, seed=1)
@@ -171,6 +234,17 @@ class AcceptanceRulesTest(adapter.RxBase):
         self.rx = self.new_receiver(pb_store_budget=5000)
         self.assertEqual(self.receive(f1, file_id=0x1), 'complete')
         self.assertRefused(self.receive(f2, file_id=0x2))
+
+    def test_8_default_32_active_33rd_refused(self):
+        """3.2 rule 8 (PB-SPEC-5): 32 may be active, the 33rd is refused."""
+        for n in range(1, 34):
+            file_bytes = make_file(300, file_number=n, seed=n)[0]
+            plen = ref.parse_pfh(file_bytes)['body_offset']
+            self.feed_pieces(file_bytes, n, [(0, plen)])
+            if n <= 32:
+                self.assertEqual(self.state(n), 'active', 'key %d of 32' % n)
+        self.assertEqual(self.state(33), 'refused')
+        self.assertEqual(self.rx.counters().get('refused_active'), 1, 'refused_active (DEV-FileTransfer)')
 
     def test_8_max_active(self):
         self.rx = self.new_receiver(pb_rx_max_active=2)

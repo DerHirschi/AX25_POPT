@@ -1,9 +1,9 @@
 """
 Adapter between the Testwache PACSAT protocol tests (tests/test_proto_pacsat_*.py) and the implementation.
 
-The spec (doc/protokolle/PACSAT_BROADCAST.md, header "Code") names the planned modules
-ax25/ax25_ft/pacsat/{pb_frame,pfh,pb_store,pb_rx,pb_req,pb_tx}.py but no functions. This file is the ONE place
-where the real names are entered once stage 1 exists: BINDINGS maps a contract name to (module, attribute), the
+The spec (doc/protokolle/PACSAT_BROADCAST.md, header "Code" and section 10) names the modules
+ax25/ax25_ft/pacsat/{pb_frame,pfh,pb_store,pb_rx}.py (stage 1) and the planned pb_req.py / pb_tx.py. This file is
+the ONE place where the real names are entered: BINDINGS maps a contract name to (module, attribute), the
 attribute being a name in that module or a callable(module) -> object that wraps the real API into the contract
 below. attribute None = not known yet -> get() returns None -> the tests of that contract are skipped.
 
@@ -17,10 +17,11 @@ Contract (the oracle tests/pacsat_ref.py implements the stateless half with the 
   classify(dest: str, pid: int, is_ui: bool) -> 'broadcast'|'request'|'dir'|'dir_request'|None
   decode_request(info) -> dict(cc, file_id, block_size, holes=[(offset, length)]) | None
   encode_request(file_id, block_size, holes) -> bytes             (CC = 2)
-  parse_pfh(data, pfh_max=1024, max_size=2 MiB) -> None | dict with at least file_number, name, ext, file_size,
-        create_time, modified_time, seu, file_type, body_checksum, header_checksum, body_offset, header_sum_ok,
-        items {id: [bytes, ...]}
-  config_defaults() -> dict                          the pacsat_cfg section with its defaults (section 11)
+  parse_pfh(data, pfh_max=1024) -> None | dict with at least file_number, name, ext (raw, space padded bytes),
+        file_size, create_time, modified_time, seu, file_type, body_checksum, header_checksum, body_offset,
+        header_sum_ok, items {id: [bytes, ...]}. None = incomplete or invalid; a wrong header checksum is a dict
+        with header_sum_ok False. Called WITHOUT a size argument: the parse limit is 2^24 (PB-9 after PB-SPEC-3).
+  config_defaults() -> dict                          the receiver's configuration with its defaults (section 11)
 
   make_receiver(cfg, clock, send, data_dir, mycall='MD1XYZ', paclen=None, rng=None) -> receiver
         cfg: dict of pacsat_cfg keys overriding the defaults; clock: callable -> float seconds (virtual clock,
@@ -29,10 +30,19 @@ Contract (the oracle tests/pacsat_ref.py implements the stateless half with the 
         data/ft_pacsat/part/ below it); paclen: {port: paclen}; rng: random.Random for the request delay.
      receiver.feed(src, dest, pid, info, port='0', ui=True, digis=())   one heard frame
      receiver.housekeeping()                         run timers at clock() (tests call it every virtual second)
-     receiver.state(src, port, file_id) -> 'provisional'|'refused'|'active'|'complete'|'dropped'|None
-                                                     (None = not known / forgotten)
-     receiver.counters() -> dict[str, int]
+     receiver.state(src, port, file_id) -> 'provisional'|'refused'|'active'|'complete'|None
+                                                     (None = not known / forgotten; a dropped key is forgotten at
+                                                     once, section 4 after PB-SPEC-5)
+     receiver.counters() -> dict[str, int]           names of the spec: crc_bad, crc_swapped, block_mode, conflict,
+                                                     duplicate; all other names come from DEV-FileTransfer
      receiver.connected_pending(port, flag)          optional: a connected frame waits on the port (3.5.4)
+
+  make_receiver_hooks(cfg, clock, send, data_dir, mycall, paclen, rng, disk_low=None, history=None)
+        as make_receiver, plus (names from DEV-FileTransfer, not the spec): disk_low() -> bool (True = less than
+        5 % free disk, 3.2 rule 7), history(call, name, size, path) called for each FT history line (3.4).
+
+  requests: stage 2 gate (3.5). The request tests use make_receiver with pb_req_* keys; they run only when this
+        binding is not None (pb_req does not exist in stage 1).
 
   make_server(cfg, clock, send, data_dir, mycall='MD1XYZ', paclen=None, baud=None, maxframe=None) -> server
      server.feed(...), server.housekeeping(), server.counters(), server.connected_pending(port, flag)
@@ -48,16 +58,18 @@ PKG = 'ax25.ax25_ft.pacsat'
 
 # contract name -> (module below PKG, attribute | callable(module) | None while unknown)
 BINDINGS = {
-    'crc16': ('pb_frame', None),
-    'decode_broadcast': ('pb_frame', None),
-    'encode_broadcast': ('pb_frame', None),
-    'classify': ('pb_frame', None),
-    'decode_request': ('pb_frame', None),
-    'encode_request': ('pb_frame', None),
-    'parse_pfh': ('pfh', None),
-    'config_defaults': ('pb_rx', None),
-    'make_receiver': ('pb_rx', None),
-    'make_server': ('pb_tx', None),
+    'crc16': ('pb_frame', 'crc16'),
+    'decode_broadcast': ('pb_frame', 'decode_broadcast'),
+    'encode_broadcast': ('pb_frame', 'encode_broadcast'),
+    'classify': ('pb_frame', 'classify'),
+    'decode_request': ('pb_frame', 'decode_request'),
+    'encode_request': ('pb_frame', 'encode_request'),
+    'parse_pfh': ('pfh', 'pfh_fields'),
+    'config_defaults': ('pb_rx', 'config_defaults'),
+    'make_receiver': ('pb_rx', 'make_receiver'),
+    'make_receiver_hooks': ('pb_rx', 'ContractReceiver'),
+    'requests': ('pb_req', None),           # stage 2
+    'make_server': ('pb_tx', None),         # stage 3
 }
 
 
@@ -147,10 +159,16 @@ class RxBase(unittest.TestCase):
         self.rng = random.Random(53)
         self.rx = self.new_receiver()
 
-    def new_receiver(self, **cfg_more):
+    def new_receiver(self, hooks=None, **cfg_more):
+        """hooks: dict(disk_low=..., history=...) -> contract make_receiver_hooks (skips if not bound)."""
         cfg = dict(self.CFG_BASE)
         cfg.update(self.CFG)
         cfg.update(cfg_more)
+        if hooks:
+            factory = get('make_receiver_hooks')
+            if factory is None:
+                self.skipTest('make_receiver_hooks not bound')
+            return factory(cfg, self.clock, self.sent, self.data_dir, MYCALL, dict(self.PACLEN), self.rng, **hooks)
         return get('make_receiver')(cfg, self.clock, self.sent, self.data_dir, mycall=MYCALL,
                                     paclen=dict(self.PACLEN), rng=self.rng)
 
