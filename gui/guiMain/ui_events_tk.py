@@ -71,6 +71,8 @@ class TkUiCollector:
         self.qso_pending = set()            # channel ids with new QSO entries
         self.mon_pending = False
         self.streams_lost = False           # resync: read every stream again
+        # job id -> done(ok, error): a window that must react to the result of its command (ui_access.core_call_then)
+        self.job_waiters = {}
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
@@ -179,8 +181,10 @@ class TkUiCollector:
                 POPT_CFG.request_save()
 
     def _ev_job_done(self, f: dict):
-        """ the Tk window shows no job result (the caller of submit() learns it from its own code) """
-        return None
+        """ the result of a command the window waits for (core_call_then); the others it does not show """
+        done = self.job_waiters.pop(f.get('id'), None)
+        if done is not None:
+            done(bool(f.get('ok')), str(f.get('error') or ''))
 
     def _ev_snapshot_changed(self, f: dict):
         """ S2: the Tk window still reads the core directly; it uses the snapshots once its windows move (S2 3) """

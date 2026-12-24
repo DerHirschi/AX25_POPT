@@ -613,6 +613,36 @@ class TestStateRows(unittest.TestCase):
         pane._gui.channel_index = 3
         self.assertIsNone(DwMonitorHost._current_port(pane))
 
+class TestMonitorPortTags(unittest.TestCase):
+    """ order 3 step 11: the monitor's port colours for the ports of the snapshot ports """
+
+    def test_tags_per_port_of_the_snapshot(self):
+        from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
+        from gui_fake_client import CoreRowsClient
+        cfgs = {1: {'parm_PortTyp': 'KISSSER', 'parm_mon_clr_tx': '#111111'}, 3: {'parm_PortTyp': 'AXIP'}}
+        ports = {pid: SimpleNamespace(portname=f'P{pid}', _port_cfg=c) for pid, c in cfgs.items()}
+        client = CoreRowsClient(dict, port_manager=SimpleNamespace(ax25_ports=ports),
+                                api=SimpleNamespace(get_stat_calls_fm_port=lambda _p: []))
+        frame = SimpleNamespace(mon_txt=mock.Mock(), _gui_root=SimpleNamespace(ui_client=client),
+                                set_category_tags=lambda: None)
+        with mock.patch('gui.guiMain.frames.guiMain_MonFrame.POPT_CFG.get_port_CFG_fm_id',
+                        side_effect=lambda pid: cfgs.get(pid, {})):
+            MonitorFrame.set_tags(frame)
+        tags = [c.args[0] for c in frame.mon_txt.tag_config.call_args_list]
+        self.assertEqual(tags[:4], ['tx1', 'rx1', 'tx3', 'rx3'])
+        frame._gui_root = SimpleNamespace()                         # no client: no port tags, no error
+        frame.mon_txt.reset_mock()
+        MonitorFrame.set_tags(frame)
+        self.assertNotIn('tx1', [c.args[0] for c in frame.mon_txt.tag_config.call_args_list])
+
+    def test_tags_again_after_set_gui(self):
+        """ the monitor is built before set_gui, which builds the snapshots: its port tags once more after it """
+        import inspect
+        from gui.guiMain import guiMain
+        src = inspect.getsource(guiMain.PoPT_GUI_Main)
+        self.assertLess(src.index('self._popt_handler.set_gui(self)'), src.index('self.monFrame.set_tags()'))
+
+
 class TestGuard(unittest.TestCase):
     def test_no_config_write_left_in_the_main_window(self):
         import tests.test_ui_port_arch_s2 as guard

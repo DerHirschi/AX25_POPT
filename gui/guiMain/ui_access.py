@@ -56,6 +56,26 @@ def core_call(owner, name: str, /, **args) -> int:
         return 0
 
 
+JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
+
+
+def core_call_then(owner, name: str, done, /, **args) -> int:
+    """ core_call, and done(ok, error) in the Tk thread when its job_done arrives (the command runs in the next
+    core round); the job id, 0 if refused at once (done is not called then) """
+    job = core_call(owner, name, **args)
+    waiters = None
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+        waiters = getattr(getattr(obj, 'ui_collector', None), 'job_waiters', None) if obj is not None else None
+        if isinstance(waiters, dict):
+            break
+    if job and isinstance(waiters, dict):
+        while len(waiters) >= JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))
+        waiters[job] = done
+    return job
+
+
 def core_query(owner, name: str, /, **args):
     """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered """
     client = client_of(owner)

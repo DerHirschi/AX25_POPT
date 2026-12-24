@@ -202,8 +202,11 @@ class _ChGui:
         self.switched = []
         self.vars = {}
 
-    def get_PH_mainGUI(self):
-        return SimpleNamespace(get_all_connections=lambda: self.conns)
+    @property
+    def ui_client(self):
+        # Fern-GUI S2: the channel buttons read the snapshots channels/channel_states, built by the core's code
+        from gui_fake_client import CoreRowsClient
+        return CoreRowsClient(lambda: self.conns)
 
     def get_ch_var(self, ch_index=0):
         return self.vars.setdefault(ch_index, SimpleNamespace(new_data_tr=False))

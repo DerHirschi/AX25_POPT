@@ -125,20 +125,12 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 1
  },
- "gui/guiMain/frames/guiMain_BwPlotFrame.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 2
- },
- "gui/guiMain/frames/guiMain_ChBtnFrame.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
   "get_PH_mainGUI": 1
  },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
   "get_PH_mainGUI": 1,
-  "popt_handler": 2
+  "popt_handler": 1
  },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
   "get_PH_mainGUI": 1,
@@ -154,7 +146,7 @@
   "popt_handler": 11
  },
  "gui/guiMain/frames/side_global.py": {
-  "get_PH_mainGUI": 2
+  "get_PH_mainGUI": 1
  },
  "gui/guiMain/frames/status_next.py": {
   "popt_handler": 1

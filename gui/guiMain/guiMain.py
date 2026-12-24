@@ -402,6 +402,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
         self._popt_handler.set_gui(self)
+        # S2: set_gui builds the snapshots (prime); the monitor's port colours come from the snapshot ports
+        self.monFrame.set_tags()
         #######################
         # LOOP LOOP LOOP
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)

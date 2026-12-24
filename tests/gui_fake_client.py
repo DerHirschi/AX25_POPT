@@ -68,6 +68,7 @@ class CoreRowsClient(UiClient):
     window test reads exactly the rows the core would give - no core, no job runner:
 
         client = CoreRowsClient(lambda: {1: conn})       # {ch_id: connection-like object}
+        client = CoreRowsClient(dict, port_manager=pm, get_mh=lambda: mh)   # more of the core, by attribute
     Snapshots are built again on every read (version goes up each time); commands are recorded in client.calls.
     The core stand-in stays the same object, so the streams (qso, monitor) keep their state between reads.
     """
@@ -75,12 +76,14 @@ class CoreRowsClient(UiClient):
     role = 'admin'
     client_id = 'local1'
 
-    def __init__(self, get_conns):
+    def __init__(self, get_conns, **core_attrs):
         import core.ui_port  # noqa: F401  (registers every query)
         self._get_conns = get_conns
         self.calls, self.queries = [], []
         self.version = 0
         self.core = type('_CoreStub', (), {'get_all_connections': lambda _self: dict(self._get_conns() or {})})()
+        for name, value in core_attrs.items():
+            setattr(self.core, name, value)
 
     def _core(self):
         return self.core
