@@ -144,8 +144,8 @@ class _UserDbAxip:
 
 
 class _MhAxip:
-    """ mh.axip rows as the MH entries axip_suggestion reads (own_call, route, axip_add, last_seen). Rows without
-        direct / last_seen (before DEV-Statistik adds them) count as heard directly, last seen unknown """
+    """ mh.axip rows as the MH entries axip_suggestion reads (own_call, route, axip_add, last_seen): direct (heard
+        without digipeaters) and last_seen (epoch or None) of DEV-Statistik """
     def __init__(self, link):
         self._link = link
 
@@ -157,7 +157,7 @@ class _MhAxip:
                 continue
             addr = row.get('addr') or ['', 0]
             out[n] = SimpleNamespace(own_call=str(row.get('call') or ''),
-                                     route=[] if row.get('direct', True) else ['?'],
+                                     route=[] if row.get('direct') else ['?'],
                                      axip_add=(str(addr[0]), int(addr[1] or 0)) if len(addr) > 1 else ('', 0),
                                      last_seen=float(row.get('last_seen') or 0))
         return out

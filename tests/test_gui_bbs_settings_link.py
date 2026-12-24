@@ -111,13 +111,16 @@ class TestRealLink(unittest.TestCase):
         self.assertEqual((offer['host'], offer['source']), ('192.0.2.9', 'mh'))
 
     def test_mh_rows_with_direct_and_last_seen(self):
-        """ once DEV-Statistik adds direct / last_seen to mh.axip: a relayed station is no direct partner """
+        """ mh.axip direct / last_seen: a relayed station is no direct partner; a row without direct is none """
         link = bl.BbsLink(None)
         link._ask_now = lambda name, **a: [{'call': 'MD2BBS', 'addr': ['192.0.2.9', 8093], 'direct': False,
                                             'last_seen': 5.0}]
         [got] = link.axip_lookup()['mh'].get_mh_db_by_port(1).values()
         self.assertTrue(got.route)
         self.assertEqual(got.last_seen, 5.0)
+        link._ask_now = lambda name, **a: [{'call': 'MD2BBS', 'addr': ['192.0.2.9', 8093]}]
+        [got] = link.axip_lookup()['mh'].get_mh_db_by_port(1).values()
+        self.assertTrue(got.route)                          # no fallback: unknown counts as not direct
 
 
 class TestWithoutCore(unittest.TestCase):
