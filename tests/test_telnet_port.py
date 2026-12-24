@@ -1,7 +1,9 @@
 import cli  # noqa: F401
 """DEV-Telnet T2/T3: virtual AX.25 station, Telnet port with real AX25Conn + node CLI, TCP server."""
+import copy
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -295,7 +297,47 @@ class FakeServer:
         self.ended.append((session.call, by, rx, tx))
 
 
-def setup_popt_cfg(port_id=7, cli='NODE', telnet=None):
+def _calling_case():
+    """ The TestCase whose test (setUp, test method, tearDown or a helper of it) called setup_popt_cfg; None outside
+    of a test (soak scripts). """
+    frame = sys._getframe(2)
+    while frame is not None:
+        case = frame.f_locals.get('self')
+        if isinstance(case, unittest.TestCase):
+            return case
+        frame = frame.f_back
+    return None
+
+
+def _cfg_restorer(port_id, call):
+    """ Puts the port and the station entry back as they are now (also: removes them if they are missing now). """
+    old_port = POPT_CFG.get_port_CFGs().get(port_id)
+    old_stat = POPT_CFG.get_stat_CFGs().get(call)
+    old_port = copy.deepcopy(old_port) if old_port is not None else None
+    old_stat = copy.deepcopy(old_stat) if old_stat is not None else None
+
+    def restore():
+        if old_port is None:
+            POPT_CFG.del_port_CFG_fm_id(port_id)
+        else:
+            POPT_CFG.set_port_CFG_fm_id(port_id, old_port)
+        if old_stat is None:
+            with POPT_CFG._cfg_lock:        # del_stat_CFG_fm_call would also delete user data and save the main CFG
+                POPT_CFG._config.get('stat_cfgs', {}).pop(call, None)
+        else:
+            POPT_CFG.set_stat_CFG_fm_conf(old_stat)
+    return restore
+
+
+def setup_popt_cfg(port_id=7, cli='NODE', telnet=None, case=None):
+    """ Station NODE and a TELNET port port_id in the real POPT_CFG. The calling test gets a cleanup that puts both
+    back as they were before (case=None: found on the call stack); several calls in one test are undone in reverse
+    order, so the state before the first call comes back. Returns the restore function (for callers outside of a
+    test, which get no cleanup). """
+    restore = _cfg_restorer(port_id, NODE)
+    case = case if case is not None else _calling_case()
+    if case is not None:
+        case.addCleanup(restore)
     stat = getNew_station_cfg()
     stat.update(stat_parm_Call=NODE, stat_parm_cli=cli)
     POPT_CFG.set_stat_CFG_fm_conf(stat)
@@ -303,6 +345,7 @@ def setup_popt_cfg(port_id=7, cli='NODE', telnet=None):
     cfg.update(parm_PortNr=port_id, parm_PortName='TN', parm_PortTyp='TELNET', parm_PortParm=('127.0.0.1', 0),
                parm_StationCalls=[NODE], parm_telnet=dict(telnet or {'station': NODE}))
     POPT_CFG.set_port_CFG_fm_id(port_id, cfg)
+    return restore
 
 
 def make_handler():
@@ -1205,3 +1248,86 @@ class TestTelnetEndToEnd(unittest.TestCase):
             client.close()
         self.assertEqual(self.port.connections, {})
         self.assertIsNone(self.port.server.auth._user_db.get_entry('MD9XYZ', add_new=False))
+
+
+# ---------------------------------------------------------------------- no rest in POPT_CFG (CORE-96)
+class TestSetupLeavesNoRest(unittest.TestCase):
+    """ setup_popt_cfg used to leave its TELNET port (tuple address) and the station in the real POPT_CFG; later
+    tests in other modules (cfg round trip, plain data of the facade) then saw them. """
+
+    def snapshot(self):
+        return copy.deepcopy(POPT_CFG.get_port_CFGs()), copy.deepcopy(POPT_CFG.get_stat_CFGs())
+
+    def run_inner(self):
+        """ Real tests that call the helper (setUp, test method, two ports), in their own result. """
+        suite = unittest.TestSuite([TestTelnetPort('test_duplicate_call_reserved'),
+                                    TestTelnetPort('test_station_without_node_cli')])
+        result = unittest.TestResult()
+        suite.run(result)
+        self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+
+    def test_real_tests_leave_no_rest(self):
+        before = self.snapshot()
+        self.run_inner()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_counter_check_without_cleanup_rest_stays(self):
+        """ Proof that the check above sees the rest: without the restore the ports 7 and 8 stay. """
+        before = self.snapshot()
+        restores = []
+
+        def keep(port_id, call):
+            restores.append(_real_restorer(port_id, call))
+            return lambda: None
+        _real_restorer = _cfg_restorer
+        globals()['_cfg_restorer'] = keep
+        try:
+            self.run_inner()
+        finally:
+            globals()['_cfg_restorer'] = _real_restorer
+            after = self.snapshot()
+            for restore in reversed(restores):
+                restore()
+        ports = set(after[0]) - set(before[0])
+        self.assertTrue({7, 8} & set(after[0]))
+        self.assertNotEqual(after, before, ports)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_existing_entries_come_back(self):
+        old_port = POPT_CFG.get_port_CFGs().get(7)
+        old_stat = POPT_CFG.get_stat_CFGs().get(NODE)
+        mine = getNew_port_cfg()
+        mine.update(parm_PortNr=7, parm_PortName='OLD', parm_PortTyp='AXIP', parm_PortParm=('192.0.2.7', 10094))
+        stat = getNew_station_cfg()
+        stat.update(stat_parm_Call=NODE, stat_parm_cli='USER')
+        undo = _cfg_restorer(7, NODE)
+        self.addCleanup(undo)
+        POPT_CFG.set_port_CFG_fm_id(7, mine)
+        POPT_CFG.set_stat_CFG_fm_conf(stat)
+
+        inner = unittest.TestCase()
+        setup_popt_cfg(7, cli='NODE', case=inner)
+        setup_popt_cfg(7, telnet={'station': NODE, 'max_attempts': 2}, case=inner)
+        self.assertEqual(POPT_CFG.get_port_CFG_fm_id(7)['parm_PortTyp'], 'TELNET')
+        inner.doCleanups()
+        self.assertEqual(POPT_CFG.get_port_CFG_fm_id(7), mine)
+        self.assertEqual(POPT_CFG.get_stat_CFG_fm_call(NODE)['stat_parm_cli'], 'USER')
+        undo()
+        self.assertEqual(POPT_CFG.get_port_CFGs().get(7), old_port)
+        self.assertEqual(POPT_CFG.get_stat_CFGs().get(NODE), old_stat)
+
+    def test_outside_of_a_test_no_cleanup_but_restore(self):
+        before = self.snapshot()
+        restore = _outside_call(9)
+        self.assertEqual(POPT_CFG.get_port_CFG_fm_id(9)['parm_PortTyp'], 'TELNET')
+        restore()
+        self.assertEqual(self.snapshot(), before)
+
+
+def _outside_call(port_id):
+    """ Like a soak script: a thread without a TestCase on its stack. """
+    out = []
+    thread = threading.Thread(target=lambda: out.append(setup_popt_cfg(port_id)))
+    thread.start()
+    thread.join(5)
+    return out[0]
