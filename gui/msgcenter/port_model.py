@@ -119,7 +119,7 @@ class PortRead:
         except _widget_errors():
             pass                        # the window is gone already
 
-    def _ask(self, name, done, convert=None, **args):
+    def query_then(self, name, done, convert=None, **args):
         token = object()
 
         def finish(answer, error):
@@ -200,29 +200,29 @@ class PortRead:
             # {folder, new, total} - both are taken
             return [{'id': r.get('id', r.get('folder')), 'count': r.get('count', r.get('total')), 'new': r.get('new')}
                     for r in rows if isinstance(r, dict)]
-        self._ask('bbs.folders', done, convert)
+        self.query_then('bbs.folders', done, convert)
 
     def list(self, done, folder, before_id=None, limit=50, rubric=None, partner=None, query=None):
         # query is the search of the window as the old facade took it: {subject, from, to} or {text, fields}
         # (data_model.search_query)
-        self._ask('bbs.msg_list', done, folder=str(folder), before_id=int(before_id or 0), limit=int(limit),
+        self.query_then('bbs.msg_list', done, folder=str(folder), before_id=int(before_id or 0), limit=int(limit),
                   rubric=str(rubric or ''), partner=str(partner or ''),
                   query=dict(query) if isinstance(query, dict) else {})
 
     def read(self, done, folder, key):
-        self._ask('bbs.msg_read', done, folder=str(folder), key=plain_key(key))
+        self.query_then('bbs.msg_read', done, folder=str(folder), key=plain_key(key))
 
     def rubrics(self, done):
-        self._ask('bbs.rubrics', done)
+        self.query_then('bbs.rubrics', done)
 
     def queue_partners(self, done):
-        self._ask('bbs.queue_partners', done)
+        self.query_then('bbs.queue_partners', done)
 
     def route_why(self, done, bid, partner=''):
-        self._ask('bbs.route_why', done, bid=str(bid or ''), partner=str(partner or ''))
+        self.query_then('bbs.route_why', done, bid=str(bid or ''), partner=str(partner or ''))
 
     def status(self, done):
-        self._ask('bbs.center_status', done)
+        self.query_then('bbs.center_status', done)
 
     def tree(self, done):
         """ what the tree needs, asked side by side: done({folders, rubrics, partners, status}, error) once all

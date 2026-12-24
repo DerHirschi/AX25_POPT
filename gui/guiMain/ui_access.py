@@ -139,9 +139,16 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
 
 
 def core_query(owner, name: str, /, **args):
-    """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered """
+    """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered.
+    A slow query (its answer would be only the job id) is not sent: None and an ERROR - core_query_then is its
+    way (KOORDINATION>TESTWACHE-56) """
     client = client_of(owner)
     if client is None:
+        return None
+    from core.ui_port.queries import QUERIES
+    if getattr(QUERIES.get(name), 'slow', False):
+        log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
+                      f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
         return None
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed
