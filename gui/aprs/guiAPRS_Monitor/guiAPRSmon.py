@@ -10,7 +10,7 @@ from gui.guiToplevelBase import theme_scrolled_text
 
 from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
 from cfg.bundled import bundled
-from cfg.constant import FONT, APRS_MAX_TREE_ITEMS
+from cfg.constant import APRS_MAX_TREE_ITEMS
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
@@ -27,6 +27,7 @@ from gui.aprs.guiAPRS_Monitor.mon_tabs import TABLES, MonDetailFrame, MonFilterB
 from gui.aprs.guiAPRS_Monitor.detail_model import newest_packet_of
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
 from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
+from gui import fonts
 
 APRS_MON_MAX_LINES = 10000      # R47: the monitor text keeps the newest lines only
 
@@ -228,7 +229,7 @@ class AISmonitor(tk.Toplevel):
                                         foreground='green',
                                         width=85
                                         )
-        self.text_widget.configure(font=(FONT, self._text_size))
+        self.text_widget.configure(font=fonts.mono(self, self._text_size))
         self.text_widget.pack(fill='both', expand=True)
         theme_scrolled_text(self.text_widget)     # GUI-66: no light scroll bar under awdark
 
@@ -781,12 +782,12 @@ class AISmonitor(tk.Toplevel):
     def _increase_textsize(self):
         self._text_size += 1
         self._text_size = max(self._text_size, 3)
-        self.text_widget.configure(font=(FONT, self._text_size))
+        self.text_widget.configure(font=fonts.mono(self, self._text_size))
 
     def _decrease_textsize(self):
         self._text_size -= 1
         self._text_size = max(self._text_size, 3)
-        self.text_widget.configure(font=(FONT, self._text_size))
+        self.text_widget.configure(font=fonts.mono(self, self._text_size))
 
     def _del_buffer(self):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),

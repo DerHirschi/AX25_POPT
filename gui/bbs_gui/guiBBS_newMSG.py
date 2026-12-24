@@ -5,7 +5,7 @@ from tkinter import messagebox
 from cfg.bundled import bundled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
-from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
+from cfg.constant import ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
@@ -14,6 +14,7 @@ from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
 from gui.guiMsgBoxes import open_file_dialog, save_file_dialog, WarningMsg
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui import fonts
 
 
 SAVE_WAIT_S = 30           # no job_done after this long: the save counts as failed (core gone or stuck)
@@ -422,7 +423,7 @@ class BBS_newMSG(tk.Toplevel):
         frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
         self._text = tk.Text(frame,
-                           font=(FONT, self.text_size),
+                           font=fonts.mono(self, self.text_size),
                            bd=0,
                            height=3,
                            borderwidth=0,
@@ -474,12 +475,12 @@ class BBS_newMSG(tk.Toplevel):
     def _increase_textsize(self):
         self.text_size += 1
         self.text_size = max(self.text_size, 3)
-        self._text.configure(font=(FONT, self.text_size))
+        self._text.configure(font=fonts.mono(self, self.text_size))
 
     def _decrease_textsize(self):
         self.text_size -= 1
         self.text_size = max(self.text_size, 3)
-        self._text.configure(font=(FONT, self.text_size))
+        self._text.configure(font=fonts.mono(self, self.text_size))
 
     def _init_data_f_reply(self):
         if self._reply_msg.get('flag', '') == 'E':

@@ -35,6 +35,7 @@ from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import HeadingTip, Tooltip
 from gui.routing.common import theme_background, theme_foreground
 from gui.settings.port_settings.common import is_dark
+from gui import fonts
 
 MSG_MAX_CHARS = 67
 LAYOUT_KEY = 'aprs_msgwin_layout'
@@ -285,7 +286,7 @@ class APRSMessageWindow(tk.Toplevel):
         inp = ttk.Frame(mid)
         inp.pack(fill='x', pady=(4, 0))
         self._out_var = tk.StringVar(self, value='')
-        self._out_entry = ttk.Entry(inp, textvariable=self._out_var)
+        self._out_entry = ttk.Entry(inp, textvariable=self._out_var, font=fonts.mono(inp))
         self._out_entry.pack(side='left', fill='x', expand=True)
         self._out_entry.bind('<Return>', self._send)
         self._count_var = tk.StringVar(self, value=f'0/{MSG_MAX_CHARS}')

@@ -20,6 +20,7 @@ from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings import station_text_model as M
 from gui.settings.port_settings.common import show_state
+from gui import fonts
 
 KIND_KEYS = {'ctx': 'c_text', 'btx': 'q_text', 'itx': 'i_text', 'litx': 'li_text', 'atx': 'news_text'}
 
@@ -89,7 +90,7 @@ class StationTextTab(ttk.Frame):
                                       values=[self._kind_label(k) for k in TEXT_KINDS])
         self._kind_box.pack(side='left', padx=5)
         self._kind_box.bind('<<ComboboxSelected>>', lambda e: self._select_kind())
-        self._editor = tk.Text(right, width=60, height=12, wrap='none', undo=True, font=('Courier', 12))
+        self._editor = tk.Text(right, width=60, height=12, wrap='none', undo=True, font=fonts.mono(right, 12))
         self._editor.grid(row=1, column=0, sticky='nsew', pady=5)
         self._editor_hint = ttk.Label(right, text=self._t('stx_empty_hint'), wraplength=520)
         self._editor_hint.grid(row=2, column=0, sticky='w')
@@ -355,7 +356,7 @@ class StationTextTab(ttk.Frame):
         ttk.Label(btn, text=self._t('stx_prev_hint')).pack(side='left', padx=8)
         self._prev_reason = ttk.Label(frm, text='')
         self._prev_reason.grid(row=5, column=0, columnspan=2, sticky='w', padx=5)
-        self._prev_text = tk.Text(frm, width=60, height=10, wrap='none', state='disabled', font=('Courier', 12))
+        self._prev_text = tk.Text(frm, width=60, height=10, wrap='none', state='disabled', font=fonts.mono(frm, 12))
         self._prev_text.grid(row=6, column=0, columnspan=2, sticky='nsew', padx=5, pady=5)
 
     def _refresh_preview_values(self):

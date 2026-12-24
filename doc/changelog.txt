@@ -1,6 +1,13 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Schrift für Packet-Text: Alle Texte mit Packet-Inhalt stehen in einer Festbreitenschrift mit guter
+  Unicode-Abdeckung, damit ASCII-Art ihre Spalten behält. Das gilt für Lesebereich, Vorschau, Verfasser,
+  Signaturen, Monitor, QSO, Converse, BBS/PMS, PRP-Logs, Stationstexte, Baken und Ähnliches; auch das
+  Nachrichtencenter, das bisher eine Proportionalschrift hatte. Gewählt wird die Schrift aus den
+  GUI-Einstellungen, sonst die erste vorhandene aus DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Consolas,
+  Cascadia Mono, Menlo, Courier New. So geht es unter Windows, macOS und Linux ohne Installation. Die
+  Schriftgröße (A−/A+) bleibt. Bäume, Knöpfe und Beschriftungen bleiben, wie sie waren.
 - Routing-Fenster: Es spricht mit dem Kern nur noch über die Fassade (Abfragen und Befehle routing.*), wie es
   später auch ein Fern-Fenster tut. Für den Sysop ändert sich wenig: Wegverfolgung (NRR) und IP-Ping sind gebremst
   (je Ziel höchstens alle 10 s bzw. 5 s, höchstens 10 pro Minute). Jeder eingegebene Wert wird im Kern nach seinem

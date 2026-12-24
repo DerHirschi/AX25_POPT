@@ -20,7 +20,7 @@
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, FONT
+from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
@@ -29,6 +29,7 @@ from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiToplevelBase import PoPTToplevel
 from cfg.logger_config import logger
 from gui.station_monitor.model import StationMonitorModel, side_text, clean_call
+from gui import fonts
 
 MAX_LINES = 6000                # text lines kept in the window (the ring keeps RING_MAX frames)
 TYPE_KEYS = (('all', 'sm_types_all'), ('IS', 'sm_types_is'), ('U', 'sm_types_u'))
@@ -93,7 +94,7 @@ class StationMonitorWin(PoPTToplevel):
         left = ttk.Frame(pane)
         size = getattr(self._root_win, 'text_size', 12)
         self.text = tk.Text(left, background=MON_SYS_MSG_CLR_BG, foreground=MON_SYS_MSG_CLR_FG,
-                            font=(FONT, size), height=20, width=10, bd=0, relief='flat', highlightthickness=0,
+                            font=fonts.mono(self, size), height=20, width=10, bd=0, relief='flat', highlightthickness=0,
                             wrap='char')
         ysb = ttk.Scrollbar(left, orient='vertical', command=self.text.yview)
         self.text.pack(side='left', fill='both', expand=True)

@@ -15,13 +15,13 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable, Optional
 
-from cfg.constant import FONT
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.guiMain import dw_monitor_model as dm
 from gui.guiMain.dw_monitor_model import DwMonitorModel, build_choices, default_choice
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.routing.common import Tooltip
 from gui.settings.port_settings.common import STATE_COLORS, STATE_SYMBOL, is_dark
+from gui import fonts
 
 CHOICE_POLL_TICKS = 4               # rebuild the choice list every n polls (port settings may change)
 TEXT_SIZE = 10
@@ -107,7 +107,7 @@ class DwMonitorView(ttk.Frame):
 
         body = ttk.Frame(self)
         body.pack(side='top', fill='both', expand=True)
-        self.txt = tk.Text(body, height=4, width=10, wrap='char', font=(FONT, TEXT_SIZE), bd=0, relief='flat',
+        self.txt = tk.Text(body, height=4, width=10, wrap='char', font=fonts.mono(self, TEXT_SIZE), bd=0, relief='flat',
                            highlightthickness=0, state='disabled', cursor='arrow')
         bar = ttk.Scrollbar(body, orient='vertical', command=self.txt.yview)
         self.txt.pack(side='left', fill='both', expand=True)
@@ -131,7 +131,7 @@ class DwMonitorView(ttk.Frame):
             colors = STATE_COLORS[state]
             opts = dict(foreground=colors[1] if is_dark(self) else colors[0])
             if level == dm.LEVEL_POPT:
-                opts['font'] = (FONT, TEXT_SIZE, 'italic')
+                opts['font'] = fonts.mono(self, TEXT_SIZE, 'italic')
             self.txt.tag_configure(level, **opts)
         self.txt.tag_raise(tk.SEL)
 

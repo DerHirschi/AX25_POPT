@@ -11,6 +11,7 @@ from cfg.logger_config import logger
 from ax25.ax25_ports.mesh.chat_model import MeshChatModel, SEND_OK
 from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
 from gui.settings.port_settings.common import show_state, state_color, text_colors
+from gui import fonts
 
 POLL_MS = 250
 ALL_PORTS = '*'
@@ -79,7 +80,7 @@ class MeshChatWin(PoPTToplevel):
         entry = ttk.Frame(self)
         entry.pack(fill='x', padx=6, pady=4)
         self._entry_var = tk.StringVar(self)
-        self._entry = ttk.Entry(entry, textvariable=self._entry_var)
+        self._entry = ttk.Entry(entry, textvariable=self._entry_var, font=fonts.mono(entry))
         self._entry.pack(side='left', fill='x', expand=True)
         self._entry.bind('<Return>', lambda _e: self._on_send())
         self._entry_var.trace_add('write', lambda *_a: self._update_size())
