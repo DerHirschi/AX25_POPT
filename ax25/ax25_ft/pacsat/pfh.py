@@ -215,7 +215,7 @@ def build_pfh(body: bytes, file_number: int = 0, name: str = '', ext: str = '', 
     return raw + body
 
 
-def pfh_fields(data, pfh_max: int = PFH_MAX, max_size: int = 2 * 1024 * 1024):
+def pfh_fields(data, pfh_max: int = PFH_MAX, max_size: int = 1 << 24):
     """
     Testwache contract (tests/pacsat_spec_adapter.py, parse_pfh): None if INCOMPLETE/INVALID, else a dict of the
     values (name/ext raw bytes) with header_sum_ok as a flag (a wrong header checksum is not None) and

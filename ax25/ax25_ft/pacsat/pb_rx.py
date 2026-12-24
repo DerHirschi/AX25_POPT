@@ -403,7 +403,7 @@ class PacsatReceiver:
         if len(data) != size:
             self.count('store_error')
             return
-        header, _reason = pfh_mod.parse_pfh(data, pfh_mod.PFH_MAX, 0)
+        header, _reason = pfh_mod.parse_pfh(data, int(self.cfg()['pfh_max']), 0)
         if header is None or not header.header_sum_ok():
             self.count('pfh_bad')
             self.store.forget(entry, 0, int(entry.meta.get('body_offset', 0)) or size)

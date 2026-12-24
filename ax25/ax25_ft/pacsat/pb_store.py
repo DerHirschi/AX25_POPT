@@ -211,8 +211,8 @@ class PartStore:
                 if self.read(entry, a, b) != data[a - offset:b - offset]:
                     conflict = True
                     break
-        if not gaps:
-            return 0, conflict
+        if not gaps or conflict:
+            return 0, conflict          # [PB-18]: a contradicting piece is dropped whole, its holes stay holes
         if len(entry.intervals) + len(gaps) > max_intervals:
             raise OverflowError('too many holes')
         if entry.mem is not None:
