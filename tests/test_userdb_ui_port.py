@@ -16,6 +16,8 @@ def _udb():
     db = UserDB()
     ent = db.get_entry('MD1ABC', add_new=True)
     ent.Name, ent.TYP, ent.Distance = 'Ann', 'BBS', 123.456
+    sysop = db.get_entry('MD3OPS', add_new=True)
+    sysop.TYP, sysop.PRmail = 'SYSOP', 'MD3OPS@MD4BBS.#XX.DEU.EU'
     db.get_entry('MD1ABC-7', add_new=True, with_ssid=True)
     db.get_entry('MD2XYZ', add_new=True).Distance = -1
     return db
@@ -24,11 +26,14 @@ def _udb():
 class TestUserDbUiPortContract(TmpDataDirMixin, AreaContract, unittest.TestCase):
     MODULE = 'UserDB.userdb_ui_port'
     AREA = 'userdb'
-    SAMPLE_ARGS = {'calls': ['MD1ABC', 'MD9ZZZ']}
+    SAMPLE_ARGS = {'calls': ['MD1ABC', 'MD9ZZZ'], 'call': 'MD3OPS-2'}
 
     def make_core(self):
         core = fake_core()
         db = _udb()
+        # the leak scan takes the region part of a hierarchical BBS address ('.#XX.DEU.EU') for a host name -
+        # reported to DEV-Core; a home BBS address is radio data. The contract sample uses the flat form.
+        db.get_entry('MD3OPS', add_new=False).PRmail = 'MD3OPS@MD4BBS'
         core.get_userDB = lambda: db
         return core
 
@@ -59,9 +64,17 @@ class TestUserDbQueries(TmpDataDirMixin, unittest.TestCase):
         self.db._save_blocked = True
         self.assertEqual(self.client.query('userdb.state'), {'save_blocked': True})
 
+    def test_prmail(self):
+        self.assertEqual(self.client.query('userdb.prmail', call='md3ops-2'), 'MD3OPS@MD4BBS.#XX.DEU.EU')
+        for call in ('MD9ZZZ', '', 'MD3ÖPS'):
+            self.assertEqual(self.client.query('userdb.prmail', call=call), '', call)
+        self.assertIsNone(self.db.get_entry('MD9ZZZ', add_new=False))
+        self.assertEqual(self.client.query('userdb.prmail_all'), ['MD3OPS@MD4BBS.#XX.DEU.EU'])
+
     def test_roles(self):
         from core.ui_port import QUERIES
         self.assertEqual((QUERIES['userdb.stations'].role, QUERIES['userdb.state'].role), ('operator', 'viewer'))
+        self.assertEqual({QUERIES[n].role for n in ('userdb.prmail', 'userdb.prmail_all')}, {'operator'})
 
     def test_listed_in_areas(self):
         from core.ui_port import areas

@@ -7,6 +7,8 @@ the User-DB, without touching USER_DB itself. The commands userdb.set_axip/set_t
                                    a call without entry is left out; dist in km, None when unknown
     query userdb.state()           {save_blocked}: the User-DB file could not be read at start, nothing is saved
                                    until the next start (startup notice of the main window, L5)
+    query userdb.prmail(call)      the home BBS address (PRmail) of a call, of its base call for an SSID; '' if none
+    query userdb.prmail_all()      the home BBS addresses of all SYSOP entries (new message: address list)
 
 Read only, no entry is ever made. Tk-free.
 """
@@ -58,3 +60,18 @@ def _state(core):
         saves nothing until the next start) """
     udb = core.get_userDB()
     return dict(save_blocked=getattr(udb, 'save_blocked', False) is True)
+
+
+@query('userdb.prmail', role='operator', args={'call': str}, local_only=True)
+def _prmail(core, call):
+    """ the home BBS address (PRmail, e.g. CALL@BBS.#REG.CTRY.CONT) of a call: the exact entry, else its base
+        call; '' when unknown (BBS>CORE-14: new message) """
+    if not call.strip() or not call.isascii() or len(call) > 12:
+        return ''
+    return str(core.get_userDB().get_PRmail(call.strip().upper()) or '')
+
+
+@query('userdb.prmail_all', role='operator', local_only=True)
+def _prmail_all(core):
+    """ the home BBS addresses of all SYSOP entries, as USER_DB.get_all_PRmail (address list of a new message) """
+    return [str(x) for x in core.get_userDB().get_all_PRmail() if x]
