@@ -17,6 +17,7 @@ from tkinter import ttk
 from cfg import pms_compose_cfg as pcc
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
+from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -24,6 +25,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
 from gui.msgcenter import folder_model as fm
+from gui.msgcenter import route_model as rm
 from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
 
@@ -31,6 +33,7 @@ WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule
 TREE_WIDTH = 230
 TREE_MAX = 340                  # the tree grows with its longest folder name up to this (then the user drags)
 TREE_PAD = 14                   # px beside the text in a tree row
+ROUTE_H = 64                    # E8: the way of the mail under its head (APRS route drawing)
 SEARCH_WINDOWS = 20            # word search: at most so many windows by itself, then the 'more' button
 REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
 TIME_FMT = '%d.%m.%y %H:%M'
@@ -116,6 +119,13 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '') -
     else:
         base['msg'] = cm.insert_signature('\n', sig) if sig else ''
     return base
+
+
+class MailRouteSchema(RouteSchema):
+    """ the APRS drawing; a mail hop has two label lines (call, time): the column width follows the longest line,
+        not both lines read as one """
+    def _label_width(self, texts) -> int:
+        return super()._label_width([line for text in texts for line in str(text).split('\n')])
 
 
 class MessageCenter(PoPTToplevel):
@@ -253,6 +263,23 @@ class MessageCenter(PoPTToplevel):
         RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from')], self._getTabStr)
         right.add(top, weight=2)
         bottom = ttk.Frame(right)
+        # E8: the mail head (from -> to, date / subject, BID), the way of the mail under it over the full width
+        # (beside the head a forward chain with times did not fit at 1280x720)
+        head = ttk.Frame(bottom)
+        head.pack(side=tk.TOP, fill=tk.X)
+        self._head_from = ttk.Label(head, anchor='w', width=1)          # width 1: the column decides, no push
+        self._head_from.grid(row=0, column=0, sticky='ew')
+        self._head_subj = ttk.Label(head, anchor='w', width=1)
+        self._head_subj.grid(row=1, column=0, sticky='ew')
+        self._route_var = tk.BooleanVar(self, True)
+        route_chk = ttk.Checkbutton(head, text=self._getTabStr('mc_route'), variable=self._route_var,
+                                    command=self._toggle_route)
+        route_chk.grid(row=0, column=1, sticky='ne', padx=(8, 0))
+        self._tips.append(Tooltip(route_chk, self._getTabStr('mc_tip_route')))
+        self._route = MailRouteSchema(head, width=1, height=ROUTE_H)
+        self._route.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(2, 0))
+        head.columnconfigure(0, weight=1)
+        ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
         fg, bg, cursor = text_colors(self)
         self._preview = tk.Text(bottom, wrap='word', height=12, state='disabled', foreground=fg, background=bg,
                                 insertbackground=cursor, borderwidth=0, highlightthickness=0)
@@ -443,6 +470,7 @@ class MessageCenter(PoPTToplevel):
         self._more.state(['!disabled'] if self._page.more_args() is not None else ['disabled'])
         self._set_preview('')
         self._mail = None
+        self._show_head(None)
         self._update_buttons()
 
     def _sort_by(self, col: str):
@@ -480,16 +508,33 @@ class MessageCenter(PoPTToplevel):
             return                                  # the selection moved on meanwhile
         self._mail = mail if error is None else None
         self._set_preview(self.preview_text(mail) if self._mail else self._getTabStr('mc_no_data'))
+        self._show_head(self._mail, rows[0])
         self._update_buttons()
 
     @staticmethod
-    def preview_text(mail: dict) -> str:
+    def head_texts(mail: dict) -> tuple:
+        """ (from -> to    date, subject    BID) of the head above the preview """
         row = dm.row_of(mail)
-        head = [f"{row['from']}  →  {row['to']}    {fmt_time(row)}", row['subject']]
-        if row.get('bid'):
-            head[-1] += f"    BID: {row['bid']}"
-        body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
-        return '\n'.join(head) + '\n' + '─' * 60 + '\n' + body
+        subject = row['subject'] + (f"    BID: {row['bid']}" if row.get('bid') else '')
+        return f"{row['from']}  →  {row['to']}    {fmt_time(row)}", subject
+
+    @staticmethod
+    def preview_text(mail: dict) -> str:
+        return decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
+
+    def _show_head(self, mail, row=None):
+        first, second = self.head_texts(mail) if mail else ('', '')
+        self._head_from.configure(text=first)
+        self._head_subj.configure(text=second)
+        self.routes = rm.mail_route(mail, self._own_call(), (row or {}).get('partner', '')) if mail else []
+        self._route.set_routes(self.routes)
+
+    def _toggle_route(self):
+        """ E8: the way can be switched off when it is too tight """
+        if self._route_var.get():
+            self._route.grid()
+        else:
+            self._route.grid_remove()
 
     def _set_preview(self, text: str):
         self._preview.configure(state='normal')

@@ -153,6 +153,32 @@ _MC = {
     'mc_template_saved': ('Vorlage gespeichert', 'Template saved', 'Sjabloon opgeslagen', 'Modèle enregistré',
                           'Šablona uložena', 'Szablon zapisany', 'Modelo guardado', 'Modello salvato',
                           'Шаблон сохранён', 'Шаблон збережено', 'Plantilla guardada'),
+    'mc_route': ('Weg der Mail', 'Way of the mail', 'Weg van de mail', 'Trajet du message', 'Cesta zprávy',
+                 'Droga wiadomości', 'Percurso da mensagem', 'Percorso del messaggio', 'Путь письма',
+                 'Шлях листа', 'Ruta del mensaje'),
+    'mc_tip_route': ('Die BBS, über die die Mail kam (R:-Zeilen, älteste links), mit Uhrzeit (UTC). Ohne R:-Zeilen '
+                     'gestrichelt der geplante Weg: eigene BBS → Partner → Ziel.',
+                     'The BBSes the mail came through (R: lines, oldest left), with time (UTC). Without R: lines, '
+                     'dashed, the planned way: own BBS → partner → destination.',
+                     'De BBS\'en waarlangs de mail kwam (R:-regels, oudste links), met tijd (UTC). Zonder R:-regels '
+                     'gestreept de geplande weg: eigen BBS → partner → bestemming.',
+                     'Les BBS par lesquelles le message est passé (lignes R:, la plus ancienne à gauche), avec '
+                     "l'heure (UTC). Sans lignes R:, en pointillé, le trajet prévu : BBS propre → partenaire → "
+                     'destination.',
+                     'BBS, přes které zpráva přišla (řádky R:, nejstarší vlevo), s časem (UTC). Bez řádků R: '
+                     'čárkovaně plánovaná cesta: vlastní BBS → partner → cíl.',
+                     'BBS, przez które przyszła wiadomość (linie R:, najstarsza po lewej), z czasem (UTC). Bez '
+                     'linii R: przerywaną linią planowana droga: własny BBS → partner → cel.',
+                     'As BBS por onde a mensagem passou (linhas R:, a mais antiga à esquerda), com hora (UTC). '
+                     'Sem linhas R:, tracejado, o percurso previsto: BBS própria → parceiro → destino.',
+                     'Le BBS da cui è passato il messaggio (righe R:, la più vecchia a sinistra), con ora (UTC). '
+                     'Senza righe R:, tratteggiato, il percorso previsto: BBS propria → partner → destinazione.',
+                     'BBS, через которые прошло письмо (строки R:, самая старая слева), со временем (UTC). Без '
+                     'строк R: пунктиром плановый путь: своя BBS → партнёр → цель.',
+                     'BBS, через які пройшов лист (рядки R:, найстаріший ліворуч), з часом (UTC). Без рядків R: '
+                     'пунктиром запланований шлях: власна BBS → партнер → ціль.',
+                     'Las BBS por las que pasó el mensaje (líneas R:, la más antigua a la izquierda), con hora '
+                     '(UTC). Sin líneas R:, a trazos, la ruta prevista: BBS propia → socio → destino.'),
     # E7 address book (DEV-UserDB data, UserDB/addressbook.py)
     'mc_ab_title': ('Adressbuch', 'Address book', 'Adresboek', "Carnet d'adresses", 'Adresář', 'Książka adresowa',
                     'Livro de endereços', 'Rubrica', 'Адресная книга', 'Адресна книга', 'Libreta de direcciones'),

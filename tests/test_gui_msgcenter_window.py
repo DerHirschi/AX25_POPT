@@ -11,6 +11,7 @@ from unittest import mock
 
 from log_assert import assert_no_logs
 import test_bbs_settings_bs3 as _bs3
+from gui.msgcenter import data_model as dm
 
 THEMES = ('default', 'clam', 'alt', 'classic')
 BODY = 'Hallo Max,\nSamstag passt.\n\nMD1HST schrieb:\n> Passt Samstag?\n\n-- \n73 de MD2ABC'.encode()
@@ -64,7 +65,7 @@ class FakeFacade:
         if folder == 'pms_in' and key == 2:
             return {'mid': 2, 'bid': '2_MD2BBS', 'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BBS',
                     'to_call': 'MD1HST', 'to_bbs': '', 'subject': b'Treffen', 'time': '2026-12-23 18:04:00',
-                    'msg': BODY}
+                    'msg': BODY, 'header': b'Treffen\r\nR:261223/1803Z @:MD2BBS.#HH.DEU.EU $:2_MD2BBS\r\n'}
         return None
 
 
@@ -117,7 +118,18 @@ class TestWindow(_Base):
         self.pump(win, until=lambda: win._mail is not None)
         text = win._preview.get('1.0', 'end')
         self.assertIn('Samstag passt.', text)
-        self.assertIn('Treffen', text)
+        self.assertIn('Treffen', win._head_subj.cget('text'))
+        self.assertIn('MD2ABC@MD2BBS', win._head_from.cget('text'))
+        # E8: the way MD2BBS -> own BBS beside the head
+        self.assertEqual([h['bbs'] for h in win.routes[0]], ['MD2BBS', 'MD1HST'])
+        self.assertTrue(win._route.find_withtag('node'))
+        win._route_var.set(False)
+        win._toggle_route()
+        self.assertFalse(win._route.winfo_ismapped())
+        win._route_var.set(True)
+        win._toggle_route()
+        win.update()
+        self.assertTrue(win._route.winfo_ismapped())
         self.bbs.set_in_msg_notNew.assert_called_once_with('2_MD2BBS')   # read: no longer new
 
     def test_folder_change_and_partner(self):
@@ -301,6 +313,34 @@ class TestFit(_Base):
                         cut.append((lang, need, have, shown))
                     win.destroy_win()
         self.assertEqual(cut, [])
+
+    def test_route_fits_with_a_long_chain(self):
+        """ E8: the way of a mail with the longest chain shown (8 hops with times) stays inside its canvas at the
+            two screen sizes, 11 languages, +10 % fonts; the head still fits """
+        from cfg.constant import LANG_IND
+        from cfg.popt_config import POPT_CFG
+        from gui.gui_classes import guiCL_fit
+        lines = b''.join(b'R:261223/1%03dZ @:MD%dBBS.#NRW.DEU.EU $:1-MD9BBS\r' % (i, i % 10) for i in range(12, 0, -1))
+        mail = dict(TestCompose.MAIL, header=b"Re: Treffen\r" + lines)
+        bad = []
+        with _bs3.wider_fonts(self.root):
+            for geo in ('1280x720', '1536x810'):
+                for lang in sorted(LANG_IND.values()):
+                    with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                        win = self.open()
+                        win.geometry(geo)
+                        self.pump(win)
+                        win._list.selection_set(win._list.get_children()[0])
+                        self.pump(win)
+                        win._read_done(mail, None, dm.key_of(win._item, win.selected_rows()[0]))
+                        self.pump(win)
+                        self.assertEqual(len(win.routes[0]), 9)                     # 8 + own BBS
+                        box = win._route.bbox('all')
+                        if not box or box[0] < 0 or box[2] > win._route.winfo_width():
+                            bad.append((geo, lang, box, win._route.winfo_width()))
+                        bad += [dict(r, geo=geo, lang=lang) for r in guiCL_fit.fit_report(win)]
+                        win.destroy_win()
+        self.assertEqual(bad, [], bad[:5])
 
 
 if __name__ == '__main__':
