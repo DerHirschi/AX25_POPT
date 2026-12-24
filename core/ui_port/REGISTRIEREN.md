@@ -110,6 +110,7 @@ class TestBbsUiPortContract(AreaContract, unittest.TestCase):
 - Unter admin darf nichts Geheimes darin sein.
 - Eigene Fälle: Grenzen, `JobFailed`-Texte und Rollen. Mit `LocalClient(core)` und `core.ui_jobs.run_fast()` laufen Befehle im Test, Vorbild ist `tests/test_ui_port_s2_order3.py`.
 - Wie ein Fern-Client es sieht, zeigt der `RoundTripClient` der Testwache (`tests/ui_port_roundtrip.py`).
+- Der Roundtrip-Vertragstest der Testwache nimmt eure `SAMPLE_ARGS` und `make_core()` aus dem AreaContract-Test. Seine Datei (`tests/test_ui_port_roundtrip_contract.py`) ändert ihr nicht; ein Bereichsmodul ohne AreaContract-Test macht ihn rot.
 
 ## 4. Ablauf
 
