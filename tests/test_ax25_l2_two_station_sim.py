@@ -42,7 +42,7 @@ class SimConn(AX25Conn):
     def __init__(self, my_call, to_call, incoming, paclen=128, maxframe=3, n2=20, baud=1200):
         self.own_port = SimpleNamespace(port_id=0)
         self.port_id = 0
-        self._port_cfg = {'parm_T2_auto': True}
+        self._port_cfg = {'parm_T2_auto': True, 'parm_PortTyp': 'KISSSER'}   # a radio port (R50-T2-2)
         self.port_name = 'SIM'
         self.parm_PacLen = paclen
         self.parm_MaxFrame = maxframe

@@ -24,8 +24,11 @@ Neu:
   Slot, höchstens 1 s) und mit Bit-Stuffing. Bei 1200 Bd ab Werk sind das 2,2 s statt 1,6 s (TNN: 2,4 s), bei
   9600 Bd mit TXD 10 und PacLen 256 0,5 s statt 0,35 s. Kommt ein Frame der Gegenstelle desselben Bursts erst
   nach unserem RR an, verlängert PoPT T2 dieser Verbindung auf die gemessene Lücke (mit Obergrenze). PoPT sendet
-  damit seltener ein Teil-RR in einen laufenden Burst der Gegenstelle. T1 im Datenbetrieb wird dadurch etwas
-  länger. AXIP, Vollduplex und manuell eingestelltes T2 bleiben unverändert.
+  damit seltener ein Teil-RR in einen laufenden Burst der Gegenstelle. Die gemessene Verlängerung bleibt so
+  begrenzt, dass unsere Antwort vor 3 s auf Luft ist (1200 Bd ab Werk: höchstens 2,3 s). T1 im Datenbetrieb wird
+  etwas länger. Bei 9600 Bd mit den Werks-Kiss-Werten (TXD 30) wird T2 fast doppelt so lang (1,07 s statt 0,6 s);
+  wer schnellen Funk fährt, stellt TXD passend ein. AXIP, Vollduplex, manuell eingestelltes T2 und Ports ohne Funk
+  (INTERN, TELNET, TNC2-Emulator, Port-Art „IP“) bleiben unverändert.
 - QSO-Speicher: Daten von Sitzungen auf Kanal 0 (Node-Nutzer, Brücken) landen jetzt auch mit GUI im begrenzten
   QSO-Speicher, wie schon ohne GUI. Vorher wurden sie mit GUI verworfen.
 - Routing, Reiter Prüfung: passt bei 1280x720 und 1536x810 in allen 11 Sprachen und Themes, auch mit +10 % Schrift,

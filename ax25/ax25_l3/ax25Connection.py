@@ -46,11 +46,14 @@ T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
 # R50 (KOORDINATION>AX25-78, foreign_protocols_ax25.md L11): automatic T2 on a radio port =
 # air time of one full frame (bit stuffing) + T2_LATENCY_S + reserve for a peer keying each frame anew
 # (own Kiss TXD + Tail + Slot, at most T2_RESERVE_MAX_S). A gap of the peer's burst longer than T2 raises
-# T2 of the link to T2_GAP_FACTOR x gap + T2_LATENCY_S, at most air time + T2_CAP_ADD_S (the peer's T1)
+# T2 of the link to T2_GAP_FACTOR x gap + T2_LATENCY_S, at most air time + T2_CAP_ADD_S and T2_PEER_T1_S (below)
 T2_LATENCY_S     = 0.05
 T2_RESERVE_MAX_S = 1.0
 T2_GAP_FACTOR    = 1.2
 T2_CAP_ADD_S     = 1.5
+# R50-T2-1 (Testwache, KOORDINATION>AX25-80): a measured T2 stays so low that our answer (T2 + latency + RR on air:
+# TXD, frame, tail) is on air before a peer T1 of T2_PEER_T1_S; stage 1 alone is never lowered by it
+T2_PEER_T1_S     = 3.0
 AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
 # R41 (live capture 22.12.): lower limit of T1 on every port type, port parameter parm_T1_min (ms). Before only AXIP had
 # one (3 x AXIP_IRTT_MIN = 1.5 s); a fast KISS port (high baud, TXD 0) went down to 3 x 50 ms and repeated I frames and
@@ -2957,8 +2960,10 @@ class AX25Conn:
 
     # ====== T2 automatic (R50, KOORDINATION>AX25-78, foreign_protocols_ax25.md L11)
     def _t2_radio(self) -> bool:
-        """ the R50 T2 applies: a half duplex port with a shared channel (not AXIP, not full duplex) """
-        if self._is_axip_link():
+        """ the R50 T2 applies: a half duplex radio port (cfg.port_kind 'radio': KISS, 6PACK, kernel, AGWPE ...).
+            Not AXIP, not the ports without air (INTERN, TELNET, TNC emulator ...; R50-T2-2) and not a radio port
+            type set to 'ip' (a node link over IP), not full duplex: there the formula of round 49 stays """
+        if self._is_axip_link() or port_kind(self._port_cfg) != 'radio':
             return False
         return not (self._port_cfg.get('parm_full_duplex', False) or self._port_cfg.get('parm_kiss_F_Duplex', 0))
 
@@ -2985,6 +2990,14 @@ class AX25Conn:
             reserve = T2_RESERVE_MAX_S
         return self._t2_full_frame_air() + T2_LATENCY_S + min(max(reserve, 0.0), T2_RESERVE_MAX_S)
 
+    def _t2_cap(self) -> float:
+        """ s, upper limit of a measured T2: full frame + T2_CAP_ADD_S, but our answer (T2 + latency + RR on air)
+            at least T2_LATENCY_S before a peer T1 of T2_PEER_T1_S (R50-T2-1); never below stage 1 (PacLen 256 at 1200 Bd: stage 1 alone
+            is over that limit and stays) """
+        rr_on_air = self._airtime(17 + 7 * len(self.via_calls), txd=True)
+        answer_cap = T2_PEER_T1_S - 2 * T2_LATENCY_S - rr_on_air      # latency + the same again as margin (< 3 s)
+        return max(self._t2_calc(), min(self._t2_full_frame_air() + T2_CAP_ADD_S, answer_cap))
+
     def t2_note_tx(self):
         """ the port handed frames of this link to the device (ax25Port._tx_connection_buf): our answer is out """
         self._t2_tx_mark = time.time()      # the clock of the AX.25 timers (t2), as the sims set it
@@ -2993,7 +3006,7 @@ class AX25Conn:
         """ R50 stage 2 (L11): an in-sequence I frame of the peer (no P, nothing else of the peer since the last
             one) that comes after we handed our answer, but too early to be a reaction to it (sooner than its own
             air time + our TXD), belongs to the same burst: T2 ran out inside it. T2 of the link rises to
-            T2_GAP_FACTOR x gap + T2_LATENCY_S, at most full frame + T2_CAP_ADD_S; never above a learned T2.
+            T2_GAP_FACTOR x gap + T2_LATENCY_S, at most _t2_cap(); never above a learned T2.
             Called in process_I_frame before V(R) moves; it also notes this frame for the next check. """
         now = time.time()
         prev = self.__dict__.get('_t2_prev_i')
@@ -3017,7 +3030,7 @@ class AX25Conn:
         if now - tx_mark >= air + float(self._parm_Kiss_TXD) / 100:
             return                              # may be the peer's reaction to our answer
         gap = now - prev_t
-        cap = max(self._t2_calc(), self._t2_full_frame_air() + T2_CAP_ADD_S)
+        cap = self._t2_cap()
         measured = min(cap, gap * T2_GAP_FACTOR + T2_LATENCY_S)
         if measured <= float(self.__dict__.get('_t2_measured') or 0.0) or measured <= float(self._parm_T2):
             return

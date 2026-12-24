@@ -70,6 +70,16 @@ class TestFormula(unittest.TestCase):
         self.conn.via_calls = ['MD3XYZ']
         self.assertAlmostEqual(self._t2(), 2.22 + 7 * 8 * 1.1 / 1200, places=2)
 
+    def test_ports_without_air_keep_the_old_formula(self):
+        """ R50-T2-2: INTERN, TELNET, the TNC emulator ... (cfg.port_kind not 'radio') and a radio port type set to
+            'ip' get no reserve: the formula of round 49 """
+        old = (160 + 16) * 8 / 1200 + 0.45
+        for typ in ('INTERN', 'TELNET', 'TNC2-EMU'):
+            with self.subTest(typ):
+                self.assertAlmostEqual(self._t2(parm_PortTyp=typ), old, places=3)
+        self.assertAlmostEqual(self._t2(parm_PortTyp='KISSTCP', parm_port_kind='ip'), old, places=3)
+        self.assertAlmostEqual(self._t2(parm_PortTyp='KISSTCP', parm_port_kind='auto'), 2.22, places=2)
+
     def test_axip_manual_and_full_duplex_unchanged(self):
         with mock.patch.object(self.conn, '_is_axip_link', return_value=True):
             self.assertAlmostEqual(self._t2(), ax25Connection.AXIP_T2_AUTO_MAX, places=3)
@@ -174,15 +184,32 @@ class TestGapMeasured(_Burst):
 
     def test_late_frame_of_the_burst_raises_t2(self):
         infos = self._gap(2.6)
-        # 1.2 x 2.6 + 0.05 = 3.17 s, capped at full frame + 1.5 s = 2.82 s
-        self.assertAlmostEqual(self.conn._parm_T2, 1.32 + 1.5, places=2)
+        # 1.2 x 2.6 + 0.05 = 3.17 s, capped (R50-T2-1): our answer before a peer T1 of 3 s,
+        # 3.0 - 2 x 0.05 - RR on air (TXD 0.3 + 0.154 + tail 0.15) = 2.296 s (full frame + 1.5 s would be 2.82 s)
+        self.assertAlmostEqual(self.conn._parm_T2, 3.0 - 0.1 - self.conn._airtime(17, txd=True), places=3)
+        self.assertAlmostEqual(self.conn._parm_T2, 2.296, places=2)
         self.assertEqual(len(infos), 1)
         self._run(3.0)
         self._i()
         self._run(3.0)
         self.assertEqual(len(infos), 1)                     # one INFO per link
         self.conn.calc_irtt()                               # a new calculation keeps it
-        self.assertAlmostEqual(self.conn._parm_T2, 2.82, places=2)
+        self.assertAlmostEqual(self.conn._parm_T2, 2.296, places=2)
+
+    def test_highest_measured_t2_answer_within_3_s(self):
+        """ R50-T2-1: with the highest measured T2 our RR is on air before a peer T1 of 3 s """
+        self.assertTrue(self._gap(2.6))                     # sampled, 1.2 x 2.6 s capped
+        answer = self.conn._parm_T2 + ax25Connection.T2_LATENCY_S + self.conn._airtime(17, txd=True)
+        self.assertLessEqual(answer, 3.0 - ax25Connection.T2_LATENCY_S + 1e-9)
+
+    def test_stage_1_over_the_limit_stays(self):
+        """ R50-T2-1: PacLen 256 at 1200 Bd: stage 1 (2.92 s) is already over the limit; it is never lowered
+            and nothing is measured above it """
+        self.conn.parm_PacLen = 256
+        self.conn.calc_irtt()
+        self.assertAlmostEqual(self.conn._parm_T2, 2.92, places=2)
+        self._gap(3.2)                                      # RR at 2.92 s, frame 0.28 s later: sampled
+        self.assertAlmostEqual(self.conn._parm_T2, 2.92, places=2)
 
     def test_small_gap_below_the_cap(self):
         self.conn._port_cfg['parm_kiss_Slot'] = 0
@@ -209,6 +236,14 @@ class TestGapMeasured(_Burst):
         self._run(2.6)
         self._i(ns=(self.ns + 1) % 8)
         self.assertAlmostEqual(self.conn._parm_T2, 2.22, places=2)
+
+    def test_port_without_air_never_measured(self):
+        self.conn._port_cfg['parm_PortTyp'] = 'INTERN'
+        self.conn.calc_irtt()
+        old = float(self.conn._parm_T2)
+        self._gap(old + 0.3)
+        self.assertAlmostEqual(self.conn._parm_T2, old, places=3)
+        self.conn._port_cfg['parm_PortTyp'] = 'KISSTCP'
 
     def test_manual_t2_never_measured(self):
         self.conn._port_cfg.update(parm_T2_auto=False, parm_T2=1000)
