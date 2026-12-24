@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routenprüfung: Routenverfolgungen von Hand zählen nicht mehr ins Byte-Budget der automatischen Prüfungen und
+  blockieren sie damit nicht mehr. Der Reiter Prüfung zeigt sie getrennt. Ein offener L4-Circuit über einen Nachbarn
+  hält Prüfungen nicht mehr an, nur noch einer mit Rückstand (Choke) oder eine volle Sendewarteschlange.
 - Routenprüfung: Ein verdächtiger Weg blieb für immer verdächtig und wurde nach dem Fehler-Zeitfenster nie mehr
   nachgeprüft. Jetzt verfällt der Verdacht ohne neuen Fehler im Fenster (gezählt ab dem letzten Fehler), mit dem
   Eintrag „Verdacht verfallen“ im Verlauf. Die Nachprüfungen laufen bis dahin weiter.

@@ -262,7 +262,8 @@ class CheckTab(ttk.Frame):
             used=fmt_bytes(check.get('used', 0)), budget=fmt_bytes(check.get('budget', 0)),
             auto=check.get('sent', {}).get('auto', 0), manual=check.get('sent', {}).get('manual', 0),
             wait=s(f"rt_check_pause_{check.get('pause') or 'none'}"),
-            next=fmt_clock(nxt) if nxt else '-'))
+            next=fmt_clock(nxt) if nxt else '-')
+            + '\n' + s('rt_check_budget_manual').format(used=fmt_bytes(check.get('used_manual', 0))))   # NETROM-116
         rows = []
         manual = {tuple(p) for p in check.get('manual', [])}
         due = verify_due(check)

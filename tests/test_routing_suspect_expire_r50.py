@@ -103,5 +103,87 @@ class TestSuspectExpires(RoutingSimBase):
         self.assertIn('verfällt', de)
 
 
+
+class TestManualNotInBudget(RoutingSimBase):
+    """NETROM-116 (live: 14 manual NRR, 7872 of 8000 B, rechecks paused 'budget' 15 min)"""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = getNew_check_cfg()
+        self.cfg.update(on_demand=True, bytes_hour=500)
+        self.a.check.configure(self.cfg)
+        self.advance(15)
+        self.chk = self.a.check
+
+    def test_manual_traces_do_not_block_automatic_checks(self):
+        for uid in range(1, 15):
+            self.chk.on_request(1000 + uid, 'CCC', 'BBB', 2, auto=False)
+        self.chk.pending.clear()
+        self.assertEqual(self.chk.used_bytes(), 0)
+        self.assertGreater(self.chk.manual_bytes(), 500)
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self.chk.tick()
+        self.assertNotEqual(self.chk.pause, 'budget')
+        self.assertEqual(self.chk.sent['auto'], 1)
+        snap = self.chk.snapshot()
+        self.assertGreater(snap['used_manual'], 500)
+        self.assertIn('manual', __import__('core.routing.cli_view', fromlist=['x']).show_check(snap))
+
+    def test_counter_check_automatic_bytes_still_limited(self):
+        self.chk.budget.append((time.time(), 480))
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self.chk.tick()
+        self.assertEqual(self.chk.pause, 'budget')
+        self.assertEqual(self.chk.sent['auto'], 0)
+
+    def test_manual_ring_ages_out(self):
+        self.chk.manual_budget.append((time.time() - 3601, 100))
+        self.chk.tick()
+        self.assertEqual(self.chk.manual_bytes(), 0)
+
+    def test_gui_string_eleven_languages(self):
+        from cfg.string_tab import STR_TABLE
+        self.assertEqual(len(STR_TABLE['rt_check_budget_manual']), 11)
+        self.assertTrue(all('{used}' in t for t in STR_TABLE['rt_check_budget_manual']))
+
+
+class TestOpenCircuitDoesNotBlock(RoutingSimBase):
+    """NETROM-117 (live 03:25 pause 'circuits'): only a backlog holds a check back"""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = getNew_check_cfg()
+        self.cfg.update(on_demand=True)
+        self.a.check.configure(self.cfg)
+        self.advance(15)
+        self.chk = self.a.check
+        self.peer = self.a.db.find_peer('BBB')
+
+    def _circuit(self, **flags):
+        from types import SimpleNamespace
+        from unittest import mock
+        cir = SimpleNamespace(l3node='CCC', busy=flags.get('busy', False), peer_busy=flags.get('peer_busy', False))
+        return mock.patch.object(self.a.l4, 'active', return_value=[cir])
+
+    def test_open_circuit_no_pause(self):
+        with self._circuit():
+            self.assertEqual(self.chk._busy(self.peer), '')
+            self.chk.observe('CCC', 'BBB', False, 'l4')
+            self.chk.tick()
+        self.assertEqual(self.chk.sent['auto'], 1)
+
+    def test_counter_check_backlog_pauses(self):
+        for flags in (dict(busy=True), dict(peer_busy=True)):
+            with self._circuit(**flags):
+                self.assertEqual(self.chk._busy(self.peer), 'choke', flags)
+        from unittest import mock
+        with mock.patch.object(self.a.l3, 'congested', return_value=True):
+            self.assertEqual(self.chk._busy(self.peer), 'tx_queue')
+
+    def test_budget_doc_says_manual_apart(self):
+        from core.routing.param_doc import DOC
+        self.assertIn('von Hand', DOC['check.bytes_hour'].text[0])
+
+
 if __name__ == '__main__':
     unittest.main()

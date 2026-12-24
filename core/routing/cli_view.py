@@ -572,8 +572,9 @@ def show_check(snap: dict) -> str:
         f"Cyclic:      " + (f"every {cfg['cyclic_gap']} s (own gap)" if cfg.get('cyclic_gap') else
                             f"{cfg.get('min_gap', 60)} s after every check (minimum gap)")
         + f", each destination every {cfg.get('per_dest', 6)} h",
-        f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h, sent auto {snap['sent']['auto']} "
-        f"manual {snap['sent']['manual']}, waiting: {snap.get('pause') or '-'}",
+        f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h automatic, manual {snap.get('used_manual', 0)} "
+        f"bytes/h apart, sent auto {snap['sent']['auto']} manual {snap['sent']['manual']}, "
+        f"waiting: {snap.get('pause') or '-'}",
     ]
     pairs = [p for p in snap.get('pairs', []) if p['state'] != 'ok']
     for dest, nbr in snap.get('manual', []):

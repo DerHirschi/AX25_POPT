@@ -127,7 +127,8 @@ class RouteCheck:
         self.pairs: OrderedDict[tuple[str, str], PairState] = OrderedDict()
         self.paths: dict[str, list[str]] = {}       # dest -> calls of the last good NRR path
         self.pending: dict[int, dict] = {}          # NRR uid -> dict(dest, via, auto, cost)
-        self.budget = deque()                       # (time, bytes) of the last hour
+        self.budget = deque()                       # (time, bytes) of the automatic checks in the last hour
+        self.manual_budget = deque()                # (time, bytes) of manual NRR (NETROM-116: not in the budget)
         self.next_auto = 0.0                        # min_gap: next on-demand check / verification / probe
         self.next_cyclic = 0.0                      # cyclic_gap (NETROM-113): next cyclic check, 0 = next_auto
         self.pause = ''                             # reason the planner waits (GUI/CLI)
@@ -248,7 +249,7 @@ class RouteCheck:
         cost = nrr_cost(hops)
         kind, self._next_kind = (self._next_kind if auto else ''), ''
         self.pending[uid] = dict(dest=dest, via=via, auto=auto, cost=cost, kind=kind)
-        self.budget.append((time.time(), cost))
+        (self.budget if auto else self.manual_budget).append((time.time(), cost))   # NETROM-116
         self.sent['auto' if auto else 'manual'] += 1
         state = self.pairs.get((dest, via))
         if state is not None:
@@ -421,8 +422,9 @@ class RouteCheck:
     # ------------------------------------------------------------------ timers (worker, 1 s)
     def tick(self):
         now = time.time()
-        while self.budget and now - self.budget[0][0] > 3600:
-            self.budget.popleft()
+        for ring in (self.budget, self.manual_budget):
+            while ring and now - ring[0][0] > 3600:
+                ring.popleft()
         step = self.cfg.get('probation_step', 10) * 60
         for state in list(self.pairs.values()):
             if state.state == PROBATION:
@@ -476,7 +478,12 @@ class RouteCheck:
                    for i in self.pending.values())
 
     def used_bytes(self) -> int:
+        """bytes of the automatic checks in the last hour (the budget bytes_hour)"""
         return sum(cost for _t, cost in self.budget)
+
+    def manual_bytes(self) -> int:
+        """bytes of manual NRR in the last hour: shown apart, they never hold back automatic checks (NETROM-116)"""
+        return sum(cost for _t, cost in self.manual_budget)
 
     def _planner(self, now: float):
         cfg = self.cfg
@@ -525,15 +532,20 @@ class RouteCheck:
                 self.next_cyclic = now + (self.cyclic_gap() or cfg.get('min_gap', 60))
 
     def _busy(self, peer) -> str:
-        """Pause reasons for an automatic check over this first hop."""
+        """Pause reasons for an automatic check over this first hop: link down, TX queue congested, a circuit
+        over it with a backlog (choke / busy)."""
         if not peer.is_up:
             return 'link_down'      # a check never sets up a link (N- on demand)
         if self.e.l3.congested(peer, 0):
             return 'tx_queue'
         for cir in self.e.l4.active():
+            # NETROM-117 (live 2.127.65): only a circuit with a backlog (choke / busy) holds the check back; an
+            # open circuit alone does not (on a busy node a main neighbour almost always carries one)
+            if not (getattr(cir, 'busy', False) or getattr(cir, 'peer_busy', False)):
+                continue
             _n, best, _q = self.db.iscall(cir.l3node, DG)
             if best is peer:
-                return 'circuits' if not (cir.busy or cir.peer_busy) else 'choke'
+                return 'choke'
         return ''
 
     def _allowed_peer(self, peer) -> bool:
@@ -680,6 +692,7 @@ class RouteCheck:
         next_cyclic = self.next_cyclic if self.cyclic_gap() else self.next_auto
         return dict(
             cfg=dict(self.cfg), pause=self.pause, used=self.used_bytes(), budget=self.cfg.get('bytes_hour', 0),
+            used_manual=self.manual_bytes(),
             next_auto=self.next_auto if self.next_auto > now else 0.0, sent=dict(self.sent),
             next_cyclic=next_cyclic if self.cfg.get('cyclic') and next_cyclic > now else 0.0,   # NETROM-113
             pending=len(self.pending), manual=sorted(list(p) for p in self._manual),

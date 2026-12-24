@@ -1016,10 +1016,12 @@ DOC = {
             'Keep the default 6 h; it only acts with "cyclic check" or "check alternatives too".'),
         unit='h', gui=_CHECK),
     'check.bytes_hour': Doc('check', ('Byte-Budget je Stunde', 'Byte budget per hour'),
-                            ('So viele Bytes dürfen NRR-Prüfungen je Stunde auf allen Hops zusammen kosten.',
-                             'NRR checks may cost this many bytes per hour on all hops together.'),
-                            ('PoPT schätzt die Kosten vorher und lässt Prüfungen aus, die das Budget sprengen.',
-                             'PoPT estimates the cost beforehand and skips checks that would exceed the budget.'),
+                            ('So viele Bytes dürfen automatische NRR-Prüfungen je Stunde auf allen Hops zusammen kosten.',
+                             'Automatic NRR checks may cost this many bytes per hour on all hops together.'),
+                            ('PoPT schätzt die Kosten vorher und lässt Prüfungen aus, die das Budget sprengen. '
+                             'Routenverfolgungen von Hand zählen nicht hinein; sie stehen getrennt im Reiter Prüfung.',
+                             'PoPT estimates the cost beforehand and skips checks that would exceed the budget. Manual '
+                             'route traces do not count; they are shown apart in the tab Check.'),
         advice=(
             'Vorgabe 4000 B je Stunde; über Funk nicht erhöhen.',
             'Default 4000 B per hour; do not raise it over radio.'),

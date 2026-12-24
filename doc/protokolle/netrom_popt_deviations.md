@@ -108,7 +108,11 @@ Only where PoPT differs from TNN.
 - Limits:
   - without an answer the check ends after `check.timeout` (default 120 s);
   - a budget limits bytes per hour: `check.bytes_hour` 4000, cost by `nrr_cost()`
-    (`core/routing/route_check.py`);
+    (`core/routing/route_check.py`); only automatic checks count, manual NRR are shown apart and never hold
+    back the automatic ones (NETROM-116, live 2.127.65: 14 manual traces blocked the rechecks for 15 min);
+  - pauses over a neighbour: link down, its L3 TX queue congested, or a circuit over it with a backlog (choke /
+    busy). An open circuit alone no longer holds a check back (NETROM-117: on a busy node a main neighbour
+    almost always carries one, so it was hardly checked);
   - at least `check.min_gap` (60 s) between two checks, at most `check.per_dest` (6) per destination;
   - own gap of the cyclic checks (NETROM-113, user 24.12.): `check.cyclic_gap` (s, 0–86400, default 0). With a
     value > 0 a cyclic check waits that long after the last cyclic check, and `check.min_gap` only spaces the
