@@ -578,6 +578,8 @@ def getNew_maniGUI_parm():
         gui_aprs_mon_filter         = {},
         # Routing > Netz, options of schema and map (DEV-GUI, gui/routing/topology.normalize_view_cfg); {} = off
         gui_routing_net_view        = {},
+        # Overall system window: the connection table beside the schema shown (DEV-GUI R50, user)
+        gui_schema_table            = True,
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,

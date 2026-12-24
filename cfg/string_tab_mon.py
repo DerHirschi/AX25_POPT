@@ -179,6 +179,8 @@ _DE_EN = {
                 'Test switch: simulated data only. Tools → Overall system shows the real ones.'),
     'sy_demo_short': ('Demo', 'demo'),
     'sy_theme_follow': ('Dem Thema folgen', 'Follow the theme'),
+    'sy_tip_table': ('Tabelle „Verbindungen“ aus- oder einblenden (F11). Ausgeblendet bekommt das Schema die volle '
+                     'Breite.', 'Hide or show the "Connections" table (F11). Hidden, the schema gets the full width.'),
     'sy_state_ok': ('Zustand: ok', 'State: ok'),
     'sy_state_active': ('Zustand: aktiv', 'State: active'),
     'sy_state_warn': ('Zustand: Warnung', 'State: warning'),
@@ -988,6 +990,16 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    # DEV-GUI R50: NL, FR, CZ, PL, PT, IT, RU, UA, ES
+    'sy_tip_table': ('Tabel „Verbindingen” verbergen of tonen (F11). Verborgen krijgt het schema de volle breedte.',
+                     'Masquer ou afficher le tableau « Connexions » (F11). Masqué, le schéma prend toute la largeur.',
+                     'Skrýt nebo zobrazit tabulku „Spojení“ (F11). Skrytá: schéma dostane celou šířku.',
+                     'Ukryj lub pokaż tabelę „Połączenia” (F11). Po ukryciu schemat ma całą szerokość.',
+                     'Ocultar ou mostrar a tabela «Ligações» (F11). Oculta, o esquema ocupa toda a largura.',
+                     'Nascondi o mostra la tabella «Connessioni» (F11). Nascosta, lo schema usa tutta la larghezza.',
+                     'Скрыть или показать таблицу «Соединения» (F11). Без неё схема занимает всю ширину.',
+                     'Сховати або показати таблицю «З’єднання» (F11). Без неї схема займає всю ширину.',
+                     'Ocultar o mostrar la tabla «Conexiones» (F11). Oculta, el esquema ocupa todo el ancho.'),
     # KOORDINATION>GUI-2-40: NL, FR, CZ, PL, PT, IT, RU, UA, ES
     'dlg_ask_int': ('Voer een geheel getal in.', 'Veuillez saisir un nombre entier.', 'Zadejte celé číslo.',
                     'Wpisz liczbę całkowitą.', 'Introduza um número inteiro.', 'Inserisci un numero intero.',

@@ -25,6 +25,7 @@ from gui.schema.demo import demo_inputs
 from gui.schema.sources import SchemaSources
 
 TICK = 2.0
+TABLE_CFG_KEY = 'gui_schema_table'      # R50: connection table shown (gui_main_parm, kept over restarts)
 CONN_COLUMNS = (('call', 'sy_col_call', 96), ('port', 'Port', 40), ('kind', 'sy_col_kind', 44),
                 ('time', 'sy_col_time', 66))
 
@@ -101,7 +102,8 @@ class SystemSchemaFrame(ttk.Frame):
         tr = self._tr
 
         self.canvas = SchemaCanvas(self, tr, style=style, on_pick=self._on_pick, demo=self._demo,
-                                   on_open=self._on_open, on_menu=self._on_menu)
+                                   on_open=self._on_open, on_menu=self._on_menu,
+                                   on_toggle=None if compact else self.toggle_table)
         self._closed = False
         self._loop_id = None
         if win is not None:          # tab: no manager tasker, own loop
@@ -115,8 +117,12 @@ class SystemSchemaFrame(ttk.Frame):
             self._hint_var = tk.StringVar(self, value='')
             return
         right = ttk.Frame(self)
+        self._right = right
         right.pack(side='right', fill='y', padx=4, pady=4)
         self.canvas.pack(side='left', fill='both', expand=True)
+        # R50 (user): the table can be hidden, the schema then takes the full width; F11 or the header switch
+        self.after_idle(lambda: self.winfo_exists() and self.winfo_toplevel().bind(
+            '<F11>', lambda _e: self.toggle_table(), add='+'))
 
         ttk.Label(right, text=tr('sy_conns')).pack(anchor='w')
         tree_f = ttk.Frame(right)
@@ -143,6 +149,26 @@ class SystemSchemaFrame(ttk.Frame):
         ttk.Label(right, textvariable=self._hint_var, justify='left', wraplength=250).pack(fill='x', pady=4)
         ttk.Checkbutton(right, text=tr('sy_theme_follow'), variable=self._style_var,
                         command=self._on_style).pack(anchor='w', pady=4)
+        if POPT_CFG.get_guiPARM_main_param_by_key(TABLE_CFG_KEY) is False:
+            self.show_table(False)
+
+    # ---------------------------------------------------------------- table on/off (R50)
+    def table_shown(self) -> bool:
+        return getattr(self, '_right', None) is not None and bool(self._right.winfo_manager())
+
+    def show_table(self, shown: bool, save: bool = False):
+        if getattr(self, '_right', None) is None:
+            return
+        if shown and not self.table_shown():
+            self._right.pack(side='right', fill='y', padx=4, pady=4, before=self.canvas)
+        elif not shown and self.table_shown():
+            self._right.pack_forget()
+        self.canvas.set_table_shown(shown)
+        if save:
+            POPT_CFG.set_guiPARM_main({TABLE_CFG_KEY: bool(shown)})
+
+    def toggle_table(self):
+        self.show_table(not self.table_shown(), save=True)
 
     # ---------------------------------------------------------------- tick
     def tasker(self) -> bool:
