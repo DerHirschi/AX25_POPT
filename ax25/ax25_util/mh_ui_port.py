@@ -13,6 +13,7 @@ GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read 
     command mh.set_alarm_cfg(cfg)                            admin     sets them (MHList.set_alarm_cfg rules)
     command mh.reset(what)                                   admin     main | dx_history | dx_alarm | conn_hist
     query   mh.by_port(port_id, offset, limit)               operator  the stations of one port (plot), as mh.list
+                                                                       plus last_dest, to_calls {to: {route: epoch}}
     query   mh.paths(port_id, search, offset, limit)         operator  last route per station (path plot)
     query   mh.netplan(port_id)                              operator  netplan paths {port_id: {node: [[hops]]}}
     query   mh.dama_masters                                  operator  {port_id: [calls]} heard DAMA masters
@@ -33,6 +34,8 @@ SORTS = ('last', 'first', 'port', 'call', 'loc', 'dist', 'pack', 'rej', 'proto',
 LIST_MAX = 1000                 # rows per page
 LIST_DEFAULT = 500
 HIST_MAX = 500                  # connection history entries per read
+DEST_MAX = 50                   # mh.by_port: destinations per station (newest)
+DEST_ROUTES_MAX = 20            # ... and routes per destination (newest)
 RESETS = ('main', 'dx_history', 'dx_alarm', 'conn_hist')
 ANY_PORT = -1
 
@@ -98,6 +101,34 @@ def _call_of(core, getter, method, call, default):
         return default
 
 
+def _lat_lon(core, call):
+    """ (lat, lon) of the UserDB or (None, None); 0/0 is UserDB's 'unknown' """
+    loc = _call_of(core, 'get_userDB', 'get_location', call, None)
+    if not isinstance(loc, (list, tuple)) or len(loc) < 2:
+        return None, None
+    lat, lon = _num(loc[0], None), _num(loc[1], None)
+    if lat is None or lon is None or (lat == 0 and lon == 0):
+        return None, None
+    return float(lat), float(lon)
+
+
+def dest_routes(ent) -> dict:
+    """ to_calls of an entry as {to_call: {route_text: epoch}}: the newest DEST_MAX destinations with their newest
+        DEST_ROUTES_MAX routes each """
+    raw = getattr(ent, 'to_calls', None)
+    if not isinstance(raw, dict):
+        return {}
+    dests = []
+    for to_call, routes in raw.items():
+        if not isinstance(routes, dict):
+            continue
+        rts = sorted(((_text(r), _epoch(ts) or 0.0) for r, ts in routes.items()), key=lambda x: x[1])
+        rts = rts[-DEST_ROUTES_MAX:]
+        dests.append((max((ts for _, ts in rts), default=0.0), _text(to_call), dict(rts)))
+    dests.sort(key=lambda x: x[0])
+    return {to_call: rts for _, to_call, rts in dests[-DEST_MAX:]}
+
+
 def row(core, mh, ent) -> dict:
     """ one MH entry as the window shows it (without AXIP address) """
     call = _text(getattr(ent, 'own_call', ''))
@@ -109,12 +140,15 @@ def row(core, mh, ent) -> dict:
             proto = ''
     symbol = _call_of(core, 'get_aprs_ais', 'get_symbol_fm_node_tab', call, None)
     dx = mh.is_dx_alarm_f_call(call) if callable(getattr(mh, 'is_dx_alarm_f_call', None)) else False
+    lat, lon = _lat_lon(core, call)
     return {'call': call,
             'port_id': int(_num(getattr(ent, 'port_id', 0))),
             'port': _text(getattr(ent, 'port', '')),
             'locator': _text(_call_of(core, 'get_userDB', 'get_locator', call, '')),
             'distance': _num(_call_of(core, 'get_userDB', 'get_distance', call, -1), -1),
             'qth': _text(_call_of(core, 'get_userDB', 'get_qth', call, '')),
+            'lat': lat,
+            'lon': lon,
             'typ': _text(_call_of(core, 'get_userDB', 'get_typ', call, '')),
             'aprs_symbol': [_text(s) for s in symbol] if isinstance(symbol, (list, tuple)) else [],
             'pac_n': int(_num(getattr(ent, 'pac_n', 0))),
@@ -140,7 +174,7 @@ def _paged(core, mh, ents, offset, limit) -> dict:
              'limit': (int, LIST_DEFAULT)})
 def _list(core, sort, reverse, port_id, offset, limit):
     """ one page of the MH list sorted like the window (reverse False: descending), port_id -1 = all ports:
-        {total, offset, rows: [{call, port_id, port, locator, distance, qth, typ, aprs_symbol, pac_n, rej_n,
+        {total, offset, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ, aprs_symbol, pac_n, rej_n,
         proto, route, first_seen, last_seen, dx_alarm}]}; AXIP in mh.axip """
     if sort not in SORTS:
         raise ValueError(f'sort one of {", ".join(SORTS)}')
@@ -242,7 +276,11 @@ def _by_port(core, port_id, offset, limit):
     mh = _mh(core)
     ents = sorted(list(mh.get_mh_db_by_port(port_id).values()),
                   key=lambda e: _epoch(getattr(e, 'last_seen', None)) or 0.0, reverse=True)
-    return _paged(core, mh, ents, offset, limit)
+    page = _paged(core, mh, ents, offset, limit)
+    for out, ent in zip(page['rows'], ents[offset:offset + limit]):
+        out['last_dest'] = _text(getattr(ent, 'last_dest', ''))
+        out['to_calls'] = dest_routes(ent)
+    return page
 
 
 @query('mh.paths', role='operator', local_only=True,

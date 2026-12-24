@@ -104,6 +104,9 @@ class FakeUserDB:
     def get_typ(self, call):
         return 'BBS' if call == 'MD2AAB' else ''
 
+    def get_location(self, call):              # UserDB: (0, 0, '') unknown
+        return (50.5, 7.25, 'JO30AM') if call == 'MD1AAA' else (0, 0, '')
+
 
 def mh_core(mh=None):
     core = fake_core()
@@ -249,6 +252,31 @@ class TestAlarmAndReset(Base):
 
 
 class TestPlots(Base):
+    def test_lat_lon(self):
+        rows = {r['call']: r for r in self.q('mh.list', sort='call')['rows']}
+        self.assertEqual((rows['MD1AAA']['lat'], rows['MD1AAA']['lon']), (50.5, 7.25))
+        self.assertEqual((rows['MD3AAC']['lat'], rows['MD3AAC']['lon']), (None, None))
+        by_port = {r['call']: r for r in self.q('mh.by_port', port_id=1)['rows']}
+        self.assertEqual(by_port['MD1AAA']['lat'], 50.5)
+
+    def test_by_port_destinations_capped(self):
+        e = self.core.mh.MH_db[1]['MD1AAA']
+        e.last_dest = 'MD5DST'
+        e.to_calls = {f'MD{i % 9 + 1}D{i:02d}': {f'R{j}': T0 - timedelta(minutes=i * 100 + j) for j in range(25)}
+                      for i in range(60)}
+        e.to_calls['MD9BAD'] = 'odd'                          # not a dict: dropped
+        got = {r['call']: r for r in self.q('mh.by_port', port_id=1)['rows']}['MD1AAA']
+        self.assertEqual(got['last_dest'], 'MD5DST')
+        dests = got['to_calls']
+        self.assertEqual(len(dests), 50)                      # the newest 50 destinations
+        self.assertIn('MD1D00', dests)
+        self.assertNotIn('MD6D59', dests)
+        self.assertEqual(len(dests['MD1D00']), 20)            # the newest 20 routes each
+        self.assertIn('R0', dests['MD1D00'])
+        self.assertNotIn('R24', dests['MD1D00'])
+        self.assertEqual(dests['MD1D00']['R0'], (T0).timestamp())
+        self.assertNotIn('to_calls', self.q('mh.list')['rows'][0])
+
     def test_by_port_newest_first(self):
         page = self.q('mh.by_port', port_id=1)
         self.assertEqual([r['call'] for r in page['rows']], ['MD1AAA', 'MD3AAC'])
