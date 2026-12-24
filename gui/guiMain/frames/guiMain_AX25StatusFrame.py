@@ -5,9 +5,9 @@ from tkinter import ttk
 from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
-from gui.guiMain.frames.ax25_details import DetailsPane, DETAILS_ENABLED_KEY
+from gui.guiMain.frames.ax25_details import DetailsPane, DETAILS_ENABLED_KEY, station_of
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.guiMain.ui_access import channel_state
+from gui.guiMain.ui_access import channel_snap, channel_state
 from fnc.str_fnc import get_strTab
 
 
@@ -95,7 +95,7 @@ class AX25StatusFrame(ttk.Frame):
                 self._details_arrow.pack(side='left')
         if self.details_open:
             self._details.pack(side='top', fill='x', expand=False)
-            self._details.show(self._gui_root.get_conn(self._gui_root.channel_index))
+            self._details.show(self._details_station())
         else:
             self._details.pack_forget()
 
@@ -213,12 +213,16 @@ class AX25StatusFrame(ttk.Frame):
         # RX-BEEP, ANSI and time stamps (per channel) are in the side frame's channel tab now: the bar shows values
         # only (user 22.12., KOORDINATION>GUI-100 / GUI-102)
 
+    def _details_station(self):
+        """ S2: the details from the snapshots channel_states (incl. the digipeater path) and channels (port) """
+        ch = self._gui_root.channel_index
+        return station_of(channel_state(self._gui_root, ch), channel_snap(self._gui_root, ch))
+
     # ===========================================
     def update_status_bar(self):
         ret = False
         if self.details_enabled and self.details_open:
-            # TODO S2: the details still read the connection - the state row has no digipeater path yet
-            self._details.show(self._gui_root.get_conn(self._gui_root.channel_index))
+            self._details.show(self._details_station())
         # S2: the state row of the snapshot channel_states (read again only on a new version, every 0.2 s at most)
         station = channel_state(self._gui_root, self._gui_root.channel_index)
         fg, bg = self._get_colorMap()

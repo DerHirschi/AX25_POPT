@@ -1,4 +1,5 @@
 import time
+import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
@@ -47,7 +48,7 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
-from gui.guiMain.ui_access import busy_channels, channel_row, core_call, core_query, gui_cfg_set
+from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_query, gui_cfg_set
 
 
 
@@ -1272,23 +1273,21 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         dur_var = 'Time: --:--:-- / --:--:--'
         bps_var = 'BPS: ---.---'
         next_tx = 'TX in: --- s'
-        conn = self.get_conn()
-        if conn:
-            if conn.ft_obj:
-                ft_obj = conn.ft_obj
-                percentage_completion, data_len, data_sendet, time_spend, time_remaining, baud_rate = ft_obj.get_ft_infos()
-                prog_val = percentage_completion
-                prog_var = f"{percentage_completion} %"
-                data_len = get_kb_str_fm_bytes(data_len)
-                data_sendet = get_kb_str_fm_bytes(data_sendet)
-                size_var = f'Size: {data_sendet} / {data_len}'
-                t_spend = conv_timestamp_delta(time_spend)
-                t_remaining = conv_timestamp_delta(time_remaining)
-                dur_var = f'Time: {t_spend} / {t_remaining}'
-                bps_var = f"BPS: {format_number(baud_rate)}"
-                if ft_obj.param_wait:
-                    n_tx = ft_obj.last_tx - time.time()
-                    next_tx = f'TX in: {max(round(n_tx), 0)} s'
+        # S2: the running transfer of the channel - channel_states says whether one runs (snapshot), only then
+        # the query channel_detail (its ft rows: the running one first)
+        ft = self._ft_running_row()
+        if ft is not None:
+            prog_val = ft.get('pct', 0.0)
+            prog_var = f"{prog_val} %"
+            size_var = f"Size: {get_kb_str_fm_bytes(ft.get('done', 0))} / {get_kb_str_fm_bytes(ft.get('size', 0))}"
+            left = ft.get('left')
+            t_spend = conv_timestamp_delta(datetime.timedelta(seconds=ft.get('spent', 0) or 0))
+            t_remaining = conv_timestamp_delta(datetime.timedelta(seconds=left) if left is not None else None)
+            dur_var = f'Time: {t_spend} / {t_remaining}'
+            bps_var = f"BPS: {format_number(ft.get('baud', 0))}"
+            if ft.get('wait'):
+                n_tx = (ft.get('last_tx') or time.time()) - time.time()
+                next_tx = f'TX in: {max(round(n_tx), 0)} s'
 
         if self.ft_duration_var.get() != dur_var:
             self.tabbed_sideFrame.ft_progress['value'] = prog_val
@@ -1298,6 +1297,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.ft_duration_var.set(dur_var)
             self.ft_bps_var.set(bps_var)
             self.ft_next_tx_var.set(next_tx)
+
+    def _ft_running_row(self):
+        """ the ft row (ft_status.active_rows + last_tx) of the transfer running on this channel, or None """
+        ch = int(self.channel_index or 0)
+        state = channel_state(self, ch)
+        if not state or not state.get('ft_dir'):
+            return None
+        detail = core_query(self, 'channel_detail', ch_id=ch) or {}
+        rows = [row for row in detail.get('ft') or () if int(row.get('ch', ch)) == ch]
+        return rows[0] if rows else None
 
     #########################################
     # Alarms, bell, DX alarm, tracer: gui/guiMain/guiMain_AlarmMixin.py (G7)

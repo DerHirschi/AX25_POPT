@@ -4,6 +4,7 @@
 the command cfg.save. Checked Tk-free with a test config and a recording client; the architecture guard S2 counts
 the writes as gone (baseline lowered)."""
 import cli  # noqa: F401  (test convention: import cli first)
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -641,6 +642,48 @@ class TestMonitorPortTags(unittest.TestCase):
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain.PoPT_GUI_Main)
         self.assertLess(src.index('self._popt_handler.set_gui(self)'), src.index('self.monFrame.set_tags()'))
+
+
+class TestFtInfo(unittest.TestCase):
+    """ order 3: the file transfer lines of the side frame from channel_states (ft_dir) and channel_detail (ft
+    rows, last_tx) - the same text as from the transfer object before """
+
+    def gui(self, conns):
+        import datetime as dt
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        from gui_fake_client import CoreRowsClient
+        var = lambda: mock.Mock(get=mock.Mock(return_value=''))         # noqa: E731
+        g = SimpleNamespace(channel_index=2, ui_client=CoreRowsClient(lambda: conns),
+                            ft_duration_var=var(), ft_progress_var=var(), ft_size_var=var(), ft_bps_var=var(),
+                            ft_next_tx_var=var(), tabbed_sideFrame=SimpleNamespace(ft_progress={}),
+                            tabbed_sideFrame2=SimpleNamespace(ft_progress={}))
+        g._ft_running_row = lambda: PoPT_GUI_Main._ft_running_row(g)
+        PoPT_GUI_Main.update_ft_info(g)
+        self.dt = dt
+        return g
+
+    def test_running_transfer(self):
+        dt = __import__('datetime')
+        now = time.time()
+        ft = SimpleNamespace(dir='TX', raw_data_len=20480, time_start=now - 65, param_wait=30, last_tx=now + 12.2,
+                             param_filename='a.txt', param_protocol='AutoBin', ft_tx_buf=b'',
+                             get_ft_infos=lambda: (50.0, 20480, 10240, dt.timedelta(seconds=65),
+                                                   dt.timedelta(seconds=65), 157.5))
+        conn = SimpleNamespace(ch_index=2, ft_obj=ft, ft_queue=[], my_call_str='MD1XYZ', to_call_str='MD2ABC')
+        g = self.gui({2: conn})
+        self.assertEqual(g.ft_progress_var.set.call_args.args[0], '50.0 %')
+        self.assertEqual(g.ft_size_var.set.call_args.args[0], 'Size: 10.00 kb / 20.00 kb')
+        self.assertEqual(g.ft_duration_var.set.call_args.args[0], 'Time: 00:01:05 / 00:01:05')
+        from fnc.str_fnc import format_number
+        self.assertEqual(g.ft_bps_var.set.call_args.args[0], f'BPS: {format_number(157.5)}')     # as before
+        self.assertIn(g.ft_next_tx_var.set.call_args.args[0], ('TX in: 12 s', 'TX in: 11 s'))
+        self.assertEqual(g.tabbed_sideFrame.ft_progress['value'], 50.0)
+
+    def test_no_transfer_no_detail_query(self):
+        conn = SimpleNamespace(ch_index=2, ft_obj=None, ft_queue=[], my_call_str='MD1XYZ', to_call_str='MD2ABC')
+        g = self.gui({2: conn})
+        self.assertEqual(g.ft_next_tx_var.set.call_args.args[0], 'TX in: --- s')
+        self.assertNotIn('channel_detail', [q for q, _a in g.ui_client.queries])
 
 
 class TestGuard(unittest.TestCase):

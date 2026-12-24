@@ -3,7 +3,8 @@
 - menu 'Network' > 'DX mode ...' (action dx_mode), shown only when gui/automation/guiDxMode.py is there
 - ToplevelManager.open_window('dx_mode') opens DxModeWin, lifts an open one
 - alarm bar of the main window: 'DX bis 23:45' + end button, only while the mode is on; the bar keeps its
-  height; Tk only gets a new text when the line changed; the end button calls stop_from_gui()
+  height; Tk only gets a new text when the line changed; the end button stops the mode
+Fern-GUI S2: the bar reads the snapshot dx_state and stops with the command dx.stop(reason='gui').
 The view (automation/dx_mode_view.py) is faked here: these tests run without the branch of DEV-Plan-Automation.
 """
 import inspect
@@ -15,18 +16,15 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 
+from core.ui_port.client import UiClient
 from gui.guiMain import menubar_model as mb
 
 
 class FakeView:
-    """ the four functions of automation/dx_mode_view.py the alarm bar uses """
+    """ the texts of automation/dx_mode_view.py the alarm bar uses """
     def __init__(self):
         self.line = ''
-        self.stopped = []
         self.calls = 0
-
-    def get_dx(self, _port_handler):
-        return self
 
     def status_line(self, _dx, lang=None):
         self.calls += 1
@@ -36,10 +34,26 @@ class FakeView:
     def status_tip(_dx, lang=None):
         return 'DX-Modus: Port 1'
 
-    def stop_from_gui(self, dx):
-        self.stopped.append(dx)
-        self.line = ''
-        return True
+
+
+class DxClient(UiClient):
+    """ the UI client of the window: snapshot dx_state, command dx.stop """
+    origin, role, client_id = 'local', 'admin', 'local1'
+    def __init__(self):
+        self.state = {'available': True, 'active': True, 'ports': [1], 'by': 'hand', 'since': 0.0, 'end': 0.0}
+        self.calls, self.version = [], 0
+
+    def snapshot_version(self, name):
+        self.version += 1
+        return self.version
+
+    def query(self, name, **_args):
+        assert name == 'dx_state', name
+        return dict(self.state)
+
+    def call(self, name, **args):
+        self.calls.append((name, args))
+        return len(self.calls)
 
 
 class TestMenu(unittest.TestCase):
@@ -99,7 +113,8 @@ class TestAlarmBar(unittest.TestCase):
         tm = NS(open_security_win=lambda tab='': None, open_RoutingTab_win=lambda: None,
                 open_settings_window=lambda key: None, get_settings_windows=lambda: [],
                 open_BlockList_win=lambda: None, open_MH_win=lambda: None, open_window=self.opened.append)
-        gui = NS(get_PH_mainGUI=lambda: NS(), toplevel_manager=tm)
+        self.client = DxClient()
+        gui = NS(get_PH_mainGUI=lambda: NS(), toplevel_manager=tm, ui_client=self.client)
         self.root.geometry('900x60')
         self.frame = AlarmIconFrame(self.root, gui)
         self.view = FakeView()
@@ -140,8 +155,11 @@ class TestAlarmBar(unittest.TestCase):
         self.root.update()
         self.frame._dx_end.event_generate('<Button-1>')
         self.root.update()
-        self.assertEqual(len(self.view.stopped), 1)
-        self.assertFalse(self.frame._dx_frame.winfo_ismapped())
+        self.assertEqual(self.client.calls, [('dx.stop', {'reason': 'gui'})])
+        self.assertFalse(self.frame._dx_frame.winfo_ismapped())         # at once, before the core round
+        self.frame.dx_tasker()                                          # stop failed, still on: back again
+        self.root.update()
+        self.assertTrue(self.frame._dx_frame.winfo_ismapped())
 
     def test_click_on_the_line_opens_the_window(self):
         self.view.line = 'DX bis 23:45'
@@ -149,6 +167,18 @@ class TestAlarmBar(unittest.TestCase):
         self.root.update()
         self.frame._dx_label.event_generate('<Button-1>')
         self.assertEqual(self.opened, ['dx_mode'])
+
+    def test_off_in_the_core_hides(self):
+        self.view.line = 'DX bis 23:45'
+        self.frame.dx_tasker()
+        self.client.state = {'available': True, 'active': False, 'ports': []}
+        self.view.line = ''
+        self.frame.dx_tasker()
+        self.root.update()
+        self.assertFalse(self.frame._dx_frame.winfo_ismapped())
+        self.client.state = {'available': False}
+        self.frame.dx_tasker()
+        self.assertIsNone(self.frame._dx)
 
     def test_without_the_view_nothing_happens(self):
         self.frame._dx_view = None
