@@ -1,8 +1,10 @@
 """
 Piece store of the PACSAT receiver (doc/protokolle/PACSAT_BROADCAST.md 3.3).
 
-One sparse part file and one JSON state per key under <root>/part/. The part file is written only where pieces
-arrived; it is never filled up to the file size ([PB-22]). The interval list says which bytes are present; it is
+One sparse part file and one JSON state per key under <root>/part/ - for keys with a valid header only. Before the
+header (provisional keys) the pieces stay in memory (Entry.mem, bounded by the receiver's rx_unknown_budget): no
+file at a far offset, which a file system without sparse files would fill with zeros (Security-260 M1). The part
+file is written only where pieces arrived; it is never filled up to the file size ([PB-22]). The interval list says which bytes are present; it is
 kept merged and sorted and limited (MAX_INTERVALS). The JSON is written atomically (temp file + rename) and only
 when flush() finds it changed, not per frame: after a crash some pieces are collected again, nothing wrong is kept.
 """
@@ -109,11 +111,12 @@ def key_name(port_id, source: str, file_id: int) -> str:
 class Entry:
     """ one key: meta (JSON) and its interval list """
 
-    def __init__(self, key: str, meta: dict):
+    def __init__(self, key: str, meta: dict, in_memory: bool = False):
         self.key = key
         self.meta = meta
         self.intervals = Intervals(meta.pop('intervals', ()))
         self.dirty = True
+        self.mem = {} if in_memory else None        # start offset -> bytes (no overlaps) while in memory
 
     def to_json(self) -> dict:
         return dict(self.meta, intervals=self.intervals.pairs)
@@ -144,6 +147,8 @@ class PartStore:
                     meta = json.load(fh)
                 if not isinstance(meta, dict):
                     raise ValueError('no object')
+                if meta.get('state') == 'provisional':
+                    raise ValueError('provisional state of an older version')
                 self.entries[key] = Entry(key, meta)
                 self.entries[key].dirty = False
             except (OSError, ValueError) as ex:
@@ -163,8 +168,8 @@ class PartStore:
     def get(self, key: str):
         return self.entries.get(key)
 
-    def create(self, key: str, meta: dict) -> Entry:
-        entry = Entry(key, dict(meta))
+    def create(self, key: str, meta: dict, in_memory: bool = False) -> Entry:
+        entry = Entry(key, dict(meta), in_memory)
         self.entries[key] = entry
         return entry
 
@@ -210,12 +215,11 @@ class PartStore:
             return 0, conflict
         if len(entry.intervals) + len(gaps) > max_intervals:
             raise OverflowError('too many holes')
-        os.makedirs(self.part_dir, exist_ok=True)
-        path = self._part_path(entry.key)
-        with open(path, 'r+b' if os.path.exists(path) else 'w+b') as fh:
+        if entry.mem is not None:
             for a, b in gaps:
-                fh.seek(a)
-                fh.write(data[a - offset:b - offset])
+                entry.mem[a] = data[a - offset:b - offset]
+        else:
+            self._write(entry, [(a, data[a - offset:b - offset]) for a, b in gaps])
         added = 0
         for a, b in gaps:
             entry.intervals.add(a, b)
@@ -223,9 +227,37 @@ class PartStore:
         entry.dirty = True
         return added, conflict
 
+    def _write(self, entry: Entry, chunks):
+        os.makedirs(self.part_dir, exist_ok=True)
+        path = self._part_path(entry.key)
+        with open(path, 'r+b' if os.path.exists(path) else 'w+b') as fh:
+            for start, chunk in sorted(chunks):
+                fh.seek(start)
+                fh.write(chunk)
+
+    def materialize(self, entry: Entry):
+        """ the header is valid and accepted: the pieces held in memory go into the part file (OSError passes) """
+        if entry.mem is None:
+            return
+        chunks = list(entry.mem.items())
+        entry.mem = None
+        if chunks:
+            self._write(entry, chunks)
+        entry.dirty = True
+
+    def memory_bytes(self) -> int:
+        return sum(len(chunk) for e in self.entries.values() if e.mem is not None for chunk in e.mem.values())
+
     def read(self, entry: Entry, start: int, end: int) -> bytes:
         if end <= start:
             return b''
+        if entry.mem is not None:
+            buf = bytearray(end - start)
+            for a, chunk in entry.mem.items():
+                lo, hi = max(a, start), min(a + len(chunk), end)
+                if lo < hi:
+                    buf[lo - start:hi - start] = chunk[lo - a:hi - a]
+            return bytes(buf[:max(0, min(end, entry.intervals.end()) - start)])
         try:
             with open(self._part_path(entry.key), 'rb') as fh:
                 fh.seek(start)
@@ -236,14 +268,24 @@ class PartStore:
     def forget(self, entry: Entry, start: int, end: int):
         """ bytes are no longer present (bad header or body: collected again) """
         entry.intervals.remove(start, end)
+        if entry.mem is not None:
+            kept = {}
+            for a, chunk in entry.mem.items():
+                b = a + len(chunk)
+                if a < start:
+                    kept[a] = chunk[:min(b, start) - a]
+                if b > end:
+                    lo = max(a, end)
+                    kept[lo] = chunk[lo - a:]
+            entry.mem = {a: c for a, c in kept.items() if c}
         entry.dirty = True
 
     # ------------------------------------------------------------------ state
     def flush(self, entry: Entry = None):
         """ write changed states (one entry or all) atomically """
         for item in ([entry] if entry is not None else list(self.entries.values())):
-            if not item.dirty or self.entries.get(item.key) is not item:
-                continue
+            if not item.dirty or self.entries.get(item.key) is not item or item.mem is not None:
+                continue                    # in memory: not kept over a restart (collected again)
             os.makedirs(self.part_dir, exist_ok=True)
             path = self._meta_path(item.key)
             tmp = path + '.tmp'

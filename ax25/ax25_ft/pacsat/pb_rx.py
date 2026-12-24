@@ -3,8 +3,8 @@ PACSAT receiver, stage 1 (doc/protokolle/PACSAT_BROADCAST.md 3.1-3.4): passive c
 acceptance rules, piece store, checks, quarantine. Sends nothing ([PB-21]); executes and unpacks nothing ([PB-23]).
 
 Entry from the port (ax25Port._rx_UI_handler, PID 0xBB/0xBD): ui_rx(popt_handler, port_id, frame_conf). Off from the
-factory (ft_cfg.pb_rx_enabled): it returns before anything is created. The port threads may call it at the same
-time: one lock around the receiver.
+factory (ft_cfg.pb_rx_enabled): it returns before anything is created. On, it only queues a copy of the frame; one
+worker thread (RxWorker) does all the rest, disk included. The receiver keeps one lock as well (tests, housekeeping).
 
 Key states: provisional (no valid header yet) -> refused | active -> complete; dropped on timeout, budget, holes.
 
@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import os
+import queue
 import shutil
 import threading
 import time
@@ -30,6 +31,7 @@ from cfg.logger_config import logger
 ROOT = os.path.join(CFG_data_path, 'ft_pacsat')
 
 MIB = 1024 * 1024
+MAX_SCAN = 5000                     # entries looked at when the quarantine is summed up from the disk
 PFH_BAD_MAX = 3                     # invalid headers of one key before it is dropped
 MIN_FREE_RATIO = 0.05               # less free disk: refuse (spec 3.2 rule 7)
 CLEAN_EVERY_S = 60
@@ -54,6 +56,8 @@ RX_DEFAULTS = dict(
     rx_unknown_budget=1 * MIB,          # bytes of all provisional keys together (3.1 step 4)
     rx_unknown_keep_min=60,             # a provisional key without a frame for this long goes
     rx_refused_keep_h=24,               # a refused key is remembered this long
+    rx_unknown_max_keys=64,             # provisional keys at most, all sources (Security-260 M2)
+    rx_unknown_max_per_call=8,          # provisional keys at most per source call
     pfh_max=pfh_mod.PFH_MAX, pb_max_intervals=MAX_INTERVALS,
 )
 # stages 2 and 3 (not used yet; listed so the section is complete, spec section 11)
@@ -154,7 +158,21 @@ class PacsatReceiver:
             logger.warning(f'PACSAT: quarantine index not written: {ex!r}')
 
     def quarantine_bytes(self) -> int:
-        return sum(int(e.get('size', 0) or 0) for e in self.index().values() if isinstance(e, dict))
+        """ bytes of the received files, counted on the disk (files the sysop deleted free their room, files
+            without an index entry count too; Security-260 S3). More than MAX_SCAN entries: full (fail closed). """
+        total = seen = 0
+        for base, _dirs, files in os.walk(self.in_dir):
+            for name in files:
+                seen += 1
+                if seen > MAX_SCAN:
+                    return 1 << 62
+                if name.endswith('.pfh.json'):
+                    continue
+                try:
+                    total += os.lstat(os.path.join(base, name)).st_size
+                except OSError:
+                    continue        # removed meanwhile: nothing to count
+        return total
 
     def _active_bytes(self) -> int:
         total = 0
@@ -166,6 +184,24 @@ class PacsatReceiver:
     def _provisional_bytes(self) -> int:
         return sum(e.intervals.present() for e in self.store.entries.values()
                    if e.meta.get('state') == 'provisional')
+
+    def _provisional(self, source: str = None) -> list:
+        return [e for e in self.store.entries.values() if e.meta.get('state') == 'provisional'
+                and (source is None or e.meta.get('source') == source)]
+
+    def _room_for_provisional(self, cfg: dict, source: str):
+        """ before a new provisional key: at most rx_unknown_max_per_call of this source and rx_unknown_max_keys in
+            all; the least recently heard goes (Security-260 M2) """
+        for limit, keys in ((int(cfg['rx_unknown_max_per_call']), lambda: self._provisional(source)),
+                            (int(cfg['rx_unknown_max_keys']), lambda: self._provisional())):
+            current = keys()
+            while current and len(current) >= limit:
+                oldest = min(current, key=lambda e: e.meta.get('last', 0))
+                self.count('provisional_limit')
+                log_throttled(logger, logging.INFO, ('pacsat_prov_limit',),
+                              f'PACSAT: too many unknown files (limit {limit}), {oldest.key} dropped')
+                self.store.drop(oldest.key)
+                current = keys()
 
     def _disk_low(self) -> bool:
         if self._free_fn is not None:
@@ -222,10 +258,19 @@ class PacsatReceiver:
             self.store.drop(key)            # the server reused the id for another file (spec 5)
             self.count('id_reused')
             entry = None
+        if entry is None or entry.meta.get('state') == 'provisional':
+            # before the header the size is unknown: nothing beyond the largest file that could be accepted
+            # (Security-260 M1; the pieces stay in memory until the header is accepted)
+            if frame.offset + len(frame.data) > int(cfg['pb_rx_max_size']):
+                self.count('beyond_max')
+                return
         if entry is None:
+            if not frame.data:
+                return                              # [PB-8]: nothing to keep, no key for it
+            self._room_for_provisional(cfg, source)
             entry = self.store.create(key, dict(state='provisional', port=port_id, source=source,
                                                 file_id=frame.file_id, file_type=frame.file_type,
-                                                first=now, last=now, pfh_bad=0))
+                                                first=now, last=now, pfh_bad=0), in_memory=True)
         if entry.meta.get('state') == 'complete':
             self.count('after_complete')
             return
@@ -307,6 +352,14 @@ class PacsatReceiver:
         end = entry.intervals.end()
         if end > header.file_size:
             self.store.forget(entry, header.file_size, end)        # [PB-20]
+        try:
+            self.store.materialize(entry)                           # now on the disk, at most file_size
+        except OSError as ex:
+            log_throttled(logger, logging.WARNING, ('pacsat_store', entry.key),
+                          f'PACSAT: {entry.key} not stored: {ex!r}')
+            self.count('store_error')
+            self.store.drop(entry.key)
+            return False
         return True
 
     def _rules(self, cfg: dict, entry, header, now: float) -> str:
@@ -367,10 +420,11 @@ class PacsatReceiver:
     def _store_file(self, entry, header, body: bytes, sha_hex: str, now: float):
         index = self.index()
         source = entry.meta.get('source', '')
-        if sha_hex in index:
+        known = index.get(sha_hex)
+        if isinstance(known, dict) and os.path.isfile(str(known.get('path', ''))):
             self.count('duplicate')
-            path = index[sha_hex].get('path', '')
-        else:
+            path = known['path']
+        else:                   # new, or the sysop deleted the earlier copy: keep this one (Security-260 S4)
             folder = os.path.join(self.in_dir, base_call(source) or 'NOCALL')
             os.makedirs(folder, exist_ok=True)
             path = _unique(folder, file_name(header, entry.meta['file_id']))
@@ -523,16 +577,78 @@ def make_receiver(cfg: dict, clock, send, data_dir: str, mycall: str = 'MD1XYZ',
 
 
 # ==================================================================== port entry
+QUEUE_MAX = 1000                    # frames waiting for the worker; more are dropped (counted, logged throttled)
+IDLE_TICK_S = 10                    # housekeeping of the worker without frames
+
 _RX = None
 _RX_LOCK = threading.Lock()
 
 
 def receiver() -> PacsatReceiver:
+    """ the receiver of this process; built (state files loaded) in the worker thread, never in a port thread """
     global _RX
     with _RX_LOCK:
         if _RX is None:
             _RX = PacsatReceiver()
         return _RX
+
+
+class RxWorker:
+    """
+    The port thread only copies a frame into a bounded queue (Security-260 S1/S2): loading the states, writing part
+    files, JSON states and received files happen in this one worker thread, never in a port's receive thread.
+    """
+
+    def __init__(self, rx_fn=receiver, start: bool = True, maxsize: int = QUEUE_MAX):
+        self._rx_fn = rx_fn
+        self.queue = queue.Queue(maxsize=maxsize)
+        self.dropped = 0
+        self._thread = None
+        if start:
+            self._thread = threading.Thread(target=self._run, name='PACSAT-RX', daemon=True)
+            self._thread.start()
+
+    def offer(self, item: tuple) -> bool:
+        """ (port_id, from, to, pid, ctl, payload bytes); False if the queue is full (frame dropped) """
+        try:
+            self.queue.put_nowait(item)
+            return True
+        except queue.Full:
+            self.dropped += 1
+            log_throttled(logger, logging.WARNING, ('pacsat_queue',),
+                          f'PACSAT: receive queue full, frames dropped ({self.dropped})')
+            return False
+
+    def process_one(self, timeout: float = IDLE_TICK_S) -> bool:
+        """ one frame (True) or, after timeout without one, the housekeeping (False); never raises """
+        try:
+            item = self.queue.get(timeout=timeout)
+        except queue.Empty:
+            item = None
+        try:
+            rx = self._rx_fn()
+            if item is None:
+                rx.housekeeping()
+                return False
+            rx.on_frame(*item)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('pacsat_rx',), f'PACSAT: receive error: {ex!r}', exc_info=True)
+        return item is not None
+
+    def _run(self):
+        while True:
+            self.process_one()
+
+
+_WORKER = None
+
+
+def rx_worker() -> RxWorker:
+    global _WORKER
+    with _RX_LOCK:
+        if _WORKER is None:
+            _WORKER = RxWorker()
+        return _WORKER
 
 
 def frame_pid(conf: dict) -> int:
@@ -543,7 +659,8 @@ def frame_pid(conf: dict) -> int:
 
 
 def ui_rx(popt_handler, port_id, conf: dict) -> bool:
-    """ a received UI frame (port thread). Never raises; False: the frame goes on to the other UI handlers. """
+    """ a received UI frame (port thread): checked, copied, queued - no disk access here. Never raises;
+        False: the frame goes on to the other UI handlers. """
     try:
         pid = frame_pid(conf)
         if pid not in pb_frame.PIDS:
@@ -551,8 +668,8 @@ def ui_rx(popt_handler, port_id, conf: dict) -> bool:
         from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
         if not load_ft_cfg().get('pb_rx_enabled'):
             return False
-        receiver().on_frame(port_id, conf.get('from_call_str', ''), conf.get('to_call_str', ''), pid,
-                            conf.get('ctl_flag', ''), conf.get('payload', b''))
+        rx_worker().offer((port_id, str(conf.get('from_call_str', '')), str(conf.get('to_call_str', '')), pid,
+                           str(conf.get('ctl_flag', '')), bytes(conf.get('payload', b'') or b'')))
     except Exception as ex:
         log_throttled(logger, logging.ERROR, ('pacsat_rx', port_id), f'PACSAT: receive error: {ex!r}',
                       exc_info=True)

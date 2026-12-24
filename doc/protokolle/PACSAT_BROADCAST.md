@@ -281,18 +281,27 @@ Hole request for bytes 40..97 of that file, block size 200: `12 23010000 c800 28
 3. **[PB-18]** The pieces are written into the sparse part file of that key at their byte offset; an interval list
    records which bytes are present. Overlapping pieces are written again only where bytes are missing; a piece whose
    bytes differ from bytes already stored (at a checked PFH or a complete file) is counted (`conflict`) and ignored.
-4. Until the PFH of a key is complete and valid, the key is **provisional**: its pieces count against
-   `rx_unknown_budget` (default 1 MiB for all provisional keys together); beyond it the oldest provisional key is
-   dropped. A provisional key that got no frame for `rx_unknown_keep_min` (default 60 min) is dropped.
+4. Until the PFH of a key is complete and valid, the key is **provisional**: its pieces are kept **in memory
+   only** (nothing on the disk, not kept over a restart) and count against `rx_unknown_budget` (default 1 MiB for
+   all provisional keys together); beyond it the oldest provisional key is dropped. A piece of a provisional key
+   that ends beyond `pb_rx_max_size` is dropped (`beyond_max`): such a file could never be accepted. At most
+   `rx_unknown_max_per_call` (default 8) provisional keys per source call and `rx_unknown_max_keys` (default 64) in
+   all; for a new one the least recently heard goes (`provisional_limit`, logged throttled). A provisional key that
+   got no frame for `rx_unknown_keep_min` (default 60 min) is dropped. (Security-260 M1/M2: a far offset must not
+   make a large file on a file system without sparse files; one byte per file_id must not make thousands of keys.)
 5. When the PFH is complete and valid ([PB-9]–[PB-13]), the acceptance rules (3.2) decide. Refused: the key and its
    pieces are dropped and the key is remembered as refused for `rx_refused_keep_h` (default 24 h; its frames are only
-   counted). Accepted: the key becomes **active**, with the size from item 0x04.
+   counted). Accepted: the key becomes **active**, with the size from item 0x04; its pieces go into the part file
+   now (bytes beyond the size were dropped first, so the part file never grows beyond the file size).
 6. **[PB-19]** The file is complete when the interval list covers `[0, file size)`. Then: header checksum, body
    checksum and, if present, item 0x8050 are checked ([PB-15]). All right: the file goes to the quarantine (3.4).
    Body checksum or SHA-256 wrong: the body pieces are dropped, the PFH is kept, and the key stays active (a later
    rotation may bring good pieces).
 7. **[PB-20]** Bytes beyond the file size of the PFH are ignored (counter).
 8. A complete file whose SHA-256 equals one already in the quarantine is not stored twice; the history gets a line.
+   If that earlier file is gone (deleted by the sysop), the new one is stored.
+10. Threads: the port's receive thread only checks the PID and the switch and queues a copy of the frame (bounded,
+    1000 frames; more are dropped and counted). One worker thread loads the states and does every disk access.
 9. Nothing is ever sent in stage 1 **[PB-21]**.
 
 ### 3.2 Acceptance rules (receiver)
@@ -307,7 +316,8 @@ Checked once, when the PFH is valid, in this order; the first that matches decid
 5. File type in `pb_rx_deny_types` (default `6, 7` = .exe/.com) → refuse.
 6. Expire time (0x17) set and already passed → refuse.
 7. Not enough room: active part files + quarantine would exceed `pb_store_budget` (default 50 MiB), or the disk has
-   less than 5 % free → refuse (`store` reason).
+   less than 5 % free → refuse (`store` reason). The quarantine is counted on the disk (files of `in/` without the
+   `.pfh.json`), so files deleted by hand free their room; more than 5000 entries count as full.
 8. `pb_rx_max_active` (default 32) active keys already → refuse (32 may be active, the 33rd is refused).
 9. Otherwise accept.
 
@@ -538,7 +548,8 @@ schema cfg/schema/ft.py group `ft.pacsat`, owner DEV-FileTransfer; no new sectio
 Stage 1: `pb_rx_enabled` (off), `pb_monitor` (off), `pb_rx_ports` ([]), `pb_rx_allow_calls` ([]), `pb_rx_deny_calls`
 ([]), `pb_rx_max_size` (2 MiB, at most 16 MiB − 1), `pb_rx_deny_types` ([6, 7]), `pb_rx_max_active` (32),
 `pb_store_budget` (50 MiB), `pb_part_keep_days` (3); not in ft_cfg (internal limits, settable only for tests):
-`rx_unknown_budget` (1 MiB), `rx_unknown_keep_min` (60), `rx_refused_keep_h` (24), `pfh_max` (1024),
+`rx_unknown_budget` (1 MiB), `rx_unknown_max_keys` (64), `rx_unknown_max_per_call` (8), `rx_unknown_keep_min` (60),
+`rx_refused_keep_h` (24), `pfh_max` (1024),
 `pb_max_intervals` (4096); fixed: 3 invalid headers per key, at least 5 % free disk. Planned, stage 2:
 `pb_req_enabled` (off), `pb_req_ports` ([]), `pb_req_idle_s` (120), `pb_req_delay_min`/`max` (10/60),
 `pb_req_min_gap_s` (300), `pb_req_max_per_hour` (6), `pb_req_min_hole` (32), `pb_req_server_seen_min` (10),

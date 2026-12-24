@@ -431,16 +431,23 @@ class TestPortEntry(unittest.TestCase):
             self.assertEqual(pb_rx.monitor_text(self.conf()), '')          # pb_monitor off from the factory
         made.assert_not_called()
 
-    def test_on_and_errors_never_raise(self):
+    def test_on_queues_a_copy(self):
         cfg = dict(ft_cfg.getNew_ft_cfg(), pb_rx_enabled=True, pb_monitor=True)
-        fake = mock.Mock()
-        fake.on_frame.side_effect = RuntimeError('boom')
+        worker = mock.Mock()
+        payload = bytearray(SPEC_FRAME0)
         with mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value=cfg), \
-                mock.patch.object(pb_rx, 'receiver', return_value=fake):
-            self.assertFalse(pb_rx.ui_rx(None, 1, self.conf()))
+                mock.patch.object(pb_rx, 'rx_worker', return_value=worker), \
+                mock.patch.object(pb_rx, 'receiver') as made:
+            self.assertFalse(pb_rx.ui_rx(None, 1, self.conf(payload=payload)))
             self.assertIn('PACSAT file id=0x00000123', pb_rx.monitor_text(self.conf()))
             self.assertEqual(pb_rx.monitor_text(self.conf(pid='0xf0')), '')
-        fake.on_frame.assert_called_once_with(1, 'MD1SRV', 'QST-1', 0xBB, 'UI', SPEC_FRAME0)
+        made.assert_not_called()                    # no receiver (no disk) in the port thread
+        worker.offer.assert_called_once_with((1, 'MD1SRV', 'QST-1', 0xBB, 'UI', SPEC_FRAME0))
+        self.assertIs(type(worker.offer.call_args.args[0][5]), bytes)      # a copy, not the port's buffer
+        worker.offer.side_effect = RuntimeError('boom')
+        with mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value=cfg), \
+                mock.patch.object(pb_rx, 'rx_worker', return_value=worker):
+            self.assertFalse(pb_rx.ui_rx(None, 1, self.conf()))           # never raises
         cfg['pb_monitor'] = False
         with mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value=cfg):
             self.assertEqual(pb_rx.monitor_text(self.conf()), '')
