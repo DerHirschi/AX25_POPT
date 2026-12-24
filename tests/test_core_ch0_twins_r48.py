@@ -65,8 +65,10 @@ class TestChannelZero(unittest.TestCase):
         a, b = _Conn(2), _Conn(2)
         ll1, ll2 = _Conn(0), _Conn(0)
         cm, _ports = _manager({0: {'a': a, 'b': b}}, l4={'LL-1': ll1, 'LL-2': ll2})
+        cm.get_all_connections(with_null=True)                  # S2 1d: the getter only reads
+        self.assertEqual((a.ch_index, b.ch_index), (2, 2))
         with self.assertLogs('PoPT', 'ERROR') as logs:
-            cm.get_all_connections(with_null=True)
+            self.assertEqual(cm.repair_channel_twins(), 1)
         self.assertEqual((a.ch_index, b.ch_index), (2, 1))
         self.assertEqual((ll1.ch_index, ll2.ch_index), (0, 0))
         self.assertEqual(len(logs.output), 1)
