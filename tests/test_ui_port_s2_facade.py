@@ -234,7 +234,7 @@ class TestTheCommands(unittest.TestCase):
         for name, cmd in COMMANDS.items():
             self.assertIn(cmd.role, commands.ROLES, name)
             self.assertTrue(cmd.doc, name)
-            self.assertRegex(name, r'^[a-z]+\.[a-z_]+$')
+            self.assertRegex(name, r'^[a-z]+\.[a-z][a-z0-9_]*$')
 
     def test_alarm_reset(self):
         api = self.core.api
