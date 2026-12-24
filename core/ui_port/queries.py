@@ -251,14 +251,16 @@ def _channels(core):
 
 @snapshot('ports', dirty_on=('port_block_hit',))
 def _ports(core):
-    """ {port_id: row} of the ports (row: name, type, running) """
+    """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
+        internal) """
     out = {}
     for port_id, port in sorted(getattr(core.port_manager, 'ax25_ports', {}).items()):
         if port is None:
             continue
         out[int(port_id)] = {'port_id': int(port_id), 'name': str(getattr(port, 'portname', '') or ''),
                              'type': str(getattr(port, 'port_typ', '') or ''),
-                             'running': bool(getattr(port, 'device_is_running', False))}
+                             'running': bool(getattr(port, 'device_is_running', False)),
+                             'virtual': getattr(port, 'is_virtual_port', False) is True}
     return out
 
 
