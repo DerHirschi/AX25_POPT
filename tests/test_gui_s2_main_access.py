@@ -737,7 +737,7 @@ class TestUserDbChannelEntry(unittest.TestCase):
         from gui_fake_client import CoreRowsClient
         root = SimpleNamespace(channel_index=2, ui_client=CoreRowsClient(lambda: conns),
                                get_conn=lambda *_a: self.fail('direct read'))
-        win = SimpleNamespace(_root_win=root, _user_db=SimpleNamespace(db=db), current_ent=None, shown=[])
+        win = SimpleNamespace(_root_win=root, _user_db=SimpleNamespace(keys=db.keys, get_entry=db.get), current_ent=None, shown=[])
         win._set_var_to_ent = lambda: win.shown.append(win.current_ent)
         win._select_entry_fm_key = lambda key: UserDB._select_entry_fm_key(win, key)
         UserDB._select_entry_fm_ch_id(win)
