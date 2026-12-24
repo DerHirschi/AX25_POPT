@@ -42,13 +42,28 @@ class _Text:
         return self._text
 
 
+def entry_matches(entry: dict, match: str = '', kinds=None, port_id=None) -> bool:
+    """ the filter of the Telnet access log (ax25/ax25_ports/telnet/access_log.entry_matches, kept equal by
+    tests/test_settings_ui_port.py): here so the settings page imports nothing of the core """
+    if kinds and entry.get('k') not in kinds:
+        return False
+    if port_id is not None and entry.get('p') != port_id:
+        return False
+    if match:
+        match = str(match).upper()
+        call = str(entry.get('c') or '').upper()
+        ip = str(entry.get('ip') or '')
+        if not (call == match or call.split('-')[0] == match or ip == match or ip.startswith(match)):
+            return False
+    return True
+
+
 class _AccessLog:
     """ the newest entries of the Telnet access log as the port gave them; recent() like TelnetAccessLog.recent """
     def __init__(self, entries):
         self._entries = [dict(e) for e in entries if isinstance(e, dict)]
 
     def recent(self, n: int = 20, match: str = '', kinds=None, port_id=None) -> list:
-        from ax25.ax25_ports.telnet.access_log import entry_matches
         hits = [e for e in self._entries if entry_matches(e, match, kinds, port_id)]
         return hits[-max(0, int(n)):] if n else hits
 

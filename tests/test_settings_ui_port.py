@@ -91,6 +91,14 @@ class PortLiveTest(unittest.TestCase):
         self.assertEqual(port.get_telnet_sessions()[0]['call'], 'MD2ABC')
         self.assertEqual([e['c'] for e in port.server.access_log.recent(10, '', {'fail'}, 3)], ['MD3DEF'])
         self.assertEqual(port.server.access_log.recent(10, 'MD2ABC', None, 3), [entries[0]])
+        # the page's filter is the access log's own (no core import in the page)
+        from ax25.ax25_ports.telnet.access_log import entry_matches as core_matches
+        from gui.settings.cfg_source import entry_matches
+        samples = entries + [{'k': 'login', 'p': 3, 'c': 'MD2ABC-7', 'ip': '203.0.113.9'}, {'k': 'x'}]
+        for e in samples:
+            for args in (('', None, None), ('md2abc', None, 3), ('203.0', {'login'}, 3), ('MD9', None, None),
+                         ('', {'fail'}, 4)):
+                self.assertEqual(entry_matches(e, *args), core_matches(e, *args), (e, args))
         # counter-check: no Telnet port - no sessions, no log
         self.assertFalse(hasattr(LivePort(QUERIES['settings.port_live'].fnc(core, port_id=2)), 'get_telnet_sessions'))
 

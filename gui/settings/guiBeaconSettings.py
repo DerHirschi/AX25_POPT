@@ -9,7 +9,7 @@ from cfg.constant import GUI_DISABLED_CLR
 from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from gui.settings import core_link
 from gui.settings.port_settings.radio_ports import radio_cfg_ids, radio_row_ids
 from fnc.file_fnc import get_bin_fm_file
@@ -476,7 +476,8 @@ class BeaconSettings(ttk.Frame):
         rows = core_link.snapshot(self._main_win, 'ports')
         if isinstance(rows, dict):
             return radio_row_ids(rows)
-        return radio_cfg_ids(POPT_CFG.get_port_CFGs())      # no core (tests, no main window): the configured ones
+        # no core (tests, no main window): the configured ones, from the config mirror
+        return radio_cfg_ids(mirror_of(self._main_win or self, module_globals=globals()).get_port_CFGs())
 
     @staticmethod
     def _task_of(tab) -> dict:

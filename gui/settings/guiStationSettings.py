@@ -1054,7 +1054,7 @@ class StationSettingsWin(ttk.Frame):
             else:
                 tab: StatSetTab = self._tab_list[ind]
                 call = tab.call_var.get()
-                if call not in (POPT_CFG.get_stat_CFGs() or {}):
+                if call not in self._get_config():
                     self._station_deleted(tab, True, '')        # never saved: only its tab goes
                     return
                 # the core deletes config, digi and pipe entries and the user data (stat.delete, saves at once)
