@@ -42,6 +42,15 @@ PoPT. Categories (names looked up in gui/ on r53, 53ef6f5a5):
 - 'live_singletons': uses of the live module singletons of the core (SINGLETONS: SOUND, READ_MARKS; also under an
   import alias); the import line does not count.
 
+- 'POPT_CFG_read' (R56, KOORDINATION>TESTWACHE-59, list released by DEV-Koordination): calls of the live config
+  (POPT_CFG or an import alias) that are not writes - except CFG_READ_ALLOWED, the getters that only read the GUI's
+  own areas (cfg_mirror.GUI_AREAS: gui_main_parm, gui_channel_vars; cfg/popt_config.py get_guiCFG_*,
+  load_guiPARM_main, get_guiPARM_main_param_by_key, load_guiCH_VARS): those stay with the GUI in the remote GUI too.
+- 'runtime_import': imports (import x / from x import y, not relative ones) of modules of the core packages
+  (CORE_PACKAGES) except IMPORT_ALLOWED: the facade, the config mirror, logging, constants, texts, schemas and
+  defaults of the config areas, limit tables, pure helpers (fnc.str_fnc ...), and cfg.popt_config /
+  UserDB.UserDBmain whose uses other categories count. One per imported module per statement.
+
 The way out is the facade: core/ui_port queries (client.query) for state, commands (client.call) for actions,
 CfgMirror (cfg/cfg_mirror.py) + cfg.set for config, ui_port events/streams for buffers.
 
@@ -63,7 +72,7 @@ BASELINE = os.path.join(ROOT, 'tests', 'ui_port_arch_s2_baseline.json')
 SKIP_DIRS = {'__pycache__'}
 
 CATEGORIES = ('get_PH_mainGUI', 'popt_handler', 'get_conn', 'USER_DB', 'POPT_CFG_write', 'buffers',
-              'live_derived', 'live_handed', 'live_singletons')
+              'live_derived', 'live_handed', 'live_singletons', 'POPT_CFG_read', 'runtime_import')
 LIVE_GETTERS = frozenset(('get_PH_mainGUI', 'get_popt_handler', 'get_port_handler', 'get_PH', 'get_conn',
                           'get_all_connections', 'get_all_ports', 'get_port_by_id', 'get_aprs_ais', 'get_bbs',
                           'get_userDB', 'get_routing_engine', 'get_MH', 'get_mh', 'get_database', 'get_statistics',
@@ -74,6 +83,38 @@ LIVE_ATTRS = frozenset(('port_manager', 'bbs_obj', 'ais_obj', 'MH_db'))
 WRAPPERS = frozenset(('engine_call', 'submit'))
 LIVE_ELEMENTS = frozenset(('values', 'items', 'get', 'copy'))    # of a live dict: its live objects (not keys)
 SINGLETONS = frozenset(('SOUND', 'READ_MARKS'))
+CFG_READ_ALLOWED = frozenset((        # read only gui_main_parm / gui_channel_vars (cfg_mirror.GUI_AREAS)
+    'get_guiCFG_language', 'get_guiCFG_style_name', 'get_guiCFG_text_size', 'get_guiCFG_textWin_pos',
+    'get_guiCFG_locator', 'get_guiCFG_qth', 'load_guiPARM_main', 'get_guiPARM_main_param_by_key',
+    'load_guiCH_VARS'))
+CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', 'prp', 'schedule', 'automation',
+                           'cli', 'fnc', 'converse', 'sound', 'mesh', 'netrom'))
+IMPORT_ALLOWED = frozenset((
+    'cfg.cfg_mirror',                                   # the way for config
+    'cfg.log_helpers', 'cfg.logger_config',             # logging of the GUI
+    'cfg.constant', 'cfg.default_config', 'cfg.bundled', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
+    'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
+    'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
+    'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.ax25_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
+    'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
+    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits', 'core.routing.config',
+    'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
+))
+IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
+IMPORT_ALLOWED_SUFFIXES = ('_const', '_constant', 'constants')                 # constant modules
+
+
+def import_allowed(module: str) -> bool:
+    """ an import of module does not count as runtime_import """
+    if module.split('.')[0] not in CORE_PACKAGES or module in IMPORT_ALLOWED:
+        return True
+    if any(module == p or module.startswith(p + '.') or (p.endswith('string_tab') and module.startswith(p))
+           for p in IMPORT_ALLOWED_PREFIXES):
+        return True
+    last = module.rsplit('.', 1)[-1]
+    if module.startswith('cfg.') and module.count('.') == 1 and last.endswith('_cfg'):
+        return True                                     # cfg.<area>_cfg: defaults / checks of a config area
+    return last.endswith(IMPORT_ALLOWED_SUFFIXES)
 HANDLER_NAMES = frozenset(('popt_handler', '_popt_handler', 'port_handler', '_port_handler', 'PORT_HANDLER'))
 HANDLER_GETTERS = frozenset(('get_PH_mainGUI', 'get_popt_handler', 'get_port_handler', 'get_PH'))
 BUFFER_NAMES = frozenset(('rx_tx_buf_guiData', 'get_monitor_data', 'dualPort_monitor_buf',
@@ -93,6 +134,8 @@ WAY = {
     'live_derived': "core/ui_port: the area's queries/commands instead of the live object (engine, ports, MH ...)",
     'live_handed': "core/ui_port: hand on plain data or the UiClient, not the live object",
     'live_singletons': "core/ui_port: commands/queries of the area (sound.*, aprs read marks)",
+    'POPT_CFG_read': "cfg/cfg_mirror.CfgMirror (mirror_of(owner).get(area)) or the area's queries",
+    'runtime_import': "core/ui_port (queries/commands); only constants, texts, schemas, limits stay importable",
 }
 
 
@@ -222,9 +265,20 @@ class _Scanner(ast.NodeVisitor):
             recv, meth = a
             if self._is_cfg(recv) and (meth.startswith(CFG_WRITE_PREFIXES) or meth in CFG_WRITE_NAMES):
                 self._add('POPT_CFG_write')
+            elif self._is_cfg(recv) and meth not in CFG_READ_ALLOWED:
+                self._add('POPT_CFG_read')
             elif meth in MUTATORS and not self._is_cfg(recv) and self._cfg_chain(recv):
                 self._add('POPT_CFG_write')
         self.generic_visit(node)
+
+    def visit_Import(self, node):
+        for a in node.names:
+            if not import_allowed(a.name):
+                self._add('runtime_import')
+
+    def visit_ImportFrom(self, node):
+        if node.module and not node.level and not import_allowed(node.module):
+            self._add('runtime_import')
 
     def _targets(self, targets):
         for t in targets:
@@ -590,7 +644,7 @@ class TestScanPatterns(unittest.TestCase):
             "    mon_buf = []; self._tx_buff_var = 1; conn.get_tx_buff_len",
             "    replace_StringVARS(port_handler=self.x)",
         ))
-        self.assertEqual(self._scan_file(src), {})
+        self.assertEqual(self._scan_file(src), {'POPT_CFG_read': 2})     # get_port_CFGs, get_stat_CFGs: reads
 
     def test_scan_finds_live_patterns(self):
         src = '\n'.join((
@@ -620,7 +674,8 @@ class TestScanPatterns(unittest.TestCase):
             "        RM.mark('x')",                                         # singleton 2
         ))
         self.assertEqual(self._scan_file(src), {
-            'popt_handler': 1, 'live_derived': 9, 'live_handed': 2, 'live_singletons': 2})
+            'popt_handler': 1, 'live_derived': 9, 'live_handed': 2, 'live_singletons': 2,
+            'runtime_import': 2})                       # the two singleton imports (sound, ax25aprs)
 
     def test_live_scan_ignores_data_and_own_runner(self):
         src = '\n'.join((
@@ -638,6 +693,30 @@ class TestScanPatterns(unittest.TestCase):
             "        s = 'SOUND get_mh() engine.admin'",
         ))
         self.assertEqual(self._scan_file(src), {'live_derived': 1})
+
+    def test_scan_cfg_read_and_runtime_import(self):
+        src = '\n'.join((
+            "from cfg.popt_config import POPT_CFG",                     # allowed (uses counted)
+            "from cfg.popt_config import POPT_CFG as PC",
+            "from cfg.logger_config import logger",                     # allowed
+            "from cfg.string_tab_rights import STR_TABLE_RIGHTS",       # allowed (texts)
+            "from cfg.schema.gui import X",                             # allowed (schema)
+            "from cfg.web_cfg import getNew_web_cfg",                   # allowed (cfg.<area>_cfg)
+            "from prp.prp_const import PRP_FLAG",                       # allowed (constants)
+            "from core.ui_port.client import UiClient",                 # allowed (facade)
+            "import fnc.str_fnc",                                       # allowed (pure helper)
+            "from fnc.os_fnc import is_linux",                          # import 1
+            "from bbs import BBS",                                      # import 2
+            "import core.wizard.model, cfg.constant",                   # import 3 (only the wizard)
+            "from . import sibling",                                    # relative: not counted
+            "def f():",
+            "    POPT_CFG.get_guiCFG_language()",                       # allowed (GUI area)
+            "    PC.load_guiPARM_main()",                               # allowed (GUI area)
+            "    POPT_CFG.get_port_CFGs()",                             # read 1
+            "    PC.get_stat_CFG_keys()",                               # read 2 (alias)
+            "    POPT_CFG.set_gpio_cfg({})",                            # write, not read
+        ))
+        self.assertEqual(self._scan_file(src), {'POPT_CFG_read': 2, 'POPT_CFG_write': 1, 'runtime_import': 3})
 
     def test_new_file_is_red(self):
         found = {'gui/new.py': {'get_conn': 1}}

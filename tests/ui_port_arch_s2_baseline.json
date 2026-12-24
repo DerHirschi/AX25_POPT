@@ -1,19 +1,127 @@
 {
+ "gui/MapView/tile_disk_cache.py": {
+  "runtime_import": 1
+ },
+ "gui/MapView/tkMapView_override.py": {
+  "runtime_import": 1
+ },
+ "gui/UserDB/guiUserDB.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 4
+ },
  "gui/UserDB/guiUserDB_connHistory.py": {
   "live_derived": 2,
   "live_handed": 2
  },
+ "gui/UserDB/guiUserDB_peer_params.py": {
+  "runtime_import": 1
+ },
+ "gui/UserDB/guiUserDB_rights.py": {
+  "runtime_import": 5
+ },
+ "gui/UserDB/guiUserDB_sysweb.py": {
+  "runtime_import": 1
+ },
+ "gui/UserDB/guiUserDB_telnet.py": {
+  "runtime_import": 1
+ },
  "gui/UserDB/guiUserDBoverview.py": {
-  "live_derived": 1
+  "live_derived": 1,
+  "POPT_CFG_read": 3
+ },
+ "gui/UserDB/overview_model.py": {
+  "runtime_import": 1
+ },
+ "gui/UserDB/telnet_access_model.py": {
+  "runtime_import": 1
+ },
+ "gui/UserDB/userdb_access.py": {
+  "runtime_import": 1
  },
  "gui/aprs/aprs_side_view.py": {
-  "live_singletons": 1
+  "live_singletons": 1,
+  "runtime_import": 1,
+  "POPT_CFG_read": 1
+ },
+ "gui/aprs/aprs_ui.py": {
+  "runtime_import": 2
+ },
+ "gui/aprs/guiAPRS_Monitor/detail_model.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_Monitor/guiAPRSmon.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_Monitor/mon_core.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_Monitor/mon_tabs.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_Monitor/stats_model.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_Monitor/telem_model.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_Monitor/telem_tab.py": {
+  "runtime_import": 1
  },
  "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
-  "live_singletons": 1
+  "live_singletons": 1,
+  "runtime_import": 3,
+  "POPT_CFG_read": 2
+ },
+ "gui/aprs/guiAPRS_SMS/guiAPRSnewMSG.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 4
+ },
+ "gui/aprs/guiAPRS_SMS/route_schema.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_SMS_frame.py": {
+  "runtime_import": 3,
+  "POPT_CFG_read": 2
+ },
+ "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_AIS.py": {
+  "runtime_import": 2
+ },
+ "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Beacon.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 2
+ },
+ "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Monitor.py": {
+  "runtime_import": 3
+ },
+ "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Msg.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 1
+ },
+ "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Store.py": {
+  "runtime_import": 2
+ },
+ "gui/aprs/guiAPRS_wx_win.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/wx_stats_client.py": {
+  "runtime_import": 1
+ },
+ "gui/aprs/wx_view_model.py": {
+  "runtime_import": 4
+ },
+ "gui/automation/guiDxMode.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 2
+ },
+ "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_c_BBS.py": {
+  "runtime_import": 1
  },
  "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_c_base.py": {
-  "live_derived": 13
+  "live_derived": 13,
+  "runtime_import": 1
  },
  "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_center.py": {
   "POPT_CFG_write": 1,
@@ -21,12 +129,36 @@
   "live_derived": 2,
   "popt_handler": 2
  },
+ "gui/bbs_gui/bbs_MSGcenter_gui/hold_view.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/bbs_MSGcenter_gui/msg_charset.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/bbs_settings/bbs_settings_save.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/bbs_settings/general_model.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/bbs_settings/guiBBS_AutoMail_Settings.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 1
+ },
  "gui/bbs_gui/bbs_settings/guiBBS_General_Settings.py": {
   "live_derived": 2
  },
+ "gui/bbs_gui/bbs_settings/guiBBS_MailBeacon_Settings.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 1
+ },
  "gui/bbs_gui/bbs_settings/guiBBS_Partner_Settings.py": {
   "live_derived": 2,
-  "live_handed": 3
+  "live_handed": 3,
+  "runtime_import": 2
+ },
+ "gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py": {
+  "runtime_import": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Routing_Settings.py": {
   "live_handed": 1
@@ -34,7 +166,40 @@
  "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
   "get_PH_mainGUI": 1,
   "live_handed": 1,
-  "popt_handler": 2
+  "popt_handler": 2,
+  "runtime_import": 1,
+  "POPT_CFG_read": 1
+ },
+ "gui/bbs_gui/bbs_settings/guiBBS_fwdPort_Settings.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/bbs_settings/partner_model.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/bbs_settings/ports_model.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/bbs_settings/routing_model.py": {
+  "runtime_import": 3
+ },
+ "gui/bbs_gui/bbs_status_view.py": {
+  "runtime_import": 1
+ },
+ "gui/bbs_gui/guiBBS_fwd_q.py": {
+  "POPT_CFG_read": 3
+ },
+ "gui/bbs_gui/guiBBS_newMSG.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 3
+ },
+ "gui/boxmail/hook.py": {
+  "runtime_import": 2
+ },
+ "gui/boxmail/model.py": {
+  "runtime_import": 2
+ },
+ "gui/boxmail/view.py": {
+  "runtime_import": 1
  },
  "gui/converse_win/model.py": {
   "live_derived": 2
@@ -43,84 +208,127 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1
  },
+ "gui/dama/model.py": {
+  "runtime_import": 2
+ },
+ "gui/ft/ft_view.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 2
+ },
+ "gui/ft/guiFT_AskBar.py": {
+  "runtime_import": 1
+ },
  "gui/ft/guiFT_Manager.py": {
   "get_PH_mainGUI": 1,
   "live_handed": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "runtime_import": 3
  },
  "gui/ft/guiFileTX.py": {
   "get_conn": 1,
-  "live_handed": 12
+  "live_handed": 12,
+  "runtime_import": 2
+ },
+ "gui/guiDualPortMon.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 2
  },
  "gui/guiMH/guiMH.py": {
   "get_PH_mainGUI": 1,
   "live_derived": 18,
-  "live_handed": 15
+  "live_handed": 15,
+  "POPT_CFG_read": 6
  },
  "gui/guiMH/gui_ConnPath_plot.py": {
   "live_derived": 1,
-  "live_handed": 1
+  "live_handed": 1,
+  "POPT_CFG_read": 1
  },
  "gui/guiMH/gui_EnhancedConnPathsPlot.py": {
   "live_derived": 3,
   "live_handed": 2
  },
+ "gui/guiMH/mh_limits_dlg.py": {
+  "runtime_import": 1
+ },
  "gui/guiMH/station_alarm_fields.py": {
   "live_handed": 6
+ },
+ "gui/guiMain/dw_monitor_model.py": {
+  "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
   "get_PH_mainGUI": 1,
   "live_derived": 2,
   "live_handed": 3,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "runtime_import": 2
  },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
   "get_PH_mainGUI": 1,
-  "live_handed": 1
+  "live_handed": 1,
+  "POPT_CFG_read": 1
  },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
   "get_PH_mainGUI": 1,
   "live_derived": 4,
   "live_handed": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "POPT_CFG_read": 3
  },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
   "get_PH_mainGUI": 1,
   "live_derived": 3,
-  "popt_handler": 2
+  "popt_handler": 2,
+  "runtime_import": 1,
+  "POPT_CFG_read": 4
+ },
+ "gui/guiMain/frames/guiMain_QsoFrame.py": {
+  "POPT_CFG_read": 1
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "get_PH_mainGUI": 9,
   "live_derived": 14,
   "live_handed": 6,
   "live_singletons": 3,
-  "popt_handler": 11
+  "popt_handler": 11,
+  "runtime_import": 2,
+  "POPT_CFG_read": 1
  },
  "gui/guiMain/frames/side_global.py": {
   "get_PH_mainGUI": 1,
-  "live_singletons": 1
+  "live_singletons": 1,
+  "runtime_import": 2
  },
  "gui/guiMain/frames/status_next.py": {
   "live_handed": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "runtime_import": 1
  },
  "gui/guiMain/guiMain.py": {
   "live_derived": 4,
   "live_handed": 6,
   "live_singletons": 20,
-  "popt_handler": 13
+  "popt_handler": 13,
+  "runtime_import": 4,
+  "POPT_CFG_read": 3
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
   "live_derived": 5,
   "live_handed": 2,
   "live_singletons": 4,
-  "popt_handler": 5
+  "popt_handler": 5,
+  "runtime_import": 1
+ },
+ "gui/guiMain/guiMain_ChVars.py": {
+  "runtime_import": 1
  },
  "gui/guiMain/guiMain_Tasker.py": {
   "get_PH_mainGUI": 1,
   "live_handed": 2,
   "live_singletons": 2,
-  "popt_handler": 2
+  "popt_handler": 2,
+  "runtime_import": 1
  },
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
@@ -130,36 +338,178 @@
  },
  "gui/guiMain/guiMain_Utilities.py": {
   "get_PH_mainGUI": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "POPT_CFG_read": 2,
+  "runtime_import": 1
+ },
+ "gui/guiMain/incoming_mode.py": {
+  "runtime_import": 2
+ },
+ "gui/guiMain/mon_format.py": {
+  "runtime_import": 3
+ },
+ "gui/guiMain/tasker_profile.py": {
+  "runtime_import": 1
  },
  "gui/guiMain/ui_events_tk.py": {
   "POPT_CFG_write": 1
  },
+ "gui/guiNewConnWin.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 1
+ },
+ "gui/guiNotifyPopup.py": {
+  "runtime_import": 1
+ },
+ "gui/guiRightLevelEditor.py": {
+  "runtime_import": 3
+ },
+ "gui/guiSplash.py": {
+  "POPT_CFG_read": 1
+ },
  "gui/mesh/guiMeshChat.py": {
   "get_PH_mainGUI": 1,
-  "live_handed": 1
+  "live_handed": 1,
+  "runtime_import": 1
+ },
+ "gui/msgcenter/addressbook_win.py": {
+  "runtime_import": 1
  },
  "gui/msgcenter/center_win.py": {
   "get_PH_mainGUI": 1,
   "live_derived": 1,
   "live_handed": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "runtime_import": 4,
+  "POPT_CFG_read": 2
+ },
+ "gui/msgcenter/data_model.py": {
+  "runtime_import": 1
+ },
+ "gui/msgcenter/route_model.py": {
+  "runtime_import": 1
+ },
+ "gui/msgcenter/signature_model.py": {
+  "runtime_import": 1
+ },
+ "gui/msgcenter/signature_win.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 1
+ },
+ "gui/planner/model.py": {
+  "runtime_import": 1
+ },
+ "gui/planner/rules_tab.py": {
+  "runtime_import": 1
+ },
+ "gui/planner/schedule_dialog.py": {
+  "runtime_import": 2
  },
  "gui/planner/window.py": {
   "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1,
-  "live_handed": 3
+  "live_handed": 3,
+  "runtime_import": 2,
+  "POPT_CFG_read": 2
  },
  "gui/plots/guiLiveConnPath.py": {
-  "live_derived": 5
+  "live_derived": 5,
+  "POPT_CFG_read": 1
+ },
+ "gui/plots/statistic/facade_hub.py": {
+  "runtime_import": 1
+ },
+ "gui/plots/statistic/fmt.py": {
+  "runtime_import": 1
+ },
+ "gui/plots/statistic/model.py": {
+  "runtime_import": 3
+ },
+ "gui/plots/statistic/panels.py": {
+  "runtime_import": 1
+ },
+ "gui/plots/statistic/retention_dlg.py": {
+  "runtime_import": 1
  },
  "gui/plots/statistic/window.py": {
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "runtime_import": 2
+ },
+ "gui/portgroup/model.py": {
+  "runtime_import": 1
+ },
+ "gui/portgroup/window.py": {
+  "POPT_CFG_read": 2
+ },
+ "gui/prp/admin/admin_window.py": {
+  "runtime_import": 2
+ },
+ "gui/prp/admin/channel_strip.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/admin/client_proxy.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/admin/port_mask.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/admin/section_mask.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/admin/stat_text_dialog.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/admin/tab_console.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/admin/tab_editor.py": {
+  "runtime_import": 2
+ },
+ "gui/prp/admin/tab_files.py": {
+  "runtime_import": 2
+ },
+ "gui/prp/admin/tab_logs.py": {
+  "runtime_import": 2
+ },
+ "gui/prp/admin/tab_monitor.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/guiPRP_control.py": {
+  "runtime_import": 1
+ },
+ "gui/prp/prp_mon_option.py": {
+  "runtime_import": 1
+ },
+ "gui/rights_block_list.py": {
+  "runtime_import": 2
+ },
+ "gui/route_audit/model.py": {
+  "runtime_import": 4
+ },
+ "gui/route_audit/report_dlg.py": {
+  "runtime_import": 1
+ },
+ "gui/route_audit/window.py": {
+  "runtime_import": 6
+ },
+ "gui/routing/check_model.py": {
+  "runtime_import": 1
+ },
+ "gui/routing/link_dialog.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 1
+ },
+ "gui/routing/locks_model.py": {
+  "runtime_import": 1
+ },
+ "gui/routing/param_tips.py": {
+  "runtime_import": 1
  },
  "gui/routing/routing_window.py": {
   "live_derived": 6,
   "live_handed": 3,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "POPT_CFG_read": 1
  },
  "gui/routing/tab_check.py": {
   "live_derived": 17,
@@ -170,11 +520,14 @@
  },
  "gui/routing/tab_config.py": {
   "live_derived": 2,
-  "live_handed": 9
+  "live_handed": 9,
+  "POPT_CFG_read": 5,
+  "runtime_import": 4
  },
  "gui/routing/tab_debug.py": {
   "live_derived": 4,
-  "live_handed": 2
+  "live_handed": 2,
+  "runtime_import": 2
  },
  "gui/routing/tab_heard.py": {
   "live_derived": 2,
@@ -182,36 +535,63 @@
  },
  "gui/routing/tab_ip.py": {
   "live_derived": 2,
-  "live_handed": 1
+  "live_handed": 1,
+  "POPT_CFG_read": 1,
+  "runtime_import": 1
  },
  "gui/routing/tab_links.py": {
   "live_derived": 10,
   "live_handed": 5
  },
+ "gui/routing/tab_monitor.py": {
+  "runtime_import": 1
+ },
  "gui/routing/tab_network.py": {
-  "live_derived": 5
+  "live_derived": 5,
+  "POPT_CFG_read": 2
  },
  "gui/routing/tab_stats.py": {
   "live_derived": 3,
-  "live_handed": 1
+  "live_handed": 1,
+  "runtime_import": 2
  },
  "gui/routing/tab_trace.py": {
   "live_derived": 5,
   "live_handed": 2
  },
+ "gui/routing/tab_traffic.py": {
+  "runtime_import": 1
+ },
+ "gui/schema/sources.py": {
+  "runtime_import": 3
+ },
  "gui/security/incoming_bar.py": {
-  "live_derived": 1
+  "live_derived": 1,
+  "runtime_import": 1
+ },
+ "gui/security/model.py": {
+  "runtime_import": 7
+ },
+ "gui/security/row_menus.py": {
+  "runtime_import": 1
+ },
+ "gui/security/security_window.py": {
+  "runtime_import": 1
  },
  "gui/security/tab_allow.py": {
   "live_derived": 6,
-  "live_handed": 3
+  "live_handed": 3,
+  "POPT_CFG_read": 1,
+  "runtime_import": 2
  },
  "gui/security/tab_analysis.py": {
-  "live_derived": 1
+  "live_derived": 1,
+  "runtime_import": 1
  },
  "gui/security/tab_lists.py": {
   "live_derived": 25,
-  "live_handed": 8
+  "live_handed": 8,
+  "runtime_import": 2
  },
  "gui/security/tab_overview.py": {
   "live_derived": 2,
@@ -222,21 +602,66 @@
   "live_handed": 2
  },
  "gui/security/tab_rules.py": {
-  "live_derived": 4
+  "live_derived": 4,
+  "runtime_import": 3
  },
  "gui/settings/cfg_source.py": {
   "popt_handler": 2
  },
+ "gui/settings/cfg_transfer/model.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/cfg_transfer/tab.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/converse_model.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/ft_model.py": {
+  "runtime_import": 2
+ },
+ "gui/settings/gui1WireSettings.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 4
+ },
  "gui/settings/guiBeaconSettings.py": {
   "live_handed": 1,
-  "popt_handler": 2
+  "popt_handler": 2,
+  "POPT_CFG_read": 2,
+  "runtime_import": 3
  },
  "gui/settings/guiConverseSettings.py": {
-  "popt_handler": 5
+  "popt_handler": 5,
+  "POPT_CFG_read": 5
+ },
+ "gui/settings/guiDBSettings.py": {
+  "POPT_CFG_read": 6
+ },
+ "gui/settings/guiDigiSettings.py": {
+  "POPT_CFG_read": 2
+ },
+ "gui/settings/guiDxModeSettings.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 5
+ },
+ "gui/settings/guiFTSettings.py": {
+  "POPT_CFG_read": 6
+ },
+ "gui/settings/guiGPIO_PinSetup.py": {
+  "POPT_CFG_read": 3
+ },
+ "gui/settings/guiGPIO_Settings.py": {
+  "POPT_CFG_read": 2
  },
  "gui/settings/guiGeneralSettings.py": {
   "live_derived": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "POPT_CFG_read": 4,
+  "runtime_import": 2
+ },
+ "gui/settings/guiKISS_Settings.py": {
+  "runtime_import": 3,
+  "POPT_CFG_read": 2
  },
  "gui/settings/guiLinkholderSettings.py": {
   "get_conn": 1,
@@ -245,40 +670,125 @@
  },
  "gui/settings/guiMCastSettings.py": {
   "live_handed": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "POPT_CFG_read": 2,
+  "runtime_import": 1
+ },
+ "gui/settings/guiMonColorSettings.py": {
+  "POPT_CFG_read": 1
+ },
+ "gui/settings/guiNetInventorySettings.py": {
+  "POPT_CFG_read": 4
+ },
+ "gui/settings/guiNotifySettings.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 3
+ },
+ "gui/settings/guiPRPSettings.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 1
+ },
+ "gui/settings/guiPipeToolSettings.py": {
+  "runtime_import": 3
  },
  "gui/settings/guiPortSettings.py": {
   "POPT_CFG_write": 1,
   "live_derived": 8,
   "live_handed": 1,
-  "popt_handler": 5
+  "popt_handler": 5,
+  "runtime_import": 2,
+  "POPT_CFG_read": 4
+ },
+ "gui/settings/guiPrinterSettings.py": {
+  "runtime_import": 1,
+  "POPT_CFG_read": 4
  },
  "gui/settings/guiRxEchoSettings.py": {
   "live_handed": 1,
-  "popt_handler": 2
+  "popt_handler": 2,
+  "POPT_CFG_read": 2
  },
  "gui/settings/guiSettingsMain.py": {
   "get_PH_mainGUI": 2,
   "live_handed": 1,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "runtime_import": 1,
+  "POPT_CFG_read": 1
  },
  "gui/settings/guiStationSettings.py": {
-  "POPT_CFG_write": 2
+  "POPT_CFG_write": 2,
+  "runtime_import": 5,
+  "POPT_CFG_read": 5
+ },
+ "gui/settings/guiWebSettings.py": {
+  "POPT_CFG_read": 3
+ },
+ "gui/settings/notify_model.py": {
+  "runtime_import": 4
+ },
+ "gui/settings/pipe_fields.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/port_settings/direwolf_model.py": {
+  "runtime_import": 5,
+  "POPT_CFG_read": 1
  },
  "gui/settings/port_settings/direwolf_views.py": {
-  "popt_handler": 1
+  "popt_handler": 1,
+  "runtime_import": 1
+ },
+ "gui/settings/port_settings/link_model.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/port_settings/mesh_model.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/port_settings/mesh_views.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/port_settings/model.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/port_settings/protocol_model.py": {
+  "runtime_import": 2
  },
  "gui/settings/port_settings/tab.py": {
   "live_handed": 2,
-  "popt_handler": 1
+  "popt_handler": 1,
+  "runtime_import": 3
+ },
+ "gui/settings/port_settings/telnet_views.py": {
+  "runtime_import": 2
+ },
+ "gui/settings/port_settings/tnc2emu_model.py": {
+  "runtime_import": 4,
+  "POPT_CFG_read": 1
+ },
+ "gui/settings/prp_ui_section.py": {
+  "runtime_import": 5
+ },
+ "gui/settings/station_text_model.py": {
+  "runtime_import": 1
+ },
+ "gui/settings/web_model.py": {
+  "runtime_import": 1
  },
  "gui/station_monitor/model.py": {
-  "live_handed": 2
+  "live_handed": 2,
+  "runtime_import": 3
+ },
+ "gui/station_monitor/window.py": {
+  "POPT_CFG_read": 1
+ },
+ "gui/tnc_term/host_trace.py": {
+  "runtime_import": 2
  },
  "gui/tnc_term/targets.py": {
   "live_derived": 1,
   "live_handed": 3,
-  "popt_handler": 2
+  "popt_handler": 2,
+  "runtime_import": 3,
+  "POPT_CFG_read": 1
  },
  "gui/tnc_term/term_model.py": {
   "live_handed": 2
@@ -286,5 +796,55 @@
  "gui/tnc_term/term_win.py": {
   "get_PH_mainGUI": 1,
   "live_handed": 1
+ },
+ "gui/wizard/access_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 1
+ },
+ "gui/wizard/aprs_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 4
+ },
+ "gui/wizard/bbs_app.py": {
+  "runtime_import": 2
+ },
+ "gui/wizard/beacon_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 3
+ },
+ "gui/wizard/center_app.py": {
+  "runtime_import": 1
+ },
+ "gui/wizard/converse_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 4
+ },
+ "gui/wizard/core_link.py": {
+  "runtime_import": 1
+ },
+ "gui/wizard/first_start_app.py": {
+  "runtime_import": 4
+ },
+ "gui/wizard/fwd_app.py": {
+  "runtime_import": 2
+ },
+ "gui/wizard/netrom_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 3
+ },
+ "gui/wizard/node_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 3
+ },
+ "gui/wizard/port_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 2
+ },
+ "gui/wizard/tk_wizard.py": {
+  "runtime_import": 1
+ },
+ "gui/wizard/tnn_app.py": {
+  "runtime_import": 2,
+  "POPT_CFG_read": 4
  }
 }
