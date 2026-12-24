@@ -6,7 +6,7 @@ Not here (facade, R4): merge_routing_cmds for custom rights, the PRP login state
 from POPT_CFG.
 """
 from core.rights.policy import UserRights, RoleDef, Policy, ADMIN_ROLE_ONLY
-from core.rights.registry import FUNCTION_RIGHTS, cli_right, default_registry
+from core.rights.registry import FUNCTION_RIGHTS, cli_right, shared_registry
 from core.rights.roles import role_rank
 
 # levels of today -> roles (decision E: 'minimal' = restricted). Every other level name is an own level of
@@ -65,7 +65,7 @@ def _lists(no_login: list, with_login: list, levels: dict, everything: frozenset
 def role_tab_from_levels(levels: dict, registry=None) -> dict:
     """ Role table from right_level_tab: exactly today's lists of each level (N60: rights stay as they are);
     the role 'admin' alone has PRP admin. A missing level falls back like rights_manager._level_rights. """
-    registry = registry or default_registry()
+    registry = registry or shared_registry()
     tab = {}
     for level, role in LEVEL_ROLE.items():
         rights = _level(levels, level)
@@ -106,7 +106,7 @@ def user_rights_from_legacy(rights, levels: dict, registry=None, merge_base: boo
     Custom dict: its lists plus custom_base() (get_allowed_cli_commands; is_cli_right: merge_base=False) ->
     no role + grants, PRP admin if named or 'all'. Level of today: its role. Own level of the sysop (or a
     missing one): exactly its lists, without PRP admin. """
-    registry = registry or default_registry()
+    registry = registry or shared_registry()
     if isinstance(rights, dict):
         return _custom(rights, levels, registry, custom_base(levels) if merge_base else None)
     name = str(rights or '')
@@ -128,7 +128,7 @@ def legacy_lookup(entries: dict, levels: dict, glb_rights: dict, ssid_may_raise:
     glb_rights = glb_rights or {}
     block_list = {str(c).upper() for c in (glb_rights.get('block_list') or [])}
     default_level = glb_rights.get('default_level', 'basic')
-    registry = registry or default_registry()
+    registry = registry or shared_registry()
 
     def resolve(call):
         return user_rights_from_legacy(_explicit(entries.get(call)) or default_level, levels, registry)
@@ -157,7 +157,7 @@ def legacy_lookup(entries: dict, levels: dict, glb_rights: dict, ssid_may_raise:
 
 def policy_from_legacy(levels: dict, glb_rights: dict, entries: dict, registry=None, caps=None, audit=None,
                        ssid_may_raise: bool = True) -> Policy:
-    registry = registry or default_registry()
+    registry = registry or shared_registry()
     return Policy(registry, caps=caps, lookup=legacy_lookup(entries, levels, glb_rights, ssid_may_raise, registry),
                   role_tab=role_tab_from_levels(levels, registry), audit=audit)
 

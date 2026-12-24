@@ -9,7 +9,7 @@ from fnc.ax25_fnc import call_tuple_fm_call_str
 from cli.cli_const import CLI_DEF_CMD_SYSOP, CLI_DEF_CMD_NODE, CLI_DEF_CMD_BOX, CLI_DEF_CMD_MCAST, CLI_DEF_CMD_CONV, \
     CLI_DEF_CMD_BASIC
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVERSE, CLI_TYP_MCAST
-from core.rights import Right, RightsRegistry, Policy, default_registry, make_identity, with_login, CAPS
+from core.rights import Right, RightsRegistry, Policy, shared_registry, make_identity, with_login, CAPS
 from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
 from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
 from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
@@ -335,7 +335,7 @@ def custom_rights_items() -> tuple:
     from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
     from prp.prp_const import PRP_FNC_TAB
     from core.rights.registry import CLI_PREFIX, FUNCTION_RIGHTS
-    cmds = set(CLI_DEF_CMD_ALL) | {name[len(CLI_PREFIX):] for name in default_registry().names()
+    cmds = set(CLI_DEF_CMD_ALL) | {name[len(CLI_PREFIX):] for name in shared_registry().names()
                                    if name.startswith(CLI_PREFIX)}
     return (tuple(sorted(cmds)) + tuple(sorted(set(PRP_FNC_TAB) | set(CLI_FUNCTION_RIGHTS) | set(FUNCTION_RIGHTS)))
             + ('all',))
@@ -717,7 +717,7 @@ class PRPRightsManager:
     def _core_registry(self) -> RightsRegistry:
         reg = getattr(self, '_core_base_registry', None)
         if reg is None:
-            reg = self._core_base_registry = default_registry()
+            reg = self._core_base_registry = shared_registry()
         return reg
 
     def _core_allowed(self, call_str: str, items, path: str, login, fixed_level: str = '',

@@ -4,6 +4,7 @@ Rights registry (PLAN_RECHTE 2.3): every right has a name, a service and a minim
 Fail closed: a right that is not registered needs 'admin' (get()) and is in no role table (policy).
 There is no 'all' placeholder: 'admin' gets every registered right except the explicit_only ones.
 """
+import threading
 from typing import NamedTuple
 
 from core.rights.roles import ROLES
@@ -106,6 +107,20 @@ class RightsRegistry:
         return tuple(self._rights.values())
 
 
+class FrozenRegistry(RightsRegistry):
+    """ A registry that refuses register() once built (R55 F2: one shared per process). Rights are
+    NamedTuples, so nothing of it can change; who needs more rights builds RightsRegistry(reg.rights()). """
+    def __init__(self, rights=()):
+        self._frozen = False
+        super().__init__(rights)
+        self._frozen = True
+
+    def register(self, right: Right) -> None:
+        if getattr(self, '_frozen', False):
+            raise TypeError('rights: the shared registry is read only, copy it with RightsRegistry(reg.rights())')
+        super().register(right)
+
+
 def _cli_tags(cmd: str) -> tuple:
     return tuple(tag for tag, cmds in CLI_TAGS.items() if cmd in cmds)
 
@@ -161,4 +176,21 @@ def default_registry() -> RightsRegistry:
     reg.register(Right('gpio.set', 'gpio', 'admin', needs_login=True, explicit_only=True))
     # N51: never remotely, whatever the role
     reg.register(Right('system.run_cmd', 'system', 'admin', local_only=True))
+    return reg
+
+
+_SHARED = None
+_SHARED_LOCK = threading.Lock()
+
+
+def shared_registry() -> FrozenRegistry:
+    """ R55 F2: the default registry, built once per process and read only (was ~101 Rights per manager,
+    3 managers per connection). default_registry() still gives a fresh registry one may extend. """
+    global _SHARED
+    reg = _SHARED
+    if reg is None:
+        with _SHARED_LOCK:
+            if _SHARED is None:
+                _SHARED = FrozenRegistry(default_registry().rights())
+            reg = _SHARED
     return reg
