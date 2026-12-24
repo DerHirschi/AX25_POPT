@@ -178,8 +178,7 @@ class ConnPathsPlot(ttk.Frame):
             self._canvas.draw()
 
     def _init_vars_fm_raw_data(self):
-        get = getattr(self._root_win, 'get_core_mh', None) or self._root_win.get_mh     # to_calls: GUI-2>KOORD.-124
-        mh = get()
+        mh = self._root_win.get_mh()
         if not hasattr(mh, 'get_mh_db_by_port'):
             return
         self._path_data = {}
@@ -220,7 +219,7 @@ class ConnPathsPlot(ttk.Frame):
                                 route_list.remove('')
                         else:
                             route_list = []
-                        last_rx = routes[route]
+                        last_rx = routes[route]        # datetime (FacadeMH: from the epoch of mh.by_port)
                         r_k = el.own_call + route + to_call
                         self._path_data[r_k] = dict(
                             route=route_list,

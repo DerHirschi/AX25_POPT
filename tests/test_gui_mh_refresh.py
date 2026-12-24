@@ -83,6 +83,17 @@ class TestRefresh(unittest.TestCase):
         self.assertEqual(len(f._tree_data), MH_MAX_ROWS)
 
 
+class TestLocation(unittest.TestCase):
+    def test_position_from_the_row_only(self):
+        """ STATISTIK>GUI-2-7: lat/lon of the mh.list row; a locator alone gives no marker (no fallback) """
+        rows = {'MD1ABC': MHEnt({'call': 'MD1ABC', 'lat': 50.5, 'lon': 8.25, 'locator': 'JO40AB'}),
+                'MD2ABC': MHEnt({'call': 'MD2ABC', 'locator': 'JO40AB'})}
+        f = SimpleNamespace(_station=rows.get)
+        self.assertEqual(MHWin._location(f, 'MD1ABC'), (50.5, 8.25))
+        self.assertEqual(MHWin._location(f, 'MD2ABC'), (0, 0))
+        self.assertEqual(MHWin._location(f, 'MD3ABC'), (0, 0))
+
+
 class TestTreeKeepsSelection(unittest.TestCase):
     def test_selection_and_scroll_survive_rebuild(self):
         try:

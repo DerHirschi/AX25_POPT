@@ -9,7 +9,6 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CL
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
-from fnc.loc_fnc import locator_to_coordinates
 from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, store_hint, \
@@ -1017,18 +1016,11 @@ class MHWin(PoPTToplevel):
         return ent.aprs_symbol if ent is not None else None
 
     def _location(self, call: str) -> tuple:
-        """ (lat, lon) of a station: the UserDB position of the mh.list row, else from its locator """
+        """ (lat, lon) of a station from its mh.list row (UserDB position; unknown: 0, 0) """
         ent = self._station(call)
-        if ent is None:
+        if ent is None or not (ent.lat or ent.lon):
             return 0, 0
-        if ent.lat or ent.lon:
-            return ent.lat or 0, ent.lon or 0
-        if ent.locator:
-            try:
-                return locator_to_coordinates(ent.locator)
-            except Exception:  # noqa: BLE001 - an odd locator: no position
-                return 0, 0
-        return 0, 0
+        return ent.lat or 0, ent.lon or 0
 
     def _get_station_icon(self, call: str):
         default_icon    = self._aprs_icon_tab_24.get(('\\', 'X'), None)
@@ -1246,14 +1238,6 @@ class MHWin(PoPTToplevel):
         """ the MH list as the window, its station alarm fields and the enhanced path plot read it (FacadeMH) """
         return self._mh
 
-    def get_core_mh(self):
-        """ the classic path plot (gui_ConnPath_plot.py) needs to_calls with routes and last_dest, which mh.* does
-        not hand out yet (GUI-2>KOORDINATION-124): the core's MH list until then """
-        try:
-            return self._root_win.get_PH_mainGUI().get_MH
-        except Exception as ex:
-            logger.error(ex)
-            return None
     ##########################
     def _add_thread_gc(self, thread):
         if hasattr(self._root_win, 'add_thread_gc'):

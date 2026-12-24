@@ -40,6 +40,9 @@ class TestFacadeMH(unittest.TestCase):
             'mh.dx_alarm_history': lambda: [pack({'key': 'k1', 'call_str': 'MD1XA', 'port_id': 0,
                                                   'ts': datetime.datetime(2026, 12, 24, 12, 0)})],
             'mh.station': lambda call, port_id=-1: row(1) if call == 'MD1XA' else None,
+            'mh.by_port': lambda port_id, offset=0, limit=500: {'total': 1, 'offset': 0, 'rows': [
+                row(3, port_id, last_dest='MD7DST', lat=50.1, lon=8.6,
+                    to_calls={'MD7DST': {'MD9DIG': 1700000200.0, '': 1700000300.0}, 'MD8BAD': 'odd'})]},
             'mh.netplan': {'0': {'MD5NOD': [['MD9DIG', 'MD5NOD']]}},
             'mh.paths': lambda offset=0, limit=500: {'total': 1, 'offset': 0,
                                                      'rows': [{'call': 'MD1XA', 'port_id': 2, 'route': ['MD9DIG']}]},
@@ -120,6 +123,17 @@ class TestFacadeMH(unittest.TestCase):
         self.assertEqual(list(self.mh.MH_db), [2])
         self.assertEqual(self.mh.MH_db[2]['MD1XA'].route, ['MD9DIG'])
         self.assertEqual(self.mh.get_netplan_data(), {0: {'MD5NOD': [['MD9DIG', 'MD5NOD']]}})
+
+    def test_by_port_routes_and_position(self):
+        """ STATISTIK>GUI-2-7: mh.by_port brings last_dest and to_calls with routes; rows carry lat/lon """
+        db = self.mh.get_mh_db_by_port(2)
+        ent = db[row(3)['call']]
+        self.assertEqual(ent.last_dest, 'MD7DST')
+        self.assertEqual(ent.to_calls, {'MD7DST': {'MD9DIG': datetime.datetime.fromtimestamp(1700000200.0),
+                                                   '': datetime.datetime.fromtimestamp(1700000300.0)}})
+        self.assertEqual((ent.lat, ent.lon), (50.1, 8.6))
+        self.assertEqual(self.ui.asked[-1][1]['port_id'], 2)
+        self.assertEqual(fm.MHEnt(row(1)).lat, None)                        # unknown position
 
     def test_resets(self):
         self.assertTrue(self.mh.reset_mainMH())

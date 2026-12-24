@@ -67,7 +67,13 @@ class MHEnt:
         self.lat = row.get('lat')
         self.lon = row.get('lon')
         self.all_routes = [list(r) for r in row.get('all_routes') or []]
-        self.to_calls = list(row.get('to_calls') or [])
+        self.last_dest = str(row.get('last_dest') or '')
+        tos = row.get('to_calls') or []
+        if isinstance(tos, dict):       # mh.by_port: {to_call: {route_text: epoch}} (path plot)
+            self.to_calls = {str(to): {str(r): _time(t) for r, t in (routes or {}).items()}
+                             for to, routes in tos.items() if isinstance(routes, dict)}
+        else:                           # mh.station: calls only
+            self.to_calls = list(tos)
         addr, fail = axip if axip else (('', 0), 0)
         self.axip_add = (str(addr[0]), int(addr[1] or 0))
         self.axip_fail = int(fail or 0)
@@ -175,6 +181,10 @@ class FacadeMH:
             if isinstance(ent, dict):
                 out[ent.get('key') or i] = ent
         return out
+
+    def get_mh_db_by_port(self, port_id: int) -> dict:
+        """ {call: MHEnt} of one port with last_dest and to_calls routes (classic path plot: mh.by_port) """
+        return {str(r.get('call')): MHEnt(r) for r in self._pages('mh.by_port', port_id=int(port_id))}
 
     @property
     def MH_db(self) -> dict:      # noqa: N802 - the name of MHList
