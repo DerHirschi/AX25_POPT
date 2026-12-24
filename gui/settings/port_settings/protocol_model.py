@@ -43,9 +43,15 @@ EXPERT_GW = (('ui_gateway', 'parm_ui_gateway'),)
 # U4 (Lücken-Audit R42, DEV-AX25): wait of the digipeater after each reception (ax25Port.digi_wait_s)
 EXPERT_DIGI = (('digi_txd_factor', 'parm_digi_TXD_factor'),
                ('digi_max_links', 'parm_digi_max_links'))     # R46 S5 (DEV-AX25 140d76ea8), 0 = no limit
+# gap audit r53 (KOORDINATION>GUI-2-66 point 4): RNR channel courtesy (ax25/ax25_l3/rnr_courtesy.py, schema group
+# ax25.courtesy; port values = defaults of its links)
+EXPERT_RNR = (('rnr', 'parm_rnr_courtesy'), ('rnr_hold_s', 'parm_rnr_courtesy_hold_s'),
+              ('rnr_max_s', 'parm_rnr_courtesy_max_s'), ('rnr_rr_min_s', 'parm_rnr_courtesy_rr_min_s'),
+              ('rnr_active_s', 'parm_rnr_courtesy_active_s'), ('rnr_ui', 'parm_rnr_courtesy_ui'),
+              ('rnr_own', 'parm_rnr_courtesy_own'))
 EXPERT_AX25 = EXPERT_ACK + EXPERT_GW + EXPERT_DIGI       # DEV-AX25 groups (not EAX/DAMA)
 EXPERT = EXPERT_EAX + EXPERT_SLAVE + EXPERT_MASTER + EXPERT_AX25
-FIELDS = MAIN + EXPERT
+FIELDS = MAIN + EXPERT + EXPERT_RNR     # RNR courtesy: shown on the main page (tab.py), not in the expert part
 KEY_OF = dict(FIELDS)
 CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES, rx_wait_bypass=RX_WAIT_BYPASS_MODES)
 FIELD_LABELS = {field: f't2e_{field}' for field, _key in FIELDS}

@@ -21,11 +21,12 @@ _K = 'planner_cfg.'
 
 
 # switches the planner does not use yet (SCHEDULER>CONFIG-2/-3): CMD (F9). Remove a key here when its stage is
-# merged. R43 gap audit: gate_advances acts only on planner-polled entries (all tasks today are polled by the
-# tasker); gui_refresh_s has no reader. interval_grid and max_search_years are gone (no reader, KOORDINATION).
+# merged. R43 gap audit: gate_advances is read only in the path of planner-polled entries (schedule/planner.py
+# _tick_run); all run entries today are polled by the tasker itself (_tick_self_polled), so it has no effect yet.
+# interval_grid and max_search_years are gone (no reader, KOORDINATION).
 # Active since: history_file(_max_kb) S1b in R39 (SCHEDULER>CONFIG-5); catchup(_max_min) L5 in R43;
-# burst_spread_s F6 in R43.
-NOT_YET = frozenset(('gate_advances', 'cmd_enabled', 'gui_refresh_s'))
+# burst_spread_s F6 in R43; gui_refresh_s (gui/planner/window.py, field in the options dialog) gap audit r53.
+NOT_YET = frozenset(('gate_advances', 'cmd_enabled'))
 _NOT_YET_TEXT = (' Noch ohne Wirkung (kommt später).', ' No effect yet (comes later).')
 
 

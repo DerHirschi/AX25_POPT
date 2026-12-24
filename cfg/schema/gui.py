@@ -35,6 +35,10 @@ _STAT_BAR_HELP = ('Die Höhe der Leiste folgt der Schrift. Wirkt sofort.',
                   'The bar height follows the font. Takes effect at once.')
 
 
+# gap audit r53 (KOORDINATION>GUI-2-66 point 7): font size of the mail text in the message center
+MSGC_TEXT_SIZE_RANGE = (6, 30)
+
+
 def _stat_bar(where, de, en):
     return [P(_BASE + 'gui_parm_stat_bar_%s_size' % where, 'gui', ('%s Statusleiste: Schriftgröße' % de,
                                                                     '%s status bar: font size' % en),
@@ -95,10 +99,20 @@ ENTRIES = [
     _bool('gui_cfg_dx_alarm', 'gui.alarms', ('DX-Alarm', 'DX alarm'),
           ('Meldet neue oder weit entfernte Stationen (Einstellungen in der MH-Liste).',
            'Notifies new or distant stations (settings in the MH list).')),
-    _bool('gui_cfg_tracer', 'gui.alarms', ('APRS-Tracer', 'APRS tracer'),
-          ('APRS-Tracer eingeschaltet.', 'APRS tracer switched on.')),
+    # gap audit r53 (KOORDINATION>GUI-2-66 point 9): gui/guiMain/guiMain._save_GUIvars stores it always as False on
+    # purpose (the old line is commented out there); at start _set_CFG -> set_tracer hands it to the APRS core, so
+    # the tracer - it transmits - is off after every start, whatever aprs_ais.be_tracer_active says
+    _bool('gui_cfg_tracer', 'gui.alarms', ('APRS-Tracer beim Start', 'APRS tracer at start'),
+          ('Tracer beim Start von PoPT. PoPT speichert hier beim Beenden immer „aus“: der Tracer sendet und läuft '
+           'nach einem Neustart nie von selbst wieder an. Einschalten im Hauptfenster (Seitenleiste).',
+           'Tracer at the start of PoPT. PoPT always stores "off" here when it ends: the tracer transmits and '
+           'never comes back by itself after a restart. Switch it on in the main window (side bar).')),
     _bool('gui_cfg_auto_tracer', 'gui.alarms', ('APRS-Auto-Tracer', 'APRS auto tracer'),
           ('Startet den Tracer automatisch.', 'Starts the tracer automatically.')),
+    P(_BASE + 'guiMsgC_parm_text_size', 'gui', ('Nachrichtencenter: Schriftgröße', 'Message center: font size'),
+      ('Schriftgröße des Mailtexts im Nachrichtencenter; einstellbar mit A− / A+ über dem Text. Wirkt sofort.',
+       'Font size of the mail text in the message center; set with A− / A+ above the text. Takes effect at '
+       'once.'), 'int', range=MSGC_TEXT_SIZE_RANGE, unit='pt', owner=_OWNER),
     _bool('gui_cfg_beacon', 'gui', ('Baken', 'Beacons'),
           ('Hauptschalter der Baken.', 'Master switch of the beacons.')),
     _bool('gui_cfg_rx_echo', 'gui', ('RX-Echo', 'RX echo'),

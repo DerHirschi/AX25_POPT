@@ -37,7 +37,11 @@ class DxFacade(FakeUiClient):
         elif name == 'dx.set_cfg':
             setter = getattr(self.dx, 'set_cfg', None)
             after = setter(args['changes'], by='ui', save=False) if callable(setter) else None
-            ok = after is not None and bool(after.get('auto_on_dx_alarm')) == bool(args['changes']['auto_on_dx_alarm'])
+            changes = args['changes']
+            ok = after is not None and all(          # gap audit r53: also {'ports': [...]} (the window's choice)
+                (bool(after.get(k)) == bool(v)) if k == 'auto_on_dx_alarm' else
+                (sorted(after.get(k) or []) == sorted(v)) if k == 'ports' else True
+                for k, v in changes.items())
             error = '' if ok else 'not stored'
         elif name == 'dx.ack_hint':
             self.dx.ack_was_active()

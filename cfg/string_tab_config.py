@@ -396,6 +396,11 @@ _DE_EN_GENERAL = {
                           'Log files older than the set days are deleted at start. Size and number apply per main '
                           'log (one per program start) and take effect at once.'),
     'cfg_gen_dump': ('Stations-Dump', 'Station dump'),
+    'cfg_gen_cmd_log': ('Befehls-Log schreiben', 'Write command log'),
+    'cfg_gen_cmd_log_tip': ('Schreibt jeden Befehl, den ein Benutzer an der Station eingibt, mit Rufzeichen und Zeit in '
+                            'data/logs/cmd<Datum>.log. Ab Werk an.',
+                            'Writes every command a user enters at the station, with call and time, to '
+                            'data/logs/cmd<date>.log. On by default.'),
     'cfg_log_upgrade_archived': ('Erster Start nach dem Update: {} alte Logdateien (Logbuch, BBS, Admin …) vor dem Löschen '
                              'gesichert in data/logs/{}',
                              'First start after the update: {} old log files (log book, BBS, admin …) saved before '
@@ -642,6 +647,27 @@ _TR_GENERAL = {
                              'збережено перед видаленням у data/logs/{}',
                              'Primer inicio tras la actualización: {} archivos de registro antiguos (diario, BBS, '
                              'admin …) guardados antes de borrar en data/logs/{}'),
+    'cfg_gen_cmd_log': ('Commandolog schrijven', 'Écrire le journal des commandes', 'Zapisovat protokol příkazů',
+                        'Zapisywać dziennik poleceń', 'Escrever registo de comandos', 'Scrivere il registro comandi',
+                        'Писать журнал команд', 'Записувати журнал команд', 'Escribir registro de órdenes'),
+    'cfg_gen_cmd_log_tip': ('Schrijft elk commando dat een gebruiker op het station invoert, met roepnaam en tijd, naar '
+                            'data/logs/cmd<datum>.log. Standaard aan.',
+                            'Écrit chaque commande saisie par un utilisateur sur la station, avec indicatif et heure, '
+                            'dans data/logs/cmd<date>.log. Activé par défaut.',
+                            'Zapisuje každý příkaz, který uživatel na stanici zadá, se značkou a časem do '
+                            'data/logs/cmd<datum>.log. Ve výchozím stavu zapnuto.',
+                            'Zapisuje każde polecenie wpisane przez użytkownika na stacji, ze znakiem i czasem, do '
+                            'data/logs/cmd<data>.log. Domyślnie włączone.',
+                            'Escreve cada comando que um utilizador introduz na estação, com indicativo e hora, em '
+                            'data/logs/cmd<data>.log. Ligado por omissão.',
+                            'Scrive ogni comando che un utente inserisce nella stazione, con nominativo e ora, in '
+                            'data/logs/cmd<data>.log. Attivo di fabbrica.',
+                            'Записывает каждую команду пользователя на станции с позывным и временем в '
+                            'data/logs/cmd<дата>.log. По умолчанию включено.',
+                            'Записує кожну команду користувача на станції з позивним і часом у '
+                            'data/logs/cmd<дата>.log. Типово увімкнено.',
+                            'Escribe cada orden que un usuario introduce en la estación, con indicativo y hora, en '
+                            'data/logs/cmd<fecha>.log. Activado de fábrica.'),
     'cfg_gen_dump': ('Stationsdump', 'Dump de la station', 'Výpis stanice', 'Zrzut stacji', 'Dump da estação',
                      'Dump della stazione', 'Дамп станции', 'Дамп станції', 'Volcado de la estación'),
     'cfg_gen_dump_on': ('Regelmatig naar popt_dump.jsonl schrijven', 'Écrire régulièrement popt_dump.jsonl',

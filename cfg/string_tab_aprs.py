@@ -406,6 +406,19 @@ _APRS = {
         'Last positions per station, in memory only. 0 points = off. A new point only for a new position.',
         'Laatste posities per station, alleen in het geheugen. 0 punten = uit. Een nieuw punt alleen bij een '
         'nieuwe positie.'),
+    # gap audit r53 (KOORDINATION>GUI-2-66 point 6): help per track field
+    'aprs_set_tracks_points_tip': (
+        'So viele letzte Positionen hält PoPT je Station für die Web-Karte. 0 = keine Tracks. {} bis {}.',
+        'PoPT keeps this many last positions per station for the web map. 0 = no tracks. {} to {}.',
+        'Zoveel laatste posities houdt PoPT per station voor de webkaart. 0 = geen tracks. {} tot {}.'),
+    'aprs_set_tracks_age_tip': (
+        'Ältere Punkte zeigt die Web-Karte nicht mehr und fallen weg. {} bis {} min.',
+        'The web map no longer shows older points, they are dropped. {} to {} min.',
+        'Oudere punten toont de webkaart niet meer, ze vallen weg. {} tot {} min.'),
+    'aprs_set_tracks_max_tip': (
+        'Höchstens so viele Stationen mit Track; darüber fallen die am längsten nicht gehörten weg. {} bis {}.',
+        'At most this many stations with a track; above that the ones not heard for the longest go first. {} to {}.',
+        'Hoogstens zoveel stations met een track; daarboven vallen de langst niet gehoorde weg. {} tot {}.'),
     # PRIO 74: built-in APRS server (settings tab 'Server', security notice)
     'aprs_srv_settings': ('Server', 'Server', 'Server'),
     # U6 (gap audit R42): settings tab 'Messages' (gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Msg.py)
@@ -523,6 +536,55 @@ _APRS = {
 # FR, CZ, PL, PT, IT, RU, UA, ESP of the message window (DEV-GUI GUI>APRS-20, 22.12.); keys without
 # an entry here get EN
 _APRS_8 = {
+    # gap audit r53 (KOORDINATION>GUI-2-66 point 6): tracks for the web map (settings tab 'Monitor')
+    'aprs_set_tracks': ('Traces (carte web)', 'Stopy (webová mapa)', 'Ślady (mapa web)', 'Rastos (mapa web)',
+                        'Tracce (mappa web)', 'Треки (веб-карта)', 'Треки (веб-карта)', 'Rastros (mapa web)'),
+    'aprs_set_tracks_points': ('Points', 'Body', 'Punkty', 'Pontos', 'Punti', 'Точки', 'Точки', 'Puntos'),
+    'aprs_set_tracks_age': ('Minutes', 'Minuty', 'Minuty', 'Minutos', 'Minuti', 'Минуты', 'Хвилини', 'Minutos'),
+    'aprs_set_tracks_max': ('Stations', 'Stanice', 'Stacje', 'Estações', 'Stazioni', 'Станции', 'Станції',
+                            'Estaciones'),
+    'aprs_set_tracks_note': (
+        'Dernières positions par station, en mémoire seulement. 0 point = désactivé. Un nouveau point seulement '
+        'pour une nouvelle position.',
+        'Poslední polohy každé stanice, jen v paměti. 0 bodů = vypnuto. Nový bod jen při nové poloze.',
+        'Ostatnie pozycje każdej stacji, tylko w pamięci. 0 punktów = wyłączone. Nowy punkt tylko przy nowej '
+        'pozycji.',
+        'Últimas posições por estação, só em memória. 0 pontos = desligado. Um ponto novo só com posição nova.',
+        'Ultime posizioni per stazione, solo in memoria. 0 punti = spento. Un nuovo punto solo con una nuova '
+        'posizione.',
+        'Последние позиции каждой станции, только в памяти. 0 точек = выкл. Новая точка только при новой позиции.',
+        'Останні позиції кожної станції, лише в пам’яті. 0 точок = вимк. Нова точка лише при новій позиції.',
+        'Últimas posiciones por estación, solo en memoria. 0 puntos = desactivado. Un punto nuevo solo con una '
+        'posición nueva.'),
+    'aprs_set_tracks_points_tip': (
+        'PoPT garde autant de dernières positions par station pour la carte web. 0 = pas de traces. {} à {}.',
+        'Tolik posledních poloh drží PoPT pro každou stanici pro webovou mapu. 0 = žádné stopy. {} až {}.',
+        'Tyle ostatnich pozycji PoPT trzyma dla każdej stacji na mapę web. 0 = bez śladów. {} do {}.',
+        'O PoPT guarda tantas últimas posições por estação para o mapa web. 0 = sem rastos. {} a {}.',
+        'PoPT tiene tante ultime posizioni per stazione per la mappa web. 0 = nessuna traccia. Da {} a {}.',
+        'Столько последних позиций PoPT хранит для каждой станции для веб-карты. 0 = без треков. От {} до {}.',
+        'Стільки останніх позицій PoPT зберігає для кожної станції для веб-карти. 0 = без треків. Від {} до {}.',
+        'PoPT guarda tantas últimas posiciones por estación para el mapa web. 0 = sin rastros. {} a {}.'),
+    'aprs_set_tracks_age_tip': (
+        "La carte web n'affiche plus les points plus anciens, ils sont supprimés. {} à {} min.",
+        'Starší body webová mapa už neukazuje, odpadají. {} až {} min.',
+        'Starszych punktów mapa web już nie pokazuje, odpadają. {} do {} min.',
+        'O mapa web já não mostra pontos mais antigos, são descartados. {} a {} min.',
+        'La mappa web non mostra più i punti più vecchi, vengono scartati. Da {} a {} min.',
+        'Более старые точки веб-карта не показывает, они удаляются. От {} до {} мин.',
+        'Старіші точки веб-карта не показує, вони видаляються. Від {} до {} хв.',
+        'El mapa web ya no muestra puntos más antiguos, se descartan. {} a {} min.'),
+    'aprs_set_tracks_max_tip': (
+        "Au plus autant de stations avec trace ; au-delà, celles non entendues depuis le plus longtemps partent "
+        "d'abord. {} à {}.",
+        'Nejvýše tolik stanic se stopou; nad tím odpadají nejdéle neslyšené. {} až {}.',
+        'Najwyżej tyle stacji ze śladem; powyżej odpadają najdłużej niesłyszane. {} do {}.',
+        'No máximo tantas estações com rasto; acima disso saem primeiro as não ouvidas há mais tempo. {} a {}.',
+        'Al massimo tante stazioni con traccia; oltre, escono prima quelle non sentite da più tempo. Da {} a {}.',
+        'Не более стольких станций с треком; сверх того первыми удаляются дольше всех не слышимые. От {} до {}.',
+        'Не більше стількох станцій з треком; понад це першими видаляються найдовше не чуті. Від {} до {}.',
+        'Como máximo tantas estaciones con rastro; por encima salen primero las no oídas desde hace más tiempo. '
+        '{} a {}.'),
     # U6 (DEV-APRS, 22.12.)
     'aprs_msg_settings': ('Messages', 'Zprávy', 'Wiadomości', 'Mensagens', 'Messaggi', 'Сообщения', 'Повідомлення', 'Mensajes'),
     'aprs_ms_send': ('Messages et acks propres (radio)', 'Vlastní zprávy a potvrzení (rádio)', 'Własne wiadomości i potwierdzenia (radio)', 'Mensagens e acks próprios (rádio)', 'Messaggi e ack propri (radio)', 'Свои сообщения и подтверждения (радио)', 'Власні повідомлення та підтвердження (радіо)', 'Mensajes y acks propios (radio)'),

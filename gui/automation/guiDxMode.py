@@ -20,6 +20,7 @@ from tkinter import ttk
 from automation import dx_mode_view as view
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 1000
@@ -97,13 +98,14 @@ class DxModeWin(PoPTToplevel):
             text = f"{port_id} {name}".strip()
             if not radio:
                 text += f" ({self._getTabStr('dx_no_radio')})"
-            cb = ttk.Checkbutton(ports, text=text[:26], variable=var)
+            cb = ttk.Checkbutton(ports, text=text[:26], variable=var, command=self._set_ports)
             if not radio:
                 cb.state(['disabled'])
             cb.grid(row=col // 2, column=col % 2, sticky=tk.W, padx=4)
             self._port_vars[port_id] = (var, radio)
             col += 1
 
+        Tooltip(ports, self._getTabStr('dx_ports_tip'))        # gap audit r53: the choice is stored
         row = ttk.Frame(frm)
         row.pack(fill=tk.X, pady=4)
         ttk.Label(row, text=self._getTabStr('dx_max_min')).pack(side=tk.LEFT)
@@ -226,6 +228,14 @@ class DxModeWin(PoPTToplevel):
                 self._msg.set(view.t('not_started' if 'not started' in error else 'failed', lang))
         elif kind == 'stop':
             self._msg.set(view.t('stopped' if ok else 'not_active', lang))
+        elif kind == 'ports':
+            ports = args['changes']['ports']
+            if not ok:
+                self._msg.set(self._getTabStr('dx_ports_failed'))
+            elif ports:
+                self._msg.set(self._getTabStr('dx_ports_saved').format(view._ports_text(ports, lang)))
+            else:
+                self._msg.set(self._getTabStr('dx_ports_saved_none'))
         elif kind == 'auto':
             on = args['changes']['auto_on_dx_alarm']
             self._msg.set(self._getTabStr(('dx_auto_is_on' if on else 'dx_auto_is_off') if ok else 'dx_auto_failed'))
@@ -259,8 +269,19 @@ class DxModeWin(PoPTToplevel):
         self._job('auto', 'dx.set_cfg', changes={'auto_on_dx_alarm': bool(self._auto_var.get()),
                                                  'auto_reasons': reasons})
 
+    def chosen_ports(self) -> list:
+        return sorted(p for p, (var, radio) in self._port_vars.items() if radio and var.get())
+
+    def _set_ports(self):
+        """ gap audit r53 (KOORDINATION>GUI-2-66 point 8): a click on a port stores the choice at once
+        (dx_mode_cfg.ports via dx.set_cfg; none = the port of the last DX alarm) """
+        if self._dx_state() is None:
+            self._msg.set(view.t('na', self._lang))
+            return
+        self._job('ports', 'dx.set_cfg', changes={'ports': self.chosen_ports()})
+
     def _start(self):
-        ports = sorted(p for p, (var, radio) in self._port_vars.items() if radio and var.get())
+        ports = self.chosen_ports()
         if self._dx_state() is None:
             self._msg.set(view.t('na', self._lang))
             return

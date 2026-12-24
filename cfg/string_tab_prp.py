@@ -2647,6 +2647,116 @@ STR_TABLE_PRP.update({
                            'Обычный', 'Звичайний', 'Normal'),
     'prp_ui_mode_aggressive': ('Zügig', 'Brisk', 'Vlot', 'Rapide', 'Svižný', 'Szybki', 'Rápido', 'Rapido',
                                'Быстрый', 'Швидкий', 'Rápido'),
+    # gap audit r53 (KOORDINATION>GUI-2-66 point 2): objects over UI frames (spec appendix C)
+    'prp_ui_obj_enabled': ('Objekte über UI', 'Objects over UI', 'Objecten via UI', 'Objets via UI', 'Objekty přes UI',
+                           'Obiekty przez UI', 'Objetos via UI', 'Oggetti via UI', 'Объекты через UI',
+                           "Об'єкти через UI", 'Objetos por UI'),
+    'prp_ui_obj_enabled_tip': ('Dateien und Nachrichten in Stücken über UI-Rahmen senden und empfangen (getrennt vom '
+                               'Schalter oben). Ab Werk aus.',
+                               'Send and receive files and messages in pieces over UI frames (separate from the switch '
+                               'above). Off by default.',
+                               'Bestanden en berichten in stukken via UI-frames verzenden en ontvangen (los van de '
+                               'schakelaar hierboven). Standaard uit.',
+                               'Envoyer et recevoir fichiers et messages en morceaux via des trames UI (indépendant de '
+                               "l'interrupteur ci-dessus). Désactivé par défaut.",
+                               'Posílat a přijímat soubory a zprávy po kusech v rámcích UI (odděleně od přepínače '
+                               'nahoře). Ve výchozím stavu vypnuto.',
+                               'Wysyłanie i odbieranie plików i wiadomości w kawałkach przez ramki UI (niezależnie od '
+                               'przełącznika powyżej). Domyślnie wyłączone.',
+                               'Enviar e receber ficheiros e mensagens em partes por tramas UI (separado do interruptor '
+                               'acima). Desligado por omissão.',
+                               "Inviare e ricevere file e messaggi a pezzi tramite frame UI (separato dall'interruttore "
+                               'sopra). Spento di fabbrica.',
+                               'Отправлять и принимать файлы и сообщения частями через UI-кадры (отдельно от '
+                               'переключателя выше). По умолчанию выключено.',
+                               'Надсилати й отримувати файли та повідомлення частинами через UI-кадри (окремо від '
+                               'перемикача вище). Типово вимкнено.',
+                               'Enviar y recibir archivos y mensajes por partes en tramas UI (aparte del interruptor de '
+                               'arriba). Desactivado de fábrica.'),
+    'prp_ui_obj_passive': ('Fremde Übertragungen mitsammeln', "Collect others' transfers",
+                           'Overdrachten van anderen meenemen', 'Collecter les transferts des autres',
+                           'Sbírat cizí přenosy', 'Zbierać cudze transmisje', 'Recolher transferências de outros',
+                           'Raccogliere i trasferimenti altrui', 'Собирать чужие передачи', 'Збирати чужі передачі',
+                           'Recoger transferencias ajenas'),
+    'prp_ui_obj_passive_tip': ('Stücke von Objekten, die andere Stationen untereinander senden, ebenfalls aufnehmen. '
+                               'Braucht Speicher; ab Werk aus.',
+                               'Also take pieces of objects other stations send to each other. Needs memory; off by '
+                               'default.',
+                               'Ook stukken opnemen van objecten die andere stations onderling verzenden. Kost geheugen; '
+                               'standaard uit.',
+                               "Prendre aussi les morceaux d'objets que d'autres stations s'envoient. Consomme de la "
+                               'mémoire ; désactivé par défaut.',
+                               'Přijímat i kusy objektů, které si posílají jiné stanice. Potřebuje paměť; ve výchozím '
+                               'stavu vypnuto.',
+                               'Przyjmować też kawałki obiektów, które wysyłają sobie inne stacje. Wymaga pamięci; '
+                               'domyślnie wyłączone.',
+                               'Recolher também partes de objetos que outras estações enviam entre si. Usa memória; '
+                               'desligado por omissão.',
+                               'Raccogliere anche i pezzi di oggetti che altre stazioni si scambiano. Usa memoria; spento '
+                               'di fabbrica.',
+                               'Принимать и части объектов, которые передают друг другу другие станции. Нужна память; '
+                               'по умолчанию выключено.',
+                               "Приймати й частини об'єктів, які інші станції надсилають одна одній. Потрібна пам'ять; "
+                               'типово вимкнено.',
+                               'Recoger también partes de objetos que otras estaciones se envían. Usa memoria; '
+                               'desactivado de fábrica.'),
+    'prp_ui_obj_mode': ('Sendeart Objekte', 'Sending mode objects', 'Verzendwijze objecten', "Mode d'envoi objets",
+                        'Způsob vysílání objektů', 'Tryb wysyłania obiektów', 'Modo de envio objetos',
+                        'Modalità di invio oggetti', 'Режим передачи объектов', "Режим передавання об'єктів",
+                        'Modo de envío objetos'),
+    'prp_ui_obj_mode_tip': ('Wie dicht die Stücke eines Objekts gesendet werden. Zurückhaltend lässt anderen den '
+                            'Kanal; zügig ist schneller, belegt den Kanal aber länger am Stück.',
+                            'How densely the pieces of an object are sent. Reserved leaves the channel to others; '
+                            'brisk is faster but holds the channel longer at a time.',
+                            'Hoe dicht de stukken van een object worden verzonden. Terughoudend laat het kanaal aan '
+                            'anderen; vlot is sneller maar bezet het kanaal langer achter elkaar.',
+                            "Densité d'envoi des morceaux d'un objet. Discret laisse le canal aux autres ; rapide va "
+                            'plus vite mais occupe le canal plus longtemps.',
+                            'Jak hustě se kusy objektu vysílají. Zdrženlivý nechává kanál ostatním; svižný je rychlejší, '
+                            'ale drží kanál déle v kuse.',
+                            'Jak gęsto wysyłane są kawałki obiektu. Powściągliwy zostawia kanał innym; szybki jest '
+                            'szybszy, ale dłużej zajmuje kanał.',
+                            'Com que densidade as partes de um objeto são enviadas. Reservado deixa o canal aos outros; '
+                            'rápido é mais veloz mas ocupa o canal mais tempo seguido.',
+                            "Quanto fitti vengono inviati i pezzi di un oggetto. Riservato lascia il canale agli altri; "
+                            'rapido è più veloce ma occupa il canale più a lungo.',
+                            'Как плотно передаются части объекта. Сдержанный оставляет канал другим; быстрый быстрее, '
+                            'но дольше занимает канал подряд.',
+                            "Як щільно передаються частини об'єкта. Стриманий залишає канал іншим; швидкий швидший, "
+                            'але довше займає канал поспіль.',
+                            'Con qué densidad se envían las partes de un objeto. Reservado deja el canal a otros; '
+                            'rápido es más veloz pero ocupa el canal más tiempo seguido.'),
+    'prp_ui_obj_bc_from': ('Rundsendungen von', 'Broadcasts from', 'Rondzendingen van', 'Diffusions de',
+                           'Oběžníky od', 'Rozgłoszenia od', 'Difusões de', 'Diffusioni da', 'Рассылки от',
+                           'Розсилки від', 'Difusiones de'),
+    'prp_ui_obj_bc_from_tip': ('Rufzeichen ohne SSID, durch Komma getrennt, höchstens {}. Nur deren Rundsendungen an '
+                               'alle werden angenommen. Leer = keine.',
+                               'Calls without SSID, separated by commas, at most {}. Only their broadcasts to all are '
+                               'taken. Empty = none.',
+                               'Roepnamen zonder SSID, gescheiden door komma, hoogstens {}. Alleen hun rondzendingen '
+                               'aan iedereen worden aangenomen. Leeg = geen.',
+                               'Indicatifs sans SSID, séparés par des virgules, {} au plus. Seules leurs diffusions à '
+                               'tous sont acceptées. Vide = aucune.',
+                               'Značky bez SSID, oddělené čárkou, nejvýše {}. Přijímají se jen jejich oběžníky všem. '
+                               'Prázdné = žádné.',
+                               'Znaki bez SSID, rozdzielone przecinkiem, najwyżej {}. Przyjmowane są tylko ich '
+                               'rozgłoszenia do wszystkich. Puste = żadne.',
+                               'Indicativos sem SSID, separados por vírgula, no máximo {}. Só as suas difusões para '
+                               'todos são aceites. Vazio = nenhuma.',
+                               'Nominativi senza SSID, separati da virgola, al massimo {}. Si accettano solo le loro '
+                               'diffusioni a tutti. Vuoto = nessuna.',
+                               'Позывные без SSID через запятую, не более {}. Принимаются только их рассылки всем. '
+                               'Пусто = никаких.',
+                               'Позивні без SSID через кому, не більше {}. Приймаються лише їхні розсилки всім. '
+                               'Порожньо = жодних.',
+                               'Indicativos sin SSID, separados por comas, como máximo {}. Solo se aceptan sus '
+                               'difusiones a todos. Vacío = ninguna.'),
+    'prp_ui_err_bc_from': ('Rundsendungen von: ungültiges Rufzeichen {}', 'Broadcasts from: invalid call {}',
+                           'Rondzendingen van: ongeldige roepnaam {}', 'Diffusions de : indicatif invalide {}',
+                           'Oběžníky od: neplatná značka {}', 'Rozgłoszenia od: nieprawidłowy znak {}',
+                           'Difusões de: indicativo inválido {}', 'Diffusioni da: nominativo non valido {}',
+                           'Рассылки от: неверный позывной {}', 'Розсилки від: неправильний позивний {}',
+                           'Difusiones de: indicativo no válido {}'),
     'prp_ui_pairs': ('Schlüssel je Stationspaar', 'Key per station pair', 'Sleutel per stationspaar',
                      'Clé par paire de stations', 'Klíč pro každou dvojici stanic', 'Klucz dla każdej pary stacji',
                      'Chave por par de estações', 'Chiave per coppia di stazioni', 'Ключ для каждой пары станций',

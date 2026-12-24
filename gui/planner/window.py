@@ -14,6 +14,7 @@ from tkinter import messagebox, ttk
 from cfg.popt_config import POPT_CFG
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_tab import RulesTab
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from schedule import rule_view as rv
 from schedule import plan_view as m
 from gui.routing.common import palette
@@ -148,6 +149,16 @@ class _OptionsDialog(tk.Toplevel):
                                       width=5, textvariable=self._spread)
         self.spread_box.pack(side=tk.LEFT, padx=(6, 4))
         ttk.Label(srow, text=tr('pl_opt_spread_unit')).pack(side=tk.LEFT)
+        # gap audit r53 (KOORDINATION>GUI-2-66 point 5): refresh of this window (gui_refresh_s)
+        self._refresh = tk.StringVar(self, value=str(options.get('gui_refresh_s', 1)))
+        rrow = ttk.Frame(body)
+        rrow.pack(anchor=tk.W, pady=(0, 8))
+        ttk.Label(rrow, text=tr('pl_opt_refresh')).pack(side=tk.LEFT)
+        self.refresh_box = ttk.Spinbox(rrow, from_=m.OPTION_REFRESH_S[0], to=m.OPTION_REFRESH_S[1], width=4,
+                                       textvariable=self._refresh)
+        self.refresh_box.pack(side=tk.LEFT, padx=(6, 4))
+        ttk.Label(rrow, text=tr('pl_opt_refresh_unit')).pack(side=tk.LEFT)
+        Tooltip(self.refresh_box, tr('pl_opt_refresh_tip'))
         ttk.Separator(body).pack(fill=tk.X, pady=(0, 8))
         ttk.Checkbutton(body, text='⚠ ' + tr('pl_opt_cmd_enabled'), variable=self._vars['cmd_enabled']).pack(
             anchor=tk.W)
@@ -172,6 +183,7 @@ class _OptionsDialog(tk.Toplevel):
         out['catchup_max_min'] = self._catchup_min.get()
         out['history_max'] = self._hmax.get()
         out['burst_spread_s'] = self._spread.get()
+        out['gui_refresh_s'] = self._refresh.get()
         return out
 
     def _ok(self):
