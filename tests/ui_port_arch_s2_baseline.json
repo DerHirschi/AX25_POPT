@@ -148,20 +148,15 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 2
  },
- "gui/guiMain/frames/guiMain_PreTxtFrame.py": {
-  "get_PH_mainGUI": 1,
-  "get_conn": 1,
-  "popt_handler": 2
- },
  "gui/guiMain/frames/guiMain_QsoFrame.py": {
   "buffers": 3,
   "get_PH_mainGUI": 1,
   "popt_handler": 3
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
-  "get_PH_mainGUI": 11,
-  "get_conn": 8,
-  "popt_handler": 13
+  "get_PH_mainGUI": 9,
+  "get_conn": 2,
+  "popt_handler": 11
  },
  "gui/guiMain/frames/side_global.py": {
   "get_PH_mainGUI": 2
@@ -170,8 +165,8 @@
   "popt_handler": 1
  },
  "gui/guiMain/guiMain.py": {
-  "get_conn": 3,
-  "popt_handler": 16
+  "get_conn": 2,
+  "popt_handler": 13
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
   "popt_handler": 5

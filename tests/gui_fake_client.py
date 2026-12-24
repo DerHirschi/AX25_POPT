@@ -4,6 +4,8 @@
     win = SimpleNamespace(ui_client=client, ...)
     client.calls      -> [(command, args)]
     client.queries    -> [(query, args)]
+    FakeUiClient(ports={0: {'name': 'MD-P0'}})      the 'ports' snapshot
+    channel_detail: the channel row plus 'userdb' (a row field 'userdb' of the test, else None)
 """
 from core.ui_port.client import UiClient
 from core.ui_port.commands import CommandRefused
@@ -22,8 +24,9 @@ class FakeUiClient(UiClient):
     role = 'admin'
     client_id = 'local1'
 
-    def __init__(self, channels=None, refuse=()):
+    def __init__(self, channels=None, refuse=(), ports=None):
         self.channels = {int(k): (v if 'ch_id' in v else row(int(k), **v)) for k, v in (channels or {}).items()}
+        self.ports = {int(k): dict(v, port_id=int(k)) for k, v in (ports or {}).items()}
         self.refuse = set(refuse)
         self.calls, self.queries = [], []
         self.version = 1
@@ -43,6 +46,11 @@ class FakeUiClient(UiClient):
         if name == 'channel':
             r = self.channels.get(args.get('ch_id'))
             return dict(r) if r is not None else None
+        if name == 'channel_detail':
+            r = self.channels.get(args.get('ch_id'))
+            return dict(r, userdb=r.get('userdb')) if r is not None else None
+        if name == 'ports':
+            return {port_id: dict(r) for port_id, r in self.ports.items()}
         raise CommandRefused(f'unknown query {name!r}')
 
     def call(self, name, /, **args):

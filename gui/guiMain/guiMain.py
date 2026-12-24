@@ -146,6 +146,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ######################################
         ######################################
         self._popt_handler = popt_handler
+        # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
+        # the window's build already sends commands (RX echo)
+        self.ui_client, self.cfg_mirror = self._make_ui_client()
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._get_colorMap = lambda : COLOR_MAP.get(self.style_name, ('#000000',  '#d9d9d9'))
         ######################################
@@ -394,8 +397,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
         self.ui_collector = self._make_ui_collector()
         self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
-        # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror
-        self.ui_client, self.cfg_mirror = self._make_ui_client()
         # set GUI Var to Port Handler
         self._popt_handler.set_gui(self)
         #######################
@@ -403,7 +404,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)
         logger.info(self._logTag + 'Init Done')
         logger.info(self._logTag + "Unblocking Ports")
-        self._popt_handler.port_manager.unblock_all_ports()
+        core_call(self, 'port.unblock_all')                 # S2: runs in the first core round
         logger.info(self._logTag + 'Start Tasker')
         self.main_win.mainloop()
 
@@ -567,7 +568,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_bake.set(guiCfg.get('gui_cfg_beacon', False))
         self.setting_rx_echo.set(guiCfg.get('gui_cfg_rx_echo', False))
         self.set_rxEcho_icon(self.setting_rx_echo.get())
-        self._popt_handler.port_manager.rx_echo_on = bool(self.setting_rx_echo.get())
+        core_call(self, 'monitor.rx_echo', on=bool(self.setting_rx_echo.get()))
         """
         if is_linux() and not is_macos():
             self.setting_sprech.set(guiCfg.get('gui_cfg_sprech', False))
@@ -1104,15 +1105,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     #######################################################################
     # DISCO
     def disco_conn(self):
-        conn = self.get_conn(self.channel_index)
-        if conn is not None:
-            conn.conn_disco()
+        if channel_row(self, self.channel_index) is not None:          # no connection: nothing, as before
+            core_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
         if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
                                   message=self._getTabStr('disconnect_all_ask'),
                                   parent=self.main_win):
-            self._popt_handler.connection_manager.disco_all_Conn()
+            core_call(self, 'chan.disconnect_all')
 
     # DISCO ENDE
     def kaffee(self):

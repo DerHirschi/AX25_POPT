@@ -283,6 +283,163 @@ class TestChannels(unittest.TestCase):
         self.assertNotIn('>', QsoExportWin._title_line(win))
 
 
+
+class _Var:
+    def __init__(self, value):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
+
+
+class _Text:
+    """ the input field of PreTxtFrame: one line typed, cursor at its end """
+    def __init__(self, text):
+        self.text = text
+
+    def index(self, where):
+        return '1.%d' % len(self.text) if where == 'insert' else '2.0'
+
+    def get(self, start, end):
+        return self.text
+
+    def tag_remove(self, *_a):
+        pass
+
+    def tag_add(self, *_a):
+        pass
+
+    def delete(self, *_a):
+        pass
+
+
+class TestCommands(unittest.TestCase):
+    """ step 4 (KOORDINATION>CORE-62 C1-C6): sending, disconnecting and the channel settings are commands """
+
+    def _side(self, ch_id=2, channels=None, **vars_):
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        root = SimpleNamespace(ui_client=FakeUiClient(channels if channels is not None else {2: {}}),
+                               channel_index=ch_id, link_holder_var=_Var(vars_.pop('link_holder', 0)),
+                               on_channel_status_change=mock.Mock(), main_win=SimpleNamespace(bell=mock.Mock()))
+        side = SimpleNamespace(_root_class=root, _t2=mock.Mock(), _cliRemote=mock.Mock(),
+                               **{'_%s_var' % k: _Var(v) for k, v in vars_.items()})
+        side._ch_with_link = lambda: SideTabbedFrame._ch_with_link(side)
+        return SideTabbedFrame, side, root.ui_client
+
+    def test_channel_settings(self):
+        cls, side, client = self._side(max_frame='4', pac_len=128, t2='900', t2_auto=0, cliRemote=0, link_holder=1)
+        cls._set_max_frame(side)
+        cls._set_pac_len(side, None)
+        cls._set_t2(side, None)
+        cls._chk_t2auto(side)
+        side._t2_auto_var.set(1)
+        cls._chk_t2auto(side)
+        cls._chk_cliRemote(side)
+        cls._chk_link_holder(side)
+        self.assertEqual(client.calls, [
+            ('chan.set_maxframe', {'ch_id': 2, 'max_frame': 4}),
+            ('chan.set_paclen', {'ch_id': 2, 'pac_len': 128}),
+            ('chan.set_t2', {'ch_id': 2, 'auto': False, 'ms': 900}),
+            ('chan.set_t2', {'ch_id': 2, 'auto': False, 'ms': 900}),
+            ('chan.set_t2', {'ch_id': 2, 'auto': True}),
+            ('chan.cli_remote', {'ch_id': 2, 'on': False}),
+            ('chan.linkholder', {'ch_id': 2, 'on': True}),
+        ])
+        side._root_class.on_channel_status_change.assert_called_once_with()
+
+    def test_channel_settings_without_connection_send_nothing(self):
+        cls, side, client = self._side(ch_id=3, max_frame='4', pac_len=128, t2='900', t2_auto=1, cliRemote=0)
+        cls._set_max_frame(side)
+        cls._set_pac_len(side, None)
+        cls._set_t2(side, None)
+        cls._chk_t2auto(side)
+        cls._chk_link_holder(side)
+        cls._chk_cliRemote(side)
+        self.assertEqual(client.calls, [])
+        self.assertTrue(side._cliRemote_var.get())                    # as before: switch shown on, disabled
+        side._cliRemote.configure.assert_called_once_with(state='disabled')
+        cls, side, client = self._side(ch_id=0, max_frame='4')        # channel 0 (monitor): nothing
+        cls._set_max_frame(side)
+        self.assertEqual(client.calls, [])
+
+    def test_disconnect(self):
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        from gui.guiMain import guiMain
+        win = SimpleNamespace(ui_client=FakeUiClient({2: {}}), channel_index=2, main_win=None, _getTabStr=str)
+        PoPT_GUI_Main.disco_conn(win)
+        win.channel_index = 5
+        PoPT_GUI_Main.disco_conn(win)                                  # no connection: nothing
+        with mock.patch.object(guiMain.messagebox, 'askokcancel', side_effect=[False, True]):
+            PoPT_GUI_Main.disco_all(win)
+            PoPT_GUI_Main.disco_all(win)
+        self.assertEqual(win.ui_client.calls, [('chan.disconnect', {'ch_id': 2}), ('chan.disconnect_all', {})])
+
+    def test_disconnect_all_of_the_side_frame(self):
+        from gui.guiMain.frames import guiMain_TabbedSideFrame as sf
+        client = FakeUiClient()
+        side = SimpleNamespace(_root_class=SimpleNamespace(ui_client=client, main_win=None), _getTabStr=str)
+        with mock.patch.object(sf.messagebox, 'askokcancel', side_effect=[False, True]):
+            sf.SideTabbedFrame._disco_all(side)
+            sf.SideTabbedFrame._disco_all(side)
+        self.assertEqual(client.calls, [('chan.disconnect_all', {})])
+
+    def test_rx_echo(self):
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        client = FakeUiClient()
+        root = SimpleNamespace(ui_client=client, setting_rx_echo=_Var(1), set_rxEcho_icon=mock.Mock())
+        SideTabbedFrame._set_rx_echo(SimpleNamespace(_root_class=root))
+        self.assertEqual(client.calls, [('monitor.rx_echo', {'on': True})])
+        root.set_rxEcho_icon.assert_called_once_with(1)
+
+    def _pre(self, channels, ch_id, text, enc='CP437', ports=None):
+        from gui.guiMain.frames.guiMain_PreTxtFrame import PreTxtFrame
+        ch_vars = SimpleNamespace(input_win_index='')
+        root = SimpleNamespace(ui_client=FakeUiClient(channels, ports=ports), channel_index=ch_id,
+                               get_ch_var=lambda ch_index=0: ch_vars, stat_info_encoding_var=_Var(enc),
+                               mon_port_var=_Var('0'), mon_to_add_var=_Var('md2abc'), mon_call_var=_Var('MD1XYZ'),
+                               mon_poll_var=_Var(0), mon_cmd_var=_Var(1), mon_pid_var=_Var('F0>NoL3'))
+        pre = SimpleNamespace(_gui_root=root, _inp_txt=_Text(text), _line_limit=mock.Mock())
+        pre._send_UI = lambda: PreTxtFrame._send_UI(pre)
+        return PreTxtFrame, pre, root.ui_client
+
+    def test_send_text_to_the_station(self):
+        cls, pre, client = self._pre({2: {}}, 2, 'hallo')
+        cls.snd_text(pre)
+        cls, pre2, client2 = self._pre({2: {'userdb': {'encoding': 'LATIN-1'}}}, 2, 'hallo')
+        cls.snd_text(pre2)
+        self.assertEqual(client.calls, [('chan.send', {'ch_id': 2, 'text': 'hallo', 'encoding': 'CP437',
+                                                       'use_prp': True})])
+        # with a UserDB entry its encoding wins: '' lets the core take it
+        self.assertEqual(client2.calls, [('chan.send', {'ch_id': 2, 'text': 'hallo', 'encoding': '',
+                                                        'use_prp': True})])
+        cls, pre, client = self._pre({}, 2, 'hallo')                   # channel without connection: nothing
+        cls.snd_text(pre)
+        self.assertEqual(client.calls, [])
+
+    def test_send_ui_frames_on_channel_0(self):
+        cls, pre, client = self._pre({}, 0, 'cq', ports={0: {'name': 'MD-P0'}})
+        cls.snd_text(pre)
+        self.assertEqual(client.calls, [('ui.send', {'port_id': 0, 'own_call': 'MD1XYZ', 'dest': 'MD2ABC',
+                                                     'text': 'cq', 'cmd': True, 'poll': False, 'pid': 0xF0})])
+        cls, pre, client = self._pre({}, 0, 'cq', ports={1: {'name': 'MD-P1'}})   # port 0 not there
+        cls.snd_text(pre)
+        self.assertEqual(client.calls, [])
+
+    def test_window_start_commands(self):
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        client = FakeUiClient()
+        win = mock.Mock()                           # the window's Tk variables and the rest of its settings
+        win.ui_client = client
+        win.setting_rx_echo = _Var(0)
+        win.mon_port_on_vars = {}
+        with mock.patch('gui.guiMain.guiMain.POPT_CFG') as cfg:
+            cfg.load_guiPARM_main.return_value = {'gui_cfg_rx_echo': True}
+            PoPT_GUI_Main._init_GUI_vars_fm_CFG(win)
+        self.assertEqual(client.calls, [('monitor.rx_echo', {'on': True})])
+
 class TestGuard(unittest.TestCase):
     def test_no_config_write_left_in_the_main_window(self):
         import tests.test_ui_port_arch_s2 as guard
