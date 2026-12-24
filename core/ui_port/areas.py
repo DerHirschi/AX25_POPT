@@ -13,6 +13,7 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
 )
 
 _loaded = {}
