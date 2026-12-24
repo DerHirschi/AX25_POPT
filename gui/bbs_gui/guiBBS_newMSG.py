@@ -38,27 +38,24 @@ def _offered(name: str) -> bool:
 class SaveWatch:
     """ one save job at a time (Fern-GUI S2 order 6), on_done(ok, error, mid) in the window's Tk loop; mid is 0
         when the job saved nothing; no answer within SAVE_WAIT_S counts as failed (NO_ANSWER).
-        msg_save(on_done, **args): bbs.msg_save, a slow query (R55, KOORDINATION>BBS-114 / GUI-174) over
-        ui_access.core_query_then - the mid is its job_done.result {mid, sent, error}; error 'not queued' gives
-        on_done(False, 'not queued', mid) as before; refused as busy (the client's open slow queries, shared by
-        all windows) it goes again with the next poll.
-        template_save(on_done, **args): bbs.template_save, the same way (R55, KOORDINATION>BBS-115).
-        start(name, on_done, **args): a command - slow jobs run one after the other, so the bbs_msg_saved right
-        before the own job_done is the own one (no save command left since BBS-115) """
+        msg_save(on_done, **args) - bbs.msg_save - and template_save(on_done, **args) - bbs.template_save - are
+        slow queries (R55, KOORDINATION>BBS-114 / BBS-115 / GUI-174), sent with ui_access.core_query_then: the
+        mid is their job_done.result {mid, sent, error}, never an event's; msg_save's error 'not queued' gives
+        on_done(False, 'not queued', mid) as before. Refused as busy (the client's open slow queries, shared by
+        all windows) a save goes again with the next poll. A closed watch calls nothing any more. """
 
     def __init__(self, widget, owner, clock=None):
         import time
         self._widget = widget
         self._owner = owner
         self._clock = clock or time.monotonic
-        self._sub = None
         self._job = 0
         self._since = 0.0
         self._last_mid = 0
         self._result = None
         self._on_done = None
-        self._token = None                  # msg_save: the save core_query_then answers
-        self._again = None                  # msg_save: sends it (again, while the client is busy)
+        self._token = None                  # the save core_query_then answers
+        self._again = None                  # sends it (again, while the client is busy)
 
     @property
     def busy(self) -> bool:
@@ -66,13 +63,13 @@ class SaveWatch:
 
     def msg_save(self, on_done, **args) -> bool:
         """ bbs.msg_save; False (and on_done(False, error, 0) unless busy) if it did not go out """
-        return self._query_save('bbs.msg_save', on_done, **args)
+        return self._save(lambda done: self.query_then('bbs.msg_save', done, **args), on_done)
 
     def template_save(self, on_done, **args) -> bool:
         """ bbs.template_save, as msg_save """
-        return self._query_save('bbs.template_save', on_done, **args)
+        return self._save(lambda done: self.query_then('bbs.template_save', done, **args), on_done)
 
-    def _query_save(self, name: str, on_done, **args) -> bool:
+    def _save(self, send, on_done) -> bool:
         if self._job:
             return False
         token = object()
@@ -81,7 +78,7 @@ class SaveWatch:
             if self._token is not token:
                 return                                  # timed out or closed: that save was answered already
             error = str(error or '')
-            if ok and hasattr(result, 'get'):           # the own mid, never an event's
+            if ok and hasattr(result, 'get'):           # the own mid
                 error = str(result.get('error') or '')
                 ok, self._last_mid = not error, int(result.get('mid') or 0)
             elif ok:
@@ -89,9 +86,15 @@ class SaveWatch:
             self._result = (ok, error)
 
         self._token, self._last_mid, self._result, self._on_done = token, 0, None, on_done
-        self._again = lambda: self.query_then(name, answered, **args)
+        self._again = lambda: send(answered)
         self._job, error = self._again()
-        return self._started(on_done, error)
+        if not self._job:
+            self._token, self._on_done, self._again = None, None, None
+            on_done(False, error or NO_ANSWER, 0)
+            return False
+        self._since = self._clock()
+        self._widget.after(100, self.poll)
+        return True
 
     def query_then(self, name: str, done, **args) -> tuple:
         """ ui_access.core_query_then of a slow query: (job, '') - or (BUSY_JOB, '') when the client is busy
@@ -101,40 +104,7 @@ class SaveWatch:
             return BUSY_JOB, ''
         return max(job, 0), reason
 
-    def _started(self, on_done, error='') -> bool:
-        if not self._job:
-            self._token, self._on_done, self._again = None, None, None
-            on_done(False, error or NO_ANSWER, 0)
-            return False
-        self._since = self._clock()
-        self._widget.after(100, self.poll)
-        return True
-
-    def start(self, name: str, on_done, **args) -> bool:
-        if self._job:
-            return False
-        client = ui_access.client_of(self._owner)
-        if client is None:
-            on_done(False, NO_ANSWER, 0)
-            return False
-        if self._sub is None:
-            self._sub = client.subscribe(self._on_event, kinds={'job_done', 'bbs_msg_saved'})   # before the call
-        self._sub.drain()                   # what came before this job is not its answer (no job: ignored)
-        self._token, self._last_mid, self._result, self._on_done = None, 0, None, on_done
-        self._job = ui_access.core_call(self._owner, name, **args)
-        return self._started(on_done)
-
-    def _on_event(self, kind, fields):
-        if not self._job or self._token is not None:
-            return                                      # msg_save: its answer comes by core_query_then
-        if kind == 'bbs_msg_saved':                     # template_save
-            self._last_mid = int(fields.get('mid') or 0)
-        elif kind == 'job_done' and fields.get('id') == self._job:
-            self._result = (bool(fields.get('ok')), str(fields.get('error') or ''))
-
     def poll(self):
-        if self._sub is not None:
-            self._sub.drain()
         if not self._job:
             return
         if self._job == BUSY_JOB and self._again is not None and self._result is None:
@@ -152,10 +122,8 @@ class SaveWatch:
         on_done(ok, error, mid if ok or error == 'not queued' else 0)
 
     def close(self):
-        client = ui_access.client_of(self._owner)
-        if self._sub is not None and client is not None:
-            client.unsubscribe(self._sub)
-        self._sub, self._job, self._on_done, self._token, self._again = None, 0, None, None, None
+        """ the window goes: a later answer calls nothing """
+        self._job, self._on_done, self._token, self._again = 0, None, None, None
 
 
 class BBS_newMSG(tk.Toplevel):

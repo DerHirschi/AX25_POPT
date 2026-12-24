@@ -113,6 +113,21 @@ class TestSaveWatch(unittest.TestCase):
         self.assertEqual((w._template_mid, info.call_count), (9, 1))
         self.assertEqual(writer.save_template.call_args[0][0]['from_call'], 'MD1USR')
 
+    def test_one_way_no_event_subscription(self):
+        """ R55 (KOORDINATION>GUI-174 after BBS-115): both saves over core_query_then - the watch subscribes to
+        nothing of its own, only the collector's result subscription exists """
+        with mock.patch.object(self.world.client, 'subscribe', wraps=self.world.client.subscribe) as sub:
+            self.watch.msg_save(self.done, msg=self.msg)
+            self.tk.run(self.world)
+            with mock.patch('bbs.bbs_center_write.BbsCenterWrite') as writer:
+                writer.return_value.save_template.return_value = (True, 9)
+                self.watch.template_save(self.done, row={'from_call': 'MD1USR', 'to_call': 'MD2ABC', 'typ': 'P',
+                                                         'subject': 's', 'msg': 't'}, mid=9)
+                self.tk.run(self.world)
+        self.assertEqual(self.got, [(True, '', 41), (True, '', 9)])
+        self.assertEqual([c.kwargs.get('name') for c in sub.call_args_list], ['tk-results'])
+        self.assertFalse(hasattr(self.watch, 'start') or hasattr(self.watch, '_on_event'))
+
     def test_not_queued_keeps_the_draft_mid(self):
         self.world.bbs.queued = False
         self.watch.msg_save(self.done, msg=self.msg, send=True)
