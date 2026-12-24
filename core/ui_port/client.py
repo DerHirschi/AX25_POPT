@@ -76,8 +76,11 @@ class _CoreSideClient(UiClient):
         events = getattr(self._core, 'ui_events', None)
         if events is None:
             raise RuntimeError('the core has no UI event bus')
+        rec = registry(self._core).get(self.client_id)
+        if rec is None:
+            raise RuntimeError(f'{self.client_id}: closed')
         sub = events.subscribe(handler, name=name or self.client_id, client=self.client_id, kinds=kinds,
-                               role=self.role)
+                               role=rec.role, origin=rec.origin)
         self._subs.append(sub)
         return sub
 

@@ -234,7 +234,7 @@ class TestTheCommands(unittest.TestCase):
         for name, cmd in COMMANDS.items():
             self.assertIn(cmd.role, commands.ROLES, name)
             self.assertTrue(cmd.doc, name)
-            self.assertRegex(name, r'^[a-z]+\.[a-z_]+$')
+            self.assertRegex(name, r'^[a-z]+\.[a-z][a-z0-9_]*$')
 
     def test_alarm_reset(self):
         api = self.core.api
@@ -288,11 +288,12 @@ class TestSnapshots(unittest.TestCase):
         self.assertEqual(version, 1)
         self.assertEqual(thaw(rows), {3: {'ch_id': 3, 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC', 'port_id': 1,
                                           'is_link': False, 'digi_call': '', 'cli_type': 'PoPT', 'bell': False,
-                                          'rnr': False}})
+                                          'rnr': False, 'time_start': None, 'link_ch': None, 'pipe': False,
+                                          'user_name': '', 'port_name': ''}})
         with self.assertRaises(TypeError):
             rows[3]['rnr'] = True
         self.assertEqual(thaw(rq(self.core, 'viewer', 'ports')),
-                         {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True}})
+                         {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True, 'virtual': False}})
         self.assertIn(('snapshot_changed', {'name': 'channels', 'version': 1}), self.rec.got)
 
     def test_only_a_change_makes_a_new_version(self):
@@ -361,7 +362,7 @@ class _SampleArgs(dict):
         raise KeyError(f'no sample value for query argument {key!r}: add one to SAMPLE_ARGS')
 
 
-SAMPLE_ARGS = _SampleArgs(ch_id=3)
+SAMPLE_ARGS = _SampleArgs(ch_id=3, call='MD1XYZ', port_id=1, since=0)
 
 
 class TestJobQueries(unittest.TestCase):
@@ -414,6 +415,13 @@ class TestJobQueries(unittest.TestCase):
     def test_every_answer_is_plain_data(self):
         """ M1 type check: no query hands out an object of ax25/, core/ or bbs/ """
         self.core.ui_tasker_thread = threading.current_thread()
+        core = self.core            # what the order 3 queries read (test_ui_port_s2_order3 has the details)
+        core.connection_manager = mock.Mock(**{'get_free_ssid_s_fm_call.return_value': [0, 1]})
+        core.get_MH = mock.Mock(**{'get_AXIP_fm_DB_MH.return_value': ('192.0.2.1', 10093)})
+        port = core.port_manager.ax25_ports[1]
+        port.port_id, port.check_dualPort, port.dualPort_primaryPort, port.dualPort_secondaryPort = 1, (lambda: True), port, None
+        port.dualPort_monitor_take = lambda: [[{'tx': True, 'ax25frame': {}, 'frame_rawData': b'\x01'}, {}]]
+        core.port_manager.get_all_dualPorts_primary = lambda: {1: port}
         tasker_round(self.core)
         for name, q in QUERIES.items():
             with self.subTest(name):

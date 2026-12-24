@@ -9,7 +9,12 @@ dispatch() and run_query() accept a client id only if the core issued it with th
 cannot take another one's id (its job_done, its job names) or claim another origin or role.
 
 Limits per client (M3): at most MAX_OPEN_QUERIES job queries waiting at a time, and a rate of RATE_PER_S queries
-(burst RATE_BURST) - the rest is refused before it reaches the job queue.
+(burst RATE_BURST) - the rest is refused before it reaches the job queue. 'net' commands share that rate (M5).
+A 'local' client (LocalClient, the window in this process) has a much higher rate, LOCAL_RATE_PER_S (burst
+LOCAL_RATE_BURST): its window polls snapshots and runs jobs from the Tk thread. The rate hangs on the origin the
+registry issued (never on an argument of the caller, SECURITY>KOORDINATION-252); the job queue's own limits
+(JobRunner: queue size, one waiting job per name) stay for every origin, so a window in a loop cannot flood the
+core.
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -21,17 +26,21 @@ from core.ui_port.roles import ROLES
 
 ORIGINS = ('local', 'net')
 MAX_OPEN_QUERIES = 2
-RATE_PER_S = 20.0
+RATE_PER_S = 20.0               # 'net'
 RATE_BURST = 40.0
+LOCAL_RATE_PER_S = 200.0        # 'local' (SECURITY>KOORDINATION-252: a high rate rather than none)
+LOCAL_RATE_BURST = 400.0
+_RATES = {'local': (LOCAL_RATE_PER_S, LOCAL_RATE_BURST), 'net': (RATE_PER_S, RATE_BURST)}
 
 
 class ClientRecord:
-    __slots__ = ('id', 'origin', 'role', 'open_queries', '_tokens', '_stamp', '_lock')
+    __slots__ = ('id', 'origin', 'role', 'open_queries', '_tokens', '_stamp', '_lock', '_rate', '_burst')
 
     def __init__(self, client_id: str, origin: str, role: str):
         self.id, self.origin, self.role = client_id, origin, role
         self.open_queries = 0
-        self._tokens = RATE_BURST
+        self._rate, self._burst = _RATES[origin]
+        self._tokens = self._burst
         self._stamp = time.monotonic()
         self._lock = threading.Lock()
 
@@ -42,8 +51,7 @@ class ClientRecord:
         """ '' when one more job query may start (counted as open), else the reason """
         now = time.monotonic() if now is None else now
         with self._lock:
-            self._tokens = min(RATE_BURST, self._tokens + (now - self._stamp) * RATE_PER_S)
-            self._stamp = now
+            self._refill(now)
             if self.open_queries >= MAX_OPEN_QUERIES:
                 return 'too many open queries'
             if self._tokens < 1.0:
@@ -56,12 +64,16 @@ class ClientRecord:
         """ a snapshot query: only the rate """
         now = time.monotonic() if now is None else now
         with self._lock:
-            self._tokens = min(RATE_BURST, self._tokens + (now - self._stamp) * RATE_PER_S)
-            self._stamp = now
+            self._refill(now)
             if self._tokens < 1.0:
                 return 'too many queries'
             self._tokens -= 1.0
             return ''
+
+    def _refill(self, now: float):
+        """ under _lock """
+        self._tokens = min(self._burst, self._tokens + (now - self._stamp) * self._rate)
+        self._stamp = now
 
     def query_done(self):
         with self._lock:
