@@ -28,6 +28,7 @@ from collections import deque
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.ui_port.plain import plain
 from core.ui_port.roles import may_receive, rank
 
 QUEUE_MAX = 2000            # events waiting per subscriber
@@ -116,6 +117,15 @@ class Subscription:
     def _offer(self, kind: str, fields: dict) -> bool:
         if not self._wants(kind, fields):
             return False
+        if self.client is not None:
+            # a client's subscription gets a plain copy, made now (R53 security SOLL 1): no live object, and a
+            # later change of the published dict cannot reach it; not plain -> not delivered
+            try:
+                fields = plain(fields)
+            except TypeError as ex:
+                log_throttled(logger, logging.ERROR, ('ui_events_not_plain', kind),
+                              f"UI events: '{kind}' not delivered to client subscriptions: {ex}")
+                return False
         key = coalesce_key(kind, fields)
         with self._lock:
             # owner thread: at once, but only if nothing older waits; else it queues behind the older events,
