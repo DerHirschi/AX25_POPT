@@ -4,12 +4,22 @@ Preselected: all partners, the former 'Start AutoFWD'. Or single partners from t
 R50 (GUI part of BBS-83): the BBS tells per partner whether the forward started and why not (fwd_start /
 fwd_start_all -> (ok, string key)); the dialog and the forward queue window show it in one line per reason,
 no message box per partner. Start logic and text are free of Tk (start_selected, result_text) for the tests.
+Fern-GUI S2 order 6: the dialog reaches the BBS only through the window's UiClient - the snapshot bbs.fwd_partners
+and one command bbs.fwd_start per partner; the answers come as job_done of its own subscription (StartJobs).
+StartWatch does the same for the forward queue window. start_selected / partner_calls (direct on a BBS object)
+remain for callers outside the GUI windows.
 """
+import time
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiMain import ui_access
+
+ANSWER_WAIT_S = 10.0        # no job_done by then: the partner shows as 'failed'
+FAILED = 'bbs_fwd_start_failed'
+OK = 'bbs_fwd_start_ok'
 
 
 def partner_calls(bbs) -> list:
@@ -28,6 +38,98 @@ def start_selected(bbs, all_partners: bool, calls=()) -> dict:
     return {call: bbs.fwd_start(call) for call in calls}
 
 
+def partner_rows(owner) -> list:
+    """ [{call, connect}] from the snapshot bbs.fwd_partners; [] without answer """
+    rows = ui_access.snapshot(owner, 'bbs.fwd_partners') or ()
+    return [dict(r) for r in rows if hasattr(r, 'get') and r.get('call')]       # rows come frozen (mappingproxy)
+
+
+def pick_calls(rows, all_partners: bool, picked=()) -> list:
+    """ all_partners (or nothing picked): every partner with outgoing connect, as BBS.fwd_start_all. Else the
+        picked ones """
+    picked = [c for c in picked if c]
+    if all_partners or not picked:
+        return [r['call'] for r in rows if r.get('connect', True)]
+    return picked
+
+
+class StartJobs:
+    """ one bbs.fwd_start per call; collects the job_done answers into {call: (ok, key)} (Tk-free) """
+
+    def __init__(self, owner, calls, clock=time.monotonic):
+        self.results = {}
+        self.pending = {}
+        self._clock = clock
+        self._t0 = clock()
+        for call in calls:
+            job = ui_access.core_call(owner, 'bbs.fwd_start', call=call)
+            if job:
+                self.pending[job] = call
+            else:
+                self.results[call] = (False, FAILED)
+
+    def on_event(self, kind, fields):
+        if kind != 'job_done' or fields.get('id') not in self.pending:
+            return
+        call = self.pending.pop(fields['id'])
+        ok = bool(fields.get('ok'))
+        self.results[call] = (ok, OK if ok else (str(fields.get('error') or '') or FAILED))
+
+    def done(self) -> bool:
+        if self.pending and self._clock() - self._t0 > ANSWER_WAIT_S:
+            for call in self.pending.values():
+                self.results[call] = (False, FAILED)
+            self.pending.clear()
+        return not self.pending
+
+
+class StartWatch:
+    """ for a window with start buttons (forward queue window): start(calls, on_done) sends the bbs.fwd_start jobs,
+        watches their job_done in the window's Tk loop and calls on_done({call: (ok, key)}); one start at a time """
+
+    def __init__(self, widget, owner):
+        self._widget = widget
+        self._owner = owner
+        self._sub = None
+        self._jobs = None
+        self._on_done = None
+
+    def start(self, calls, on_done) -> bool:
+        if self._jobs is not None:
+            return False
+        client = ui_access.client_of(self._owner)
+        if client is None:
+            on_done({call: (False, FAILED) for call in calls})
+            return False
+        if self._sub is None:
+            self._sub = client.subscribe(self._on_event, kinds={'job_done'})   # before the calls: no answer lost
+        self._on_done = on_done
+        self._jobs = StartJobs(self._owner, calls)
+        self.poll()
+        return True
+
+    def _on_event(self, kind, fields):
+        if self._jobs is not None:
+            self._jobs.on_event(kind, fields)
+
+    def poll(self):
+        if self._sub is not None:
+            self._sub.drain()
+        if self._jobs is None:
+            return
+        if not self._jobs.done():
+            self._widget.after(100, self.poll)
+            return
+        results, self._jobs = self._jobs.results, None
+        self._on_done(results)
+
+    def close(self):
+        client = ui_access.client_of(self._owner)
+        if self._sub is not None and client is not None:
+            client.unsubscribe(self._sub)
+        self._sub = self._jobs = None
+
+
 def result_text(results: dict, s) -> str:
     """ {call: (ok, key)} -> one line per reason, started ones first: 'forward started: MD2BBS, MD3BBS'.
         s: key -> text in the GUI language. No partner: the 'no partner BBS' text. """
@@ -40,11 +142,15 @@ def result_text(results: dict, s) -> str:
 
 
 class FwdStartDialog(tk.Toplevel):
-    def __init__(self, master, bbs):
+    def __init__(self, master, owner):
+        """ owner: the main window (or an object ui_access finds its UiClient through) """
         tk.Toplevel.__init__(self, master=master)
         s = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
-        self._bbs = bbs
-        self._calls = partner_calls(bbs)
+        self._owner = owner
+        self._jobs = None
+        self._sub = None
+        self._rows = partner_rows(owner)
+        self._calls = [r['call'] for r in self._rows]
         self.title(s('bbs_fwd_now_title'))
         self.resizable(False, False)
         frm = ttk.Frame(self, padding=10)
@@ -74,6 +180,7 @@ class FwdStartDialog(tk.Toplevel):
         self._close_btn.pack(side=tk.LEFT, padx=2)
         self.bind('<Return>', lambda _e: self._start())
         self.bind('<Escape>', lambda _e: self.destroy())
+        self.bind('<Destroy>', self._closed, add='+')
         self.transient(master)
         self.grab_set()
 
@@ -91,6 +198,40 @@ class FwdStartDialog(tk.Toplevel):
         return [self._calls[i] for i in self._list.curselection()]
 
     def _start(self):
-        results = start_selected(self._bbs, self._all.get(), self.picked_calls())
+        if self._jobs is not None:
+            return                                      # still waiting for the answers of the last start
+        client = ui_access.client_of(self._owner)
+        if client is None:
+            self._show({})
+            return
+        if self._sub is None:
+            self._sub = client.subscribe(self._on_event, kinds={'job_done'})   # before the calls: no answer lost
+        self._jobs = StartJobs(self._owner, pick_calls(self._rows, self._all.get(), self.picked_calls()))
+        self._wait()
+
+    def _on_event(self, kind, fields):
+        if self._jobs is not None:
+            self._jobs.on_event(kind, fields)
+
+    def _wait(self):
+        if self._sub is not None:
+            self._sub.drain()
+        if self._jobs is None:
+            return
+        if not self._jobs.done():
+            self.after(100, self._wait)
+            return
+        results, self._jobs = self._jobs.results, None
+        self._show(results)
+
+    def _show(self, results: dict):
         self.result_label.configure(text=result_text(results, self._s))
         self._close_btn.configure(text=self._s('close'))
+
+    def _closed(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        client = ui_access.client_of(self._owner)
+        if self._sub is not None and client is not None:
+            client.unsubscribe(self._sub)
+        self._sub = self._jobs = None

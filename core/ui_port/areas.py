@@ -13,6 +13,9 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'bbs.bbs_ui_port',          # DEV-BBS: 7plus attachments (PRIO 88 stage 4)
+    'bbs.bbs_ui_port_msg',      # DEV-BBS: compose window (Fern-GUI S2 order 6)
+    'bbs.bbs_ui_port_center',   # DEV-BBS: message center (KOORDINATION>BBS-104)
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
     'core.ext_process.ext_ui_port',          # DEV-AX25 (Fern-S2 B): Dire Wolf instances
     'schedule.beacon_ui_port',               # DEV-AX25 (Fern-S2 C): beacons

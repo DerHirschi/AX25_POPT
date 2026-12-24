@@ -588,4 +588,4 @@ class GuiUtilities:
             return
         # R34 (DEV-BBS): 'Start forward now ...', all partners preselected = the former 'Start AutoFWD'
         from gui.bbs_gui.guiBBS_fwd_start import FwdStartDialog
-        FwdStartDialog(self._main_win, bbs)
+        FwdStartDialog(self._main_win, self._root_cl)       # reaches the BBS through the UiClient (S2)

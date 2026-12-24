@@ -4,7 +4,6 @@ before, the default UTF-8 with 'ignore' dropped the umlauts of a mail from anoth
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
 from types import SimpleNamespace
-from unittest import mock
 
 from cfg.constant import ENCODINGS
 from gui.bbs_gui.bbs_MSGcenter_gui import msg_charset as mc
@@ -60,7 +59,7 @@ class TestAuto(unittest.TestCase):
         win = SimpleNamespace(
             _reply_msg={'to_call': 'MD2ABC', 'to_bbs': '', 'from_call': 'MD1USR', 'typ': 'P',
                         'subject': 'Re: x', 'msg': TEXT.encode('cp437'), 'enc': 'Auto'},
-            _bbs_obj=mock.Mock(get_pms_cfg=lambda: {'user': 'MD1USR'}),
+            _pms_cfg={'user': 'MD1USR'},
             _from_call_var=_Var(), _msg_typ_var=_Var(), _to_call_var=_Var(), _subject_var=_Var(),
             _var_encoding=_Var('CP437'),
             _text=SimpleNamespace(insert=lambda _i, text: inserted.append(text), focus_set=lambda: None),

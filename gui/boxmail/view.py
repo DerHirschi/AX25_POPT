@@ -10,6 +10,7 @@ from core.boxmail.store import MAX_BOXES
 from gui.boxmail import model
 from gui.boxmail import hook
 from gui.boxmail.hook import get_hub
+from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 
@@ -88,7 +89,7 @@ class BoxMailView(ttk.Frame):
         Tooltip(self._on_box, lambda: self._tr('bxm_switch_tip'))
 
     def _on_switch(self):
-        hook.set_enabled(self._on.get())
+        hook.set_enabled(self._on.get(), owner=self._gui_root)
 
     # ------------------------------------------------------------------ data
     def _store(self):
@@ -110,9 +111,9 @@ class BoxMailView(ttk.Frame):
             return False
 
     def _conn_box(self) -> tuple:
-        get_conn = getattr(self._gui_root, 'get_conn', None)
-        conn = get_conn(self._gui_root.channel_index) if callable(get_conn) else None
-        return model.conn_box(conn) if conn else ('', '')
+        """ (own, box) of the active channel from the snapshot 'channels' (Fern-GUI S2: no live connection) """
+        rows = ui_access.snapshot(self._gui_root, 'channels') or {}
+        return model.row_box(rows.get(getattr(self._gui_root, 'channel_index', None)))
 
     # ------------------------------------------------------------------ tasker
     def tasker(self) -> bool:
@@ -197,15 +198,13 @@ class BoxMailView(ttk.Frame):
         nr = self._selected()
         if model.can_read(nr, self._box, self._conn_box()):
             return
-        conn = self._gui_root.get_conn(self._gui_root.channel_index)
-        enc = 'UTF-8'
-        if getattr(conn, 'user_db_ent', None):
-            enc = str(conn.user_db_ent.Encoding or 'UTF-8')
-        try:
-            data = model.read_command(nr).encode(enc, 'ignore')
-        except LookupError:
-            data = model.read_command(nr).encode('UTF-8', 'ignore')
-        conn.send_data(data, use_prp=True)      # the TX echo starts collecting (observer)
+        ch_id = self._gui_root.channel_index
+        detail = ui_access.core_query(self._gui_root, 'channel_detail', ch_id=ch_id) or {}
+        enc = model.send_encoding((detail.get('userdb') or {}).get('encoding', ''))
+        # the TX echo starts collecting (observer), as with conn.send_data before
+        if not ui_access.core_call(self._gui_root, 'chan.send', ch_id=ch_id, text=model.read_command(nr),
+                                   encoding=enc, use_prp=True):
+            return
         self._state.configure(text=self._tr('bxm_read_sent').format(nr))
 
     def _open_selected(self):

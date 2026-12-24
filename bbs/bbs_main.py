@@ -429,6 +429,9 @@ class BBS:
         passive = getattr(self, '_passive_fwd', None)
         if passive is not None:
             passive.close()
+        inbox = getattr(self, '_7plus_inbox', None)
+        if inbox is not None:
+            inbox.stop()
         self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
         # self._email_server.stop()
@@ -1954,6 +1957,7 @@ class BBS:
                 if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
                     BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")
                     return False
+                self.note_rx_mail(new_msg)
                 return True
 
         # Private Mails
@@ -2031,6 +2035,7 @@ class BBS:
                 if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
                     BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")
                     return None
+                self.note_rx_mail(new_msg)
                 return bid, []
 
         # Private Mails
@@ -4165,6 +4170,38 @@ class BBS:
     def note_rx_bid(self, bid, msg_ref=None):
         """ A foreign mail was stored: its BID stays known after the mail is gone """
         self._bids().note_foreign(bid, msg_ref)
+
+    # PRIO 88 stage 2: 7plus parts in PN to the own calls are collected (bbs_7plus_rx, spec bbs_forward.md 3.10)
+    def sevenplus_inbox(self):
+        inbox = getattr(self, '_7plus_inbox', None)
+        if inbox is None:
+            from bbs.bbs_7plus_rx import SevenPlusInbox
+            from cfg.constant import CFG_bbs_data_path
+            inbox = self._7plus_inbox = SevenPlusInbox(CFG_bbs_data_path + 'files', self._attach_calls,
+                                                       unzip_on=self._attach_unzip_on,
+                                                       on_change=self._attach_changed)
+        return inbox
+
+    def _attach_changed(self):
+        """ PRIO 88 stage 4: the attachment snapshots of the facade are built again (bbs/bbs_ui_port.py) """
+        events = getattr(self._port_handler, 'ui_events', None)
+        if events is not None:
+            events.publish('bbs_attach_changed')
+
+    def _attach_calls(self) -> list:
+        """ PN to these calls are collected: the sysop stations and the BBS sysop """
+        cfg = getattr(self, '_pms_cfg', {}) or {}
+        return list(POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_SYSOP)) + [str(cfg.get('sysop', '') or '')]
+
+    def _attach_unzip_on(self) -> bool:
+        return (getattr(self, '_pms_cfg', {}) or {}).get('attach_unzip', False) is True
+
+    def note_rx_mail(self, msg: dict):
+        """ A mail was stored (forward, passive forward, local delivery). Cheap: only looks, never raises. """
+        try:
+            self.sevenplus_inbox().offer(msg or {})
+        except Exception as ex:     # noqa: BLE001  the mail is stored; collecting is a side job
+            BBS_LOG.error(self._logTag + f'7plus: note failed ({type(ex).__name__})')
 
     def update_msg(self, msg_struc: dict):
         # Called fm guiBBS_newMSG._save_msg()

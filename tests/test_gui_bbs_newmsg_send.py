@@ -9,63 +9,182 @@ from gui.bbs_gui import guiBBS_newMSG as nm
 W = nm.BBS_newMSG if hasattr(nm, 'BBS_newMSG') else None
 
 
-def win(save=True, send=True, cc=True, cc_add=''):
-    closed = []
-    w = NS(_save_msg=lambda: save, _send_msg=lambda: send, _send_msg_cc=lambda: cc, _close=lambda: closed.append(1),
+class After:
+    """ widget.after for SaveWatch without Tk: run() calls what is due """
+    def __init__(self):
+        self.due = []
+
+    def after(self, _ms, fnc):
+        self.due.append(fnc)
+
+    def run(self, world=None, rounds=5):
+        for _ in range(rounds):
+            if world is not None:
+                world.pump()
+            due, self.due = self.due, []
+            for fnc in due:
+                fnc()
+
+
+class TestSaveWatch(unittest.TestCase):
+    """ Fern-GUI S2 order 6: the window's answer of bbs.msg_save is the bbs_msg_saved right before its job_done """
+
+    def setUp(self):
+        from test_bbs_ui_port_msg import MSG, World
+        self.msg = MSG
+        self.world = World(self)
+        self.tk = After()
+        self.watch = nm.SaveWatch(self.tk, self.world.owner())
+        self.addCleanup(self.watch.close)
+        self.got = []
+
+    def done(self, ok, error, mid):
+        self.got.append((ok, error, mid))
+
+    def test_answer_with_the_mid(self):
+        self.assertTrue(self.watch.start('bbs.msg_save', self.done, msg=self.msg, send=True))
+        self.assertTrue(self.watch.busy)
+        self.assertFalse(self.watch.start('bbs.msg_save', self.done, msg=self.msg))      # one at a time
+        self.tk.run(self.world)
+        self.assertEqual(self.got, [(True, '', 41)])
+        self.assertFalse(self.watch.busy)
+
+    def test_an_earlier_save_of_another_window_is_not_ours(self):
+        self.watch.start('bbs.msg_save', self.done, msg=self.msg)            # subscribed from now on
+        self.tk.run(self.world)
+        # another window's save (mid 42), not yet drained when the next start comes (the Tk loop drains later)
+        import threading
+        other = threading.Thread(target=self.world.core.ui_events.publish, args=('bbs_msg_saved',),
+                                 kwargs={'mid': 42, 'sent': False})       # as the core's worker does
+        other.start()
+        other.join()
+        self.world.bbs.new_msg = lambda struc: 0
+        self.watch.start('bbs.msg_save', self.done, msg=self.msg)
+        self.tk.run(self.world)
+        self.assertEqual(self.got, [(True, '', 41), (False, 'not saved', 0)])
+
+    def test_not_queued_keeps_the_draft_mid(self):
+        self.world.bbs.queued = False
+        self.watch.start('bbs.msg_save', self.done, msg=self.msg, send=True)
+        self.tk.run(self.world)
+        self.assertEqual(self.got, [(False, 'not queued', 41)])
+
+    def test_no_answer(self):
+        now = [0.0]
+        watch = nm.SaveWatch(self.tk, self.world.owner(), clock=lambda: now[0])
+        self.addCleanup(watch.close)
+        watch.start('bbs.msg_save', self.done, msg=self.msg)
+        self.tk.run()                                    # the core does not run the job
+        self.assertEqual(self.got, [])
+        now[0] = nm.SAVE_WAIT_S + 1
+        self.tk.run()
+        self.assertEqual(self.got, [(False, nm.NO_ANSWER, 0)])
+
+    def test_no_client(self):
+        from types import SimpleNamespace
+        watch = nm.SaveWatch(self.tk, SimpleNamespace())
+        self.assertFalse(watch.start('bbs.msg_save', self.done, msg=self.msg))
+        self.assertEqual(self.got, [(False, nm.NO_ANSWER, 0)])
+
+
+def win(save=True, dest=True, busy=False, cc_add='', cc_msg=None):
+    log = []
+    w = NS(_save_watch=NS(busy=busy, start=lambda name, fnc, **a: log.append(('start', name, a))),
+           _save_msg=lambda: save, _dest_call_check=lambda *a: dest, _close=lambda: log.append('close'),
+           _save_draft=lambda fnc, send=False: log.append(('save', send)),
+           _show_not_saved=lambda error='': log.append(('not saved', error)), winfo_exists=lambda: True,
+           _cc_msg=lambda: cc_msg, _home_bbs_var=NS(get=lambda: 'AUTO'), _on_sent=None,
            _msg_data={'cc_add': cc_add}, _getTabStr=lambda k: k)
-    return w, closed
+    w._on_cc_sent = lambda ok, error, mid: W._on_cc_sent(w, ok, error, mid)
+    return w, log
 
 
 @unittest.skipIf(W is None, 'window class renamed')
 class TestSendButton(unittest.TestCase):
-    def press(self, w):
+    """ Cleanup hunt r42 (CLEANUP>BBS-12) kept: a failed save or send is shown and the window stays; a failed CC is
+        shown. Since Fern-GUI S2 order 6 the answer comes as _on_sent """
+
+    def boxes(self, fnc, *args):
         with mock.patch.object(nm.messagebox, 'showerror') as err, \
                 mock.patch.object(nm.messagebox, 'showwarning') as warn:
-            W._btn_send_msg(w)
+            fnc(*args)
         return err.call_count, warn.call_count
 
+    def test_send_saves_and_queues_in_one_job(self):
+        w, log = win()
+        W._btn_send_msg(w)
+        self.assertEqual(log, [('save', True)])
+
+    def test_fields_missing_shown(self):
+        w, log = win(save=False)
+        W._btn_send_msg(w)
+        self.assertEqual(log, [('not saved', '')])
+
+    def test_address_warning_kept_as_draft(self):
+        w, log = win(dest=False)
+        W._btn_send_msg(w)
+        self.assertEqual(log, [('save', False)])
+
+    def test_busy_nothing(self):
+        w, log = win(busy=True)
+        W._btn_send_msg(w)
+        self.assertEqual(log, [])
+
     def test_ok_closes(self):
-        w, closed = win()
-        self.assertEqual(self.press(w), (0, 0))
-        self.assertEqual(closed, [1])
+        w, log = win()
+        self.assertEqual(self.boxes(W._on_sent, w, True, '', 41), (0, 0))
+        self.assertEqual(log, ['close'])
 
     def test_save_failed_is_shown_window_stays(self):
-        w, closed = win(save=False)
-        self.assertEqual(self.press(w), (1, 0))
-        self.assertEqual(closed, [])
+        w, log = win()
+        self.assertEqual(self.boxes(W._on_sent, w, False, 'not saved', 0), (0, 0))
+        self.assertEqual(log, [('not saved', 'not saved')])
 
     def test_send_failed_is_shown_window_stays(self):
-        w, closed = win(send=False)
-        self.assertEqual(self.press(w), (1, 0))
-        self.assertEqual(closed, [])
+        w, log = win()
+        self.assertEqual(self.boxes(W._on_sent, w, False, 'not queued', 41), (1, 0))
+        self.assertEqual(log, [])
 
-    def test_address_warning_only_once(self):
-        w, closed = win(send=None)
-        self.assertEqual(self.press(w), (0, 0))
-        self.assertEqual(closed, [])
+    def test_cc_sent_as_second_job(self):
+        w, log = win(cc_add='MD3ABC@MD3BBS.#NI.DEU.EU', cc_msg={'receiver': 'MD3ABC'})
+        W._on_sent(w, True, '', 41)
+        self.assertEqual(log, [('start', 'bbs.msg_save', {'msg': {'receiver': 'MD3ABC'}, 'mid': 0, 'send': True,
+                                                           'home_bbs': 'AUTO'})])
 
     def test_cc_failed_is_shown(self):
-        w, closed = win(cc=False, cc_add='MD1ABC')
-        self.assertEqual(self.press(w), (0, 1))
-        self.assertEqual(closed, [1])
+        w, log = win(cc_add='MD3ABC')           # PN without a BBS: no CC job, the warning
+        self.assertEqual(self.boxes(W._on_sent, w, True, '', 41), (0, 1))
+        self.assertEqual(log, ['close'])
 
 
 @unittest.skipIf(W is None, 'window class renamed')
 class TestDraftReused(unittest.TestCase):
     def test_second_save_updates_the_same_draft(self):
-        calls = []
-        bbs = NS(get_pms_cfg=lambda: {'regio': 'EU', 'user': 'MD1BBS'},
-                 new_msg=lambda d: calls.append(('new', dict(d))) or 'M1',
-                 update_msg=lambda d: calls.append(('update', d.get('mid'))) or True)
+        from test_bbs_ui_port_msg import World
+        world = World(self)
+        tk = After()
         var = lambda v: NS(get=lambda: v)          # noqa: E731
         w = NS(_from_call_var=var('MD1USR'), _to_call_var=var('ALL@EU'), _msg_typ_var=var('B'),
                _subject_var=var('Test'), _to_cc_call_var=var(''), _var_encoding=var('UTF-8'),
-               _text=NS(get=lambda a, b: 'Hallo\n'), _bbs_obj=bbs, _reply_msg={})
-        self.assertTrue(W._save_msg(w))
-        self.assertTrue(W._save_msg(w))
-        self.assertEqual([c[0] for c in calls], ['new', 'update'])
-        self.assertEqual(calls[1][1], 'M1')
+               _home_bbs_var=var('AUTO'), _text=NS(get=lambda a, b: 'Hallo\n'), _reply_msg={}, _draft_mid=0,
+               _pms_cfg={'regio': 'EU', 'user': 'MD1BBS'}, _save_watch=nm.SaveWatch(tk, world.owner()))
+        w._opened_draft_mid = lambda: W._opened_draft_mid(w)
+        world.bbs.get_sv_msg_fm_BID = lambda mid: {'mid': mid, 'flag': 'E'}
+        for _ in range(2):
+            self.assertTrue(W._save_msg(w))
+            W._save_draft(w, lambda ok, error, mid: None)
+            tk.run(world)
+        self.assertEqual([c[0] for c in world.bbs.calls], ['new', 'update'])
+        self.assertEqual(world.bbs.calls[1][1]['mid'], 41)
+        self.assertEqual(world.bbs.calls[0][1]['msg'], b'Hallo')
 
+    def test_a_received_mail_is_never_overwritten(self):
+        """ an answer or forward opened with a received mail's mid: no draft mid (the old window updated the
+            outbox row with that number) """
+        w = NS(_reply_msg={'mid': 5, 'flag': 'N'})
+        self.assertEqual(W._opened_draft_mid(w), 0)
+        w = NS(_reply_msg={'mid': 5, 'flag': 'E'})
+        self.assertEqual(W._opened_draft_mid(w), 5)
 
 
 @unittest.skipIf(W is None, 'window class renamed')
