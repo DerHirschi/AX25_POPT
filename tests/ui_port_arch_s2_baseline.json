@@ -342,9 +342,6 @@
   "POPT_CFG_write": 1,
   "popt_handler": 1
  },
- "gui/station_monitor/window.py": {
-  "get_PH_mainGUI": 1
- },
  "gui/tnc_term/targets.py": {
   "popt_handler": 2
  },

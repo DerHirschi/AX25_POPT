@@ -9,7 +9,6 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import ast
 import os
 import re
-import threading
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
@@ -21,6 +20,7 @@ from gui.guiMain.guiMain_ToplevelManager import ToplevelManager
 from gui.guiMain.mon_color_model import MonitorColors, default_config, tag_name
 from gui.gui_classes import guiCL_row_menu
 from gui.station_monitor import window as W
+from fake_ui_client import FakeUiClient
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -127,6 +127,36 @@ class FakeDebug:
         return self.calls.pop(call, None) is not None
 
 
+class StationFacade(FakeUiClient):
+    """ Fern-S2 order 8 n: station.* as DEV-Core's station_port does them, with FakeDebug and a dump function;
+    the commands finish at once (delivered at the window's next tick) """
+
+    def __init__(self, debug, ports):
+        super().__init__(queries={'ports': lambda: dict.fromkeys(ports, {}),
+                                  'station.snapshot': self._snapshot})
+        self.debug = debug
+        self.snap = {}
+        self.dump = lambda call: ('/x/popt_dump_' + call + '.json', '')
+
+    def _snapshot(self, call=''):
+        return dict(self.snap, debug_left_s=int(self.debug.active().get(call, 0)))
+
+    def call(self, name, /, **args) -> int:
+        job_id = super().call(name, **args)
+        error = ''
+        if name == 'station.dump':
+            path, error = self.dump(args['call'])
+            self.publish('station_dump_done', call=args['call'], path=path, error=error)
+        elif name == 'station.debug':
+            if args['on']:
+                ok, text = self.debug.on(args['call'])
+                error = '' if ok else text
+            elif not self.debug.off(args['call']):
+                error = f"{args['call']}: station debug was not on"
+        self.finish(ok=not error, error=error, job_id=job_id)
+        return job_id
+
+
 class TkCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -143,13 +173,14 @@ class TkCase(unittest.TestCase):
     def setUp(self):
         self.msgs = []
         ports = {1: None, 2: None}
-        self.ph = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports=ports))
+        self.debug = FakeDebug()
+        self.ui = StationFacade(self.debug, ports)
         self.gui = SimpleNamespace(main_win=self.root, text_size=10, mon_colors=MonitorColors(),
-                                   get_PH_mainGUI=lambda: self.ph, sysMsg_to_monitor=self.msgs.append)
+                                   get_ui_client=lambda: self.ui, sysMsg_to_monitor=self.msgs.append,
+                                   get_PH_mainGUI=mock.Mock(side_effect=AssertionError('core access')))
         self.tm = SimpleNamespace(station_monitors={}, _gui_root=self.gui)
         self.tm.feed_station_monitors = lambda buff: ToplevelManager.feed_station_monitors(self.tm, buff)
         self.tm._station_monitors_do = lambda what, *a: ToplevelManager._station_monitors_do(self.tm, what, *a)
-        self.debug = FakeDebug()
         self.gui.toplevel_manager = self.tm
         self.patch = mock.patch.object(mon_format, 'monitor_frame_inp', side_effect=_line)
         self.patch.start()
@@ -167,7 +198,6 @@ class TkCase(unittest.TestCase):
 
     def win(self, call='MD1XYZ', **kw):
         kw.setdefault('poller', self.poller())
-        kw.setdefault('debug', self.debug)
         win = W.StationMonitorWin(self.gui, call, **kw)
         self.wins.append(win)
         self.tm.station_monitors[win.call] = win
@@ -177,7 +207,7 @@ class TkCase(unittest.TestCase):
         return win.text.get('1.0', 'end-1c')
 
     def open(self, call):
-        with mock.patch.object(W, 'SnapshotPoller', lambda _ph, _call: self.poller()):
+        with mock.patch.object(W, 'FacadePoller', lambda _ui, _call: self.poller()):
             return ToplevelManager.open_station_monitor(self.tm, call)
 
 
@@ -317,31 +347,32 @@ class TestWindow(TkCase):
         self.assertEqual(len(self.polls), 1)
 
     def test_dump_result_reaches_the_window_through_the_tick(self):
-        calls = []
-
-        def dump(ph, call, done):
-            calls.append(call)
-            th = threading.Thread(target=done, args=('/x/popt_dump_MD1XYZ.json', ''))
-            th.start()
-            th.join()
-        win = self.win(dump_fn=dump)
+        win = self.win()
         win.save_dump()
         self.assertEqual(str(win._dump_btn.cget('state')), 'disabled')
         win.save_dump()                 # busy: not twice
-        self.assertEqual(calls, ['MD1XYZ'])
+        self.assertEqual(self.ui.calls_named('station.dump'), [{'call': 'MD1XYZ'}])
         win.tick()
         self.assertIn('popt_dump_MD1XYZ.json', win._status.cget('text'))
         self.assertEqual(str(win._dump_btn.cget('state')), 'normal')
 
+    def test_dump_failed_or_refused(self):
+        self.ui.dump = lambda call: ('', 'OSError: disk full')
+        win = self.win()
+        win.save_dump()
+        win.tick()
+        self.assertIn('disk full', win._status.cget('text'))
+        self.assertEqual(str(win._dump_btn.cget('state')), 'normal')
+        self.ui.refuse.add('station.dump')                  # no admin: refused at once, button stays
+        win.save_dump()
+        self.assertIn('station.dump', win._status.cget('text'))
+        self.assertEqual(str(win._dump_btn.cget('state')), 'normal')
+
     def wait_debug(self, win):
-        for _ in range(100):
-            if win._debug_result is not None:
-                break
-            threading.Event().wait(0.01)
         win.tick()
 
     def test_debug_on_and_off(self):
-        win = self.win()
+        win = self.win(poller=W.FacadePoller(self.ui, 'MD1XYZ'))
         win.tick()
         self.assertEqual(win._debug_state.cget('text'), win._tr('sm_debug_off'))
         win.toggle_debug()
@@ -351,7 +382,7 @@ class TestWindow(TkCase):
         self.assertEqual(self.debug.log, [('on', 'MD1XYZ')])
         self.assertEqual(str(win._debug_btn.cget('state')), 'normal')
         self.assertIn('60', win._debug_state.cget('text'))
-        self.assertIn('on for 60 min', win._status.cget('text'))
+        self.assertEqual(self.ui.calls_named('station.debug'), [{'call': 'MD1XYZ', 'on': True}])
         win.toggle_debug()
         self.wait_debug(win)
         self.assertEqual(self.debug.log[-1], ('off', 'MD1XYZ'))
@@ -359,7 +390,7 @@ class TestWindow(TkCase):
 
     def test_debug_refused_shows_the_reason(self):
         self.debug.on = lambda call, _ph=None: (False, 'at most 4 stations (A, B, C, D)')
-        win = self.win()
+        win = self.win(poller=W.FacadePoller(self.ui, 'MD1XYZ'))
         win.toggle_debug()
         self.wait_debug(win)
         self.assertIn('at most 4', win._status.cget('text'))
@@ -376,6 +407,29 @@ class TestWindow(TkCase):
         win.destroy_win()
         self.assertNotIn('MD1XYZ', self.tm.station_monitors)
         self.assertEqual(win.feed([_frame()]), 0)
+
+
+class TestFacadeOnly(TkCase):
+    def test_snapshot_query_and_no_core_access(self):
+        self.ui.snap = {'conns': [{'ch': 3, 'port': 1, 'state_name': 'S5', 'my': 'MD1ABC', 'to': 'MD1XYZ-2'}]}
+        win = self.win(poller=W.FacadePoller(self.ui, 'MD1XYZ'))
+        win.tick()
+        self.assertIn('Ch 3', win.side.cget('text'))
+        self.assertIn(('station.snapshot', {'call': 'MD1XYZ'}), self.ui.asked)
+        self.assertIn('tx1', win.text.tag_names())                  # port colours from the query 'ports'
+        with open(W.__file__, encoding='utf-8') as f:
+            source = f.read()
+        for word in ('get_PH_mainGUI', 'port_manager', 'STATION_DEBUG', 'snapshot_all', 'threading'):
+            self.assertNotIn(word, source)
+
+    def test_snapshot_refused_logged_once(self):
+        del self.ui.queries['station.snapshot']
+        win = self.win(poller=W.FacadePoller(self.ui, 'MD1XYZ'))
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            win.tick()
+            win.tick()
+        self.assertEqual(len(logs.output), 1)
+        self.assertEqual(win._debug_state.cget('text'), win._tr('sm_debug_off'))
 
 
 class TestNoGlobalBindings(unittest.TestCase):
