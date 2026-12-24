@@ -13,10 +13,8 @@
   "live_singletons": 1
  },
  "gui/aprs/guiAPRS_wx_win.py": {
-  "get_PH_mainGUI": 1,
   "live_derived": 3,
-  "live_handed": 5,
-  "popt_handler": 1
+  "live_handed": 5
  },
  "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_c_base.py": {
   "live_derived": 13

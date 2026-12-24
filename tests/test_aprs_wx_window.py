@@ -1,4 +1,4 @@
-"""APRS weather window (PRIO 23 G2) under xvfb with the REAL hub and provider 'aprs': opens, lists the
+"""APRS weather window (PRIO 23 G2) under xvfb with the REAL hub and provider 'aprs' behind stats.cached: opens, lists the
 stations, choosing one draws its graphs (gap kept), the period switch asks the hub again, and no DB call
 ever runs in the Tk thread. Fake DB with invented calls (MD<n>xxx)."""
 import cli  # noqa: F401  (import order: avoids circular imports)
@@ -8,7 +8,6 @@ import time
 import tkinter as tk
 import unittest
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 from unittest import mock
 
 from ax25aprs.aprs_stat_provider import APRSStatProvider
@@ -63,9 +62,6 @@ class _DB:
         return list(self.tree)
 
 
-DIRECT_PATH = ('stats.cached', 'aprs.wx_export')      # facade names the window would take instead
-
-
 class TestWXWindow(unittest.TestCase):
     def setUp(self):
         try:
@@ -76,21 +72,23 @@ class TestWXWindow(unittest.TestCase):
         self.db = _DB()
         self.hub = StatisticsHub(None, factories=())
         self.hub.register(APRSStatProvider(get_db=lambda: self.db))
-        core = SimpleNamespace(get_statistics=lambda: self.hub, get_database=lambda: self.db)
-        self.manager = SimpleNamespace(wx_window=None)
-        self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: core)
+        # Fern-GUI S2 (KOORDINATION>APRS-51): the window reaches the hub only over stats.cached (the dummy of
+        # tests/stats_cached_dummy.py over this REAL hub); the core itself is never handed out
+        import stats_cached_dummy
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.core = aprs_core(None)
+        self.core.get_statistics = lambda: self.hub
+        self.client = AprsUiClient(self.core)
+        stats_cached_dummy.register(self)
+        self.root_win = aprs_gui(self.client, main_win=self.root,
+                                 get_PH_mainGUI=mock.Mock(side_effect=AssertionError('past the facade')))
+        self.manager = self.root_win.toplevel_manager
+        self.manager.wx_window = None
         # the window settings stay in this test (no POPT_CFG state between tests)
         self.saved = []
-        # this file tests the direct path over the hub: pinned, whatever registered stats.cached / aprs.wx_export
-        # before (R54: other tests import them - KOORDINATION>APRS-49); the facade path: test_aprs_s2_wx_stats.py
-        from gui.guiMain import ui_access
-        has_query = ui_access.has_query
         patches = [mock.patch('gui.aprs.guiAPRS_wx_win.load_wx_gui_cfg', return_value={}),
                    mock.patch('gui.aprs.guiAPRS_wx_win.save_wx_gui_cfg',
-                              side_effect=lambda cfg, owner=None: self.saved.append(cfg)),
-                   mock.patch.object(ui_access, 'has_query', side_effect=lambda name: name not in DIRECT_PATH and
-                                     has_query(name))]
+                              side_effect=lambda cfg, owner=None: self.saved.append(cfg))]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -220,19 +218,8 @@ class TestWXWindow(unittest.TestCase):
                                  tuple(v / 65535 for v in self.root.winfo_rgb(bg)))
 
 
-class _HitHub:
-    """ hub that answers from its cache: a fresh hit never calls back (statistics_provider spec) """
-    def __init__(self, hit):
-        self.hit = hit
-        self.callbacks = []
-
-    def cached(self, kind, provider_id, callback=None, max_age=30.0, **args):
-        self.callbacks.append(callback)
-        return self.hit
-
-
-class TestHubClient(unittest.TestCase):
-    """ GUI>APRS-6 #1/#2 """
+class TestStatsClientDeadlines(unittest.TestCase):
+    """ GUI>APRS-6 #1/#2, now for the client over stats.cached (the hub client is gone, KOORDINATION>APRS-51) """
 
     def setUp(self):
         try:
@@ -242,53 +229,49 @@ class TestHubClient(unittest.TestCase):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
 
-    def pump(self, until, timeout=3.0):
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            self.root.update()
-            if until():
-                return True
-            time.sleep(0.02)
-        return False
+    def client(self, answers):
+        from gui.aprs.wx_stats_client import StatsClient
+        client = StatsClient(self.root)
+        self.addCleanup(client.stop)
+        patch = mock.patch.object(client, '_query', side_effect=lambda kind, args, max_age: answers.pop(0))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return client
 
-    def test_fresh_hit_does_not_poll_forever(self):
-        from gui.aprs import guiAPRS_wx_win as mod
-        client = mod.HubClient(self.root, _HitHub({'rows': []}))
+    def test_fresh_hit_does_not_poll(self):
+        table = {'table_id': 'wx_stations', 'rows': [], 'total': None}
+        client = self.client([{'value': table, 'pending': False}] * 5)
         got = []
-        with mock.patch.object(mod, 'HIT_WAIT_S', 0.1):
-            for _ in range(5):
-                client.request('table', got.append)
+        for _ in range(5):
+            client.request('table', got.append)
         self.assertEqual(len(got), 5)                         # the hit is shown at once
-        self.assertTrue(self.pump(lambda: client.pending == 0 and client._poll_id is None))
-        self.assertEqual(client._handlers, {})
+        self.assertEqual(client.pending, 0)
+        self.assertIsNone(client._poll_id)
 
     def test_late_refresh_of_stale_hit_still_shown(self):
-        from gui.aprs import guiAPRS_wx_win as mod
-        hub = _HitHub({'n': 1})
-        client = mod.HubClient(self.root, hub)
+        old = {'table_id': 'wx_stations', 'rows': [[1]], 'total': None}
+        new = {'table_id': 'wx_stations', 'rows': [[2]], 'total': None}
+        client = self.client([{'value': old, 'pending': True}, {'value': new, 'pending': False}])
         got = []
-        client.request('table', got.append)
-        threading.Thread(target=hub.callbacks[-1], args=({'n': 2},)).start()
-        self.assertTrue(self.pump(lambda: got == [{'n': 1}, {'n': 2}]))
-        self.assertTrue(self.pump(lambda: client._poll_id is None))
+        client.request('table', lambda t: got.append(t.rows))
+        client.stats_ready('table')
+        self.assertEqual(got, [[[1]], [[2]]])
+        self.assertEqual(client.pending, 0)
 
-    def test_error_in_handler_does_not_end_poll_chain(self):
-        from gui.aprs import guiAPRS_wx_win as mod
-        hub = _HitHub(None)
-        client = mod.HubClient(self.root, hub)
+    def test_error_in_handler_does_not_end_the_others(self):
+        value = {'table_id': 'wx_stations', 'rows': [], 'total': None}
+        client = self.client([{'value': None, 'pending': True}, {'value': None, 'pending': True},
+                              {'value': value, 'pending': False}, {'value': value, 'pending': False}])
         got = []
 
         def bad(_result):
             raise ValueError('broken result')
         client.request('table', bad)
         client.request('table', got.append)
-        hub.callbacks[0]({'n': 1})
-        self.root.update()
         with self.assertLogs(level='ERROR'):
-            self.assertTrue(self.pump(lambda: client.pending == 1))
-        hub.callbacks[1]({'n': 2})
-        self.assertTrue(self.pump(lambda: got == [{'n': 2}]))
-        self.assertTrue(self.pump(lambda: client._poll_id is None))
+            client.stats_ready('table')
+        self.assertEqual(len(got), 1)
+        self.assertEqual(client.pending, 0)
 
 
 if __name__ == '__main__':
