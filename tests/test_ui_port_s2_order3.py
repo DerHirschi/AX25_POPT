@@ -356,7 +356,8 @@ class TestChannelStates(Base):
         c.l3_state_id, c.n2, c.parm_N2, c.vs, c.vr = 5, 1, 20, 3, 2
         c.get_unACK_buff_len, c.parm_MaxFrameAuto, c.modulo = 2, True, 8
         c.t1, c.t3, c._parm_T3, c.get_param_T2 = 1700000010.5, 1700000180.0, 180, 0.7
-        c.get_port_cfg = {'parm_T2_auto': False}
+        c.get_port_cfg = {'parm_T2_auto': False, 'parm_T2': 1500}
+        c.time_start = datetime.datetime(2026, 12, 24, 14, 59)
         c.RTT_Timer, c.get_tx_buff_len, c.tx_byte_count, c.rx_byte_count = _Rtt(), 10, 2048, 4096
         c.pipe, c.ft_obj, c.link_holder_on = None, None, True
         c.cli = SimpleNamespace(sysop_priv=True, time_start=datetime.datetime(2026, 12, 24, 15, 0), cli_name='NODE')
@@ -376,6 +377,34 @@ class TestChannelStates(Base):
                   'tx_bytes': 2048, 'rx_bytes': 4096, 'rnr': False, 'link': False, 'pipe': False, 'ft_dir': '',
                   'sysop_priv': True, 'link_holder': True, 'comp': None, 'my_call': 'MD1XYZ'}
         self.assertEqual({k: row[k] for k in expect}, expect)
+
+    def test_state_row_r54_fields(self):
+        """ KOORDINATION>CORE-68 (GUI>KOORDINATION-297) """
+        self.conn.cli_remote = True
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('channel_states')[3]
+        self.assertEqual({k: row[k] for k in ('cli_remote', 't2_set_ms', 'rtt_best', 'rtt_worst')},
+                         {'cli_remote': True, 't2_set_ms': 1500, 'rtt_best': 999.0, 'rtt_worst': 0.0})
+        self.assertEqual(row['conn_start'], datetime.datetime(2026, 12, 24, 14, 59).timestamp())
+
+    def test_userdb_typ_and_encoding(self):
+        ent = SimpleNamespace(call_str='MD2ABC', TYP='', Encoding='UTF-8')
+        with mock.patch('UserDB.UserDBmain.USER_DB') as db:
+            db.get_entry.side_effect = lambda call, add_new: ent if call == 'MD2ABC' else None
+            db.update.return_value = ['typ']
+            self.assertTrue(self.run_job(self.client, 'userdb.set_typ', call='MD2ABC', typ='BBS')['ok'])
+            db.update.assert_called_once_with('MD2ABC', {'typ': 'BBS'}, 'M')
+            db.update.return_value = []
+            self.assertIn('not taken', self.run_job(self.client, 'userdb.set_typ', call='MD2ABC', typ='XX')['error'])
+            self.assertIn('no UserDB entry',
+                          self.run_job(self.client, 'userdb.set_typ', call='MD9ABC', typ='BBS')['error'])
+            self.assertTrue(self.run_job(self.client, 'userdb.set_encoding', call='MD2ABC', encoding='CP437')['ok'])
+            self.assertEqual(ent.Encoding, 'CP437')
+            with self.assertLogs(level='ERROR'):
+                self.assertFalse(self.run_job(self.client, 'userdb.set_encoding', call='MD2ABC',
+                                              encoding='EBCDIC')['ok'])
+        self.assertEqual(ent.Encoding, 'CP437')
+        self.assertTrue(COMMANDS['userdb.set_typ'].local_only and COMMANDS['userdb.set_encoding'].local_only)
 
     def test_version_only_on_change_and_fast_refresh(self):
         from core.ui_port.chan_port import STATES_REFRESH_S
