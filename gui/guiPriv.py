@@ -5,6 +5,7 @@ from cfg.constant import COLOR_MAP
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
+from gui.guiMain.ui_access import core_call, core_query
 
 
 class PrivilegWin(PoPTToplevel):
@@ -103,32 +104,29 @@ class PrivilegWin(PoPTToplevel):
         ################################################################
         ###############
         # VARS
-        self.db_ent = False
-        conn = self._root_cl.get_conn()
-        if conn is None:
+        # S2: query chan_priv - the Priv data of the station on this channel (None: no connection / entry)
+        self._ch_id = int(getattr(self._root_cl, 'channel_index', 0) or 0)
+        self.db_ent = core_query(self._root_cl, 'chan_priv', ch_id=self._ch_id) if self._ch_id else None
+        if not self.db_ent:
             ok_bt.configure(state='disabled')
         else:
-            self.db_ent = conn.user_db_ent
-        if self.db_ent:
             self.sys_password_ent.delete(0.0, tk.END)
-            self.sys_password_ent.insert(tk.INSERT, str(self.db_ent.sys_pw))
-            self.fake_attempts_var.set(str(self.db_ent.sys_pw_parm[0]))
-            self.fill_char_var.set(str(self.db_ent.sys_pw_parm[1]))
+            self.sys_password_ent.insert(tk.INSERT, str(self.db_ent['sys_pw']))
+            self.fake_attempts_var.set(str(self.db_ent['attempts']))
+            self.fill_char_var.set(str(self.db_ent['fill']))
+            self.login_cmd_var.set(str(self.db_ent['login_cmd']))   # was always 'SYS': a stored one got lost
 
     def ok_btn_cmd(self):
-        # self.root.msg_to_monitor('Lob: Du hast dir heute noch kein Lob verdient.')
-        self.save_to_user_db()
-        # sys_cmd = self.login_cmd_var.get()
-        self._root_cl.do_priv()
+        # S2: command chan.priv_login - stores the data in the UserDB entry, with a password the login starts
+        if self.db_ent:
+            try:
+                attempts, fill = int(self.fake_attempts_var.get()), int(self.fill_char_var.get())
+            except ValueError:
+                return                  # not a number: the window stays open
+            core_call(self._root_cl, 'chan.priv_login', ch_id=self._ch_id,
+                      sys_pw=self.sys_password_ent.get(0.0, tk.END)[:-1], attempts=attempts, fill=fill,
+                      login_cmd=str(self.login_cmd_var.get()))
         self.destroy_win()
-
-    def save_to_user_db(self):
-        self.db_ent.sys_pw = self.sys_password_ent.get(0.0, tk.END)[:-1]
-        self.db_ent.sys_pw_parm = [
-            int(self.fake_attempts_var.get()),
-            int(self.fill_char_var.get()),
-            str(self.login_cmd_var.get()),
-        ]
 
     def destroy_win(self):
         self.destroy()

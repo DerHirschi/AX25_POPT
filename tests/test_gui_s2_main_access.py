@@ -686,6 +686,72 @@ class TestFtInfo(unittest.TestCase):
         self.assertNotIn('channel_detail', [q for q, _a in g.ui_client.queries])
 
 
+class TestPrivWindow(unittest.TestCase):
+    """ the Priv window: chan_priv fills it, OK is the command chan.priv_login (store, with a password log in) """
+
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f'no display: {e}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+
+    def win(self, conns):
+        from gui.guiPriv import PrivilegWin
+        from gui_fake_client import CoreRowsClient
+        main = SimpleNamespace(channel_index=2, ui_client=CoreRowsClient(lambda: conns, run_commands=True),
+                               main_win=self.root, style=None, style_name='default',
+                               toplevel_manager=SimpleNamespace(settings_win=None),
+                               get_PH_mainGUI=lambda: self.fail('direct read'))
+        w = PrivilegWin(main)
+        self.addCleanup(lambda: w.winfo_exists() and w.destroy())
+        return w, main
+
+    def test_fill_and_ok(self):
+        ent = SimpleNamespace(sys_pw='geheim', sys_pw_parm=[3, 40, 'PRIV'])
+        cli = SimpleNamespace(start_baycom_login=mock.Mock())
+        conn = SimpleNamespace(ch_index=2, to_call_str='MD2ABC', user_db_ent=ent, cli=cli)
+        w, main = self.win({2: conn})
+        self.assertEqual((w.fake_attempts_var.get(), w.fill_char_var.get(), w.login_cmd_var.get()),
+                         ('3', '40', 'PRIV'))
+        w.fake_attempts_var.set('4')
+        w.ok_btn_cmd()
+        self.assertEqual((ent.sys_pw, ent.sys_pw_parm), ('geheim', [4, 40, 'PRIV']))
+        cli.start_baycom_login.assert_called_once_with()
+        self.assertEqual(main.ui_client.calls[-1][0], 'chan.priv_login')
+
+    def test_no_connection_disabled(self):
+        w, main = self.win({})
+        w.ok_btn_cmd()
+        self.assertEqual(main.ui_client.calls, [])
+
+
+class TestUserDbChannelEntry(unittest.TestCase):
+    """ UserDB window: the entry of the channel's station comes from the snapshot channels (to_call), looked up
+    like the core does it (the call, else its base call) """
+
+    def pick(self, conns, db):
+        from gui.UserDB.guiUserDB import UserDB
+        from gui_fake_client import CoreRowsClient
+        root = SimpleNamespace(channel_index=2, ui_client=CoreRowsClient(lambda: conns),
+                               get_conn=lambda *_a: self.fail('direct read'))
+        win = SimpleNamespace(_root_win=root, _user_db=SimpleNamespace(db=db), current_ent=None, shown=[])
+        win._set_var_to_ent = lambda: win.shown.append(win.current_ent)
+        win._select_entry_fm_key = lambda key: UserDB._select_entry_fm_key(win, key)
+        UserDB._select_entry_fm_ch_id(win)
+        return win.shown
+
+    def test_entry_of_the_station(self):
+        conn = SimpleNamespace(ch_index=2, my_call_str='MD1USR', to_call_str='MD2ABC-7')
+        self.assertEqual(self.pick({2: conn}, {'MD2ABC': 'base'}), ['base'])
+        self.assertEqual(self.pick({2: conn}, {'MD2ABC-7': 'exact', 'MD2ABC': 'base'}), ['exact'])
+
+    def test_no_connection_keeps_the_entry(self):
+        self.assertEqual(self.pick({}, {'MD2ABC': 'base'}), [])
+
+
 class TestGuard(unittest.TestCase):
     def test_no_config_write_left_in_the_main_window(self):
         import tests.test_ui_port_arch_s2 as guard

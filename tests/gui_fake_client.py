@@ -69,6 +69,7 @@ class CoreRowsClient(UiClient):
 
         client = CoreRowsClient(lambda: {1: conn})       # {ch_id: connection-like object}
         client = CoreRowsClient(dict, port_manager=pm, get_mh=lambda: mh)   # more of the core, by attribute
+        client = CoreRowsClient(get, run_commands=True)  # commands run the core's code too (at once, no job)
     Snapshots are built again on every read (version goes up each time); commands are recorded in client.calls.
     The core stand-in stays the same object, so the streams (qso, monitor) keep their state between reads.
     """
@@ -76,9 +77,10 @@ class CoreRowsClient(UiClient):
     role = 'admin'
     client_id = 'local1'
 
-    def __init__(self, get_conns, **core_attrs):
+    def __init__(self, get_conns, run_commands=False, **core_attrs):
         import core.ui_port  # noqa: F401  (registers every query)
         self._get_conns = get_conns
+        self.run_commands = run_commands
         self.calls, self.queries = [], []
         self.version = 0
         self.core = type('_CoreStub', (), {'get_all_connections': lambda _self: dict(self._get_conns() or {})})()
@@ -102,6 +104,12 @@ class CoreRowsClient(UiClient):
 
     def call(self, name, /, **args):
         self.calls.append((name, args))
+        if self.run_commands:
+            from core.ui_port.commands import COMMANDS
+            cmd = COMMANDS.get(name)
+            if cmd is None:
+                raise CommandRefused(f'unknown command {name!r}')
+            cmd.fnc(self._core(), **cmd.check_args(args, 'local'))
         return len(self.calls)
 
     def close(self):

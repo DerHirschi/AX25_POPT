@@ -35,8 +35,11 @@ class _Base(unittest.TestCase):
         self.hub.observer._store_for = self._store
         self._stores = {}
         self.conn = FakeConn()
-        self.root_ns = NS(_boxmail_hub=self.hub, channel_index=1, get_conn=lambda ch: self.conns.get(ch))
         self.conns = {}
+        # Fern-GUI S2: the page reads the snapshots and sends with chan.send - the core's own code over self.conns
+        from gui_fake_client import CoreRowsClient
+        self.root_ns = NS(_boxmail_hub=self.hub, channel_index=1,
+                          ui_client=CoreRowsClient(lambda: self.conns, run_commands=True))
 
     def _store(self, own):
         if own not in self._stores:
@@ -203,6 +206,17 @@ class TestView(_Base):
         self.assertTrue(win.winfo_exists())
         self.assertIn('second line', win._text.get('1.0', 'end'))
         self.assertIn('12', win.title())
+
+    def test_unknown_station_encoding_sends_utf8(self):
+        self.conns[1] = self.conn
+        self.conn.user_db_ent = NS(Encoding='EBCDIC-NONE')
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode())
+        self._tick()
+        self.view._tree.selection_set('12')
+        self.view._update_buttons()
+        self.view._read()
+        self.assertEqual(self.conn.sent, [b'R 12\r'])
+        self.assertEqual(self.root_ns.ui_client.calls[-1][1]['encoding'], 'UTF-8')
 
     def test_other_box_does_not_send(self):
         self.conns[1] = self.conn
