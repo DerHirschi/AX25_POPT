@@ -122,6 +122,7 @@ def _ft_send(core, ch_id, paths, protocol, zip, tx_wait):
     if not 0 < len(paths) <= PATHS_MAX or not all(isinstance(p, str) and 0 < len(p) <= PATH_LEN_MAX
                                                   and '\x00' not in p for p in paths):
         raise ValueError(f'paths: 1..{PATHS_MAX} file paths')
+    paths = list(dict.fromkeys(paths))     # each file once, in order, as the dialog lists it (FILETRANSFER>CORE-1)
     if not 0 <= tx_wait <= TX_WAIT_MAX:
         raise ValueError(f'tx_wait 0-{TX_WAIT_MAX}')
     if protocol != AUTO and protocol not in _protocols():

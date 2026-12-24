@@ -288,6 +288,9 @@ class TestFileSend(Base):
         self.assertEqual([(f.filename, f.param_protocol, f.tx_wait, f.load_async, f.inits) for f in self.conn.ft_queue],
                          [(self.files[0], 'AutoBin', 4, True, 1), (self.files[1], 'AutoBin', 4, True, 1)])
         self.conn.ft_queue.clear()
+        self.assertTrue(self.run_job(self.admin, 'ft.send', ch_id=3, paths=[self.files[0]] * 2)['ok'])
+        self.assertEqual([f.filename for f in self.conn.ft_queue], [self.files[0]])      # a path only once
+        self.conn.ft_queue.clear()
         self.assertTrue(self.run_job(self.admin, 'ft.send', ch_id=3, paths=self.files[:2], protocol='Yapp')['ok'])
         a, b = self.conn.ft_queue
         self.assertIs(a.yapp_batch, b.yapp_batch)                       # one YAPP transfer for both
