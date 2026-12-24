@@ -57,9 +57,13 @@ _NODE = (rb'(?:[A-Za-z0-9#_\-]{1,9}(?::[A-Za-z0-9#_\-]{1,9})?\}'
 _ANSWER = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)(?P<again>re)?connected\s+to\s+(?P<dest>\S+)', re.I)
 # answers that end the wait without a change (spec 8.3, TNN 1.79 manual; 'avilabile' is the manual's spelling).
 # 'LOOP DETECTED' is only a warning of TNN and ends nothing
-_END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:busy\s+from|failure\s+with|link\s+failure|no\s+route'
+# R50 (BBS-84): also the answers of a PoPT node ('*** Failed to connect to X > Port n' handle_N2_fail, '*** Link Busy:'
+# cliMain, 'Busy fm' / 'Disconnected fm' l4_session) and TNN's bare '*** DISCONNECTED'; all of them are read only while
+# a connect waits for its answer (fwd.expecting), never on a running link
+_END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m|failure\s+with|link\s+failure|no\s+route'
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
-                  rb'|circuit\s+table\s+full|port\s+not\s+in\s+use)\b', re.I)
+                  rb'|circuit\s+table\s+full|port\s+not\s+in\s+use|failed\s+to\s+connect\s+to|link\s+busy'
+                  rb'|disconnected\s+fm)\b|disconnected\s*$)', re.I)
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
@@ -92,7 +96,7 @@ def is_end_answer(line: bytes) -> bool:
 
 
 def command_target(line: bytes):
-    """ destination of a connect command line ('C MD1ABC', 'connect 2 MD1ABC via MD2DIG'), else None """
+    """ destination of a connect command line ('C MD1ABC', 'connect 2 MD1ABC via MD2DIG', 'C MD1ABC 2'), else None """
     try:
         words = bytes(line).decode('ASCII').upper().split()
     except UnicodeDecodeError:
@@ -105,6 +109,8 @@ def command_target(line: bytes):
     if not rest or not _is_destination(rest[0]):
         return None
     target, rest = rest[0], rest[1:]
+    if rest and rest[-1].isdigit() and len(rest[-1]) <= 2:
+        rest = rest[:-1]                # port number at the end (TNN, PoPT node: 'C MD1ABC 2', 'C MD1ABC via X 2')
     if rest:
         digis = [d for word in rest[1:] for d in word.split(',') if d]
         if rest[0].lower() not in _SKIP_WORDS or not digis or not all(_is_destination(d) for d in digis):

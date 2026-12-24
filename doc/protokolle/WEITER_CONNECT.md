@@ -74,6 +74,11 @@ Same prefixes as in 2.1 (none, `***`, or a node prefix with `}` or `>`). Then:
 | `Node not available` (also the manual's spelling `Node not avilabile`) | destination known, no link now |
 | `Node busy`, `Link table full`, `Circuit table full` | the node is overloaded |
 | `Port not in use` | the port of the connect is off |
+| `Failed to connect to …`, `Link Busy: …`, `Busy fm …`, `Disconnected fm …` (round 50, BBS-84) | answers of a PoPT node: no answer of the destination (N2), the address is in use, refused, the circuit ended |
+| `DISCONNECTED` alone on the line (round 50) | TNN: the connect ended |
+
+The round-50 texts are read, like all of 2.2, only while a connect waits for its answer; on a running link they are
+normal text.
 
 `LOOP DETECTED` is only a warning in TNN: the connect goes on. It does not end the expectation.
 
@@ -83,8 +88,11 @@ A line PoPT sends over the link (typed by the user, or a step of a connect scrip
 this strict form:
 
 ```
-C | CO | CONN | CONNECT   [port number, 1–2 digits]   destination   [ VIA | V  digi [digi ...] ]
+C | CO | CONN | CONNECT   [port number, 1–2 digits]   destination   [ VIA | V  digi [digi ...] ]   [port number, 1–2 digits]
 ```
+
+The port number comes before the destination (BPQ `C 2 CALL`) or, since round 50, at the very end (TNN and the PoPT
+node: `C CALL 2`, `C CALL VIA DIGI 2`; the default connect script of a forward task sends it so, BBS-84).
 
 - The whole line, case does not matter. Exactly one destination. Digis separated by spaces or commas; every
   digi must look like a destination too. Nothing else on the line: `c u later` is no connect command.
