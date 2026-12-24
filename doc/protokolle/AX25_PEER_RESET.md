@@ -89,6 +89,9 @@ after the reset are out of sequence for us, and with UA only they were lost with
   none of ours acknowledged (V(A) 0; our open frames start at N(S) 0 either way).
 - Our side (V(A) was not 0): an N(R) 0 outside V(A)..V(S) - the peer counts from 0: a real reset. Any other
   N(R) in V(A)..V(S): a copy. Another N(R) outside: a copy, the usual N(R) error handling.
+- N(R) 0 inside V(A)..V(S), possible only when the window runs over 0 (open 6, 7, 0; modulo 128 alike): it fits
+  both. An I frame with N(S) = V(R) (not 0) still shows a copy; otherwise a real reset (R53-REP-3: taken as an
+  acknowledgement, frames 6 and 7 were lost without a trace).
 - The peer's side (V(R) was not 0), from an I frame: N(S) = V(R) - a copy (it goes on); N(S) 0 - a real reset.
   An S frame with an N(R) that fits both tells nothing: still undecided.
 - A real reset is done then as if the SABM had reset the link (section 2 and the requeue), but without a
@@ -96,7 +99,11 @@ after the reset are out of sequence for us, and with UA only they were lost with
   usual: with V(R) 0 its N(S) 0 fits. The delayed reset is not counted in section 3 (it belongs to the bundle
   of the SABM before, less than 3 s earlier).
 - In doubt the reset: a copy taken as a reset costs a duplicate (the link heals with an own reset), a reset
-  taken as a copy loses data silently. Still undecided after `PEER_RESET_BUNDLE_MAX_S` (60 s): a copy.
+  taken as a copy loses data silently.
+- No time limit (R53-REP-4, decision DEV-Koordination 2026-12-24): only a frame of the peer decides, also its
+  answer to our T3 poll. The undecided state never ends as "copy" by time (before: after 60 s; the first I
+  frame of a peer that had reset and kept silent was then dropped, our N(R) acknowledged it - lost). A silent
+  peer loses nothing meanwhile. The 60 s limit stays for the SABM chain only (below).
 - Known limit: when the peer's first frame after a real reset is lost and its next one has N(S) = our V(R) by
   chance (V(A) 0), it is taken as a copy; the frame before it is then missing. That needs a loss and a number
   that matches at the same time.
@@ -105,7 +112,7 @@ after the reset are out of sequence for us, and with UA only they were lost with
 after the last SABM taken as a reset (also the connect SABM). A peer stuck in its connect loop with SABMs less
 than 3 s apart (each one a repeat of the one before) otherwise held the link up for ever (every SABM renews our
 poll budget). After 60 s the next SABM resets and counts as a new bundle (section 3.2), the fourth bundle gets
-DISC (about 3 minutes).
+DISC (about 4 minutes; 240 s measured by DEV-Testwache with SABMs 2.4 s apart).
 
 ## 3. Give up after resets without progress
 
@@ -153,7 +160,9 @@ the acknowledgement, bundles (three SABMs 2.4 s apart = one), DISC at the fourth
 progress, idle link not counted, a SABM every 25 s (bundle limit 60 s), DAMA slave without P, the crossing
 in state 2, a late SABM copy (data exact, 2a). Counter-check: the tests fail on the code before R53.
 `tests/test_ax25_sabm_repeat_decide_r53.py`: copy or real reset after a repeat (2a; by N(R), by N(S), undecided
-S frames, nothing to decide, 60 s limit, busy, NET/ROM event, a waiting UA). DEV-Testwache:
+S frames, nothing to decide, no time limit, busy, NET/ROM event, a waiting UA). DEV-Testwache
+`tests/test_proto_r53_sabm_repeat_decide.py` (real reset grid, N(R) 0 in a window over 0, copies, the undecided
+state, the 60 s chain limit, modulo 128). DEV-Testwache:
 `tests/test_proto_r53_sabm_repeat.py` (real reset of the peer within 3 s, two PoPT stations and a scripted
 peer) and `tests/test_proto_r53_sabm_repeat_bundle.py` (bundles, boundaries, the SABM chain).
 The other `test_proto_r52_*`/`test_proto_r53_*` modules reset the link right after the connect: their helpers

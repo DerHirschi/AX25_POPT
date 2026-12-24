@@ -4,6 +4,7 @@ only. Was it a copy (the peer goes on with the old numbers) or a real reset (it 
 differ, the next frame of the peer decides (AX25Conn._sabm_repeat_taken / _sabm_pending_rx):
 - V(A) not 0: N(R) 0 outside V(A)..V(S) - reset; another N(R) in V(A)..V(S) - copy
 - V(R) not 0, I frame: N(S) = V(R) - copy; N(S) 0 - reset; an S frame alone tells nothing about the peer's side
+- no time limit (R53-REP-4); N(R) 0 in a window over 0 (R53-REP-3): tests of DEV-Testwache
 A reset found that way is done then without a second UA, the frame is taken with the new numbers.
 Real PoPT link on a virtual clock (helpers of test_proto_r53_peer_reset_burst, times from the connect SABM).
 Calls MD<n>xxx only.
@@ -121,13 +122,17 @@ class TestDecide(_Base):
         link = self.link(acked=False, peer_i=False)
         self.assertIsNone(link.c.__dict__.get('_sabm_pending'))
 
-    def test_undecided_too_long_is_a_copy(self):
+    def test_undecided_has_no_time_limit(self):
+        """ R53-REP-4: still undecided after more than 60 s of S frames only; the peer's I N(S) 0 then is a reset
+            (before: a copy after 60 s, Q0 dropped and acknowledged by our N(R) - lost) """
         link = self.link(acked=False)
         c = link.c
-        link.run(1.4 + PEER_RESET_BUNDLE_MAX_S + 1, [(1.4 + PEER_RESET_BUNDLE_MAX_S + 0.5,
-                                                      mk('I', ns=0, nr=0, data=b'Q0', cmd=True))])
+        t = 1.5 + PEER_RESET_BUNDLE_MAX_S + 5
+        link.run(t, [(1.5 + PEER_RESET_BUNDLE_MAX_S / 2, mk('RR', nr=0))])
+        self.assertIsNotNone(c._sabm_pending)
+        link.run(t + 3, [(t + 0.1, mk('I', ns=0, nr=0, data=b'Q0', cmd=True))])
         self.assertIsNone(c._sabm_pending)
-        self.assertEqual(c.vr, 1, 'no late reset: the N(S) 0 is out of sequence as before')
+        self.assertEqual(bytes(c.rx_data), b'P0Q0')
 
 
 class TestSideEffects(_Base):

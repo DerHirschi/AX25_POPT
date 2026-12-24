@@ -3603,32 +3603,41 @@ class AX25Conn:
             - its side (V(R) was not 0), from an I frame: N(S) = V(R) - a copy, it goes on; N(S) 0 - a real reset,
               its first frame. A frame of ours numbered from 0 either way (V(A) 0) tells nothing, an S frame tells
               nothing about its side: still undecided
+            - N(R) 0 inside V(A)..V(S) (the window runs over 0, open 6, 7, 0): both fit. An I frame N(S) = V(R)
+              (not 0) still shows a copy; otherwise a reset (R53-REP-3: taken as an acknowledgement, 6 and 7 were
+              lost without a trace)
             A real reset is done now as if the SABM had reset the link (link_reset_by_peer without a second UA),
             then the frame is taken as usual - with V(R) 0 its N(S) 0 fits. In doubt the reset: a copy taken as a
             reset costs a duplicate, a reset taken as a copy loses the frames of the peer without a trace (55 of
-            240 blocks, Testwache R53-REP-1). Undecided after PEER_RESET_BUNDLE_MAX_S: a copy. """
+            240 blocks, Testwache R53-REP-1). No time limit (R53-REP-4, DEV-Koordination): only a frame of the
+            peer decides, also its answer to our T3 poll; a silent peer loses nothing meanwhile. """
         pend = self._sabm_pending
         ctl = ax25_frame.ctl_byte
         if ctl.flag not in ('I', 'RR', 'RNR', 'REJ'):
             return
-        if self.l3_state_id < 5 or time.time() - pend['t'] >= PEER_RESET_BUNDLE_MAX_S:
+        if self.l3_state_id < 5:
             self._sabm_pending = None
             return
         nr = int(ctl.nr)
         verdict = None
+        ambiguous = False
         if pend['va']:
             va = next(iter(self.tx_buf_unACK), self.vs)
             fits = (nr - va) % self.modulo <= (self.vs - va) % self.modulo
             if not fits:
                 verdict = 'reset' if nr == 0 else 'copy'    # another N(R): the usual N(R) error handling
-            elif nr != 0:                   # N(R) 0 here only if V(A)..V(S) wraps: its side may tell
+            elif nr != 0:
                 verdict = 'copy'
+            else:                           # N(R) 0 in a window over 0: fits both (REP-3)
+                ambiguous = True
         if verdict is None and pend['vr'] and ctl.flag == 'I':
             ns = int(ctl.ns)
             if ns == self.vr:
                 verdict = 'copy'
             elif ns == 0:
                 verdict = 'reset'
+        if verdict is None and ambiguous:
+            verdict = 'reset'               # in doubt the reset: a resend is cheaper than a silent loss
         if verdict is None:
             return
         self._sabm_pending = None
