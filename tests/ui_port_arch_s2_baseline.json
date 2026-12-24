@@ -165,9 +165,7 @@
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
   "POPT_CFG_read": 1,
-  "get_PH_mainGUI": 1,
   "live_handed": 1,
-  "popt_handler": 2,
   "runtime_import": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_fwdPort_Settings.py": {

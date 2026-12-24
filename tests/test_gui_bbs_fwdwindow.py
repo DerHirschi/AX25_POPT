@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
 from tests.test_bbs_settings_bs3 import _partner, _tk_root
+from bbs_settings_link import DirectLink
 
 NIGHT = {'window_from': '22:00', 'window_to': '06:00', 'window_days': [0, 4]}
 
@@ -24,7 +25,7 @@ class TestWindows(unittest.TestCase):
         })
         self.states = {}
         bbs = SimpleNamespace(get_partner_states=lambda: self.states)
-        root_win = SimpleNamespace(style=None, get_root_pms_cfg=lambda: self.cfg, get_root_bbs_obj=lambda: bbs)
+        root_win = SimpleNamespace(style=None, get_root_pms_cfg=lambda: self.cfg, get_bbs_link=lambda: DirectLink(bbs))
         from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
         self.tab = BBSRoutingSettings(ttk.Notebook(self.root), root_win)
         self.tab.pack()

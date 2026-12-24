@@ -6,6 +6,7 @@ from tkinter import ttk
 from types import SimpleNamespace
 
 from cfg.default_config import getNew_BBS_FWD_cfg
+from bbs_settings_link import DirectLink
 
 
 def _tk_root():
@@ -28,7 +29,7 @@ class TestFwdSettings(unittest.TestCase):
         self.pms_cfg = {'user': 'MD1BBS', 'fwd_bbs_cfg': {'MD7BOX': cfg}}
         popt = SimpleNamespace(get_port_CFGs=lambda: {0: {'parm_PortTyp': 'KISSTCP'}},
                                get_stat_CFG_keys=lambda: [])
-        root_win = SimpleNamespace(style=None, add_win=None, get_root_bbs_obj=lambda: None,
+        root_win = SimpleNamespace(style=None, add_win=None, get_bbs_link=lambda: DirectLink(None),
                                    get_root_pms_cfg=lambda: self.pms_cfg)
         self.win = BBSPartnerSettings(ttk.Notebook(self.root), root_win, popt_cfg=popt)
         self.addCleanup(self.win.destroy_win)

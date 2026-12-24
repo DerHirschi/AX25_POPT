@@ -12,6 +12,7 @@ from cfg.constant import LANG_IND
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
 from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, untranslated, wider_fonts
+from bbs_settings_link import open_settings_main
 
 MOD = 'gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings'
 
@@ -217,15 +218,13 @@ class TestWindow(unittest.TestCase):
         self.bbs.apply_cfg.return_value = (True, [], False)
         self.bbs.get_partner_states.return_value = {}
         self.bbs.get_bid.return_value = 1
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs, get_all_ports=lambda: {0: None})
         self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                        get_PH_mainGUI=lambda: handler,
                                         toplevel_manager=SimpleNamespace(settings_win=None),
                                         sysMsg_to_monitor=lambda _m: None)
 
     def window(self):
         from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
-        win = BBSSettingsMain(self.root_win)
+        win = open_settings_main(BBSSettingsMain, self.root_win, self.bbs)
         self.addCleanup(lambda: win.winfo_exists() and win.destroy_win())
         win.update_idletasks()
         return win

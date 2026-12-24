@@ -13,6 +13,8 @@ from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
 from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root
 from tests.test_bbs_suggest_58c import _shown, _wait
+from bbs_settings_link import DirectLink
+from gui.bbs_gui.bbs_settings.bbs_link import OffLink
 
 DRAFT = dict(call='MD5NEW', side='A', time=1.0e9, pn=True, bl=False, bin=['B'], dist_out=['eu'], topic_out=[],
              haddr='MD5NEW.#AB.DEU.EU', path=['MD5NEW'], window='')
@@ -58,7 +60,8 @@ class _Tab(unittest.TestCase):
         self.addCleanup(self.root.destroy)
         self.cfg = dict(getNew_BBS_cfg(), user='MD1BBS', fwd_bbs_cfg={'MD2BBS': _partner('MD2BBS')})
         self.bbs = FakeBBS()
-        root_win = SimpleNamespace(style=None, add_win=None, get_root_bbs_obj=lambda: self.bbs,
+        self.link = DirectLink(self.bbs)
+        root_win = SimpleNamespace(style=None, add_win=None, get_bbs_link=lambda: self.link,
                                    get_root_pms_cfg=lambda: self.cfg, flush_routing=lambda: None,
                                    partners_changed=lambda: None)
         from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import BBSPartnerSettings
@@ -73,18 +76,19 @@ class _Tab(unittest.TestCase):
 
 
 class TestWindow(_Tab):
-    def test_one_window_drafts_loaded_off_the_tk_thread(self):
+    def test_one_window_drafts_loaded_through_the_facade(self):
+        # BBS-116: the dialog asks the core (bbs.fwdneg_drafts), it never holds the BBS object
         dlg = self.open()
         self.tab._fwdneg()
         self.assertIs(self.tab._fwdneg_win, dlg)
         self.assertEqual(list(dlg._rows), ['MD5NEW'])
-        self.assertTrue(self.bbs.threads)
-        self.assertNotIn(threading.main_thread(), self.bbs.threads)
+        self.assertEqual([n for n, _a in self.link.asked if n.startswith('bbs.fwdneg')], ['bbs.fwdneg_drafts'])
+        self.assertFalse(hasattr(dlg, '_bbs'))
         self.assertEqual(dlg._call_var.get(), 'MD2BBS')          # the chosen partner
         dlg.close()
         self.assertIsNone(self.tab._fwdneg_win)
 
-    def test_start_with_code_in_a_thread_and_the_code_field_is_cleared(self):
+    def test_start_with_code_through_the_core_and_the_code_field_is_cleared(self):
         dlg = self.open()
         dlg._call_var.set('md5new')
         dlg._kind_var.set('CODE')
@@ -97,7 +101,8 @@ class TestWindow(_Tab):
         self.assertEqual(self.bbs.calls[-1], ('start', 'MD5NEW', 'CODE', 'ABC123', int(dlg._ports[port])))
         self.assertEqual(dlg._code_var.get(), '')
         self.assertIn('MD5NEW', dlg._msg.cget('text'))
-        self.assertNotIn(threading.main_thread(), self.bbs.threads)
+        self.assertIn(('bbs.fwdneg_start', {'call': 'MD5NEW', 'kind': 'CODE', 'code': 'ABC123',
+                                            'port_id': int(dlg._ports[port])}), self.link.asked)   # slow command
 
     def test_start_refused_says_why(self):
         self.bbs.start_res = (False, 'no S&F password for this BBS')
@@ -143,7 +148,7 @@ class TestWindow(_Tab):
         holder = ttk.Frame(self.root)
         holder.fwdneg_closed = lambda: None
         from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
-        dlg = BBSFwdnegDialog(holder, None, lambda k: get_strTab(k, 0, warning=False), {'0 P0': '0'})
+        dlg = BBSFwdnegDialog(holder, OffLink(), lambda k: get_strTab(k, 0, warning=False), {'0 P0': '0'})
         self.assertTrue(all(b.instate(['disabled']) for b in dlg._btn.values()))
         dlg.close()
 
@@ -169,7 +174,7 @@ class TestFit(unittest.TestCase):
                 for lang in sorted(LANG_IND.values()):
                     holder = ttk.Frame(self.root)
                     holder.fwdneg_closed = lambda: None
-                    dlg = BBSFwdnegDialog(holder, None, lambda k, _l=lang: get_strTab(k, _l, warning=False),
+                    dlg = BBSFwdnegDialog(holder, OffLink(), lambda k, _l=lang: get_strTab(k, _l, warning=False),
                                           {'0 Port-0': '0', '1 Port-1': '1'}, '0 Port-0')
                     dlg._loaded([dict(DRAFT, call=f'MD{n}NEW') for n in range(2, 10)])     # more rows than fit
                     _shown(dlg)

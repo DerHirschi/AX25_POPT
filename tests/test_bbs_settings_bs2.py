@@ -10,6 +10,7 @@ from unittest import mock
 
 from cfg.default_config import getNew_BBS_cfg, getNew_BBS_FWD_cfg, getNew_BBS_Port_cfg
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
+from bbs_settings_link import DirectLink, open_settings_main
 
 
 def _tk_root():
@@ -55,28 +56,39 @@ class FakePoptCfg:
 
 # --------------------------------------------------------------------------- Tk-free
 class TestSavePath(unittest.TestCase):
+    """ BBS-116: the one save path is the command bbs.cfg_apply (bbs/bbs_ui_port_settings.py) """
+    @staticmethod
+    def apply(cfg, bbs):
+        res = DirectLink(bbs).request('bbs.cfg_apply', cfg=cfg).poll()
+        assert res[0] == 'ok', res
+        return res[1]['ok'], [bss.wire_error(e) for e in res[1]['errors']], res[1]['note']
+
     def test_running_bbs_apply_cfg(self):
         bbs = mock.Mock()
         bbs.apply_cfg.return_value = (True, [], False)
-        self.assertEqual(bss.save({'user': 'MD1BBS'}, bbs), (True, [], ''))
+        self.assertEqual(self.apply({'user': 'MD1BBS'}, bbs), (True, [], ''))
         bbs.apply_cfg.assert_called_once_with({'user': 'MD1BBS'})
 
     def test_pending_and_errors(self):
         bbs = mock.Mock()
         bbs.apply_cfg.return_value = (True, [], True)
-        self.assertEqual(bss.save({}, bbs)[2], 'bbs_apply_pending')
+        self.assertEqual(self.apply({}, bbs)[2], 'bbs_apply_pending')
         bbs.apply_cfg.return_value = (False, [('user', 'bbs_err_call', 'X')], False)
-        self.assertEqual(bss.save({}, bbs), (False, [('user', 'bbs_err_call', 'X')], ''))
+        self.assertEqual(self.apply({}, bbs), (False, [('user', 'bbs_err_call', 'X')], ''))
+        bbs.apply_cfg.return_value = (False, [('1.conn_limit', 'bbs_err_range', (11, 1, 10))], False)
+        self.assertEqual(self.apply({}, bbs)[1], [('1.conn_limit', 'bbs_err_range', (11, 1, 10))])   # args again
 
     def test_offline(self):
         popt = FakePoptCfg()
-        ok, errors, note = bss.save(_cfg(), None, popt)
+        with mock.patch('cfg.popt_config.POPT_CFG', popt):
+            ok, errors, note = self.apply(_cfg(), None)
         self.assertTrue(ok, errors)
         self.assertEqual(note, 'bbs_apply_offline')
         self.assertEqual(popt.saved['user'], 'MD1BBS')
         self.assertEqual(popt.save_requests, 1)
         popt = FakePoptCfg()
-        ok, errors, note = bss.save(_cfg(user='NOCALL'), None, popt)
+        with mock.patch('cfg.popt_config.POPT_CFG', popt):
+            ok, errors, note = self.apply(_cfg(user='NOCALL'), None)
         self.assertFalse(ok)
         self.assertIsNone(popt.saved)                                   # nothing set on an error
         self.assertEqual(errors[0][0], 'user')
@@ -129,7 +141,7 @@ class TestGeneralTab(_TabBase):
     def _tab(self, cfg, bbs=None):
         from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
         self.cfg = cfg
-        root_win = SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_root_bbs_obj=lambda: bbs)
+        root_win = SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_bbs_link=lambda: DirectLink(bbs))
         return BBSGeneralSettings(self.nb, root_win)
 
     def test_no_change_after_load(self):
@@ -283,11 +295,10 @@ class TestWindow(_TabBase):
         self.bbs.get_bid.return_value = 7
         self.notes = []
         self.manager = SimpleNamespace(settings_win=None)
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs, get_all_ports=lambda: {0: None})
         root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                   get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager,
+                                   toplevel_manager=self.manager,
                                    sysMsg_to_monitor=self.notes.append)
-        self.win = BBSSettingsMain(root_win)
+        self.win = open_settings_main(BBSSettingsMain, root_win, self.bbs)
         self.addCleanup(lambda: self.win.winfo_exists() and self.win.destroy())
         self.win.update_idletasks()
 

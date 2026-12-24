@@ -13,6 +13,9 @@ from cfg.constant import LANG_IND
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
 from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, wider_fonts
+from bbs_settings_link import DirectLink, open_settings_main
+from core.ui_port import COMMANDS, QUERIES
+from gui.bbs_gui.bbs_settings.bbs_link import OffLink
 
 SMOD = 'gui.bbs_gui.bbs_settings.guiBBS_Suggest'
 SUGS = [
@@ -43,13 +46,11 @@ def _shown(dlg):
 
 
 class FakeBBS:
-    """ records the thread of every DB call; gate holds get_partner_suggestions (one worker at a time) """
+    """ records the thread of every DB call (BBS-116: reached only through DirectLink, the facade) """
     def __init__(self, sugs=SUGS):
         self.sugs = sugs
         self.threads = []
         self.states = []
-        self.gate = threading.Event()
-        self.gate.set()
         self.state_ok = True
 
     def get_partner_states(self):
@@ -57,7 +58,6 @@ class FakeBBS:
 
     def get_partner_suggestions(self, now=None):
         self.threads.append(threading.current_thread())
-        self.gate.wait(5)
         if isinstance(self.sugs, Exception):
             raise self.sugs
         return list(self.sugs)
@@ -75,7 +75,8 @@ class _Tab(unittest.TestCase):
         self.cfg = dict(getNew_BBS_cfg(), user='MD1BBS', fwd_bbs_cfg={'MD2BBS': _partner('MD2BBS'),
                                                                       'MD4BBS': _partner('MD4BBS')})
         self.bbs = FakeBBS()
-        root_win = SimpleNamespace(style=None, add_win=None, get_root_bbs_obj=lambda: self.bbs,
+        self.link = DirectLink(self.bbs)
+        root_win = SimpleNamespace(style=None, add_win=None, get_bbs_link=lambda: self.link,
                                    get_root_pms_cfg=lambda: self.cfg, flush_routing=lambda: None,
                                    partners_changed=lambda: None)
         from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import BBSPartnerSettings
@@ -107,25 +108,28 @@ class TestList(_Tab):
         self.assertEqual(self.enabled(dlg), {'decline', 'later'})
         self.assertIn('MD2BBS', dlg._detail.cget('text'))                       # full info under the list
 
-    def test_db_never_in_tk_thread(self):
+    def test_db_only_through_the_core(self):
+        # BBS-116: the DB reads and writes are slow facade jobs (the core's worker), the dialog holds no BBS
         dlg = self.open()
         self.select(dlg, 'second')
         dlg._action('decline')
         self.assertTrue(_wait(dlg, lambda: not dlg.busy()))
-        self.assertEqual(len(self.bbs.threads), 2)
-        self.assertNotIn(threading.main_thread(), self.bbs.threads)
+        self.assertEqual([n for n, _a in self.link.asked if n.startswith('bbs.sugg')],
+                         ['bbs.suggestions', 'bbs.suggestion_state'])
+        self.assertTrue(QUERIES['bbs.suggestions'].slow and COMMANDS['bbs.suggestion_state'].slow)
+        self.assertFalse(hasattr(dlg, '_bbs'))
 
     def test_one_worker_at_a_time(self):
-        self.bbs.gate.clear()
+        self.link.hold = True                                                    # the core still works
         self.tab._suggest()
         dlg = self.tab._suggest_win
         dlg.update()
         self.assertTrue(dlg.busy())
-        self.assertFalse(dlg._start(lambda: None, lambda _r: None, 'bbs_suggest_loading'))
+        self.assertFalse(dlg._start(('bbs.suggestions', {}), lambda _r: None, 'bbs_suggest_loading'))
         self.assertEqual(self.enabled(dlg), set())
         self.tab._suggest()                                                      # second click: same window
         self.assertIs(self.tab._suggest_win, dlg)
-        self.bbs.gate.set()
+        self.link.release()
         self.assertTrue(_wait(dlg, lambda: not dlg.busy()))
         self.assertEqual(len(self.bbs.threads), 1)
 
@@ -138,7 +142,7 @@ class TestList(_Tab):
         dlg = self.open()
         self.assertIn('db gone', dlg._msg.cget('text'))
         dlg.close()
-        self.tab._bbs_obj = None
+        self.tab._link = DirectLink(None)                                        # the BBS is off
         self.tab._suggest()
         dlg = self.tab._suggest_win
         self.assertIn(dlg._tr('bbs_suggest_no_bbs'), dlg._msg.cget('text'))
@@ -146,12 +150,12 @@ class TestList(_Tab):
         self.assertFalse(dlg.busy())
 
     def test_closing_while_running_drops_the_result(self):
-        self.bbs.gate.clear()
+        self.link.hold = True
         self.tab._suggest()
         dlg = self.tab._suggest_win
         dlg.close()
         self.assertIsNone(self.tab._suggest_win)
-        self.bbs.gate.set()
+        self.link.release()
         self.root.update()                                                       # no callback into a dead window
 
 
@@ -199,7 +203,8 @@ class TestActions(_Tab):
         self.tab.saved()
         self.assertTrue(_wait(self.root, lambda: self.bbs.states))
         self.assertEqual(self.bbs.states, [('direct', 'MD5NEW', 'accepted')])
-        self.assertNotEqual(self.bbs.threads[-1], threading.main_thread())
+        self.assertIn(('bbs.suggestion_state', {'kind': 'direct', 'subject': 'MD5NEW', 'state': 'accepted'}),
+                      self.link.asked)                                       # a slow command, not the Tk thread
 
     def test_accept_then_delete_before_save_marks_nothing(self):
         dlg = self.open()
@@ -255,7 +260,7 @@ class TestFit(unittest.TestCase):
         for lang in sorted(LANG_IND.values()):
             holder = ttk.Frame(self.root)                                        # stands for the partner tab
             holder.suggest_closed = lambda: None
-            dlg = BBSSuggestDialog(holder, None, lambda k, _l=lang: get_strTab(k, _l, warning=False))
+            dlg = BBSSuggestDialog(holder, OffLink(), lambda k, _l=lang: get_strTab(k, _l, warning=False))
             dlg._loaded(SUGS * 8)                                                # more rows than fit: list scrolls
             _shown(dlg)
             bad += [dict(r, lang=lang) for r in fit_report(dlg)]
@@ -269,7 +274,7 @@ class TestFit(unittest.TestCase):
         from gui.gui_classes.guiCL_fit import fit_report
         holder = ttk.Frame(self.root)
         holder.suggest_closed = lambda: None
-        dlg = BBSSuggestDialog(holder, None, lambda k: ' '.join([get_strTab(k, 0, warning=False)] * 4))
+        dlg = BBSSuggestDialog(holder, OffLink(), lambda k: ' '.join([get_strTab(k, 0, warning=False)] * 4))
         dlg._loaded(SUGS)
         rows = fit_report(_shown(dlg))
         dlg.destroy()
@@ -285,15 +290,14 @@ class TestFit(unittest.TestCase):
         bbs = mock.Mock()
         bbs.get_partner_states.return_value = {}
         bbs.get_bid.return_value = 1
-        handler = SimpleNamespace(get_bbs=lambda: bbs, get_all_ports=lambda: {0: None})
         root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                   get_PH_mainGUI=lambda: handler, toplevel_manager=SimpleNamespace(settings_win=None),
+                                   toplevel_manager=SimpleNamespace(settings_win=None),
                                    sysMsg_to_monitor=lambda _m: None)
         bad = []
         with mock.patch.object(POPT_CFG, 'get_port_CFGs', return_value=FakePopt().get_port_CFGs()):
             for lang in sorted(LANG_IND.values()):
                 with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
-                    win = BBSSettingsMain(root_win)
+                    win = open_settings_main(BBSSettingsMain, root_win, bbs)
                     tab = win._tab_list['fwd_settings']
                     win._tabControl.select(tab)
                     win.update()

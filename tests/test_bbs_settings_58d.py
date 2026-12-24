@@ -11,6 +11,7 @@ from cfg.constant import LANG_IND
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
 from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, untranslated, wider_fonts
+from bbs_settings_link import DirectLink, open_settings_main
 
 
 class TestRoutingSwitch(unittest.TestCase):
@@ -58,7 +59,7 @@ class TestGeneralHours(unittest.TestCase):
     def tab(self, **kw):
         self.cfg = dict(getNew_BBS_cfg(), user='MD1BBS', sysop='MD2XYZ', regio='#TST.DEU.EU', **kw)
         from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
-        root_win = SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_root_bbs_obj=lambda: None)
+        root_win = SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_bbs_link=lambda: DirectLink(None))
         return BBSGeneralSettings(ttk.Notebook(self.root), root_win)
 
     def test_default_six_no_change(self):
@@ -114,16 +115,15 @@ class TestFit(unittest.TestCase):
         bbs = mock.Mock()
         bbs.get_partner_states.return_value = {}
         bbs.get_bid.return_value = 1
-        handler = SimpleNamespace(get_bbs=lambda: bbs, get_all_ports=lambda: {0: None})
         root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                   get_PH_mainGUI=lambda: handler, toplevel_manager=SimpleNamespace(settings_win=None),
+                                   toplevel_manager=SimpleNamespace(settings_win=None),
                                    sysMsg_to_monitor=lambda _m: None)
         bad = []
         with mock.patch.object(POPT_CFG, 'get_port_CFGs', return_value=FakePopt().get_port_CFGs()), \
                 wider_fonts(self.root):
             for lang in sorted(LANG_IND.values()):
                 with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
-                    win = BBSSettingsMain(root_win)
+                    win = open_settings_main(BBSSettingsMain, root_win, bbs)
                 mine = tuple(win._tab_title(n).strip() for n in ('general_settings', 'routing_settings'))
                 win.update()
                 bad += [dict(r, lang=lang) for r in fit_report(win) if r['tab'].startswith(mine)]

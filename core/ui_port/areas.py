@@ -17,6 +17,7 @@ AREA_MODULES = (
     'bbs.bbs_ui_port_msg',      # DEV-BBS: compose window (Fern-GUI S2 order 6)
     'bbs.bbs_ui_port_center',   # DEV-BBS: message center (KOORDINATION>BBS-104)
     'bbs.bbs_ui_port_paths',    # DEV-BBS: forward path plot (KOORDINATION>BBS-116)
+    'bbs.bbs_ui_port_settings', # DEV-BBS: BBS settings window (KOORDINATION>BBS-116)
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
     'core.ext_process.ext_ui_port',          # DEV-AX25 (Fern-S2 B): Dire Wolf instances
     'schedule.beacon_ui_port',               # DEV-AX25 (Fern-S2 C): beacons

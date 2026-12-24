@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from gui.bbs_gui.bbs_settings import general_model as gm
 from test_bbs_settings_bs2 import _cfg, _tk_root
+from bbs_settings_link import DirectLink
 
 NEW = ('fwdneg_accept', 'fwdneg_send_path', 'guest_sp_sysop', 'fwdneg_block')
 
@@ -20,7 +21,7 @@ class TestGeneralFwdneg(unittest.TestCase):
     def _tab(self, cfg):
         from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
         self.cfg = cfg
-        root_win = SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_root_bbs_obj=lambda: None)
+        root_win = SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_bbs_link=lambda: DirectLink(None))
         return BBSGeneralSettings(ttk.Notebook(self.root), root_win)
 
     def test_every_model_field_has_a_widget(self):

@@ -17,7 +17,6 @@ partner and the 'NOCALL' placeholder (BS0 F3/F4).
   here, nothing is saved or connected; 'accepted' is stored only after the window saved it.
 User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 """
-import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -26,6 +25,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.bbs_gui.bbs_settings import partner_model as pm
+from gui.bbs_gui.bbs_settings.bbs_link import link_of
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
 from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
@@ -100,13 +100,13 @@ class BBSPartnerSettings(SettingsTab):
         SettingsTab.__init__(self, tabctl, root_win, source=source)
         self._root_win = root_win
         self._popt_cfg = popt_cfg if popt_cfg is not None else POPT_CFG
-        self._bbs_obj = root_win.get_root_bbs_obj() if hasattr(root_win, 'get_root_bbs_obj') else None
+        self._link = link_of(root_win)       # BBS-116: the BBS only through the facade
         self._pms_cfg: dict = root_win.get_root_pms_cfg()
         self._pms_cfg.get('fwd_bbs_cfg', {}).pop(pm.PLACEHOLDER, None)     # matrix 3.4: dropped on load
         if has_bbs_pw is None and callable(getattr(root_win, 'get_has_bbs_pw', None)):
             has_bbs_pw = root_win.get_has_bbs_pw()
         self._has_bbs_pw = has_bbs_pw
-        # R48: dict(userdb=UserDB, mh=MHList) for the AXIP suggestion; None = no suggestion
+        # R48: dict(userdb=.get_AXIP, mh=.get_mh_db_by_port) for the AXIP suggestion (bbs_link: userdb.axip, mh.axip)
         if axip_lookup is None and callable(getattr(root_win, 'get_axip_lookup', None)):
             axip_lookup = root_win.get_axip_lookup()
         self._axip_lookup = axip_lookup or {}
@@ -380,14 +380,7 @@ class BBSPartnerSettings(SettingsTab):
         return (row['call'], self._port_text(row['port_id']), row['fwd_mode'], state_text(row['state'], self._get))
 
     def _states(self) -> dict:
-        get = getattr(self._bbs_obj, 'get_partner_states', None) if self._bbs_obj is not None else None
-        if not callable(get):
-            return {}
-        try:
-            return get() or {}
-        except Exception as ex:          # the BBS is shutting down: no state, the editor stays usable
-            logger.warning(f"BBS partner: states not readable: {ex}")
-            return {}
+        return self._link.partner_states()      # bbs.partner_states: {} without an answer
 
     def _fill_list(self):
         self._tree.delete(*self._tree.get_children())
@@ -743,7 +736,7 @@ class BBSPartnerSettings(SettingsTab):
         if self._suggest_win is not None:
             self._suggest_win.lift()
             return
-        self._suggest_win = BBSSuggestDialog(self, self._bbs_obj, self._get)
+        self._suggest_win = BBSSuggestDialog(self, self._link, self._get)
 
     def suggest_closed(self):
         self._suggest_win = None
@@ -764,7 +757,7 @@ class BBSPartnerSettings(SettingsTab):
             self._fwdneg_win.lift()
             return
         port_text = self._vars['port_id'].get() if 'port_id' in self._vars else ''
-        self._fwdneg_win = BBSFwdnegDialog(self, self._bbs_obj, self._get, self._port_choice, port_text)
+        self._fwdneg_win = BBSFwdnegDialog(self, self._link, self._get, self._port_choice, port_text)
 
     def fwdneg_closed(self):
         self._fwdneg_win = None
@@ -781,37 +774,20 @@ class BBSPartnerSettings(SettingsTab):
         return True
 
     def _drop_taken_drafts(self):
-        """ after a save: drafts taken as partners are done (BBS in a thread, never the Tk thread) """
+        """ after a save: drafts taken as partners are done (bbs.fwdneg_drop; a failure is logged, the partner is
+            saved and only the draft stays in the list) """
         done = {c for c in self._fwdneg_taken if c in self._base}
         self._fwdneg_taken = set()
-        bbs = self._bbs_obj
-        if not done or bbs is None:
-            return
-
-        def run():
-            for call in done:
-                try:
-                    bbs.drop_fwdneg_draft(call)
-                except Exception as ex:     # the partner is saved; only the draft stays in the list
-                    logger.error(f"BBS FWDNEG: draft of {call} not dropped: {ex!r}")
-        threading.Thread(target=run, name='BBS-fwdneg-drop', daemon=True).start()
+        for call in sorted(done):
+            self._link.send('bbs.fwdneg_drop', call=call)
 
     def _mark_accepted(self):
-        """ after a save: suggestions taken as partners -> 'accepted' (DB in a thread, never the Tk thread) """
+        """ after a save: suggestions taken as partners -> 'accepted' (bbs.suggestion_state in the core's worker; a
+            failure is logged, the partner is saved and only the suggestion may come again) """
         done = {c: k for c, k in self._accepted.items() if c in self._base}
         self._accepted = {}             # saved or gone (deleted/renamed before the save): nothing left to mark
-        bbs = self._bbs_obj
-        if not done or bbs is None:
-            return
-
-        def run():
-            for call, kind in done.items():
-                try:
-                    if not bbs.set_suggestion_state(kind, call, 'accepted'):
-                        logger.warning(f"BBS suggestions: {call} not marked as accepted")
-                except Exception as ex:     # the partner is saved; only the suggestion may come again
-                    logger.error(f"BBS suggestions: {call} not marked as accepted: {ex!r}")
-        threading.Thread(target=run, name='BBS-suggest-acc', daemon=True).start()
+        for call, kind in sorted(done.items()):
+            self._link.send('bbs.suggestion_state', kind=kind, subject=call, state='accepted')
 
     # ------------------------------------------------------------------ dialogs (stay dialogs, matrix: F5)
     def _open_schedule(self):
