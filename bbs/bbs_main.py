@@ -277,9 +277,12 @@ class BBS:
 
     def _build_fwd_BBSq_vars(self):
         self._fwd_BBS_q = {}  # Ports equivalent to port handler ports
-        for bbs_call, fwd_cfg in self._fwd_cfg.items():
-            self._fwd_BBS_q[bbs_call] = dict(
-            # bbs_fwd_cfg     = fwd_cfg,
+        for bbs_call in self._fwd_cfg:
+            self._fwd_BBS_q[bbs_call] = self._new_fwd_q_vars(bbs_call)
+
+    @staticmethod
+    def _new_fwd_q_vars(bbs_call: str) -> dict:
+        return dict(
             bbs_fwd_byte_c  = 0,
             bbs_fwd_error_c = 0,
             bbs_fwd_timeout = time.time(),
@@ -2256,8 +2259,17 @@ class BBS:
                 BBS_LOG.error(log_tag + f"  msg_tab.K: {', '.join(list(msg_tab.keys()))}")
                 BBS_LOG.error(log_tag + f"  skipping BID: {bid}") # TODO Delete/Mark BID in db.fwd_q_tab
                 continue
+            if not bbs_fwd_q_cfg and fwd_cfg:
+                # O7 (TestBBS 118): the partner is entered, only its queue entry is missing (entered or changed
+                # while the reinit waits, start): create it, the mail goes on as usual - no ERROR, no PN
+                BBS_LOG.debug(log_tag + f"queue vars for {fwd_bbs_call} created")
+                bbs_fwd_q_cfg = self._fwd_BBS_q[fwd_bbs_call] = self._new_fwd_q_vars(fwd_bbs_call)
+                bbs_fwd_q     = bbs_fwd_q_cfg['bbs_fwd_q']
             if not bbs_fwd_q_cfg:
-                gone_partners[fwd_bbs_call] = gone_partners.get(fwd_bbs_call, 0) + 1
+                if partner_key(self._fwd_cfg, fwd_bbs_call)[0] is None:
+                    gone_partners[fwd_bbs_call] = gone_partners.get(fwd_bbs_call, 0) + 1     # really not entered
+                else:
+                    BBS_LOG.debug(log_tag + f"{fwd_bbs_call}: queued under another key than its partner entry")
                 continue
             if not fwd_bbs:
                 BBS_LOG.error(log_tag + f"Error FWD-CFG ID for ({bid})")
