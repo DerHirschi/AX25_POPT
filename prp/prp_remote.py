@@ -16,6 +16,7 @@ from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
 from .prp_log_stream import PRPLogStream
 from .prp_mon_decoder import PRPMonDecoder
+from .prp_mon_ring import MonRing
 from .prp_errors import PrpDecodeError
 from .prp_protocol_handler import PRPProtocolHandler
 from .prp_remote_monitor import PRPRemoteMonitor
@@ -87,6 +88,8 @@ class PRPremote:
         self._log_stream     = PRPLogStream(self)
         # == Remote-Monitor: PRP der Gegenstation mitlesbar (Phase 3a), Zustand je Verbindung
         self._prp_mon_decoder = PRPMonDecoder()
+        self._mon_ring       = MonRing()     # R56 2b: the window reads it (prp.mon_lines)
+        self.no_auto_login_once = False      # R56 2b: prp.chan_handshake - no login after that handshake
 
         # ===================================================================
         # Helper TX-Buffer
@@ -435,6 +438,11 @@ class PRPremote:
             self._prp_mon_decoder.feed(mon_conf)
         except Exception as e:  # Monitor darf die Verbindung nie stören
             logger.warning(f"PRP-Mon decoder: {e}")
+        self._mon_ring.append(mon_conf)
+
+    @property
+    def mon_ring(self):
+        return self._mon_ring
 
     def prp_rx_process(self, frame: bytes):
         """
@@ -526,6 +534,11 @@ class PRPremote:
     def auto_login(self):
         """Automatischer PRP-Login nach erfolgreichem ausgehendem Handshake."""
         if not self.is_handshake:
+            return False
+        if getattr(self, 'no_auto_login_once', False):        # getattr: instances built without __init__
+            # the side bar's handshake of a link the station list does not take (prp.chan_handshake,
+            # SECURITY condition 25.12.): the handshake only, a login is the user's own step
+            self.no_auto_login_once = False
             return False
         if self._prp_auth.is_authenticated(self._to_call_str):
             return False

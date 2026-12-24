@@ -7,7 +7,9 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_status_icons import StatusFrame, STATE_ICON_DEF_COLOR_DISABLED
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.guiMain.ui_access import channel_snap, core_query, has_query
+from core.ui_port.plain import thaw
+from gui.guiMain.ui_access import channel_snap, core_query, has_query, snapshot
+from gui.prp.admin.station_proxy import ChannelProxy
 from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 
 
@@ -16,12 +18,14 @@ BTN_STYLE = 'PRPSide.TButton'
 
 
 class PRP_ControlFrame(ttk.Frame):
-    def __init__(self, parent, main_gui, get_conn, frame_title='PRP',
-                 state_provider=None, on_remote_states=None,
-                 polling_fallback=False):
+    def __init__(self, parent, main_gui, frame_title='PRP', state_provider=None, on_remote_states=None,
+                 polling_fallback=False, get_station=None):
+        """ R56 2b: the link of the channel comes from the snapshot prp.chan_states (ChannelProxy), no
+        connection object; get_station() -> a station object instead (tests) """
         super().__init__(parent)
         self._main_gui = main_gui
-        self._get_conn = get_conn
+        self._get_station = get_station
+        self._station = None            # ChannelProxy of the shown link
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._state_provider = state_provider
         self._on_remote_states = on_remote_states
@@ -194,10 +198,21 @@ class PRP_ControlFrame(ttk.Frame):
                                      else text)
 
     def _get_prp(self):
-        conn = self._get_conn()
-        if hasattr(conn, 'prp'):
-            return conn.prp
-        return None
+        """ the PRP link of the current channel (ChannelProxy) or None """
+        if self._get_station is not None:
+            return self._get_station()
+        ch_id = int(getattr(self._main_gui, 'channel_index', 0) or 0)
+        rows = thaw(snapshot(self._main_gui, 'prp.chan_states') or {}) if has_query('prp.chan_states') else {}
+        row = rows.get(str(ch_id)) if isinstance(rows, dict) else None
+        if not row:
+            self._station = None
+            return None
+        station = self._station
+        if station is None or (station.uid, station.inst) != (str(row.get('uid')), row.get('inst')):
+            station = self._station = ChannelProxy(self._main_gui, row)
+        else:
+            station.update(row)
+        return station
 
     def _get_prp_remote_stat_by_key(self, state_key: str):
         prp = self._get_prp()
@@ -242,15 +257,16 @@ class PRP_ControlFrame(ttk.Frame):
         if state_cfg_to_send is None:
             logger.warning("PRP GUI: Keine Verbindung mehr zur Remote Station ?")
             return
-        state_cfg_to_send.update(dict(cli_esc=self._prp_cli_esc_var.get()))
+        cli_esc = self._prp_cli_esc_var.get()
+        state_cfg_to_send.update(dict(cli_esc=cli_esc))
         state_cfg_to_send.update(self._get_extra_state_updates())
         state_cfg_to_send.update(state_cfg)
         if not prp.send_remote_state_update(state_cfg_to_send):
             return
         self._mark_cmd_pending()
         self._change_btn_states('cmd_send')
-        if hasattr(prp, 'update_own_states'):
-            prp.update_own_states(dict(cli_esc=self._prp_cli_esc_var.get()))
+        if hasattr(prp, 'update_own_states') and (getattr(prp, 'get_own_states', None) or {}).get('cli_esc') != cli_esc:
+            prp.update_own_states(dict(cli_esc=cli_esc))
 
     def _cmd_disco(self):
         prp = self._get_prp()
@@ -303,13 +319,10 @@ class PRP_ControlFrame(ttk.Frame):
     def _admin_uid(self) -> str:
         """ the station the admin window opens on: the PRP uid of the channel, else its connection uid; '' without
         a connection. S2: snapshot channels and query prp.chan (DEV-PRP) - until R54 brings prp.chan in, the
-        PRP uid is read directly """
+        PRP uid is read directly. R56 2b: without the PRP module in the core no station """
         ch_id = int(getattr(self._main_gui, 'channel_index', 0) or 0)
         if not has_query('prp.chan'):
-            conn = self._get_conn()
-            if conn is None or not getattr(conn, 'uid', ''):
-                return ''
-            return str(getattr(getattr(conn, 'prp', None), 'uid', '') or conn.uid)
+            return ''
         row = channel_snap(self._main_gui, ch_id)
         if not row or not row.get('uid'):
             return ''
@@ -413,6 +426,15 @@ class PRP_ControlFrame(ttk.Frame):
             self._logout_btn.configure(state='disabled')
             self._admin_btn.configure(state='disabled')
             self._handshake_btn.configure(state='disabled')
+            return
+
+        if not getattr(prp, 'listed', True):
+            # R56 2b: a link the station list does not take (prp.chan_states listed False) - the core takes only
+            # its handshake (prp.chan_handshake), so only that button is offered
+            for btn in (self._start_btn, self._stop_btn, self._update_btn, self._disco_btn, self._login_btn,
+                        self._logout_btn, self._admin_btn):
+                btn.configure(state='disabled')
+            self._handshake_btn.configure(state='disabled' if prp.is_handshake else 'normal')
             return
 
         if self._get_prp_remote_stat_by_key('login_ok'):

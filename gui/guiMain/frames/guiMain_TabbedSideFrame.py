@@ -168,8 +168,7 @@ class SideTabbedFrame:
         ################################################
         self._prp_control = PRP_ControlFrame(
             tab_prp,
-            main_gui=self._root_class,
-            get_conn=self._root_class.get_conn,
+            main_gui=self._root_class,          # R56 2b: the link of the channel from prp.chan_states
             frame_title='PRP',
             polling_fallback=True,
         )

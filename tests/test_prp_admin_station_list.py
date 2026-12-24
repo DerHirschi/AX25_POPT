@@ -127,21 +127,29 @@ def test_loopback_sysop_sysop_after_handshake_both_listed():
     assert _listed([a, b]) == {str(a.uid), str(b.uid)}
 
 
-def test_remote_monitor_packets_reach_admin_tab_for_incoming_side():
-    """ Monitor-Pakete kommen mit der PRP-UID. Bei einer eingehenden AX.25-Verbindung ist die
-    umgekehrt zur Verbindungs-UID, die die Stationsliste führt (Fehlerbericht: alte GUI zeigte
-    die Daten, der Monitor-Tab nicht) """
-    got = []
-    win = SimpleNamespace(_uid='MD1TES:MD2SAW-1', _prp=SimpleNamespace(uid='MD2SAW-1:MD1TES'),
-                          _monitor_tab=lambda: SimpleNamespace(add_packet=got.append))
-    win._is_selected_prp = lambda u: aw.PRPAdminWindow._is_selected_prp(win, u)
-    aw.PRPAdminWindow.rem_mon_update(win, {'n': 1}, 'MD2SAW-1:MD1TES')   # PRP-UID
-    aw.PRPAdminWindow.rem_mon_update(win, {'n': 2}, 'MD1TES:MD2SAW-1')   # Gegenrichtung (CH 1)
-    aw.PRPAdminWindow.rem_mon_update(win, {'n': 3}, 'DL1ABC:MD2SAW')     # andere Station
-    win._prp = None
-    aw.PRPAdminWindow.rem_mon_update(win, {'n': 4}, 'MD2SAW-1:MD1TES')   # keine Station gewählt
-    assert got == [{'n': 1}]
+def test_remote_monitor_frames_of_the_selected_link_only():
+    """ R56 2b: the core keeps the monitor frames per PRP link (prp.mon_lines); the window asks the selected
+    station for the frames after the last one shown - no PRP-UID direction to match any more (the old report:
+    an incoming link gave the frames with the reversed UID) """
+    got, asked = [], []
 
+    class Prp:
+        uid, inst = 'MD2SAW-1:MD1TES', 1
+
+        def mon_since(self, seq, last=0):
+            asked.append((seq, last))
+            return (seq + 2, [{'n': seq + 1}, {'n': seq + 2}], False)
+    prp = Prp()
+    win = SimpleNamespace(_stations={prp.uid: prp}, _prp=prp, _mon_uid=None, _mon_seq=0, _mon_inst=None,
+                          _monitor_tab=lambda: SimpleNamespace(add_packet=got.append))
+    aw.PRPAdminWindow._pull_monitor(win)
+    assert got == [], 'nothing before the station was shown'
+    assert aw.PRPAdminWindow.monitor_history(win, prp.uid) == [{'n': 1}, {'n': 2}]
+    aw.PRPAdminWindow._pull_monitor(win)
+    assert got == [{'n': 3}, {'n': 4}] and asked[-1] == (2, 0)
+    win._prp = None
+    aw.PRPAdminWindow._pull_monitor(win)                                 # no station chosen
+    assert len(got) == 2
 
 
 # == R41 Nutzerwunsch: nur PRP-fähige Stationen, nur Benutzerkanäle

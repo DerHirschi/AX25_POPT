@@ -292,5 +292,68 @@ class TestSizeLimitSecurity267(_Files):
         self.assertTrue(os.path.exists(self.target + F.PART_SUFFIX), 'the part is kept')
 
 
+class TestLogsFetchR56(_Files):
+    """ R56 2b: 'Logs holen' in the core - prp.logs_fetch / logs_answer / logs_stop, snapshot prp.logs_fetches """
+    def setUp(self):
+        super().setUp()
+        F._FETCHES.clear()              # fetches of GUI tests before this one in the same process
+        self.addCleanup(F._FETCHES.clear)
+
+    def fetch(self, token='L1', folder=None, since=''):
+        return F._logs_fetch(self.core, 1, self.uid, token, folder or self.tmp, since)
+
+    def test_folder_rules(self):
+        from cfg.constant import CFG_data_path
+        os.makedirs(CFG_data_path, exist_ok=True)
+        cases = [(os.path.join(self.tmp, 'missing'), 'logs_fetch_path'), ('relative', 'logs_fetch_path'),
+                 (os.path.abspath(CFG_data_path), 'logs_fetch_data_dir')]
+        for folder, code in cases:
+            with self.subTest(folder=folder), self.assertRaises(JobFailed) as ctx:
+                self.fetch(folder=folder)
+            self.assertTrue(str(ctx.exception).startswith(code), ctx.exception)
+        with self.assertRaises(ValueError):
+            self.fetch(since='gestern')
+        with self.assertRaises(ValueError):
+            self.fetch(token='bad token')
+        self.assertEqual(F._FETCHES, {})
+
+    def test_started_row_answer_and_stop(self):
+        self.fetch()
+        with self.assertRaises(ValueError):
+            self.fetch()                                    # token in use
+        rows = F._logs_fetches(self.core)
+        self.assertEqual(set(rows), {'L1'})
+        row = rows['L1']
+        self.assertEqual((row['ch_id'], row['uid']), (1, self.uid))
+        self.assertIn(row['state'], ('listing', 'failed'))
+        with self.assertRaises(JobFailed):
+            F._logs_answer(self.core, 1, self.uid, 'L1', True)      # not waiting for an answer
+        with self.assertRaises(JobFailed):
+            F._logs_stop(self.core, 1, 'MD9XXX-other', 'L1')        # another station
+        F._logs_stop(self.core, 1, self.uid, 'L1')
+        self.assertFalse(F._logs_fetches(self.core)['L1']['active'])
+        with self.assertRaises(JobFailed):
+            F._logs_stop(self.core, 1, self.uid, 'nope')
+
+    def test_jobs_carry_a_facade_token(self):
+        self.fetch(token='L7')
+        jobs = [j for j in get_admin_client(self.a.prp).get_jobs() if j.sub_op == 'GET_LOGS']
+        self.assertEqual([j.facade_token for j in jobs], ['L7-1'])
+
+    def test_running_fetches_bounded(self):
+        for n in range(F.FETCHES_RUNNING_MAX):
+            self.fetch(token=f'L{n}')
+            F._FETCHES[f'L{n}']['fetch'].state = 'fetching'
+        with self.assertRaises(JobFailed) as ctx:
+            self.fetch(token='Lx')
+        self.assertTrue(str(ctx.exception).startswith('logs_fetch_busy'))
+
+    def test_roles(self):
+        for name in ('prp.logs_fetch', 'prp.logs_answer', 'prp.logs_stop'):
+            self.assertEqual((COMMANDS[name].role, COMMANDS[name].local_only), ('admin', True), name)
+        from core.ui_port import QUERIES
+        self.assertEqual((QUERIES['prp.logs_fetches'].role, QUERIES['prp.logs_fetches'].local_only), ('admin', True))
+
+
 if __name__ == '__main__':
     unittest.main()

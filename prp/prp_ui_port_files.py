@@ -20,6 +20,15 @@ file over FILE_MAX ends the save with 'file_save_size' and drops the part; 'file
 not the room for the rest (plus SPACE_RESERVE). K2: the part is opened for writing with O_NOFOLLOW, regular files
 only.
 
+R56 step 2b: 'Logs holen' (PRIO 17 P4) runs in the core too - prp/prp_admin/prpAdmin_logfetch.LogFetch with the
+admin client of the link, the files written by the core into a new folder below the chosen one (0700 / 0600):
+
+    prp.logs_fetch    command: start (token of the window, folder - absolute, existing, not the data folder -,
+                      since 'YYYY-MM-DD' or '')
+    prp.logs_answer   command: the window's answer once the list is known (state 'confirm': size and time)
+    prp.logs_stop     command: stop (the running range is cancelled, its part file removed)
+    prp.logs_fetches  snapshot: {token: progress row} of the fetches of this run
+
 Tk-free, Python >= 3.8.
 """
 import base64
@@ -33,7 +42,8 @@ import zlib
 from core.ui_port.cfg_transfer_port import write_target
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
-from prp.prp_ui_port import ARGS, _target
+from core.ui_port.queries import snapshot
+from prp.prp_ui_port import ARGS, STATES_REFRESH_S, _target
 
 PART_SUFFIX = '.part'
 META_KEYS = ('call', 'path', 'size', 'mtime')
@@ -249,3 +259,94 @@ def _file_save(core, ch_id, uid, path, op, overwrite, meta, resume, token):
         return _commit(path, save)
     _end(path, drop=op == 'drop')
     return {'have': save['have']}
+
+
+# ------------------------------------------------------------------------------------------------ logs (2b)
+FETCHES_RUNNING_MAX = 2
+FETCHES_KEPT = 8                        # finished ones the window can still read
+_FETCHES = {}                           # token -> {'fetch', 'station'}, oldest first
+
+
+class _TaggedClient:
+    """ the admin client for LogFetch: its jobs carry a facade token (the window's channel strip shows and
+    cancels them by it) """
+    def __init__(self, client, token):
+        self._client, self._token, self._n = client, token, 0
+
+    def request(self, *args, **kwargs):
+        job = self._client.request(*args, **kwargs)
+        self._n += 1
+        job.facade_token = f'{self._token}-{self._n}'
+        return job
+
+    def cancel(self, job_id):
+        return self._client.cancel(job_id)
+
+
+def _fetch_of(token, station):
+    with _LOCK:
+        entry = _FETCHES.get(token)
+    if entry is None or entry['station'] != station:
+        raise JobFailed('logs_fetch: no such fetch')
+    return entry['fetch']
+
+
+@command('prp.logs_fetch', role='admin', local_only=True, key='token',
+         args=dict(ARGS, token=str, folder=str, since=(str, '')))
+def _logs_fetch(core, ch_id, uid, token, folder, since):
+    """ fetches all log files of the remote station into a new folder below folder (state in prp.logs_fetches) """
+    from prp.prp_admin.prpAdmin_logfetch import LogFetch
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_log import parse_since
+    from prp.prp_ui_port_admin import _checked_token, _client
+    _checked_token(token)
+    parse_since(since)                                          # ValueError: not 'YYYY-MM-DD'
+    if not os.path.isdir(folder):
+        raise JobFailed('logs_fetch_path: the folder does not exist')
+    write_target(os.path.join(folder, 'x'), 'logs_fetch')      # absolute, not the data folder
+    prp = _target(core, ch_id, uid)
+    with _LOCK:
+        if token in _FETCHES:
+            raise ValueError('token in use')
+        if sum(1 for e in _FETCHES.values() if e['fetch'].active) >= FETCHES_RUNNING_MAX:
+            raise JobFailed('logs_fetch_busy: other fetches are running')
+        for old in [t for t, e in _FETCHES.items() if not e['fetch'].active][:max(0, len(_FETCHES) - FETCHES_KEPT)]:
+            _FETCHES.pop(old)
+        fetch = LogFetch(_TaggedClient(_client(prp), token), folder, prp.to_call_str, since=since,
+                         label=lambda name: f'logs {name}', confirm=lambda _fetch: None)
+        _FETCHES[token] = {'fetch': fetch, 'station': (int(ch_id), str(uid))}
+    fetch.start()
+
+
+@command('prp.logs_answer', role='admin', local_only=True, key='token', args=dict(ARGS, token=str, go=bool))
+def _logs_answer(core, ch_id, uid, token, go):
+    """ the answer to a fetch that waits (state 'confirm'): go on or stop """
+    if not _fetch_of(token, (int(ch_id), str(uid))).answer(go):
+        raise JobFailed('logs_fetch: not waiting for an answer')
+
+
+@command('prp.logs_stop', role='admin', local_only=True, key='token', args=dict(ARGS, token=str))
+def _logs_stop(core, ch_id, uid, token):
+    """ stops a fetch (the running range is cancelled) """
+    _fetch_of(token, (int(ch_id), str(uid))).stop()
+
+
+def _fetch_row(fetch, station) -> dict:
+    have, total = fetch.progress()
+    job = fetch.job
+    idx = fetch.idx
+    name = fetch.files[min(idx, len(fetch.files) - 1)][0] if fetch.files and idx >= 0 else ''
+    return {'ch_id': station[0], 'uid': station[1], 'state': str(fetch.state), 'active': bool(fetch.active),
+            'error': str(fetch.error), 'dir': str(fetch.dir), 'files': len(fetch.files), 'idx': int(idx),
+            'name': str(name), 'have': int(have), 'total': int(total), 'raw': int(fetch.raw),
+            'wire': int(fetch.wire), 'ratio': fetch.ratio, 'masked': int(fetch.masked),
+            'cut_lines': int(fetch.cut_lines), 'changed': [str(n) for n in fetch.changed],
+            'truncated': bool(fetch.truncated), 'done_files': [str(n) for n in fetch.done_files],
+            'started': float(fetch.started), 'job_token': str(getattr(job, 'facade_token', '') or '')}
+
+
+@snapshot('prp.logs_fetches', role='admin', refresh_s=STATES_REFRESH_S, local_only=True)
+def _logs_fetches(core):
+    """ the log fetches of this run: {token: {state, files, name, have, total, raw, wire, dir, error ...}} """
+    with _LOCK:
+        entries = list(_FETCHES.items())
+    return {token: _fetch_row(e['fetch'], e['station']) for token, e in entries}

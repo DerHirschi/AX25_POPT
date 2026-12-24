@@ -13,6 +13,7 @@ station, wire = bytes of the admin answers on the link (after LZHUF, with header
 """
 import os
 import re
+import shutil
 import time
 import zlib
 
@@ -24,7 +25,10 @@ logger = PRP_ADMIN_LOG
 
 PART_SUFFIX = '.part'
 
+TOTAL_MAX   = 1 << 30       # listed bytes of one fetch; more is refused (a remote names the sizes itself)
+SPACE_RESERVE = 64 << 20    # free space left in the target folder after the fetch
 ST_LISTING  = 'listing'
+ST_CONFIRM  = 'confirm'     # the list came, the user is asked (confirm returned None; answer() goes on)
 ST_FETCHING = 'fetching'
 ST_DONE     = 'done'
 ST_FAILED   = 'failed'
@@ -39,8 +43,9 @@ def folder_name(call: str, now=None) -> str:
 class LogFetch:
     """
     Drives the download with the admin client (PRPAdminClient.request). on_change(fetch) runs after every
-    step (in the thread of the client's callbacks, the Tk thread in the GUI). confirm(fetch) -> bool runs once
-    after the list came (files, total known), before anything is fetched; False stops.
+    step (in the thread of the client's callbacks: the PRP tasker since R56 2b). confirm(fetch) runs once after
+    the list came (files, total known), before anything is fetched: True goes on, False stops, None waits in
+    ST_CONFIRM for answer(go) (the window asks the user, prp.logs_answer). The folder is 0700, the files 0600.
     """
 
     def __init__(self, client, dest_dir: str, call: str, since: str = '', on_change=None, label=None,
@@ -64,15 +69,17 @@ class LogFetch:
         self.wire       = 0         # bytes of the answers on the link
         self.masked     = 0         # secret values the remote station masked
         self.cut_lines  = 0         # lines longer than a range: only their start came (remote 'cut')
-        self.total      = 0         # listed bytes
+        self.total      = 0         # listed bytes (less the part of a file rotated meanwhile)
+        self.listed     = 0         # listed bytes as the list came: the bound of what is written
         self.started    = time.time()
         self.job        = None
         self._fh        = None
+        self._part      = ''
 
     # ======================================================================
     @property
     def active(self):
-        return self.state in (ST_LISTING, ST_FETCHING)
+        return self.state in (ST_LISTING, ST_CONFIRM, ST_FETCHING)
 
     @property
     def ratio(self):
@@ -121,15 +128,45 @@ class LogFetch:
         self.files = files
         self.truncated = bool((job.result or {}).get('truncated'))
         self.total = sum(f[1] for f in files)
+        self.listed = self.total
         self.wire += int(job.rx_total or 0)
         if not files:
             self._end(ST_DONE)
             return
-        if self._confirm is not None and not self._confirm(self):
+        if self.total > TOTAL_MAX:
+            self._fail(f'{self.total} bytes listed, at most {TOTAL_MAX}')
+            return
+        go = self._confirm(self) if self._confirm is not None else True
+        if go is None:
+            self.state = ST_CONFIRM
+            self._changed()
+            return
+        if not go:
             self._end(ST_STOPPED)
             return
+        self._begin()
+
+    def answer(self, go: bool) -> bool:
+        """ the user's answer while ST_CONFIRM: go on or stop; False if nothing waited for it """
+        if self.state != ST_CONFIRM:
+            return False
+        if go:
+            self._begin()
+        else:
+            self._end(ST_STOPPED)
+        return True
+
+    def _begin(self):
         try:
-            os.makedirs(self.dir, exist_ok=False)
+            free = shutil.disk_usage(os.path.dirname(os.path.abspath(self.dir))).free
+        except OSError as ex:
+            self._fail(f'free space unknown: {ex.strerror or ex}')
+            return
+        if free < self.total + SPACE_RESERVE:
+            self._fail(f'{self.total} bytes do not fit (free {free})')
+            return
+        try:
+            os.makedirs(self.dir, mode=0o700, exist_ok=False)
         except OSError as ex:
             self._fail(f'{self.dir}: {ex.strerror or ex}')
             return
@@ -146,7 +183,10 @@ class LogFetch:
         name = self.files[self.idx][0]
         self.off = 0
         try:
-            self._fh = open(os.path.join(self.dir, name + PART_SUFFIX), 'wb')
+            path = os.path.join(self.dir, name + PART_SUFFIX)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+            self._fh = os.fdopen(os.open(path, flags, 0o600), 'wb')
+            self._part = path
         except OSError as ex:
             self._fail(f'{name}: {ex.strerror or ex}')
             return
@@ -183,8 +223,12 @@ class LogFetch:
         except (TypeError, ValueError):
             n = nxt = rsize = -1
         if (r.get('f') != name or r.get('off') != self.off or n < 0 or nxt != self.off + n
-                or format(zlib.crc32(text) & 0xFFFFFFFF, '08x') != r.get('crc32')):
+                or len(text) > DL_RANGE_MAX + 1 or format(zlib.crc32(text) & 0xFFFFFFFF, '08x') != r.get('crc32')):
             self._fail(f'{name}: range {self.off} damaged')
+            return
+        if self.text + len(text) > self.listed + DL_RANGE_MAX * len(self.files):
+            # a log that grows is not followed (one range past its listed size at most): more is a wrong remote
+            self._fail(f'{name}: more than the listed {self.listed} bytes')
             return
         try:
             # a cut line (only its start came): end it, so the next line does not stick to it
@@ -220,7 +264,7 @@ class LogFetch:
         fh, self._fh = self._fh, None
         if fh is None:
             return
-        part = fh.name
+        part = self._part                   # fdopen: fh.name is the descriptor
         try:
             fh.close()
             if keep:

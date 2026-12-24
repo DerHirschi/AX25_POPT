@@ -575,5 +575,77 @@ class TestClientFetch(_LogDir):
         self.assertTrue(folder_name('', 0).startswith('station_logs_'))
 
 
+class TestClientFetchBoundsR56(_LogDir):
+    """ R56 2b: the fetch runs in the core - the remote names the sizes, so: a cap, the free space, one range at
+    most per answer (as SECURITY>KOORDINATION-267 M1 for prp.file_save); the window answers the question later """
+    def setUp(self):
+        super().setUp()
+        self.dest = os.path.join(self.tmp, 'dest')
+        os.makedirs(self.dest)
+
+    def test_listed_too_much_refused(self):
+        from prp.prp_admin import prpAdmin_logfetch as LF
+
+        def tamper(args, result, raw):
+            if args['op'] == 'files':
+                result['files'] = [['popt.log', LF.TOTAL_MAX, 1], ['popt.log.1', 1, 1]]
+            return result, raw
+        self.write('popt.log', b'a\n')
+        client = _FakeClient(make_module(), tamper)
+        with self.assertLogs(prpAdminMod_log.logger, logging.WARNING):
+            fetch = LogFetch(client, self.dest, 'MD1ABC').start()
+            client.run()
+        self.assertEqual(fetch.state, ST_FAILED)
+        self.assertEqual(os.listdir(self.dest), [], 'no folder made')
+
+    def test_no_room_refused(self):
+        from prp.prp_admin import prpAdmin_logfetch as LF
+        self.write('popt.log', log_text(10))
+        usage = shutil.disk_usage(self.dest)
+        client = _FakeClient(make_module())
+        with mock.patch.object(LF.shutil, 'disk_usage', return_value=usage._replace(free=LF.SPACE_RESERVE)), \
+                self.assertLogs(prpAdminMod_log.logger, logging.WARNING):
+            fetch = LogFetch(client, self.dest, 'MD1ABC').start()
+            client.run()
+        self.assertEqual(fetch.state, ST_FAILED)
+        self.assertIn('do not fit', fetch.error)
+        self.assertEqual(os.listdir(self.dest), [])
+
+    def test_oversized_range_refused(self):
+        def tamper(args, result, raw):
+            if args['op'] == 'fetch':
+                raw = raw * (2 * DL_RANGE_MAX // max(1, len(raw)) + 2)
+                result['crc32'] = format(zlib.crc32(raw) & 0xFFFFFFFF, '08x')
+            return result, raw
+        self.write('popt.log', log_text(10))
+        client = _FakeClient(make_module(), tamper)
+        with self.assertLogs(prpAdminMod_log.logger, logging.WARNING):
+            fetch = LogFetch(client, self.dest, 'MD1ABC').start()
+            client.run()
+        self.assertEqual(fetch.state, ST_FAILED)
+        self.assertEqual(os.listdir(fetch.dir), [], 'nothing of it written')
+
+    def test_question_answered_later_private_files(self):
+        import stat
+        from prp.prp_admin.prpAdmin_logfetch import ST_CONFIRM
+        self.write('popt.log', log_text(10))
+        client = _FakeClient(make_module())
+        fetch = LogFetch(client, self.dest, 'MD1ABC', confirm=lambda f: None).start()
+        client.run()
+        self.assertEqual(fetch.state, ST_CONFIRM)
+        self.assertTrue(fetch.active)
+        self.assertEqual(os.listdir(self.dest), [], 'nothing before the answer')
+        self.assertTrue(fetch.answer(True))
+        self.assertFalse(fetch.answer(True), 'answered once')
+        client.run()
+        self.assertEqual(fetch.state, ST_DONE, fetch.error)
+        self.assertEqual(stat.S_IMODE(os.stat(fetch.dir).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(fetch.dir, 'popt.log')).st_mode), 0o600)
+        other = LogFetch(client, self.dest, 'MD1ABC', confirm=lambda f: None).start()
+        client.run()
+        other.answer(False)
+        self.assertEqual(other.state, ST_STOPPED)
+
+
 if __name__ == '__main__':
     unittest.main()

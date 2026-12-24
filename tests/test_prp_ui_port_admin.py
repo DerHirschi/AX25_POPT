@@ -135,11 +135,13 @@ class TestMasking(unittest.TestCase):
                 self.assertEqual(masked['status'], 'ok')
         self.assertEqual(A._masked_for('PING', {'x': '192.0.2.1'}), {'x': '192.0.2.1'}, 'other answers as before')
 
-    def test_s2_log_range_stays_a_file(self):
-        """ a range of 'Logs holen' keeps its bytes (CRC): the remote scrubbed the secrets, the window writes it """
+    def test_s2_log_range_stays_in_the_core(self):
+        """ R56 2b: the core fetches the logs (prp.logs_fetch) - a range never leaves it, its length only """
         from prp.prp_admin.prpAdmin_v2 import RAW_KEY
         value = {'status': 'ok', 'f': 'popt.log', RAW_KEY: b'ban 192.0.2.9\n', 'crc32': '1'}
-        self.assertEqual(A._masked_for('GET_LOGS', value)[RAW_KEY], b'ban 192.0.2.9\n')
+        masked = A._masked_for('GET_LOGS', value)
+        self.assertNotIn(RAW_KEY, masked)
+        self.assertEqual((masked['raw_len'], masked['f']), (14, 'popt.log'))
 
 
 class _Admin(_Step1):
@@ -317,6 +319,23 @@ class TestClientProxy(_Admin):
         proxy, _col = self.proxy()
         job = proxy.request('PING', {})
         self.assertEqual((job.state, job.error), ('error', 'no PRP handshake'))
+
+    def test_jobs_of_the_core_shown_read_only(self):
+        """ R56 2b: the log fetch runs in the core - its jobs (token of the fetch) show in the channel strip """
+        self.login()
+        proxy, _col = self.proxy()
+        client, job = _finished_ping(self.a.prp, 'L3-1')
+        tasker_round = __import__('test_ui_port_s2_facade').tasker_round
+        tasker_round(self.core)
+        proxy.poll()
+        foreign = [j for j in proxy.get_jobs() if j.token == 'L3-1']
+        self.assertEqual(len(foreign), 1)
+        self.assertTrue(foreign[0].foreign)
+        self.assertEqual(foreign[0].on_done, None, 'no callback: the result stays in the core')
+        job.facade_token = 'gone'
+        tasker_round(self.core)
+        proxy.poll()
+        self.assertTrue(foreign[0].is_final, 'a job the core forgot ends here too')
 
 
 class SimpleOwner:

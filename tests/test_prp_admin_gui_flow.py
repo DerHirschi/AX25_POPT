@@ -52,7 +52,7 @@ def setup():
     core = fake_core({1: a, 13: b})
     # the snapshot is built every 0.2 s of wall time; the test runs core rounds faster: build it in each
     from core.ui_port.queries import SNAPSHOTS
-    _snaps = [SNAPSHOTS['prp.station_states'], SNAPSHOTS['prp.admin_jobs']]
+    _snaps = [SNAPSHOTS['prp.station_states'], SNAPSHOTS['prp.admin_jobs'], SNAPSHOTS['prp.logs_fetches']]
     _refresh = [snap.refresh_s for snap in _snaps]
     for snap in _snaps:
         snap.refresh_s = 0.0
@@ -78,10 +78,8 @@ def setup():
     # Rückwege PRP -> GUI wie im Hauptprogramm (popt_core -> guiMain -> ToplevelManager)
     popt = a.prp._port_handler
 
-    def mon_rx(pack, uid):
+    def mon_rx(pack, uid):         # R56 2b: the window reads the frames through prp.mon_lines, not from here
         mon_buf.setdefault(uid, []).append(pack)
-        if gui_root.toplevel_manager.prp_admin_win is not None:
-            gui_root.toplevel_manager.prp_admin_win.rem_mon_update(pack, uid)
 
     def resp(r, uid):
         if gui_root.toplevel_manager.prp_admin_win is not None:

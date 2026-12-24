@@ -18,7 +18,8 @@ Die Datei schreibt der Kern (R56, prp.file_save: nie in den PoPT-Datenordner, 06
 Daten laufen nicht durchs Fenster.
 
 Logs holen (PRIO 17 P4): alle Logdateien der Gegenstation (optional ab Datum) in einen neuen Ordner,
-Ablauf in prp/prp_admin/prpAdmin_logfetch.py. Am Ende stehen Bytes in den Logs und auf dem Link da.
+Ablauf in prp/prp_admin/prpAdmin_logfetch.py - seit R56 2b im Kern (prp.logs_fetch), der Tab zeigt den Stand
+(logs_fetch_view.py). Am Ende stehen Bytes in den Logs und auf dem Link da.
 """
 import math
 import os
@@ -27,10 +28,11 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, filedialog, messagebox
 
-from prp.prp_admin.prpAdmin_logfetch import LogFetch, ST_DONE, ST_STOPPED
+from prp.prp_admin.prpAdmin_logfetch import ST_DONE, ST_STOPPED
 from prp.prp_admin.prp_admin_modules.prpAdminMod_log import parse_since
 
 from .common import TabBase, KeyValueGrid, ASK_ABOVE_SECONDS
+from .logs_fetch_view import LogFetchView
 from .theme import tr, palette, fmt_bytes, fmt_duration
 from . import row_menu as rmenu
 
@@ -40,25 +42,6 @@ WIRE_FACTOR_V2 = 1.03        # binär, Teil-Overhead
 CHUNK_OVERHEAD = 60          # JSON-Gerüst + Admin-/PRP-Header je Teil
 DEFAULT_CHUNK = 2000
 LOGS_WIRE_GUESS = 0.4        # Logs holen: Text nach LZHUF, bis gemessen ist
-
-
-class _TabRequests:
-    """ LogFetch -> requests of the tab (login check, nothing shown after the window closed). Bound to the
-    client of the station it was started for: after a station change nothing goes to the new one, and the
-    cancel reaches the old one. """
-    def __init__(self, tab):
-        self._tab = tab
-        self._client = tab.client
-
-    def request(self, sub_op, args, label='', on_done=None, expect_bytes=None):
-        if self._tab.client is not self._client:
-            return None
-        return self._tab.request(sub_op, args, label=label, on_done=on_done, expect_bytes=expect_bytes,
-                                 ask_cost=False)
-
-    def cancel(self, job_id):
-        if self._client is not None:
-            self._client.cancel(job_id)
 
 
 def join_path(folder, name):
@@ -573,18 +556,31 @@ class FilesTab(TabBase):
         target = filedialog.askdirectory(parent=self, title=tr('prpa_logs_folder'), mustexist=True)
         if not target:
             return
-        self._logs = LogFetch(_TabRequests(self), target, self.call, since=since, on_change=self._logs_changed,
-                              label=lambda name: tr('prpa_job_logs').format(name), confirm=self._logs_confirm)
+        # R56 2b: the core fetches and writes (prp.logs_fetch); the tab shows its row and asks the user
+        self._logs = LogFetchView(self.win._gui_root, self.client, self.prp, target, since=since)
         self._logs_btn.configure(state='disabled')
         self._logs_stop_btn.grid()
-        self._logs.start()
+        if not self._logs.start():
+            self._logs.state, self._logs.error = 'failed', tr('prpa_need_login')
+            self._logs_changed(self._logs)
+
+    def background(self, now):
+        """ every window tasker round, whatever tab is shown: the state of the log fetch in the core """
+        fetch = self._logs
+        if fetch is None or getattr(fetch, 'shown', False):
+            return
+        changed = fetch.poll()
+        if fetch.state == 'confirm' and not fetch.asked:
+            fetch.answer(self._logs_confirm(fetch))
+        if changed or not fetch.active:
+            self._logs_changed(fetch)
 
     def _logs_confirm(self, fetch):
         """ once, with the list: ask if it takes long (estimate: logs compress to about 40 %) """
         secs = self.client.seconds_for(int(fetch.total * LOGS_WIRE_GUESS)) if self.client is not None else 0
         if secs <= ASK_ABOVE_SECONDS:
             return True
-        msg = tr('prpa_ask_cost').format(tr('prpa_logs_fetch') + f' ({len(fetch.files)})', fmt_bytes(fetch.total),
+        msg = tr('prpa_ask_cost').format(tr('prpa_logs_fetch') + f' ({fetch.files})', fmt_bytes(fetch.total),
                                          fmt_duration(secs))
         return messagebox.askokcancel(tr('prpa_ask_cost_title'), msg, parent=self)
 
@@ -598,6 +594,9 @@ class FilesTab(TabBase):
         if fetch.active:
             self._logs_tick()
             return
+        if getattr(fetch, 'shown', False):
+            return
+        fetch.shown = True
         self._logs_btn.configure(state='normal')
         self._logs_stop_btn.grid_remove()
         if fetch.state == ST_DONE:
@@ -626,11 +625,10 @@ class FilesTab(TabBase):
             self._logs_state.configure(text=tr('prpa_ed_loading'), style='PRPQuiet.TLabel')
             return
         have, total = fetch.progress()
-        name = fetch.files[min(fetch.idx, len(fetch.files) - 1)][0] if fetch.idx >= 0 else ''
         eta = self.client.seconds_for(int(max(0, total - have) * (fetch.wire / fetch.raw if fetch.raw
                                                                   else LOGS_WIRE_GUESS)))
         self._logs_state.configure(text=tr('prpa_logs_progress').format(
-            max(0, fetch.idx) + 1, len(fetch.files), name, fmt_bytes(have), fmt_bytes(total), fmt_duration(eta)),
+            max(0, fetch.idx) + 1, fetch.files, fetch.name, fmt_bytes(have), fmt_bytes(total), fmt_duration(eta)),
             style='PRPQuiet.TLabel')
 
     def _stop(self):

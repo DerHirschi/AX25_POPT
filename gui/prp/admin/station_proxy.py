@@ -8,7 +8,7 @@ answers them from the row. What they send goes out as a command; until its effec
 round), the keys sent count as pending here.
 
 Step 2a: the admin jobs and the cache are the ClientProxy's (client_proxy.py), the live log is read through the
-query prp.log_lines (LogLines below). Tk-free.
+query prp.log_lines (LogLines below). Step 2b: the remote monitor frames through prp.mon_lines (mon_since). Tk-free.
 """
 import time
 from types import SimpleNamespace
@@ -111,6 +111,17 @@ class StationProxy:
             stream = self._log_lines = LogLines(self)
         return stream
 
+    def mon_since(self, seq: int, last: int = 0):
+        """ the remote monitor frames after seq (prp.mon_lines) -> (newest seq, [frame dicts], more);
+        last=n: the last n frames instead """
+        answer = core_query(self._owner, 'prp.mon_lines', ch_id=self.ch_id, uid=self.uid, seq=int(seq),
+                            last=int(last))
+        if not answer:
+            return seq, [], False
+        answer = thaw(answer)
+        frames = [unpack(f) for f in answer.get('frames') or [] if isinstance(f, dict)]
+        return int(answer.get('seq', seq)), frames, bool(answer.get('more'))
+
     # -- what the window and the tabs do
     def _call(self, name, done=None, **args):
         def failed(ok, error):
@@ -146,12 +157,37 @@ class StationProxy:
             self._sent[k] = (v, now)
         return True
 
+    def update_own_states(self, updates: dict) -> bool:
+        """ the own states only, nothing sent (prp.state_update own_only) """
+        own = self.row.setdefault('own', {})
+        own.update(dict(updates))
+        return bool(self._call('prp.state_update', updates=dict(updates), own_only=True))
+
     def set_cli_esc(self, value: bool) -> bool:
         """ CLI-ESC on both sides: own state and the remote's """
         own = self.row.setdefault('own', {})
         own['cli_esc'] = bool(value)
         return self.send_remote_state_update({'cli_esc': bool(value)}, own=True)
 
+
+
+class ChannelProxy(StationProxy):
+    """ R56 2b: the PRP link of a channel as the side bar sees it (row of prp.chan_states). Any link of a user
+    channel, also one the station list does not take (listed False): then only its handshake can be started
+    (prp.chan_handshake), the other commands refuse it in the core. """
+    @property
+    def listed(self) -> bool:
+        return bool(self.row.get('listed'))
+
+    @property
+    def is_handshake_pending(self):
+        pending = self.row.get('hs_pending')
+        return None if pending is None else bool(pending)      # None: the handshake failed
+
+    def manual_handshake(self):
+        """ a listed station as in the admin window (prp.handshake, its auto login as configured); any other link
+        through prp.chan_handshake (handshake only, no login after it) """
+        return bool(self._call('prp.handshake' if self.listed else 'prp.chan_handshake'))
 
 
 class LogLines:

@@ -177,6 +177,16 @@ def test_files_fetch_logs_station_switch_cancels_on_the_old_station(setup):
                 mock.patch.object(tab_files.filedialog, 'askdirectory', return_value=tmp):
             files._logs_start()
             fetch = files._logs
+            # R56 2b: the core starts the fetch, the window sees its job; the remote is held (no b.cron), so the
+            # list request is still open when the station changes
+            from test_ui_port_s2_facade import tasker_round
+            for _ in range(20):
+                s.a.cron()
+                tasker_round(s.core)
+                s.win.tasker()
+                s.root.update()
+                if fetch.job is not None:
+                    break
             job = fetch.job
             assert job is not None and not job.is_final
             s.win._select(None)              # station change while the list request runs

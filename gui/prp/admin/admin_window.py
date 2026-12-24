@@ -6,9 +6,8 @@ PRP-Admin-Fenster (Phase 5, DESIGN_PRP_ADMIN_GUI.md)
     unten   Kanalstreifen: was auf diesem Link unterwegs ist und wartet, in Sekunden; offene Aufträge
 
 Lebenszyklus wie die übrigen PoPT-Fenster: ToplevelManager.prp_admin_win, tasker() alle 250 ms,
-destroy_win(). PRP-Antworten kommen im RX-Thread an und werden über den Admin-Client im
-Tk-Thread ausgeliefert (client.poll()). Remote-Monitor-Pakete und PRP-Antworten (Login/Logout) reicht
-der ToplevelManager im Tk-Thread über rem_mon_update() / gui_prp_response_handler() herein.
+destroy_win(). PRP-Antworten (Login/Logout) reicht der ToplevelManager im Tk-Thread über
+gui_prp_response_handler() herein; die Remote-Monitor-Pakete holt der Tasker über prp.mon_lines.
 
 R56 Schritt 1 (KOORDINATION>PRP-58): Stationen, Zustand, Leuchten und Anmeldung nur über die Fassade
 (prp/prp_ui_port.py): Momentaufnahme prp.station_states, Befehle prp.handshake / login / logout /
@@ -43,6 +42,8 @@ from .tab_system import SystemTab
 from .tab_console import ConsoleTab
 from .tab_extproc import ExtProcTab
 
+MON_HISTORY       = 400        # frames shown when a station is chosen
+MON_PAGES         = 4          # answers of prp.mon_lines per tasker round (50 frames each)
 LOGIN_GRACE_S     = 1.0        # nach der Login-Antwort: so lange, bis login_ok in der Momentaufnahme stehen muss
 STATUS_HOLD_S     = 20.0
 LOGIN_WAIT_S      = 120.0
@@ -76,6 +77,8 @@ class PRPAdminWindow(tk.Toplevel):
         self._prp = None
         self._client = None
         self._clients = {}           # uid -> ClientProxy (lives as long as its StationProxy)
+        self._mon_uid, self._mon_seq = None, 0       # remote monitor: station and last frame shown
+        self._mon_inst = None
         self._status_until = 0.0
         self._login_sent = 0.0
         self._view = None
@@ -475,14 +478,31 @@ class PRPAdminWindow(tk.Toplevel):
         lights.tick()
 
     # ======================================================================
-    # Daten vom ToplevelManager (Tk-Thread)
+    # Remote-Monitor (R56 2b: prp.mon_lines, der Kern hält die Pakete je Verbindung)
     # ======================================================================
-    def monitor_history(self, uid):
-        try:
-            buf = self._gui_root.get_remote_monitor_pack_buffer().get(uid)
-        except AttributeError:
+    def monitor_history(self, uid, n=MON_HISTORY):
+        """ die letzten n Pakete der Station; danach holt der Tasker die neuen (_pull_monitor) """
+        prp = self._stations.get(str(uid)) if uid else None
+        if prp is None:
             return []
-        return list(buf) if buf else []
+        self._mon_seq, frames, _more = prp.mon_since(0, last=n)
+        self._mon_uid, self._mon_inst = prp.uid, prp.inst
+        return frames
+
+    def _pull_monitor(self):
+        prp = self._prp
+        if prp is None or self._mon_uid != prp.uid:
+            return
+        if self._mon_inst != prp.inst:
+            self._mon_seq, self._mon_inst = 0, prp.inst     # reconnected, same uid: a new ring, from its start
+        tab = self._monitor_tab()
+        for _page in range(MON_PAGES):
+            seq, frames, more = prp.mon_since(self._mon_seq)
+            self._mon_seq = seq
+            for frame in frames:
+                tab.add_packet(frame)
+            if not more:
+                break
 
     def _is_selected_prp(self, remote_uid) -> bool:
         """ PRP meldet mit der UID der PRP-Instanz (bei eingehenden Verbindungen umgekehrt zur
@@ -490,10 +510,6 @@ class PRPAdminWindow(tk.Toplevel):
         if remote_uid is None or self._prp is None:
             return False
         return str(remote_uid) == str(self._prp.uid)
-
-    def rem_mon_update(self, rem_mon_ax25conf, remote_uid):
-        if self._is_selected_prp(remote_uid):
-            self._monitor_tab().add_packet(rem_mon_ax25conf)
 
     def gui_prp_response_handler(self, response, remote_uid):
         if not self._is_selected_prp(remote_uid):
@@ -558,10 +574,15 @@ class PRPAdminWindow(tk.Toplevel):
             self._scan_stations()       # only for a new version of the snapshot
         self._check_login()
         self._poll_client()
+        self._pull_monitor()
         self._update_view()
         self._update_header()
         self._update_lights(now)
         self._strip.tick()
+        for tab, *_rest in self._tabs:
+            background = getattr(tab, 'background', None)
+            if callable(background):
+                background(now)         # work that runs while another tab is shown (the log fetch)
         try:
             current = self._nb.nametowidget(self._nb.select()) if self._prp is not None else None
         except (tk.TclError, KeyError):

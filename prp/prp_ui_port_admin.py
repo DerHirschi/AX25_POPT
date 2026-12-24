@@ -12,6 +12,7 @@ jobs of the PRP admin window (remote commands with an answer) run in the core, t
     prp.cache_keys     query, admin: the cache keys of a station
     prp.cache          query (slow), admin: one cache entry {value, ts, wire_bytes} (packed, masked)
     prp.log_lines      query, admin: the live log records of the remote after a sequence number
+    prp.mon_lines      query, admin: the remote monitor frames of the link after a sequence number (step 2b)
     prp.file_save      command, admin: writes a downloaded file (prp/prp_ui_port_files.py)
 
 Masking (KOORDINATION>PRP-58 point 1, fail closed): the config, user database and system info of the remote leave
@@ -284,10 +285,10 @@ def _masked_for(op, value):
     if op in TEXT_OPS:
         from prp.prp_admin.prpAdmin_v2 import RAW_KEY
         if op == 'GET_LOGS' and isinstance(value, dict) and RAW_KEY in value:
-            # a range of 'Logs holen' (op fetch): a file download with its CRC, the remote scrubbed the secrets;
-            # R56 2b fetches in the core, then the range does not leave it at all
+            # a range of 'Logs holen' (op fetch): since R56 2b the core fetches and writes (prp.logs_fetch), the
+            # range does not leave it - its length only
             out = mask_texts({k: v for k, v in value.items() if k != RAW_KEY})
-            out[RAW_KEY] = value[RAW_KEY]
+            out['raw_len'] = len(value[RAW_KEY] or b'')
             return out
         return mask_texts(value)
     return value
@@ -348,3 +349,39 @@ def _log_lines(core, ch_id, uid, seq):
     return {'seq': recs[-1][0] if more else newest, 'records': pack([mask_texts(rec) for _s, rec in recs]),
             'more': more,
             'rx_bytes': int(stream.rx_bytes), 'supported': bool(stream.remote_supports())}
+
+
+MON_LINES_MAX = 50              # frames per answer (a frame packs to about 1 kB); 'more' asks again
+MON_LAST_MAX = 400              # frames the window shows when a station is chosen
+MON_DROP = frozenset(('axip_add',))     # no address of the remote's AXIP peer leaves the core
+
+
+def _plain_frame(conf) -> dict:
+    """ a decoded monitor frame as packed plain data; a value that is not plain is left out (logged once) """
+    out = {}
+    for k, v in conf.items():
+        if not isinstance(k, str) or k in MON_DROP:
+            continue
+        try:
+            out[k] = pack(v)
+        except TypeError as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_port_mon', k),
+                          f'PRP facade: monitor field {k} left out ({ex})')
+    return out
+
+
+@query('prp.mon_lines', role='admin', local_only=True, args=dict(ARGS, seq=(int, 0), last=(int, 0)))
+def _mon_lines(core, ch_id, uid, seq, last):
+    """ the remote monitor frames after seq: {seq, frames (packed), more}; last=n: the last n frames instead """
+    if not 0 <= last <= MON_LAST_MAX:
+        raise ValueError(f'last: 0..{MON_LAST_MAX}')
+    ring = getattr(_target(core, ch_id, uid), 'mon_ring', None)
+    if ring is None:
+        return {'seq': seq, 'frames': [], 'more': False}
+    if last:
+        newest, items = ring.last(last)
+        return {'seq': newest, 'frames': [_plain_frame(c) for _s, c in items], 'more': False}
+    newest, items = ring.after(seq, MON_LINES_MAX)
+    more = len(items) > MON_LINES_MAX
+    items = items[:MON_LINES_MAX]
+    return {'seq': items[-1][0] if more else newest, 'frames': [_plain_frame(c) for _s, c in items], 'more': more}

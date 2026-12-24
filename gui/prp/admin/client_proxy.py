@@ -181,6 +181,7 @@ class ClientProxy:
         self.remote_v2 = client.get('remote_v2', self.remote_v2)
         self.run_cmd_ok = client.get('run_cmd_ok', self.run_cmd_ok)
         by_token = {r.get('token'): r for r in row.get('jobs') or () if r.get('token')}
+        self._take_foreign(by_token)
         for job in list(self._jobs.values()):
             if job.delivered or job.fetching:
                 continue
@@ -195,6 +196,29 @@ class ClientProxy:
                     self._finish(job, r.get('state'), r.get('error', ''))
         out, self._delivered = self._delivered, []
         return out
+
+    def _take_foreign(self, by_token):
+        """ jobs of the core itself (the log fetch, prp.logs_fetch): shown in the channel strip and cancellable,
+        their results stay in the core """
+        mine = {j.token for j in self._jobs.values() if not getattr(j, 'foreign', False)}
+        known = {j.token: j for j in self._jobs.values() if getattr(j, 'foreign', False)}
+        for token, r in by_token.items():
+            if token in mine:
+                continue
+            job = known.get(token)
+            if job is None:
+                if r.get('is_final'):
+                    continue                # done before this window saw it
+                job = JobView(r.get('sub_op', ''), {}, r.get('label', ''), None, None, 0)
+                job.token, job.foreign = token, True
+                self._jobs[job.id] = job
+            job.take(r)
+            if r.get('is_final') and not job.delivered:
+                job.delivered = True
+                self._trim()
+        for token, job in known.items():
+            if token not in by_token and not job.delivered:
+                job.state, job.error, job.delivered = 'error', job.error or 'gone', True    # the core forgot it
 
     def link_closed(self):
         """ the station left the list: its open jobs end now (as PRPAdminClient.link_closed) """
