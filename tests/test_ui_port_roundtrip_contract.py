@@ -235,6 +235,18 @@ class TestAreaModulesOverTheWire(unittest.TestCase):
         finally:
             client.unsubscribe(sub)
 
+    def _settled(self, core, client, name, q, args, timeout: float = 10.0):
+        """ the direct answer once it is final: a query that answers {'pending': True} while its data is still being
+            built (routeaudit.report_preview) is asked again, so both sides compare the same, finished answer
+            (R54 full run, ws2 under load: 'changed on the wire' with a pending answer on one side) """
+        end = time.monotonic() + timeout
+        while True:
+            d = self._answer(client, name, q, args)
+            if not (isinstance(d, dict) and d.get('pending') is True) or time.monotonic() >= end:
+                return d
+            tasker_round(core)
+            time.sleep(0.05)
+
     def test_area_queries_over_the_wire(self):
         import importlib
         contracts = _area_contracts()
@@ -263,7 +275,7 @@ class TestAreaModulesOverTheWire(unittest.TestCase):
                     missing = [a for a in q.args if a not in sample and not _has_default(q, a)]
                     self.assertEqual(missing, [], f'{name}: SAMPLE_ARGS of {test_mod}.{cls_name} lacks them')
                     args = {a: sample[a] for a in q.args if a in sample}
-                    d = self._answer(direct, name, q, args)
+                    d = self._settled(core, direct, name, q, args)
                     self.assertEqual(foreign(d), [], f'{name}: direct answer')
                     r = self._answer(rt, name, q, args)
                     self.assertEqual(foreign(r, frozen_ok=False), [], f'{name}: after the wire')
