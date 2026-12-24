@@ -546,7 +546,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "msg=%s, "
                  "time=%s, "
                  "utctime=%s, "
-                 "type=%s WHERE MID=%s;"
+                 "type=%s WHERE MID=%s AND flag IN ('E', 'VL');"       # a draft or template only
                  )
         query_data = (from_call,
                       from_bbs,
@@ -561,8 +561,13 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                       utctime,
                       typ,
                       mid)
+        # KOORDINATION>BBS-105: never a mail in the forward or a received one's number (the callers check before,
+        # the WHERE closes the time between); False when no draft / template has this MID
+        if not mid:
+            return False
         self._commit_query_bin(query, query_data)
-        return True
+        rows = self._send_query_bin("SELECT COUNT(*) FROM pms_out_msg WHERE MID=%s AND flag IN ('E', 'VL');", (mid,))
+        return bool(rows) and rows[0][0] > 0
 
     def bbs_insert_local_msg_to_fwd(self, msg_struc: dict):
         bid = msg_struc.get('bid_mid', '')
