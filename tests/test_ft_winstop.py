@@ -36,13 +36,16 @@ def blocks(raw: bytes):
 
 
 class PrepLoopback(FtLoopback):
-    """ waits for the MD5/gzip worker thread of a sending DidaditMODE """
+    """ waits for the worker threads of DidaditMODE: MD5/gzip of the sender, and the file check (unpacking) of the
+        receiver. The port thread waits only CHECK_WAIT_S for the check; without this join run() turned over idle
+        steps while it ran - under load more than 20000 (flake LZH, KOORDINATION>TESTWACHE-52) """
 
     def step(self):
         ret = super().step()
-        th = getattr(getattr(self.tx.ft_obj, 'class_protocol', None), '_info_thread', None)
-        if th is not None:
-            th.join(10)
+        for side, name in ((self.tx, '_info_thread'), (self.rx, '_check_thread')):
+            th = getattr(getattr(side.ft_obj, 'class_protocol', None), name, None)
+            if th is not None:
+                th.join(10)
         return ret
 
 
