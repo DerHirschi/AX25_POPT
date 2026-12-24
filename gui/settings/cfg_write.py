@@ -30,7 +30,8 @@ WAIT_S = 15.0
 
 def mirror_of(owner, depth: int = 6, module_globals=None):
     """ the CfgMirror of the main window reachable from owner; a local one (no client) on the POPT_CFG of
-    module_globals (the calling window module) or of the owner's module if there is none """
+    module_globals (the calling window module) or of the owner's module if there is none. A test double there
+    (no Main_CFG) is returned itself: cfg_tx then writes into it directly. """
     from cfg.cfg_mirror import CfgMirror
     seen, level = set(), [owner]
     for _ in range(depth):
@@ -50,6 +51,9 @@ def mirror_of(owner, depth: int = 6, module_globals=None):
                     nxt.append(up)
         level = nxt
     cfg = _module_cfg(owner, module_globals)
+    from cfg.popt_config import Main_CFG
+    if not isinstance(cfg, Main_CFG):
+        return cfg                  # a test double: _GuiTx writes into it directly (_DirectTx)
     try:
         mirror = _LOCAL.get(cfg)
         if mirror is None:
@@ -60,15 +64,66 @@ def mirror_of(owner, depth: int = 6, module_globals=None):
 
 
 def _module_cfg(owner, module_globals=None):
-    """ the POPT_CFG the calling module uses (tests put their own Main_CFG there), else the one of the owner's
-    module, else the real one """
+    """ the POPT_CFG the calling module uses (tests put their own Main_CFG or a double there), else the one of the
+    owner's module, else the real one """
     import sys
     cfg = (module_globals or {}).get('POPT_CFG')
     if cfg is None:
         cfg = getattr(sys.modules.get(type(owner).__module__), 'POPT_CFG', None)
-    if cfg is None or not hasattr(cfg, '_cfg_lock'):
+    if cfg is None:
         from cfg.popt_config import POPT_CFG as cfg
     return cfg
+
+
+class _DirectTx:
+    """ a test double as POPT_CFG (no Main_CFG: no lock, no versions): its methods are called directly, as before
+    the transaction; callbacks run at the end of the outermost block. Never the case in PoPT. """
+
+    _mirror = None
+
+    def __init__(self, cfg):
+        self._cfg = cfg
+        self.depth = 0
+        self.jobs = {}
+        self.callbacks = []
+        self.done = False
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return getattr(self._cfg, name)
+
+    def call(self, name: str, /, **args):
+        logger.warning(f"Settings: command {name!r} not sent, no connection to the core")
+
+    def on_done(self, fn):
+        self.callbacks.append(fn)
+
+    def failed(self) -> list:
+        return []
+
+
+class _DirectBlock:
+    _open = {}                      # id(double) -> open _DirectTx
+
+    def __init__(self, cfg):
+        self._cfg = cfg
+        self.tx = None
+
+    def __enter__(self):
+        tx = self._open.get(id(self._cfg))
+        if tx is None:
+            tx = self._open[id(self._cfg)] = _DirectTx(self._cfg)
+        tx.depth += 1
+        self.tx = tx
+        return tx
+
+    def __exit__(self, exc_type, exc, tb):
+        self.tx.depth -= 1
+        if self.tx.depth == 0:
+            self._open.pop(id(self._cfg), None)
+            self.tx.done = True
+        return False
 
 
 def cfg_tx(owner):
@@ -90,7 +145,9 @@ def _tk_root(owner):
 class _GuiTx:
     def __init__(self, owner, module_globals=None):
         self._owner = owner
-        self._block = mirror_of(owner, module_globals=module_globals).transaction()
+        mirror = mirror_of(owner, module_globals=module_globals)
+        from cfg.cfg_mirror import CfgMirror
+        self._block = mirror.transaction() if isinstance(mirror, CfgMirror) else _DirectBlock(mirror)
         self._tx = None
 
     def __enter__(self):

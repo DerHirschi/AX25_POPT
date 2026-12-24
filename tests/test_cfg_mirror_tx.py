@@ -379,6 +379,22 @@ class GuiHelper(Base):
         polls.pop()()
         self.assertEqual(got, [[]])
 
+    def test_a_test_double_is_written_directly(self):
+        """ a module whose POPT_CFG is a double (no Main_CFG): cfg_tx calls it directly, callbacks at the end """
+        double = SimpleNamespace(set_digi_CFG=mock.Mock(), get_digi_CFG=lambda: {})
+        got = []
+        with mock.patch.object(W, '_module_cfg', return_value=double):
+            with W.cfg_tx(SimpleNamespace()) as tx:
+                with W.cfg_tx(SimpleNamespace()) as inner:
+                    self.assertIs(inner, tx)
+                tx.set_digi_CFG({'MD1XYZ': {}})
+                tx.on_done(got.append)
+                self.assertEqual(got, [])
+        double.set_digi_CFG.assert_called_once_with({'MD1XYZ': {}})
+        self.assertEqual(got, [[]])
+        with mock.patch.object(W, '_module_cfg', return_value=self.cfg):          # counter-check: Main_CFG
+            self.assertIsInstance(W.mirror_of(SimpleNamespace()), M.CfgMirror)
+
     def test_watch_reports_a_refused_job(self):
         client = FakeClient()
         polls = []
