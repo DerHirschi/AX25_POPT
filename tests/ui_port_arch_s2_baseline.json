@@ -504,9 +504,6 @@
  "gui/routing/param_tips.py": {
   "runtime_import": 1
  },
- "gui/routing/port_model.py": {
-  "runtime_import": 1
- },
  "gui/routing/routing_window.py": {
   "POPT_CFG_read": 1,
   "live_derived": 1,
