@@ -70,6 +70,15 @@ def checked_pages() -> dict:
     return {k: v for k, v in window_pages().items() if k not in OWN_TEST and k not in PENDING}
 
 
+def page_owner(key):
+    """ the settings window double of a page that needs more than a MagicMock: MCast reads mcast.state over the
+    facade (R56) - the stand-in server of its own fit test; None: a MagicMock """
+    if key == 'MCast':
+        from test_gui_mcast_settings_fit import owner
+        return owner()
+    return None
+
+
 def page_class(entry):
     module, cls = entry
     return getattr(importlib.import_module(module), cls)
@@ -86,13 +95,13 @@ class TestPagesFit(PageFitTest):
         keys = list(window_pages())
         for key, entry in self.my_pages().items():
             with self.subTest(page=key):
-                self.assertFits(page_class(entry), langs=all_langs(), tab_keys=keys)
+                self.assertFits(page_class(entry), owner=page_owner(key), langs=all_langs(), tab_keys=keys)
 
     def test_every_page_fits_with_ten_percent_wider_fonts(self):
         keys = list(window_pages())
         for key, entry in self.my_pages().items():
             with self.subTest(page=key):
-                self.assertFitsWiderFonts(page_class(entry), langs=all_langs(), tab_keys=keys)
+                self.assertFitsWiderFonts(page_class(entry), owner=page_owner(key), langs=all_langs(), tab_keys=keys)
 
     def test_every_page_fits_in_every_theme_with_ten_percent_wider_fonts(self):
         """ KOORDINATION>GUI-2-2: the built-in themes need more room than 'default' (classic: thicker borders and
@@ -102,7 +111,7 @@ class TestPagesFit(PageFitTest):
             if key in THEME_PENDING:
                 continue
             with self.subTest(page=key):
-                self.assertFitsWiderFonts(page_class(entry), langs=all_langs(), tab_keys=keys,
+                self.assertFitsWiderFonts(page_class(entry), owner=page_owner(key), langs=all_langs(), tab_keys=keys,
                                           themes=[t for t in THEMES if t != 'default'])
 
     def test_own_test_pages_in_every_theme_with_ten_percent_wider_fonts(self):

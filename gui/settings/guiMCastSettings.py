@@ -329,7 +329,9 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         ##################################################################
         # Add / Del Member Btns
         opt_frame_3 = ttk.Frame(self)
-        opt_frame_3.pack(fill=tk.X)
+        # packed before the member list, at the bottom: with little room the list shrinks, never the buttons
+        # (R56 fit test with real channel data, classic theme +10 %)
+        opt_frame_3.pack(fill=tk.X, side=tk.BOTTOM, before=opt_frame_2)
         add_member_btn = ttk.Button(
             opt_frame_3,
             text="Add Member",
