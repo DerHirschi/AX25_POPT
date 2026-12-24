@@ -11,6 +11,7 @@ must be back at the first quiet point.
 
 Example values only: calls MD..., loopback, server port chosen by the OS.
 """
+import gc
 import os
 import random
 import socket
@@ -63,6 +64,12 @@ def log(*parts):
 
 class TestTelnetLoginSoak(dauer._Stack):
     def setUp(self):
+        # suite.sh loads tests/tk_main_thread_gc.py: the automatic GC is off and collects run only between tests.
+        # One long test then never frees the cycles of its sessions (as soak_telnet_r42: RSS to 12+ GB; vps, 8 GB
+        # without swap, killed a run with rc 137). No Tk here: on for this test, the old state again afterwards.
+        if not gc.isenabled():
+            gc.enable()
+            self.addCleanup(gc.disable)
         super().setUp()
         dauer.isolate_throttled_logs(self)
         db = self.port._popt_handler.userDB
@@ -80,6 +87,13 @@ class TestTelnetLoginSoak(dauer._Stack):
         self.pause = threading.Event()
         self.idle = [threading.Event() for _ in range(WORKERS)]
         self.stop_all = threading.Event()
+        # the MagicMock handler records every call with its arguments (AX25Conn, NodeCLI ...): cleared every
+        # 2 s as in soak_telnet_r42, else the record holds ~5000 dead links (RSS 1.1 GB with the GC on)
+        self._reset_stop = threading.Event()
+        self._resetter = threading.Thread(target=self._reset_loop, daemon=True, name='login_soak_reset')
+        self._resetter.start()
+        self.addCleanup(self._resetter.join, 5)
+        self.addCleanup(self._reset_stop.set)
 
     # ------------------------------------------------------------------ helpers
     def problem(self, text):
@@ -230,6 +244,18 @@ class TestTelnetLoginSoak(dauer._Stack):
                     reserved=len(self.port._reserved), conns=len(self.port.connections),
                     auth_q=srv._auth_q.qsize(), threads=threading.active_count(), fds=dauer.open_fds())
 
+    def _reset_handler(self):
+        """ a MagicMock records every call (memory): cleared, the values the port reads set again """
+        handler = self.port._popt_handler
+        db = handler.userDB
+        handler.reset_mock()
+        handler.userDB = db
+        handler.is_running = True
+
+    def _reset_loop(self):
+        while not self._reset_stop.wait(2.0):
+            self._reset_handler()
+
     def quiet_point(self, label, base):
         self.pause.set()
         for ev in self.idle:
@@ -242,10 +268,7 @@ class TestTelnetLoginSoak(dauer._Stack):
             self.problem(f'{label}: not empty {snap}')
         if base is not None and (snap['threads'] > base['threads'] or snap['fds'] > base['fds'] + 2):
             self.problem(f'{label}: threads/fds above the first quiet point {snap} / {base}')
-        db = self.port._popt_handler.userDB
-        self.port._popt_handler.reset_mock()              # a MagicMock records every call (memory)
-        self.port._popt_handler.userDB = db
-        self.port._popt_handler.is_running = True
+        self._reset_handler()
         self.pause.clear()
         return snap
 
