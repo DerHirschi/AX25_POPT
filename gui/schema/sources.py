@@ -4,9 +4,10 @@ CORE>GUI-2-8): this module keeps the names for the windows and the detail views,
 - SchemaSources(core, cfg).collect(sec_snap=None): the core's, with the window's security lines (gui/security/model).
   Kept for the tests of the sources and the tools; the windows no longer read the core with it.
 - FacadeSource(ui, cfg): what the schema window and the side tab read (S2 facade): query schema.state (operator,
-  DEV-Core). The security lines come from DEV-Security's area later (the core leaves them None); until then they
-  are built here only from a security snapshot the security window already holds (sec_snap, SY4 tab) - no core
-  access. Refused or failed: None, the frame keeps its last picture.
+  DEV-Core). The security lines: from the answer's security_lines / security_system (DEV-Security's query
+  security.lines, KOORDINATION>CORE-96 2, GUI-2-67), the sentences in the window's language (line_sentence,
+  state_sentence); only without them from a security snapshot the security window already holds (sec_snap, SY4
+  tab) - no core access. Refused or failed: None, the frame keeps its last picture.
 """
 import core.schema_sources as _core_sources  # noqa: F401  (tests patch _log_warning there)
 from core.schema_sources import *  # noqa: F401,F403
@@ -34,6 +35,36 @@ def security_lines(sec_snap, cfg) -> tuple:
     return lines, state
 
 
+def facade_security(rows, system, now=None) -> tuple:
+    """ (lines, state) of the schema's security box from security_lines / security_system of schema.state:
+        the same sentences as security_lines() from the snapshot (line_sentence; state_sentence of the facts) """
+    from gui.security import model as sec_model
+    if not isinstance(rows, list):
+        return None, None
+    lines = []
+    for row in rows:
+        if isinstance(row, dict):
+            row = dict(row, sentence=sec_model.line_sentence(row))
+            lines.append({key: row.get(key) for key in SEC_FIELDS})
+    state = _safe(_facts_state, system, now) if isinstance(system, dict) else None
+    return lines, state
+
+
+def _facts_state(facts: dict, now=None) -> tuple:
+    """ (text, state) of core.security.lines.system_facts: state_sentence of the snapshot the facts stand for """
+    import time
+    from gui.security import model as sec_model
+    now = now or time.time()
+    status = {'running': bool(facts.get('running')), 'enabled': bool(facts.get('enabled')),
+              'events_1h': facts.get('events_1h', 0), 'bans': facts.get('bans', 0),
+              'notices_open': facts.get('notices_open', 0), 'load_problems': list(facts.get('load_failed') or [])}
+    if facts.get('incoming'):
+        status['incoming_mode'] = facts['incoming']
+    snap = {'status': status, 'alerts': [{'t': now}] * int(facts.get('alerts_1h', 0) or 0),
+            'bans': [{'start': facts['last_ban']}] if facts.get('last_ban') else []}
+    return sec_model.state_sentence(snap, now)
+
+
 class FacadeSource:
     """ source(sec_snap=None) -> inputs dict of gui/schema/model.py, over the S2 facade """
 
@@ -53,6 +84,9 @@ class FacadeSource:
         self._failed = False
         if not isinstance(state, dict):
             return None
+        if state.get('security') is None and isinstance(state.get('security_lines'), list):
+            state['security'], state['security_state'] = (_safe(facade_security, state['security_lines'],
+                                                                state.get('security_system')) or (None, None))
         if state.get('security') is None and isinstance(sec_snap, dict):
             state['security'], state['security_state'] = _safe(security_lines, sec_snap, self._cfg) or (None, None)
         return state
