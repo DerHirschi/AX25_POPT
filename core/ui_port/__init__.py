@@ -13,6 +13,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   clients.py     S2: client ids issued by the core, limits per client (open queries, rate)
   leaks.py       S2: no secret crosses the facade - scan (tests) and redaction (audit)
   conn_port.py   S2: connect dialog (free_ssids, mh_axip, userdb.set_axip, chan.connect), Priv login
+  chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
   dualport.py    S2: port group monitor as a stream (ring with sequence numbers, port_groups, portgroup.monitor_clear)
 
 Event kinds (plain fields only):
@@ -36,3 +37,4 @@ from core.ui_port.client import LocalClient, NetSession, UiClient  # noqa: F401
 from core.ui_port import cfg_port  # noqa: F401  (registers cfg.get/cfg.set/cfg.save)
 from core.ui_port import conn_port  # noqa: F401  (connect dialog, Priv login: order 3)
 from core.ui_port import dualport  # noqa: F401  (port group monitor stream: order 3)
+from core.ui_port import chan_port  # noqa: F401  (channel_states, channel_detail: order 3 part 2)
