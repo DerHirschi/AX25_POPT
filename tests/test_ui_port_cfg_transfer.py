@@ -94,6 +94,18 @@ class TestRegistration(unittest.TestCase):
     def test_dry_run_is_the_default(self):
         self.assertEqual(COMMANDS['cfg.import'].args['dry_run'], (bool, True))
 
+    def test_explicit_none_is_the_default(self):
+        # CONFIG-75: None is the default of sections/modes, so an explicit None means "all"
+        args = COMMANDS['cfg.import'].check_args({'path': '/x.json', 'sections': None, 'modes': None})
+        self.assertEqual((args['sections'], args['modes']), (None, None))
+        args = COMMANDS['cfg.export'].check_args({'path': '/x.json', 'sections': None})
+        self.assertIsNone(args['sections'])
+
+    def test_none_only_where_none_is_the_default(self):
+        for args in ({'path': None}, {'path': '/x.json', 'dry_run': None}):
+            with self.assertRaises(CommandRefused):
+                COMMANDS['cfg.import'].check_args(args)
+
 
 class TestExport(Base):
     def test_file_0600_all_but_the_gui_no_secret_no_path_in_the_result(self):
@@ -110,6 +122,11 @@ class TestExport(Base):
         with open(self.file, encoding='utf-8') as f:
             self.assertNotIn(SECRET, f.read())
         self.assert_no_raw(result)
+
+    def test_explicit_none_exports_all_but_the_gui(self):
+        result = self.ok('cfg.export', path=self.file, sections=None)
+        self.assertIn('stations', result['sections'])
+        self.assertNotIn('gui', result['sections'])
 
     def test_sections_secrets_addresses(self):
         result = self.ok('cfg.export', path=self.file, sections=['aprs', 'ports'], with_secrets=True,
@@ -294,6 +311,12 @@ class TestImport(Base):
         self.assertTrue(os.path.isdir(os.path.join('data', 'backup', result['backup'])))
         self.assertEqual(self.cfg.load_guiPARM_main(), self.gui_before)
         self.assert_no_raw(result)
+
+    def test_explicit_none_imports_all_but_the_gui(self):
+        result = self.ok('cfg.import', path=self.file, sections=None, modes=None, dry_run=False)
+        self.assertIn('stations', result['sections'])
+        self.assertNotIn('gui', result['sections'])
+        self.assertEqual(self.name(), 'Alpha')
 
     def test_all_sections_leave_the_gui_out(self):
         result = self.ok('cfg.import', path=self.file, dry_run=False)

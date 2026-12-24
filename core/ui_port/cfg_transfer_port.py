@@ -25,7 +25,7 @@ lines of cfg_transfer only; the backup by its folder name.
 
 Both are slow jobs (worker thread) with a result (commands.command(result=True)). Running parts that keep their own
 copy (MCast server, automation rules) put it into the config before and reload it after the import, as the window
-did (RUNNING_RELOAD, copied from gui/settings/cfg_transfer/model.py: the core imports nothing of the GUI).
+did (RUNNING_RELOAD).
 Tk-free (Python >= 3.8).
 """
 import os
