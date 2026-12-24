@@ -25,7 +25,9 @@ FILE_EXTS = ('py', 'pyc', 'txt', 'log', 'json', 'popt', 'cfg', 'ini', 'conf', 'm
              'png', 'jpg', 'jpeg', 'gif', 'ico', 'svg', 'wav', 'mp3', 'ogg', 'zip', 'gz', 'tgz', 'bz2', 'xz', 'tar',
              'csv', 'xml', 'pdf', 'db', 'sqlite', 'bak', 'tmp', 'old', 'new', 'exe', 'sh', 'bat', 'yml', 'yaml',
              'pem', 'crt', 'key', 'so', 'dll', 'lock', 'pid', 'spec', 'toml', 'service', 'desktop')
-HOSTNAME = re.compile(r'(?i)(?<![\w.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?!(?:' + '|'.join(FILE_EXTS) +
+# '#' before a label: the region part of a hierarchical BBS address (MD3OPS@MD4BBS.#XX.DEU.EU, R: lines) - radio
+# data, no host name (USERDB>CORE-12)
+HOSTNAME = re.compile(r'(?i)(?<![\w.#-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?!(?:' + '|'.join(FILE_EXTS) +
                       r')(?![a-z0-9-]))[a-z]{2,24}(?![\w-])|(?i:\blocalhost\b)')
 # a key that names a file (BBS>CORE-15, KOORDINATION>CORE-75): received file names are free (logbook.adi,
 # DATEI.7PL), so their value - and the items of a list under it - is not checked for a host name. Only a single
