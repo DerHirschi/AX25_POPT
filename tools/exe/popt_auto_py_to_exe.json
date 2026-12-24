@@ -107,6 +107,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema"
     },
     {

@@ -1,0 +1,434 @@
+"""
+cfg/cfg_mirror.py: config mirror on the GUI side (Fern-GUI S2, SKIZZE_FERN_GUI §3.3, DEV-Config).
+
+The GUI reads the config only through a CfgMirror. It has the same reading methods as POPT_CFG
+(get_port_CFGs, get_CFG_aprs_ais, global_rights ...), so a GUI module changes only its import. Writing goes
+through the command cfg.set (DEV-Core, core/ui_port): CfgMirror.set(area, value).
+
+Local (S2): a thin wrapper over the real POPT_CFG.
+- It keeps one deep copy per reading call (method + arguments) together with the version of its area
+  (cfg/cfg_versions.py). A read compares one int; a new copy is made only after the area changed, so reads in
+  tick loops (system scheme, side bar) stay cheap.
+- The copy is shared by all callers of the same reading call: never change it in place. tampered() finds copies
+  that were changed anyway (watch of DEV-Testwache, DEV-Core SOLL S2).
+Remote (S4): the same object, filled from cfg.get(area); on_cfg_changed(area, version) drops the old copy.
+
+For DEV-Core (cfg.get / cfg.set / cfg_changed in core/ui_port, names agreed in CORE>CONFIG-31):
+- POPT_CFG.cfg_areas()                          -> tuple of area names
+- POPT_CFG.get_area(area)                       -> (version, deep copy); ValueError for an unknown area
+- POPT_CFG.set_area(area, value, base_version)  -> new version; StaleVersion(ValueError) if base_version is old,
+  ValueError for an unknown area, a GUI/meta area or a wrong value. Applied through the area's own setter
+  (normalized), not saved: the caller plans the autosave. Taking it over into running parts (port.apply_cfg,
+  security reload ...) stays with DEV-Core.
+- POPT_CFG.add_change_listener(fn(area, version)): after every change of an area, from the writer's thread,
+  outside the config lock; fn must not block.
+Module level, same rules: read_area(area) -> {'area', 'version', 'value'}, apply_set(...) -> (ok, error, version).
+"""
+import copy
+import hashlib
+import logging
+import pickle
+import threading
+
+from cfg.cfg_migrate import SCHEMA_KEY, STEPS_KEY
+
+logger = logging.getLogger(__name__)
+
+VERSION_KEY = 'popt_ver'        # same key as cfg/popt_config.VERSION_KEY (no import: that module loads the config)
+CONST = None                    # reading call that does not depend on any area (factory values)
+ARG0 = 'arg0'                   # the area is the first argument (get_CFG_by_key)
+
+# reading method of Main_CFG -> area it reads
+READER_AREAS = {
+    'get_routing_cfg':          'routing',
+    'get_security_cfg':         'security',
+    'get_logging_cfg':          'log_cfg',
+    'get_unit_cfg':             'unit_cfg',
+    'get_converse_cfg':         'converse',
+    'get_dx_mode_cfg':          'dx_mode_cfg',
+    'get_automation_rules_cfg': 'automation_rules_cfg',
+    'get_planner_cfg':          'planner_cfg',
+    'get_net_inventory_cfg':    'net_inventory',
+    'get_guestbook_cfg':        'guestbook',
+    'get_printer_cfg':          'printer_cfg',
+    'get_ext_process_cfg':      'ext_process',
+    'get_ft_cfg':               'ft_cfg',
+    'get_db_cfg':               'db_cfg',
+    'get_db_maint_cfg':         'db_maint_cfg',
+    'get_web_cfg':              'web',
+    'get_notify_cfg':           'notify',
+    'get_cli_alias_cfg':        'cli_alias',
+    'get_rx_echo_links':        'rx_echo_cfg',
+    'get_CFG_by_key':           ARG0,
+    'get_default_CFG_by_key':   CONST,
+    'get_first_setup':          'first_setup',
+    'get_CFG_MH':               'mh_cfg',
+    'get_CFG_aprs_ais':         'aprs_ais',
+    'get_CFG_aprs_srv':         'aprs_srv',
+    'get_APRS_beacon_cfg':      'aprs_ais',
+    'get_CFG_aprs_igate':       'aprs_igate',
+    'get_CFG_aprs_digi':        'aprs_digi',
+    'get_guiCFG_style_name':    'gui_main_parm',
+    'get_guiCFG_language':      'gui_main_parm',
+    'get_guiCFG_text_size':     'gui_main_parm',
+    'get_guiCFG_textWin_pos':   'gui_main_parm',
+    'get_guiCFG_locator':       'gui_main_parm',
+    'get_guiCFG_qth':           'gui_main_parm',
+    'load_guiPARM_main':        'gui_main_parm',
+    'get_guiPARM_main_param_by_key': 'gui_main_parm',
+    'get_f_text_fm_id':         'gui_main_parm',
+    'load_guiCH_VARS':          'gui_channel_vars',
+    'get_pacman_data':          'gui_pacman',
+    'get_netplan_data':         'netplan',
+    'get_Beacon_tasks':         'beacon_tasks',
+    'get_dualPort_CFG':         'dualPort_cfg',
+    'get_portGroup_CFG':        'portGroup_cfg',
+    'get_digi_CFG':             'digi_cfg',
+    'get_digi_CFG_for_Call':    'digi_cfg',
+    'get_digi_is_enabled':      'digi_cfg',
+    'get_digi_default_CFG':     CONST,
+    'get_pipe_CFG':             'pipe_cfgs',
+    'get_pipe_CFG_fm_UID':      'pipe_cfgs',
+    'get_stat_CFGs_by_typ':     'stat_cfgs',
+    'get_stat_CFGs':            'stat_cfgs',
+    'get_stat_CFG_fm_call':     'stat_cfgs',
+    'get_station_text_cfg':     'stat_cfgs',
+    'get_stat_CFG_keys':        'stat_cfgs',
+    'get_port_CFGs':            'port_cfgs',
+    'get_port_CFG_fm_id':       'port_cfgs',
+    'get_stationCalls_fm_port': 'port_cfgs',
+    'get_all_stationCalls':     'port_cfgs',
+    'get_MCast_CFG':            'mcast_cfg',
+    'get_MCast_CH_CFGs':        'mcast_cfg',
+    'get_MCast_server_call':    'stat_cfgs',
+    'get_1wire_sensor_cfg':     '1wire_cfg',
+    'get_1wire_loop_timer':     '1wire_cfg',
+    'get_gpio_cfg':             'gpio_cfg',
+    'get_BBS_cfg':              'bbs_main',
+    'get_BBS_FWD_cfg':          'bbs_main',
+    'get_BBS_AutoMail_cfg':     'bbs_main',
+    'get_fwd_statistics':       'bbs_fwd_statistics',
+    'get_conn_hist':            'conn_history',
+    'get_block_list':           'block_list',
+    'get_block_list_by_id':     'block_list',
+}
+# properties of Main_CFG (read without call)
+PROPERTY_AREAS = {
+    'global_rights':    'glb_rights',
+    'prp_cfg':          'prp_cfg',
+    'right_level_tab':  'right_level_tab',
+}
+
+# GUI's own config (Art H): read through the mirror, but never sent to the core with cfg.set. It moves into a
+# file on the GUI computer later (Q12); until then the GUI writes it locally (CfgMirror.set_gui).
+GUI_AREAS = frozenset(('gui_main_parm', 'gui_channel_vars', 'gui_pacman', 'netplan'))
+# layout keys of the file: never set from outside
+META_AREAS = frozenset((SCHEMA_KEY, STEPS_KEY, VERSION_KEY, 'cli_rights'))
+
+# area -> setter of Main_CFG that takes the whole area value (normalizing). Others: set_CFG_by_key.
+AREA_SETTERS = {
+    'routing':              'set_routing_cfg',
+    'security':             'set_security_cfg',
+    'log_cfg':              'set_logging_cfg',
+    'unit_cfg':             'set_unit_cfg',
+    'converse':             'set_converse_cfg',
+    'dx_mode_cfg':          'set_dx_mode_cfg',
+    'automation_rules_cfg': 'set_automation_rules_cfg',
+    'planner_cfg':          'set_planner_cfg',
+    'net_inventory':        'set_net_inventory_cfg',
+    'guestbook':            'set_guestbook_cfg',
+    'printer_cfg':          'set_printer_cfg',
+    'ext_process':          'set_ext_process_cfg',
+    'ft_cfg':               'set_ft_cfg',
+    'db_cfg':               'set_db_cfg',
+    'db_maint_cfg':         'set_db_maint_cfg',
+    'web':                  'set_web_cfg',
+    'notify':               'set_notify_cfg',
+    'cli_alias':            'set_cli_alias_cfg',
+    'rx_echo_cfg':          'set_rx_echo_cfg',
+    'first_setup':          'set_first_setup',
+    'mh_cfg':               'set_CFG_MH',
+    'aprs_ais':             'set_CFG_aprs_ais',
+    'aprs_srv':             'set_CFG_aprs_srv',
+    'aprs_igate':           'set_CFG_aprs_igate',
+    'aprs_digi':            'set_CFG_aprs_digi',
+    'beacon_tasks':         'set_Beacon_tasks',
+    'dualPort_cfg':         'set_dualPort_CFG',
+    'portGroup_cfg':        'set_portGroup_CFG',
+    'digi_cfg':             'set_digi_CFG',
+    'mcast_cfg':            'set_MCast_CFG',
+    'gpio_cfg':             'set_gpio_cfg',
+    'bbs_main':             'set_BBS_cfg',
+    'conn_history':         'set_conn_hist',
+    'block_list':           'set_block_list',
+    'glb_rights':           'set_global_rights',
+    'prp_cfg':              'set_prp_cfg',
+    'right_level_tab':      'set_right_level_tab',
+}
+# records of these areas are set one by one; removing one has its own command (it removes more than the record)
+RECORD_AREAS = ('port_cfgs', 'stat_cfgs')
+
+# Main_CFG methods for DEV-Core's facade (no reading method of the mirror)
+FACADE_METHODS = ('cfg_areas', 'get_area', 'set_area', 'add_change_listener', 'remove_change_listener')
+
+ERR_UNKNOWN = 'unknown_area'
+ERR_NOT_SETTABLE = 'not_settable'
+ERR_STALE = 'stale'
+ERR_INVALID = 'invalid'
+
+
+class StaleVersion(ValueError):
+    """ cfg.set with a base_version that is no longer the current one (another GUI, Web, console or the core
+    changed the area meanwhile): read again, then set. """
+
+
+class MirrorWriteError(RuntimeError):
+    """ A GUI module called a writing method on the mirror: writing goes through cfg.set (CfgMirror.set). """
+
+
+def _main_cfg():
+    from cfg.popt_config import POPT_CFG
+    return POPT_CFG
+
+
+def known_areas(cfg=None) -> frozenset:
+    cfg = cfg or _main_cfg()
+    found = set(getattr(cfg, '_default_cfg_tab', {})) | set(getattr(cfg, '_config', {}))
+    found.update(a for a in READER_AREAS.values() if a not in (CONST, ARG0))
+    found.update(PROPERTY_AREAS.values())
+    return frozenset(found)
+
+
+def _area_value(cfg, area):
+    value = cfg.get_CFG_by_key(area)
+    if value is None:
+        value = cfg.get_default_CFG_by_key(area)
+    return value
+
+
+def read_area(area: str, cfg=None) -> dict:
+    """ cfg.get: the whole area as a deep copy with its version, both read under the config lock.
+    Unknown area: value None, version 0. """
+    cfg = cfg or _main_cfg()
+    if area not in known_areas(cfg):
+        return {'area': area, 'version': 0, 'value': None}
+    with cfg._cfg_lock:
+        version = cfg.versions.get(area)
+        value = copy.deepcopy(_area_value(cfg, area))
+    return {'area': area, 'version': version, 'value': value}
+
+
+def _same_kind(new, old) -> bool:
+    if old is None:
+        return True
+    if isinstance(old, bool) or isinstance(new, bool):
+        return isinstance(new, bool) and isinstance(old, bool)
+    for kind in (dict, list, tuple, str, int, float):
+        if isinstance(old, kind):
+            return isinstance(new, (list, tuple)) if kind in (list, tuple) else isinstance(new, kind)
+    return True
+
+
+def _check_records(cfg, area, value) -> str:
+    """ '' if the records of port_cfgs/stat_cfgs can be set as they are, else the reason """
+    current = _area_value(cfg, area) or {}
+    missing = [k for k in current if k not in value]
+    if missing:
+        return f"records missing (removing has its own command): {missing!r}"
+    for key, rec in value.items():
+        if not isinstance(rec, dict) or not rec:
+            return f"record {key!r} is no dict"
+        if area == 'port_cfgs':
+            if not isinstance(key, int) or isinstance(key, bool) or not rec.get('parm_PortTyp', ''):
+                return f"port {key!r}: no port id or no port type"
+        elif rec.get('stat_parm_Call', '') != key:
+            return f"station {key!r}: stat_parm_Call differs"
+    return ''
+
+
+def _apply(cfg, area, value) -> bool:
+    if area == 'port_cfgs':
+        return all(cfg.set_port_CFG_fm_id(pid, rec) is not False for pid, rec in value.items())
+    if area == 'stat_cfgs':
+        return all(cfg.set_stat_CFG_fm_conf(rec) is not False for rec in value.values())
+    if area in ('pms_signatures', 'pms_quote'):
+        from cfg import pms_compose_cfg as pms
+        norm = pms.normalize_pms_signatures_cfg if area == 'pms_signatures' else pms.normalize_pms_quote_cfg
+        cfg.set_CFG_by_key(area, norm(value))
+        return True
+    setter = AREA_SETTERS.get(area)
+    if setter:
+        return getattr(cfg, setter)(value) is not False
+    cfg.set_CFG_by_key(area, value)
+    return True
+
+
+def set_area(cfg, area: str, value, base_version: int) -> int:
+    """ Main_CFG.set_area (DEV-Core's cfg.set): apply a whole area, return its new version. No save: the caller
+    plans the autosave. Raises StaleVersion if base_version is old, ValueError for any other refusal. """
+    ok, error, version = apply_set(area, value, base_version, cfg=cfg, save=False)
+    if ok:
+        return version
+    if error == ERR_STALE:
+        raise StaleVersion(f"{area}: base version {base_version}, current {version}")
+    raise ValueError(f"{area}: {error}")
+
+
+def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple:
+    """ cfg.set: apply a whole area if base_version is still the current version. -> (ok, error, version)
+    The caller (DEV-Core) runs it in the core tick and does the takeover into running parts after ok. """
+    cfg = cfg or _main_cfg()
+    versions = cfg.versions
+    if area not in known_areas(cfg):
+        return False, ERR_UNKNOWN, 0
+    if area in META_AREAS or area in GUI_AREAS:
+        return False, ERR_NOT_SETTABLE, versions.get(area)
+    value = copy.deepcopy(value)
+    versions.enter()        # announce cfg_changed after the lock is released
+    try:
+        with cfg._cfg_lock:
+            current = versions.get(area)
+            if base_version != current:
+                return False, ERR_STALE, current
+            if not _same_kind(value, _area_value(cfg, area)):
+                return False, ERR_INVALID, current
+            if area in RECORD_AREAS:
+                reason = _check_records(cfg, area, value)
+                if reason:
+                    logger.warning(f"Config mirror: cfg.set {area} refused: {reason}")
+                    return False, ERR_INVALID, current
+            try:
+                ok = _apply(cfg, area, value)
+            except (TypeError, ValueError, KeyError, AttributeError) as e:
+                logger.warning(f"Config mirror: cfg.set {area} failed: {e!r}")
+                return False, ERR_INVALID, versions.get(area)
+            if not ok:
+                return False, ERR_INVALID, versions.get(area)
+            if versions.get(area) == current:   # setter without own count (should not happen): count here
+                versions.bump(area)
+            version = versions.get(area)
+    finally:
+        versions.leave()
+    if save:
+        cfg.request_save()
+    return True, '', version
+
+
+def _digest(value) -> bytes:
+    try:
+        raw = pickle.dumps(value, protocol=4)
+    except (pickle.PicklingError, TypeError, AttributeError):
+        raw = repr(value).encode('utf-8', 'replace')
+    return hashlib.sha1(raw).digest()
+
+
+class CfgMirror:
+    """ The GUI's view of the config. Reading methods as POPT_CFG; writing only with set() (cfg.set). """
+
+    def __init__(self, client=None, cfg=None):
+        self._client = client       # UiClient of DEV-Core: call(name, **args) -> job id
+        self._cfg = cfg
+        self._lock = threading.Lock()
+        self._cache = {}            # (name, args, kwargs) -> (area, version, value, digest)
+        self._seen = {}             # area -> version of the last copy handed out (base_version of set)
+        self.hits = 0
+        self.fills = 0
+
+    # -- source
+    @property
+    def cfg(self):
+        if self._cfg is None:
+            self._cfg = _main_cfg()
+        return self._cfg
+
+    def version(self, area: str) -> int:
+        return self.cfg.versions.get(area)
+
+    # -- reading
+    def _read(self, name: str, area, getter, args=(), kwargs=None):
+        kwargs = kwargs or {}
+        if area == ARG0:
+            area = args[0] if args else kwargs.get('cfg_key')
+        try:
+            key = (name, args, tuple(sorted(kwargs.items())))
+            hash(key)
+        except TypeError:
+            key = None
+        versions = self.cfg.versions
+        if key is not None:
+            entry = self._cache.get(key)
+            if entry is not None and (area is CONST or entry[1] == versions.get(area)):
+                self.hits += 1
+                return entry[2]
+        with self.cfg._cfg_lock:
+            version = versions.get(area) if area is not CONST else 0
+            value = copy.deepcopy(getter(*args, **kwargs))
+        self.fills += 1
+        if key is not None:
+            with self._lock:
+                self._cache[key] = (area, version, value, _digest(value))
+        if area is not CONST:
+            self._seen[area] = version
+        return value
+
+    def __getattr__(self, name):
+        if name.startswith('_'):
+            raise AttributeError(name)
+        if name in PROPERTY_AREAS:
+            return self._read(name, PROPERTY_AREAS[name], lambda: getattr(self.cfg, name))
+        if name in READER_AREAS:
+            getter = getattr(self.cfg, name)
+            area = READER_AREAS[name]
+
+            def read(*args, **kwargs):
+                return self._read(name, area, getter, args, kwargs)
+            read.__name__ = name
+            return read
+        from cfg.cfg_versions import WRITER_AREAS
+        if name in WRITER_AREAS or name.startswith(('set_', 'save_', 'del_', 'add_')):
+            raise MirrorWriteError(f"CfgMirror.{name}: the GUI writes the config with CfgMirror.set(area, value) "
+                                   f"(command cfg.set), never directly")
+        raise AttributeError(f"CfgMirror has no reading method {name!r}")
+
+    # -- writing
+    def set(self, area: str, value):
+        """ Command cfg.set(area, value, base_version) to the core. base_version is the version of the copy this
+        mirror handed out last for the area (the current one if none was read). Returns the job id; the
+        answer comes as job_done. GUI areas are written locally (set_gui). """
+        if area in GUI_AREAS:
+            return self.set_gui(area, value)
+        if self._client is None:
+            raise MirrorWriteError("CfgMirror.set needs a client (DEV-Core UiClient) for the command cfg.set")
+        base = self._seen.get(area, self.version(area))
+        return self._client.call('cfg.set', area=area, value=copy.deepcopy(value), base_version=base)
+
+    def set_gui(self, area: str, value):
+        """ GUI's own config (GUI_AREAS): written locally, never sent to the core. """
+        if area not in GUI_AREAS:
+            raise MirrorWriteError(f"CfgMirror.set_gui: {area!r} is no GUI area")
+        self.cfg.set_CFG_by_key(area, copy.deepcopy(value))
+        return None
+
+    # -- events / housekeeping
+    def on_cfg_changed(self, area: str, version: int = None):
+        """ Event cfg_changed: drop the copies of the area (locally the version check does it already). """
+        self.drop(area)
+
+    def drop(self, area: str = None):
+        with self._lock:
+            if area is None:
+                self._cache.clear()
+                self._seen.clear()
+                return
+            for key in [k for k, e in self._cache.items() if e[0] == area]:
+                del self._cache[key]
+
+    def tampered(self) -> list:
+        """ Reading calls whose shared copy was changed in place by a caller: [(name, args)].
+        For the watch test; empty when every caller treats the copies as read only. """
+        with self._lock:
+            entries = list(self._cache.items())
+        return [(key[0], key[1]) for key, entry in entries if _digest(entry[2]) != entry[3]]
+
+    def stats(self) -> dict:
+        return {'hits': self.hits, 'fills': self.fills, 'cached': len(self._cache)}
