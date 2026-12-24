@@ -38,6 +38,7 @@ KIND_ROLE = {
 # its autosave (KOORDINATION>CORE-62 point 3). Never over the network
 LOCAL_KINDS = frozenset({
     'save_all',
+    'station_dump_done',                # station.dump: a file path on this computer (station.dump is local only)
 })
 NOT_FOR_CLIENTS = frozenset({
     'resync',                           # comes from the bus itself, to every subscription
