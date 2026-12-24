@@ -5,7 +5,6 @@ import time
 import tkinter as tk
 import types
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 from cfg.string_tab import STR_TABLE
@@ -36,7 +35,7 @@ class TestPrint(unittest.TestCase):
         except tk.TclError as e:
             self.skipTest(f'no display: {e}')
         self.tk.withdraw()
-        self.root = _Root(self.tk, 'Hello\nend\n', SimpleNamespace(my_call_str='MD1TES', to_call_str='TEST01'))
+        self.root = _Root(self.tk, 'Hello\nend\n', {1: {'my_call': 'MD1XYZ', 'to_call': 'MD2ABC'}})
 
     def tearDown(self):
         self.tk.destroy()
