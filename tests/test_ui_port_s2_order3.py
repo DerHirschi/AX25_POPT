@@ -30,7 +30,7 @@ class Base(unittest.TestCase):
         self.client.subscribe(self.rec, kinds={'job_done'})
         self.admin.subscribe(self.rec, kinds={'job_done'})
 
-    def run_job(self, client, name, **args):
+    def run_job(self, client, name, /, **args):
         client.call(name, **args)
         self.core.ui_jobs.run_fast()
         return [f for k, f in self.rec.got if k == 'job_done'][-1]
@@ -412,6 +412,138 @@ class TestChannelStates(Base):
     def test_local_only(self):
         self.assertTrue(QUERIES['channel_states'].local_only)
         self.assertTrue(QUERIES['channel_detail'].local_only)
+
+
+class _ActConn:
+    def __init__(self):
+        self.sent, self.disco, self.irtt, self.t2auto, self.t2 = [], 0, 0, None, None
+        self.user_db_ent = SimpleNamespace(Encoding='CP437')
+        self.modulo, self.parm_PacLen, self.parm_MaxFrame = 8, 128, 3
+        self.link_holder_on, self.link_holder_interval, self.link_holder_timer = False, 30, 99.0
+        self.cli_remote = True
+        self.ch_index, self.my_call_str, self.to_call_str = 3, 'MD1XYZ', 'MD2ABC'
+
+    def send_data(self, data, use_prp=False):
+        self.sent.append((data, use_prp))
+
+    def conn_disco(self):
+        self.disco += 1
+
+    def calc_irtt(self):
+        self.irtt += 1
+
+    def set_T2auto(self, on):
+        self.t2auto = on
+
+    def set_T2var(self, ms):
+        self.t2 = min(max(ms, 10), 5000)
+
+
+class TestMainWindowCommands(Base):
+    """ part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6) """
+
+    def setUp(self):
+        super().setUp()
+        self.conn = self.core.conns[3] = _ActConn()
+        self.core.connection_manager = mock.Mock()
+        self.port = mock.Mock()
+        self.core.port_manager = SimpleNamespace(ax25_ports={1: self.port}, unblock_all_ports=mock.Mock(),
+                                                 block_all_ports=mock.Mock(), rx_echo_on=False)
+
+    def ok(self, client, name, /, **args):
+        done = self.run_job(client, name, **args)
+        self.assertTrue(done['ok'], done)
+
+    def failed(self, client, name, /, **args):
+        done = self.run_job(client, name, **args)
+        self.assertFalse(done['ok'], done)
+        return done['error']
+
+    def test_all_local_only(self):
+        from core.ui_port import actions
+        names = [n for n, c in COMMANDS.items() if c.fnc.__module__ == actions.__name__]
+        self.assertEqual(len(names), 14)
+        for name in names:
+            self.assertTrue(COMMANDS[name].local_only, name)
+        self.assertEqual((COMMANDS['core.quit'].role, COMMANDS['core.restart'].role), ('admin', 'admin'))
+
+    def test_chan_send_encoding(self):
+        self.ok(self.client, 'chan.send', ch_id=3, text='Grüße\nzwei')
+        self.assertEqual(self.conn.sent, [('Grüße\rzwei'.encode('cp437'), True)])
+        self.ok(self.client, 'chan.send', ch_id=3, text='ä', encoding='utf-8', use_prp=False)
+        self.assertEqual(self.conn.sent[-1], ('ä'.encode('utf-8'), False))
+        self.conn.user_db_ent = None
+        self.ok(self.client, 'chan.send', ch_id=3, text='ä')
+        self.assertEqual(self.conn.sent[-1][0], 'ä'.encode('utf-8'))
+        self.assertIn('unknown encoding', self.failed(self.client, 'chan.send', ch_id=3, text='x', encoding='nope'))
+        self.assertIn('no connection', self.failed(self.client, 'chan.send', ch_id=9, text='x'))
+
+    def test_ui_send_chunks(self):
+        self.ok(self.client, 'ui.send', port_id=1, own_call='MD1XYZ', dest='md2abc md5abc', text='x' * 300, pid=0xCF)
+        calls = self.port.send_UI_frame.call_args_list
+        self.assertEqual([len(c.kwargs['text']) for c in calls], [256, 44])
+        self.assertEqual((calls[0].kwargs['add_str'], calls[0].kwargs['pid'], calls[0].kwargs['cmd_poll']),
+                         ('MD2ABC MD5ABC', 0xCF, (True, False)))
+        self.assertIn('no port', self.failed(self.client, 'ui.send', port_id=7, own_call='MD1XYZ', dest='X', text='x'))
+        self.failed(self.client, 'ui.send', port_id=1, own_call='MD1XYZ', dest='X', text='x', pid=300)
+
+    def test_disconnect(self):
+        self.ok(self.client, 'chan.disconnect', ch_id=3)
+        self.assertEqual(self.conn.disco, 1)
+        self.ok(self.client, 'chan.disconnect_all')
+        self.core.connection_manager.disco_all_Conn.assert_called_once_with()
+
+    def test_channel_parameters(self):
+        self.ok(self.client, 'chan.set_t2', ch_id=3, auto=True)
+        self.assertEqual((self.conn.t2auto, self.conn.t2), (True, None))
+        self.ok(self.client, 'chan.set_t2', ch_id=3, ms=9000)
+        self.assertEqual((self.conn.t2auto, self.conn.t2), (False, 5000))
+        self.failed(self.client, 'chan.set_t2', ch_id=3)
+        self.ok(self.client, 'chan.set_paclen', ch_id=3, pac_len=999)
+        self.assertEqual(self.conn.parm_PacLen, 256)
+        self.ok(self.client, 'chan.set_maxframe', ch_id=3, max_frame=7)
+        self.failed(self.client, 'chan.set_maxframe', ch_id=3, max_frame=8)
+        self.conn.modulo = 128
+        self.ok(self.client, 'chan.set_maxframe', ch_id=3, max_frame=32)
+        self.assertEqual(self.conn.parm_MaxFrame, 32)
+        self.assertGreaterEqual(self.conn.irtt, 3)
+
+    def test_linkholder_and_cli_remote(self):
+        self.ok(self.client, 'chan.linkholder', ch_id=3, on=True, interval_min=10)
+        self.assertEqual((self.conn.link_holder_on, self.conn.link_holder_interval, self.conn.link_holder_timer),
+                         (True, 10, 0))
+        self.ok(self.client, 'chan.linkholder', ch_id=3, on=False)
+        self.assertEqual((self.conn.link_holder_on, self.conn.link_holder_interval), (False, 10))
+        self.ok(self.client, 'chan.cli_remote', ch_id=3, on=False)
+        self.assertFalse(self.conn.cli_remote)
+
+    def test_ports_and_echo(self):
+        self.ok(self.client, 'port.unblock_all')
+        self.core.port_manager.unblock_all_ports.assert_called_once_with()
+        self.ok(self.client, 'port.block_all')
+        self.core.port_manager.block_all_ports.assert_called_once_with(1)
+        self.ok(self.client, 'monitor.rx_echo', on=True)
+        self.assertTrue(self.core.port_manager.rx_echo_on)
+
+    def test_bell_alarm(self):
+        self.ok(self.client, 'alarm.reset', name='bell')
+        self.core.api.reset_noty_bell_PH.assert_called_once_with()
+
+    def test_quit_is_a_stop_request(self):
+        self.assertIn('cannot end', self.failed(self.admin, 'core.quit'))
+        stop = mock.Mock(**{'is_set.return_value': False})
+        self.core._stop_request = stop
+        self.ok(self.admin, 'core.quit')
+        stop.request.assert_called_once()
+        with self.assertRaises(CommandRefused):
+            self.client.call('core.quit')                       # operator: no
+
+    def test_restart(self):
+        self.core.request_restart = mock.Mock(return_value=True)
+        self.ok(self.admin, 'core.restart')
+        self.core.request_restart.assert_called_once_with(by='ui')
+        self.core.request_restart.return_value = False
+        self.assertIn('no restart', self.failed(self.admin, 'core.restart'))
 
 
 try:

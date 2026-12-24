@@ -273,7 +273,9 @@ def _alarm_reset(core, name):
     """ switches an alarm of the status bar off (the window's alarm button) """
     api = core.api
     setter = {'dx': api.set_dxAlarm, 'aprs_mail': api.set_aprsMailAlarm_PH, 'pms_mail': api.set_pmsMailAlarm,
-              'pms_fwd': api.set_pmsFwdAlarm, 'tracer': api.set_tracerAlarm, 'diesel': api.set_diesel}.get(name)
+              'pms_fwd': api.set_pmsFwdAlarm, 'tracer': api.set_tracerAlarm, 'diesel': api.set_diesel,
+              # the bell goes off when no channel rings any more (chan.bell_ack: one channel heard)
+              'bell': lambda _off: api.reset_noty_bell_PH()}.get(name)
     if setter is None:
         raise ValueError(f'unknown alarm {name!r}')
     setter(False)
