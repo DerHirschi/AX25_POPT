@@ -13,6 +13,7 @@ An entry is a plain dict (safe to hand to another thread, one JSON line in data/
 The GUI shows the reason from rt_lockwhy_<w> in its language, the CLI the English WHY text; an unknown key
 falls back to x. Nothing here carries an address or a secret.
 """
+from __future__ import annotations
 import time
 from collections import deque
 

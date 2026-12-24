@@ -251,7 +251,7 @@ class TestGuiModel(unittest.TestCase):
 
     def test_strings_eleven_languages(self):
         from cfg.string_tab import STR_TABLE
-        keys = ['rt_check_filter_all', 'rt_check_filter_no_ok', 'rt_check_filter_locked', 'rt_check_view_locks',
+        keys = ['rt_check_view_history', 'rt_check_filter_all', 'rt_check_filter_no_ok', 'rt_check_filter_locked', 'rt_check_view_locks',
                 'rt_check_locklog_empty'] + [f'rt_lockwhy_{k}' for k in lock_log.WHY if k != 'other']
         for key in keys:
             texts = STR_TABLE[key]
@@ -385,6 +385,9 @@ class TestGui(unittest.TestCase):
                     frame = tab._detail.master
                     if head.winfo_reqwidth() > frame.winfo_width():
                         out.append((lang, width, 'switch', head.winfo_reqwidth(), frame.winfo_width()))
+                    for button in head.winfo_children():        # each radio button gets its full width
+                        if button.winfo_width() < button.winfo_reqwidth():
+                            out.append((lang, width, 'radio', button.cget('text'), button.winfo_width()))
                     if tab._ways_part.winfo_height() < tab.MIN_WAYS:
                         out.append((lang, width, 'ways height', tab._ways_part.winfo_height()))
                     band = tab.winfo_children()[0]

@@ -119,7 +119,7 @@ class CheckTab(ttk.Frame):
         # NETROM-119: the frame title switches history / lock log (no extra height, no sub tab)
         self._view = tk.StringVar(self, value='history')
         head = ttk.Frame(bottom)
-        for value, key in (('history', 'rt_check_detail'), ('locks', 'rt_check_view_locks')):
+        for value, key in (('history', 'rt_check_view_history'), ('locks', 'rt_check_view_locks')):
             ttk.Radiobutton(head, text=s(key), value=value, variable=self._view,
                             command=lambda: self._show_detail(self._selected())).pack(side=tk.LEFT, padx=(0, 6))
         detail = ttk.LabelFrame(bottom, labelwidget=head, padding=4)
