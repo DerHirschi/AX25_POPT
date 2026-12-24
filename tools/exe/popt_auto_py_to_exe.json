@@ -75,6 +75,22 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "UserDB.rights_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "UserDB.userdb_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "automation"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "automation.automation_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "automation.dx_mode_view"
     },
     {
@@ -87,7 +103,19 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.dama_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25.ax25_ports.mcast.stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.mcast_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_util.mh_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -99,11 +127,27 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25aprs.aprs_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25aprs.aprs_wx"
     },
     {
       "optionDest": "hiddenimports",
       "value": "bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs.bbs_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs.bbs_ui_port_center"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs.bbs_ui_port_msg"
     },
     {
       "optionDest": "hiddenimports",
@@ -803,6 +847,18 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "converse.converse_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.ext_process.ext_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.net_inventory.calls_provider"
     },
     {
@@ -811,7 +867,23 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.net_inventory.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.pipe_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.printer"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.restart"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.route_audit.ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -824,6 +896,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.security.config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.security.security_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -883,7 +959,83 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.statistics.stats_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.statistics.tnc_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.access_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.aprs_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.bbs_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.beacon_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.checks"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.converse_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.first_start"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.fwd_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.model"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.netrom_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.node_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.port_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.probes"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.remote"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.setup_check"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.tnn_texts"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.tnn_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.wizard.wizard_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -947,7 +1099,15 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "prp.prp_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "schedule.beacon_api"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.beacon_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -988,6 +1148,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "schedule.rule_view"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.sched_ui_port"
     },
     {
       "optionDest": "hiddenimports",
