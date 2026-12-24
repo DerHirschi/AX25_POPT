@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routenprüfung: Eine Routenverfolgung von Hand sperrt keinen Weg mehr allein. Wäre sie der entscheidende Fehler,
+  oder ist unter den Fehlern keine automatische NRR-Prüfung, bleibt der Weg verdächtig. Eine automatische
+  Gegenprobe entscheidet dann, wie schon bei „kein Weg“ und „Schleife“. Mit „Gegenprobe“ aus wie bisher.
 - Routenprüfung: Die zyklische Prüfung hat einen eigenen Abstand („Abstand zyklisch (s)“ im Reiter Prüfung,
   ROUTING CHECK CYCLICGAP <s>). So prüft PoPT zyklisch seltener, und die Nachprüfungen verdächtiger Wege bleiben
   beim Mindestabstand. Ab Werk 0: wie bisher, also der Mindestabstand nach jeder Prüfung.

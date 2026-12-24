@@ -190,6 +190,96 @@ class TestGuiFit(unittest.TestCase):
                 tkfont.nametofont(name).configure(size=size)
 
 
+class TestManualFailureNeedsAutomaticCheck(RoutingSimBase):
+    """NETROM-113 side order (KOORDINATION 24.12., live 02:03 'suspect -> dead (3 fails, lock 120 min)' after
+    nrr-manual): a lock never rests on manual checks alone; with verify on one automatic NRR decides."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = getNew_check_cfg()
+        self.cfg.update(effect=True)
+        self.a.check.configure(self.cfg)
+        self.advance(15)
+        self.chk = self.a.check
+        self.peer = self.a.db.find_peer('BBB')
+        self.key = ('CCC', 'BBB')
+
+    def configure(self, **values):
+        self.cfg.update(values)
+        self.chk.configure(self.cfg)
+
+    def _manual_timeout(self):
+        self.chk.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
+
+    def _live_case(self):
+        """two failures before (an automatic NRR timeout and an L4 failure), the 3rd one is a manual NRR"""
+        self.chk.observe('CCC', 'BBB', False, 'nrr', 'no answer', active=True)
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self._manual_timeout()
+        return self.chk.pairs[self.key]
+
+    def _verify_now(self):
+        self.chk._verify[self.key] = 0
+        self.chk.next_auto = 0
+        self.chk.tick()
+        self.assertEqual(next(iter(self.chk.pending.values()))['kind'], 'verify')
+        return next(iter(self.chk.pending))
+
+    def test_live_case_no_lock_until_the_automatic_check(self):
+        state = self._live_case()
+        self.assertEqual(state.state, 'suspect')
+        self.assertFalse(state.blocked)
+        self.assertTrue(self.peer.routes['CCC'].quality)                    # route still used
+        self.assertIn(self.key, self.chk._verify)
+        self.assertIn('last one manual, verification pending', self.a.db.changes[-1][2])
+        uid = self._verify_now()
+        self.chk.nrr_result(dict(uid=uid, dest='CCC', via='BBB', status='timeout', text='no answer'))
+        self.assertEqual(state.state, 'dead')                               # confirmed automatically: lock
+        self.assertTrue(state.blocked)
+        self.assertEqual(self.peer.routes['CCC'].quality, 0)
+
+    def test_automatic_ok_clears_it(self):
+        state = self._live_case()
+        uid = self._verify_now()
+        self.chk.nrr_result(dict(uid=uid, dest='CCC', via='BBB', status='ok', text='Route', hops=[]))
+        self.assertEqual(state.state, 'ok')
+        self.assertFalse(self.chk._verify)
+
+    def test_only_manual_nrr_failures(self):
+        self.configure(passive=False)
+        for _ in range(3):
+            self._manual_timeout()
+        state = self.chk.pairs[self.key]
+        self.assertEqual(state.state, 'suspect')
+        self.assertFalse(state.blocked)
+        due = self.chk._verify[self.key]
+        self._manual_timeout()                                              # further manual ones: no lock,
+        self.assertEqual((state.state, self.chk._verify[self.key]), ('suspect', due))   # due time kept
+
+    def test_manual_nrr_and_l4_failures_without_automatic_nrr(self):
+        self._manual_timeout()
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self.chk.observe('CCC', 'BBB', False, 'l4')                          # deciding one passive, NRR only manual
+        state = self.chk.pairs[self.key]
+        self.assertEqual(state.state, 'suspect')
+        self.assertIn('NRR only manual', self.a.db.changes[-1][2])
+
+    def test_counter_check_automatic_deciding_failure_locks(self):
+        self._manual_timeout()
+        self.chk.observe('CCC', 'BBB', False, 'l4')
+        self.chk.observe('CCC', 'BBB', False, 'nrr', 'no answer', active=True)   # 3rd: automatic
+        state = self.chk.pairs[self.key]
+        self.assertEqual(state.state, 'dead')
+        self.assertTrue(state.blocked)
+
+    def test_counter_check_verify_off_locks_as_before(self):
+        self.configure(verify=False)
+        state = self._live_case()
+        self.assertEqual(state.state, 'dead')
+        self.assertTrue(state.blocked)
+        self.assertNotIn(self.key, self.chk._verify)
+
+
 class TestCli(unittest.TestCase):
     def test_cyclicgap_word(self):
         import inspect

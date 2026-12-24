@@ -32,6 +32,9 @@ local quality 0 and further reports of that neighbour for that destination are i
 Verification (config check.verify, default on, independent of on_demand / cyclic):
   - a MANUAL NRR answer 'no route' / 'loop' makes the pair only 'suspect'; one automatic NRR
     over the same neighbour after recheck_gap() decides: ok -> ok, 'no route' / 'loop' -> dead;
+  - the same when fail_count is reached by a MANUAL NRR failure (timeout, not reached) or when no automatic
+    NRR is among the failures (NETROM-113): no lock on manual checks alone, the automatic NRR decides
+    (ok -> ok, a failure -> dead);
   - shortly before a lock ends one NRR goes over the locked neighbour (while it still reports
     the destination): ok -> released, 'no route' / 'loop' (or two timeouts) -> locked again.
 Probation (with effect): a released way comes back probation_factor times worse (transport
@@ -66,6 +69,22 @@ def nrr_cost(hops: int) -> int:
     return sum(NRR_BASE + NRR_ENTRY * i for i in range(1, 2 * hops + 1))
 
 
+class _Fail(tuple):
+    """(time, active) of one failure; .manual: from a manual NRR check (NETROM-113). Stays a pair, so readers and
+    tests that unpack (time, active) keep working."""
+    __slots__ = ()
+    manual = False
+
+    def __new__(cls, when: float, active: bool, manual: bool = False):
+        fail = tuple.__new__(_ManualFail if manual else cls, (when, active))
+        return fail
+
+
+class _ManualFail(_Fail):
+    __slots__ = ()
+    manual = True
+
+
 class PairState:
     __slots__ = ('dest', 'nbr', 'state', 'fails', 'oks', 'last_ok_count', 'since', 'last', 'events',
                  'blocked', 'last_check', 'reported', 'level', 'factor', 'step_since', 'probes', 'lock')
@@ -73,7 +92,7 @@ class PairState:
     def __init__(self, dest: str, nbr: str):
         self.dest, self.nbr = dest, nbr
         self.state = OK
-        self.fails = deque()          # (time, active) of failures inside the window
+        self.fails = deque()          # _Fail (time, active) of failures inside the window, .manual: nrr-manual
         self.oks = 0
         self.last_ok_count = 0.0
         self.since = time.time()
@@ -279,7 +298,8 @@ class RouteCheck:
                     self._set(state, OK, f'{state.oks} ok')
             return
         state.oks = 0
-        state.fails.append((now, active))
+        manual = source == 'nrr-manual'
+        state.fails.append(_Fail(now, active, manual))
         if state.state == DEAD:
             return
         if state.state == PROBATION:
@@ -300,6 +320,16 @@ class RouteCheck:
                 self._demand.append((dest, nbr))
         if state.state == SUSPECT and len(state.fails) >= self.cfg.get('fail_count', 3) \
                 and any(act for _t, act in state.fails):
+            automatic = any(fail[1] and not getattr(fail, 'manual', False) for fail in state.fails)
+            if self.cfg.get('verify', True) and (manual or not automatic):
+                # NETROM-113 (KOORDINATION 24.12.): the deciding failure is manual, or no automatic NRR failed:
+                # no lock on manual checks alone, one automatic NRR decides (like a manual no route / loop)
+                if (dest, nbr) not in self._verify:
+                    self._verify[(dest, nbr)] = now + self.recheck_gap()
+                    self.db.log_change('check', f'{dest} via {nbr}: {len(state.fails)} fails, '
+                                                f'{"last one manual" if manual else "NRR only manual"}, '
+                                                f'verification pending')
+                return
             self._set_dead(state, f'{len(state.fails)} fails')
 
     def _set(self, state: PairState, new: str, reason: str):

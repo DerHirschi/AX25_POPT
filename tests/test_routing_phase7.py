@@ -484,16 +484,21 @@ class TestHardNrrFailure(RoutingSimBase):
         self.assertTrue(chk.pairs[('CCC', 'BBB')].blocked)
 
     def test_manual_timeout_counts_without_passive(self):
-        # 'no answer' of a manual check: suspect, locked after fail_count (also with passive off)
+        # 'no answer' of a manual check counts (also with passive off): suspect; at fail_count no lock on manual
+        # checks alone, one automatic NRR decides (NETROM-113); with verify off locked as before
         self.configure(passive=False, effect=True)
         chk = self.a.check
-        for expected in ('suspect', 'suspect', 'dead'):
+        for _ in range(3):
             chk.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
             state = chk.pairs[('CCC', 'BBB')]
-            self.assertEqual(state.state, expected)
+            self.assertEqual(state.state, 'suspect')
+        self.assertFalse(state.blocked)
+        self.assertIn(('CCC', 'BBB'), chk._verify)
+        self.configure(verify=False)
+        chk.nrr_result(dict(dest='CCC', via='BBB', status='timeout', text='no answer'))
+        self.assertEqual(state.state, 'dead')
         self.assertTrue(state.blocked)
         self.assertEqual(self.a.db.find_peer('BBB').routes['CCC'].quality, 0)
-        self.assertNotIn(('CCC', 'BBB'), chk._verify)     # verification only for 'no route' / 'loop'
 
     def test_passive_off_still_ignores_l4(self):
         self.configure(passive=False)

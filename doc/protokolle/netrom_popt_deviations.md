@@ -137,6 +137,11 @@ Only where PoPT differs from TNN.
   - a released route counts worse by `check.probation_factor` (4) during probation, also in the reports
     (`routing_db.py`).
 - Automatic locks only with `check.effect` on (default off); states in `route_check.py`.
+- No lock on manual checks alone (NETROM-113, KOORDINATION 24.12., live case 'suspect -> dead (3 fails, lock
+  120 min)' after a manual NRR): with `check.verify` on (default), when `check.fail_count` is reached by a manual
+  NRR failure (timeout, not reached) or no automatic NRR is among the failures, the way stays 'suspect' and one
+  automatic NRR over the same neighbour after the recheck gap decides (ok -> ok, a failure -> dead), as for a
+  manual 'no route' / 'loop'. Further manual failures keep the due time. With `check.verify` off as before.
 - Effect on neighbours: no own message. At most they see PoPT's best route change, or a destination withdrawn
   when PoPT has no other route.
 
