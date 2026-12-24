@@ -5,6 +5,7 @@ Made-up values only: callsigns MD<n>xxx, no network.
 """
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cfg.converse_cfg import getNew_converse_cfg
@@ -259,17 +260,12 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.notebook.pack()
         self.conv = FakeConverse()
         conv = self.conv
-
-        class Handler:
-            @staticmethod
-            def get_loConverse():
-                return conv
-
-        class SettingsWin:
-            @staticmethod
-            def get_popt_handler():
-                return Handler
-        self.win = SettingsWin()
+        # R56: the tab reads converse.state and sends converse.reload over the facade - the core's own handlers
+        # run on the fake converse (gui_fake_client.CoreRowsClient)
+        import converse.converse_ui_port  # noqa: F401  (registers converse.*)
+        from gui_fake_client import CoreRowsClient
+        self.client = CoreRowsClient(dict, run_commands=True, get_loConverse=lambda: conv)
+        self.win = SimpleNamespace(ui_client=self.client)
 
     def tearDown(self):
         for p in self._patches:
@@ -283,6 +279,29 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.notebook.add(tab, text='x')
         self.root.update()
         return tab
+
+    def test_reads_and_reloads_over_the_facade(self):
+        """ R56: state from converse.state, reload with converse.reload - no core handler in the tab """
+        self.conv.rows = [{'name': 'md2nod', 'state': 'up', 'locked': False}]
+        tab = self._tab()
+        self.assertIn(('converse.state', {}), self.client.queries)
+        self.assertFalse(hasattr(tab, '_popt_handler'))
+        self.assertEqual(tab._rows(), {'md2nod': self.conv.rows[0]})
+        tab._reload()
+        self.assertEqual(self.client.calls, [('converse.reload', {})])
+        self.assertEqual(self.conv.reloads, 1)
+        tab.destroy_win()
+
+    def test_without_core_nothing_read_or_sent(self):
+        """ counter-check: a window without client shows no state and sends nothing """
+        self.win = SimpleNamespace()
+        tab = self._tab()
+        self.assertEqual(tab._rows(), {})
+        self.assertEqual(tab._server_state(), {})
+        tab._reload()
+        self.assertEqual(self.client.queries, [])
+        self.assertEqual(self.conv.reloads, 0)
+        tab.destroy_win()
 
     def test_ports_without_telnet(self):
         tab = self._tab()

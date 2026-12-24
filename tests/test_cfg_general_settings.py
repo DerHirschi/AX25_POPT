@@ -246,13 +246,14 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
                 def set_autosave_param():
                     test.autosave_calls.append(1)
 
-        class SettingsWin:
-            def get_PH(self):
-                return Core()
+        # R56: the autosave interval goes to the core as core.autosave_reinit (its handler runs on this api)
+        from gui_fake_client import CoreRowsClient
+        from types import SimpleNamespace
+        win = SimpleNamespace(ui_client=CoreRowsClient(dict, run_commands=True, api=Core.api))
 
         from gui.settings.guiGeneralSettings import GeneralSettings
         notebook = ttk.Notebook(self.root)
-        self.tab = GeneralSettings(notebook, SettingsWin())
+        self.tab = GeneralSettings(notebook, win)
         notebook.add(self.tab, text='x')
         notebook.pack()
         self.root.update()

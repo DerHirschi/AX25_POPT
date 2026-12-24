@@ -548,13 +548,10 @@
  },
  "gui/settings/guiBeaconSettings.py": {
   "POPT_CFG_read": 2,
-  "live_handed": 1,
-  "popt_handler": 2,
   "runtime_import": 3
  },
  "gui/settings/guiConverseSettings.py": {
-  "POPT_CFG_read": 5,
-  "popt_handler": 5
+  "POPT_CFG_read": 5
  },
  "gui/settings/guiDBSettings.py": {
   "POPT_CFG_read": 6
@@ -577,8 +574,6 @@
  },
  "gui/settings/guiGeneralSettings.py": {
   "POPT_CFG_read": 4,
-  "live_derived": 1,
-  "popt_handler": 1,
   "runtime_import": 2
  },
  "gui/settings/guiKISS_Settings.py": {
@@ -626,9 +621,7 @@
   "runtime_import": 1
  },
  "gui/settings/guiRxEchoSettings.py": {
-  "POPT_CFG_read": 2,
-  "live_handed": 1,
-  "popt_handler": 2
+  "POPT_CFG_read": 2
  },
  "gui/settings/guiSettingsMain.py": {
   "POPT_CFG_read": 1,

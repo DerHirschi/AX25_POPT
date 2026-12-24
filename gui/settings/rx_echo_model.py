@@ -19,7 +19,7 @@ everybody) are sent on dst.
 """
 import re
 
-from cfg.rx_echo_cfg import normalize_call, apply_links, merge_links  # noqa: F401  (used by the tab)
+from cfg.rx_echo_cfg import normalize_call, normalize_links, apply_links, merge_links  # noqa: F401  (used by the tab)
 from fnc.ax25_fnc import validate_ax25Call
 
 _SPLIT = re.compile(r'[\s,;]+')

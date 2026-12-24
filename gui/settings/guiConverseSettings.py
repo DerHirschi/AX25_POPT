@@ -5,8 +5,9 @@ conversd host links (TNN permlinks) for replacing a TNN node.
 Everything applies on "Save"/"OK" of the settings window: the tab writes POPT_CFG['converse']
 and LocalConverse.reload_cfg() takes it over (dials, closes, renames). The host links stay off
 by default (host_enabled). Values and checks in the Tk-free model gui/settings/converse_model.py.
-The state column is read from LocalConverse.link_rows() every 2 s while the tab exists, the state
-line from LocalConverse.host_status(). Active partners with the master switch off are never silent
+The state column is read from the core's converse.state (LocalConverse.link_rows) every 2 s while the
+tab exists, the state line from its host status; saving has the core send converse.reload (R56: no direct
+core access, gui/settings/core_link.py). Active partners with the master switch off are never silent
 (user report R23): a warning beside the switch, 'off (host links off)' in the list and a question
 on save.
 """
@@ -15,6 +16,7 @@ from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -45,7 +47,7 @@ def column_widths(cols, avail: int, least: int = 40) -> list:
 class ConverseSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
-        self._popt_handler = root_win.get_popt_handler() if root_win is not None else None
+        self._conv_state = None     # converse.state of this refresh round (None: not read yet)
         self._start_cfg = POPT_CFG.get_converse_cfg()
         form = model.form_from_cfg(self._start_cfg)
         self._links = form['links']
@@ -87,15 +89,16 @@ class ConverseSettings(SettingsTab):
         self._fill_list()
         self._refresh()
 
+    def _state(self) -> dict:
+        """ the core's converse.state, read once per refresh round; {} without a running converse or core """
+        if self._conv_state is None:
+            state = core_link.query(self._settings_win, 'converse.state')
+            self._conv_state = state if isinstance(state, dict) else {}
+        return self._conv_state
+
     def _l4_available(self) -> bool:
-        """ NET/ROM service there? Without a running converse (no handler) the plain text is shown """
-        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
-        check = getattr(conv, 'l4_available', None)
-        try:
-            return bool(check()) if callable(check) else True
-        except Exception as ex:
-            logger.debug(f"Converse settings: NET/ROM state not readable: {ex}")
-            return True
+        """ NET/ROM service there? Without a running converse the plain text is shown """
+        return bool(self._state().get('l4_available', True))
 
     @staticmethod
     def _port_text(port_id, cfg) -> str:
@@ -329,12 +332,8 @@ class ConverseSettings(SettingsTab):
 
     # ------------------------------------------------------------------ list
     def _rows(self) -> dict:
-        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
-        try:
-            return {r['name']: r for r in (conv.link_rows() if conv is not None else [])}
-        except Exception as ex:
-            logger.debug(f"Converse settings: link rows not readable: {ex}")
-            return {}
+        rows = self._state().get('links') or []
+        return {r['name']: r for r in rows if isinstance(r, dict) and 'name' in r}
 
     def _state_text(self, link, row) -> str:
         if link['enabled'] and not self._host_enabled.get():
@@ -386,33 +385,15 @@ class ConverseSettings(SettingsTab):
         show_state(self._master_warn, look, text)
 
     def _server_state(self) -> dict:
-        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
-        get = getattr(conv, 'tcp_server_state', None)
-        try:
-            state = get() if callable(get) else {}
-            return state if isinstance(state, dict) else {}     # CONVERSE>GUI-2-2: only a dict is a state
-        except Exception as ex:
-            logger.debug(f"Converse settings: TCP server state not readable: {ex}")
-            return {}
+        state = self._state().get('tcp_server')
+        return state if isinstance(state, dict) else {}         # CONVERSE>GUI-2-2: only a dict is a state
 
     def _show_status(self):
-        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
-        status = None
-        get = getattr(conv, 'host_status', None)
-        if callable(get):
-            try:
-                status = get()
-            except Exception as ex:
-                logger.debug(f"Converse settings: host status not readable: {ex}")
-        look, key, args = model.summary(status)
+        self._conv_state = None                     # the state line is read fresh (every refresh round)
+        state = self._state()
+        look, key, args = model.summary(state.get('host') or None)     # {}: no host status (old converse)
         show_state(self._status, look, self._get(key).format(*args))
-        conds = []
-        get = getattr(conv, 'conditions', None)
-        if callable(get):
-            try:
-                conds = get()
-            except Exception as ex:
-                logger.debug(f"Converse settings: host link conditions not readable: {ex}")
+        conds = list(state.get('conditions') or [])
         server_error = self._server_state().get('error', '')
         if conds != self._conds or server_error != getattr(self, '_server_error', ''):
             self._conds = conds
@@ -439,11 +420,11 @@ class ConverseSettings(SettingsTab):
 
     def _refresh(self):
         """ State column every 2 s (the converse changes it, not the form) """
+        self._show_status()                         # reads converse.state once for this round
         rows = self._rows()
         for link in self._links:
             if self._tree.exists(link['name']):
                 self._tree.set(link['name'], 'state', self._state_text(link, rows.get(link['name'])))
-        self._show_status()
         self._after_id = self.after(_REFRESH_MS, self._refresh)
 
     # ------------------------------------------------------------------ editor
@@ -588,12 +569,10 @@ class ConverseSettings(SettingsTab):
         return True
 
     def _reload(self):
-        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
-        if conv is not None:
-            try:
-                conv.reload_cfg()
-            except Exception as ex:
-                logger.error(f"Converse settings: reload failed: {ex}", exc_info=True)
+        """ the core stored the new config: the running converse takes it (converse.reload), the list shows its
+        state again """
+        core_link.call(self._settings_win, 'converse.reload')
+        self._conv_state = None
         try:
             self._fill_list()
         except tk.TclError:             # window closed with OK meanwhile

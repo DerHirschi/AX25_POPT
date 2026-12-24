@@ -12,6 +12,7 @@ from tkinter.colorchooser import askcolor
 
 from cfg.cfg_fnc import exist_awthemes_path
 from cfg.popt_config import POPT_CFG
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from cfg.units import METRIC, IMPERIAL, WIND_UNITS
 from fnc.os_fnc import is_linux
@@ -419,7 +420,5 @@ class GeneralSettings(SettingsTab):
                 tx.save_guiPARM_main(parm)
 
     def _apply_autosave(self):
-        try:
-            self._root_win.get_PH().api.set_autosave_param()
-        except AttributeError:
-            pass
+        """ the stored autosave interval takes effect (core.autosave_reinit; R56: over the facade) """
+        core_link.call(self._root_win, 'core.autosave_reinit')

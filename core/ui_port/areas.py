@@ -39,6 +39,7 @@ AREA_MODULES = (
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
     'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
+    'cfg.settings_ui_port',             # settings.* what the settings pages read from running parts (DEV-Config, R56)
 )
 
 _loaded = {}

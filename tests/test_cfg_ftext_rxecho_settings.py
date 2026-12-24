@@ -7,6 +7,7 @@ Ports and callsigns are made up (MD<n>xxx).
 """
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cfg.popt_config import Main_CFG
@@ -163,24 +164,20 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.cfg.get_f_text_fm_id(2), ('Grüße'.encode('latin-1'), 'LATIN_1'))
         self.assertFalse(tab.has_changes())
 
-    def _echo_tab(self, port_ids):
+    def _echo_tab(self, port_ids, client=True, links=(), virtual=()):
+        """ R56: the tab reads settings.rx_echo / the 'ports' snapshot and sends settings.rx_echo_apply over the
+        facade; the core's own handlers run on this port manager (gui_fake_client.CoreRowsClient) """
+        import cfg.settings_ui_port  # noqa: F401  (registers settings.*)
         from gui.settings.guiRxEchoSettings import RxEchoSettings
+        from gui_fake_client import CoreRowsClient
         rx_echo = runtime(*port_ids)
-
-        class Handler:
-            class port_manager:
-                pass
-
-            @staticmethod
-            def get_all_ports():
-                return {port_id: object() for port_id in port_ids}
-        Handler.port_manager.rx_echo = rx_echo
-
-        class SettingsWin:
-            @staticmethod
-            def get_popt_handler():
-                return Handler
-        return self._add(RxEchoSettings(self.notebook, SettingsWin())), rx_echo
+        echo.apply_links(rx_echo, list(links))
+        manager = SimpleNamespace(rx_echo=rx_echo, ax25_ports={
+            pid: SimpleNamespace(port_id=pid, is_virtual_port=pid in virtual) for pid in port_ids})
+        self.client = CoreRowsClient(dict, run_commands=True, port_manager=manager)
+        win = SimpleNamespace(ui_client=self.client) if client else SimpleNamespace()
+        with patch('cfg.settings_ui_port._cfg', return_value=self.cfg):
+            return self._add(RxEchoSettings(self.notebook, win)), rx_echo
 
     def test_rx_echo_applies_only_on_save(self):
         tab, rx_echo = self._echo_tab([0, 1])
@@ -192,14 +189,33 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(tab._tree.get_children(), ('0>1',))
         self.assertEqual(rx_echo[1].rx_ports, {})           # nothing changed before "Save"
         self.assertTrue(tab.has_changes())
-        self.assertTrue(tab.save_config())
+        with patch('cfg.settings_ui_port._cfg', return_value=self.cfg):
+            self.assertTrue(tab.save_config())
+        self.assertIn(('settings.rx_echo_apply', {}), self.client.calls)
         self.assertEqual(rx_echo[1].rx_ports, {0: ['MD1ABC']})
         self.assertEqual(self.cfg.get_rx_echo_links(), [(0, 1, ('MD1ABC',))])   # saved (question 22)
         self.assertFalse(tab.has_changes())
         tab._tree.selection_set('0>1')
         tab.remove_selected()
-        self.assertTrue(tab.save_config())
+        with patch('cfg.settings_ui_port._cfg', return_value=self.cfg):
+            self.assertTrue(tab.save_config())
         self.assertEqual(rx_echo[1].rx_ports, {})
+
+    def test_rx_echo_reads_what_runs(self):
+        """ the list shows the rules of the running ports (settings.rx_echo), a virtual port is no choice """
+        tab, _rx_echo = self._echo_tab([0, 1, 2], links=[(0, 1, ('MD1ABC',)), (2, 0, ())], virtual=(2,))
+        self.assertEqual(tab._port_ids, [0, 1])
+        self.assertEqual(tab._links, [(0, 1, ('MD1ABC',))])
+        self.assertEqual(tab._tree.get_children(), ('0>1',))
+        self.assertIn(('settings.rx_echo', {}), self.client.queries)
+        self.assertFalse(tab.has_changes())
+
+    def test_rx_echo_without_core(self):
+        """ counter-check: no client - no ports to edit, nothing sent, the window opens """
+        tab, rx_echo = self._echo_tab([0, 1], client=False)
+        self.assertIsNone(tab._tree)
+        self.assertEqual(self.client.queries, [])
+        self.assertFalse(tab.save_config())
 
     def test_rx_echo_errors_and_too_few_ports(self):
         tab, _rx_echo = self._echo_tab([0, 1])

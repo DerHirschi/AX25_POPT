@@ -415,6 +415,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.settings_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.stat_audit_export_cfg"
     },
     {

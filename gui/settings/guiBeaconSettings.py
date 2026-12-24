@@ -10,7 +10,8 @@ from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx
-from gui.settings.port_settings.radio_ports import radio_port_ids
+from gui.settings import core_link
+from gui.settings.port_settings.radio_ports import radio_cfg_ids, radio_row_ids
 from fnc.file_fnc import get_bin_fm_file
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
@@ -24,7 +25,6 @@ class BeaconTab:
         self._need_reinit = False
         self._tab_clt = tabclt
         self._root_win = root
-        self._popt_handler = root.get_popt_handler()
         remote = getattr(root, 'is_remote', False)
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self.own_tab = ttk.Frame(self._tab_clt)
@@ -399,7 +399,7 @@ class BeaconSettings(ttk.Frame):
         self.is_remote = bool(getattr(source, 'remote', False))
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._need_reinit  = False
-        self._popt_handler = None if self.is_remote else main_win.get_popt_handler()
+        self._main_win     = main_win       # R56: the running ports and beacon.reinit over the facade (core_link)
         self.win_height    = 540
         self.win_width     = 1060
         self.schedule_win  = None
@@ -473,7 +473,10 @@ class BeaconSettings(ttk.Frame):
             ports = self._src.port_cfgs() if hasattr(self._src, 'port_cfgs') else {}
             ids = {str(pid) for pid in ports} | {str(t.get('port_id', 0)) for t in self._tasks}
             return sorted(ids, key=lambda x: (len(x), x))
-        return radio_port_ids(self._popt_handler.get_all_ports())
+        rows = core_link.snapshot(self._main_win, 'ports')
+        if isinstance(rows, dict):
+            return radio_row_ids(rows)
+        return radio_cfg_ids(POPT_CFG.get_port_CFGs())      # no core (tests, no main window): the configured ones
 
     @staticmethod
     def _task_of(tab) -> dict:
@@ -554,7 +557,7 @@ class BeaconSettings(ttk.Frame):
         tx.set_Beacon_tasks(beacon_tasks)
 
     def _re_init_beacons(self):
-        self._popt_handler.reinit_beacon_task()
+        core_link.call(self._main_win, 'beacon.reinit')
 
     def _new_beacon_btn_cmd(self):
         # ax25_frame: AX25Frame, port_id: int, repeat_time: int, move_time: int, aprs_stuff: bool = False
@@ -590,9 +593,6 @@ class BeaconSettings(ttk.Frame):
             return ''
 
     # ====================================
-    def get_popt_handler(self):
-        return self._popt_handler
-
     def save_config(self):
         # The settings window writes the main config once after all tabs (CONFIG-35);
         # the beacon tasks read POPT_CFG in memory.
