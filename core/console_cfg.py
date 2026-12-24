@@ -86,6 +86,21 @@ def _console_user() -> str:
         return ''
 
 
+def _audit_export(user: str, sections: list) -> bool:
+    """ one audit line for a console export with secrets (SECURITY-264 S1, as the facade's cfg.export): the sections
+    and the flag, never the path or a value. Never raises, never stops the export (the file is written). """
+    fnc = _audit_fnc()
+    try:
+        ok = bool(fnc('console', 'cfg_export', call=user, by='console', sections=','.join(sections)[:120],
+                      with_secrets=True, strip_addresses=False)) if fnc else False
+    except Exception as ex:     # noqa: the audit never undoes the export
+        ok = False
+        logger.warning(f"Console-Cfg: audit line not written ({type(ex).__name__})")
+    if not ok:
+        logger.error("Console-Cfg: export with secrets not in the audit archive")
+    return ok
+
+
 def parse_sections(text):
     """ 'ports,stations' -> ['ports', 'stations'], None/'' -> None (all). Raises TransferError """
     if not text:
@@ -108,6 +123,8 @@ def export_cfg(cfg, filename, sections=None, with_secrets=False, out=print) -> i
         out(f"Export failed: {ex}")
         logger.error(f"Console-Cfg: export failed: {ex}")
         return EXIT_ERROR
+    if with_secrets:
+        _audit_export(_console_user(), list(doc['sections'].keys()))
     out(f"Exported to {filename}: {', '.join(doc['sections'].keys())}")
     stripped = doc.get('stripped', {})
     if stripped:
