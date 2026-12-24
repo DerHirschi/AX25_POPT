@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 from gui.bbs_gui import guiBBS_newMSG as nm
+from log_assert import assert_no_logs
 
 W = nm.BBS_newMSG if hasattr(nm, 'BBS_newMSG') else None
 
@@ -21,9 +22,20 @@ class After:
         for _ in range(rounds):
             if world is not None:
                 world.pump()
+                if getattr(world, 'col', None) is not None:
+                    world.col.drain()           # the Tk thread's drain: job_done.result of bbs.msg_save
             due, self.due = self.due, []
             for fnc in due:
                 fnc()
+
+
+def owner_of(test, world):
+    """ what the window's owner has: the client and the collector that takes the slow queries' results
+        (ui_access.core_query_then, R55 KOORDINATION>GUI-174) """
+    from gui.guiMain.ui_events_tk import TkUiCollector
+    world.col = TkUiCollector(NS(), world.core.ui_events)
+    test.addCleanup(world.col.close)
+    return NS(ui_client=world.client, ui_collector=world.col)
 
 
 class TestSaveWatch(unittest.TestCase):
@@ -34,7 +46,8 @@ class TestSaveWatch(unittest.TestCase):
         self.msg = MSG
         self.world = World(self)
         self.tk = After()
-        self.watch = nm.SaveWatch(self.tk, self.world.owner())
+        self.owner = owner_of(self, self.world)
+        self.watch = nm.SaveWatch(self.tk, self.owner)
         self.addCleanup(self.watch.close)
         self.got = []
 
@@ -42,15 +55,15 @@ class TestSaveWatch(unittest.TestCase):
         self.got.append((ok, error, mid))
 
     def test_answer_with_the_mid(self):
-        self.assertTrue(self.watch.start('bbs.msg_save', self.done, msg=self.msg, send=True))
+        self.assertTrue(self.watch.msg_save(self.done, msg=self.msg, send=True))
         self.assertTrue(self.watch.busy)
-        self.assertFalse(self.watch.start('bbs.msg_save', self.done, msg=self.msg))      # one at a time
+        self.assertFalse(self.watch.msg_save(self.done, msg=self.msg))      # one at a time
         self.tk.run(self.world)
         self.assertEqual(self.got, [(True, '', 41)])
         self.assertFalse(self.watch.busy)
 
     def test_an_earlier_save_of_another_window_is_not_ours(self):
-        self.watch.start('bbs.msg_save', self.done, msg=self.msg)            # subscribed from now on
+        self.watch.msg_save(self.done, msg=self.msg)            # subscribed from now on
         self.tk.run(self.world)
         # another window's save (mid 42), not yet drained when the next start comes (the Tk loop drains later)
         import threading
@@ -59,13 +72,13 @@ class TestSaveWatch(unittest.TestCase):
         other.start()
         other.join()
         self.world.bbs.new_msg = lambda struc: 0
-        self.watch.start('bbs.msg_save', self.done, msg=self.msg)
+        self.watch.msg_save(self.done, msg=self.msg)
         self.tk.run(self.world)
         self.assertEqual(self.got, [(True, '', 41), (False, 'not saved', 0)])
 
     def test_the_mid_is_the_result_not_an_event(self):
         """ R55 (KOORDINATION>BBS-114): another window's bbs_msg_saved during the own job changes nothing """
-        self.watch.start('bbs.msg_save', self.done, msg=self.msg)
+        self.watch.msg_save(self.done, msg=self.msg)
         self.world.core.ui_events.publish('bbs_msg_saved', mid=99, sent=False)
         self.tk.run(self.world)
         self.assertEqual(self.got, [(True, '', 41)])
@@ -81,15 +94,15 @@ class TestSaveWatch(unittest.TestCase):
 
     def test_not_queued_keeps_the_draft_mid(self):
         self.world.bbs.queued = False
-        self.watch.start('bbs.msg_save', self.done, msg=self.msg, send=True)
+        self.watch.msg_save(self.done, msg=self.msg, send=True)
         self.tk.run(self.world)
         self.assertEqual(self.got, [(False, 'not queued', 41)])
 
     def test_no_answer(self):
         now = [0.0]
-        watch = nm.SaveWatch(self.tk, self.world.owner(), clock=lambda: now[0])
+        watch = nm.SaveWatch(self.tk, self.owner, clock=lambda: now[0])
         self.addCleanup(watch.close)
-        watch.start('bbs.msg_save', self.done, msg=self.msg)
+        watch.msg_save(self.done, msg=self.msg)
         self.tk.run()                                    # the core does not run the job
         self.assertEqual(self.got, [])
         now[0] = nm.SAVE_WAIT_S + 1
@@ -99,13 +112,33 @@ class TestSaveWatch(unittest.TestCase):
     def test_no_client(self):
         from types import SimpleNamespace
         watch = nm.SaveWatch(self.tk, SimpleNamespace())
-        self.assertFalse(watch.start('bbs.msg_save', self.done, msg=self.msg))
-        self.assertEqual(self.got, [(False, nm.NO_ANSWER, 0)])
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertFalse(watch.msg_save(self.done, msg=self.msg))
+        self.assertEqual(self.got, [(False, 'no connection to the core', 0)])
+
+    def test_busy_client_saves_a_bit_later(self):
+        """ the client's open slow queries are full (other windows): the save goes with the next poll """
+        from core.ui_port.clients import MAX_OPEN_QUERIES
+        for _ in range(MAX_OPEN_QUERIES):
+            self.world.client.query('bbs.msg_save', msg=self.msg)       # another window's saves, not run yet
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.assertTrue(self.watch.msg_save(self.done, msg=self.msg, send=True))
+            self.assertEqual(self.watch._job, nm.BUSY_JOB)
+            self.tk.run(self.world)
+        self.assertEqual(self.got, [(True, '', 43)])        # the others got 41 and 42: ours is its own result
+
+    def test_closed_before_the_answer(self):
+        self.watch.msg_save(self.done, msg=self.msg)
+        self.watch.close()
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.tk.run(self.world)
+        self.assertEqual(self.got, [])
 
 
 def win(save=True, dest=True, busy=False, cc_add='', cc_msg=None):
     log = []
-    w = NS(_save_watch=NS(busy=busy, start=lambda name, fnc, **a: log.append(('start', name, a))),
+    w = NS(_save_watch=NS(busy=busy, start=lambda name, fnc, **a: log.append(('start', name, a)),
+                          msg_save=lambda fnc, **a: log.append(('start', 'bbs.msg_save', a))),
            _save_msg=lambda: save, _dest_call_check=lambda *a: dest, _close=lambda: log.append('close'),
            _save_draft=lambda fnc, send=False: log.append(('save', send)),
            _show_not_saved=lambda error='': log.append(('not saved', error)), winfo_exists=lambda: True,
@@ -183,7 +216,7 @@ class TestDraftReused(unittest.TestCase):
         w = NS(_from_call_var=var('MD1USR'), _to_call_var=var('ALL@EU'), _msg_typ_var=var('B'),
                _subject_var=var('Test'), _to_cc_call_var=var(''), _var_encoding=var('UTF-8'),
                _home_bbs_var=var('AUTO'), _text=NS(get=lambda a, b: 'Hallo\n'), _reply_msg={}, _draft_mid=0,
-               _pms_cfg={'regio': 'EU', 'user': 'MD1BBS'}, _save_watch=nm.SaveWatch(tk, world.owner()))
+               _pms_cfg={'regio': 'EU', 'user': 'MD1BBS'}, _save_watch=nm.SaveWatch(tk, owner_of(self, world)))
         w._opened_draft_mid = lambda: W._opened_draft_mid(w)
         world.bbs.get_sv_msg_fm_BID = lambda mid: {'mid': mid, 'flag': 'E'}
         for _ in range(2):
