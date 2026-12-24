@@ -1326,6 +1326,8 @@ class BBS:
             return 'waiting for the retry time'
         if self._is_bbs_connected(call) or self._is_bbs_connected(str(cfg.get('dest_call', '') or '')):
             return 'already connected'
+        if self._autoconn_running(call):
+            return 'connect still running'          # KOORDINATION>BBS-83: no 'connect failed' for a running connect
         limit = self._port_cfg(port_id).get('conn_limit', 1)
         if len(self._get_port_connections(port_id)) >= limit:
             return 'port connect limit'
@@ -2835,6 +2837,11 @@ class BBS:
                     # Timeout Check ..
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} wait for BBS-Timeout.")
                     continue
+                if self._autoconn_running(to_bbs_call):
+                    # KOORDINATION>BBS-83: the connect (script, node) of this partner still runs: no new start, no
+                    # 'connect failed' (before: ERROR 'fwd_conn Error' and an error count each timeout)
+                    BBS_LOG.debug(log_tag + f"{to_bbs_call} connect still running.")
+                    continue
                 if self._st().is_blocked(to_bbs_call):
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} forward blocked by the sysop.")
                     continue
@@ -2874,6 +2881,17 @@ class BBS:
             if bbs_call == bbs_conn.get_dest_bbs_call():
                 return True
         return False
+
+    def _autoconn_running(self, bbs_call: str) -> bool:
+        """ an AutoConnTask (connect, script, over the own node) of this partner still runs in the scheduler: until
+            it ends (at the latest after t_o_dead_conn) the scheduler refuses each new start (max_conn/fwd_running) """
+        try:
+            tasker = self._port_handler.get_scheduled_tasker()
+        except Exception:               # no scheduler (tests, shutdown): nothing runs
+            return False
+        running = getattr(tasker, 'auto_connections', None) or {}
+        dest = str(self._fwd_cfg.get(bbs_call, {}).get('dest_call') or bbs_call)
+        return any(str(k) in (dest, bbs_call) for k in list(running))
 
     def _get_port_connections(self, port_id: int):
         ret = []
@@ -3911,15 +3929,42 @@ class BBS:
             counts[fwd_id] = count
         return count
 
-    def fwd_now(self, bbs_call: str) -> bool:
-        """ Sysop: forward to this partner now (also while blocked or waiting for the timeout) """
-        if bbs_call not in self._fwd_cfg:
-            return False
+    # KOORDINATION>BBS-83: the reasons of fwd_start, string keys in cfg/string_tab_bbs
+    FWD_START_OK, FWD_START_NO_CFG = 'bbs_fwd_start_ok', 'bbs_fwd_start_no_cfg'
+    FWD_START_NO_CONNECT, FWD_START_CONNECTED = 'bbs_fwd_start_no_connect', 'bbs_fwd_start_connected'
+    FWD_START_RUNNING, FWD_START_FAILED = 'bbs_fwd_start_running', 'bbs_fwd_start_failed'
+
+    def fwd_start(self, bbs_call: str) -> tuple:
+        """ Sysop: forward to this partner now (also while blocked, waiting for the timeout or outside the call
+            window). -> (ok, reason): reason one of FWD_START_*, a string key, so the GUI can tell the sysop why
+            nothing started (KOORDINATION>BBS-83; before: start_autoFwd gave None without a word) """
+        bbs_call = str(bbs_call or '').strip().upper()
+        cfg = self._fwd_cfg.get(bbs_call)
+        if not cfg:
+            return False, self.FWD_START_NO_CFG
+        if cfg.get('noConnect', False):
+            return False, self.FWD_START_NO_CONNECT
+        if self._is_bbs_connected(bbs_call):
+            return False, self.FWD_START_CONNECTED
+        if self._autoconn_running(bbs_call):
+            return False, self.FWD_START_RUNNING
         self._st().event('fwd_now', bbs_call, 'forward started by sysop')
         if bbs_call in self._fwd_BBS_q:
             self._fwd_BBS_q[bbs_call]['bbs_fwd_timeout'] = time.time()
         self._status_snap = None
-        return self.start_autoFwd(bbs_call, force=True) is not None
+        if self.start_autoFwd(bbs_call, force=True) is None:
+            BBS_LOG.warning(self._logTag + f"Forward start by the sysop: {bbs_call} not started (see ConnTask/Sched)")
+            return False, self.FWD_START_FAILED
+        return True, self.FWD_START_OK
+
+    def fwd_start_all(self) -> dict:
+        """ Sysop: fwd_start for every partner with outgoing connect -> {call: (ok, reason)} """
+        return {call: self.fwd_start(call) for call, cfg in list(self._fwd_cfg.items())
+                if cfg and not cfg.get('noConnect', False)}
+
+    def fwd_now(self, bbs_call: str) -> bool:
+        """ Sysop: forward to this partner now (also while blocked or waiting for the timeout); see fwd_start """
+        return self.fwd_start(bbs_call)[0]
 
     def fwd_block(self, bbs_call: str) -> bool:
         """ Sysop: no outgoing forward connect to this partner until fwd_unblock (memory only) """

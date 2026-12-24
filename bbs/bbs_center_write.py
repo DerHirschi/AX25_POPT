@@ -282,4 +282,8 @@ class BbsCenterWrite:
     def _send_now(self, partner):
         if not partner:
             return False, 'no partner'
-        return (True, '') if self._bbs().fwd_now(partner) else (False, 'no forward started')
+        bbs = self._bbs()
+        if hasattr(bbs, 'fwd_start'):
+            ok, reason = bbs.fwd_start(partner)              # KOORDINATION>BBS-83: the reason is a string key
+            return (True, '') if ok else (False, reason)
+        return (True, '') if bbs.fwd_now(partner) else (False, 'no forward started')
