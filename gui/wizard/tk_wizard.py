@@ -17,7 +17,7 @@ from tkinter import ttk, messagebox, filedialog
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from core.wizard.model import (KIND_BOOL, KIND_CHOICE, KIND_FILE, KIND_INFO, KIND_LIST, KIND_MEMO, KIND_PASSWORD,
-                               PROBE_FAIL, PROBE_OK, PROBE_WARN)
+                               PROBE_FAIL, PROBE_OK, PROBE_WARN, ApplyResult, PendingResult)
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, ERROR, WARN, draw_icon, step_marker
 from gui.xft_emoji_guard import apply as xft_guard
@@ -262,7 +262,8 @@ class WizardWindow:
         step = self.run.current_step()
         pic = step.image or step.icon or ('preview' if self.run.is_preview() else '')
         if self.run.is_done():
-            pic = 'done' if all(r.ok for r in self.run.results) else 'fail'
+            pic = 'later' if any(isinstance(r, PendingResult) for r in self.run.results) else \
+                'done' if all(r.ok for r in self.run.results) else 'fail'
         if pic:
             self._icon(self._head, pic, PIC).pack(side='left', padx=(0, 14))
         text = ttk.Frame(self._head)
@@ -863,7 +864,9 @@ class WizardWindow:
 
     def _render_done(self):
         ok = all(r.ok for r in self.run.results)
-        ttk.Label(self._body, text=self._t('wz_done_ok' if ok else 'wz_done_fail'),
+        # the save still runs in the core (S2, core/wizard/remote.py): no 'done' yet, no follow-ups
+        waiting = any(isinstance(r, PendingResult) for r in self.run.results)
+        ttk.Label(self._body, text=self._t('wz_done_wait' if waiting else 'wz_done_ok' if ok else 'wz_done_fail'),
                   font=self._font(12, True)).pack(anchor='w', pady=(0, 8))
         self._poll_labels = {}
         for i, res in enumerate(self.run.results):
@@ -877,6 +880,8 @@ class WizardWindow:
                 lbl.pack(anchor='w', padx=(26, 0))
                 self._poll_labels[i] = lbl
                 self.win.after(300, lambda n=i, r=res: self._poll_result(n, r))
+        if waiting:
+            return
         todo = self.run.checklist()
         if todo:
             self._render_checklist(todo)
@@ -930,6 +935,11 @@ class WizardWindow:
         if answer is None:
             if lbl is not None:
                 self.win.after(500, lambda: self._poll_result(i, res))
+            return
+        if isinstance(res, PendingResult):
+            # the rows of the core take the place of 'saving ...' (the done page as without the facade)
+            self.run.results = list(answer) if isinstance(answer, list) else [ApplyResult(*answer)]
+            self.render()
             return
         ok, key, args = answer
         if lbl is not None:

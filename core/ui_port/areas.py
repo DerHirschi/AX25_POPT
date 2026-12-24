@@ -13,6 +13,7 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
 )
 
 _loaded = {}
