@@ -23,6 +23,7 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
+from gui.guiMain.ui_access import channel_row, channel_state, core_call, gui_cfg_merge
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
@@ -427,8 +428,7 @@ class SideTabbedFrame:
 
 
     def _set_rx_echo(self, event=None):
-        port_handler = self._root_class.get_PH_mainGUI()
-        port_handler.port_manager.rx_echo_on = bool(self._root_class.setting_rx_echo.get())
+        core_call(self._root_class, 'monitor.rx_echo', on=bool(self._root_class.setting_rx_echo.get()))
         self._root_class.set_rxEcho_icon(self._root_class.setting_rx_echo.get())
 
     def set_auto_tracer_state(self):
@@ -451,7 +451,7 @@ class SideTabbedFrame:
         self._root_class.set_tracer()
 
     def _chk_beacon(self):
-        POPT_CFG.set_guiPARM_main({
+        gui_cfg_merge(self._root_class, 'gui_main_parm', {
             'gui_cfg_beacon': bool(self._root_class.setting_bake.get())
         })
         self._root_class.set_Beacon_icon(self._root_class.setting_bake.get())
@@ -460,49 +460,45 @@ class SideTabbedFrame:
         self._root_class.set_auto_tracer()
 
     def _chk_rnr(self):
-        conn = self._root_class.get_conn()
-        if conn is not None:
-            if self._rnr_var.get():
-                conn.set_RNR()
-            else:
-                conn.unset_RNR()
+        # S2: command chan.set_rnr (only with a connection on the channel, as before)
+        ch_id = self._root_class.channel_index
+        if channel_row(self._root_class, ch_id) is not None:
+            core_call(self._root_class, 'chan.set_rnr', ch_id=int(ch_id), on=bool(self._rnr_var.get()))
+
+    def _ch_with_link(self):
+        """ S2: the channel of the window if it has a connection (the setters below did nothing without), else 0 """
+        ch_id = int(self._root_class.channel_index or 0)
+        return ch_id if ch_id and channel_row(self._root_class, ch_id) is not None else 0
 
     def _chk_link_holder(self):
-        conn = self._root_class.get_conn()
-        if conn is not None:
-            if self._root_class.link_holder_var.get():
-                conn.link_holder_on = True
-                conn.link_holder_timer = 0
-            else:
-                conn.link_holder_on = False
+        ch_id = self._ch_with_link()
+        if ch_id:
+            # chan.linkholder: on -> the first text goes out at once (timer 0), as here before
+            core_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=bool(self._root_class.link_holder_var.get()))
             self._root_class.on_channel_status_change()
 
     def _chk_cliRemote(self):
-        conn = self._root_class.get_conn()
-        if not conn:
+        ch_id = self._ch_with_link()
+        if not ch_id:
             self._cliRemote_var.set(True)
             self._cliRemote.configure(state='disabled')
             return
-
-        if self._cliRemote_var.get():
-            conn.cli_remote = True
-            return
-        conn.cli_remote = False
+        core_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=bool(self._cliRemote_var.get()))
 
     def _chk_t2auto(self):
-        conn = self._root_class.get_conn()
-        if conn is not None:
+        # S2: chan.set_t2; the field shows the T2 in use again with the next status round (on_ch_stat_change)
+        ch_id = self._ch_with_link()
+        if ch_id:
             if self._t2_auto_var.get():
-                # conn.port_cfg['parm_T2_auto'] = True
-                conn.set_T2auto(True)
-                conn.calc_irtt()
-                self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', 500)))
+                core_call(self._root_class, 'chan.set_t2', ch_id=ch_id, auto=True)
                 self._t2.configure(state='disabled')
             else:
-                # conn.port_cfg['parm_T2_auto'] = False
-                conn.set_T2auto(False)
+                try:
+                    ms = int(self._t2_var.get())        # the value in use (the field shows it)
+                except ValueError:
+                    ms = 500
+                core_call(self._root_class, 'chan.set_t2', ch_id=ch_id, auto=False, ms=ms)
                 self._t2.configure(state='normal')
-            conn.calc_irtt()
 
     def _chk_sprech_on(self):
         self._root_class.chk_master_sprech_on()
@@ -545,18 +541,17 @@ class SideTabbedFrame:
             self._mon_call_ent.configure(values=vals)
 
     def _set_t2(self, event):
-        conn = self._root_class.get_conn()
-        if conn is not None:
-            # conn.port_cfg['parm_T2'] = min(max(int(self.t2_var.get()), 500), 3000)
+        ch_id = self._ch_with_link()
+        if ch_id:
             try:
-                conn.set_T2var(int(self._t2_var.get()))
+                ms = int(self._t2_var.get())
             except ValueError:
-                # no whole number: not silently ignored - the field shows the value in use again (Cleanup hunt r42)
-                self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', 500)))
+                # no whole number: not silently ignored - the bell; the next status round shows the value in use
+                # again (Cleanup hunt r42)
                 self._root_class.main_win.bell()
                 return
-            # set_T2var keeps it within 10..5000 ms: the field shows what is used
-            self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', self._t2_var.get())))
+            # the connection keeps it within 10..5000 ms; the field shows what is used with the next status round
+            core_call(self._root_class, 'chan.set_t2', ch_id=ch_id, auto=False, ms=ms)
 
     def tasker(self):
         boxmail_tick(self._root_class)          # box mail: a finished 'R n' is kept also with the tab hidden
@@ -695,25 +690,28 @@ class SideTabbedFrame:
         tx_buff = 'TX-Buffer: --- kb'
         tx_count = 'TX: --- kb'
         rx_count = 'RX: --- kb'
-        station = self._root_class.get_conn()
+        # S2: the state row of the snapshot channel_states
+        station = channel_state(self._root_class, int(self._root_class.channel_index or 0))
         if station is not None:
-            if station.RTT_Timer.rtt_best == 999.0:
+            if station['rtt_best'] == 999.0:
                 best = "Best: -1"
             else:
-                best = "Best: {:.1f}".format(station.RTT_Timer.rtt_best)
-            worst = "Worst: {:.1f}".format(station.RTT_Timer.rtt_worst)
-            avg = "AVG: {:.1f}".format(station.RTT_Timer.rtt_average)
-            last = "Last: {:.1f}".format(station.RTT_Timer.rtt_last)
-            duration = f"{self._getTabStr('time_connected')}: {get_time_delta(station.time_start)}"
-            tx_buff = 'TX-Buffer: ' + get_kb_str_fm_bytes(station.get_tx_buff_len)
-            tx_count = 'TX: ' + get_kb_str_fm_bytes(station.tx_byte_count)
-            rx_count = 'RX: ' + get_kb_str_fm_bytes(station.rx_byte_count)
-            if station.is_link:
+                best = "Best: {:.1f}".format(station['rtt_best'])
+            worst = "Worst: {:.1f}".format(station['rtt_worst'])
+            avg = "AVG: {:.1f}".format(station['rtt_avg'])
+            last = "Last: {:.1f}".format(station['rtt_last'])
+            if station['conn_start'] is not None:
+                start = datetime.fromtimestamp(station['conn_start'])
+                duration = f"{self._getTabStr('time_connected')}: {get_time_delta(start)}"
+            tx_buff = 'TX-Buffer: ' + get_kb_str_fm_bytes(station['tx_buff'])
+            tx_count = 'TX: ' + get_kb_str_fm_bytes(station['tx_bytes'])
+            rx_count = 'RX: ' + get_kb_str_fm_bytes(station['rx_bytes'])
+            if station['link']:
                 status_text = 'Link'
-            elif station.pipe is not None:
+            elif station['pipe']:
                 status_text = 'Pipe'
-            elif station.ft_obj is not None:
-                if station.ft_obj.dir == 'TX':
+            elif station['ft_dir']:
+                if station['ft_dir'] == 'TX':
                     status_text = 'Sending File'
                 else:
                     status_text = 'Receiving File'
@@ -915,7 +913,9 @@ class SideTabbedFrame:
             return False
         ret = False
 
-        conn = self._root_class.get_conn()
+        # S2: the state row of the snapshot 'channel_states' (read again only when its version changed)
+        ch_id = int(self._root_class.channel_index or 0)
+        conn = channel_state(self._root_class, ch_id)
         if conn:
             if self._ch_is_disc:
                 self._ch_is_disc = False
@@ -926,14 +926,14 @@ class SideTabbedFrame:
                 self._link_holder.configure(state='normal')
                 self._t2_auto.configure(state='normal')
 
-            self._max_frame_var.set(str(conn.parm_MaxFrame))
-            self._pac_len_var.set(conn.parm_PacLen)
-            self._rnr_var.set(conn.is_RNR)
-            self._root_class.link_holder_var.set(conn.link_holder_on)
-            self._cliRemote_var.set(conn.cli_remote)    # TODO CLI permissions
-            self._tx_buff_var.set('TX-Buffer: ' + get_kb_str_fm_bytes(conn.get_tx_buff_len))
-            self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', 500)))
-            self._t2_auto_var.set(conn.get_port_cfg.get('parm_T2_auto', True))
+            self._max_frame_var.set(str(conn['max_frame']))
+            self._pac_len_var.set(conn['pac_len'])
+            self._rnr_var.set(conn['rnr'])
+            self._root_class.link_holder_var.set(conn['link_holder'])
+            self._cliRemote_var.set(conn['cli_remote'])    # TODO CLI permissions
+            self._tx_buff_var.set('TX-Buffer: ' + get_kb_str_fm_bytes(conn['tx_buff']))
+            self._t2_var.set(str(conn['t2_set_ms']))            # the value set by hand, also shown with auto
+            self._t2_auto_var.set(conn['t2_auto'])
             if self._t2_auto_var.get():
                 self._t2.configure(state='disabled')
             else:
@@ -971,16 +971,15 @@ class SideTabbedFrame:
         # self._update_ch_echo()
 
     def _set_max_frame(self):
-        conn = self._root_class.get_conn()
-        if conn is not None:
-            conn.parm_MaxFrame = int(self._max_frame_var.get())
+        ch_id = self._ch_with_link()
+        if ch_id:
+            core_call(self._root_class, 'chan.set_maxframe', ch_id=ch_id, max_frame=int(self._max_frame_var.get()))
 
     def _set_pac_len(self, event):
-        conn = self._root_class.get_conn()
-        if conn is not None:
-            conn.parm_PacLen = min(max(self._pac_len_var.get(), 1), 256)
-            conn.calc_irtt()
-            self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', 500)))
+        ch_id = self._ch_with_link()
+        if ch_id:
+            # kept within 1..256 and T2 calculated again in the core; the T2 field follows with the status round
+            core_call(self._root_class, 'chan.set_paclen', ch_id=ch_id, pac_len=int(self._pac_len_var.get()))
 
     def _chk_t2speech(self):
         self._root_class.get_ch_var().t2speech = bool(self._t2speech_var.get())
@@ -1050,8 +1049,7 @@ class SideTabbedFrame:
     def _disco_all(self):
         if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
                                   message=self._getTabStr('disconnect_all_ask'), parent=self._root_class.main_win):
-            port_handler = self._root_class.get_PH_mainGUI()
-            port_handler.connection_manager.disco_all_Conn()
+            core_call(self._root_class, 'chan.disconnect_all')
 
     # ================================ pages (side_pages.py)
     _FULL_KEY = {'kanal': 'channel', 'routing': 'rt_side_tab', 'schema': 'sy_side_tab', 'bbs': 'bbs_side_tab',

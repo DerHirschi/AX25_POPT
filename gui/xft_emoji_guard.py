@@ -34,7 +34,7 @@ def version_text(version) -> str:
 def loaded_xft(maps_path='/proc/self/maps'):
     """ path of the libXft mapped into this process (Tk linked with Xft), None without """
     try:
-        with open(maps_path) as maps:
+        with open(maps_path, encoding='utf-8', errors='replace') as maps:
             for line in maps:
                 path = line.split()[-1] if line.strip() else ''
                 if os.path.basename(path).startswith('libXft.so'):
@@ -69,7 +69,7 @@ def conf_text(base: str) -> str:
 def write_conf(base: str) -> str:
     """ the configuration in a private file (kept while PoPT runs: fontconfig may read it again) """
     fd, path = tempfile.mkstemp(prefix='popt_fontconfig_', suffix='.conf')
-    with os.fdopen(fd, 'w') as conf:
+    with os.fdopen(fd, 'w', encoding='utf-8') as conf:
         conf.write(conf_text(base))
     return path
 

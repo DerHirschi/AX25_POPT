@@ -17,6 +17,7 @@ from tkinter import ttk, filedialog, messagebox
 
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
+from gui.guiMain.ui_access import channel_row
 from gui.gui_classes.qso_export_model import (CODECS, PAGE_LINES_DEFAULT, PAGE_LINES_MIN, PAGE_LINES_MAX,
                                               clean_page_lines, export_bytes)
 
@@ -139,9 +140,9 @@ class QsoExportWin(PoPTToplevel):
         root = self._root_win
         ch = int(getattr(root, 'channel_index', 0) or 0)
         parts = ['PoPT QSO', f"{self._getTabStr('qexp_channel')} {ch}"]
-        conn = root.get_conn() if ch else None
-        if conn is not None:
-            parts.append(f'{conn.my_call_str} > {conn.to_call_str}')
+        row = channel_row(root, ch)
+        if row is not None:
+            parts.append(f"{row['my_call']} > {row['to_call']}")
         parts.append(time.strftime('%d.%m.%Y %H:%M'))
         return '  '.join(parts)
 

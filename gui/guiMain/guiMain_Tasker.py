@@ -164,6 +164,9 @@ class GuiTasker:
         collector = getattr(self._gui_root, 'ui_collector', None)
         if collector is not None:
             collector.close()                       # S1 U8: no handler on a destroyed window
+        close_client = getattr(self._gui_root, 'close_ui_client', None)
+        if callable(close_client):
+            close_client()                          # S2: the client id goes away with the window
         self._gui_main_win.quit()
         try:
             self._gui_main_win.destroy()
@@ -395,7 +398,9 @@ class GuiTasker:
 
     ######################################################################
     def _monitor_task(self):
-        mon_buff = self._popt_handler.get_monitor_data()
+        # S2: the monitor stream of the UI client (ui_streams_tk), read when the core said mon_new
+        reader = getattr(self._gui_root, 'ui_streams', None)
+        mon_buff = reader.monitor_confs() if reader is not None else []
         if not mon_buff:
             return False
         # PRIO 65 D4: station monitor windows get the raw frames (before port switches and main filter)

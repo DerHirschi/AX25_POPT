@@ -2,12 +2,12 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
 from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
 from gui.guiMain.frames.ax25_details import DetailsPane, DETAILS_ENABLED_KEY
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.ui_access import channel_state
 from fnc.str_fnc import get_strTab
 
 
@@ -217,25 +217,26 @@ class AX25StatusFrame(ttk.Frame):
     # ===========================================
     def update_status_bar(self):
         ret = False
-        station = self._gui_root.get_conn(self._gui_root.channel_index)
         if self.details_enabled and self.details_open:
-            self._details.show(station)
+            # TODO S2: the details still read the connection - the state row has no digipeater path yet
+            self._details.show(self._gui_root.get_conn(self._gui_root.channel_index))
+        # S2: the state row of the snapshot channel_states (read again only on a new version, every 0.2 s at most)
+        station = channel_state(self._gui_root, self._gui_root.channel_index)
         fg, bg = self._get_colorMap()
         if station is not None:
-            from_call = str(station.my_call_str)
-            status = AX25L3_STATE_TAB[station.l3_state_id][1]
-            # uid = station.ax25_out_frame.addr_uid
-            n2 = station.n2
-            unAck = f" nACK: {station.get_unACK_buff_len} "
-            vs_vr = f"VS/VR: {station.vs}/{station.vr}"
+            from_call = str(station['my_call'])
+            status = station['state']
+            n2 = station['n2']
+            unAck = f" nACK: {station['unack']} "
+            vs_vr = f"VS/VR: {station['vs']}/{station['vr']}"
             n2_text = f"N2: {n2}"
-            t1_text = f"T1: {max(0, int(station.t1 - time.time()))}"
-            rtt_text = 'RTT: {:.1f}/{:.1f}'.format(station.RTT_Timer.rtt_last, station.RTT_Timer.rtt_average)
-            t3_text = f"T3: {max(0, int(station.t3 - time.time()))}"
-            if station.get_port_cfg.get('parm_T2_auto', True):
-                t2_text = f"T2: {int(station.get_param_T2 * 1000)}A"
+            t1_text = f"T1: {max(0, int(station['t1_at'] - time.time()))}"
+            rtt_text = 'RTT: {:.1f}/{:.1f}'.format(station['rtt_last'], station['rtt_avg'])
+            t3_text = f"T3: {max(0, int(station['t3_at'] - time.time()))}"
+            if station['t2_auto']:
+                t2_text = f"T2: {station['t2_ms']}A"
             else:
-                t2_text = f"T2: {int(station.get_param_T2 * 1000)}"
+                t2_text = f"T2: {station['t2_ms']}"
             status_text, status_bg = self._status_text_tab.get(status, ('', bg))
             if status_text:
                 status_text = f" {status_text} "
@@ -251,7 +252,7 @@ class AX25StatusFrame(ttk.Frame):
 
             if self._status_unack_var.get() != unAck:
                 self._status_unack_var.set(unAck)
-                if station.get_unACK_buff_len:
+                if station['unack']:
                     if self._status_unack.cget('bg') != 'yellow':
                         self._status_unack.configure(bg='yellow')
                 else:

@@ -1,6 +1,8 @@
 """BW plot in the main window side frame (PRIO 30, berichte/SKIZZE_BW_PLOT.md) under xvfb against an invented core:
 radio ports only, drawn only on screen and on new data, y steps, legend switches ports, removed ports go,
-theme colours, no pyplot figure, a click opens the statistics window at Ports > Load."""
+theme colours, no pyplot figure, a click opens the statistics window at Ports > Load.
+Fern-GUI S2: the frame reads the query mh_bandwidth and the snapshot ports - here built by the core's own code
+(gui_fake_client.CoreRowsClient) over the invented ports and MH."""
 import tkinter as tk
 import unittest
 from tkinter import ttk
@@ -10,6 +12,7 @@ from unittest import mock
 from matplotlib import pyplot as plt
 
 from gui.guiMain.frames import guiMain_BwPlotFrame as bw
+from gui_fake_client import CoreRowsClient
 from gui.guiToplevelBase import apply_theme_background, theme_mismatches
 
 PORTS = {1: {'parm_PortTyp': 'KISSSER', 'parm_PortName': 'MD-2m', 'parm_baud': 1200},
@@ -45,13 +48,15 @@ class TestBwPlot(unittest.TestCase):
     def setUp(self):
         ttk.Style(self.root).theme_use('clam')
         self.mh = _MH()
-        self.ports = {1: object(), 2: object(), 3: object(), 4: object()}
+        self.ports = {pid: SimpleNamespace(portname=cfg['parm_PortName'], _port_cfg=cfg, port_typ=cfg['parm_PortTyp'])
+                      for pid, cfg in PORTS.items()}
         self.opened = []
         self.model = mock.Mock()
         self.model.select.return_value = True
         manager = SimpleNamespace(open_window=self.opened.append, port_stat_win=SimpleNamespace(model=self.model))
-        handler = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports=self.ports), get_MH=self.mh)
-        gui_root = SimpleNamespace(get_PH_mainGUI=lambda: handler, toplevel_manager=manager)
+        self.client = CoreRowsClient(dict, port_manager=SimpleNamespace(ax25_ports=self.ports),
+                                     get_mh=lambda: self.mh, api=SimpleNamespace(get_stat_calls_fm_port=lambda _p: []))
+        gui_root = SimpleNamespace(ui_client=self.client, toplevel_manager=manager)
         self.nb = ttk.Notebook(self.root)
         self.nb.pack(fill=tk.BOTH, expand=True)
         self.other = ttk.Frame(self.nb)
@@ -152,13 +157,20 @@ class TestBwPlot(unittest.TestCase):
         self.plot._clicked(SimpleNamespace(button=3, inaxes=self.plot.ax, x=-1, y=-1))     # right button: no
         self.assertEqual(len(self.opened), 1)
 
-    def test_older_core_without_get_bandwidth_all(self):
-        class _OldMH:
-            def get_bandwidth(self, port_id, baud=1200):
-                return [5.0] + [0.0] * 59                                   # newest first
-        self.plot._popt_handler.get_MH = _OldMH()
+    def test_refused_query_keeps_the_picture(self):
         self._tick()
-        self.assertEqual(self.plot._lines[1].get_ydata()[-1], 5.0)
+        before = list(self.plot._lines[1].get_ydata())
+        self.mh.gen, self.mh.loads[1] = 2, [9.0] * 60
+        with mock.patch.object(self.client, 'query', side_effect=bw_refused):
+            self._tick()                                                    # rate limit: no new picture, no error
+        self.assertEqual(list(self.plot._lines[1].get_ydata()), before)
+        self._tick()
+        self.assertEqual(self.plot._lines[1].get_ydata()[-1], 9.0)
+
+
+def bw_refused(name, **_args):
+    from core.ui_port.commands import CommandRefused
+    raise CommandRefused(f'{name}: rate limit')
 
 
 if __name__ == '__main__':

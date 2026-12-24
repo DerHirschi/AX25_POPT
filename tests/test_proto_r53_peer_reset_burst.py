@@ -17,6 +17,7 @@ import cli  # noqa: F401  (import order)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.port_group import estimate_airtime
 from tests.test_ax25_fbb_live_2212 import ME, PEER, _Link
+from ax25.ax25_l3 import ax25Connection  # noqa: E402
 
 # spec values (AX25_PEER_RESET.md 3.2 / 3.5); deliberately not imported from the code
 BUNDLE_S = 30.0
@@ -26,11 +27,19 @@ BUNDLE_EVERY = 120.0    # ... every 2 minutes
 BAUD = 1200
 
 
+# R53 fix (AX25_PEER_RESET.md 2a): these tests reset the link by SABM right after the connect, with the
+# clock standing; a real peer reset comes later than PEER_SABM_REPEAT_S. The repeat rule is off here
+# (tested in test_ax25_peer_reset_r53).
+_SABM_REPEAT_OFF = mock.patch.object(ax25Connection, 'PEER_SABM_REPEAT_S', 0.0)
+
+
 def setUpModule():
     logging.disable(logging.CRITICAL)
+    _SABM_REPEAT_OFF.start()
 
 
 def tearDownModule():
+    _SABM_REPEAT_OFF.stop()
     logging.disable(logging.NOTSET)
 
 

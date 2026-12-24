@@ -13,6 +13,7 @@ import tkinter.font as tkfont
 
 from cfg.logger_config import logger
 from gui.gui_classes.guiCL_pane import FoldPane
+from gui.guiMain.ui_access import channel_snap
 
 CFG_OPEN = 'gui_parm_dwmon_open'
 CFG_HEIGHT = 'gui_parm_dwmon_height'
@@ -76,8 +77,8 @@ class DwMonitorHost:
 
     def _current_port(self):
         try:
-            conn = self._gui.get_conn(self._gui.channel_index)
-            return getattr(conn, 'port_id', None) if conn is not None else None
+            row = channel_snap(self._gui, self._gui.channel_index)       # S2: snapshot 'channels'
+            return row.get('port_id') if row else None
         except Exception:       # GUI starting or closing: no current port
             return None
 

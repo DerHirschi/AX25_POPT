@@ -70,10 +70,10 @@ class TestTaskerAndTable(unittest.TestCase):
         gui = SimpleNamespace(mon_port_on_vars={0: on, 1: off}, mon_tree_frame=mon_tree,
                               mon_filter=MonitorFilter({'enabled': True, 'ctl': {'mode': 'hide', 'types': ['S']}}),
                               monitor_tree_update=mock.Mock(), monFrame=SimpleNamespace(monitor_q_task=None))
-        frames = [frame('MD1TES'), frame('MD1TES', ctl='RR'), frame('MD1TES', port=1)]
+        frames = [frame('MD1XYZ'), frame('MD1XYZ', ctl='RR'), frame('MD1XYZ', port=1)]
         tasker = object.__new__(GuiTasker)
         tasker._gui_root = gui
-        tasker._popt_handler = SimpleNamespace(get_monitor_data=lambda: frames)
+        gui.ui_streams = SimpleNamespace(monitor_confs=lambda: frames)        # Fern-GUI S2: the monitor stream
         tasker._logTag = ''
         tasker.add_tasker_q = mock.Mock()
         self.assertTrue(tasker._monitor_task())
@@ -92,7 +92,7 @@ class TestTaskerAndTable(unittest.TestCase):
         tf = object.__new__(MonitorTreeFrame)
         tf._gui_root = gui
         tf._mon_tree = SimpleNamespace(get_children=lambda: (), delete=None)
-        tf.mon_pack_buff = [frame('MD1TES'), frame('DB0ABC')]
+        tf.mon_pack_buff = [frame('MD1XYZ'), frame('DB0ABC')]
         tf.rebuild()
         self.assertEqual([f['from_call_str'] for batch in updates for f in batch], ['DB0ABC'])
 
@@ -133,7 +133,8 @@ class TestSaveLoad(unittest.TestCase):
         from gui.guiMain import guiMain as gm
         store = {}
         with mock.patch.object(gm.POPT_CFG, 'load_guiPARM_main', side_effect=lambda: dict(store)), \
-                mock.patch.object(gm.POPT_CFG, 'save_guiPARM_main', side_effect=store.update):
+                mock.patch.object(gm, 'gui_cfg_set', side_effect=lambda _o, area, value: store.update(value)
+                                  if area == 'gui_main_parm' else None):          # S2: the GUI area via the mirror
             gui = _GuiStub()
             gui.mon_port_on_vars[1].set(False)
             gui.mon_filter = MonitorFilter({'enabled': True, 'pid': {'mode': 'show', 'pids': ['0xcf']}})

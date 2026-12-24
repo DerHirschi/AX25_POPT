@@ -42,13 +42,16 @@ class TestChannel0QsoBuffer(unittest.TestCase):
         self.cm = _manager({0: {'u': self.user}}, {'LL-1': self.uplink, 'L4-1': self.l4})
         self.shown = []
 
-        def _update_qso(conn):
-            data = conn.rx_tx_buf_guiData.buffer_read_all()
-            self.shown.append((conn.ch_index, data))
-            return bool(data)
+        def spool_entries(ch_id, entries):
+            self.shown.append((ch_id, [(e['dir'], bytes.fromhex(e['raw'])) for e in entries]))
 
-        self.frame = NS(_popt_handler=NS(get_all_connections=self.cm.get_all_connections, connection_manager=self.cm),
-                        _update_qso=_update_qso, _gui_root=NS(ch_status_update=lambda: None))
+        # Fern-GUI S2: the user channels come from the QSO stream of the core (its own code over these sessions);
+        # channel 0 the window still drains itself
+        from gui_fake_client import CoreRowsClient
+        from gui.guiMain.ui_streams_tk import StreamReader
+        root = NS(ch_status_update=lambda: None, ui_client=CoreRowsClient(self.cm.get_all_connections))
+        root.ui_streams = StreamReader(root)
+        self.frame = NS(_popt_handler=NS(connection_manager=self.cm), spool_entries=spool_entries, _gui_root=root)
         self.tick = lambda: QsoFrame.update_qso_win(self.frame)
 
     def test_channel_0_buffers_do_not_grow_with_a_gui(self):

@@ -1,5 +1,7 @@
 import logging
+import time
 import weakref
+from types import SimpleNamespace
 import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
@@ -18,6 +20,37 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeile
 from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font
 from gui.guiMain.frames.qso_timestamp import Stamper
+from gui.guiMain.ui_access import core_query, snapshot
+
+VIEW_REFRESH_S = 1.0        # S2: the station data of a QSO line (calls, encoding) is read again after this long
+
+
+class ConnView:
+    """ S2: what the QSO window needs of a connection, from the rows of the UI client (no connection object):
+    the attributes the spooler, the box mail observer and the ANSI state read. One object per connection (uid),
+    so the ANSI colour state starts fresh with a new connection. """
+    ft_obj = None
+
+    def __init__(self, ch_index: int, uid: str):
+        self.ch_index = int(ch_index)
+        self.uid = uid
+        self.my_call_str = self.my_call = self.to_call_str = ''
+        self.user_db_ent = None
+        self.is_incoming_conn = True        # unknown: the box mail observer leaves it out (fail closed)
+        self.stamp = 0.0
+
+    def fill(self, row, detail):
+        """ row: query 'channel', detail: query 'channel_detail' (None: the connection is gone - keep the last) """
+        if row:
+            self.my_call_str = str(row.get('my_call', '') or '')
+            self.my_call = self.my_call_str.split('-')[0]
+            self.to_call_str = str(row.get('to_call', '') or '')
+            if row.get('incoming') is not None:
+                self.is_incoming_conn = bool(row['incoming'])
+        if detail:
+            userdb = detail.get('userdb')
+            self.user_db_ent = SimpleNamespace(Encoding=str(userdb.get('encoding') or 'UTF-8')) if userdb else None
+        self.stamp = time.time()
 
 
 
@@ -43,6 +76,7 @@ class QsoFrame(ttk.Frame):
         # ================================
         self._all_tag_calls = []
         self._ansi_dec      = {}        # G8: ch_index -> (weakref(conn), AnsiDecoder)
+        self._conn_views    = {}        # S2: ch_index -> ConnView of the connection whose lines came last
         self._ansi_tags     = set()     # combined ANSI tags configured in the QSO window
         self._bold_font     = None
         self.stamper        = Stamper()     # time stamps per channel (sketch 22.12.)
@@ -212,14 +246,16 @@ class QsoFrame(ttk.Frame):
 
     # ================================
     def update_qso_win(self):
-        all_conn = self._popt_handler.get_all_connections()
-        all_conn_ch_index = list(all_conn.keys())
-        tr = False
-        for channel in all_conn_ch_index:
-            conn = all_conn[channel]
-            if conn:
-                if self._update_qso(conn):
-                    tr = True
+        # S2: the QSO stream of the UI client (ui_streams_tk), read when the core said qso_new. A channel with a
+        # file transfer waits as before (its lines stay in the stream) and keeps the status line going.
+        states = snapshot(self._gui_root, 'channel_states') or {}
+        ft_busy = {int(ch) for ch, row in states.items() if row.get('ft_dir')}
+        tr = bool(ft_busy)
+        reader = getattr(self._gui_root, 'ui_streams', None)
+        batches = reader.qso_entries(hold=ft_busy) if reader is not None else {}
+        for ch_id, entries in batches.items():
+            self.spool_entries(ch_id, entries)
+            tr = True
         # H48F-GUI-1: channel 0 is no channel - nobody shows its data, the buffer must not grow. R49: into the
         # bounded QSO store as the core does without a GUI (popt_core.qso_drain_task), same with and without GUI
         every = getattr(getattr(self._popt_handler, 'connection_manager', None), 'all_connections', None)
@@ -238,36 +274,44 @@ class QsoFrame(ttk.Frame):
             return True
         return False
 
-    def _update_qso(self, conn):
-        if not conn:
-            return False
-        if conn.ft_obj:
-            # self.ch_status_update()
-            return True
-        if not conn.rx_tx_buf_guiData.is_empty:
-            self._update_qso_spooler(conn)
-            # self.ch_status_update()
-            return True
-        return False
+    def conn_view(self, ch_id: int, uid: str) -> ConnView:
+        """ the ConnView of the connection a QSO entry came from (read again after VIEW_REFRESH_S) """
+        view = self._conn_views.get(ch_id)
+        if view is None or view.uid != uid:
+            view = self._conn_views[ch_id] = ConnView(ch_id, uid)
+        if time.time() - view.stamp >= VIEW_REFRESH_S:
+            view.fill(core_query(self._gui_root, 'channel', ch_id=ch_id),
+                      core_query(self._gui_root, 'channel_detail', ch_id=ch_id))
+        return view
 
-    def _update_qso_spooler(self, conn):
-        ch_id   = conn.ch_index
-        gui_buf = conn.rx_tx_buf_guiData.buffer_read_all()
-        for qso_data in gui_buf:
-
-            if qso_data[0] == 'SYS':
-                # Sys Msg (Link Setup, Connected to, ...)
-                self.sysMsg_to_qso_task(arg=(qso_data[1], ch_id))
-            elif qso_data[0] in [TAG_QSO_PRP_STATUS_TX, TAG_QSO_PRP_STATUS_RX]:
-                # PRP Msg (CLI-ESC Status)
-                self._PRPstatus_to_qso_task(qso_data[1], ch_id, qso_data[0])
-            # QSO Data
-            elif qso_data[0] == 'RX':
-                boxmail_feed(self._gui_root, conn, 'RX', qso_data[1])      # box mail list: passive
-                self._update_qso_rx(conn, qso_data[1])
+    def spool_entries(self, ch_id: int, entries):
+        """ S2: QSO stream entries of a channel (core/ui_port/streams.py) into the window, as the buffer's were """
+        items = []
+        for entry in entries:
+            kind = entry.get('dir', '')
+            if 'raw' in entry:
+                data = bytes.fromhex(entry['raw'])
             else:
-                boxmail_feed(self._gui_root, conn, 'TX', qso_data[1])
-                self._update_qso_tx(conn, qso_data[1])
+                data = str(entry.get('text', ''))
+            tag = {'PRP_TX': TAG_QSO_PRP_STATUS_TX, 'PRP_RX': TAG_QSO_PRP_STATUS_RX}.get(kind, kind)
+            items.append((tag, data, str(entry.get('uid', ''))))
+        for tag, data, uid in items:
+            self._spool_one(self.conn_view(ch_id, uid), ch_id, (tag, data))
+
+    def _spool_one(self, conn, ch_id, qso_data):
+        if qso_data[0] == 'SYS':
+            # Sys Msg (Link Setup, Connected to, ...)
+            self.sysMsg_to_qso_task(arg=(qso_data[1], ch_id))
+        elif qso_data[0] in [TAG_QSO_PRP_STATUS_TX, TAG_QSO_PRP_STATUS_RX]:
+            # PRP Msg (CLI-ESC Status)
+            self._PRPstatus_to_qso_task(qso_data[1], ch_id, qso_data[0])
+        # QSO Data
+        elif qso_data[0] == 'RX':
+            boxmail_feed(self._gui_root, conn, 'RX', qso_data[1])      # box mail list: passive
+            self._update_qso_rx(conn, qso_data[1])
+        else:
+            boxmail_feed(self._gui_root, conn, 'TX', qso_data[1])
+            self._update_qso_tx(conn, qso_data[1])
 
     def _update_qso_tx(self, conn, data):
         txt_enc = 'UTF-8'
