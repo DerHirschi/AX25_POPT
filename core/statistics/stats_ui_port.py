@@ -10,6 +10,8 @@ GUI-2>KOORDINATION-118): what the statistics window and the route audit window r
                                                             is done the event stats_ready(kind, provider) follows
                                                             (registered by DEV-Core) - then ask again
     command stats.port_reset                      admin     clears the port statistics of the MH (PortStat_reset)
+    command stats.audit_export_restart            admin     restarts the audit file export after its settings
+                                                            changed (slow: stopping waits up to 2 s)
 
 hub.cached() never blocks: the query only reads the cache and queues a refresh. Results are dataclasses of
 core/statistics/types (and the route audit Suggestion) - turned into plain dicts here. args: as for hub.cached(),
@@ -149,3 +151,10 @@ def _port_reset(core):
     if mh is None or not callable(getattr(mh, 'PortStat_reset', None)):
         raise JobFailed('no MH list')
     mh.PortStat_reset()
+
+
+@command('stats.audit_export_restart', role='admin', slow=True, local_only=True, args={}, key='')
+def _audit_export_restart(core):
+    """ stops the audit file export and starts it again as configured; none running afterwards (export off)
+        is no error """
+    _hub(core).restart_audit_export()

@@ -158,14 +158,20 @@ class TestToPlain(unittest.TestCase):
 
 
 class TestPortReset(Base):
-    def run_cmd(self, role='admin'):
+    def run_cmd(self, role='admin', name='stats.port_reset'):
         client = LocalClient(self.core, role=role)
         rec = Rec()
         client.subscribe(rec, kinds={'job_done'})
-        client.call('stats.port_reset')
-        self.core.ui_jobs.run_fast()
-        self.core.ui_events.drain_owned()
-        return [f for k, f in rec.got if k == 'job_done'][-1]
+        client.call(name)
+        end = time.monotonic() + 5.0
+        while time.monotonic() < end:            # slow jobs finish in the worker thread
+            self.core.ui_jobs.run_fast()
+            self.core.ui_events.drain_owned()
+            done = [f for k, f in rec.got if k == 'job_done']
+            if done:
+                return done[-1]
+            time.sleep(0.01)
+        self.fail('no job_done')
 
     def test_reset(self):
         mh = mock.Mock()
@@ -178,6 +184,15 @@ class TestPortReset(Base):
         self.assertEqual(self.run_cmd()['error'], 'no MH list')
         with self.assertRaises(Exception):
             self.run_cmd(role='operator')
+
+
+    def test_audit_export_restart(self):
+        with mock.patch.object(self.core.hub, 'restart_audit_export', side_effect=[True, False]) as restart:
+            self.assertTrue(self.run_cmd(name='stats.audit_export_restart')['ok'])
+            self.assertTrue(self.run_cmd(name='stats.audit_export_restart')['ok'])   # False: export off, no error
+        self.assertEqual(restart.call_count, 2)
+        with self.assertRaises(Exception):
+            self.run_cmd(role='operator', name='stats.audit_export_restart')
 
 
 if __name__ == '__main__':
