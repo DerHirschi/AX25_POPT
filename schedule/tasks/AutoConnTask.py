@@ -101,8 +101,10 @@ class AutoConnTask:
         if self._conf.get('via_node'):
             # R48 (BBS-74 c): over the own node, as under TNN: local link box -> node, then the script ('C P')
             if not self._conf.get('conn_script'):
+                # the partner's port goes to the node only with fwd_node_port (KOORDINATION>BBS-84, default off)
+                port = self._conf.get('port_id', -1) if self._conf.get('node_port') else -1
                 self._conf = dict(self._conf, conn_script=via_node_script(
-                    self._conf.get('dest_call', ''), self._conf.get('port_id', -1), self._conf.get('via_calls')))
+                    self._conf.get('dest_call', ''), port, self._conf.get('via_calls')))
             connection = self._via_node_connect()
         else:
             if not self._conf.get('conn_script', {}):

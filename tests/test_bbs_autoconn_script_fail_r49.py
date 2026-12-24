@@ -10,6 +10,7 @@ from ax25.ax25_l3.fwd_connect import fwd_state
 from bbs import bbs_cfg_check as chk
 from cfg.constant import TASK_TYP_FWD
 from schedule.tasks import AutoConnTask as act
+from tests import test_bbs_fwd_via_node as vn
 from tests.log_assert import assert_no_logs
 
 FAILS = (b'*** Failed to connect to MD2BBS > Port 1', b'*** Failed to connect to MD2BBS - (Otto) > Port 0',
@@ -154,6 +155,56 @@ class TestViaNodePort(unittest.TestCase):
             cfg.get_BBS_FWD_cfg.return_value = {}
             act.AutoConnTask(ph, conf)
         self.assertEqual(seen, [(b'C MD2BBS-8 0\r', 'MD2BBS-8')])     # the exact call, not the base call
+
+
+class TestNodePortSwitch(vn.Base):
+    """ KOORDINATION>BBS-84: the partner's port goes to the own node only with fwd_node_port (default off, also for
+        old entries): off, the node routes itself and may take NET/ROM L4 """
+    def setUp(self):
+        vn.Base.setUp(self)
+        self.ph = MagicMock()
+        self.ph.get_routing_engine = lambda: self.eng
+        self.popt.get_bbs = lambda: MagicMock()
+
+    def task(self, **kw):
+        conf = dict(task_typ=TASK_TYP_FWD, own_call=vn.BOX, dest_call=vn.PARTNER, port_id=3, via_calls=[],
+                    axip_add=('', 0), conn_script=[], via_node=True)
+        conf.update(kw)
+        return act.AutoConnTask(self.ph, conf)
+
+    def test_off_the_node_routes(self):
+        for kw in ({}, {'node_port': False}):
+            task = self.task(**kw)
+            self.run_core()
+            self.assertEqual(task._connection._wire.cli.inp, b'C MD6BOX\r', kw)
+
+    def test_on_with_ssid_moves_the_uplink(self):
+        task = self.task(dest_call='MD6BOX-8', node_port=True)
+        uplink = task._connection
+        self.run_core()
+        self.assertEqual(uplink._wire.cli.inp, b'C MD6BOX-8 3\r')
+        self.link_partner(uplink, 'MD6BOX-8')
+        self.answer(uplink, b'*** connected to MD6BOX-8\r')
+        self.assertEqual(uplink.to_call_str, 'MD6BOX-8')      # the exact call counts (step key 'expect')
+
+    def test_bbs_conf(self):
+        from bbs.bbs_main import BBS
+        from cfg.default_config import getNew_BBS_FWD_cfg
+        b = object.__new__(BBS)
+        b._pms_cfg = {'user': vn.BOX}
+        old = dict(dest_call=vn.PARTNER, port_id=3, fwd_via_node=True)          # entry before R49
+        self.assertIs(b._autoconn_cfg(old)['node_port'], False)
+        self.assertIs(b._autoconn_cfg(dict(getNew_BBS_FWD_cfg(), **old))['node_port'], False)
+        self.assertIs(b._autoconn_cfg(dict(old, fwd_node_port=True))['node_port'], True)
+
+    def test_field_and_texts(self):
+        from gui.bbs_gui.bbs_settings import partner_model as pm
+        from cfg.string_tab_bbs import STR_TABLE_BBS
+        self.assertIn('fwd_node_port', pm.BOOL_FIELDS)
+        for key in ('bbs_fwd_node_port', 'bbs_tip_fwd_node_port', 'bbs_lbl_t_o_script', 'bbs_tip_t_o_script'):
+            row = STR_TABLE_BBS[key]
+            self.assertEqual(len(row), 11, key)
+            self.assertNotIn(row[1], row[2:], key)          # translated, not the English fallback
 
 
 class TestCfg(unittest.TestCase):

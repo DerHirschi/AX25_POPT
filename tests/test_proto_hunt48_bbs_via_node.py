@@ -27,7 +27,7 @@ class TestSsidPartnerOverTheNode(vn.TestAutoConnTask):
         task = self.task(dest_call='MD6BOX-8')
         uplink = task._connection
         self.run_core()
-        self.assertEqual(uplink._wire.cli.inp, b'C MD6BOX-8 3\r')     # partner port (KOORDINATION>BBS-84)
+        self.assertEqual(uplink._wire.cli.inp, b'C MD6BOX-8\r')
         self.link_partner(uplink, 'MD6BOX-8')
         self.answer(uplink, b'*** connected to MD6BOX-8\r')
         self.assertEqual(uplink.to_call_str, 'MD6BOX-8')

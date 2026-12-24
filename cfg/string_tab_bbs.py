@@ -57,6 +57,12 @@ _DE_EN = {
                            "Password = the partner's BBS password in the UserDB"),
     'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
     # R48 (BBS-74 c): outgoing forward over the own node (fwd_via_node)
+    'bbs_fwd_node_port': ('Port an den Node geben (C <Partner> <Port>)',
+                          'Pass the port to the node (C <partner> <port>)'),
+    'bbs_tip_fwd_node_port': ('Nur mit „über den eigenen Node“: der Node ruft den Partner direkt auf dessen Port, '
+                              'ohne NET/ROM-L4. Aus (Standard): der Node sucht den Weg selbst',
+                              'Only with "over the own node": the node calls the partner straight on its port, without '
+                              'NET/ROM L4. Off (default): the node finds the way itself'),
     'bbs_fwd_via_node': ('Ausgehend über den eigenen Node (C <Partner>)', 'Outgoing over the own node (C <partner>)'),
     # N148 (user): AXIP partner without address
     'bbs_axip_no_addr_strict': ('Ohne AXIP-Adresse nur mit Forward-Passwort',
@@ -1656,6 +1662,33 @@ _TR_BBS = {
                       'Aceitar também o forward por NET/ROM L4', 'Accetta il forward anche via NET/ROM L4',
                       'Принимать forward и через NET/ROM L4', 'Приймати forward також через NET/ROM L4',
                       'Aceptar también el forward por NET/ROM L4'),
+    'bbs_fwd_node_port': ('Poort aan de node geven (C <partner> <poort>)',
+                          'Donner le port au nœud (C <partenaire> <port>)',
+                          'Předat port uzlu (C <partner> <port>)',
+                          'Przekaż port węzłowi (C <partner> <port>)',
+                          'Passar a porta ao nó (C <parceiro> <porta>)',
+                          'Passa la porta al nodo (C <partner> <porta>)',
+                          'Передать порт узлу (C <партнёр> <порт>)',
+                          'Передати порт вузлу (C <партнер> <порт>)',
+                          'Pasar el puerto al nodo (C <socio> <puerto>)'),
+    'bbs_tip_fwd_node_port': ('Alleen met „via de eigen node”: de node belt de partner direct op diens poort, zonder '
+                              'NET/ROM-L4. Uit (standaard): de node zoekt de weg zelf',
+                              'Seulement avec « par le propre nœud » : le nœud appelle le partenaire directement sur '
+                              'son port, sans NET/ROM L4. Désactivé (défaut) : le nœud trouve le chemin lui-même',
+                              'Jen s „přes vlastní uzel“: uzel volá partnera přímo na jeho portu, bez NET/ROM L4. '
+                              'Vypnuto (výchozí): uzel najde cestu sám',
+                              'Tylko z „przez własny węzeł”: węzeł woła partnera wprost na jego porcie, bez NET/ROM '
+                              'L4. Wyłączone (domyślnie): węzeł sam szuka drogi',
+                              'Só com "pelo próprio nó": o nó chama o parceiro diretamente na sua porta, sem NET/ROM '
+                              'L4. Desligado (padrão): o nó encontra o caminho sozinho',
+                              'Solo con "tramite il proprio nodo": il nodo chiama il partner direttamente sulla sua '
+                              'porta, senza NET/ROM L4. Spento (predefinito): il nodo trova la via da sé',
+                              'Только с «через свой узел»: узел вызывает партнёра прямо на его порту, без NET/ROM L4. '
+                              'Выкл. (по умолчанию): узел сам ищет путь',
+                              'Лише з «через власний вузол»: вузол викликає партнера прямо на його порту, без NET/ROM '
+                              'L4. Вимк. (типово): вузол сам шукає шлях',
+                              'Solo con "por el nodo propio": el nodo llama al socio directamente en su puerto, sin '
+                              'NET/ROM L4. Apagado (por defecto): el nodo busca el camino solo'),
     'bbs_fwd_via_node': ('Uitgaand via de eigen node (C <partner>)', 'Sortant via le propre nœud (C <partenaire>)',
                          'Odchozí přes vlastní uzel (C <partner>)', 'Wychodzący przez własny węzeł (C <partner>)',
                          'Saída pelo próprio nó (C <parceiro>)', 'In uscita tramite il proprio nodo (C <partner>)',

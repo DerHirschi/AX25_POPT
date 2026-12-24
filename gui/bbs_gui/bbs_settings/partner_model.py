@@ -34,7 +34,9 @@ CHOICE_FIELDS = ('port_id', 'fwd_mode', 'sf_pw_type')
 # pn_fwd_alter_path: the one routing switch the old Forward tab showed (MULTICAST>BBS-5); the lists come with BS4
 BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
                'pn_fwd_alter_path', 'fwd_via_node',
-               'axip_no_addr_strict')
+               'axip_no_addr_strict', 'fwd_node_port')
+# keys newer than the stored entries: an entry without one keeps its form when the value is the default
+NEW_DEFAULTS = {'t_o_script': chk.SCRIPT_STEP_DEFAULT, 'fwd_node_port': False}
 FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS
 # not copied to a new partner: set by the running BBS for one partner only
 NOT_COPIED = chk.RUNTIME_PARTNER_FIELDS
@@ -120,7 +122,7 @@ def _entry_from_form(old: dict, form: dict) -> tuple:
             value = _int(form[key])
             if value is None:
                 errors.append((key, 'bbs_err_number', form[key]))
-            elif key == 't_o_script' and key not in entry and value == chk.SCRIPT_STEP_DEFAULT:
+            elif key in NEW_DEFAULTS and key not in entry and value == NEW_DEFAULTS[key]:
                 pass                # an old entry without the key keeps its form (the default is read with it)
             else:
                 entry[key] = value
@@ -135,6 +137,8 @@ def _entry_from_form(old: dict, form: dict) -> tuple:
             entry[key] = str(form[key] or '').strip().upper()
     for key in BOOL_FIELDS:
         if key in form:
+            if key in NEW_DEFAULTS and key not in entry and bool(form[key]) == NEW_DEFAULTS[key]:
+                continue
             entry[key] = bool(form[key])
     return entry, errors
 

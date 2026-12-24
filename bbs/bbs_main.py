@@ -2939,6 +2939,9 @@ class BBS:
             'axip_add':     cfg.get('axip_add'),
             'conn_script':  cfg.get('conn_script', []),
             'via_node':     bool(cfg.get('fwd_via_node', False)),
+            # KOORDINATION>BBS-84: 'C <dest> <port>' to the own node only with this switch (default off: the node
+            # routes itself and may take NET/ROM L4)
+            'node_port':    bool(cfg.get('fwd_node_port', False)),
         }
 
     def _del_all_pms_fwd_schedule(self):

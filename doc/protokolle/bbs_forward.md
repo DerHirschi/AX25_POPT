@@ -367,8 +367,8 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
 
 - **What it is:** node and box run in one PoPT. A partner with `fwd_via_node` (default off) is called the TNN way:
   the box connects its own node over a local link (no frame, no port) and sends the connect script, by default
-  `C <dest_call>` (with the partner's port, see below). The node finds the way (radio, AXIP, NET/ROM L4). The box
-  needs neither the neighbour nor an
+  `C <dest_call>` (the partner's port only with `fwd_node_port`, see below). The node finds the way (radio, AXIP,
+  NET/ROM L4). The box needs neither the neighbour nor an
   AXIP address; `via_calls` and `axip_add` are not used and not checked for the partner.
 - **Flow:**
   1. `core/routing/local_link.connect_outgoing(engine, box, channel, port_id)`: a pair of local link sessions.
@@ -410,11 +410,16 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
     `t_o_dead_conn` (a live partner had 30 min); `t_o_dead_conn` is now only the silence limit of the forward
     session itself. With the failure answers the timeout is only the fallback for a node that does not answer at
     all; a long L2 retry time of the node's port (live: failure after 10 min) needs a higher `t_o_script`.
-- **Port of the partner (R49, KOORDINATION>BBS-84):** the default script is `C <dest_call> [<via_calls>] <port_id>`
-  when the partner has a port (`port_id` >= 0), else `C <dest_call>` as before. The PoPT node reads a last word that
-  is a number or a port name as the port (TNN form) and connects there directly; it no longer picks the port by MH
-  or route (live: AXIP instead of the radio port the partner is heard on). Consequence: with a port the PoPT node
-  does no NET/ROM L4 connect for this command (its routed connect takes only `C <call>`). The onward expectation
+- **Port of the partner (R49, KOORDINATION>BBS-84), switch `fwd_bbs_cfg.<call>.fwd_node_port`, default off (also
+  for entries without the key):**
+  - Off: the default script is `C <dest_call>` as before. The node finds the way itself (MH, route) and may take
+    NET/ROM L4, as under TNN; several partners run that way.
+  - On: `C <dest_call> [<via_calls>] <port_id>` (only when `port_id` >= 0). The PoPT node reads a last word that is
+    a number or a port name as the port (TNN form) and connects there directly, it no longer picks the port by MH
+    or route (live: AXIP instead of the radio port the partner is heard on). Consequence: no NET/ROM L4 connect for
+    this command (the node's routed connect takes only `C <call>`).
+  - The switch has an effect only together with `fwd_via_node`; a script of its own (`conn_script`) is sent as it
+    is. The onward expectation
   is announced by the script step itself with the exact call, SSID included (step key `expect`,
   `expect_onward_connect`): `fwd_connect.command_target` does not read a trailing port.
 - Code: `core/routing/local_link.py`, `ax25/ax25_netrom/local_link.py`, `schedule/tasks/AutoConnTask.py`; tests
@@ -449,6 +454,7 @@ not part of this specification; they change.
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
 | connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |
 | node failure answer in a script step | `AutoConnTask.is_script_fail` (3.7) | disconnect at once, `connect_fail` | – |
+| over the own node, partner port | `fwd_node_port` (3.7) | on: `C <call> <port>`, no NET/ROM L4; off: the node routes | off |
 | error of the peer | line starting with `***` | abort, disconnect | – |
 | invalid proposal | proposal line cannot be parsed | abort, disconnect | – |
 | no `$` in the peer SID | `_check_feature_flags` | no forward | – |
