@@ -307,6 +307,19 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
 - To: @BBS and proposal differ in another way: the proposal wins, with a log line.
 - Sender BBS: From: line, else the lowest R: line, else the BBS of the proposal's BID.
 - Code: `bbs/bbs_fwd_connection.py` (`proposal_bbs`, `_parse_msg`).
+- Repair of mails stored before the fix, only on an explicit sysop command (`bbs/bbs_empty_at.py`,
+  `BBS.empty_at_preview` / `empty_at_apply`):
+  - The preview only reads. It lists bulletins with an empty @BBS that did not start here, at most 500, oldest
+    first. Own local bulletins are never listed.
+  - The proposal is not stored, so the sysop names the @BBS (e.g. `EU`, `WW`) for the mails picked.
+  - Only rows still without @BBS change. A mail taken as local goes through the forward check again (`F` -> `$`);
+    a held mail stays held. One INFO line in the BBS log with the MSGIDs.
+  - Sysop command at the BOX prompt `ATFIX` (KOORDINATION>BBS-111, SYS login only, help `atfix`):
+    `ATFIX [<from no>]` shows the preview with number, BID, sender, recipient, area proposal and time received.
+    The proposal is the `recipient_bbs` of the `Add : BID-MID` block in the BBS logs (newest first, at most 31
+    files / 64 MiB); `-` if no log has it, nothing is guessed. `ATFIX <@BBS> ALL|<no>[,<no>|<from>-<to>]` asks
+    J/N (120 s), then sets it. Different areas need separate calls. The numbers are those of the last preview of
+    the session; a changed list is shown again and nothing is set. After a run the numbers are used up.
 
 **Raw text on errors:** if a received mail cannot be stored, the raw text is kept in `data/bbs/rx_error/` and
 the sysop gets a private mail.

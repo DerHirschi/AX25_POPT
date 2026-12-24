@@ -101,6 +101,10 @@
    "AMSGS": "AMSGS",
    "AMSGSX": "\r # The system does not know this command !\r",
    "AT": "\r # The system does not know this command !\r",
+   "ATF": "\r # The system does not know this command !\r",
+   "ATFI": "\r # The system does not know this command !\r",
+   "ATFIX": "\r # The system does not know this command !\r",
+   "ATFIXX": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
    "AU": "\r # The system does not know this command !\r",
@@ -477,6 +481,10 @@
    "AMSGS": "AMSGS",
    "AMSGSX": "\r # The system does not know this command !\r",
    "AT": "\r # The system does not know this command !\r",
+   "ATF": "\r # The system does not know this command !\r",
+   "ATFI": "\r # The system does not know this command !\r",
+   "ATFIX": "\r # The system does not know this command !\r",
+   "ATFIXX": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
    "AU": "\r # The system does not know this command !\r",
@@ -1395,6 +1403,12 @@
     2,
     false,
     "Discard held mails (Sysop) <no>"
+   ],
+   [
+    "ATFIX",
+    5,
+    false,
+    "Bulletins without @BBS (Sysop) [<@BBS> ALL|<no>]"
    ]
   ]
  },

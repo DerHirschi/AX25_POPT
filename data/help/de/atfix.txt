@@ -1,0 +1,22 @@
+# PoPT CLI-Hilfe (atfix, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bulletins ohne @BBS nachtragen und weiterleiten (Sysop)
+@syntax ATFIX [<ab Nr>]
+@syntax ATFIX <@BBS> ALL|<Nr>[,<Nr>|<von>-<bis>]
+@see HOLD, FWDINFO
+Vor dem Fix BBS-106 wurden Bulletins ohne From:/To:-Zeilen im Text (z. B.
+WP-Updates) mit leerem @BBS gespeichert ("WP@"). Sie galten als lokal und
+gingen nicht weiter. ATFIX listet sie und setzt den Verteiler nach.
+ATFIX ohne Argument zeigt nur eine Vorschau mit Nummer, BID, Absender,
+Empfaenger, Verteiler-Vorschlag und Eingang. Der Vorschlag stammt aus dem
+FB/FA-Vorschlag im BBS-Log; steht dort nichts mehr, zeigt die Spalte '-'.
+Eigene lokale Bulletins erscheinen nie.
+ATFIX <@BBS> ALL|<Nr> fragt nach (J/N) und setzt dann das @BBS. Danach
+laufen die Bulletins durch die Forward-Pruefung; gehaltene bleiben
+gehalten. Verschiedene Verteiler gehen in mehreren Aufrufen.
+Die Nummern gelten fuer die letzte Vorschau dieser Verbindung. Hat sich
+die Liste geaendert, zeigt die Box sie neu, dann bitte neu waehlen.
+Nur mit SYS-Login. Jeder Aufruf steht im BBS-Log.
+Beispiel:
+  ATFIX
+  ATFIX EU 1,3
+  ATFIX WW 2
