@@ -192,7 +192,8 @@ class TestReleasePortInstance(unittest.TestCase):
             with open(os.path.join(root, rel), encoding='utf-8') as f:
                 text = f.read()
             self.assertIn(before, text, rel)
-            self.assertIn('release_port_instance(POPT_CFG', text.split(before, 1)[1][:600], rel)
+            # the config object: POPT_CFG, or the settings window's transaction (Fern-GUI S2, cfg_tx)
+            self.assertRegex(text.split(before, 1)[1][:600], r'release_port_instance\((POPT_CFG|tx),', rel)
 
     def test_background_stop_with_real_manager(self):
         """ the stop runs in a thread; the config is changed at once """

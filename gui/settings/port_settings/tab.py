@@ -17,7 +17,8 @@ from tkinter.colorchooser import askcolor
 from ax25.ax25_ports import AX25DeviceTAB
 from ax25.ax25_ports.telnet.config import TELNET_LIMITS, FIXED_PORT_PARAMS
 from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL, MULTI_CH_TNC_DEV
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (cfg_tx without the main window writes this module's config)
+from gui.settings.cfg_write import cfg_tx
 from fnc.os_fnc import is_linux, is_macos
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
@@ -1232,17 +1233,22 @@ class PortSetTab:
         return mask_changes(self._remote_base or {}, new_cfg), []
 
     def set_vars_to_cfg(self, event=None):
-        """ Widgets -> self.port_setting -> POPT_CFG. With errors nothing is changed (self.errors). """
+        """ Widgets -> self.port_setting -> config (Fern-GUI S2: the settings window's transaction, cfg.set).
+        With errors nothing is changed (self.errors). """
         if self._remote:
             return False            # P1b: a remote tab never writes the local config
+        with cfg_tx(self) as tx:
+            return self._set_vars_to_cfg(tx)
+
+    def _set_vars_to_cfg(self, tx):
         self._sync_form()
         old_cfg = dict(self.port_setting)
-        new_cfg, self.errors = model.collect(self.port_setting, self._form, POPT_CFG.get_port_CFG_fm_id,
+        new_cfg, self.errors = model.collect(self.port_setting, self._form, tx.get_port_CFG_fm_id,
                                              self._station_keys)
         tnc2emu = self._kind() == 'tnc2emu'
         if tnc2emu and not self.errors:
             # TNC2-EMU: callsigns -> PoPT stations (CLI TNC) on the radio port; check before saving
-            self.errors = tnc2emu_model.apply_mycalls(POPT_CFG, new_cfg['parm_tnc2emu'], getNew_station_cfg,
+            self.errors = tnc2emu_model.apply_mycalls(tx, new_cfg['parm_tnc2emu'], getNew_station_cfg,
                                                       dry_run=True)
         if self._tnc2emu_view is not None:
             self._tnc2emu_view.set_errors(self.errors)
@@ -1260,18 +1266,19 @@ class PortSetTab:
                 self._show_errors()
                 return False
         self.port_setting.update(new_cfg)
-        if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, port_cfg=self.port_setting):
+        if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, cfg=tx,
+                                                                              port_cfg=self.port_setting):
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
         old_dw = old_cfg.get('parm_ext_instance') or ''
         if old_dw and old_dw != (self.port_setting.get('parm_ext_instance') or ''):
             # U8: no Direwolf-Port any more (or another instance): the old instance goes, its program stops
             get = getattr(self._popt_handler, 'get_ext_process', None)
-            release_port_instance(POPT_CFG, old_dw, get() if callable(get) else None, background=True)
+            release_port_instance(tx, old_dw, get() if callable(get) else None, background=True)
         if tnc2emu:
-            tnc2emu_model.apply_mycalls(POPT_CFG, new_cfg['parm_tnc2emu'], getNew_station_cfg)
+            tnc2emu_model.apply_mycalls(tx, new_cfg['parm_tnc2emu'], getNew_station_cfg)
         if intern_ids is not None:
-            self._start_intern_pair(intern_ids, new_cfg['parm_tnc2emu'])
+            self._start_intern_pair(intern_ids, new_cfg['parm_tnc2emu'], tx)
         if model.needs_reinit(old_cfg, self.port_setting):
             self._need_reinit = True
         self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
@@ -1281,16 +1288,21 @@ class PortSetTab:
         """ T11: INTERN pair A (PoPT side) / B (radio port of this emulator) -> (a, b) or None """
         own = self.port_setting.get('parm_PortNr', -1)
         names = (self._get('t2e_intern_name_a').format(own), self._get('t2e_intern_name_b').format(own))
-        return tnc2emu_model.create_intern_pair(POPT_CFG, parm, own, getNew_port_cfg, names)
+        with cfg_tx(self) as tx:
+            return tnc2emu_model.create_intern_pair(tx, parm, own, getNew_port_cfg, names)
 
-    def _start_intern_pair(self, ids, parm: dict):
-        """ Starts the new ports (they have no tab yet: the window redraws its tabs after saving) """
+    def _start_intern_pair(self, ids, parm: dict, tx):
+        """ Starts the new ports once the core stored them (they have no tab yet: the window redraws its tabs
+        after saving) """
         win = self._main_cl
         handler = win.get_popt_handler() if hasattr(win, 'get_popt_handler') else None
         port_manager = getattr(handler, 'port_manager', None)
-        for port_id in ids:
-            if port_manager is not None:
-                port_manager.reinit_port(port_id)
+
+        def start(failed):
+            for port_id in ids:
+                if port_manager is not None and not failed:
+                    port_manager.reinit_port(port_id)
+        tx.on_done(start)
         if hasattr(win, '_need_GUI_reinit'):
             win._need_GUI_reinit = True
         own = self.port_setting.get('parm_PortNr', -1)
@@ -1327,7 +1339,8 @@ class PortSetTab:
     def _save_cfg_to_poptCFG(self):
         if not self.port_setting.get('parm_PortTyp'):
             return False
-        POPT_CFG.set_port_CFG_fm_id(self.port_setting.get('parm_PortNr', -1), self.port_setting)
+        with cfg_tx(self) as tx:
+            tx.set_port_CFG_fm_id(self.port_setting.get('parm_PortNr', -1), self.port_setting)
         return True
 
     def _open_kiss_cfg_toplevel(self):
