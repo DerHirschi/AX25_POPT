@@ -305,7 +305,8 @@ def _ports(core):
     """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
         internal; connections: number (a restart disconnects them), multi_ch_master: the master port of a Multi-CH
         slave else None, dual_primary, mcast: the port of the MCast server; radio: a radio channel (not AXIP/
-        Telnet), baud, calls: the own station calls on the port) """
+        Telnet), baud, calls: the own station calls on the port; device_state (running/reconnecting/failed/closed,
+        '' unknown) and device_retries: reconnect attempts after a device loss) """
     out = {}
     get_mcast = getattr(core, 'get_mcast_server', None)
     mcast = get_mcast() if callable(get_mcast) else None
@@ -331,7 +332,21 @@ def _ports(core):
                              not in ('AXIP', 'TELNET'),
                              'baud': _baud(cfg.get('parm_baud', 1200)),
                              'calls': _port_calls(core, port_id)}
+        out[int(port_id)].update(_device(port))
     return out
+
+
+def _device(port) -> dict:
+    """ GUI>KOORDINATION-302 (4): the device state of a port (ax25Port.device_status: plain attributes) """
+    fnc = getattr(port, 'device_status', None)
+    try:
+        st = fnc() if callable(fnc) else {}
+    except Exception:       # noqa: a snapshot row never fails on one port
+        st = {}
+    st = st if isinstance(st, dict) else {}
+    retries = st.get('retries', 0)
+    return {'device_state': str(st.get('state', '') or ''),
+            'device_retries': retries if type(retries) is int and retries > 0 else 0}
 
 
 def _baud(value) -> int:

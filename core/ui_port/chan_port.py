@@ -97,6 +97,8 @@ def state_row(conn) -> dict:
         'link': bool(getattr(conn, 'is_link', False)),
         'pipe': getattr(conn, 'pipe', None) is not None,
         'ft_dir': str(getattr(ft, 'dir', '') or '') if ft is not None else '',
+        # GUI>KOORDINATION-302 (6): the digipeater path of the connection
+        'via': [str(c) for c in (getattr(conn, 'via_calls', None) or []) if isinstance(c, str)],
         'sysop_priv': bool(getattr(cli, 'sysop_priv', False)),
         'link_holder': bool(getattr(conn, 'link_holder_on', False)),
         'comp': _comp(conn),
@@ -120,11 +122,18 @@ def _userdb_row(ent):
 
 
 def _ft_rows(ch_id, conn):
+    """ ft_status.active_rows (wait = param_wait, seconds between the TX blocks) and last_tx: when the running
+        transfer sends its next block (epoch, 0 = not waiting; GUI>KOORDINATION-302 6) """
     try:
         from ax25.ax25_ft.ft_status import active_rows
-        return active_rows({ch_id: conn})
+        rows = active_rows({ch_id: conn})
     except Exception:
         return []
+    running = getattr(conn, 'ft_obj', None)
+    for row in rows:
+        last_tx = getattr(running, 'last_tx', 0) if running is not None and row.get('key') == id(running) else 0
+        row['last_tx'] = float(last_tx) if type(last_tx) in (int, float) and last_tx > 0 else 0.0
+    return rows
 
 
 @query('channel_detail', role='operator', args={'ch_id': int}, local_only=True)

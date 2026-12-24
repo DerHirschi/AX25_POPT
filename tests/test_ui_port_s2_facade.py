@@ -295,7 +295,7 @@ class TestSnapshots(unittest.TestCase):
         self.assertEqual(thaw(rq(self.core, 'viewer', 'ports')),
                          {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True, 'virtual': False,
                               'connections': 0, 'multi_ch_master': None, 'dual_primary': False, 'mcast': False,
-                              'radio': False, 'baud': 1200, 'calls': []}})
+                              'radio': False, 'baud': 1200, 'calls': [], 'device_state': '', 'device_retries': 0}})
         self.assertIn(('snapshot_changed', {'name': 'channels', 'version': 1}), self.rec.got)
 
     def test_only_a_change_makes_a_new_version(self):
