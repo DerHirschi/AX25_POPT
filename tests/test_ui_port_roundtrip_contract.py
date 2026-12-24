@@ -193,7 +193,7 @@ class TestTypeCheckM1(Base):
         # sample values for every query argument (as SAMPLE_ARGS of test_ui_port_s2_facade); a new argument without
         # one fails with its name, not with a bare KeyError (CORE>TESTWACHE-7, Fern-S2 order 3)
         samples = {'ch_id': 3, 'area': sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0],
-                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0}
+                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0, 'text': 'Hallo'}
         missing = sorted({a for q in QUERIES.values() for a in q.args} - set(samples))
         self.assertEqual(missing, [], 'query arguments without a sample value: add them to samples')
         direct, rt = LocalClient(self.core), RoundTripClient(inner=LocalClient(self.core))
