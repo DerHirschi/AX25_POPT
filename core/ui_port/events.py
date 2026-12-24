@@ -59,6 +59,7 @@ KINDS = {
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
     'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
     'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
+    'port_cfg_applied': ('port_id', 'result', 'connections'),   # S2: port.apply_cfg/reinit/delete done
     'bbs_attach_changed': (),                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
 }
 

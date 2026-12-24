@@ -189,6 +189,10 @@ class TkUiCollector:
         get_monitor_data until it moves to the stream (monitor(since)) """
         return None
 
+    def _ev_port_cfg_applied(self, f: dict):
+        """ S2 (DEV-Core, CORE-65): result of port.apply_cfg/reinit/delete; the settings window reads it itself """
+        return None
+
     def _ev_bbs_attach_changed(self, f: dict):
         """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
         return None

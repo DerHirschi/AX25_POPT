@@ -28,6 +28,7 @@ KIND_ROLE = {
     'cfg_changed': 'admin',             # names config areas (cfg.* is local only anyway)
     'qso_new': 'operator',              # channel and sequence number only (qso() itself is operator)
     'mon_new': 'viewer',
+    'port_cfg_applied': 'admin',        # answer to port.* (admin, local only)
     'bbs_attach_changed': 'operator',   # the snapshots behind it carry calls of senders
 }
 # kinds only for a client the registry issued with origin 'local' (the window in this process), any role:

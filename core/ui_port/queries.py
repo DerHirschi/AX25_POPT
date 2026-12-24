@@ -293,15 +293,29 @@ def _channels(core):
 @snapshot('ports', dirty_on=('port_block_hit',))
 def _ports(core):
     """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
-        internal) """
+        internal; connections: number (a restart disconnects them), multi_ch_master: the master port of a Multi-CH
+        slave else None, dual_primary, mcast: the port of the MCast server) """
     out = {}
+    get_mcast = getattr(core, 'get_mcast_server', None)
+    mcast = get_mcast() if callable(get_mcast) else None
+    get_mcast_id = getattr(mcast, 'get_mcast_port_id', None)
+    mcast_id = get_mcast_id() if callable(get_mcast_id) else None
     for port_id, port in sorted(getattr(core.port_manager, 'ax25_ports', {}).items()):
         if port is None:
             continue
+        cfg = getattr(port, '_port_cfg', None)
+        cfg = cfg if isinstance(cfg, dict) else {}
+        is_primary = getattr(port, 'is_dualPort_primary', None)
+        conns = getattr(port, 'connections', None)
         out[int(port_id)] = {'port_id': int(port_id), 'name': str(getattr(port, 'portname', '') or ''),
                              'type': str(getattr(port, 'port_typ', '') or ''),
                              'running': bool(getattr(port, 'device_is_running', False)),
-                             'virtual': getattr(port, 'is_virtual_port', False) is True}
+                             'virtual': getattr(port, 'is_virtual_port', False) is True,
+                             'connections': len(conns) if isinstance(conns, dict) else 0,
+                             'multi_ch_master': (int(cfg.get('parm_kiss_multi_master', -1))
+                                                 if cfg.get('parm_kiss_multi_ch', False) is True else None),
+                             'dual_primary': callable(is_primary) and is_primary() is True,
+                             'mcast': mcast_id is not None and mcast_id == port_id}
     return out
 
 
