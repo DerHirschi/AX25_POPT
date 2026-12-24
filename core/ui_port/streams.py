@@ -1,0 +1,247 @@
+"""
+S2 (Fern-GUI), order 3 part 4 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 Q3/Q4, sketch §3.5): the QSO and the
+monitor as streams with sequence numbers - not over the bus queue; the bus only says that there is something new.
+
+    query   qso(ch_id, since)       -> {seq, entries, dropped, more}   the QSO of a channel, in exact order
+    query   monitor(since)          -> {seq, entries, dropped, more}   every monitored frame
+    command qso.note(ch_id, text)   a line of the window itself (an error of the connect dialog ...) into the QSO
+                                    of the channel, in the same order as the core's lines
+    events  qso_new(ch_id, seq), mon_new(seq)    at most one per channel/stream and core tasker round (coalesced)
+
+QSO entry: {'dir': 'RX'|'TX'|'SYS'|'PRP_TX'|'PRP_RX', 'uid': the connection, 'time': epoch, then
+           'raw': hex of the bytes (RX, TX: the window decodes them in the station's encoding, as before) or
+           'text': str (SYS, PRP)}
+Monitor entry: {'port': id, 'tx': bool, 'raw': hex of the AX.25 frame, 'time': epoch, 'mod': 8|128,
+                'axip': [host, port] or None, 'prp': the PRP monitor description (pack()ed) or None}
+decode_mon(entry) gives the window the frame conf of monitor_frame_inp() again (same codec).
+
+Both streams switch on with their first read: until then the core leaves the buffers to the Tk window as before
+(conn.rx_tx_buf_guiData, get_monitor_data); from then on the core drains them, the old path gets nothing - a window
+moves to the stream as a whole. QSO: the connections with a channel (channel 0 stays with the QSO store). The ring
+of a channel stays after a disconnect (the window shows the end) and goes on with the next connection (new uid).
+Local only for now (S3: Security). Tk-free (Python >= 3.8).
+"""
+import datetime
+import threading
+import time
+
+from core.ui_port.commands import command
+from core.ui_port.dualport import SeqRing
+from core.ui_port.queries import query
+
+QSO_RING_MAX = 2000         # entries per channel
+MON_RING_MAX = 2000         # monitored frames
+QSO_TEXT_DIRS = {'SYS': 'SYS'}
+
+
+# ------------------------------------------------------------------ plain packing of bytes and times
+def pack(value, _depth: int = 0):
+    """ plain data from values with bytes and datetimes: bytes -> {'__bytes__': hex}, datetime -> {'__time__':
+        epoch}, tuples -> lists; anything else that is not plain: TypeError """
+    if _depth > 16:
+        raise TypeError('nested too deep')
+    if type(value) in (type(None), bool, int, float, str):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        return {'__bytes__': bytes(value).hex()}
+    if isinstance(value, datetime.datetime):
+        return {'__time__': value.timestamp()}
+    if isinstance(value, dict):
+        return {str(k): pack(v, _depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [pack(v, _depth + 1) for v in value]
+    raise TypeError(f'not packable: {type(value).__name__}')
+
+
+def unpack(value):
+    if isinstance(value, dict):
+        if set(value) == {'__bytes__'}:
+            return bytes.fromhex(value['__bytes__'])
+        if set(value) == {'__time__'}:
+            return datetime.datetime.fromtimestamp(value['__time__'])
+        return {k: unpack(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unpack(v) for v in value]
+    return value
+
+
+def _epoch(value):
+    if isinstance(value, datetime.datetime):
+        return value.timestamp()
+    return float(value) if type(value) in (int, float) else None
+
+
+# ------------------------------------------------------------------ the core's streams
+class Streams:
+    """ held by the core (streams(core)) """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.qso_on = False
+        self.mon_on = False
+        self.mon = SeqRing(MON_RING_MAX)
+        self._qso = {}                  # ch_id -> SeqRing
+        self._told = {}                 # ('qso', ch) / ('mon', None) -> last seq announced
+
+    def qso_ring(self, ch_id: int) -> SeqRing:
+        with self._lock:
+            ring = self._qso.get(ch_id)
+            if ring is None:
+                ring = self._qso[ch_id] = SeqRing(QSO_RING_MAX)
+            return ring
+
+    def qso_channels(self):
+        with self._lock:
+            return dict(self._qso)
+
+    # ---- monitor: port threads (core.update_monitor), must be cheap and never raise
+    def feed_monitor(self, conf: dict):
+        if not self.mon_on:
+            return
+        try:
+            axip = conf.get('axip_add')
+            prp = conf.get('prp_mon')
+            self.mon.extend([{
+                'port': int(conf.get('port', -1)), 'tx': bool(conf.get('tx', False)),
+                'raw': bytes(conf.get('ax25_raw') or b'').hex(), 'time': _epoch(conf.get('rx_time')),
+                'mod': 128 if conf.get('modulo') == 128 else 8,
+                'axip': [str(axip[0]), int(axip[1])] if axip and axip[0] else None,
+                'prp': pack(prp) if prp is not None else None,
+            }])
+        except Exception:
+            return
+
+    # ---- QSO: core tasker (ui_task), every round
+    def pump_qso(self, core) -> int:
+        if not self.qso_on:
+            return 0
+        n = 0
+        try:
+            conns = core.get_all_connections()
+        except Exception:
+            return 0
+        now = time.time()
+        for ch_id, conn in conns.items():
+            buf = getattr(conn, 'rx_tx_buf_guiData', None)
+            if not ch_id or buf is None or buf.is_empty:
+                continue
+            uid = str(getattr(conn, 'uid', '') or '')
+            entries = []
+            for item in buf.buffer_read_all():
+                try:
+                    tag, data = item[0], item[1]
+                except (TypeError, IndexError):
+                    continue
+                entry = {'dir': _qso_dir(tag), 'uid': uid, 'time': now}
+                if isinstance(data, (bytes, bytearray)):
+                    entry['raw'] = bytes(data).hex()
+                else:
+                    entry['text'] = str(data)
+                entries.append(entry)
+            if entries:
+                self.qso_ring(int(ch_id)).extend(entries)
+                n += len(entries)
+        return n
+
+    def announce(self, events):
+        """ core tasker: qso_new / mon_new for what is new since the last round """
+        if events is None:
+            return
+        for ch_id, ring in self.qso_channels().items():
+            seq = ring.seq
+            if seq != self._told.get(('qso', ch_id)):
+                self._told[('qso', ch_id)] = seq
+                events.publish('qso_new', ch_id=ch_id, seq=seq)
+        seq = self.mon.seq
+        if self.mon_on and seq != self._told.get(('mon', None)):
+            self._told[('mon', None)] = seq
+            events.publish('mon_new', seq=seq)
+
+
+def _qso_dir(tag) -> str:
+    if tag in ('RX', 'TX', 'SYS'):
+        return tag
+    try:
+        from cfg.constant import TAG_QSO_PRP_STATUS_TX, TAG_QSO_PRP_STATUS_RX
+    except ImportError:
+        return str(tag)
+    if tag == TAG_QSO_PRP_STATUS_TX:
+        return 'PRP_TX'
+    if tag == TAG_QSO_PRP_STATUS_RX:
+        return 'PRP_RX'
+    return str(tag)
+
+
+_streams_lock = threading.Lock()
+
+
+def streams(core) -> Streams:
+    """ the core's streams (made at the first use) """
+    got = getattr(core, 'ui_streams', None)
+    if got is None:
+        with _streams_lock:
+            got = getattr(core, 'ui_streams', None)
+            if got is None:
+                got = Streams()
+                core.ui_streams = got
+    return got
+
+
+def ui_round(core):
+    """ PoPTCore.ui_task: drain the QSO buffers into the rings and announce what is new """
+    st = getattr(core, 'ui_streams', None)
+    if st is None:
+        return
+    st.pump_qso(core)
+    st.announce(getattr(core, 'ui_events', None))
+
+
+def decode_mon(entry) -> dict:
+    """ window side: a monitor entry -> the frame conf of monitor_frame_inp() ({} if not decodable) """
+    from core.ui_port.dualport import decode_side
+    conf = decode_side(entry)
+    if not conf:
+        return {}
+    conf['tx'] = bool(entry.get('tx', False))
+    conf['port'] = int(entry.get('port', -1))
+    if entry.get('axip'):
+        conf['axip_add'] = (entry['axip'][0], int(entry['axip'][1]))
+    if entry.get('prp') is not None:
+        conf['prp_mon'] = unpack(entry['prp'])
+    return conf
+
+
+def decode_qso(entry, encoding: str = 'UTF-8') -> str:
+    """ window side: the text of a QSO entry (RX/TX decoded like the window did: errors ignored) """
+    if 'raw' in entry:
+        return bytes.fromhex(entry['raw']).decode(encoding or 'UTF-8', 'ignore')
+    return str(entry.get('text', ''))
+
+
+# ------------------------------------------------------------------ the facade
+@query('qso', role='operator', args={'ch_id': int, 'since': (int, 0)}, local_only=True)
+def _qso(core, ch_id, since):
+    """ the QSO of a channel after 'since' (the first read switches the QSO stream on) """
+    st = streams(core)
+    if not st.qso_on:
+        st.qso_on = True
+        st.pump_qso(core)
+    return st.qso_ring(ch_id).read(since)
+
+
+@query('monitor', role='viewer', args={'since': (int, 0)}, local_only=True)
+def _monitor(core, since):
+    """ the monitored frames after 'since' (the first read switches the monitor stream on) """
+    st = streams(core)
+    st.mon_on = True
+    return st.mon.read(since)
+
+
+@command('qso.note', role='operator', local_only=True, args={'ch_id': int, 'text': str})
+def _qso_note(core, ch_id, text):
+    """ a line of the window itself into the QSO of a channel (in order with the core's lines) """
+    if not text or len(text) > 4096:
+        raise ValueError('text: 1-4096 characters')
+    st = streams(core)
+    st.pump_qso(core)                   # what the connection wrote before comes first
+    st.qso_ring(ch_id).extend([{'dir': 'SYS', 'uid': '', 'time': time.time(), 'text': text}])

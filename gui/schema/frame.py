@@ -22,7 +22,7 @@ from gui.guiMain.mon_filter_model import only_call_config
 from gui.schema import model as m
 from gui.schema.canvas import SchemaCanvas
 from gui.schema.demo import demo_inputs
-from gui.schema.sources import SchemaSources
+from gui.schema.sources import facade_source
 
 TICK = 2.0
 TABLE_CFG_KEY = 'gui_schema_table'      # R50: connection table shown (gui_main_parm, kept over restarts)
@@ -85,8 +85,8 @@ class SystemSchemaFrame(ttk.Frame):
         self._sec_snap: Optional[dict] = None
         if theme is not None:          # 'dark' | 'theme' | 'window' (ttk colours of the host window)
             style = 'dark' if theme == 'dark' else 'theme'
-        if source is None and (win is not None or (compact and hasattr(gui_root, 'get_PH_mainGUI'))):
-            source = SchemaSources(gui_root.get_PH_mainGUI(), POPT_CFG).collect      # SY7: side tab reads live too
+        if source is None and (win is not None or (compact and hasattr(gui_root, 'get_ui_client'))):
+            source = facade_source(gui_root, POPT_CFG)      # SY7: side tab reads live too; S2: schema.state
         self._source = source
         self._demo = source is None
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
@@ -191,6 +191,10 @@ class SystemSchemaFrame(ttk.Frame):
             inputs = demo_inputs(self._demo_t0 + TICK * self._step, self._step)   # demo clock in 2 s steps
         else:
             inputs = self._source() if self._sec_snap is None else self._source(sec_snap=self._sec_snap)
+            if inputs is None:              # S2: schema.state refused / core gone - keep the last picture
+                if self._view is not None:
+                    return
+                inputs = {}
         self._view = m.build_view(inputs, self._view, self._tr)
         self._fill_conns()
         conn = self._conn()

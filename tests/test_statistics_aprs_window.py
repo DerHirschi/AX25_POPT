@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from ax25aprs.aprs_stat_provider import APRSStatProvider
 from core.statistics.hub import StatisticsHub
+from stats_facade_fake import stats_facade
 
 T0 = datetime(2026, 6, 1, 12, 0, 0)
 START = T0.timestamp()
@@ -57,7 +58,8 @@ class TestAprsProviderInWindow(unittest.TestCase):
         self.hub.register(APRSStatProvider(get_db=lambda: db, clock=lambda: END))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
 

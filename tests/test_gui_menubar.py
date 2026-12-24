@@ -16,7 +16,8 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'dx_mode',                                          # menu 'Network': DX mode (PRIO 53, optional)
                'route_audit',                                      # menu 'Network': route audit (PRIO 73)
                'planner',                                          # menu 'Network': planner (PRIO 69 S4)
-               'restart'}                                          # menu 'Connections': restart PoPT (R43)
+               'restart',                                          # menu 'Connections': restart PoPT (R43)
+               'bbs_signatures'}                                   # menu 'PMS/BBS': signatures (PRIO 86 M5)
 LANGS = range(11)
 
 

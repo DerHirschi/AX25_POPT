@@ -1,0 +1,254 @@
+"""Fern-GUI S2 Auftrag 3 (Pilot main window, SKIZZE_FERN_GUI §3): how the main window and its frames reach the core.
+
+    core_call(owner, 'alarm.reset', name='dx')     command over the window's UiClient (job_done answers)
+    core_query(owner, 'channel', ch_id=3)          query (a copy of plain data), None if refused or no answer
+    gui_cfg_set(owner, 'gui_main_parm', value)     the GUI's own config (GUI_AREAS): written by the CfgMirror
+    gui_cfg_merge(owner, 'gui_main_parm', {...})   the same, only the given keys of the area
+
+owner is the main window or anything that has it as ui_client / cfg_mirror (frames get it from their root).
+Never raises: a refused command or query is logged (throttled) and answered with 0 / None, like a core that does
+not take it. Tk-free.
+"""
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+_LOCAL_MIRROR = []          # CfgMirror without client: GUI areas only (windows built without the main window)
+
+
+def client_of(owner):
+    """ the UiClient of the main window (owner itself or its root), None without """
+    from core.ui_port.client import UiClient
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+        client = getattr(obj, 'ui_client', None) if obj is not None else None
+        if isinstance(client, UiClient):
+            return client
+    return None
+
+
+def mirror_of(owner):
+    """ the CfgMirror of the main window; a local one for GUI areas if the owner has none """
+    from cfg.cfg_mirror import CfgMirror
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None)):
+        mirror = getattr(obj, 'cfg_mirror', None) if obj is not None else None
+        if isinstance(mirror, CfgMirror):
+            return mirror
+    if not _LOCAL_MIRROR:
+        _LOCAL_MIRROR.append(CfgMirror())
+    return _LOCAL_MIRROR[0]
+
+
+def core_call(owner, name: str, /, **args) -> int:
+    """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it """
+    client = client_of(owner)
+    if client is None:
+        log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
+                      f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
+        return 0
+    from core.ui_port.commands import CommandRefused
+    try:
+        return int(client.call(name, **args) or 0)
+    except CommandRefused as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
+        return 0
+
+
+def has_query(name: str) -> bool:
+    """ the core of this process registered the query / snapshot (an area module of a specialist, e.g. aprs.state):
+    until R54 brings them in, the window keeps its direct path (removed after the integration) """
+    from core.ui_port.queries import QUERIES
+    return name in QUERIES
+
+
+JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
+
+
+def core_call_then(owner, name: str, done, /, **args) -> int:
+    """ core_call, and done(ok, error) in the Tk thread when its job_done arrives (the command runs in the next
+    core round); the job id, 0 if refused at once (done is not called then) """
+    job = core_call(owner, name, **args)
+    waiters = None
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+        waiters = getattr(getattr(obj, 'ui_collector', None), 'job_waiters', None) if obj is not None else None
+        if isinstance(waiters, dict):
+            break
+    if job and isinstance(waiters, dict):
+        while len(waiters) >= JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))
+        waiters[job] = done
+    return job
+
+
+def _collector_of(owner):
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None), getattr(owner, '_root_win', None)):
+        col = getattr(obj, 'ui_collector', None) if obj is not None else None
+        if col is not None:
+            return col
+    return None
+
+
+def core_query_then(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: a slow query (query(..., slow=True), KOORDINATION>CORE-94) - done(ok, error, result) in the Tk
+    thread when its job_done arrives; the result reaches only a subscription of the asking client, the collector
+    keeps one (TkUiCollector.results_of). A query that is not slow answers at once: done(True, '', answer) now.
+    The job id; -1 for a query that answered at once; 0 if refused or without client / collector (done is not
+    called then) """
+    return core_query_try(owner, name, done, **args)[0]
+
+
+QUERY_BUSY = 'too many open queries'    # the core's M3 refusal (core/ui_port/clients.py): try again a bit later
+
+
+def core_query_try(owner, name: str, done, /, **args) -> tuple:
+    """ core_query_then, and why it was refused: (job, '') or (0, reason). A reason ending in QUERY_BUSY is the
+    client's limit of open slow queries (shared by all windows of the process): the caller may ask again soon,
+    that refusal is not logged """
+    client, col = client_of(owner), _collector_of(owner)
+    if client is None or col is None or not hasattr(col, 'result_waiters'):
+        log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
+                      f"GUI: query {name!r} not sent, no connection to the core (UiClient)")
+        return 0, 'no connection to the core'
+    from core.ui_port.queries import QUERIES
+    slow = bool(getattr(QUERIES.get(name), 'slow', False))
+    if slow and not col.results_of(client):
+        return 0, 'no result subscription'
+    from core.ui_port.commands import CommandRefused
+    from core.ui_port.jobs import JobFailed
+    from core.ui_port.queries import QueryTimeout
+    try:
+        answer = client.query(name, **args)
+    except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        if not str(ex).endswith(QUERY_BUSY):
+            log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
+        return 0, str(ex)
+    if not slow:
+        done(True, '', answer)
+        return -1, ''
+    job = int(answer or 0)
+    if job:
+        waiters = col.result_waiters
+        while len(waiters) >= JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
+        waiters[job] = done
+    return job, ''
+
+
+def core_query(owner, name: str, /, **args):
+    """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered.
+    A slow query (its answer would be only the job id) is not sent: None and an ERROR - core_query_then is its
+    way (KOORDINATION>TESTWACHE-56) """
+    client = client_of(owner)
+    if client is None:
+        return None
+    from core.ui_port.queries import QUERIES
+    if getattr(QUERIES.get(name), 'slow', False):
+        log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
+                      f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
+        return None
+    from core.ui_port.commands import CommandRefused
+    from core.ui_port.jobs import JobFailed
+    from core.ui_port.queries import QueryTimeout
+    try:
+        return client.query(name, **args)
+    except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
+        return None
+
+
+def cfg_area_version(owner, area: str) -> int:
+    """ the version of a core config area now: a settings window keeps it when it reads, as base for saving """
+    return int(mirror_of(owner).version(area) or 0)
+
+
+def cfg_areas_set(owner, values: dict, done, bases: dict = None) -> int:
+    """ Tk thread: core config areas {area: value} of one settings window, all or nothing - the command
+    cfg.set_many with bases {area: version the window read} (cfg_area_version; missing: the current one),
+    done(ok, error) when its job_done arrives; the job id. The core
+    normalizes each area (cfg_mirror.set_area) and saves soon; a stale area gives ok=False 'StaleVersion: ...'.
+    Refused or without client: done(False, '') at once and 0 - the GUI never writes the core config itself """
+    if not values:
+        return 0
+    bases = dict(bases or {})
+    items = [{'area': area, 'value': value, 'base_version': int(bases.get(area, cfg_area_version(owner, area)))}
+             for area, value in values.items()]
+    job = core_call_then(owner, 'cfg.set_many', done, items=items)
+    if not job:
+        done(False, '')
+    return job
+
+
+def gui_cfg_set(owner, area: str, value):
+    """ the GUI's own config area (gui_main_parm, gui_channel_vars ...): never sent to the core """
+    mirror_of(owner).set_gui(area, value)
+
+
+def gui_cfg_merge(owner, area: str, values: dict) -> bool:
+    """ only the keys the area already has (as set_guiPARM_main did); False if nothing to change """
+    if not values:
+        return False
+    mirror = mirror_of(owner)
+    current = dict(mirror.get_CFG_by_key(area) or {})        # a copy of the mirror
+    current.update({k: v for k, v in values.items() if k in current})
+    mirror.set_gui(area, current)
+    return True
+
+
+# ------------------------------------------------------------------------------------------------- channels
+def snapshot(owner, name: str):
+    """ a snapshot query, read again only when its version changed (snapshot_version costs no rate token:
+    the window reads channels in every tasker round); None without client or answer """
+    client = client_of(owner)
+    if client is None:
+        return None
+    get_version = getattr(client, 'snapshot_version', None)
+    version = get_version(name) if callable(get_version) else 0
+    cache = client.__dict__.setdefault('_gui_snapshots', {})
+    hit = cache.get(name)
+    if hit is not None and version and hit[0] == version:
+        return hit[1]
+    value = core_query(owner, name)
+    if value is None and hit is not None:
+        return hit[1]                   # refused (rate) or no answer: the last one is better than nothing
+    cache[name] = (version, value)
+    return value
+
+
+def busy_channels(owner) -> frozenset:
+    """ the channel ids with a connection (snapshot 'channels': for reads in every round and the free-channel
+    search; it follows a new connection within one core round) """
+    rows = snapshot(owner, 'channels') or {}
+    return frozenset(int(ch_id) for ch_id in rows)
+
+
+def channel_row(owner, ch_id: int):
+    """ the channel as it is now (query 'channel', a copy): for reads after an event (bell, buttons, switch);
+    None without connection """
+    if not ch_id:
+        return None
+    return core_query(owner, 'channel', ch_id=int(ch_id))
+
+
+def _row_of(rows, ch_id):
+    rows = rows or {}
+    return rows.get(int(ch_id), rows.get(str(int(ch_id))))      # int keys here, str keys after JSON
+
+
+def channel_state(owner, ch_id: int):
+    """ the state row of a channel (snapshot 'channel_states': L3 state, PacLen, MaxFrame, T2, RTT, buffers, RNR,
+    link holder ...) for reads in every round; None without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channel_states'), ch_id)
+
+
+def channel_snap(owner, ch_id: int):
+    """ the row of the snapshot 'channels' (calls, port, start time, link, pipe) for reads in every round; None
+    without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channels'), ch_id)

@@ -1,9 +1,11 @@
 """
 Mailbox setup wizard window (DEV-Wizard W9): 'Settings > Mailbox assistant ...' in the main window.
 
-Builds the run from POPT_CFG (BBS config, ports, stations) and shows it in a WizardWindow over the main window.
-Finish stores the BOX station and the port assignment, then the BBS config through BBS.apply_cfg of the
-running BBS (same path as the BBS settings), without a running BBS through bbs_cfg_check.apply_offline.
+Builds the run from the config the core gives (cfg.get: BBS config, ports, stations) and shows it in a
+WizardWindow over the main window. The window reaches the core only through the UI client of the main window
+(Fern-GUI S2): Finish sends the command wizard.apply (core/wizard/wizard_ui_port.py), which runs bbs_wizard.apply
+in the core as before - BOX station and port assignment, then the BBS config through BBS.apply_cfg of the running
+BBS (same path as the BBS settings), without a running BBS through bbs_cfg_check.apply_offline.
 Forward connects are never switched on here. The done page offers the forward partner wizard (W7) and the BBS
 settings.
 Only one mailbox wizard at a time.
@@ -13,17 +15,16 @@ from cfg.popt_config import POPT_CFG
 from core.wizard import bbs_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.beacon_app import _settings_open_fnc
+from gui.wizard.core_link import ask, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
 
 
-def running_bbs(main_gui):
-    """ The BBS of the running core, None without one (DB init failed: then the wizard only saves). """
-    try:
-        return main_gui.get_PH_mainGUI().get_bbs()
-    except Exception:
-        return None                             # no core (tests, start): the wizard saves without a running BBS
+def bbs_cfg_areas(client) -> tuple:
+    """ (BBS config, port configs, station configs) from the core for the mailbox and forward wizards """
+    return (ask(client, 'cfg.get', None, area='bbs_main'), ask(client, 'wizard.port_cfgs', {}),
+            ask(client, 'cfg.get', {}, area='stat_cfgs'))
 
 
 def open_bbs_settings(main_gui):
@@ -39,7 +40,7 @@ def _open_fwd(main_gui):
 
 
 def open_bbs_wizard(main_gui):
-    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_PH_mainGUI). """
+    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_ui_client). """
     win = _OPEN.get('win')
     if win is not None and not win._closed:
         try:
@@ -50,9 +51,12 @@ def open_bbs_wizard(main_gui):
             logger.debug(f'BBS wizard: lift failed: {ex!r}')
         return win
     lang = POPT_CFG.get_guiCFG_language()
-    wizard = bbs_wizard.build(POPT_CFG.get_BBS_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs(),
-                              settings_open=_settings_open_fnc(main_gui))
-    run = WizardRun(wizard, ctx={'bbs': running_bbs(main_gui), 'lang': lang})
+    client = ui_client(main_gui)
+    if client is None:
+        logger.error('BBS wizard: no UI client of the core, the wizard can not save')
+        return None
+    wizard = bbs_wizard.build(*bbs_cfg_areas(client), settings_open=_settings_open_fnc(main_gui))
+    run = WizardRun(wizard, ctx=link(wizard, 'bbs', client, lang))      # the save runs in the core
 
     def on_close(_run):
         _OPEN.pop('win', None)

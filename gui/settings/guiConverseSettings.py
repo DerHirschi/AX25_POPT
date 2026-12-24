@@ -15,6 +15,7 @@ from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import converse_model as model
@@ -580,16 +581,23 @@ class ConverseSettings(SettingsTab):
             values['host_enabled'] = True
             self._host_enabled.set(True)
             cfg = model.build_cfg(POPT_CFG.get_converse_cfg(), values, self._links)
-        POPT_CFG.set_converse_cfg(cfg)
-        self._start_cfg = POPT_CFG.get_converse_cfg()
+        with cfg_tx(self) as tx:
+            tx.set_converse_cfg(cfg)
+            self._start_cfg = tx.get_converse_cfg()
+            tx.on_done(lambda _failed: self._reload())      # the converse reads the stored config
+        return True
+
+    def _reload(self):
         conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
         if conv is not None:
             try:
                 conv.reload_cfg()
             except Exception as ex:
                 logger.error(f"Converse settings: reload failed: {ex}", exc_info=True)
-        self._fill_list()
-        return True
+        try:
+            self._fill_list()
+        except tk.TclError:             # window closed with OK meanwhile
+            pass
 
     def _link_named(self, name):
         return next((link for link in self._links if link['name'] == name), None)

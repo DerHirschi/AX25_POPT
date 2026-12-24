@@ -307,6 +307,19 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
 - To: @BBS and proposal differ in another way: the proposal wins, with a log line.
 - Sender BBS: From: line, else the lowest R: line, else the BBS of the proposal's BID.
 - Code: `bbs/bbs_fwd_connection.py` (`proposal_bbs`, `_parse_msg`).
+- Repair of mails stored before the fix, only on an explicit sysop command (`bbs/bbs_empty_at.py`,
+  `BBS.empty_at_preview` / `empty_at_apply`):
+  - The preview only reads. It lists bulletins with an empty @BBS that did not start here, at most 500, oldest
+    first. Own local bulletins are never listed.
+  - The proposal is not stored, so the sysop names the @BBS (e.g. `EU`, `WW`) for the mails picked.
+  - Only rows still without @BBS change. A mail taken as local goes through the forward check again (`F` -> `$`);
+    a held mail stays held. One INFO line in the BBS log with the MSGIDs.
+  - Sysop command at the BOX prompt `ATFIX` (KOORDINATION>BBS-111, SYS login only, help `atfix`):
+    `ATFIX [<from no>]` shows the preview with number, BID, sender, recipient, area proposal and time received.
+    The proposal is the `recipient_bbs` of the `Add : BID-MID` block in the BBS logs (newest first, at most 31
+    files / 64 MiB); `-` if no log has it, nothing is guessed. `ATFIX <@BBS> ALL|<no>[,<no>|<from>-<to>]` asks
+    J/N (120 s), then sets it. Different areas need separate calls. The numbers are those of the last preview of
+    the session; a changed list is shown again and nothing is set. After a run the numbers are used up.
 
 **Raw text on errors:** if a received mail cannot be stored, the raw text is kept in `data/bbs/rx_error/` and
 the sysop gets a private mail.
@@ -495,6 +508,197 @@ transaction (`bbs_fwd_q_move`, reserved) hands the row over, else it goes back u
   `bbs_reroute_failed`.
 
 The BBS log gets one INFO line `Reroute (sysop): <bid> moved from <old> to <new>`.
+
+### 3.9 File attachments as 7PLUS mails (PRIO 88, stage 1: sending)
+
+`bbs/bbs_attach.py`, message center facade `BbsCenterWrite.send_7plus`. No protocol change: every part is an
+ordinary text PN, so every box forwards it (FBB, OpenBCM, BayBox, BPQ). The coding is `doc/protokolle/7plus.md`.
+
+Sending a file:
+
+1. Each file is a regular file; the size is checked before reading and after (read at most limit + 1 bytes).
+   The result to be coded has at most 512 KiB (`bbs_attach.MAX_FILE`). Empty: `bbs_7p_empty`; too big:
+   `bbs_7p_too_big`; no regular file or not readable: `bbs_7p_no_file`.
+2. ZIP (option, on by default; `bbs_attach.pack`): one file becomes `NAME.zip` (deflate, `zipfile`) only when that
+   is smaller; a file in a compressed format (`zip`, `gz`, `7z`, `jpg`, `png`, `mp3` … list `PACKED_EXT`) is not
+   packed again. Several files (at most 32, `bbs_7p_too_many`) always go in one ZIP, named after the first file,
+   also with the option off. Entries: plain names (`safe_name`, a second equal name gets `_2`), no directories,
+   rights 0644, no encryption. A ZIP with an encrypted entry, or a file that starts like a ZIP but cannot be read,
+   is refused: `bbs_7p_encrypted` (no encryption on the air). At most 8 MiB are read in all; the 512 KiB limit
+   holds for the result.
+3. Encoding with `sevenplus.encode`, 138 code lines per part (8556 bytes of data, about 9.8 kB of text per mail;
+   the 7PLUS manual: some boxes forward only up to 10 kB). Footer time: MS-DOS date/time of the sending.
+4. One PN per part with an own BID, stored and queued like a mail written in the PMS (`new_msg`,
+   `add_local_msg_to_fwd_by_id`, with the CC table). Body: only the part text, lines end with CR.
+5. Subject: `[PREFIX ]NAME.EXT NN/TT 7+`, part numbers with as many digits as the total (at least two),
+   at most 80 characters (the title limit of a binary proposal); the name is the plain name of `safe_name`
+   (at most 40 characters), the prefix a text of the user (at most 30 characters).
+6. Stage 1 sends PN only; a bulletin gives `bbs_7p_bulletin` and stores nothing.
+
+Remote GUI (SECURITY>KOORDINATION-253 S2): `paths` reads files of the PoPT computer. Over the network that would be a
+file browser, so a command for this facade is local only; a network client may only send `files=[(name, bytes)]`.
+
+All checks run before the first mail is stored. Part 1 checks the route: if it is not queued (no route), it gets
+flag `DL` and nothing else is stored (`bbs_7p_no_route`). A later part that is not queued (DB error) stops the
+sending: `bbs_7p_partial` with the MIDs of the parts that went, one ERROR line in the BBS log. Success:
+`bbs_7p_ok` with the MIDs, one INFO line. Any other error: `bbs_7p_failed`.
+
+Receiving: section 3.10. Not yet: `.err`/`.cor`, bulletins with files, binary mails (stage 3, only after a test
+against a real FBB/OpenBCM).
+
+### 3.10 File attachments: receiving 7PLUS parts (PRIO 88, stage 2)
+
+`bbs/bbs_7plus_rx.py` (`SevenPlusInbox`, one per BBS: `BBS.sevenplus_inbox()`), facade
+`BbsCenterRead.attachments()` / `attachments_pending()`. No protocol change.
+
+Taking a mail (`BBS.note_rx_mail`, called after the mail is stored: forward receive, passive forward, local
+delivery). This runs in the receive thread and only looks; it never raises:
+
+* only a PN (`P`) to an own call (sysop stations, BBS sysop; SSID ignored); not held (flag `H` / `hold`);
+* the text has at most 160 KiB and contains ` go_7+.`;
+* the mail goes into a queue of at most 200 entries (full: dropped, one WARNING until it drains) and wakes the
+  worker thread `BBS-7plus-RX`. Everything below runs there.
+
+Collecting:
+
+1. The header lines give the file key (8.3 name, size, parts) and the part numbers. They are only grouped here;
+   the decoder checks them. A size over 1 MiB (`MAX_RX_FILE`) is not collected (INFO).
+2. Each mail text is written to the spool `data/bbs/files/.spool/<SENDER>/<key>/NNNN.7p` with `meta.json`
+   (parts found, BIDs, sender, receiver, first time). A BID already there is skipped; a mail without BID is
+   recognised by the SHA-1 of its text. The spool survives a restart. Limits: 8 open files per sender, 4 MiB
+   spool per sender, 32 MiB in all (over: WARNING, not collected).
+3. When every part number is there, all texts of the key are decoded with `sevenplus.decode_mails`. A repair
+   needs a token of the sender's `RepairBudget` and of one global budget for all senders (64 per 10 min). The
+   table of sender budgets keeps 1000 senders and drops the one used longest ago, never all. Complete: stored,
+   spool group removed. Damaged lines: one INFO line, the group waits; a second copy of a part (any BID) is used
+   line by line. At most 8 decodes per file without success; after that only a new part number decodes again.
+4. Groups older than 14 days are removed (INFO with the missing parts); checked at most once an hour.
+
+Storing: `ax25_ft.ft_rx_guard.RxFile` into `data/bbs/files/`: plain name (`sanitize_filename`, the long name of
+the 7PLUS header if sent), created exclusively, never overwritten (`name_1.ext` …), rights 0644, never run or
+opened by PoPT. Limits, counted from the disk (files and bytes under `data/bbs/files/` without the spool and the
+dot files, unpacked entries included): at most 500 files and 64 MiB; at most 100 files in 24 h from all senders
+and 20 per sender. The index `.files.json` keeps the last 500 entries: name, bytes, sender, receiver, BIDs,
+time, repaired lines, unpacked names, unzip result; with the file limit it never forgets a stored file.
+
+Trust: the sender is the From of the mail. Whoever writes a mail chooses it, so it is not trusted. The protection
+comes from the global limits (spool, disk, files a day, the global repair budget); the limits per sender only
+keep one honest sender from taking all of it.
+
+ZIP: stored as it came. Unpacking only with `pms_cfg['attach_unzip'] is True` (default off; the setting comes
+with the GUI stage). Into the folder `<stem>_zip/` (taken: another unique folder). Refused, and the ZIP stays
+packed, with the reason in the index and one WARNING:
+
+* not readable; more than 64 entries; an encrypted entry; a link entry;
+* more than 8 MiB declared unpacked (`too big unpacked`);
+* declared unpacked more than 100 times the ZIP, or an entry over 64 KiB more than 100 times its packed size
+  (`packing ratio too high`);
+* an entry gives more bytes than declared (each entry is read with a counter);
+* the declared entries do not fit the room left in the file folder (bytes or files): `file folder full`.
+
+Entries are stored with plain names only (folders in the ZIP are dropped), through `RxFile` as above.
+
+### 3.11 File attachments in the S2 facade (PRIO 88, stage 4)
+
+`bbs/bbs_ui_port.py` registers the attachments for the message center (`core/ui_port/REGISTRIEREN.md`). All of
+them need the role operator (sender calls are QSO content) and are local only. A network release is DEV-Security's
+(S3). `bbs.attach_folder` and the paths of `bbs.attach_send` are places on the PoPT computer, so they stay local.
+
+| Name | Kind | Arguments | Answer / effect |
+|---|---|---|---|
+| `bbs.attach_files` | snapshot | - | the index of 3.10, newest last; time in epoch seconds; the name as `file`, the unpacked names as `files` |
+| `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first |
+| `bbs.attach_get` | query | name, offset (0), length (32768) | `{file, size, offset, data (base64), eof}` |
+| `bbs.attach_folder` | query | - | the folder of the received files |
+| `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs | 3.9 as PN |
+
+* The snapshots are built again on the UI event `bbs_attach_changed` (no fields). The inbox's worker publishes it
+  after it took a mail or removed an expired group. Without the event they are built every 30 s.
+* File names go out only under `file` / `files`. The leak scan of the facade takes values under these keys as
+  file names; under `name` a received `logbook.adi` would look like a host name.
+* `bbs.attach_get`: only names of the index (a stored name or one of its unpacked names). The path must stay below
+  the folder after resolving links, and it is opened without following a link. Length 1..32768, offset >= 0;
+  anything else is refused.
+* `bbs.attach_send`: 1..32 paths of at most 4096 characters. Sends of different receivers do not wait for each
+  other (job key `to_call`). A failure ends the job with the `bbs_7p_*` key as error text. `bbs_7p_partial` adds
+  the MIDs of the parts that went: `bbs_7p_partial: 5 6`.
+* BBS off: the snapshots answer `[]`, the queries and the command fail with `BBS is off`.
+
+The same module carries the BBS overview of the main window (GUI-294 Q11). Both need the role admin: the
+overview has the hold count and error reasons that may name addresses, and the actions are the sysop's.
+
+| Name | Kind | Arguments | Answer / effect |
+|---|---|---|---|
+| `bbs.state` | snapshot | - | `BBS.get_status_snapshot()` without `ts`, plus `on`; `{'on': false}` when off |
+| `bbs.action` | command | action (`block`, `unblock`), call | `fwd_block` / `fwd_unblock`; forward now is `bbs.fwd_start` |
+
+* `bbs.state` is built every second (memory only), at once on `bbs_changed`. The build time is left out, so
+  a new version comes only with a real change.
+* `bbs.action` publishes `bbs_changed(what='status')`. A failure gives `refused`. The call is taken in
+  capitals, 1..9 characters.
+
+### 3.12 Compose window in the S2 facade (Fern-GUI S2 order 6)
+
+Module `bbs/bbs_ui_port_msg.py`. Everything is role operator and local only. The two commands are slow:
+the DB is written in the core's worker.
+
+| Name | Kind | Arguments | Answer / effect |
+|---|---|---|---|
+| `bbs.compose_cfg` | query | - | `{user, regio, home_bbs}`: the own BBS call, the region, the home BBS choice |
+| `bbs.msg_save` | command | msg, mid (0), send (false), home_bbs ('') | saves; with send also queues for the forward |
+| `bbs.template_save` | command | row, mid (0) | `BbsCenterWrite.save_template` (flag VL) |
+
+* `msg` carries sender, sender_bbs, receiver, recipient_bbs, subject, cc_add, message_type (`P`/`B`),
+  encoding and text (lines with CR). The window builds these fields as it did before. The core encodes the text
+  and writes it.
+* `mid` names an own draft (flag `E` in the outbox); only then is that draft saved again. Any other mid gives a
+  new message. This covers a received mail that is answered or forwarded: the old window wrote into the outbox
+  row with that number.
+* Answer: after saving, `bbs_msg_saved(mid, sent=False)`; after queueing, `bbs_msg_saved(mid, sent=True)`;
+  then `job_done`. Slow jobs run one after the other, so the `bbs_msg_saved` right before a job's `job_done`
+  belongs to that job.
+* Failures: `not saved`, or `not queued` (the draft stays), `unknown home BBS`, `BBS is off`. A field that
+  is not known or not text, or that is too long, is refused (subject 200, text 1,000,000 characters).
+* The CC copy is a second `bbs.msg_save` with mid 0, which the window sends after the first succeeded.
+
+### 3.13 Message center in the S2 facade (KOORDINATION>BBS-104)
+
+Module `bbs/bbs_ui_port_center.py`. Each name is one method of `BbsCenterRead` / `BbsCenterWrite`; their rules
+stay as they are (own calls, fail closed, N5). Everything is local only.
+
+| Name | Kind | Role | Arguments | Answer / effect |
+|---|---|---|---|---|
+| `bbs.folders` | read | operator | - | `[{folder, new, total}]` |
+| `bbs.msg_list` | read | operator | folder, before_id (0), limit (50, max 100), rubric (''), partner (''), query ({}) | `{items, next, total}` |
+| `bbs.msg_read` | read | operator | folder, key | one mail or None |
+| `bbs.rubrics` | read | operator | - | the rubrics with counts |
+| `bbs.queue_partners` | read | operator | - | the partners with waiting mail |
+| `bbs.route_why` | read | operator | bid, partner ('') | `BBS.route_why`, `{}` when unknown |
+| `bbs.center_status` | snapshot | operator | - | `{new, queue, active, hold, fwd_on}` |
+| `bbs.msg_flag` | command | admin | bid, mark (`I`/`A`), on | `set_flag` |
+| `bbs.msg_set_new` | command | admin | bid, on | `set_new` |
+| `bbs.msg_delete` | command | admin | folder, keys (1..50) | `delete` |
+| `bbs.msg_restore` | command | admin | keys (1..50, `[mid, 'IN']`) | `restore` |
+| `bbs.msg_release` | command | admin | bids (1..50) | `release` |
+| `bbs.msg_dequeue` | command | admin | fwd_ids (1..50) | `dequeue` (flag DL) |
+| `bbs.msg_reroute` | command | admin | fwd_id, partner | `reroute`; the error is the text key |
+
+* The reads are database queries. They are registered as soon as the facade has slow queries with a result
+  (DEV-Core). Until then `READS` holds them, and the tests call them directly as a stand-in. They never run as
+  a short job in the core round.
+* A key is a mid (int), a bid or fwd_id (text, in `fwd_q` / `hold`), or `[mid, 'IN'/'OUT']` in the trash. query is
+  `{subject, from, to}` or `{text, fields}`, as `BbsCenterRead.list` takes it.
+* The whole answer, list rows included, is packed as `streams.pack` writes it: bytes (subject, header, msg) as
+  `{'__bytes__': hex}`. The window unpacks with `streams.unpack`.
+* Times (BBS-107/112): `time`, `rx_time` and `tx_time` of rows and mails are epoch numbers (float) or `None`, never
+  text. The DB keeps naive times of two kinds and is not migrated, so each field is converted by its kind:
+  `rx_time`, `tx_time` and `time` in the out folders (and trash `OUT`) are local time (`time.mktime`); `time` of
+  a received mail comes from its R: line and is UTC (`calendar.timegm`), except for an own local mail in the in
+  table (`from_bbs` = own BBS), which has the local time of its out row. Empty or unreadable: `None`.
+* The writes are slow. Each one publishes `bbs_changed(what='mail')`. The writer's `(False, text)` becomes
+  `JobFailed(text)`.
+* The own PMS call is `bbs.compose_cfg`'s `user`, send now is `bbs.fwd_start`, a draft is `bbs.msg_save`, a
+  template is `bbs.template_save`, and the attachments are `bbs.attach_*`.
 
 ## 4. States
 

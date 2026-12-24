@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
 from gui.settings.prp_ui_section import PRPUISection
@@ -158,6 +159,8 @@ class PRPSettings(ttk.Frame):
         timeout = max(60, min(timeout, 3600))
         self._handshake_timeout_var.set(timeout)
 
+        if self.ui_section.check() is not None:     # gap audit r53: bad broadcast senders, nothing saved
+            return False
         cfg = dict(POPT_CFG.prp_cfg)
         cfg['handshake_always'] = bool(self._handshake_always_var.get())
         cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
@@ -165,7 +168,8 @@ class PRPSettings(ttk.Frame):
         cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
         cfg['admin_run_cmd_whitelist'] = AdminSystemModule.parse_whitelist_text(self._run_cmd_whitelist_var.get())
         self.ui_section.save_into(cfg)
-        POPT_CFG.set_prp_cfg(cfg)
+        with cfg_tx(self) as tx:
+            tx.set_prp_cfg(cfg)
         return True
 
 

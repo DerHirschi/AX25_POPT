@@ -139,7 +139,14 @@ class OnlyLocalTest(unittest.TestCase):
         self.assertTrue(found)
         # A5 (KOORDINATION>CORE-28): the headless console tool 'PoPT.py --set-password CALL --for sysweb' is local
         # too - it runs on the machine itself and only while PoPT is stopped (instance lock), never over a link
-        self.assertEqual(sorted(set(found)), ['core/console_access.py', 'gui/UserDB/guiUserDB_sysweb.py'])
+        # Fern-S2 order 7: the User-DB window writes through the facade commands userdb.sysweb_access_set /
+        # sysweb_password_clear (UserDB/userdb_ui_port) - local_only: never from a network client
+        self.assertEqual(sorted(set(found)), ['UserDB/userdb_ui_port.py', 'core/console_access.py'])
+        import UserDB.userdb_ui_port  # noqa: F401  registers the commands
+        from core.ui_port.commands import COMMANDS
+        for name in ('userdb.sysweb_access_set', 'userdb.sysweb_password_clear'):
+            self.assertTrue(COMMANDS[name].local_only, name)
+            self.assertEqual(COMMANDS[name].role, 'admin', name)
 
 
 class FrameTest(unittest.TestCase):
@@ -156,7 +163,8 @@ class FrameTest(unittest.TestCase):
             self.addCleanup(p.stop)
         self.monitor = []
         root_win = SimpleNamespace(sysMsg_to_monitor=self.monitor.append)
-        self.frame = mod.SysWebAccessFrame(self.root, SimpleNamespace(get_userDB=lambda: self.db, _root_win=root_win))
+        from userdb_facade_bench import facade_for          # Fern-S2 order 7: the frame works through the facade
+        self.frame = mod.SysWebAccessFrame(self.root, SimpleNamespace(user_db=facade_for(self.db), _root_win=root_win))
         self.label = dict((role, text) for role, text in mod.role_labels(self.frame._get))
 
     def entry(self, call='MD1ABC'):
@@ -168,7 +176,8 @@ class FrameTest(unittest.TestCase):
         self.assertEqual(str(self.frame._set_btn.cget('state')), 'disabled')
 
     def test_without_user_db_disabled(self):
-        frame = self.mod.SysWebAccessFrame(self.root, SimpleNamespace(get_userDB=lambda: None))
+        from gui.UserDB.userdb_access import UserDbAccess   # no core client: nothing answered
+        frame = self.mod.SysWebAccessFrame(self.root, SimpleNamespace(user_db=UserDbAccess(SimpleNamespace())))
         frame.load(self.entry())
         self.assertEqual(str(frame._role_box.cget('state')), 'disabled')
 
@@ -206,7 +215,9 @@ class FrameTest(unittest.TestCase):
         self.frame.load(self.entry())
         self.frame._role_var.set(self.label['viewer'])
         self.frame._show_state()
-        self.assertEqual(self.frame._password_entered(GOOD_PW), '')
+        replies = []                                    # Fern-S2 order 7: the dialog's answer after the core
+        self.frame._password_entered(GOOD_PW, replies.append)
+        self.assertEqual(replies, [''])
         self.assertEqual(self.entry().gui_role, 'viewer')
 
     def test_clear_and_remove_ask_first(self):
@@ -259,18 +270,21 @@ class RightsTabTest(unittest.TestCase):
         import gui.UserDB.guiUserDB_rights as tab_mod
         root = _tk_root()
         self.addCleanup(root.destroy)
-        gui = SimpleNamespace(style_name='default', current_ent=None, get_userDB=lambda: None)
+        from userdb_facade_bench import facade_for          # Fern-S2 order 7: the tab reads through the facade
+        db = _FakeDB({'MD1ABC': _client('MD1ABC')})
+        gui = SimpleNamespace(style_name='default', current_ent=None, user_db=facade_for(db))
         tab = tab_mod.GUI_PRP_Rights(root, gui)
         self.assertIsInstance(tab._sysweb_frame, tab_mod.SysWebAccessFrame)
         self.assertEqual(tab._sysweb_frame.pack_info()['side'], 'top')      # below the PRP password (USERDB-37)
         tab._sysweb_frame = mock.Mock()
         tab._telnet_frame = mock.Mock()
-        gui.current_ent = _client('MD1ABC')
+        gui.current_ent = db.db['MD1ABC']
         with mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                               return_value={'default_level': 'basic'}), \
-                mock.patch.object(tab_mod, 'USER_DB', _FakeDB({'MD1ABC': gui.current_ent})):
+                               return_value={'default_level': 'basic'}):
             tab._load_current()
-            tab._sysweb_frame.load.assert_called_with(gui.current_ent)
+            # the state comes with the tab's one userdb.access read
+            tab._sysweb_frame.load.assert_called_with(gui.current_ent, {'call': 'MD1ABC', 'role': '', 'pw_set': False,
+                                                                        'pw_date': ''})
             tab.save()
         tab._sysweb_frame.save.assert_called_once_with()
 

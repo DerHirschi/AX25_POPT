@@ -12,6 +12,7 @@ from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
 from fnc.str_fnc import get_strTab
 from gui.guiMain.frames import text_font
+from gui.guiMain.ui_access import snapshot
 
 
 
@@ -116,8 +117,8 @@ class MonitorFrame(ttk.Frame):
         self.mon_txt.configure(state="normal")
         # ==========================
         # Monitor Tags
-        all_port = self._popt_handler.port_manager.ax25_ports
-        for port_id in all_port.keys():
+        # S2: the port ids from the snapshot ports (int or str keys)
+        for port_id in sorted(int(k) for k in (snapshot(self._gui_root, 'ports') or {})):
             tag_tx = f"tx{port_id}"
             tag_rx = f"rx{port_id}"
             tx_opts, rx_opts = port_tag_options(POPT_CFG.get_port_CFG_fm_id(port_id))

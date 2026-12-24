@@ -98,20 +98,25 @@ class DeleteButtonTest(unittest.TestCase):
             gudb.UserDB._del_btn_cmd(win)
         ask.assert_called_once()
         self.assertIn('3', ask.call_args.kwargs['titel'])
-        self.assertEqual([c.args[0] for c in win._user_db.del_entry.call_args_list], ['MD1ABC', 'MD2XYZ', 'MD3QQQ'])
+        # Fern-S2 order 7: one command userdb.entry_delete with every selected call
+        win._user_db.call.assert_called_once()
+        self.assertEqual((win._user_db.call.call_args.args[0], win._user_db.call.call_args.kwargs['calls']),
+                         ('entry_delete', ['MD1ABC', 'MD2XYZ', 'MD3QQQ']))
 
     def test_several_selected_answer_no(self):
         win = self._win(['MD1ABC', 'MD2XYZ'])
         with mock.patch.object(gudb, 'AskMsg', return_value=False):
             gudb.UserDB._del_btn_cmd(win)
-        win._user_db.del_entry.assert_not_called()
+        win._user_db.call.assert_not_called()
 
     def test_one_entry_as_before(self):
         win = self._win(['MD1ABC'])
         with mock.patch.object(gudb, 'AskMsg', return_value=True) as ask:
             gudb.UserDB._del_btn_cmd(win)
         self.assertIn('MD1ABC', ask.call_args.kwargs['titel'])
-        win._user_db.del_entry.assert_called_once_with('MD1ABC')
+        win._user_db.call.assert_called_once()
+        self.assertEqual((win._user_db.call.call_args.args[0], win._user_db.call.call_args.kwargs['calls']),
+                         ('entry_delete', ['MD1ABC']))
 
 
 if __name__ == '__main__':

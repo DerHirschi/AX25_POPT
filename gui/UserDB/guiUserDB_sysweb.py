@@ -4,8 +4,9 @@ User DB, tab rights: section "System-Web (sysop access)" (KOORDINATION>RECHTE-18
 The System-Web login (web/sys_auth.py) needs gui_role and the own password gui_pw_hash of the base call.
 - Role (none / admin / operator / viewer): applied with the "Save" button of the user DB window like the other
   fields; "none" removes role and password (asked first).
-- "Set password ..." / "Remove password": at once through rights_manager (set_gui_access / clear_gui_password),
-  which store only a hash and write an audit line. The password is never shown, never logged and not kept after
+- "Set password ..." / "Remove password": at once through the facade (userdb.sysweb_access_set /
+  userdb.sysweb_password_clear -> rights_manager.set_gui_access / clear_gui_password), which store only a hash and
+  write an audit line. Fern-S2 order 7: the state comes from userdb.access, the commands answer in the Tk thread. The password is never shown, never logged and not kept after
   the dialog closes.
 Local only: this window is the only place that sets it - never over radio, telnet or the web.
 While remote control is locked (core/security/remote_lock) the state line says that System-Web refuses every
@@ -18,6 +19,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.UserDB.telnet_access_model import base_call
 from gui.settings.port_settings.common import show_state
 
 ROLES = ('', 'admin', 'operator', 'viewer')       # '' = no sysop access (UserDB.rights_manager.GUI_ROLES)
@@ -81,21 +83,25 @@ class SysWebAccessFrame(ttk.LabelFrame):
             Tooltip(widget, self._get('sysweb_help'))
 
     # ------------------------------------------------------------------ data
-    def _user_db(self):
-        getter = getattr(self._user_db_gui, 'get_userDB', None)
-        return getter() if getter is not None else None
+    _NO_ACCESS = {'role': '', 'pw_set': False, 'pw_date': ''}
 
-    def load(self, entry):
-        """ Show the state of the selected user DB entry (None = nothing selected). """
-        from UserDB.rights_manager import get_gui_access, _base_call_of
+    def _fetch_state(self):
+        """ the System-Web state of the base call from the core (userdb.access); no entry: no role, no password;
+            None if the core did not answer (as before without User-DB: the frame stays disabled) """
+        got = self._user_db_gui.user_db.access(self._call) if self._call else None
+        if not got:
+            return None
+        state = got.get('sysweb')
+        return dict(state) if state else dict(self._NO_ACCESS, call=self._call)
+
+    def load(self, entry, state=None):
+        """ Show the state of the selected user DB entry (None = nothing selected); state: from userdb.access """
         self._close_dialog()
-        user_db = self._user_db()
         call = str(getattr(entry, 'call_str', '') or '') if entry is not None else ''
-        self._call = _base_call_of(call) if call and user_db is not None else ''
+        self._call = base_call(call) if call else ''          # as rights_manager._base_call_of
         self._state = None
         if self._call:
-            self._state = get_gui_access(self._call, user_db) or {'call': self._call, 'role': '', 'pw_set': False,
-                                                                  'pw_date': ''}
+            self._state = dict(state) if state else self._fetch_state()
         title = self._get('sysweb_title')
         if self._call and self._call != call.upper():
             title = self._get('sysweb_title_base').format(self._call)
@@ -120,10 +126,10 @@ class SysWebAccessFrame(ttk.LabelFrame):
         self._clear_btn.configure(state='normal' if has_pw else 'disabled')
 
     def _reload(self, keep_selection: bool = True):
-        from UserDB.rights_manager import get_gui_access
+        if not self.winfo_exists():
+            return
         selected = self._selected_role() if keep_selection else None
-        self._state = get_gui_access(self._call, self._user_db()) or {'call': self._call, 'role': '',
-                                                                      'pw_set': False, 'pw_date': ''}
+        self._state = self._fetch_state()
         role = selected if selected is not None else self._state['role']
         self._role_var.set(dict(role_labels(self._get))[role])
         self._show_state()
@@ -139,11 +145,11 @@ class SysWebAccessFrame(ttk.LabelFrame):
                                                 self._get('sysweb_role_remove_ask').format(self._call), parent=self):
             self._reload(keep_selection=False)
             return
-        from UserDB.rights_manager import set_gui_access
-        error = set_gui_access(self._call, role, None, user_db=self._user_db())
-        if error:
-            messagebox.showerror(self._get('sysweb_title'), self._get(error), parent=self)
-        self._reload(keep_selection=False)
+        def done(ok, error):
+            if not ok and self.winfo_exists():
+                messagebox.showerror(self._get('sysweb_title'), self._get(error or 'gui_err_call'), parent=self)
+            self._reload(keep_selection=False)
+        self._user_db_gui.user_db.call('sysweb_access_set', done, call=self._call, role=role)
 
     # ------------------------------------------------------------------ password
     def _open_dialog(self):
@@ -162,18 +168,21 @@ class SysWebAccessFrame(ttk.LabelFrame):
     def dialog_closed(self):
         self._dialog = None
 
-    def _password_entered(self, password: str) -> str:
-        """ From the dialog: '' = saved (dialog closes), else an error key. Sets the chosen role, too. """
-        from UserDB.rights_manager import set_gui_access
-        role = self._selected_role()
+    def _password_entered(self, password: str, reply):
+        """ From the dialog: reply('') = saved (dialog closes), else reply(error key); sets the chosen role, too """
+        role, call = self._selected_role(), self._call
         if not role:
-            return 'gui_err_role'
-        error = set_gui_access(self._call, role, password, user_db=self._user_db())
-        if error:
-            return error
-        self._reload(keep_selection=False)
-        self._sys_msg(self._get('sysweb_pw_saved').format(self._call))
-        return ''
+            reply('gui_err_role')
+            return
+
+        def done(ok, error):
+            if not ok:
+                reply(error or 'gui_err_call')
+                return
+            self._reload(keep_selection=False)
+            self._sys_msg(self._get('sysweb_pw_saved').format(call))
+            reply('')
+        self._user_db_gui.user_db.call('sysweb_access_set', done, call=call, role=role, password=password)
 
     def _clear_password(self):
         if not (self._state and self._state.get('pw_set')):
@@ -181,13 +190,15 @@ class SysWebAccessFrame(ttk.LabelFrame):
         if not messagebox.askyesno(self._get('sysweb_title'),
                                    self._get('sysweb_pw_clear_ask').format(self._call), parent=self):
             return
-        from UserDB.rights_manager import clear_gui_password
-        error = clear_gui_password(self._call, user_db=self._user_db())
-        if error:
-            messagebox.showerror(self._get('sysweb_title'), self._get(error), parent=self)
-        self._reload()
-        if not error:
-            self._sys_msg(self._get('sysweb_pw_cleared').format(self._call))
+        call = self._call
+
+        def done(ok, error):
+            if not ok and self.winfo_exists():
+                messagebox.showerror(self._get('sysweb_title'), self._get(error or 'gui_err_call'), parent=self)
+            self._reload()
+            if ok:
+                self._sys_msg(self._get('sysweb_pw_cleared').format(call))
+        self._user_db_gui.user_db.call('sysweb_password_clear', done, call=call)
 
     def _sys_msg(self, text: str):
         try:
@@ -244,12 +255,20 @@ class SysWebPasswordDialog(tk.Toplevel):
         error = ''
         if password != self._pw2.get():
             error = 'tn_pw_mismatch'
-        if not error:
-            error = self._on_save(password)     # rules and minimum length: rights_manager.set_gui_access
-        password = None
         if error:
-            self._pw2.set('')
-            show_state(self._error, 'down', self._get(error))
+            self._answer(error)
+            return
+        self._on_save(password, self._answer)   # rules and minimum length: rights_manager.set_gui_access (core)
+        password = None
+
+    def _answer(self, error: str):
+        """ '' = saved: the dialog closes; else the error under the fields """
+        if error:
+            try:
+                self._pw2.set('')
+                show_state(self._error, 'down', self._get(error))
+            except tk.TclError:
+                pass        # the dialog went away meanwhile
             return
         self.close()
 

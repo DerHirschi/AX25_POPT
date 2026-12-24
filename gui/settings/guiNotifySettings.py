@@ -9,11 +9,13 @@ The test button works on the saved config: locked while there are changes.
 Without scroll bars (KOORDINATION round 40, sketch 'Einstellungen ohne Scrollbalken'): inner tabs events,
 channels (Telegram, PR mail) and monthly report; the long hints are ⓘ tooltips (same string keys).
 """
+import copy
 import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_info import info_icon
@@ -476,8 +478,9 @@ class NotifySettings(SettingsTab):
         if self.errors or new == old:
             self._refresh_test()
             return False
-        POPT_CFG.set_notify_cfg(new)
-        self._cfg = POPT_CFG.get_notify_cfg()
+        with cfg_tx(self) as tx:
+            tx.set_notify_cfg(new)
+            self._cfg = copy.deepcopy(tx.get_notify_cfg())     # the stored spelling (normalized on the copy)
         self._form = nm.form_from_cfg(self._cfg)
         # show the stored spelling (MD2XYZ, '60', '1001, 1002'): else the tab keeps reporting a change
         self._vars['window_s'].set(self._form['window_s'])

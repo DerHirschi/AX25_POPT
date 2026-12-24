@@ -13,6 +13,7 @@ from tkinter import ttk
 from ax25aprs.aprs_msg_side import READ_MARKS, conv_of, new_count, rows_key, side_rows, status_cell
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.aprs import aprs_ui
 from gui.aprs.aprs_row_actions import call_entries
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -75,11 +76,9 @@ class APRSMsgSideView(ttk.Frame):
 
     # ------------------------------------------------------------------ data
     def _messages(self) -> list:
-        try:
-            return list(self._gui_root.get_AIS_mainGUI().get_aprs_msg_pool().get('message', []))
-        except Exception as ex:  # noqa: BLE001 - no APRS core (early start, closing): empty list
-            logger.debug(f'APRS side tab: no pool: {ex!r}')
-            return []
+        # query aprs.msg_pool (Fern-GUI S2 order 5); no APRS core / no answer (early start, closing): empty list
+        pool = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.msg_pool')) or {}
+        return list(pool.get('message') or [])
 
     @staticmethod
     def _own_calls():

@@ -20,6 +20,29 @@ class _FakeDB:
         return self.db.get(call_str) or self.db.get(call_str.split('-')[0])
 
 
+class _FacadeUserDB:
+    """ Fern-S2 order 7: what the rights tab asks the facade (gui/UserDB/userdb_access.UserDbAccess); access() as
+        userdb.access computes it (rights_manager.inherited_rights on the fake User-DB) """
+
+    def __init__(self, db):
+        self._db = db
+        self.calls = []
+
+    def access(self, call):
+        from UserDB.rights_manager import inherited_rights
+        level, custom = inherited_rights(self._db, call)
+        base = str(call).upper().split('-')[0]
+        base_entry = self._db.get_entry(base) if base != str(call).upper() else None
+        return {'inherited': {'level': level, 'custom': custom, 'from_base': bool(getattr(base_entry, 'rights', None))},
+                'auth_password': '', 'telnet': None, 'sysweb': None}
+
+    def call(self, name, done=None, /, **args):
+        self.calls.append((name, args))
+        if done is not None:
+            done(True, '')
+        return 1
+
+
 class RightsTabTest(unittest.TestCase):
     def setUp(self):
         from UserDB.UserDBmain import Client
@@ -31,12 +54,11 @@ class RightsTabTest(unittest.TestCase):
         self.base.call_str, self.ssid.call_str = 'MD1ABC', 'MD1ABC-7'
         self.base.rights = 'admin'
         db = _FakeDB({'MD1ABC': self.base, 'MD1ABC-7': self.ssid})
-        for p in (mock.patch.object(tab_mod, 'USER_DB', db),
-                  mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                                    return_value={'default_level': 'basic'})):
+        for p in (mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                                    return_value={'default_level': 'basic'}),):
             p.start()
             self.addCleanup(p.stop)
-        self.gui = SimpleNamespace(style_name='default', current_ent=None, get_userDB=lambda: None)
+        self.gui = SimpleNamespace(style_name='default', current_ent=None, user_db=_FacadeUserDB(db))
         self.tab = tab_mod.GUI_PRP_Rights(self.root, self.gui)
         self.tab._telnet_frame = mock.Mock()
 

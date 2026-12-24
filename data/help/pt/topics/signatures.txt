@@ -1,0 +1,17 @@
+# PoPT help (signatures, pt) - lines <= 79 chars, see data/help/README.txt
+@short Assinaturas e citação no centro de mensagens
+Janela "Assinaturas ...": menu PMS/BBS, ou na janela de escrita o menu
+"Assinatura: <nome>".
+Lista: até 20 assinaturas com nome e texto. Novo acrescenta nome e texto
+como nova assinatura, Alterar coloca-os na escolhida, Eliminar remove-a.
+Um nome existe só uma vez (maiúsculas = minúsculas).
+Padrão por indicativo: que assinatura vai sozinha por baixo de uma nova
+mensagem, por indicativo próprio e tipo (PN pessoal, BL boletim).
+"* (todos os outros)" vale para cada indicativo próprio sem entrada
+própria. "(nenhuma)" significa sem assinatura, nem a de "*".
+Citação ao responder: inserir citação sim/não, omitir citações antigas
+sim/não, no máximo tantas linhas (largura de banda no ar).
+Guardar escreve as duas juntas. Se alguém alterou as definições noutro
+lado entretanto, nada é sobrescrito: abra a janela de novo.
+Na janela de escrita o menu "Assinatura: <nome>" troca a assinatura
+abaixo de "-- "; nunca fica uma segunda.

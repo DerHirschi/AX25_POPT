@@ -40,6 +40,7 @@ PUBLIC_METHODS = [
     'bbs_get_out_msg_by_MID', 'bbs_get_out_msg_for_GUI', 'bbs_get_pn_msg_Tab_by_call', 'bbs_get_pn_msg_Tab_for_GUI',
     'bbs_get_pn_msg_Tab_for_PMS', 'bbs_get_pn_msg_by_msg_id', 'bbs_get_sv_msg_Tab_for_GUI',
     'bbs_get_sv_msg_for_GUI', 'bbs_get_trash_inTab_for_BBS_gui', 'bbs_get_trash_outTab_for_BBS_gui',
+    'bbs_in_empty_at', 'bbs_in_set_empty_at',
     'bbs_insert_incoming_msg_to_fwd', 'bbs_insert_local_msg_to_fwd', 'bbs_insert_msg_fm_fwd',
     'bbs_insert_msg_to_fwd', 'bbs_insert_new_msg', 'bbs_outMsg_release_all_wait', 'bbs_outMsg_release_wait_by_list',
     'bbs_outMsg_wait_by_FWD_ID', 'bbs_set_all_bl_msg_notNew', 'bbs_set_all_pn_msg_notNew',

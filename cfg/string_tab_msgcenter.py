@@ -146,6 +146,12 @@ _MC = {
                    'Pas de données (BBS pas prête)', 'Žádná data (BBS není připravena)',
                    'Brak danych (BBS niegotowa)', 'Sem dados (BBS não pronta)', 'Nessun dato (BBS non pronta)',
                    'Нет данных (BBS не готова)', 'Немає даних (BBS не готова)', 'Sin datos (BBS no lista)'),
+    'mc_no_answer': ('Keine Daten (keine Antwort vom Kern)', 'No data (no answer from the core)',
+                     'Geen gegevens (geen antwoord van de kern)', 'Pas de données (pas de réponse du noyau)',
+                     'Žádná data (jádro neodpovídá)', 'Brak danych (brak odpowiedzi rdzenia)',
+                     'Sem dados (sem resposta do núcleo)', 'Nessun dato (nessuna risposta dal nucleo)',
+                     'Нет данных (ядро не отвечает)', 'Немає даних (ядро не відповідає)',
+                     'Sin datos (sin respuesta del núcleo)'),
     'mc_not_yet': ('Kommt mit der nächsten BBS-Stufe', 'Comes with the next BBS stage',
                    'Komt met de volgende BBS-fase', "Arrive avec la prochaine étape BBS",
                    'Přijde s další etapou BBS', 'Pojawi się w następnym etapie BBS', 'Vem com a próxima fase BBS',
@@ -209,6 +215,29 @@ _MC = {
                      'пунктиром запланований шлях: власна BBS → партнер → ціль.',
                      'Las BBS por las que pasó el mensaje (líneas R:, la más antigua a la izquierda), con hora '
                      '(UTC). Sin líneas R:, a trazos, la ruta prevista: BBS propia → socio → destino.'),
+    # gap audit r53 (KOORDINATION>GUI-2-66 point 7): font size of the mail text (gui_main_parm.guiMsgC_parm_text_size)
+    'mc_tip_font_smaller': ('Mailtext kleiner (jetzt {} pt, {} bis {}). Bleibt gespeichert.',
+                            'Smaller mail text (now {} pt, {} to {}). Stays saved.',
+                            'Mailtekst kleiner (nu {} pt, {} tot {}). Blijft bewaard.',
+                            'Texte du mail plus petit (actuellement {} pt, {} à {}). Reste enregistré.',
+                            'Menší text zprávy (nyní {} pt, {} až {}). Zůstane uloženo.',
+                            'Mniejszy tekst wiadomości (teraz {} pt, {} do {}). Zostaje zapisane.',
+                            'Texto da mensagem menor (agora {} pt, {} a {}). Fica guardado.',
+                            'Testo del messaggio più piccolo (ora {} pt, da {} a {}). Resta salvato.',
+                            'Текст письма мельче (сейчас {} pt, от {} до {}). Сохраняется.',
+                            'Текст листа дрібніше (зараз {} pt, від {} до {}). Зберігається.',
+                            'Texto del mensaje más pequeño (ahora {} pt, {} a {}). Queda guardado.'),
+    'mc_tip_font_bigger': ('Mailtext größer (jetzt {} pt, {} bis {}). Bleibt gespeichert.',
+                           'Bigger mail text (now {} pt, {} to {}). Stays saved.',
+                           'Mailtekst groter (nu {} pt, {} tot {}). Blijft bewaard.',
+                           'Texte du mail plus grand (actuellement {} pt, {} à {}). Reste enregistré.',
+                           'Větší text zprávy (nyní {} pt, {} až {}). Zůstane uloženo.',
+                           'Większy tekst wiadomości (teraz {} pt, {} do {}). Zostaje zapisane.',
+                           'Texto da mensagem maior (agora {} pt, {} a {}). Fica guardado.',
+                           'Testo del messaggio più grande (ora {} pt, da {} a {}). Resta salvato.',
+                           'Текст письма крупнее (сейчас {} pt, от {} до {}). Сохраняется.',
+                           'Текст листа більше (зараз {} pt, від {} до {}). Зберігається.',
+                           'Texto del mensaje más grande (ahora {} pt, {} a {}). Queda guardado.'),
     # E7 address book (DEV-UserDB data, UserDB/addressbook.py)
     'mc_ab_title': ('Adressbuch', 'Address book', 'Adresboek', "Carnet d'adresses", 'Adresář', 'Książka adresowa',
                     'Livro de endereços', 'Rubrica', 'Адресная книга', 'Адресна книга', 'Libreta de direcciones'),
@@ -360,6 +389,131 @@ _MC = {
                    'Aucun autre partenaire saisi.', 'Žádný jiný partner není zadán.', 'Brak innego partnera.',
                    'Nenhum outro parceiro cadastrado.', 'Nessun altro partner inserito.',
                    'Других партнёров нет.', 'Інших партнерів немає.', 'Ningún otro socio introducido.'),
+    # ---- KOORDINATION>GUI-163: mark read after a delay
+    'mc_read_after': ('Gelesen nach', 'Read after', 'Gelezen na', 'Lu après', 'Přečteno po', 'Przeczytane po',
+                      'Lido após', 'Letto dopo', 'Прочитано через', 'Прочитано через', 'Leído tras'),
+    'mc_read_now': ('sofort', 'at once', 'direct', 'aussitôt', 'ihned', 'od razu', 'logo', 'subito', 'сразу',
+                    'одразу', 'al instante'),
+    'mc_read_never': ('nie', 'never', 'nooit', 'jamais', 'nikdy', 'nigdy', 'nunca', 'mai', 'никогда', 'ніколи',
+                      'nunca'),
+    'mc_dec_sep': (',', '.', ',', ',', ',', ',', ',', ',', ',', ',', ','),
+    'mc_tip_read_after': ('Eine ungelesene Mail, die so lange allein ausgewählt bleibt, gilt als gelesen. Wechselt '
+                          'die Auswahl vorher, bleibt sie ungelesen.',
+                          'An unread mail that stays selected alone this long counts as read. If the selection '
+                          'moves on before, it stays unread.',
+                          'Een ongelezen mail die zo lang als enige geselecteerd blijft, telt als gelezen. Wisselt '
+                          'de selectie eerder, dan blijft hij ongelezen.',
+                          'Un message non lu qui reste seul sélectionné aussi longtemps est considéré comme lu. Si '
+                          'la sélection change avant, il reste non lu.',
+                          'Nepřečtená zpráva, která zůstane takto dlouho jediná vybraná, se považuje za přečtenou. '
+                          'Změní-li se výběr dříve, zůstane nepřečtená.',
+                          'Nieprzeczytana wiadomość, która tak długo pozostaje jedyną zaznaczoną, uchodzi za '
+                          'przeczytaną. Jeśli zaznaczenie zmieni się wcześniej, pozostaje nieprzeczytana.',
+                          'Uma mensagem não lida que fica selecionada sozinha durante este tempo conta como lida. '
+                          'Se a seleção mudar antes, continua não lida.',
+                          'Un messaggio non letto che resta selezionato da solo così a lungo conta come letto. Se '
+                          'la selezione cambia prima, resta non letto.',
+                          'Непрочитанное письмо, которое столько времени выбрано одно, считается прочитанным. '
+                          'Если выбор сменится раньше, оно останется непрочитанным.',
+                          'Непрочитаний лист, який стільки часу вибраний один, вважається прочитаним. Якщо вибір '
+                          'зміниться раніше, він лишиться непрочитаним.',
+                          'Un mensaje no leído que sigue seleccionado solo este tiempo cuenta como leído. Si la '
+                          'selección cambia antes, sigue sin leer.'),
+    # ---- signatures (PRIO 86 M5, KOORDINATION>GUI-170)
+    'mc_sig_open': ('Signaturen …', 'Signatures …', 'Handtekeningen …', 'Signatures …', 'Podpisy …', 'Podpisy …',
+                    'Assinaturas …', 'Firme …', 'Подписи …', 'Підписи …', 'Firmas …'),
+    'mc_sig_title': ('Signaturen', 'Signatures', 'Handtekeningen', 'Signatures', 'Podpisy', 'Podpisy',
+                     'Assinaturas', 'Firme', 'Подписи', 'Підписи', 'Firmas'),
+    'mc_sig_menu': ('Signatur: {}', 'Signature: {}', 'Handtekening: {}', 'Signature : {}', 'Podpis: {}',
+                    'Podpis: {}', 'Assinatura: {}', 'Firma: {}', 'Подпись: {}', 'Підпис: {}', 'Firma: {}'),
+    'mc_sig_none': ('(keine)', '(none)', '(geen)', '(aucune)', '(žádný)', '(brak)', '(nenhuma)', '(nessuna)',
+                    '(нет)', '(немає)', '(ninguna)'),
+    'mc_sig_name': ('Name', 'Name', 'Naam', 'Nom', 'Název', 'Nazwa', 'Nome', 'Nome', 'Имя', 'Назва', 'Nombre'),
+    'mc_sig_text': ('Text', 'Text', 'Tekst', 'Texte', 'Text', 'Tekst', 'Texto', 'Testo', 'Текст', 'Текст', 'Texto'),
+    'mc_sig_change': ('Ändern', 'Change', 'Wijzigen', 'Modifier', 'Změnit', 'Zmień', 'Alterar', 'Modifica',
+                      'Изменить', 'Змінити', 'Cambiar'),
+    'mc_sig_defaults': ('Standard je Rufzeichen', 'Default per call', 'Standaard per roepnaam',
+                        'Par défaut par indicatif', 'Výchozí pro značku', 'Domyślna dla znaku',
+                        'Padrão por indicativo', 'Predefinita per nominativo', 'По умолчанию для позывного',
+                        'Типово для позивного', 'Predeterminada por indicativo'),
+    'mc_sig_call': ('Rufzeichen', 'Call', 'Roepnaam', 'Indicatif', 'Značka', 'Znak', 'Indicativo', 'Nominativo',
+                    'Позывной', 'Позивний', 'Indicativo'),
+    'mc_sig_all': ('* (alle übrigen)', '* (all others)', '* (alle overige)', '* (tous les autres)',
+                   '* (všechny ostatní)', '* (wszystkie pozostałe)', '* (todos os outros)', '* (tutti gli altri)',
+                   '* (все остальные)', '* (усі інші)', '* (todos los demás)'),
+    'mc_sig_quote': ('Zitat beim Antworten', 'Quote when replying', 'Citaat bij antwoorden',
+                     'Citation en réponse', 'Citace při odpovědi', 'Cytat przy odpowiedzi', 'Citação ao responder',
+                     'Citazione nella risposta', 'Цитата при ответе', 'Цитата у відповіді', 'Cita al responder'),
+    'mc_sig_quote_on': ('Zitat einfügen', 'Insert quote', 'Citaat invoegen', 'Insérer la citation',
+                        'Vložit citaci', 'Wstaw cytat', 'Inserir citação', 'Inserisci citazione', 'Вставлять цитату',
+                        'Вставляти цитату', 'Insertar cita'),
+    'mc_sig_cut_old': ('Ältere Zitate weglassen', 'Leave out older quotes', 'Oudere citaten weglaten',
+                       'Omettre les anciennes citations', 'Vynechat starší citace', 'Pomiń starsze cytaty',
+                       'Omitir citações antigas', 'Ometti citazioni precedenti', 'Без старых цитат',
+                       'Без старих цитат', 'Omitir citas anteriores'),
+    'mc_sig_max_lines': ('Höchstens Zeilen', 'Lines at most', 'Hoogstens regels', 'Lignes au plus',
+                         'Nejvýše řádků', 'Najwyżej wierszy', 'No máximo linhas', 'Al massimo righe',
+                         'Не более строк', 'Не більше рядків', 'Como máximo líneas'),
+    'mc_sig_err_name': ('Bitte einen Namen eingeben.', 'Please enter a name.', 'Voer een naam in.',
+                        'Veuillez saisir un nom.', 'Zadejte název.', 'Podaj nazwę.', 'Introduza um nome.',
+                        'Inserisci un nome.', 'Введите имя.', 'Введіть назву.', 'Introduzca un nombre.'),
+    'mc_sig_err_twice': ('Diesen Namen gibt es schon.', 'This name exists already.', 'Deze naam bestaat al.',
+                         'Ce nom existe déjà.', 'Tento název už existuje.', 'Ta nazwa już istnieje.',
+                         'Este nome já existe.', 'Questo nome esiste già.', 'Такое имя уже есть.',
+                         'Така назва вже є.', 'Este nombre ya existe.'),
+    'mc_sig_err_full': ('Höchstens {} Signaturen.', 'At most {} signatures.', 'Hoogstens {} handtekeningen.',
+                        'Au plus {} signatures.', 'Nejvýše {} podpisů.', 'Najwyżej {} podpisów.',
+                        'No máximo {} assinaturas.', 'Al massimo {} firme.', 'Не более {} подписей.',
+                        'Не більше {} підписів.', 'Como máximo {} firmas.'),
+    'mc_sig_err_gone': ('Diese Signatur gibt es nicht mehr.', 'This signature is gone.',
+                        'Deze handtekening bestaat niet meer.', "Cette signature n'existe plus.",
+                        'Tento podpis už neexistuje.', 'Ten podpis już nie istnieje.', 'Esta assinatura já não existe.',
+                        'Questa firma non esiste più.', 'Этой подписи больше нет.', 'Цього підпису більше немає.',
+                        'Esta firma ya no existe.'),
+    'mc_sig_saved': ('Gespeichert.', 'Saved.', 'Opgeslagen.', 'Enregistré.', 'Uloženo.', 'Zapisano.', 'Guardado.',
+                     'Salvato.', 'Сохранено.', 'Збережено.', 'Guardado.'),
+    'mc_sig_failed': ('Nicht gespeichert.', 'Not saved.', 'Niet opgeslagen.', 'Non enregistré.', 'Neuloženo.',
+                      'Nie zapisano.', 'Não guardado.', 'Non salvato.', 'Не сохранено.', 'Не збережено.',
+                      'No guardado.'),
+    'mc_sig_stale': ('Inzwischen woanders geändert. Bitte das Fenster neu öffnen.',
+                     'Changed elsewhere meanwhile. Please open the window again.',
+                     'Intussen elders gewijzigd. Open het venster opnieuw.',
+                     'Modifié ailleurs entre-temps. Veuillez rouvrir la fenêtre.',
+                     'Mezitím změněno jinde. Otevřete okno znovu.',
+                     'W międzyczasie zmieniono gdzie indziej. Otwórz okno ponownie.',
+                     'Entretanto alterado noutro lado. Abra a janela de novo.',
+                     'Nel frattempo modificato altrove. Riapri la finestra.',
+                     'Тем временем изменено в другом месте. Откройте окно заново.',
+                     'Тим часом змінено деінде. Відкрийте вікно знову.',
+                     'Cambiado en otro lugar mientras tanto. Abra la ventana de nuevo.'),
+    'mc_sig_tip_defaults': ('Welche Signatur von selbst unter eine neue Mail kommt: je eigenem Rufzeichen und Typ '
+                            '(PN persönlich, BL Bulletin). * gilt für alle übrigen Rufzeichen; (keine) heißt '
+                            'keine Signatur.',
+                            'Which signature goes below a new mail by itself: per own call and type (PN personal, '
+                            'BL bulletin). * is for all other calls; (none) means no signature.',
+                            'Welke handtekening vanzelf onder een nieuwe mail komt: per eigen roepnaam en type '
+                            '(PN persoonlijk, BL bulletin). * geldt voor alle overige roepnamen; (geen) betekent '
+                            'geen handtekening.',
+                            "La signature ajoutée d'elle-même sous un nouveau message : par indicatif propre et "
+                            'type (PN personnel, BL bulletin). * vaut pour tous les autres indicatifs ; (aucune) '
+                            'signifie pas de signature.',
+                            'Který podpis se sám přidá pod novou zprávu: podle vlastní značky a typu (PN osobní, '
+                            'BL bulletin). * platí pro všechny ostatní značky; (žádný) znamená bez podpisu.',
+                            'Który podpis sam trafia pod nową wiadomość: dla własnego znaku i typu (PN osobista, '
+                            'BL biuletyn). * dotyczy wszystkich pozostałych znaków; (brak) oznacza bez podpisu.',
+                            'Que assinatura vai sozinha por baixo de uma nova mensagem: por indicativo próprio e '
+                            'tipo (PN pessoal, BL boletim). * vale para todos os outros indicativos; (nenhuma) '
+                            'significa sem assinatura.',
+                            'Quale firma va da sola sotto un nuovo messaggio: per nominativo proprio e tipo (PN '
+                            'personale, BL bollettino). * vale per tutti gli altri nominativi; (nessuna) significa '
+                            'nessuna firma.',
+                            'Какая подпись сама ставится под новым письмом: для своего позывного и типа (PN личное, '
+                            'BL бюллетень). * действует для всех остальных позывных; (нет) значит без подписи.',
+                            'Який підпис сам ставиться під новим листом: для свого позивного і типу (PN особистий, '
+                            'BL бюлетень). * діє для всіх інших позивних; (немає) означає без підпису.',
+                            'Qué firma se pone sola bajo un mensaje nuevo: por indicativo propio y tipo (PN '
+                            'personal, BL boletín). * vale para todos los demás indicativos; (ninguna) significa '
+                            'sin firma.'),
 }
 
 STR_TABLE_MC = dict(_MC)

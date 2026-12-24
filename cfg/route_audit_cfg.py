@@ -9,6 +9,8 @@ Thresholds (int) of the suggestion rules, only for the display (no restart, noth
     b5_tries, b5_queue_n (BBS forward routes, PRIO 87)
 hidden  {suggestion_id: [until_epoch, signature]}: suggestions the sysop hid - runtime state (cfg/schema
         RUNTIME_SUBKEYS: not exported, kept on import, not remote, no schema entry).
+report_auto  (bool, off) and report_days (int, 30): automatic reports to the sysops of other BBS (PRIO 89,
+        core/route_audit/sysop_report.py); not thresholds, so not in DEFAULTS/LIMITS of the rules.
 
 DEFAULTS and LIMITS equal core/route_audit/rules.DEFAULTS / LIMITS; written out here because cfg must not import
 core. tests/test_cfg_route_audit.py checks they stay equal. The core clamps again when it reads them.
@@ -51,9 +53,13 @@ LIMITS = {'window_days': (1, 365), 'a1_direct_days': (1, 90), 'a2_min_tries': (2
           'b2_max_hops': (1, 30), 'b2_gain': (1, 30), 'b4_err_h': (1, 8760), 'b4_bad_pct': (0, 100),
           'b4_min_tries': (1, 1000), 'b5_queue_h': (1, 8760), 'b5_tries': (1, 100), 'b5_queue_n': (1, 100000)}
 
+REPORT_DEFAULTS = {'report_auto': False, 'report_days': 30}
+REPORT_LIMITS = {'report_days': (1, 365)}
+
 
 def getNew_route_audit_cfg() -> dict:
     cfg = dict(DEFAULTS)
+    cfg.update(REPORT_DEFAULTS)
     cfg['hidden'] = {}
     return cfg
 
@@ -66,6 +72,12 @@ def normalize_route_audit_cfg(raw) -> dict:
         value = raw.get(key)
         if isinstance(value, int) and not isinstance(value, bool):
             result[key] = min(high, max(low, value))
+    if isinstance(raw.get('report_auto'), bool):
+        result['report_auto'] = raw['report_auto']
+    days = raw.get('report_days')
+    if isinstance(days, int) and not isinstance(days, bool):
+        low, high = REPORT_LIMITS['report_days']
+        result['report_days'] = min(high, max(low, days))
     if isinstance(raw.get('hidden'), dict):
         result['hidden'] = dict(raw['hidden'])
     return result

@@ -1,0 +1,22 @@
+# PoPT CLI help (atfix, en) - lines <= 79 characters, see data/help/README.txt
+@short Set the missing @BBS of bulletins and forward them (Sysop)
+@syntax ATFIX [<from no>]
+@syntax ATFIX <@BBS> ALL|<no>[,<no>|<from>-<to>]
+@see HOLD, FWDINFO
+Before fix BBS-106, bulletins without From:/To: lines in the text (e.g. WP
+updates) were stored with an empty @BBS ("WP@"). They counted as local and
+were not forwarded. ATFIX lists them and sets the distribution area.
+ATFIX without arguments only shows a preview with number, BID, sender,
+recipient, proposed area and time received. The proposal comes from the
+FB/FA proposal in the BBS log; if the log no longer has it, the column
+shows '-'. Own local bulletins are never listed.
+ATFIX <@BBS> ALL|<no> asks (Y/N) and then sets the @BBS. The bulletins then
+go through the forward check; held ones stay held. Different areas need
+separate calls.
+The numbers are those of the last preview of this connection. If the list
+has changed, the box shows it again; please pick again.
+SYS login only. Every call is written to the BBS log.
+Example:
+  ATFIX
+  ATFIX EU 1,3
+  ATFIX WW 2

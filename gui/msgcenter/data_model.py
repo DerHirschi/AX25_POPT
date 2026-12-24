@@ -25,12 +25,39 @@ def _addr(call, bbs) -> str:
     return f'{call}@{bbs}' if call and bbs else call
 
 
-# the facade gives the DB's time texts (UTC); these formats are tried, else the text is shown as it is
+# the old facade gives the DB's time texts. The BBS DB is mixed (KOORDINATION>GUI-169/172, BBS-112): 'time' of a
+# received mail comes from the R: line (UTC); rx_time, tx_time, 'time' of the out table (out folders, trash 'OUT') and
+# 'time' of an own local mail in the in table (from_bbs = own BBS, copied from its out row) are local time. These
+# formats are tried, else the text is shown as it is. The S2 facade gives epoch numbers, converted per field by DEV-BBS: a number is passed through
 TIME_FORMATS = ('%Y-%m-%d %H:%M:%S', '%y-%m-%d %H:%M:%S', '%d.%m.%y %H:%M:%S', '%d.%m.%y %H:%M', '%d.%m.%Y %H:%M:%S')
 
 
-def epoch_of(value) -> Optional[float]:
-    """ a facade time (epoch number or a DB time text in UTC) -> epoch; None if unknown """
+LOCAL_TIME_FIELDS = ('rx_time', 'tx_time')     # naive local time in the DB, always
+OUT_FOLDERS = ('drafts', 'outbox', 'sent', 'templates')     # the out table: 'time' is local too
+
+
+def own_base(call) -> str:
+    """ the own BBS call as the facade compares it: upper case, no SSID """
+    return _text(call).strip().upper().split('-')[0]
+
+
+def time_is_local(key: str, item: dict, folder: str = '', own: str = '') -> bool:
+    """ which kind of time a DB text holds - the rule of the S2 facade (DEV-BBS, BBS-112, bbs_ui_port_center.
+    _time_is_utc), so the old path shows the same: rx_time/tx_time local; 'time' local in the out folders, in the
+    trash 'OUT' and for an own local mail (from_bbs = own BBS without region/SSID); else 'time' (R: line) UTC """
+    if key in LOCAL_TIME_FIELDS:
+        return True
+    if key != 'time':
+        return False
+    if fm.folder_of(folder) in OUT_FOLDERS or _text(item.get('tag')) == 'OUT':
+        return True
+    own = own_base(own)
+    return bool(own) and _text(item.get('from_bbs')).upper().split('.')[0].split('-')[0] == own
+
+
+def epoch_of(value, local: bool = False) -> Optional[float]:
+    """ a facade time -> epoch; None if unknown. A number is passed through; a DB time text is read as UTC, with
+    local=True as local time (rx_time, tx_time) """
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -39,19 +66,24 @@ def epoch_of(value) -> Optional[float]:
     for candidate in dict.fromkeys((text, text.rsplit('.', 1)[0])):     # also without '.123456' microseconds
         for fmt in TIME_FORMATS:
             try:
-                return float(calendar.timegm(time.strptime(candidate, fmt)))
+                parsed = time.strptime(candidate, fmt)
             except ValueError:
                 continue
+            try:
+                return float(time.mktime(parsed) if local else calendar.timegm(parsed))
+            except (OverflowError, ValueError):
+                return None
     return None
 
 
-def row_of(item: dict) -> dict:
+def row_of(item: dict, folder: str = '', own: str = '') -> dict:
     """ one facade row -> a list row: {key, mid, bid, typ, from, to, subject, size, time, new, important,
-        rubric, partner, flag}. key: the id the facade reads it by (BID in fwd_q/hold, else mid). """
+        rubric, partner, flag}. key: the id the facade reads it by (BID in fwd_q/hold, else mid). folder and own
+        (own BBS call) decide whether a time text is local or UTC (time_is_local) """
     item = item or {}
-    raw_time = next((item.get(k) for k in ('ts', 'time', 'tx_time', 'rx_time') if item.get(k) not in (None, '')),
-                    None)
-    ts = epoch_of(raw_time)
+    key = next((k for k in ('ts', 'time', 'tx_time', 'rx_time') if item.get(k) not in (None, '')), None)
+    raw_time = item.get(key) if key else None
+    ts = epoch_of(raw_time, local=time_is_local(key, item, folder, own))
     try:
         size = int(item.get('size')) if item.get('size') is not None else None
     except (TypeError, ValueError):
@@ -160,6 +192,7 @@ class ListPage:
         self.total: Optional[int] = None
         self.failed = False
         self.searching = False
+        self.own = ''               # own BBS call (old path): an own local mail has local time (time_is_local)
 
     def first_args(self, item_id: str, query: dict = None) -> dict:
         self.item_id, self.query = item_id, dict(query or {})
@@ -180,7 +213,7 @@ class ListPage:
         if answer is None:
             self.failed = True
             return True
-        self.rows += [row_of(x) for x in answer.get('items') or []]
+        self.rows += [row_of(x, item_id, self.own) for x in answer.get('items') or []]
         self.next = answer.get('next')
         self.searching = answer.get('done') is False       # a word search window: more to look through
         if answer.get('total') is not None:

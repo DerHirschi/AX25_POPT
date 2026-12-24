@@ -15,24 +15,14 @@ def clean_call(value) -> str:
     return call_from_shown(str(value or '').strip()).rstrip('*').upper()
 
 
-def _user_db(gui_root):
-    try:
-        return gui_root.get_PH_mainGUI().get_userDB()
-    except Exception:  # noqa: BLE001 - no core (tests, early start): no position known
-        return None
-
-
 def has_position(gui_root, call: str) -> bool:
-    """ the map can show call: the user DB knows a position """
+    """ the map can show call: the user DB knows a position (query aprs.userdb_position, Fern-GUI S2 order 5;
+    no core / no answer: no position known) """
     call = clean_call(call)
-    db = _user_db(gui_root)
-    if not call or db is None or not hasattr(db, 'get_location'):
+    if not call:
         return False
-    try:
-        lat, lon, _loc = db.get_location(call)
-    except Exception:  # noqa: BLE001 - an unknown call is no position
-        return False
-    return bool(lat or lon)
+    from gui.aprs import aprs_ui
+    return bool(aprs_ui.query(gui_root, 'aprs.userdb_position', call=call))
 
 
 def show_on_map(gui_root, call: str) -> bool:

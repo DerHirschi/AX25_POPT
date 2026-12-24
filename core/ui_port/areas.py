@@ -1,0 +1,55 @@
+"""
+S2: query and command modules of other areas (BBS, Converse, routing ...), registered by their owners themselves
+(core/ui_port/REGISTRIEREN.md). The core imports them once at its start (PoPTCore._init_parts -> load()); a module
+that fails to import is logged and left out - the rest of the facade works on.
+
+    AREA_MODULES   the modules, one line each, added by the owner of the area in his commit (DEV-Core reviews)
+
+Tk-free (Python >= 3.8).
+"""
+import importlib
+import logging
+
+from cfg.logger_config import logger
+
+AREA_MODULES = (
+    'bbs.bbs_ui_port',          # DEV-BBS: 7plus attachments (PRIO 88 stage 4)
+    'bbs.bbs_ui_port_msg',      # DEV-BBS: compose window (Fern-GUI S2 order 6)
+    'bbs.bbs_ui_port_center',   # DEV-BBS: message center (KOORDINATION>BBS-104)
+    'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
+    'core.ext_process.ext_ui_port',          # DEV-AX25 (Fern-S2 B): Dire Wolf instances
+    'schedule.beacon_ui_port',               # DEV-AX25 (Fern-S2 C): beacons
+    'schedule.sched_ui_port',                # DEV-AX25 (Fern-S2 C, GUI Q12): next planned run
+    'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
+    'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
+    'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
+    'ax25.ax25_util.mh_ui_port',             # DEV-Statistik, Fern-S2 order 8: mh.* (MH list, plots, DX alarm)
+    'core.statistics.stats_ui_port',         # DEV-Statistik, Fern-S2 order 8: stats.* (statistics hub)
+    'core.route_audit.ui_port',              # DEV-Statistik, PRIO 89: routeaudit.report_* (sysop reports)
+    'ax25aprs.aprs_ui_port',            # APRS state (DEV-APRS, GUI-294 Q7)
+    'UserDB.userdb_ui_port',        # DEV-UserDB: userdb.stations, userdb.state (GUI-294 Q8)
+    'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
+    'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
+    'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
+    'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
+    'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
+    'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
+    'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
+)
+
+_loaded = {}
+
+
+def load(modules=None) -> dict:
+    """ imports the area modules not imported yet; {module: '' | error text} of this call """
+    out = {}
+    for name in (AREA_MODULES if modules is None else modules):
+        if name in _loaded:
+            continue
+        try:
+            importlib.import_module(name)
+            _loaded[name] = out[name] = ''
+        except Exception as ex:      # noqa: one broken area must not stop the core
+            _loaded[name] = out[name] = f'{type(ex).__name__}: {ex}'
+            logger.log(logging.ERROR, f"UI facade: area module {name} not loaded: {ex!r}", exc_info=True)
+    return out

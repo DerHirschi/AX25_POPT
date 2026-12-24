@@ -1,0 +1,179 @@
+"""
+The statistics window's view of the StatisticsHub through the S2 facade (Fern-S2 order 8 l/m, KOORDINATION>GUI-2-62;
+names and fields from DEV-Statistik, STATISTIK>GUI-2-4/5, core/statistics/stats_ui_port.py).
+
+FacadeHub offers what the window and its model use of the hub - providers(), describe(), cached(kind, provider,
+callback, **args), restart_audit_export() - and asks stats.providers, stats.describe and stats.cached instead. The
+plain answers become the types of core/statistics/types again (from_plain), so the panels need no change.
+
+stats.cached answers at once {value, pending}. pending: a refresh runs in the hub thread. The window learns that it
+is done from the event stats_ready (DEV-Core, STATISTIK>CORE-20) or, as long as that is not there, by asking again:
+poll() (Tk thread, from the window's poll) asks for the open requests every POLL_S and hands the value to their
+callback once it is no longer pending. Tk-free, Python >= 3.8.
+"""
+import time
+
+from cfg.logger_config import logger
+from core.statistics.types import (Condition, Entity, Event, Kpi, Query, Series, SeriesSet, Snapshot, Table)
+
+POLL_S = 0.1            # open requests asked again at most this often (a cache read in the core)
+PENDING_MAX_S = 60.0    # a request still pending after this long is given up (callback(None), as a failed refresh)
+
+
+def _obj(cls, raw):
+    """ dataclass cls from a plain dict; unknown keys dropped (a newer core may send more) """
+    if not isinstance(raw, dict):
+        return None
+    names = getattr(cls, '__dataclass_fields__', {})
+    try:
+        return cls(**{k: v for k, v in raw.items() if k in names})
+    except TypeError:
+        return None
+
+
+def _pairs(cls, raw) -> list:
+    """ [(provider id, cls)] from [[pid, {...}]] """
+    out = []
+    for item in raw or []:
+        if isinstance(item, (list, tuple)) and len(item) == 2:
+            obj = _obj(cls, item[1])
+            if obj is not None:
+                out.append((str(item[0]), obj))
+    return out
+
+
+def _table(raw):
+    table = _obj(Table, raw)
+    if table is not None:
+        table.rows = [list(r) if isinstance(r, (list, tuple)) else r for r in table.rows or []]
+    return table
+
+
+def from_plain(kind: str, value):
+    """ the result of hub.cached(kind) from the plain answer of stats.cached """
+    if value is None:
+        return None
+    if kind == 'series':
+        sset = _obj(SeriesSet, value)
+        if sset is not None:
+            sset.series = [s for s in (_obj(Series, raw) for raw in sset.series or []) if s is not None]
+        return sset
+    if kind == 'table':
+        return _table(value)
+    if kind == 'kpis':
+        return _pairs(Kpi, value)
+    if kind == 'events':
+        return _pairs(Event, value)
+    if kind == 'entities':
+        return [e for e in (_obj(Entity, raw) for raw in value or []) if e is not None]
+    if kind == 'conditions':
+        return _pairs(Condition, value)
+    if kind == 'snapshot':
+        snap = _obj(Snapshot, value)
+        if snap is not None:
+            snap.kpis = [k for k in (_obj(Kpi, raw) for raw in snap.kpis or []) if k is not None]
+            snap.tables = [t for t in (_table(raw) for raw in snap.tables or []) if t is not None]
+        return snap
+    if kind == 'audit':
+        if not isinstance(value, dict):
+            return None
+        notices = value.get('notices')
+        return {'events': _pairs(Event, value.get('events')),
+                'notices': tuple(notices) if isinstance(notices, list) else notices,
+                'since': dict(value.get('since') or {})}
+    return value            # routes, route_detail, suggestions: plain as the core sends them
+
+
+def plain_args(kind: str, args: dict) -> dict:
+    """ the args of stats.cached: Query as a dict, tuples as lists; max_age is the core's business """
+    out = {}
+    for key, value in args.items():
+        if key == 'max_age':
+            continue
+        if isinstance(value, Query):
+            value = value.to_dict()
+        elif isinstance(value, tuple):
+            value = list(value)
+        out[key] = value
+    return out
+
+
+class FacadeHub:
+    """ hub stand-in for the statistics window (Tk thread only) """
+
+    def __init__(self, ui, clock=time.monotonic):
+        self._ui = ui
+        self._clock = clock
+        self._open = {}             # (kind, provider, repr(args)) -> [kind, provider, args, callbacks, since]
+        self._next = 0.0
+        self._failed = set()
+
+    # ------------------------------------------------------------ as the hub
+    def providers(self) -> list:
+        return list(self._ask('stats.providers', []) or [])
+
+    def describe(self, provider_id: str):
+        if not provider_id:
+            return None
+        return self._ask('stats.describe', None, provider=str(provider_id))
+
+    def cached(self, kind: str, provider_id: str, callback=None, **args):
+        """ the last result at once (or None); pending: callback(result) follows from poll() """
+        args = plain_args(kind, args)
+        answer = self._ask('stats.cached', None, kind=kind, provider=str(provider_id or ''), args=args)
+        if not isinstance(answer, dict):
+            return None
+        if answer.get('pending') and callback is not None:
+            key = (kind, str(provider_id or ''), repr(sorted(args.items())))
+            entry = self._open.setdefault(key, [kind, str(provider_id or ''), args, [], self._clock()])
+            entry[3].append(callback)
+        return from_plain(kind, answer.get('value'))
+
+    def restart_audit_export(self) -> bool:
+        """ the audit export settings changed: the core restarts the export (command stats.audit_export_restart,
+        ordered from DEV-Statistik); refused or not there yet: logged, the export runs on as configured before """
+        try:
+            self._ui.call('stats.audit_export_restart')
+            return True
+        except Exception as ex:     # noqa: BLE001 - not there yet / no right: the settings are stored anyway
+            logger.warning(f"Statistics window: audit export not restarted: {ex}")
+            return False
+
+    # ------------------------------------------------------------ Tk thread
+    def has_open(self) -> bool:
+        return bool(self._open)
+
+    def poll(self, force: bool = False) -> int:
+        """ ask again for the open requests (every POLL_S); returns how many got their result """
+        now = self._clock()
+        if not self._open or (now < self._next and not force):
+            return 0
+        self._next = now + POLL_S
+        done = 0
+        for key, (kind, provider, args, callbacks, since) in list(self._open.items()):
+            answer = self._ask('stats.cached', None, kind=kind, provider=provider, args=args)
+            gave_up = now - since > PENDING_MAX_S
+            if isinstance(answer, dict) and answer.get('pending') and not gave_up:
+                continue
+            self._open.pop(key, None)
+            value = from_plain(kind, answer.get('value')) if isinstance(answer, dict) else None
+            for callback in callbacks:
+                callback(value)
+            done += 1
+        return done
+
+    def on_ready(self, kind: str, provider: str):
+        """ event stats_ready (once DEV-Core has it): the next poll asks at once """
+        if any(k[0] == kind and k[1] == (provider or '') for k in self._open):
+            self._next = 0.0
+
+    def _ask(self, name, default, **args):
+        try:
+            value = self._ui.query(name, **args)
+        except Exception as ex:     # noqa: BLE001 - refused (role), not there, core gone: as an empty hub
+            if name not in self._failed:
+                self._failed.add(name)
+                logger.warning(f"Statistics window: {name}: {ex}")
+            return default
+        self._failed.discard(name)
+        return value

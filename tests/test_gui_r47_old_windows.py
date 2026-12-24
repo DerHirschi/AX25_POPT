@@ -70,8 +70,11 @@ class TestWxR47(_wx_window.TestWXWindow):
         csv_id = self.win.after(600000, lambda: None)       # stands for the wait timer of a running CSV export
         self.win._wait_ids.add(csv_id)
         done = []
-        with mock.patch.object(self.win, 'refresh_list', side_effect=lambda force=False: done.append(1)):
-            self.win._run_db('delete', lambda: None)
+        # Fern-GUI S2 (3c8dfca67): the delete is a core command, its job_done reloads the list
+        with mock.patch.object(self.win, 'refresh_list', side_effect=lambda force=False: done.append(1)), \
+                mock.patch('gui.aprs.guiAPRS_wx_win.aprs_ui.call_then',
+                           side_effect=lambda win, name, fnc, **args: fnc(True, '') or 1):
+            self.win._run_delete('aprs.wx_delete_call', call='MD5WX')
             self.assertTrue(self.pump(lambda: bool(done)))
         self.assertIn(csv_id, self.win._wait_ids, 'the CSV export timer was dropped; close cannot cancel it')
         self.win.after_cancel(csv_id)
@@ -109,9 +112,10 @@ class TestPipeHelpers(unittest.TestCase):
 
     def test_conn_defaults(self):
         from gui.settings.guiPipeToolSettings import conn_pipe_defaults
-        conn = SimpleNamespace(my_call_str='MD1ABC-5', own_port=SimpleNamespace(port_id=2))
-        self.assertEqual(conn_pipe_defaults(conn), {'pipe_parm_own_call': 'MD1ABC-5', 'pipe_parm_port': 2})
-        self.assertEqual(conn_pipe_defaults(SimpleNamespace()), {})
+        row = {'ch_id': 3, 'my_call': 'MD1ABC-5', 'port_id': 2, 'pipe': False}      # pipe.of (Fern-S2 I)
+        self.assertEqual(conn_pipe_defaults(row), {'pipe_parm_own_call': 'MD1ABC-5', 'pipe_parm_port': 2})
+        self.assertEqual(conn_pipe_defaults(None), {})
+        self.assertEqual(conn_pipe_defaults({'my_call': '', 'port_id': None}), {})
 
     def test_half_typed_port_id(self):
         from gui.settings import guiPipeToolSettings as pt

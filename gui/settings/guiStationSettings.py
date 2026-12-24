@@ -15,6 +15,7 @@ from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReini
     dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
 from cli import cli_prompt
@@ -796,6 +797,10 @@ class StatSetTab:
         return bad
 
     def set_vars_to_cfg(self):
+        with cfg_tx(self) as tx:            # the settings window's transaction if one is open
+            return self._set_vars_to_cfg(tx)
+
+    def _set_vars_to_cfg(self, tx):
         # CALL
         call = self.call_var.get().upper()
         self.call_var.set(call)
@@ -817,7 +822,7 @@ class StatSetTab:
         # CLI
         cli_key = self._cli_select_var.get()
         if cli_key not in [CLI_TYP_PIPE]:
-            POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
+            tx.del_pipe_CFG(f'{-1}-{old_call}')
         else:
             # PIPE: the old configuration goes only when the new one is built (input_errors checked before)
             new_pipe_cfg = getNew_pipe_cfg()
@@ -868,8 +873,8 @@ class StatSetTab:
             self._pipe_rx_limit.apply(new_pipe_cfg)
             #new_pipe_cfg['pipe_parm_txt_encoder']    = self._pipe_encoding_var.get()
 
-            POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
-            POPT_CFG.set_pipe_CFG(new_pipe_cfg)
+            tx.del_pipe_CFG(f'{-1}-{old_call}')
+            tx.set_pipe_CFG(new_pipe_cfg)
 
         #######################################################
         # self.station_setting.stat_parm_cli_cfg = dict(stat_parm_cli_cfg)
@@ -917,10 +922,12 @@ class StatSetTab:
         self._new_station_setting['stat_parm_qso_col_bg']       = str(self._qso_bg_tx)
 
 
-        if old_call != call:
-            POPT_CFG.del_stat_CFG_fm_call(old_call)
+        if old_call != call and old_call:
+            # renamed: the old station goes once the new one is stored (cfg.set never removes a station; the
+            # command stat.delete of DEV-Core takes this over, CONFIG>KOORDINATION-140 no. 23)
+            tx.on_done(lambda failed: None if failed else POPT_CFG.del_stat_CFG_fm_call(old_call))
 
-        POPT_CFG.set_digi_CFG_f_call(call, POPT_CFG.get_digi_CFG_for_Call(call))
+        tx.set_digi_CFG_f_call(call, tx.get_digi_CFG_for_Call(call))
 
     def get_new_stat_sett(self):
         return self._new_station_setting
@@ -1018,10 +1025,14 @@ class StationSettingsWin(ttk.Frame):
         return True
 
     def _save_cfg_to_file(self):
+        with cfg_tx(self) as tx:
+            self._set_stat_confs(tx)
+
+    def _set_stat_confs(self, tx):
         for conf in self._tab_list:
             new_stat_conf = conf.get_new_stat_sett()
             if new_stat_conf.get('stat_parm_Call', '') != getNew_station_cfg().get('stat_parm_Call', ''):
-                POPT_CFG.set_stat_CFG_fm_conf(new_stat_conf)
+                tx.set_stat_CFG_fm_conf(new_stat_conf)      # the core writes the station file when it applies it
 
     def _new_stat_btn_cmd(self):
         new_sett = getNew_station_cfg()
@@ -1068,9 +1079,10 @@ class StationSettingsWin(ttk.Frame):
     def save_config(self):
         """ errors: the settings window keeps OK from closing (K7); nothing is taken then (Cleanup hunt r42) """
         self.errors = []
-        if not self._set_all_vars_to_cfg():
-            self.errors = ['stat_settings']
-            return False
-        self._save_cfg_to_file()
-        return self._old_cfg != self._get_config()
+        with cfg_tx(self) as tx:
+            if not self._set_all_vars_to_cfg():
+                self.errors = ['stat_settings']
+                return False
+            self._save_cfg_to_file()
+            return self._old_cfg != dict(tx.get_stat_CFGs())
 

@@ -1,69 +1,9 @@
 {
  "gui/UserDB/guiUserDB.py": {
-  "get_PH_mainGUI": 5,
-  "get_conn": 1,
-  "popt_handler": 4
- },
- "gui/UserDB/guiUserDB_rights.py": {
-  "USER_DB": 4
- },
- "gui/UserDB/guiUserDBoverview.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 3,
-  "popt_handler": 3
- },
- "gui/aprs/aprs_row_actions.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/aprs/guiAPRS_Monitor/guiAPRSmon.py": {
-  "buffers": 4,
-  "get_PH_mainGUI": 2,
-  "popt_handler": 3
- },
- "gui/aprs/guiAPRS_Monitor/guiAPRSmon_DIGI_Tab.py": {
-  "popt_handler": 1
- },
- "gui/aprs/guiAPRS_Monitor/guiAPRSmon_ownIGate_Mon.py": {
-  "popt_handler": 1
- },
- "gui/aprs/guiAPRS_Monitor/mon_tabs.py": {
-  "POPT_CFG_write": 1
- },
- "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
-  "POPT_CFG_write": 1,
   "get_PH_mainGUI": 2,
   "popt_handler": 1
- },
- "gui/aprs/guiAPRS_SMS/guiAPRSnewMSG.py": {
-  "popt_handler": 1
- },
- "gui/aprs/guiAPRS_SMS_frame.py": {
-  "popt_handler": 3
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Digi.py": {
-  "POPT_CFG_write": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_IGate.py": {
-  "POPT_CFG_write": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Main.py": {
-  "POPT_CFG_write": 2,
-  "get_PH_mainGUI": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py": {
-  "POPT_CFG_write": 2
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Tracer.py": {
-  "POPT_CFG_write": 1,
-  "popt_handler": 3
  },
  "gui/aprs/guiAPRS_wx_win.py": {
-  "POPT_CFG_write": 2,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 2
- },
- "gui/automation/guiDxMode.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 1
  },
@@ -77,24 +17,13 @@
   "popt_handler": 2
  },
  "gui/bbs_gui/guiBBS_fwd_q.py": {
-  "get_PH_mainGUI": 2,
-  "popt_handler": 2
+  "get_PH_mainGUI": 1,
+  "popt_handler": 1
  },
  "gui/bbs_gui/guiBBS_newMSG.py": {
-  "USER_DB": 2,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 2
- },
- "gui/boxmail/hook.py": {
-  "POPT_CFG_write": 1
- },
- "gui/boxmail/view.py": {
-  "get_conn": 2
+  "USER_DB": 2
  },
  "gui/converse_win/window.py": {
-  "get_PH_mainGUI": 1
- },
- "gui/dama/window.py": {
   "get_PH_mainGUI": 1
  },
  "gui/ft/guiFT_Manager.py": {
@@ -104,125 +33,61 @@
  "gui/ft/guiFileTX.py": {
   "get_conn": 1
  },
- "gui/guiDualPortMon.py": {
-  "buffers": 6,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/guiMH/guiAPRS_be_tracer.py": {
-  "POPT_CFG_write": 1,
-  "popt_handler": 4
- },
  "gui/guiMH/guiMH.py": {
-  "get_PH_mainGUI": 5,
-  "popt_handler": 4
- },
- "gui/guiMain/frames/guiMain_AX25StatusFrame.py": {
-  "get_PH_mainGUI": 1,
-  "get_conn": 2
+  "get_PH_mainGUI": 1
  },
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 1
  },
- "gui/guiMain/frames/guiMain_BwPlotFrame.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 2
- },
- "gui/guiMain/frames/guiMain_ChBtnFrame.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
-  "get_PH_mainGUI": 1,
-  "get_conn": 4
- },
- "gui/guiMain/frames/guiMain_DwMonitor.py": {
-  "get_conn": 1
+  "get_PH_mainGUI": 1
  },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
   "get_PH_mainGUI": 1,
-  "popt_handler": 2
+  "popt_handler": 1
  },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 2
  },
- "gui/guiMain/frames/guiMain_PreTxtFrame.py": {
-  "get_PH_mainGUI": 1,
-  "get_conn": 1,
-  "popt_handler": 2
- },
- "gui/guiMain/frames/guiMain_QsoFrame.py": {
-  "buffers": 3,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 3
- },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 11,
-  "get_conn": 9,
-  "popt_handler": 13
+  "get_PH_mainGUI": 9,
+  "popt_handler": 11
  },
  "gui/guiMain/frames/side_global.py": {
-  "get_PH_mainGUI": 2
+  "get_PH_mainGUI": 1
  },
  "gui/guiMain/frames/status_next.py": {
   "popt_handler": 1
  },
  "gui/guiMain/guiMain.py": {
-  "POPT_CFG_write": 3,
-  "get_conn": 6,
-  "popt_handler": 16
+  "popt_handler": 13
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
-  "get_conn": 3,
-  "popt_handler": 6
- },
- "gui/guiMain/guiMain_ChVars.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 1,
-  "get_conn": 3
- },
- "gui/guiMain/guiMain_QsoExportWin.py": {
-  "get_conn": 1
+  "popt_handler": 5
  },
  "gui/guiMain/guiMain_Tasker.py": {
-  "buffers": 1,
   "get_PH_mainGUI": 1,
-  "popt_handler": 4
+  "popt_handler": 2
  },
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
-  "get_conn": 1,
-  "popt_handler": 2
+  "popt_handler": 1
  },
  "gui/guiMain/guiMain_Utilities.py": {
-  "get_PH_mainGUI": 3,
-  "get_conn": 2,
-  "popt_handler": 3
+  "get_PH_mainGUI": 1,
+  "popt_handler": 1
  },
  "gui/guiMain/ui_events_tk.py": {
   "POPT_CFG_write": 1
- },
- "gui/guiNewConnWin.py": {
-  "USER_DB": 1,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 17
- },
- "gui/guiPriv.py": {
-  "get_conn": 1
- },
- "gui/guiRightLevelEditor.py": {
-  "POPT_CFG_write": 6,
-  "USER_DB": 5
  },
  "gui/mesh/guiMeshChat.py": {
   "get_PH_mainGUI": 1
  },
  "gui/msgcenter/center_win.py": {
   "get_PH_mainGUI": 1,
-  "popt_handler": 2
+  "popt_handler": 1
  },
  "gui/planner/window.py": {
   "POPT_CFG_write": 2,
@@ -233,10 +98,6 @@
   "popt_handler": 2
  },
  "gui/plots/statistic/window.py": {
-  "get_PH_mainGUI": 2
- },
- "gui/portgroup/window.py": {
-  "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1
  },
  "gui/prp/admin/admin_window.py": {
@@ -258,134 +119,50 @@
   "popt_handler": 3
  },
  "gui/schema/frame.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 1
- },
- "gui/schema/window.py": {
-  "get_PH_mainGUI": 1
+  "POPT_CFG_write": 1
  },
  "gui/settings/cfg_source.py": {
   "popt_handler": 2
  },
- "gui/settings/gui1WireSettings.py": {
-  "POPT_CFG_write": 2
- },
  "gui/settings/guiBeaconSettings.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 2
  },
  "gui/settings/guiConverseSettings.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 5
  },
- "gui/settings/guiDBSettings.py": {
-  "POPT_CFG_write": 2
- },
- "gui/settings/guiDigiSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiDxModeSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiFTSettings.py": {
-  "POPT_CFG_write": 2
- },
- "gui/settings/guiFTextSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiGPIO_PinSetup.py": {
-  "POPT_CFG_write": 2
- },
  "gui/settings/guiGeneralSettings.py": {
-  "POPT_CFG_write": 6,
   "popt_handler": 1
  },
  "gui/settings/guiLinkholderSettings.py": {
   "get_conn": 1
  },
  "gui/settings/guiMCastSettings.py": {
-  "POPT_CFG_write": 3,
   "popt_handler": 1
- },
- "gui/settings/guiMonColorSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiNetInventorySettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiNotifySettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiPRPSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiPipeToolSettings.py": {
-  "get_PH_mainGUI": 1,
-  "get_conn": 1,
-  "popt_handler": 4
  },
  "gui/settings/guiPortSettings.py": {
   "POPT_CFG_write": 1,
-  "popt_handler": 6
- },
- "gui/settings/guiPrinterSettings.py": {
-  "POPT_CFG_write": 1
+  "popt_handler": 5
  },
  "gui/settings/guiRxEchoSettings.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 2
  },
  "gui/settings/guiSettingsMain.py": {
-  "POPT_CFG_write": 3,
   "get_PH_mainGUI": 2,
   "popt_handler": 1
  },
  "gui/settings/guiStationSettings.py": {
-  "POPT_CFG_write": 7
- },
- "gui/settings/guiWebSettings.py": {
-  "POPT_CFG_write": 1
+  "POPT_CFG_write": 2
  },
  "gui/settings/port_settings/direwolf_views.py": {
   "popt_handler": 1
  },
  "gui/settings/port_settings/tab.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 1
- },
- "gui/station_monitor/window.py": {
-  "get_PH_mainGUI": 1
  },
  "gui/tnc_term/targets.py": {
   "popt_handler": 2
  },
  "gui/tnc_term/term_win.py": {
   "get_PH_mainGUI": 1
- },
- "gui/wizard/access_app.py": {
-  "USER_DB": 2
- },
- "gui/wizard/aprs_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/wizard/bbs_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/wizard/beacon_app.py": {
-  "get_PH_mainGUI": 1
- },
- "gui/wizard/converse_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/wizard/netrom_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/wizard/port_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
  }
 }

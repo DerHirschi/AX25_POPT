@@ -131,6 +131,7 @@ OPTION_KB = (16, 4096)
 OPTION_CATCHUP_MIN = (1, 1440)
 OPTION_HISTORY_MAX = (50, 5000)
 OPTION_SPREAD_S = (0, 300)
+OPTION_REFRESH_S = (1, 10)          # gap audit r53: gui_refresh_s (cfg/planner_cfg.LIMITS)
 
 
 def options_from_cfg(cfg: dict) -> dict:
@@ -143,6 +144,7 @@ def options_from_cfg(cfg: dict) -> dict:
     out['catchup_max_min'] = int(cfg['catchup_max_min'])
     out['history_max'] = int(cfg['history_max'])                   # R43 gap audit
     out['burst_spread_s'] = int(cfg['burst_spread_s'])             # R43 F6
+    out['gui_refresh_s'] = int(cfg['gui_refresh_s'])               # gap audit r53
     return out
 
 
@@ -170,6 +172,10 @@ def cfg_with_options(cfg: dict, options: dict) -> dict:
         pass                                                        # a bad number keeps the old one
     try:
         out['burst_spread_s'] = max(OPTION_SPREAD_S[0], min(OPTION_SPREAD_S[1], int(options.get('burst_spread_s'))))
+    except (TypeError, ValueError):
+        pass                                                        # a bad number keeps the old one
+    try:
+        out['gui_refresh_s'] = max(OPTION_REFRESH_S[0], min(OPTION_REFRESH_S[1], int(options.get('gui_refresh_s'))))
     except (TypeError, ValueError):
         pass                                                        # a bad number keeps the old one
     return normalize_planner_cfg(out)

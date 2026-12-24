@@ -84,8 +84,9 @@ class TestGroupB(_Case):
 
 class TestGroupC(_Case):
     def open_dp(self):
-        pm = SimpleNamespace(get_all_dualPorts_primary=lambda: {})
-        self.gui_root.get_PH_mainGUI = lambda: SimpleNamespace(port_manager=pm)
+        from tests.fake_ui_client import FakeUiClient          # Fern-GUI S2: groups from the facade
+        self.ui = FakeUiClient(queries={'port_groups': {}})
+        self.gui_root.get_ui_client = lambda: self.ui
         self.gui_root.text_size = 10
         self.tm.open_window('dualPort_monitor')
         return self.tm.dualPortMon_win
@@ -121,10 +122,9 @@ class TestGroupE(_Case):
     behave as before, and none of it starts a connection."""
     def setUp(self):
         super().setUp()
-        self.ph = mock.MagicMock()
-        self.ph.get_all_ports.return_value = {}
-        self.ph.connection_manager.get_free_ssid_s_fm_call.return_value = []
-        self.gui_root.get_PH_mainGUI = lambda: self.ph
+        from tests.fake_ui_client import FakeUiClient          # Fern-GUI S2: the dialog uses the facade
+        self.ui = FakeUiClient(queries={'ports': {}, 'free_ssids': lambda call: [], 'mh_axip': ('', 0)})
+        self.gui_root.get_ui_client = lambda: self.ui
         self.gui_root.connect_history = {}
         self.gui_root.channel_index = 1
         self.gui_root.guiChannels = SimpleNamespace(get_free_channel=lambda _i: 2,
@@ -154,40 +154,41 @@ class TestGroupE(_Case):
             win = new
         self.tm.destroy_win()                                       # shutdown path of the manager
         self.assertFalse(win.winfo_exists())
-        self.ph.connection_manager.new_outgoing_connection.assert_not_called()
+        self.assertEqual(self.ui.calls_named('chan.connect'), [])
+        self.assertEqual(self.ui.subs, [])                          # every closed dialog unsubscribed
 
 
 
 class TestNewConnWinFixes(TestGroupE):
     """PRIO 28 (DURCHSICHT_NEWCONN): AXIP address from the MH when the typed host is unknown - the fields are
     ttk.Entry, the old Text-style delete('1.0') raised a TclError and no connection was made; SSID from an old
-    history entry ('MD1TES-5') is an int."""
+    history entry ('MD1XYZ-5') is an int."""
     def test_axip_fallback_from_mh(self):
         from gui import guiNewConnWin as nc
-        port = SimpleNamespace(port_id=0, port_typ='AXIP')
-        self.ph.get_port_by_index.return_value = port
-        self.ph.get_MH.get_AXIP_fm_DB_MH.return_value = ('192.0.2.10', 10093)       # documentation address
-        self.ph.api.get_stat_calls_fm_port.return_value = ['MD1TES']
-        self.ph.connection_manager.new_outgoing_connection.return_value = (None, 'no link')
+        self.ui.queries['ports'] = {0: {'port_id': 0, 'name': 'AXIP', 'type': 'AXIP', 'running': True}}
+        self.ui.queries['mh_axip'] = lambda call: ('192.0.2.10', 10093)              # documentation address
         msgs = []
         self.gui_root.sysMsg_to_qso = lambda msg, ch: msgs.append(msg)
-        win = self.open()
+        with mock.patch.object(nc.POPT_CFG, 'get_stationCalls_fm_port', return_value=['MD1XYZ']):
+            win = self.open()
         win._axip_ip_var.set('unknown-host')
         win._axip_port_var.set('')
         win._call_txt_inp_var.set('MD2XYZ')
         with mock.patch.object(nc, 'get_ip_by_hostname', return_value=''):
             win._process_new_conn_win()
         self.assertEqual((win._axip_ip_var.get(), win._axip_port_var.get()), ('192.0.2.10', '10093'))
-        kwargs = self.ph.connection_manager.new_outgoing_connection.call_args.kwargs
-        self.assertEqual(kwargs['axip_add'], ('192.0.2.10', 10093))
+        args = self.ui.calls_named('chan.connect')[0]
+        self.assertEqual((args['axip_host'], args['axip_port']), ('192.0.2.10', 10093))
+        self.ui.finish(ok=False, error='no link')
+        win._poll_ui()
         self.assertEqual(msgs, ['no link'])
         win.destroy_win()
 
     def test_history_ssid_is_int(self):
         from gui.guiNewConnWin import NewConnWin
-        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES-5'}), ('MD1TES', 5))
-        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES', 'ssid': 3}), ('MD1TES', 3))
-        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1TES-x-1'}), ('MD1TES', 0))
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1XYZ-5'}), ('MD1XYZ', 5))
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1XYZ', 'ssid': 3}), ('MD1XYZ', 3))
+        self.assertEqual(NewConnWin.hist_own_call({'own_call': 'MD1XYZ-x-1'}), ('MD1XYZ', 0))
         self.assertEqual(NewConnWin.hist_own_call({}), ('', 0))
 
 
@@ -232,11 +233,11 @@ class TestConnHistoryLimit(unittest.TestCase):
 
     def test_trim_keeps_the_newest(self):
         from gui.guiNewConnWin import trim_conn_history, CONN_HISTORY_MAX
-        hist = {f'MD1TES-{n}': n for n in range(CONN_HISTORY_MAX + 5)}
+        hist = {f'MD1XYZ-{n}': n for n in range(CONN_HISTORY_MAX + 5)}
         self.assertIs(trim_conn_history(hist), hist)
         self.assertEqual(len(hist), CONN_HISTORY_MAX)
-        self.assertEqual(list(hist)[0], 'MD1TES-5')
-        self.assertEqual(list(hist)[-1], f'MD1TES-{CONN_HISTORY_MAX + 4}')
+        self.assertEqual(list(hist)[0], 'MD1XYZ-5')
+        self.assertEqual(list(hist)[-1], f'MD1XYZ-{CONN_HISTORY_MAX + 4}')
 
     def test_short_list_unchanged(self):
         from gui.guiNewConnWin import trim_conn_history

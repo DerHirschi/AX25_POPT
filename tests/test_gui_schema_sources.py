@@ -258,7 +258,7 @@ class TestNeverBlocks(unittest.TestCase):
         clock[0] = src.STALE_S - 1
         self.assertEqual(bg.get(), ['row'])
         clock[0] = src.STALE_S + 1
-        with mock.patch.object(src, '_log_warning') as warn:
+        with mock.patch.object(src._core_sources, '_log_warning') as warn:
             self.assertIsNone(bg.get())
             bg.get()
         self.assertEqual(warn.call_count, 1)         # warned once, not every tick
@@ -285,7 +285,7 @@ class TestNeverBlocks(unittest.TestCase):
             calls.append(1)
             t[0] += 0.2
             return {'x': len(calls)}
-        with mock.patch.object(src, '_log_warning') as warn:
+        with mock.patch.object(src._core_sources, '_log_warning') as warn:
             first = sources._timed('mcast', slow)
             again = [sources._timed('mcast', slow) for _ in range(src.SKIP_TICKS)]
         self.assertEqual(warn.call_count, 1)

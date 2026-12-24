@@ -47,6 +47,74 @@ class TestRows(unittest.TestCase):
         self.assertEqual(odd['time_text'], 'gestern')
 
 
+_TZ_PROBE = '''
+import calendar, json, sys, time
+sys.path[:0] = [sys.argv[1]]
+time.tzset()
+from gui.msgcenter import data_model as dm
+text = '2026-12-24 17:30:00'
+page = dm.ListPage()
+page.own = 'MD1HST'
+page.first_args('pms_in')
+page.take({'items': [{'time': text, 'from_bbs': 'MD1HST'}, {'time': text, 'from_bbs': 'MD2BBS'}]}, 'pms_in')
+print(json.dumps({'time': dm.row_of({'time': text})['time'], 'rx': dm.row_of({'rx_time': text})['time'],
+                  'tx': dm.row_of({'tx_time': '2026-07-01 12:00:00'})['time'],
+                  'num': dm.row_of({'rx_time': 12345.0})['time'], 'bad': dm.row_of({'rx_time': 'gestern'})['time'],
+                  # GUI-172 / BBS-112: own local mail in the in table, out folders and trash OUT are local time
+                  'own': dm.row_of({'time': text, 'from_bbs': 'MD1HST.#HH.DEU.EU'}, 'pms_in', 'md1hst-8')['time'],
+                  'own_bytes': dm.row_of({'time': text, 'from_bbs': b'MD1HST-1'}, 'pms_in', 'MD1HST')['time'],
+                  'other': dm.row_of({'time': text, 'from_bbs': 'MD1HSTX.#HH'}, 'pms_in', 'MD1HST')['time'],
+                  'no_own': dm.row_of({'time': text, 'from_bbs': 'MD1HST'}, 'pms_in', '')['time'],
+                  'sent': dm.row_of({'time': text}, 'sent')['time'],
+                  'draft': dm.row_of({'time': text}, 'drafts', 'MD1HST')['time'],
+                  'trash_out': dm.row_of({'time': text, 'tag': 'OUT'}, 'trash')['time'],
+                  'trash_in': dm.row_of({'time': text, 'tag': 'IN', 'from_bbs': 'MD2BBS'}, 'trash', 'MD1HST')['time'],
+                  'page': [r['time'] for r in page.rows],
+                  'num_own': dm.row_of({'time': 99.0, 'from_bbs': 'MD1HST'}, 'pms_in', 'MD1HST')['time']}))
+'''
+
+
+class TestTimeZones(unittest.TestCase):
+    """ KOORDINATION>GUI-169: the BBS DB is mixed - 'time' (R: line) is UTC, rx_time / tx_time are local time.
+    The old way reads the DB text per field; the S2 facade's epoch numbers pass through. Fixed zone in a child. """
+
+    def probe(self, tz):
+        import json
+        import os
+        import subprocess
+        import sys
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run([sys.executable, '-c', _TZ_PROBE, root], env=dict(os.environ, TZ=tz), cwd=root,
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-500:])
+        return json.loads(out.stdout.strip().splitlines()[-1])
+
+    def test_per_field_in_berlin(self):
+        import calendar
+        got = self.probe('Europe/Berlin')
+        self.assertEqual(got['time'], calendar.timegm((2026, 12, 24, 17, 30, 0)))      # UTC as it is
+        self.assertEqual(got['rx'], calendar.timegm((2026, 12, 24, 16, 30, 0)))        # winter: UTC+1
+        self.assertEqual(got['tx'], calendar.timegm((2026, 7, 1, 10, 0, 0)))           # summer: UTC+2
+        self.assertEqual((got['num'], got['bad']), (12345.0, None))
+
+    def test_own_local_mail_and_out_table_in_berlin(self):
+        """ KOORDINATION>GUI-172 (BBS-112): as the S2 facade - 'time' of an own local mail in the in table (from_bbs =
+        own BBS, without region / SSID) and of the out table (out folders, trash OUT) is local time """
+        import calendar
+        got = self.probe('Europe/Berlin')
+        utc, local = calendar.timegm((2026, 12, 24, 17, 30, 0)), calendar.timegm((2026, 12, 24, 16, 30, 0))
+        for key in ('own', 'own_bytes', 'sent', 'draft', 'trash_out'):
+            self.assertEqual(got[key], local, key)
+        for key in ('other', 'no_own', 'trash_in'):
+            self.assertEqual(got[key], utc, key)
+        self.assertEqual(got['page'], [local, utc])                    # the list page knows the own call
+        self.assertEqual(got['num_own'], 99.0)                         # epochs of the facade pass through
+
+    def test_utc_host_same_for_all(self):
+        got = self.probe('UTC')
+        self.assertEqual(got['time'], got['rx'])
+
+
 class TestTree(unittest.TestCase):
     def test_tree_from_answers(self):
         answers = {'folders': [{'id': 'pms_in', 'parent': 'pms', 'count': 18, 'new': 3},

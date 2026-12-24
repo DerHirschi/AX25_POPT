@@ -1,0 +1,187 @@
+"""
+S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6): the commands of the main window.
+
+    chan.send(ch_id, text, encoding='', use_prp=True)  text to the station of a channel ('\\n' -> '\\r'); encoding ''
+                                                      = the station's UserDB encoding, else UTF-8
+    ui.send(port_id, own_call, dest, text, cmd=True, poll=False, pid=0xF0)    UI frames (256 bytes each)
+    chan.disconnect(ch_id), chan.disconnect_all()
+    chan.set_t2(ch_id, ms=0, auto=False), chan.set_paclen(ch_id, pac_len), chan.set_maxframe(ch_id, max_frame)
+    chan.linkholder(ch_id, on, interval_min=0, text=None)    interval_min 0 / text None: unchanged
+    chan.cli_remote(ch_id, on)
+    port.unblock_all(), port.block_all(state=1)       the start and the end of the window (local only by area)
+    monitor.rx_echo(on)
+    core.quit(), core.restart()                       admin: the normal end (as a stop signal), end and new start
+    alarm.reset('bell') is in commands.py
+
+All of them are local only for now (KOORDINATION>CORE-62 point 4: the network releases are Security's, S3).
+The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
+"""
+from core.ui_port.commands import _live_conn, command
+from core.ui_port.jobs import JobFailed
+
+UI_CHUNK = 256          # bytes per UI frame (as the window sent them)
+MAX_TEXT = 64 * 1024    # characters per chan.send / ui.send
+
+
+def _encoding(conn, encoding: str) -> str:
+    if encoding:
+        return encoding
+    ent = getattr(conn, 'user_db_ent', None)
+    return str(getattr(ent, 'Encoding', '') or 'UTF-8') if ent else 'UTF-8'
+
+
+def _check_encoding(name: str):
+    import codecs
+    try:
+        codecs.lookup(name)
+    except LookupError:
+        raise ValueError(f'unknown encoding {name!r}') from None
+
+
+@command('chan.send', role='operator', local_only=True,
+         args={'ch_id': int, 'text': str, 'encoding': (str, ''), 'use_prp': (bool, True)})
+def _chan_send(core, ch_id, text, encoding, use_prp):
+    """ text from the input field to the station of a channel, in its encoding (UserDB) """
+    if len(text) > MAX_TEXT:
+        raise ValueError(f'text longer than {MAX_TEXT}')
+    conn = _live_conn(core, ch_id)
+    enc = _encoding(conn, encoding)
+    _check_encoding(enc)
+    conn.send_data(text.replace('\n', '\r').encode(enc, 'ignore'), use_prp=use_prp)
+
+
+@command('ui.send', role='operator', local_only=True,
+         args={'port_id': int, 'own_call': str, 'dest': str, 'text': str, 'cmd': (bool, True), 'poll': (bool, False),
+               'pid': (int, 0xF0)})
+def _ui_send(core, port_id, own_call, dest, text, cmd, poll, pid):
+    """ UI frames with the text on a port (dest: 'CALL' or 'CALL VIA1 VIA2' as the window takes it) """
+    if len(text) > MAX_TEXT:
+        raise ValueError(f'text longer than {MAX_TEXT}')
+    if not 0 <= pid <= 0xFF:
+        raise ValueError(f'pid {pid} out of range')
+    port = core.port_manager.ax25_ports.get(port_id)
+    if port is None:
+        raise JobFailed(f'no port {port_id}')
+    data = text.replace('\n', '\r').encode()
+    if not (dest and own_call and data):
+        raise ValueError('own call, destination and text needed')
+    for i in range(0, len(data), UI_CHUNK):
+        port.send_UI_frame(own_call=own_call, add_str=dest.upper(), text=data[i:i + UI_CHUNK], cmd_poll=(cmd, poll),
+                           pid=pid)
+
+
+@command('chan.disconnect', role='operator', local_only=True, args={'ch_id': int})
+def _chan_disconnect(core, ch_id):
+    """ disconnects the connection of a channel """
+    _live_conn(core, ch_id).conn_disco()
+
+
+@command('chan.disconnect_all', role='operator', local_only=True, args={})
+def _chan_disconnect_all(core):
+    """ disconnects every connection (also those without a channel) """
+    core.connection_manager.disco_all_Conn()
+
+
+@command('chan.set_t2', role='operator', local_only=True, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)})
+def _chan_set_t2(core, ch_id, ms, auto):
+    """ T2 of a channel: automatic, or ms (10-5000, kept in range by the connection) """
+    conn = _live_conn(core, ch_id)
+    conn.set_T2auto(bool(auto))
+    if not auto:
+        if ms <= 0:
+            raise ValueError('ms needed without auto')
+        conn.set_T2var(ms)
+    conn.calc_irtt()
+
+
+@command('chan.set_paclen', role='operator', local_only=True, args={'ch_id': int, 'pac_len': int})
+def _chan_set_paclen(core, ch_id, pac_len):
+    """ PacLen of a channel (1-256) """
+    conn = _live_conn(core, ch_id)
+    conn.parm_PacLen = min(max(pac_len, 1), 256)
+    conn.calc_irtt()
+
+
+@command('chan.set_maxframe', role='operator', local_only=True, args={'ch_id': int, 'max_frame': int})
+def _chan_set_maxframe(core, ch_id, max_frame):
+    """ MaxFrame of a channel (1-7, with modulo 128 up to 127) """
+    conn = _live_conn(core, ch_id)
+    top = 127 if getattr(conn, 'modulo', 8) == 128 else 7
+    if not 1 <= max_frame <= top:
+        raise ValueError(f'max_frame 1-{top}')
+    conn.parm_MaxFrame = max_frame
+
+
+LINK_HOLDER_TEXT_MAX = 512     # characters of the link holder text (GUI>KOORDINATION-309 2)
+
+
+@command('chan.linkholder', role='operator', local_only=True,
+         args={'ch_id': int, 'on': bool, 'interval_min': (int, 0), 'text': (str, None)})
+def _chan_linkholder(core, ch_id, on, interval_min, text):
+    """ the link holder of a channel on/off (on: the first text goes out in the next round, as the old window and
+        the side frame did - KOORDINATION>CORE-93 a); interval_min > 0 sets it,
+        text (1..512 characters, '\\n' -> '\\r' as the window's text field did) sets the text sent """
+    conn = _live_conn(core, ch_id)
+    if interval_min < 0 or interval_min > 24 * 60:
+        raise ValueError('interval_min 0-1440')
+    if text is not None and not 0 < len(text) <= LINK_HOLDER_TEXT_MAX:
+        raise ValueError(f'text 1-{LINK_HOLDER_TEXT_MAX} characters')
+    if interval_min:
+        conn.link_holder_interval = interval_min
+    if text is not None:
+        conn.link_holder_text = text.replace('\r\n', '\r').replace('\n', '\r')
+    conn.link_holder_on = bool(on)
+    if on:
+        conn.link_holder_timer = 0
+    events = getattr(core, 'ui_events', None)
+    if events is not None:
+        events.publish('channel_changed', what='status')        # the window's status line (as before)
+
+
+@command('chan.cli_remote', role='operator', local_only=True, args={'ch_id': int, 'on': bool})
+def _chan_cli_remote(core, ch_id, on):
+    """ remote commands of the station on a channel allowed or not """
+    _live_conn(core, ch_id).cli_remote = bool(on)
+
+
+@command('port.unblock_all', role='operator', args={})
+def _port_unblock_all(core):
+    """ opens every port for incoming connections (the window's start) """
+    core.port_manager.unblock_all_ports()
+
+
+@command('port.block_all', role='operator', args={'state': (int, 1)})
+def _port_block_all(core, state):
+    """ holds every port closed (the window's end; state as port_manager.block_all_ports) """
+    core.port_manager.block_all_ports(state)
+
+
+@command('monitor.rx_echo', role='operator', local_only=True, args={'on': bool})
+def _monitor_rx_echo(core, on):
+    """ RX echo of the ports on/off (the window keeps its setting in its own config) """
+    core.port_manager.rx_echo_on = bool(on)
+
+
+@command('core.quit', role='admin', local_only=True, args={})
+def _core_quit(core):
+    """ the normal end of PoPT, as a stop signal (systemctl stop): data saved, links and ports closed """
+    stop = getattr(core, '_stop_request', None)
+    if stop is None:
+        raise JobFailed('PoPT cannot end on its own here (no stop request attached)')
+    if stop.is_set():
+        return
+    stop.request('quit by the user interface')
+
+
+@command('core.restart', role='admin', local_only=True, args={})
+def _core_restart(core):
+    """ the normal end and a new start of PoPT """
+    if not core.request_restart(by='ui'):
+        raise JobFailed('no restart now (PoPT is ending or cannot end on its own)')
+
+
+@command('core.save_declined', role='viewer', local_only=True, args={})
+def _core_save_declined(core):
+    """ the window got save_all but stores nothing now (it is quitting): the core decides whether the config is
+    written anyway (GUI>KOORDINATION-295 b) """
+    core.ui_save_declined()

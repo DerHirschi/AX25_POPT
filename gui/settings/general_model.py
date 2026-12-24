@@ -145,6 +145,7 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
     form['map_cache'] = str(_normalized_gui(gui_cfg, MAP_CACHE_KEY))
     for key in LOG_FIELDS:
         form['log_' + key] = str(log_cfg[key])
+    form['cmd_log'] = bool(log_cfg['cmd_log'])          # gap audit r53: command log switch
     form['dump_on'] = bool(log_cfg['dump_on'])
     form['dump_min'] = str(log_cfg['dump_min'])
     guestbook = normalize_guestbook_cfg(guestbook_cfg)
@@ -218,6 +219,8 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
     for key in LOG_FIELDS:
         _default, low, high = LOG_LIMITS[key]
         log[key] = _int_field(form, 'log_' + key, low, high, errors)
+    if 'cmd_log' in form:
+        log['cmd_log'] = bool(form['cmd_log'])
     if 'dump_on' in form:                   # the remote form has no dump fields: the stored values stay
         log['dump_on'] = bool(form['dump_on'])
         log['dump_min'] = _int_field(form, 'dump_min', *DUMP_MIN_LIMITS, errors)

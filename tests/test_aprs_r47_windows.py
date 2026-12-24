@@ -30,10 +30,11 @@ class TestMessageWindowRefresh(unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         self.root.geometry('1280x720')
         self.ais = FakeAIS()
-        self.mgr = SimpleNamespace(aprs_pn_msg_win=None)
-        self.win_root = SimpleNamespace(main_win=self.root, style=None, style_name='default',
-                                        get_PH_mainGUI=lambda: None, get_AIS_mainGUI=lambda: self.ais,
-                                        toplevel_manager=self.mgr)
+        # Fern-GUI S2 order 5: the window reaches the fake core over the facade (tests/aprs_ui_client.py)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.client = AprsUiClient(aprs_core(self.ais))
+        self.win_root = aprs_gui(self.client, main_win=self.root, style=None, style_name='default')
+        self.mgr = self.win_root.toplevel_manager
         patch = mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_stat_CFG_keys',
                            return_value=['MD9OWN', 'MD9DIG'])
         patch.start()
@@ -103,7 +104,7 @@ class TestTreeSort(unittest.TestCase):
     def _digi_tab(self):
         from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
         mon_root = SimpleNamespace(port_filter_var=tk.StringVar(self.root, value=''))
-        tab = APRSmonDIGIMonTree(self.root, mon_root, SimpleNamespace(get_aprs_ais=lambda: None))
+        tab = APRSmonDIGIMonTree(self.root, mon_root)
         tree = tab.digi_tree
         rows = [('MD1AAA', '10', '1', 'RF>RF', '', '02.01.26 10:00:00', 'a'),
                 ('MD2BBB', '2', '3', 'IS>RF', '', '01.01.26 12:00:00', 'b'),
@@ -134,7 +135,7 @@ class TestTreeSort(unittest.TestCase):
     def test_igate_trees_too(self):
         from gui.aprs.guiAPRS_Monitor.guiAPRSmon_ownIGate_Mon import APRSmonIGateMonTree
         mon_root = SimpleNamespace(port_filter_var=tk.StringVar(self.root, value=''))
-        tab = APRSmonIGateMonTree(self.root, mon_root, SimpleNamespace(get_aprs_ais=lambda: None))
+        tab = APRSmonIGateMonTree(self.root, mon_root)
         tree = tab.own_igate_tree
         for row in (('MD1AAA', '1', '', 'RF>IS', 'MD1DIG', '', ''), ('MD2BBB', '2', '', 'IS>RF', 'MD9DIG', '', '')):
             tree.insert('', 'end', values=row)
@@ -157,14 +158,15 @@ class _MonCase(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.ais = _AIS()
-        handler = SimpleNamespace(get_aprs_ais=lambda: self.ais, get_userDB=lambda: None)
-        self.manager = SimpleNamespace(aprs_mon_win=None, aprs_pn_msg_frame=[])
+        # Fern-GUI S2 order 5: the monitor reaches this APRS object only over the facade (aprs_ui_client.py)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.client = AprsUiClient(aprs_core(self.ais))
         self.gc_wins = []
-        self.root_win = SimpleNamespace(main_win=self.root, text_size=10, toplevel_manager=self.manager,
-                                        guiIcon=SimpleNamespace(get_aprs_icon_tab_16=lambda: {},
-                                                                get_aprs_icon_tab_24=lambda: {}),
-                                        get_PH_mainGUI=lambda: handler, add_win_gc=self.gc_wins.append,
-                                        add_thread_gc=lambda t: None)
+        self.root_win = aprs_gui(self.client, main_win=self.root, text_size=10,
+                                 guiIcon=SimpleNamespace(get_aprs_icon_tab_16=lambda: {},
+                                                         get_aprs_icon_tab_24=lambda: {}),
+                                 add_win_gc=self.gc_wins.append, add_thread_gc=lambda t: None)
+        self.manager = self.root_win.toplevel_manager
         self.mon = None
 
     def make_mon(self):

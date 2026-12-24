@@ -3680,6 +3680,83 @@ for _key, _texts in _ROUTE_AUDIT_BBS.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# PRIO 89: reports of the route audit to the sysops of other BBS (core/route_audit/sysop_report.py, the dialog
+# gui/route_audit/report_dlg.py); German and English only - the report goes out in one of them
+_SYSOP_REPORT = {
+    'ra_rp_subject': ('Forward-Hinweise von {own}', 'Forward notes from {own}'),
+    'ra_rp_hello': ('Hallo Sysop von {box},', 'Hello sysop of {box},'),
+    'ra_rp_intro': ('dies ist ein Hinweis der Box {own} (PoPT, Routen-Audit). Beim Mail-Forward sind uns die '
+                    'folgenden Punkte aufgefallen, die {box} betreffen. Vielleicht hilft es; ist alles so gewollt, '
+                    'bitte einfach ignorieren.',
+                    'this is a note from the box {own} (PoPT, route audit). While forwarding mail we noticed the '
+                    'points below that concern {box}. Perhaps it helps; if everything is as intended, please just '
+                    'ignore it.'),
+    'ra_rp_path': ('Weg (Laufrichtung der Mail): {path}', 'Path (as the mail ran): {path}'),
+    'ra_rp_reason': ('Befund: {text}', 'Finding: {text}'),
+    'ra_rp_hint': ('Hinweis: {text}', 'Note: {text}'),
+    'ra_rp_since': ('seit: {since}', 'since: {since}'),
+    'ra_rp_more': ('… und {n} weitere Punkte.', '… and {n} more points.'),
+    'ra_rp_outro': ('Danke fürs Anschauen. Rückfragen gern als PN an SYSOP@{own}.',
+                    'Thanks for having a look. Questions are welcome as PN to SYSOP@{own}.'),
+    'ra_rp_bye': ('73 de {own}', '73 de {own}'),
+    'ra_rp_hint_b1a': ('Falls {box} noch läuft: bitte prüfen, ob Mails in unsere Richtung noch geforwardet werden.',
+                       'If {box} is still running: please check whether mail towards us is still forwarded.'),
+    'ra_rp_hint_b1b': ('Unsere Forward-Verbindungen zu {box} kommen seit einiger Zeit nicht zustande; Mails '
+                       'warten hier. Bitte Erreichbarkeit und Link prüfen.',
+                       'Our forward connections to {box} have not worked for some time; mails are waiting here. '
+                       'Please check that the box is reachable and the link works.'),
+    'ra_rp_hint_b1c': ('Über {box} kommt kein Weg zu {dest} mehr. Falls sich der Forward von {box} geändert hat, '
+                       'bitte kurz Bescheid geben.',
+                       'No path to {dest} comes over {box} any more. If the forward of {box} changed, please let '
+                       'us know.'),
+    'ra_rp_hint_b2': ('Mails von {dest} kommen über {box} auf einem langen Weg. Vielleicht gibt es dort einen '
+                      'kürzeren Forward.',
+                      'Mails from {dest} come over {box} on a long path. Perhaps a shorter forward is possible '
+                      'there.'),
+    'ra_rp_hint_b3': ('Im Weg steht eine Box doppelt (Schleife). Bitte die Forward-Regeln für dieses Ziel prüfen.',
+                      'A box appears twice in the path (loop). Please check the forward rules for this '
+                      'destination.'),
+    'ra_rp_hint_b4': ('Unsere Forward-Sitzungen mit {box} schlagen oft fehl. Bitte Link und Forward-Einstellungen '
+                      'prüfen.',
+                      'Our forward sessions with {box} often fail. Please check the link and the forward '
+                      'settings.'),
+    'ra_rp_hint_b5': ('Mails für {box} stauen sich hier. Bitte prüfen, ob {box} Forward von uns annimmt.',
+                      'Mails for {box} pile up here. Please check whether {box} accepts forward from us.'),
+    'ra_rp_button': ('Bericht an Sysop …', 'Report to sysop …'),
+    'ra_rp_title': ('Bericht an die Sysops der beteiligten Boxen', 'Report to the sysops of the boxes involved'),
+    'ra_rp_help': ('Je Box ein Text aus den offenen BBS-Vorschlägen (ausgeblendete nicht), als PN an SYSOP@Box über '
+                   'den normalen Forward, Absender der Sysop-Call der Station. Sprache nach UserDB der Box '
+                   '(Deutsch, sonst '
+                   'Englisch). Erst „Senden“ verschickt etwas.',
+                   'One text per box from the open BBS suggestions (hidden ones not), as PN to SYSOP@box over the '
+                   'normal forward, sender the sysop call of the station. Language from the UserDB of the box '
+                   '(German, else '
+                   'English). Nothing goes out before “Send”.'),
+    'ra_rp_scope_row': ('nur markierter Vorschlag', 'marked suggestion only'),
+    'ra_rp_scope_all': ('alle Boxen', 'all boxes'),
+    'ra_rp_box': ('Box', 'Box'),
+    'ra_rp_to': ('An: {to} · Sprache: {lang} · Punkte: {n} · zuletzt: {last}',
+                 'To: {to} · language: {lang} · points: {n} · last: {last}'),
+    'ra_rp_never': ('noch nie', 'never'),
+    'ra_rp_via': ('über {partner}', 'via {partner}'),
+    'ra_rp_no_route': ('keine Route ({reason}) – wird nicht gesendet', 'no route ({reason}) - not sent'),
+    'ra_rp_addr_unknown': ('Adresse unbekannt – wird nicht gesendet', 'address unknown - not sent'),
+    'ra_rp_cut': ('[gekürzt]', '[shortened]'),
+    'ra_rp_none': ('Keine offenen BBS-Vorschläge, die andere Boxen betreffen.',
+                   'No open BBS suggestions that concern other boxes.'),
+    'ra_rp_send_one': ('Diese Box senden', 'Send this box'),
+    'ra_rp_send_all': ('Alle senden', 'Send all'),
+    'ra_rp_confirm': ('{n} Bericht(e) als PN senden an:\n{to}', 'Send {n} report(s) as PN to:\n{to}'),
+    'ra_rp_sent': ('Gesendet: {ok} von {n} (Protokoll: {path})', 'Sent: {ok} of {n} (log: {path})'),
+    'ra_rp_no_bbs': ('Keine BBS aktiv: Bericht nicht möglich.', 'No BBS active: no report possible.'),
+    'ra_rp_auto': ('automatisch senden, je Box höchstens alle', 'send automatically, per box at most every'),
+    'ra_rp_days': ('Tage (nur bei Änderungen)', 'days (only after changes)'),
+    'ra_rp_save': ('Speichern', 'Save'),
+    'ra_rp_close': ('Schließen', 'Close'),
+}
+for _key, _texts in _SYSOP_REPORT.items():
+    _DE_EN[_key] = _texts
+
 
 def _build() -> dict:
     table = {}

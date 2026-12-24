@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from ax25.ax25_ports.mcast.stat_provider import McastStatProvider
 from core.statistics.hub import StatisticsHub
+from stats_facade_fake import stats_facade
 
 NOW = time.time()
 
@@ -46,7 +47,8 @@ class TestMcastProviderInWindow(unittest.TestCase):
         self.hub.register(McastStatProvider(get_server=lambda: self.server))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_PH_mainGUI=lambda: core,
+                                        get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(self.root_win)
 

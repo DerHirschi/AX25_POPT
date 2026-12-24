@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
 from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
+from gui_fake_client import CoreRowsClient
 
 READY = next(i for i, row in AX25L3_STATE_TAB.items() if row[1] == 'BEREIT')
 
@@ -35,6 +36,8 @@ class _Gui:
         self.stat_info_encoding_var = tk.StringVar(root)
         self.toplevel_manager = SimpleNamespace(open_user_db_win=lambda e=None: None,
                                                 open_ft_manager=self._ft)
+        # Fern-GUI S2: the bars read channel rows over the UI client, built by the core's own row builders
+        self.ui_client = CoreRowsClient(lambda: {self.channel_index: self.conn} if self.conn is not None else {})
 
     def _ft(self, event=None):
         self.ft_clicks += 1

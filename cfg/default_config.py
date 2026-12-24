@@ -613,6 +613,8 @@ def getNew_maniGUI_parm():
         #################
         # MSG Center
         guiMsgC_parm_text_size      = int(DEF_TEXTSIZE),
+        # mark an unread mail read after it stayed selected alone so many seconds (0 = at once, -1 = never)
+        guiMsgC_parm_read_delay     = 1.5,
         #################
         # F-Texte
         gui_f_text_tab              = {k: (b'', 'UTF-8') for k in range(1, 13)},

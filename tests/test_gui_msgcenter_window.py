@@ -76,20 +76,33 @@ class FakeFacade:
         return None
 
 
+def old_bbs_path():
+    """ R54: once a test imported DEV-BBS' area modules (core/ui_port/areas.py), has_query('bbs.msg_list') is true
+    and the center takes the S2 path - the old path tests hide the bbs.* names (restored when the patch stops;
+    the S2 path: test_gui_msgcenter_port) """
+    from core.ui_port.queries import QUERIES
+    return mock.patch.dict(QUERIES, {n: q for n, q in QUERIES.items() if not n.startswith('bbs.')}, clear=True)
+
+
 class _Base(unittest.TestCase):
     def setUp(self):
         self.root = _bs3._tk_root()
         self.addCleanup(self.root.destroy)
         FakeFacade.calls = []
+        old_path = old_bbs_path()            # the old facade path, whatever an earlier test imported
+        old_path.start()
+        self.addCleanup(old_path.stop)
         patch = mock.patch('bbs.bbs_center_facade.BbsCenterRead', FakeFacade)
         patch.start()
         self.addCleanup(patch.stop)
         self.bbs = mock.Mock(spec=['get_pms_cfg', 'set_in_msg_notNew'])
         self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST'}
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs, api=SimpleNamespace(set_pmsMailAlarm=lambda _x: None))
+        handler = SimpleNamespace(get_bbs=lambda: self.bbs)
         self.manager = SimpleNamespace(MSG_Center_win=None, newPMS_MSG_win=None)
+        from gui_fake_client import CoreRowsClient
         self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10)
+                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10,
+                                        ui_client=CoreRowsClient(dict))
 
     def open(self):
         from gui.msgcenter.center_win import MessageCenter
@@ -101,15 +114,31 @@ class _Base(unittest.TestCase):
     def pump(self, win, until=None, timeout=3.0):
         end = time.time() + timeout
         while time.time() < end:
+            for hook in getattr(self, 'pump_hooks', ()):
+                hook()                      # the S2 tests: the core's round, the collector's drain
             win.update()
-            if not win._runner.busy and (until is None or until()):
+            if not win.busy and (until is None or until()):
                 win.update()
                 return
             time.sleep(0.01)
-        self.fail('helper thread did not finish')
+        self.fail('the reads did not finish')
 
 
 class TestWindow(_Base):
+    def test_open_resets_the_mail_alarm(self):
+        """ Fern-GUI S2: the mail alarm goes off with the command alarm.reset, not with core.api """
+        self.open()
+        self.assertIn(('alarm.reset', {'name': 'pms_mail'}), self.root_win.ui_client.calls)
+
+    def test_old_path_knows_the_own_bbs_for_times(self):
+        """ KOORDINATION>GUI-172: the list page and the head get the own BBS call (an own local mail: local time) """
+        win = self.open()
+        self.assertEqual(win._page.own, 'MD1HST')
+        mail = {'from_call': 'MD1HST', 'from_bbs': 'MD1HST', 'to_call': 'MD2ABC', 'time': '2026-12-24 17:30:00'}
+        with mock.patch('gui.msgcenter.data_model.time_is_local', return_value=True) as rule:
+            win._show_head(mail)
+        self.assertEqual(rule.call_args[0][2:], ('pms_in', 'MD1HST'))
+
     def test_tree_list_preview(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             win = self.open()
@@ -137,7 +166,8 @@ class TestWindow(_Base):
         win._toggle_route()
         win.update()
         self.assertTrue(win._route.winfo_ismapped())
-        self.bbs.set_in_msg_notNew.assert_called_once_with('2_MD2BBS')   # read: no longer new
+        # GUI-163: 'read' only after the delay (default 1.5 s), see test_gui_msgcenter_read_delay
+        self.bbs.set_in_msg_notNew.assert_not_called()
 
     def test_folder_change_and_partner(self):
         win = self.open()

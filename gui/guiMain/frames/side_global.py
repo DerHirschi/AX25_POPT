@@ -27,6 +27,7 @@ from cfg.logger_config import logger
 from core.security import remote_lock
 from gui.guiMain import incoming_mode
 from gui.guiMain.incoming_mode import MODE_ALLOW, MODE_REJECT
+from gui.guiMain.ui_access import core_call_then, snapshot
 from gui.routing.common import Tooltip
 from sound.popt_sound import SOUND
 
@@ -71,30 +72,24 @@ def set_fwd(bbs, on: bool) -> bool:
     return True
 
 
+DX_WAIT_S = 3.0             # the switch waits this long for the result of dx.start / dx.stop
+DX_SETTLE_S = 0.5           # after the result: until the snapshot dx_state shows it
+
+
 def dx_of(root):
-    try:
-        from automation import dx_mode_view
-        return dx_mode_view.get_dx(root.get_PH_mainGUI())
-    except Exception:       # no DX mode (tests, old core)
-        return None
+    """ S2: the snapshot dx_state, None when there is no DX mode (or no connection to the core) """
+    state = snapshot(root, 'dx_state')
+    return state if state and state.get('available') else None
 
 
 def dx_active(dx) -> bool:
-    try:
-        return bool(dx.status().get('ports')) if dx is not None else False
-    except Exception:
-        return False
+    return bool(dx.get('active')) if dx else False
 
 
-def set_dx(dx, on: bool) -> bool:
-    """ on: the ports of the DX settings (or the port of the DX alarm); False when nothing started / stopped """
-    if dx is None:
-        return False
-    try:
-        return bool(dx.start(by='hand') if on else dx.stop(by='hand'))
-    except Exception as ex:
-        logger.warning(f"Global tab: DX mode switch: {ex!r}")
-        return False
+def set_dx(root, on: bool, done) -> int:
+    """ S2: command dx.start (the ports of the DX settings or of the DX alarm) / dx.stop; done(ok, error) when the
+    core ran it. The job id, 0 when refused at once """
+    return core_call_then(root, 'dx.start' if on else 'dx.stop', done)
 
 
 # Services (GUI-103): (owner, object getter, state, on, off) - the core APIs come from their owners; names as
@@ -302,8 +297,21 @@ class GlobalTab:
             self.sync()
 
     def _on_dx(self):
-        dx = dx_of(self._root)
-        if not set_dx(dx, self.dx_var.get()) and self.dx_var.get():
+        on = self.dx_var.get()
+        if set_dx(self._root, on, self._dx_done):
+            self._dx_wait = time.monotonic() + DX_WAIT_S        # the switch keeps its place until the core answers
+            return
+        if on:
+            self._open_dx()
+        self.sync()
+
+    def _dx_done(self, ok: bool, _error: str):
+        if ok:
+            # done; the snapshot dx_state follows in the next core round - until then the switch stays
+            self._dx_wait = time.monotonic() + DX_SETTLE_S
+            return
+        self._dx_wait = 0.0
+        if self.dx_var.get():
             self._open_dx()     # nothing started (no radio port in the DX settings): the window says why
         self.sync()
 
@@ -347,7 +355,7 @@ class GlobalTab:
             self.fwd_var.set(fwd)
         dx = dx_of(self._root)
         self.dx_box.configure(state='disabled' if dx is None else 'normal')
-        if dx_active(dx) != self.dx_var.get():
+        if time.monotonic() >= getattr(self, '_dx_wait', 0.0) and dx_active(dx) != self.dx_var.get():
             self.dx_var.set(dx_active(dx))
         blocked = block_state(self._root)
         if blocked != self.block_var.get():

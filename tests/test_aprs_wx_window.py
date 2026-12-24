@@ -63,6 +63,9 @@ class _DB:
         return list(self.tree)
 
 
+DIRECT_PATH = ('stats.cached', 'aprs.wx_export')      # facade names the window would take instead
+
+
 class TestWXWindow(unittest.TestCase):
     def setUp(self):
         try:
@@ -79,8 +82,15 @@ class TestWXWindow(unittest.TestCase):
                                         get_PH_mainGUI=lambda: core)
         # the window settings stay in this test (no POPT_CFG state between tests)
         self.saved = []
+        # this file tests the direct path over the hub: pinned, whatever registered stats.cached / aprs.wx_export
+        # before (R54: other tests import them - KOORDINATION>APRS-49); the facade path: test_aprs_s2_wx_stats.py
+        from gui.guiMain import ui_access
+        has_query = ui_access.has_query
         patches = [mock.patch('gui.aprs.guiAPRS_wx_win.load_wx_gui_cfg', return_value={}),
-                   mock.patch('gui.aprs.guiAPRS_wx_win.save_wx_gui_cfg', side_effect=self.saved.append)]
+                   mock.patch('gui.aprs.guiAPRS_wx_win.save_wx_gui_cfg',
+                              side_effect=lambda cfg, owner=None: self.saved.append(cfg)),
+                   mock.patch.object(ui_access, 'has_query', side_effect=lambda name: name not in DIRECT_PATH and
+                                     has_query(name))]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)

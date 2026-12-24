@@ -3,19 +3,105 @@ from tkinter import ttk
 from tkinter import messagebox
 
 from UserDB.UserDBmain import USER_DB
-from bbs.bbs_constant import GET_MSG_STRUC
 from cfg.bundled import bundled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
-from cli.StringVARS import replace_StringVARS
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
+from gui.guiMain import ui_access
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
 from gui.guiMsgBoxes import open_file_dialog, save_file_dialog, WarningMsg
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
+
+
+SAVE_WAIT_S = 30           # no job_done after this long: the save counts as failed (core gone or stuck)
+NO_ANSWER = 'no answer from the core'
+
+
+def owner_of(root_win):
+    """ the object ui_access finds the UiClient through: the main window, or the window a message center opened
+        this one from (its _root_win) """
+    if ui_access.client_of(root_win) is not None:
+        return root_win
+    return getattr(root_win, '_root_win', root_win)
+
+
+def _offered(name: str) -> bool:
+    from core.ui_port.queries import QUERIES
+    return name in QUERIES
+
+
+class SaveWatch:
+    """ one save job at a time (bbs.msg_save / bbs.template_save, Fern-GUI S2 order 6): start(name, on_done,
+        **args) sends it, watches job_done and bbs_msg_saved in the window's Tk loop and calls
+        on_done(ok, error, mid). Slow jobs run one after the other: the bbs_msg_saved right before the own
+        job_done is the own one (bbs/bbs_ui_port_msg.py). mid is 0 when the job saved nothing """
+
+    def __init__(self, widget, owner, clock=None):
+        import time
+        self._widget = widget
+        self._owner = owner
+        self._clock = clock or time.monotonic
+        self._sub = None
+        self._job = 0
+        self._since = 0.0
+        self._last_mid = 0
+        self._result = None
+        self._on_done = None
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._job)
+
+    def start(self, name: str, on_done, **args) -> bool:
+        if self._job:
+            return False
+        client = ui_access.client_of(self._owner)
+        if client is None:
+            on_done(False, NO_ANSWER, 0)
+            return False
+        if self._sub is None:
+            self._sub = client.subscribe(self._on_event, kinds={'job_done', 'bbs_msg_saved'})   # before the call
+        self._sub.drain()                   # what came before this job is not its answer (no job: ignored)
+        self._last_mid, self._result, self._on_done = 0, None, on_done
+        self._job = ui_access.core_call(self._owner, name, **args)
+        if not self._job:
+            on_done(False, NO_ANSWER, 0)
+            return False
+        self._since = self._clock()
+        self._widget.after(100, self.poll)
+        return True
+
+    def _on_event(self, kind, fields):
+        if not self._job:
+            return
+        if kind == 'bbs_msg_saved':
+            self._last_mid = int(fields.get('mid') or 0)
+        elif kind == 'job_done' and fields.get('id') == self._job:
+            self._result = (bool(fields.get('ok')), str(fields.get('error') or ''))
+
+    def poll(self):
+        if self._sub is not None:
+            self._sub.drain()
+        if not self._job:
+            return
+        if self._result is None:
+            if self._clock() - self._since < SAVE_WAIT_S:
+                self._widget.after(100, self.poll)
+                return
+            self._result = (False, NO_ANSWER)
+        (ok, error), on_done, mid = self._result, self._on_done, self._last_mid
+        self._job, self._result, self._on_done = 0, None, None
+        on_done(ok, error, mid if ok or error == 'not queued' else 0)
+
+    def close(self):
+        client = ui_access.client_of(self._owner)
+        if self._sub is not None and client is not None:
+            client.unsubscribe(self._sub)
+        self._sub, self._job, self._on_done = None, 0, None
 
 
 class BBS_newMSG(tk.Toplevel):
@@ -24,13 +110,11 @@ class BBS_newMSG(tk.Toplevel):
         if reply_msg is None:
             reply_msg      = {}
         self._root_win     = root_win
-        if hasattr(root_win, 'get_PH_mainGUI'):
-            self._popt_handler = root_win.get_PH_mainGUI()
-        elif hasattr(root_win, 'get_popt_handler'):
-                self._popt_handler = root_win.get_popt_handler()
-        else:
-            raise AttributeError("No get_popt_handler/get_PH_main_GUI")
-        self._bbs_obj      = self._popt_handler.get_bbs()
+        # Fern-GUI S2 order 6: the core only through the facade (bbs.compose_cfg, bbs.msg_save, text.expand ...)
+        self._owner        = owner_of(root_win)
+        self._pms_cfg      = dict(ui_access.core_query(self._owner, 'bbs.compose_cfg') or {})
+        self._save_watch   = SaveWatch(self, self._owner)
+        self._draft_mid    = 0
         self.text_size     = int(POPT_CFG.load_guiPARM_main().get('guiMsgC_parm_text_size', self._root_win.text_size))
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ###################################
@@ -63,7 +147,6 @@ class BBS_newMSG(tk.Toplevel):
         ####################
         # VARS
         self._reply_msg         = reply_msg
-        self._mid               = 0
         self._msg_data          = {}
         self._msg_typ_var       = tk.StringVar(self, 'P')
         self._home_bbs_var      = tk.StringVar(self)
@@ -77,7 +160,7 @@ class BBS_newMSG(tk.Toplevel):
         # PRIO 86 E7: the address book first (favourites in front), then the BBS sysops as before
         from UserDB import addressbook
         prmail_list = list(dict.fromkeys([r['prmail'] for r in addressbook.address_book(limit=500) if r['prmail']]
-                                         + list(USER_DB.get_all_PRmail())))
+                                         + list(self._prmail_all())))
         if DEV_PRMAIL_ADD not in prmail_list:
             prmail_list.append(DEV_PRMAIL_ADD)
         self._chiefs = prmail_list
@@ -128,6 +211,7 @@ class BBS_newMSG(tk.Toplevel):
             self.bind(seq, self._insert_ftext)
         #####################
         self._init_RClick_menu()
+        self._show_sig_name()                   # PRIO 86 M5: the signature the draft came with
 
     def _init_RClick_menu(self):
         if self._text:
@@ -182,6 +266,56 @@ class BBS_newMSG(tk.Toplevel):
                               command=self._save_to_file,
                               underline=0)
         menubar.add_cascade(label=self._getTabStr('edit'), menu=MenuEdit, underline=0)
+        # PRIO 86 M5 (KOORDINATION>GUI-170): 'Signature: <name> ▾' - a switch replaces the old signature below
+        # '-- ' (compose_model.insert_signature), never a second one; filled when it opens (the list may change)
+        self._menubar = menubar
+        self._sig_var = tk.StringVar(self, '')
+        self._sig_menu = tk.Menu(menubar, tearoff=False, postcommand=self._fill_sig_menu)
+        menubar.add_cascade(label=self._sig_label(''), menu=self._sig_menu)
+        self._sig_index = menubar.index('end')
+
+    # ------------------------------------------------------------------ signature (PRIO 86 M5)
+    def _sig_label(self, name: str) -> str:
+        return self._getTabStr('mc_sig_menu').format(name or self._getTabStr('mc_sig_none')) + ' ▾'
+
+    def _body(self) -> str:
+        return self._text.get('1.0', 'end-1c') if self._text else ''
+
+    def _show_sig_name(self):
+        """ the menu head names the signature at the end of the text (none if it is not one of the list) """
+        from gui.msgcenter import signature_model as sm
+        from gui.msgcenter.center_win import signature_cfg
+        name = sm.name_in_body(signature_cfg(), self._body())
+        self._sig_var.set(name)
+        self._menubar.entryconfigure(self._sig_index, label=self._sig_label(name))
+
+    def _fill_sig_menu(self):
+        from gui.msgcenter import signature_model as sm
+        from gui.msgcenter.center_win import signature_cfg
+        cfg = signature_cfg()
+        self._sig_var.set(sm.name_in_body(cfg, self._body()))
+        menu = self._sig_menu
+        menu.delete(0, tk.END)
+        for name, shown in [('', self._getTabStr('mc_sig_none'))] + [(n, n) for n in sm.names(cfg)]:
+            menu.add_radiobutton(label=shown, value=name, variable=self._sig_var,
+                                 command=lambda n=name: self.choose_signature(n))
+        manager = getattr(self._root_win, 'toplevel_manager', None)
+        if callable(getattr(manager, 'open_window', None)):
+            menu.add_separator()
+            menu.add_command(label=self._getTabStr('mc_sig_open'),
+                             command=lambda: manager.open_window('pms_signatures'))
+
+    def choose_signature(self, name: str):
+        """ this signature instead of the one at the end of the text ('' = none) """
+        from gui.msgcenter import signature_model as sm
+        from gui.msgcenter.center_win import signature_cfg
+        if not self._text:
+            return
+        body = sm.switch(self._body(), signature_cfg(), name)
+        self._text.delete('1.0', tk.END)
+        self._text.insert('1.0', body)
+        self._show_sig_name()
+        self._update_msg_size()
 
     def _init_upper_btn_frame(self, root_frame):
         ttk.Button(root_frame,
@@ -234,7 +368,7 @@ class BBS_newMSG(tk.Toplevel):
 
 
         ttk.Label(from_frame, text='FWD-BBS: ').pack(side=tk.LEFT, expand=False, padx=25)
-        opt = ['AUTO', 'AUTO'] + self._bbs_obj.get_pms_cfg().get('home_bbs', [])
+        opt = ['AUTO', 'AUTO'] + list(self._pms_cfg.get('home_bbs') or [])
         if opt:
             self._home_bbs_var.set(opt[0])
         ttk.OptionMenu(from_frame,
@@ -348,7 +482,7 @@ class BBS_newMSG(tk.Toplevel):
             to_bbs = self._reply_msg['from_bbs']
             if to_bbs:
                 to_add = to_add + '@' + to_bbs
-            user_call = self._bbs_obj.get_pms_cfg().get('user', '')
+            user_call = self._pms_cfg.get('user', '')
             if self._reply_msg['to_call'] == user_call:
                 self._from_call_var.set(self._reply_msg['to_call'])
 
@@ -368,7 +502,7 @@ class BBS_newMSG(tk.Toplevel):
         to_bbs = self._reply_msg['to_bbs']
         if to_bbs:
             to_add = to_add + '@' + to_bbs
-        user_call = self._bbs_obj.get_pms_cfg().get('user', '')
+        user_call = self._pms_cfg.get('user', '')
         if self._reply_msg['from_call'] == user_call:
             self._from_call_var.set(self._reply_msg['from_call'])
         rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
@@ -382,65 +516,110 @@ class BBS_newMSG(tk.Toplevel):
 
     def _btn_send_msg(self, event=None):
         """ Cleanup hunt r42 (CLEANUP>BBS-12): a failed save or send is shown and the window stays open; the
-        draft is reused on the next click (no new draft per click); a failed CC is shown """
+        draft is reused on the next click (no new draft per click); a failed CC is shown. Fern-GUI S2 order 6:
+        saved and queued by one bbs.msg_save job, the answer comes later (SaveWatch) """
+        if self._save_watch.busy:
+            return
         if not self._save_msg():
-            messagebox.showerror(title=self._getTabStr('not_save_draft_hint1'),
-                                 message=self._getTabStr('not_save_draft_hint2'), parent=self)
+            self._show_not_saved()
             return
-        sent = self._send_msg()
-        if sent is None:
-            return                      # the address check has said why already
-        if not sent:
-            messagebox.showerror(title=self._getTabStr('bbs_send_failed_title'),
-                                 message=self._getTabStr('bbs_send_failed'), parent=self)
+        if not self._dest_call_check():
+            self._save_draft(lambda ok, error, mid: None)       # kept as draft as before; the check said why
             return
-        if self._msg_data.get('cc_add', '') and not self._send_msg_cc():
+        self._save_draft(self._on_sent, send=True)
+
+    def _on_sent(self, ok, error, mid):
+        if not self.winfo_exists():
+            return
+        if not ok:
+            if error == 'not queued':
+                messagebox.showerror(title=self._getTabStr('bbs_send_failed_title'),
+                                     message=self._getTabStr('bbs_send_failed'), parent=self)
+            else:
+                self._show_not_saved(error)
+            return
+        if not self._msg_data.get('cc_add', ''):
+            self._close()
+            return
+        cc_msg = self._cc_msg()
+        if cc_msg is None:
+            self._on_cc_sent(False, '', 0)
+            return
+        self._save_watch.start('bbs.msg_save', self._on_cc_sent, msg=cc_msg, mid=0, send=True,
+                               home_bbs=self._home_bbs_var.get())
+
+    def _on_cc_sent(self, ok, error, mid):
+        if not self.winfo_exists():
+            return
+        if not ok:
             messagebox.showwarning(title=self._getTabStr('bbs_send_failed_title'),
                                    message=self._getTabStr('bbs_send_cc_failed').format(self._msg_data.get('cc_add')),
                                    parent=self)
         self._close()
 
+    def _show_not_saved(self, error=''):
+        message = self._getTabStr('not_save_draft_hint2')
+        if error and error not in ('not saved',):
+            message = f'{message}\n{error}'
+        messagebox.showerror(title=self._getTabStr('not_save_draft_hint1'), message=message, parent=self)
+
+    def _save_draft(self, on_done, send=False):
+        """ bbs.msg_save of self._msg_data: this window's draft again (or the draft it was opened with) """
+        def done(ok, error, mid):
+            if mid:
+                self._draft_mid = mid       # the next click updates this draft, no new one (Cleanup hunt r42)
+            on_done(ok, error, mid)
+        mid = self._draft_mid or self._opened_draft_mid()
+        return self._save_watch.start('bbs.msg_save', done, msg=dict(self._msg_data), mid=mid, send=send,
+                                      home_bbs=self._home_bbs_var.get() if send else '')
+
+    def _opened_draft_mid(self) -> int:
+        """ the mid of the draft this window was opened with; a received mail (answer, forward) has none here:
+            its mid is not one of the outbox (the core saves a new message then, too) """
+        mid = self._reply_msg.get('mid')
+        if self._reply_msg.get('flag', '') != 'E' or isinstance(mid, bool) or not isinstance(mid, int):
+            return 0
+        return max(mid, 0)
+
     def _btn_save_msg(self, event=None):
-        # self.lower()
-        if self._save_msg():
-            messagebox.showinfo(title=self._getTabStr('save_draft_hint1'), message=self._getTabStr('save_draft_hint2'), parent=self)
+        if self._save_watch.busy:
+            return
+        if not self._save_msg():
+            self._show_not_saved()
+            return
+        self._save_draft(self._on_draft_saved)
+
+    def _on_draft_saved(self, ok, error, mid):
+        if not self.winfo_exists():
+            return
+        if ok:
+            messagebox.showinfo(title=self._getTabStr('save_draft_hint1'), message=self._getTabStr('save_draft_hint2'),
+                                parent=self)
         else:
-            messagebox.showerror(title=self._getTabStr('not_save_draft_hint1'),
-                                 message=self._getTabStr('not_save_draft_hint2'), parent=self)
-        # self.lift()
+            self._show_not_saved(error)
 
     def _btn_save_template(self, event=None):
-        """ PRIO 86: save as template (flag VL) in a helper thread (DB); an edited template is overwritten """
-        from bbs.bbs_center_facade import BbsCenterWrite
-        from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
+        """ PRIO 86: save as template (flag VL), DB in the core's worker (bbs.template_save); an edited template is
+            overwritten """
         from gui.msgcenter.compose_model import template_row
+        if self._save_watch.busy:
+            return
         row = template_row(self._from_call_var.get(), self._to_call_var.get(), self._msg_typ_var.get(),
                            self._subject_var.get(), str(self._text.get('1.0', tk.END)[:-1]),
                            getattr(self, '_template_mid', None) or self._reply_msg.get('template_mid'))
-        if getattr(self, '_tpl_runner', None) is None:
-            self._tpl_runner = HoldRunner(name='ComposeTemplate')
-            self.bind('<Destroy>', lambda e: e.widget is self and self._tpl_runner.stop(), add='+')
-        writer = BbsCenterWrite(self._popt_handler.get_bbs)
+        mid = int(row.pop('mid', 0) or 0)
 
-        def done(result, error):
-            ok, mid = result if error is None and isinstance(result, tuple) else (False, '')
+        def done(ok, error, got):
             if not self.winfo_exists():
                 return
             if ok:
-                self._template_mid = mid
+                self._template_mid = got
                 messagebox.showinfo(title=self._getTabStr('mc_f_templates'),
                                     message=self._getTabStr('mc_template_saved'), parent=self)
             else:
                 messagebox.showerror(title=self._getTabStr('mc_f_templates'),
-                                     message=f"{self._getTabStr('not_save_draft_hint2')}\n{mid or ''}", parent=self)
-
-        def poll():
-            if self.winfo_exists():
-                self._tpl_runner.poll()
-                if self._tpl_runner.busy:
-                    self.after(POLL_MS, poll)
-        self._tpl_runner.submit(writer.save_template, row, on_done=done)
-        self.after(POLL_MS, poll)
+                                     message=f"{self._getTabStr('not_save_draft_hint2')}\n{error or ''}", parent=self)
+        self._save_watch.start('bbs.template_save', done, row=row, mid=mid)
 
     def _btn_delete_all(self, event=None):
         # self.lower()
@@ -452,12 +631,14 @@ class BBS_newMSG(tk.Toplevel):
         # self.lift()
 
     def _save_msg(self):
+        """ the fields of the message into self._msg_data (bbs.msg_save's msg); False with a log line if one is
+            missing. Saving is bbs.msg_save's (_save_draft) """
         sender = self._from_call_var.get().upper()
         if not sender:
             logger.error("PMS-newMSG: sender")
             return False
-        regio_add = self._bbs_obj.get_pms_cfg().get('regio', '').upper()
-        bbs_call  = self._bbs_obj.get_pms_cfg().get('user', '').upper()
+        regio_add = str(self._pms_cfg.get('regio', '')).upper()
+        bbs_call  = str(self._pms_cfg.get('user', '')).upper()
         sender_bbs = bbs_call + '.' + regio_add
 
         if any((not regio_add, not bbs_call)):
@@ -486,97 +667,59 @@ class BBS_newMSG(tk.Toplevel):
             return False
         if typ == 'P':
             if not recv_bbs:
-                """
-                pr_mail_add = USER_DB.get_PRmail(sender)
-                bbs_add = pr_mail_add.split('@')[-1]
-                if '.' in bbs_add:
-                    recv_bbs = bbs_add
-                """
                 recv_bbs = sender_bbs
             if not '.' in recv_bbs:
-                #print('No----')
-                #print(f'No: {recv_bbs}')
-                tmp_bbs = USER_DB.get_PRmail(recv_bbs)
+                tmp_bbs = self._prmail(recv_bbs)
                 if tmp_bbs:
                     recv_bbs = tmp_bbs
-                #print(f'No: {recv_bbs}')
 
-
-        cc_add      = self._to_cc_call_var.get()
-        enc         = self._var_encoding.get()
         msg_text    = str(self._text.get('1.0', tk.END)[:-1])
         msg_text    = zeilenumbruch_lines(msg_text)
-        msg_text    = msg_text.replace('\n', '\r')
-        msg_text    = msg_text.encode(enc, 'ignore')
-
-        self._msg_data = GET_MSG_STRUC()
-        self._msg_data.update({
+        self._msg_data = {
             'sender':        sender,
             'sender_bbs':    sender_bbs,
             'receiver':      recv_call.upper(),
             'recipient_bbs': recv_bbs.upper(),
             'subject':       subj,
-            'msg':           msg_text,
+            'text':          msg_text.replace('\n', '\r'),
+            'encoding':      self._var_encoding.get(),
             'message_type':  typ,
-            'cc_add':        cc_add,
-        })
-        # this window's own draft from an earlier click (send failed): update it
-        if getattr(self, '_draft_mid', None):
-            self._mid = self._draft_mid
-            self._msg_data['mid'] = self._draft_mid
-            return self._bbs_obj.update_msg(self._msg_data)
-        # Entwurf Nachrichten
-        if self._reply_msg.get('mid', ''):
-            self._mid = self._reply_msg.get('mid')
-            self._msg_data['mid'] = self._reply_msg.get('mid')
-            return self._bbs_obj.update_msg(self._msg_data)
-        # Neue Nachrichten
-        self._mid = self._bbs_obj.new_msg(self._msg_data)
-        if not self._mid:
-            BBS_LOG.error("PMS-newMSG: _mid")
-            return False
-        self._draft_mid = self._mid         # the next click updates this draft, no new one (Cleanup hunt r42)
+            'cc_add':        self._to_cc_call_var.get(),
+        }
         return True
 
-    def _send_msg_cc(self):
-        if not self._msg_data.get('cc_add', ''):
-            return False
-        tmp = self._msg_data.get('cc_add').split('@')
+    def _cc_msg(self):
+        """ the CC copy of self._msg_data (a PN 'CC: subject' to cc_add), None if the address is wrong (warned) """
+        tmp = self._msg_data.get('cc_add', '').split('@')
         if len(tmp) == 1:
             recv_call, recv_bbs = tmp[0], ''
         elif len(tmp) == 2:
             recv_call, recv_bbs = tmp[0], tmp[1]
         else:
             logger.error("PMS-newMSG: len(recv_bbs)")
-            return False
-        self._msg_data['receiver'] = recv_call.upper()
-        self._msg_data['recipient_bbs'] = recv_bbs.upper()
-        self._msg_data['message_type'] = 'P'
-        self._msg_data['subject'] = 'CC: ' + self._msg_data['subject']
-        self._mid = self._bbs_obj.new_msg(self._msg_data)
-        if not self._mid:
-            logger.error("PMS-newMSG: _mid")
-            return False
-        return bool(self._send_msg())
-
-    def _send_msg(self):
-        """ True: queued for forward; False: not queued; None: the address check said why (warning shown) """
-        if not self._mid:
-            return False
-        if not self._dest_call_check():
             return None
-        home_bbs = self._home_bbs_var.get()
-        if not home_bbs:
-            return False
-        if home_bbs == 'AUTO':
-            return self._bbs_obj.add_local_msg_to_fwd_by_id(self._mid)
-        home_bbs = home_bbs.split('.')[0]
-        return self._bbs_obj.add_local_msg_to_fwd_by_id(self._mid, home_bbs)
+        cc_msg = dict(self._msg_data, receiver=recv_call.upper(), recipient_bbs=recv_bbs.upper(), message_type='P',
+                      subject='CC: ' + self._msg_data.get('subject', ''))
+        if not self._dest_call_check(cc_msg):
+            return None
+        return cc_msg
 
-    def _dest_call_check(self):
-        to_call = str(self._msg_data.get('receiver', ''))
-        to_bbs  = str(self._msg_data.get('recipient_bbs', ''))
-        msg_typ = str(self._msg_data.get('message_type', ''))
+    def _prmail_all(self) -> list:
+        """ the home BBS addresses of the sysop entries (userdb.prmail_all of DEV-UserDB when the core offers it) """
+        if _offered('userdb.prmail_all'):
+            return [str(x) for x in (ui_access.core_query(self._owner, 'userdb.prmail_all') or ())]
+        return list(USER_DB.get_all_PRmail())
+
+    def _prmail(self, call: str) -> str:
+        if _offered('userdb.prmail'):
+            return str(ui_access.core_query(self._owner, 'userdb.prmail', call=call) or '')
+        return USER_DB.get_PRmail(call)
+
+    def _dest_call_check(self, msg_data=None):
+        msg_data = self._msg_data if msg_data is None else msg_data
+        to_call = str(msg_data.get('receiver', ''))
+        to_bbs  = str(msg_data.get('recipient_bbs', ''))
+        msg_typ = str(msg_data.get('message_type', ''))
         # to_address = f"{to_call}@{to_bbs}"
         if not to_call:
             self._to_call_warning()
@@ -649,7 +792,7 @@ class BBS_newMSG(tk.Toplevel):
             text = text.decode(enc, 'ignore')
         else:
             text = text.decode(decoder, 'ignore')
-        text = replace_StringVARS(input_string=text, port_handler=self._popt_handler)
+        text = self._expand(text)
         text = zeilenumbruch_lines(text)
         self._text.insert(tk.INSERT, text)
         self._text.see(tk.INSERT)
@@ -670,14 +813,19 @@ class BBS_newMSG(tk.Toplevel):
             text = text.decode(enc, 'ignore')
         else:
             text = text.decode(ch_enc, 'ignore')
-        text = replace_StringVARS(input_string=text, port_handler=self._popt_handler)
+        text = self._expand(text)
         text = zeilenumbruch_lines(text)
         self._text.insert(tk.INSERT, text)
         self._text.see(tk.INSERT)
         return
 
+    def _expand(self, text: str) -> str:
+        """ the $ variables of a F text (text.expand of the core); the text as it is without an answer """
+        got = ui_access.core_query(self._owner, 'text.expand', text=text) if '$' in text else text
+        return got if isinstance(got, str) else text
+
     def _close(self):
-        # self._bbs_obj = None
+        self._save_watch.close()
         if hasattr(self._root_win, 'on_bbsTab_select'):
             self._root_win.on_bbsTab_select()
         if hasattr(self._root_win, 'toplevel_manager'):

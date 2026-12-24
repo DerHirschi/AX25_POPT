@@ -111,14 +111,20 @@ class TestTaskerAndIcon(unittest.TestCase):
     def test_icon_follows_the_stored_mode(self):
         from gui.guiMain import guiMain_Tasker as gt
         tasker = gt.GuiTasker.__new__(gt.GuiTasker)
-        tasker._popt_handler = SimpleNamespace(port_manager=SimpleNamespace(get_glb_port_blocking=lambda: 0))
+        # Fern-GUI S2: the ports' hold from the snapshot core_state, built by the core's own code
+        from gui_fake_client import CoreRowsClient
+        manager = SimpleNamespace(_glb_port_blocking=0, ax25_ports={}, rx_echo_on=False)
+        tasker._gui_root = SimpleNamespace(ui_client=CoreRowsClient(dict, port_manager=manager))
         tasker._Alarm_Frame = mock.Mock()
         with mock.patch.object(im, 'get_security', return_value=FakeSec('ignore')):
             tasker._check_port_blocking_task()
         tasker._Alarm_Frame.set_PortBlocking.assert_called_with(set_on=True, mode='ignore')
         with mock.patch.object(im, 'get_security', return_value=FakeSec('allow')):
             tasker._check_port_blocking_task()
-        tasker._Alarm_Frame.set_PortBlocking.assert_called_with(set_on=False, mode='allow')
+            tasker._Alarm_Frame.set_PortBlocking.assert_called_with(set_on=False, mode='allow')
+            manager._glb_port_blocking = 1                  # start until the release / closing: held
+            tasker._check_port_blocking_task()
+        tasker._Alarm_Frame.set_PortBlocking.assert_called_with(set_on=True, mode='allow')
 
 
 class TestNoDirectPortSetting(unittest.TestCase):

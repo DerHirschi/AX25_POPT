@@ -59,7 +59,8 @@ class TestAlarmTableFill(unittest.TestCase):
         try:
             his = {'a': hist(reason='new'), 'b': hist(call_str='MD2XYZ', port_id=1, typ='TRACE')}
             mh = SimpleNamespace(get_dx_alarm_perma_his=lambda: his,
-                                 mh_get_data_fm_call=lambda call, port: None)
+                                 mh_get_data_fm_call=lambda call, port: None,
+                                 get_sort_mh_entry=lambda: {})     # Fern-S2: one mh.list read
             columns = ('mh_call', 'mh_alarm_ts', 'mh_alarm_reason', 'mh_port', 'mh_loc', 'mh_dist', 'mh_nPackets',
                        'mh_route', 'mh_first_seen', 'mh_last_seen')
             tree = ttk.Treeview(root, columns=columns, show='headings')

@@ -182,6 +182,7 @@ class Main_CFG:
         # snapshot under it. __init__, loading and migration run before any other thread.
         self._cfg_lock = threading.RLock()
         self.versions = AreaVersions()          # version per area (cfg/cfg_versions.py, Fern-GUI S2)
+        self._port_files_ver = 0                # version of port_cfgs last in the port files (request_save)
         self._dump_gen = 0                      # number of the last snapshot taken
         self._saved_gen = 0                     # number of the snapshot in the file
         # Background saving (K2): request_save() hands snapshots to self._writer
@@ -821,6 +822,8 @@ class Main_CFG:
         if self._writer_closed:
             self.save_MAIN_CFG_to_file()
             self._save_runtime_now()
+            if self._port_files_due() is not None:
+                self.save_PORT_CFG_to_file()
             return True
         try:
             gen, raw = self._dump_snapshot()
@@ -840,6 +843,7 @@ class Main_CFG:
                 writer = self._writer
         if writer is not None:
             self._request_runtime_saves(writer)     # only changed files, after the main config
+            self._request_port_saves(writer)
             return True
         # closed between the checks: write it here
         self._write_snapshot(gen, raw)
@@ -983,7 +987,34 @@ class Main_CFG:
 
         logger.debug(f"Port CFG: updated to current defaults{_key_list(new_port_cfgs)}")
 
+    def _port_files_due(self):
+        """ {port_id: pickle bytes} of the port files if port_cfgs changed since they were last written (cfg.set of
+        the Fern-GUI S2 writes port_cfgs without save_PORT_CFG_to_file), else None. Taken under the config lock. """
+        with self._cfg_lock:
+            version = self.versions.get('port_cfgs')
+            if version == self._port_files_ver:
+                return None
+            raw = {}
+            for port_id, conf in self._config.get('port_cfgs', {}).items():
+                if (isinstance(port_id, int) and 0 <= port_id < MAX_PORTS and isinstance(conf, dict)
+                        and conf.get('parm_PortNr', -1) == port_id):
+                    raw[port_id] = pickle.dumps(conf, 2)       # same format as save_to_pickle_file
+            self._port_files_ver = version
+            return raw
+
+    def _request_port_saves(self, writer):
+        """ the port files through the writer thread, only when port_cfgs changed """
+        try:
+            due = self._port_files_due()
+        except (TypeError, pickle.PicklingError) as e:
+            logger.error(f"Port CFG: not saved: {e!r} - old files kept")
+            return
+        for port_id, raw in (due or {}).items():
+            writer.submit(CFG_data_path + f'port{port_id}.popt', raw)
+
     def save_PORT_CFG_to_file(self):
+        with self._cfg_lock:
+            self._port_files_ver = self.versions.get('port_cfgs')
         save_all_port_cfg_to_file(self._config.get('port_cfgs', {}))
         port_cfgs = self._config.get('port_cfgs', {})
         logger.info(f"Port CFG: saved {len(port_cfgs)}{_key_list(port_cfgs)}")
@@ -1008,6 +1039,12 @@ class Main_CFG:
         """ New version; StaleVersion (ValueError) if base_version is old, ValueError if refused. Not saved. """
         from cfg.cfg_mirror import set_area
         return set_area(self, area, value, base_version)
+
+    def set_areas(self, items) -> dict:
+        """ cfg.set_many: [{'area', 'value', 'base_version'}, ...] all or nothing -> {area: new version};
+        StaleVersion (ValueError) naming every stale area, ValueError if refused. Not saved. """
+        from cfg.cfg_mirror import set_areas
+        return set_areas(self, items)
 
     def add_change_listener(self, fnc):
         """ fnc(area, version) after every change of an area (writer's thread, outside the lock, must not block) """

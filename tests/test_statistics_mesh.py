@@ -10,6 +10,7 @@ from core.statistics.hourly import HourlyCounters, hour_start
 from core.statistics.hub import StatisticsHub
 from core.statistics.mesh_provider import MeshStatProvider, make
 from core.statistics.types import Query
+from stats_facade_fake import stats_facade
 
 H0 = hour_start(1_800_000_000.0)
 
@@ -191,7 +192,8 @@ class TestMeshWindow(unittest.TestCase):
         self.hub.register(MeshStatProvider(get_ports=lambda: ports(now)))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
 

@@ -10,22 +10,14 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from core.wizard import netrom_wizard
 from core.wizard.model import WizardRun
+from gui.wizard.core_link import link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
 
 
-def routing_admin(main_gui):
-    """ RoutingAdmin of the running engine, None without one (then the wizard writes the config directly). """
-    try:
-        engine = main_gui.get_PH_mainGUI().get_routing_engine()
-        return getattr(engine, 'admin', None)
-    except Exception:
-        return None
-
-
 def open_netrom_wizard(main_gui):
-    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_PH_mainGUI). """
+    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_ui_client). """
     win = _OPEN.get('win')
     if win is not None and not win._closed:
         try:
@@ -35,8 +27,12 @@ def open_netrom_wizard(main_gui):
             pass
         return win
     lang = POPT_CFG.get_guiCFG_language()
+    client = ui_client(main_gui)
+    if client is None:
+        logger.error('NET/ROM link wizard: no UI client of the core, the wizard can not save')
+        return None
     wizard = netrom_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs())
-    run = WizardRun(wizard, ctx={'admin': routing_admin(main_gui), 'node': wizard.node, 'lang': lang})
+    run = WizardRun(wizard, ctx=link(wizard, 'netrom', client, lang))      # the save runs in the core
 
     def on_close(_run):
         _OPEN.pop('win', None)

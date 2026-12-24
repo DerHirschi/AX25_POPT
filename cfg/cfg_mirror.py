@@ -20,6 +20,8 @@ For DEV-Core (cfg.get / cfg.set / cfg_changed in core/ui_port, names agreed in C
   ValueError for an unknown area, a GUI/meta area or a wrong value. Applied through the area's own setter
   (normalized), not saved: the caller plans the autosave. Taking it over into running parts (port.apply_cfg,
   security reload ...) stays with DEV-Core.
+- POPT_CFG.set_areas([{'area', 'value', 'base_version'}, ...]) -> {area: new version}; all or nothing: everything
+  checked first, then written (cfg.set_many). StaleVersion names every stale area.
 - POPT_CFG.add_change_listener(fn(area, version)): after every change of an area, from the writer's thread,
   outside the config lock; fn must not block.
 Module level, same rules: read_area(area) -> {'area', 'version', 'value'}, apply_set(...) -> (ok, error, version).
@@ -27,15 +29,29 @@ Module level, same rules: read_area(area) -> {'area', 'version', 'value'}, apply
 Wire form (to_wire / from_wire): the facade carries plain data only (core/ui_port/plain: str, int, float, bool,
 None, dict, list). The config has bytes (KISS init/end commands, AUTOMAIL header) and tuples (parm_PortParm,
 axip_add, ...) that must come back as they were (a socket address must stay a tuple). get_area hands the value
-out in wire form; set_area / apply_set take the wire form or the plain config value alike (from_wire
+out in wire form; set_area / set_areas / apply_set* take the wire form or the plain config value alike (from_wire
 leaves a value without tags as it is). A bytes value becomes {WIRE_BYTES: hex}, a tuple {WIRE_TUPLE: [...]}, a
 config dict that happens to look like a tag {WIRE_DICT: {...}}.
+
+Writing from a window (Fern-GUI S2 Auftrag 4): CfgMirror.transaction().
+    with mirror.transaction() as tx:            # nested calls (settings window + its tabs) share one transaction
+        tx.set_digi_CFG(new)                    # every Main_CFG method, writing and reading, on a copy
+        tx.get_digi_CFG()                       # reads see the writes of this transaction
+    # end of the outermost block: one cfg.set per changed area (base version: the one at the start), GUI areas
+    # locally (set_gui). An exception in the block discards everything.
+The writers run unchanged (same normalizing, same areas) on a copy of the config, in a class whose file and
+logging side effects are switched off (TX_NOOP_FUNCS / TX_NOOP_METHODS); the core repeats them when it applies
+the area (set_area -> the area setter). Removing a port or station record is refused by cfg.set (own commands).
+Without a client (no UI port: tests, a window without the main window) the areas are applied here through
+apply_set, synchronously, the same checks as the core's cfg.set.
 """
 import copy
+import functools
 import hashlib
 import logging
 import pickle
 import threading
+import types
 
 from cfg.cfg_migrate import SCHEMA_KEY, STEPS_KEY
 
@@ -218,7 +234,8 @@ AREA_SETTERS = {
 RECORD_AREAS = ('port_cfgs', 'stat_cfgs')
 
 # Main_CFG methods for DEV-Core's facade (no reading method of the mirror)
-FACADE_METHODS = ('cfg_areas', 'get_area', 'set_area', 'add_change_listener', 'remove_change_listener')
+FACADE_METHODS = ('cfg_areas', 'get_area', 'set_area', 'set_areas', 'add_change_listener',
+                  'remove_change_listener')
 
 ERR_UNKNOWN = 'unknown_area'
 ERR_NOT_SETTABLE = 'not_settable'
@@ -366,6 +383,89 @@ def apply_set(area: str, value, base_version: int, cfg=None, save=True) -> tuple
     return True, '', version
 
 
+def apply_set_many(items, cfg=None, save=True) -> tuple:
+    """ cfg.set_many: several areas, all or nothing. items: [{'area', 'value', 'base_version'}, ...].
+    Everything is checked first (unknown, not settable, twice, stale, kind, records), then written in the order
+    given. -> (ok, error, {area: version}); error 'stale: a, b' names every stale area. Only if a setter refuses
+    a value that passed the checks (normalizer) the areas written before it get their old values back (their
+    version goes up once more, cfg_changed tells the readers). """
+    cfg = cfg or _main_cfg()
+    versions = cfg.versions
+    known = known_areas(cfg)
+    areas = [item.get('area') if isinstance(item, dict) else None for item in items]
+    if not items or None in areas:
+        return False, ERR_INVALID, {}
+    if len(set(areas)) != len(areas):
+        return False, f"{ERR_INVALID}: area twice", {}
+    unknown = [a for a in areas if a not in known]
+    if unknown:
+        return False, f"{ERR_UNKNOWN}: {', '.join(unknown)}", {}
+    fixed = [a for a in areas if a in META_AREAS or a in GUI_AREAS]
+    if fixed:
+        return False, f"{ERR_NOT_SETTABLE}: {', '.join(fixed)}", {}
+    try:
+        values = [from_wire(item.get('value')) for item in items]
+    except ValueError:                  # a bytes tag that is no hex
+        return False, ERR_INVALID, {}
+    versions.enter()
+    try:
+        with cfg._cfg_lock:
+            current = {a: versions.get(a) for a in areas}
+            stale = [item['area'] for item in items if item.get('base_version') != current[item['area']]]
+            if stale:
+                return False, f"{ERR_STALE}: {', '.join(stale)}", current
+            for area, value in zip(areas, values):
+                if not _same_kind(value, _area_value(cfg, area)):
+                    return False, f"{ERR_INVALID}: {area}", current
+                if area in RECORD_AREAS:
+                    reason = _check_records(cfg, area, value)
+                    if reason:
+                        logger.warning(f"Config mirror: cfg.set_many {area} refused: {reason}")
+                        return False, f"{ERR_INVALID}: {area}", current
+            old = {a: copy.deepcopy(cfg._config[a]) for a in areas if a in cfg._config}
+            done = []
+            for area, value in zip(areas, values):
+                try:
+                    ok = _apply(cfg, area, value)
+                except (TypeError, ValueError, KeyError, AttributeError) as e:
+                    logger.warning(f"Config mirror: cfg.set_many {area} failed: {e!r}")
+                    ok = False
+                if not ok:
+                    _restore(cfg, done, old)
+                    return False, f"{ERR_INVALID}: {area}", {a: versions.get(a) for a in areas}
+                if versions.get(area) == current[area]:
+                    versions.bump(area)
+                done.append(area)
+            result = {a: versions.get(a) for a in areas}
+    finally:
+        versions.leave()
+    if save:
+        cfg.request_save()
+    return True, '', result
+
+
+def _restore(cfg, areas, old):
+    """ the old values of areas back (under the config lock), counted as a change """
+    for area in areas:
+        if area in old:
+            cfg._config[area] = old[area]
+        else:
+            cfg._config.pop(area, None)
+    if areas:
+        cfg.versions.bump(*areas)
+
+
+def set_areas(cfg, items) -> dict:
+    """ Main_CFG.set_areas (DEV-Core's cfg.set_many): -> {area: new version}. Raises StaleVersion naming every stale
+    area, ValueError for any other refusal. Not saved: the caller plans the autosave. """
+    ok, error, result = apply_set_many(items, cfg=cfg, save=False)
+    if ok:
+        return result
+    if error.startswith(ERR_STALE):
+        raise StaleVersion(error.split(': ', 1)[-1])
+    raise ValueError(error)
+
+
 def _digest(value) -> bytes:
     try:
         raw = pickle.dumps(value, protocol=4)
@@ -383,6 +483,7 @@ class CfgMirror:
         self._lock = threading.Lock()
         self._cache = {}            # (name, args, kwargs) -> (area, version, value, digest)
         self._seen = {}             # area -> version of the last copy handed out (base_version of set)
+        self._tx = None             # open CfgTransaction (transaction())
         self.hits = 0
         self.fills = 0
 
@@ -461,6 +562,10 @@ class CfgMirror:
         self.cfg.set_CFG_by_key(area, copy.deepcopy(value))
         return None
 
+    def transaction(self):
+        """ context manager -> CfgTransaction; nested blocks share the open one, the outermost commits """
+        return _TxBlock(self)
+
     # -- events / housekeeping
     def on_cfg_changed(self, area: str, version: int = None):
         """ Event cfg_changed: drop the copies of the area (locally the version check does it already). """
@@ -484,3 +589,202 @@ class CfgMirror:
 
     def stats(self) -> dict:
         return {'hits': self.hits, 'fills': self.fills, 'cached': len(self._cache)}
+
+
+# --------------------------------------------------------------------------------------------- transactions
+# module functions of cfg/popt_config.py a writer may call that touch files or the process: no-ops on the copy
+# (apply_logging_cfg: its pure part, normalize_logging_cfg)
+TX_NOOP_FUNCS = frozenset(('apply_logging_cfg', 'del_user_data', 'save_station_CFG_to_file',
+                           'save_all_port_cfg_to_file', 'write_file_atomic', 'del_port_data'))
+# Main_CFG methods that save or reach the runtime files: no-ops on the copy
+TX_NOOP_METHODS = frozenset(('request_save', 'save_MAIN_CFG_to_file', 'save_PORT_CFG_to_file',
+                             '_request_runtime_saves', '_request_port_saves', '_save_runtime_now'))
+
+
+def _noop(*_args, **_kwargs):
+    return True
+
+
+def _rebuild(fnc, glb):
+    """ the same function with other module globals (closures, defaults and name kept) """
+    new = types.FunctionType(fnc.__code__, glb, fnc.__name__, fnc.__defaults__, fnc.__closure__)
+    new.__kwdefaults__ = fnc.__kwdefaults__
+    new.__qualname__ = fnc.__qualname__
+    return new
+
+
+@functools.lru_cache(maxsize=None)
+def _tx_class(main_cls):
+    """ Main_CFG with the side effects of TX_NOOP_* switched off and without its lock wrapper (one thread) """
+    import sys
+    glb = dict(vars(sys.modules[main_cls.__module__]))
+    glb.update({name: _noop for name in TX_NOOP_FUNCS})
+    from cfg.logger_config import normalize_logging_cfg
+    glb['apply_logging_cfg'] = normalize_logging_cfg    # the normalized cfg, without touching the log handler
+    ns = {}
+    for klass in reversed(main_cls.__mro__[:-1]):
+        for name, attr in vars(klass).items():
+            if name in ('__dict__', '__weakref__'):
+                continue
+            if isinstance(attr, types.FunctionType):
+                ns[name] = _rebuild(getattr(attr, '__wrapped__', attr), glb)
+            elif isinstance(attr, staticmethod):
+                ns[name] = staticmethod(_rebuild(attr.__func__, glb))
+            elif isinstance(attr, property):
+                ns[name] = property(*(_rebuild(f, glb) if isinstance(f, types.FunctionType) else f
+                                      for f in (attr.fget, attr.fset, attr.fdel)))
+            else:
+                ns[name] = attr
+    ns.update({name: _noop for name in TX_NOOP_METHODS})
+    return type('TxMain_CFG', (object,), ns)
+
+
+class CfgTransaction:
+    """ The writes of one OK/Apply on a copy of the config (CfgMirror.transaction()). Attribute access gives the
+    Main_CFG methods of the copy. commit() sends one cfg.set per changed area. """
+
+    def __init__(self, mirror):
+        self._mirror = mirror
+        cfg = mirror.cfg
+        with cfg._cfg_lock:
+            self._base = cfg.versions.snapshot()
+            data = copy.deepcopy(cfg._config)
+        self._before = {area: _digest(value) for area, value in data.items()}
+        work = object.__new__(_tx_class(type(cfg)))
+        work.__dict__.update({k: v for k, v in vars(cfg).items() if k not in ('_config', '_runtime')})
+        work._config = data
+        work._runtime = {}
+        work._cfg_lock = threading.RLock()
+        from cfg.cfg_versions import AreaVersions
+        work.versions = AreaVersions()      # no listeners: nothing is announced from the copy
+        self._work = work
+        self.depth = 0
+        self.jobs = {}                      # job id -> area (sent with cfg.set)
+        self.applied = {}                   # area -> (ok, error) when applied here (no client)
+        self.calls = []                     # (name, args): commands sent after the cfg.set of the commit
+        self.callbacks = []                 # fn(failed): run by the user interface once the core answered
+        self.done = False
+
+    def on_done(self, fn):
+        """ fn(failed) after the core answered every job of this transaction (the GUI's CfgJobWatch runs it):
+        what a window redraws or starts with the new config """
+        self.callbacks.append(fn)
+
+    def call(self, name: str, /, **args):
+        """ a command (beacon.reinit, port.apply_cfg ...) that needs the new config: sent after the cfg.set of
+        this transaction (the core runs jobs in order) """
+        self.calls.append((name, args))
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return getattr(self._work, name)
+
+    def changed(self) -> dict:
+        """ {area: new value} of the areas this transaction changed so far """
+        data = self._work._config
+        gone = [a for a in self._before if a not in data]
+        if gone:
+            raise MirrorWriteError(f"config transaction: areas removed {gone!r} (not possible with cfg.set)")
+        return {area: value for area, value in data.items() if _digest(value) != self._before.get(area)}
+
+    def commit(self) -> dict:
+        """ cfg.set per changed area -> {area: job id} (0 for GUI areas and areas applied here). Raises
+        MirrorWriteError (nothing sent) if an area cannot be sent at all. """
+        if self.done:
+            return {}
+        self.done = True
+        changed = self.changed()
+        bad = [a for a in changed if a in META_AREAS]
+        if bad:
+            raise MirrorWriteError(f"config transaction: {bad!r} cannot be set")
+        mirror, out, items = self._mirror, {}, []
+        for area in sorted(changed):
+            value = changed[area]
+            if area in GUI_AREAS:
+                mirror.set_gui(area, value)
+                self.applied[area] = (True, '')    # the GUI's own file: saved here (S2: still the main file)
+                out[area] = 0
+            else:
+                items.append({'area': area, 'value': to_wire(value),       # plain data for the facade
+                              'base_version': int(self._base.get(area, 0))})
+        if items and mirror._client is None:
+            ok, error, _versions = apply_set_many(items, cfg=mirror.cfg, save=False)   # here: same as the core
+            for item in items:
+                self.applied[item['area']] = (ok, error)
+                out[item['area']] = 0
+            if not ok:
+                logger.warning(f"Config mirror: not written ({error})")
+        elif items:
+            out.update(self._send(items))
+        if self.applied and any(ok for ok, _e in self.applied.values()):
+            mirror.cfg.request_save()
+        for name, args in self.calls:
+            if mirror._client is None:
+                logger.warning(f"Config mirror: command {name!r} not sent, no connection to the core")
+                self.applied[name] = (False, 'no client')
+                continue
+            try:
+                job = mirror._client.call(name, **args)
+            except Exception as ex:         # CommandRefused: unknown or not allowed (the core says why)
+                logger.warning(f"Config mirror: command {name!r} refused: {ex}")
+                self.applied[name] = (False, str(ex))
+                continue
+            self.jobs[job] = name
+        return out
+
+    def _send(self, items: list) -> dict:
+        """ the changed core areas: one cfg.set_many (all or nothing) if there is more than one and the core
+        offers it, else one cfg.set per area -> {area: job id} """
+        client = self._mirror._client
+        if len(items) > 1:
+            try:
+                job = client.call('cfg.set_many', items=items)
+            except Exception as ex:         # CommandRefused: a core without cfg.set_many
+                logger.debug(f"Config mirror: cfg.set_many not taken ({ex}), one cfg.set per area")
+            else:
+                self.jobs[job] = '+'.join(item['area'] for item in items)
+                return {item['area']: job for item in items}
+        out = {}
+        for item in items:
+            try:
+                job = client.call('cfg.set', **item)
+            except Exception as ex:
+                logger.warning(f"Config mirror: cfg.set {item['area']} refused: {ex}")
+                self.applied[item['area']] = (False, str(ex))
+                out[item['area']] = 0
+                continue
+            self.jobs[job] = item['area']
+            out[item['area']] = job
+        return out
+
+    def failed(self) -> list:
+        """ areas applied here that were refused (no client); with a client the answer is job_done """
+        return [area for area, (ok, _e) in self.applied.items() if not ok]
+
+
+class _TxBlock:
+    def __init__(self, mirror):
+        self._mirror = mirror
+        self.tx = None
+
+    def __enter__(self):
+        mirror = self._mirror
+        tx = mirror.__dict__.get('_tx')
+        if tx is None or tx.done:
+            tx = mirror.__dict__['_tx'] = CfgTransaction(mirror)
+        tx.depth += 1
+        self.tx = tx
+        return tx
+
+    def __exit__(self, exc_type, exc, tb):
+        tx = self.tx
+        tx.depth -= 1
+        if tx.depth > 0:
+            return False
+        self._mirror.__dict__['_tx'] = None
+        if exc_type is None:
+            tx.commit()
+        else:
+            tx.done = True          # discarded
+        return False

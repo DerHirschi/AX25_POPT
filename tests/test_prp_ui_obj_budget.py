@@ -17,7 +17,7 @@ from prp.prp_ui import obj_recv, obj_send, obj_store
 from prp.prp_ui.obj_cfg import obj_cfg, OPEN_MAX_TOTAL, OPEN_PER_SENDER
 from prp.prp_ui.obj_recv import ObjReceiver
 from prp.prp_ui.obj_store import ObjStore
-from tests.test_prp_ui_obj import Clock, _data
+from tests.prp_ui_obj_util import Clock, _data
 
 A = 'MD1ABC'
 

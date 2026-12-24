@@ -8,66 +8,15 @@ replay after expiry). The frames of the forger are built with the frame module (
 Covered: T1, T2, T3, T4, T5 (hidden receivers, and hearing each other with NAK suppression), T7, T8, T8a, T9, T15, T17d/T17f, T19, T21. Not here: T6/T8b (passive store), T10–T12a
 (frame and store limits, unit tests of DEV-PRP), T13, T14 (needs the AX.25 port), T16, T17a–c/e/g, T18, T20.
 Calls MD<n>xxx, invented; data random bytes.
+Split 24.12. by run time: directed with loss in test_proto_funk_prp_obj_directed.py, broadcast in
+test_proto_funk_prp_obj_bc1..3.py, shared parts in prp_funk_obj_util.py.
 """
 import hashlib
 import math
-import random
 import unittest
-from collections import Counter
 
 from tests.funk_prp import FunkPrp, CALLS
-
-try:
-    from prp.prp_ui import obj_frame as of
-except ImportError:         # pragma: no cover - branch without appendix C
-    of = None
-
-PSIZE = 200
-MODE_LIMITS = dict(passive=(30.0, 2), normal=(10.0, 4), aggressive=(3.0, 7))       # B.6: quiet s, frames/burst
-
-
-def data_of(size, seed=1):
-    rng = random.Random(seed)
-    return bytes(rng.getrandbits(8) for _ in range(size))
-
-
-def oid_of(data):
-    return hashlib.sha256(data).digest()[:8]        # C.2: OID = HASH[0:8], HASH = SHA-256 of the sent bytes
-
-
-def pieces_of(net, src):
-    out = []
-    for _t, s, f in net.frames(src):
-        info = bytes(f.payload)
-        if of.frame_opt(info) == of.OPT_PIECE:
-            out.append(of.decode_piece(info))
-    return out
-
-
-def octls_of(net, src, typ=None):
-    out = []
-    for _t, s, f in net.frames(src):
-        info = bytes(f.payload)
-        if of.frame_opt(info) == of.OPT_OCTL:
-            o = of.decode_octl(info, f.to_call.call_str != of.BC_CALL)
-            if typ is None or o.typ == typ:
-                out.append((f, o, info))
-    return out
-
-
-@unittest.skipIf(of is None, 'appendix C not built in this tree')
-class _Base(unittest.TestCase):
-    def setUp(self):
-        self.done = []
-
-    def send(self, net, data, dst='B', name='karte.bin', src='A', vias=()):
-        to = of.BC_CALL if dst == of.BC_CALL else net.calls[dst]
-        ok = net.hubs[src].send_object(net.calls[src], to, 0, data, name, mtime=1700000000, vias=vias,
-                                       on_done=lambda ok_, r: self.done.append((ok_, r)))
-        self.assertTrue(ok)
-
-    def handed_to(self, net, name):
-        return [h for h in net.handed if h[0] == name]
+from tests.prp_funk_obj_util import of, data_of, oid_of, pieces_of, octls_of, _Base, PSIZE, MODE_LIMITS
 
 
 class TestDirectedOnAir(_Base):
@@ -90,59 +39,6 @@ class TestDirectedOnAir(_Base):
             self.assertEqual(sorted(p.index for p in pieces), list(range(n)), 'every piece exactly once')
             self.assertEqual({p.round for p in pieces}, {1})
             self.assertLessEqual(max(net.bursts('A').values()), MODE_LIMITS['passive'][1])
-
-    def test_t2_ten_percent_loss(self):
-        for seed in (1, 2, 3):
-            with self.subTest(seed=seed), FunkPrp(['A', 'B'], loss=0.10, seed=seed) as net:
-                self.done = []
-                net.key('A', 'B')
-                data = data_of(10 * 1024, seed)
-                self.send(net, data)
-                self.assertTrue(net.run_until(lambda: self.done, 3 * 3600))
-                self.assertTrue(self.done[0][0], self.done)
-                self.assertEqual([h[3] for h in self.handed_to(net, 'B')], [data])
-                pieces = pieces_of(net, 'A')
-                n = math.ceil(len(data) / PSIZE)
-                self.assertLessEqual(max(p.round for p in pieces), 3)
-                self.assertLessEqual(len(pieces), 1.3 * n, len(pieces))
-
-    def test_t3_thirty_percent_loss_ends(self):
-        for seed in (1, 2, 3):
-            with self.subTest(seed=seed), FunkPrp(['A', 'B'], loss=0.30, seed=seed) as net:
-                self.done = []
-                net.key('A', 'B')
-                data = data_of(10 * 1024, seed)
-                self.send(net, data)
-                self.assertTrue(net.run_until(lambda: self.done, 6 * 3600), 'the sender ends')
-                got = [h[3] for h in self.handed_to(net, 'B')]
-                if self.done[0][0]:
-                    self.assertEqual(got, [data])
-                else:
-                    self.assertEqual(got, [])
-                pieces = pieces_of(net, 'A')
-                self.assertLessEqual(max(p.round for p in pieces), 6, 'rounds_max')
-                before = len(net.frames('A'))
-                net.run_for(1800)
-                after = net.frames('A')[before:]
-                self.assertFalse([1 for _t, _s, f in after
-                                  if of.frame_opt(bytes(f.payload)) == of.OPT_PIECE], 'no endless traffic')
-
-    def test_t4_quiet_rule_with_foreign_traffic(self):
-        with FunkPrp(['A', 'B'], loss=0.02, fremd='zeitplan', seed=4) as net:
-            net.key('A', 'B')
-            data = data_of(10 * 1024, 4)
-            self.send(net, data)
-            self.assertTrue(net.run_until(lambda: self.done, 6 * 3600))
-            quiet, _burst = MODE_LIMITS['normal']
-            # the result the sender reports is checked in T1 (PRP-C1)
-            # no own frame is released while quiet_for < quiet time (B.6), except within its own burst
-            starts = {}
-            for t, st, _to, _v, _info, q in net.released:
-                starts.setdefault((st, round(t, 2)), q)
-            bad = [(st, t, q) for (st, t), q in starts.items() if st == 'A' and q < quiet]
-            self.assertEqual(bad, [], 'released while the channel was not quiet')
-            self.assertGreater(net.medium.stats['kollision'] + net.medium.stats['rauschen'], 0)
-            self.assertEqual([h[3] for h in self.handed_to(net, 'B')], [data])
 
     # TESTWACHE 22.12. (PRP-C2, fixed 2b543941): a new ANN of an object B has complete got HAVE 0 and all pieces again
     def test_t7_receiver_already_complete(self):
@@ -179,68 +75,6 @@ class TestDirectedOnAir(_Base):
             self.send(net, data, vias=(CALLS['R'],))
             self.assertTrue(net.run_until(lambda: self.done, 4 * 3600))
             self.assertEqual([h[3] for h in self.handed_to(net, 'B')], [data])
-
-
-class TestBroadcastOnAir(_Base):
-    """ C.9: to PRPDAT, unsigned, allow list; union of gaps, NAK suppression """
-
-    # TESTWACHE 22.12. (PRP-C3, fixed 2b543941): GAPS answered QRY r2 with ROUND 1 and went out with the source call
-    # PRPDAT; A ended with DONE ok while two receivers were incomplete (spec C.5 point 5, C.7 point 5, C.9)
-    def test_t5_three_receivers_hidden_from_each_other(self):
-        for seed in (1, 2):
-            with self.subTest(seed=seed):
-                self.done = []
-                loss = {('A', 'B'): 0.05, ('A', 'C'): 0.15, ('A', 'D'): 0.25}
-                rx_cfg = dict(ui_obj_bc_from=['MD1AAA'], ui_obj_bc_auto=True)
-                with FunkPrp(['A', 'B', 'C', 'D'], hoeren='versteckt', loss=loss, seed=seed,
-                             obj_cfg={n: rx_cfg for n in 'BCD'}) as net:
-                    data = data_of(8000, seed)
-                    self.send(net, data, dst=of.BC_CALL)
-                    self.assertTrue(net.run_until(lambda: self.done, 6 * 3600))
-                    for n in 'BCD':
-                        got = self.handed_to(net, n)
-                        self.assertEqual([h[3] for h in got], [data], n)
-                        self.assertFalse(got[0][4], 'broadcast stays unverified')
-                    for n in 'BCD':
-                        self.assertTrue(all(f.from_call.call_str == CALLS[n] for _t, _s, f in net.frames(n)),
-                                        'GAPS with the own call as source')
-                    self.assertTrue(self.done[0][0], self.done)
-                    # hidden receivers cannot suppress each other's GAPS: at most one per receiver and round (C.7.5)
-                    per = Counter((n, o.value.round) for n in 'BCD' for _f, o, _i in octls_of(net, n, of.T_GAPS))
-                    self.assertLessEqual(max(per.values()), 1, per)
-
-    # (GAPS HAVE 2 []), sends the same piece every round, runs to rounds_max and reports DONE given up although B, C, D
-    # are complete (hearing each other seeds 1, 2; hidden seed 6: piece 32 from C's GAPS r2 again in r3..r6). A late
-    # receiver (hidden seed 18: D hears the third ANN only, GAPS r0 and r2 while A asks r3) is left out and A ends
-    # with DONE ok while D is incomplete. Over 20 seeds only 9 end cleanly in both hearing variants.
-    # Spec C.5 point 5: the union of the GAPS of this round is the wanted set; no gaps -> DONE ok
-    def test_t5_three_receivers_more_seeds(self):
-        for hoeren, seed in (('alle', 1), ('alle', 2), ('versteckt', 6), ('versteckt', 18)):
-            with self.subTest(hoeren=hoeren, seed=seed):
-                self.done = []
-                loss = {('A', 'B'): 0.05, ('A', 'C'): 0.15, ('A', 'D'): 0.25}
-                rx_cfg = dict(ui_obj_bc_from=['MD1AAA'], ui_obj_bc_auto=True)
-                with FunkPrp(['A', 'B', 'C', 'D'], hoeren=hoeren, loss=loss, seed=seed,
-                             obj_cfg={n: rx_cfg for n in 'BCD'}) as net:
-                    data = data_of(8000, seed)
-                    self.send(net, data, dst=of.BC_CALL)
-                    self.assertTrue(net.run_until(lambda: self.done, 6 * 3600))
-                    net.run_for(600)
-                    for n in 'BCD':
-                        self.assertEqual([h[3] for h in self.handed_to(net, n)], [data], n)
-                    self.assertTrue(self.done[0][0], self.done)
-                    if hoeren != 'alle':
-                        continue
-                    rounds = max(p.round for p in pieces_of(net, 'A'))
-                    n_gaps = sum(1 for n in 'BCD' for _f, o, _i in octls_of(net, n, of.T_GAPS) if o.value.round)
-                    self.assertLess(n_gaps, 3 * rounds, 'NAK suppression: fewer GAPS than receivers x rounds')
-
-    def test_no_reception_without_allow_list(self):
-        with FunkPrp(['A', 'B'], loss=0.0) as net:
-            self.send(net, data_of(2000, 9), dst=of.BC_CALL)
-            net.run_until(lambda: self.done, 3600)
-            self.assertEqual(self.handed_to(net, 'B'), [])
-            self.assertEqual(octls_of(net, 'B'), [], 'listeners never send')
 
 
 class TestAttacksOnAir(_Base):

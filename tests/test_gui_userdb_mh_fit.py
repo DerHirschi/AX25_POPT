@@ -46,10 +46,14 @@ def root_win(root, udb, mh):
     ph = Cheap(get_userDB=lambda: udb, get_MH=mh, get_aprs_ais=lambda: aprs,
                port_manager=Cheap(ax25_ports={0: Cheap(), 1: Cheap()}))
     icons = Cheap(get_aprs_icon_tab_16=lambda: {}, get_aprs_icon_tab_24=lambda: {}, get_conn_typ_icon_16=lambda: {})
-    return Cheap(main_win=root, style=ttk.Style(root), style_name='default', guiIcon=icons,
-                 setting_dx_alarm=tk.BooleanVar(root), setting_auto_tracer=tk.BooleanVar(root),
-                 get_tracer=lambda: False, get_AIS_mainGUI=lambda: ais, get_PH_mainGUI=lambda: ph,
-                 get_MapView_cache=lambda: None, get_conn=lambda: None, toplevel_manager=Cheap())
+    rw = Cheap(main_win=root, style=ttk.Style(root), style_name='default', guiIcon=icons,
+               setting_dx_alarm=tk.BooleanVar(root), setting_auto_tracer=tk.BooleanVar(root),
+               get_tracer=lambda: False, get_AIS_mainGUI=lambda: ais, get_PH_mainGUI=lambda: ph,
+               get_MapView_cache=lambda: None, get_conn=lambda: None, toplevel_manager=Cheap(), channel_index=0)
+    # Fern-S2 order 7: the User-DB windows reach udb only through the facade (UiClient of the main window)
+    from userdb_facade_bench import attach_facade
+    attach_facade(rw, udb, aprs)
+    return rw
 
 
 def fill_userdb(db, n=60):

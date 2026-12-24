@@ -1,0 +1,17 @@
+# PoPT help (signatures, cz) - lines <= 79 chars, see data/help/README.txt
+@short Podpisy a citace v centru zpráv
+Okno "Podpisy ...": nabídka PMS/BBS, nebo v okně psaní nabídka
+"Podpis: <název>".
+Seznam: až 20 podpisů s názvem a textem. Nový přidá název a text jako
+nový podpis, Změnit je vloží do vybraného, Smazat ho odstraní. Název je
+jen jednou (velká/malá písmena stejně).
+Výchozí pro značku: který podpis se sám přidá pod novou zprávu, podle
+vlastní značky a typu (PN osobní, BL bulletin). "* (všechny ostatní)"
+platí pro každou vlastní značku bez vlastního záznamu. "(žádný)" znamená
+bez podpisu, ani ten z "*".
+Citace při odpovědi: vložit citaci zap/vyp, vynechat starší citace
+zap/vyp, nejvýše tolik řádků (šířka pásma na rádiu).
+Uložit zapíše obojí najednou. Pokud mezitím někdo nastavení změnil
+jinde, nic se nepřepíše: otevřete okno znovu.
+V okně psaní nabídka "Podpis: <název>" vymění podpis pod "-- "; nikdy
+nevznikne druhý.

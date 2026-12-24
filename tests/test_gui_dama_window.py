@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from cfg.popt_config import POPT_CFG
+from dama_facade_fake import dama_facade
 from gui.dama import window as w
 from tests.test_gui_dama_model import Clock, master_snapshot, slave_snapshot
 
@@ -38,12 +39,12 @@ class TestDamaWindow(unittest.TestCase):
         clock = Clock()
         self.ports = {0: Port('VHF', slave=slave_snapshot(clock)), 1: Port('HF'),
                       2: Port('NODE', master=master_snapshot(clock))}
-        port_manager = SimpleNamespace(ax25_ports=self.ports)
         self.mh = SimpleNamespace(MH_db={}, proto_flags=lambda ent: dict(dama_master=True))
-        ph = SimpleNamespace(port_manager=port_manager, get_MH=lambda: self.mh)
+        self.ui = dama_facade(lambda: self.ports, lambda: self.mh)
         self.manager = SimpleNamespace(dama_diag_win=None)
         self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: ph)
+                                        get_ui_client=lambda: self.ui,
+                                        get_PH_mainGUI=mock.Mock(side_effect=AssertionError('core access')))
         patch = mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 1)
         patch.start()
         self.addCleanup(patch.stop)
@@ -107,12 +108,34 @@ class TestDamaWindow(unittest.TestCase):
             self.assertFalse(self.win.tasker())
 
     def test_broken_port_manager(self):
-        self.root_win.get_PH_mainGUI = lambda: None
+        self.root_win.get_ui_client = lambda: None                      # no facade: empty, no crash
         win2 = w.DamaDiagWin(self.root_win)
         try:
             self.assertEqual(win2.port_list.size(), 0)
         finally:
             win2.destroy()
+
+    def test_queries_refused_show_the_empty_state(self):
+        """ viewer: dama.ports (operator) refused - no port rows, the empty state; the refusal logged once """
+        del self.ui.queries['dama.ports']
+        self.mh.MH_db = {1: {'MD9DIG': object()}}
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            self.win.refresh()
+            self.win.refresh()
+        self.assertEqual(len([r for r in logs.output if 'dama.ports' in r]), 1)
+        self.assertEqual(self.win.port_list.size(), 0)
+        self.assertTrue(self.win.none_label.winfo_manager())
+        self.ui.queries['dama.ports'] = []                              # answers again: no new warning
+        self.win.refresh()
+        self.assertNotIn('dama.ports', self.win._failed)
+
+    def test_only_the_facade(self):
+        asked = {name for name, _args in self.ui.asked}
+        self.assertEqual(asked, {'dama.ports', 'mh.dama_masters'})
+        with open(w.__file__, encoding='utf-8') as file:
+            source = file.read()
+        for word in ('get_PH_mainGUI', 'port_manager', 'MH_db', 'popt_handler'):
+            self.assertNotIn(word, source)
 
 
 if __name__ == '__main__':

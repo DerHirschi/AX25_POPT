@@ -10,6 +10,7 @@ from core.statistics.hub import StatisticsHub
 from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Event, MetricDef, PanelDef, Series, SeriesSet, Table,
                                    TableDef, ViewDef)
+from stats_facade_fake import stats_facade
 
 LINKS = ['MD1AAA', 'MD2BBB', 'MD3CCC', 'MD4DDD', 'MD5EEE', 'MD6FFF', 'MD7GGG']     # invented (B-0041)
 CLASSES = ['<0.1s', '<0.2s', '<0.5s', '<1s', '<2s', '<5s', '<10s', '>=10s']
@@ -100,7 +101,8 @@ class TestLinkViews(unittest.TestCase):
         self.hub.register(self.prov)
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
 

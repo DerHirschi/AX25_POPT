@@ -14,7 +14,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from core.ui_port import commands, leaks, queries
+from core.ui_port import commands, leaks, queries, roles
 from core.ui_port.client import LocalClient, NetSession
 from core.ui_port.clients import MAX_OPEN_QUERIES, RATE_BURST, ClientRecord, registry
 from core.ui_port.commands import COMMANDS, CommandRefused, command, dispatch
@@ -22,9 +22,9 @@ from core.ui_port.events import KINDS, UiEvents
 from core.ui_port.jobs import NET_JOBS_MAX, JobFailed, JobRunner
 from core.ui_port.plain import plain, thaw
 from core.ui_port.queries import QUERIES, QueryRefused, run_query
-from core.ui_port.roles import KIND_ROLE, NOT_FOR_CLIENTS
+from core.ui_port.roles import KIND_ROLE, LOCAL_KINDS, NOT_FOR_CLIENTS
 from tests.log_assert import assert_no_logs
-from tests.test_ui_port_s2_facade import SAMPLE_ARGS, Conn, Rec, fake_core, in_thread, tasker_round
+from tests.test_ui_port_s2_facade import SAMPLE_ARGS, Conn, core_only, Rec, fake_core, in_thread, tasker_round
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -41,8 +41,9 @@ class Base(unittest.TestCase):
 
 class TestM1EventsPerRole(Base):
     def test_every_kind_decided(self):
-        self.assertEqual(set(KIND_ROLE) | NOT_FOR_CLIENTS, set(KINDS))
+        self.assertEqual(set(KIND_ROLE) | NOT_FOR_CLIENTS | LOCAL_KINDS, set(KINDS))
         self.assertFalse(set(KIND_ROLE) & NOT_FOR_CLIENTS)
+        self.assertFalse((set(KIND_ROLE) | NOT_FOR_CLIENTS) & LOCAL_KINDS)
 
     def test_aprs_not_for_clients_before_u8d(self):
         got = Rec()
@@ -176,6 +177,9 @@ class TestM4Origin(Base):
         passes origin 'local' to dispatch/run_query """
         bad = []
         local_call = re.compile(r"\b(dispatch|run_query)\([^)]*['\"]local['\"]")
+        # SECURITY>KOORDINATION-252 (1, 2): a 'local' record (high rate, save_all) only from LocalClient
+        local_register = re.compile(r"\bregister\(\s*['\"]local['\"]")
+        remote_dirs = ('web/', 'cli/', 'prp/', 'bbs/')
         for dirpath, dirnames, filenames in os.walk(ROOT):
             dirnames[:] = [d for d in dirnames if d not in {'.git', 'data', 'venv', '.venv', '__pycache__', 'tests',
                                                             'doc'}]
@@ -186,11 +190,13 @@ class TestM4Origin(Base):
                 rel = os.path.relpath(path, ROOT).replace(os.sep, '/')
                 with open(path, encoding='utf-8', errors='replace') as f:
                     src = f.read()
-                net_module = rel.startswith('web/') or re.search(r'(^|/)(net|remote)\w*\.py$', rel)
+                net_module = rel.startswith(remote_dirs) or re.search(r'(^|/)(net|remote)\w*\.py$', rel)
                 if net_module and re.search(r'\bLocalClient\b', src):
                     bad.append(f'{rel}: LocalClient')
                 if rel != 'core/ui_port/client.py' and local_call.search(src):
                     bad.append(f"{rel}: dispatch/run_query with 'local'")
+                if rel != 'core/ui_port/client.py' and local_register.search(src):
+                    bad.append(f"{rel}: registers a 'local' client")
         self.assertEqual(bad, [])
 
 
@@ -262,10 +268,34 @@ class TestS3Sizes(Base):
 
 
 class TestS4Leaks(Base):
+    def test_hierarchical_bbs_address_is_no_host_name(self):
+        """ USERDB>CORE-12: the region part after '#' of a BBS address is radio data; a flat one stays a host """
+        self.assertEqual(leaks.find_secrets({'prmail': 'MD3OPS@MD4BBS.#XX.DEU.EU',
+                                             'r': 'R:261224/1600z @:MD4BBS.#XX.DEU.EU [Test] #12'}), [])
+        self.assertEqual(leaks.find_secrets({'prmail': 'MD3OPS@mail.example.org'}), [('prmail', 'host name')])
+        self.assertEqual(leaks.find_secrets({'x': 'see mail.example.org #XX.DEU.EU'}), [('x', 'host name')])
+
+    def test_file_names_are_no_host_names(self):
+        """ KOORDINATION>CORE-75 (BBS>CORE-15): received file names under a file name key are free """
+        free = {'name83': 'DATEI.7PL', 'file_name': 'logbook.adi', 'files': ['a.adi', 'MD2ABC.7pl'],
+                'rows': [{'file': 'qso.adif'}], 'attach_file': 'x.y',
+                'unpacked_files': ['logbook_zip/a.adi', 'logbook_zip/sub dir/b.adi']}    # BBS>CORE-19
+        self.assertEqual(leaks.find_secrets(free), [])
+        for path in ('mail.example.org/x.adi', '../mail.example.org', '/srv/mail.example.org',
+                     'a/../mail.example.org', 'C:x/mail.example.org', 'a.b/mail.example.org'):
+            with self.subTest(path):                   # not a plain file below a folder: still a host name
+                self.assertEqual(leaks.find_secrets({'files': [path]}), [('files[0]', 'host name')])
+        still = {'name': 'logbook.adi', 'file': '192.0.2.7', 'file_name': 'mail.example.org/x.adi',
+                 'files': {'x': 'logbook.adi'}, 'path': 'pop.example.org', 'filed': 'logbook.adi'}
+        self.assertEqual(sorted(leaks.find_secrets(still)),
+                         [('file', 'IPv4 address'), ('file_name', 'host name'), ('filed', 'host name'),
+                          ('files.x', 'host name'), ('name', 'host name'), ('path', 'host name')])
+
     def test_scanner(self):
         found = leaks.find_secrets({'web': {'password': 'x', 'host': '192.0.2.7', 'list': ['2001:db8::1']},
                                     'call': 'MD1XYZ', 'api_key': 'k', 'keys': 3, 'version': '2.127.69'})
-        self.assertEqual(sorted(p for p, _ in found), ['api_key', 'web.host', 'web.list[0]', 'web.password'])
+        self.assertEqual(sorted(p for p, _ in found), ['api_key', 'web.host', 'web.host', 'web.list[0]',
+                                                       'web.password'])     # web.host: the key and the value
         self.assertEqual(leaks.redact({'pw': 'x', 'a': {'token': 'y', 'b': 1}}), {'pw': '***', 'a': {'token': '***',
                                                                                                       'b': 1}})
 
@@ -273,7 +303,7 @@ class TestS4Leaks(Base):
         """ every query a network client below admin may run, with sample data: nothing that looks secret """
         self.core.ui_tasker_thread = threading.current_thread()
         tasker_round(self.core)
-        for name, q in QUERIES.items():
+        for name, q in core_only(QUERIES).items():
             if q.local_only or q.role == 'admin':
                 continue
             with self.subTest(name):
@@ -390,6 +420,75 @@ class TestR53Recheck(Base):
         found = leaks.find_secrets({'link': 'db0xyz.ampr.org', 'peer': 'node.example.net:10093', 'me': 'localhost',
                                     'file': 'popt_cfg.popt', 'call': 'MD1XYZ', 'ver': '2.127.69'})
         self.assertEqual(sorted(p for p, _ in found), ['link', 'me', 'peer'])
+
+
+class TestR54LocalOrigin(Base):
+    """ SECURITY>KOORDINATION-252: the rate and save_all for origin 'local', bound to what the registry issued """
+
+    def test_local_rate_high_but_bounded(self):
+        from core.ui_port.clients import LOCAL_RATE_BURST
+        loc = registry(self.core).register('local', 'admin')
+        net = registry(self.core).register('net', 'admin')
+        now = time.monotonic()
+        self.assertEqual([loc.take_rate(now) for _ in range(int(LOCAL_RATE_BURST))].count(''), int(LOCAL_RATE_BURST))
+        self.assertEqual(loc.take_rate(now), 'too many queries')            # still a limit
+        self.assertEqual([net.take_rate(now) for _ in range(int(RATE_BURST) + 5)].count(''), int(RATE_BURST))
+        self.assertGreater(LOCAL_RATE_BURST, RATE_BURST * 5)
+
+    def test_local_window_polls_without_refusal(self):
+        """ a window polling snapshots at the Tk rate and sending commands is not refused; the queue still
+            folds a waiting job of the same name """
+        loc = LocalClient(self.core)
+        self.core.ui_tasker_thread = threading.current_thread()
+        tasker_round(self.core)
+        for _ in range(150):
+            loc.query('channels')
+        self.assertGreater(loc.call('chan.bell_ack', ch_id=3), 0)
+        with self.assertRaises(CommandRefused):                   # the queue: one waiting job per name
+            loc.call('chan.bell_ack', ch_id=3)
+        self.core.ui_jobs.run_fast()
+        self.assertGreater(loc.call('chan.bell_ack', ch_id=3), 0)
+
+    def test_net_stays_at_the_net_rate(self):
+        net = NetSession(self.core, 'viewer')
+        self.core.ui_tasker_thread = threading.current_thread()
+        tasker_round(self.core)
+        refused = 0
+        for _ in range(int(RATE_BURST) + 10):
+            try:
+                net.query('channels')
+            except QueryRefused:
+                refused += 1
+        self.assertGreaterEqual(refused, 9)
+
+    def test_save_all_only_to_local(self):
+        loc_got, net_got = Rec(), Rec()
+        LocalClient(self.core, role='viewer').subscribe(loc_got)
+        NetSession(self.core, 'admin').subscribe(net_got)
+        self.core.ui_events.publish('save_all')
+        self.assertEqual([k for k, _ in loc_got.got], ['save_all'])
+        self.assertEqual(net_got.got, [])
+
+    def test_origin_is_the_registry_s(self):
+        """ a subscription with origin 'local' but a net client id: the client's subscribe takes the record's """
+        net = NetSession(self.core, 'admin')
+        got = Rec()
+        net.subscribe(got)
+        sub = self.core.ui_events.subscribers()[-1]
+        self.assertEqual(sub.origin, 'net')
+        self.assertFalse(roles.may_receive('admin', 'save_all', 'net'))
+        self.assertTrue(roles.may_receive('viewer', 'save_all', 'local'))
+        self.assertFalse(roles.may_receive('admin', 'save_all'))             # default: net
+
+    def test_address_keys_found_and_redacted(self):
+        found = leaks.find_secrets({'axip_addr': 'x', 'host': 'y', 'telnet_port': 1, 'ip': 'z', 'call': 'MD1XYZ',
+                                    'tcp_port_count': 2, 'ship': 1})
+        self.assertEqual(sorted(p for p, _ in found), ['axip_addr', 'host', 'ip', 'telnet_port'])
+        self.assertEqual(leaks.redact({'host': 'y', 'n': 1}), {'host': '***', 'n': 1})
+        for text in ('x.y.cloud', 'node.example.dev', 'a.xyz'):
+            self.assertTrue(leaks.find_secrets(text), text)
+        for text in ('popt_cfg.popt', 'see x.txt', 'MD1XYZ', '2.127.69'):
+            self.assertFalse(leaks.find_secrets(text), text)
 
 
 if __name__ == '__main__':

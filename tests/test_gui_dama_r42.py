@@ -13,6 +13,7 @@ from unittest import mock
 
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
+from dama_facade_fake import dama_facade
 from cfg.string_tab_dama import STR_TABLE_DAMA, _DE_EN, _TR_DAMA
 from gui.dama import model as m
 from gui.dama import window as w
@@ -126,10 +127,10 @@ class _Base(unittest.TestCase):
 
     def make(self, ports):
         self.mh = SimpleNamespace(MH_db={}, proto_flags=lambda ent: dict(dama_master=True))
-        ph = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports=ports), get_MH=lambda: self.mh)
+        self.ui = dama_facade(lambda: ports, lambda: self.mh)
         self.manager = SimpleNamespace(dama_diag_win=None)
         self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: ph)
+                                        get_ui_client=lambda: self.ui)
         win = w.DamaDiagWin(self.root_win)
         self.manager.dama_diag_win = win
 

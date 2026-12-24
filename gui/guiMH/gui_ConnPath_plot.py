@@ -219,7 +219,7 @@ class ConnPathsPlot(ttk.Frame):
                                 route_list.remove('')
                         else:
                             route_list = []
-                        last_rx = routes[route]
+                        last_rx = routes[route]        # datetime (FacadeMH: from the epoch of mh.by_port)
                         r_k = el.own_call + route + to_call
                         self._path_data[r_k] = dict(
                             route=route_list,

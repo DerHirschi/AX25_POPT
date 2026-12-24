@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from core.security.config import parse_net, proxy_net_problem, proxy_net_wide
+from cfg.constant import MAX_PORTS
 from core.security.own_calls import GUARD_RANGES, SSID_MAPS, normalize_guard_cfg
 from core.security.rules import MODES, KNOWN_SERVICES, RULE_DEFS
 from gui.routing.common import SortableTree, Tooltip
@@ -28,6 +29,26 @@ GENERAL = (     # key, type, label key
 HELP_MIN_WRAP = 240    # px: the rule help wraps at least here, else at the width the editor leaves it
 SUB_TABS = ('rules', 'protect', 'system')     # sub tabs of the rules tab (B-0400: no scrolling main frame)
 
+
+
+# gap audit r53: the time windows of the own call guard (core/security/own_calls.GUARD_RANGES) and their steps
+OC_TIMES = (('startup_grace_s', 'sec_cfg_oc_startup'), ('echo_window_s', 'sec_cfg_oc_echo'),
+            ('count_window_s', 'sec_cfg_oc_count'))
+OC_STEP = {'startup_grace_s': 30, 'echo_window_s': 10, 'count_window_s': 60}
+
+
+def parse_ports(text):
+    """ '1, 3' -> [1, 3] (port numbers 0..MAX_PORTS-1, no doubles); None for anything else """
+    out = []
+    for item in str(text or '').replace(';', ',').replace(' ', ',').split(','):
+        item = item.strip()
+        if not item:
+            continue
+        if not item.isdigit() or int(item) >= MAX_PORTS:
+            return None
+        if int(item) not in out:
+            out.append(int(item))
+    return out
 
 class RulesTab(ttk.Frame):
     def __init__(self, master, win):
@@ -198,6 +219,33 @@ class RulesTab(ttk.Frame):
         self._oc_grace_box = ttk.Spinbox(oc_row, textvariable=self._oc_grace, from_=0,
                                          to=GUARD_RANGES['own_session_grace_s'][1], increment=60, width=6)
         self._oc_grace_box.pack(side=tk.LEFT, padx=(4, 0))
+        # gap audit r53 (KOORDINATION>GUI-2-66 point 3): the windows of the guard, foreign SSIDs, shared ports
+        oc_row2 = ttk.Frame(oc)
+        oc_row2.pack(anchor='w', pady=(2, 0))
+        self._oc_times = {}
+        for n, (key, label) in enumerate(OC_TIMES):
+            low, high = GUARD_RANGES[key]
+            lab = ttk.Label(oc_row2, text=tr(label))
+            lab.pack(side=tk.LEFT, padx=(12 if n else 0, 0))
+            var = tk.StringVar(self)
+            box = ttk.Spinbox(oc_row2, textvariable=var, from_=low, to=high, increment=OC_STEP[key], width=6)
+            box.pack(side=tk.LEFT, padx=(4, 0))
+            for widget in (lab, box):
+                Tooltip(widget, tr(label + '_tip').format(low, high))
+            self._oc_times[key] = var
+        oc_row3 = ttk.Frame(oc)
+        oc_row3.pack(anchor='w', pady=(2, 0))
+        self._oc_foreign = tk.BooleanVar(self)
+        box = ttk.Checkbutton(oc_row3, text=tr('sec_cfg_oc_foreign_ssid'), variable=self._oc_foreign)
+        box.pack(side=tk.LEFT)
+        Tooltip(box, tr('sec_cfg_oc_foreign_ssid_tip'))
+        lab = ttk.Label(oc_row3, text=tr('sec_cfg_oc_shared'))
+        lab.pack(side=tk.LEFT, padx=(12, 0))
+        self._oc_shared = tk.StringVar(self)
+        entry = ttk.Entry(oc_row3, textvariable=self._oc_shared, width=12)
+        entry.pack(side=tk.LEFT, padx=(4, 0))
+        for widget in (lab, entry):
+            Tooltip(widget, tr('sec_cfg_oc_shared_tip').format(MAX_PORTS - 1))
         ttk.Label(oc, text=tr('sec_own_call_hint'), wraplength=560, justify=tk.LEFT).pack(anchor='w')
         # ---- dangerous
         danger = danger_frame(system, tr('sec_danger'))
@@ -269,6 +317,10 @@ class RulesTab(ttk.Frame):
         guard = normalize_guard_cfg(cfg.get('own_call_guard'))
         self._oc_map.set(self._oc_map_labels()[SSID_MAPS.index(guard['ssid_map'])])
         self._oc_grace.set(str(guard['own_session_grace_s']))
+        for key, var in self._oc_times.items():
+            var.set(str(guard[key]))
+        self._oc_foreign.set(bool(guard['foreign_ssid']))
+        self._oc_shared.set(', '.join(str(p) for p in guard['shared_ports']))
         self._show_rules()
         self._show_protect()
         self._wl_show()
@@ -478,8 +530,22 @@ class RulesTab(ttk.Frame):
         if grace is None or not low <= grace <= high:
             self._win.set_status(tr('sec_err_oc_grace').format(high), 'login')
             return False
+        times = {}
+        for key, label in OC_TIMES:
+            value, (low, high) = self._oc_times[key].get().strip(), GUARD_RANGES[key]
+            if not value.isdigit() or not low <= int(value) <= high:
+                self._win.set_status(tr('sec_err_oc_range').format(tr(label).rstrip(': '), low, high), 'login')
+                return False
+            times[key] = int(value)
+        shared = parse_ports(self._oc_shared.get())
+        if shared is None:
+            self._win.set_status(tr('sec_err_oc_ports').format(MAX_PORTS - 1), 'login')
+            return False
         labels = self._oc_map_labels()
         guard = dict(self._edit.get('own_call_guard') or {})
+        guard.update(times)
+        guard['foreign_ssid'] = bool(self._oc_foreign.get())
+        guard['shared_ports'] = shared
         guard['measure'] = bool(self._oc_measure.get())
         guard['warn'] = bool(self._oc_warn.get())
         if self._oc_map.get() in labels:

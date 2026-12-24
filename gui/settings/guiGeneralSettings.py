@@ -12,6 +12,7 @@ from tkinter.colorchooser import askcolor
 
 from cfg.cfg_fnc import exist_awthemes_path
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from cfg.units import METRIC, IMPERIAL, WIND_UNITS
 from fnc.os_fnc import is_linux
 from gui.gui_classes.guiCL_info import info_icon
@@ -22,6 +23,10 @@ from gui.settings.settings_base import SettingsTab
 
 PAD_GROUP = dict(padx=(0, 10), pady=(0, 8))
 
+
+
+class _Owner:
+    """ owner for cfg_tx in static helpers: this module's POPT_CFG without a main window """
 
 class GeneralSettings(SettingsTab):
     # P1b: form part -> config section (the remote form reads and changes these)
@@ -250,7 +255,12 @@ class GeneralSettings(SettingsTab):
             ttk.Spinbox(frame, from_=low, to=high, width=7,
                         textvariable=self._var('log_' + key, form['log_' + key])).grid(
                 row=row, column=1, sticky='w', pady=2)
-        self._hint(frame, len(model.LOG_FIELDS), 'cfg_gen_logs_hint')
+        row = len(model.LOG_FIELDS)
+        box = ttk.Checkbutton(frame, text=self._get('cfg_gen_cmd_log'),
+                              variable=self._var('cmd_log', bool(form['cmd_log']), tk.BooleanVar))
+        box.grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
+        Tooltip(box, self._get('cfg_gen_cmd_log_tip'))          # gap audit r53: log_cfg.cmd_log
+        self._hint(frame, row + 1, 'cfg_gen_logs_hint')
         if not self._remote:                # audit R42 B10: local only (an import never switches the dump on either)
             self._build_dump(parent, form)
 
@@ -351,23 +361,29 @@ class GeneralSettings(SettingsTab):
         if self.errors:
             return False
         parts = model.changed_parts(result, *current)
-        if 'gui' in parts:
-            POPT_CFG.set_guiPARM_main(result['gui'])
-            self._keep_map_cache(result['gui'])
-            self._apply_autosave()
-            self._apply_stat_bars()
-            self._apply_text_font()
-            self._apply_ax25_details(result['gui'].get(model.AX25_DETAILS_KEY, True))
-        if 'unit' in parts:
-            POPT_CFG.set_unit_cfg(result['unit'])
-        if 'log' in parts:
-            POPT_CFG.set_logging_cfg(result['log'])
-        if 'shutdown' in parts:
-            POPT_CFG.set_CFG_by_key(model.SHUTDOWN_CFG_KEY, result['shutdown'])
-        if 'guestbook' in parts:
-            POPT_CFG.set_guestbook_cfg(result['guestbook'])     # read by the node CLI at each command
+        with cfg_tx(self) as tx:
+            if 'gui' in parts:
+                tx.set_guiPARM_main(result['gui'])
+                self._keep_map_cache(result['gui'], self)
+                details = result['gui'].get(model.AX25_DETAILS_KEY, True)
+                tx.on_done(lambda _failed: self._apply_gui(details))    # they read the stored values
+            if 'unit' in parts:
+                tx.set_unit_cfg(result['unit'])
+            if 'log' in parts:
+                tx.set_logging_cfg(result['log'])
+            if 'shutdown' in parts:
+                tx.set_CFG_by_key(model.SHUTDOWN_CFG_KEY, result['shutdown'])
+            if 'guestbook' in parts:
+                tx.set_guestbook_cfg(result['guestbook'])     # read by the node CLI at each command
         self._start_form = self.get_form()
         return bool(parts)
+
+    def _apply_gui(self, ax25_details: bool):
+        """ after the transaction: the main window takes the new GUI values """
+        self._apply_autosave()
+        self._apply_stat_bars()
+        self._apply_text_font()
+        self._apply_ax25_details(ax25_details)
 
     def _apply_stat_bars(self):
         """ the status bars of the main window take the new size at once (user 22.12.) """
@@ -391,15 +407,16 @@ class GeneralSettings(SettingsTab):
             apply(on)
 
     @staticmethod
-    def _keep_map_cache(gui: dict):
+    def _keep_map_cache(gui: dict, owner=None):
         """ U7-7: set_guiPARM_main takes only keys the stored part has; a config from before the cache had none """
         value = gui.get(model.MAP_CACHE_KEY)
         if value is None:
             return
-        parm = POPT_CFG.load_guiPARM_main()
-        if parm.get(model.MAP_CACHE_KEY) != value:
-            parm[model.MAP_CACHE_KEY] = value
-            POPT_CFG.save_guiPARM_main(parm)
+        with cfg_tx(owner if owner is not None else _Owner()) as tx:     # the caller's tx if one is open
+            parm = tx.load_guiPARM_main()
+            if parm.get(model.MAP_CACHE_KEY) != value:
+                parm[model.MAP_CACHE_KEY] = value
+                tx.save_guiPARM_main(parm)
 
     def _apply_autosave(self):
         try:

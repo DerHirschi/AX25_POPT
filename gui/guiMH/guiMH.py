@@ -22,18 +22,23 @@ from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 from gui.guiToplevelBase import PoPTToplevel
-from gui.dama.model import mh_dama_label, own_dama, port_snapshots
+from gui.dama.model import mh_dama_label, own_dama
+from gui.guiMH.mh_facade import FacadeMH
 from gui.dama.window import mh_menu_entry
 from gui.gui_classes.guiCL_tooltip import HeadingTip
 
 
 def _dama_own(root_win) -> dict:
-    """ PRIO 46: {port_id: (our active DAMA master, calls of our master cycle)}, built once per MH refresh. Never
-        lets the MH list hang on DAMA: a port that fails to answer counts as off (gui/dama/model.port_snapshots). """
+    """ PRIO 46: {port_id: (our active DAMA master, calls of our master cycle)}, built once per MH refresh, from
+        the facade query dama.ports (DEV-AX25, Fern-S2 order 8). Never lets the MH list hang on DAMA: refused,
+        missing or odd rows count as off. """
+    get = getattr(root_win, 'get_ui_client', None)
     try:
-        ports = root_win.get_PH_mainGUI().port_manager.ax25_ports
-        return own_dama(port_snapshots(dict(ports or {})))
-    except Exception:      # noqa: BLE001 - no port manager (start/end, tests): no marks
+        ui = get() if callable(get) else None
+        rows = ui.query('dama.ports') if ui is not None else []
+        return own_dama([(int(r['port_id']), str(r.get('name') or ''), r.get('slave'), r.get('master'))
+                         for r in rows or []])
+    except Exception:      # noqa: BLE001 - refused (role), no core (start/end, tests): no marks
         return {}
 
 # R46: map marker offsets kept per call (fixed, so markers do not jump); above this only the shown calls stay
@@ -77,6 +82,9 @@ class MHWin(PoPTToplevel):
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
         self._conn_hist_feed         = ConnHistFeed(MH_MAX_ROWS)   # G3: display limit, reset detection
+        get_ui = getattr(root_win, 'get_ui_client', None)
+        self._mh = FacadeMH(get_ui() if callable(get_ui) else None)  # Fern-S2 order 8: the MH list over mh.*
+        self._mh.on_refused = lambda: self._get_vars()               # alarm settings refused: stored values back
         self._old_alarm_his_len      = None  # (count, newest key) of the shown DX history
         self._old_mh_data            = {}
         self._rev_ent                = True    # next head click: reverse (default view is 'last' ascending)
@@ -665,6 +673,7 @@ class MHWin(PoPTToplevel):
             return True
         if self._withdrawn:
             return False
+        self._mh.drain()                    # job_done of mh.set_alarm_cfg (refused: fields back)
         ret = False
         if hasattr(self._map_widget, 'tasker'):
             ret = self._map_widget.tasker()
@@ -877,6 +886,8 @@ class MHWin(PoPTToplevel):
         self._old_alarm_his_len = sig
         his_keys.reverse()
         self._alarm_tree_data = []
+        # one mh.list read for all rows instead of one mh.station per row (Fern-S2)
+        heard = {(e.own_call, e.port_id): e for e in mh.get_sort_mh_entry().values()}
         for k in his_keys:
             ent = dx_alarm_his.get(k, {})
             port = ent.get('port_id', -1)
@@ -884,7 +895,7 @@ class MHWin(PoPTToplevel):
                 continue
             if len(self._alarm_tree_data) >= MH_MAX_ROWS:     # G3: display limit, newest first
                 break
-            mh_ent = mh.mh_get_data_fm_call(ent.get('call_str', ''), port)
+            mh_ent = heard.get((ent.get('call_str', ''), port))
             # G7: alarm time and reason columns (gui/guiMH/dx_alarm_model.py)
             self._alarm_tree_data.append((alarm_row(ent, mh_ent, self._getTabStr, conv_time_DE_str), None))
         return True
@@ -928,11 +939,10 @@ class MHWin(PoPTToplevel):
         for i in self._tree.get_children():
             self._tree.delete(i)
 
-        ais = self._root_win.get_AIS_mainGUI()
         for ret_ent in self._tree_data:
             tag     = ('dx_alarm',) if ret_ent[1] else ()
             call    = ret_ent[0][0]
-            symbol  = ais.get_symbol_fm_node_tab(call)
+            symbol  = self._symbol(call)
             image   = self._aprs_icon_tab_16.get(symbol, None)
 
             if image:
@@ -960,8 +970,6 @@ class MHWin(PoPTToplevel):
 
     def _format_tree_ent(self, mh_list: dict):
         self._tree_data = []
-        mh      = self.get_mh()
-        user_db = self._get_userDB()
         dama_own = _dama_own(getattr(self, '_root_win', None))     # PRIO 46: our active DAMA master / master cycle per port, once per refresh
         for k, ent in mh_list.items():
 
@@ -973,14 +981,10 @@ class MHWin(PoPTToplevel):
                 axip_str = '{} - {}'.format(ent.axip_add[0], ent.axip_add[1])
             else:
                 axip_str = ''
-            dx_alarm = False
-            if hasattr(mh, 'is_dx_alarm_f_call'):
-                dx_alarm = mh.is_dx_alarm_f_call(ent.own_call)
-
-            locator  = user_db.get_locator(ent.own_call)
-            distance = user_db.get_distance(ent.own_call)
-            proto    = mh.proto_label(ent) if hasattr(mh, 'proto_label') else ''
-            proto    = mh_dama_label(proto, ent.own_call, ent.port_id, dama_own)
+            dx_alarm = ent.dx_alarm             # the row of mh.list brings the UserDB and alarm fields
+            locator  = ent.locator
+            distance = ent.distance
+            proto    = mh_dama_label(ent.proto, ent.own_call, ent.port_id, dama_own)
 
             self._tree_data.append(((
                                         f'{ent.own_call}',
@@ -999,18 +1003,30 @@ class MHWin(PoPTToplevel):
 
     ######################################################
     # MAP
+    def _station(self, call: str):
+        """ the MH entry of a call (last mh.list read, else mh.station), None if not heard """
+        mh = self.get_mh()
+        for ent in mh.get_sort_mh_entry().values():
+            if ent.own_call == call:
+                return ent
+        return mh.mh_get_data_fm_call(call)
+
+    def _symbol(self, call: str):
+        ent = self._station(call)
+        return ent.aprs_symbol if ent is not None else None
+
+    def _location(self, call: str) -> tuple:
+        """ (lat, lon) of a station from its mh.list row (UserDB position; unknown: 0, 0) """
+        ent = self._station(call)
+        if ent is None or not (ent.lat or ent.lon):
+            return 0, 0
+        return ent.lat or 0, ent.lon or 0
+
     def _get_station_icon(self, call: str):
         default_icon    = self._aprs_icon_tab_24.get(('\\', 'X'), None)
-        ais             = self._get_aprs_ais()
-        user_db         = self._get_userDB()
-        if not hasattr(ais, 'get_symbol_fm_node_tab'):
-            logger.error("not hasattr(ais, 'get_symbol_fm_node_tab')")
-            return default_icon
-        if not hasattr(user_db, 'get_typ'):
-            logger.error("not hasattr(user_db, 'get_typ')")
-            return default_icon
-        symbol   = ais.get_symbol_fm_node_tab(call) # ('', '')
-        stat_typ = user_db.get_typ(call)
+        ent             = self._station(call)
+        symbol   = ent.aprs_symbol if ent is not None else None
+        stat_typ = ent.typ if ent is not None else ''
 
         # Zuweisung basierend auf Stationstyp
         icon_map = {
@@ -1031,12 +1047,7 @@ class MHWin(PoPTToplevel):
         KOORDINATION>USERDB-26: only markers that are new, gone or moved are changed. Before, every change of
         the MH list (every 2 s with traffic, every sort) deleted and set all markers again: with 5 000 MH
         entries seconds of a blocked GUI each time."""
-        mh = self.get_mh()
-        user_db = self._get_userDB()
-        if mh is None or not hasattr(user_db, 'get_location'):
-            logger.error("not hasattr(user_db, 'get_location')")
-            return
-        mh_list = mh.get_sort_mh_entry(flag_str='last', reverse=False)
+        mh_list = self.get_mh().get_sort_mh_entry(flag_str='last', reverse=False)
         port_filter = self._port_filter_var.get()
         offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
         want = {}
@@ -1044,7 +1055,7 @@ class MHWin(PoPTToplevel):
             call = ent.own_call
             if call in want or (port_filter and port_filter != str(ent.port_id)):
                 continue
-            lat, lon, loc = user_db.get_location(call)
+            lat, lon = self._location(call)
             if not lat and not lon:
                 continue
             # PRIO 28: the same offset for a call every time, so refreshed markers do not jump
@@ -1137,11 +1148,7 @@ class MHWin(PoPTToplevel):
         if not call:
             return
 
-        user_db = self._get_userDB()
-        if not user_db:
-            return
-
-        target_lat, target_lon, target_loc = user_db.get_location(call)
+        target_lat, target_lon = self._location(call)
         if not target_lat or not target_lon:
             return  # Position unbekannt
 
@@ -1224,31 +1231,13 @@ class MHWin(PoPTToplevel):
     ##########################
 
     def get_port_handler(self):
+        """ APRS BE tracer tab (guiAPRS_be_tracer.py, not part of order 8): still the core itself """
         return self._root_win.get_PH_mainGUI()
 
     def get_mh(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_MH
-        except Exception as ex:
-            logger.error(ex)
-            return None
+        """ the MH list as the window, its station alarm fields and the enhanced path plot read it (FacadeMH) """
+        return self._mh
 
-    def _get_aprs_ais(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_aprs_ais()
-        except Exception as ex:
-            logger.error(ex)
-            return None
-
-    def _get_userDB(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_userDB()
-        except Exception as ex:
-            logger.error(ex)
-            return None
     ##########################
     def _add_thread_gc(self, thread):
         if hasattr(self._root_win, 'add_thread_gc'):

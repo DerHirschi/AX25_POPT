@@ -1,0 +1,217 @@
+"""
+Mail attachments, stage 1 (PRIO 88): send a file as 7PLUS parts, one ordinary text mail per part.
+Spec: doc/protokolle/bbs_forward.md section 3.9; format: doc/protokolle/7plus.md (fnc/sevenplus).
+
+Every box in the network forwards 7PLUS parts as normal mails, so this needs nothing from the partner.
+Rules:
+* Tk-free; called from a worker thread (message center facade), never from the Tk or a port thread;
+* all checks (sender, address, size, name, encoding) before the first mail is stored: a bad request stores
+  nothing. The route is checked with part 1: if part 1 cannot be queued, it gets flag 'DL' and nothing else
+  is stored. A later part that fails (DB error) is reported as 'bbs_7p_partial' with the parts that went;
+* stage 1 sends PN only (question 2 to the coordinator): bulletins with files go to every box of an area;
+* the file is read with a size limit before reading (stat) and after (read at most limit + 1 bytes);
+* the result keys are string keys of cfg/string_tab_bbs (bbs_7p_*);
+* ZIP (KOORDINATION>BBS-92): before the 7PLUS coding the files can be packed with zipfile/deflate. One file
+  becomes NAME.zip (only when that is smaller), several files always go in one ZIP; a file that is compressed
+  already (zip, gz, 7z, jpg, png, mp3 ...) is not packed again. Entries carry only plain names. A ZIP with
+  encrypted entries is refused (no encryption on the air). The size limit holds for the result.
+"""
+import io
+import os
+import stat
+import time
+import zipfile
+
+from cfg.logger_config import BBS_LOG
+from fnc import sevenplus
+
+MAX_FILE = 512 * 1024                   # bytes per file in stage 1 (question 3: ~60 parts, hours at 1200 Bd)
+PART_LINES = sevenplus.DEFAULT_SPLIT    # 138 code lines = 8556 bytes, about 9.8 kB of text per mail
+SUBJECT_MAX = 80                        # = bbs_charset.SUBJECT_MAX_BIN: the title of a binary (FA) proposal
+PREFIX_MAX = 30
+NAME_MAX = 40
+MARK = '7+'
+MAX_INPUT = 8 * 1024 * 1024             # bytes read in all before packing (the result must fit MAX_FILE)
+MAX_FILES = 32                          # files in one sending (one ZIP)
+PACKED_EXT = ('zip', 'gz', 'tgz', 'bz2', 'xz', 'lzh', 'lha', '7z', 'rar', 'zst', 'jpg', 'jpeg', 'png', 'gif',
+              'webp', 'mp3', 'ogg', 'opus', 'm4a', 'mp4', 'mkv', 'pdf', 'docx', 'xlsx', 'odt', 'apk', 'jar')
+
+OK = 'bbs_7p_ok'
+EMPTY = 'bbs_7p_empty'
+TOO_BIG = 'bbs_7p_too_big'
+NO_FILE = 'bbs_7p_no_file'
+BULLETIN = 'bbs_7p_bulletin'
+NO_ROUTE = 'bbs_7p_no_route'
+PARTIAL = 'bbs_7p_partial'
+FAILED = 'bbs_7p_failed'
+ENCRYPTED = 'bbs_7p_encrypted'
+TOO_MANY = 'bbs_7p_too_many'
+RESULT_KEYS = (OK, EMPTY, TOO_BIG, NO_FILE, BULLETIN, NO_ROUTE, PARTIAL, FAILED, ENCRYPTED, TOO_MANY)
+
+
+class AttachError(ValueError):
+    """ args[0]: a result key """
+
+
+def dos_time(when=None) -> int:
+    """ MS-DOS packed date/time (date in the high word) for the 7PLUS footer """
+    t = time.localtime(time.time() if when is None else when)
+    year = min(max(t.tm_year, 1980), 2107)
+    date = ((year - 1980) << 9) | (t.tm_mon << 5) | t.tm_mday
+    clock = (t.tm_hour << 11) | (t.tm_min << 5) | (t.tm_sec // 2)
+    return (date << 16) | clock
+
+
+def subject(name: str, number: int, total: int, prefix: str = '') -> str:
+    """ 'PREFIX NAME.EXT 01/03 7+': part numbers with as many digits as the total, at least two """
+    width = max(2, len(str(total)))
+    tail = f' {number:0{width}d}/{total:0{width}d} {MARK}'
+    name = sevenplus.safe_name(name)[:NAME_MAX]
+    prefix = ' '.join(str(prefix or '').split())[:PREFIX_MAX]
+    text = f'{prefix} {name}' if prefix else name
+    return text[:SUBJECT_MAX - len(tail)] + tail
+
+
+def read_file(path, max_size: int = MAX_INPUT):
+    """ -> (plain name, bytes). Only a regular file; the size is checked before and after reading. """
+    try:
+        info = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        raise AttachError(NO_FILE) from None
+    if not stat.S_ISREG(info.st_mode):
+        raise AttachError(NO_FILE)
+    if info.st_size > max_size:
+        raise AttachError(TOO_BIG)
+    try:
+        with open(path, 'rb') as fh:
+            data = fh.read(max_size + 1)
+    except OSError:
+        raise AttachError(NO_FILE) from None
+    if len(data) > max_size:
+        raise AttachError(TOO_BIG)                  # grew while reading
+    return sevenplus.safe_name(os.path.basename(str(path))), data
+
+
+def is_packed(name: str) -> bool:
+    """ the extension names a compressed format: packing again gains nothing """
+    return str(name).rpartition('.')[2].lower() in PACKED_EXT if '.' in str(name) else False
+
+
+def _encrypted_zip(data: bytes) -> bool:
+    """ a ZIP (by its signature) with an encrypted entry; a damaged ZIP counts as encrypted (cannot be checked) """
+    if not data.startswith(b'PK\x03\x04') and not data.startswith(b'PK\x05\x06'):
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            return any(info.flag_bits & 0x1 for info in zf.infolist())
+    except (zipfile.BadZipFile, ValueError, NotImplementedError, OSError, EOFError):
+        return True
+
+
+def _stem(name: str) -> str:
+    name = sevenplus.safe_name(name)
+    return name.rpartition('.')[0] or name
+
+
+def pack(files: list, use_zip: bool = True, when=None):
+    """ files: [(name, bytes)] -> (name, bytes) to be coded. Raises AttachError(key).
+        One file: as it is without use_zip or when compressed already, else NAME.zip if that is smaller.
+        Several files: always one ZIP (7PLUS carries one file), named after the first. """
+    files = [(sevenplus.safe_name(n), bytes(d or b'')) for n, d in files]
+    if not files:
+        raise AttachError(NO_FILE)
+    if len(files) > MAX_FILES:
+        raise AttachError(TOO_MANY)
+    if sum(len(d) for _n, d in files) > MAX_INPUT:
+        raise AttachError(TOO_BIG)
+    if any(_encrypted_zip(d) for _n, d in files):
+        raise AttachError(ENCRYPTED)
+    if len(files) == 1:
+        name, data = files[0]
+        if not data:
+            raise AttachError(EMPTY)
+        if not use_zip or is_packed(name):
+            return name, data
+        packed = _zip(files, when)
+        return (_stem(name) + '.zip', packed) if len(packed) < len(data) else (name, data)
+    if not any(d for _n, d in files):
+        raise AttachError(EMPTY)
+    return _stem(files[0][0]) + '.zip', _zip(files, when)
+
+
+def _zip(files: list, when) -> bytes:
+    """ deflate, plain unique names, no directories, fixed rights, no encryption """
+    stamp = time.localtime(time.time() if when is None else when)[:6]
+    stamp = (max(stamp[0], 1980),) + tuple(stamp[1:])
+    out = io.BytesIO()
+    taken = set()
+    with zipfile.ZipFile(out, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, data in files:
+            base, dot, ext = name.rpartition('.')
+            unique, n = name, 1
+            while unique.lower() in taken:
+                n += 1
+                unique = f'{base}_{n}.{ext}' if dot else f'{name}_{n}'
+            taken.add(unique.lower())
+            info = zipfile.ZipInfo(unique, date_time=stamp)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, data)
+    return out.getvalue()
+
+
+def plan(data: bytes, name: str, prefix: str = '', max_size: int = MAX_FILE, part_lines: int = PART_LINES,
+         when=None) -> list:
+    """ -> [(subject, body bytes)], one entry per part. Raises AttachError(key). """
+    data = bytes(data or b'')
+    if not data:
+        raise AttachError(EMPTY)
+    if len(data) > min(int(max_size), sevenplus.MAX_FILE_SIZE):
+        raise AttachError(TOO_BIG)
+    try:
+        parts = sevenplus.encode(data, name, part_lines=part_lines, timestamp=dos_time(when))
+    except sevenplus.SevenPlusError:
+        raise AttachError(TOO_BIG) from None        # more than 255 parts
+    total = len(parts)
+    return [(subject(name, n, total, prefix), body) for n, body in enumerate(parts, 1)]
+
+
+def queue(bbs, base: dict, parts: list, home_bbs: str = ''):
+    """ Store and queue one mail per part, the way of a mail written in the PMS (new_msg +
+        add_local_msg_to_fwd_by_id). base: the message struct without subject/msg (type 'P').
+        -> (key, mids of the parts queued) """
+    if str(base.get('message_type', 'P')).upper() != 'P':
+        return BULLETIN, []
+    log_tag = 'BBS 7plus> '
+    mids = []
+    total = len(parts)
+    for number, (title, body) in enumerate(parts, 1):
+        struc = dict(base, subject=title, msg=body, message_type='P')
+        mid = bbs.new_msg(struc)
+        queued = bool(mid) and bool(bbs.add_local_msg_to_fwd_by_id(mid, home_bbs) if home_bbs
+                                    else bbs.add_local_msg_to_fwd_by_id(mid))
+        if queued:
+            mids.append(mid)
+            continue
+        if mid:
+            _drop(bbs, mid)
+        addr = f"{base.get('receiver', '')}@{base.get('recipient_bbs', '')}"
+        if number == 1:
+            BBS_LOG.warning(log_tag + f"{title}: part 1 not queued for {addr}, nothing sent")
+            return NO_ROUTE, []
+        BBS_LOG.error(log_tag + f"{title}: part {number}/{total} not queued for {addr}; "
+                                f"{len(mids)} parts went (MID {mids[0]}..{mids[-1]})")
+        return PARTIAL, mids
+    BBS_LOG.info(log_tag + f"{total} parts queued for {base.get('receiver', '')}@{base.get('recipient_bbs', '')}"
+                           f" (MID {mids[0]}..{mids[-1]})")
+    return OK, mids
+
+
+def _drop(bbs, mid):
+    """ a stored part that did not go: flag DL as a deleted own mail (never in the forward) """
+    try:
+        db = bbs.get_db()
+        if db is not None:
+            db.bbs_set_out_flag_by_MID(mid, 'DL')
+    except Exception as ex:     # noqa: BLE001  best effort, the mail is not queued anyway
+        BBS_LOG.warning(f'BBS 7plus> MID {mid}: flag DL not set ({type(ex).__name__})')

@@ -3,15 +3,19 @@
 The table shows the list of one box as the observer kept it (core.boxmail); a double click opens a local copy or,
 with a connection to that box on the active channel, sends exactly one 'R n' line (user decision 22.12.: at once,
 no question). The right-click menu only opens and copies (rule N5); reading and deleting are buttons. """
+import codecs
 import tkinter as tk
+from types import SimpleNamespace
 from tkinter import messagebox, ttk
 
 from core.boxmail.store import MAX_BOXES
 from gui.boxmail import model
 from gui.boxmail import hook
 from gui.boxmail.hook import get_hub
+from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.ui_access import channel_snap, channel_state, core_call
 
 WRAP = 280
 
@@ -88,7 +92,7 @@ class BoxMailView(ttk.Frame):
         Tooltip(self._on_box, lambda: self._tr('bxm_switch_tip'))
 
     def _on_switch(self):
-        hook.set_enabled(self._on.get())
+        hook.set_enabled(self._on.get(), owner=self._gui_root)
 
     # ------------------------------------------------------------------ data
     def _store(self):
@@ -110,9 +114,11 @@ class BoxMailView(ttk.Frame):
             return False
 
     def _conn_box(self) -> tuple:
-        get_conn = getattr(self._gui_root, 'get_conn', None)
-        conn = get_conn(self._gui_root.channel_index) if callable(get_conn) else None
-        return model.conn_box(conn) if conn else ('', '')
+        """ S2: (own, box) of the channel's connection, from the snapshot channels """
+        row = channel_snap(self._gui_root, self._gui_root.channel_index)
+        if not row:
+            return '', ''
+        return model.conn_box(SimpleNamespace(my_call_str=row.get('my_call', ''), to_call_str=row.get('to_call', '')))
 
     # ------------------------------------------------------------------ tasker
     def tasker(self) -> bool:
@@ -197,15 +203,15 @@ class BoxMailView(ttk.Frame):
         nr = self._selected()
         if model.can_read(nr, self._box, self._conn_box()):
             return
-        conn = self._gui_root.get_conn(self._gui_root.channel_index)
-        enc = 'UTF-8'
-        if getattr(conn, 'user_db_ent', None):
-            enc = str(conn.user_db_ent.Encoding or 'UTF-8')
+        # S2: command chan.send in the station's encoding (channel_states; an unknown one: UTF-8, as before)
+        ch_id = int(self._gui_root.channel_index)
+        enc = str((channel_state(self._gui_root, ch_id) or {}).get('encoding') or 'UTF-8')
         try:
-            data = model.read_command(nr).encode(enc, 'ignore')
+            codecs.lookup(enc)
         except LookupError:
-            data = model.read_command(nr).encode('UTF-8', 'ignore')
-        conn.send_data(data, use_prp=True)      # the TX echo starts collecting (observer)
+            enc = 'UTF-8'
+        # the TX echo starts collecting (observer)
+        core_call(self._gui_root, 'chan.send', ch_id=ch_id, text=model.read_command(nr), encoding=enc, use_prp=True)
         self._state.configure(text=self._tr('bxm_read_sent').format(nr))
 
     def _open_selected(self):

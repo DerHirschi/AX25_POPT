@@ -286,6 +286,28 @@ class TestRules(unittest.TestCase):
         self.assertTrue(all(s.risk == 'high' and s.apply is None for s in sugs))
         self.assertEqual(run(rl.rule_b3, source()), [])
 
+    def test_b3_path_in_mail_flow(self):
+        """ PRIO 89 A: a mail from MD1AAA over MD2BBB, MD3CCC, MD5EEE, MD4DDD, MD5EEE to us; R: lines as received
+            (newest first), stored as the BBS does (bbs_fnc.parse_fwd_paths, '>'-join of sql_db._fwd_paths_insert,
+            read back by bbs/fwd_route_data._paths): the reason names the path from the origin """
+        from bbs.bbs_fnc import parse_fwd_paths
+        from bbs import fwd_route_data as frd
+        header = ['R:261224/1200Z @:MD5EEE.#NRW.DEU.EU #:4711 [Ort E] $:1_MD1AAA',
+                  'R:261224/1158Z @:MD4DDD.#NRW.DEU.EU #:815 [Ort D]',
+                  'R:261224/1157Z @:MD5EEE.#NRW.DEU.EU #:4710 [Ort E]',
+                  'R:261224/1150Z 12@MD3CCC.#BAY.DEU.EU BPQK6.0.23',
+                  'R:261224/1140Z @:MD2BBB.#SAX.DEU.EU #:99 [Ort B]',
+                  'R:261224/1130Z @:MD1AAA.#SAX.DEU.EU #:1 [Ort A]']
+        fwd_path = parse_fwd_paths(header)
+        path_k = '>'.join([a[0].split('.')[0] for a in fwd_path])       # as sql_db _fwd_paths_insert
+        row = (path_k, 'MD1AAA', 'MD5EEE', len(fwd_path), '#SAX', 'DEU', 'EU', '', '', '', NOW)
+        db = SimpleNamespace(bbs_get_fwdPaths=lambda: [row])
+        src = source(paths=frd._paths(db, OWN))
+        sugs = run(rl.rule_b3, src)
+        self.assertEqual(len(sugs), 1)
+        self.assertEqual(sugs[0].reason_params['path'], 'MD1AAA > MD2BBB > MD3CCC > MD5EEE > MD4DDD > MD5EEE')
+        self.assertEqual(sugs[0].id, 'B3|bbs|MD5EEE>MD4DDD>MD5EEE>MD3CCC>MD2BBB>MD1AAA')  # id kept (hidden list)
+
     def test_b4_errors(self):
         src = with_partner('MD5BBE', errors=3, fail_since=NOW - 24 * H)
         sug = run(rl.rule_b4, src)

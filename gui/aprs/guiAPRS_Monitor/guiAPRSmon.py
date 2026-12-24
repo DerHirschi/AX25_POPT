@@ -15,6 +15,8 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
+from gui.aprs import aprs_ui
+from gui.aprs.guiAPRS_Monitor.mon_core import MonCore, Symbols
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_IGate_Tab import IGateTab
@@ -94,10 +96,11 @@ class AISmonitor(tk.Toplevel):
         # self.resizable(False, False)
         super().lift()
         ##############################################
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+        # Fern-GUI S2 order 5: the core only over the facade (queries of ax25aprs/aprs_ui_port.py, mon_core.py)
+        ais_cfg = aprs_ui.cfg(self).get_CFG_aprs_ais() or {}
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
-        self._popt_handler           = root_win.get_PH_mainGUI()
-        self._ais_obj                = self._popt_handler.get_aprs_ais()
+        self._mon_core               = MonCore(self)
+        self._symbols                = Symbols()
         self._aprs_icon_tab_16       = root_win.guiIcon.get_aprs_icon_tab_16()
         self._aprs_icon_tab_24       = root_win.guiIcon.get_aprs_icon_tab_24()
         ####
@@ -130,7 +133,8 @@ class AISmonitor(tk.Toplevel):
         main_f = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
         # G3: one filter for the tables and the text monitor (SKIZZE_APRS_GUI §3.2)
-        self._filter_bar = MonFilterBar(main_f, load_filter_cfg(), list(POPT_CFG.get_port_CFGs().keys()),
+        self._filter_bar = MonFilterBar(main_f, load_filter_cfg(self),
+                                        list((aprs_ui.cfg(self).get_port_CFGs() or {}).keys()),
                                         on_apply=self._filter_applied, on_pause=self._set_paused)
         self._filter_bar.pack(fill='x', expand=False, pady=(2, 4))
         self._mon_filter = self._filter_bar.filter
@@ -152,8 +156,8 @@ class AISmonitor(tk.Toplevel):
                                                     max_rows=APRS_MAX_TREE_ITEMS)
                                for table_id in TABLES}
         self._igate_tab     = IGateTab(self, igate_list_f)
-        self._igate_mon_cl  = APRSmonIGateMonTree(tab, self, self._popt_handler)
-        self._digi_mon_cl   = APRSmonDIGIMonTree(tab, self, self._popt_handler)
+        self._igate_mon_cl  = APRSmonIGateMonTree(tab, self)
+        self._digi_mon_cl   = APRSmonDIGIMonTree(tab, self)
         igate_list_f.pack(fill='both', expand=True)
         ##############################################
         tab.add(self._tables['nodes'],    text=self._getTabStr('aprs_mon_tab_nodes'))
@@ -185,13 +189,13 @@ class AISmonitor(tk.Toplevel):
         tab2.pack(fill='both', expand=True)
         ##############################################
         # G4: details of the chosen packet, first tab on the right (SKIZZE_APRS_GUI §3.4)
-        self._detail = MonDetailFrame(tab2, get_buffer=lambda: self._ais_obj.ais_rx_buff,
+        self._detail = MonDetailFrame(tab2, get_buffer=self._detail_packets,
                                       get_decisions=self._get_decisions,
                                       on_filter_call=lambda call: self._filter_bar.filter_call(call),
-                                      get_telemetry=lambda: getattr(self._ais_obj, 'telemetry', None))
+                                      get_telemetry=self._mon_core.telemetry)
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
-        sms_tab_f = APRSChatFrame(tab2, self._popt_handler)
+        sms_tab_f = APRSChatFrame(tab2, self)
 
         mon_tab_f.pack(fill='both', expand=True)
         map_tab_f.pack(fill='both', expand=True)
@@ -200,10 +204,10 @@ class AISmonitor(tk.Toplevel):
         tab2.add(self._detail, text=self._getTabStr('aprs_mon_tab_details'))
         # G5: analysis (SKIZZE_APRS_GUI §3.5), counters from the core, refreshed once a second while visible
         self._right_tabs = tab2
-        self._stats_tab  = MonStatsFrame(tab2, get_stats=lambda: getattr(self._ais_obj, 'mon_stats', None))
+        self._stats_tab  = MonStatsFrame(tab2, get_stats=self._mon_core.stats)
         tab2.add(self._stats_tab, text=self._getTabStr('aprs_mon_tab_analysis'))
         # PRIO 37 T2: telemetry (receive only), refreshed like the analysis while visible
-        self._telem_tab  = TelemFrame(tab2, get_store=lambda: getattr(self._ais_obj, 'telemetry', None),
+        self._telem_tab  = TelemFrame(tab2, get_store=self._mon_core.telemetry,
                                       on_filter_call=lambda call: self._filter_bar.filter_call(call),
                                       on_show_map=self._show_call_on_map)
         self._map_tab_f  = map_tab_f
@@ -324,7 +328,7 @@ class AISmonitor(tk.Toplevel):
             return
         symbol = None
         if table_id in ('wx', 'msg', 'bulletin'):
-            symbol = self.get_symbol_fm_node_tab(entry.get('from', ''))
+            symbol = self._symbols.get(entry.get('from', ''))
         try:
             table_add(table, entry, symbol=symbol)
         except tk.TclError as ex:
@@ -348,21 +352,21 @@ class AISmonitor(tk.Toplevel):
                 self._table_add(table_id, pack)
 
     def _init_station_tables(self):
-        if hasattr(self._ais_obj, 'get_node_tab'):
-            for ent in list(dict(self._ais_obj.get_node_tab()).values()):
-                if ent.get('node_id'):
-                    self._tasker_q_init.append(('table_add', ('nodes', ent)))
-        if hasattr(self._ais_obj, 'get_obj_tab'):
-            for ent in list(dict(self._ais_obj.get_obj_tab()).values())[:APRS_MAX_TREE_ITEMS]:
-                if ent.get('node_id'):
-                    self._tasker_q_init.append(('table_add', ('objects', ent)))
+        tables = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.mon_tables')) or {}
+        for ent in tables.get('nodes') or []:
+            if ent.get('node_id'):
+                self._symbols.node(ent)
+                self._tasker_q_init.append(('table_add', ('nodes', ent)))
+        for ent in (tables.get('objects') or [])[:APRS_MAX_TREE_ITEMS]:
+            if ent.get('node_id'):
+                self._tasker_q_init.append(('table_add', ('objects', ent)))
 
     def _filter_applied(self, flt):
         """ filter bar: the tables re-decide every row, the text monitor is rebuilt from the buffer (M1) """
         old_port = self.port_filter_var.get()
         self._mon_filter = flt
         self.port_filter_var.set(flt.cfg['port'])
-        save_filter_cfg(flt.cfg)
+        save_filter_cfg(self, flt.cfg)
         for table in self._tables.values():
             table.set_filter(flt)
         self.text_widget.delete(0.0, tk.END)
@@ -413,9 +417,20 @@ class AISmonitor(tk.Toplevel):
             pass
 
     def _get_decisions(self, raw):
-        if hasattr(self._ais_obj, 'get_decisions'):
-            return self._ais_obj.get_decisions(raw)
-        return {}
+        return aprs_ui.query(self, 'aprs.decisions', text=raw) or {}
+
+    def _rx_packets(self, call: str) -> list:
+        """ the packets of one sender in the core's RX buffer, oldest first """
+        return (aprs_ui.unpacked(aprs_ui.query(self, 'aprs.rx_packets', call=call)) or []) if call else []
+
+    def _detail_packets(self) -> list:
+        """ for the detail view: the sender's packets (the same packet seen again) """
+        return self._rx_packets((self._detail.pack_data or {}).get('from', ''))
+
+    def _ais_loc(self) -> str:
+        """ the own locator as the APRS station takes it (its setting, else the GUI's) """
+        mirror = aprs_ui.cfg(self)
+        return (mirror.get_CFG_aprs_ais() or {}).get('ais_loc', '') or mirror.get_guiCFG_locator() or ''
 
     def _row_selected(self, event, table):
         selected = table.tree.selection()
@@ -423,7 +438,7 @@ class AISmonitor(tk.Toplevel):
             pack = table.row_pack(selected[0]) or {}
             if not pack.get('raw'):                     # station/object row: its newest packet
                 call = table.row_key(selected[0]) or pack.get('node_id', '')
-                pack = newest_packet_of(call, getattr(self._ais_obj, 'ais_rx_buff', ())) or pack
+                pack = newest_packet_of(call, self._rx_packets(call)) or pack
             self._detail.show(pack)
         self._draw_connection(event, table)
 
@@ -456,14 +471,16 @@ class AISmonitor(tk.Toplevel):
     # Obj Tree
     #############################################################
     def init_ais_mon(self, init_tree=True):
-        if not self._ais_obj:
+        rx = aprs_ui.query(self, 'aprs.rx_buffer')
+        if rx is None:
             self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
             logger.error("*** ERROR: No AIS found ***")
             return
         tr          = False
         flt         = self._mon_filter
         mon_filter  = flt.applies_to_monitor()
-        for el in list(self._ais_obj.ais_rx_buff):
+        loc         = self._ais_loc()
+        for el in aprs_ui.unpacked(rx):
             if not el:
                 continue
             el: dict
@@ -472,7 +489,7 @@ class AISmonitor(tk.Toplevel):
             if mon_filter and not flt.matches(el):
                 continue
             tr = True
-            self.text_widget.insert(tk.END, tk_filter_bad_chars(format_aprs_f_aprs_mon(el, self._ais_obj.ais_loc)))
+            self.text_widget.insert(tk.END, tk_filter_bad_chars(format_aprs_f_aprs_mon(el, loc)))
         if tr:
             self._scroll_to_end()
 
@@ -560,10 +577,11 @@ class AISmonitor(tk.Toplevel):
         self._add_tasker_q("pack_to_mon", pack)
 
     def _pack_to_mon_task(self, pack):
+        self._symbols.packet(pack)
         self._pack_to_tables(pack)
         flt = self._mon_filter
         if not flt.applies_to_monitor() or flt.matches(pack):
-            tmp = format_aprs_f_aprs_mon(pack, self._ais_obj.ais_loc)
+            tmp = format_aprs_f_aprs_mon(pack, self._ais_loc())
             self.text_widget.insert(tk.END, tk_filter_bad_chars(tmp))
             trim_text_lines(self.text_widget)
             self._scroll_to_end()
@@ -587,6 +605,7 @@ class AISmonitor(tk.Toplevel):
     def _update_node_tab_task(self, arg: tuple):
         node_tab_ent, object_ent = arg
         if node_tab_ent and node_tab_ent.get('node_id'):
+            self._symbols.node(node_tab_ent)
             self._table_add('nodes', node_tab_ent)
         if object_ent:
             self._table_add('objects', object_ent)
@@ -602,13 +621,8 @@ class AISmonitor(tk.Toplevel):
     # MAP
     def _get_station_icon(self, call: str):
         default_icon    = self._aprs_icon_tab_24.get(('\\', 'X'), None)
-        user_db         = self._get_userDB()
-
-        if not hasattr(user_db, 'get_typ'):
-            logger.error("not hasattr(user_db, 'get_typ')")
-            return default_icon
         symbol   = self.get_symbol_fm_node_tab(call) # ('', '')
-        stat_typ = user_db.get_typ(call)
+        stat_typ = aprs_ui.query(self, 'aprs.userdb_typ', call=call) or ''
 
         # Beispiel-Implementierung: Zuweisung basierend auf Stationstyp
         icon_map = {
@@ -647,20 +661,17 @@ class AISmonitor(tk.Toplevel):
         if self._current_path:
             self._current_path.delete()
             self._current_path = None
-            ais_cfg  = POPT_CFG.get_CFG_aprs_ais()
+            ais_cfg  = aprs_ui.cfg(self).get_CFG_aprs_ais() or {}
             lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
             self._map_widget.set_position(lat, lon)
             self._map_widget.set_zoom(8)
         if not call:
             return False
 
-        user_db = self._get_userDB()
-        if not user_db:
-            return False
-
-        target_lat, target_lon, target_loc = user_db.get_location(call)
-        if not target_lat and not target_lon:
-            return False  # Position unbekannt
+        position = aprs_ui.query(self, 'aprs.userdb_position', call=call)
+        if not position:
+            return False  # Position unbekannt (or no user DB)
+        target_lat, target_lon = position
 
         # Linie zeichnen
         path_coords = [(self._own_lat, self._own_lon), (target_lat, target_lon)]
@@ -759,27 +770,11 @@ class AISmonitor(tk.Toplevel):
 
     #######################################
     def set_ais_obj(self):
-        self._ais_obj = self._popt_handler.get_aprs_ais()
+        """ event aprs_ais_changed: the window holds no APRS object any more, every query reads the new one """
 
     def get_symbol_fm_node_tab(self, node_id: str):
-        if hasattr(self._ais_obj, 'get_symbol_fm_node_tab'):
-            return self._ais_obj.get_symbol_fm_node_tab(node_id)
-        return '', ''
+        return self._symbols.get(node_id)
 
-    """
-    def _get_pos_fm_node_tab(self, node_id: str):
-        if hasattr(self._ais_obj, 'get_pos_fm_node_tab'):
-            return self._ais_obj.get_pos_fm_node_tab(node_id)
-        return 0, 0
-    """
-
-    def _get_userDB(self):
-        try:
-            port_handler = self._root_cl.get_PH_mainGUI()
-            return port_handler.get_userDB()
-        except Exception as ex:
-            logger.error(ex)
-            return None
 
     #######################################
 
@@ -797,8 +792,7 @@ class AISmonitor(tk.Toplevel):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
                                   message=self._getTabStr('msg_box_delete_data_msg'),
                                   parent=self):
-            if hasattr(self._ais_obj, 'del_ais_rx_buff'):
-                self._ais_obj.del_ais_rx_buff()
+            aprs_ui.call(self, 'aprs.rx_buffer_delete')
             self.text_widget.delete(0.0, tk.END)
             for table in self._tables.values():
                 table.clear()
@@ -845,7 +839,7 @@ class AISmonitor(tk.Toplevel):
             except ValueError:
                 pass
 
-        save_filter_cfg(self._mon_filter.cfg)
+        save_filter_cfg(self, self._mon_filter.cfg)
         for table in self._tables.values():
             table.destroy()
         self._igate_mon_cl.destroy()
@@ -864,7 +858,3 @@ class AISmonitor(tk.Toplevel):
             return True
         map_threads = map_widget.get_threads()
         return all(not thread.is_alive() for thread in map_threads)
-
-    # ==========================================
-    def get_ais_obj(self):
-        return self._ais_obj

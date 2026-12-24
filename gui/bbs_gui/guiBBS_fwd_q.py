@@ -9,22 +9,42 @@ from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
-from gui.bbs_gui.guiBBS_fwd_start import result_text, start_selected
+from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows, pick_calls, result_text
+from gui.guiMain import ui_access
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
 CONN_HIS_MAX_ROWS = 2000
 FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
+CONN_HIST_QUERY = 'mh.conn_hist'    # DEV-Statistik's query (Fern-GUI S2); BOX / FWD are filtered here
+CONN_HIST_PAGES = 10                # pages of mh.conn_hist read in one update
 
 
-# from cfg.logger_config import logger
+def conn_hist_entry(packed) -> dict:
+    """ one mh.conn_hist entry as the table reads it: times unpacked (datetime), a duration given in seconds
+        as timedelta again """
+    from datetime import timedelta
+    from core.ui_port.plain import thaw
+    from core.ui_port.streams import unpack
+    ent = unpack(thaw(packed))
+    if not hasattr(ent, 'get'):
+        return {}
+    dur = ent.get('duration')
+    if isinstance(dur, (int, float)) and not isinstance(dur, bool):
+        ent['duration'] = timedelta(seconds=dur)
+    return ent
+
+
+# Fern-GUI S2 order 6: the window reads the BBS only through the facade (bbs/bbs_ui_port.py): the snapshots
+# bbs.fwd_q_state (ports, partners), bbs.fwd_queue (table, loaded by bbs.fwd_queue_load), bbs.fwd_partners and
+# the commands bbs.fwd_start / fwd_q_delete / timeout_reset / port_block_reset / statistic_reset.
+# Left: the connection history reads the MH list of the core (an MH query of DEV-Core is asked for).
 
 class BBS_fwd_Q(tk.Toplevel):
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
-        port_handler = root_win.get_PH_mainGUI()
         self._root_win              = root_win
-        self._bbs_obj               = port_handler.get_bbs()
+        self._start_watch           = StartWatch(self, root_win)
         self._getTabStr             = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._conn_typ_icon_tab     = root_win.guiIcon.get_conn_typ_icon_16()
         self._fwd_Q_icon_tab        = root_win.guiIcon.get_fwd_q_icon_16()
@@ -172,7 +192,8 @@ class BBS_fwd_Q(tk.Toplevel):
 
         self._port_tabctl.pack(side='top', fill='both', expand=True)
 
-        for fwd_port_id, fwd_port_vars in self._bbs_obj.get_fwdPort_vars().items():
+        state = self._state()
+        for fwd_port_id in state.get('ports', {}):
             port_tab_f = ttk.Frame(self._port_tabctl)
             self._port_tabctl.add(port_tab_f, text=f"FWD-Port {fwd_port_id}")
             ###############
@@ -218,9 +239,8 @@ class BBS_fwd_Q(tk.Toplevel):
             ##########################
             # r_frame BBS VARS
             bbs_tabctl.pack(side='top', fill='both', expand=True)
-            for bbs_call, bbs_vars in self._bbs_obj.get_bbsQ_vars().items():
-                bbs_var_port_id = POPT_CFG.get_BBS_cfg().get('fwd_bbs_cfg', {}).get(bbs_call, {}).get('port_id', -1)
-                if bbs_var_port_id != fwd_port_id:
+            for bbs_call, bbs_vars in state.get('partners', {}).items():
+                if bbs_vars.get('port_id', -1) != fwd_port_id:
                     continue
                 bbs_tab_f = ttk.Frame(bbs_tabctl)
                 bbs_tabctl.add(bbs_tab_f, text=bbs_call)
@@ -569,12 +589,16 @@ class BBS_fwd_Q(tk.Toplevel):
             self._stat_tree.insert('', "end", values=ret_ent)
         self._stat_tree_data = new_data
 
+    def _state(self) -> dict:
+        """ the snapshot bbs.fwd_q_state: {'ports': {port_id: {...}}, 'partners': {call: {...}}} """
+        state = ui_access.snapshot(self._root_win, 'bbs.fwd_q_state')
+        return state if hasattr(state, 'get') else {}
+
     def _update_stat_tree_data(self):
-        bbs_Qvars: dict = self._bbs_obj.get_bbsQ_vars()
         ret = []
-        for bbs_call, bbs_var in bbs_Qvars.items():
+        for bbs_call, bbs_var in self._state().get('partners', {}).items():
             # Statistics
-            statistics = bbs_var.get('bbs_fwd_statistic', {})
+            statistics = bbs_var.get('statistic', {})
             mail_rx_sum = statistics.get('mail_pn_rx', 0) + statistics.get('mail_bl_rx', 0)
             mail_tx_sum = statistics.get('mail_pn_tx', 0) + statistics.get('mail_bl_tx', 0)
             ret.append((
@@ -616,16 +640,16 @@ class BBS_fwd_Q(tk.Toplevel):
     ###########################################
     def _update_port_tab(self):
         fwd_port_cfgs = POPT_CFG.get_BBS_cfg().get('fwd_port_cfg', {})
-        for port_id, fwd_port_var in self._bbs_obj.get_fwdPort_vars().items():
+        for port_id, fwd_port_var in self._state().get('ports', {}).items():
             gui_vars     = self._port_vars.get(port_id, {})
             fwd_port_cfg = fwd_port_cfgs.get(port_id, {})
             if not gui_vars:
                 continue
             try:
-                block_timer     = int(fwd_port_var.get('block_timer', '0'))
-                block_byte_c    = int(fwd_port_var.get('block_byte_c', '0'))
-                block_fwd_tasks = list(fwd_port_var.get('block_fwd_tasks', []))
-            except ValueError:
+                block_timer     = int(fwd_port_var.get('block_timer', 0))
+                block_byte_c    = int(fwd_port_var.get('block_byte_c', 0))
+                block_fwd_tasks = range(int(fwd_port_var.get('block_tasks', 0)))
+            except (TypeError, ValueError):
                 continue
             try:
                 block_timer_var     = f"Block Timer: {round(((time.time() - block_timer) / 60), 1)}/{fwd_port_cfg.get('block_time', 3)} Min"
@@ -645,16 +669,16 @@ class BBS_fwd_Q(tk.Toplevel):
 
     def _update_port_vars(self):
         fwd_port_cfgs = POPT_CFG.get_BBS_cfg().get('fwd_port_cfg', {})
-        for port_id, fwd_port_var in self._bbs_obj.get_fwdPort_vars().items():
+        for port_id, fwd_port_var in self._state().get('ports', {}).items():
             gui_vars     = self._port_vars.get(port_id, {})
             fwd_port_cfg = fwd_port_cfgs.get(port_id, {})
             if not gui_vars:
                 continue
             try:
-                block_timer     = int(fwd_port_var.get('block_timer', '0'))
-                block_byte_c    = int(fwd_port_var.get('block_byte_c', '0'))
-                block_fwd_tasks = list(fwd_port_var.get('block_fwd_tasks', []))
-            except ValueError:
+                block_timer     = int(fwd_port_var.get('block_timer', 0))
+                block_byte_c    = int(fwd_port_var.get('block_byte_c', 0))
+                block_fwd_tasks = range(int(fwd_port_var.get('block_tasks', 0)))
+            except (TypeError, ValueError):
                 continue
             try:
                 block_timer_var     = f"Block Timer: {round(((time.time() - block_timer) / 60), 1)}/{fwd_port_cfg.get('block_time', 3)} Min"
@@ -672,7 +696,7 @@ class BBS_fwd_Q(tk.Toplevel):
 
     def _update_bbs_vars(self, event=None):
         # bbs_fwd_cfg     = POPT_CFG.get_BBS_cfg().get('fwd_bbs_cfg', {})
-        bbs_Qvars: dict = self._bbs_obj.get_bbsQ_vars()
+        bbs_Qvars = self._state().get('partners', {})
 
         for bbs_call, gui_vars in self._bbs_vars.items():
             if bbs_call != self._get_bbs_tab():
@@ -706,11 +730,10 @@ class BBS_fwd_Q(tk.Toplevel):
                 gui_vars['connect_c_var'].set('')
                 gui_vars['connect_e_var'].set('')
                 continue
-            bbs_byte_c  = bbs_var.get('bbs_fwd_byte_c',  0)
-            bbs_error_c = bbs_var.get('bbs_fwd_error_c', 0)
-            bbs_timeout = bbs_var.get('bbs_fwd_timeout', 0)
-            bbs_q       = bbs_var.get('bbs_fwd_q',      {})
-            bbs_next_q  = bbs_var.get('bbs_fwd_next_q', [])
+            bbs_byte_c  = bbs_var.get('byte_c',  0)
+            bbs_error_c = bbs_var.get('error_c', 0)
+            bbs_timeout = bbs_var.get('timeout', 0)
+            bbs_next_q  = list(bbs_var.get('next_q', []))
 
             try:
                 bbs_byte_c  = f"Mail sent: {round(float(bbs_byte_c / 1024), 2)} kB"
@@ -726,24 +749,10 @@ class BBS_fwd_Q(tk.Toplevel):
                 timeout = 0
 
             bbs_timeout  = f"Timeout: {timeout} Min"
-            msg_in_q    = 0
-            msg_done    = 0
-            q_tree_data = []
-            for bid, msg2fwd in bbs_q.items():
-                flag = msg2fwd.get('flag', '')
-                if flag in ['F', 'S=']:
-                    msg_in_q += 1
-                    q_tree_data.append((
-                        msg2fwd.get('bid'          , ''),
-                        msg2fwd.get('typ'          , ''),
-                        msg2fwd.get('msg_size'     , 0),
-                        msg2fwd.get('bytes_to_send', 0),
-                    ))
-                else:
-                    msg_done += 1
-
-
-            msg_done        += int(bbs_var.get('bbs_fwd_done_c', 0) or 0)   # pruned after the ack (R38)
+            # the facade gives the entries waiting (flag F / S=) and the count of the others incl. the pruned ones
+            q_tree_data = [tuple(row) for row in bbs_var.get('queue', ())]
+            msg_in_q    = len(q_tree_data)
+            msg_done    = int(bbs_var.get('done', 0) or 0)
             bbs_q            = f"FWD-Q: {msg_in_q}"
             bbs_q_done       = f"FWD-Q Done: {msg_done}"
             bbs_next_q_str   = f"Next-Q: {len(bbs_next_q)}"
@@ -760,7 +769,7 @@ class BBS_fwd_Q(tk.Toplevel):
             self._fill_if_changed(gui_vars.get('fwd_q_tree'), q_tree_data)
 
             # Statistics
-            statistics = bbs_var.get('bbs_fwd_statistic', {})
+            statistics = bbs_var.get('statistic', {})
             mail_pn_rx = statistics.get('mail_pn_rx', 'Error')
             mail_pn_tx = statistics.get('mail_pn_tx', 'Error')
             mail_bl_rx = statistics.get('mail_bl_rx', 'Error')
@@ -846,10 +855,14 @@ class BBS_fwd_Q(tk.Toplevel):
         # R46 (KOORDINATION>BBS-71): the DB filters by flag, and the list is read every FWD_Q_POLL_S seconds, not every
         # second (the window stays open for days, the queue table keeps its history)
         now = time.monotonic()
-        if not force_update and now - self._fwd_q_polled < FWD_Q_POLL_S:
-            return
-        self._fwd_q_polled = now
-        data = list(self._bbs_obj.get_active_fwd_q_tab(active_only=self._fwd_q_filter_var.get() == 'active') or [])
+        active_only = self._fwd_q_filter_var.get() == 'active'
+        if force_update or now - self._fwd_q_polled >= FWD_Q_POLL_S:
+            self._fwd_q_polled = now
+            ui_access.core_call(self._root_win, 'bbs.fwd_queue_load', active_only=active_only)   # DB: worker
+        table = ui_access.snapshot(self._root_win, 'bbs.fwd_queue')
+        if not hasattr(table, 'get') or bool(table.get('active_only')) != active_only or not table.get('ts'):
+            return                                      # the load of this filter is not there yet
+        data = [list(row) for row in table.get('rows', ())]
         data.reverse()
         if self._data != data or force_update:
             self._data = data
@@ -892,7 +905,31 @@ class BBS_fwd_Q(tk.Toplevel):
 
     ##########################
     # Connection History
-    def _update_conn_his(self):
+    def _read_conn_his(self):
+        """ (end, new entries) of the connection history, None if there is nothing to read. Through the facade
+            query mh.conn_hist (DEV-Statistik) when the core offers it: pages of at most 500 by sequence number, a
+            new gen (reset) clears the table and reads again from 0. Else from the core's MH list (old way) """
+        from core.ui_port.queries import QUERIES
+        if CONN_HIST_QUERY not in QUERIES:
+            return self._read_conn_his_mh()
+        since, entries = self._old_conn_hist_len, []
+        for _ in range(CONN_HIST_PAGES):
+            page = ui_access.core_query(self._root_win, CONN_HIST_QUERY, since=since)
+            if not hasattr(page, 'get'):
+                return None
+            if page.get('gen') != self._conn_hist_gen:
+                self._clear_conn_his()
+                self._conn_hist_gen = page.get('gen')
+                if since:
+                    since, entries = 0, []
+                    continue
+            entries.extend(conn_hist_entry(ent) for ent in page.get('entries') or ())
+            since = int(page.get('seq') or 0)
+            if not page.get('more'):
+                break
+        return since, entries
+
+    def _read_conn_his_mh(self):
         mh = self._get_mh()
         if hasattr(mh, 'get_conn_hist_seq'):
             # Autosave V2: MH cuts its list, new entries are found by sequence number
@@ -906,7 +943,14 @@ class BBS_fwd_Q(tk.Toplevel):
             end = len(conn_history)
             new_entries = conn_history[self._old_conn_hist_len:]
         else:
+            return None
+        return end, new_entries
+
+    def _update_conn_his(self):
+        got = self._read_conn_his()
+        if got is None:
             return
+        end, new_entries = got
         if end == self._old_conn_hist_len and not new_entries:
             return
         port_filter_var = self._port_filter_var.get()
@@ -1057,31 +1101,27 @@ class BBS_fwd_Q(tk.Toplevel):
     def _del_fwd_id(self):
         if not self._selected_fwdid:
             return
-        self._bbs_obj.del_fwd_q_by_FWD_ID(self._selected_fwdid)
-        check = []
-        for bbs_call in self._selected_bbs:
-            if bbs_call in check:
-                continue
-            self._bbs_obj.del_bbs_fwdQ(bbs_call)
-            check.append(bbs_call)
+        ui_access.core_call(self._root_win, 'bbs.fwd_q_delete', fwd_ids=[str(f) for f in self._selected_fwdid],
+                            calls=[str(c) for c in self._selected_bbs])
         self._selected_fwdid = []
         self._selected_bbs   = []
-        self._update_fwdQ_tree()
+        self._update_fwdQ_tree(force_update=True)
 
     def _do_fwd_to(self):
         bbs_call = self._get_bbs_tab()
         if bbs_call not in self._bbs_vars:
             return
-        self._show_fwd_result(start_selected(self._bbs_obj, False, [bbs_call]))
+        self._start_watch.start([bbs_call], self._show_fwd_result)
 
     def _do_fwd(self):
         if not self._selected_bbs:
             self._do_fwd_all()
             return
-        self._show_fwd_result(start_selected(self._bbs_obj, False, list(self._selected_bbs)))
+        self._start_watch.start([str(c) for c in self._selected_bbs], self._show_fwd_result)
 
     def _do_fwd_all(self):
-        self._show_fwd_result(start_selected(self._bbs_obj, True))
+        """ every partner with outgoing connect (as BBS.fwd_start_all) """
+        self._start_watch.start(pick_calls(partner_rows(self._root_win), True), self._show_fwd_result)
 
     def _show_fwd_result(self, results: dict):
         self.fwd_info.configure(text=result_text(results, self._getTabStr).replace('\n', '   ·   '))
@@ -1110,7 +1150,7 @@ class BBS_fwd_Q(tk.Toplevel):
         bbs_call = bbs_ind['text']
         if bbs_call not in self._bbs_vars:
             return
-        self._bbs_obj.reset_bbs_timeout_fnc(bbs_call)
+        ui_access.core_call(self._root_win, 'bbs.timeout_reset', call=bbs_call)
 
     def _do_block_reset(self):
         try:
@@ -1122,15 +1162,13 @@ class BBS_fwd_Q(tk.Toplevel):
             current_port_id = int(ind)
         except ValueError:
             return
-        self._bbs_obj.reset_port_block_fnc(current_port_id)
+        ui_access.core_call(self._root_win, 'bbs.port_block_reset', port_id=current_port_id)
     ###############################
     def _reset_fwd_statistic(self):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
                                   message=self._getTabStr('msg_box_delete_data_msg'),
                                   parent=self):
-            if hasattr(self._bbs_obj, 'reset_bbs_statistic'):
-                self._bbs_obj.reset_bbs_statistic()
-                self._update_stat_tree()
+            ui_access.core_call(self._root_win, 'bbs.statistic_reset')     # the snapshot follows (bbs_changed)
 
     ###############################
     #
@@ -1182,6 +1220,6 @@ class BBS_fwd_Q(tk.Toplevel):
 
 
     def _close(self):
-        # self._bbs_obj = None
+        self._start_watch.close()
         self._root_win.toplevel_manager.BBS_fwd_q_list = None
         self.destroy()

@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk, colorchooser
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.guiMain import mon_color_model as model
 from gui.settings.settings_base import SettingsTab
@@ -99,13 +100,14 @@ class MonColorSettings(SettingsTab):
         if self.errors:
             return False
         new = model.normalize(form)
-        gui_cfg = POPT_CFG.load_guiPARM_main()
-        if model.normalize(gui_cfg.get(model.CFG_KEY, {})) == new:
-            return False
-        gui_cfg[model.CFG_KEY] = new
-        POPT_CFG.save_guiPARM_main(gui_cfg)
+        with cfg_tx(self) as tx:
+            gui_cfg = tx.load_guiPARM_main()
+            if model.normalize(gui_cfg.get(model.CFG_KEY, {})) == new:
+                return False
+            gui_cfg[model.CFG_KEY] = new
+            tx.save_guiPARM_main(gui_cfg)
+            root = self._settings_win.get_root_gui() if hasattr(self._settings_win, 'get_root_gui') else None
+            if hasattr(root, 'load_mon_colors'):
+                tx.on_done(lambda _failed: root.load_mon_colors())     # reads the stored colours
         self._start = new
-        root = self._settings_win.get_root_gui() if hasattr(self._settings_win, 'get_root_gui') else None
-        if hasattr(root, 'load_mon_colors'):
-            root.load_mon_colors()
         return True

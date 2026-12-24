@@ -234,7 +234,7 @@ class TestTheCommands(unittest.TestCase):
         for name, cmd in COMMANDS.items():
             self.assertIn(cmd.role, commands.ROLES, name)
             self.assertTrue(cmd.doc, name)
-            self.assertRegex(name, r'^[a-z]+\.[a-z_]+$')
+            self.assertRegex(name, r'^[a-z]+\.[a-z][a-z0-9_]*$')
 
     def test_alarm_reset(self):
         api = self.core.api
@@ -288,11 +288,14 @@ class TestSnapshots(unittest.TestCase):
         self.assertEqual(version, 1)
         self.assertEqual(thaw(rows), {3: {'ch_id': 3, 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC', 'port_id': 1,
                                           'is_link': False, 'digi_call': '', 'cli_type': 'PoPT', 'bell': False,
-                                          'rnr': False}})
+                                          'rnr': False, 'time_start': None, 'link_ch': None, 'pipe': False,
+                                          'port_name': '', 'uid': '', 'incoming': True}})
         with self.assertRaises(TypeError):
             rows[3]['rnr'] = True
         self.assertEqual(thaw(rq(self.core, 'viewer', 'ports')),
-                         {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True}})
+                         {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True, 'virtual': False,
+                              'connections': 0, 'multi_ch_master': None, 'dual_primary': False, 'mcast': False,
+                              'radio': False, 'baud': 1200, 'calls': [], 'device_state': '', 'device_retries': 0}})
         self.assertIn(('snapshot_changed', {'name': 'channels', 'version': 1}), self.rec.got)
 
     def test_only_a_change_makes_a_new_version(self):
@@ -354,6 +357,11 @@ def _a_core_area():
     return sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0]
 
 
+def core_only(table) -> dict:
+    """ the queries/commands of core/ui_port itself (an area module brings its own contract test) """
+    return {n: c for n, c in table.items() if c.fnc.__module__.startswith('core.ui_port.')}
+
+
 class _SampleArgs(dict):
     def __missing__(self, key):
         if key == 'area':
@@ -361,7 +369,7 @@ class _SampleArgs(dict):
         raise KeyError(f'no sample value for query argument {key!r}: add one to SAMPLE_ARGS')
 
 
-SAMPLE_ARGS = _SampleArgs(ch_id=3)
+SAMPLE_ARGS = _SampleArgs(ch_id=3, call='MD1XYZ', port_id=1, since=0, text='Hallo')
 
 
 class TestJobQueries(unittest.TestCase):
@@ -414,8 +422,16 @@ class TestJobQueries(unittest.TestCase):
     def test_every_answer_is_plain_data(self):
         """ M1 type check: no query hands out an object of ax25/, core/ or bbs/ """
         self.core.ui_tasker_thread = threading.current_thread()
+        core = self.core            # what the order 3 queries read (test_ui_port_s2_order3 has the details)
+        core.connection_manager = mock.Mock(**{'get_free_ssid_s_fm_call.return_value': [0, 1]})
+        core.get_MH = mock.Mock(**{'get_AXIP_fm_DB_MH.return_value': ('192.0.2.1', 10093)})
+        port = core.port_manager.ax25_ports[1]
+        port.port_id, port.check_dualPort, port.dualPort_primaryPort, port.dualPort_secondaryPort = 1, (lambda: True), port, None
+        port.dualPort_monitor_take = lambda: [[{'tx': True, 'ax25frame': {}, 'frame_rawData': b'\x01'}, {}]]
+        core.port_manager.get_all_dualPorts_primary = lambda: {1: port}
+        core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ']
         tasker_round(self.core)
-        for name, q in QUERIES.items():
+        for name, q in core_only(QUERIES).items():      # area modules: tests/ui_port_area_check.py
             with self.subTest(name):
                 args = {a: SAMPLE_ARGS[a] for a in q.args}
                 value = rq(self.core, 'admin', name, args)
@@ -449,7 +465,7 @@ class TestLocalClient(unittest.TestCase):
         self.assertEqual(client.query('channels')[3]['to_call'], 'MD2ABC')
         job_id = client.call('chan.set_rnr', ch_id=3, on=True)
         tasker_round(self.core)
-        self.assertIn(('job_done', {'name': f'{client.client_id}:chan.set_rnr', 'ok': True, 'error': '',
+        self.assertIn(('job_done', {'name': f'{client.client_id}:chan.set_rnr:3', 'ok': True, 'error': '',
                                     'id': job_id, 'tag': client.client_id}), got.got)
         self.assertEqual({k for k, _ in got.got}, {'job_done', 'snapshot_changed'})
         self.assertIn(sub, self.core.ui_events.subscribers())
@@ -513,6 +529,8 @@ class FakeCfg:
         self.versions = {'web_cfg': 3, 'bbs_main': 1}
         self.listeners = []
         self.saves = 0
+        self.refuse = set()             # areas whose next value set_area refuses (ValueError)
+        self._cfg_lock = threading.RLock()
 
     def cfg_areas(self):
         return tuple(sorted(self.data))
@@ -528,6 +546,9 @@ class FakeCfg:
             raise ValueError(f'unknown config area {area!r}')
         if base_version != self.versions[area]:
             raise self.Stale(f'{area}: base {base_version}, now {self.versions[area]}')
+        if area in self.refuse:
+            self.refuse.discard(area)
+            raise ValueError(f'{area}: invalid value')
         self.data[area] = value
         self.versions[area] += 1
         for fnc in list(self.listeners):
@@ -653,6 +674,66 @@ class TestCfgPort(unittest.TestCase):
                 self.assertIsInstance(got['version'], int)
                 self.assertEqual(wire.loads(wire.dumps(got)), got)       # travels unchanged (int keys too)
 
+
+    def test_set_many_all_or_nothing(self):
+        self.client.call('cfg.set_many', items=[{'area': 'web_cfg', 'value': {'port': 10094}, 'base_version': 3},
+                                               {'area': 'bbs_main', 'value': {'on': True}, 'base_version': 1}])
+        self.core.ui_jobs.run_fast()
+        self.assertTrue(self.done()['ok'], self.done())
+        self.assertEqual((self.cfg.data['web_cfg'], self.cfg.data['bbs_main'], self.cfg.saves),
+                         ({'port': 10094}, {'on': True}, 1))
+        # one stale area: nothing written, every stale area named
+        self.client.call('cfg.set_many', items=[{'area': 'web_cfg', 'value': {'port': 1}, 'base_version': 4},
+                                               {'area': 'bbs_main', 'value': {'on': False}, 'base_version': 1}])
+        self.core.ui_jobs.run_fast()
+        self.assertEqual((self.done()['ok'], self.done()['error']), (False, 'StaleVersion: bbs_main'))
+        self.assertEqual(self.cfg.data['web_cfg'], {'port': 10094})
+
+    def test_set_many_refused_value_sets_back(self):
+        self.cfg.refuse.add('bbs_main')
+        self.client.call('cfg.set_many', items=[{'area': 'web_cfg', 'value': {'port': 1}, 'base_version': 3},
+                                               {'area': 'bbs_main', 'value': {'on': 5}, 'base_version': 1}])
+        self.core.ui_jobs.run_fast()
+        self.assertFalse(self.done()['ok'])
+        self.assertIn('invalid value', self.done()['error'])
+        self.assertEqual(self.cfg.data['web_cfg'], {'port': 10093, 'hosts': ['192.0.2.1']})     # set back
+        self.assertEqual(self.cfg.versions['web_cfg'], 5)          # changed and set back: two new versions
+
+    def test_set_many_uses_set_areas(self):
+        """ CONFIG>CORE-32: the config's own all-or-nothing check when it has one """
+        from cfg.cfg_mirror import StaleVersion
+        calls = []
+
+        def set_areas(items):
+            calls.append(items)
+            if len(calls) > 1:
+                raise StaleVersion('web_cfg, bbs_main')
+        self.cfg.set_areas = set_areas
+        items = [{'area': 'web_cfg', 'value': {}, 'base_version': 3}]
+        self.client.call('cfg.set_many', items=items)
+        self.core.ui_jobs.run_fast()
+        self.assertTrue(self.done()['ok'])
+        self.assertEqual((calls, self.cfg.saves), ([items], 1))
+        self.client.call('cfg.set_many', items=items)
+        self.core.ui_jobs.run_fast()
+        self.assertEqual(self.done()['error'], 'StaleVersion: web_cfg, bbs_main')
+
+    def test_set_many_bad_items(self):
+        for items in ([], [{'area': 'web_cfg'}], [{'area': 'web_cfg', 'value': 1, 'base_version': 3}] * 2,
+                      [{'area': 'gui_main_parm', 'value': {}, 'base_version': 1}]):
+            with self.subTest(items=items):
+                self.client.call('cfg.set_many', items=items)
+                self.core.ui_jobs.run_fast()
+                self.assertFalse(self.done()['ok'])
+
+    def test_two_areas_do_not_wait_for_each_other(self):
+        """ CONFIG>KOORDINATION-141 (24): the area is part of the job name """
+        a = self.client.call('cfg.set', area='web_cfg', value={}, base_version=3)
+        b = self.client.call('cfg.set', area='bbs_main', value={'on': True}, base_version=1)
+        self.assertTrue(a and b)
+        with self.assertRaises(CommandRefused):                    # the same area still waits
+            self.client.call('cfg.set', area='web_cfg', value={}, base_version=4)
+        self.core.ui_jobs.run_fast()
 
 class TestWire(unittest.TestCase):
     def test_round_trip_keeps_int_keys(self):

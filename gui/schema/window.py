@@ -5,14 +5,14 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
 from gui.schema.frame import SystemSchemaFrame
-from gui.schema.sources import SchemaSources
+from gui.schema.sources import facade_source
 
 
 class SystemSchemaWin(PoPTToplevel):
     def __init__(self, root_win, source=None, demo: bool = False):
         tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())    # noqa: E731
-        if source is None and not demo:          # SY3: real sources over the agreed contracts
-            source = SchemaSources(root_win.get_PH_mainGUI(), POPT_CFG).collect
+        if source is None and not demo:          # SY3: real sources; Fern-S2 order 8: query schema.state
+            source = facade_source(root_win, POPT_CFG)
         title = tr('sy_title') + ('' if source else f"  ({tr('sy_demo_short')})")
         super().__init__(root_win, title=title, size=(1320, 760), manager_attr='schema_win')
         self.minsize(700, 420)

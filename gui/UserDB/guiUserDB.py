@@ -2,7 +2,6 @@ import random
 import tkinter as tk
 from tkinter import ttk
 
-from UserDB.UserDBmain import Client
 from cfg.bundled import bundled
 from cfg.constant import ENCODINGS, STATION_TYPS, LANG_IND
 from cfg.logger_config import logger
@@ -16,7 +15,7 @@ from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_peer_params import GuiPeerParams
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
-from gui.UserDB.userdb_notice import save_blocked
+from gui.UserDB.userdb_access import UserDbAccess
 from gui.UserDB import overview_model as ovm
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
@@ -108,7 +107,8 @@ class UserDB(tk.Toplevel):
         self._withdrawn     = False
         self.is_destroyed   = False
         ########################
-        self._user_db           = self.get_userDB()
+        # Fern-S2 order 7: the User-DB only through the facade (owner: the main window with its UiClient)
+        self._user_db           = UserDbAccess(root)
         self.current_ent        = None
         self.NewUser_ent_win    = None
         self._selected          = []
@@ -164,7 +164,7 @@ class UserDB(tk.Toplevel):
         ###############
         main_f          = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
-        if save_blocked(self._user_db):
+        if self._user_db.save_blocked():
             # L5: the file could not be read at start - nothing here is saved until the next start
             ttk.Label(main_f, text=self._getTabStr('userdb_save_off'), foreground='#c05000',
                       wraplength=900).pack(fill='x', padx=10, pady=(5, 0))
@@ -415,6 +415,11 @@ class UserDB(tk.Toplevel):
     def gui_popt_root(self):
         return self._root_win
 
+    @property
+    def user_db(self):
+        """ the User-DB through the facade (gui/UserDB/userdb_access.UserDbAccess) for the tabs """
+        return self._user_db
+
     ######################################################
     def _init_RClick_menu(self):
         """ PRIO 67 stage 2 (N5): the menu only shows/copies - deleting is the button with its question """
@@ -423,26 +428,17 @@ class UserDB(tk.Toplevel):
 
     ######################################################
     # MAP
-    def _get_station_icon(self, call: str):
+    def _get_station_icon(self, call: str, symbol=None, stat_typ=None):
+        """ marker icon: the APRS symbol of the node table, else by station type (userdb.location / map_points) """
+        if symbol is None or stat_typ is None:
+            _lat, _lon, _loc, stat_typ, symbol = self._user_db.location(call)
+        symbol = tuple(symbol) if isinstance(symbol, list) else (symbol or ('', ''))
         default_icon = self._aprs_icon_tab_24.get(('\\', 'X'), None)
-        ais = self._get_aprs_ais()
-        user_db = self.get_userDB()
-        if not hasattr(ais, 'get_symbol_fm_node_tab'):
-            logger.error("not hasattr(ais, 'get_symbol_fm_node_tab')")
-            return default_icon
-        if not hasattr(user_db, 'get_typ'):
-            logger.error("not hasattr(user_db, 'get_typ')")
-            return default_icon
-        symbol = ais.get_symbol_fm_node_tab(call)  # ('', '')
-        stat_typ = user_db.get_typ(call)
-
-        # Beispiel-Implementierung: Zuweisung basierend auf Stationstyp
         icon_map = {
             'BBS':   self._aprs_icon_tab_24.get('/B', default_icon),
             'NODE':  self._aprs_icon_tab_24.get('/r', default_icon),
             'SYSOP': self._aprs_icon_tab_24.get('/y', default_icon)
         }
-
         aprs_icon = self._aprs_icon_tab_24.get(symbol, default_icon)
         if aprs_icon:
             return aprs_icon
@@ -453,39 +449,22 @@ class UserDB(tk.Toplevel):
     def _update_map(self):
         """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien."""
         self._clear_map()  # Vorherige Marker und Pfade löschen
-        # own_lat, own_lon = POPT_CFG.get_CFG_aprs_ais().get('ais_lat', 0.0), POPT_CFG.get_CFG_aprs_ais().get('ais_lon', 0.0)
-        user_db = self.get_userDB()
-        user_database: dict = user_db.get_database()
-        if not hasattr(user_db, 'get_location'):
-            logger.error("not hasattr(user_db, 'get_location')")
-            return
-
         # Pi measurement (10 000 entries): every move of the map redraws every marker, a selection took 4.4 s.
         # At most the cap of the overview (same setting), the stations connected last first; the selected
-        # station gets its marker in _draw_connection anyway.
-        newest = user_db.get_sort_entr(flag_str='last_conn', reverse=False) \
-            if hasattr(user_db, 'get_sort_entr') else user_database
-
-        def located(key):
-            ent_ = user_database.get(key)
-            if ent_ is None:
-                return None
-            lat_, lon_, _loc = user_db.get_location(ent_.call_str)
-            return (lat_, lon_) if (lat_ or lon_) else None
+        # station gets its marker in _draw_connection anyway. The core picks them (userdb.map_points).
         limit = ovm.norm_map_max(POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))
-        chosen, _total = ovm.pick_markers(list(newest), located, limit)
-        for key, lat, lon in chosen:
-            ent: Client = user_database[key]
-            if ent.call_str in self._markers:
+        points, _total = self._user_db.map_points(limit)
+        for call, lat, lon, stat_typ, symbol in points:
+            if call in self._markers:
                 continue
 
             offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
             lat += random.uniform(-offset_range, offset_range)
             lon += random.uniform(-offset_range, offset_range)
-            icon = self._get_station_icon(ent.call_str)
+            icon = self._get_station_icon(call, symbol, stat_typ)
             # Marker für die Station setzen
-            marker = self._map_widget.set_marker(lat, lon, text=ent.call_str, icon=icon)
-            self._markers[ent.call_str] = {'marker': marker, 'lat': lat, 'lon': lon}
+            marker = self._map_widget.set_marker(lat, lon, text=call, icon=icon)
+            self._markers[call] = {'marker': marker, 'lat': lat, 'lon': lon}
 
     def _clear_map(self):
         """Löscht alle Marker und Pfade von der Karte."""
@@ -522,11 +501,7 @@ class UserDB(tk.Toplevel):
         if not call:
             return
 
-        user_db = self.get_userDB()
-        if not user_db:
-            return
-
-        target_lat, target_lon, target_loc = user_db.get_location(call)
+        target_lat, target_lon, _target_loc, target_typ, target_symbol = self._user_db.location(call)
         if not target_lat or not target_lon:
             if had_path:                        # position unknown: the view of the last station goes
                 ais_cfg = POPT_CFG.get_CFG_aprs_ais()
@@ -546,7 +521,7 @@ class UserDB(tk.Toplevel):
 
         # Marker für Zielstation sicherstellen
         if call not in self._markers:
-            target_icon = self._get_station_icon(call)
+            target_icon = self._get_station_icon(call, target_symbol, target_typ)
             target_marker = self._map_widget.set_marker(target_lat, target_lon, text=call, icon=target_icon)
             self._markers[call] = {'marker': target_marker, 'lat': target_lat, 'lon': target_lon}
 
@@ -591,16 +566,19 @@ class UserDB(tk.Toplevel):
         self._clean_ent()
 
     def _select_entry_fm_ch_id(self):
-        conn = self._root_win.get_conn()
-        if conn is not None:
-            self.current_ent = conn.user_db_ent
-            self._set_var_to_ent()
+        """ the entry of the station on the current channel (the link made it: userdb.entry of its call) """
+        from gui.guiMain.ui_access import core_query
+        row = core_query(self._root_win, 'channel', ch_id=int(getattr(self._root_win, 'channel_index', 0) or 0))
+        if row:
+            self._select_entry_fm_key(row.get('to_call', ''))
 
     def _select_entry_fm_key(self, key: str):
-        if key not in self._user_db.db.keys() and '-' in str(key):   # RM1: call with SSID, entry without
+        keys = set(self._user_db.keys())
+        if key not in keys and '-' in str(key):   # RM1: call with SSID, entry without
             key = str(key).split('-')[0]
-        if key in self._user_db.db.keys():
-            self.current_ent = self._user_db.db[key]
+        ent = self._user_db.get_entry(key) if key in keys else None
+        if ent is not None:
+            self.current_ent = ent
             self._set_var_to_ent()
 
     def _update_tree(self, event=None):
@@ -611,7 +589,7 @@ class UserDB(tk.Toplevel):
         keep = set(self._tree_keys())
         for i in self._tree.get_children():
             self._tree.delete(i)
-        ent = sorted(list(self._user_db.db.keys()))
+        ent = sorted(self._user_db.keys())
         again = []
         for ret_ent in ent:
             if tree_filter in ret_ent:
@@ -630,9 +608,21 @@ class UserDB(tk.Toplevel):
                          parent_win=self)
             if msg:
                 sysop_key = self._sysop_var.get()
-                if sysop_key in self._user_db.db.keys():
-                    self._user_db.update_var_fm_dbentry(fm_key=sysop_key, to_key=self.current_ent.call_str)
-                    self._set_var_to_ent()
+                if sysop_key in self._user_db.keys():
+                    # the fields set so far first, then the empty ones from the sysop's entry; shown when done
+                    call = self.current_ent.call_str
+                    self._user_db.flush(self.current_ent)
+                    self._user_db.call('copy_from_sysop', lambda ok, _err: ok and self._reload_entry(call),
+                                       call=call, sysop=sysop_key)
+
+    def _reload_entry(self, call: str):
+        """ the entry shown again from the core (after a command changed it), if it is still the one shown """
+        if getattr(self.current_ent, 'call_str', None) != call or self._quit:
+            return
+        ent = self._user_db.get_entry(call)
+        if ent is not None:
+            self.current_ent = ent
+            self._set_var_to_ent()
 
     def _set_var_to_ent(self):
         if self.current_ent is not None:
@@ -771,32 +761,33 @@ class UserDB(tk.Toplevel):
     def _peer_params_learning_on() -> bool:
         return bool(POPT_CFG.get_db_maint_cfg().get('peer_params', True))
 
-    def _save_all(self):
+    def _save_all(self, after=None, distances: bool = False):
         """ the one save path of 'Save' and 'OK': rights tab (blocked, auth password, level), PRP tab, the
             fields of the entry, then the file. OK saved only the fields before (finding CLEANUP>USERDB-5,
-            SECURITY>USERDB-18: a block set in the rights tab was dropped without a word). """
+            SECURITY>USERDB-18: a block set in the rights tab was dropped without a word).
+            Fern-S2 order 7: the changes go to the core as commands; the file is written after the fields arrived
+            (userdb.save waits for userdb.entry_set), then after(ok) in the Tk thread. """
         self._rights_tab.save()
         self._prp_tab.save()
-        self._save_vars()
-        self._user_db.save_data()
+        self._save_vars(done=lambda ok, _err: self._user_db.call(
+            'save', (lambda ok_, _e: after(ok_)) if after else None, distances=distances))
 
     def _save_btn_cmd(self):
-        db_entry = self.current_ent
-        self._save_all()
+        call = getattr(self.current_ent, 'call_str', None)
 
-        self._root_win.ConnStatusBar.update_station_info()
-        self._user_db.set_distance_for_all()
-        self._update_map()
-        self._draw_connection()
-        #self._update_tree()
-        self.current_ent = db_entry
-        if save_blocked(self._user_db):
-            self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5: not 'saved'
-        elif hasattr(self.current_ent, 'call_str'):
-            self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_hint').format(self.current_ent.call_str))
-        if self.current_ent is None:
-            return
-        self._set_var_to_ent()
+        def saved(_ok):
+            if self._quit:
+                return
+            self._root_win.ConnStatusBar.update_station_info()
+            self._update_map()
+            self._draw_connection()
+            if self._user_db.save_blocked():
+                self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5: not 'saved'
+            elif call:
+                self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_hint').format(call))
+            if call:
+                self._reload_entry(call)        # distance and last edit as the core computed them
+        self._save_all(saved, distances=True)
 
     def _update_legacy_state(self):
         """ U-2: the old-prompt switch counts only with auto login, so it is only active then """
@@ -818,8 +809,7 @@ class UserDB(tk.Toplevel):
         return [self._getTabStr('userdb_sys_profile_auto')] + ids
 
     def _show_sys_profile(self):
-        current = self._user_db.get_sys_profile(self.current_ent.call_str) \
-            if hasattr(self._user_db, 'get_sys_profile') else ''
+        current = str(getattr(self.current_ent, 'sys_profile', '') or '')
         if hasattr(self, '_sys_profile_cb'):
             self._sys_profile_cb.configure(values=self._sys_profile_choices(current))
         self._sys_profile_var.set(current or self._getTabStr('userdb_sys_profile_auto'))
@@ -830,8 +820,7 @@ class UserDB(tk.Toplevel):
         value = self._sys_profile_var.get().strip()
         if value == self._getTabStr('userdb_sys_profile_auto'):
             value = ''
-        if hasattr(self._user_db, 'set_sys_profile'):
-            self._user_db.set_sys_profile(self.current_ent.call_str, value)
+        self.current_ent.sys_profile = value       # sent with the other fields (userdb.entry_set)
 
     def _save_bbs_pw(self):
         """ BBS login of this user (A PW / A LO). Same rules as the BOX command ALTER: BAYCOM needs at
@@ -846,7 +835,8 @@ class UserDB(tk.Toplevel):
         raw = str(self._bbs_pw_var.get()).strip('\r\n')
         bbs_pw = raw[:USER_PW_MAX] if raw else str(getattr(self.current_ent, 'bbs_pw', '') or '')
         pw_type = norm_pw_type(self._bbs_pw_type_var.get()) if bbs_pw else 'OFF'
-        if pw_type == 'BAYCOM' and len(bbs_pw.replace(' ', '')) < BAYCOM_POSITIONS:
+        # a stored password (PW_KEPT) is checked by the core (userdb.entry_set, _fields_sent says it)
+        if raw and pw_type == 'BAYCOM' and len(bbs_pw.replace(' ', '')) < BAYCOM_POSITIONS:
             WarningMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_short'))
             return
         if len(raw) > USER_PW_MAX:
@@ -917,8 +907,11 @@ class UserDB(tk.Toplevel):
         pw_type = str(self._bbs_pw_type_var.get()).upper()
         self._bbs_pw_hint_var.set(self._getTabStr('userdb_bbs_baycom_hint') if pw_type == 'BAYCOM' else '')
 
-    def _save_vars(self):
+    def _save_vars(self, done=None):
+        """ the form into the shown entry, the changed fields to the core; done(ok, error) when they arrived """
         if self.current_ent is None:
+            if done is not None:
+                done(True, '')
             return
         self.current_ent.Name   = str(self._name_var.get())
         self.current_ent.QTH    = str(self._qth_var.get())
@@ -968,13 +961,20 @@ class UserDB(tk.Toplevel):
             axip_add,
             axip_port
         )
-        self._user_db.set_location_fm_locator(self.current_ent.call_str)
-        self._user_db.set_distance(self.current_ent.call_str)
-        # A3 S0: public fields the sysop changed here are kept by the sysop (source M, never overwritten)
-        note = getattr(self._user_db, 'note_local_edit', None)
-        if callable(note):
-            note(self.current_ent.call_str, 'M')
+        # to the core: place and distance from the locator, last edit and source M (A3 S0: public fields the
+        # sysop changed here are kept by the sysop) are set there (userdb.entry_set)
+        self._user_db.flush(self.current_ent, self._fields_sent(done))
         # self._root_win.gui_set_distance()
+
+    def _fields_sent(self, done=None):
+        """ job_done of userdb.entry_set: the BBS rule the core checks against the stored password (BAYCOM needs at
+            least 5 characters) is said like the window's own check; then done(ok, error) """
+        def fields_sent(ok, error):
+            if not ok and error == 'userdb_bbs_pw_short' and not self._quit:
+                WarningMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_short'))
+            if done is not None:
+                done(ok, error)
+        return fields_sent
 
     def _axip_port_from_var(self) -> int:
         """ AXIP port of the field; empty = 0. A typo ('8093x', out of 0-65535) keeps the stored port
@@ -1041,12 +1041,15 @@ class UserDB(tk.Toplevel):
         self._bbs_pw_state_var.set('')
 
     def _ok_btn_cmd(self):
-        self._save_all()
-        self._root_win.ConnStatusBar.update_station_info()
-        if save_blocked(self._user_db):
-            self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5
-        else:
-            self._root_win.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
+        root, blocked = self._root_win, self._user_db.save_blocked()
+
+        def saved(_ok):                 # the window is gone by then: only the main window is told
+            root.ConnStatusBar.update_station_info()
+            if blocked:
+                root.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5
+            else:
+                root.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
+        self._save_all(saved)
         self.destroy_win()
 
     def _tree_keys(self) -> list:
@@ -1074,9 +1077,9 @@ class UserDB(tk.Toplevel):
                          parent_win=self)
             # self.settings_win.lift()
             if msg:
-                self._user_db.del_entry(str(self.current_ent.call_str))
+                self._user_db.call('entry_delete', lambda _ok, _err: self._update_tree(),
+                                   calls=[str(self.current_ent.call_str)])
                 self._clean_ent()
-                self._update_tree()
 
     def _del_selected(self):
         if not self._selected:
@@ -1088,10 +1091,9 @@ class UserDB(tk.Toplevel):
         if not msg:
             return
 
-        for sel_ent in self._selected:
-            self._user_db.del_entry(str(sel_ent))
+        self._user_db.call('entry_delete', lambda _ok, _err: self._update_tree(),
+                           calls=[str(sel_ent) for sel_ent in self._selected])
         self._clean_ent()
-        self._update_tree()
 
     def _new_btn_cmd(self):
         if not self.NewUser_ent_win:
@@ -1125,30 +1127,6 @@ class UserDB(tk.Toplevel):
         except Exception:       # main window without port handler yet: net_seen_line shows "---"
             port_handler = None
         return net_seen_line(port_handler, call, sysop=True)
-
-    def _get_mh(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_MH
-        except Exception as ex:
-            logger.error(ex)
-            return None
-
-    def _get_aprs_ais(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_aprs_ais()
-        except Exception as ex:
-            logger.error(ex)
-            return None
-
-    def get_userDB(self):
-        try:
-            port_handler = self._root_win.get_PH_mainGUI()
-            return port_handler.get_userDB()
-        except Exception as ex:
-            logger.error(ex)
-            return None
 
     #################################################
     def _add_thread_gc(self, thread):

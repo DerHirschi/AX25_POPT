@@ -14,6 +14,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
 from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
 from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
 from gui.msgcenter.center_win import MessageCenter
+from gui.msgcenter.signature_win import SignatureWin
 from gui.ft.guiFT_Manager import FileTransferManager
 from gui.ft.guiFileTX import FileSend
 from gui.guiAbout import About
@@ -42,6 +43,7 @@ from gui.settings.guiSettingsMain import SettingsMain
 from gui.guiToplevelBase import close_toplevel
 from gui.mesh.guiMeshChat import MeshChatWin
 from gui.tnc_term.term_win import TncTermWin
+from gui.guiMain.ui_access import channel_row, core_call
 
 # Windows opened through open_settings_window(); each key has its own slot.
 SETTINGS_WINDOWS = {
@@ -112,6 +114,7 @@ class ToplevelManager:
         self.BBS_fwd_q_list         = None
         self.MSG_Center_win         = None
         self.addressbook_win        = None      # PRIO 86 E7
+        self.signature_win          = None      # PRIO 86 M5 (GUI-170)
         self.newPMS_MSG_win         = None
         self.fwd_Path_plot_win      = None
         self.dualPortMon_win        = None
@@ -317,6 +320,7 @@ class ToplevelManager:
             'aprs_msg': (self.aprs_pn_msg_win, APRSMessageWindow),       # PRIO 32 M5
             'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
             'pms_msg_center': (self.MSG_Center_win, MessageCenter),     # PRIO 86: the new center (F6)
+            'pms_signatures': (self.signature_win, SignatureWin),       # PRIO 86 M5 (GUI-170)
             'pms_new_msg': (self.newPMS_MSG_win, BBS_newMSG),
             'userDB_tree': (self.userDB_tree_win, UserDBtreeview),
             'ft_send': (self.FileSend_win, FileSend),
@@ -371,9 +375,9 @@ class ToplevelManager:
                 self.userdb_win.lift(ent_key)
             return
         if not ent_key:
-            conn = self._gui_root.get_conn()
-            if conn is not None:
-                ent_key = conn.to_call_str
+            row = channel_row(self._gui_root, self._gui_root.channel_index)
+            if row is not None:
+                ent_key = row['to_call']
         #self.main_win.update_idletasks()
         self.userdb_win = UserDB(self._gui_root, ent_key)
 
@@ -385,7 +389,7 @@ class ToplevelManager:
     def open_MH_win(self):
         """MH WIN"""
         self._gui_root.reset_tracer_alarm()  # ??? PORTHANDLER set_tracerAlram ???
-        self._popt_handler.api.set_dxAlarm(False)
+        core_call(self._gui_root, 'alarm.reset', name='dx')
 
         if hasattr(self.mh_window, 'lift'):
             self.mh_window.lift()
@@ -504,6 +508,7 @@ class ToplevelManager:
             self.BBS_fwd_q_list,
             self.MSG_Center_win,
             self.addressbook_win,
+            self.signature_win,
             self.newPMS_MSG_win,
             self.fwd_Path_plot_win,
             self.dualPortMon_win,

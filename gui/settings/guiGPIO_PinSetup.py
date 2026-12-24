@@ -6,6 +6,7 @@ from cfg.constant import GPIO_RANGE
 from cfg.default_config import getNew_gpio_pin_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from fnc.str_fnc import get_strTab
 from poptGPIO.pin_check import warning_text
 
@@ -266,8 +267,11 @@ class GPIO_pinSetup(tk.Toplevel):
         gpio_cfg: dict = POPT_CFG.get_gpio_cfg()
         if pin_name in gpio_cfg:
             del gpio_cfg[pin_name]
-            POPT_CFG.set_gpio_cfg(gpio_cfg)
-            self._root_win.update_gpio_tree()
+            root = getattr(self, '_root_win', None)
+            with cfg_tx(self) as tx:
+                tx.set_gpio_cfg(gpio_cfg)
+                if root is not None:
+                    tx.on_done(lambda _failed: root.update_gpio_tree())    # reads the stored pins
             self.destroy_win()
 
     #################################################################
@@ -379,16 +383,18 @@ class GPIO_pinSetup(tk.Toplevel):
         pin_cfg['polarity_high'] = int(pol_high)
         gpio_cfg: dict = POPT_CFG.get_gpio_cfg()
         gpio_cfg[pin_name] = dict(pin_cfg)
-        POPT_CFG.set_gpio_cfg(gpio_cfg)
-
+        root = getattr(self, '_root_win', None)
+        with cfg_tx(self) as tx:
+            tx.set_gpio_cfg(gpio_cfg)
+            if root is not None:
+                tx.on_done(lambda _failed: root.update_gpio_tree())    # reads the stored pins
         return True
 
     ######################################################
     def _save_btn(self):
         if not self._save_cfg():
             return
-        self._root_win.update_gpio_tree()
-        self.destroy_win()
+        self.destroy_win()          # the tree is redrawn once the core took the pins (_save_cfg)
 
     def _abort_btn(self):
         self.destroy_win()

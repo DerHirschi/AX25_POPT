@@ -125,23 +125,27 @@ class TestPortErrors(unittest.TestCase):
 
 
 class TestT2Field(unittest.TestCase):
-    def side(self, value, t2=1700):
+    """ Fern-GUI S2: the T2 field sends chan.set_t2; the connection keeps it within 10..5000 ms and the field shows the
+    value in use again with the next status round (on_ch_stat_change) """
+    def side(self, value):
+        from gui_fake_client import FakeUiClient
         var = _Var(value)
-        cfg = {'parm_T2': t2}
-        conn = SimpleNamespace(get_port_cfg=cfg, set_T2var=lambda v: cfg.update(parm_T2=min(max(v, 10), 5000)))
         bells = []
-        root = SimpleNamespace(get_conn=lambda: conn, main_win=SimpleNamespace(bell=lambda: bells.append(1)))
-        return SimpleNamespace(_root_class=root, _t2_var=var), var, bells
-
-    def test_invalid_value_shows_the_one_in_use(self):
+        root = SimpleNamespace(ui_client=FakeUiClient({1: {}}), channel_index=1,
+                               main_win=SimpleNamespace(bell=lambda: bells.append(1)))
         from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
-        side, var, bells = self.side('abc')
-        SideTabbedFrame._set_t2(side, None)
-        self.assertEqual((var.get(), bells), ('1700', [1]))
-        side, var, bells = self.side('99999')                       # clamped by the connection: shown as used
-        SideTabbedFrame._set_t2(side, None)
-        self.assertEqual((var.get(), bells), ('5000', []))
+        side = SimpleNamespace(_root_class=root, _t2_var=var)
+        side._ch_with_link = lambda: SideTabbedFrame._ch_with_link(side)
+        return side, root.ui_client, bells
 
+    def test_invalid_value_rings_and_sends_nothing(self):
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        side, client, bells = self.side('abc')
+        SideTabbedFrame._set_t2(side, None)
+        self.assertEqual((client.calls, bells), ([], [1]))
+        side, client, bells = self.side('99999')                    # clamped by the connection in the core
+        SideTabbedFrame._set_t2(side, None)
+        self.assertEqual((client.calls, bells), ([('chan.set_t2', {'ch_id': 1, 'auto': False, 'ms': 99999})], []))
 
 if __name__ == '__main__':
     unittest.main()

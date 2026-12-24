@@ -9,6 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from rights_rle_facade import RleFacade
 from test_gui_ap9b_windows import _Case, _tk_root
 
 WRITE = 'sched_admin'
@@ -110,23 +111,12 @@ class LevelEditorWarnTest(_Case):
     def setUp(self):
         super().setUp()
         self.gui_root.style_name = 'default'
-        from cfg.popt_config import POPT_CFG
         import gui.guiRightLevelEditor as editor_mod
-        patches = [
-            mock.patch.object(type(POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
-                              return_value={k: dict(v) for k, v in self.LEVELS.items()}),
-            mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                              return_value={'default_level': 'basic', 'remote_access_allowed': True}),
-            mock.patch.object(POPT_CFG, 'set_right_level_tab'),
-            mock.patch.object(POPT_CFG, 'set_global_rights'),
-            mock.patch.object(POPT_CFG, 'request_save'),
-            mock.patch.object(editor_mod, 'USER_DB'),
-            mock.patch.object(editor_mod, 'messagebox'),
-        ]
-        mocks = [p.start() for p in patches]
-        for p in patches:
-            self.addCleanup(p.stop)
-        self.msg = mocks[6]
+        # Fern-S2: the window writes over the facade (tests/rights_rle_facade.py)
+        RleFacade(self.LEVELS, {'default_level': 'basic', 'remote_access_allowed': True}).install(self, self.gui_root)
+        patch = mock.patch.object(editor_mod, 'messagebox')
+        self.msg = patch.start()
+        self.addCleanup(patch.stop)
         self.tm.open_window('right_level_editor')
         self.win = self.tm.right_level_win
 
@@ -185,12 +175,13 @@ class UserDBTabWarnTest(unittest.TestCase):
         self.entry = Client()
         self.entry.call_str = 'MD2ABC'
         self.entry.rights = {'no_login': ['QUIT', 'bbs_hold_release'], 'with_login': []}
-        for p in (mock.patch.object(tab_mod, 'USER_DB', _FakeDB({'MD2ABC': self.entry})),
-                  mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                                    return_value={'default_level': 'basic'})):
+        for p in (mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                                    return_value={'default_level': 'basic'}),):
             p.start()
             self.addCleanup(p.stop)
-        self.gui = SimpleNamespace(style_name='default', current_ent=self.entry, get_userDB=lambda: None)
+        from userdb_facade_bench import facade_for         # Fern-S2 order 7: the tab reads through the facade
+        self.gui = SimpleNamespace(style_name='default', current_ent=self.entry,
+                                   user_db=facade_for(_FakeDB({'MD2ABC': self.entry})))
         self.tab = tab_mod.GUI_PRP_Rights(self.root, self.gui)
         self.tab._telnet_frame = mock.Mock()
         self.tab._load_current()

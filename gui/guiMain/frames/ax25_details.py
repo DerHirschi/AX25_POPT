@@ -126,6 +126,28 @@ def rows(station, tr, now=None) -> list:
     ]
 
 
+def station_of(state, chan=None):
+    """ S2: the attributes rows() reads, from a row of the snapshot channel_states (and the channels row: port);
+    None without a connection """
+    if not state:
+        return None
+    from types import SimpleNamespace
+    comp = state.get('comp')
+    return SimpleNamespace(
+        get_port_cfg={'parm_T2_auto': bool(state.get('t2_auto', True))},
+        get_param_T2=(state.get('t2_ms', 0) or 0) / 1000.0,
+        _parm_T3=state.get('t3_parm') or None, t1=state.get('t1_at', 0.0), t3=state.get('t3_at', 0.0),
+        RTT_Timer=SimpleNamespace(rtt_last=state.get('rtt_last', 0.0), rtt_average=state.get('rtt_avg', 0.0)),
+        parm_MaxFrame=state.get('max_frame', '-'), parm_MaxFrameAuto=bool(state.get('max_frame_auto')),
+        modulo=state.get('modulo', 8), via_calls=list(state.get('via') or ()),
+        port_id=(chan or {}).get('port_id', '-'), port_name=(chan or {}).get('port_name', ''),
+        n2=state.get('n2', 0), parm_N2=state.get('n2_max', '-'), vs=state.get('vs', 0), vr=state.get('vr', 0),
+        get_unACK_buff_len=state.get('unack', 0), parm_PacLen=state.get('pac_len', '-'),
+        get_tx_buff_len=state.get('tx_buff'), tx_byte_count=state.get('tx_bytes', 0),
+        rx_byte_count=state.get('rx_bytes', 0),
+        comp_link=SimpleNamespace(snapshot=lambda: dict(comp)) if comp else None)
+
+
 class DetailsPane(tk.Frame):
     """ the three rows; built closed, shown by the status bar's arrow """
     def __init__(self, parent, tr, fg, bg, label_fg):

@@ -15,6 +15,7 @@ Rules:
 """
 import logging
 
+from bbs import bbs_attach as attach
 from bbs.bbs_charset import display_addr
 from cfg.log_helpers import log_throttled
 
@@ -126,35 +127,41 @@ class BbsCenterWrite:
         """ as save_draft, saved with flag VL: never in the queue (the forward insert takes only E/F) """
         return self._do('save_template', self._save, row, 'VL')
 
-    def _save(self, row, flag):
-        row = dict(row or {})
-        bbs = self._bbs()
+    def _base(self, bbs, row):
+        """ -> (message struct without subject/msg, '') or (None, reason): sender an own call, type, receiver,
+            BBS call and region set """
         calls = self._calls()
         sender = _text(row.get('from_call')).strip().upper()
         if not sender or sender.split('-')[0] not in calls:
-            return False, 'sender is no own call'
+            return None, 'sender is no own call'
         typ = _text(row.get('typ') or 'P').strip().upper()
         if typ not in TYPS:
-            return False, 'unknown type'
+            return None, 'unknown type'
         to_call = _text(row.get('to_call')).strip().upper()[:FIELD_MAX['to_call']]
         if not to_call:
-            return False, 'no receiver'
+            return None, 'no receiver'
         pms_cfg = bbs.get_pms_cfg() or {}
         bbs_call = _text(pms_cfg.get('user')).strip().upper()
         regio = _text(pms_cfg.get('regio')).strip().upper()
         if not bbs_call or not regio:
-            return False, 'BBS call or region not set'
+            return None, 'BBS call or region not set'
+        from bbs.bbs_constant import GET_MSG_STRUC
+        return dict(GET_MSG_STRUC(), sender=sender, sender_bbs=f'{bbs_call}.{regio}', receiver=to_call,
+                    recipient_bbs=_text(row.get('to_bbs')).strip().upper()[:FIELD_MAX['to_bbs']],
+                    message_type=typ), ''
+
+    def _save(self, row, flag):
+        row = dict(row or {})
+        bbs = self._bbs()
+        calls = self._calls()
+        msg_struc, reason = self._base(bbs, row)
+        if msg_struc is None:
+            return False, reason
         msg = row.get('msg', b'')
         if isinstance(msg, str):
             msg = msg.replace('\r\n', '\r').replace('\n', '\r').encode('utf-8', 'ignore')
-        struc = {
-            'sender': sender, 'sender_bbs': f'{bbs_call}.{regio}', 'receiver': to_call,
-            'recipient_bbs': _text(row.get('to_bbs')).strip().upper()[:FIELD_MAX['to_bbs']],
-            'subject': display_addr(row.get('subject') or '')[:FIELD_MAX['subject']] or '',
-            'msg': bytes(msg or b''), 'message_type': typ,
-        }
-        from bbs.bbs_constant import GET_MSG_STRUC
-        msg_struc = dict(GET_MSG_STRUC(), **struc)
+        msg_struc.update(subject=display_addr(row.get('subject') or '')[:FIELD_MAX['subject']] or '',
+                         msg=bytes(msg or b''))
         mid = row.get('mid')
         db = self._db()
         if mid not in (None, '', 0):
@@ -174,6 +181,55 @@ class BbsCenterWrite:
         if not db.bbs_set_out_flag_by_MID(mid, flag):
             return False, 'flag not set'
         return True, mid
+
+    # ------------------------------------------------------------------ attachments (PRIO 88)
+    def send_7plus(self, row: dict):
+        """ Stage 1: files as 7PLUS parts, one PN per part (bbs_attach). row: from_call, to_call, to_bbs, typ
+            ('P'; 'B' gives bbs_7p_bulletin), paths (list of files) or path, or files ([(name, bytes)]) or
+            name + data, zip (default True: pack before coding, several files always), prefix (text in front of
+            the subject), home_bbs (a partner; empty or AUTO: the routing decides). The window asked before.
+            -> (key, [mids]): key bbs_7p_ok, or a bbs_7p_* reason; bbs_7p_partial with the parts that went """
+        key, mids = self._do('send_7plus', self._send_7plus, dict(row or {}))
+        return (key, mids) if str(key).startswith('bbs_7p_') else (attach.FAILED, [])
+
+    def _send_7plus(self, row):
+        bbs = self._bbs()
+        base, reason = self._base(bbs, row)
+        if base is None:
+            logger.warning(f'BBS message center: 7plus not sent ({reason})')
+            return attach.FAILED, []
+        if base['message_type'] != 'P':
+            return attach.BULLETIN, []
+        try:
+            name, data = attach.pack(self._attach_files(row), use_zip=row.get('zip', True) is not False)
+            parts = attach.plan(data, name, prefix=_text(row.get('prefix')))
+        except attach.AttachError as ex:
+            return ex.args[0], []
+        home_bbs = _text(row.get('home_bbs')).strip().upper().split('.')[0]
+        return attach.queue(bbs, base, parts, '' if home_bbs == 'AUTO' else home_bbs)
+
+    @staticmethod
+    def _attach_files(row) -> list:
+        """ [(name, bytes)] from paths / path / files / name + data; AttachError(key) """
+        paths = row.get('paths') or ([row['path']] if row.get('path') else [])
+        if paths:
+            if isinstance(paths, (str, bytes)) or len(paths) > attach.MAX_FILES:
+                raise attach.AttachError(attach.TOO_MANY if not isinstance(paths, (str, bytes)) else attach.NO_FILE)
+            files, left = [], attach.MAX_INPUT
+            for path in paths:
+                name, data = attach.read_file(path, max_size=left)
+                left -= len(data)
+                files.append((name, data))
+            return files
+        files = row.get('files')
+        if files is None:
+            files = [(_text(row.get('name')).strip() or 'unnamed', row.get('data'))]
+        out = []
+        for name, data in list(files):
+            if not isinstance(data, (bytes, bytearray, memoryview)):
+                raise attach.AttachError(attach.NO_FILE)
+            out.append((_text(name).strip() or 'unnamed', bytes(data)))
+        return out
 
     # ------------------------------------------------------------------ delete / restore
     def delete(self, folder: str, keys):

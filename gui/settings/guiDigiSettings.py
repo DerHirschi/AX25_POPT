@@ -9,6 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import digi_model as model
 from gui.settings.port_settings.common import state_color
@@ -264,6 +265,7 @@ class DIGI_SettingsWin(SettingsTab):
         if self.errors:
             return False
         if changed:
-            POPT_CFG.set_digi_CFG(new_cfg)
+            with cfg_tx(self) as tx:
+                tx.set_digi_CFG(new_cfg)
         self._start_forms = self._forms()
         return changed

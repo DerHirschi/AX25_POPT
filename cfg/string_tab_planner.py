@@ -599,6 +599,37 @@ _ROWS = (
      's d’écart (0 = désactivé)', 's od sebe (0 = vyp.)', 's odstępu (0 = wył.)', 's de intervalo (0 = desligado)',
      's di distanza (0 = spento)', 'с (0 = выкл.)', 'с (0 = вимк.)',
      's de separación (0 = desactivado)'),
+    # gap audit r53: gui_refresh_s
+    ('pl_opt_refresh', 'Planer-Fenster auffrischen alle', 'Refresh the planner window every',
+     'Planner-venster verversen elke', 'Rafraîchir la fenêtre du planificateur toutes les',
+     'Obnovit okno plánovače každých', 'Odświeżaj okno planisty co', 'Atualizar a janela do planeador a cada',
+     'Aggiorna la finestra del pianificatore ogni', 'Обновлять окно планировщика каждые',
+     'Оновлювати вікно планувальника кожні', 'Actualizar la ventana del planificador cada'),
+    ('pl_opt_refresh_unit', 's (1 bis 10)', 's (1 to 10)', 's (1 tot 10)', 's (1 à 10)', 's (1 až 10)',
+     's (1 do 10)', 's (1 a 10)', 's (da 1 a 10)', 'с (от 1 до 10)', 'с (від 1 до 10)', 's (1 a 10)'),
+    ('pl_opt_refresh_tip',
+     'So oft frischt das Planer-Fenster seine Anzeige auf (Spalte "in ..."), nur solange es sichtbar ist. '
+     'Ab Werk 1 s; mehr spart auf langsamen Rechnern Zeit. 1 bis 10 s.',
+     'How often the planner window refreshes (column "in ..."), only while it is visible. Factory 1 s; more saves '
+     'time on slow computers. 1 to 10 s.',
+     'Zo vaak ververst het planner-venster zijn weergave (kolom "over ..."), alleen zolang het zichtbaar is. '
+     'Standaard 1 s; meer spaart tijd op trage computers. 1 tot 10 s.',
+     "Fréquence de rafraîchissement de la fenêtre du planificateur (colonne « dans ... »), seulement quand elle est "
+     "visible. Usine 1 s ; plus économise du temps sur les ordinateurs lents. 1 à 10 s.",
+     'Jak často okno plánovače obnovuje zobrazení (sloupec „za ...“), jen když je vidět. Výchozí 1 s; víc šetří '
+     'čas na pomalých počítačích. 1 až 10 s.',
+     'Jak często okno planisty odświeża widok (kolumna „za ...”), tylko gdy jest widoczne. Fabrycznie 1 s; więcej '
+     'oszczędza czas na wolnych komputerach. 1 do 10 s.',
+     'Com que frequência a janela do planeador atualiza a vista (coluna "em ..."), só enquanto está visível. '
+     'De fábrica 1 s; mais poupa tempo em computadores lentos. 1 a 10 s.',
+     'Ogni quanto la finestra del pianificatore aggiorna la vista (colonna "tra ..."), solo finché è visibile. '
+     'Di fabbrica 1 s; di più risparmia tempo sui computer lenti. Da 1 a 10 s.',
+     'Как часто окно планировщика обновляет вид (столбец «через ...»), только пока оно видно. По умолчанию 1 с; '
+     'больше экономит время на медленных компьютерах. От 1 до 10 с.',
+     'Як часто вікно планувальника оновлює вигляд (стовпець «через ...»), лише поки воно видиме. Типово 1 с; '
+     'більше заощаджує час на повільних комп’ютерах. Від 1 до 10 с.',
+     'Cada cuánto la ventana del planificador actualiza la vista (columna "en ..."), solo mientras es visible. '
+     'De fábrica 1 s; más ahorra tiempo en ordenadores lentos. 1 a 10 s.'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

@@ -14,6 +14,7 @@ from tkinter import ttk
 from cfg.constant import ONE_WIRE_MAP, FONT
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from cfg.units import fmt_temperature
 from fnc.one_wire_fnc import is_1wire_device, get_all_1wire_paths, get_1wire_temperature, get_max_1wire
 from gui.settings import onewire_model as model
@@ -170,12 +171,13 @@ class OneWireSettings(SettingsTab):
         if self.errors:
             return False
         changed = False
-        if model.mapping(self._sensors) != model.mapping(POPT_CFG.get_1wire_sensor_cfg()):
-            POPT_CFG.set_1wire_sensor_cfg(model.merge_sensors(self._sensors, {}))
-            changed = True
-        if timer != POPT_CFG.get_1wire_loop_timer():
-            POPT_CFG.set_1wire_loop_timer(timer)
-            changed = True
+        with cfg_tx(self) as tx:
+            if model.mapping(self._sensors) != model.mapping(POPT_CFG.get_1wire_sensor_cfg()):
+                tx.set_1wire_sensor_cfg(model.merge_sensors(self._sensors, {}))
+                changed = True
+            if timer != POPT_CFG.get_1wire_loop_timer():
+                tx.set_1wire_loop_timer(timer)
+                changed = True
         self._start = (model.mapping(self._sensors), str(timer))
         self._timer_var.set(str(timer))
         return changed

@@ -71,7 +71,8 @@ class TestMonitorTab(unittest.TestCase):
         tab.node_max_var.set('500')                                      # below the range: 1000
         self.assertFalse(tab.save_config())                              # never a reinit (beacons)
         self.assertEqual(cfg, {'aprs_node_keep_days': 30, 'aprs_node_max': 1000})
-        self.assertEqual(limits, [1000])
+        # Fern-GUI S2 order 5: the table is trimmed by aprs.settings_save (tests/test_aprs_s2_settings.py)
+        self.assertEqual(limits, [])
         self.assertEqual(tab.node_max_var.get(), '1000')
 
 

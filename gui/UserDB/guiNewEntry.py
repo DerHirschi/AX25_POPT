@@ -58,13 +58,18 @@ class GUINewUserEntry(tk.Toplevel):
         if not validate_ax25Call(inp):
             self._call_ent.focus()
             return
-        user_db = self._root_win.get_userDB()
-        db_ent  = user_db.get_entry(inp, add_new=True, with_ssid=True)
-        if db_ent is None:
-            self._call_ent.focus()
-            return
-        self._root_win.set_newUser_ent(db_entry=db_ent)
-        self.destroy_win()
+        user_db = self._root_win.user_db         # Fern-S2 order 7: the facade (userdb.entry_new, userdb.entry)
+
+        def made(ok, _error):
+            db_ent = user_db.get_entry(inp) if ok else None
+            if db_ent is None:
+                if self.winfo_exists():
+                    self._call_ent.focus()
+                return
+            self._root_win.set_newUser_ent(db_entry=db_ent)
+            if self.winfo_exists():
+                self.destroy_win()
+        user_db.call('entry_new', made, call=inp)
 
     def _abort_btn(self):
         self.destroy_win()

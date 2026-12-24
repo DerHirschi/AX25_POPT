@@ -31,7 +31,15 @@ _RANGES_FALLBACK = {
     'share_upload_max_file_kb': (1, _MAX_SIZE_KB),
     'share_upload_call_kb': (1, _MAX_SIZE_KB),
     'share_upload_total_kb': (1, _MAX_SIZE_KB),
+    'pb_rx_max_size_kb': (1, 16 * 1024 - 1),
+    'pb_rx_max_active': (1, 256),
+    'pb_store_budget_mb': (1, 4096),
+    'pb_part_keep_days': (1, 365),
 }
+# PACSAT list limits (getattr: an ft_cfg.py without PACSAT keys has no entries for them anyway)
+_PB_MAX_PORT = getattr(ft_cfg, 'PB_MAX_PORT', 9)
+_PB_MAX_PORTS = getattr(ft_cfg, 'PB_MAX_PORTS', 10)
+_PB_MAX_TYPES = getattr(ft_cfg, 'PB_MAX_TYPES', 32)
 _RANGES = dict(_RANGES_FALLBACK, **getattr(ft_cfg, 'RANGES', {}))
 _KEYS = frozenset(ft_cfg.getNew_ft_cfg())
 
@@ -39,6 +47,7 @@ GROUPS = {
     'ft.rx': ('Dateiempfang', 'File reception'),
     'ft.proto': ('Übertragungsprotokolle', 'Transfer protocols'),
     'ft.share': ('Dateibereich', 'File area'),
+    'ft.pacsat': ('PACSAT-Rundsendung', 'PACSAT broadcast'),
 }
 
 _OWNER = 'DEV-FileTransfer'
@@ -223,6 +232,48 @@ _ALL = [
     P('ft_cfg.share_upload_total_kb', 'ft.share', ('Hochladen: Quarantäne gesamt', 'Upload: whole quarantine'),
       ('Höchstmenge der ganzen Quarantäne.', 'Maximum amount of the whole quarantine.'),
       'int', range=_RANGES['share_upload_total_kb'], unit='KiB', owner=_OWNER),
+    # == PACSAT broadcast, reception (doc/protokolle/PACSAT_BROADCAST.md, stage 1)
+    P('ft_cfg.pb_rx_enabled', 'ft.pacsat', ('PACSAT-Dateien sammeln', 'Collect PACSAT files'),
+      ('Gehörte PACSAT-Rundsendungen (UI an QST-1, PID 0xBB) mitsammeln. Fertige, geprüfte Dateien kommen in '
+       'data/ft_pacsat/in/<Rufzeichen>. Es wird nichts gesendet, nichts ausgeführt und nichts entpackt.',
+       'Collect heard PACSAT broadcasts (UI to QST-1, PID 0xBB). Complete, checked files go to '
+       'data/ft_pacsat/in/<call>. Nothing is sent, run or unpacked.'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.pb_monitor', 'ft.pacsat', ('PACSAT im Monitor', 'PACSAT in the monitor'),
+      ('Im Monitor PACSAT-Rahmen beschreiben (Datei-ID, Offset, Länge, CRC, Anforderungen).',
+       'Describe PACSAT frames in the monitor (file id, offset, length, CRC, requests).'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.pb_rx_ports', 'ft.pacsat', ('PACSAT: Ports', 'PACSAT: ports'),
+      ('Nur auf diesen Ports wird gesammelt. Leer = auf keinem.', 'Collect on these ports only. Empty = none.'),
+      'list', item_type='port_id', range=(0, _PB_MAX_PORT), max_len=_PB_MAX_PORTS, owner=_OWNER),
+    P('ft_cfg.pb_rx_allow_calls', 'ft.pacsat', ('PACSAT: nur von', 'PACSAT: only from'),
+      ('Wenn nicht leer: nur Dateien dieser Sender (Rufzeichen ohne SSID). Ein Filter, kein Nachweis.',
+       'If not empty: only files of these senders (calls without SSID). A filter, no proof.'),
+      'list', item_type='call', max_len=ft_cfg.MAX_CALLS, owner=_OWNER),
+    P('ft_cfg.pb_rx_deny_calls', 'ft.pacsat', ('PACSAT: nie von', 'PACSAT: never from'),
+      ('Dateien dieser Sender (Rufzeichen ohne SSID) werden nie gesammelt.',
+       'Files of these senders (calls without SSID) are never collected.'),
+      'list', item_type='call', max_len=ft_cfg.MAX_CALLS, owner=_OWNER),
+    P('ft_cfg.pb_rx_max_size_kb', 'ft.pacsat', ('PACSAT: größte Datei', 'PACSAT: largest file'),
+      ('Größere Dateien (Größe laut Dateikopf) werden nicht gesammelt.',
+       'Larger files (size in the file header) are not collected.'),
+      'int', range=_RANGES['pb_rx_max_size_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.pb_rx_deny_types', 'ft.pacsat', ('PACSAT: Dateitypen ablehnen', 'PACSAT: refuse file types'),
+      ('Dateitypen aus dem Dateikopf, die nie gesammelt werden. Ab Werk 6 und 7 (MS-DOS .exe/.com).',
+       'File types of the file header that are never collected. Factory: 6 and 7 (MS-DOS .exe/.com).'),
+      'list', item_type='int', range=(0, 255), max_len=_PB_MAX_TYPES, owner=_OWNER),
+    P('ft_cfg.pb_rx_max_active', 'ft.pacsat', ('PACSAT: Dateien gleichzeitig', 'PACSAT: files at once'),
+      ('So viele Dateien werden höchstens gleichzeitig gesammelt.',
+       'At most this many files are collected at the same time.'),
+      'int', range=_RANGES['pb_rx_max_active'], owner=_OWNER),
+    P('ft_cfg.pb_store_budget_mb', 'ft.pacsat', ('PACSAT: Speicher', 'PACSAT: storage'),
+      ('Teildateien und empfangene Dateien zusammen höchstens so viel.',
+       'Partial files and received files together at most this much.'),
+      'int', range=_RANGES['pb_store_budget_mb'], unit='MiB', owner=_OWNER),
+    P('ft_cfg.pb_part_keep_days', 'ft.pacsat', ('PACSAT: Teildateien aufheben', 'PACSAT: keep partial files'),
+      ('Eine Datei ohne neues Stück seit so vielen Tagen wird verworfen.',
+       'A file without a new piece for this many days is dropped.'),
+      'int', range=_RANGES['pb_part_keep_days'], unit='d', owner=_OWNER),
 ]
 
 # only the keys this ft_cfg.py has (older or newer file transfer code in the same tree)

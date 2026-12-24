@@ -8,6 +8,7 @@ Fake core from tests/test_ui_port_s2_facade (no Tk). Calls MD<n>xxx, addresses R
 """
 import hashlib
 import threading
+import time
 import unittest
 from types import MappingProxyType
 from unittest import mock
@@ -152,15 +153,190 @@ class TestSameAnswers(Base):
         self.assertEqual(r[1]['value'][1]['parm_axip_hosts'], [['192.0.2.1', 10094]])
 
 
+def _area_module(q) -> str:
+    """ the area module that registered a query or command ('' for the core's own, core/ui_port/*) """
+    mod = getattr(q.fnc, '__module__', '') or ''
+    return '' if mod.startswith('core.ui_port') or mod.startswith('tests.') or mod == __name__ else mod
+
+
+def _has_default(q, arg) -> bool:
+    return isinstance(q.args.get(arg), tuple)
+
+
+def _area_contracts() -> dict:
+    """ {area module: (test module, class name)} of every AreaContract test under tests/, found by reading the
+        sources (ast), not by importing them all """
+    import ast
+    import os
+    found = {}
+    here = os.path.dirname(os.path.abspath(__file__))
+    for fn in sorted(os.listdir(here)):
+        if not (fn.startswith('test') and fn.endswith('.py')):
+            continue
+        try:
+            with open(os.path.join(here, fn), encoding='utf-8') as f:
+                tree = ast.parse(f.read())
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            if not any(getattr(b, 'id', getattr(b, 'attr', '')) == 'AreaContract' for b in node.bases):
+                continue
+            for st in node.body:
+                if (isinstance(st, ast.Assign) and any(getattr(t, 'id', '') == 'MODULE' for t in st.targets)
+                        and isinstance(st.value, ast.Constant) and isinstance(st.value.value, str)):
+                    found[st.value.value] = ('tests.' + fn[:-3], node.name)
+    return found
+
+
+def _registered_area_modules() -> list:
+    try:
+        from core.ui_port import areas
+    except ImportError:                                 # facade before the area modules
+        return []
+    areas.load()
+    mods = set(areas.AREA_MODULES)
+    for table in (QUERIES, commands.COMMANDS):
+        mods |= {_area_module(c) for c in table.values()} - {''}
+    return sorted(mods)
+
+
+class TestAreaModulesOverTheWire(unittest.TestCase):
+    """ every area module (core/ui_port/areas.py AREA_MODULES) has an AreaContract test with its own sample values;
+        its queries answer the same plain data directly and through the round-trip client (JSON wire) """
+
+    def test_every_area_module_has_a_contract_test(self):
+        contracts = _area_contracts()
+        for mod in _registered_area_modules():
+            with self.subTest(mod):
+                self.assertIn(mod, contracts, f'{mod}: no AreaContract test (core/ui_port/REGISTRIEREN.md 3)')
+
+    def _answer(self, client, name, q, args, timeout: float = 10.0):
+        """ the answer of a query. A slow query (slow=True, KOORDINATION>CORE-94) returns only its job id; its
+            answer is job_done.result - over the round-trip client that event crossed the JSON wire too. Waits for
+            it, so no slow job stays open (M3 'too many open queries') and two calls compare answers, not ids """
+        if not getattr(q, 'slow', False):
+            return client.query(name, **args)
+        got = []
+        sub = client.subscribe(lambda kind, fields: got.append(fields), kinds={'job_done'})
+        try:
+            job_id = client.query(name, **args)
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                if hasattr(sub, 'drain'):
+                    sub.drain()
+                done = [f for f in got if f.get('id') == job_id]
+                if done:
+                    self.assertTrue(done[0]['ok'], f"{name}: {done[0].get('error')}")
+                    return done[0].get('result')
+                time.sleep(0.01)
+            self.fail(f'{name}: no job_done within {timeout} s')
+        finally:
+            client.unsubscribe(sub)
+
+    def _settled(self, core, client, name, q, args, timeout: float = 10.0):
+        """ the direct answer once it is final: a query that answers {'pending': True} while its data is still being
+            built (routeaudit.report_preview) is asked again, so both sides compare the same, finished answer
+            (R54 full run, ws2 under load: 'changed on the wire' with a pending answer on one side) """
+        end = time.monotonic() + timeout
+        while True:
+            d = self._answer(client, name, q, args)
+            if not (isinstance(d, dict) and d.get('pending') is True) or time.monotonic() >= end:
+                return d
+            tasker_round(core)
+            time.sleep(0.05)
+
+    def test_area_queries_over_the_wire(self):
+        import importlib
+        contracts = _area_contracts()
+        for mod in _registered_area_modules():
+            if mod not in contracts:
+                continue                                # reported by the test above
+            test_mod, cls_name = contracts[mod]
+            cls = getattr(importlib.import_module(test_mod), cls_name)
+            inst = cls('test_module_registers_something')
+            inst.setUp()                                # mixins of the contract (e.g. a temporary data dir)
+            self.addCleanup(inst.doCleanups)
+            self.addCleanup(inst.tearDown)
+            core = inst.make_core()
+            jobs = getattr(core, 'ui_jobs', None)
+            if jobs is not None and hasattr(jobs, 'stop'):
+                self.addCleanup(jobs.stop, 2.0)
+            if hasattr(core, 'ui_tasker_thread'):
+                core.ui_tasker_thread = threading.current_thread()
+            tasker_round(core)
+            sample = dict(cls.SAMPLE_ARGS)
+            direct, rt = LocalClient(core), RoundTripClient(inner=LocalClient(core))
+            for name, q in sorted(QUERIES.items()):
+                if _area_module(q) != mod:
+                    continue
+                with self.subTest(name):
+                    missing = [a for a in q.args if a not in sample and not _has_default(q, a)]
+                    self.assertEqual(missing, [], f'{name}: SAMPLE_ARGS of {test_mod}.{cls_name} lacks them')
+                    args = {a: sample[a] for a in q.args if a in sample}
+                    d = self._settled(core, direct, name, q, args)
+                    self.assertEqual(foreign(d), [], f'{name}: direct answer')
+                    r = self._answer(rt, name, q, args)
+                    self.assertEqual(foreign(r, frozen_ok=False), [], f'{name}: after the wire')
+                    self.assertEqual(thaw(r), thaw(d), f'{name}: changed on the wire')
+            self.assertEqual(rt.event_errors, [])
+
+
+def job_name(client_id, name, args) -> str:
+    """ the job name of a command: '<client>:<name>', since DEV-Core 1260db010 with its target
+        ('net1:chan.set_rnr:3', CONFIG>KOORDINATION-141 24) - the facade's own rule where it has one """
+    cmd = commands.COMMANDS.get(name)
+    if cmd is None or not hasattr(cmd, 'job_name'):
+        return f'{client_id}:{name}'                    # facade before 1260db010
+    # own reading of the rule (not the facade's code): the first of ch_id, port_id, area, call that is given
+    target = next((args[k] for k in ('ch_id', 'port_id', 'area', 'call') if k in args), None)
+    expected = f'{client_id}:{name}' if target is None else f'{client_id}:{name}:{target}'
+    assert cmd.job_name(client_id, args) == expected, (cmd.job_name(client_id, args), expected)
+    return expected
+
+
 class TestTypeCheckM1(Base):
+    def _state_for_order3_queries(self):
+        """ what the Fern-S2 order 3 queries read (free_ssids, mh_axip, port_groups, dualport_monitor; as
+            test_ui_port_s2_facade.TestJobQueries): harmless on a facade without them """
+        core = self.core
+        core.ui_tasker_thread = threading.current_thread()
+        core.connection_manager = mock.Mock(**{'get_free_ssid_s_fm_call.return_value': [0, 1]})
+        core.get_MH = mock.Mock(**{'get_AXIP_fm_DB_MH.return_value': ('192.0.2.1', 10093)})
+        core.get_userDB = mock.Mock(return_value=mock.Mock(db={}, **{               # rights.* (DEV-Rechte)
+            'get_calls_by_right_level.return_value': ['MD1XYZ']}))
+        api = getattr(core, 'api', None)
+        if isinstance(api, mock.Mock):
+            api.get_stat_calls_fm_port.return_value = ['MD1XYZ']        # port_calls (R54 part 1-5)
+        ports = getattr(getattr(core, 'port_manager', None), 'ax25_ports', None)
+        port = ports.get(1) if isinstance(ports, dict) else None
+        if port is None:
+            return
+        port.port_id, port.check_dualPort = 1, (lambda: True)
+        port.dualPort_primaryPort, port.dualPort_secondaryPort = port, None
+        port.dualPort_monitor_take = lambda: [[{'tx': True, 'ax25frame': {}, 'frame_rawData': b'\x01'}, {}]]
+        core.port_manager.get_all_dualPorts_primary = lambda: {1: port}
+
     def test_every_query_answer_is_plain_before_and_json_after_the_wire(self):
         from cfg.cfg_mirror import GUI_AREAS
         from cfg.popt_config import POPT_CFG
+        self._state_for_order3_queries()
         tasker_round(self.core)
-        samples = {'ch_id': 3, 'area': sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0]}
+        # sample values for every query argument (as SAMPLE_ARGS of test_ui_port_s2_facade); a new argument without
+        # one fails with its name, not with a bare KeyError (CORE>TESTWACHE-7, Fern-S2 order 3)
+        samples = {'ch_id': 3, 'area': sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0],
+                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0, 'text': 'Hallo',
+                   'level': 'basic', 'levels': {'basic': {'no_login': [], 'with_login': []}},
+                   'glb_rights': {'default_level': 'basic'}}
+        # only the core's own queries here; an area module brings its sample values in its AreaContract test
+        # (core/ui_port/REGISTRIEREN.md 3) and runs over the wire in TestAreaModulesOverTheWire (KOORDINATION, DEV-BBS)
+        own = {n: q for n, q in QUERIES.items() if not _area_module(q)}
+        missing = sorted({a for q in own.values() for a in q.args if not _has_default(q, a)} - set(samples))
+        self.assertEqual(missing, [], 'core query arguments without a sample value: add them to samples')
         direct, rt = LocalClient(self.core), RoundTripClient(inner=LocalClient(self.core))
-        for name, q in sorted(QUERIES.items()):
-            args = {a: samples[a] for a in q.args}
+        for name, q in sorted(own.items()):
+            args = {a: samples[a] for a in q.args if a in samples}
             with self.subTest(name):
                 d = direct.query(name, **args)
                 self.assertEqual(foreign(d), [], f'{name}: direct answer')
@@ -230,7 +406,7 @@ class TestCommands(Base):
                            ('chan.set_rnr', {'ch_id': 3, 'on': True})):
             with self.subTest(name):
                 done = self.run_a(name, **args)
-                self.assertEqual(done, {'name': f'{self.a.client_id}:{name}', 'ok': True, 'error': '',
+                self.assertEqual(done, {'name': job_name(self.a.client_id, name, args), 'ok': True, 'error': '',
                                         'id': done['id'], 'tag': self.a.client_id})
                 self.assertEqual(foreign(done, frozen_ok=False), [])
         self.core.api.set_dxAlarm.assert_called_once_with(False)

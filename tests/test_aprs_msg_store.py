@@ -452,7 +452,8 @@ class TestChatAckMark(unittest.TestCase):
         from types import SimpleNamespace
         from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
         spool = {'5': {'N': 1}, '6': {'N': 3}}
-        frame = SimpleNamespace(_aprs_main=SimpleNamespace(get_spooler_buffer=lambda: spool))
+        # Fern-GUI S2 order 5: the outbox comes from the query aprs.spooler (msg numbers as keys)
+        frame = SimpleNamespace(_spooled=lambda: set(spool))
         mark = lambda **m: APRSChatFrame._get_ack(frame, m)       # noqa: E731
         self.assertEqual(mark(msgNo='7', ack_state='rej'), '⛔')
         self.assertEqual(mark(msgNo='7', ack_state='ack'), '✔')

@@ -3,7 +3,7 @@ Schema of the route audit thresholds (config key 'route_audit_cfg', cfg/route_au
 DEV-Statistik). Only the display of suggestions depends on them: no restart, not remote (remote=False). 'hidden' is
 runtime state (RUNTIME_SUBKEYS) and has no entry. Limits come from cfg/route_audit_cfg (one source).
 """
-from cfg.route_audit_cfg import LIMITS
+from cfg.route_audit_cfg import LIMITS, REPORT_LIMITS
 from cfg.schema import P
 
 GROUPS = {
@@ -109,4 +109,15 @@ ENTRIES = [
     _num('b5_queue_n', ('B5: Einträge mehr als', 'B5: entries more than'),
          ('Mehr offene Einträge als das für einen Partner gelten als Stau. Ab Werk 20.',
           'More open entries than this for one partner count as a jam. Default 20.')),
+    P('route_audit_cfg.report_auto', 'stat.route_audit',
+      ('Bericht an Sysops automatisch', 'Report to sysops automatically'),
+      ('Schickt den Sysops der beteiligten Boxen ihre offenen BBS-Vorschläge als PN an SYSOP@Box, je Box höchstens '
+       'einmal je Intervall und nur bei Änderungen. Ab Werk aus.',
+       'Sends the sysops of the boxes involved their open BBS suggestions as PN to SYSOP@box, per box at most once '
+       'per interval and only after changes. Off by default.'), 'bool', owner=_OWNER),
+    P('route_audit_cfg.report_days', 'stat.route_audit',
+      ('Bericht an Sysops: Intervall', 'Report to sysops: interval'),
+      ('Höchstens ein automatischer Bericht je Box in so vielen Tagen. Ab Werk 30 (monatlich).',
+       'At most one automatic report per box in this many days. Default 30 (monthly).'), 'int',
+      range=REPORT_LIMITS['report_days'], unit='d', owner=_OWNER),
 ]

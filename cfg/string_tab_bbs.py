@@ -634,6 +634,49 @@ _DE_EN = {
                          '\r # Sysop only.\r'),
     'bbs_hold_error': ('\r # Gehaltene Mails gerade nicht lesbar (siehe Log).\r',
                       '\r # Held mails cannot be read right now (see log).\r'),
+    # KOORDINATION>BBS-106/111: ATFIX, bulletins stored with an empty @BBS before the fix (BOX, SYS only)
+    'bbs_atfix_head': (
+        'Bulletins ohne @BBS: {count}',
+        'Bulletins without @BBS: {count}'),
+    'bbs_atfix_cols': (
+        'Nr|BID|Von|An|Vorschlag|Eingang',
+        'No|BID|From|To|Proposal|Received'),
+    'bbs_atfix_more': (
+        '... {rest} weitere: ATFIX {next}',
+        '... {rest} more: ATFIX {next}'),
+    'bbs_atfix_foot': (
+        "ATFIX <@BBS> ALL|<Nr>[,<Nr>|<von>-<bis>] setzt es. Vorschlag aus dem BBS-Log, '-' = nicht gefunden.",
+        "ATFIX <@BBS> ALL|<no>[,<no>|<from>-<to>] sets it. Proposal from the BBS log, '-' = not found."),
+    'bbs_atfix_none': (
+        '\r # Keine Bulletins ohne @BBS.\r',
+        '\r # No bulletins without @BBS.\r'),
+    'bbs_atfix_usage': (
+        '\r # ATFIX [<ab Nr>] | ATFIX <@BBS> ALL|<Nr>[,<Nr>|<von>-<bis>]\r',
+        '\r # ATFIX [<from no>] | ATFIX <@BBS> ALL|<no>[,<no>|<from>-<to>]\r'),
+    'bbs_atfix_first': (
+        '\r # Erst ATFIX ohne Argument: Die Nummern gelten für die letzte Vorschau.\r',
+        '\r # First ATFIX without arguments: the numbers are those of the last preview.\r'),
+    'bbs_atfix_changed': (
+        '\r # Die Liste hat sich geändert. Neue Vorschau, bitte Nummern neu wählen:\r',
+        '\r # The list has changed. New preview, please pick the numbers again:\r'),
+    'bbs_atfix_bad_at': (
+        '\r # Kein gültiges @BBS: {}\r',
+        '\r # Not a valid @BBS: {}\r'),
+    'bbs_atfix_bad_nr': (
+        '\r # Unbekannte Nummer: {}. Erst ATFIX.\r',
+        '\r # Unknown number: {}. ATFIX first.\r'),
+    'bbs_atfix_ask': (
+        '\r # @{at} für {count} Bulletin(s) setzen ({nums}) und weiterleiten? (J/N)\r',
+        '\r # Set @{at} for {count} bulletin(s) ({nums}) and forward them? (Y/N)\r'),
+    'bbs_atfix_done': (
+        '\r # @{at} gesetzt: {nums}. Sie gehen durch die Forward-Prüfung.\r',
+        '\r # @{at} set: {nums}. They go through the forward check.\r'),
+    'bbs_atfix_unchanged': (
+        '\r # Nicht geändert (haben inzwischen ein @BBS): {}\r',
+        '\r # Not changed (they have an @BBS now): {}\r'),
+    'bbs_atfix_error': (
+        '\r # Bulletins gerade nicht lesbar (siehe Log).\r',
+        '\r # Bulletins cannot be read right now (see log).\r'),
     'bbs_hold_login_hint': ('*** {count} Mails gehalten ({pn} PN, {bl} Bull.), älteste {oldest} - LH zeigt\r',
                             '*** {count} mails held ({pn} PN, {bl} bulletins), oldest {oldest} - LH to view\r'),
     # R41 held mails, GUI tab Hold (DEV-GUI-2, GUI-2>BBS-4)
@@ -739,6 +782,27 @@ _DE_EN = {
     'bbs_warn_sysop_msg_to_local': ('Adresse liegt in dieser Box: dafür gibt es das Sysop-Rufzeichen, es wird '
                                     'keine Kopie gesendet',
                                     'the address is in this box: that is what the sysop call is for, no copy is sent'),
+    # PRIO 88 stage 1: a file as 7plus mails
+    'bbs_7p_ok': ('Datei als 7plus-Mails in die Weiterleitung gestellt', 'file queued as 7plus mails'),
+    'bbs_7p_empty': ('Die Datei ist leer', 'the file is empty'),
+    'bbs_7p_too_big': ('Die Datei ist zu groß (höchstens 512 KB)', 'the file is too big (at most 512 KB)'),
+    'bbs_7p_no_file': ('Datei nicht gefunden oder nicht lesbar', 'file not found or not readable'),
+    'bbs_7p_bulletin': ('Dateien gehen vorerst nur als PN, nicht als Bulletin',
+                        'files go as PN only for now, not as bulletin'),
+    'bbs_7p_no_route': ('Kein Weg zu dieser Adresse, nichts gesendet', 'no route to this address, nothing sent'),
+    'bbs_7p_partial': ('Nur ein Teil der Mails ging raus, Grund im BBS-Log',
+                       'only some of the mails went, reason in the BBS log'),
+    'bbs_7p_failed': ('Senden fehlgeschlagen, Grund im BBS-Log', 'sending failed, reason in the BBS log'),
+    'bbs_7p_encrypted': ('Verschlüsselte ZIP-Dateien gehen nicht über Funk',
+                         'encrypted ZIP files do not go on the air'),
+    'bbs_7p_too_many': ('Zu viele Dateien auf einmal (höchstens 32)', 'too many files at once (at most 32)'),
+    'bbs_lbl_7p_zip': ('Vor dem Versand als ZIP packen', 'Pack as ZIP before sending'),
+    'bbs_tip_7p_zip': ('Packt die Datei vor dem 7plus-Kodieren als ZIP, wenn sie dadurch kleiner wird. Mehrere '
+                       'Dateien gehen immer in eine ZIP. Schon gepackte Formate (zip, gz, 7z, jpg, png, mp3 …) '
+                       'bleiben, wie sie sind.',
+                       'Packs the file as ZIP before the 7plus coding when that makes it smaller. Several files '
+                       'always go in one ZIP. Formats compressed already (zip, gz, 7z, jpg, png, mp3 …) stay as they '
+                       'are.'),
 }
 
 _TR_BBS = {
@@ -2459,6 +2523,147 @@ _TR_BBS = {
         '\r # Отбросить писем: {count} ({nums})? Они уйдут в корзину. (Y/N)\r',
         '\r # Відкинути листів: {count} ({nums})? Вони підуть у кошик. (Y/N)\r',
         '\r # ¿Descartar {count} correo(s) ({nums})? Van a la papelera. (Y/N)\r'),
+    # KOORDINATION>BBS-111 ATFIX (DEV-BBS, AI translated)
+    'bbs_atfix_head': (
+        'Bulletins zonder @BBS: {count}',
+        'Bulletins sans @BBS : {count}',
+        'Bulletiny bez @BBS: {count}',
+        'Biuletyny bez @BBS: {count}',
+        'Boletins sem @BBS: {count}',
+        'Bollettini senza @BBS: {count}',
+        'Бюллетени без @BBS: {count}',
+        'Бюлетені без @BBS: {count}',
+        'Boletines sin @BBS: {count}'),
+    'bbs_atfix_cols': (
+        'Nr|BID|Van|Aan|Voorstel|Ontvangen',
+        'N°|BID|De|À|Proposition|Reçu',
+        'Č.|BID|Od|Komu|Návrh|Přijato',
+        'Nr|BID|Od|Do|Propozycja|Odebrano',
+        'N.º|BID|De|Para|Proposta|Recebido',
+        'N.|BID|Da|A|Proposta|Ricevuto',
+        '№|BID|От|Кому|Предложение|Получено',
+        '№|BID|Від|Кому|Пропозиція|Отримано',
+        'N.º|BID|De|Para|Propuesta|Recibido'),
+    'bbs_atfix_more': (
+        '... nog {rest}: ATFIX {next}',
+        '... encore {rest} : ATFIX {next}',
+        '... dalších {rest}: ATFIX {next}',
+        '... jeszcze {rest}: ATFIX {next}',
+        '... mais {rest}: ATFIX {next}',
+        '... altri {rest}: ATFIX {next}',
+        '... ещё {rest}: ATFIX {next}',
+        '... ще {rest}: ATFIX {next}',
+        '... {rest} más: ATFIX {next}'),
+    'bbs_atfix_foot': (
+        "ATFIX <@BBS> ALL|<nr>[,<nr>|<van>-<tot>] zet het. Voorstel uit het BBS-log, '-' = niet gevonden.",
+        "ATFIX <@BBS> ALL|<n°>[,<n°>|<de>-<à>] le définit. Proposition du log BBS, '-' = introuvable.",
+        "ATFIX <@BBS> ALL|<č.>[,<č.>|<od>-<do>] ho nastaví. Návrh z logu BBS, '-' = nenalezeno.",
+        "ATFIX <@BBS> ALL|<nr>[,<nr>|<od>-<do>] ustawia. Propozycja z logu BBS, '-' = nie znaleziono.",
+        "ATFIX <@BBS> ALL|<n.º>[,<n.º>|<de>-<até>] define-o. Proposta do log BBS, '-' = não encontrada.",
+        "ATFIX <@BBS> ALL|<n.>[,<n.>|<da>-<a>] lo imposta. Proposta dal log BBS, '-' = non trovata.",
+        "ATFIX <@BBS> ALL|<№>[,<№>|<от>-<до>] задаёт его. Предложение из лога BBS, '-' = не найдено.",
+        "ATFIX <@BBS> ALL|<№>[,<№>|<від>-<до>] задає його. Пропозиція з логу BBS, '-' = не знайдено.",
+        "ATFIX <@BBS> ALL|<n.º>[,<n.º>|<de>-<a>] lo fija. Propuesta del log BBS, '-' = no encontrada."),
+    'bbs_atfix_none': (
+        '\r # Geen bulletins zonder @BBS.\r',
+        '\r # Aucun bulletin sans @BBS.\r',
+        '\r # Žádné bulletiny bez @BBS.\r',
+        '\r # Brak biuletynów bez @BBS.\r',
+        '\r # Nenhum boletim sem @BBS.\r',
+        '\r # Nessun bollettino senza @BBS.\r',
+        '\r # Нет бюллетеней без @BBS.\r',
+        '\r # Немає бюлетенів без @BBS.\r',
+        '\r # No hay boletines sin @BBS.\r'),
+    'bbs_atfix_usage': (
+        '\r # ATFIX [<vanaf nr>] | ATFIX <@BBS> ALL|<nr>[,<nr>|<van>-<tot>]\r',
+        '\r # ATFIX [<dès n°>] | ATFIX <@BBS> ALL|<n°>[,<n°>|<de>-<à>]\r',
+        '\r # ATFIX [<od č.>] | ATFIX <@BBS> ALL|<č.>[,<č.>|<od>-<do>]\r',
+        '\r # ATFIX [<od nr>] | ATFIX <@BBS> ALL|<nr>[,<nr>|<od>-<do>]\r',
+        '\r # ATFIX [<a partir do n.º>] | ATFIX <@BBS> ALL|<n.º>[,<n.º>|<de>-<até>]\r',
+        '\r # ATFIX [<dal n.>] | ATFIX <@BBS> ALL|<n.>[,<n.>|<da>-<a>]\r',
+        '\r # ATFIX [<с №>] | ATFIX <@BBS> ALL|<№>[,<№>|<от>-<до>]\r',
+        '\r # ATFIX [<з №>] | ATFIX <@BBS> ALL|<№>[,<№>|<від>-<до>]\r',
+        '\r # ATFIX [<desde n.º>] | ATFIX <@BBS> ALL|<n.º>[,<n.º>|<de>-<a>]\r'),
+    'bbs_atfix_first': (
+        '\r # Eerst ATFIX zonder argument: de nummers horen bij het laatste overzicht.\r',
+        "\r # D'abord ATFIX sans argument : les numéros sont ceux du dernier aperçu.\r",
+        '\r # Nejprve ATFIX bez argumentu: čísla platí pro poslední náhled.\r',
+        '\r # Najpierw ATFIX bez argumentu: numery dotyczą ostatniego podglądu.\r',
+        '\r # Primeiro ATFIX sem argumento: os números são os da última pré-visualização.\r',
+        "\r # Prima ATFIX senza argomenti: i numeri sono quelli dell'ultima anteprima.\r",
+        '\r # Сначала ATFIX без аргумента: номера относятся к последнему просмотру.\r',
+        '\r # Спершу ATFIX без аргументу: номери стосуються останнього перегляду.\r',
+        '\r # Primero ATFIX sin argumento: los números son los de la última vista previa.\r'),
+    'bbs_atfix_changed': (
+        '\r # De lijst is gewijzigd. Nieuw overzicht, kies de nummers opnieuw:\r',
+        '\r # La liste a changé. Nouvel aperçu, choisissez à nouveau les numéros :\r',
+        '\r # Seznam se změnil. Nový náhled, vyberte čísla znovu:\r',
+        '\r # Lista się zmieniła. Nowy podgląd, wybierz numery ponownie:\r',
+        '\r # A lista mudou. Nova pré-visualização, escolha os números de novo:\r',
+        "\r # L'elenco è cambiato. Nuova anteprima, scegliere di nuovo i numeri:\r",
+        '\r # Список изменился. Новый просмотр, выберите номера заново:\r',
+        '\r # Список змінився. Новий перегляд, виберіть номери знову:\r',
+        '\r # La lista ha cambiado. Nueva vista previa, elija los números de nuevo:\r'),
+    'bbs_atfix_bad_at': (
+        '\r # Geen geldig @BBS: {}\r',
+        '\r # @BBS non valide : {}\r',
+        '\r # Neplatné @BBS: {}\r',
+        '\r # Nieprawidłowy @BBS: {}\r',
+        '\r # @BBS inválido: {}\r',
+        '\r # @BBS non valido: {}\r',
+        '\r # Недопустимый @BBS: {}\r',
+        '\r # Недійсний @BBS: {}\r',
+        '\r # @BBS no válido: {}\r'),
+    'bbs_atfix_bad_nr': (
+        '\r # Onbekend nummer: {}. Eerst ATFIX.\r',
+        "\r # Numéro inconnu : {}. ATFIX d'abord.\r",
+        '\r # Neznámé číslo: {}. Nejprve ATFIX.\r',
+        '\r # Nieznany numer: {}. Najpierw ATFIX.\r',
+        '\r # Número desconhecido: {}. Primeiro ATFIX.\r',
+        '\r # Numero sconosciuto: {}. Prima ATFIX.\r',
+        '\r # Неизвестный номер: {}. Сначала ATFIX.\r',
+        '\r # Невідомий номер: {}. Спершу ATFIX.\r',
+        '\r # Número desconocido: {}. Primero ATFIX.\r'),
+    'bbs_atfix_ask': (
+        '\r # @{at} instellen voor {count} bulletin(s) ({nums}) en doorsturen? (Y/N)\r',
+        '\r # Définir @{at} pour {count} bulletin(s) ({nums}) et les transférer ? (Y/N)\r',
+        '\r # Nastavit @{at} pro {count} bulletin(ů) ({nums}) a přeposlat? (Y/N)\r',
+        '\r # Ustawić @{at} dla {count} biuletyn(ów) ({nums}) i przekazać? (Y/N)\r',
+        '\r # Definir @{at} para {count} boletim(ns) ({nums}) e encaminhar? (Y/N)\r',
+        '\r # Impostare @{at} per {count} bollettino/i ({nums}) e inoltrarli? (Y/N)\r',
+        '\r # Задать @{at} для бюллетеней: {count} ({nums}) и переслать? (Y/N)\r',
+        '\r # Задати @{at} для бюлетенів: {count} ({nums}) і переслати? (Y/N)\r',
+        '\r # ¿Fijar @{at} para {count} boletín(es) ({nums}) y reenviarlos? (Y/N)\r'),
+    'bbs_atfix_done': (
+        '\r # @{at} ingesteld: {nums}. Ze gaan door de forward-controle.\r',
+        '\r # @{at} défini : {nums}. Ils passent par la vérification du forward.\r',
+        '\r # @{at} nastaveno: {nums}. Projdou kontrolou forwardu.\r',
+        '\r # @{at} ustawiono: {nums}. Przejdą przez kontrolę forwardu.\r',
+        '\r # @{at} definido: {nums}. Passam pela verificação do forward.\r',
+        '\r # @{at} impostato: {nums}. Passano per il controllo del forward.\r',
+        '\r # @{at} задан: {nums}. Они проходят проверку forward.\r',
+        '\r # @{at} задано: {nums}. Вони проходять перевірку forward.\r',
+        '\r # @{at} fijado: {nums}. Pasan por la comprobación del forward.\r'),
+    'bbs_atfix_unchanged': (
+        '\r # Niet gewijzigd (hebben inmiddels een @BBS): {}\r',
+        '\r # Non modifiés (ils ont maintenant un @BBS) : {}\r',
+        '\r # Nezměněno (mezitím mají @BBS): {}\r',
+        '\r # Nie zmieniono (mają już @BBS): {}\r',
+        '\r # Não alterados (já têm um @BBS): {}\r',
+        '\r # Non modificati (ora hanno un @BBS): {}\r',
+        '\r # Не изменены (уже имеют @BBS): {}\r',
+        '\r # Не змінено (вже мають @BBS): {}\r',
+        '\r # No modificados (ya tienen un @BBS): {}\r'),
+    'bbs_atfix_error': (
+        '\r # Bulletins nu niet leesbaar (zie log).\r',
+        '\r # Bulletins illisibles pour le moment (voir log).\r',
+        '\r # Bulletiny teď nelze číst (viz log).\r',
+        '\r # Biuletyny teraz nieczytelne (zob. log).\r',
+        '\r # Boletins ilegíveis agora (ver log).\r',
+        '\r # Bollettini ora illeggibili (vedi log).\r',
+        '\r # Бюллетени сейчас не читаются (см. лог).\r',
+        '\r # Бюлетені зараз не читаються (див. лог).\r',
+        '\r # Boletines ilegibles ahora (ver log).\r'),
     'bbs_hold_ask_release': (
         '\r # {count} mails vrijgeven ({nums})? (Y/N)\r',
         '\r # Libérer {count} mails ({nums}) ? (Y/N)\r',
@@ -3517,6 +3722,93 @@ _TR_BBS = {
                                     'адреса в цій BBS: для цього є позивний сисопа, копія не надсилається',
                                     'la dirección está en esta BBS: para eso está el indicativo del sysop, no '
                                     'se envía copia'),
+    'bbs_7p_ok': ('bestand als 7plus-mails in het forward gezet', 'fichier mis en forward en mails 7plus',
+                  'soubor zařazen do forwardu jako 7plus zprávy', 'plik dodany do forwardu jako wiadomości 7plus',
+                  'ficheiro colocado no forward como mensagens 7plus', 'file messo in forward come messaggi 7plus',
+                  'файл поставлен в форвард как письма 7plus', 'файл поставлено у форвард як листи 7plus',
+                  'archivo puesto en el forward como mensajes 7plus'),
+    'bbs_7p_empty': ('het bestand is leeg', 'le fichier est vide', 'soubor je prázdný', 'plik jest pusty',
+                     'o ficheiro está vazio', 'il file è vuoto', 'файл пуст', 'файл порожній', 'el archivo está vacío'),
+    'bbs_7p_too_big': ('het bestand is te groot (maximaal 512 KB)', 'le fichier est trop gros (512 Ko au plus)',
+                       'soubor je příliš velký (nejvýše 512 KB)', 'plik jest za duży (maksymalnie 512 KB)',
+                       'o ficheiro é demasiado grande (no máximo 512 KB)',
+                       'il file è troppo grande (al massimo 512 KB)', 'файл слишком большой (не более 512 КБ)',
+                       'файл завеликий (не більше 512 КБ)', 'el archivo es demasiado grande (como máximo 512 KB)'),
+    'bbs_7p_no_file': ('bestand niet gevonden of niet leesbaar', 'fichier introuvable ou illisible',
+                       'soubor nenalezen nebo nečitelný', 'nie znaleziono pliku lub nie można go odczytać',
+                       'ficheiro não encontrado ou ilegível', 'file non trovato o non leggibile',
+                       'файл не найден или не читается', 'файл не знайдено або не читається',
+                       'archivo no encontrado o ilegible'),
+    'bbs_7p_bulletin': ('bestanden gaan voorlopig alleen als PN, niet als bulletin',
+                        "les fichiers ne partent pour l'instant qu'en PN, pas en bulletin",
+                        'soubory zatím jen jako PN, ne jako bulletin',
+                        'pliki na razie tylko jako PN, nie jako biuletyn',
+                        'por agora os ficheiros só vão como PN, não como boletim',
+                        'per ora i file vanno solo come PN, non come bollettino',
+                        'файлы пока только как PN, не как бюллетень', 'файли поки що лише як PN, не як бюлетень',
+                        'por ahora los archivos solo van como PN, no como boletín'),
+    'bbs_7p_no_route': ('geen route naar dit adres, niets verzonden',
+                        "pas de route vers cette adresse, rien n'est envoyé",
+                        'žádná cesta na tuto adresu, nic neodesláno', 'brak trasy do tego adresu, nic nie wysłano',
+                        'sem rota para este endereço, nada enviado',
+                        'nessun percorso verso questo indirizzo, niente inviato',
+                        'нет маршрута к этому адресу, ничего не отправлено',
+                        'немає маршруту до цієї адреси, нічого не надіслано',
+                        'no hay ruta a esta dirección, no se envió nada'),
+    'bbs_7p_partial': ('slechts een deel van de mails is verzonden, reden in het BBS-log',
+                       'seule une partie des mails est partie, raison dans le journal BBS',
+                       'odešla jen část zpráv, důvod v BBS logu', 'wysłano tylko część wiadomości, powód w logu BBS',
+                       'só parte das mensagens saiu, motivo no registo da BBS',
+                       'è partita solo una parte dei messaggi, motivo nel log BBS',
+                       'ушла только часть писем, причина в журнале BBS',
+                       'пішла лише частина листів, причина в журналі BBS',
+                       'solo salió parte de los mensajes, motivo en el registro BBS'),
+    'bbs_7p_failed': ('verzenden mislukt, reden in het BBS-log', "échec de l'envoi, raison dans le journal BBS",
+                      'odeslání selhalo, důvod v BBS logu', 'wysyłanie nie powiodło się, powód w logu BBS',
+                      'falha no envio, motivo no registo da BBS', 'invio non riuscito, motivo nel log BBS',
+                      'отправка не удалась, причина в журнале BBS', 'надсилання не вдалося, причина в журналі BBS',
+                      'el envío falló, motivo en el registro BBS'),
+    'bbs_7p_encrypted': ('versleutelde ZIP-bestanden gaan niet door de ether',
+                         'les fichiers ZIP chiffrés ne passent pas sur les ondes',
+                         'šifrované soubory ZIP se nevysílají', 'zaszyfrowane pliki ZIP nie idą w eter',
+                         'ficheiros ZIP cifrados não vão para o ar', 'i file ZIP cifrati non vanno in aria',
+                         'зашифрованные ZIP-файлы не передаются в эфир', 'зашифровані ZIP-файли не передаються в ефір',
+                         'los archivos ZIP cifrados no salen al aire'),
+    'bbs_7p_too_many': ('te veel bestanden tegelijk (maximaal 32)', 'trop de fichiers à la fois (32 au plus)',
+                        'příliš mnoho souborů najednou (nejvýše 32)', 'za dużo plików naraz (maksymalnie 32)',
+                        'demasiados ficheiros de uma vez (no máximo 32)', 'troppi file insieme (al massimo 32)',
+                        'слишком много файлов сразу (не более 32)', 'забагато файлів одразу (не більше 32)',
+                        'demasiados archivos a la vez (como máximo 32)'),
+    'bbs_lbl_7p_zip': ('Vóór verzending als ZIP inpakken', "Compresser en ZIP avant l'envoi",
+                       'Před odesláním zabalit do ZIP', 'Spakuj do ZIP przed wysłaniem',
+                       'Compactar em ZIP antes de enviar', "Comprimi in ZIP prima dell'invio",
+                       'Упаковать в ZIP перед отправкой', 'Запакувати в ZIP перед надсиланням',
+                       'Comprimir en ZIP antes de enviar'),
+    'bbs_tip_7p_zip': ('Pakt het bestand vóór de 7plus-codering in als ZIP als het daardoor kleiner wordt. Meerdere '
+                       'bestanden gaan altijd in één ZIP. Reeds gecomprimeerde formaten (zip, gz, 7z, jpg, png, mp3 '
+                       '…) blijven zoals ze zijn.',
+                       "Compresse le fichier en ZIP avant le codage 7plus s'il devient plus petit. Plusieurs "
+                       'fichiers vont toujours dans un seul ZIP. Les formats déjà compressés (zip, gz, 7z, jpg, png, '
+                       'mp3 …) restent tels quels.',
+                       'Zabalí soubor před kódováním 7plus do ZIP, pokud se tím zmenší. Více souborů jde vždy do '
+                       'jednoho ZIP. Již komprimované formáty (zip, gz, 7z, jpg, png, mp3 …) zůstanou beze změny.',
+                       'Pakuje plik do ZIP przed kodowaniem 7plus, jeśli przez to będzie mniejszy. Kilka plików '
+                       'zawsze trafia do jednego ZIP. Formaty już skompresowane (zip, gz, 7z, jpg, png, mp3 …) '
+                       'zostają bez zmian.',
+                       'Compacta o ficheiro em ZIP antes da codificação 7plus, se assim ficar menor. Vários '
+                       'ficheiros vão sempre num só ZIP. Formatos já comprimidos (zip, gz, 7z, jpg, png, mp3 …) '
+                       'ficam como estão.',
+                       'Comprime il file in ZIP prima della codifica 7plus, se così diventa più piccolo. Più file '
+                       'vanno sempre in un unico ZIP. I formati già compressi (zip, gz, 7z, jpg, png, mp3 …) restano '
+                       'come sono.',
+                       'Упаковывает файл в ZIP перед кодированием 7plus, если он от этого становится меньше. '
+                       'Несколько файлов всегда идут в один ZIP. Уже сжатые форматы (zip, gz, 7z, jpg, png, mp3 …) '
+                       'остаются как есть.',
+                       'Пакує файл у ZIP перед кодуванням 7plus, якщо він від цього стає меншим. Кілька файлів '
+                       'завжди йдуть в один ZIP. Уже стиснені формати (zip, gz, 7z, jpg, png, mp3 …) лишаються як є.',
+                       'Comprime el archivo en ZIP antes de la codificación 7plus si así queda más pequeño. Varios '
+                       'archivos van siempre en un solo ZIP. Los formatos ya comprimidos (zip, gz, 7z, jpg, png, mp3 '
+                       '…) quedan como están.'),
 }
 
 

@@ -16,10 +16,22 @@ Two kinds:
     @query('channel', args={'ch_id': int})
     def _channel(core, ch_id): return {...}
 
-Expensive queries (DB, large tables) come later as long jobs whose result arrives as job_done (S3/S4).
+  * slow      (KOORDINATION>CORE-94) a job query with slow=True: DB reads, large tables. It runs in the JobRunner's
+              worker thread, never in the caller's thread nor in the core round. query() returns the job id at
+              once; the answer comes as job_done(name, ok, error, id, tag, result) - only to the asking client's
+              subscriptions (tag), plain data of at most RESULT_MAX_BYTES in the wire form (JobFailed above).
+              The token pattern (a slow command + a '<name>_result(token)' query, wizard.apply_result) stays valid.
+              A network client's slow queries run in their own worker (jobs.py): they never hold up the local
+              ones. At most RESULTS_WAITING_MAX results wait unread per subscription (events.py); a further one
+              comes as ok=False 'result not delivered ...'. After a 'resync' a result may be lost: ask again.
+
+    @query('userdb.search', role='operator', args={'text': str}, slow=True)
+    def _search(core, text): return [...]          # in the worker thread: no live core objects without a lock
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import datetime
+import itertools
 import logging
 import threading
 import time
@@ -32,6 +44,8 @@ from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
 REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)
+RESULT_MAX_BYTES = 192 * 1024   # a slow query's result in the wire form (one wire message is at most 256 KiB)
+_slow_numbers = itertools.count(1)
 
 
 class QueryRefused(CommandRefused):
@@ -46,33 +60,36 @@ NET_ERROR = 'the query failed (details in the log of the station)'
 
 
 class _Query(Command):
-    __slots__ = ('kind', 'dirty_on')
+    __slots__ = ('kind', 'dirty_on', 'refresh_s')
 
 
 SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
 QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
-def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None):
+def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
-    q = _Query(name, fnc, role, False, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip())
+    q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip())
     q.kind, q.dirty_on = kind, tuple(dirty_on)
+    q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
     if kind == 'snapshot':
         SNAPSHOTS[name] = q
     return fnc
 
 
-def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None):
-    """ fnc(core) -> plain data; built in the core tasker round. local_only: None = by area (S6) """
-    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only)
+def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None):
+    """ fnc(core) -> plain data; built in the core tasker round when marked dirty or after refresh_s (default
+    REFRESH_S); the version goes up only when the value changed. local_only: None = by area (S6) """
+    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
 
 
-def query(name: str, role: str = 'viewer', args=None, local_only=None):
-    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area """
-    return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only)
+def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False):
+    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area.
+    slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text) """
+    return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow)
 
 
 class Snapshots:
@@ -104,6 +121,29 @@ class Snapshots:
         if kind == 'resync':
             self.mark_dirty()
 
+    def prime(self) -> int:
+        """ builds the snapshots that have none yet, in the caller's thread and without subscribing to the bus
+        (PoPTCore.set_gui: windows read them while they are built, before the first core round;
+        GUI>KOORDINATION-295 a). Publishes nothing; the first round builds them all again. Number built """
+        built = 0
+        for name in sorted(SNAPSHOTS):
+            if name in self._data:
+                continue
+            try:
+                value = freeze(plain(SNAPSHOTS[name].fnc(self._core)))
+            except Exception as ex:
+                self.failed += 1
+                log_throttled(logger, logging.ERROR, ('ui_snapshot', name), f"UI queries: snapshot '{name}' "
+                              f"not built at the start: {ex!r}", exc_info=True)
+                continue
+            if name in self._data:      # a core round was quicker
+                continue
+            data = dict(self._data)
+            data[name] = (1, value)
+            self._data = data
+            built += 1
+        return built
+
     def refresh(self, now: float = None) -> int:
         """ core tasker round: builds the dirty and the stale snapshots; number of new versions """
         if self._sub is None and self._events is not None:
@@ -111,7 +151,7 @@ class Snapshots:
             # owner: the core tasker thread (refresh runs there); ui_task drains it (drain_owned) before refresh
             self._sub = self._events.subscribe(self._on_event, name='snapshots', kinds=kinds)
         now = time.monotonic() if now is None else now
-        due = {n for n in SNAPSHOTS if now - self._built_at.get(n, -1e9) >= REFRESH_S} | self._dirty
+        due = {n for n, q in SNAPSHOTS.items() if now - self._built_at.get(n, -1e9) >= q.refresh_s} | self._dirty
         self._dirty = set()
         changed = 0
         for name in sorted(due):
@@ -170,6 +210,8 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
         return snaps.get(name)[1]
+    if q.slow:
+        return _run_slow(core, origin, rec, q, args)
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
         return _answer(origin, f'{rec.id}:?{name}', lambda: q.fnc(core, **args))
     jobs = getattr(core, 'ui_jobs', None)
@@ -204,6 +246,38 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
     return box['value']
 
 
+def _run_slow(core, origin, rec, q, args) -> int:
+    """ queues a slow query on the worker thread; its job id. The answer goes out as job_done.result """
+    jobs = getattr(core, 'ui_jobs', None)
+    if jobs is None:
+        raise QueryRefused(f'{q.name}: the core takes no queries (no job runner)')
+    refused = rec.take_query()          # open until the job ended: a client's slow queries count as open (M3)
+    if refused:
+        raise QueryRefused(f'{q.name}: {refused}')
+    name = f'{rec.id}:?{q.name}:{next(_slow_numbers)}'
+
+    def job():
+        try:
+            return _sized(q.name, _answer(origin, name, lambda: q.fnc(core, **args)))
+        finally:
+            rec.query_done()
+    job.on_drop = rec.query_done        # dropped at shutdown, never run: free the open count (Security-261 S2)
+    job_id = jobs.submit(name, job, slow=True, tag=rec.id, lane=origin, with_result=True)
+    if not job_id:
+        rec.query_done()
+        raise QueryRefused(f'{q.name}: not queued (queue full or shutdown)')
+    return job_id
+
+
+def _sized(name, value):
+    """ the answer, if its wire form fits into RESULT_MAX_BYTES - else JobFailed (no partial answer) """
+    from core.ui_port import wire
+    size = len(wire.dumps(value).encode('utf-8'))
+    if size > RESULT_MAX_BYTES:
+        raise JobFailed(f'{name}: result too large ({size} bytes, at most {RESULT_MAX_BYTES})')
+    return value
+
+
 def _answer(origin, label, fnc):
     """ plain copy of the answer; for 'net' a general error text (S1) """
     if origin == 'local':
@@ -228,7 +302,14 @@ def _conn_port_id(conn):
     return port_id
 
 
+def _epoch(value):
+    if isinstance(value, datetime.datetime):
+        return value.timestamp()
+    return float(value) if type(value) in (int, float) else None
+
+
 def _conn_row(ch_id, conn) -> dict:
+    link = getattr(conn, 'LINK_Connection', None)
     return {
         'ch_id': int(ch_id),
         'my_call': str(getattr(conn, 'my_call_str', '') or ''),
@@ -239,27 +320,94 @@ def _conn_row(ch_id, conn) -> dict:
         'cli_type': str(getattr(conn, 'cli_type', '') or ''),
         'bell': bool(getattr(conn, 'noty_bell', False)),
         'rnr': bool(getattr(conn, 'is_RNR', False)),
+        # GUI>KOORDINATION-294 Q1: channel buttons, side frame, channel switch
+        'time_start': _epoch(getattr(getattr(conn, 'cli', None), 'time_start', None)),
+        'link_ch': int(getattr(link, 'ch_index', 0) or 0) if link is not None else None,
+        'pipe': getattr(conn, 'pipe', None) is not None,
+        # no UserDB name here (KOORDINATION, 24.12.): user data, not for net viewers - channel_detail has it
+        'port_name': str(getattr(conn, 'port_name', '') or ''),
+        # GUI>KOORDINATION-301 (3): the QSO lines of a connection without channel/channel_detail jobs
+        'uid': str(getattr(conn, 'uid', '') or ''),
+        'incoming': _incoming(conn),
     }
+
+
+def _incoming(conn):
+    fnc = getattr(conn, 'is_incoming_connection', None)
+    if not callable(fnc):
+        return None
+    value = fnc()
+    return value if isinstance(value, bool) else None
 
 
 @snapshot('channels', dirty_on=('channel_changed', 'livepath', 'alarm'))
 def _channels(core):
-    """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr) """
+    """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr, start time
+        (epoch), channel of the linked connection, pipe, the station's name from the UserDB, port name) """
     return {ch_id: _conn_row(ch_id, conn) for ch_id, conn in sorted(core.get_all_connections().items())
             if conn is not None}
 
 
 @snapshot('ports', dirty_on=('port_block_hit',))
 def _ports(core):
-    """ {port_id: row} of the ports (row: name, type, running) """
+    """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
+        internal; connections: number (a restart disconnects them), multi_ch_master: the master port of a Multi-CH
+        slave else None, dual_primary, mcast: the port of the MCast server; radio: a radio channel (not AXIP/
+        Telnet), baud, calls: the own station calls on the port; device_state (running/reconnecting/failed/closed,
+        '' unknown) and device_retries: reconnect attempts after a device loss) """
     out = {}
+    get_mcast = getattr(core, 'get_mcast_server', None)
+    mcast = get_mcast() if callable(get_mcast) else None
+    get_mcast_id = getattr(mcast, 'get_mcast_port_id', None)
+    mcast_id = get_mcast_id() if callable(get_mcast_id) else None
     for port_id, port in sorted(getattr(core.port_manager, 'ax25_ports', {}).items()):
         if port is None:
             continue
+        cfg = getattr(port, '_port_cfg', None)
+        cfg = cfg if isinstance(cfg, dict) else {}
+        is_primary = getattr(port, 'is_dualPort_primary', None)
+        conns = getattr(port, 'connections', None)
         out[int(port_id)] = {'port_id': int(port_id), 'name': str(getattr(port, 'portname', '') or ''),
                              'type': str(getattr(port, 'port_typ', '') or ''),
-                             'running': bool(getattr(port, 'device_is_running', False))}
+                             'running': bool(getattr(port, 'device_is_running', False)),
+                             'virtual': getattr(port, 'is_virtual_port', False) is True,
+                             'connections': len(conns) if isinstance(conns, dict) else 0,
+                             'multi_ch_master': (int(cfg.get('parm_kiss_multi_master', -1))
+                                                 if cfg.get('parm_kiss_multi_ch', False) is True else None),
+                             'dual_primary': callable(is_primary) and is_primary() is True,
+                             'mcast': mcast_id is not None and mcast_id == port_id,
+                             'radio': str(cfg.get('parm_PortTyp', getattr(port, 'port_typ', '')) or '').upper()
+                             not in ('AXIP', 'TELNET'),
+                             'baud': _baud(cfg.get('parm_baud', 1200)),
+                             'calls': _port_calls(core, port_id)}
+        out[int(port_id)].update(_device(port))
     return out
+
+
+def _device(port) -> dict:
+    """ GUI>KOORDINATION-302 (4): the device state of a port (ax25Port.device_status: plain attributes) """
+    fnc = getattr(port, 'device_status', None)
+    try:
+        st = fnc() if callable(fnc) else {}
+    except Exception:       # noqa: a snapshot row never fails on one port
+        st = {}
+    st = st if isinstance(st, dict) else {}
+    retries = st.get('retries', 0)
+    return {'device_state': str(st.get('state', '') or ''),
+            'device_retries': retries if type(retries) is int and retries > 0 else 0}
+
+
+def _baud(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 1200
+
+
+def _port_calls(core, port_id) -> list:
+    """ the own station calls on a port (monitor port filter, UI send targets) """
+    try:
+        calls = core.api.get_stat_calls_fm_port(port_id)
+        return [str(c) for c in calls] if isinstance(calls, (list, tuple)) else []
+    except Exception:       # noqa: a snapshot row never fails on one port
+        return []
 
 
 @query('channel', args={'ch_id': int})

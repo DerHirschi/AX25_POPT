@@ -9,6 +9,7 @@ from tkinter import ttk
 
 from cfg.constant import DEF_TEXTSIZE, ENCODINGS
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from fnc.str_fnc import zeilenumbruch, tk_filter_bad_chars
 from gui.settings import ftext_model as model
 from gui.settings.port_settings.common import show_state, state_color
@@ -127,7 +128,8 @@ class FTextSettings(SettingsTab):
             self._notebook.select(self._tablist[first])
             return False
         changed = model.changed_ids(result, POPT_CFG.get_f_text_fm_id)
-        for f_id in changed:
-            POPT_CFG.set_f_text_f_id(f_id, result[f_id])
+        with cfg_tx(self) as tx:
+            for f_id in changed:
+                tx.set_f_text_f_id(f_id, result[f_id])
         self._start_form = self.get_form()
         return bool(changed)

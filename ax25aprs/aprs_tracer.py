@@ -322,6 +322,13 @@ class APRSTracer:
     def tracer_auto_tracer_get_active_timer(self):
         return self._be_auto_tracer_timer
 
+    def tracer_auto_tracer_get_duration(self) -> int:
+        """ minutes the auto tracer runs (S2 facade, aprs.state) """
+        try:
+            return int(self._ais_cfg.get('be_auto_tracer_duration', 60))
+        except (TypeError, ValueError):
+            return 0
+
     def tracer_auto_tracer_get_active(self):
         return self.be_auto_tracer_active
 

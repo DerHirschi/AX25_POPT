@@ -2,7 +2,7 @@
     PoPT - station monitor window (PRIO 65 D4b-d, sketch DEV-Logs/berichte/SKIZZE_PRIO65_D4_STATIONSMONITOR.md).
 
     One window per station: the monitor lines of that station only (independent of the main monitor's filter,
-    port switches and view) and a side panel with the live state of its links (snapshot_all(call=...)).
+    port switches and view) and a side panel with the live state of its links (station.snapshot).
 
     Data flow (ToplevelManager):
         open_station_monitor(call)      at most MAX_WINDOWS windows, one per call (a second open lifts it)
@@ -10,11 +10,13 @@
         tasker_1_sec                    -> win.tick(): waiting lines, snapshot thread (at most one), side panel,
                                         dump result
 
-    Threads: SnapshotPoller, save_station_dump and the station debug switch (D3d) run in helper threads; they
-    only set attributes (poller.latest, self._dump_result, self._debug_result) which tick() reads in the Tk
-    thread. No after() from a thread.
+    Core only through the S2 facade (Fern-S2 order 8 n, KOORDINATION>GUI-2-63, DEV-Core core/ui_port/station_port):
+        query station.snapshot(call)    side panel and debug state ('debug_left_s'), every tick (cheap, no thread)
+        command station.dump(call)      admin; the path comes with the event station_dump_done(call, path, error)
+        command station.debug(call, on) admin; refused or failed: the reason in the status line (job_done)
+        query ports                     the port ids for the colour tags
+    Results arrive as events and are taken in tick() (Tk thread). No thread, no after().
 """
-import threading
 import tkinter as tk
 from tkinter import ttk
 
@@ -25,8 +27,8 @@ from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
 from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiToplevelBase import PoPTToplevel
-from gui.station_monitor.model import StationMonitorModel, SnapshotPoller, side_text, save_station_dump, \
-    clean_call
+from cfg.logger_config import logger
+from gui.station_monitor.model import StationMonitorModel, side_text, clean_call
 
 MAX_LINES = 6000                # text lines kept in the window (the ring keeps RING_MAX frames)
 TYPE_KEYS = (('all', 'sm_types_all'), ('IS', 'sm_types_is'), ('U', 'sm_types_u'))
@@ -34,20 +36,23 @@ TYPE_KEYS = (('all', 'sm_types_all'), ('IS', 'sm_types_is'), ('U', 'sm_types_u')
 
 class StationMonitorWin(PoPTToplevel):
 
-    def __init__(self, root_win, call: str, model=None, poller=None, dump_fn=None, debug=None):
-        """ model / poller / dump_fn(popt_handler, call, done=...) / debug (STATION_DEBUG): replaced in tests """
+    def __init__(self, root_win, call: str, model=None, poller=None):
+        """ model / poller (poll(), .latest): replaced in tests """
         self.call = clean_call(call)
         self._tr = lambda k: root_win_tr(k)
         super().__init__(root_win, title=self._tr('sm_title').format(self.call), size=(1000, 520))
         self.minsize(560, 260)
-        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
+        get = getattr(root_win, 'get_ui_client', None)
+        self._ui = get() if callable(get) else None
+        self._sub = (self._ui.subscribe(self._on_ui_event, kinds={'job_done', 'station_dump_done'},
+                                        name='station_monitor') if self._ui is not None else None)
         self.model = model if model is not None else StationMonitorModel(self.call)
-        self.poller = poller if poller is not None else SnapshotPoller(self._ph, self.call)
-        self._dump_fn = dump_fn or save_station_dump
-        self._dump_result = None        # (path, error) set by the dump thread, shown by tick()
+        self.poller = poller if poller is not None else FacadePoller(self._ui, self.call)
+        self._dump_job = None
+        self._dump_result = None        # (path, error) from station_dump_done / job_done, shown by tick()
         self._dump_busy = False
-        self._debug = debug
-        self._debug_result = None       # (ok, text) set by the debug thread, shown by tick()
+        self._debug_job = None
+        self._debug_result = None       # (ok, text) from job_done of station.debug, shown by tick()
         self._debug_busy = False
         self._side_snap = object()      # last snapshot shown in the side panel
         self._closed = False
@@ -110,7 +115,11 @@ class StationMonitorWin(PoPTToplevel):
         self._update_count()
 
     def _set_tags(self):
-        ports = getattr(getattr(self._ph, 'port_manager', None), 'ax25_ports', {}) or {}
+        try:
+            ports = dict(self._ui.query('ports') or {}) if self._ui is not None else {}
+        except Exception as ex:     # noqa: BLE001 - refused / no core: lines without port colours
+            logger.warning(f"Station monitor: ports: {ex}")
+            ports = {}
         for port_id in ports.keys():
             tx_opts, rx_opts = port_tag_options(POPT_CFG.get_port_CFG_fm_id(port_id))
             self.text.tag_config(f"tx{port_id}", **tx_opts)
@@ -194,47 +203,58 @@ class StationMonitorWin(PoPTToplevel):
         self.model.clear()
         self._redraw()
 
+    def _command(self, name, **args):
+        """ job id, or the refusal text (str) """
+        if self._ui is None:
+            return 'no core'
+        try:
+            return self._ui.call(name, **args)
+        except Exception as ex:     # noqa: BLE001 - CommandRefused (no admin), core gone: shown in the window
+            return str(ex)
+
     def save_dump(self):
         if self._dump_busy:
             return
-        self._dump_busy = True
+        job = self._command('station.dump', call=self.call)
+        if isinstance(job, str):
+            self._status.configure(text=self._tr('sm_dump_err').format(job))
+            return
+        self._dump_busy, self._dump_job = True, job
         self._dump_btn.configure(state='disabled')
         self._status.configure(text=self._tr('sm_dump_busy'))
-        self._dump_fn(self._ph, self.call, done=self._dump_done)
-
-    def _dump_done(self, path: str, error: str):
-        """ helper thread: only an attribute; tick() shows it """
-        self._dump_result = (path, error)
-
-    def _debug_core(self):
-        if self._debug is None:
-            from core.diag.station_debug import STATION_DEBUG
-            self._debug = STATION_DEBUG
-        return self._debug
 
     def debug_left(self):
-        """ seconds the station debug of this call still runs, None when it is off """
-        try:
-            return self._debug_core().active().get(self.call)
-        except Exception:   # no core module / core not ready: the button shows 'off'
-            return None
+        """ seconds the station debug of this call still runs (station.snapshot), None when it is off """
+        snap = self.poller.latest
+        left = snap.get('debug_left_s') if isinstance(snap, dict) else None
+        return int(left) if isinstance(left, (int, float)) and left > 0 else None
 
     def toggle_debug(self):
-        """ on/off in a helper thread (on() attaches the open links under the core lock) """
+        """ on/off as the command station.debug; the job_done comes to tick() """
         if self._debug_busy:
             return
-        self._debug_busy = True
+        job = self._command('station.debug', call=self.call, on=self.debug_left() is None)
+        if isinstance(job, str):
+            self._status.configure(text=self._tr('sm_debug_msg').format(job))
+            return
+        self._debug_busy, self._debug_job = True, job
         self._debug_btn.configure(state='disabled')
-        turn_on = self.debug_left() is None
-        core, ph, call = self._debug_core(), self._ph, self.call
 
-        def run():
-            try:
-                result = core.on(call, ph) if turn_on else (core.off(call, ph), '')
-            except Exception as ex:     # shown in the window
-                result = (False, f'{type(ex).__name__}: {ex}')
-            self._debug_result = result
-        threading.Thread(target=run, name='PoPT-StationDebugSwitch', daemon=True).start()
+    def _on_ui_event(self, kind, fields):
+        """ Tk thread (drained in tick) """
+        if kind == 'station_dump_done':
+            if self._dump_busy and fields.get('call') == self.call:
+                self._dump_result = (str(fields.get('path') or ''), str(fields.get('error') or ''))
+            return
+        job, ok, error = fields.get('id'), bool(fields.get('ok')), str(fields.get('error') or '')
+        if job == self._debug_job:
+            self._debug_job = None
+            self._debug_result = (ok, '' if ok else error)
+            self.poller.poll()                      # the new debug state at once
+        elif job == self._dump_job:
+            self._dump_job = None
+            if not ok and self._dump_result is None:   # refused while running: no station_dump_done came
+                self._dump_result = ('', error)
 
     # ------------------------------------------------------------------ 1-s tick (Tk thread)
     def tick(self):
@@ -242,6 +262,8 @@ class StationMonitorWin(PoPTToplevel):
             return
         if not self.model.paused:
             self.show_new()
+        if self._sub is not None:
+            self._sub.drain()                       # station_dump_done, job_done of dump / debug
         self.poller.poll()
         snap = self.poller.latest
         if snap is not self._side_snap:
@@ -273,11 +295,39 @@ class StationMonitorWin(PoPTToplevel):
     # ------------------------------------------------------------------ close
     def destroy_win(self):
         self._closed = True
+        if self._sub is not None:
+            self._ui.unsubscribe(self._sub)
+            self._sub = None
         manager = getattr(self._root_win, 'toplevel_manager', None)
         wins = getattr(manager, 'station_monitors', None)
         if isinstance(wins, dict) and wins.get(self.call) is self:
             del wins[self.call]
         super().destroy_win()
+
+
+class FacadePoller:
+    """ station.snapshot(call) once per tick (a cheap query in the core, DEV-Core); .latest as SnapshotPoller """
+
+    def __init__(self, ui, call: str):
+        self._ui = ui
+        self.call = call
+        self.latest = None
+        self.errors = 0
+        self._failed = False
+
+    def poll(self) -> bool:
+        if self._ui is None:
+            return False
+        try:
+            self.latest = self._ui.query('station.snapshot', call=self.call)
+        except Exception as ex:     # noqa: BLE001 - refused (role) / core gone: the side panel keeps the last one
+            self.errors += 1
+            if not self._failed:
+                self._failed = True
+                logger.warning(f"Station monitor: station.snapshot: {ex}")
+            return False
+        self._failed = False
+        return True
 
 
 def root_win_tr(key: str) -> str:

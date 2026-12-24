@@ -6,12 +6,13 @@ import unittest
 from types import SimpleNamespace
 
 from gui.guiMH.guiMH import MHWin
+from gui.guiMH.mh_facade import MHEnt
 from gui.gui_classes.conn_hist_model import MH_MAX_ROWS
 
 
 def ent(call, port=0):
-    return SimpleNamespace(own_call=call, port_id=port, port='P', axip_add=('', 0), pac_n=1, rej_n=0, route=[],
-                           axip_fail=0, first_seen=None, last_seen=None)
+    """ an MH entry as FacadeMH hands it out (Fern-S2: a row of mh.list) """
+    return MHEnt({'call': call, 'port_id': port, 'port': 'P', 'pac_n': 1, 'locator': '', 'distance': 0})
 
 
 class _Var:
@@ -35,8 +36,7 @@ class _MH:
 def fake(entries, port=''):
     mh = _MH(entries)
     f = SimpleNamespace(_rev_ent=True, _mh_sort=('last', False), _port_filter_var=_Var(port),
-                        get_mh=lambda: mh, _get_userDB=lambda: SimpleNamespace(get_locator=lambda c: '',
-                                                                               get_distance=lambda c: 0),
+                        get_mh=lambda: mh,
                         _tree_data=[], _old_mh_data=None, built=[])
     f._update_tree = lambda: f.built.append([r[0][0] for r in f._tree_data])
     f._update_map = lambda: None
@@ -58,15 +58,15 @@ class TestRefresh(unittest.TestCase):
         gm.conv_time_DE_str = self._conv
 
     def test_new_station_appears(self):
-        f, mh = fake([ent('MD1TES')])
+        f, mh = fake([ent('MD1ABC')])
         f._refresh_mh()
         mh.entries.append(ent('MD2XYZ'))
         f._refresh_mh()
         f._refresh_mh()                                   # unchanged: no rebuild
-        self.assertEqual(f.built, [['MD1TES'], ['MD1TES', 'MD2XYZ']])
+        self.assertEqual(f.built, [['MD1ABC'], ['MD1ABC', 'MD2XYZ']])
 
     def test_sort_direction_kept_by_refresh_and_port_filter(self):
-        f, mh = fake([ent('MD1TES', 0), ent('MD2XYZ', 1)])
+        f, mh = fake([ent('MD1ABC', 0), ent('MD2XYZ', 1)])
         f._sort_entry('call')
         self.assertEqual(mh.asked[-1], ('call', True))
         f._refresh_mh()
@@ -78,9 +78,20 @@ class TestRefresh(unittest.TestCase):
         self.assertEqual(mh.asked[-1], ('call', False))
 
     def test_display_limit(self):
-        f, _mh = fake([ent(f'MD{i}TES') for i in range(MH_MAX_ROWS + 5)])
+        f, _mh = fake([ent(f'MD{i}ABC') for i in range(MH_MAX_ROWS + 5)])
         f._refresh_mh()
         self.assertEqual(len(f._tree_data), MH_MAX_ROWS)
+
+
+class TestLocation(unittest.TestCase):
+    def test_position_from_the_row_only(self):
+        """ STATISTIK>GUI-2-7: lat/lon of the mh.list row; a locator alone gives no marker (no fallback) """
+        rows = {'MD1ABC': MHEnt({'call': 'MD1ABC', 'lat': 50.5, 'lon': 8.25, 'locator': 'JO40AB'}),
+                'MD2ABC': MHEnt({'call': 'MD2ABC', 'locator': 'JO40AB'})}
+        f = SimpleNamespace(_station=rows.get)
+        self.assertEqual(MHWin._location(f, 'MD1ABC'), (50.5, 8.25))
+        self.assertEqual(MHWin._location(f, 'MD2ABC'), (0, 0))
+        self.assertEqual(MHWin._location(f, 'MD3ABC'), (0, 0))
 
 
 class TestTreeKeepsSelection(unittest.TestCase):
@@ -92,19 +103,17 @@ class TestTreeKeepsSelection(unittest.TestCase):
         try:
             tv = tk.ttk.Treeview(root, columns=('mh_call', 'x'), height=3)
             tv.pack()
-            rows = [((f'MD{i}TES', str(i)), False) for i in range(30)]
+            rows = [((f'MD{i}ABC', str(i)), False) for i in range(30)]
             for r in rows:
                 tv.insert('', 'end', values=r[0])
             tv.selection_set(tv.get_children()[12])
             tv.yview_moveto(0.4)
             root.update()
             top = tv.yview()[0]
-            f = SimpleNamespace(_tree=tv, _tree_data=rows, _aprs_icon_tab_16={},
-                                _root_win=SimpleNamespace(get_AIS_mainGUI=lambda: SimpleNamespace(
-                                    get_symbol_fm_node_tab=lambda c: None)))
+            f = SimpleNamespace(_tree=tv, _tree_data=rows, _aprs_icon_tab_16={}, _symbol=lambda c: None)
             MHWin._update_tree(f)
             root.update()
-            self.assertEqual([tv.set(i, 'mh_call') for i in tv.selection()], ['MD12TES'])
+            self.assertEqual([tv.set(i, 'mh_call') for i in tv.selection()], ['MD12ABC'])
             self.assertAlmostEqual(tv.yview()[0], top, places=2)
         finally:
             root.destroy()

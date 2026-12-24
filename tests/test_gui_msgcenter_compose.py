@@ -37,11 +37,13 @@ class TestComposeWindow(unittest.TestCase):
     def setUp(self):
         self.root = _bs3._tk_root()
         self.addCleanup(self.root.destroy)
-        self.bbs = mock.Mock()
-        self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST', 'regio': '#HH.DEU.EU', 'home_bbs': []}
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs)
+        from test_bbs_ui_port_msg import World
+        self.world = World(self)                    # Fern-GUI S2 order 6: the window saves through the facade
+        self.bbs = self.world.bbs
+        # an earlier test may have loaded all area modules (areas.load()): userdb.prmail_all is asked then
+        self.world.core.get_userDB = lambda: SimpleNamespace(get_all_PRmail=lambda: [], get_PRmail=lambda _c: '')
         self.parent = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                      text_size=10, get_popt_handler=lambda: handler,
+                                      text_size=10, ui_client=self.world.client,
                                       toplevel_manager=SimpleNamespace(newPMS_MSG_win=None),
                                       on_bbsTab_select=lambda *_a: None)
 
@@ -55,6 +57,7 @@ class TestComposeWindow(unittest.TestCase):
     def pump(self, win, cond):
         end = time.time() + 3
         while time.time() < end and not cond():
+            self.world.pump()
             win.update()
             time.sleep(0.01)
 
@@ -63,7 +66,7 @@ class TestComposeWindow(unittest.TestCase):
         writer.save_template.return_value = (True, 9)
         win = self.open({'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC', 'to_bbs': 'MD2BBS',
                          'subject': 'Wochenrunde', 'msg': 'Hallo', 'template_mid': 9})
-        with mock.patch('bbs.bbs_center_facade.BbsCenterWrite', return_value=writer), \
+        with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer), \
                 mock.patch('gui.bbs_gui.guiBBS_newMSG.messagebox.showinfo') as info:
             win._btn_save_template()
             self.pump(win, lambda: info.called)
@@ -72,15 +75,34 @@ class TestComposeWindow(unittest.TestCase):
         self.assertEqual((row['to_call'], row['to_bbs'], row['subject'], row['mid']),
                          ('MD2ABC', 'MD2BBS', 'Wochenrunde', 9))
         self.assertIn('Hallo', row['msg'])
-        self.bbs.update_msg.assert_not_called()                        # not through the draft path
-        self.bbs.new_msg.assert_not_called()
+        self.assertEqual(self.bbs.calls, [])                           # not through the draft path
+        self.assertEqual(win._template_mid, 9)
+
+    def test_send_with_cc_through_the_facade(self):
+        """ Fern-GUI S2 order 6: send = one bbs.msg_save job (save + queue), the CC a second one; then closed """
+        win = self.open({'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC',
+                         'to_bbs': 'MD2BBS.#BY.DEU.EU', 'subject': 'Wochenrunde', 'msg': 'Hallo'})
+        win._from_call_var.set('MD1HST')
+        win._to_cc_call_var.set('MD3ABC@MD3BBS.#NI.DEU.EU')
+        closed = []
+        win._close = lambda: closed.append(1)
+        with mock.patch('gui.bbs_gui.guiBBS_newMSG.messagebox') as box:
+            win._btn_send_msg()
+            self.pump(win, lambda: closed)
+        self.assertEqual(closed, [1])
+        self.assertFalse(box.showerror.called or box.showwarning.called)
+        self.assertEqual([(c[0], c[1]) for c in self.bbs.calls if c[0] == 'queue'], [('queue', 41), ('queue', 42)])
+        news = [c[1] for c in self.bbs.calls if c[0] == 'new']
+        self.assertEqual([(m['receiver'], m['subject']) for m in news],
+                         [('MD2ABC', 'Wochenrunde'), ('MD3ABC', 'CC: Wochenrunde')])
+        self.assertEqual(news[0]['sender_bbs'], 'MD1BBS.#HH.DEU.EU')        # from bbs.compose_cfg
 
     def test_failed_template_shows_why(self):
         writer = mock.Mock()
         writer.save_template.return_value = (False, 'no receiver')
         win = self.open({'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': '', 'to_bbs': '',
                          'subject': 'x', 'msg': ''})
-        with mock.patch('bbs.bbs_center_facade.BbsCenterWrite', return_value=writer), \
+        with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer), \
                 mock.patch('gui.bbs_gui.guiBBS_newMSG.messagebox.showerror') as err:
             win._btn_save_template()
             self.pump(win, lambda: err.called)

@@ -622,6 +622,13 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         from prp.prp_ui.service import ui_rx
         if ui_rx(self._popt_handler, self.port_id, ax25_frame_conf):
             return False
+        if int(ax25_frame.pid_byte.hex) in (0xBB, 0xBD):   # PACSAT broadcast (B-0558; off from the factory)
+            try:
+                from ax25.ax25_ft.pacsat.pb_rx import ui_rx as pacsat_ui_rx
+                pacsat_ui_rx(self._popt_handler, self.port_id, ax25_frame_conf)
+            except Exception as error:
+                log_throttled(logger, logging.ERROR, ('pacsat_ui_rx', self.port_id),
+                              self._logTag + f'PACSAT UI handler error: {error!r}')
         if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (PID 0xCC / 0xCD)
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None

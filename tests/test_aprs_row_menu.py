@@ -2,9 +2,12 @@
 PRIO 67 stage 2 (DEV-GUI/berichte/PRIO67_STUFE2_LISTEN.md): row menus of the APRS tables. 'Show on the map',
 'Message to …' (opens the new message window with the recipient, never sends) and 'Open in user DB'.
 """
+import cli  # noqa: F401  (test convention: import cli first)
 import unittest
 from types import SimpleNamespace
 from unittest import mock
+
+from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
 
 
 class _DB:
@@ -13,11 +16,18 @@ class _DB:
         return (50.0, 8.0, 'JO40') if call == 'MD1AAA' else (0, 0, '')
 
 
+def _client(ais=None, db=_DB()):
+    """ Fern-GUI S2 order 5: the position comes from the query aprs.userdb_position (tests/aprs_ui_client.py) """
+    core = aprs_core(ais)
+    core.get_userDB = lambda: db
+    return AprsUiClient(core)
+
+
 def _gui(opened, mon=None, msg=None, db=_DB()):
     mgr = SimpleNamespace(aprs_mon_win=mon, aprs_pn_msg_win=msg, user_db=[])
     mgr.open_window = opened.append
     mgr.open_user_db_win = lambda ent_key='': mgr.user_db.append(ent_key)
-    return SimpleNamespace(toplevel_manager=mgr, get_PH_mainGUI=lambda: SimpleNamespace(get_userDB=lambda: db))
+    return aprs_gui(_client(db=db), toplevel_manager=mgr)
 
 
 class TestActions(unittest.TestCase):
@@ -73,9 +83,8 @@ class TestMessageWindowMenus(unittest.TestCase):
         self.opened = []
         self.mgr = SimpleNamespace(aprs_pn_msg_win=None, aprs_mon_win=None)
         self.mgr.open_window = self.opened.append
-        self.win_root = SimpleNamespace(main_win=self.root, style=None, style_name='default',
-                                        get_PH_mainGUI=lambda: SimpleNamespace(get_userDB=lambda: _DB(), get_all_ports=lambda: {}),
-                                        get_AIS_mainGUI=lambda: self.ais, toplevel_manager=self.mgr)
+        self.win_root = aprs_gui(_client(self.ais), main_win=self.root, style=None, style_name='default',
+                                 toplevel_manager=self.mgr)
         p = mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_stat_CFG_keys',
                        return_value=['MD9OWN', 'MD9DIG'])
         p.start()

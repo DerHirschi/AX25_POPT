@@ -4,11 +4,13 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 U17: 'guest' could be deleted/renamed -> KeyError in every rights check.
 U18: renaming changed the User-DB entries but saved only the config, the default level did not follow;
      deleting dropped users to 'guest' without showing them.
-Calls are invented (MD<n>xxx). Dialogs and saving are mocked, nothing is written.
+Calls are invented (MD<n>xxx). Dialogs are mocked; since Fern-S2 the window writes over the facade
+(tests/rights_rle_facade.py: fake core, real cfg.set and rights.*), nothing reaches the real config or User-DB.
 """
 import unittest
 from unittest import mock
 
+from rights_rle_facade import RleFacade
 from test_gui_ap9b_windows import _Case
 
 
@@ -20,32 +22,32 @@ class RightLevelEditorTest(_Case):
     def setUp(self):
         super().setUp()
         self.gui_root.style_name = 'default'
-        from cfg.popt_config import POPT_CFG
         import gui.guiRightLevelEditor as editor_mod
         self.mod = editor_mod
+        self.facade = RleFacade(self.LEVELS, {'default_level': 'friends', 'remote_access_allowed': True})
+        self.facade.install(self, self.gui_root)
+        self.cfg, self.user_db = self.facade.cfg, self.facade.udb
         patches = [
-            mock.patch.object(type(POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
-                              return_value=dict(self.LEVELS)),
-            mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                              return_value={'default_level': 'friends', 'remote_access_allowed': True}),
-            mock.patch.object(POPT_CFG, 'set_right_level_tab'),
-            mock.patch.object(POPT_CFG, 'set_global_rights'),
-            mock.patch.object(POPT_CFG, 'request_save'),
-            mock.patch.object(editor_mod, 'USER_DB'),
             mock.patch.object(editor_mod, 'messagebox'),
             mock.patch.object(editor_mod, 'ask_string'),
         ]
         mocks = [p.start() for p in patches]
         for p in patches:
             self.addCleanup(p.stop)
-        self.set_glb, self.request_save = mocks[3], mocks[4]
-        self.user_db, self.msg, self.dialog = mocks[5], mocks[6], mocks[7]
+        self.msg, self.dialog = mocks
         self.tm.open_window('right_level_editor')
         self.win = self.tm.right_level_win
 
     def tearDown(self):
         self.tm.destroy_win()           # before the Tk root goes
         super().tearDown()
+
+    def pump(self):
+        self.facade.pump(self.win)
+
+    def entries(self, **levels):
+        from types import SimpleNamespace
+        self.user_db.db = {call: SimpleNamespace(rights=level, blocked=False) for call, level in levels.items()}
 
     def select(self, name):
         nb = self.win._level_notebook
@@ -71,7 +73,7 @@ class RightLevelEditorTest(_Case):
         self.win._rename_level()
         self.msg.showerror.assert_called_once()
         self.dialog.assert_not_called()
-        self.user_db.rename_right_level.assert_not_called()
+        self.assertEqual(self.user_db.saved, 0)
 
     def test_default_level_cannot_be_deleted(self):
         self.select('friends')
@@ -81,27 +83,31 @@ class RightLevelEditorTest(_Case):
 
     def test_rename_moves_default_and_saves_user_db(self):
         self.dialog.return_value = 'pals'
-        self.user_db.rename_right_level.return_value = ['MD1ABC', 'MD2ABC']
+        self.entries(MD1ABC='friends', MD2ABC='friends', MD3ABC='basic')
         self.select('friends')
         self.win._rename_level()
-        self.user_db.rename_right_level.assert_called_once_with(old_level_name='friends', new_level_name='pals')
+        self.pump()
+        self.assertEqual(self.user_db.get_calls_by_right_level('pals'), ['MD1ABC', 'MD2ABC'])
         self.assertEqual(self.win._default_level_var.get(), 'pals')
-        self.assertEqual(self.set_glb.call_args[0][0]['default_level'], 'pals')
-        self.user_db.save_data.assert_called_once()
-        self.request_save.assert_called()
+        self.assertEqual(self.cfg.data['glb_rights']['default_level'], 'pals')
+        self.assertIn('pals', self.cfg.data['right_level_tab'])
+        self.assertEqual(self.user_db.saved, 1)
+        self.assertTrue(self.cfg.saves)
         self.assertIn('MD1ABC, MD2ABC', self.msg.showinfo.call_args[0][1])
 
     def test_delete_shows_affected_calls(self):
         self.win._default_level_var.set('basic')
-        self.user_db.get_calls_by_right_level.return_value = ['MD3ABC']
+        self.entries(MD3ABC='friends')
         self.msg.askyesno.return_value = True
         self.select('friends')
         self.win._delete_level()
+        self.pump()
         self.assertIn('MD3ABC', self.msg.askyesno.call_args[0][1])
         self.assertNotIn('friends', self.tab_names())
-        self.user_db.clear_right_level.assert_called_once_with('friends')     # R17: no orphaned level names
-        self.user_db.save_data.assert_called_once()
-        self.request_save.assert_called()
+        self.assertIsNone(self.user_db.db['MD3ABC'].rights)        # R17: no orphaned level names
+        self.assertNotIn('friends', self.cfg.data['right_level_tab'])
+        self.assertEqual(self.user_db.saved, 1)
+        self.assertTrue(self.cfg.saves)
 
     def test_function_rights_are_shown(self):
         """ RECHTE>USERDB-1: every right of CLI_FUNCTION_RIGHTS has a check box with its text """
@@ -140,11 +146,10 @@ class RightLevelEditorTest(_Case):
         self.assertIn(t('rights_note_default'), self.win._note_labels['guest'].cget('text'))
 
     def test_saving_global_rights_keeps_the_block_list(self):
-        from cfg.popt_config import POPT_CFG
-        with mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                               return_value={'default_level': 'friends', 'block_list': ['MD9BAD'], 'other': 1}):
-            self.win._save_glb_rights()
-        saved = self.set_glb.call_args[0][0]
+        self.cfg.put('glb_rights', {'default_level': 'friends', 'block_list': ['MD9BAD'], 'other': 1})
+        self.win._save_glb_rights()
+        self.pump()
+        saved = self.cfg.data['glb_rights']
         self.assertEqual(saved['block_list'], ['MD9BAD'])
         self.assertEqual(saved['other'], 1)
 
@@ -168,7 +173,6 @@ class RightLevelEditorTest(_Case):
     def test_list_switch_saves_and_disables_with_login(self):
         """ guiCL_cmd_rights: switching a row without login saves the level, the same row with login is cleared
         and shown as (✓) """
-        from cfg.popt_config import POPT_CFG
         self.select('friends')
         no_box, with_box = self.win._no_login_vars['friends'], self.win._with_login_vars['friends']
         with_box.set({'MH'})
@@ -179,7 +183,8 @@ class RightLevelEditorTest(_Case):
         self.assertEqual(with_box.tree.set('MH', 'check'), '(✓)')
         with_box.toggle(['MH'])                     # disabled: stays off
         self.assertNotIn('MH', with_box.get())
-        POPT_CFG.set_right_level_tab.assert_called()
+        self.pump()
+        self.assertIn('MH', self.cfg.data['right_level_tab']['friends']['no_login'])
         self.assertEqual(self.win._levels['friends']['with_login'], ['all'])     # no row: kept
 
     def test_groups_from_the_help_areas(self):
@@ -197,23 +202,9 @@ class RightLevelEditorFitTest(_Case):
     def setUp(self):
         super().setUp()
         self.gui_root.style_name = 'default'
-        from cfg.popt_config import POPT_CFG
         from cfg.default_config import getNew_RightLevelTab
-        import gui.guiRightLevelEditor as editor_mod
         levels = getNew_RightLevelTab()
-        patches = [
-            mock.patch.object(type(POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
-                              return_value=levels),
-            mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                              return_value={'default_level': 'guest', 'remote_access_allowed': True}),
-            mock.patch.object(POPT_CFG, 'set_right_level_tab'),
-            mock.patch.object(POPT_CFG, 'set_global_rights'),
-            mock.patch.object(POPT_CFG, 'request_save'),
-            mock.patch.object(editor_mod, 'USER_DB'),
-        ]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
+        RleFacade(levels, {'default_level': 'guest', 'remote_access_allowed': True}).install(self, self.gui_root)
         self.levels = levels
 
     def tearDown(self):

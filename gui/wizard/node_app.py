@@ -11,14 +11,15 @@ from cfg.popt_config import POPT_CFG
 from core.wizard import node_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.beacon_app import _settings_open_fnc
-from gui.wizard.netrom_app import open_netrom_wizard, routing_admin
+from gui.wizard.core_link import link, ui_client
+from gui.wizard.netrom_app import open_netrom_wizard
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
 
 
 def open_node_wizard(main_gui):
-    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_PH_mainGUI). """
+    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_ui_client). """
     win = _OPEN.get('win')
     if win is not None and not win._closed:
         try:
@@ -29,9 +30,13 @@ def open_node_wizard(main_gui):
             logger.debug(f'Node wizard: lift failed: {ex!r}')
         return win
     lang = POPT_CFG.get_guiCFG_language()
+    client = ui_client(main_gui)
+    if client is None:
+        logger.error('Node wizard: no UI client of the core, the wizard can not save')
+        return None
     wizard = node_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs(),
                                settings_open=_settings_open_fnc(main_gui))
-    run = WizardRun(wizard, ctx={'admin': routing_admin(main_gui), 'lang': lang})
+    run = WizardRun(wizard, ctx=link(wizard, 'node', client, lang))      # the save runs in the core
 
     def on_close(_run):
         _OPEN.pop('win', None)

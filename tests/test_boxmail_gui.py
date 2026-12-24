@@ -11,6 +11,7 @@ from cfg.string_tab import STR_TABLE
 from core.boxmail.store import BoxMailStore
 from gui.boxmail import hook, model
 from gui.gui_classes import guiCL_fit
+from gui_fake_client import FakeUiClient
 from test_boxmail_core import ROWS, popt_list, popt_read
 
 TR = lambda k: STR_TABLE[k][1] if k in STR_TABLE else k  # noqa: E731 - English
@@ -26,6 +27,36 @@ class FakeConn:
         self.sent.append(data)
 
 
+class ConnClient(FakeUiClient):
+    """ Fern-GUI S2: the view reaches the channel only through the UiClient - rows and the command chan.send are
+        made from the test's FakeConn objects, the command does what the core's chan.send does """
+
+    def __init__(self, conns):
+        super().__init__()
+        self._conns = conns
+
+    def snapshot_version(self, name):
+        return 0                                    # no cached snapshot: the test changes conns between reads
+
+    def query(self, name, /, **args):
+        self.queries.append((name, args))
+        if name == 'channels':
+            return {ch: {'ch_id': ch, 'my_call': c.my_call_str, 'to_call': c.to_call_str}
+                    for ch, c in self._conns.items()}
+        if name == 'channel_detail':
+            conn = self._conns.get(args['ch_id'])
+            ent = getattr(conn, 'user_db_ent', None)
+            return {'userdb': {'encoding': ent.Encoding} if ent else None} if conn else None
+        return super().query(name, **args)
+
+    def call(self, name, /, **args):
+        job = super().call(name, **args)
+        if name == 'chan.send':
+            self._conns[args['ch_id']].send_data(args['text'].replace('\n', '\r').encode(args['encoding'], 'ignore'),
+                                                 use_prp=args['use_prp'])
+        return job
+
+
 class _Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -35,8 +66,11 @@ class _Base(unittest.TestCase):
         self.hub.observer._store_for = self._store
         self._stores = {}
         self.conn = FakeConn()
-        self.root_ns = NS(_boxmail_hub=self.hub, channel_index=1, get_conn=lambda ch: self.conns.get(ch))
         self.conns = {}
+        # Fern-GUI S2: the page reads the snapshots and sends with chan.send - the core's own code over self.conns
+        from gui_fake_client import CoreRowsClient
+        self.root_ns = NS(_boxmail_hub=self.hub, channel_index=1,
+                          ui_client=CoreRowsClient(lambda: self.conns, run_commands=True))
 
     def _store(self, own):
         if own not in self._stores:
@@ -80,9 +114,10 @@ class TestHook(_Base):
         calls = []
         frame._update_qso_rx = lambda conn, data: calls.append(('rx', data))
         frame._update_qso_tx = lambda conn, data: calls.append(('tx', data))
-        self.conn.rx_tx_buf_guiData = NS(buffer_read_all=lambda: [('TX', b'R 12\r'),
-                                                                  ('RX', popt_read(12).encode())])
-        frame._update_qso_spooler(self.conn)
+        # Fern-GUI S2: entries of the QSO stream (core/ui_port/streams.py) for the channel of the connection
+        frame.conn_view = lambda ch_id, uid: self.conn
+        frame.spool_entries(self.conn.ch_index, [{'dir': 'TX', 'uid': 'u1', 'raw': b'R 12\r'.hex()},
+                                                 {'dir': 'RX', 'uid': 'u1', 'raw': popt_read(12).encode().hex()}])
         self.hub.observer.close(1)                    # connection gone: the read with its end marker is kept
         self.assertEqual([c[0] for c in calls], ['tx', 'rx'])
         self.assertTrue(self._store('MD1USR').rows('MD1BBS')[12]['complete'])
@@ -154,10 +189,12 @@ class TestView(_Base):
         """ KOORDINATION>GUI-107: the switch gui_parm_boxmail_on on the page, saved at once """
         saved = []
         with mock.patch.object(hook.POPT_CFG, 'load_guiPARM_main', return_value={'x': 1}), \
-                mock.patch.object(hook.POPT_CFG, 'save_guiPARM_main', side_effect=saved.append):
+                mock.patch.object(hook.POPT_CFG, 'set_CFG_by_key', side_effect=lambda *a: saved.append(a)), \
+                mock.patch.object(hook.POPT_CFG, 'save_guiPARM_main', side_effect=AssertionError('direct')):
             self.view._on.set(False)
             self.view._on_switch()
-        self.assertEqual(saved, [{'x': 1, 'gui_parm_boxmail_on': False}])
+        # through the config mirror (GUI area gui_main_parm, Fern-GUI S2), not POPT_CFG.save_guiPARM_main
+        self.assertEqual(saved, [('gui_main_parm', {'x': 1, 'gui_parm_boxmail_on': False})])
         self.assertEqual(self.view._on_box.cget('text'), TR('bxm_switch'))
 
     def _tick(self):
@@ -202,6 +239,17 @@ class TestView(_Base):
         self.assertTrue(win.winfo_exists())
         self.assertIn('second line', win._text.get('1.0', 'end'))
         self.assertIn('12', win.title())
+
+    def test_unknown_station_encoding_sends_utf8(self):
+        self.conns[1] = self.conn
+        self.conn.user_db_ent = NS(Encoding='EBCDIC-NONE')
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode())
+        self._tick()
+        self.view._tree.selection_set('12')
+        self.view._update_buttons()
+        self.view._read()
+        self.assertEqual(self.conn.sent, [b'R 12\r'])
+        self.assertEqual(self.root_ns.ui_client.calls[-1][1]['encoding'], 'UTF-8')
 
     def test_other_box_does_not_send(self):
         self.conns[1] = self.conn

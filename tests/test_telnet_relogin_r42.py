@@ -165,6 +165,9 @@ class TestAnswerBeforeOurSabm(unittest.TestCase):
         st, closed = self._station()
         self.assertTrue(st.take_rx_frames())
         st.on_tx_frame(self._from_node('DM'))
+        self.assertEqual(st.state, CONNECTING)          # AX25-89: one more SABM first (a stray DM?)
+        self.assertTrue(st.take_rx_frames())
+        st.on_tx_frame(self._from_node('DM'))
         self.assertEqual(st.state, CLOSED)
         self.assertEqual(closed, ['refused'])
 

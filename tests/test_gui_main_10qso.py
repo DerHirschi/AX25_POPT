@@ -25,8 +25,11 @@ class _Gui:
         self.conns = conns
         self.vars = {}
 
-    def get_PH_mainGUI(self):
-        return SimpleNamespace(get_all_connections=lambda: self.conns)
+    @property
+    def ui_client(self):
+        # Fern-GUI S2: the channel buttons read the snapshots channels/channel_states, built by the core's code
+        from gui_fake_client import CoreRowsClient
+        return CoreRowsClient(lambda: self.conns)
 
     def get_ch_var(self, ch_index=0):
         return self.vars.setdefault(ch_index, SimpleNamespace(new_data_tr=False))
@@ -127,7 +130,8 @@ class TestMonitorPortVars(TkCase):
 
     def run_task(self, gui, frames):
         queued = []
-        fake = SimpleNamespace(_popt_handler=SimpleNamespace(get_monitor_data=lambda: frames), _gui_root=gui,
+        gui.ui_streams = SimpleNamespace(monitor_confs=lambda: frames)        # Fern-GUI S2: the monitor stream
+        fake = SimpleNamespace(_gui_root=gui,
                                _logTag='T: ', add_tasker_q=lambda fn, batch, prio: queued.append(batch))
         fake._guarded = lambda name, fn, *a: GuiTasker._guarded(fake, name, fn, *a)
         fake._report_exc = mock.Mock()
