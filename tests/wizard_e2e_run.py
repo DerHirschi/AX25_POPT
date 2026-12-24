@@ -59,6 +59,22 @@ def poll_all(run, name, sec=20.0):
     return out
 
 
+def settle(run, sec=30.0):
+    """ S2: a save that runs in the core (PendingResult, core/wizard/remote.py) - wait for its rows like the window
+    does (tk_wizard._poll_result) """
+    from core.wizard.model import PendingResult
+    pending = [r for r in run.results if isinstance(r, PendingResult)]
+    if not pending:
+        return
+    end = time.monotonic() + sec
+    while time.monotonic() < end:
+        answer = pending[0].poll()
+        if answer is not None:
+            run.results = list(answer)
+            return
+        time.sleep(0.1)
+
+
 def results(run):
     return [[r.ok, r.text_key] for r in run.results]
 
@@ -92,9 +108,17 @@ class _MainGui:
 
     def __init__(self, core):
         self._core = core
+        self._client = None
 
     def get_PH_mainGUI(self):
         return self._core
+
+    def get_ui_client(self):
+        """ like the main window (S2): one local UI client of the core """
+        if self._client is None:
+            from core.ui_port.client import LocalClient
+            self._client = LocalClient(self._core)
+        return self._client
 
 
 def _patch_window():
@@ -258,6 +282,7 @@ def _phase_b(core):
         run = win.run
         if walk(run, state, name):
             run.finish()
+            settle(run)
         OUT['wizards'][name] = {'results': results(run), 'polls': poll_all(run, name)}
         win.close()
         if name == 'converse':

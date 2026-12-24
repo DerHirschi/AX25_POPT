@@ -288,6 +288,15 @@ class ApplyResult:
         return f'ApplyResult({self.ok!r}, {self.text_key!r}, {self.args!r})'
 
 
+class PendingResult(ApplyResult):
+    """ The save runs elsewhere (the core, S2 core/wizard/remote.py): poll() -> None while it runs, then the list
+    of ApplyResults that takes the place of this one (displays show them instead). """
+    __slots__ = ()
+
+    def __init__(self, text_key: str, poll):
+        super().__init__(True, text_key, (), poll)
+
+
 # Pseudo steps the run adds after the wizard's own steps
 STEP_PREVIEW = '_preview'
 STEP_DONE = '_done'

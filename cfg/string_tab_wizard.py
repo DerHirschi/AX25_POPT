@@ -67,6 +67,8 @@ _DE_EN_NL = {
         'als je router hem doorstuurt.'),
     'wz_done_ok': ('Geschafft! Alles ist gespeichert.', 'Done! Everything is saved.', 'Gelukt! Alles is opgeslagen.'),
     'wz_done_fail': ('Nicht alles hat geklappt:', 'Not everything worked:', 'Niet alles is gelukt:'),
+    'wz_done_wait': ('Einen Moment, PoPT speichert …', 'One moment, PoPT is saving …', 'Even geduld, PoPT slaat op …'),
+    'wz_res_applying': ('Wird gespeichert …', 'Saving …', 'Wordt opgeslagen …'),
     'wz_area_general': ('Allgemein', 'General', 'Algemeen'),
     'wz_area_station': ('Station', 'Station', 'Station'),
     'wz_area_port': ('Port', 'Port', 'Poort'),

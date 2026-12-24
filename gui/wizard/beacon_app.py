@@ -2,7 +2,8 @@
 Beacon wizard window (DEV-Wizard W3): 'Settings > Beacon assistant ...' in the main window.
 
 Builds the run from POPT_CFG (ports, stations, beacons) and shows it in a WizardWindow over the main window.
-Finish calls core.wizard.beacon_wizard.apply with the running core, which rebuilds its beacon tasks.
+Finish sends wizard.apply through the UI client (Fern-GUI S2): the core runs core.wizard.beacon_wizard.apply
+with itself, which rebuilds its beacon tasks.
 The beacon is saved switched off unless the user ticks 'switch on now' in the preview (radio rule).
 Only one beacon wizard at a time.
 """
@@ -10,6 +11,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from core.wizard import beacon_wizard
 from core.wizard.model import WizardRun
+from gui.wizard.core_link import link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -43,7 +45,7 @@ def beacon_switch(main_gui) -> bool:
 
 
 def open_beacon_wizard(main_gui):
-    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_PH_mainGUI). """
+    """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_ui_client). """
     win = _OPEN.get('win')
     if win is not None and not win._closed:
         try:
@@ -52,18 +54,21 @@ def open_beacon_wizard(main_gui):
         except Exception:
             pass
         return win
-    popt_handler = main_gui.get_PH_mainGUI()
+    client = ui_client(main_gui)
+    if client is None:
+        logger.error('Beacon wizard: no UI client of the core, the wizard can not save')
+        return None
+    lang = POPT_CFG.get_guiCFG_language()
     wizard = beacon_wizard.build(POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFG_keys(),
                                  POPT_CFG.get_Beacon_tasks(), beacon_switch(main_gui),
                                  settings_open=_settings_open_fnc(main_gui))
-    run = WizardRun(wizard, ctx={'popt_handler': popt_handler})
+    run = WizardRun(wizard, ctx=link(wizard, 'beacon', client, lang))      # the save runs in the core
 
     def on_close(_run):
         _OPEN.pop('win', None)
 
     try:
-        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=POPT_CFG.get_guiCFG_language(),
-                           on_close=on_close)
+        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close)
     except Exception as ex:
         logger.error(f'Beacon wizard: window failed: {ex!r}', exc_info=True)
         return None
