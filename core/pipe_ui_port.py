@@ -4,7 +4,7 @@ S2 facade of the pipe tool (core/ui_port/REGISTRIEREN.md; Fern-GUI S2, CONFIG>KO
     query   pipe.cfgs()            -> {key: cfg}: the stored pipes (PipeManager.list_cfgs; tuples as lists)
     command pipe.remove(key)       config away and the running pipe(s) of the key closed
     command pipe.detach(ch_id)     the pipe of a connection away, the link stays and gets its CLI back
-    command pipe.save(cfg, old_key)   PipeManager.save: checked, stored, a UI pipe (re)started (operator, slow)
+    command pipe.save(cfg, old_key)   PipeManager.save: checked, stored, a UI pipe (re)started (admin, slow)
     command pipe.attach(ch_id, cfg)   a pipe on the connection of a channel (conn.set_pipe; operator, slow)
 
 Problems of pipe.save / pipe.attach come in job_done.error as PROBLEMS_PREFIX + JSON [[field, str_key, [args]]]
@@ -93,7 +93,7 @@ def _detach(core, ch_id):
         raise JobFailed(f'channel {ch_id}: no pipe')
 
 
-@command('pipe.save', role='operator', slow=True, local_only=True, args={'cfg': dict, 'old_key': (str, '')},
+@command('pipe.save', role='admin', slow=True, local_only=True, args={'cfg': dict, 'old_key': (str, '')},
          key='old_key')
 def _save(core, cfg, old_key):
     """ a pipe config through PipeManager.save: checked, stored, a UI pipe (re)started (a failed start keeps the old
@@ -105,7 +105,7 @@ def _save(core, cfg, old_key):
         raise JobFailed(problems_text(problems))
 
 
-@command('pipe.attach', role='operator', slow=True, local_only=True, args={'ch_id': int, 'cfg': dict})
+@command('pipe.attach', role='admin', slow=True, local_only=True, args={'ch_id': int, 'cfg': dict})
 def _attach(core, ch_id, cfg):
     """ a pipe on the connection of a channel (the link keeps its connection, the pipe takes the CLI's place);
     problems of the config or a start that failed as JobFailed (problems_text) """

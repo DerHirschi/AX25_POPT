@@ -107,7 +107,7 @@ class TestPipe(JobsMixin, unittest.TestCase):
 
     def test_save_tuples_back_and_old_key(self):
         cfg = dict(CFG, pipe_be_address=['192.0.2.5', 10093], pipe_parm_cmd_pf=[True, False])
-        done = self.run_job(self.operator, 'pipe.save', cfg=cfg, old_key='MD1XYZ-2')
+        done = self.run_job(self.admin, 'pipe.save', cfg=cfg, old_key='MD1XYZ-2')
         self.assertTrue(done['ok'], done)
         saved, old_key = self.core.pipe_manager.saved[-1]
         self.assertEqual((saved['pipe_be_address'], saved['pipe_parm_cmd_pf'], old_key),
@@ -115,10 +115,10 @@ class TestPipe(JobsMixin, unittest.TestCase):
 
     def test_save_problems_come_back_translatable(self):
         from core.pipe_ui_port import problems_of
-        done = self.run_job(self.operator, 'pipe.save', cfg=dict(CFG, pipe_parm_own_call=''))
+        done = self.run_job(self.admin, 'pipe.save', cfg=dict(CFG, pipe_parm_own_call=''))
         self.assertFalse(done['ok'])
         self.assertEqual(problems_of(done['error']), [('pipe_parm_own_call', 'pipe_err_call', ('',))])
-        done = self.run_job(self.operator, 'pipe.save', cfg=dict(CFG, pipe_parm_backend='broken'))
+        done = self.run_job(self.admin, 'pipe.save', cfg=dict(CFG, pipe_parm_backend='broken'))
         self.assertEqual(problems_of(done['error']),
                          [('pipe_parm_backend', 'pipe_err_start', ('connection refused',))])
         self.assertIsNone(problems_of('channel 3: no connection'))
@@ -126,19 +126,21 @@ class TestPipe(JobsMixin, unittest.TestCase):
 
     def test_attach(self):
         from core.pipe_ui_port import problems_of
-        done = self.run_job(self.operator, 'pipe.attach', ch_id=4, cfg=dict(CFG, pipe_be_address=['192.0.2.5', 1]))
+        done = self.run_job(self.admin, 'pipe.attach', ch_id=4, cfg=dict(CFG, pipe_be_address=['192.0.2.5', 1]))
         self.assertTrue(done['ok'], done)
         self.assertEqual(self.core.conns[4].pipes[-1]['pipe_be_address'], ('192.0.2.5', 1))
-        done = self.run_job(self.operator, 'pipe.attach', ch_id=4, cfg=dict(CFG, pipe_parm_backend='x'))
+        done = self.run_job(self.admin, 'pipe.attach', ch_id=4, cfg=dict(CFG, pipe_parm_backend='x'))
         self.assertEqual(problems_of(done['error']), [('pipe_parm_backend', 'pipe_err_start', ('',))])
-        done = self.run_job(self.operator, 'pipe.attach', ch_id=4, cfg=dict(CFG, pipe_parm_own_call=''))
+        done = self.run_job(self.admin, 'pipe.attach', ch_id=4, cfg=dict(CFG, pipe_parm_own_call=''))
         self.assertEqual(problems_of(done['error'])[0][1], 'pipe_err_call')
-        self.assertIn('no connection', self.run_job(self.operator, 'pipe.attach', ch_id=9, cfg=CFG)['error'])
+        self.assertIn('no connection', self.run_job(self.admin, 'pipe.attach', ch_id=9, cfg=CFG)['error'])
 
-    def test_save_and_attach_operator_not_viewer(self):
+    def test_save_and_attach_admin_only(self):
+        # KOORDINATION>GUI-2-60 (DEV-Core): a pipe sets paths, TCP server ports and serial devices on the PoPT computer
         for name, args in (('pipe.save', {'cfg': CFG}), ('pipe.attach', {'ch_id': 4, 'cfg': CFG})):
-            with self.assertRaises(CommandRefused):
-                self.viewer.call(name, **args)
+            for client in (self.operator, self.viewer):
+                with self.assertRaises(CommandRefused):
+                    client.call(name, **args)
 
     def test_commands_admin_only(self):
         for name, args in (('pipe.remove', {'key': 'MD1XYZ-1'}), ('pipe.detach', {'ch_id': 3})):
