@@ -1,0 +1,384 @@
+"""
+S2 order 3 (KOORDINATION>CORE-61, GUI-2>KOORDINATION-112/113): connect dialog, Priv login and the port group
+monitor stream through the facade (core/ui_port/conn_port.py, core/ui_port/dualport.py).
+Fake core, no Tk; the dual port frames go through the real AX.25 codec. Inventions only (MD<n>xxx, RFC 5737).
+"""
+import datetime
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from core.ui_port import COMMANDS, QUERIES, CommandRefused, LocalClient, NetSession, QueryRefused
+from core.ui_port import dualport
+from core.ui_port.dualport import SeqRing, compact_side, decode_side
+from device_fakes import ui_frame_bytes
+from test_ui_port_s2_facade import Conn, Rec, fake_core
+
+NEW_QUERIES = {'free_ssids', 'mh_axip', 'chan_priv', 'port_groups', 'dualport_monitor'}
+NEW_COMMANDS = {'userdb.set_axip', 'chan.connect', 'chan.priv_login', 'portgroup.monitor_clear'}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.core = fake_core({3: Conn(3)})
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.ui_tasker_thread = threading.current_thread()     # queries run inline (tasker thread)
+        self.client = LocalClient(self.core, role='operator')
+        self.admin = LocalClient(self.core)
+        self.rec = Rec()
+        self.client.subscribe(self.rec, kinds={'job_done'})
+        self.admin.subscribe(self.rec, kinds={'job_done'})
+
+    def run_job(self, client, name, **args):
+        client.call(name, **args)
+        self.core.ui_jobs.run_fast()
+        return [f for k, f in self.rec.got if k == 'job_done'][-1]
+
+
+class TestRegistered(unittest.TestCase):
+    def test_all_there_and_local_only(self):
+        """ addresses, passwords, connects: from the network only when Security says so (S3) """
+        self.assertLessEqual(NEW_QUERIES, set(QUERIES))
+        self.assertLessEqual(NEW_COMMANDS, set(COMMANDS))
+        for name in NEW_QUERIES:
+            self.assertTrue(QUERIES[name].local_only, name)
+        for name in NEW_COMMANDS:
+            self.assertTrue(COMMANDS[name].local_only, name)
+        self.assertEqual((QUERIES['chan_priv'].role, COMMANDS['chan.priv_login'].role), ('admin', 'admin'))
+        self.assertEqual(COMMANDS['chan.connect'].role, 'operator')
+
+    def test_net_admin_gets_none_of_them(self):
+        core = fake_core({3: Conn(3)})
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        net = NetSession(core, 'admin')
+        for name in NEW_COMMANDS:
+            with self.subTest(name), self.assertRaises(CommandRefused):
+                net.call(name)
+        for name in NEW_QUERIES:
+            with self.subTest(name), self.assertRaises(QueryRefused):
+                net.query(name)
+
+
+class TestPortsSnapshot(Base):
+    def test_virtual_field(self):
+        ports = self.core.port_manager.ax25_ports
+        ports[2] = SimpleNamespace(portname='TELNET', port_typ='TELNET', device_is_running=True, is_virtual_port=True)
+        ports[4] = SimpleNamespace(portname='X', port_typ='KISSTCP', device_is_running=False,
+                                   is_virtual_port=mock.Mock())         # only a real True counts
+        self.core.ui_snapshots.refresh()
+        got = self.client.query('ports')
+        self.assertEqual({p: row['virtual'] for p, row in got.items()}, {1: False, 2: True, 4: False})
+
+
+class TestConnectDialog(Base):
+    def setUp(self):
+        super().setUp()
+        self.cm = self.core.connection_manager = mock.Mock()
+        self.core.get_MH = mock.Mock()
+
+    def test_free_ssids(self):
+        self.cm.get_free_ssid_s_fm_call.return_value = [0, 2, 15]
+        self.assertEqual(self.client.query('free_ssids', call='MD1XYZ'), [0, 2, 15])
+        self.cm.get_free_ssid_s_fm_call.assert_called_once_with('MD1XYZ')
+
+    def test_mh_axip(self):
+        self.core.get_MH.get_AXIP_fm_DB_MH.return_value = ('192.0.2.7', 10093)
+        self.assertEqual(self.client.query('mh_axip', call='MD2ABC'), ['192.0.2.7', 10093])
+        self.core.get_MH.get_AXIP_fm_DB_MH.return_value = ('', 0)
+        self.assertEqual(self.client.query('mh_axip', call='MD3ABC'), ['', 0])
+
+    def test_userdb_set_axip(self):
+        with mock.patch('UserDB.UserDBmain.USER_DB') as db:
+            db.set_AXIP.return_value = True
+            done = self.run_job(self.client, 'userdb.set_axip', call='MD2ABC', host='192.0.2.7', port=10093)
+            self.assertTrue(done['ok'], done)
+            db.set_AXIP.assert_called_once_with('MD2ABC', ('192.0.2.7', 10093))
+            db.set_AXIP.return_value = False
+            done = self.run_job(self.client, 'userdb.set_axip', call='MD9ABC', host='192.0.2.7', port=10093)
+            self.assertEqual((done['ok'], done['error']), (False, 'MD9ABC: no UserDB entry'))
+            for port in (-1, 70000):
+                self.assertFalse(self.run_job(self.client, 'userdb.set_axip', call='MD2ABC', host='192.0.2.7',
+                                              port=port)['ok'])
+            self.assertEqual(db.set_AXIP.call_count, 2)
+        with self.assertRaises(CommandRefused):
+            self.client.call('userdb.set_axip', call='MD2ABC', host='192.0.2.7', port='10093')
+
+    def test_connect_ok(self):
+        self.cm.new_outgoing_connection.return_value = (object(), '\r*** Link Setup to MD2ABC > Port 1\r')
+        done = self.run_job(self.client, 'chan.connect', ch_id=4, dest_call='MD2ABC', own_call='MD1XYZ-2',
+                            via=['MD5ABC'], port_id=1, axip_host='192.0.2.7', axip_port=10093)
+        self.assertTrue(done['ok'], done)
+        self.cm.new_outgoing_connection.assert_called_once_with(
+            dest_call='MD2ABC', own_call='MD1XYZ-2', via_calls=['MD5ABC'], port_id=1, axip_add=('192.0.2.7', 10093),
+            exclusive=True, link_conn=None, channel=4)
+
+    def test_connect_defaults(self):
+        self.cm.new_outgoing_connection.return_value = (object(), '')
+        self.run_job(self.client, 'chan.connect', ch_id=1, dest_call='MD2ABC', own_call='MD1XYZ', port_id=0)
+        kw = self.cm.new_outgoing_connection.call_args.kwargs
+        self.assertEqual((kw['via_calls'], kw['axip_add']), ([], ('', 0)))
+
+    def test_connect_refused_carries_the_text(self):
+        self.cm.new_outgoing_connection.return_value = (False, '\r*** Busy. No free SSID available.\r')
+        done = self.run_job(self.client, 'chan.connect', ch_id=4, dest_call='MD2ABC', own_call='MD1XYZ', port_id=1)
+        self.assertEqual((done['ok'], done['error']), (False, '*** Busy. No free SSID available.'))
+
+    def test_connect_bad_input(self):
+        for args in ({'ch_id': 0}, {'via': ['MD5ABC', '']}, {'via': ['MD5ABC'] * 9}, {'via': [5]}):
+            full = dict(ch_id=4, dest_call='MD2ABC', own_call='MD1XYZ', port_id=1)
+            full.update(args)
+            with self.subTest(args):
+                try:
+                    done = self.run_job(self.client, 'chan.connect', **full)
+                except CommandRefused:
+                    continue
+                self.assertFalse(done['ok'])
+        self.cm.new_outgoing_connection.assert_not_called()
+
+    def test_viewer_may_not_connect(self):
+        with self.assertRaises(CommandRefused):
+            LocalClient(self.core, role='viewer').call('chan.connect', ch_id=4, dest_call='MD2ABC',
+                                                       own_call='MD1XYZ', port_id=1)
+
+
+class TestPriv(Base):
+    def setUp(self):
+        super().setUp()
+        conn = self.core.conns[3]
+        conn.user_db_ent = SimpleNamespace(sys_pw='geheim-erfunden', sys_pw_parm=[3, 40, 'PRIV'])
+        conn.cli = mock.Mock()
+        self.conn = conn
+
+    def test_read(self):
+        self.assertEqual(self.admin.query('chan_priv', ch_id=3),
+                         {'to_call': 'MD2ABC', 'sys_pw': 'geheim-erfunden', 'attempts': 3, 'fill': 40,
+                          'login_cmd': 'PRIV'})
+        self.assertIsNone(self.admin.query('chan_priv', ch_id=5))
+        self.conn.user_db_ent = False
+        self.assertIsNone(self.admin.query('chan_priv', ch_id=3))
+
+    def test_read_fills_short_parm(self):
+        self.conn.user_db_ent.sys_pw_parm = [7]
+        got = self.admin.query('chan_priv', ch_id=3)
+        self.assertEqual((got['attempts'], got['fill'], got['login_cmd']), (7, 80, 'SYS'))
+
+    def test_operator_may_not(self):
+        with self.assertRaises(QueryRefused):
+            self.client.query('chan_priv', ch_id=3)
+        with self.assertRaises(CommandRefused):
+            self.client.call('chan.priv_login', ch_id=3, sys_pw='x', attempts=5, fill=80, login_cmd='SYS')
+
+    def test_store_then_login(self):
+        order = []
+        ent = self.conn.user_db_ent
+        self.conn.cli.start_baycom_login.side_effect = lambda: order.append(('login', ent.sys_pw))
+        done = self.run_job(self.admin, 'chan.priv_login', ch_id=3, sys_pw='neu-erfunden', attempts=5, fill=80,
+                            login_cmd='SYS')
+        self.assertTrue(done['ok'], done)
+        self.assertEqual((ent.sys_pw, ent.sys_pw_parm), ('neu-erfunden', [5, 80, 'SYS']))
+        self.assertEqual(order, [('login', 'neu-erfunden')])
+
+    def test_no_password_no_login(self):
+        self.run_job(self.admin, 'chan.priv_login', ch_id=3, sys_pw='', attempts=5, fill=80, login_cmd='SYS')
+        self.conn.cli.start_baycom_login.assert_not_called()
+        self.assertEqual(self.conn.user_db_ent.sys_pw, '')
+
+    def test_no_connection_or_bad_values(self):
+        done = self.run_job(self.admin, 'chan.priv_login', ch_id=5, sys_pw='x', attempts=5, fill=80, login_cmd='S')
+        self.assertFalse(done['ok'])
+        self.assertIn('no connection', done['error'])
+        done = self.run_job(self.admin, 'chan.priv_login', ch_id=3, sys_pw='x', attempts=0, fill=80, login_cmd='S')
+        self.assertFalse(done['ok'])
+        self.assertEqual(self.conn.user_db_ent.sys_pw, 'geheim-erfunden')     # nothing stored
+        self.conn.cli.start_baycom_login.assert_not_called()
+
+
+class TestSeqRing(unittest.TestCase):
+    def test_read_since(self):
+        ring = SeqRing(maxlen=5)
+        self.assertEqual(ring.read(0), {'seq': 0, 'entries': [], 'dropped': 0, 'more': False})
+        ring.extend('abc')
+        got = ring.read(0)
+        self.assertEqual(got, {'seq': 3, 'entries': ['a', 'b', 'c'], 'dropped': 0, 'more': False})
+        self.assertEqual(ring.read(got['seq']), {'seq': 3, 'entries': [], 'dropped': 0, 'more': False})
+        ring.extend('defgh')                                     # 8 entries, 5 kept: d..h (4..8)
+        self.assertEqual(ring.read(3), {'seq': 8, 'entries': list('defgh'), 'dropped': 0, 'more': False})
+        self.assertEqual(ring.read(1), {'seq': 8, 'entries': list('defgh'), 'dropped': 2, 'more': False})
+
+    def test_limit_and_more(self):
+        ring = SeqRing()
+        ring.extend(range(7))
+        got = ring.read(0, limit=3)
+        self.assertEqual((got['seq'], got['entries'], got['more']), (3, [0, 1, 2], True))
+        got = ring.read(got['seq'], limit=3)
+        self.assertEqual((got['seq'], got['entries'], got['more']), (6, [3, 4, 5], True))
+        self.assertEqual(ring.read(6, limit=3)['more'], False)
+
+    def test_clear_is_not_dropped(self):
+        ring = SeqRing()
+        ring.extend('abc')
+        ring.clear()
+        self.assertEqual(ring.read(1), {'seq': 3, 'entries': [], 'dropped': 0, 'more': False})
+        ring.extend('d')
+        self.assertEqual(ring.read(3), {'seq': 4, 'entries': ['d'], 'dropped': 0, 'more': False})
+
+    def test_reader_from_before_a_restart(self):
+        ring = SeqRing()
+        ring.extend('ab')
+        self.assertEqual(ring.read(500)['entries'], ['a', 'b'])
+
+
+class _Port:
+    """ a member of a port group with the DEV-AX25 buffer methods (take/clear under a lock) """
+
+    def __init__(self, port_id, primary=None):
+        self.port_id = port_id
+        self.dualPort_primaryPort = primary or self
+        self.dualPort_secondaryPort = None
+        self.portGroup_ports = {}
+        self.dualPort_monitor_buf = []
+        self.cleared = 0
+
+    def check_dualPort(self):
+        return True
+
+    def is_dualPort_primary(self):
+        return self.dualPort_primaryPort is self
+
+    def dualPort_monitor_take(self):
+        out, self.dualPort_monitor_buf = self.dualPort_monitor_buf, []
+        return out
+
+    def dualPort_monitor_clear(self):
+        self.dualPort_monitor_buf = []
+        self.cleared += 1
+
+
+def _side(raw, tx=False, when=datetime.datetime(2026, 12, 24, 15, 30, 5)):
+    from ax25.ax25_l2.ax25dec_enc import AX25Frame
+    frame = AX25Frame()
+    frame.decode_ax25frame(raw)
+    frame.rx_time = when
+    return {'tx': tx, 'ax25frame': dict(frame.get_frame_conf()), 'frame_rawData': bytes(raw)}
+
+
+class TestDualPort(Base):
+    def setUp(self):
+        super().setUp()
+        prim = _Port(5)
+        sec = _Port(6, primary=prim)
+        prim.dualPort_secondaryPort = sec
+        prim.portGroup_ports = sec.portGroup_ports = {5: prim, 6: sec}
+        self.prim, self.sec = prim, sec
+        ports = {5: prim, 6: sec, 1: self.core.port_manager.ax25_ports[1]}
+        self.core.port_manager = SimpleNamespace(ax25_ports=ports,
+                                                 get_all_dualPorts_primary=lambda: {5: prim})
+        self.raw = ui_frame_bytes('MD1ABC', 'MD2XYZ', b'hallo')
+
+    def test_port_groups(self):
+        self.assertEqual(self.client.query('port_groups'), {5: {'primary': 5, 'secondary': 6, 'members': [5, 6]}})
+
+    def test_stream_compact_and_decodable(self):
+        self.prim.dualPort_monitor_buf = [[_side(self.raw), _side(self.raw)], [{}, _side(self.raw, tx=True)]]
+        got = self.client.query('dualport_monitor', port_id=6, since=0)        # any member
+        self.assertEqual((got['seq'], got['dropped'], got['more'], len(got['entries'])), (2, 0, False, 2))
+        prim_side, sec_side = got['entries'][0]
+        self.assertEqual(prim_side, {'tx': False, 'raw': self.raw.hex(),
+                                     'time': datetime.datetime(2026, 12, 24, 15, 30, 5).timestamp(), 'mod': 8})
+        self.assertIsNone(got['entries'][1][0])
+        self.assertTrue(got['entries'][1][1]['tx'])
+        conf = decode_side(prim_side)
+        self.assertEqual((conf['from_call_str'], conf['to_call_str'], conf['payload']), ('MD1ABC', 'MD2XYZ', b'hallo'))
+        self.assertEqual(conf['rx_time'], datetime.datetime(2026, 12, 24, 15, 30, 5))
+        from ax25.ax25_util.ax25monitor import monitor_frame_inp
+        self.assertIn('15:30:05', monitor_frame_inp(conf, {'port_name': 'P5'}))
+
+    def test_two_readers_see_the_same(self):
+        self.prim.dualPort_monitor_buf = [[_side(self.raw), {}]]
+        first = self.client.query('dualport_monitor', port_id=5, since=0)
+        self.prim.dualPort_monitor_buf = [[{}, _side(self.raw)]]
+        second = self.admin.query('dualport_monitor', port_id=5, since=0)       # a window opened later
+        self.assertEqual(second['entries'][:1], first['entries'])
+        self.assertEqual(second['seq'], 2)
+        self.assertEqual(self.client.query('dualport_monitor', port_id=5, since=first['seq'])['entries'],
+                         second['entries'][1:])
+
+    def test_clear_for_every_window(self):
+        self.prim.dualPort_monitor_buf = [[_side(self.raw), {}]]
+        seen = self.client.query('dualport_monitor', port_id=5, since=0)
+        done = self.run_job(self.client, 'portgroup.monitor_clear', port_id=6)
+        self.assertTrue(done['ok'], done)
+        self.assertEqual(self.prim.cleared, 1)
+        self.assertEqual(self.admin.query('dualport_monitor', port_id=5, since=0),
+                         {'seq': seen['seq'], 'entries': [], 'dropped': 0, 'more': False})
+
+    def test_not_a_group(self):
+        with self.assertRaises(ValueError):
+            self.client.query('dualport_monitor', port_id=1, since=0)
+        with self.assertRaises(ValueError):
+            self.client.query('dualport_monitor', port_id=99, since=0)
+
+    def test_answer_is_wire_data(self):
+        from core.ui_port import wire
+        self.prim.dualPort_monitor_buf = [[_side(self.raw), _side(self.raw, tx=True)]]
+        got = self.client.query('dualport_monitor', port_id=5, since=0)
+        self.assertEqual(wire.loads(wire.dumps(got)), got)
+
+    def test_compact_side_edge_cases(self):
+        self.assertIsNone(compact_side({}))
+        self.assertEqual(compact_side({'tx': True, 'ax25frame': {'modulo': 128}, 'frame_rawData': b'\x01'}),
+                         {'tx': True, 'raw': '01', 'time': None, 'mod': 128})
+        self.assertEqual(decode_side(None), {})
+        self.assertEqual(decode_side({'raw': '01', 'mod': 8}), {})               # too short: nothing, no error
+
+    def test_rings_per_core(self):
+        self.assertIs(dualport.rings(self.core), dualport.rings(self.core))
+        other = fake_core()
+        self.addCleanup(other.ui_jobs.stop, 2.0)
+        self.assertIsNot(dualport.rings(other), dualport.rings(self.core))
+
+
+try:
+    from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
+except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged
+    RoundTripClient = None
+
+
+@unittest.skipUnless(RoundTripClient, 'tests/ui_port_roundtrip.py (DEV-Testwache) not here yet')
+class TestOverTheWire(TestDualPort):
+    """ contract: what a remote window will see - every answer of order 3 survives the JSON wire unchanged """
+
+    def setUp(self):
+        super().setUp()
+        self.rt = RoundTripClient(inner=self.admin)
+        self.core.connection_manager = mock.Mock(**{'get_free_ssid_s_fm_call.return_value': [0, 7]})
+        self.core.get_MH = mock.Mock(**{'get_AXIP_fm_DB_MH.return_value': ('192.0.2.7', 10093)})
+        self.core.conns[3].user_db_ent = SimpleNamespace(sys_pw='geheim-erfunden', sys_pw_parm=[3, 40, 'PRIV'])
+
+    def test_answers_travel(self):
+        self.prim.dualPort_monitor_buf = [[_side(self.raw), _side(self.raw, tx=True)], [{}, _side(self.raw)]]
+        for name, args in (('free_ssids', {'call': 'MD1XYZ'}), ('mh_axip', {'call': 'MD2ABC'}),
+                           ('port_groups', {}), ('chan_priv', {'ch_id': 3}), ('ports', {})):
+            with self.subTest(name):
+                self.core.ui_snapshots.refresh()
+                self.assertEqual(self.rt.query(name, **args), self.admin.query(name, **args))
+        got = self.rt.query('dualport_monitor', port_id=5, since=0)
+        self.assertEqual((got['seq'], len(got['entries'])), (2, 2))
+        self.assertEqual(self.rt.query('port_groups'), {5: {'primary': 5, 'secondary': 6, 'members': [5, 6]}})
+        self.assertEqual(decode_side(got['entries'][0][0])['payload'], b'hallo')
+
+    def test_connect_refusal_text_travels(self):
+        got = []
+        self.rt.subscribe(lambda k, f: got.append(f), kinds={'job_done'})
+        self.core.connection_manager.new_outgoing_connection.return_value = (False, '*** Error: Invalid Port')
+        self.rt.call('chan.connect', ch_id=4, dest_call='MD2ABC', own_call='MD1XYZ', via=['MD5ABC'], port_id=9)
+        self.core.ui_jobs.run_fast()
+        for sub in self.core.ui_events.subscribers():
+            if sub.owner is threading.current_thread():
+                sub.drain()
+        self.assertEqual([(f['ok'], f['error']) for f in got], [(False, '*** Error: Invalid Port')])
+
+
+if __name__ == '__main__':
+    unittest.main()

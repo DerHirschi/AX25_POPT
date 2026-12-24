@@ -135,6 +135,7 @@ class PoPTCore(object):
     ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
     _ui_cfg_detach = None   # S2: removes the cfg_changed listener from POPT_CFG
     ui_clients = None       # S2: client ids issued by the core, limits per client (core/ui_port/clients)
+    ui_dualport = None      # S2: port group monitor rings, made at the first read (core/ui_port/dualport)
     _ui_tk_sub = None
 
     def __init__(self, gui_app=True, start_blocked=False):
