@@ -21,6 +21,9 @@ Two kinds:
               once; the answer comes as job_done(name, ok, error, id, tag, result) - only to the asking client's
               subscriptions (tag), plain data of at most RESULT_MAX_BYTES in the wire form (JobFailed above).
               The token pattern (a slow command + a '<name>_result(token)' query, wizard.apply_result) stays valid.
+              A network client's slow queries run in their own worker (jobs.py): they never hold up the local
+              ones. At most RESULTS_WAITING_MAX results wait unread per subscription (events.py); a further one
+              comes as ok=False 'result not delivered ...'. After a 'resync' a result may be lost: ask again.
 
     @query('userdb.search', role='operator', args={'text': str}, slow=True)
     def _search(core, text): return [...]          # in the worker thread: no live core objects without a lock
@@ -258,6 +261,7 @@ def _run_slow(core, origin, rec, q, args) -> int:
             return _sized(q.name, _answer(origin, name, lambda: q.fnc(core, **args)))
         finally:
             rec.query_done()
+    job.on_drop = rec.query_done        # dropped at shutdown, never run: free the open count (Security-261 S2)
     job_id = jobs.submit(name, job, slow=True, tag=rec.id, lane=origin, with_result=True)
     if not job_id:
         rec.query_done()

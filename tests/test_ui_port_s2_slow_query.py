@@ -144,6 +144,56 @@ class TestSlowQuery(Base):
         self.assertEqual(got['result']['mode'], 'ok')
 
 
+class TestSlowQueryLimits(Base):
+    """ SECURITY>KOORDINATION-261 S1-S3 """
+
+    def _record(self, client):
+        from core.ui_port.commands import registry
+        return registry(self.core).get(client.client_id)
+
+    def _wait_idle(self, record, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if record.open_queries == 0 and self.core.ui_jobs.waiting() == 0:
+                return
+            time.sleep(0.01)
+        self.fail('slow queries did not end')
+
+    def test_net_query_runs_in_its_own_worker(self):
+        n, rec = self.client(NetSession)
+        self.wait_done(rec, n.query(NAME, mode='ok'))
+        self.assertEqual(SEEN['thread'], 'ui_jobs_net')
+
+    def test_unread_results_capped(self):
+        a, rec = self.client()
+        record = self._record(a)
+        ids = []
+        for _ in range(3):                               # nobody drains: the results wait
+            ids.append(a.query(NAME, mode='ok'))
+            self._wait_idle(record)
+        for sub in self.subs:
+            sub.drain()
+        done = {f['id']: f for k, f in rec.got if k == 'job_done'}
+        self.assertEqual([done[i]['ok'] for i in ids], [True, True, False])
+        self.assertIsNone(done[ids[2]]['result'])
+        self.assertIn('result not delivered', done[ids[2]]['error'])
+        self.wait_done(rec, a.query(NAME, mode='ok'))   # read now: the next one comes again
+        self.assertTrue([f for k, f in rec.got if k == 'job_done'][-1]['ok'])
+
+    def test_stop_frees_the_open_count_of_dropped_queries(self):
+        a, _rec = self.client()
+        record = self._record(a)
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        self.core.ui_jobs.submit('block', gate.wait, slow=True, notify=False)       # the local worker is busy
+        a.query(NAME, mode='ok')                                                    # waits behind it
+        self.assertEqual(record.open_queries, 1)
+        with self.assertLogs('PoPT', level='INFO'):
+            self.core.ui_jobs.stop(0.1)                 # the waiting query is dropped, never run
+        self.assertEqual(record.open_queries, 0)
+        self.assertNotIn('thread', SEEN)
+
+
 @unittest.skipIf(RoundTripClient is None, 'tests/ui_port_roundtrip.py of DEV-Testwache not merged yet')
 class TestSlowQueryRoundTrip(Base):
     """ through the JSON wire form: the job id as the answer, the result in the event """

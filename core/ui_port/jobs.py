@@ -2,7 +2,9 @@
 JobRunner: commands of a user interface that are more than a flag (thread rule 3, S1).
 
     runner.submit('port_reinit', fnc)              short job: runs in the next core tasker round (run_fast())
-    runner.submit('db_query', fnc, slow=True)       long job (I/O, DB, port reinit): its own worker thread
+    runner.submit('db_query', fnc, slow=True)       long job (I/O, DB, port reinit): its own worker thread - one for
+                                                    the local lane, one for 'net' (a network client's slow job never
+                                                    holds up the local sysop's; SECURITY>KOORDINATION-261 S1)
     runner.submit('db_query:web7', fnc, tag='web7') returns the job id (0 = refused); job_done carries id and tag,
                                                     so a user interface finds the session that asked (WEB>CORE-5 W3)
 
@@ -44,8 +46,8 @@ class JobRunner:
         self._net_maxlen = min(self._maxlen, NET_JOBS_MAX)
         self._names = set()             # names waiting in either queue
         self._lock = threading.Lock()
-        self._wake = threading.Event()
-        self._thread = None
+        self._wakes = {'local': threading.Event(), 'net': threading.Event()}
+        self._threads = {'local': None, 'net': None}     # one slow worker per lane
         self._stopped = False
         self._next_id = 0
 
@@ -73,13 +75,13 @@ class JobRunner:
                 q.append((name, fnc, job_id, tag, notify, with_result))
                 self._names.add(name)
                 if slow:
-                    self._ensure_worker()
+                    self._ensure_worker('net' if net else 'local')
         if full:
             log_throttled(logger, logging.WARNING, ('ui_jobs_full', bool(slow), lane),
                           f"UI jobs: {lane} {'slow' if slow else 'fast'} queue full, '{name}' refused")
             return 0
         if slow:
-            self._wake.set()
+            self._wakes['net' if net else 'local'].set()
         return job_id
 
     def waiting(self) -> int:
@@ -103,30 +105,32 @@ class JobRunner:
         return n
 
     # ------------------------------------------------------------ worker
-    def _ensure_worker(self):
+    def _ensure_worker(self, lane: str):
         """ under _lock """
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._worker, name='ui_jobs', daemon=True)
-            self._thread.start()
+        th = self._threads[lane]
+        if th is None or not th.is_alive():
+            name = 'ui_jobs' if lane == 'local' else 'ui_jobs_net'
+            th = self._threads[lane] = threading.Thread(target=self._worker, args=(lane,), name=name, daemon=True)
+            th.start()
 
-    def _worker(self):
+    def _worker(self, lane: str = 'local'):
+        q, wake = (self._slow, self._wakes['local']) if lane == 'local' else (self._slow_net, self._wakes['net'])
         while True:
             with self._lock:
-                q = self._slow or self._slow_net
                 job = q.popleft() if q else None
                 if job is not None:
                     self._names.discard(job[0])
                 elif self._stopped:
                     return
                 else:
-                    self._wake.clear()      # under the lock: a submit() after this sets it again
+                    wake.clear()            # under the lock: a submit() after this sets it again
             if job is not None:
                 self._run(*job)
                 continue
-            if not self._wake.wait(SLOW_IDLE_S):
+            if not wake.wait(SLOW_IDLE_S):
                 with self._lock:
-                    if not self._slow and not self._slow_net:
-                        self._thread = None
+                    if not q:
+                        self._threads[lane] = None
                         return
 
     def _run(self, name: str, fnc, job_id: int = 0, tag=None, notify: bool = True, with_result: bool = False):
@@ -148,20 +152,33 @@ class JobRunner:
                 self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag)
 
     def stop(self, timeout: float = 2.0) -> bool:
-        """ Shutdown: no new jobs; the slow job running now may finish within timeout; waiting ones are dropped """
+        """ Shutdown: no new jobs; the slow jobs running now may finish within timeout; waiting ones are dropped
+        (a job's on_drop() runs then: a slow query frees its client's open count; SECURITY>KOORDINATION-261 S2) """
         with self._lock:
             self._stopped = True
-            dropped = len(self._slow) + len(self._fast) + len(self._slow_net) + len(self._fast_net)
+            dropped = [job for q in (self._slow, self._fast, self._slow_net, self._fast_net) for job in q]
             for q in (self._slow, self._fast, self._slow_net, self._fast_net):
                 q.clear()
             self._names.clear()
-            th = self._thread
-        self._wake.set()
+            threads = [th for th in self._threads.values() if th is not None]
+        for wake in self._wakes.values():
+            wake.set()
+        for job in dropped:
+            on_drop = getattr(job[1], 'on_drop', None)
+            if callable(on_drop):
+                try:
+                    on_drop()
+                except Exception as ex:         # pragma: no cover - a counter, never fails
+                    logger.warning(f"UI jobs: on_drop of '{job[0]}' failed: {ex!r}")
         if dropped:
-            logger.info(f"UI jobs: {dropped} waiting job(s) dropped at shutdown")
-        if th is not None and th is not threading.current_thread():
-            th.join(timeout)
+            logger.info(f"UI jobs: {len(dropped)} waiting job(s) dropped at shutdown")
+        ok = True
+        deadline = time.monotonic() + timeout
+        for th in threads:
+            if th is threading.current_thread():
+                continue
+            th.join(max(0.0, deadline - time.monotonic()))
             if th.is_alive():
                 logger.warning("UI jobs: a slow job is still running at shutdown")
-                return False
-        return True
+                ok = False
+        return ok

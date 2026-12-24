@@ -15,6 +15,7 @@ plain data that survives the JSON wire; below admin nothing that looks secret.
 """
 import importlib
 import threading
+import time
 
 from core.ui_port import COMMANDS, QUERIES, LocalClient, leaks, wire
 from core.ui_port.plain import plain, thaw
@@ -53,6 +54,25 @@ class AreaContract:
                         typ = spec[0] if isinstance(spec, tuple) else spec
                         self.assertIsInstance(typ, type, f'{name}.{arg}')
 
+    def _slow_result(self, core, client, name, args, timeout: float = 10.0):
+        """ a slow query (KOORDINATION>CORE-94): its answer is job_done.result, not what query() returns
+        (SECURITY>KOORDINATION-261 M1) - wait for it and check that """
+        got = []
+        sub = client.subscribe(lambda kind, fields: got.append(fields), kinds={'job_done'})
+        try:
+            job_id = client.query(name, **args)
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                sub.drain()
+                done = [f for f in got if f.get('id') == job_id]
+                if done:
+                    self.assertTrue(done[0]['ok'], f"{name}: {done[0].get('error')}")
+                    return done[0].get('result')
+                time.sleep(0.01)
+            self.fail(f'{name}: no job_done within {timeout} s')
+        finally:
+            client.unsubscribe(sub)
+
     def test_queries_answer_plain_and_wire_data(self):
         core = self.make_core()
         self.addCleanup(core.ui_jobs.stop, 2.0)
@@ -63,7 +83,11 @@ class AreaContract:
             with self.subTest(name):
                 missing = [a for a in q.args if a not in self.SAMPLE_ARGS and not isinstance(q.args[a], tuple)]
                 self.assertEqual(missing, [], f'{name}: add sample values to SAMPLE_ARGS')
-                value = thaw(client.query(name, **{a: self.SAMPLE_ARGS[a] for a in q.args if a in self.SAMPLE_ARGS}))
+                args = {a: self.SAMPLE_ARGS[a] for a in q.args if a in self.SAMPLE_ARGS}
+                if getattr(q, 'slow', False):
+                    value = thaw(self._slow_result(core, client, name, args))
+                else:
+                    value = thaw(client.query(name, **args))
                 self.assertEqual(plain(value), value)
                 self.assertEqual(wire.loads(wire.dumps(value)), value)
                 if q.role != 'admin':
