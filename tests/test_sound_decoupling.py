@@ -117,8 +117,12 @@ class TestSetDestCallSpeech(unittest.TestCase):
         path = os.path.join(ROOT, 'ax25', 'ax25_l3', 'ax25Connection.py')
         with open(path, encoding='utf-8') as f:
             src = f.read()
-        self.assertIn("getattr(self._popt_handler, 'get_sound_modul', None)", src)
-        self.assertIn("get_sound().sprech(speech, wait=False)", src)
+        # since CORE-54 (R49) the connect-script hop speaks through connection_manager.announce_call: tolerant
+        # lookup on the handler, the sound module only in the connection manager (user channels 1-10 only)
+        self.assertIn("getattr(getattr(self._popt_handler, 'connection_manager', None), 'announce_call', None)", src)
+        self.assertNotIn(".sprech(", src)
+        with open(os.path.join(ROOT, 'core', 'connection_manager.py'), encoding='utf-8') as f:
+            self.assertIn("self._sound().sprech(text, wait=False)", f.read())
 
 
 if __name__ == '__main__':
