@@ -1,67 +1,137 @@
 {
+ "gui/UserDB/guiUserDB_connHistory.py": {
+  "live_derived": 2,
+  "live_handed": 2
+ },
+ "gui/UserDB/guiUserDBoverview.py": {
+  "live_derived": 1
+ },
+ "gui/aprs/aprs_side_view.py": {
+  "live_singletons": 1
+ },
+ "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
+  "live_singletons": 1
+ },
  "gui/aprs/guiAPRS_wx_win.py": {
   "get_PH_mainGUI": 1,
+  "live_derived": 3,
+  "live_handed": 5,
   "popt_handler": 1
+ },
+ "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_c_base.py": {
+  "live_derived": 13
  },
  "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_center.py": {
   "POPT_CFG_write": 1,
   "get_PH_mainGUI": 1,
+  "live_derived": 2,
   "popt_handler": 2
+ },
+ "gui/bbs_gui/bbs_settings/guiBBS_General_Settings.py": {
+  "live_derived": 2
+ },
+ "gui/bbs_gui/bbs_settings/guiBBS_Partner_Settings.py": {
+  "live_derived": 2,
+  "live_handed": 3
+ },
+ "gui/bbs_gui/bbs_settings/guiBBS_Routing_Settings.py": {
+  "live_handed": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
   "get_PH_mainGUI": 1,
+  "live_handed": 1,
   "popt_handler": 2
  },
+ "gui/converse_win/model.py": {
+  "live_derived": 2
+ },
  "gui/converse_win/window.py": {
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "live_handed": 1
  },
  "gui/ft/guiFT_Manager.py": {
   "get_PH_mainGUI": 1,
+  "live_handed": 1,
   "popt_handler": 1
  },
  "gui/ft/guiFileTX.py": {
-  "get_conn": 1
+  "get_conn": 1,
+  "live_handed": 12
  },
  "gui/guiMH/guiMH.py": {
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "live_derived": 18,
+  "live_handed": 15
+ },
+ "gui/guiMH/gui_ConnPath_plot.py": {
+  "live_derived": 1,
+  "live_handed": 1
+ },
+ "gui/guiMH/gui_EnhancedConnPathsPlot.py": {
+  "live_derived": 3,
+  "live_handed": 2
+ },
+ "gui/guiMH/station_alarm_fields.py": {
+  "live_handed": 6
  },
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
   "get_PH_mainGUI": 1,
+  "live_derived": 2,
+  "live_handed": 3,
   "popt_handler": 1
  },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "live_handed": 1
  },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
   "get_PH_mainGUI": 1,
+  "live_derived": 4,
+  "live_handed": 1,
   "popt_handler": 1
  },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
   "get_PH_mainGUI": 1,
+  "live_derived": 3,
   "popt_handler": 2
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "get_PH_mainGUI": 9,
+  "live_derived": 14,
+  "live_handed": 6,
+  "live_singletons": 3,
   "popt_handler": 11
  },
  "gui/guiMain/frames/side_global.py": {
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "live_singletons": 1
  },
  "gui/guiMain/frames/status_next.py": {
+  "live_handed": 1,
   "popt_handler": 1
  },
  "gui/guiMain/guiMain.py": {
+  "live_derived": 4,
+  "live_handed": 6,
+  "live_singletons": 20,
   "popt_handler": 13
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
+  "live_derived": 5,
+  "live_handed": 2,
+  "live_singletons": 4,
   "popt_handler": 5
  },
  "gui/guiMain/guiMain_Tasker.py": {
   "get_PH_mainGUI": 1,
+  "live_handed": 2,
+  "live_singletons": 2,
   "popt_handler": 2
  },
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
+  "live_derived": 1,
+  "live_handed": 2,
   "popt_handler": 1
  },
  "gui/guiMain/guiMain_Utilities.py": {
@@ -72,49 +142,130 @@
   "POPT_CFG_write": 1
  },
  "gui/mesh/guiMeshChat.py": {
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "live_handed": 1
  },
  "gui/msgcenter/center_win.py": {
   "get_PH_mainGUI": 1,
+  "live_derived": 1,
+  "live_handed": 1,
   "popt_handler": 1
  },
  "gui/planner/window.py": {
   "POPT_CFG_write": 2,
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "live_handed": 3
+ },
+ "gui/plots/guiLiveConnPath.py": {
+  "live_derived": 5
  },
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1
  },
  "gui/routing/routing_window.py": {
+  "live_derived": 6,
+  "live_handed": 3,
   "popt_handler": 1
+ },
+ "gui/routing/tab_check.py": {
+  "live_derived": 17,
+  "live_handed": 6
+ },
+ "gui/routing/tab_circuits.py": {
+  "live_derived": 1
+ },
+ "gui/routing/tab_config.py": {
+  "live_derived": 2,
+  "live_handed": 9
+ },
+ "gui/routing/tab_debug.py": {
+  "live_derived": 4,
+  "live_handed": 2
+ },
+ "gui/routing/tab_heard.py": {
+  "live_derived": 2,
+  "live_handed": 4
+ },
+ "gui/routing/tab_ip.py": {
+  "live_derived": 2,
+  "live_handed": 1
+ },
+ "gui/routing/tab_links.py": {
+  "live_derived": 10,
+  "live_handed": 5
+ },
+ "gui/routing/tab_network.py": {
+  "live_derived": 5
+ },
+ "gui/routing/tab_stats.py": {
+  "live_derived": 3,
+  "live_handed": 1
+ },
+ "gui/routing/tab_trace.py": {
+  "live_derived": 5,
+  "live_handed": 2
+ },
+ "gui/security/incoming_bar.py": {
+  "live_derived": 1
+ },
+ "gui/security/tab_allow.py": {
+  "live_derived": 6,
+  "live_handed": 3
+ },
+ "gui/security/tab_analysis.py": {
+  "live_derived": 1
+ },
+ "gui/security/tab_lists.py": {
+  "live_derived": 25,
+  "live_handed": 8
+ },
+ "gui/security/tab_overview.py": {
+  "live_derived": 2,
+  "live_handed": 1
+ },
+ "gui/security/tab_owncalls.py": {
+  "live_derived": 4,
+  "live_handed": 2
+ },
+ "gui/security/tab_rules.py": {
+  "live_derived": 4
  },
  "gui/settings/cfg_source.py": {
   "popt_handler": 2
  },
  "gui/settings/guiBeaconSettings.py": {
+  "live_handed": 1,
   "popt_handler": 2
  },
  "gui/settings/guiConverseSettings.py": {
   "popt_handler": 5
  },
  "gui/settings/guiGeneralSettings.py": {
+  "live_derived": 1,
   "popt_handler": 1
  },
  "gui/settings/guiLinkholderSettings.py": {
-  "get_conn": 1
+  "get_conn": 1,
+  "live_derived": 9,
+  "live_handed": 2
  },
  "gui/settings/guiMCastSettings.py": {
+  "live_handed": 1,
   "popt_handler": 1
  },
  "gui/settings/guiPortSettings.py": {
   "POPT_CFG_write": 1,
+  "live_derived": 8,
+  "live_handed": 1,
   "popt_handler": 5
  },
  "gui/settings/guiRxEchoSettings.py": {
+  "live_handed": 1,
   "popt_handler": 2
  },
  "gui/settings/guiSettingsMain.py": {
   "get_PH_mainGUI": 2,
+  "live_handed": 1,
   "popt_handler": 1
  },
  "gui/settings/guiStationSettings.py": {
@@ -124,12 +275,22 @@
   "popt_handler": 1
  },
  "gui/settings/port_settings/tab.py": {
+  "live_handed": 2,
   "popt_handler": 1
  },
+ "gui/station_monitor/model.py": {
+  "live_handed": 2
+ },
  "gui/tnc_term/targets.py": {
+  "live_derived": 1,
+  "live_handed": 3,
   "popt_handler": 2
  },
+ "gui/tnc_term/term_model.py": {
+  "live_handed": 2
+ },
  "gui/tnc_term/term_win.py": {
-  "get_PH_mainGUI": 1
+  "get_PH_mainGUI": 1,
+  "live_handed": 1
  }
 }
