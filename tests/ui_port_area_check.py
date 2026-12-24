@@ -44,7 +44,7 @@ class AreaContract:
             for name, c in self._names(table).items():
                 with self.subTest(name):
                     self.assertTrue(name.startswith(self.AREA + '.') or name == self.AREA, name)
-                    self.assertRegex(name, r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$')
+                    self.assertRegex(name, r'^[a-z]+\.[a-z][a-z0-9_]*$')        # as core/ui_port's own names
                     self.assertTrue(c.doc, f'{name}: no docstring')
                     self.assertIn(c.role, ROLES)
                     if name not in NET_RELEASED:

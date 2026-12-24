@@ -191,6 +191,10 @@ class TkUiCollector:
         get_monitor_data until it moves to the stream (monitor(since)) """
         return None
 
+    def _ev_bbs_attach_changed(self, f: dict):
+        """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
+        return None
+
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1
