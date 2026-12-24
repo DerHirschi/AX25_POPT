@@ -17,6 +17,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   streams.py     S2: QSO and monitor as streams with sequence numbers (qso, monitor, qso.note, qso_new, mon_new)
   areas.py       S2: modules of other areas that register their own queries/commands (REGISTRIEREN.md)
   port_cfg_port.py S2: port.apply_cfg, port.reinit, port.delete (settings windows)
+  settings_port.py S2: core.autosave_reinit, stat.delete, web.apply, dx.set_cfg (settings windows)
   state_port.py  S2: core_state (ending, can_restart, rx_echo), port_calls
   chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
   dualport.py    S2: port group monitor as a stream (ring with sequence numbers, port_groups, portgroup.monitor_clear)
@@ -48,3 +49,4 @@ from core.ui_port import actions  # noqa: F401  (commands of the main window: or
 from core.ui_port import streams  # noqa: F401  (QSO and monitor streams: order 3 part 4)
 from core.ui_port import state_port  # noqa: F401  (core_state, port_calls: order 3 part 5)
 from core.ui_port import port_cfg_port  # noqa: F401  (port.apply_cfg/reinit/delete: CORE-65)
+from core.ui_port import settings_port  # noqa: F401  (autosave, stat.delete, web.apply, dx.set_cfg)
