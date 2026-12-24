@@ -189,7 +189,18 @@ class TestList(Base):
     def test_axip_admin_only(self):
         self.assertEqual(QUERIES['mh.axip'].role, 'admin')
         self.assertEqual(self.q('mh.axip', role='admin'),
-                         [{'call': 'MD1AAA', 'port_id': 1, 'addr': ['192.0.2.7', 10093], 'fail': 0}])
+                         [{'call': 'MD1AAA', 'port_id': 1, 'addr': ['192.0.2.7', 10093], 'fail': 0,
+                           'direct': True, 'last_seen': T0.timestamp()}])
+
+    def test_axip_direct_and_last_seen(self):
+        # BBS-116 (AXIP proposal in the partner tab): heard over a digi is not direct; no time -> None
+        e = ent('MD2AXB', 2, 5, route=['MD9DIG'], axip=('192.0.2.8', 10094))
+        e.last_seen = None
+        self.core.get_mh()._MH_db[2][e.own_call] = e
+        rows = {r['call']: r for r in self.q('mh.axip', role='admin')}
+        self.assertEqual((rows['MD2AXB']['direct'], rows['MD2AXB']['last_seen']), (False, None))
+        self.assertEqual((rows['MD1AAA']['direct'], rows['MD1AAA']['last_seen']), (True, T0.timestamp()))
+        self.assertEqual([r['call'] for r in self.q('mh.axip', role='admin', port_id=2)], ['MD2AXB'])
         self.q_err('mh.axip', role='operator')
 
     def test_no_mh(self):
