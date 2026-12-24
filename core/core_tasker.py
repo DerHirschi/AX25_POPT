@@ -224,6 +224,7 @@ class PoPTCoreTasker:
         if time.monotonic() > self._task_timer_1sec:
             """"""
             self._add_task_to_q(self._port_watchdog_task)
+            self._add_task_to_q(self._channel_twins_task)
             self._add_task_to_q(self._peer_params_task)
             self._add_task_to_q(self._mh_task)
             self._add_task_to_q(self._popt_handler.update_remote_monitor_task)
@@ -388,6 +389,12 @@ class PoPTCoreTasker:
 
     #######################################################################
     # Port Watchdog
+    def _channel_twins_task(self):
+        """ S2 order 1d (AP-4): two connections on one channel are repaired here, not in get_all_connections() """
+        cm = getattr(self._popt_handler, 'connection_manager', None)
+        if cm is not None:
+            cm.repair_channel_twins()
+
     def _port_watchdog_task(self):
         for port_id, port in dict(self._popt_handler.get_all_ports()).items():
             if hasattr(port, 'get_watchdog_timer'):

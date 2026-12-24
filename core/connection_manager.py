@@ -393,39 +393,53 @@ class ConnectionManager:
             return all_port_conn[uid]
         return self.l4_sessions.get(uid, None)
 
+    def _scan(self, with_null: bool):
+        """ under _ch_lock: ({channel: first connection}, [(name, conn, ch) of further connections on a channel]) """
+        found = []
+        for port_id, port in list(self._popt_handler.port_manager.ax25_ports.items()):
+            if not port:
+                continue
+            for conn_key, conn in list(port.connections.items()):
+                if conn and (conn.ch_index or with_null):  # Not Channel 0 unless with_null is True
+                    found.append((f'{conn_key} on Port {port_id}', conn))
+        for uid, conn in list(self.l4_sessions.items()):
+            if conn and (conn.ch_index or with_null):
+                found.append((f'L4 {uid}', conn))
+        ret = {}
+        twins = []
+        for name, conn in found:
+            ch = int(conn.ch_index)
+            if ch in ret:
+                if not ch:
+                    continue        # channel 0: no channel, no collision (KOORDINATION>CORE-53)
+                twins.append((name, conn, ch))
+            else:
+                ret[ch] = conn
+        return ret, twins
+
     def get_all_connections(self, with_null=False):
         """
         {channel: connection} of the AX.25 connections of all ports and the NET/ROM L4 sessions, a new dict.
-        Channel 0 (no channel yet) only with with_null. Two connections on one channel can only come from
-        code that sets ch_index itself (the assignment runs under _ch_lock): the first keeps it, the other
-        gets the next free channel of its range (from 1, service from SERVICE_CH_START), logged, and the
-        GUI is told after the lock.
+        Channel 0 (no channel yet) only with with_null. A pure read (S2 order 1d, AP-4): it changes no ch_index,
+        so a channel cannot move between a query of the user interface and its command.
+        Two connections on one channel can only come from code that sets ch_index itself (the assignment runs
+        under _ch_lock): the first one is in the dict, the other is repaired by repair_channel_twins() in the next
+        core tasker second (all_connections() lists it meanwhile).
         Channel 0 is no channel: many connections have it at the same time (linked sessions such as the
         uplink of a local link, connections not yet assigned). They are never moved, the dict holds the
         first of them; all of them: all_connections().
         """
+        with self._ch_lock:
+            ret, _twins = self._scan(with_null)
+        return ret
+
+    def repair_channel_twins(self) -> int:
+        """ core tasker check step (every second, S2 order 1d): a second connection on a channel gets the next
+        free channel of its range (from 1, service from SERVICE_CH_START), logged; the GUI is told after the
+        lock. Number of connections moved """
         moved = []
         with self._ch_lock:
-            found = []
-            for port_id, port in list(self._popt_handler.port_manager.ax25_ports.items()):
-                if not port:
-                    continue
-                for conn_key, conn in list(port.connections.items()):
-                    if conn and (conn.ch_index or with_null):  # Not Channel 0 unless with_null is True
-                        found.append((f'{conn_key} on Port {port_id}', conn))
-            for uid, conn in list(self.l4_sessions.items()):
-                if conn and (conn.ch_index or with_null):
-                    found.append((f'L4 {uid}', conn))
-            ret = {}
-            twins = []
-            for name, conn in found:
-                ch = int(conn.ch_index)
-                if ch in ret:
-                    if not ch:
-                        continue        # channel 0: no channel, no collision (KOORDINATION>CORE-53)
-                    twins.append((name, conn, ch))
-                else:
-                    ret[ch] = conn
+            ret, twins = self._scan(False)
             for name, conn, ch in twins:
                 new_ch = _next_free_ch(ret, SERVICE_CH_START if ch >= SERVICE_CH_START else 1)
                 conn.ch_index = new_ch
@@ -435,7 +449,7 @@ class ConnectionManager:
             logger.error(f"Connection-Manager: {name} had the same channel {ch} as another one, now {new_ch}")
         if moved:
             self._gui_conn_btn_update()
-        return ret
+        return len(moved)
 
     def all_connections(self) -> list:
         """ every AX.25 connection of all ports and every L4 session, also the many on channel 0; a new list,
