@@ -21,6 +21,9 @@ AREA_MODULES = (
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
     'ax25.ax25_util.mh_ui_port',             # DEV-Statistik, Fern-S2 order 8: mh.* (MH list, plots, DX alarm)
     'core.statistics.stats_ui_port',         # DEV-Statistik, Fern-S2 order 8: stats.* (statistics hub)
+    'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
+    'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
+    'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
 )
 
 _loaded = {}
