@@ -90,6 +90,21 @@ class SettingsWrites(unittest.TestCase):
         self.assertEqual(tx_blocks(tree), 0)
         self.assertEqual(tx_blocks(ast.parse("with cfg_tx(self) as tx:\n    tx.set_digi_CFG({})\n")), 1)
 
+    def test_every_settings_window_is_listed(self):
+        """ a settings module with a POPT_CFG writer that is not in WINDOWS: add it (and convert it) """
+        base = os.path.join(ROOT, 'gui', 'settings')
+        missing = []
+        for dirpath, _dirs, files in os.walk(base):
+            for name in files:
+                if not name.endswith('.py'):
+                    continue
+                rel = os.path.relpath(os.path.join(dirpath, name), ROOT).replace(os.sep, '/')
+                if rel in WINDOWS or rel.startswith('gui/settings/cfg_transfer/'):
+                    continue            # config import/export: own core command (list no. 27)
+                if cfg_writes(_tree(rel)):
+                    missing.append(rel)
+        self.assertEqual(missing, [])
+
 
 if __name__ == '__main__':
     unittest.main()

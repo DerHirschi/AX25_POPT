@@ -258,57 +258,20 @@
  "gui/settings/cfg_source.py": {
   "popt_handler": 2
  },
- "gui/settings/gui1WireSettings.py": {
-  "POPT_CFG_write": 2
- },
  "gui/settings/guiBeaconSettings.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 2
  },
  "gui/settings/guiConverseSettings.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 5
  },
- "gui/settings/guiDBSettings.py": {
-  "POPT_CFG_write": 2
- },
- "gui/settings/guiDigiSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiDxModeSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiFTSettings.py": {
-  "POPT_CFG_write": 2
- },
- "gui/settings/guiFTextSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiGPIO_PinSetup.py": {
-  "POPT_CFG_write": 2
- },
  "gui/settings/guiGeneralSettings.py": {
-  "POPT_CFG_write": 6,
   "popt_handler": 1
  },
  "gui/settings/guiLinkholderSettings.py": {
   "get_conn": 1
  },
  "gui/settings/guiMCastSettings.py": {
-  "POPT_CFG_write": 3,
   "popt_handler": 1
- },
- "gui/settings/guiMonColorSettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiNetInventorySettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiNotifySettings.py": {
-  "POPT_CFG_write": 1
- },
- "gui/settings/guiPRPSettings.py": {
-  "POPT_CFG_write": 1
  },
  "gui/settings/guiPipeToolSettings.py": {
   "get_PH_mainGUI": 1,
@@ -317,31 +280,22 @@
  },
  "gui/settings/guiPortSettings.py": {
   "POPT_CFG_write": 1,
-  "popt_handler": 6
- },
- "gui/settings/guiPrinterSettings.py": {
-  "POPT_CFG_write": 1
+  "popt_handler": 5
  },
  "gui/settings/guiRxEchoSettings.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 2
  },
  "gui/settings/guiSettingsMain.py": {
-  "POPT_CFG_write": 3,
   "get_PH_mainGUI": 2,
   "popt_handler": 1
  },
  "gui/settings/guiStationSettings.py": {
-  "POPT_CFG_write": 7
- },
- "gui/settings/guiWebSettings.py": {
-  "POPT_CFG_write": 1
+  "POPT_CFG_write": 2
  },
  "gui/settings/port_settings/direwolf_views.py": {
   "popt_handler": 1
  },
  "gui/settings/port_settings/tab.py": {
-  "POPT_CFG_write": 1,
   "popt_handler": 1
  },
  "gui/station_monitor/window.py": {
