@@ -255,7 +255,6 @@
   "POPT_CFG_read": 1
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
-  "live_handed": 1,
   "live_singletons": 3,
   "runtime_import": 2
  },
