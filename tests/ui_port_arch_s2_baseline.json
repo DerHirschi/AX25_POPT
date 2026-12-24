@@ -135,11 +135,6 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 2
  },
- "gui/guiMain/frames/guiMain_QsoFrame.py": {
-  "buffers": 1,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 2
- },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "get_PH_mainGUI": 9,
   "popt_handler": 11

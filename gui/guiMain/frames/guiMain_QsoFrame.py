@@ -1,5 +1,4 @@
 import logging
-import time
 import weakref
 from types import SimpleNamespace
 import tkinter as tk
@@ -20,9 +19,8 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeile
 from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font
 from gui.guiMain.frames.qso_timestamp import Stamper
-from gui.guiMain.ui_access import core_query, snapshot
+from gui.guiMain.ui_access import channel_snap, channel_state, snapshot
 
-VIEW_REFRESH_S = 1.0        # S2: the station data of a QSO line (calls, encoding) is read again after this long
 
 
 class ConnView:
@@ -37,20 +35,19 @@ class ConnView:
         self.my_call_str = self.my_call = self.to_call_str = ''
         self.user_db_ent = None
         self.is_incoming_conn = True        # unknown: the box mail observer leaves it out (fail closed)
-        self.stamp = 0.0
 
-    def fill(self, row, detail):
-        """ row: query 'channel', detail: query 'channel_detail' (None: the connection is gone - keep the last) """
+    def fill(self, row, state):
+        """ row: snapshot channels, state: snapshot channel_states, both of this connection (uid); None: the
+        connection is gone or the channel has a new one - keep the last """
         if row:
             self.my_call_str = str(row.get('my_call', '') or '')
             self.my_call = self.my_call_str.split('-')[0]
             self.to_call_str = str(row.get('to_call', '') or '')
             if row.get('incoming') is not None:
                 self.is_incoming_conn = bool(row['incoming'])
-        if detail:
-            userdb = detail.get('userdb')
-            self.user_db_ent = SimpleNamespace(Encoding=str(userdb.get('encoding') or 'UTF-8')) if userdb else None
-        self.stamp = time.time()
+        if state:
+            encoding = str(state.get('encoding', '') or '')     # '': no UserDB entry, the window decodes UTF-8
+            self.user_db_ent = SimpleNamespace(Encoding=encoding) if encoding else None
 
 
 
@@ -69,7 +66,6 @@ class QsoFrame(ttk.Frame):
         self.pack(side='top', fill='both', expand=True)
         # ================================
         self._gui_root      = gui_root_cl
-        self._popt_handler  = gui_root_cl.get_PH_mainGUI()
         # ================================
         self._text_size     = gui_root_cl.text_size
         #self._channel_index = gui_root_cl.channel_index
@@ -256,32 +252,22 @@ class QsoFrame(ttk.Frame):
         for ch_id, entries in batches.items():
             self.spool_entries(ch_id, entries)
             tr = True
-        # H48F-GUI-1: channel 0 is no channel - nobody shows its data, the buffer must not grow. R49: into the
-        # bounded QSO store as the core does without a GUI (popt_core.qso_drain_task), same with and without GUI
-        every = getattr(getattr(self._popt_handler, 'connection_manager', None), 'all_connections', None)
-        if callable(every):
-            get_store = getattr(self._popt_handler, 'get_qso_store', None)
-            store = get_store() if callable(get_store) else None
-            for conn in every():
-                buf = getattr(conn, 'rx_tx_buf_guiData', None)
-                if not getattr(conn, 'ch_index', 0) and buf is not None and not buf.is_empty:
-                    if store is not None:
-                        store.drain_conn(conn)
-                    else:
-                        buf.buffer_read_all()
+        # channel 0 (no channel, H48F-GUI-1/R49): with the stream on the core puts it into the QSO store itself,
+        # with a window too (popt_core.qso_drain_task, GUI>KOORDINATION-301)
         if tr:
             self._gui_root.ch_status_update()
             return True
         return False
 
     def conn_view(self, ch_id: int, uid: str) -> ConnView:
-        """ the ConnView of the connection a QSO entry came from (read again after VIEW_REFRESH_S) """
+        """ the ConnView of the connection a QSO entry came from, from the snapshots channels (calls, uid,
+        incoming) and channel_states (encoding): no job per channel """
         view = self._conn_views.get(ch_id)
         if view is None or view.uid != uid:
             view = self._conn_views[ch_id] = ConnView(ch_id, uid)
-        if time.time() - view.stamp >= VIEW_REFRESH_S:
-            view.fill(core_query(self._gui_root, 'channel', ch_id=ch_id),
-                      core_query(self._gui_root, 'channel_detail', ch_id=ch_id))
+        row = channel_snap(self._gui_root, ch_id)
+        if row and str(row.get('uid', '')) == uid:
+            view.fill(row, channel_state(self._gui_root, ch_id))
         return view
 
     def spool_entries(self, ch_id: int, entries):

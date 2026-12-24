@@ -9,6 +9,8 @@ buffer, and it reads get_all_connections() - channels > 0. Without a GUI popt_co
 connection. Up to e4c297b34 a second channel-0 session was moved onto a user channel (and drained there, with the
 ERROR flood); since then none of them is ever drained: the buffer grows with the transit traffic until the session
 ends. Tk-free; calls MD<n>xxx only.
+Fern-GUI S2 (GUI>KOORDINATION-301): the window reads the QSO stream; with the stream on the core drains channel 0
+into the QSO store itself, with a window too (qso_drain_task) - the window no longer touches channel 0.
 """
 import unittest
 from types import SimpleNamespace as NS
@@ -51,8 +53,26 @@ class TestChannel0QsoBuffer(unittest.TestCase):
         from gui.guiMain.ui_streams_tk import StreamReader
         root = NS(ch_status_update=lambda: None, ui_client=CoreRowsClient(self.cm.get_all_connections))
         root.ui_streams = StreamReader(root)
-        self.frame = NS(_popt_handler=NS(connection_manager=self.cm), spool_entries=spool_entries, _gui_root=root)
-        self.tick = lambda: QsoFrame.update_qso_win(self.frame)
+        self.frame = NS(spool_entries=spool_entries, _gui_root=root)
+        from core.popt_core import PoPTCore
+        from core.qso_store import QsoStore
+        from core.ui_port.streams import streams
+        self.store = QsoStore()
+        core = NS(_gui=object(), ui_streams=streams(root.ui_client.core), _qso_store=self.store,
+                  port_manager=self.cm._popt_handler.port_manager, connection_manager=self.cm)
+        stub = root.ui_client.core
+
+        def core_round():
+            # the core tasker: ui_task pumps the user channels into the stream, qso_drain_task takes channel 0
+            core.ui_streams.pump_qso(stub)
+            return PoPTCore.qso_drain_task(core)
+        self.core_round = core_round
+
+        def tick():
+            self.core_round()
+            QsoFrame.update_qso_win(self.frame)
+            self.core_round()
+        self.tick = tick
 
     def test_channel_0_buffers_do_not_grow_with_a_gui(self):
         with assert_no_logs(self, 'PoPT', 'ERROR'):
@@ -73,12 +93,20 @@ class TestChannel0QsoBuffer(unittest.TestCase):
         self.assertNotIn(0, [ch for ch, _d in self.shown])     # channel 0 never goes to the QSO window
 
 
+    def test_window_leaves_channel_0_to_the_core(self):
+        self.uplink.rx_tx_buf_guiData.buffer_write(('RX', b'transit\r'))
+        from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
+        QsoFrame.update_qso_win(self.frame)                     # the window alone
+        self.assertFalse(self.uplink.rx_tx_buf_guiData.is_empty)
+        self.core_round()
+        self.assertTrue(self.uplink.rx_tx_buf_guiData.is_empty)
+
     def test_r49_into_the_qso_store_as_without_gui(self):
         """ R49 (KOORDINATION): with a GUI the channel-0 data go into the bounded QSO store, as
-        popt_core.qso_drain_task does without a GUI - the same with and without GUI; user channels untouched """
-        from core.qso_store import QsoStore
-        store = QsoStore()
-        self.frame._popt_handler.get_qso_store = lambda: store
+        popt_core.qso_drain_task does without a GUI - the same with and without GUI; user channels untouched.
+        S2: the core does it (the stream is on after the window's first read) """
+        self.tick()                                             # the window's first read switches the stream on
+        store = self.store
         self.uplink.uid, self.l4.uid = 'LL-1', 'L4-1'
         self.uplink.rx_tx_buf_guiData.buffer_write(('RX', b'transit\r'))
         self.l4.rx_tx_buf_guiData.buffer_write(('TX', b'echo\r'))
