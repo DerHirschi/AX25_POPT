@@ -33,7 +33,7 @@ class FacadeWorld:
         test.addCleanup(self.core.ui_jobs.stop, 2.0)
         self.core.ui_tasker_thread = threading.current_thread()
         self.core.get_bbs = lambda: self.bbs
-        self.core.ui_jobs._ensure_worker = lambda: None         # slow jobs: run by pump(), in this thread
+        self.core.ui_jobs._ensure_worker = lambda *_a: None      # slow jobs: run by pump(), in this thread
         self.client = LocalClient(self.core, role=role)
         test.addCleanup(self.client.close)
         tasker_round(self.core)

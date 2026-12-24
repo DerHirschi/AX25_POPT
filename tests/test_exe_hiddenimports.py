@@ -29,6 +29,8 @@ DYNAMIC_SITES = {
     'cli/__init__.py': '_FRONTENDS',
     'core/db_nightjob.py': 'constant names',
     'core/statistics/hub.py': 'DEFAULT_PROVIDERS',
+    'core/ui_port/areas.py': 'AREA_MODULES',
+    'core/wizard/wizard_ui_port.py': 'APPLY (_apply_of module names)',
     'games/registry.py': '_GAME_MODULES',
     'gui/guiMain/guiMain_QsoExportWin.py': 'constant names',
     'gui/guiRightLevelEditor.py': 'CLI_DECL_MODULES',
@@ -101,6 +103,17 @@ class TestDynamicImportsCovered(unittest.TestCase):
     def test_statistics_providers(self):
         from core.statistics import hub
         self._assert_in([p.split(':', 1)[0] for p in hub.DEFAULT_PROVIDERS], 'statistics DEFAULT_PROVIDERS')
+
+    def test_ui_port_area_modules(self):
+        from core.ui_port import areas
+        self._assert_in(list(areas.AREA_MODULES), 'core/ui_port/areas.py AREA_MODULES')
+
+    def test_wizard_apply_modules(self):
+        import re
+        src = open(os.path.join(ROOT, 'core', 'wizard', 'wizard_ui_port.py'), encoding='utf-8').read()
+        mods = ['core.wizard.' + m for m in re.findall(r"_apply_of\('([a-z_]+)'", src)]
+        self.assertTrue(mods)
+        self._assert_in(mods, 'core/wizard/wizard_ui_port.py APPLY')
 
     def test_cfg_transfer_normalizers(self):
         from cfg import cfg_transfer

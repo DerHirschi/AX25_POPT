@@ -891,6 +891,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.routing.routing_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.routing.stat_provider"
     },
     {
