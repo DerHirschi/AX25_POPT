@@ -21,10 +21,11 @@ from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
-from gui.guiMain.ui_access import core_call
+from gui.guiMain.ui_access import core_call, has_query
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
+from gui.msgcenter import port_model as pm
 from gui.msgcenter import folder_model as fm
 from gui.msgcenter import route_model as rm
 from gui.msgcenter import way_model as wy
@@ -178,11 +179,17 @@ class MessageCenter(PoPTToplevel):
         self.toplevel_manager = root_win.toplevel_manager
         self._ph = root_win.get_PH_mainGUI()
         core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
-        from bbs.bbs_center_facade import BbsCenterRead
-        self._facade = BbsCenterRead(self._get_bbs)
-        from bbs import bbs_center_facade
-        write_cls = getattr(bbs_center_facade, 'BbsCenterWrite', None)       # DEV-BBS delivers it (BBS>GUI-63)
-        self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
+        # S2 (order 8): DEV-BBS' names over the facade; until R54 brings them in, the old facades on the BBS object
+        self._port = has_query('bbs.msg_list')
+        if self._port:
+            self._facade = pm.PortRead(root_win)
+            self._write_facade = pm.PortWriter(root_win, self.after)
+        else:
+            from bbs.bbs_center_facade import BbsCenterRead
+            self._facade = BbsCenterRead(self._get_bbs)
+            from bbs import bbs_center_facade
+            write_cls = getattr(bbs_center_facade, 'BbsCenterWrite', None)   # DEV-BBS delivers it (BBS>GUI-63)
+            self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
         self._runner = HoldRunner(name='MsgCenterGui')
         self._poll_id = self._refresh_id = None
         self._read_timer = None             # GUI-163: the pending 'mark read' of the selected mail
@@ -229,6 +236,14 @@ class MessageCenter(PoPTToplevel):
     def _writer(self):
         """ the write facade of DEV-BBS, None until it is there """
         return self._write_facade
+
+    def _run_write(self, plan, on_done):
+        """ a write plan; on_done((all ok, first error text), error) in the Tk thread. Over the facade the commands
+        go out from here (Tk thread), else the old facade runs in the helper thread """
+        if self._port:
+            self._write_facade.run(plan, on_done)
+        else:
+            self._submit(wm.run_plan, self._writer(), plan, on_done=on_done)
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -628,8 +643,8 @@ class MessageCenter(PoPTToplevel):
         writer = self._writer()
         if wm.can(writer, fm.A_UNREAD):
             # the way of the button 'read/unread' (write facade set_new); the counts follow in _marked_read
-            self._submit(wm.run_plan, writer, [('set_new', (row['bid'], False))],
-                         on_done=lambda res, err: self._marked_read(row, res, err))
+            self._run_write([('set_new', (row['bid'], False))],
+                            on_done=lambda res, err: self._marked_read(row, res, err))
         else:
             self._submit(self._mark_read, row, on_done=lambda res, err: self._marked_read(row, res, err))
 
@@ -791,6 +806,8 @@ class MessageCenter(PoPTToplevel):
         return self.reroute_win
 
     def _own_call(self) -> str:
+        if self._port:
+            return self._facade.own_call()      # bbs.compose_cfg (user), asked again every few seconds
         bbs = self._get_bbs()
         try:
             return str((bbs.get_pms_cfg() or {}).get('user', '')) if bbs is not None else ''
@@ -818,7 +835,7 @@ class MessageCenter(PoPTToplevel):
                 self._getTabStr('mc_title'),
                 f"{self._getTabStr(dict(TOOLBAR)[action])}: {len(self.selected_rows())}?", parent=self):
             return
-        self._submit(wm.run_plan, writer, plan, on_done=self._write_done)
+        self._run_write(plan, on_done=self._write_done)
 
     def _write_done(self, result, error):
         if self._closing or not self.winfo_exists():

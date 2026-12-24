@@ -59,7 +59,11 @@ class RerouteDialog(tk.Toplevel):
         if not partner or not callable(getattr(writer, 'reroute', None)):
             return
         self._do_btn.state(['disabled'])
-        self._center._submit(writer.reroute, self._row.get('fwd_id'), partner, on_done=self._done)
+        if getattr(self._center, '_port', False):
+            # S2: the command bbs.msg_reroute (center._run_write); its error is the text key, ok has none
+            self._center._run_write([('reroute', (self._row.get('fwd_id'), partner))], on_done=self._done)
+        else:
+            self._center._submit(writer.reroute, self._row.get('fwd_id'), partner, on_done=self._done)
 
     def _done(self, result, error):
         if not self.winfo_exists():
