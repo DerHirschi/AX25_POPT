@@ -332,13 +332,13 @@ class TestGui(unittest.TestCase):
                 tab.update_snapshot(self.SNAP)
                 self.assertEqual(set(tab.pairs.tree.get_children()), {'DDD|BBB', 'EEE|BBB'})    # default without ok
                 self.assertIn('2/3', tab._ways_label.cget('text'))
-                with mock.patch('gui.routing.tab_check.POPT_CFG.set_guiPARM_main') as save:
+                with mock.patch('gui.routing.tab_check.gui_cfg_merge') as save:
                     tab._filter_box.current(2)
                     tab._filter_changed()
-                save.assert_called_once_with({'gui_rt_check_filter': 'locked'})
+                save.assert_called_once_with(mock.ANY, 'gui_main_parm', {'gui_rt_check_filter': 'locked'})
                 self.assertEqual(set(tab.pairs.tree.get_children()), {'DDD|BBB'})
                 tab._filter_box.current(0)
-                with mock.patch('gui.routing.tab_check.POPT_CFG.set_guiPARM_main'):
+                with mock.patch('gui.routing.tab_check.gui_cfg_merge'):
                     tab._filter_changed()
                 self.assertEqual(len(tab.pairs.tree.get_children()), 3)
         finally:

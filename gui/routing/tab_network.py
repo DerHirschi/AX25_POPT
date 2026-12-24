@@ -13,6 +13,7 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import gui_cfg_merge
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing import node_menu
@@ -169,8 +170,9 @@ class NetworkTab(ttk.Frame):
         self.dirty = True
 
     def _view_option(self):
-        POPT_CFG.set_guiPARM_main({VIEW_CFG_KEY: {'measured_only': bool(self._v_measured.get()),
-                                                  'hide_no_route': bool(self._v_no_route.get())}})
+        gui_cfg_merge(self._win, 'gui_main_parm',                    # GUI config (mirror)
+                      {VIEW_CFG_KEY: {'measured_only': bool(self._v_measured.get()),
+                                      'hide_no_route': bool(self._v_no_route.get())}})
         self._mark()
 
     def _filter(self) -> NetFilter:

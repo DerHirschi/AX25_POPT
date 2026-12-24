@@ -99,12 +99,6 @@
  "gui/routing/routing_window.py": {
   "popt_handler": 1
  },
- "gui/routing/tab_check.py": {
-  "POPT_CFG_write": 1
- },
- "gui/routing/tab_network.py": {
-  "POPT_CFG_write": 1
- },
  "gui/schema/detail_win.py": {
   "get_PH_mainGUI": 3,
   "popt_handler": 3

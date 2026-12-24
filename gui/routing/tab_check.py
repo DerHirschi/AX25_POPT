@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import gui_cfg_merge
 from core.routing.config import CHECK_LIMITS, FLAP_DAMP_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, param_tip, fmt_age, fmt_clock, fmt_bytes
@@ -327,7 +328,7 @@ class CheckTab(ttk.Frame):
     def _filter_changed(self):
         index = self._filter_box.current()
         self._filter = FILTERS[index] if 0 <= index < len(FILTERS) else FILTER_DEFAULT
-        POPT_CFG.set_guiPARM_main({FILTER_CFG_KEY: self._filter})
+        gui_cfg_merge(self._win, 'gui_main_parm', {FILTER_CFG_KEY: self._filter})     # GUI config (mirror)
         if self._snap:
             self.update_snapshot(dict(check=self._snap))
 

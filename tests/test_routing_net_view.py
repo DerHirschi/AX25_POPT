@@ -93,7 +93,7 @@ class TestTab(unittest.TestCase):
         self.patches = [
             mock.patch('gui.routing.tab_network.POPT_CFG.get_guiPARM_main_param_by_key',
                        side_effect=lambda k: self.stored.get(k)),
-            mock.patch('gui.routing.tab_network.POPT_CFG.set_guiPARM_main', side_effect=self.stored.update)]
+            mock.patch('gui.routing.tab_network.gui_cfg_merge', side_effect=lambda _owner, _area, values: self.stored.update(values))]
         for p in self.patches:
             p.start()
         from gui.routing.tab_network import NetworkTab
