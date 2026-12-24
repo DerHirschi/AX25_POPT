@@ -23,9 +23,10 @@ from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
-from gui.gui_classes.guiCL_row_menu import RowMenu
+from gui.gui_classes.guiCL_popup import popup_menu
+from gui.gui_classes.guiCL_row_menu import RowMenu, mouse_buttons
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
-from gui.guiMain.ui_access import core_call, has_query
+from gui.guiMain.ui_access import core_call, core_call_then, has_query
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
@@ -85,6 +86,10 @@ TOOLBAR = ((fm.A_NEW, 'mc_a_new'), (fm.A_REPLY, 'mc_a_reply'), (fm.A_FORWARD, 'm
            (fm.A_HOLD, 'mc_a_hold'), (fm.A_RELEASE, 'mc_a_release'), (fm.A_REROUTE, 'mc_a_reroute'),
            (fm.A_DEQUEUE, 'mc_a_dequeue'),
            (fm.A_SEND_NOW, 'mc_a_send_now'))
+# GUI-179 (U9 of R42): right click on an incoming folder - every mail of it read (DEV-BBS' bbs.msg_all_read: pms_in
+# only the PNs to the sysop calls, as the old center's PMS tab)
+ALL_READ_FOLDERS = fm.NEW_COUNTS
+ALL_READ_COMMAND = 'bbs.msg_all_read'
 WHY_FOLDERS = ('fwd_q', 'bbs_pn', 'bbs_bl')     # stage B: route_why for a mail on its way (not a held one)
 COMPOSE_ACTIONS = (fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE)
 # these change data: they need DEV-BBS' write facade (gui/msgcenter/write_model)
@@ -324,6 +329,10 @@ class MessageCenter(PoPTToplevel):
         tree_sb.pack(side=tk.RIGHT, fill=tk.Y)
         self._tree.pack(fill=tk.BOTH, expand=True)
         self._tree.bind('<<TreeviewSelect>>', self._tree_selected)
+        self._new_counts = {}               # folder -> new mails, as the tree shows them (GUI-179)
+        self._tree_menu = tk.Menu(self._tree, tearoff=0)
+        for seq in mouse_buttons(self._tree):
+            self._tree.bind(seq, self._tree_popup, add='+')
         split.add(left, weight=0)
         right = ttk.PanedWindow(split, orient=tk.VERTICAL)
         split.add(right, weight=1)
@@ -503,6 +512,7 @@ class MessageCenter(PoPTToplevel):
     def show_tree(self, items):
         """ the tree from folder_model items; open branches and the selection stay """
         known = set()
+        self._new_counts = {item.id: item.new for item in items}
         for item in items:
             text = item.text or self._getTabStr(item.key)
             count = item.count
@@ -551,6 +561,38 @@ class MessageCenter(PoPTToplevel):
                 self._split.sashpos(0, width + 20)        # + the tree's scrollbar
         except tk.TclError:
             pass                                          # not laid out yet: the requested width does it
+
+    # ------------------------------------------------------------------ all read (GUI-179)
+    def can_all_read(self, folder: str) -> bool:
+        """ 'mark all as read' for this folder: an incoming one with new mail, and DEV-BBS' command is there """
+        from core.ui_port.commands import COMMANDS
+        return (self._port and folder in ALL_READ_FOLDERS and ALL_READ_COMMAND in COMMANDS
+                and bool(self._new_counts.get(folder)))
+
+    def _tree_popup(self, event):
+        folder = self._tree.identify_row(event.y)
+        if folder not in ALL_READ_FOLDERS:
+            return None
+        menu = self._tree_menu
+        menu.delete(0, 'end')
+        menu.add_command(label=self._getTabStr('mc_all_read'), command=lambda: self.mark_all_read(folder),
+                         state='normal' if self.can_all_read(folder) else 'disabled')
+        popup_menu(menu, event.x_root, event.y_root)
+        return 'break'
+
+    def mark_all_read(self, folder: str, ask: bool = True) -> int:
+        """ every mail of the folder read, after a question (it cannot be undone at once); the job id, 0 if not
+            sent. The tree and list follow when the core ran it; a failure stays in the status line """
+        if not self.can_all_read(folder):
+            return 0
+        if ask:
+            from tkinter import messagebox
+            name = self._getTabStr(dict((f[0], f[2]) for f in fm.FOLDERS).get(folder, folder))
+            if not messagebox.askyesno(self._getTabStr('mc_title'), self._getTabStr('mc_all_read_ask').format(
+                    name, self._new_counts.get(folder, 0)), parent=self):
+                return 0
+        return core_call_then(self._root_win, ALL_READ_COMMAND,
+                              lambda ok, error: self._write_done((ok, error or ''), None), folder=folder)
 
     def _all_tree_ids(self, parent=''):
         out = []
