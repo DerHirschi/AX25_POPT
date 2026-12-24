@@ -5,6 +5,8 @@ window through the facade.
     query   free_ssids(call)          -> [int]: SSIDs of an own call without a connection
     query   mh_axip(call)             -> [host, port] from the UserDB, else the MH list; ['', 0] when unknown
     command userdb.set_axip(call, host, port)    the AXIP address of an existing UserDB entry
+    command userdb.set_typ(call, typ)            the station type, set by the sysop (rank M); '' clears it
+    command userdb.set_encoding(call, encoding)  the text encoding of a station (cfg.constant.ENCODINGS)
     command chan.connect(ch_id, dest_call, own_call, via, port_id, axip_host, axip_port)
                                       an outgoing connection on a channel (exclusive: no MH lookup);
                                       a refusal is JobFailed with the core's text (job_done error)
@@ -51,6 +53,33 @@ def _userdb_set_axip(core, call, host, port):
         raise ValueError(f'port {port} out of range')
     if not USER_DB.set_AXIP(call, (host, port)):
         raise JobFailed(f'{call}: no UserDB entry')
+
+
+@command('userdb.set_typ', role='operator', local_only=True, args={'call': str, 'typ': str})
+def _userdb_set_typ(core, call, typ):
+    """ the station type of an existing UserDB entry, as the sysop sets it (rank M: learned types never
+        overwrite it); '' clears it """
+    from UserDB.UserDBmain import USER_DB
+    ent = USER_DB.get_entry(call, False) if call else None
+    if not ent:
+        raise JobFailed(f'{call}: no UserDB entry')
+    if str(getattr(ent, 'TYP', '') or '') == typ:
+        return
+    if 'typ' not in USER_DB.update(ent.call_str, {'typ': typ}, 'M'):
+        raise JobFailed(f'{call}: station type {typ!r} not taken')
+
+
+@command('userdb.set_encoding', role='operator', local_only=True, args={'call': str, 'encoding': str})
+def _userdb_set_encoding(core, call, encoding):
+    """ the text encoding of an existing UserDB entry (one of cfg.constant.ENCODINGS) """
+    from cfg.constant import ENCODINGS
+    from UserDB.UserDBmain import USER_DB
+    if encoding not in ENCODINGS:
+        raise ValueError(f'unknown encoding {encoding!r}')
+    ent = USER_DB.get_entry(call, False) if call else None
+    if not ent:
+        raise JobFailed(f'{call}: no UserDB entry')
+    ent.Encoding = encoding
 
 
 @command('chan.connect', role='operator', local_only=True,
