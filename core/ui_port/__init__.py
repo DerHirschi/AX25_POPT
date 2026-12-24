@@ -27,6 +27,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   settings_port.py S2: core.autosave_reinit, stat.delete, web.apply, dx.set_cfg (settings windows)
   state_port.py  S2: core_state (ending, can_restart, rx_echo), port_calls
   chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
+  connections_port.py S2: connections (side tab Connects: every connection, also all on channel 0)
   dualport.py    S2: port group monitor as a stream (ring with sequence numbers, port_groups, portgroup.monitor_clear)
 
 Event kinds (plain fields only):
@@ -54,6 +55,7 @@ from core.ui_port import cfg_port  # noqa: F401  (registers cfg.get/cfg.set/cfg.
 from core.ui_port import conn_port  # noqa: F401  (connect dialog, Priv login: order 3)
 from core.ui_port import dualport  # noqa: F401  (port group monitor stream: order 3)
 from core.ui_port import chan_port  # noqa: F401  (channel_states, channel_detail: order 3 part 2)
+from core.ui_port import connections_port  # noqa: F401  (connections: side tab Connects, CORE-100)
 from core.ui_port import actions  # noqa: F401  (commands of the main window: order 3 part 3)
 from core.ui_port import streams  # noqa: F401  (QSO and monitor streams: order 3 part 4)
 from core.ui_port import state_port  # noqa: F401  (core_state, port_calls: order 3 part 5)
