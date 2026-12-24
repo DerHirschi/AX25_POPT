@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | R53, accepted by DEV-Koordination 2026-12-24 (analysis AX25>KOORDINATION-211 of a live log, 1200 Bd radio port) |
+| Status | R53, accepted by DEV-Koordination 2026-12-24 (analysis AX25>KOORDINATION-211 of a live log, 1200 Bd radio port); decisions on the Testwache questions (PRUEF_R53_PEER_RESET_cd0834d2d) 2026-12-24 built in |
 | Version | no version on the wire: standard AX.25 frames only (SABM/SABME, UA, I with P, DISC) |
 | Owner | DEV-AX25 |
-| Code | `ax25/ax25_l3/ax25_L3_StateTab.py` (`DefaultStat._link_reset`); `ax25/ax25_l3/ax25Connection.py` (`AX25Conn.link_reset_by_peer`, `peer_reset_loop`, `k_max`, `_send_I`, `_del_unACK_buf`; constants `PEER_RESET_BUNDLE_S`, `PEER_RESET_BUNDLES_MAX`) |
+| Code | `ax25/ax25_l3/ax25_L3_StateTab.py` (`DefaultStat._link_reset`); `ax25/ax25_l3/ax25Connection.py` (`AX25Conn.link_reset_by_peer`, `peer_reset_loop`, `_dama_slave_now`, `k_max`, `_send_I`, `_del_unACK_buf`; constants `PEER_RESET_BUNDLE_S`, `PEER_RESET_BUNDLE_MAX_S`, `PEER_RESET_BUNDLES_MAX`) |
 | Layer | AX.25 L2, connected mode (states 5-16) |
 | Tests | `tests/test_ax25_peer_reset_r53.py` |
 
@@ -19,9 +19,13 @@ PoPT antwortet wie bisher mit UA, setzt die Zähler auf 0 und schickt die unquit
 - **Vorsichtiger Neustart:** Bis zur ersten gültigen Quittung geht nur **ein** I-Frame raus, und zwar mit
   P=1. Vorher hing hinter dem UA das volle Fenster (bis 7 Rahmen, auf 1200 Bd rund 13 s Sendung). Mit P
   antwortet die Gegenstation mit F, und wir sehen, ob sie uns hört. Danach gilt wieder das normale Fenster.
-- **Abbruch:** SABM, die weniger als 30 s auseinander liegen, zählen als ein Versuch („Bündel“). Nach 3
+- **DAMA-Slave:** kein P; nach dem Reset ein I-Frame, dann wartet PoPT auf den Poll des Masters.
+- **Abbruch:** SABM, die weniger als 30 s auseinander liegen, zählen als ein Versuch („Bündel“). Ein Bündel
+  endet spätestens 60 s nach seinem ersten SABM (wer alle 25 s SABM schickt, bildet neue Bündel). Nach 3
   Bündeln, in denen keiner unserer Rahmen quittiert wurde, schickt PoPT beim nächsten SABM statt UA ein
-  DISC. Log: „peer resets without progress“. Gezählt wird nur, solange Daten von uns warten.
+  DISC. Log: „peer resets without progress“. Gezählt wird nur, solange Daten von uns warten; ein Reset
+  ohne offene Daten ist kein Fehlschlag. Das gilt auch für NET/ROM- und Routing-Interlinks; der Node baut den
+  Link danach selbst neu auf.
 - **Abweichung von AX.25 2.2:** nur die Fenstergröße nach dem Reset (k ist eine lokale Größe). Der
   Abbruch ist eine PoPT-Regel wie bei FRMR- und N(R)-Fehler-Resets.
 
@@ -45,6 +49,9 @@ On SABM/SABME in states 5-16 (`link_reset_by_peer`), everything stays as in `for
 3. The mark goes with the first frame of ours acknowledged by a valid N(R) (`_del_unACK_buf`). From then on
    the normal window applies.
 4. T1, polls in timer recovery and N2 are unchanged. A further SABM of the peer marks the link again.
+5. DAMA slave (the port has an active DAMA master, `_dama_slave_now`): no P from the slave. The window is 1
+   as above, the I frame goes without P; the slave waits for the master's poll as always (DAMA: the master
+   polls, a slave never polls). The mark ends in the same way, with the first acknowledgement.
 
 AX.25 2.2 (SDL, SABM in connected and timer recovery) prescribes UA and cleared counters, and says nothing
 about how many I frames may follow; the window k is a local value. Linux requeues and sends the full window.
@@ -52,11 +59,16 @@ PoPT's deviation is only that after a peer reset the window is 1 until the first
 
 ## 3. Give up after resets without progress
 
-1. Counted in `peer_reset_loop` on every SABM/SABME in states 5-16, before the reset.
+1. Counted in `peer_reset_loop` on every SABM, and every SABME that is taken, in states 5-16, before the reset.
+   A SABME while EAX.25 is off (`eax_mode` `off`) is ignored as before (`foreign_protocols_ax25.md`) and does
+   not count.
 2. A SABM less than `PEER_RESET_BUNDLE_S` (30 s) after the previous one belongs to the same bundle (the peer's
-   own T1 repeat); only the first SABM of a bundle counts.
+   own T1 repeat); only the first SABM of a bundle counts. A bundle lasts at most `PEER_RESET_BUNDLE_MAX_S`
+   (60 s) from its first SABM: the next SABM after that starts a new bundle even with shorter gaps. A peer that
+   sends SABM every 25 s therefore makes a bundle each 75 s and is disconnected at the fourth.
 3. Counted only while frames of ours wait (unacknowledged or still to send). On an idle link a reset costs
-   nothing and is not counted.
+   nothing and is no failure: not counted. The time of the SABM is noted all the same, so a bundle that began
+   on the idle link stays uncounted when data comes during it.
 4. The count goes back to 0 when a frame of ours is acknowledged by a valid N(R). An I frame of the peer alone
    is no progress here: it does not show that the peer hears us.
 5. When `PEER_RESET_BUNDLES_MAX` (3) bundles were counted and a SABM of a fourth bundle comes: no UA, no reset.
@@ -67,15 +79,24 @@ PoPT's deviation is only that after a peer reset the window is 1 until the first
 
 What the peer does after the DISC (connect again) is its business.
 
+7. NET/ROM and routing interlinks are no exception: after 3 bundles without progress they are disconnected
+   as any other link. The node side sees the link go (as after a DISC of the neighbour) and sets it up again
+   with its own link manager; L4 circuits over it follow the usual NET/ROM rules.
+
 ## 4. Not affected
 
 - RNR courtesy (`AX25_RNR_HOEFLICHKEIT.md` 3.5): ends at the peer reset as before.
 - Auto T2 (R50): a SABM does not start T2; the UA goes after a T2 still running from an I frame of the peer,
   as before.
-- Own link reset (`link_reset_own`, state 2): not counted, no careful restart (the peer did not reset).
+- Own link reset (`link_reset_own`, state 2) answered by UA: not counted, no careful restart (the peer did
+  not reset).
+- Crossing: our own reset waits in state 2 and the peer's SABM(E) comes instead of the UA: this is taken as a
+  reset by the peer (`DefaultStat._link_reset`): UA, careful restart (section 2). It is not counted in
+  section 3, which counts in states 5-16 only.
 
 ## 5. Tests
 
 `tests/test_ax25_peer_reset_r53.py`: frames sent after a SABM (UA, one I frame with P), the normal window after
 the acknowledgement, bundles (three SABMs 2.4 s apart = one), DISC at the fourth bundle, the count back to 0 on
-progress, idle link not counted. Counter-check: the tests fail on the code before R53.
+progress, idle link not counted, a SABM every 25 s (bundle limit 60 s), DAMA slave without P, the crossing
+in state 2. Counter-check: the tests fail on the code before R53.

@@ -134,6 +134,7 @@ NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an 
 # SABMs closer than PEER_RESET_BUNDLE_S to the last one are one attempt of the peer (its T1 x N2, live: 3 SABM
 # 2.4 s apart); after PEER_RESET_BUNDLES_MAX bundles with no frame of ours acknowledged, DISC
 PEER_RESET_BUNDLE_S = 30.0
+PEER_RESET_BUNDLE_MAX_S = 60.0    # ... and a bundle ends 60 s after its first SABM (a SABM every 25 s: new bundles)
 PEER_RESET_BUNDLES_MAX = 3
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
@@ -3405,7 +3406,7 @@ class AX25Conn:
         #####################################################################
         # AX25Frame Init                        #
         new_axFrame = self._get_new_ax25frame() # Get preseted AX25Frame
-        if self.__dict__.get('_peer_reset_slow'):
+        if self.__dict__.get('_peer_reset_slow') and not self._dama_slave_now():
             pf_bit = True                       # R53 careful restart: the peer answers with F, we learn it hears us
         new_axFrame.ctl_byte.pf = bool(pf_bit)  # Poll/Final Bit / True if REJ is received
         new_axFrame.ctl_byte.nr = self.vr       # Receive PAC Counter OBJ (keeping vr updated)
@@ -3549,18 +3550,33 @@ class AX25Conn:
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
 
+    def _dama_slave_now(self) -> bool:
+        """ R53 (spec AX25_PEER_RESET.md 2.5): the port is a DAMA slave with an active master - no P of ours,
+            the master polls """
+        master = getattr(getattr(self, 'own_port', None), '_dama_master', None)
+        try:
+            return callable(master) and master() is not None
+        except Exception:                   # a stand-in port of a test
+            return False
+
     def peer_reset_loop(self) -> bool:
         """ R53 (spec AX25_PEER_RESET.md 3): SABM(E) of the peer on an established link. Counts bundles (SABMs
-            less than PEER_RESET_BUNDLE_S apart are one), only while frames of ours wait (open or still to send:
-            on an idle link a reset costs nothing). True: PEER_RESET_BUNDLES_MAX bundles already went by with no
+            less than PEER_RESET_BUNDLE_S apart are one, a bundle lasts at most PEER_RESET_BUNDLE_MAX_S from its
+            first SABM), only while frames of ours wait (open or still to send: on an idle link a reset costs
+            nothing). True: PEER_RESET_BUNDLES_MAX bundles already went by with no
             frame of ours acknowledged - give the link up (DISC) instead of another reset. """
         now = time.time()
         last = self.__dict__.get('_peer_reset_last')
+        first = self.__dict__.get('_peer_reset_first')
+        new_bundle = (last is None or now - last >= PEER_RESET_BUNDLE_S
+                      or first is None or now - first >= PEER_RESET_BUNDLE_MAX_S)
         self._peer_reset_last = now
+        if new_bundle:
+            self._peer_reset_first = now
         waiting = getattr(self, '_is_tx_buffer', None)
         if not (self.tx_buf_unACK or (callable(waiting) and waiting())):
-            return False
-        if last is not None and now - last < PEER_RESET_BUNDLE_S:
+            return False                    # spec 3.3: on an idle link a reset is no failure, the bundle not counted
+        if not new_bundle:
             return False                    # the same attempt of the peer (its T1 repeat)
         bundles = self.__dict__.get('_peer_reset_bundles', 0)
         if bundles < PEER_RESET_BUNDLES_MAX:

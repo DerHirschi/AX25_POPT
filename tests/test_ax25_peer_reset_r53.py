@@ -8,11 +8,12 @@ Calls are made up (MD<n>xxx).
 """
 import logging
 import unittest
+from types import SimpleNamespace
 
 import cli  # noqa: F401  (import order)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection
-from ax25.ax25_l3.ax25Connection import PEER_RESET_BUNDLE_S, PEER_RESET_BUNDLES_MAX
+from ax25.ax25_l3.ax25Connection import PEER_RESET_BUNDLE_MAX_S, PEER_RESET_BUNDLE_S, PEER_RESET_BUNDLES_MAX
 from log_assert import assert_no_logs
 from test_ax25_l2_two_station_sim import Sim, SimConn, _data
 
@@ -146,6 +147,61 @@ class TestPeerReset(unittest.TestCase):
             self.assertEqual(conn._peer_reset_bundles, 1)
             self._sabm(sim, conn, PEER_RESET_BUNDLE_S + 0.5)
             self.assertEqual(conn._peer_reset_bundles, 2)
+
+    def test_sabm_every_25_s_is_disconnected(self):
+        """ Koordination decision 1: a bundle ends 60 s after its first SABM. A SABM every 25 s (under the 30 s
+            gap) makes a new bundle each 75 s; the fourth bundle gets DISC """
+        self.assertLess(25.0, PEER_RESET_BUNDLE_S)
+        with Sim(with_b=False) as sim:
+            logging.disable(logging.NOTSET)                 # Sim mutes WARNING
+            conn = self._established(sim)
+            with self.assertLogs(ax25Connection.logger, 'WARNING') as cm:
+                for n in range(40):
+                    self._sabm(sim, conn, 25.0)
+                    out = self._burst(conn)
+                    if conn.l3_state_id == 4:
+                        break
+                    self.assertEqual(out[0], ('UA', True), n)
+            self.assertIn('peer resets without progress', cm.output[-1])
+            self.assertEqual(out, [('DISC', True)])
+            # bundles start at SABM 0, 3, 6, 9 (each 75 s): DISC at the 10th SABM
+            self.assertEqual(n, 3 * PEER_RESET_BUNDLES_MAX)
+            self.assertEqual(3 * 25.0, 75.0)
+            self.assertGreaterEqual(3 * 25.0, PEER_RESET_BUNDLE_MAX_S)
+
+    def test_bundle_max_duration(self):
+        with Sim(with_b=False) as sim:
+            conn = self._established(sim)
+            self._sabm(sim, conn, 1.0)
+            self._sabm(sim, conn, 20.0)
+            self._sabm(sim, conn, 20.0)                     # 40 s after the first: same bundle
+            self.assertEqual(conn._peer_reset_bundles, 1)
+            self._sabm(sim, conn, 20.0)                     # 60 s after the first: a new one
+            self.assertEqual(conn._peer_reset_bundles, 2)
+
+    def test_dama_slave_no_poll(self):
+        """ Koordination decision 4: as DAMA slave no P; one I frame, then the master's poll """
+        with Sim(with_b=False) as sim:
+            conn = self._established(sim)
+            conn.own_port = SimpleNamespace(port_id=0, _dama_master=lambda: 'MD9DAM')
+            self._sabm(sim, conn, 1.0)
+            self.assertEqual(self._burst(conn), [('UA', True), ('I', False)])
+            self.assertEqual(self._burst(conn), [])         # the rest waits for the acknowledgement
+
+    def test_crossing_with_own_reset(self):
+        """ Koordination decision 3: the peer's SABM while our own reset waits in state 2: reset by the peer,
+            careful restart; not counted (states 5-16 only) """
+        with Sim(with_b=False) as sim:
+            logging.disable(logging.NOTSET)
+            conn = self._established(sim)
+            with self.assertLogs(ax25Connection.logger, 'WARNING'):
+                conn.link_reset_own(why='test')
+            conn.change_l3_state(2)
+            conn.tx_buf_ctl, conn.tx_buf_2send = [], []
+            self._sabm(sim, conn, 1.0)
+            self.assertEqual(conn.l3_state_id, 5)
+            self.assertEqual(self._burst(conn), [('UA', True), ('I', True)])
+            self.assertEqual(conn.__dict__.get('_peer_reset_bundles', 0), 0)
 
 
 if __name__ == '__main__':

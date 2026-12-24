@@ -3,7 +3,8 @@
 Neu:
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
-  wieder das normale Fenster. Kommen SABM-Bündel (SABM weniger als 30 s auseinander) dreimal ohne eine Quittung,
+  wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
+  Bündel höchstens 60 s lang) dreimal ohne eine Quittung,
   beendet PoPT die Verbindung beim nächsten mit DISC (Log „peer resets without progress“). Vorher ging das bis zur
   Abbauzeit weiter (im Live-Log 100 min). Spec: doc/protokolle/AX25_PEER_RESET.md.
 - Routing, Reiter Prüfung: Ein Filter über der Liste der Wege (Alle / ohne ok / nur gesperrt, ab Werk ohne ok, wird
