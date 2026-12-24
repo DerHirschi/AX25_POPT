@@ -1,9 +1,9 @@
 import tkinter as tk
 from tkinter import ttk, Menu, messagebox
 
-from UserDB.UserDBmain import USER_DB
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.settings.port_settings.radio_ports import radio_port_ids
+from gui.settings.port_settings.radio_ports import VIRTUAL_PORT_TYPES
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
@@ -11,6 +11,19 @@ from gui.guiToplevelBase import PoPTToplevel
 from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
+JOB_POLL_MS = 100           # Fern-GUI S2: how often the dialog looks for the job_done of its connect
+
+
+def radio_port_rows(ports) -> list:
+    """ Fern-GUI S2: sorted ids of the radio ports from the 'ports' snapshot {port_id: row}; virtual ports (row
+    'virtual', or a type in VIRTUAL_PORT_TYPES) are left out like radio_port_ids did on the live ports """
+    out = []
+    for port_id, row in dict(ports or {}).items():
+        row = row or {}
+        if row.get('virtual') or str(row.get('type', '') or '').upper() in VIRTUAL_PORT_TYPES:
+            continue
+        out.append(port_id)
+    return sorted(out)
 
 
 def trim_conn_history(hist: dict, limit: int = CONN_HISTORY_MAX) -> dict:
@@ -41,7 +54,11 @@ class NewConnWin(PoPTToplevel):
         super().__init__(root_gui, title=get_strTab('newcon_title', POPT_CFG.get_guiCFG_language()),
                          size=(640, 220), offset=(0, 0))
         self._main          = root_gui
-        self._popt_handler  = root_gui.get_PH_mainGUI()
+        # Fern-GUI S2: the core only through the facade (queries, commands, job_done), never the live handler
+        self._ui            = root_gui.get_ui_client()      # None: the core has no UI port (nothing connects)
+        self._ui_sub        = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='new_conn_win')
+                               if self._ui is not None else None)
+        self._pending       = None      # (job id, address string, history entry, ch_id) of the running connect
         self._conn_hist     = self._main.connect_history
         self.attributes("-topmost", True)
         #################################################
@@ -74,11 +91,11 @@ class NewConnWin(PoPTToplevel):
         own_call_frame.pack(  side=tk.TOP,    fill=tk.X, padx=62)
         lower_btn_frame.pack( side=tk.BOTTOM, fill=tk.X)
 
-        port_list = radio_port_ids(self._popt_handler.get_all_ports())
-        port_list.sort()
+        ports = self._ports()
+        port_list = radio_port_rows(ports)
         for port in port_list:
             btn = tk.Button(port_btn_frame,
-                            text=self._popt_handler.get_all_ports()[port].portname,
+                            text=str((ports.get(port) or {}).get('name', '') or ''),
                             bg="red",
                             width=5,
                             height=1,
@@ -143,9 +160,8 @@ class NewConnWin(PoPTToplevel):
         ############
         # Own Call
         opt = ['NOCALL']
-        if self._port_index in self._popt_handler.get_all_ports().keys():
-            # opt = PORT_HANDLER.get_all_ports()[self._port_index].my_stations
-            opt = self._popt_handler.api.get_stat_calls_fm_port(self._port_index)
+        if self._port_index in self._ports():
+            opt = self._stat_calls(self._port_index)
             if not opt:
                 opt = ['NOCALL']
         opt = [opt[0]] + opt
@@ -166,7 +182,7 @@ class NewConnWin(PoPTToplevel):
                   font=("TkFixedFont", 11),
                   ).pack(side=tk.LEFT, padx=15)
         #####
-        free_ssid_list = self._popt_handler.connection_manager.get_free_ssid_s_fm_call(self._own_call_var.get())
+        free_ssid_list = self._free_ssids(self._own_call_var.get())
         if not free_ssid_list:
             free_ssid_list = ['', '']
         else:
@@ -237,18 +253,17 @@ class NewConnWin(PoPTToplevel):
         menubar.add_cascade( label=self._getTabStr('newcon_history'), menu=MenuVerb, underline=0)
 
     def _set_port_index(self, index: int):
-        port = self._popt_handler.get_port_by_index(index)
+        port = self._ports().get(index)
         if port:
-            index = port.port_id
             self._port_index = index
-            if port.port_typ == 'AXIP':
+            if str(port.get('type', '')) == 'AXIP':
 
                 call_str = self._call_txt_inp_var.get().upper()
                 if call_str:
                     call_str = call_str.split(' ')[0]
                 self._ax_ip_ip[1].configure(state='normal')
                 self._ax_ip_port[1].configure(state='normal')
-                mh_ent = self._popt_handler.get_MH.get_AXIP_fm_DB_MH(call_str, 0)
+                mh_ent = self._mh_axip(call_str)
                 # Just if u switch after enter in call
                 if mh_ent[1]:
                     ip  = mh_ent[0]
@@ -257,11 +272,7 @@ class NewConnWin(PoPTToplevel):
                     self._axip_port_var.set(prt)
                 self._call_txt_inp.focus_set()
 
-                port = self._popt_handler.get_port_by_index(self._port_index)
-                if not port:
-                    opt = ['']
-                else:
-                    opt = self._popt_handler.api.get_stat_calls_fm_port(self._port_index)
+                opt = self._stat_calls(self._port_index)
                 if not opt:
                     opt = ['']
 
@@ -280,11 +291,7 @@ class NewConnWin(PoPTToplevel):
                     self._ax_ip_ip[1].configure(state='disabled')
                     self._ax_ip_port[1].configure(state='disabled')
 
-                port = self._popt_handler.get_port_by_index(self._port_index)
-                if not port:
-                    opt = ['']
-                else:
-                    opt = self._popt_handler.api.get_stat_calls_fm_port(self._port_index)
+                opt = self._stat_calls(self._port_index)
                 if not opt:
                     opt = ['']
                 self._own_call_var.set('')
@@ -310,6 +317,8 @@ class NewConnWin(PoPTToplevel):
                 btn.configure(bg='red')
 
     def _process_new_conn_win(self):
+        if self._pending is not None:
+            return                              # Fern-GUI S2: the last connect still waits for its job_done
         axip_address    = ('', 0)
         addrs_str       = self._call_txt_inp_var.get().upper()
         # ch_id           = self._main.get_free_channel(self._main.channel_index)
@@ -342,15 +351,15 @@ class NewConnWin(PoPTToplevel):
             via_calls = call_list[1:]
             if self._refuse_dup_digi(via_calls, ch_id):
                 return
-            port = self._popt_handler.get_port_by_index(self._port_index)
+            port = self._ports().get(self._port_index)
             if port:
-                if port.port_typ == 'AXIP':
+                if str(port.get('type', '')) == 'AXIP':
                     # Just if u switch after enter in call
                     axip_ip_inp = self._ax_ip_ip[1].get()
                     axip_port   = self._ax_ip_port[1].get()
                     axip_ip     = get_ip_by_hostname(axip_ip_inp)
                     if not axip_ip and not check_ip_add_format(axip_ip_inp):
-                        mh_ent = self._popt_handler.get_MH.get_AXIP_fm_DB_MH(dest_call)
+                        mh_ent = self._mh_axip(dest_call)
                         if mh_ent[0]:
                             ip = mh_ent[0]
                             prt = str(mh_ent[1])
@@ -364,7 +373,9 @@ class NewConnWin(PoPTToplevel):
                                 axip_ip = get_ip_by_hostname(ip)     # was the empty axip_ip
                     else:
 
-                        USER_DB.set_AXIP(str(dest_call), (axip_ip_inp, axip_port))
+                        if axip_port.isdigit():     # the command takes the port as int (no address: no entry)
+                            self._call('userdb.set_axip', call=str(dest_call), host=str(axip_ip_inp),
+                                       port=int(axip_port))
 
                     if axip_port.isdigit() and check_ip_add_format(axip_ip):
                         axip_address = axip_ip, int(axip_port)
@@ -372,37 +383,88 @@ class NewConnWin(PoPTToplevel):
                         self._main.sysMsg_to_qso('*** Error. No valid AXIP-Address.', ch_id)
                         return
 
-                # conn = PORT_HANDLER.get_all_ports()[self.port_index].new_connection(ax25_frame=ax_frame)
-                #msg =  f'\r*** Link Setup to {dest_call} > Port {self._port_index}\r'
-                #self._main.sysMsg_to_qso(msg, ch_id)
-
-                conn, msg = self._popt_handler.connection_manager.new_outgoing_connection(
+                hist_ent = getNew_ConnHistory(
+                    own_call=hist_call,
+                    ssid=int(ssid),
                     dest_call=dest_call,
-                    own_call=own_call,
-                    via_calls=via_calls,  # Auto lookup in MH if not exclusive Mode
-                    port_id=self._port_index,  # -1 Auto lookup in MH list
-                    axip_add=axip_address,  # AXIP Adress
-                    exclusive=True,  # True = no lookup in MH list
-                    link_conn=None,  # Linked Connection AX25Conn
-                    channel=int(ch_id)  # Channel/Connection Index = Channel-ID
+                    add_str=addrs_str,
+                    port_id=self._port_index,
                 )
+                # Fern-GUI S2: command chan.connect (connection_manager.new_outgoing_connection, exclusive, on
+                # channel ch_id); success or the core's message come back as job_done (_on_ui_event)
+                job_id = self._call('chan.connect', ch_id=int(ch_id), dest_call=str(dest_call),
+                                    own_call=str(own_call), via=[str(c) for c in via_calls],
+                                    port_id=int(self._port_index), axip_host=str(axip_address[0]),
+                                    axip_port=int(axip_address[1]), ch_msg=ch_id)
+                if job_id:
+                    self._pending = (job_id, addrs_str, hist_ent, ch_id)
+                    self.after(JOB_POLL_MS, self._poll_ui)
 
-                if conn:
-                    if addrs_str in list(self._conn_hist.keys()):
-                        # Bring the newest Entry up in the List
-                        del self._conn_hist[addrs_str]
-                    self._conn_hist[addrs_str] = getNew_ConnHistory(
-                        own_call=hist_call,
-                        ssid=int(ssid),
-                        dest_call=dest_call,
-                        add_str=addrs_str,
-                        port_id=self._port_index,
-                    )
-                    trim_conn_history(self._conn_hist)
-                    self._main.ch_status_update()
-                    self._destroy_new_conn_win()
-                else:
-                    self._main.sysMsg_to_qso(msg, ch_id)
+    # ------------------------------------------------------------ facade (Fern-GUI S2)
+    def _ports(self) -> dict:
+        """ {port_id: row} of the 'ports' snapshot (name, type, running[, virtual]); {} if the core says no """
+        try:
+            return dict(self._ui.query('ports') or {})
+        except Exception as ex:
+            logger.warning(f"NewConnWin: ports not read ({ex})")
+            return {}
+
+    def _stat_calls(self, port_id) -> list:
+        """ own station calls of a port that exists (api.get_stat_calls_fm_port did the same) """
+        if port_id not in self._ports():
+            return []
+        return list(POPT_CFG.get_stationCalls_fm_port(port_id) or [])
+
+    def _free_ssids(self, call: str) -> list:
+        try:
+            return list(self._ui.query('free_ssids', call=str(call or '')) or [])
+        except Exception as ex:
+            logger.warning(f"NewConnWin: free SSIDs not read ({ex})")
+            return []
+
+    def _mh_axip(self, call: str) -> tuple:
+        """ (host, port) known for a call (UserDB, MH); ('', 0) if unknown. The query gives a list (JSON) """
+        try:
+            ent = tuple(self._ui.query('mh_axip', call=str(call or '')) or ('', 0))
+        except Exception as ex:
+            logger.warning(f"NewConnWin: AXIP address not read ({ex})")
+            return '', 0
+        return (ent + ('', 0))[:2]
+
+    def _call(self, name: str, ch_msg=None, **args):
+        """ a command; refused: the reason in the QSO of ch_msg (or the log), returns the job id or 0 """
+        try:
+            return self._ui.call(name, **args)
+        except Exception as ex:
+            if ch_msg is not None:
+                self._main.sysMsg_to_qso(f'*** Error. {ex}', ch_msg)
+            logger.warning(f"NewConnWin: {name} refused ({ex})")
+            return 0
+
+    def _poll_ui(self):
+        if self._pending is None or self._ui_sub is None:
+            return
+        self._ui_sub.drain()
+        if self._pending is not None:
+            try:
+                self.after(JOB_POLL_MS, self._poll_ui)
+            except tk.TclError:
+                pass
+
+    def _on_ui_event(self, kind, fields):
+        if kind != 'job_done' or self._pending is None or fields.get('id') != self._pending[0]:
+            return
+        _job, addrs_str, hist_ent, ch_id = self._pending
+        self._pending = None
+        if not fields.get('ok'):
+            self._main.sysMsg_to_qso(str(fields.get('error') or '*** Error. No connection.'), ch_id)
+            return
+        if addrs_str in self._conn_hist:
+            del self._conn_hist[addrs_str]      # bring the newest entry up in the list
+        self._conn_hist[addrs_str] = hist_ent
+        trim_conn_history(self._conn_hist)
+        self._main.ch_status_update()
+        self._destroy_new_conn_win()
 
     def _refuse_dup_digi(self, via_calls, ch_id) -> bool:
         """ R41 3a (DEV-AX25: build_new_connection refuses it): the same digi twice in the path sends every frame
@@ -421,7 +483,7 @@ class NewConnWin(PoPTToplevel):
     @staticmethod
     def hist_own_call(ent: dict):
         """ (own call, ssid as int) of a connect history entry; old entries keep the SSID in the call
-        ('MD1TES-5'). PRIO 28: the SSID was a string then and never matched the free SSIDs (ints). """
+        ('MD1XYZ-5'). PRIO 28: the SSID was a string then and never matched the free SSIDs (ints). """
         own_call = str(ent.get('own_call', '') or '')
         ssid = ent.get('ssid', 0)
         if '-' in own_call:
@@ -442,7 +504,7 @@ class NewConnWin(PoPTToplevel):
         if own_call:
             self._own_call_var.set(own_call)
             self._set_ssid()
-            free_ssid_list = self._popt_handler.connection_manager.get_free_ssid_s_fm_call(own_call)
+            free_ssid_list = self._free_ssids(own_call)
             if ssid in free_ssid_list:
                 self._own_ssid_var.set(ssid)
 
@@ -453,12 +515,12 @@ class NewConnWin(PoPTToplevel):
         if own_call:
             self._own_call_var.set(own_call)
             self._set_ssid()
-            free_ssid_list = self._popt_handler.connection_manager.get_free_ssid_s_fm_call(own_call)
+            free_ssid_list = self._free_ssids(own_call)
             if ssid in free_ssid_list:
                 self._own_ssid_var.set(ssid)
 
     def _set_ssid(self, event=None):
-        free_ssid_list = self._popt_handler.connection_manager.get_free_ssid_s_fm_call(self._own_call_var.get())
+        free_ssid_list = self._free_ssids(self._own_call_var.get())
         if not free_ssid_list:
             free_ssid_list = ['']
 
@@ -488,6 +550,10 @@ class NewConnWin(PoPTToplevel):
         self._call_txt_inp.config(values=vals)
 
     def _destroy_new_conn_win(self):
+        sub, self._ui_sub = getattr(self, '_ui_sub', None), None
+        if sub is not None:
+            self._ui.unsubscribe(sub)
+        self._pending = None
         self.destroy()
         self._main.toplevel_manager.new_conn_win = None
 

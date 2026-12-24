@@ -215,99 +215,100 @@ class TestDualPortLimits(TkCase):
         self.assertLessEqual(len(lines), 10)
         self.assertEqual(lines[-2], 'l29')                  # newest kept
 
-    def test_m6_buffer_is_bounded(self):
-        from gui import guiDualPortMon as dp
-        port = SimpleNamespace(check_dualPort=lambda: True, dualPort_monitor_buf=list(range(50)))
-        fake = SimpleNamespace(_port=port, _port_mon_buf=list(range(-20, 0)))
-        with mock.patch.object(dp, 'DP_MAX_BUF', 30):
-            got = dp.DP_MonitorTab._get_mon_buf(fake)
-        self.assertEqual(got, list(range(50)))
-        self.assertEqual(port.dualPort_monitor_buf, [])
-        self.assertEqual(fake._port_mon_buf, list(range(20, 50)))
-
+    # Fern-GUI S2 (Auftrag 3): the pairs come from the core's ring (stream query 'dualport_monitor' with a sequence
+    # number) - the port buffer, take()/clear() of the GUI and the window history (_HISTORY) are gone
     @staticmethod
-    def _tab(port, buf=None):
+    def _tab(ui, port_id=7):
         from gui import guiDualPortMon as dp
-        fake = SimpleNamespace(_port=port, _port_mon_buf=list(buf or []), _restore=[],
+        fake = SimpleNamespace(_ui=ui, port_id=port_id, _since=0, _pending=[],
                                _primPort_text=mock.MagicMock(), _secPort_text=mock.MagicMock())
-        fake._takes = lambda: dp.DP_MonitorTab._takes(fake)
         return dp, fake
 
     @staticmethod
-    def _port(calls, entries):
-        return SimpleNamespace(port_id=7, check_dualPort=lambda: True, dualPort_monitor_buf=['never touched'],
-                               dualPort_monitor_take=lambda: calls.append('take') or list(entries),
-                               dualPort_monitor_clear=lambda: calls.append('clear'))
+    def _compact(n, tx=False):
+        return {'tx': tx, 'raw': f'{n:02x}', 'time': None, 'mod': 8}
 
-    def test_m6_takes_from_a_locked_port_buffer(self):
-        # port group D1-5 (DEV-AX25): take()/clear() instead of re-assigning the port's list
-        calls = []
-        port = self._port(calls, [1, 2, 3])
-        dp, fake = self._tab(port, [0])
-        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [1, 2, 3])
-        self.assertEqual(fake._port_mon_buf, [0, 1, 2, 3])
-        dp.DP_MonitorTab.close_tab(fake)
-        self.assertEqual(port.dualPort_monitor_buf, ['never touched'])
-        self.assertEqual(calls, ['take'])
-        dp._HISTORY.clear()
+    def test_reads_from_the_ring_by_sequence_number(self):
+        from tests.fake_ui_client import FakeUiClient
+        c = self._compact
+        ring = {7: [(1, (c(1), None)), (2, (None, c(2, tx=True)))]}
 
-    def test_history_comes_back_after_reopening(self):
-        # KOORDINATION>GUI-67: closing and opening the monitor again keeps what was shown
-        calls = []
-        port = self._port(calls, ['b'])
-        dp, first = self._tab(port, ['a'])
-        dp.DP_MonitorTab.close_tab(first)
-        self.assertEqual(list(dp._HISTORY), [7])
-        _dp, second = self._tab(port)
-        second._restore = dp.take_history(port)
-        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['a', 'b'])
-        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(second), ['b'])        # the history only once
-        self.assertEqual(second._port_mon_buf, ['a', 'b', 'b'])
-        dp._HISTORY.clear()
+        def stream(port_id, since):
+            return {'seq': ring[port_id][-1][0], 'dropped': 0, 'more': False,
+                    'entries': tuple(pair for seq, pair in ring[port_id] if seq > since)}
+        ui = FakeUiClient(queries={'dualport_monitor': stream})
+        dp, fake = self._tab(ui)
+        with mock.patch.object(dp, 'decode_side', lambda side: {'n': int(side['raw'], 16)}):
+            got = dp.DP_MonitorTab._get_mon_buf(fake)
+            self.assertEqual(got, [[{'tx': False, 'ax25frame': {'n': 1}}, {}],
+                                   [{}, {'tx': True, 'ax25frame': {'n': 2}}]])
+            self.assertEqual(fake._since, 2)
+            self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [])  # nothing new
+            ring[7].append((3, (c(3), None)))
+            self.assertEqual(len(dp.DP_MonitorTab._get_mon_buf(fake)), 1)
+        self.assertEqual(ui.asked[-1], ('dualport_monitor', {'port_id': 7, 'since': 2}))
 
-    def test_history_not_for_a_new_port_with_the_same_number(self):
-        # review R17: a port created anew (reinit, new config) under the same number starts empty
-        calls = []
-        old_port = self._port(calls, [])
-        dp, tab = self._tab(old_port, ['a'])
-        dp.DP_MonitorTab.close_tab(tab)
-        new_port = self._port(calls, [])
-        self.assertEqual(dp.take_history(new_port), [])
-        self.assertEqual(dp._HISTORY, {})                     # dropped, not kept for later
-        dp.keep_history(old_port, ['a'])
-        self.assertEqual(dp.take_history(old_port), ['a'])
-        self.assertEqual(dp.take_history(old_port), [])       # once
+    def test_more_reads_the_next_page_at_once(self):
+        from tests.fake_ui_client import FakeUiClient
+        pages = {0: (2, True), 2: (4, True), 4: (6, True), 6: (8, True), 8: (9, False)}
 
-    def test_history_without_weak_references(self):
+        def stream(port_id, since):
+            seq, more = pages[since]
+            return {'seq': seq, 'dropped': 0, 'more': more, 'entries': tuple((self._compact(n), None)
+                                                                               for n in range(since, seq))}
+        dp, fake = self._tab(FakeUiClient(queries={'dualport_monitor': stream}))
+        with mock.patch.object(dp, 'decode_side', lambda side: {'n': int(side['raw'], 16)}):
+            first = dp.DP_MonitorTab._get_mon_buf(fake)
+            self.assertEqual(len(first), 2 * dp.DP_READ_PAGES)          # at most DP_READ_PAGES pages per tick
+            self.assertEqual(len(dp.DP_MonitorTab._get_mon_buf(fake)), 1)  # the rest next tick
+        self.assertEqual(fake._since, 9)
+
+    def test_real_codec_round_trip(self):
+        # the compact side of the core (hex of the AX.25 frame) back into a frame conf the formatter can show
+        from ax25.ax25_util.ax25monitor import monitor_frame_inp
+        from core.ui_port.dualport import compact_side
         from gui import guiDualPortMon as dp
+        from tests.device_fakes import ui_frame_bytes
+        raw = ui_frame_bytes('MD1ABC', 'MD2XYZ', b'hallo')
+        side = compact_side({'tx': True, 'ax25frame': {}, 'frame_rawData': raw})
+        drawn = dp._side(side)
+        self.assertTrue(drawn['tx'])
+        text = monitor_frame_inp(drawn['ax25frame'], {'port_name': 'P1', 'distance': False, 'aprs_dec': False,
+                                                      'nr_dec': False, 'hex_out': False, 'decoding': 'Auto'})
+        self.assertIn('MD1ABC', text)
+        self.assertIn('hallo', text)
+        self.assertEqual(dp._side(None), {})
 
-        class Slotted:
-            __slots__ = ('port_id',)
+    def test_core_says_no_nothing_drawn(self):
+        from tests.fake_ui_client import FakeUiClient
+        dp, fake = self._tab(FakeUiClient())                    # query unknown -> refused
+        self.assertEqual(dp.DP_MonitorTab._get_mon_buf(fake), [])
+        self.assertEqual(fake._since, 0)
 
-            def __init__(self):
-                self.port_id = 3
-        port = Slotted()
-        dp.keep_history(port, ['x'])
-        self.assertEqual(dp.take_history(Slotted()), [])
-        dp.keep_history(port, ['x'])
-        self.assertEqual(dp.take_history(port), ['x'])
-
-    def test_clear_empties_port_and_history(self):
-        calls = []
-        port = self._port(calls, [])
-        dp, fake = self._tab(port, ['x'])
-        dp.keep_history(port, ['old'])
-        fake._restore = ['old']
+    def test_clear_is_a_command_and_empties_the_texts(self):
+        from tests.fake_ui_client import FakeUiClient
+        ui = FakeUiClient()
+        dp, fake = self._tab(ui)
+        fake._pending = ['x']
         dp.DP_MonitorTab.del_mon_buf(fake)
-        self.assertEqual(calls, ['clear'])
-        self.assertEqual((fake._port_mon_buf, fake._restore, dp._HISTORY), ([], [], {}))
-        self.assertEqual(port.dualPort_monitor_buf, ['never touched'])
+        self.assertEqual(ui.calls_named('portgroup.monitor_clear'), [{'port_id': 7}])
+        self.assertEqual(fake._pending, [])
+        fake._primPort_text.delete.assert_called_once_with('1.0', tk.END)
+        fake._secPort_text.delete.assert_called_once_with('1.0', tk.END)
 
-    def test_clear_on_an_old_port_resets_its_list(self):
-        port = SimpleNamespace(port_id=8, check_dualPort=lambda: True, dualPort_monitor_buf=[1, 2])
-        dp, fake = self._tab(port, ['x'])
+    def test_clear_refused_still_empties_the_window(self):
+        from tests.fake_ui_client import FakeUiClient
+        ui = FakeUiClient(refuse={'portgroup.monitor_clear'})
+        dp, fake = self._tab(ui)
         dp.DP_MonitorTab.del_mon_buf(fake)
-        self.assertEqual((port.dualPort_monitor_buf, fake._port_mon_buf), ([], []))
+        fake._primPort_text.delete.assert_called_once_with('1.0', tk.END)
+
+    def test_no_live_port_access_left(self):
+        import inspect
+        from gui import guiDualPortMon as dp
+        src = inspect.getsource(dp)
+        for name in ('dualPort_monitor_buf', 'dualPort_monitor_take', 'get_PH_mainGUI', '_HISTORY', 'check_dualPort'):
+            self.assertNotIn(name, src)
 
 
 class TestMhCompare(unittest.TestCase):

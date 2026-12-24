@@ -33,11 +33,6 @@
  "gui/ft/guiFileTX.py": {
   "get_conn": 1
  },
- "gui/guiDualPortMon.py": {
-  "buffers": 6,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
  "gui/guiMH/guiMH.py": {
   "get_PH_mainGUI": 1
  },
@@ -86,11 +81,6 @@
  },
  "gui/guiMain/ui_events_tk.py": {
   "POPT_CFG_write": 1
- },
- "gui/guiNewConnWin.py": {
-  "USER_DB": 1,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 17
  },
  "gui/mesh/guiMeshChat.py": {
   "get_PH_mainGUI": 1

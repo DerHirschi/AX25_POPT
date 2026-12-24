@@ -1,58 +1,47 @@
-import weakref
+import logging
 import tkinter as tk
 from tkinter import ttk, TclError, Menu
 
 from ax25.ax25_util.ax25monitor import monitor_frame_inp
 from cfg.constant import FONT, PARAM_MAX_MON_LEN
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.ui_port.dualport import decode_side
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.guiToplevelBase import PoPTToplevel
 
 DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monitor)
-DP_MAX_BUF = 2000                   # frame pairs kept for redrawing after the tab was closed
 # R46: frame pairs formatted per tick (0.25 s). A tab that was not shown collects up to GROUP_MON_MAX pairs in the
 # port; formatting all of them at the tab switch froze the GUI - the rest follows in the next ticks
 DP_CHUNK = 300
-# With take() (port group D1-5) the port no longer keeps what the window has read: the frame pairs of a closed
-# tab wait here (GUI side, per primary port) and come back when the monitor is opened again (KOORDINATION>GUI-67).
-# Stored with a reference to the port object: a port created anew under the same number (reinit, new config)
-# does not get the old port's frames (review R17).
-_HISTORY: dict = {}         # port_id -> (port reference, frame pairs)
+DP_READ_PAGES = 4                   # pages of the stream query read per tick (500 pairs each, 'more')
+# Fern-GUI S2 (Auftrag 3): the frame pairs come from the core's ring with a sequence number (stream query
+# 'dualport_monitor', sketch §3.5). The window only remembers how far it has read: a closed and opened monitor reads
+# the ring from the start (since=0) - what the window history (KOORDINATION>GUI-67) did before - and two
+# user interfaces see the same pairs (no take() that empties the port for the other one).
 
 
-def _port_ref(port):
-    try:
-        return weakref.ref(port)
-    except TypeError:
-        return id(port)
-
-
-def _same_port(ref, port) -> bool:
-    if isinstance(ref, weakref.ref):
-        return ref() is port
-    return ref == id(port)
-
-
-def keep_history(port, entries: list):
-    _HISTORY[getattr(port, 'port_id', None)] = (_port_ref(port), list(entries))
-
-
-def take_history(port) -> list:
-    """ The kept frame pairs of this very port object (once); [] for a new port under the same number """
-    ref, entries = _HISTORY.pop(getattr(port, 'port_id', None), (None, []))
-    return list(entries) if ref is not None and _same_port(ref, port) else []
+def _side(side) -> dict:
+    """ one side of a pair as the window draws it: {} or {'tx', 'ax25frame': frame conf} """
+    if not side:
+        return {}
+    conf = decode_side(side)
+    return {'tx': bool(side.get('tx', False)), 'ax25frame': conf} if conf else {}
 
 
 class DP_MonitorTab(ttk.Frame):
-    def __init__(self, root_win, port):
+    def __init__(self, root_win, ui_client, group: dict):
+        """ group: a row of the query 'port_groups' {'primary': port id, 'secondary': port id} """
         ttk.Frame.__init__(self, root_win)
         self.pack(fill=tk.BOTH, expand=True)
         self._text_size     = POPT_CFG.get_guiCFG_text_size()
-        self._port          = port
-        self._port_mon_buf  = []
-        self._restore       = take_history(port) if self._takes() else []
+        self._ui            = ui_client
+        self.port_id        = int(group.get('primary'))
+        self._sec_port_id   = group.get('secondary')
+        self._since         = 0         # sequence number read up to (ring of the core)
         self._pending       = []        # pairs read but not drawn yet (DP_CHUNK per tick), oldest first
         #################################################
         upper_frame = ttk.Frame(self, height=15)
@@ -150,29 +139,29 @@ class DP_MonitorTab(ttk.Frame):
         self._secPort_text.yview_moveto(self._primPort_text.yview()[0])
 
     def _get_mon_buf(self):
-        if not self._port.check_dualPort():
-            return []
-        take = getattr(self._port, 'dualPort_monitor_take', None)
-        if callable(take):      # port group D1-5: thread-safe, nothing lost between read and reset
-            tmp = self._restore + list(take())
-            self._restore = []
-        else:                   # older port without the lock
-            tmp = list(self._port.dualPort_monitor_buf)
-            self._port.dualPort_monitor_buf = self._port.dualPort_monitor_buf[len(tmp):]
-        self._port_mon_buf += tmp
-        if len(self._port_mon_buf) > DP_MAX_BUF:
-            del self._port_mon_buf[:-DP_MAX_BUF]
-        return tmp
+        """ the frame pairs since the last read: stream query 'dualport_monitor' (oldest first). A side comes in
+        the compact form {tx, raw (hex), time, mod} or None; decode_side gives the formatter its frame conf back.
+        'more': the answer was cut (DP_READ_PAGES pages per tick at most, the rest next tick) """
+        out = []
+        for _page in range(DP_READ_PAGES):
+            try:
+                ans = self._ui.query('dualport_monitor', port_id=self.port_id, since=self._since) or {}
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, ('dp_mon_read', self.port_id),
+                              f"Port group monitor {self.port_id}: not read ({ex})")
+                break
+            self._since = int(ans.get('seq', self._since) or self._since)
+            out += [[_side(side) for side in pair] for pair in (ans.get('entries') or ())]
+            if not ans.get('more'):
+                break
+        return out
 
     def del_mon_buf(self):
-        clear = getattr(self._port, 'dualPort_monitor_clear', None)
-        if callable(clear):
-            clear()
-            self._restore = []
-            _HISTORY.pop(getattr(self._port, 'port_id', None), None)
-        else:
-            self._port.dualPort_monitor_buf = []
-        self._port_mon_buf = []
+        """ 'Delete' as before: the core empties the port group's ring (command), the window its texts """
+        try:
+            self._ui.call('portgroup.monitor_clear', port_id=self.port_id)
+        except Exception as ex:
+            logger.warning(f"Port group monitor {self.port_id}: not cleared ({ex})")
         self._pending = []
         self._primPort_text.configure(state='normal')
         self._primPort_text.delete('1.0', tk.END)
@@ -182,16 +171,12 @@ class DP_MonitorTab(ttk.Frame):
         self._secPort_text.configure(state='disabled')
 
     def _init_text_fm_buf(self):
-        if not self._port.check_dualPort():
-            return
         # each pair takes at least one line: older pairs than the last DP_MAX_LINES would be cut at once anyway
         mon_buf = (self._pending + self._get_mon_buf())[-DP_MAX_LINES:]
         self._pending = mon_buf[DP_CHUNK:]
         mon_buf = mon_buf[:DP_CHUNK]
-        prim_port_cfg = POPT_CFG.get_port_CFG_fm_id(self._port.dualPort_primaryPort.port_id)
-        # prim_port_cfg = self._port.dualPort_primaryPort.port_cfg
-        sec_port_cfg = POPT_CFG.get_port_CFG_fm_id(self._port.dualPort_secondaryPort.port_id)
-        # sec_port_cfg = self._port.dualPort_secondaryPort.port_cfg
+        prim_port_cfg = POPT_CFG.get_port_CFG_fm_id(self.port_id) or {}
+        sec_port_cfg = (POPT_CFG.get_port_CFG_fm_id(self._sec_port_id) if self._sec_port_id is not None else {}) or {}
         scroll = False
         mon_conf = {
             "port_name": '',
@@ -279,14 +264,9 @@ class DP_MonitorTab(ttk.Frame):
                                       selectforeground='#000068',
                                       )
 
-    def _takes(self) -> bool:
-        return callable(getattr(self._port, 'dualPort_monitor_take', None))
-
     def close_tab(self):
-        if self._takes():       # never write the port's list from the GUI thread (D1-5): keep the history here
-            keep_history(self._port, self._port_mon_buf[-DP_MAX_BUF:])
-            return
-        self._port.dualPort_monitor_buf = self._port_mon_buf + self._port.dualPort_monitor_buf
+        """ nothing to hand back: the pairs stay in the core's ring (Fern-GUI S2) """
+        return
 
     def tab_tasker(self):
         self._init_text_fm_buf()
@@ -294,7 +274,7 @@ class DP_MonitorTab(ttk.Frame):
 
 class DualPort_Monitor(PoPTToplevel):
     def __init__(self, root_win):
-        self._popt_handler = root_win.get_PH_mainGUI()
+        self._ui = root_win.get_ui_client()        # Fern-GUI S2: the core only through the facade
         # R34: title 'Port group monitor' like the menu entry (mb_pg_monitor, all languages)
         super().__init__(root_win, title=get_strTab('mb_pg_monitor', POPT_CFG.get_guiCFG_language()),
                          size=(1250, 700), offset=(0, 0),
@@ -310,14 +290,18 @@ class DualPort_Monitor(PoPTToplevel):
         self._tabControl_prim_ports.pack(side=tk.TOP, fill=tk.BOTH, expand=True, )
         self.tab_list: {int: DP_MonitorTab} = {}
 
-        all_prim_Ports = self._popt_handler.port_manager.get_all_dualPorts_primary()
+        try:
+            groups = dict(self._ui.query('port_groups') or {})
+        except Exception as ex:
+            logger.warning(f"Port group monitor: port groups not read ({ex})")
+            groups = {}
         i = 0
-        for port_id in all_prim_Ports.keys():
-            port = all_prim_Ports.get(port_id, None)
-            if port:
-                tab = DP_MonitorTab(self._tabControl_prim_ports, port, )
+        for port_id in sorted(groups):
+            group = groups.get(port_id)
+            if group:
+                tab = DP_MonitorTab(self._tabControl_prim_ports, self._ui, group)
                 self.tab_list[i] = tab
-                port_lable_text = 'Port {}'.format(port.port_id)
+                port_lable_text = 'Port {}'.format(tab.port_id)
                 self._tabControl_prim_ports.add(tab, text=port_lable_text)
                 i += 1
 
