@@ -31,6 +31,7 @@ from collections import defaultdict, deque
 
 from ax25.ax25_netrom.codec import norm_call, split_call
 from cfg.logger_config import logger
+from core.routing import lock_log
 from core.routing.config import getNew_axip_share_cfg, norm_share_addr, normalize_axip_share_cfg
 
 CROSS_DOWN_S = 60           # two links of one address down within this many seconds: one anomaly
@@ -247,6 +248,9 @@ class AxipShare:
                        f'{len(events)} anomalies ({kinds}), next check in {self._interval(stage) // 60} min')
         self.e.db.log_change('link', f'{calls} port {key[0]}: locked, {HINT_EN}, next check in '
                                      f'{self._interval(stage) // 60} min')
+        # NETROM-119 lock log: calls and port only, never the address
+        lock_log.record(self.e.db, lock_log.SRC_AXIP, '', calls, 'free', 'locked', 'axip_lock', HINT_EN,
+                        port=key[0], n=len(events))
         for peer in peers:
             if peer.conn is not None:
                 self.e.links.disconnect(peer, f'locked: {HINT_EN}')
@@ -380,6 +384,8 @@ class AxipShare:
         self._calls.pop(key, None)          # learned again from the next broadcasts
         logger.info(f'Routing: links of {", ".join(lock["calls"])} port {key[0]} free again ({why})')
         self.e.db.log_change('link', f'{", ".join(lock["calls"])} port {key[0]}: lock ended ({why})')
+        lock_log.record(self.e.db, lock_log.SRC_AXIP, '', ', '.join(lock['calls']), 'locked', 'free',
+                        'sysop' if why.startswith('by ') else 'axip_free', why, port=key[0])
 
     def unlock(self, what: str, port_id=None, by: str = 'sysop') -> list:
         """release by hand: `what` is a call of the lock or its address 'ip:port'; port_id None: every port.

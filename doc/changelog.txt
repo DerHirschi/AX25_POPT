@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routing, Reiter Prüfung: Ein Filter über der Liste der Wege (Alle / ohne ok / nur gesperrt, ab Werk ohne ok, wird
+  gemerkt) und ein Sperr-Log. Es zeigt jede automatische und manuelle Sperre und Aufhebung (Routenprüfung, Sysop,
+  Flap-Dämpfung, AXIP-Adresssperre) mit Zeit, Ziel, Link, alt→neu und Grund. Umschalter im Rahmentitel „Verlauf und
+  Hinweise“. Dauerhaft in data/routing/locks_JJJJ-MM.jsonl, im CLI ROUTING CHECK LOCKLOG [n].
 - Routenprüfung: Automatische Prüfungen, die nacheinander ohne ok scheitern, machen den Weg nach „Fehler bis tot“
   auch dann tot, wenn die Nachprüfungen nicht ins Fehler-Zeitfenster passen. Vorher blieb der Weg dann ewig verdächtig.
   Der Reiter Prüfung weist auf so eine Einstellung hin. Eine offene Routenverfolgung von Hand hält die automatischen

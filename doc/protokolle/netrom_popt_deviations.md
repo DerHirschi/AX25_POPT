@@ -547,6 +547,29 @@ doubles to the cap; only way unchanged, with an alternative the other way wins; 
 route_quality links; lock stays 0; probation × damping capped; broadcasts carry the damped quality; off: no effect
 and running dampings end; outside the window no trigger.
 
+### 3.16 Lock log (NETROM-119, R50; local only, nothing on the air)
+
+Every automatic and manual start and end of a lock is one entry (`core/routing/lock_log.py`):
+
+| Source | Entries (reason key) |
+|---|---|
+| check | suspect/probation -> dead or locked (fails_row, fails_window, hard, verify, probation_failed, probe_failed), dead -> ok/probation (lock_over, announced, probe_ok, ok_count, effect_off), probation -> ok (probation_passed), suspect -> ok (expired) |
+| manual | sysop lock and release of a way (sysop); the config locks at start are not logged |
+| flap | damping start (flaps), factor doubled (flap_more), end (flap_calm, flap_off) |
+| axip | address lock start (axip_lock) and end (axip_free, sysop); calls and port only, never the address |
+
+suspect from one failure and ok by ok_count are no lock events (they stay in the history). An entry holds time,
+source, destination, link, port, old and new state, the reason key with its arguments and the English text of the
+original reason; the GUI shows the reason in its language, an unknown key (newer core) the English text.
+- Memory: the last 500 entries (`RoutingDB.lock_log`), newest 200 in the check snapshot (`locklog`).
+- File: `data/routing/locks_YYYY-MM.jsonl` over the routing history (same switch `check.history`, same keep_days
+  and clean-up), at most 5000 entries per month (more only in memory, one warning). At start the last 500 of this
+  and the last month are loaded.
+- CLI: `ROUTING CHECK LOCKLOG [1..500]` (default 20, newest first, also for non-sysops: read only).
+- GUI tab Check: the frame title switches 'History and hints' / 'Lock log'; a selected way shows only its entries.
+  Above the list of ways a filter all / without ok / locked only (manual, dead, blocked, probation); default
+  without ok, kept in `gui_main_parm['gui_rt_check_filter']`; the title shows shown/all.
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,

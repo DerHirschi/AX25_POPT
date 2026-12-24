@@ -582,6 +582,8 @@ def getNew_maniGUI_parm():
         gui_routing_net_view        = {},
         # Overall system window: the connection table beside the schema shown (DEV-GUI R50, user)
         gui_schema_table            = True,
+        # Routing window, tab Check: filter of the list of ways all / no_ok / locked (NETROM-119, R50)
+        gui_rt_check_filter         = 'no_ok',
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,

@@ -16,6 +16,7 @@ import time
 from ax25.ax25_netrom.codec import norm_call, split_call
 from cfg.logger_config import logger
 from cfg.units import distance_unit, fmt_distance, to_display_distance
+from core.routing.lock_log import fmt_line
 from core.routing.routing_db import CLI_WAIT, read_lock
 from core.routing.constants import (
     DG, VC, VC_FAR, DIRTY, INP, TNN, THENET, NETROM, FLEXNET, LOCAL, LOCAL_M, TYPE_CODES,
@@ -739,4 +740,13 @@ def show_locks(locks: dict, call: str = '', now: float = None, is_link: bool = N
                 until += f" ({2 ** int(e['level'])}x)"
         lines.append(f"{e['kind']:<8} {e['source']:<9} {_lock_text(e):<31} "
                      f"{_lock_time(e.get('since'), now):<12} {until}".rstrip())
+    return '\r'.join(lines) + '\r'
+
+
+def show_lock_log(entries: list) -> str:
+    """ROUTING CHECK LOCKLOG [n] (NETROM-119): newest first"""
+    if not entries:
+        return 'Lock log: no entries.\r'
+    lines = [f'Lock log, newest first ({len(entries)}):', 'Time             Source Dest      Link         Old->New  Reason']
+    lines += [fmt_line(entry) for entry in entries]
     return '\r'.join(lines) + '\r'

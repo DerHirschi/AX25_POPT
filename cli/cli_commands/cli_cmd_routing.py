@@ -624,6 +624,12 @@ class CliCmdRouting(CliModulBase):
         """ROUTING CHECK / BLOCK / UNBLOCK (PoPT, Phase 7). Changes: sysop only."""
         words = [w.upper() for w in words]
         note = ''
+        if sub == 'CHECK' and words and words[0] == 'LOCKLOG':        # NETROM-119, read only: everybody
+            if len(words) > 2 or (len(words) == 2 and not (words[1].isdigit() and 1 <= int(words[1]) <= 500)):
+                return 'Syntax: ROUTING CHECK LOCKLOG [1..500]\r'
+            with read_lock(engine.db, 'cli', CLI_WAIT):
+                entries = engine.db.lock_log.entries(int(words[1]) if len(words) == 2 else 20)
+            return cli_view.show_lock_log(entries)
         if (sub in ('BLOCK', 'UNBLOCK') or words) and not self._is_sysop():
             note, sub, words = self.SYSOP_REQUIRED, 'CHECK', []
         admin = engine.admin
@@ -646,7 +652,8 @@ class CliCmdRouting(CliModulBase):
                 admin.check_set(cyclic_gap=int(words[1]))     # NETROM-113: own gap of the cyclic checks
             else:
                 return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
-                        'ON|OFF | RECHECK <0..240 min, 0 = automatic> | CYCLICGAP <0..86400 s, 0 = minimum gap>]\r')
+                        'ON|OFF | RECHECK <0..240 min, 0 = automatic> | CYCLICGAP <0..86400 s, 0 = minimum gap> '
+                        '| LOCKLOG [1..500]]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with read_lock(engine.db, 'cli', CLI_WAIT):
             snap = engine.check.snapshot()

@@ -55,6 +55,7 @@ from __future__ import annotations
 import time
 from collections import OrderedDict, deque
 
+from core.routing import lock_log
 from core.routing.constants import DG, LEARN, is_netrom_class
 
 OK, SUSPECT, DEAD, PROBATION = 'ok', 'suspect', 'dead', 'probation'
@@ -140,6 +141,7 @@ class RouteCheck:
         self._cycle = deque()                       # cyclic: destinations still to check
         self._demand = deque()                      # on demand: (dest, nbr) to check
         self._manual: set[tuple[str, str]] = set()
+        self._configured = False                    # NETROM-119: first configure() (start) logs no sysop locks
         self._verify: OrderedDict[tuple[str, str], float] = OrderedDict()   # suspicion -> due time
         self._next_kind = ''                        # kind of the next own request (on_request)
 
@@ -152,6 +154,11 @@ class RouteCheck:
             state = self.pairs.get((dest, nbr))
             if state is None or not state.blocked or state.state != DEAD:
                 self.db.unblock_route(dest, nbr)
+            lock_log.record(self.db, lock_log.SRC_MANUAL, dest, nbr, 'locked', 'free', 'sysop')   # NETROM-119
+        if self._configured:                # not the locks of the config at start
+            for dest, nbr in sorted(manual - self._manual):
+                lock_log.record(self.db, lock_log.SRC_MANUAL, dest, nbr, 'free', 'locked', 'sysop')
+        self._configured = True
         self._manual = manual
         for dest, nbr in manual:
             self._apply_block(dest, nbr)
@@ -162,7 +169,7 @@ class RouteCheck:
                     self.db.unblock_route(state.dest, state.nbr)
                     state.blocked = False
                 if state.state == PROBATION:
-                    self._set(state, OK, 'effect off')
+                    self._set(state, OK, 'effect off', 'effect_off')
         else:
             for state in self.pairs.values():
                 if state.state == DEAD and not state.blocked:
@@ -239,7 +246,7 @@ class RouteCheck:
             if ok:
                 self._set(state, OK, 'verify: ok')
             elif hard:
-                self._set_dead(state, f"verify: {hard.replace('_', ' ')}")
+                self._set_dead(state, f"verify: {hard.replace('_', ' ')}", why='verify')
             else:
                 self.observe(dest, via, False, 'verify', detail, active=True)
             return
@@ -302,7 +309,7 @@ class RouteCheck:
                 state.last_ok_count = now
             if state.oks >= self.cfg.get('ok_count', 2):
                 if state.state == DEAD:
-                    self._release(state, f'{state.oks} ok')
+                    self._release(state, f'{state.oks} ok', 'ok_count', n=state.oks)
                 else:
                     self._set(state, OK, f'{state.oks} ok')
             return
@@ -314,7 +321,7 @@ class RouteCheck:
         if state.state == DEAD:
             return
         if state.state == PROBATION:
-            self._set_dead(state, f'{source}: failed in probation', backoff=True)
+            self._set_dead(state, f'{source}: failed in probation', backoff=True, why='probation_failed')
             return
         if hard and source == 'nrr-manual' and self.cfg.get('verify', True):
             # a manual 'no route' / 'loop' is only a suspicion: one automatic NRR decides
@@ -323,7 +330,7 @@ class RouteCheck:
             self._verify[(dest, nbr)] = now + self.recheck_gap()
             return
         if hard:
-            self._set_dead(state, f"{source}: {hard.replace('_', ' ')}")
+            self._set_dead(state, f"{source}: {hard.replace('_', ' ')}", why='hard')
             return
         if state.state == OK:
             self._set(state, SUSPECT, source)
@@ -331,7 +338,8 @@ class RouteCheck:
                 self._demand.append((dest, nbr))
         if state.state == SUSPECT and state.streak >= self.cfg.get('fail_count', 3):
             # R50-RC-1 (KOORDINATION): automatic checks failed in a row count without the window
-            self._set_dead(state, f'{state.streak} automatic checks failed in a row')
+            self._set_dead(state, f'{state.streak} automatic checks failed in a row', why='fails_row',
+                           n=state.streak)
             return
         if state.state == SUSPECT and len(state.fails) >= self.cfg.get('fail_count', 3) \
                 and any(act for _t, act in state.fails):
@@ -345,9 +353,9 @@ class RouteCheck:
                                                 f'{"last one manual" if manual else "NRR only manual"}, '
                                                 f'verification pending')
                 return
-            self._set_dead(state, f'{len(state.fails)} fails')
+            self._set_dead(state, f'{len(state.fails)} fails', why='fails_window', n=len(state.fails))
 
-    def _set(self, state: PairState, new: str, reason: str):
+    def _set(self, state: PairState, new: str, reason: str, why: str = '', **args):
         old, state.state = state.state, new
         state.since = time.time()
         if new != SUSPECT:
@@ -382,11 +390,16 @@ class RouteCheck:
                 state.blocked = True
             reason = f'{reason}, lock {state.lock / 60:.0f} min'
         self.db.log_change('check', f'{state.dest} via {state.nbr}: {old} -> {new} ({reason})')
+        if why or DEAD in (old, new) or PROBATION in (old, new):
+            # NETROM-119 lock log: dead / locked, released, probation, suspicion expired
+            shown = 'locked' if new == DEAD and state.blocked else new
+            lock_log.record(self.db, lock_log.SRC_CHECK, state.dest, state.nbr, old, shown, why or 'other', reason,
+                            **args)
 
-    def _set_dead(self, state: PairState, reason: str, backoff: bool = False):
+    def _set_dead(self, state: PairState, reason: str, backoff: bool = False, why: str = '', **args):
         if backoff and self.cfg.get('backoff', True):
             state.level += 1
-        self._set(state, DEAD, reason)
+        self._set(state, DEAD, reason, why, **args)
 
     def lock_time(self, level: int) -> float:
         """s of a lock: max_block, doubled per backoff level, at most backoff_max."""
@@ -408,13 +421,13 @@ class RouteCheck:
             return True
         return False
 
-    def _release(self, state: PairState, reason: str):
+    def _release(self, state: PairState, reason: str, why: str = '', **args):
         """End of a lock: probation if it acts (effect) and another way exists, else ok."""
         if self.cfg.get('effect') and int(self.cfg.get('probation_factor', 4)) > 1 \
                 and self.has_alternative(state.dest, state.nbr):
-            self._set(state, PROBATION, reason)
+            self._set(state, PROBATION, reason, why, **args)
         else:
-            self._set(state, OK, reason)
+            self._set(state, OK, reason, why, **args)
 
     def _probe_result(self, dest: str, nbr: str, ok: bool, hard: str, detail: str):
         """Verification NRR shortly before the end of a lock."""
@@ -426,10 +439,10 @@ class RouteCheck:
         state.events.append((now, ok, 'probe', detail))
         state.last_check = state.last = now
         if ok:
-            self._release(state, 'probe: ok')
+            self._release(state, 'probe: ok', 'probe_ok')
         elif hard or state.probes >= 2:
             self._set_dead(state, f"probe: {hard.replace('_', ' ') if hard else 'no answer'}, locked again",
-                           backoff=True)
+                           backoff=True, why='probe_failed')
         # first timeout: tick() sends the second probe before the lock ends
 
     # ------------------------------------------------------------------ timers (worker, 1 s)
@@ -444,7 +457,7 @@ class RouteCheck:
                 if now - state.step_since >= step:
                     factor = state.factor // 2
                     if factor <= 1:
-                        self._set(state, OK, 'probation passed')
+                        self._set(state, OK, 'probation passed', 'probation_passed')
                     else:
                         state.factor, state.step_since = factor, now
                         self.db.penalize_route(state.dest, state.nbr, factor)
@@ -458,12 +471,12 @@ class RouteCheck:
             if now - state.since > (state.lock or self.lock_time(state.level)):
                 if self._probe_running(state):
                     continue                                    # wait for the verification answer
-                self._release(state, 'lock time over')
+                self._release(state, 'lock time over', 'lock_over')
                 continue
             if state.blocked:
                 reported = self.db.route_blocks.get((state.dest, state.nbr))
                 if state.reported == 0 and reported:
-                    self._release(state, 'announced again')    # withdrawn, then announced again
+                    self._release(state, 'announced again', 'announced')    # withdrawn, then announced again
                     continue
                 state.reported = reported
         self._planner(now)
@@ -484,7 +497,8 @@ class RouteCheck:
         key = (state.dest, state.nbr)
         if key in self._verify or any(i['dest'] == state.dest and i['via'] == state.nbr for i in self.pending.values()):
             return
-        self._set(state, OK, f'suspicion expired (no failure in {window // 60:.0f} min)')
+        self._set(state, OK, f'suspicion expired (no failure in {window // 60:.0f} min)', 'expired',
+                  w=round(window / 60))
 
     def _probe_running(self, state: PairState) -> bool:
         return any(i.get('kind') == 'probe' and i['dest'] == state.dest and i['via'] == state.nbr
@@ -694,6 +708,12 @@ class RouteCheck:
         return [dict(a=a, b=b, dests=sorted(d)) for (a, b), d in sorted(failing.items())
                 if len(d) >= 2 and (a, b) not in good]
 
+    LOCKLOG_SNAP = 200      # NETROM-119: newest lock log entries in the snapshot (GUI)
+
+    def _locklog(self) -> list:
+        ring = getattr(self.db, 'lock_log', None)
+        return ring.entries(self.LOCKLOG_SNAP) if ring is not None else []
+
     def hints(self) -> dict:
         learn_only = []
         for call in self.db.nodes:
@@ -733,6 +753,7 @@ class RouteCheck:
                    for s in self.pairs.values() if s.state != OK or s.events],
             verify=[dict(dest=d, nbr=n, due=t) for (d, n), t in self._verify.items()],
             segments=self.segments(), hints=self.hints(), recheck_gap=self.recheck_gap(),
+            locklog=self._locklog(),
         )
 
     def counts(self) -> dict:

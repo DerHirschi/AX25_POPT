@@ -122,3 +122,38 @@ def recheck_text(check: dict, s) -> str:
         return ''
     auto = not (check.get('cfg') or {}).get('recheck_min')
     return s('rt_check_recheck_eff').format(minutes) + (' ' + s('rt_check_recheck_auto') if auto else '')
+
+
+# ---- NETROM-119: filter of the list of ways, lock log lines ----------------------------------------------------
+FILTERS = ('all', 'no_ok', 'locked')
+FILTER_DEFAULT = 'no_ok'
+FILTER_CFG_KEY = 'gui_rt_check_filter'      # gui_main_parm, kept over restarts
+
+
+def norm_filter(value) -> str:
+    return value if value in FILTERS else FILTER_DEFAULT
+
+
+def pair_shown(pair: dict, mode: str) -> bool:
+    """all: every row; no_ok: not ok (a manual lock always); locked: manual, dead, blocked or probation"""
+    if mode == 'all' or pair.get('manual'):
+        return True
+    state = pair.get('state')
+    if mode == 'locked':
+        return state in ('dead', 'probation') or bool(pair.get('blocked'))
+    return state != 'ok'
+
+
+def lock_line(get, entry: dict) -> str:
+    """one lock log line, reason in the GUI language (rt_lockwhy_<key>), unknown keys: the English text"""
+    from core.routing.lock_log import fmt_line, why_text
+    key = f"rt_lockwhy_{entry.get('w', '')}"
+    text = get(key) if entry.get('w') not in ('', 'other') else ''
+    if text and text != key:
+        try:
+            text = text.format(**{'n': '', 'w': '', **entry.get('a', {})})
+        except (KeyError, IndexError, ValueError):
+            text = ''
+    else:
+        text = ''
+    return fmt_line(entry, text or why_text(entry))

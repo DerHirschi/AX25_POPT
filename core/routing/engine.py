@@ -173,6 +173,7 @@ class RoutingEngine:
         # data/routing history (Phase 7): written only with a PoPT core (not in tests)
         self.history = RoutingHistory(os.path.join(CFG_data_path, 'routing'), enabled=popt_handler is not None)
         self.db.change_hook = self.history.on_change
+        self.db.lock_hook = self.history.on_lock            # NETROM-119 lock log
         self.status_text = 'stopped'
         self.status_code = ('stopped', {})     # GUI: translated text (rt_engine_<code>)
         self.counters = {}
@@ -228,6 +229,10 @@ class RoutingEngine:
         self._wd_thread = threading.Thread(target=self._watchdog_loop, name='RoutingWatchdog', daemon=True)
         self._wd_thread.start()
         if self.history.enabled:
+            try:                                            # NETROM-119: the lock log survives a restart
+                self.db.lock_log.extend(self.history.load_locks(self.db.lock_log.ring.maxlen))
+            except Exception as ex:     # a broken file must not stop the start
+                logger.warning(f'Routing: lock log not loaded: {ex!r}')
             self.history.start()
         logger.info(f'Routing: started (node={self.node_call or "-"}, enabled={self.enabled})')
 

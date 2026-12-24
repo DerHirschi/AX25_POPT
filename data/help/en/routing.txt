@@ -17,6 +17,8 @@ ROUTING ALIAS [<alias>]        show or set the node alias
 @sub CHECK
 ROUTING CHECK shows the route check: switches, budget, suspect and dead
 ways, failed segments.
+ROUTING CHECK LOCKLOG [n]               lock log: the last n locks and
+  releases (check, sysop, flap damping, AXIP), default 20
 @sysop
 ROUTING CHECK ON | OFF                   both automatic triggers
 ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF
