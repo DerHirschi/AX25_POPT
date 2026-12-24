@@ -1,6 +1,7 @@
 """Fake facade for the statistics window (Fern-S2 order 8, KOORDINATION>GUI-2-62): stats.* answered by the real
 functions of core/statistics/stats_ui_port.py (DEV-Statistik) on the test's core, so the window sees exactly the
 plain data the facade hands out and rebuilds it with FacadeHub. Commands run at once (stats.port_reset, stats.audit_export_restart)."""
+from core.statistics.hub import CACHE_MAX_AGE
 from fake_ui_client import FakeUiClient
 
 
@@ -11,7 +12,9 @@ class StatsFacade(FakeUiClient):
         super().__init__(queries={
             'stats.providers': lambda: sp._providers(core),
             'stats.describe': lambda provider: sp._describe(core, provider),
-            'stats.cached': lambda kind, provider='', args=None: sp._cached(core, kind, provider, dict(args or {})),
+            # max_age as the real query (7629c5b3a, default the hub's CACHE_MAX_AGE; range checked by _cached)
+            'stats.cached': lambda kind, provider='', args=None, max_age=CACHE_MAX_AGE:
+                sp._cached(core, kind, provider, dict(args or {}), float(max_age)),
         })
         self._core = core
         self._sp = sp
