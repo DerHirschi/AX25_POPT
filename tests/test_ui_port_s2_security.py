@@ -268,6 +268,17 @@ class TestS3Sizes(Base):
 
 
 class TestS4Leaks(Base):
+    def test_file_names_are_no_host_names(self):
+        """ KOORDINATION>CORE-75 (BBS>CORE-15): received file names under a file name key are free """
+        free = {'name83': 'DATEI.7PL', 'file_name': 'logbook.adi', 'files': ['a.adi', 'MD2ABC.7pl'],
+                'rows': [{'file': 'qso.adif'}], 'attach_file': 'x.y'}
+        self.assertEqual(leaks.find_secrets(free), [])
+        still = {'name': 'logbook.adi', 'file': '192.0.2.7', 'file_name': 'mail.example.org/x.adi',
+                 'files': {'x': 'logbook.adi'}, 'path': 'pop.example.org', 'filed': 'logbook.adi'}
+        self.assertEqual(sorted(leaks.find_secrets(still)),
+                         [('file', 'IPv4 address'), ('file_name', 'host name'), ('filed', 'host name'),
+                          ('files.x', 'host name'), ('name', 'host name'), ('path', 'host name')])
+
     def test_scanner(self):
         found = leaks.find_secrets({'web': {'password': 'x', 'host': '192.0.2.7', 'list': ['2001:db8::1']},
                                     'call': 'MD1XYZ', 'api_key': 'k', 'keys': 3, 'version': '2.127.69'})

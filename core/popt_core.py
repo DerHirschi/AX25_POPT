@@ -932,10 +932,11 @@ class PoPTCore(object):
         AX25Conn.conn_cleanup() waits for that buffer to be empty, so move it to the QSO store.
         Side-effect free iteration (not get_all_connections(), it renumbers ch_index).
         """
-        if self._gui is not None:
+        # S2 QSO stream switched on: the core tasker drains the connections with a channel (ui_task), and channel 0
+        # (connections without a channel) goes to the QSO store here, with a window too (GUI>KOORDINATION-301 1)
+        streamed = bool(getattr(self.ui_streams, 'qso_on', False))
+        if self._gui is not None and not streamed:
             return 0
-        # S2 QSO stream switched on: the core tasker drains the connections with a channel (ui_task)
-        streamed = getattr(self.ui_streams, 'qso_on', False)
         n = 0
         for port in list(self.port_manager.ax25_ports.values()):
             conns = getattr(port, 'connections', None)

@@ -118,7 +118,6 @@
   "popt_handler": 4
  },
  "gui/guiMain/frames/guiMain_AX25StatusFrame.py": {
-  "get_PH_mainGUI": 1,
   "get_conn": 2
  },
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
@@ -157,9 +156,6 @@
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
   "popt_handler": 5
- },
- "gui/guiMain/guiMain_ChVars.py": {
-  "get_PH_mainGUI": 1
  },
  "gui/guiMain/guiMain_Tasker.py": {
   "get_PH_mainGUI": 1,

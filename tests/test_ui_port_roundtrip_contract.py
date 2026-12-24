@@ -152,6 +152,19 @@ class TestSameAnswers(Base):
         self.assertEqual(r[1]['value'][1]['parm_axip_hosts'], [['192.0.2.1', 10094]])
 
 
+def job_name(client_id, name, args) -> str:
+    """ the job name of a command: '<client>:<name>', since DEV-Core 1260db010 with its target
+        ('net1:chan.set_rnr:3', CONFIG>KOORDINATION-141 24) - the facade's own rule where it has one """
+    cmd = commands.COMMANDS.get(name)
+    if cmd is None or not hasattr(cmd, 'job_name'):
+        return f'{client_id}:{name}'                    # facade before 1260db010
+    # own reading of the rule (not the facade's code): the first of ch_id, port_id, area, call that is given
+    target = next((args[k] for k in ('ch_id', 'port_id', 'area', 'call') if k in args), None)
+    expected = f'{client_id}:{name}' if target is None else f'{client_id}:{name}:{target}'
+    assert cmd.job_name(client_id, args) == expected, (cmd.job_name(client_id, args), expected)
+    return expected
+
+
 class TestTypeCheckM1(Base):
     def _state_for_order3_queries(self):
         """ what the Fern-S2 order 3 queries read (free_ssids, mh_axip, port_groups, dualport_monitor; as
@@ -185,7 +198,7 @@ class TestTypeCheckM1(Base):
         # sample values for every query argument (as SAMPLE_ARGS of test_ui_port_s2_facade); a new argument without
         # one fails with its name, not with a bare KeyError (CORE>TESTWACHE-7, Fern-S2 order 3)
         samples = {'ch_id': 3, 'area': sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0],
-                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0,
+                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0, 'text': 'Hallo',
                    'calls': ['MD1XYZ'], 'typ': 'SYSOP', 'sort': 'call', 'reverse': False, 'limit': 10}
         missing = sorted({a for q in QUERIES.values() for a in q.args} - set(samples))
         self.assertEqual(missing, [], 'query arguments without a sample value: add them to samples')
@@ -261,7 +274,7 @@ class TestCommands(Base):
                            ('chan.set_rnr', {'ch_id': 3, 'on': True})):
             with self.subTest(name):
                 done = self.run_a(name, **args)
-                self.assertEqual(done, {'name': f'{self.a.client_id}:{name}', 'ok': True, 'error': '',
+                self.assertEqual(done, {'name': job_name(self.a.client_id, name, args), 'ok': True, 'error': '',
                                         'id': done['id'], 'tag': self.a.client_id})
                 self.assertEqual(foreign(done, frozen_ok=False), [])
         self.core.api.set_dxAlarm.assert_called_once_with(False)

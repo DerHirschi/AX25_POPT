@@ -27,6 +27,11 @@ FILE_EXTS = ('py', 'pyc', 'txt', 'log', 'json', 'popt', 'cfg', 'ini', 'conf', 'm
              'pem', 'crt', 'key', 'so', 'dll', 'lock', 'pid', 'spec', 'toml', 'service', 'desktop')
 HOSTNAME = re.compile(r'(?i)(?<![\w.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?!(?:' + '|'.join(FILE_EXTS) +
                       r')(?![a-z0-9-]))[a-z]{2,24}(?![\w-])|(?i:\blocalhost\b)')
+# a key that names a file (BBS>CORE-15, KOORDINATION>CORE-75): received file names are free (logbook.adi,
+# DATEI.7PL), so their value - and the items of a list under it - is not checked for a host name. Only a single
+# name without a path separator or a colon; IP addresses are checked there too
+FILE_KEY = re.compile(r'(?i)(^|[_\-.])(file|files|file_?names?|fname|name83)($|[_\-.])')
+FILE_NAME = re.compile(r'^[^/\\:\s][^/\\:]{0,254}$')
 IPV4 = re.compile(r'(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])')
 # full form, or shortened with '::' and a group after it (a time like 12:30:45, a port :10093 or std::string is
 # none)
@@ -35,38 +40,42 @@ IPV6 = re.compile(r'(?i)(?<![0-9a-f:])(?:(?:' + _H + r':){7}' + _H +
                   r'|(?:' + _H + r'(?::' + _H + r'){0,6})?::' + _H + r'(?::' + _H + r'){0,6})(?![0-9a-f:])')
 
 
-def _walk(value, path):
+def _walk(value, path, file_ctx=False):
+    """ (path, key, item, file_ctx): file_ctx - the item is the value of a file name key or an item of a list
+    under one (not deeper in a dict) """
     if isinstance(value, dict) or hasattr(value, 'items'):
         for key, item in value.items():
-            yield f'{path}.{key}' if path else str(key), key, item
-            yield from _walk(item, f'{path}.{key}' if path else str(key))
+            sub = f'{path}.{key}' if path else str(key)
+            is_file = isinstance(key, str) and bool(FILE_KEY.search(key))
+            yield sub, key, item, is_file
+            yield from _walk(item, sub, is_file)
     elif isinstance(value, (list, tuple)):
         for i, item in enumerate(value):
-            yield f'{path}[{i}]', None, item
-            yield from _walk(item, f'{path}[{i}]')
+            yield f'{path}[{i}]', None, item, file_ctx
+            yield from _walk(item, f'{path}[{i}]', file_ctx)
 
 
 def find_secrets(value) -> list:
     found = []
     if isinstance(value, str):
         found.extend(_scan_str('', value))
-    for path, key, item in _walk(value, ''):
+    for path, key, item, file_ctx in _walk(value, ''):
         if isinstance(key, str) and SECRET_KEY.search(key):
             found.append((path, 'secret key'))
         elif isinstance(key, str) and ADDR_KEY.search(key):
             found.append((path, 'address key'))
         if isinstance(item, str):
-            found.extend(_scan_str(path, item))
+            found.extend(_scan_str(path, item, file_name=file_ctx and bool(FILE_NAME.match(item))))
     return found
 
 
-def _scan_str(path, text):
+def _scan_str(path, text, file_name=False):
     out = []
     if any(all(int(p) <= 255 for p in m.groups()) for m in IPV4.finditer(text)):
         out.append((path, 'IPv4 address'))
     if IPV6.search(text):
         out.append((path, 'IPv6 address'))
-    if HOSTNAME.search(text):
+    if not file_name and HOSTNAME.search(text):
         out.append((path, 'host name'))
     return out
 

@@ -43,7 +43,6 @@ class GUIChannels:
         logger.debug('GUIChannels: Init')
         # ================================
         self._gui_root     = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
         # ================================
         self.channel_vars = {}
         # ================================

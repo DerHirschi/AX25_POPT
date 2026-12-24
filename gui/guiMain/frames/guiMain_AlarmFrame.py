@@ -10,6 +10,7 @@ from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
     security_level, web_problems
 from gui.guiMain.incoming_mode import tip_key
+from gui.guiMain.ui_access import has_query, snapshot
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -245,6 +246,7 @@ class AlarmIconFrame(tk.Frame):
     def __init__(self, root, main_gui):
         tk.Frame.__init__(self, root, bg='#313336')
         self.pack(fill='x', expand=False)
+        self._main_gui         = main_gui
         self._popt_handler     = main_gui.get_PH_mainGUI()
         self._toplevel_manager = main_gui.toplevel_manager
         # =============================
@@ -589,13 +591,21 @@ class AlarmIconFrame(tk.Frame):
             self._autoTracer_state     = not set_val
 
     def _TracerIcon_tasker(self):
-        """  """
-        tracer  = self._popt_handler.get_aprs_ais()
-        if not tracer:
-            self.set_Tracer(False)
-            return
-        at_active = tracer.tracer_auto_tracer_get_active()
-        t_active  = tracer.tracer_tracer_get_active()
+        """ tracer icon: beacon tracer / auto tracer on """
+        if has_query('aprs.state'):
+            # S2 (area module of DEV-APRS): snapshot aprs.state
+            state = snapshot(getattr(self, '_main_gui', None), 'aprs.state') or {}
+            if not state.get('available'):
+                self.set_Tracer(False)
+                return
+            at_active, t_active = bool(state.get('auto_tracer')), bool(state.get('tracer'))
+        else:
+            tracer  = self._popt_handler.get_aprs_ais()
+            if not tracer:
+                self.set_Tracer(False)
+                return
+            at_active = tracer.tracer_auto_tracer_get_active()
+            t_active  = tracer.tracer_tracer_get_active()
         if not t_active and not at_active:
             self.set_Tracer(False)
             self.set_autoTracer(False)

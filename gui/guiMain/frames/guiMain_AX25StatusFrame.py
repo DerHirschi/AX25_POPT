@@ -17,7 +17,6 @@ class AX25StatusFrame(ttk.Frame):
         #self.pack(side='bottom', fill='x', expand=False)
         # ================================
         self._gui_root     = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
         self._style_name   = gui_root_cl.style_name
         # ================================
         self._get_colorMap = lambda : COLOR_MAP.get(self._style_name, ('#000000',  '#d9d9d9'))

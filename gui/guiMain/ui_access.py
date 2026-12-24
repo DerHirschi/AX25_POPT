@@ -56,6 +56,13 @@ def core_call(owner, name: str, /, **args) -> int:
         return 0
 
 
+def has_query(name: str) -> bool:
+    """ the core of this process registered the query / snapshot (an area module of a specialist, e.g. aprs.state):
+    until R54 brings them in, the window keeps its direct path (removed after the integration) """
+    from core.ui_port.queries import QUERIES
+    return name in QUERIES
+
+
 JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
 
 
