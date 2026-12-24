@@ -17,7 +17,6 @@ A row: {'key', 'ch', 'to_call', 'my_call', 'port_id', 'typ', 'link', 'digi', 'be
 No addresses (AXIP host / port stay out); operator and local only. Tk-free (Python >= 3.8).
 """
 import itertools
-import weakref
 
 from core.ui_port.chan_port import _epoch, _int
 from core.ui_port.queries import snapshot
@@ -25,17 +24,20 @@ from core.ui_port.queries import snapshot
 CONNECTIONS_REFRESH_S = 1.0
 
 _KEY_N = itertools.count(1)
-_KEYS = weakref.WeakKeyDictionary()     # conn -> n: the key of a channel 0 row stays the same while it lives
+_KEYS = {}      # id(conn) -> (conn, n): the key of a channel 0 row stays the same while the connection lives.
+                # By id, not by weak reference: a connection need not be hashable (the old fallback to id(conn)
+                # sorted rows by memory address - CORE-101). Rebuilt each round with the living ones only.
 
 
-def _n_of(conn) -> int:
-    try:
-        n = _KEYS.get(conn)
-        if n is None:
-            n = _KEYS[conn] = next(_KEY_N)
-        return n
-    except TypeError:                   # no weak reference possible: its id
-        return id(conn)
+def _numbers(conns) -> dict:
+    """ id(conn) -> n for the connections of this round; a new one gets the next number """
+    global _KEYS
+    keys = {}
+    for conn in conns:
+        old = _KEYS.get(id(conn))
+        keys[id(conn)] = (conn, old[1] if old is not None and old[0] is conn else next(_KEY_N))
+    _KEYS = keys
+    return {k: n for k, (_c, n) in keys.items()}
 
 
 def _all(core) -> list:
@@ -84,9 +86,11 @@ def _connections(core):
     """ [row] of every connection, also the many on channel 0: key, ch, to_call, my_call, port_id, typ (as the
         side tab shows it), link, digi, bell, conn_start (epoch); sorted by channel, then the oldest first """
     rows, used = [], set()
-    for conn in _all(core):
+    conns = _all(core)
+    numbers = _numbers(conns)
+    for conn in conns:
         ch = max(_int(getattr(conn, 'ch_index', 0) or 0), 0)
-        n = 0 if ch > 0 and ch not in used else _n_of(conn)
+        n = 0 if ch > 0 and ch not in used else numbers[id(conn)]
         used.add(ch)
         rows.append((ch, n, connection_row(conn, f'{ch}:{n}' if n else str(ch), ch)))
     rows.sort(key=lambda r: (r[0], r[1]))            # by channel, then the oldest row first

@@ -71,6 +71,24 @@ class TestConnections(unittest.TestCase):
         core.connection_manager.all_connections = lambda: [b, a]
         self.assertEqual({r['to_call']: r['key'] for r in rows(core)}, first)
 
+    def test_channel_0_order_by_first_sight_not_by_address(self):
+        # CORE-101: the rows of channel 0 come oldest first, whatever the memory address of the objects
+        for _ in range(20):
+            a = conn(0, to='MD2AAA')
+            core = core_with([a])
+            rows(core)
+            b = conn(0, to='MD2BBB')
+            core.connection_manager.all_connections = lambda: [b, a]
+            self.assertEqual([r['to_call'] for r in rows(core)], ['MD2AAA', 'MD2BBB'])
+
+    def test_gone_connection_frees_its_number(self):
+        a, b = conn(0, to='MD2AAA'), conn(0, to='MD2BBB')
+        core = core_with([a, b])
+        rows(core)
+        core.connection_manager.all_connections = lambda: [b]
+        rows(core)
+        self.assertEqual(set(P._KEYS), {id(b)})
+
     def test_same_channel_twice_both_rows(self):
         got = rows(core_with([conn(3, to='MD2AAA'), conn(3, to='MD2BBB')]))
         self.assertEqual([r['to_call'] for r in got], ['MD2AAA', 'MD2BBB'])
