@@ -47,6 +47,46 @@ class TestRows(unittest.TestCase):
         self.assertEqual(odd['time_text'], 'gestern')
 
 
+_TZ_PROBE = '''
+import calendar, json, sys, time
+sys.path[:0] = [sys.argv[1]]
+time.tzset()
+from gui.msgcenter import data_model as dm
+text = '2026-12-24 17:30:00'
+print(json.dumps({'time': dm.row_of({'time': text})['time'], 'rx': dm.row_of({'rx_time': text})['time'],
+                  'tx': dm.row_of({'tx_time': '2026-07-01 12:00:00'})['time'],
+                  'num': dm.row_of({'rx_time': 12345.0})['time'], 'bad': dm.row_of({'rx_time': 'gestern'})['time']}))
+'''
+
+
+class TestTimeZones(unittest.TestCase):
+    """ KOORDINATION>GUI-169: the BBS DB is mixed - 'time' (R: line) is UTC, rx_time / tx_time are local time.
+    The old way reads the DB text per field; the S2 facade's epoch numbers pass through. Fixed zone in a child. """
+
+    def probe(self, tz):
+        import json
+        import os
+        import subprocess
+        import sys
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run([sys.executable, '-c', _TZ_PROBE, root], env=dict(os.environ, TZ=tz), cwd=root,
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr[-500:])
+        return json.loads(out.stdout.strip().splitlines()[-1])
+
+    def test_per_field_in_berlin(self):
+        import calendar
+        got = self.probe('Europe/Berlin')
+        self.assertEqual(got['time'], calendar.timegm((2026, 12, 24, 17, 30, 0)))      # UTC as it is
+        self.assertEqual(got['rx'], calendar.timegm((2026, 12, 24, 16, 30, 0)))        # winter: UTC+1
+        self.assertEqual(got['tx'], calendar.timegm((2026, 7, 1, 10, 0, 0)))           # summer: UTC+2
+        self.assertEqual((got['num'], got['bad']), (12345.0, None))
+
+    def test_utc_host_same_for_all(self):
+        got = self.probe('UTC')
+        self.assertEqual(got['time'], got['rx'])
+
+
 class TestTree(unittest.TestCase):
     def test_tree_from_answers(self):
         answers = {'folders': [{'id': 'pms_in', 'parent': 'pms', 'count': 18, 'new': 3},
