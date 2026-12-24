@@ -57,13 +57,14 @@ class TestInterlink(_Base):
         for b in range(BUNDLES_MAX):
             self.assertEqual(bundle(link, t), [['UA']] * 3, b)
             t += BUNDLE_EVERY
-        self.assertEqual(handler.count('reset'), 3 * BUNDLES_MAX, 'every reset reported to the node')
+        # spec 2a: the 2nd and 3rd SABM of a bundle are repeats (UA only), not reported
+        self.assertEqual(handler.count('reset'), BUNDLES_MAX, 'every reset reported to the node')
         n = len(link.out)
         with self.assertLogs(ax25Connection.logger, 'WARNING') as cm:
             link.at(t, sabm())
         self.assertIn('peer resets without progress', cm.output[-1])
         self.assert_disc(link, n)
-        self.assertEqual(handler.count('reset'), 3 * BUNDLES_MAX, 'the DISC is no reset')
+        self.assertEqual(handler.count('reset'), BUNDLES_MAX, 'the DISC is no reset')
 
     def test_careful_restart_on_the_interlink(self):
         link, _handler = self.interlink()
@@ -87,7 +88,7 @@ class TestInterlink(_Base):
         self.assertLess(link.c.l3_state_id, 4)
         self.assertIn('cleanup', link.c.events)
         self.assertEqual(link.c.l2_end_cause, 'peer resets without progress')
-        self.assertEqual(handler.count('reset'), 3 * 3)
+        self.assertEqual(handler.count('reset'), 3)          # one per bundle (spec 2a: repeats not)
 
     def test_idle_interlink_not_counted(self):
         """ an interlink with no L3 frame waiting (NET/ROM keeps quiet between broadcasts): never DISC """

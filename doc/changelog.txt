@@ -7,7 +7,9 @@ Neu:
   Bündel höchstens 60 s lang) dreimal ohne eine Quittung,
   beendet PoPT die Verbindung beim nächsten mit DISC (Log „peer resets without progress“). Vorher ging das bis zur
   Abbauzeit weiter (im Live-Log 100 min). Ein SABM weniger als 3 s nach dem letzten der
-  Gegenstation (Duplikat auf AXIP/MCast, verlorener UA) bekommt nur UA, ohne zweiten Reset. Spec: doc/protokolle/AX25_PEER_RESET.md.
+  Gegenstation (Duplikat auf AXIP/MCast, verlorener UA) bekommt nur UA, ohne zweiten Reset. War es doch ein echter
+  Reset (die Gegenstation zählt wieder ab 0), holt PoPT ihn beim nächsten Rahmen nach, ohne Datenverlust. Eine
+  Kette solcher SABM endet nach 60 s wie ein normales Bündel. Spec: doc/protokolle/AX25_PEER_RESET.md.
 - Routing, Reiter Prüfung: Ein Filter über der Liste der Wege (Alle / ohne ok / nur gesperrt, ab Werk ohne ok, wird
   gemerkt) und ein Sperr-Log. Es zeigt jede automatische und manuelle Sperre und Aufhebung (Routenprüfung, Sysop,
   Flap-Dämpfung, AXIP-Adresssperre) mit Zeit, Ziel, Link, alt→neu und Grund. Umschalter im Rahmentitel „Verlauf und

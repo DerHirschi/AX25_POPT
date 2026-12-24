@@ -90,6 +90,7 @@ class TestOpens(_Base):
         """ 2.4: a further SABM of the peer marks the link again """
         link, k = self.after_reset()
         self.answer(link, 'RR', 1)
+        link.after(1.0)                         # the SABM 3 s after the last one: no repeat (spec 2a)
         n = reset(link)
         self.assertEqual(flags(link, n), ['UA', 'I'])
         self.assertEqual(link.c.k_max(), 1)

@@ -8,7 +8,6 @@ Also the helpers of the other test_proto_r52_rnr_* modules (no test classes are 
 """
 import logging
 import unittest
-from unittest import mock
 
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
@@ -18,20 +17,26 @@ from ax25.ax25_l3 import ax25Connection  # noqa: E402
 REASONS = ('app', 'digi', 'ft', 'user', 'courtesy')
 
 
-# R53 fix (AX25_PEER_RESET.md 2a): these tests reset the link by SABM right after the connect, with the
-# clock standing; a real peer reset comes later than PEER_SABM_REPEAT_S. The repeat rule is off here
-# (tested in test_ax25_peer_reset_r53).
-_SABM_REPEAT_OFF = mock.patch.object(ax25Connection, 'PEER_SABM_REPEAT_S', 0.0)
+# R53 (AX25_PEER_RESET.md 2a): a SABM less than 3 s after the last one of the peer is a repeat (UA only). These
+# tests reset the link by SABM right after the connect: make_link lets the clock run SETTLE_S past the connect
+# SABM and counts the test time from there (the rule stays on).
+SETTLE_S = 3.05
 
 
 def setUpModule():
     logging.disable(logging.CRITICAL)
-    _SABM_REPEAT_OFF.start()
 
 
 def tearDownModule():
-    _SABM_REPEAT_OFF.stop()
     logging.disable(logging.NOTSET)
+
+
+def settle(link, secs=SETTLE_S):
+    """ the connect SABM secs before the test time 0: run the clock on and move t0 along """
+    if secs:
+        start = link.now()
+        link.run(start + secs)
+        link.t0 += secs
 
 
 # ---------------------------------------------------------------- helpers (also for the other r52 modules)
@@ -40,6 +45,7 @@ def make_link(test, on=True, **kw):
     link = _Link(**kw)
     test.addCleanup(link.stop)
     link.run(0.01, [(0, _frame('SABM', pf=True, cmd=True))])
+    settle(link)
     if on is not None:
         link.c.set_courtesy(on)
     return link

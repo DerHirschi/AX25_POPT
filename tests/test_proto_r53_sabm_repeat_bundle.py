@@ -11,15 +11,14 @@ data open. With 2a the 2nd and 3rd SABM of a bundle get UA only (2a, third bulle
 - a chain of SABMs less than 3 s apart for longer than the bundle limit (3.2: "the next SABM after that starts a new
   bundle even with shorter gaps")
 
-A real PoPT link (virtual clock) of tests/test_proto_r53_peer_reset_burst (helpers only: this module does NOT take
-its setUpModule, the rule 2a is on here). Calls MD1AAA own station, MD1BBB the peer.
+A real PoPT link (virtual clock) of tests/test_proto_r53_peer_reset_burst (helpers only, with settle_s=0: the times
+here count from the connect SABM; rule 2a is on). Calls MD1AAA own station, MD1BBB the peer.
 """
 import logging
 import unittest
 from unittest import mock
 
 import cli  # noqa: F401  (import order)
-from ax25.ax25_l3 import ax25Connection
 from tests.test_proto_r53_peer_reset_burst import flags, i_frames, loaded, mk, sabm, up
 
 # spec values; deliberately not imported from the code
@@ -57,7 +56,7 @@ def snapshot(c):
 class TestLiveBundle(unittest.TestCase):
 
     def test_first_resets_second_and_third_ua_only(self):
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         first = sabm_at(link, FIRST)
         self.assertEqual(first, ['UA', 'I'])
         self.assertTrue(i_frames(link)[-1][4], 'careful restart: P')
@@ -72,7 +71,7 @@ class TestLiveBundle(unittest.TestCase):
 
     def test_no_second_i_frame_until_the_ack(self):
         """ k = 1 stays after the repeats: nothing but N(S) 0 (and polls) until the peer acknowledges """
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         n = len(link.out)
         for j in range(3):
             sabm_at(link, FIRST + j * PEER_T1)
@@ -85,7 +84,7 @@ class TestLiveBundle(unittest.TestCase):
         self.assertGreater(len(link.c.tx_buf_unACK), 1)
 
     def test_disc_at_the_first_sabm_of_the_fourth_bundle(self):
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         for b in range(BUNDLES_MAX):
             t = FIRST + b * BUNDLE_EVERY
             with self.subTest(bundle=b + 1):
@@ -99,7 +98,7 @@ class TestLiveBundle(unittest.TestCase):
         self.assertEqual(link.c.l2_end_cause, 'peer resets without progress')
 
     def test_repeats_do_not_count_on_an_idle_link_either(self):
-        link = up(self)
+        link = up(self, settle_s=0)
         for j in range(3):
             sabm_at(link, FIRST + j * PEER_T1)
         self.assertEqual(link.c.__dict__.get('_peer_reset_bundles', 0), 0)
@@ -110,7 +109,7 @@ class TestBoundary(unittest.TestCase):
     def test_2_99_repeat_3_0_reset(self):
         for dt, want in ((2.99, ['UA']), (REPEAT_S, ['UA', 'I'])):
             with self.subTest(dt=dt):
-                link, _k = loaded(self)
+                link, _k = loaded(self, settle_s=0)
                 self.assertEqual(sabm_at(link, FIRST), ['UA', 'I'])
                 link.c.tx_buf_unACK.clear()                 # pretend acknowledged: a reset shows as a new I N(S) 0
                 link.c._peer_reset_slow = False
@@ -121,25 +120,25 @@ class TestBoundary(unittest.TestCase):
 
     def test_measured_from_the_connect_sabm(self):
         """ 2a: "also the one that set the link up" """
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         self.assertEqual(sabm_at(link, 2.5), ['UA'])
         self.assertEqual(link.c.vs, 7)
 
     def test_sabm_after_sabme_is_a_reset(self):
         """ 2a: "(the same kind ...)": SABM 1 s after the connect SABME resets (modulo 8) """
-        link, _k = loaded(self, modulo=128, paclen=128)
+        link, _k = loaded(self, settle_s=0, modulo=128, paclen=128)
         out = sabm_at(link, 1.0, modulo=8)
         self.assertEqual(out, ['UA', 'I'])
         self.assertEqual((link.c.modulo, link.c.vs), (8, 1))
 
     def test_sabme_after_sabm_is_a_reset(self):
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         out = sabm_at(link, 1.0, modulo=128)
         self.assertEqual(out, ['UA', 'I'])
         self.assertEqual((link.c.modulo, link.c.vs), (128, 1))
 
     def test_sabme_repeat(self):
-        link, k = loaded(self, modulo=128, paclen=128)
+        link, k = loaded(self, settle_s=0, modulo=128, paclen=128)
         out = sabm_at(link, 1.0, modulo=128)
         self.assertEqual(out, ['UA'])
         self.assertEqual((link.c.modulo, link.c.vs), (128, k))
@@ -148,7 +147,7 @@ class TestBoundary(unittest.TestCase):
 class TestSideEffects(unittest.TestCase):
 
     def test_busy_ua_then_rnr(self):
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         link.c.is_RNR = True
         out = sabm_at(link, 1.0)
         self.assertEqual(out[:2], ['UA', 'RNR'])
@@ -156,7 +155,7 @@ class TestSideEffects(unittest.TestCase):
 
     def test_one_ua_while_one_waits(self):
         """ 2 copies in the same instant (port round): one UA (commit: "no second UA while one waits") """
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         link.run(1.0)
         n = len(link.out)
         link.clock.now = link.t0 + 1.0
@@ -166,7 +165,7 @@ class TestSideEffects(unittest.TestCase):
         self.assertEqual(flags(link, n).count('UA'), 1)
 
     def test_no_netrom_reset_event_for_a_repeat(self):
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         link.c.l3_link = mock.Mock()
         sabm_at(link, FIRST)
         self.assertEqual(link.c.l3_link.on_l3_link_reset.call_count, 1)
@@ -181,7 +180,7 @@ class TestChain(unittest.TestCase):
         the chain is a repeat of the one before (measured from the LAST SABM of the peer) and never reaches 3 """
 
     def test_chain_still_ends(self):
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         t = FIRST
         while t < FIRST + (BUNDLES_MAX + 1) * BUNDLE_MAX_S + 10 and link.c.l3_state_id >= 5:
             sabm_at(link, t, settle=0.05)
@@ -192,7 +191,7 @@ class TestChain(unittest.TestCase):
     def test_chain_with_a_normal_n2(self):
         """ N2 10: nothing ends the chain either - the repeats change nothing, and every frame of the peer (also
             a SABM copy) renews the poll budget (rx_frame_count) """
-        link, _k = loaded(self, n2=10)
+        link, _k = loaded(self, settle_s=0, n2=10)
         t = FIRST
         while t < FIRST + 900 and link.c.l3_state_id >= 5:
             sabm_at(link, t, settle=0.05)
@@ -204,7 +203,7 @@ class TestChain(unittest.TestCase):
         """ Ist-Verhalten (spec question): SABM, repeats at +2.4/+4.8, next SABM 27 s after the last repeat (31.8 s
             after the first). 3.2 "less than 30 s after the previous one: same bundle" - with 2a the gap counts from
             the first SABM of the bundle (repeats do not reach 3): a new bundle """
-        link, _k = loaded(self)
+        link, _k = loaded(self, settle_s=0)
         for j in range(3):
             sabm_at(link, FIRST + j * PEER_T1)
         out = sabm_at(link, FIRST + 2 * PEER_T1 + 27.0)

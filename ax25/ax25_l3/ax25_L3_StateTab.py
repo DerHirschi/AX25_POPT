@@ -128,6 +128,9 @@ class DefaultStat(object):
             # a copy or repeat of the peer's last SABM (AX25Conn._sabm_is_repeat): UA, the link stays as it is
             conn = self._ax25conn
             logger.debug(f"Conn {conn.uid}: SABM again shortly after the last one, UA without a second reset")
+            taken = getattr(conn, '_sabm_repeat_taken', None)
+            if taken is not None:
+                taken(modulo)                   # a real reset of the peer? its next frame tells (R53-REP-1)
             waiting = [f for f in conn.tx_buf_ctl if f.ctl_byte.flag == 'UA']
             if waiting:                         # one UA however often the SABM comes (TNN repeats, TESTBBS N1)
                 return

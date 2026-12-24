@@ -229,19 +229,20 @@ class TestBundleLimit60(_Base):
         self.assert_disc(link, n)
 
     def test_pause_then_limit(self):
-        """ mixed: 0, 25, 50 | 75 (60 s limit) 100 | 130 (30 s pause) 155, 180, 189.75 (59.75 s after 130) |
-            190 (60.0 s after 130): the fourth bundle """
+        """ mixed: 0, 25, 50 | 75 (60 s limit) 100 | 130 (30 s pause) 155, 180, 186.9 (56.9 s after 130) |
+            190 (60.0 s after 130): the fourth bundle (3.1 s after the SABM before: no repeat, spec 2a) """
         link, _k = loaded(self)
-        self.all_ua(link, [10.0 + t for t in (0.0, 25.0, 50.0, 75.0, 100.0, 130.0, 155.0, 180.0, 189.75)])
+        self.all_ua(link, [10.0 + t for t in (0.0, 25.0, 50.0, 75.0, 100.0, 130.0, 155.0, 180.0, 186.9)])
         n = len(link.out)
         link.at(10.0 + 190.0, sabm())
         self.assert_disc(link, n)
 
     def test_the_limit_starts_again_after_a_pause(self):
         """ the 60 s run from the first SABM of the bundle, not of an earlier one: 0, 20 | 50 (pause 30) 70, 90,
-            109.75 | 110 (60 s after 50) | 140 (pause 30): the fourth bundle """
+            106.9 | 110 (60 s after 50; 3.1 s after the SABM before: no repeat, spec 2a) | 140 (pause 30): the
+            fourth bundle """
         link, _k = loaded(self)
-        self.all_ua(link, [10.0 + t for t in (0.0, 20.0, 50.0, 70.0, 90.0, 109.75, 110.0)])
+        self.all_ua(link, [10.0 + t for t in (0.0, 20.0, 50.0, 70.0, 90.0, 106.9, 110.0)])
         n = len(link.out)
         link.at(10.0 + 140.0, sabm())
         self.assert_disc(link, n)
@@ -300,14 +301,15 @@ class TestDuplicates(_Base):
         self.assert_disc(link, n)
 
     def test_many_sabm_in_one_bundle(self):
-        """ a peer with N2 10 and T1 2.4 s: 10 SABM are still one bundle """
+        """ a peer with N2 10 and T1 2.4 s: 10 SABM are still one bundle. Spec 2a: the 2nd to 10th are repeats
+            (UA only), our T1 may run out meanwhile: timer recovery (7) """
         link, _k = loaded(self)
         self.assertEqual(bundle(link, 10.0, count=10), [['UA']] * 10)
         t = 10.0 + BUNDLE_EVERY
         for _b in range(BUNDLES_MAX - 1):
             bundle(link, t, count=10)
             t += BUNDLE_EVERY
-        self.assertEqual(link.c.l3_state_id, 5)
+        self.assertIn(link.c.l3_state_id, (5, 7))
         n = len(link.out)
         link.at(t, sabm())
         self.assert_disc(link, n)

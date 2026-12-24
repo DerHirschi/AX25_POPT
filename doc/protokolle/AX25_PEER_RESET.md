@@ -20,7 +20,10 @@ PoPT antwortet wie bisher mit UA, setzt die Zähler auf 0 und schickt die unquit
   P=1. Vorher hing hinter dem UA das volle Fenster (bis 7 Rahmen, auf 1200 Bd rund 13 s Sendung). Mit P
   antwortet die Gegenstation mit F, und wir sehen, ob sie uns hört. Danach gilt wieder das normale Fenster.
 - **SABM-Kopie:** Ein SABM weniger als 3 s nach dem letzten bekommt nur UA, ohne zweiten Reset (Duplikate auf
-  AXIP/MCast, verlorener UA).
+  AXIP/MCast, verlorener UA). War es doch ein echter Reset der Gegenstation (sie zählt wieder ab 0), zeigt das
+  ihr nächster Rahmen (N(R) 0 unterhalb unseres V(A), oder I-Frame mit N(S) 0 statt unseres V(R)); dann wird
+  der Reset nachgeholt, ohne zweiten UA, und nichts geht verloren. Als Wiederholung zählt ein SABM nur bis 60 s
+  nach dem letzten SABM, der zurückgesetzt hat: eine endlose Kette von SABM unter 3 s endet so trotzdem.
 - **DAMA-Slave:** kein P; nach dem Reset ein I-Frame, dann wartet PoPT auf den Poll des Masters.
 - **Abbruch:** SABM, die weniger als 30 s auseinander liegen, zählen als ein Versuch („Bündel“). Ein Bündel
   endet spätestens 60 s nach seinem ersten SABM (wer alle 25 s SABM schickt, bildet neue Bündel). Nach 3
@@ -76,13 +79,43 @@ reset event to NET/ROM (`AX25Conn._sabm_is_repeat`).
 - A peer with T1 under 3 s whose SABM bundle comes faster (live: 2.4 s): the further SABMs of the bundle are
   repeats, the first one reset the link already.
 
+A third case looks the same at the SABM: a **real reset** of the peer within 3 s (after its own N(R) error or a
+FRMR, R53-REP-1, DEV-Testwache 2026-12-24). The peer then counts from 0 while we keep our numbers: its frames
+after the reset are out of sequence for us, and with UA only they were lost without a trace (two PoPT stations:
+55 and 92 of 240 blocks; a Linux/TNN-like peer: its first I frame). So the next frame of the peer decides
+(`AX25Conn._sabm_repeat_taken`, `_sabm_pending_rx`), before its N(R) is checked:
+
+- Nothing to decide when both numberings are the same: no frame of the peer taken since its SABM (V(R) 0) and
+  none of ours acknowledged (V(A) 0; our open frames start at N(S) 0 either way).
+- Our side (V(A) was not 0): an N(R) 0 outside V(A)..V(S) - the peer counts from 0: a real reset. Any other
+  N(R) in V(A)..V(S): a copy. Another N(R) outside: a copy, the usual N(R) error handling.
+- The peer's side (V(R) was not 0), from an I frame: N(S) = V(R) - a copy (it goes on); N(S) 0 - a real reset.
+  An S frame with an N(R) that fits both tells nothing: still undecided.
+- A real reset is done then as if the SABM had reset the link (section 2 and the requeue), but without a
+  second UA (one still waiting stays); the NET/ROM node gets its reset event. Then the frame is taken as
+  usual: with V(R) 0 its N(S) 0 fits. The delayed reset is not counted in section 3 (it belongs to the bundle
+  of the SABM before, less than 3 s earlier).
+- In doubt the reset: a copy taken as a reset costs a duplicate (the link heals with an own reset), a reset
+  taken as a copy loses data silently. Still undecided after `PEER_RESET_BUNDLE_MAX_S` (60 s): a copy.
+- Known limit: when the peer's first frame after a real reset is lost and its next one has N(S) = our V(R) by
+  chance (V(A) 0), it is taken as a copy; the frame before it is then missing. That needs a loss and a number
+  that matches at the same time.
+
+**The repeat has an end** (R53-REP-2): a SABM counts as a repeat only up to `PEER_RESET_BUNDLE_MAX_S` (60 s)
+after the last SABM taken as a reset (also the connect SABM). A peer stuck in its connect loop with SABMs less
+than 3 s apart (each one a repeat of the one before) otherwise held the link up for ever (every SABM renews our
+poll budget). After 60 s the next SABM resets and counts as a new bundle (section 3.2), the fourth bundle gets
+DISC (about 3 minutes).
+
 ## 3. Give up after resets without progress
 
 1. Counted in `peer_reset_loop` on every SABM, and every SABME that is taken, in states 5-16, before the reset.
    A SABME while EAX.25 is off (`eax_mode` `off`) is ignored as before (`foreign_protocols_ax25.md`) and does
    not count.
 2. A SABM less than `PEER_RESET_BUNDLE_S` (30 s) after the previous one belongs to the same bundle (the peer's
-   own T1 repeat); only the first SABM of a bundle counts. A bundle lasts at most `PEER_RESET_BUNDLE_MAX_S`
+   own T1 repeat); only the first SABM of a bundle counts. "The previous one" is the previous SABM taken as a
+   reset: repeats (2a) are not counted here and do not move the time either, so the 30 s run from the first
+   SABM of the bundle when the others were repeats (R53-REP-Q1). A bundle lasts at most `PEER_RESET_BUNDLE_MAX_S`
    (60 s) from its first SABM: the next SABM after that starts a new bundle even with shorter gaps. A peer that
    sends SABM every 25 s therefore makes a bundle each 75 s and is disconnected at the fourth.
 3. Counted only while frames of ours wait (unacknowledged or still to send). On an idle link a reset costs
@@ -119,3 +152,9 @@ What the peer does after the DISC (connect again) is its business.
 the acknowledgement, bundles (three SABMs 2.4 s apart = one), DISC at the fourth bundle, the count back to 0 on
 progress, idle link not counted, a SABM every 25 s (bundle limit 60 s), DAMA slave without P, the crossing
 in state 2, a late SABM copy (data exact, 2a). Counter-check: the tests fail on the code before R53.
+`tests/test_ax25_sabm_repeat_decide_r53.py`: copy or real reset after a repeat (2a; by N(R), by N(S), undecided
+S frames, nothing to decide, 60 s limit, busy, NET/ROM event, a waiting UA). DEV-Testwache:
+`tests/test_proto_r53_sabm_repeat.py` (real reset of the peer within 3 s, two PoPT stations and a scripted
+peer) and `tests/test_proto_r53_sabm_repeat_bundle.py` (bundles, boundaries, the SABM chain).
+The other `test_proto_r52_*`/`test_proto_r53_*` modules reset the link right after the connect: their helpers
+(`make_link`, `up`) let the clock run 3.05 s past the connect SABM first (`settle`), the rule stays on.

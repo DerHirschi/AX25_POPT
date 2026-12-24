@@ -18,7 +18,7 @@ from unittest import mock
 from ax25.ax25_ports import dama_slave
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
 from tests.test_ax25_fbb_live_2212 import ME, PEER
-from tests.test_proto_r53_peer_reset_burst import (BAUD, Link, flags, i_frames, loaded, mk, reset,  # noqa: F401
+from tests.test_proto_r53_peer_reset_burst import (BAUD, Link, flags, i_frames, loaded, mk, reset, settle,  # noqa: F401
                                                    sabm, setUpModule, tearDownModule)
 
 MASTER = PEER
@@ -180,6 +180,7 @@ class TestSlaveRealPortHook(unittest.TestCase):
         link = DamaLink()
         self.addCleanup(link.stop)
         link.run(0.01, [(0.0, dm('SABM', pf=True, cmd=True))])
+        settle(link)                    # the reset SABM of the tests comes later than 3 s (spec 2a)
         self.assertEqual(link.c.l3_state_id, 5)
         self.assertEqual(link.port._dama_master(), MASTER, 'the peer node is our DAMA master')
         link.c.parm_MaxFrame = 7

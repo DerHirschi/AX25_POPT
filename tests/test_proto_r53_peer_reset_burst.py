@@ -27,19 +27,17 @@ BUNDLE_EVERY = 120.0    # ... every 2 minutes
 BAUD = 1200
 
 
-# R53 fix (AX25_PEER_RESET.md 2a): these tests reset the link by SABM right after the connect, with the
-# clock standing; a real peer reset comes later than PEER_SABM_REPEAT_S. The repeat rule is off here
-# (tested in test_ax25_peer_reset_r53).
-_SABM_REPEAT_OFF = mock.patch.object(ax25Connection, 'PEER_SABM_REPEAT_S', 0.0)
+# R53 (AX25_PEER_RESET.md 2a): a SABM less than 3 s after the last one of the peer is a repeat (UA only). These
+# tests reset the link by SABM right after the connect: up() lets the clock run SETTLE_S past the connect SABM
+# and counts the test time from there (the rule stays on; settle=0 for tests of the rule itself).
+SETTLE_S = 3.05
 
 
 def setUpModule():
     logging.disable(logging.CRITICAL)
-    _SABM_REPEAT_OFF.start()
 
 
 def tearDownModule():
-    _SABM_REPEAT_OFF.stop()
     logging.disable(logging.NOTSET)
 
 
@@ -113,12 +111,21 @@ def airtime(link, since=0):
     return sum(estimate_airtime(o[6], BAUD, c._parm_Kiss_TXD * 10, c._parm_Kiss_Tail * 10) for o in link.out[since:])
 
 
-def up(test, modulo=8, maxframe=7, paclen=256, vias=0, n2=1000, **kw):
-    """ an incoming link on a 1200 Bd radio port, up (the peer's SABM/SABME at t 0, our UA sent).
+def settle(link, secs=SETTLE_S):
+    """ the connect SABM secs before the test time 0: run the clock on and move t0 along """
+    if secs:
+        start = link.now()
+        link.run(start + secs)
+        link.t0 += secs
+
+
+def up(test, modulo=8, maxframe=7, paclen=256, vias=0, n2=1000, settle_s=SETTLE_S, **kw):
+    """ an incoming link on a 1200 Bd radio port, up (the peer's SABM/SABME settle_s before t 0, our UA sent).
         n2 high: the live peer never answered our polls, PoPT's N2 must not end the scenario before the bundles """
     link = Link(port_typ='KISSSER', baud=BAUD, vias=vias, paclen=paclen, **kw)
     test.addCleanup(link.stop)
     link.run(0.01, [(0, sabm(modulo))])
+    settle(link, settle_s)
     test.assertEqual(link.c.l3_state_id, 5)
     test.assertEqual(link.c.modulo, modulo)
     if modulo == 8:
