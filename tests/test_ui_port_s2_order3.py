@@ -430,6 +430,17 @@ class TestChannelStates(Base):
                           'pipe': False, 'port_name': 'P1'})
         self.assertNotIn('user_name', row)                      # user data: channel_detail (operator) only
 
+    def test_channels_uid_incoming_and_state_encoding(self):
+        """ GUI>KOORDINATION-301 (3): uid/incoming in channels; the encoding (UserDB) only in the local
+        channel_states """
+        self.conn.uid, self.conn.is_incoming_connection = 'MD2ABC:MD1XYZ', lambda: True
+        self.core.ui_snapshots.refresh()
+        row = self.client.query('channels')[3]
+        self.assertEqual((row['uid'], row['incoming']), ('MD2ABC:MD1XYZ', True))
+        self.assertNotIn('encoding', row)
+        self.assertEqual(self.client.query('channel_states')[3]['encoding'], 'UTF-8')
+        self.assertTrue(QUERIES['channel_states'].local_only)
+
     def test_channel_detail(self):
         got = self.client.query('channel_detail', ch_id=3)
         self.assertEqual(got['userdb'], {'name': 'Erika', 'qth': 'Musterstadt', 'loc': 'JO00AA', 'distance': 12.3,
@@ -988,6 +999,32 @@ class TestDxPort(Base):
         self.core.ui_snapshots.refresh()
         self.assertFalse(self.client.query('dx_state')['available'])
         self.assertIn('no DX mode', self.run_job(self.client, 'dx.stop')['error'])
+
+
+class TestQsoDrainChannel0WithWindow(unittest.TestCase):
+    """ GUI>KOORDINATION-301 (1): with the QSO stream on, the core drains channel 0 into the QSO store with a
+    window too; without the stream the window still does it (as before) """
+
+    def core(self, streamed):
+        from core.popt_core import PoPTCore
+        c0, c3 = SimpleNamespace(ch_index=0), SimpleNamespace(ch_index=3)
+        store = mock.Mock()
+        store.drain_conn.return_value = 1
+        core = SimpleNamespace(_gui=object(), ui_streams=SimpleNamespace(qso_on=streamed), _qso_store=store,
+                               port_manager=SimpleNamespace(ax25_ports={1: SimpleNamespace(connections={'a': c0,
+                                                                                                         'b': c3})}),
+                               connection_manager=SimpleNamespace(l4_sessions={}))
+        return PoPTCore.qso_drain_task(core), store, c0
+
+    def test_streamed(self):
+        n, store, c0 = self.core(True)
+        self.assertEqual(n, 1)
+        store.drain_conn.assert_called_once_with(c0)
+
+    def test_not_streamed(self):
+        n, store, _c0 = self.core(False)
+        self.assertEqual(n, 0)
+        store.drain_conn.assert_not_called()
 
 
 try:
