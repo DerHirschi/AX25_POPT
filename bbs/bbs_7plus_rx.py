@@ -7,7 +7,12 @@ Rules (module head of fnc/sevenplus.py, KOORDINATION>BBS-92):
   text. Everything else (spool, decoding, storing, unpacking) runs in the worker thread of this class;
 * the parts wait in a spool on disk (data/bbs/files/.spool/<SENDER>/<key>/), so a restart loses nothing. Limits per
   sender (open files, spool bytes, files a day) and in all; groups expire after KEEP_DAYS;
-* decoding with one sevenplus.RepairBudget per sender, only when every part number is there;
+* the sender is the From of the mail: anyone writing a mail chooses it, so it is not trusted. The protection comes
+  from the global limits (spool bytes, bytes and files on disk, files a day, one repair budget for all senders);
+  the limits per sender only keep one honest sender from taking everything (SECURITY>KOORDINATION-253 M1/M2/S1);
+* decoding with a sevenplus.RepairBudget per sender AND the one global budget, only when every part number is
+  there, at most DECODE_TRIES times per file (a damaged set is not decoded again with every copy, S3);
+* a mail without BID is recognised again by a hash of its text (S4);
 * the file is stored with ax25_ft.ft_rx_guard.RxFile: plain name (sanitize_filename), created exclusively, never
   overwritten (name_<n>), never executed, rights 0644;
 * a ZIP is stored as it came. Unpacking only when the sysop switched it on (pms_cfg 'attach_unzip', default off):
@@ -32,11 +37,15 @@ MAX_RX_FILE = 1024 * 1024           # file size from a header
 MAX_GROUPS_PER_SENDER = 8           # open (incomplete) files per sender
 MAX_SPOOL_PER_SENDER = 4 * 1024 * 1024
 MAX_SPOOL = 32 * 1024 * 1024
-MAX_STORED = 64 * 1024 * 1024       # all stored files together (index)
+MAX_STORED = 64 * 1024 * 1024       # bytes on disk in data/bbs/files (without the spool), counted from the disk
 FILES_PER_SENDER_DAY = 20
+FILES_PER_DAY = 100                 # all senders together (the sender is not trusted)
+DECODE_TRIES = 8                    # decodes of one file while it is not complete
+BUDGET_SENDERS = 1000               # senders with an own repair budget; the oldest is dropped, never all
 KEEP_DAYS = 14
 QUEUE_MAX = 200
-INDEX_MAX = 500
+INDEX_MAX = 500                     # also the most files kept on disk (unpacked entries count): the index never
+                                    # forgets a stored file (M1)
 # ZIP (stage 2 option)
 UNZIP_ENTRIES = 64
 UNZIP_TOTAL = 8 * 1024 * 1024
@@ -82,6 +91,33 @@ def _dir_bytes(path: str) -> int:
     return total
 
 
+def disk_usage(root: str) -> tuple:
+    """ (files, bytes) under root without the spool and the dot files (index): what the stored files take """
+    files = size = 0
+    for base, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith('.')]
+        for name in names:
+            if name.startswith('.'):
+                continue
+            try:
+                info = os.lstat(os.path.join(base, name))
+            except OSError:
+                continue        # removed meanwhile
+            files += 1
+            size += info.st_size
+    return files, size
+
+
+class _TwoBudgets:
+    """ a repair needs a token of the sender's budget and of the global one (M2) """
+
+    def __init__(self, own, shared):
+        self._own, self._shared = own, shared
+
+    def take(self) -> bool:
+        return self._own.take() and self._shared.take()
+
+
 def heads(text: bytes) -> dict:
     """ {(name83 upper, size, total): {part numbers}} from the header lines of a mail text (not checked:
         the decoder checks; this only groups) """
@@ -108,9 +144,10 @@ def _store(root: str, name: str, data: bytes) -> str:
     return os.path.basename(final) if final else ''
 
 
-def unzip(data: bytes, root: str):
+def unzip(data: bytes, root: str, room_bytes: int = None, room_files: int = None):
     """ Unpack a received ZIP into root (created). -> (UNZIP_OK, [stored names]) or (UNZIP_REFUSED, reason).
-        All checks on the directory first; then each entry is read with a counter. """
+        All checks on the directory first; then each entry is read with a counter. room_bytes / room_files: what
+        the file folder still takes (MAX_STORED, INDEX_MAX), None = no further limit. """
     import io
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
@@ -128,6 +165,8 @@ def unzip(data: bytes, root: str):
         declared = sum(i.file_size for i in files)
         if declared > UNZIP_TOTAL:
             return UNZIP_REFUSED, 'too big unpacked'
+        if (room_bytes is not None and declared > room_bytes) or (room_files is not None and len(files) > room_files):
+            return UNZIP_REFUSED, 'file folder full'
         if declared > UNZIP_RATIO * max(len(data), 1) or any(
                 i.file_size > 64 * 1024 and i.file_size > UNZIP_RATIO * max(i.compress_size, 1) for i in files):
             return UNZIP_REFUSED, 'packing ratio too high'
@@ -169,7 +208,8 @@ class SevenPlusInbox:
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
-        self._budgets = {}
+        self._budgets = collections.OrderedDict()
+        self._shared_budget = sevenplus.RepairBudget(clock=time.monotonic)
         self._dropped = 0
         self._worker_on = worker
         self._thread = None
@@ -246,12 +286,15 @@ class SevenPlusInbox:
         return done
 
     def _budget(self, sender: str):
-        budget = self._budgets.get(sender)
-        if budget is None:
-            if len(self._budgets) > 1000:
-                self._budgets.clear()
-            budget = self._budgets[sender] = sevenplus.RepairBudget()
-        return budget
+        """ the sender's budget joined with the global one. The table is never emptied: the sender used longest
+            ago is dropped, and a new sender's own budget does not help while the global one is spent (M2) """
+        own = self._budgets.get(sender)
+        if own is None:
+            while len(self._budgets) >= BUDGET_SENDERS:
+                self._budgets.popitem(last=False)
+            own = self._budgets[sender] = sevenplus.RepairBudget()
+        self._budgets.move_to_end(sender)
+        return _TwoBudgets(own, self._shared_budget)
 
     def _take(self, item: dict):
         sender = _sender_dir(item['sender'])
@@ -264,16 +307,21 @@ class SevenPlusInbox:
             if group is None:
                 continue
             path, meta = group
-            if item['bid'] and item['bid'] in meta['bids']:
+            seen = meta.setdefault('seen', list(meta['bids']))
+            mark = item['bid'] or 'sha1:' + hashlib.sha1(item['body']).hexdigest()       # S4: no BID
+            if mark in seen:
                 continue
-            spool_file = os.path.join(path, f"{len(meta['bids']) + 1:04d}.7p")
+            spool_file = os.path.join(path, f"{len(seen) + 1:04d}.7p")
             with open(spool_file, 'wb') as fh:
                 fh.write(item['body'])
-            meta['bids'].append(item['bid'])
+            seen.append(mark)
+            if item['bid']:
+                meta['bids'].append(item['bid'])
+            new_numbers = not numbers <= set(meta['parts'])
             meta['parts'] = sorted(set(meta['parts']) | numbers)
             _write_json(os.path.join(path, 'meta.json'), meta)
             if len(meta['parts']) >= total:
-                self._try_decode(path, meta)
+                self._try_decode(path, meta, new_numbers)
 
     def _group(self, sender: str, key, item):
         """ (folder, meta) of this file of this sender, created within the limits; None: over a limit """
@@ -297,7 +345,12 @@ class SevenPlusInbox:
         os.makedirs(path, exist_ok=True)
         return path, meta
 
-    def _try_decode(self, path: str, meta: dict):
+    def _try_decode(self, path: str, meta: dict, new_numbers: bool = True):
+        tries = int(meta.get('tries', 0))
+        if tries >= DECODE_TRIES and not new_numbers:
+            return                                          # S3: waits for a new part number or expiry
+        meta['tries'] = tries + 1
+        _write_json(os.path.join(path, 'meta.json'), meta)
         texts = []
         for name in sorted(os.listdir(path)):
             if name.endswith('.7p'):
@@ -318,6 +371,9 @@ class SevenPlusInbox:
                 _write_json(os.path.join(path, 'meta.json'), meta)
                 BBS_LOG.info(f"BBS 7plus RX> {res.name} from {sender}: damaged lines in parts "
                              f"{sorted(res.missing_lines)}, waiting for a correction or a new copy")
+            if meta['tries'] == DECODE_TRIES:
+                BBS_LOG.info(f"BBS 7plus RX> {res.name} from {sender}: {DECODE_TRIES} decodes without success, "
+                             f"decoded again only with a new part number")
 
     def _drop_group(self, path: str):
         for name in os.listdir(path):
@@ -332,12 +388,18 @@ class SevenPlusInbox:
         now = self._clock()
         with self._lock:
             index = list(self._load_index())
-        if sum(int(e.get('bytes', 0)) for e in index) + res.size > MAX_STORED:
+        files, used = disk_usage(self._root)
+        if used + res.size > MAX_STORED or files + 1 > INDEX_MAX:
             BBS_LOG.warning(f'BBS 7plus RX> {res.name} from {sender} complete, but the file folder is full '
-                            f'({MAX_STORED // (1024 * 1024)} MiB): not stored')
+                            f'({files} files, {used} bytes; at most {INDEX_MAX} files, '
+                            f'{MAX_STORED // (1024 * 1024)} MiB): not stored')
             return
-        if sum(1 for e in index if e.get('sender') == meta['sender'] and now - e.get('time', 0) < 86400) \
-                >= FILES_PER_SENDER_DAY:
+        today = [e for e in index if now - e.get('time', 0) < 86400]
+        if len(today) >= FILES_PER_DAY:
+            BBS_LOG.warning(f'BBS 7plus RX> {res.name} from {sender}: {FILES_PER_DAY} files today from all '
+                            f'senders, not stored')
+            return
+        if sum(1 for e in today if e.get('sender') == meta['sender']) >= FILES_PER_SENDER_DAY:
             BBS_LOG.warning(f'BBS 7plus RX> {res.name} from {sender}: more than {FILES_PER_SENDER_DAY} files '
                             f'today, not stored')
             return
@@ -351,7 +413,8 @@ class SevenPlusInbox:
             folder = os.path.join(self._root, os.path.splitext(stored)[0] + '_zip')
             if os.path.lexists(folder):
                 folder = os.path.join(self._root, stored.replace('.', '_') + f'_{int(now)}')
-            result, detail = unzip(res.data, folder)
+            files, used = disk_usage(self._root)
+            result, detail = unzip(res.data, folder, room_bytes=MAX_STORED - used, room_files=INDEX_MAX - files)
             entry['unzip'] = result if result == UNZIP_OK else f'{result}: {detail}'
             if result == UNZIP_OK:
                 entry['unpacked'] = [os.path.join(os.path.basename(folder), n) for n in detail]

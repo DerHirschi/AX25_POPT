@@ -173,6 +173,69 @@ class TestLimits(Base):
         self.assertEqual([e['name'] for e in self.box.files()], ['a.txt'])
 
 
+class TestSecurityFixes(Base):
+    """ SECURITY>KOORDINATION-253: M1 disk counted from the disk, files a day from all senders; M2 one global
+        repair budget, the sender table never emptied; S3 decode tries per file; S4 mails without BID """
+
+    def test_files_a_day_from_all_senders(self):
+        with patch.object(rx, 'FILES_PER_DAY', 2), self.assertLogs('BBS', 'WARNING'):
+            for n in range(3):
+                self.feed(parts(bytes([n]) * 40, f'f{n}.txt'), tag=f'D{n}', mail={'sender': f'MD{n + 2}XYZ'})
+        self.assertEqual([e['name'] for e in self.box.files()], ['f0.txt', 'f1.txt'])
+
+    def test_disk_counts_files_not_in_the_index(self):
+        os.makedirs(self.root, exist_ok=True)
+        with open(os.path.join(self.root, 'old.bin'), 'wb') as fh:
+            fh.write(b'x' * 100)
+        self.assertEqual(rx.disk_usage(self.root), (1, 100))
+        with patch.object(rx, 'INDEX_MAX', 1), self.assertLogs('BBS', 'WARNING'):
+            self.feed(parts(b'abc', 'a.txt'))
+        self.assertEqual(self.box.files(), [])
+
+    def test_unzip_only_into_the_room_left(self):
+        folder = os.path.join(self.root, 'u')
+        archive = zip_bytes([('a.txt', b'a' * 1000), ('b.txt', b'b' * 1000)])
+        self.assertEqual(rx.unzip(archive, folder, room_bytes=1500), (rx.UNZIP_REFUSED, 'file folder full'))
+        self.assertEqual(rx.unzip(archive, folder, room_files=1), (rx.UNZIP_REFUSED, 'file folder full'))
+        self.assertEqual(rx.unzip(archive, folder, room_bytes=2000, room_files=2)[0], rx.UNZIP_OK)
+
+    def test_global_budget_and_sender_table(self):
+        with patch.object(rx, 'BUDGET_SENDERS', 3):
+            first = self.box._budget('MD2AAA')
+            taken = 0
+            while first.take():
+                taken += 1
+            self.assertEqual(taken, sevenplus.MAX_REPAIRS)
+            for n in range(5):
+                self.box._budget(f'MD3X{n}')
+            self.assertEqual(len(self.box._budgets), 3)              # the oldest dropped, never all
+            self.assertFalse(self.box._budget('MD4NEW').take())       # the global budget is spent
+
+    def test_decode_tries_per_file(self):
+        p = parts()
+        bad = bytearray(p[1])
+        line = bad.index(b'\r') + 1
+        bad[line + 3] ^= 0x01
+        bad[line + 9] ^= 0x01
+        with patch.object(rx, 'DECODE_TRIES', 2), patch.object(sevenplus, 'decode_mails',
+                                                                wraps=sevenplus.decode_mails) as dec, \
+                self.assertLogs('BBS', 'INFO'):
+            self.feed([p[0], bytes(bad), p[2]])
+            for n in range(4):                                   # more damaged copies: no new part number
+                self.feed([bytes(bad)[:-1] + bytes([n + 48]) + b'\r'], tag=f'C{n}')
+        self.assertEqual(dec.call_count, 2)
+        self.assertEqual(self.box.files(), [])
+
+    def test_mail_without_bid_once(self):
+        p = parts()
+        for _ in range(3):
+            self.assertTrue(self.box.offer(mail(p[0], bid='')))
+        self.box.process()
+        folder = os.path.join(self.root, rx.SPOOL_DIR, 'MD2XYZ')
+        [group] = os.listdir(folder)
+        self.assertEqual(sorted(os.listdir(os.path.join(folder, group))), ['0001.7p', 'meta.json'])
+
+
 class TestZip(Base):
 
     def test_stored_as_it_came_by_default(self):

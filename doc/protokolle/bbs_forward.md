@@ -510,6 +510,9 @@ Sending a file:
    (at most 40 characters), the prefix a text of the user (at most 30 characters).
 6. Stage 1 sends PN only; a bulletin gives `bbs_7p_bulletin` and stores nothing.
 
+Remote GUI (SECURITY>KOORDINATION-253 S2): `paths` reads files of the PoPT computer. Over the network that would be a
+file browser, so a command for this facade is local only; a network client may only send `files=[(name, bytes)]`.
+
 All checks run before the first mail is stored. Part 1 checks the route: if it is not queued (no route), it gets
 flag `DL` and nothing else is stored (`bbs_7p_no_route`). A later part that is not queued (DB error) stops the
 sending: `bbs_7p_partial` with the MIDs of the parts that went, one ERROR line in the BBS log. Success:
@@ -536,18 +539,26 @@ Collecting:
 1. The header lines give the file key (8.3 name, size, parts) and the part numbers. They are only grouped here;
    the decoder checks them. A size over 1 MiB (`MAX_RX_FILE`) is not collected (INFO).
 2. Each mail text is written to the spool `data/bbs/files/.spool/<SENDER>/<key>/NNNN.7p` with `meta.json`
-   (parts found, BIDs, sender, receiver, first time). A BID already there is skipped. The spool survives a
-   restart. Limits: 8 open files per sender, 4 MiB spool per sender, 32 MiB in all (over: WARNING, not
-   collected).
-3. When every part number is there, all texts of the key are decoded with `sevenplus.decode_mails` and the
-   `RepairBudget` of the sender. Complete: stored, spool group removed. Damaged lines: one INFO line, the group
-   waits; a second copy of a part (any BID) is used line by line.
+   (parts found, BIDs, sender, receiver, first time). A BID already there is skipped; a mail without BID is
+   recognised by the SHA-1 of its text. The spool survives a restart. Limits: 8 open files per sender, 4 MiB
+   spool per sender, 32 MiB in all (over: WARNING, not collected).
+3. When every part number is there, all texts of the key are decoded with `sevenplus.decode_mails`. A repair
+   needs a token of the sender's `RepairBudget` and of one global budget for all senders (64 per 10 min). The
+   table of sender budgets keeps 1000 senders and drops the one used longest ago, never all. Complete: stored,
+   spool group removed. Damaged lines: one INFO line, the group waits; a second copy of a part (any BID) is used
+   line by line. At most 8 decodes per file without success; after that only a new part number decodes again.
 4. Groups older than 14 days are removed (INFO with the missing parts); checked at most once an hour.
 
 Storing: `ax25_ft.ft_rx_guard.RxFile` into `data/bbs/files/`: plain name (`sanitize_filename`, the long name of
 the 7PLUS header if sent), created exclusively, never overwritten (`name_1.ext` …), rights 0644, never run or
-opened by PoPT. Limits: 20 files per sender in 24 h, 64 MiB in all (index). The index `.files.json` keeps the
-last 500 entries: name, bytes, sender, receiver, BIDs, time, repaired lines, unpacked names, unzip result.
+opened by PoPT. Limits, counted from the disk (files and bytes under `data/bbs/files/` without the spool and the
+dot files, unpacked entries included): at most 500 files and 64 MiB; at most 100 files in 24 h from all senders
+and 20 per sender. The index `.files.json` keeps the last 500 entries: name, bytes, sender, receiver, BIDs,
+time, repaired lines, unpacked names, unzip result; with the file limit it never forgets a stored file.
+
+Trust: the sender is the From of the mail. Whoever writes a mail chooses it, so it is not trusted. The protection
+comes from the global limits (spool, disk, files a day, the global repair budget); the limits per sender only
+keep one honest sender from taking all of it.
 
 ZIP: stored as it came. Unpacking only with `pms_cfg['attach_unzip'] is True` (default off; the setting comes
 with the GUI stage). Into the folder `<stem>_zip/` (taken: another unique folder). Refused, and the ZIP stays
@@ -557,7 +568,8 @@ packed, with the reason in the index and one WARNING:
 * more than 8 MiB declared unpacked (`too big unpacked`);
 * declared unpacked more than 100 times the ZIP, or an entry over 64 KiB more than 100 times its packed size
   (`packing ratio too high`);
-* an entry gives more bytes than declared (each entry is read with a counter).
+* an entry gives more bytes than declared (each entry is read with a counter);
+* the declared entries do not fit the room left in the file folder (bytes or files): `file folder full`.
 
 Entries are stored with plain names only (folders in the ZIP are dropped), through `RxFile` as above.
 
