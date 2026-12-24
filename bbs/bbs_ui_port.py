@@ -62,8 +62,9 @@ def _plain_row(row: dict) -> dict:
 @snapshot('bbs.attach_files', role='operator', dirty_on=('bbs_attach_changed',), local_only=True, refresh_s=30)
 def _attach_files(core):
     """ received 7plus files, newest last: name (in the folder), bytes, sender, receiver, bids, time (epoch),
-        repaired, unpacked (names below the folder), unzip ('' / 'ok' / 'refused: reason'); file = name and
-        files = unpacked (the same, for the leak scan). [] when the BBS is off """
+        repaired, unzip ('' / 'ok' / 'refused: reason'), file (the name in the folder) and files (unpacked names
+        below the folder). The index's name / unpacked go out as file / files only: the leak scan takes values
+        under those keys as file names (CORE>BBS-17/18). [] when the BBS is off """
     inbox = _inbox(core)
     if inbox is None:
         return []
@@ -71,7 +72,7 @@ def _attach_files(core):
     for entry in inbox.files():
         row = _plain_row(entry)
         # CORE>BBS-17: the leak scan takes values under file / files as file names (name may be a person's name)
-        row['file'], row['files'] = row.get('name'), list(row.get('unpacked') or [])
+        row['file'], row['files'] = row.pop('name', None), list(row.pop('unpacked', None) or [])
         rows.append(row)
     return rows
 
@@ -96,8 +97,8 @@ def _index_names(inbox) -> set:
 @query('bbs.attach_get', role='operator', args={'name': str, 'offset': (int, 0), 'length': (int, GET_MAX)},
        local_only=True)
 def _attach_get(core, name, offset, length):
-    """ a piece of a received file: name as in bbs.attach_files (name or one of unpacked). -> {name, size, offset,
-        data (base64), eof}; file = name. Only names of the index, at most 32 KiB a call """
+    """ a piece of a received file: name as in bbs.attach_files (file or one of files). -> {file, size, offset,
+        data (base64), eof}. Only names of the index, at most 32 KiB a call """
     if offset < 0 or not 0 < length <= GET_MAX:
         raise ValueError(f'offset >= 0, length 1..{GET_MAX}')
     inbox = _inbox(core)
@@ -119,7 +120,7 @@ def _attach_get(core, name, offset, length):
             raise JobFailed('not a file')
         fh.seek(offset)
         data = fh.read(length)
-    return {'name': name, 'file': name, 'size': info.st_size, 'offset': offset,
+    return {'file': name, 'size': info.st_size, 'offset': offset,
             'data': base64.b64encode(data).decode('ascii'), 'eof': offset + len(data) >= info.st_size}
 
 
@@ -155,7 +156,7 @@ def _attach_send(core, from_call, to_call, paths, to_bbs, zip, prefix, home_bbs)
     raise JobFailed(key)
 
 
-ACTIONS = ('now', 'block', 'unblock')               # = gui/bbs_gui/bbs_status_view.ACT_*
+ACTIONS = ('block', 'unblock')     # = gui/bbs_gui/bbs_status_view.ACT_*; 'now' is bbs.fwd_start (KOORDINATION>BBS-101)
 
 
 @snapshot('bbs.state', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=1)
@@ -174,8 +175,8 @@ def _state(core):
 
 @command('bbs.action', role='admin', local_only=True, args={'action': str, 'call': str})
 def _action(core, action, call):
-    """ the status view's right click on a partner: action 'now' (forward now), 'block' or 'unblock'. Fails with
-        the bbs_fwd_start_* key (now) or 'refused' """
+    """ the status view's right click on a partner: action 'block' or 'unblock' ('forward now' is bbs.fwd_start).
+        Fails with 'refused' """
     if action not in ACTIONS:
         raise ValueError(f'action one of {ACTIONS}')
     call = call.strip().upper()
@@ -184,13 +185,10 @@ def _action(core, action, call):
     bbs = _bbs(core)
     if bbs is None:
         raise JobFailed(OFF)
-    if action == 'now':
-        ok, reason = bbs.fwd_start(call)
-    else:
-        ok, reason = bool((bbs.fwd_block if action == 'block' else bbs.fwd_unblock)(call)), 'refused'
+    ok = bool((bbs.fwd_block if action == 'block' else bbs.fwd_unblock)(call))
     core.ui_events.publish('bbs_changed', what='status')
     if not ok:
-        raise JobFailed(str(reason))
+        raise JobFailed('refused')
 
 
 @snapshot('bbs.fwd_partners', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=5)

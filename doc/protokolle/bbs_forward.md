@@ -581,14 +581,16 @@ them need the role operator (sender calls are QSO content) and are local only. A
 
 | Name | Kind | Arguments | Answer / effect |
 |---|---|---|---|
-| `bbs.attach_files` | snapshot | - | the index of 3.10, newest last; time in epoch seconds |
+| `bbs.attach_files` | snapshot | - | the index of 3.10, newest last; time in epoch seconds; the name as `file`, the unpacked names as `files` |
 | `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first |
-| `bbs.attach_get` | query | name, offset (0), length (32768) | `{name, size, offset, data (base64), eof}` |
+| `bbs.attach_get` | query | name, offset (0), length (32768) | `{file, size, offset, data (base64), eof}` |
 | `bbs.attach_folder` | query | - | the folder of the received files |
 | `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs | 3.9 as PN |
 
 * The snapshots are built again on the UI event `bbs_attach_changed` (no fields). The inbox's worker publishes it
   after it took a mail or removed an expired group. Without the event they are built every 30 s.
+* File names go out only under `file` / `files`. The leak scan of the facade takes values under these keys as
+  file names; under `name` a received `logbook.adi` would look like a host name.
 * `bbs.attach_get`: only names of the index (a stored name or one of its unpacked names). The path must stay below
   the folder after resolving links, and it is opened without following a link. Length 1..32768, offset >= 0;
   anything else is refused.
@@ -603,12 +605,12 @@ overview has the hold count and error reasons that may name addresses, and the a
 | Name | Kind | Arguments | Answer / effect |
 |---|---|---|---|
 | `bbs.state` | snapshot | - | `BBS.get_status_snapshot()` without `ts`, plus `on`; `{'on': false}` when off |
-| `bbs.action` | command | action (`now`, `block`, `unblock`), call | `fwd_now` / `fwd_block` / `fwd_unblock` |
+| `bbs.action` | command | action (`block`, `unblock`), call | `fwd_block` / `fwd_unblock`; forward now is `bbs.fwd_start` |
 
 * `bbs.state` is built every second (memory only), at once on `bbs_changed`. The build time is left out, so
   a new version comes only with a real change.
-* `bbs.action` publishes `bbs_changed(what='status')`. A failure gives the `bbs_fwd_start_*` key (now) or
-  `refused`. The call is taken in capitals, 1..9 characters.
+* `bbs.action` publishes `bbs_changed(what='status')`. A failure gives `refused`. The call is taken in
+  capitals, 1..9 characters.
 
 ## 4. States
 

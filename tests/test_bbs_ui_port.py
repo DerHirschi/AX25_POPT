@@ -104,12 +104,14 @@ class World:
 class TestBbsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port'
     AREA = 'bbs'
-    SAMPLE_ARGS = {'name': 'logbook.txt', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ', 'paths': ['/nowhere/x.txt'],
-                   'action': 'now', 'call': 'MD2BBS'}
+    # CORE>BBS-17/18: a received name with any extension passes the leak scan (only under file / files)
+    SAMPLE_ARGS = {'name': 'logbook.adi', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ', 'paths': ['/nowhere/x.txt'],
+                   'action': 'block', 'call': 'MD2BBS'}
 
     def make_core(self):
         world = World(self)
-        world.feed(name='logbook.txt')
+        world.feed(name='logbook.adi')
+        world.inbox._index[-1]['unpacked'] = ['logbook_zip/a.adi']
         return world.core
 
     def test_file_fields(self):
@@ -120,9 +122,11 @@ class TestBbsUiPortContract(AreaContract, unittest.TestCase):
         tasker_round(world.core)
         client = LocalClient(world.core, role='operator')
         [row] = thaw(client.query('bbs.attach_files'))
-        self.assertEqual((row['file'], row['files'], row['name']), ('logbook.adi', ['logbook_zip/a.adi'],
-                                                                    'logbook.adi'))
-        self.assertEqual(thaw(client.query('bbs.attach_get', name='logbook.adi', length=4))['file'], 'logbook.adi')
+        self.assertEqual((row['file'], row['files']), ('logbook.adi', ['logbook_zip/a.adi']))
+        self.assertNotIn('name', row)                   # CORE>BBS-18: the scan checks every field
+        self.assertNotIn('unpacked', row)
+        piece = thaw(client.query('bbs.attach_get', name='logbook.adi', length=4))
+        self.assertEqual((piece['file'], 'name' in piece), ('logbook.adi', False))
 
 
 class TestRegistered(unittest.TestCase):
@@ -149,7 +153,7 @@ class TestRegistered(unittest.TestCase):
         for name in NAMES + ADMIN_NAMES:
             with self.subTest(name), self.assertRaises(QueryRefused if name in QUERIES else CommandRefused):
                 (net.query(name) if name in QUERIES else net.call(name, from_call='MD1ABC', to_call='MD2XYZ',
-                                                                   paths=['x'], action='now', call='MD2BBS'))
+                                                                   paths=['x'], action='block', call='MD2BBS'))
 
 
 class TestSnapshots(unittest.TestCase):
@@ -170,7 +174,7 @@ class TestSnapshots(unittest.TestCase):
         self.world.feed(tag='B')
         tasker_round(self.world.core)
         [row] = self.q('bbs.attach_files')
-        self.assertEqual((row['name'], row['bytes'], row['sender']), ('logbook.adi', len(DATA), 'MD2XYZ'))
+        self.assertEqual((row['file'], row['bytes'], row['sender']), ('logbook.adi', len(DATA), 'MD2XYZ'))
         self.assertEqual(self.q('bbs.attach_pending'), [])
 
     def test_without_the_event_only_after_refresh_s(self):
@@ -354,18 +358,15 @@ class TestState(unittest.TestCase):
         return [f for k, f in self.rec if k == 'job_done'][-1]
 
     def test_actions(self):
-        self.assertEqual(self.run_action('now', 'md2bbs')['ok'], True)
-        self.assertEqual(self.run_action('now', 'MD3BBS')['error'], 'bbs_fwd_start_connected')
-        self.assertEqual(self.run_action('block', 'MD2BBS')['ok'], True)
+        self.assertEqual(self.run_action('block', 'md2bbs')['ok'], True)
         self.assertEqual(self.run_action('unblock', 'MD9BBS')['error'], 'refused')
-        self.assertEqual(self.world.bbs.done, [('now', 'MD2BBS'), ('now', 'MD3BBS'), ('block', 'MD2BBS'),
-                                               ('unblock', 'MD9BBS')])
+        self.assertEqual(self.world.bbs.done, [('block', 'MD2BBS'), ('unblock', 'MD9BBS')])
         self.assertIn(('bbs_changed', {'what': 'status'}), self.rec)
 
     def test_action_limits(self):
         fnc = COMMANDS['bbs.action'].fnc
-        for args in ({'action': 'delete', 'call': 'MD2BBS'}, {'action': 'now', 'call': ' '},
-                     {'action': 'now', 'call': 'MD2BBS-1234'}):
+        for args in ({'action': 'delete', 'call': 'MD2BBS'}, {'action': 'now', 'call': 'MD2BBS'},
+                     {'action': 'block', 'call': ' '}, {'action': 'block', 'call': 'MD2BBS-1234'}):
             with self.subTest(args), self.assertRaises(ValueError):
                 fnc(self.world.core, **args)
         self.assertEqual(self.world.bbs.done, [])
