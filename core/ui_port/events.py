@@ -57,6 +57,8 @@ KINDS = {
     'save_all':        (),                                  # autosave: the window stores its own state (U3)
     'snapshot_changed': ('name', 'version'),               # S2: a snapshot query has a new version
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
+    'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
+    'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -64,6 +66,8 @@ COALESCE = {
     'channel_changed': 'what',
     'port_block_hit': None,
     'cfg_changed': 'area',
+    'qso_new': 'ch_id',
+    'mon_new': None,
 }
 
 

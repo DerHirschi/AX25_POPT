@@ -14,6 +14,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   leaks.py       S2: no secret crosses the facade - scan (tests) and redaction (audit)
   conn_port.py   S2: connect dialog (free_ssids, mh_axip, userdb.set_axip, chan.connect), Priv login
   actions.py     S2: commands of the main window (send, disconnect, channel parameters, ports, quit/restart)
+  streams.py     S2: QSO and monitor as streams with sequence numbers (qso, monitor, qso.note, qso_new, mon_new)
   chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
   dualport.py    S2: port group monitor as a stream (ring with sequence numbers, port_groups, portgroup.monitor_clear)
 
@@ -28,6 +29,7 @@ Event kinds (plain fields only):
   prp(kind, uid[, data])              kind: init, remote_mon (data: frame dict), response (data: str)
   snapshot_changed(name, version)     S2: a snapshot query has a new version
   cfg_changed(area, version)          S2: an area of the main config changed (coalesced per area)
+  qso_new(ch_id, seq) / mon_new(seq)  S2: the QSO stream of a channel / the monitor stream has new entries
 Catalogue: events.KINDS. The Tk main window collects them itself: gui/guiMain/ui_events_tk.py (U8). A collector in its own thread: sub.wait(timeout), then sub.drain().
 """
 from core.ui_port.events import KINDS, UiEvents, Subscription  # noqa: F401
@@ -40,3 +42,4 @@ from core.ui_port import conn_port  # noqa: F401  (connect dialog, Priv login: o
 from core.ui_port import dualport  # noqa: F401  (port group monitor stream: order 3)
 from core.ui_port import chan_port  # noqa: F401  (channel_states, channel_detail: order 3 part 2)
 from core.ui_port import actions  # noqa: F401  (commands of the main window: order 3 part 3)
+from core.ui_port import streams  # noqa: F401  (QSO and monitor streams: order 3 part 4)
