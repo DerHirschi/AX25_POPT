@@ -350,6 +350,11 @@ class TestDebugCli(unittest.TestCase):
         self.assertFalse(dl.get('l4').isEnabledFor(logging.DEBUG))
 
 
+# flush() returns as soon as the saver thread is idle (event); the bound only matters on a loaded test host. With a
+# bound of 2 s the saver thread could still be on its way after the mock of cfg_notices ended (notice lost).
+FLUSH_WAIT = 30.0
+
+
 class TestConfigSaver(unittest.TestCase):
     def setUp(self):
         try:
@@ -366,7 +371,7 @@ class TestConfigSaver(unittest.TestCase):
             saved = 0
 
             def save_MAIN_CFG_to_file(self):
-                gate.wait(2)
+                gate.wait(FLUSH_WAIT)
                 SlowCfg.saved += 1
         saver = ConfigSaver()
         cfg = SlowCfg()
@@ -374,7 +379,7 @@ class TestConfigSaver(unittest.TestCase):
             saver.request(cfg)
         self.assertFalse(saver.flush(0.05))
         gate.set()
-        self.assertTrue(saver.flush(2))
+        self.assertTrue(saver.flush(FLUSH_WAIT))
         self.assertLessEqual(SlowCfg.saved, 2)
         self.assertGreaterEqual(SlowCfg.saved, 1)
 
@@ -389,7 +394,7 @@ class TestConfigSaver(unittest.TestCase):
         try:
             saver = ConfigSaver()
             saver.request(BadCfg())
-            self.assertTrue(saver.flush(2))
+            self.assertTrue(saver.flush(FLUSH_WAIT))
         finally:
             logging.getLogger('PoPT').removeHandler(cap)
         self.assertEqual(saver.failed, 1)
@@ -417,7 +422,7 @@ class TestConfigSaver(unittest.TestCase):
             try:
                 saver = ConfigSaver()
                 saver.request(BadCfg())
-                self.assertTrue(saver.flush(2))
+                self.assertTrue(saver.flush(FLUSH_WAIT))
             finally:
                 logging.getLogger('PoPT').removeHandler(cap)
         self.assertEqual(calls, [('cfg_note_not_written', ('popt_cfg.popt (routing)', 'OSError'),
