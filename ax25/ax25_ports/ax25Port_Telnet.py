@@ -305,6 +305,19 @@ class TelnetPort(AX25Port):
     def submit_input(self, session, data: bytes):
         self._cmd_q.put(('data', session, bytes(data)))
 
+    def input_in_link(self, session) -> bool:
+        """ Server thread (after a client EOF): input of this session is still on its way to the node - kept for
+            the link, not sent or not acknowledged yet (KOORDINATION>AX25-91). Reads only; a stale answer only
+            delays the next EOF step """
+        call = str(getattr(session, 'call', '') or '')
+        backlog = self._input_backlog.get(call)
+        if (backlog is not None and backlog[0] is session) or call in self._open_wait_data:
+            return True
+        entry = self._stations.get(call)
+        if entry is None or entry[1] is not session:
+            return False
+        return entry[0].input_in_flight()
+
     def submit_client_closed(self, session):
         self._cmd_q.put(('close', session, None))
 
