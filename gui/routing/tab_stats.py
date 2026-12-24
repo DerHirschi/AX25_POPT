@@ -13,7 +13,6 @@ from matplotlib.figure import Figure
 
 from cfg.popt_config import POPT_CFG
 from core.routing import history_stats as hs
-from core.routing.history import load_history
 from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar
@@ -125,8 +124,7 @@ class StatsTab(ttk.Frame):
             self.load()
 
     def load(self):
-        engine = self._win.engine
-        if engine is None or self._loading:
+        if not self._win.has_routing() or self._loading:
             return
         days = RANGES[max(0, self._range.current())]
         self._loading = True
@@ -147,7 +145,7 @@ class StatsTab(ttk.Frame):
             self._fill_events()
             self._fill_flaps()
             self._fill_avail()
-        self._win.submit(load_history, engine.history.path, time.time() - days * 86400, on_done=done)
+        self._win.history(days, done)
 
     def _metric_changed(self):
         if self._selected_metric() not in hs.ALL_LINK_METRICS:

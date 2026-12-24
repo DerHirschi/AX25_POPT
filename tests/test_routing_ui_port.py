@@ -1,5 +1,7 @@
 """S2 facade of the routing (GUI-294 Q10, GUI-177, NETROM-121): routing.status, routing.health and the routing
 window's snapshot, ports, actions and admin setters - all local only."""
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -16,6 +18,11 @@ class FakeEngine:
         self.snap, self.wanted, self.enabled = snap, [], enabled
         self.admin = FakeAdmin()
         self.posted, self.traces, self.pings = [], [], []
+        self.trace = [(n, 100.0 + n, 'RX', 'MD2ABC', 1, bytes([n % 256, 0xff])) for n in range(1, 8)]
+        self.history = SimpleNamespace(path=os.path.join(tempfile.gettempdir(), 'popt_no_such_history'))
+
+    def get_trace(self, after_seq=0):
+        return [item for item in self.trace if item[0] > after_seq]
 
     def post(self, *event):
         self.posted.append(event)
@@ -58,7 +65,7 @@ class FakeAdmin:
 class TestRoutingUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'core.routing.routing_ui_port'
     AREA = 'routing'
-    SAMPLE_ARGS = {'parts': ['status', 'peers']}
+    SAMPLE_ARGS = {'parts': ['status', 'peers'], 'days': 1}
 
     def make_core(self):
         core = fake_core()
@@ -98,8 +105,8 @@ class TestRoutingHealth(unittest.TestCase):
 
     def test_off_without_engine_or_disabled(self):
         off = {'enabled': False, 'level': 'off', 'links_up': None, 'links_total': None, 'problem': None}
-        self.assertEqual(self._ask(None), off)
-        self.assertEqual(self._ask(FakeEngine(SNAP, enabled=False)), off)
+        self.assertEqual(self._ask(None), dict(off, present=False))
+        self.assertEqual(self._ask(FakeEngine(SNAP, enabled=False)), dict(off, present=True))
 
     def test_ok_without_published_status(self):
         engine = FakeEngine(None)
@@ -110,7 +117,7 @@ class TestRoutingHealth(unittest.TestCase):
     def test_counts_and_problem(self):
         snap = dict(parts={'status'}, status=dict(links_up=1, links_total=3, problem='neighbour_lost'))
         self.assertEqual(self._ask(FakeEngine(snap)), {'enabled': True, 'level': 'warn', 'links_up': 1,
-                                                       'links_total': 3, 'problem': 'neighbour_lost'})
+                                                       'links_total': 3, 'problem': 'neighbour_lost', 'present': True})
         snap = dict(parts={'status'}, status=dict(links_up=True, links_total='3', problem=''))
         got = self._ask(FakeEngine(snap))
         self.assertEqual((got['level'], got['links_up'], got['links_total']), ('ok', None, None))
@@ -172,7 +179,8 @@ class TestWindowCommands(unittest.TestCase):
         from core.ui_port import COMMANDS
         admin = {'routing.axip_unlock', 'routing.check_set', 'routing.flap_damp_set', 'routing.debug_set',
                  'routing.check_block', 'routing.link_set', 'routing.link_put', 'routing.link_delete',
-                 'routing.peer_l4para', 'routing.config_apply'}
+                 'routing.peer_l4para', 'routing.config_apply',
+                 'routing.debug_bundle', 'routing.audit_set'}
         mine = {n: c for n, c in COMMANDS.items() if n.startswith('routing.')}
         self.assertTrue(admin <= set(mine))
         for name, cmd in mine.items():
@@ -281,6 +289,94 @@ class TestWindowCommands(unittest.TestCase):
         got = self.m._config_apply(self.core, draft={}, base={})
         self.assertEqual((got['ok'], got['cfg'], got['warnings'][0]['where']), (True, {'links': [['a', 1]]},
                                                                                   'link MD2ABC/1'))
+
+
+class TestStage2(unittest.TestCase):
+    """ NETROM-121 stage 2: frame stream, statistics history in parts, debug log, route audit """
+
+    def setUp(self):
+        from core.routing import routing_ui_port
+        self.m = routing_ui_port
+        self.engine = FakeEngine(SNAP)
+        self.core = _core(self.engine)
+
+    def test_frames_stream(self):
+        got = self.m._routing_frames(self.core, since=0)
+        self.assertEqual((got['seq'], got['more'], got['dropped']), (7, False, False))
+        self.assertEqual(got['entries'][0], dict(seq=1, time=101.0, dir='RX', call='MD2ABC', port=1, raw='01ff'))
+        self.assertEqual(self.m._routing_frames(self.core, since=7)['entries'], [])
+        self.engine.trace = self.engine.trace[4:]           # 1..4 left the ring
+        self.assertTrue(self.m._routing_frames(self.core, since=2)['dropped'])
+        with mock.patch.object(self.m, 'FRAMES_MAX', 2):
+            got = self.m._routing_frames(self.core, since=0)
+        self.assertEqual((len(got['entries']), got['more'], got['seq']), (2, True, 6))
+        self.assertEqual(self.m._routing_frames(_core(None), since=3), dict(seq=3, entries=[], dropped=False,
+                                                                           more=False))
+
+    def test_history_in_parts(self):
+        from core.ui_port.jobs import JobFailed
+        hours = [dict(t=1000.0 + n, hour=f'h{n}', links={'MD2ABC': dict(q=n)}) for n in range(40)]
+        events = [dict(t=2000.0 + n, kind='x', text='e' * 50) for n in range(10)]
+        result = dict(hours=hours, events=events, bad_lines=2, since=1.0, until=3.0)
+        fresh = dict(self.m._HISTORY, key=None, parts=None, time=0.0)
+        with mock.patch('core.routing.history.load_history', return_value=result) as load, \
+                mock.patch.object(self.m, 'HISTORY_PART_BYTES', 900), mock.patch.object(self.m, '_HISTORY', fresh):
+            first = self.m._routing_history(self.core, days=7, part=0)
+            parts = [first] + [self.m._routing_history(self.core, days=7, part=n) for n in range(1, first['parts'])]
+        self.assertEqual(load.call_count, 1)                # the further parts come from the first read
+        self.assertGreater(first['parts'], 2)
+        self.assertEqual(sum((p['hours'] for p in parts), []), hours)
+        self.assertEqual(sum((p['events'] for p in parts), []), events)
+        self.assertEqual({p['bad_lines'] for p in parts}, {2})
+        with self.assertRaises(ValueError):
+            self.m._routing_history(self.core, days=5, part=0)
+        with mock.patch.object(self.m, '_HISTORY', dict(self.m._HISTORY, key=None)):
+            with self.assertRaises(JobFailed):              # no first read: never a part out of nothing
+                self.m._routing_history(self.core, days=7, part=1)
+
+    def test_debug_status_mark_bundle(self):
+        from core.ui_port.jobs import JobFailed
+        st = self.m._debug_status(self.core)
+        self.assertIn('log_mb', st)
+        with mock.patch('core.routing.debug_log.LOG.mark', return_value='===== MARK GUI: x =====') as mark:
+            self.assertEqual(self.m._debug_mark(self.core, text='x', by='GUI'), '===== MARK GUI: x =====')
+        mark.assert_called_once_with('x', by='GUI')
+        with self.assertRaises(ValueError):
+            self.m._debug_mark(self.core, text='x', by='bad call!')
+        with mock.patch('core.routing.debug_bundle.create_bundle', return_value='/tmp/b.zip') as bundle:
+            self.assertEqual(self.m._debug_bundle(self.core, note='n', anonymize=None), '/tmp/b.zip')
+        bundle.assert_called_once_with(self.engine, note='n', anonymize=None)
+        with mock.patch('core.routing.debug_bundle.create_bundle', side_effect=OSError(28, 'No space left')):
+            with self.assertRaisesRegex(JobFailed, 'No space left'):
+                self.m._debug_bundle(self.core, note='', anonymize=True)
+        with self.assertRaises(ValueError):
+            self.m._debug_bundle(self.core, note='x' * 101, anonymize=True)
+
+    def test_audit_set_stores_and_tells_the_engine(self):
+        audit_engine = mock.Mock()
+        core = SimpleNamespace(get_routing_engine=lambda: self.engine,
+                               get_statistics=lambda: SimpleNamespace(route_audit=audit_engine))
+        self.engine.admin = mock.Mock(audit_set=mock.Mock(return_value=dict(n1_changes=8, hidden={'a': [1, 's']})))
+        self.assertEqual(self.m._audit_set(core, values={'n1_changes': 8}), {'n1_changes': 8})
+        self.engine.admin.audit_set.assert_called_once_with({'n1_changes': 8})
+        audit_engine.configure.assert_called_once_with({'n1_changes': 8, 'hidden': {'a': [1, 's']}})
+        for bad in ({'n1_changes': 1}, {'n5_diff_pct': 101}, {'hidden': {}}, {'n1_changes': '8'}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.m._audit_set(core, values=bad)
+
+    def test_admin_audit_set_keeps_hidden_and_saves(self):
+        from core.routing.admin import RoutingAdmin
+        from cfg.route_audit_cfg import CFG_KEY
+        cfg = mock.Mock()
+        cfg.get_CFG_by_key.return_value = {'hidden': {'id1': [2, 'sig']}, 'n1_changes': 3}
+        admin = RoutingAdmin.__new__(RoutingAdmin)
+        admin.e, admin._lock = SimpleNamespace(), __import__('threading').RLock()
+        with mock.patch.object(RoutingAdmin, '_cfg', return_value=cfg):
+            stored = admin.audit_set({'n1_changes': 8})
+        self.assertEqual((stored['n1_changes'], stored['hidden']), (8, {'id1': [2, 'sig']}))
+        cfg.set_CFG_by_key.assert_called_once()
+        self.assertEqual(cfg.set_CFG_by_key.call_args[0][0], CFG_KEY)
+        cfg.save_MAIN_CFG_to_file.assert_called_once_with()
 
 
 if __name__ == '__main__':

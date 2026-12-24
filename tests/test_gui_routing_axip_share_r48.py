@@ -173,10 +173,10 @@ class TestLinksTab(_Tk):
             with mock.patch('gui.routing.tab_links.messagebox.askyesno', return_value=False) as ask:
                 tab._share_unlock()
             self.assertEqual(ask.call_args.kwargs.get('default'), 'no')
-            window.engine_call.assert_not_called()
+            window.command.assert_not_called()
             with mock.patch('gui.routing.tab_links.messagebox.askyesno', return_value=True):
                 tab._share_unlock()
-        window.engine_call.assert_called_once_with('axip_unlock', 'MD1ABC', 1)
+        window.command.assert_called_once_with('routing.axip_unlock', call='MD1ABC', port_id=1)
 
     def test_warn_row(self):
         tab, window = self.tab(_peer(dict(share_state='warn', share_reason='same AXIP address',
@@ -190,7 +190,7 @@ class TestLinksTab(_Tk):
             with mock.patch('gui.routing.tab_links.messagebox.askyesno') as ask:
                 tab._share_unlock()
         ask.assert_not_called()
-        window.engine_call.assert_not_called()
+        window.command.assert_not_called()
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')

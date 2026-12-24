@@ -69,9 +69,9 @@ class MonitorTab(ttk.Frame):
         self.table._values.clear()
         self._detail.clear()
 
-    def collect(self, engine, decode: bool):
-        """Called by the window every 0.5 s (Tk thread, no lock)."""
-        trace = engine.get_trace(self._seq)
+    def collect(self, fetch, decode: bool):
+        """Called by the window every 0.5 s (Tk thread): fetch(since) -> new frames (stream routing.frames)."""
+        trace = fetch(self._seq)
         if trace:
             self._seq = trace[-1][0]
             for seq, ts, direction, call, port, frame in trace:

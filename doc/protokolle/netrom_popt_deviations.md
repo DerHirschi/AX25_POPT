@@ -571,6 +571,32 @@ original reason; the GUI shows the reason in its language, an unknown key (newer
   Above the list of ways a filter all / without ok / locked only (manual, dead, blocked, probation); default
   without ok, kept in `gui_main_parm['gui_rt_check_filter']`; the title shows shown/all.
 
+### 3.17 Routing window over the S2 facade (NETROM-121, R56; local only)
+
+The routing window talks to the core only over `core/routing/routing_ui_port.py` (S2 facade, `core/ui_port`); it
+holds no engine, admin or port handler object. Everything is `local_only` (network release: DEV-Security, S3).
+
+| Name | Kind | Role | Arguments / result |
+|---|---|---|---|
+| routing.status, routing.health | query | operator | side frame / router icon (health: enabled, level, links_up, links_total, problem, present) |
+| routing.snapshot | query | operator | parts (of SNAP_PARTS) -> plain copy of the published snapshot, None until published |
+| routing.ports, routing.stations | query | operator | ports that carry routing {port_id: [name, type]}; own station calls |
+| routing.frames | query (stream) | operator | since -> {seq, entries [{seq, time, dir, call, port, raw hex}], dropped, more}, 500 per read |
+| routing.history | slow query | operator | days 1/7/30/90, part -> {hours, events, part, parts, ...}; parts of about 150 KiB |
+| routing.debug_status | query | operator | state of the routing debug log |
+| routing.measure, routing.disconnect, routing.circuit_disc | command | operator | call, port_id / circuit |
+| routing.trace, routing.ip_ping | command, result | operator | paced: per target every 10 s (ping 5 s), at most 10 a minute |
+| routing.l4_connect | command, result | operator | own_call only a station call of this PoPT -> [channel, text] |
+| routing.debug_mark | command, result | operator | text, by (node call or GUI) -> the written line |
+| routing.axip_unlock, routing.check_set, routing.flap_damp_set, routing.debug_set, routing.check_block, routing.link_set, routing.link_put, routing.link_delete, routing.peer_l4para, routing.config_apply, routing.audit_set | command (setters slow, with result) | admin | every value checked by range (CHECK_LIMITS, FLAP_DAMP_LIMITS, DEBUG_LIMITS, route audit LIMITS), switches only bool, calls by call_ok, unknown keys refused; config_apply answers {ok false, problems} for a draft with errors |
+| routing.debug_bundle | command, result | admin | note (100), anonymize -> path of the ZIP; the place is fixed (PoPT log folder), no path from the window |
+
+Before a network release (S4) these points must be settled: the snapshot parts `auto` (cfg ports, ctext_hold) and
+`traffic` (ports, by_port, series ports) use int keys (port ids). The local client keeps them; real JSON turns them
+into strings, so the window's lookups by an int port id would miss. Either the facade sends these maps as lists of
+pairs or the remote client turns the keys back. `routing.frames` sends the frames as hex (sensitive traffic of the
+node: operator role, local only).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,

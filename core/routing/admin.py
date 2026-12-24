@@ -189,6 +189,19 @@ class RoutingAdmin:
         from core.routing.config import get_node_stations
         return self.apply_config(draft, base, set(self.port_choices()), get_node_stations(self._cfg()))
 
+    def audit_set(self, values: dict) -> dict:
+        """Route audit thresholds (NETROM-92, config 'route_audit_cfg'): stored with the hidden suggestions kept,
+        written to the file; the caller hands them to a running audit engine."""
+        from cfg.route_audit_cfg import CFG_KEY, normalize_route_audit_cfg
+        with self._lock:
+            popt_cfg = self._cfg()
+            current = popt_cfg.get_CFG_by_key(CFG_KEY)
+            current = dict(current) if isinstance(current, dict) else {}
+            value = normalize_route_audit_cfg(dict(current, **values))
+            popt_cfg.set_CFG_by_key(CFG_KEY, value)
+            self._save(popt_cfg)
+        return dict(value)
+
     # ---- routing on/off ------------------------------------------------
     def share_allow(self, text: str, allow: bool) -> str:
         """NETROM-107 (KOORDINATION 23.12.): allow several nodes behind an AXIP address (bridge) or take it back.

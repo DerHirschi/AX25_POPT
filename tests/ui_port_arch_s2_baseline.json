@@ -201,9 +201,6 @@
  "gui/boxmail/view.py": {
   "runtime_import": 1
  },
- "gui/converse_win/model.py": {
-  "live_derived": 2
- },
  "gui/converse_win/window.py": {
   "get_PH_mainGUI": 1,
   "live_handed": 1
@@ -499,44 +496,23 @@
  "gui/routing/param_tips.py": {
   "runtime_import": 1
  },
- "gui/routing/routing_window.py": {
-  "POPT_CFG_read": 1,
-  "live_derived": 1,
-  "live_handed": 1,
-  "popt_handler": 1
- },
- "gui/routing/tab_circuits.py": {
-  "live_derived": 1
- },
  "gui/routing/tab_config.py": {
   "POPT_CFG_read": 5,
-  "live_handed": 1,
   "runtime_import": 4
- },
- "gui/routing/tab_debug.py": {
-  "live_derived": 2,
-  "live_handed": 1,
-  "runtime_import": 2
  },
  "gui/routing/tab_ip.py": {
   "POPT_CFG_read": 1,
   "runtime_import": 1
- },
- "gui/routing/tab_links.py": {
-  "live_derived": 3,
-  "live_handed": 1
  },
  "gui/routing/tab_monitor.py": {
   "runtime_import": 1
  },
  "gui/routing/tab_network.py": {
   "POPT_CFG_read": 2,
-  "live_derived": 5
+  "live_derived": 3
  },
  "gui/routing/tab_stats.py": {
-  "live_derived": 3,
-  "live_handed": 1,
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/routing/tab_traffic.py": {
   "runtime_import": 1
@@ -559,8 +535,7 @@
  },
  "gui/security/tab_allow.py": {
   "POPT_CFG_read": 1,
-  "live_derived": 6,
-  "live_handed": 3,
+  "live_derived": 3,
   "runtime_import": 2
  },
  "gui/security/tab_analysis.py": {
@@ -568,20 +543,17 @@
   "runtime_import": 1
  },
  "gui/security/tab_lists.py": {
-  "live_derived": 25,
-  "live_handed": 8,
+  "live_derived": 17,
   "runtime_import": 2
  },
  "gui/security/tab_overview.py": {
-  "live_derived": 2,
-  "live_handed": 1
+  "live_derived": 1
  },
  "gui/security/tab_owncalls.py": {
-  "live_derived": 4,
-  "live_handed": 2
+  "live_derived": 2
  },
  "gui/security/tab_rules.py": {
-  "live_derived": 4,
+  "live_derived": 1,
   "runtime_import": 3
  },
  "gui/settings/cfg_source.py": {

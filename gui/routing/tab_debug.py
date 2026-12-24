@@ -1,15 +1,15 @@
 """Tab 'Debug' (Diagnostics): routing debug log switches and the debug bundle
 (core/routing/debug_log.py, core/routing/debug_bundle.py).
 
-Settings are saved by RoutingAdmin.debug_set() and the bundle is written in the window's
-runner thread; the Tk thread only reads LOG.status() (plain values). File size, file count and
-the status block interval come with their ranges from DEBUG_LIMITS; a sysop mark
-(LOG.mark(), like CLI ROUTING DEBUG MARK) is also written in the runner thread."""
+Over the S2 facade (NETROM-121): the state comes from the query routing.debug_status, settings go to
+routing.debug_set, the bundle to routing.debug_bundle and a sysop mark (like CLI ROUTING DEBUG MARK) to
+routing.debug_mark. File size, file count and the status block interval come with their ranges from
+DEBUG_LIMITS."""
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
-from core.routing.debug_log import LOG, CATEGORIES, ENV_DEBUG, DEBUG_LIMITS
+from core.routing.debug_const import CATEGORIES, ENV_DEBUG, DEBUG_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import Tooltip, param_tip
@@ -25,7 +25,7 @@ class DebugTab(ttk.Frame):
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._win = window
         s = self._getTabStr
-        st = LOG.status()
+        st = self._win.debug_status()
         scroll = ScrollFrame(self)                  # small windows (780x460): scroll instead of cutting off
         scroll.pack(fill=tk.BOTH, expand=True)
         self._body = body = scroll.inner
@@ -91,7 +91,7 @@ class DebugTab(ttk.Frame):
         """File size and file count in one row, below: status block interval and the disk maximum
         (under the file count)."""
         s = self._getTabStr
-        st = LOG.status()
+        st = self._win.debug_status()
         lim = ttk.Frame(log_box)
         lim.pack(fill=tk.X, padx=6, pady=(0, 4))
         self._lim = {}
@@ -145,13 +145,13 @@ class DebugTab(ttk.Frame):
                            if mb is not None and files is not None else '')
 
     def _load_limits(self):
-        st = LOG.status()
+        st = self._win.debug_status()
         for key, var in self._lim.items():
             var.set(str(st.get(key, DEBUG_LIMITS[key][0])))
 
     def _show_status(self):
         s = self._getTabStr
-        st = LOG.status()
+        st = self._win.debug_status()
         env = f"  env {ENV_DEBUG}: {' '.join(st['env'])}" if st['env'] else ''
         block = s('rt_dbg_status_every').format(n=st['status_min']) if st['status_min'] else s('rt_dbg_status_off')
         self._file_var.set(f"{st['file'] or s('rt_dbg_inactive')}  "
@@ -160,8 +160,7 @@ class DebugTab(ttk.Frame):
         self._bundle_var.set(st['last_bundle'])
 
     def _apply(self):
-        admin = self._win.admin()
-        if admin is None:
+        if not self._win.has_routing():
             return
         cats = sorted(c for c, var in self._cat_vars.items() if var.get())
         calls = [c for c in self._calls.get().upper().replace(',', ' ').split() if c]
@@ -195,13 +194,11 @@ class DebugTab(ttk.Frame):
                     self._mark_var.set('')
                 self._last_mark = line or ''
                 self._show_status()
-        self._win.submit(LOG.mark, text, by=self._mark_by(), on_done=done)
+        self._win.command('routing.debug_mark', on_done=done, text=text, by=self._mark_by())
 
     def _bundle(self):
-        engine = self._win.engine
-        if engine is None:
+        if not self._win.has_routing():
             return
-        from core.routing.debug_bundle import create_bundle
         self._bundle_btn.state(['disabled'])
 
         def done(path, error):
@@ -209,8 +206,8 @@ class DebugTab(ttk.Frame):
             if error is None:
                 self._bundle_var.set(path)
                 self._win.set_status(f"{self._getTabStr('rt_dbg_bundle_done')}: {path}", 'up')
-        self._win.submit(create_bundle, engine, note=f'GUI: {self._note.get().strip()}'[:100],
-                         anonymize=self._anon.get(), on_done=done)
+        self._win.command('routing.debug_bundle', on_done=done, note=f'GUI: {self._note.get().strip()}'[:100],
+                          anonymize=bool(self._anon.get()))
 
     def update_snapshot(self, snap):
         self._show_status()

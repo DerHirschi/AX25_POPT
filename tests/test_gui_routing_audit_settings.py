@@ -4,10 +4,12 @@ Routing > Configuration > Route audit. Model (Tk-free) and the tab: bad values b
 thresholds, keeps the hidden suggestions and hands them to a running audit engine. The fit of the tab at
 1280x720 / 1536x810 in all languages is checked by test_gui_routing_fit (every tab of ConfigTab)."""
 import os
+import threading
 import tkinter as tk
 import unittest
 from tkinter import ttk
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
@@ -65,30 +67,8 @@ class TestModel(unittest.TestCase):
         self.assertEqual(sorted(bad), ['a2_bad_pct', 'n3_dead_h', 'p1_max_hops', 'window_days'])
         self.assertEqual(new['p1_max_hops'], DEFAULTS['p1_max_hops'])
 
-    def test_store_keeps_hidden_written_meanwhile(self):
-        cfg = FakeCfg(dict(DEFAULTS, hidden={}))
-        new, _bad = am.collect(dict(am.form(DEFAULTS), a3_dead_days='12'), cfg.value)
-        cfg.value = dict(cfg.value, hidden={'later': [5, 's']})     # the engine hid one in between
-        am.store(cfg, new)
-        self.assertEqual(cfg.value['a3_dead_days'], 12)
-        self.assertEqual(cfg.value['hidden'], {'later': [5, 's']})
-        self.assertEqual(am.load(cfg)['a3_dead_days'], 12)
-
     def test_load_without_stored_value(self):
         self.assertEqual(am.form(am.load(FakeCfg(None))), {k: str(DEFAULTS[k]) for k in am.KEYS})
-
-    def test_apply_to_engine(self):
-        engine = MagicMock()
-        popt = MagicMock()
-        popt.get_statistics.return_value.route_audit = engine
-        self.assertTrue(am.apply_to_engine(popt, dict(DEFAULTS, n4_dests=7)))
-        self.assertEqual(engine.configure.call_args[0][0]['n4_dests'], 7)
-        self.assertFalse(am.apply_to_engine(None, DEFAULTS))
-        hub = MagicMock(spec=[])                                    # hub without an audit engine yet
-        popt.get_statistics.return_value = hub
-        self.assertFalse(am.apply_to_engine(popt, DEFAULTS))
-        popt.get_statistics.side_effect = RuntimeError('no statistics')
-        self.assertFalse(am.apply_to_engine(popt, DEFAULTS))
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
@@ -117,20 +97,38 @@ class TestTab(unittest.TestCase):
         nb = ttk.Notebook(top)
         nb.pack(fill=tk.BOTH, expand=True)
         window = MagicMock()
-        window.popt = MagicMock()
-        self.engine = window.popt.get_statistics.return_value.route_audit
+        self.engine = MagicMock()                     # the route audit engine of the statistics hub
+        core = self.facade_core()
 
-        def command(name, on_done, draft, base):      # routing.config_apply (S2 facade, NETROM-121)
-            if fail:
-                on_done(None, RuntimeError('disk full'))
-            else:
-                on_done(dict(ok=True, cfg=base, overwritten=[], warnings=[]), None)
+        def command(name, on_done, **args):           # S2 facade (NETROM-121): the real command handlers
+            self.commands.append(name)
+            if name == 'routing.config_apply':
+                if fail:
+                    on_done(None, RuntimeError('disk full'))
+                else:
+                    on_done(dict(ok=True, cfg=args['base'], overwritten=[], warnings=[]), None)
+            elif name == 'routing.audit_set':
+                from core.routing.routing_ui_port import _audit_set
+                on_done(_audit_set(core, **args), None)
+        self.commands = []
         window.command = command
         window.port_choices.return_value = {0: ('P0', 'KISS')}
         tab = ConfigTab(nb, window)
         nb.add(tab, text='cfg')
         top.update()
         return tab
+
+    def facade_core(self):
+        """ a core for routing.audit_set: the real RoutingAdmin on POPT_CFG (no file written), a statistics hub """
+        from core.routing.admin import RoutingAdmin
+        admin = RoutingAdmin.__new__(RoutingAdmin)
+        admin.e, admin._lock = None, threading.Lock()
+        patcher = patch.object(RoutingAdmin, '_save', lambda _self, _cfg: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        engine = SimpleNamespace(admin=admin)
+        return SimpleNamespace(get_routing_engine=lambda: engine,
+                               get_statistics=lambda: SimpleNamespace(route_audit=self.engine))
 
     def test_tab_shows_stored_thresholds(self):
         tab = self.build()
@@ -159,11 +157,12 @@ class TestTab(unittest.TestCase):
         self.assertEqual(self.engine.configure.call_args[0][0]['n1_changes'], 8)
         self.assertEqual(tab._audit_base['n1_changes'], 8)
 
-    def test_failed_routing_save_takes_the_thresholds_back(self):
+    def test_failed_routing_save_stores_no_thresholds(self):
         tab = self.build(fail=True)
         tab._audit['n1_changes'].set('8')
         tab._save()
         self.assertEqual(POPT_CFG.get_CFG_by_key(CFG_KEY)['n1_changes'], DEFAULTS['n1_changes'])
+        self.assertEqual(self.commands, ['routing.config_apply'])     # the thresholds only after the routing
         self.engine.configure.assert_not_called()
 
     def test_unchanged_thresholds_are_not_written(self):

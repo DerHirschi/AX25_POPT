@@ -103,7 +103,7 @@ class HeardTab(ttk.Frame):
 
     def _add_l3mh_link(self, call: str):
         item = next((e for e in self._snap.get('l3heard', {}).get('entries', []) if e['call'] == call), None)
-        if item is None or item.get('port_id') is None or self._win.admin() is None:
+        if item is None or item.get('port_id') is None or not self._win.has_routing():
             return
         link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ='N')
         LinkDialog(self, self._win.port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
@@ -134,8 +134,7 @@ class HeardTab(ttk.Frame):
         iid = self.heard.selected()
         item = next((h for h in self._snap.get('heard_nodes', [])
                      if f"{h['call']}|{h['port_id']}" == iid), None)
-        admin = self._win.admin()
-        if item is None or admin is None:
+        if item is None or not self._win.has_routing():
             return
         link = dict(getNew_link_cfg(), call=item['call'], alias=item.get('alias', ''), port_id=item['port_id'],
                     typ='N', digis=item.get('digis', '').split()[:2])
@@ -147,7 +146,7 @@ class HeardTab(ttk.Frame):
         iid = self.refused.selected()
         item = next((r for r in (self._snap.get('auto') or {}).get('refused', [])
                      if f"{r['call']}|{r['port_id']}" == iid), None)
-        if item is None or item.get('reason') == 'own' or self._win.admin() is None:
+        if item is None or item.get('reason') == 'own' or not self._win.has_routing():
             return              # the own call is never a link
         mode = ((self._snap.get('auto') or {}).get('cfg') or {}).get('ports', {}).get(item['port_id'], 4)
         link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ=MODE_TYPE.get(mode, 'N'))

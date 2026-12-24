@@ -225,13 +225,13 @@ class LinksTab(ttk.Frame):
     def _measure(self):
         peer = self._selected_peer()
         if peer:
-            self._win.engine_call('measure', peer['call'], peer['port_id'])
+            self._win.command('routing.measure', call=peer['call'], port_id=peer['port_id'])
             self._win.set_status(self._getTabStr('rt_done_measure').format(call=peer['call']))
 
     def _disconnect(self):
         peer = self._selected_peer()
         if peer:
-            self._win.engine_call('disconnect', peer['call'], peer['port_id'])
+            self._win.command('routing.disconnect', call=peer['call'], port_id=peer['port_id'])
             self._win.set_status(self._getTabStr('rt_done_disconnect').format(call=peer['call']))
 
     def _share_unlock(self):
@@ -243,23 +243,22 @@ class LinksTab(ttk.Frame):
         if not messagebox.askyesno(s('rt_btn_share_unlock'), s('rt_share_ask_unlock').format(call=peer['call']),
                                    default='no', parent=self):
             return
-        self._win.engine_call('axip_unlock', peer['call'], peer['port_id'])
+        self._win.command('routing.axip_unlock', call=peer['call'], port_id=peer['port_id'])
         self._win.set_status(s('rt_done_share_unlock').format(call=peer['call']))
 
     def _toggle_enabled(self):
         peer = self._selected_peer()
-        admin = self._win.admin()
-        if peer is None or admin is None or peer['internal']:
+        if peer is None or not self._win.has_routing() or peer['internal']:
             return
         if is_auto_link(peer, self._snap):      # not in the config: store it as disabled link
-            self._auto_off(peer, admin)
+            self._auto_off(peer)
             return
         new = not peer['enabled']
         text = self._getTabStr('rt_done_enabled' if new else 'rt_done_disabled').format(call=peer['call'])
         self._win.command('routing.link_set', done_text=text, call=peer['call'], port_id=peer['port_id'],
                           values={'enabled': bool(new)})
 
-    def _auto_off(self, peer, admin):
+    def _auto_off(self, peer):
         """Switch an automatic link off: it is stored as configured, disabled link (a configured
         link always wins, so autorouting does not take the station again). Switching it on again
         is 'Link on/off' on that configured link; deleting it in the configuration releases it."""
@@ -272,9 +271,9 @@ class LinksTab(ttk.Frame):
 
     def _take_auto(self):
         """Automatic link -> configured link: the link dialog, prefilled with call, port and
-        type; saving stores it (admin.link_put), the configured link then replaces the auto link."""
+        type; saving stores it (routing.link_put), the configured link then replaces the auto link."""
         peer = self._selected_peer()
-        if peer is None or self._win.admin() is None:
+        if peer is None or not self._win.has_routing():
             return
         if not is_auto_link(peer, self._snap):
             self._win.set_status(self._getTabStr('rt_auto_already_configured').format(call=peer['call']))
@@ -286,8 +285,7 @@ class LinksTab(ttk.Frame):
                    new=True, link_calls=[p['call'] for p in configured])
 
     def _store_link(self, _orig, link):
-        admin = self._win.admin()
-        if admin is None:
+        if not self._win.has_routing():
             return
         self._win.command('routing.link_put', done_text=self._getTabStr('rt_done_link_saved').format(call=link['call']),
                           link=dict(link), orig=None)
@@ -295,8 +293,7 @@ class LinksTab(ttk.Frame):
     def _set_quality(self):
         """ROUTES <call> QUAL= (THENET links): runtime only, through the worker queue."""
         peer = self._selected_peer()
-        admin = self._win.admin()
-        if peer is None or admin is None:
+        if peer is None or not self._win.has_routing():
             return
         value = ask_integer(self._getTabStr('rt_btn_quality'),
                             self._getTabStr('rt_ask_quality').format(call=peer['call']),

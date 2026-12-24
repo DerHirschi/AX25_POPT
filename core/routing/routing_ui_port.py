@@ -56,11 +56,13 @@ def _count(value):
 
 @query('routing.health', role='operator', local_only=True)
 def _routing_health(core):
-    """ state of the router icon (GUI-177): {enabled, level off|ok|warn, links_up, links_total, problem}.
+    """ state of the router icon (GUI-177): {enabled, level off|ok|warn, links_up, links_total, problem, present}
+    (present: this PoPT has a routing engine at all, the routing window says so).
     Reads only the published status part; before it is published (or from an older engine without the fields)
     ok without counts, never a guessed warning """
     engine = core.get_routing_engine()
-    out = {'enabled': False, 'level': 'off', 'links_up': None, 'links_total': None, 'problem': None}
+    out = {'enabled': False, 'level': 'off', 'links_up': None, 'links_total': None, 'problem': None,
+           'present': engine is not None}
     if engine is None or not getattr(engine, 'enabled', False):
         return out
     out.update(enabled=True, level='ok')
@@ -412,3 +414,131 @@ def _config_apply(core, draft, base):
 def _problem(p) -> dict:
     return dict(level=str(getattr(p, 'level', '')), where=str(getattr(p, 'where', '')),
                 key=str(getattr(p, 'key', '')), args=_plain(dict(getattr(p, 'args', {}) or {})))
+
+
+
+# ================================================================ routing window stage 2 (NETROM-121)
+FRAMES_MAX = 500            # frames of the monitor trace per read
+
+
+@query('routing.frames', role='operator', args={'since': (int, 0)}, local_only=True)
+def _routing_frames(core, since):
+    """ the routing frame monitor as a stream: {seq, entries, dropped, more}; entry {seq, time, dir, call, port,
+    raw (hex of the frame)}, at most FRAMES_MAX after since (seq); dropped: frames after since that the ring no longer
+    holds. Reading it switches nothing on (the engine traces anyway while the routing runs) """
+    engine = core.get_routing_engine()
+    if engine is None:
+        return {'seq': since, 'entries': [], 'dropped': False, 'more': False}
+    items = engine.get_trace(since)
+    more = len(items) > FRAMES_MAX
+    items = items[:FRAMES_MAX]
+    dropped = bool(items) and since > 0 and items[0][0] > since + 1
+    entries = [dict(seq=int(seq), time=float(ts), dir=str(direction), call=str(call), port=port,
+                    raw=bytes(frame).hex()) for seq, ts, direction, call, port, frame in items]
+    return {'seq': entries[-1]['seq'] if entries else since, 'entries': entries, 'dropped': dropped, 'more': more}
+
+
+# ---- statistics history (blocking file reads: slow, paged to fit the result limit) -------------------------------
+HISTORY_DAYS = (1, 7, 30, 90)
+HISTORY_PART_BYTES = 150 * 1024     # wire size of one part (the slow-query limit is 192 KiB)
+HISTORY_KEEP_S = 120.0              # a loaded history stays this long for its further parts
+HISTORY_REREAD_S = 5.0              # part 0 reads the files again only after this (a repeated ask gets the same)
+_HISTORY = {'lock': threading.Lock(), 'key': None, 'parts': None, 'time': 0.0}
+
+
+def _history_parts(result: dict) -> list:
+    """ the hours and events of load_history cut into parts of about HISTORY_PART_BYTES (wire form) """
+    from core.ui_port.wire import dumps
+    parts, cur, size = [], {'hours': [], 'events': []}, 0
+    for kind in ('hours', 'events'):
+        for item in result.get(kind, []):
+            item = _plain(item)
+            n = len(dumps(item).encode('utf-8')) + 2
+            if size and size + n > HISTORY_PART_BYTES:
+                parts.append(cur)
+                cur, size = {'hours': [], 'events': []}, 0
+            cur[kind].append(item)
+            size += n
+    parts.append(cur)
+    head = dict(bad_lines=int(result.get('bad_lines', 0)), since=float(result.get('since', 0.0)),
+                until=float(result.get('until', 0.0)))
+    return [dict(part, **head) for part in parts]
+
+
+@query('routing.history', role='operator', slow=True, local_only=True, args={'days': int, 'part': (int, 0)})
+def _routing_history(core, days, part):
+    """ routing statistics history (data/routing hour records and events) of the last days (1, 7, 30, 90), in
+    parts: {hours, events, part, parts, bad_lines, since, until}; part 0 reads the files (again after
+    HISTORY_REREAD_S), the further parts come from that read (for HISTORY_KEEP_S) """
+    import time as _time
+    from core.routing.history import load_history
+    if days not in HISTORY_DAYS:
+        raise ValueError(f'days: one of {HISTORY_DAYS}')
+    if not 0 <= part < 10000:
+        raise ValueError('part: 0..9999')
+    engine = _engine(core)
+    path = getattr(getattr(engine, 'history', None), 'path', None)
+    if not path:
+        raise JobFailed('no routing history')
+    now = _time.monotonic()
+    with _HISTORY['lock']:
+        age = now - _HISTORY['time'] if _HISTORY['key'] == (path, days) else HISTORY_KEEP_S
+        if (part == 0 and age >= HISTORY_REREAD_S) or age >= HISTORY_KEEP_S:
+            if part != 0:
+                raise JobFailed('history expired, read it again from part 0')
+            _HISTORY.update(key=(path, days), time=now,
+                            parts=_history_parts(load_history(path, _time.time() - days * 86400)))
+        parts = _HISTORY['parts']
+        if part >= len(parts):
+            raise ValueError(f'part: 0..{len(parts) - 1}')
+        return dict(parts[part], part=part, parts=len(parts))
+
+
+# ---- debug log ---------------------------------------------------------------------------------------------------
+@query('routing.debug_status', role='operator', local_only=True)
+def _debug_status(core):
+    """ state of the routing debug log: {file, categories, env, frames, frame_calls, log_mb, log_files,
+    status_min, anonymize, last_bundle} """
+    from core.routing.debug_log import LOG
+    return _plain(LOG.status())
+
+
+@command('routing.debug_mark', role='operator', slow=True, result=True, key='', local_only=True,
+         args={'text': str, 'by': (str, '')})
+def _debug_mark(core, text, by):
+    """ a sysop mark in the routing debug log (CLI ROUTING DEBUG MARK); the written line """
+    from core.routing.debug_log import LOG, MARK_MAX
+    if len(text) > MARK_MAX * 2 or len(by) > 12:
+        raise ValueError(f'text: at most {MARK_MAX} characters')
+    by = by if by in ('', 'GUI') else _call(by, 'by')      # the node call, or 'GUI' without one
+    return str(LOG.mark(text, by=by))
+
+
+@command('routing.debug_bundle', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'note': (str, ''), 'anonymize': (bool, None)})
+def _debug_bundle(core, note, anonymize):
+    """ write a debug bundle (ZIP for a bug report) into PoPT's log folder; its path. The place is fixed (no path
+    from the window); addresses are masked unless anonymize is false """
+    from core.routing.debug_bundle import create_bundle
+    if len(note) > 100:
+        raise ValueError('note: at most 100 characters')
+    try:
+        return str(create_bundle(_engine(core), note=note, anonymize=anonymize))
+    except OSError as ex:
+        raise JobFailed(f'debug bundle not written: {ex.strerror or ex}')
+
+
+# ---- route audit thresholds (NETROM-92) -------------------------------------------------------------------------
+@command('routing.audit_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _audit_set(core, values):
+    """ thresholds of the route audit suggestions (cfg/route_audit_cfg LIMITS): stored, written, and handed to a
+    running audit engine; the stored thresholds (without the hidden suggestions) """
+    from cfg.route_audit_cfg import LIMITS
+    clean = _limited(dict(values), {k: (lo, lo, hi) for k, (lo, hi) in LIMITS.items()}, {}, 'audit')
+    stored = _admin_run(_admin(core).audit_set, clean)
+    hub = getattr(core, 'get_statistics', lambda: None)()
+    configure = getattr(getattr(hub, 'route_audit', None), 'configure', None)
+    if callable(configure):
+        configure(dict(stored))
+    return _plain({k: v for k, v in stored.items() if k != 'hidden'})

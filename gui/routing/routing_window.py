@@ -27,7 +27,8 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
-from gui.guiMain.ui_access import core_call_result, core_query
+from core.routing.debug_const import DEBUG_LIMITS, DEBUG_SWITCHES
+from gui.guiMain.ui_access import core_call_result, core_query, core_query_try
 from gui.routing.admin_runner import AdminRunner
 from gui.routing.tab_circuits import CircuitsTab
 from gui.routing.tab_config import ConfigTab
@@ -49,11 +50,11 @@ TRACE_INTERVAL = 0.5        # s: collect the frame trace (monitor)
 
 
 class RoutingWindow:
-    def __init__(self, gui_root, popt_handler):
+    def __init__(self, gui_root, _core=None):
+        """_core: no longer used (the window talks to the core over the facade only, NETROM-121)"""
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._gui_root = gui_root
-        self._popt = popt_handler
-        self._engine = popt_handler.get_routing_engine()
+        self._present = bool((core_query(self, 'routing.health') or {}).get('present'))
         self.runner = AdminRunner()
         main_win = gui_root.main_win
         self._window = tk.Toplevel(main_win)
@@ -105,7 +106,7 @@ class RoutingWindow:
         self._add_area('config', s('rt_area_config'), [('config', None, ConfigTab)])
         self.monitor = self._tabs[('diag', 'monitor')]
         gui_root.toplevel_manager.routingTab_win = self
-        if self._engine is None:
+        if not self._present:
             self.set_status(s('rt_no_engine'), 'down')
 
     def _add_area(self, area: str, title: str, tabs: list):
@@ -126,14 +127,6 @@ class RoutingWindow:
 
     # ---- properties used by the tabs ----------------------------------------------
     @property
-    def engine(self):
-        return self._engine
-
-    @property
-    def popt(self):
-        return self._popt
-
-    @property
     def gui_root(self):
         return self._gui_root
 
@@ -141,8 +134,41 @@ class RoutingWindow:
     def window(self):
         return self._window
 
-    def admin(self):
-        return self._engine.admin if self._engine is not None else None
+    DEBUG_STATUS_EMPTY = dict({k: v[0] for k, v in DEBUG_LIMITS.items()}, **DEBUG_SWITCHES, file='', categories=[],
+                              env=[], frame_calls=[], last_bundle='')
+
+    def debug_status(self) -> dict:
+        """ state of the routing debug log (query routing.debug_status); defaults without an answer """
+        st = core_query(self, 'routing.debug_status')
+        return dict(self.DEBUG_STATUS_EMPTY, **st) if isinstance(st, dict) else dict(self.DEBUG_STATUS_EMPTY)
+
+    def history(self, days: int, done):
+        """ statistics history of the last days (slow query routing.history, read part by part);
+        done(result, error) in the Tk thread with {hours, events, bad_lines, since, until} """
+        got = {'hours': [], 'events': []}
+
+        def part_done(ok, error, result):
+            if not ok or not isinstance(result, dict):
+                done(None, RuntimeError(error or 'no answer'))
+                return
+            got['hours'] += result.get('hours', [])
+            got['events'] += result.get('events', [])
+            for key in ('bad_lines', 'since', 'until'):
+                got[key] = result.get(key)
+            if result.get('part', 0) + 1 < result.get('parts', 1):
+                ask(result['part'] + 1)
+            else:
+                done(got, None)
+
+        def ask(part):
+            job, why = core_query_try(self, 'routing.history', part_done, days=days, part=part)
+            if not job:
+                done(None, RuntimeError(why or 'not sent'))
+        ask(0)
+
+    def has_routing(self) -> bool:
+        """ this PoPT has a routing engine (query routing.health at the start) """
+        return self._present
 
     def set_status(self, text: str, tag: str = ''):
         stamp = time.strftime('%H:%M:%S')
@@ -200,11 +226,11 @@ class RoutingWindow:
             tab = self.visible_tab()
             if hasattr(tab, 'tasker'):
                 ret = tab.tasker() or ret           # e.g. MapView tile loading
-            if self._engine is None:
+            if not self._present:
                 return ret
             if now >= self._next_trace:
                 self._next_trace = now + TRACE_INTERVAL
-                self.monitor.collect(self._engine, decode=tab is self.monitor)
+                self.monitor.collect(self.fetch_frames, decode=tab is self.monitor)
             if now >= self._next_data:
                 self._next_data = now + DATA_INTERVAL
                 parts = {'status'} | set(getattr(tab, 'parts', ()))
@@ -232,25 +258,26 @@ class RoutingWindow:
         snap['parts'] = frozenset(snap.get('parts') or ())
         return snap
 
+    def fetch_frames(self, since: int) -> list:
+        """ new frames of the routing monitor (stream routing.frames): [(seq, ts, dir, call, port, frame)] """
+        out = []
+        for _ in range(4):                  # at most 4 x FRAMES_MAX per round, the rest the next round
+            got = core_query(self, 'routing.frames', since=since)
+            if not isinstance(got, dict):
+                break
+            for e in got.get('entries', []):
+                out.append((e['seq'], e['time'], e['dir'], e['call'], e['port'], bytes.fromhex(e['raw'])))
+            since = got.get('seq', since)
+            if not got.get('more'):
+                break
+        return out
+
     def port_choices(self) -> dict:
         """ {port_id: (name, type)} of the ports that can carry routing (query routing.ports) """
         rows = core_query(self, 'routing.ports')
         return {int(k): tuple(v) for k, v in rows.items()} if isinstance(rows, dict) else {}
 
     # ---- actions ----------------------------------------------------------------------------
-    ENGINE_ACTIONS = {'measure': 'routing.measure', 'disconnect': 'routing.disconnect'}
-
-    def engine_call(self, action: str, arg1, arg2):
-        """ runtime actions without persistence: commands routing.* """
-        if action in self.ENGINE_ACTIONS:
-            self.command(self.ENGINE_ACTIONS[action], call=arg1, port_id=arg2)
-        elif action == 'l4_disc':
-            self.command('routing.circuit_disc', circuit=int(arg1))
-        elif action == 'axip_unlock':
-            self.command('routing.axip_unlock', call=arg1, port_id=arg2)
-        else:
-            logger.warning(f'Routing window: unknown action {action!r}')
-
     def command(self, name: str, done_text: str = '', on_done=None, **args) -> int:
         """A command routing.* (S2 facade); on_done(result, error) in the Tk thread, the error text also in the
         status line. A refusal at once (no core, wrong value) counts as an error."""
@@ -305,9 +332,10 @@ class RoutingWindow:
         from gui.gui_classes.guiCL_row_menu import open_station_monitor
         open_station_monitor(self._gui_root, call)
 
-    @staticmethod
-    def own_station_calls() -> list:
-        return sorted(POPT_CFG.get_stat_CFGs().keys())
+    def own_station_calls(self) -> list:
+        """ calls of the own stations (query routing.stations) """
+        calls = core_query(self, 'routing.stations')
+        return sorted(str(c) for c in calls) if isinstance(calls, list) else []
 
     def check_route(self, call: str):
         """One NRR over the best way (TNN 'NODES <call>'), then the route trace of this

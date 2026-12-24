@@ -1029,8 +1029,7 @@ class ConfigTab(ttk.Frame):
 
     # ================================================================ save
     def _save(self):
-        admin = self._win.admin()
-        if admin is None:
+        if not self._win.has_routing():
             return
         draft = self._collect()
         audit, audit_bad = self._collect_audit()
@@ -1038,9 +1037,6 @@ class ConfigTab(ttk.Frame):
             self._run_check()
             return
         audit_old = self._audit_base
-        if am.changed(audit, audit_old):
-            # stored before the routing save, which writes the config file; taken back if that fails
-            audit = am.store(POPT_CFG, audit)
         self._save_btn.state(['disabled'])
         self._state.configure(text=self._getTabStr('rt_cfg_saving'))
 
@@ -1049,9 +1045,7 @@ class ConfigTab(ttk.Frame):
             if error is None and isinstance(result, dict) and not result.get('ok', True):
                 error = RuntimeError('invalid configuration')
                 error.problems = result.get('problems', [])
-            if error is not None:
-                if am.changed(audit, audit_old):
-                    am.store(POPT_CFG, audit_old)
+            if error is not None:           # the audit thresholds are stored only after the routing config
                 problems = getattr(error, 'problems', None)
                 if problems is not None:
                     self._state.configure(text=self._getTabStr('rt_cfg_not_saved'))
@@ -1062,8 +1056,7 @@ class ConfigTab(ttk.Frame):
             self._base = result['cfg']
             self._cfg = copy.deepcopy(self._base)
             if am.changed(audit, audit_old):
-                am.apply_to_engine(self._win.popt, audit)
-            self._audit_base = audit
+                self._save_audit(audit)
             extra = [(self._getTabStr('rt_cfg_saved'), 'ok')]
             if result['overwritten']:
                 extra.append((self._getTabStr('rt_cfg_overwritten').format(
@@ -1072,6 +1065,15 @@ class ConfigTab(ttk.Frame):
             self._run_check(extra)
             self._state.configure(text=self._getTabStr('rt_cfg_saved'))
         self._win.command('routing.config_apply', on_done=done, draft=draft, base=self._base)
+
+    def _save_audit(self, audit: dict):
+        """ the route audit thresholds (command routing.audit_set: stored, written, given to the audit engine) """
+        def done(stored, error):
+            if error is None:
+                self._audit_base = dict(self._audit_base, **stored)
+            else:
+                self._state.configure(text=f"{self._getTabStr('rt_cfg_not_saved')}: {error}")
+        self._win.command('routing.audit_set', on_done=done, values={key: audit[key] for key in am.KEYS})
 
     def _reload(self):
         self._external_seen = None

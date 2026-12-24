@@ -35,19 +35,15 @@ import threading
 
 from cfg.constant import CFG_logging_path
 from cfg.log_files import PrivateRotatingFileHandler
+# constants in core/routing/debug_const.py (the GUI imports them without the log, NETROM-121)
+from core.routing.debug_const import (CATEGORIES, DEBUG_LIMITS, DEBUG_SWITCHES, ENV_DEBUG, FRAME,  # noqa: F401
+                                      MARK_MAX)
 
 ROOT = 'Routing'
 LOG_FILE = 'routing.log'
-ENV_DEBUG = 'POPT_ROUTING_DEBUG'
-CATEGORIES = ('link', 'l3', 'l4', 'nrr', 'check', 'ip', 'cfg', 'worker')
-FRAME = 'frame'
-# (default, low, high)
-DEBUG_LIMITS = dict(log_mb=(5, 1, 100), log_files=(5, 1, 50), status_min=(15, 0, 1440))
 # source files whose errors are copied from the main log into routing.log
 ROUTING_CODE = (os.sep.join(('core', 'routing', '')), os.sep.join(('ax25', 'ax25_netrom', '')),
                 os.sep.join(('gui', 'routing', '')), 'cli_cmd_routing.py', 'cli_cmd_ip.py')
-MARK_MAX = 200
-DEBUG_SWITCHES = dict(frames=False, anonymize=True)
 FORMAT = '%(asctime)s.%(msecs)03d %(levelname).1s [%(threadName)s] %(name)s: %(message)s'
 DATEFMT = '%Y-%m-%d %H:%M:%S'
 
