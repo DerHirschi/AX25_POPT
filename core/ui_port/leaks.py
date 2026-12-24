@@ -30,16 +30,27 @@ FILE_EXTS = ('py', 'pyc', 'txt', 'log', 'json', 'popt', 'cfg', 'ini', 'conf', 'm
 HOSTNAME = re.compile(r'(?i)(?<![\w.#-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?!(?:' + '|'.join(FILE_EXTS) +
                       r')(?![a-z0-9-]))[a-z]{2,24}(?![\w-])|(?i:\blocalhost\b)')
 # a key that names a file (BBS>CORE-15, KOORDINATION>CORE-75): received file names are free (logbook.adi,
-# DATEI.7PL), so their value - and the items of a list under it - is not checked for a host name. Only a single
-# name without a path separator or a colon; IP addresses are checked there too
+# DATEI.7PL), so their value - and the items of a list under it - is not checked for a host name. Only a file
+# name without a colon, or below folders without a dot (_is_file_name); IP addresses are checked there too
 FILE_KEY = re.compile(r'(?i)(^|[_\-.])(file|files|file_?names?|fname|name83)($|[_\-.])')
 FILE_NAME = re.compile(r'^[^/\\:\s][^/\\:]{0,254}$')
+# a received file below its folder (BBS>CORE-19: unpacked ZIP members, 'logbook_zip/a.adi'): folders without a
+# dot (never 'mail.example.org/x'), no '..', no absolute path; the last part a FILE_NAME
+DIR_PART = re.compile(r'^[^/\\:\s.][^/\\:.]{0,127}$')
+PATH_MAX = 1024
 IPV4 = re.compile(r'(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])')
 # full form, or shortened with '::' and a group after it (a time like 12:30:45, a port :10093 or std::string is
 # none)
 _H = r'[0-9a-f]{1,4}'
 IPV6 = re.compile(r'(?i)(?<![0-9a-f:])(?:(?:' + _H + r':){7}' + _H +
                   r'|(?:' + _H + r'(?::' + _H + r'){0,6})?::' + _H + r'(?::' + _H + r'){0,6})(?![0-9a-f:])')
+
+
+def _is_file_name(text: str) -> bool:
+    if len(text) > PATH_MAX:
+        return False
+    *dirs, last = text.split('/')
+    return bool(FILE_NAME.match(last)) and len(dirs) <= 8 and all(DIR_PART.match(d) for d in dirs)
 
 
 def _walk(value, path, file_ctx=False):
@@ -67,7 +78,7 @@ def find_secrets(value) -> list:
         elif isinstance(key, str) and ADDR_KEY.search(key):
             found.append((path, 'address key'))
         if isinstance(item, str):
-            found.extend(_scan_str(path, item, file_name=file_ctx and bool(FILE_NAME.match(item))))
+            found.extend(_scan_str(path, item, file_name=file_ctx and _is_file_name(item)))
     return found
 
 
