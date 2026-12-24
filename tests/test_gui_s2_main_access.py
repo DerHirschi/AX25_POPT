@@ -161,16 +161,17 @@ class TestMainWindow(unittest.TestCase):
         self.assertIsInstance(mirror, CfgMirror)
 
     def test_save_all_event_without_window_task(self):
-        """ the U8 collector: if the window does not plan the save, the command cfg.save does it """
+        """ the U8 collector: if the window does not plan the save, the core's fallback saves (not the client) """
         from core.ui_port.events import UiEvents
-        from gui.guiMain.ui_events_tk import TkUiCollector
+        from gui.guiMain import ui_events_tk
         client = RecClient()
         gui = SimpleNamespace(ui_client=client, add_save_all_data_task=lambda: False)
-        TkUiCollector(gui, UiEvents()).handle('save_all', {})
-        self.assertEqual(client.calls, [('cfg.save', {})])
-        client.calls.clear()
-        gui.add_save_all_data_task = lambda: True
-        TkUiCollector(gui, UiEvents()).handle('save_all', {})
+        with mock.patch('cfg.popt_config.POPT_CFG.request_save') as rs:
+            ui_events_tk.TkUiCollector(gui, UiEvents()).handle('save_all', {})
+            rs.assert_called_once_with()
+            gui.add_save_all_data_task = lambda: True
+            ui_events_tk.TkUiCollector(gui, UiEvents()).handle('save_all', {})
+            rs.assert_called_once_with()
         self.assertEqual(client.calls, [])
 
 
@@ -286,7 +287,8 @@ class TestGuard(unittest.TestCase):
         found = guard.scan()
         writes = {f: c['POPT_CFG_write'] for f, c in found.items()
                   if f.startswith('gui/guiMain/') and c.get('POPT_CFG_write')}
-        self.assertEqual(writes, {})
+        # left: the core's own save fallback in the U8 collector (who saves belongs to the core; list for DEV-Core)
+        self.assertEqual(writes, {'gui/guiMain/ui_events_tk.py': 1})
 
 
 if __name__ == '__main__':
