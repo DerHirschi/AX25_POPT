@@ -28,6 +28,20 @@ def _snap():
                       'pause': None, 'next_auto': now + 300, 'pairs': pairs, 'manual': []}, 'peers': []}
 
 
+class TestLockRangeInTooltip(unittest.TestCase):
+    def test_every_lock_value_names_its_range(self):
+        """ KOORDINATION (R49): the lock values lost their 'low…high' column, so their tooltip must name the
+        range, in every language """
+        from core.routing.config import CHECK_LIMITS
+        from gui.routing.check_model import LOCK_LIMITS
+        from gui.routing.param_tips import tip, check_key
+        for key in LOCK_LIMITS:
+            _default, low, high = CHECK_LIMITS[key]
+            for lang in range(len(LANG_IND)):
+                text = tip(check_key(key), lang)
+                self.assertIn(f'{low}–{high}', text, (key, lang))
+
+
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
 class TestCheckTabFits(unittest.TestCase):
     maxDiff = 0
