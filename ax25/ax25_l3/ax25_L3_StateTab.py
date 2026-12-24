@@ -122,7 +122,17 @@ class DefaultStat(object):
     def _link_reset(self, modulo: int):
         """ SABM (modulo 8) / SABME (128) in a connected state (S5-S16): the peer resets the link (AX.25 2.2,
             Linux). One UA, counters 0, unacknowledged data again, peer busy and REJ cleared: S5, or S8 while we
-            are busy ourselves (RNR after the UA). See AX25Conn.link_reset_by_peer. """
+            are busy ourselves (RNR after the UA). See AX25Conn.link_reset_by_peer.
+            R53: after PEER_RESET_BUNDLES_MAX bundles of SABM without progress DISC instead (peer_reset_loop). """
+        loop = getattr(self._ax25conn, 'peer_reset_loop', None)
+        if self.stat_index >= 5 and loop is not None and loop() is True:
+            conn = self._ax25conn
+            conn.tx_buf_ctl = []            # no I frame or S frame of the old round before the DISC
+            conn.tx_buf_2send = [f for f in conn.tx_buf_2send if f.ctl_byte.flag not in ('I', 'RR', 'RNR', 'REJ')]
+            self._ax25conn.send_DISC()
+            self._ax25conn.set_T1()
+            self._change_state(4)
+            return
         self._ax25conn.link_reset_by_peer(modulo, self._pf)
         new_state = 8 if self._ax25conn.is_RNR else 5
         if new_state != self.stat_index:

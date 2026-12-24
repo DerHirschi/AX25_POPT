@@ -24,6 +24,7 @@ owners: `INDEX.md`.
 | `comp.md` | online text compression: SP `//COMP` and TOP `#HUF#` (codec, switching, connection, monitor) |
 | `7plus.md` | 7PLUS text coding of binary files in mails: format, check values, decoder, repair, test vectors (codec only, BBS integration later) |
 | `TX_BESTAETIGUNG.md` | TX confirmation: T1 and RTT from the real end of transmission (Dire Wolf `-d o -q d` PTT lines), port part, fallback, security (lines from the air), settings |
+| `AX25_PEER_RESET.md` | AX.25 peer reset (SABM on an established link): careful restart with one I frame, DISC after resets without progress |
 | `foreign_protocols_ax25.md` | AX.25 link layer: deliberate deviations (SABME with EAX.25 off, link reset, XID), EAX.25 (modulo 128), XID, SREJ and DAMA slave/master |
 | `foreign_protocols_kiss.md` | KISS, SMACK, KISS-FCS, KISS over TCP and Dire Wolf managed by PoPT |
 | `foreign_protocols_6pack.md` | 6PACK PC–TNC protocol: checksum forms, synchronisation, channel access by PoPT |
