@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from cfg.web_cfg import AREAS
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_info import info_icon
@@ -576,19 +577,29 @@ class WebSettings(SettingsTab):
 
     def _apply_web(self, old: dict, new: dict):
         """ After saving: the web server takes the settings at once; warn about plain text in the network. """
+        self._start_apply()
+        self._warn_plain(old, new)
+
+    def _start_apply(self):
+        """ the web server takes the stored settings (worker thread); the tab shows the result if still open """
         try:
             from web.service import apply_web
         except ImportError:
             apply_web = None
-        if apply_web is None:
-            self._show_run_state(None)
-        else:
+        try:
+            if apply_web is None:
+                self._show_run_state(None)
+                return
             # stopping a listener can take up to ~2 s: never in the Tk thread (KOORDINATION>WEB-8)
             self._apply_gen += 1
             box = {'gen': self._apply_gen}
             worker = threading.Thread(target=self._apply_worker, args=(apply_web, box), name='WebApply', daemon=True)
             worker.start()
             self.after(APPLY_POLL_MS, self._apply_poll, box, worker)
+        except tk.TclError:             # window closed with OK meanwhile: the web server applies anyway
+            pass
+
+    def _warn_plain(self, old: dict, new: dict):
         plain = [a for a in wm.plain_on_net(new) if a not in wm.plain_on_net(old)]
         if plain:
             areas = ', '.join(wm.area_title(a, self._lang) for a in plain)
@@ -629,8 +640,10 @@ class WebSettings(SettingsTab):
         self.show_errors()
         if self.errors or new == old:
             return False
-        POPT_CFG.set_web_cfg(new)
+        with cfg_tx(self) as tx:
+            tx.set_web_cfg(new)
+            tx.on_done(lambda _failed: self._start_apply())     # the web server reads the stored config
         self._cfg = new
         self._form = wm.form_from_cfg(new)
-        self._apply_web(old, new)
+        self._warn_plain(old, new)
         return True
