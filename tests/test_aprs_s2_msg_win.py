@@ -179,13 +179,30 @@ class TestMsgFacade(unittest.TestCase):
         self.core.get_userDB = lambda: None
         self.assertIsNone(fnc(self.core, call='MD1AAA'))
 
+    # R56 (772ca65fe) counts more categories; what is left of them, exactly, so nothing new comes in
+    # (KOORDINATION>APRS-54). runtime_import: pure helpers / limits of ax25aprs runtime modules (to 0: Tk-free
+    # helper modules); POPT_CFG_read: the own station calls (to 0: a query or the mirror); live_singletons: READ_MARKS
+    LEFT = {
+        'aprs_side_view.py': {'POPT_CFG_read': 1,                   # get_stat_CFG_keys
+                              'live_singletons': 1,                 # READ_MARKS (read marks of the side view)
+                              'runtime_import': 1},                 # aprs_msg_side
+        'guiAPRS_SMS_frame.py': {'POPT_CFG_read': 2,                # get_stat_CFG_keys (from choice)
+                                 'runtime_import': 3},              # aprs_dec, aprs_msg_store, aprs_sms helpers
+        'guiAPRS_msg_win.py': {'POPT_CFG_read': 2,                  # get_stat_CFG_keys, get_CFG_aprs_ais
+                               'live_singletons': 1,                # READ_MARKS
+                               'runtime_import': 3},                # aprs_msg_side, aprs_msg_store, aprs_msg_view
+        'guiAPRSnewMSG.py': {'POPT_CFG_read': 4,                    # get_stat_CFG_keys (from choice)
+                             'runtime_import': 2},                  # aprs_dec parser, aprs_msg_store path
+    }
+
     def test_no_core_objects_in_the_windows(self):
+        import os
         from test_ui_port_arch_s2 import scan_source
         for path in FILES:
             with open(path, encoding='utf-8') as f:
                 src = f.read()
             with self.subTest(path):
-                self.assertEqual(scan_source(src), {})
+                self.assertEqual(scan_source(src), self.LEFT.get(os.path.basename(path), {}))
                 for name in ('get_AIS_mainGUI', 'get_aprs_ais', 'get_PH_guiAPRS_msg_sys', '_aprs_ais.'):
                     self.assertNotIn(name, src)
 

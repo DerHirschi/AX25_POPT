@@ -183,13 +183,24 @@ class TestMonitorWindow(unittest.TestCase):
         rows = [tree.item(i, 'values') for i in tree.get_children()]
         self.assertTrue(any(r[0] == 'MD7IG' and r[3] == '3' for r in rows), rows)
 
+    # R56 (772ca65fe) counts more categories; what is left of them, exactly, so nothing new comes in
+    # (KOORDINATION>APRS-54). runtime_import: pure helpers / limits of ax25aprs runtime modules (to 0: Tk-free
+    # helper modules); POPT_CFG_read: the own station calls (to 0: a query or the mirror); live_singletons: READ_MARKS
+    LEFT = {
+        'guiAPRSmon.py': {'runtime_import': 1},     # aprs_dec.format_aprs_f_aprs_mon (monitor text)
+        'mon_core.py': {'runtime_import': 1},       # aprs_telemetry.new_definition
+        'mon_tabs.py': {'runtime_import': 1},       # aprs_mon_filter (filter rules, pure)
+        'telem_tab.py': {'runtime_import': 1},      # aprs_telemetry.ANALOG_N
+    }
+
     def test_no_core_objects_in_the_monitor(self):
+        import os
         from test_ui_port_arch_s2 import scan_source
         for path in FILES:
             with open(path, encoding='utf-8') as f:
                 src = f.read()
             with self.subTest(path):
-                self.assertEqual(scan_source(src), {})
+                self.assertEqual(scan_source(src), self.LEFT.get(os.path.basename(path), {}))
                 for name in ('get_PH_mainGUI', 'port_handler', 'self._ais_obj', 'get_userDB', 'set_guiPARM_main'):
                     self.assertFalse(name in src, f'{path}: {name}')
 
