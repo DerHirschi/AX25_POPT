@@ -176,7 +176,10 @@ class GuiB3Test(unittest.TestCase):
         win = SimpleNamespace(tab_list=tabs, _need_reinit=False,
                               tabControl=SimpleNamespace(tab=lambda *_a, **_k: None))
         saved = []
-        with mock.patch.object(gbs.POPT_CFG, 'set_Beacon_tasks', saved.append):
+        tx = SimpleNamespace(set_Beacon_tasks=saved.append)        # the settings window's config transaction
+        block = mock.MagicMock()
+        block.__enter__.return_value = tx
+        with mock.patch.object(gbs, 'cfg_tx', return_value=block):
             gbs.BeaconSettings._set_vars(win)
         self.assertEqual([b['own_call'] for b in saved[0]], ['MD1XXX', 'NOCALL'])
 

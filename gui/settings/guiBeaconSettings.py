@@ -9,6 +9,7 @@ from cfg.constant import GUI_DISABLED_CLR
 from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.file_fnc import get_bin_fm_file
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
@@ -514,6 +515,10 @@ class BeaconSettings(ttk.Frame):
         return paths, []
 
     def _set_vars(self):
+        with cfg_tx(self) as tx:            # the settings window's transaction if one is open
+            BeaconSettings._set_beacon_tasks(self, tx)
+
+    def _set_beacon_tasks(self, tx):
         beacon_tasks = []
         for tab in self.tab_list:
             if tab.need_reinit():
@@ -545,7 +550,7 @@ class BeaconSettings(ttk.Frame):
             # B3: every tab is saved, also one still on NOCALL (a draft; the planner skips it with 'nocall').
             # Before, such a beacon vanished from the config at the next OK.
             beacon_tasks.append(dict(tab.beacon))
-        POPT_CFG.set_Beacon_tasks(beacon_tasks)
+        tx.set_Beacon_tasks(beacon_tasks)
 
     def _re_init_beacons(self):
         self._popt_handler.reinit_beacon_task()
@@ -592,9 +597,11 @@ class BeaconSettings(ttk.Frame):
         # the beacon tasks read POPT_CFG in memory.
         if self.is_remote:
             return False            # P1b: a remote form never writes the local config
-        self._set_vars()
-        if self._need_reinit:
-            self._re_init_beacons()
+        with cfg_tx(self) as tx:
+            self._set_vars()
+            if not self._need_reinit:
+                return False
+            # the beacon tasks are built from the stored config: after the core took it
+            tx.on_done(lambda _failed: self._re_init_beacons())
             self._need_reinit = False
             return True
-        return False
