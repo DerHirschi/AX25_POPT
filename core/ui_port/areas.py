@@ -14,6 +14,7 @@ from cfg.logger_config import logger
 
 AREA_MODULES = (
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
+    'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
 )
 
 _loaded = {}
