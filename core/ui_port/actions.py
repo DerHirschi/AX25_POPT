@@ -169,3 +169,10 @@ def _core_restart(core):
     """ the normal end and a new start of PoPT """
     if not core.request_restart(by='ui'):
         raise JobFailed('no restart now (PoPT is ending or cannot end on its own)')
+
+
+@command('core.save_declined', role='viewer', local_only=True, args={})
+def _core_save_declined(core):
+    """ the window got save_all but stores nothing now (it is quitting): the core decides whether the config is
+    written anyway (GUI>KOORDINATION-295 b) """
+    core.ui_save_declined()

@@ -1168,6 +1168,9 @@ class PoPTCore(object):
         if gui is not None:
             self._gui = gui
             self._keep_tk_sub(getattr(gui, 'ui_event_sub', None))
+            if self.ui_snapshots is not None:
+                # GUI>KOORDINATION-295 a: windows read snapshots while they are built, before the first core round
+                self.ui_snapshots.prime()
             self._security_load_to_monitor()
             # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
             # go to the monitor as system messages
@@ -1227,6 +1230,14 @@ class PoPTCore(object):
             return False
         events.publish('save_all')
         return True
+
+    def ui_save_declined(self) -> bool:
+        """ S2 (GUI>KOORDINATION-295 b): the window heard save_all but stores nothing (quitting; command
+        core.save_declined). The core decides: while close_popt runs, its own save writes the config (nothing
+        here); else the config is written now without the window's state. True = a save was requested """
+        if getattr(self, '_closing', False):
+            return False
+        return POPT_CFG.request_save() is not False
 
     def ui_task(self):
         """ Core tasker, every round: UI events from other threads to the subscribers of this thread, then the
