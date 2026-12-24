@@ -65,6 +65,13 @@ TEMPLATE_FLAG = 'VL'      # db_main.bbs_insert_*_to_fwd take only E/F: a templat
 OUT_FLAGS = {'drafts': ('E',), 'outbox': ('F',), 'sent': ('S+', 'S-'), 'templates': (TEMPLATE_FLAG,)}
 QUEUE_OPEN = ('F', 'S=', 'SW', '$')          # = db_main.FWD_Q_GUI_ACTIVE_FLAGS
 
+# Kinds of the stored times (naive, not migrated - KOORDINATION>BBS-112; the S2 facade turns them into epochs,
+# bbs_ui_port_center.epoch_of):
+#   pms_in_msg.rx_time    local time (datetime.now() when stored)
+#   pms_in_msg.time       UTC from the lowest R: line of a received mail; an own local mail (from_bbs = own BBS)
+#                         has the local time of its out row
+#   pms_out_msg.time      local time (datetime.now()), utctime the same moment in UTC
+#   pms_out_msg.tx_time / fwd queue tx_time    local time
 _IN_FIELDS = ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'time', 'rx_time',
               'new')
 _OUT_FIELDS = ('mid', 'bid', 'from_call', 'to_call', 'to_bbs', 'subject', 'time', 'flag')

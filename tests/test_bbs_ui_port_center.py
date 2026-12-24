@@ -5,7 +5,10 @@ hands its arguments to BbsCenterRead and answers plain wire data (bytes packed a
 side hands them to BbsCenterWrite (admin, slow), fails with the writer's text and publishes bbs_changed('mail');
 limits; bbs.center_status. Fake core, readers and writers mocked, no DB, no Tk. Inventions only (MD<n>xxx).
 """
+import calendar
 import datetime
+import os
+import time
 import unittest
 from unittest import mock
 
@@ -108,37 +111,17 @@ class TestRead(unittest.TestCase):
         back = unpack(got)
         self.assertEqual((back['msg'], back['header'], back['subject']), (MAIL['msg'], MAIL['header'],
                                                                           MAIL['subject']))
-        self.assertEqual(back['time'], MAIL['time'])
+        self.assertIsInstance(back['time'], float)                       # BBS-112: an epoch number
         self.assertEqual(back['path'], ['MD2BBS', 'MD1BBS'])
 
-    def test_list_rows_packed_with_times(self):
-        """ KOORDINATION>BBS-107 (DEV-GUI): search as dict, the whole answer packed, times as __time__ """
-        rows = [dict(MAIL, time='2026-12-24 17:30:00', rx_time='2026-12-24 17:31:02.250000', tx_time=''),
-                dict(MAIL, mid=11, time=datetime.datetime(2026, 12, 24, 17, 0), rx_time='261224/1700z',
-                     tx_time=None)]
-        self.reader.list.return_value = {'items': rows, 'next': 11, 'total': None}
+    def test_list_rows_packed(self):
+        """ KOORDINATION>BBS-107 (DEV-GUI): search as dict, the whole answer packed (subject of list rows too) """
+        self.reader.list.return_value = {'items': [dict(MAIL)], 'next': 11, 'total': None}
         got = self.read('bbs.msg_list', folder='bbs_bl', query={'subject': 'gr', 'from': 'md2', 'to': 'ALLE'})
         self.assertEqual(self.reader.list.call_args[1]['query'], {'subject': 'gr', 'from': 'md2', 'to': 'ALLE'})
         self.assertEqual(wire.loads(wire.dumps(got)), got)
-        first, second = got['items']
-        self.assertEqual(first['subject'], {'__bytes__': MAIL['subject'].hex()})
-        self.assertEqual(first['time'], {'__time__': datetime.datetime(2026, 12, 24, 17, 30).timestamp()})
-        self.assertIsNone(first['tx_time'])
-        self.assertIsNone(second['rx_time'])                                   # unreadable: None, never text
-        back = unpack(got)['items']
-        self.assertEqual(back[0]['rx_time'], datetime.datetime(2026, 12, 24, 17, 31, 2, 250000))
-        self.assertEqual(back[1]['time'], datetime.datetime(2026, 12, 24, 17, 0))
-        self.assertEqual(back[0]['subject'], MAIL['subject'])
-
-    def test_sql_time_forms(self):
-        from bbs.bbs_ui_port_center import sql_time
-        for bad in ('', None, '2026-12-24', '2026-12-24 25:00:00', '2026-12-24 17:30:00x', b'261224/1700z',
-                    '2026-12-24 17:30:00.1234567'):
-            with self.subTest(bad):
-                self.assertIsNone(sql_time(bad))
-        self.assertEqual(sql_time(b'2026-12-24 17:30:00'), sql_time(datetime.datetime(2026, 12, 24, 17, 30)))
-        self.assertEqual(sql_time(' 2026-12-24 17:30:00.5 '),
-                         {'__time__': datetime.datetime(2026, 12, 24, 17, 30, 0, 500000).timestamp()})
+        self.assertEqual(got['items'][0]['subject'], {'__bytes__': MAIL['subject'].hex()})
+        self.assertEqual(unpack(got)['items'][0]['subject'], MAIL['subject'])
 
     def test_read_keys(self):
         self.reader.read.return_value = None
@@ -251,6 +234,90 @@ class TestWrite(unittest.TestCase):
         world = FacadeWorld(self, bbs_mock(), role='operator')
         with self.assertRaises(CommandRefused):
             world.client.call('bbs.msg_delete', folder='pms_in', keys=[1])
+
+
+def utc(*args):
+    return float(calendar.timegm(datetime.datetime(*args).timetuple()))
+
+
+@unittest.skipUnless(hasattr(time, 'tzset'), 'needs time.tzset (POSIX)')
+class TestTimes(unittest.TestCase):
+    """ KOORDINATION>BBS-112: epoch numbers per field at a fixed time zone (Europe/Berlin: +1 h winter, +2 h
+        summer): rx_time / tx_time / out table time local, time of a received mail (R: line) UTC, time of an own
+        local mail in the in table local. Nothing stored changes. """
+
+    def setUp(self):
+        old = os.environ.get('TZ')
+        os.environ['TZ'] = 'Europe/Berlin'
+        time.tzset()
+
+        def back():
+            if old is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = old
+            time.tzset()
+        self.addCleanup(back)
+        bbs = bbs_mock()
+        bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': '#TST.DEU.EU'}
+        self.world = FacadeWorld(self, bbs, role='operator')
+        self.reader = mock.Mock()
+        patch = mock.patch('bbs.bbs_center_facade.BbsCenterRead', return_value=self.reader)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def read(self, name, **args):
+        fnc, spec = port.READS[name]
+        full = {a: (s[1] if isinstance(s, tuple) else None) for a, s in spec.items()}
+        full.update(args)
+        return fnc(self.world.core, **full)
+
+    def test_epoch_of(self):
+        self.assertEqual(port.epoch_of('2026-12-24 17:30:00', utc=True), utc(2026, 12, 24, 17, 30))
+        self.assertEqual(port.epoch_of('2026-12-24 17:30:00', utc=False), utc(2026, 12, 24, 16, 30))     # CET
+        self.assertEqual(port.epoch_of('2026-07-01 12:00:00', utc=False), utc(2026, 7, 1, 10, 0))        # CEST
+        self.assertEqual(port.epoch_of(datetime.datetime(2026, 7, 1, 12, 0), utc=True), utc(2026, 7, 1, 12, 0))
+        self.assertEqual(port.epoch_of(b'2026-12-24 17:30:00.5', utc=True), utc(2026, 12, 24, 17, 30) + 0.5)
+        for bad in ('', None, '2026-12-24', '2026-12-24 25:00:00', '2026-12-24 17:30:00x', b'261224/1700z',
+                    '2026-12-24 17:30:00.1234567'):
+            with self.subTest(bad):
+                self.assertIsNone(port.epoch_of(bad, utc=False))
+
+    def test_in_folder_per_field_and_origin(self):
+        rows = [{'mid': 2, 'from_bbs': 'MD2BBS.#HH.DEU.EU', 'time': '2026-12-24 16:00:00',
+                 'rx_time': '2026-12-24 17:05:00'},                                         # received
+                {'mid': 1, 'from_bbs': b'MD1BBS.#TST.DEU.EU', 'time': '2026-12-24 17:00:00',
+                 'rx_time': datetime.datetime(2026, 12, 24, 17, 0)},                         # own local mail
+                {'mid': 0, 'from_bbs': 'MD2BBS', 'time': '', 'rx_time': 1766591100}]          # no R: time; a number
+        self.reader.list.return_value = {'items': rows, 'next': None, 'total': 3}
+        got = self.read('bbs.msg_list', folder='bbs_bl')
+        self.assertEqual(wire.loads(wire.dumps(got)), got)
+        received, own, other = got['items']
+        self.assertEqual((received['time'], received['rx_time']), (utc(2026, 12, 24, 16, 0), utc(2026, 12, 24, 16, 5)))
+        self.assertEqual((own['time'], own['rx_time']), (utc(2026, 12, 24, 16, 0), utc(2026, 12, 24, 16, 0)))
+        self.assertEqual((other['time'], other['rx_time']), (None, 1766591100.0))
+        self.assertEqual(rows[0]['time'], '2026-12-24 16:00:00')                       # the reader's rows unchanged
+
+    def test_out_folders_queue_and_trash(self):
+        for folder in port.OUT_FOLDERS:
+            self.reader.list.return_value = {'items': [{'mid': 5, 'time': '2026-12-24 17:00:00'}], 'next': None,
+                                             'total': 1}
+            with self.subTest(folder):
+                self.assertEqual(self.read('bbs.msg_list', folder=folder)['items'][0]['time'],
+                                 utc(2026, 12, 24, 16, 0))
+        self.reader.list.return_value = {'items': [{'fwd_id': '7_MD1BBS-MD3BBS', 'tx_time': '2026-12-24 17:00:00'}],
+                                         'next': None, 'total': 1}
+        self.assertEqual(self.read('bbs.msg_list', folder='fwd_q')['items'][0]['tx_time'], utc(2026, 12, 24, 16, 0))
+        self.reader.read.return_value = {'mid': 9, 'from_bbs': 'MD2BBS', 'time': '2026-12-24 17:00:00'}
+        self.assertEqual(self.read('bbs.msg_read', folder='trash', key=[9, 'OUT'])['time'], utc(2026, 12, 24, 16, 0))
+        self.assertEqual(self.read('bbs.msg_read', folder='trash', key=[9, 'IN'])['time'], utc(2026, 12, 24, 17, 0))
+        got = self.read('bbs.msg_read', folder='pms_in', key=9)
+        self.assertEqual(got['time'], utc(2026, 12, 24, 17, 0))
+        self.assertNotIn('tag', got)
+
+    def test_out_folders_match_the_reader(self):
+        from bbs.bbs_center_facade import OUT_FLAGS
+        self.assertEqual(port.OUT_FOLDERS, tuple(OUT_FLAGS))
 
 
 if __name__ == '__main__':

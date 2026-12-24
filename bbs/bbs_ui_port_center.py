@@ -9,8 +9,8 @@ slow queries with a result (DEV-Core); until then READS holds them and the tests
     bbs.msg_list        {items, next, total} - keyset pages, newest first; query {} / {subject, from, to} /
                         {text, fields}
     bbs.msg_read        one mail or None
-Every answer is packed as streams.pack does: bytes (also subject in list rows) {'__bytes__': hex}, the time fields
-time / rx_time / tx_time {'__time__': epoch} or None (BBS-107).
+Every answer is packed as streams.pack does: bytes (also subject in list rows) {'__bytes__': hex}. The time fields
+time / rx_time / tx_time of rows and mails are epoch numbers or None, converted per field (BBS-112, see epoch_of).
     bbs.rubrics         the bulletin rubrics
     bbs.queue_partners  the partners with waiting mail
     bbs.route_why       why this mail goes to this partner ({} unknown)
@@ -20,8 +20,10 @@ bbs.msg_restore, bbs.msg_release, bbs.msg_dequeue, bbs.msg_reroute (error = the 
 The own PMS call is bbs.compose_cfg's user (bbs/bbs_ui_port_msg.py); send now is bbs.fwd_start.
 Everything local only. Tk-free.
 """
+import calendar
 import datetime
 import inspect
+import time
 
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -67,14 +69,16 @@ def _writer(core):
 
 
 TIME_KEYS = ('time', 'rx_time', 'tx_time')     # SQL time fields of the reader's rows and mails
+OUT_FOLDERS = ('drafts', 'outbox', 'sent', 'templates')     # = tuple(bbs_center_facade.OUT_FLAGS)
 
 
-def sql_time(value):
-    """ KOORDINATION>BBS-107: a time field as {'__time__': epoch} like streams.pack, also when the DB gave text
-        ('YYYY-MM-DD HH:MM:SS[.ffffff]', SQLite; the reader turns MySQL datetimes into that text too). Naive local
-        time, as stored: streams.unpack gives the same wall time back. Empty or unreadable -> None. """
+def epoch_of(value, utc: bool):
+    """ KOORDINATION>BBS-112: a stored time as an epoch number. The DB keeps naive times of two kinds and is not
+        migrated: utc=True for a time from an R: line (UTC, 'z'), else local time (datetime.now()). value: a
+        datetime (MySQL) or text 'YYYY-MM-DD HH:MM:SS[.ffffff]' (SQLite; the reader's text of a datetime).
+        Empty or unreadable -> None. """
     if isinstance(value, datetime.datetime):
-        dt = value
+        dt = value.replace(tzinfo=None)
     else:
         text = value.decode('latin-1', 'ignore') if isinstance(value, (bytes, bytearray)) else str(value or '')
         text = text.strip()
@@ -87,15 +91,50 @@ def sql_time(value):
         except ValueError:
             return None
     try:
-        return {'__time__': dt.timestamp()}
-    except (OverflowError, OSError, ValueError):
+        whole = calendar.timegm(dt.timetuple()) if utc else time.mktime(dt.timetuple())
+    except (OverflowError, ValueError):
         return None
+    return float(whole) + dt.microsecond / 1e6
+
+
+def _time_is_utc(key: str, folder: str, item: dict, own: str, tag: str = '') -> bool:
+    """ which kind of time a field holds (BBS-112): rx_time / tx_time local; time of a mail in the out table
+        (out folders, trash 'OUT') local; time of a received mail from its R: line UTC - but an own local mail
+        in the in table got the local time of its out row (add_local_msg_to_fwd_by_id) """
+    if key != 'time' or folder in OUT_FOLDERS or (tag or item.get('tag')) == 'OUT':
+        return False
+    from_bbs = item.get('from_bbs')
+    if isinstance(from_bbs, (bytes, bytearray)):
+        from_bbs = bytes(from_bbs).decode('latin-1', 'ignore')
+    return not (own and str(from_bbs or '').upper().split('.')[0].split('-')[0] == own)
+
+
+def with_epochs(item, folder: str, own: str, tag: str = ''):
+    """ a row / mail of the reader with its TIME_KEYS as epoch numbers (or None), the rest unchanged. tag: 'IN' /
+        'OUT' of a trash mail read by [mid, tag] """
+    if not hasattr(item, 'items'):
+        return item
+    out = dict(item)
+    for key in TIME_KEYS:
+        if key in out:
+            value = out[key]
+            out[key] = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else \
+                epoch_of(value, _time_is_utc(key, folder, out, own, tag))
+    return out
+
+
+def _own_call(core) -> str:
+    try:
+        cfg = _bbs(core).get_pms_cfg()
+        return str(cfg.get('user', '') or '').upper().split('-')[0] if isinstance(cfg, dict) else ''
+    except (AttributeError, TypeError, JobFailed):
+        return ''
 
 
 def plain_out(value, _depth: int = 0):
     """ a reader's answer as plain data: bytes -> {'__bytes__': hex}, datetime -> {'__time__': epoch} (as
         streams.pack, so the window unpacks with streams.unpack), tuples -> lists, any other object -> str.
-        The fields of TIME_KEYS always as {'__time__': epoch} or None (BBS-107). """
+        The time fields of mails are epoch numbers before (with_epochs, BBS-112). """
     if _depth > 12:
         return None
     if value is None or isinstance(value, (bool, int, float, str)):
@@ -108,7 +147,7 @@ def plain_out(value, _depth: int = 0):
         except (OverflowError, OSError, ValueError):
             return None
     if hasattr(value, 'items'):
-        return {str(k): sql_time(v) if k in TIME_KEYS else plain_out(v, _depth + 1) for k, v in value.items()}
+        return {str(k): plain_out(v, _depth + 1) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         return [plain_out(v, _depth + 1) for v in value]
     return str(value)
@@ -205,16 +244,24 @@ def _msg_list(core, folder, before_id, limit, rubric, partner, query):
         raise ValueError('before_id >= 0')
     rubric, partner = _text('rubric', rubric), _text('partner', partner).upper()
     query = _search(query)
-    return _answer(_reader(core).list(folder, before_id=before_id or None, limit=limit, rubric=rubric or None,
-                                      partner=partner or None, query=query or None))
+    page = _reader(core).list(folder, before_id=before_id or None, limit=limit, rubric=rubric or None,
+                              partner=partner or None, query=query or None)
+    if isinstance(page, dict) and isinstance(page.get('items'), list):
+        own = _own_call(core)
+        page = dict(page, items=[with_epochs(i, folder, own) for i in page['items']])
+    return _answer(page)
 
 
 @_read('bbs.msg_read', args={'folder': str, 'key': object})
 def _msg_read(core, folder, key):
     """ one mail with header and msg (bytes packed as {'__bytes__': hex}) or None. key: mid; bid in fwd_q / hold;
         [mid, 'IN'/'OUT'] in the trash. An own-inbox PN only for an own call (the reader's rule) """
-    mail = _reader(core).read(_folder(folder), _key(key))
-    return None if mail is None else plain_out(mail)
+    folder, key = _folder(folder), _key(key)
+    mail = _reader(core).read(folder, key)
+    if mail is None:
+        return None
+    tag = key[1] if isinstance(key, tuple) else ''                    # trash: IN or OUT decides the kind of time
+    return plain_out(with_epochs(mail, folder, _own_call(core), tag))
 
 
 @_read('bbs.rubrics', args={})

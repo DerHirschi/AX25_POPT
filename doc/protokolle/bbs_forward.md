@@ -664,9 +664,12 @@ stay as they are (own calls, fail closed, N5). Everything is local only.
 * A key is a mid (int), a bid or fwd_id (text, in `fwd_q` / `hold`), or `[mid, 'IN'/'OUT']` in the trash. query is
   `{subject, from, to}` or `{text, fields}`, as `BbsCenterRead.list` takes it.
 * The whole answer, list rows included, is packed as `streams.pack` writes it: bytes (subject, header, msg) as
-  `{'__bytes__': hex}`. The time fields `time`, `rx_time` and `tx_time` are always `{'__time__': epoch}` or `None`
-  (BBS-107). Text from the DB (`YYYY-MM-DD HH:MM:SS[.ffffff]`, naive local time as stored) is converted too;
-  empty or unreadable text gives `None`, never text. The window unpacks with `streams.unpack`.
+  `{'__bytes__': hex}`. The window unpacks with `streams.unpack`.
+* Times (BBS-107/112): `time`, `rx_time` and `tx_time` of rows and mails are epoch numbers (float) or `None`, never
+  text. The DB keeps naive times of two kinds and is not migrated, so each field is converted by its kind:
+  `rx_time`, `tx_time` and `time` in the out folders (and trash `OUT`) are local time (`time.mktime`); `time` of
+  a received mail comes from its R: line and is UTC (`calendar.timegm`), except for an own local mail in the in
+  table (`from_bbs` = own BBS), which has the local time of its out row. Empty or unreadable: `None`.
 * The writes are slow. Each one publishes `bbs_changed(what='mail')`. The writer's `(False, text)` becomes
   `JobFailed(text)`.
 * The own PMS call is `bbs.compose_cfg`'s `user`, send now is `bbs.fwd_start`, a draft is `bbs.msg_save`, a
