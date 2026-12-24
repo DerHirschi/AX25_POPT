@@ -327,7 +327,6 @@ class TestCommands(unittest.TestCase):
         side = SimpleNamespace(_root_class=root, _t2=mock.Mock(), _cliRemote=mock.Mock(),
                                **{'_%s_var' % k: _Var(v) for k, v in vars_.items()})
         side._ch_with_link = lambda: SideTabbedFrame._ch_with_link(side)
-        side._cli_remote_changed = lambda ch_id, on: SideTabbedFrame._cli_remote_changed(side, ch_id, on)
         return SideTabbedFrame, side, root.ui_client
 
     def test_channel_settings(self):
@@ -470,10 +469,6 @@ class TestStateRows(unittest.TestCase):
                                                                 't2', 't2_auto', 'tx_count', 'rx_count')})
         side._page_now.return_value = 'kanal'
         side.show_channel_checks.return_value = False
-        for name in ('_cli_remote_of', '_cli_remote_changed'):
-            setattr(side, name, getattr(SideTabbedFrame, name).__get__(side))
-        side._t2_set_of = SideTabbedFrame._t2_set_of
-        side.__dict__.pop('_cli_remote_seen', None)
         return SideTabbedFrame, side, root
 
     def test_side_frame_shows_the_state_row(self):
@@ -484,27 +479,65 @@ class TestStateRows(unittest.TestCase):
         self.assertEqual(got, {'max_frame': '3', 'pac_len': 120, 'rnr': True, 'cliRemote': False,
                                'tx_buff': 'TX-Buffer: ' + __import__('fnc.str_fnc', fromlist=['x']
                                                                      ).get_kb_str_fm_bytes(2048),
-                               't2': '700', 't2_auto': False})
+                               't2': '1500', 't2_auto': False})
         self.assertTrue(root.link_holder_var.get())
         self.assertFalse(side._ch_is_disc)
 
-    def test_cli_remote_read_once_per_connection(self):
+    def test_no_job_per_round(self):
         cls, side, root = self.side({2: self.conn()})
         for _ in range(4):
             cls.on_ch_stat_change(side)
-        details = [q for q in root.ui_client.queries if q[0] == 'channel_detail']
-        self.assertEqual(details, [('channel_detail', {'ch_id': 2})])
-        side._cliRemote_var.set(1)                                  # the switch: the next rounds show it
-        side._cli_remote_changed(2, True)
-        cls.on_ch_stat_change(side)
-        self.assertTrue(side._cliRemote_var.get())
+        self.assertEqual({q[0] for q in root.ui_client.queries}, {'channel_states'})   # snapshot only
 
-    def test_t2_field_in_auto_mode_keeps_the_set_value(self):
+    def test_t2_field_shows_the_set_value_also_in_auto_mode(self):
         cls, side, root = self.side({2: self.conn(get_port_cfg={'parm_T2': 1500, 'parm_T2_auto': True})})
-        side._t2_var.set('1500')
         cls.on_ch_stat_change(side)
         self.assertEqual((side._t2_var.get(), side._t2_auto_var.get()), ('1500', True))
-        self.assertEqual(cls._t2_set_of({'t2_set_ms': 1500, 't2_ms': 300, 't2_auto': True}), 1500)
+
+    def test_rtt_page(self):
+        import time
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        from gui_fake_client import CoreRowsClient
+        conn = self.conn(RTT_Timer=SimpleNamespace(rtt_last=1.24, rtt_average=2.0, rtt_best=0.5, rtt_worst=3.0),
+                         time_start=time.time() - 125, tx_byte_count=3000, rx_byte_count=0,
+                         ft_obj=SimpleNamespace(dir='RX'))
+        root = SimpleNamespace(ui_client=CoreRowsClient(lambda: {2: conn}), channel_index=2)
+        names = ('status_label', 'rtt_best', 'rtt_worst', 'rtt_avg', 'rtt_last', 'conn_duration', 'tx_buff',
+                 'tx_count', 'rx_count')
+        side = SimpleNamespace(_root_class=root, _getTabStr=lambda k: 'Zeit',
+                               **{'_%s_var' % k: _Var('') for k in names})
+        SideTabbedFrame._update_rtt(side)
+        got = {k: getattr(side, '_%s_var' % k).get() for k in names}
+        self.assertEqual(got['status_label'], 'Receiving File')
+        self.assertEqual([got[k] for k in ('rtt_best', 'rtt_worst', 'rtt_avg', 'rtt_last')],
+                         ['Best: 0.5', 'Worst: 3.0', 'AVG: 2.0', 'Last: 1.2'])
+        self.assertIn(got['conn_duration'], ('Zeit: 0:02:05', 'Zeit: 0:02:06'))
+        conn.RTT_Timer.rtt_best = 999.0                     # none yet
+        side._conn_duration_var.set('')
+        SideTabbedFrame._update_rtt(side)
+        self.assertEqual(side._rtt_best_var.get(), 'Best: -1')
+
+    def test_station_typ_and_encoding_are_commands(self):
+        from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
+        from gui_fake_client import CoreRowsClient
+        conns = {2: self.conn(user_db_ent=SimpleNamespace(Name='', QTH='', LOC='', Distance=0, TYP='', Software='',
+                                                          Encoding='UTF-8'))}
+        root = SimpleNamespace(ui_client=CoreRowsClient(lambda: conns), channel_index=2)
+        bar = SimpleNamespace(_gui_root=root, _stat_info_typ_var=_Var('BBS'), _stat_info_encoding_var=_Var('CP437'))
+        bar._station_with_entry = lambda: ConnStatusBar._station_with_entry(bar)
+        ConnStatusBar._set_stat_typ(bar)
+        ConnStatusBar._change_txt_encoding(bar)
+        ConnStatusBar._change_txt_encoding(bar, enc='LATIN-1')
+        self.assertEqual(root.ui_client.calls, [('userdb.set_typ', {'call': 'MD2ABC', 'typ': 'BBS'}),
+                                                ('userdb.set_encoding', {'call': 'MD2ABC', 'encoding': 'CP437'}),
+                                                ('userdb.set_encoding', {'call': 'MD2ABC', 'encoding': 'LATIN-1'})])
+        conns[2].user_db_ent = None                         # no UserDB entry: nothing, as before
+        ConnStatusBar._set_stat_typ(bar)
+        self.assertEqual(len(root.ui_client.calls), 3)
+        conns.clear()                                       # no connection: the fields show the neutral value
+        ConnStatusBar._set_stat_typ(bar)
+        ConnStatusBar._change_txt_encoding(bar)
+        self.assertEqual((bar._stat_info_typ_var.get(), bar._stat_info_encoding_var.get()), ('-----', 'UTF-8'))
 
     def test_side_frame_without_connection(self):
         cls, side, root = self.side({})

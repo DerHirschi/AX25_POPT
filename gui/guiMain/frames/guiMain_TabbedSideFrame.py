@@ -23,7 +23,7 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
-from gui.guiMain.ui_access import channel_row, channel_snap, channel_state, core_call, core_query, gui_cfg_merge
+from gui.guiMain.ui_access import channel_row, channel_state, core_call, gui_cfg_merge
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
@@ -484,7 +484,6 @@ class SideTabbedFrame:
             self._cliRemote.configure(state='disabled')
             return
         core_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=bool(self._cliRemote_var.get()))
-        self._cli_remote_changed(ch_id, bool(self._cliRemote_var.get()))      # the next round shows the new state
 
     def _chk_t2auto(self):
         # S2: chan.set_t2; the field shows the T2 in use again with the next status round (on_ch_stat_change)
@@ -691,25 +690,28 @@ class SideTabbedFrame:
         tx_buff = 'TX-Buffer: --- kb'
         tx_count = 'TX: --- kb'
         rx_count = 'RX: --- kb'
-        station = self._root_class.get_conn()
+        # S2: the state row of the snapshot channel_states
+        station = channel_state(self._root_class, int(self._root_class.channel_index or 0))
         if station is not None:
-            if station.RTT_Timer.rtt_best == 999.0:
+            if station['rtt_best'] == 999.0:
                 best = "Best: -1"
             else:
-                best = "Best: {:.1f}".format(station.RTT_Timer.rtt_best)
-            worst = "Worst: {:.1f}".format(station.RTT_Timer.rtt_worst)
-            avg = "AVG: {:.1f}".format(station.RTT_Timer.rtt_average)
-            last = "Last: {:.1f}".format(station.RTT_Timer.rtt_last)
-            duration = f"{self._getTabStr('time_connected')}: {get_time_delta(station.time_start)}"
-            tx_buff = 'TX-Buffer: ' + get_kb_str_fm_bytes(station.get_tx_buff_len)
-            tx_count = 'TX: ' + get_kb_str_fm_bytes(station.tx_byte_count)
-            rx_count = 'RX: ' + get_kb_str_fm_bytes(station.rx_byte_count)
-            if station.is_link:
+                best = "Best: {:.1f}".format(station['rtt_best'])
+            worst = "Worst: {:.1f}".format(station['rtt_worst'])
+            avg = "AVG: {:.1f}".format(station['rtt_avg'])
+            last = "Last: {:.1f}".format(station['rtt_last'])
+            if station['conn_start'] is not None:
+                start = datetime.fromtimestamp(station['conn_start'])
+                duration = f"{self._getTabStr('time_connected')}: {get_time_delta(start)}"
+            tx_buff = 'TX-Buffer: ' + get_kb_str_fm_bytes(station['tx_buff'])
+            tx_count = 'TX: ' + get_kb_str_fm_bytes(station['tx_bytes'])
+            rx_count = 'RX: ' + get_kb_str_fm_bytes(station['rx_bytes'])
+            if station['link']:
                 status_text = 'Link'
-            elif station.pipe is not None:
+            elif station['pipe']:
                 status_text = 'Pipe'
-            elif station.ft_obj is not None:
-                if station.ft_obj.dir == 'TX':
+            elif station['ft_dir']:
+                if station['ft_dir'] == 'TX':
                     status_text = 'Sending File'
                 else:
                     status_text = 'Receiving File'
@@ -928,11 +930,9 @@ class SideTabbedFrame:
             self._pac_len_var.set(conn['pac_len'])
             self._rnr_var.set(conn['rnr'])
             self._root_class.link_holder_var.set(conn['link_holder'])
-            self._cliRemote_var.set(self._cli_remote_of(ch_id, conn))    # TODO CLI permissions
+            self._cliRemote_var.set(conn['cli_remote'])    # TODO CLI permissions
             self._tx_buff_var.set('TX-Buffer: ' + get_kb_str_fm_bytes(conn['tx_buff']))
-            t2_set = self._t2_set_of(conn)
-            if t2_set is not None:
-                self._t2_var.set(str(t2_set))
+            self._t2_var.set(str(conn['t2_set_ms']))            # the value set by hand, also shown with auto
             self._t2_auto_var.set(conn['t2_auto'])
             if self._t2_auto_var.get():
                 self._t2.configure(state='disabled')
@@ -969,35 +969,6 @@ class SideTabbedFrame:
             ret = True
         return ret
         # self._update_ch_echo()
-
-    def _cli_remote_of(self, ch_id: int, state: dict) -> bool:
-        """ the switch 'remote commands': from the state row when the core has it there, else once per channel and
-        connection from the query channel_detail (a job, not in every round) """
-        if 'cli_remote' in state:
-            return bool(state['cli_remote'])
-        snap = channel_snap(self._root_class, ch_id) or {}
-        key = (ch_id, snap.get('time_start'), snap.get('to_call'))
-        cache = self.__dict__.get('_cli_remote_seen')
-        if cache is None or cache[0] != key:
-            detail = core_query(self._root_class, 'channel_detail', ch_id=ch_id) or {}
-            cache = (key, bool(detail.get('cli_remote', True)))
-            self._cli_remote_seen = cache
-        return cache[1]
-
-    @staticmethod
-    def _t2_set_of(state: dict):
-        """ the T2 the field shows: the set value (port_cfg parm_T2, 't2_set_ms' once the core has it), else
-        without auto the one in use (= the set value); with auto and no set value: None, the field stays """
-        if state.get('t2_set_ms') is not None:
-            return int(state['t2_set_ms'])
-        if not state.get('t2_auto', True):
-            return int(state.get('t2_ms', 0)) or None
-        return None
-
-    def _cli_remote_changed(self, ch_id: int, on: bool):
-        cache = self.__dict__.get('_cli_remote_seen')
-        if cache is not None and cache[0][0] == ch_id:
-            self._cli_remote_seen = (cache[0], bool(on))
 
     def _set_max_frame(self):
         ch_id = self._ch_with_link()

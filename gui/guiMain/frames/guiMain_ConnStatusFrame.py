@@ -9,7 +9,7 @@ from fnc.str_fnc import get_time_delta, get_strTab
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames import status_next as sn
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.guiMain.ui_access import channel_snap, core_query
+from gui.guiMain.ui_access import channel_snap, core_call, core_query
 
 
 class ConnStatusBar(ttk.Frame):
@@ -328,23 +328,27 @@ class ConnStatusBar(ttk.Frame):
             self._stat_info_timer_var.set('--:--:--')
 
     # ================================
+    def _station_with_entry(self):
+        """ S2: (connection row, it has a UserDB entry) of the window's channel - (None, False) without one """
+        ch_id = int(self._gui_root.channel_index or 0)
+        conn = core_query(self._gui_root, 'channel_detail', ch_id=ch_id) if ch_id else None
+        return conn, bool(conn and conn.get('userdb'))
+
     def _set_stat_typ(self, event=None):
-        conn = self._gui_root.get_conn()
+        conn, has_entry = self._station_with_entry()
         if conn is not None:
-            db_ent = conn.user_db_ent
-            if db_ent:
-                db_ent.TYP = self._stat_info_typ_var.get()
+            if has_entry:
+                core_call(self._gui_root, 'userdb.set_typ', call=conn['to_call'], typ=self._stat_info_typ_var.get())
         else:
             self._stat_info_typ_var.set('-----')
 
     def _change_txt_encoding(self, event=None, enc=''):
-        conn = self._gui_root.get_conn()
+        conn, has_entry = self._station_with_entry()
         if conn is not None:
-            db_ent = conn.user_db_ent
-            if db_ent:
+            if has_entry:
                 if not enc:
                     enc = self._stat_info_encoding_var.get()
-                db_ent.Encoding = enc
+                core_call(self._gui_root, 'userdb.set_encoding', call=conn['to_call'], encoding=enc)
         else:
             self._stat_info_encoding_var.set('UTF-8')
     # ================================
