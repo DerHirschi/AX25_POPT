@@ -76,6 +76,14 @@ class TestPortAfterTheCall(_Base):
         for line in (b'C MD4XXX ok', b'C MD4XXX 123', b'c box yes', b'C MD4XXX MD5DIG', b'C BOX axip', b'c ok', b'C MD4XXX via', b'C MD4XXX v'):
             self.assertIsNone(command_target(line), line)
 
+    def test_at_most_one_port_word(self):
+        """ R52-FWD-1 (WEITER_CONNECT 2.3): one port word after the call and its digis, nothing after it """
+        for line in (b'C MD4XXX 2 3', b'C MD4XXX 2 axip', b'C MD4XXX V MD5DIG 2 3', b'c md4xxx 73 88',
+                     b'C MD4XXX via MD5DIG 2 axip'):
+            self.assertIsNone(command_target(line), line)
+        for line in (b'C MD4XXX 2', b'C MD4XXX V MD5DIG axip', b'C 2 MD4XXX 3'):
+            self.assertEqual(command_target(line), 'MD4XXX', line)
+
     def test_switch_with_port(self):
         self.send(b'C MD4XXX 2\r')
         self.assertFalse(self.rx(b'XX:MD6NOD> Downlink setup (axip) ...\r'))

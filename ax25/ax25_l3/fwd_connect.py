@@ -108,9 +108,16 @@ def command_target(line: bytes):
     if rest[0].isdigit() and len(rest[0]) <= 2:
         rest = rest[1:]                 # port number of the node (BPQ 'C 2 CALL')
     target = _target_of(rest)
-    if target is None and len(rest) > 1 and _is_port_word(rest[-1]) and (rest[-1].isdigit() or is_call(rest[0])):
-        target = _target_of(rest[:-1])  # the port after the call: TNN 'C MD1ABC 2', 'C MD1ABC axip', PoPT 'C call port'
+    if target is None and len(rest) > 1 and _is_port_word(rest[-1]) and (rest[-1].isdigit() or is_call(rest[0])) \
+            and not _is_port_number(rest[-2]):
+        # the port after the call: TNN 'C MD1ABC 2', 'C MD1ABC axip', PoPT 'C call port'. At most one port word
+        # after the call (R52-FWD-1): 'C MD1ABC 2 3', 'C MD1ABC 2 axip', chat 'c md1abc 73 88' are no connect
+        target = _target_of(rest[:-1])
     return target
+
+
+def _is_port_number(word: str) -> bool:
+    return word.isdigit() and len(word) <= 2
 
 
 def _target_of(rest: list):

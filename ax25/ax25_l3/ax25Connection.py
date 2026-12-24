@@ -4,6 +4,7 @@
 """
 import logging
 import random
+import threading
 import time
 import zlib
 from collections import deque
@@ -165,6 +166,12 @@ def _minimal_digi_stat_cfg(call: str) -> dict:
     return {}
 
 
+def _busy_args(reason, on, call: str):
+    """ R52-RNR-1: reason is a text, on a flag (bool or 0/1); a swapped call fails loudly """
+    if not isinstance(reason, str) or isinstance(on, str) or not isinstance(on, (bool, int)):
+        raise TypeError(f'{call}: got reason={reason!r}, on={on!r}')
+
+
 class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     comp = None         # ConnComp (online compression); class default for subclasses without __init__
@@ -252,8 +259,6 @@ class AX25Conn:
         self.call_by_reconnect = False
         # ... any call change by a node's line (fwd_connect): never the SYS auto login (KOORDINATION>AX25-44)
         self.call_by_line = False
-        # RNR courtesy 3.4a: T3 of the peer (s) from the passive estimate with confidence usable, None = unknown
-        self.courtesy_peer_t3 = None
         """ IO Buffer AX25 Packet Handling """
         self.tx_buf_ctl   = []     # Buffer for CTL (S) Frame to send on next Cycle
         self.tx_buf_2send = []     # Buffer for Sending. Will be processed in ax25PortHandler
@@ -412,6 +417,14 @@ class AX25Conn:
                             reason=str(getattr(self, 'l2_end_reason', '') or ''))
         # kept with or without an app binding: an app bound to a link that is already up gets no
         # 'connected' from a later state change (review R20a)
+        if old >= 5 > new and (self.__dict__.get('_busy_reasons') or getattr(self, 'is_RNR', False)):
+            if new == 2 and self.__dict__.get('_own_link_reset'):
+                # our link reset (FRMR, N2 polls without final): the session goes on after the UA, as a reset by
+                # the peer (spec 3.5): only 'courtesy' goes; pipe and file transfer keep their own busy flag
+                # and would never ask again (S2 _rx_UA: back to 8 while is_RNR)
+                self._courtesy_end(send=False)
+            else:
+                self.clear_busy()           # R52 decision 2: DISC, DM, N2 failure - all busy reasons go
         first_up = new >= 5 and not getattr(self, '_l2_was_up', False)
         if new >= 5:
             if old < 5:
@@ -2420,7 +2433,10 @@ class AX25Conn:
 
     def request_rnr(self, on: bool, reason: str = 'app') -> bool:
         """ One busy reason on/off from any thread (AX25_RNR_HOEFLICHKEIT 3.1; 'app' pipe/app binder, 'digi'
-            managed digi, 'ft', 'user', 'courtesy'). Per reason the last wish wins; done in the port loop. """
+            managed digi, 'ft', 'user', 'courtesy'). Per reason the last wish wins; done in the port loop.
+            The order is (on, reason); a swapped call request_rnr('user', False) raises TypeError (R52-RNR-1:
+            it set the reason 'False' and left the link silent in RNR). """
+        _busy_args(reason, on, 'request_rnr(on, reason)')
         wishes = self.__dict__.setdefault('_rnr_wish', {})
         wishes[str(reason)] = bool(on)
         return self._port_job(self._rnr_now, (str(reason),), key='rnr_' + str(reason))
@@ -2637,7 +2653,13 @@ class AX25Conn:
         return tuple(r for r in REASONS if r in reasons) + tuple(sorted(r for r in reasons if r not in REASONS))
 
     def set_busy(self, reason: str, on: bool):
-        """ one busy reason on/off, in the port loop of this link (other threads: request_rnr) """
+        """ one busy reason on/off, in the port loop of this link. Called from another thread while the port loop
+            runs, it goes there as a port job (request_rnr; spec 3.1, R52 decision 3): the set of reasons and the
+            S frame buffer are only changed in the port thread """
+        _busy_args(reason, on, 'set_busy(reason, on)')
+        if self._busy_elsewhere():
+            self.request_rnr(on, reason)
+            return
         reasons = self._reasons()
         if on:
             if reason in reasons:
@@ -2670,14 +2692,35 @@ class AX25Conn:
             self.t3 = float(self._parm_T3 + time.time())
 
     def _courtesy_t3_stretch(self):
-        """ T3_eff = max(own T3, peer T3 (estimate, confidence usable: courtesy_peer_t3, None = unknown), max_s +
-            rr_min_s); a running T3 is never shortened """
+        """ T3_eff = max(own T3, max_s + rr_min_s); a running T3 is never shortened. R52 decision 1: no peer T3 from
+            the stored estimate (it would need a DB read in the port thread; max_s + rr_min_s covers the period) """
         cfg = self.courtesy_cfg()
         eff = max(float(self._parm_T3), float(cfg['rnr_courtesy_max_s'] + cfg['rnr_courtesy_rr_min_s']))
-        peer_t3 = self.__dict__.get('courtesy_peer_t3')
-        if isinstance(peer_t3, (int, float)) and not isinstance(peer_t3, bool) and peer_t3 > 0:
-            eff = max(eff, float(peer_t3))
         self.t3 = max(float(self.t3 or 0), time.time() + eff)
+
+    def _busy_elsewhere(self) -> bool:
+        """ the port loop of this link runs in another thread than the caller """
+        port = getattr(self, 'own_port', None)
+        thread_of = getattr(port, '_port_thread', None)
+        if thread_of is None or not getattr(port, '_loop_is_running', False):
+            return False
+        thread = thread_of()
+        return thread is not None and thread is not threading.current_thread()
+
+    def clear_busy(self):
+        """ R52 decision 2 (spec 3.5): the link left information transfer (DISC, DM, N2, own link reset): every
+            busy reason goes, nothing is sent; the courtesy timer stops. A source that is still busy sets its
+            reason again on the next link (pipe, digi, file transfer ask again when they fill up) """
+        timer = self.__dict__.get('_courtesy')
+        if timer is not None:
+            timer.drop(time.time())
+        self.__dict__.pop('_rnr_wish', None)
+        reasons = self._reasons()
+        if reasons:
+            logger.debug(f"Conn {getattr(self, 'uid', '')}: busy reasons dropped ({', '.join(self.busy_reasons())}),"
+                         f" link left information transfer")
+            reasons.clear()
+        self.is_RNR = False
 
     def set_RNR(self):
         """ old callers (GUI button, file transfer until it moves to 'ft'): the reason 'user' """
@@ -2691,7 +2734,7 @@ class AX25Conn:
             2.4.4.1: a busy station may still send I frames): before R43 T1 was stopped and an outstanding frame
             waited for T3. Without outstanding frames T1 stops and T3 runs, as before. """
         if not self.is_RNR:
-            self.send_RNR()
+            self.send_RNR(pf_bit=self._final_pending())
             if not self.tx_buf_unACK:
                 self.set_T1(stop=True)
                 self.set_T3()
@@ -2708,11 +2751,17 @@ class AX25Conn:
             if new_state:
                 self.change_l3_state(new_state)
 
+    def _final_pending(self) -> bool:
+        """ R52-RNR-2: an S frame response with F (answer to a poll) still waits in tx_buf_ctl. The RNR/RR of a
+            busy change replaces it and must keep the F, or the poll goes unanswered (spec 3.4, 2.2) """
+        return any(not frame.ctl_byte.cmd and frame.ctl_byte.pf and frame.ctl_byte.flag in ('RR', 'RNR', 'REJ')
+                   for frame in self.tx_buf_ctl)
+
     def _rnr_leave(self):
         """ last busy reason gone: RR. A running T1 of outstanding frames is not restarted (spec 3.4) """
         if self.is_RNR:
             self.is_RNR = False
-            self.send_RR()
+            self.send_RR(pf_bit=self._final_pending())
             if not (self.tx_buf_unACK and self.t1):
                 self.set_T1()
             # self.set_T3(stop=True)

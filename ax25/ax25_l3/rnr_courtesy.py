@@ -121,9 +121,10 @@ def _calls(frame):
             str(getattr(frame.to_call, 'call_str', '') or '').upper())
 
 
-def frame_is_ours(frame, own_calls) -> bool:
+def frame_is_ours(frame, own_calls, own_digi=None) -> bool:
     """ spec 3.2 rule 4: a frame we repeat as a digipeater (its next unrepeated digi is ours) or our repeat heard
-        back, or our own transmission heard back """
+        back, or our own transmission heard back. own_digi(call_str) -> bool: a via call our digi answers to
+        besides own_calls (digi SSID R46 S1, digi alias D5; R52-RNR-3), the port decides as for repeating """
     src, _dst = _calls(frame)
     if src in own_calls:
         return True
@@ -136,7 +137,10 @@ def frame_is_ours(frame, own_calls) -> bool:
     done = [call for call, h_bit in c_bits if h_bit]
     # the next unrepeated digi is ours: ours to repeat; the last repeated one is ours: our repeat heard back
     # (covers repeated_by_us, 'MD1ABC*,MD1ABC' of a node that puts its call twice: the last repeated one is ours)
-    return bool((next_open and next_open in own_calls) or (done and done[-1] in own_calls))
+    def ours(call):
+        return call in own_calls or (own_digi is not None and own_digi(call))
+
+    return bool((next_open and ours(next_open)) or (done and ours(done[-1])))
 
 
 def counts_for(frame, conn, own_calls, cfg: dict) -> bool:

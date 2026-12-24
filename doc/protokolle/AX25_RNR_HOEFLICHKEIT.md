@@ -72,8 +72,15 @@ ending would release a file transfer that is really full, and the other way roun
 
 - The connection keeps a set of busy reasons. Fixed names: `app` (pipe, app binder), `digi` (managed digi:
   the other side is full), `ft` (file transfer), `user` (GUI button or command), `courtesy` (this document).
-- `request_rnr(reason, on)` adds or removes one reason. `set_RNR()` / `unset_RNR()` stay for old callers as
-  `request_rnr('user', …)`; the file transfer moves to `ft` (section 9).
+- `request_rnr(on, reason='app')` adds or removes one reason from any thread (a port job); `set_busy(reason, on)`
+  does it in the port loop. The order of the arguments is that of the code (R52-RNR-1, decision KOORDINATION:
+  the code stays, the spec follows); a swapped call (`request_rnr('user', False)`, `set_busy(True, 'ft')`) raises
+  `TypeError` instead of setting a reason named 'False' and leaving the link silent in RNR. `set_RNR()` /
+  `unset_RNR()` stay for old callers as the reason `user`; the file transfer moves to `ft` (section 9).
+- **Threads (R52, decision KOORDINATION 3):** the set of reasons and the S frame buffer are only changed in the
+  port thread of the link. `set_busy` called from another thread while the port loop runs (GUI button through
+  `set_RNR`) goes there as a port job (`request_rnr`); in the port thread, or with no loop running (tests,
+  shutdown), it acts at once.
 - The link is busy (RNR) while the set is not empty. RNR goes out when the set becomes non-empty, RR when it
   becomes empty. Adding or removing a reason while others are still set sends nothing.
 - Status and log name the reasons that are set.
@@ -83,6 +90,9 @@ ending would release a file transfer that is really full, and the other way roun
 A frame received on the **same port** as the link counts when all of these hold:
 
 1. Its source is none of our own calls (station call, node call, alias, digi calls, with any SSID we answer to).
+   Digi calls are those the port repeats for: a digi station, its SSIDs (R46 S1 `digi_ssids`, or the rule
+   "SSID = port") and its alias (D5 `digi_alias`, R47 `alias_any_ssid`), decided as for repeating
+   (R52-RNR-3).
 2. Its destination is none of our own calls. Frames to or from our own other links are ours: our own
    scheduling shares the air between them. Otherwise link A throttles link B and B throttles A, and both
    stall in turn. Option `rnr_courtesy_own` (default off, decision DEV-Koordination 2026-12-22): frames of our
@@ -135,6 +145,9 @@ t=15   MD2XYZ>MD1ABC I ...          normal transfer
   peer repeats it after our RR (accepted deviation of the build 50429b2b, review AX25-46: a REJ would ask for a
   repeat into the busy channel).
 - **A poll of the peer** (RR, RNR or I with P): answer RNR with F (2.0 2.4.4.8), N(R) = V(R).
+- **Poll and busy change in the same loop (R52-RNR-2):** the RNR at the start or the RR at the end replaces an
+  S frame response that still waits; when that one carried F (the answer to a poll), the new frame carries F
+  too. Otherwise the poll goes unanswered and the peer polls again after its T1 (N2 + 1).
 - **Own sending:** unchanged. The courtesy does not stop our T1, does not touch N2, the TX confirmation or the
   T1 hold, and does not keep our I frames back. CSMA and DAMA decide when we send. Today `set_RNR` stops T1
   (`set_T1(stop=True)`); for the reason `courtesy` that must not happen. MUSS for the build: adding a busy
@@ -147,11 +160,11 @@ t=15   MD2XYZ>MD1ABC I ...          normal transfer
 - T3 (inactive link timer) makes us poll an idle link (RR/RNR P command). While we hold the peer with RNR the
   link looks idle to us, and every T3 poll would add a poll and its final to the busy channel. The peer polls
   us anyway (its T1 against our busy state), so the link is checked without our T3.
-- Rule: when the reason `courtesy` is set, our T3 uses `T3_eff = max(own T3, peer T3, rnr_courtesy_max_s +
-  rnr_courtesy_rr_min_s)`:
-  - peer T3 from the passive estimate (AX25_GEGENSTATION_PARAMETER.md), only with confidence "usable" or better;
-    otherwise left out;
-  - a running T3 is not shortened: its end becomes `max(current end, now + T3_eff)`.
+- Rule: when the reason `courtesy` is set, our T3 uses `T3_eff = max(own T3, rnr_courtesy_max_s +
+  rnr_courtesy_rr_min_s)`; a running T3 is not shortened: its end becomes `max(current end, now + T3_eff)`.
+- No peer T3 (R52, decision KOORDINATION 1: wire it or remove it - removed): the stored estimate
+  (AX25_GEGENSTATION_PARAMETER.md) would need a database read in the port thread, and `max_s + rr_min_s`
+  (factory 130 s) already covers the longest courtesy period (120 s).
 - So no T3 poll of ours falls into a courtesy period. When the reason `courtesy` is removed, T3 goes back to the
   own value: it is restarted with the own T3 from that moment (never earlier than the courtesy end).
 - Only T3. T1, N2, T2 and the T1 hold of the TX confirmation stay as they are (3.4).
@@ -169,9 +182,15 @@ t=15   MD2XYZ>MD1ABC I ...          normal transfer
 
 ### 3.5 End of the link
 
-- DISC, DM, link reset (SABM), N2 failure: all busy reasons go, the timers stop. Nothing is sent for the
-  courtesy.
-- After a link reset by the peer, a busy reason that is still set (`ft`, `app`, `digi`, `user`) sends RNR right
+- DISC, DM, N2 failure (link given up): the link leaves information transfer (state 5-16 to 0, 1, 3, 4) and
+  all busy reasons go (R52, decision KOORDINATION 2), the courtesy timer stops, nothing is sent; a request that
+  was still waiting for the port loop is dropped.
+- Our own link reset (SABM(E) after FRMR, an invalid N(R), or N2 polls answered without final; state 2, the
+  session goes on after the UA): like a reset by the peer, only `courtesy` goes. Pipe and file transfer keep
+  their own busy flag and ask only on a change; dropping their reason here would leave the peer sending into a
+  full buffer for the rest of the link. After the UA the link goes back to the busy state while a reason is set
+  (S2: state 8). (R52: deviation from decision 2 "also after an own N2 reset", put to KOORDINATION.)
+- After a link reset by the peer (the link stays in information transfer), a busy reason that is still set (`ft`, `app`, `digi`, `user`) sends RNR right
   after the UA, as today (foreign_protocols_ax25.md L3). `courtesy` does not: it starts again with the next
   foreign frame.
 
@@ -226,8 +245,9 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 - On a channel with steady UI traffic (APRS every few seconds) the courtesy would hold the peer for the upper
   limit, rest for the minimum RR time and start again: the link runs at about `rr_min / (max + rr_min)` of
   its speed (10 / 130 ≈ 8 %).
-- That is what the user asked for, but it must be visible: the status shows the share of time in RNR, and the
-  help of `rnr_courtesy_ui` says "off on APRS channels".
+- That is what the user asked for, but it must be visible: the status shows the share of time in RNR. Since
+  RNR-K1 (5.6) `rnr_courtesy_ui` is off by default, so beacons and APRS do not start the courtesy; its help says
+  why (R52: the earlier wording "off on APRS channels" is gone with that default).
 
 ### 5.4 Resuming after RR
 
@@ -325,11 +345,11 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 | DX mode | **not now (RNR-K1, 5.6):** the courtesy costs more air time than it saves; DX mode does not switch it on until a measurement shows a gain. Planned: DX mode on → `rnr_courtesy` on for the links on its port; off → back to the link's own setting | DEV-Plan-Automation, DEV-GUI |
 | PRP admin, large fetches (logs, files, data) | **not now (RNR-K1, 5.6)**, as DX mode. Planned: option of the fetch, the serving station switches the courtesy on for the link of that fetch while it lasts | DEV-PRP |
 | file transfer | moves its own RNR (receive buffer full) to the reason `ft` of section 3.1; the courtesy is a second, independent reason. FT does not need the courtesy timer | DEV-FileTransfer |
-| pipe, app binder | `request_rnr('app', on)` | DEV-Core / DEV-AX25 |
-| managed digi | `request_rnr('digi', on)` | DEV-AX25 |
-| GUI RNR button | `request_rnr('user', on)` | DEV-GUI |
+| pipe, app binder | `request_rnr(on)` (reason `app`) | DEV-Core / DEV-AX25 |
+| managed digi | `request_rnr(on, 'digi')` | DEV-AX25 |
+| GUI RNR button | `set_RNR()` / `unset_RNR()` (reason `user`, port job from the GUI thread) | DEV-GUI |
 
-API (core, DEV-AX25): `request_rnr(reason, on)`, `busy_reasons()`, `set_courtesy(on)` per link, and the
+API (core, DEV-AX25): `request_rnr(on, reason)`, `set_busy(reason, on)` (port thread), `busy_reasons()`, `set_courtesy(on)` per link, and the
 counters of section 7. Other modules use only these.
 
 ## 10. Tests
@@ -351,7 +371,7 @@ Unit tests (DEV-AX25):
 11. Settings: defaults, range clipping, broken values, `max_s` 0 = off, old configuration.
 12. `rnr_courtesy_own`: off → frames of an own other link do not count; on → they count; frames of this link
     never count.
-13. T3 during the courtesy: no own T3 poll within a courtesy period (with and without a peer T3 estimate); after
+13. T3 during the courtesy: no own T3 poll within a courtesy period; after
     the end T3 runs with the own value from the end; a running T3 is never shortened.
 
 Radio model (DEV-Testwache, §6.2 method of TX_BESTAETIGUNG: 36 seeds, paired):

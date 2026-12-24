@@ -293,12 +293,6 @@ class TestOwnT3(_Base):
         self.assertAlmostEqual(self.t3(link), 15.0 + 30, delta=0.2)
         self.assertFalse([o for o in link.out if o[4] and o[5]], 'no poll of ours in the courtesy period')
 
-    def test_with_peer_estimate(self):
-        link = self.start()
-        link.c.courtesy_peer_t3 = 300.0
-        self.heard_at(link, (1.5,), 1.6)
-        self.assertAlmostEqual(self.t3(link), 1.5 + 300, delta=0.2)
-
     def test_running_t3_not_shortened(self):
         link = self.start()
         link.c.t3 = link.t0 + 500

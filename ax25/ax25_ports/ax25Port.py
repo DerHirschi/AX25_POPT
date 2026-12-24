@@ -3,6 +3,7 @@ import logging
 import select
 import threading
 import time
+from types import SimpleNamespace
 from collections import deque
 
 from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECONNECTING, DEVICE_FAILED,
@@ -400,7 +401,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if not conns:
                 return
             own = self._own_calls_for_quiet()
-            if frame_is_ours(ax25frame, own):
+            if frame_is_ours(ax25frame, own, AX25Port._courtesy_own_digi(self)):
                 return
             now = time.time()
             for conn in conns:
@@ -409,6 +410,27 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('port_courtesy', getattr(self, 'port_id', None)),
                           f"Port {getattr(self, 'port_id', '?')}: RNR courtesy check failed: {ex!r}")
+
+    def _courtesy_own_digi(self):
+        """ R52-RNR-3 (spec 3.2 rules 1/4): via call -> True when our digi answers to it here: a digi SSID (R46 S1)
+            or alias (D5, R47 L6) of an enabled digi station, decided as in _rx_managed_digi """
+        digi_conf = dict(POPT_CFG.get_digi_CFG() or {})
+        if not digi_conf:
+            return None
+        alias_of = AX25Port._digi_alias_map(digi_conf)
+        alias_base_of = AX25Port._digi_alias_base_map(digi_conf)
+
+        def own_digi(call_str: str) -> bool:
+            base, _, ssid = str(call_str).upper().partition('-')
+            call = SimpleNamespace(call_str=str(call_str).upper(), call=base, ssid=int(ssid) if ssid.isdigit() else 0)
+            station = AX25Port._digi_station_of(digi_conf, alias_of, call, alias_base_of)
+            cfg = digi_conf.get(station) if station else None
+            if not isinstance(cfg, dict) or not cfg.get('digi_enabled', False):
+                return False
+            by_base = call.call_str not in digi_conf and not alias_of.get(call.call_str) and \
+                station == call.call and call.call_str != call.call
+            return not by_base or AX25Port._digi_ssid_ours(self, cfg, call)
+        return own_digi
 
     def quiet_for(self) -> float:
         """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of

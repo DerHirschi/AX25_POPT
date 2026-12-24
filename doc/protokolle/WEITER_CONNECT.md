@@ -88,11 +88,18 @@ A line PoPT sends over the link (typed by the user, or a step of a connect scrip
 this strict form:
 
 ```
-C | CO | CONN | CONNECT   [port number, 1–2 digits]   destination   [ VIA | V  digi [digi ...] ]   [port number, 1–2 digits]
+C | CO | CONN | CONNECT   [port number, 1–2 digits]   destination   [ VIA | V  digi [digi ...] ]   [port]
 ```
 
 The port number comes before the destination (BPQ `C 2 CALL`) or, since round 50, at the very end (TNN and the PoPT
 node: `C CALL 2`, `C CALL VIA DIGI 2`; the default connect script of a forward task sends it so, BBS-84).
+
+The port at the end (R43 01a7235a, R52) is a port number (1–2 digits) or, when the destination is a call, a port
+name (`C MD4XXX axip`, `C MD4XXX TestBBS`: letters, digits, `_ -`, at most 10 characters, at least one letter, not
+a call (that would be a digi), not a chat word). TNN 1.79 asks for it ("Please specify port ... CONNECT call
+axip"). **At most one port word after the destination and its digis, nothing after it** (R52-FWD-1):
+`C MD4XXX 2 3`, `C MD4XXX 2 axip`, `C MD4XXX V MD5XXX 2 3` and the chat line `c md4xxx 73 88` are no connect
+commands.
 
 - The whole line, case does not matter. Exactly one destination. Digis separated by spaces or commas; every
   digi must look like a destination too. Nothing else on the line: `c u later` is no connect command.

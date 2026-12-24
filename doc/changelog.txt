@@ -948,6 +948,12 @@ Neu:
   einem eigenen Grund. Endet die RNR-Kanalhöflichkeit, geht während der Pause kein RR mehr hinaus. Das Ende des
   Transfers nimmt nur noch das eigene RNR zurück; ein RNR vom Knopf oder vom Digi bleibt stehen. Über NET/ROM-
   Verbindungen versucht der Dateitransfer kein RNR mehr, denn diese Verbindungen kennen keins.
+- RNR-Höflichkeit, Nachbesserung: Frames, die PoPT selbst als Digipeater wiederholt (auch über eine eigene
+  Digi-SSID oder einen Digi-Alias), zählen nicht mehr als fremder Verkehr. Fällt ein Poll der Gegenstation mit
+  Beginn oder Ende der Höflichkeit zusammen, trägt das RNR bzw. RR jetzt das Final-Bit; bisher blieb der Poll
+  unbeantwortet. Endet die Verbindung (DISC, DM, N2), fallen alle Gründe für RNR weg.
+- Weiter-Connect: Nach dem Rufzeichen zählt höchstens eine Portangabe. „C <call> 2 3“ oder eine Chatzeile wie
+  „c <call> 73 88“ gelten nicht mehr als Connect-Befehl.
 - APRS: Rechtsklick in den Tabellen IGate-Status, IGate-Monitor, DIGI-Monitor und im Nachrichtenfenster
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
