@@ -154,6 +154,9 @@ class TestWindow(_Base):
         win.show('partner:MD2BBS')
         self.pump(win)
         self.assertEqual(tuple(win._list['displaycolumns']), fm.QUEUE_COLUMNS)
+        # the address column takes the free width (shot 24.12.: the right part of the list stayed empty)
+        used = sum(int(win._list.column(c, 'width')) for c in fm.QUEUE_COLUMNS)
+        self.assertGreater(used, win._list.winfo_width() - 30)
         self.assertEqual(win._list.heading('time', 'text'), win._getTabStr('mc_c_waiting'))
         self.assertEqual(win._list.heading('to', 'text'), win._getTabStr('mc_c_to_bbs'))
         first = win._list.get_children()[0]
@@ -162,6 +165,7 @@ class TestWindow(_Base):
         win.show('pms_in')
         self.pump(win)
         self.assertEqual(tuple(win._list['displaycolumns']), fm.MAIL_COLUMNS)
+        self.assertEqual(int(win._list.column('to', 'width')), 160)             # back to its own width
         self.assertEqual(win._list.heading('time', 'text'), win._getTabStr('mc_c_date'))
 
     def test_show_opens_the_parent(self):

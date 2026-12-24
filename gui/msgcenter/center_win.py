@@ -445,11 +445,18 @@ class MessageCenter(PoPTToplevel):
         if tuple(self._list['displaycolumns']) == shown:
             return
         queue = shown == fm.QUEUE_COLUMNS
-        for col, key, _width, _anchor in COLUMNS:
+        wide = 'to' if queue else 'subject'
+        for col, key, width, _anchor in COLUMNS:
             if key:
                 self._list.heading(col, text=self._getTabStr(QUEUE_HEADINGS.get(col, key) if queue else key))
-            self._list.column(col, stretch=col == ('to' if queue else 'subject'))
+            self._list.column(col, stretch=col == wide, width=width)
         self._list.configure(displaycolumns=shown)
+        # stretch only acts on a resize: the wide column takes the free width now
+        have = self._list.winfo_width()
+        rest = have - sum(width for col, _k, width, _a in COLUMNS if col in shown and col != wide) - 4
+        base = next(width for col, _k, width, _a in COLUMNS if col == wide)
+        if have > 1 and rest > base:
+            self._list.column(wide, width=rest)
 
     def _load_more(self):
         args = self._page.more_args()
