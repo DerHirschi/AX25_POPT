@@ -255,7 +255,12 @@ class GeneralSettings(SettingsTab):
             ttk.Spinbox(frame, from_=low, to=high, width=7,
                         textvariable=self._var('log_' + key, form['log_' + key])).grid(
                 row=row, column=1, sticky='w', pady=2)
-        self._hint(frame, len(model.LOG_FIELDS), 'cfg_gen_logs_hint')
+        row = len(model.LOG_FIELDS)
+        box = ttk.Checkbutton(frame, text=self._get('cfg_gen_cmd_log'),
+                              variable=self._var('cmd_log', bool(form['cmd_log']), tk.BooleanVar))
+        box.grid(row=row, column=0, columnspan=2, sticky='w', pady=2)
+        Tooltip(box, self._get('cfg_gen_cmd_log_tip'))          # gap audit r53: log_cfg.cmd_log
+        self._hint(frame, row + 1, 'cfg_gen_logs_hint')
         if not self._remote:                # audit R42 B10: local only (an import never switches the dump on either)
             self._build_dump(parent, form)
 
