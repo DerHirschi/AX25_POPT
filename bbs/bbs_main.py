@@ -33,6 +33,7 @@ from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs import bbs_empty_at
 from bbs.bbs_hold import BBSHold
 from bbs.bbs_trash import BBSMailTrash
 # from bbs.bbs_email_server import BBSMailServer
@@ -4725,6 +4726,18 @@ class BBS:
         return self._db.pms_get_bid()
 
     ##########################################
+    # KOORDINATION>BBS-106 repair: bulletins stored with an empty @BBS before the fix (bbs/bbs_empty_at.py)
+    def empty_at_preview(self) -> list:
+        """ read only: [{mid, bid, from_call, from_bbs, to_call, subject, rx_time, flag}] """
+        return bbs_empty_at.preview(self._db, self._pms_cfg.get('user', ''))
+
+    def empty_at_apply(self, mids, to_bbs: str, by: str = '') -> list:
+        """ explicit sysop command only: set the @BBS, then the forward check runs again -> [mid changed] """
+        changed = bbs_empty_at.apply(self._db, mids, to_bbs, by)
+        if changed:
+            self._in_msg_fwd_check()
+        return changed
+
     def get_db(self):
         return self._db
 

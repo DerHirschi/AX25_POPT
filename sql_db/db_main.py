@@ -1254,6 +1254,46 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         res = self._send_query(query)
         return res
 
+    EMPTY_AT_MAX = 500      # BBS-106 repair: rows of one preview / one apply
+
+    def bbs_in_empty_at(self, own_call: str):
+        """ BBS-106 repair, preview (read only): bulletins with an empty @BBS that did not start here - received
+            by forward before the fix (stored as 'WP@', counted as local, never forwarded). Own local bulletins
+            (from_bbs is this BBS) stay out. -> [(MSGID, BID, from_call, from_bbs, to_call, subject, rx_time, flag)],
+            at most EMPTY_AT_MAX, oldest first. """
+        own = str(own_call or '').upper().split('-')[0]
+        query = ("SELECT MSGID, BID, from_call, from_bbs, to_call, subject, rx_time, flag FROM pms_in_msg "
+                 "WHERE typ='B' AND (to_bbs='' OR to_bbs IS NULL) AND NOT flag='DL' ORDER BY MSGID;")
+        rows = self._commit_query_bin(query, ()) or []
+        out = []
+        for row in rows:
+            from_bbs_call = str(row[3] or '').upper().split('.')[0].split('-')[0]
+            if own and from_bbs_call == own:
+                continue
+            out.append(tuple(row))
+            if len(out) >= self.EMPTY_AT_MAX:
+                break
+        return out
+
+    def bbs_in_set_empty_at(self, mids: list, to_bbs: str):
+        """ BBS-106 repair, apply: the @BBS the sysop chose for these bulletins; only rows still without @BBS
+            change. A mail the forward check had already taken as local ('F') is checked again ('$'), a held one
+            ('H') keeps its flag and is routed after its release. -> [MSGID changed] """
+        mids = [int(m) for m in mids][:self.EMPTY_AT_MAX]
+        if not mids or not to_bbs:
+            return []
+        id_str, id_data = self._in_list(mids)
+        guard = f"typ='B' AND (to_bbs='' OR to_bbs IS NULL) AND NOT flag='DL' AND MSGID IN {id_str}"
+        with self.transaction():
+            rows = self._commit_query_bin(f"SELECT MSGID FROM pms_in_msg WHERE {guard};", id_data) or []
+            changed = [int(r[0]) for r in rows]
+            if changed:
+                ch_str, ch_data = self._in_list(changed)
+                self._commit_query_bin("UPDATE pms_in_msg SET to_bbs=%s, "
+                                       "flag=CASE WHEN flag='F' THEN '$' ELSE flag END "
+                                       f"WHERE MSGID IN {ch_str};", (to_bbs,) + tuple(ch_data))
+        return changed
+
     def bbs_unhold_msg_by_BID(self, bid_list: list):
         # id_str = "('" + "','".join(bid_list) + "')"
         id_str, id_str_data = self._in_list(bid_list)

@@ -307,6 +307,13 @@ Code: `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`). Values checked
 - To: @BBS and proposal differ in another way: the proposal wins, with a log line.
 - Sender BBS: From: line, else the lowest R: line, else the BBS of the proposal's BID.
 - Code: `bbs/bbs_fwd_connection.py` (`proposal_bbs`, `_parse_msg`).
+- Repair of mails stored before the fix, only on an explicit sysop command (`bbs/bbs_empty_at.py`,
+  `BBS.empty_at_preview` / `empty_at_apply`):
+  - The preview only reads. It lists bulletins with an empty @BBS that did not start here, at most 500, oldest
+    first. Own local bulletins are never listed.
+  - The proposal is not stored, so the sysop names the @BBS (e.g. `EU`, `WW`) for the mails picked.
+  - Only rows still without @BBS change. A mail taken as local goes through the forward check again (`F` -> `$`);
+    a held mail stays held. One INFO line in the BBS log with the MSGIDs.
 
 **Raw text on errors:** if a received mail cannot be stored, the raw text is kept in `data/bbs/rx_error/` and
 the sysop gets a private mail.
