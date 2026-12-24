@@ -6,6 +6,7 @@ import threading
 import unittest
 from unittest import mock
 
+import schedule.beacon_ui_port  # noqa: F401  (registers its names)
 from core.ui_port import COMMANDS, CommandRefused, LocalClient, NetSession
 from test_ui_port_s2_facade import Rec, fake_core, tasker_round
 from ui_port_area_check import AreaContract

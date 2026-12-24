@@ -5,6 +5,7 @@ Fake core and server, no Tk, no socket. Inventions only (MD<n>xxx, RFC 5737 addr
 import threading
 import unittest
 
+import ax25.ax25_ports.mcast_ui_port  # noqa: F401  (registers its names)
 from core.ui_port import COMMANDS, QUERIES, CommandRefused, LocalClient, NetSession, QueryRefused
 from test_ui_port_s2_facade import Rec, fake_core, tasker_round
 from ui_port_area_check import AreaContract
