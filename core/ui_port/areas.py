@@ -13,6 +13,7 @@ import logging
 from cfg.logger_config import logger
 
 AREA_MODULES = (
+    'bbs.bbs_ui_port',          # DEV-BBS: 7plus attachments (PRIO 88 stage 4)
 )
 
 _loaded = {}

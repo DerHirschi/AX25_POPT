@@ -1,0 +1,276 @@
+"""PRIO 88 stage 4: the 7PLUS attachments in the S2 facade (bbs/bbs_ui_port.py, core/ui_port/REGISTRIEREN.md).
+
+Checks: the area contract; snapshots built again on bbs_attach_changed (published by the inbox's worker);
+bbs.attach_get only names of the index, in pieces of at most 32 KiB, no links; bbs.attach_send hands the row to
+BbsCenterWrite.send_7plus and fails with the bbs_7p_* key; BBS off. Fake core, temp folders, no Tk.
+Inventions only (MD<n>xxx).
+"""
+import base64
+import os
+import tempfile
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from bbs import bbs_7plus_rx as rx
+from bbs import bbs_ui_port as port
+from core.ui_port import COMMANDS, QUERIES, CommandRefused, LocalClient, NetSession, QueryRefused
+from core.ui_port.jobs import JobFailed
+from core.ui_port.plain import thaw
+from fnc import sevenplus
+from test_ui_port_s2_facade import fake_core, tasker_round
+from ui_port_area_check import AreaContract
+
+DATA = bytes((i * 7 + 3) % 256 for i in range(70000))           # more than two pieces of 32 KiB
+NAMES = ('bbs.attach_files', 'bbs.attach_pending', 'bbs.attach_get', 'bbs.attach_folder', 'bbs.attach_send')
+
+
+def mail(body, n, sender='MD2XYZ'):
+    return dict(message_type='P', sender=sender, receiver='MD1ABC', bid_mid=f'{n}_MD2BBS', msg=body)
+
+
+class FakeBbs:
+    def __init__(self, inbox):
+        self.inbox = inbox
+
+    def sevenplus_inbox(self):
+        return self.inbox
+
+
+class World:
+    """ a fake core with a real inbox (worker off) in a temp folder; publish wires the inbox to the core """
+
+    def __init__(self, test, publish=True):
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.core = fake_core()
+        test.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.ui_tasker_thread = threading.current_thread()
+        on_change = (lambda: self.core.ui_events.publish('bbs_attach_changed')) if publish else None
+        self.inbox = rx.SevenPlusInbox(os.path.join(tmp.name, 'files'), lambda: ['MD1ABC'], worker=False,
+                                       on_change=on_change)
+        self.bbs = FakeBbs(self.inbox)
+        self.core.get_bbs = lambda: self.bbs
+
+    def feed(self, data=DATA, name='logbook.adi', tag='A', count=None):
+        texts = sevenplus.encode(data, name)
+        for n, text in enumerate(texts[:count] if count else texts, 1):
+            assert self.inbox.offer(mail(text, f'{n}{tag}'))
+        return self.inbox.process()
+
+
+class TestBbsUiPortContract(AreaContract, unittest.TestCase):
+    MODULE = 'bbs.bbs_ui_port'
+    AREA = 'bbs'
+    # a name with a known file extension: leaks.HOSTNAME takes 'logbook.adi' for a host (reported to DEV-Core)
+    SAMPLE_ARGS = {'name': 'logbook.txt', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ', 'paths': ['/nowhere/x.txt']}
+
+    def make_core(self):
+        world = World(self)
+        world.feed(name='logbook.txt')
+        return world.core
+
+
+class TestRegistered(unittest.TestCase):
+    def test_roles_local_only_slow_key(self):
+        for name in NAMES:
+            entry = QUERIES.get(name) or COMMANDS.get(name)
+            self.assertIsNotNone(entry, name)
+            self.assertEqual((entry.role, entry.local_only), ('operator', True), name)
+        self.assertTrue(COMMANDS['bbs.attach_send'].slow)
+        self.assertEqual(QUERIES['bbs.attach_files'].dirty_on, ('bbs_attach_changed',))
+        self.assertEqual(QUERIES['bbs.attach_pending'].dirty_on, ('bbs_attach_changed',))
+
+    def test_in_the_area_list(self):
+        from core.ui_port import areas
+        self.assertIn('bbs.bbs_ui_port', areas.AREA_MODULES)
+
+    def test_not_from_the_network(self):
+        world = World(self)
+        net = NetSession(world.core, 'admin')
+        for name in NAMES:
+            with self.subTest(name), self.assertRaises(QueryRefused if name in QUERIES else CommandRefused):
+                (net.query(name) if name in QUERIES else net.call(name, from_call='MD1ABC', to_call='MD2XYZ',
+                                                                   paths=['x']))
+
+
+class TestSnapshots(unittest.TestCase):
+    def setUp(self):
+        self.world = World(self)
+        self.client = LocalClient(self.world.core, role='operator')
+
+    def q(self, name, client=None):
+        return thaw((client or self.client).query(name))
+
+    def test_built_again_on_the_event(self):
+        tasker_round(self.world.core)
+        self.assertEqual(self.q('bbs.attach_files'), [])
+        self.world.feed(count=1)                        # one part of three: pending
+        tasker_round(self.world.core)
+        [row] = self.q('bbs.attach_pending')
+        self.assertEqual((row['sender'], row['total'], row['parts']), ('MD2XYZ', len(sevenplus.encode(DATA, 'x')), [1]))
+        self.world.feed(tag='B')
+        tasker_round(self.world.core)
+        [row] = self.q('bbs.attach_files')
+        self.assertEqual((row['name'], row['bytes'], row['sender']), ('logbook.adi', len(DATA), 'MD2XYZ'))
+        self.assertEqual(self.q('bbs.attach_pending'), [])
+
+    def test_without_the_event_only_after_refresh_s(self):
+        world = World(self, publish=False)
+        client = LocalClient(world.core, role='operator')
+        tasker_round(world.core)
+        world.feed()
+        tasker_round(world.core)
+        self.assertEqual(self.q('bbs.attach_files', client), [])
+
+    def test_inbox_calls_on_change_only_after_a_change(self):
+        seen = []
+        inbox = rx.SevenPlusInbox(os.path.join(self.world.tmp, 'other'), lambda: ['MD1ABC'], worker=False,
+                                  on_change=lambda: seen.append(1))
+        inbox._last_expire = 1e18
+        inbox.process()
+        self.assertEqual(seen, [])
+        inbox.offer(mail(sevenplus.encode(b'abc', 'a.txt')[0], 1))
+        inbox.process()
+        self.assertEqual(seen, [1])
+
+    def test_listener_error_does_not_stop_the_worker(self):
+        inbox = rx.SevenPlusInbox(os.path.join(self.world.tmp, 'other'), lambda: ['MD1ABC'], worker=False,
+                                  on_change=mock.Mock(side_effect=RuntimeError))
+        inbox.offer(mail(sevenplus.encode(b'abc', 'a.txt')[0], 1))
+        with self.assertLogs('BBS', 'ERROR'):
+            self.assertEqual(inbox.process(), 1)
+        self.assertEqual([e['name'] for e in inbox.files()], ['a.txt'])
+
+    def test_bbs_publishes_the_event(self):
+        from bbs.bbs_main import BBS
+        events = mock.Mock()
+        BBS._attach_changed(SimpleNamespace(_port_handler=SimpleNamespace(ui_events=events)))
+        events.publish.assert_called_once_with('bbs_attach_changed')
+        BBS._attach_changed(SimpleNamespace(_port_handler=SimpleNamespace()))      # no facade: nothing
+
+
+class TestGet(unittest.TestCase):
+    def setUp(self):
+        self.world = World(self)
+        self.world.feed()
+        self.client = LocalClient(self.world.core, role='operator')
+
+    def get(self, **args):
+        return self.client.query('bbs.attach_get', **args)
+
+    def test_pieces(self):
+        got, offset = b'', 0
+        while True:
+            piece = self.get(name='logbook.adi', offset=offset)
+            self.assertEqual((piece['size'], piece['offset']), (len(DATA), offset))
+            data = base64.b64decode(piece['data'])
+            self.assertLessEqual(len(data), port.GET_MAX)
+            got += data
+            offset += len(data)
+            if piece['eof']:
+                break
+        self.assertEqual(got, DATA)
+        self.assertEqual(base64.b64decode(self.get(name='logbook.adi', offset=10, length=5)['data']), DATA[10:15])
+
+    def test_limits(self):
+        for args in ({'length': port.GET_MAX + 1}, {'length': 0}, {'offset': -1}):
+            with self.subTest(args), self.assertRaises(ValueError):
+                self.get(name='logbook.adi', **args)
+
+    def test_only_names_of_the_index(self):
+        root = self.world.inbox.root
+        with open(os.path.join(root, 'other.txt'), 'wb') as fh:
+            fh.write(b'not received')
+        for name in ('other.txt', '../files/logbook.adi', os.path.join(root, 'logbook.adi'), '.files.json',
+                     rx.SPOOL_DIR):
+            with self.subTest(name), self.assertRaisesRegex(JobFailed, 'not in the file index'):
+                self.get(name=name)
+
+    def test_no_links(self):
+        root = self.world.inbox.root
+        outside = os.path.join(self.world.tmp, 'secret.txt')
+        with open(outside, 'wb') as fh:
+            fh.write(b'secret')
+        os.remove(os.path.join(root, 'logbook.adi'))
+        os.symlink(outside, os.path.join(root, 'logbook.adi'))
+        with self.assertRaises(JobFailed):
+            self.get(name='logbook.adi')
+
+    def test_unpacked_names(self):
+        self.world.inbox._index[-1]['unpacked'] = ['logbook_zip/a.txt']
+        folder = os.path.join(self.world.inbox.root, 'logbook_zip')
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'a.txt'), 'wb') as fh:
+            fh.write(b'inner')
+        self.assertEqual(base64.b64decode(self.get(name='logbook_zip/a.txt')['data']), b'inner')
+
+    def test_folder(self):
+        self.assertEqual(self.client.query('bbs.attach_folder'), self.world.inbox.root)
+
+
+class TestSend(unittest.TestCase):
+    ARGS = dict(from_call='MD1ABC', to_call='MD2XYZ', paths=['/home/x/a.txt'])
+
+    def setUp(self):
+        self.world = World(self)
+        self.fnc = COMMANDS['bbs.attach_send'].fnc
+
+    def send(self, result, **args):
+        with mock.patch('bbs.bbs_center_write.BbsCenterWrite.send_7plus', return_value=result) as send:
+            self.fnc(self.world.core, **dict(dict(self.ARGS, to_bbs='', zip=True, prefix='', home_bbs=''), **args))
+        return send
+
+    def test_row(self):
+        send = self.send(('bbs_7p_ok', [5, 6]), prefix='QSL', home_bbs='MD3BBS', zip=False)
+        self.assertEqual(send.call_args[0][0], dict(from_call='MD1ABC', to_call='MD2XYZ', to_bbs='', typ='P',
+                                                    paths=['/home/x/a.txt'], zip=False, prefix='QSL',
+                                                    home_bbs='MD3BBS'))
+
+    def test_failure_keys(self):
+        with self.assertRaisesRegex(JobFailed, '^bbs_7p_too_big$'):
+            self.send(('bbs_7p_too_big', []))
+        with self.assertRaisesRegex(JobFailed, '^bbs_7p_partial: 5 6$'):
+            self.send(('bbs_7p_partial', [5, 6]))
+
+    def test_limits(self):
+        for paths in ([], ['x'] * (port.SEND_PATHS_MAX + 1), [''], ['x' * (port.PATH_MAX + 1)], [3]):
+            with self.subTest(len(paths)), self.assertRaises(ValueError):
+                self.send(('bbs_7p_ok', []), paths=paths)
+
+    def test_through_the_client(self):
+        done = threading.Event()
+        got = []
+        client = LocalClient(self.world.core, role='operator')
+        client.subscribe(lambda kind, fields: (got.append(dict(fields)), done.set()), kinds={'job_done'})
+        with mock.patch('bbs.bbs_center_write.BbsCenterWrite.send_7plus', return_value=('bbs_7p_no_file', [])):
+            self.assertTrue(client.call('bbs.attach_send', **self.ARGS))
+            for _ in range(100):
+                tasker_round(self.world.core)
+                if done.wait(0.05):
+                    break
+        self.assertEqual((got[-1]['ok'], got[-1]['error']), (False, 'bbs_7p_no_file'))
+
+
+class TestBbsOff(unittest.TestCase):
+    def test_off(self):
+        core = fake_core()
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        core.get_bbs = lambda: None
+        tasker_round(core)
+        client = LocalClient(core, role='operator')
+        self.assertEqual((thaw(client.query('bbs.attach_files')), thaw(client.query('bbs.attach_pending'))), ([], []))
+        for name, args in (('bbs.attach_get', {'name': 'a'}), ('bbs.attach_folder', {})):
+            with self.subTest(name), self.assertRaisesRegex(JobFailed, port.OFF):
+                client.query(name, **args)
+        del core.get_bbs                                    # a core without BBS (fakes of other areas)
+        self.assertEqual(QUERIES['bbs.attach_files'].fnc(core), [])
+        with self.assertRaisesRegex(JobFailed, port.OFF):
+            COMMANDS['bbs.attach_send'].fnc(core, from_call='MD1ABC', to_call='MD2XYZ', paths=['x'], to_bbs='',
+                                            zip=True, prefix='', home_bbs='')
+
+
+if __name__ == '__main__':
+    unittest.main()

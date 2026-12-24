@@ -196,14 +196,16 @@ def unzip(data: bytes, root: str, room_bytes: int = None, room_files: int = None
 
 class SevenPlusInbox:
     """ root: folder of the received files (data/bbs/files/). own_calls(): the calls whose PN are collected.
-        unzip_on(): the sysop's switch. worker=False (tests): call process() yourself. """
+        unzip_on(): the sysop's switch. on_change(): called by the worker after the index or the spool changed
+        (stage 4: UI event bbs_attach_changed). worker=False (tests): call process() yourself. """
 
-    def __init__(self, root: str, own_calls, unzip_on=lambda: False, clock=time.time, worker=True):
+    def __init__(self, root: str, own_calls, unzip_on=lambda: False, clock=time.time, worker=True, on_change=None):
         self._root = os.path.abspath(root)
         self._spool = os.path.join(self._root, SPOOL_DIR)
         self._own_calls = own_calls
         self._unzip_on = unzip_on
         self._clock = clock
+        self._on_change = on_change
         self._queue = collections.deque()
         self._lock = threading.Lock()
         self._wake = threading.Event()
@@ -280,10 +282,21 @@ class SevenPlusInbox:
             self._take(item)
             done += 1
         now = self._clock()
+        removed = 0
         if now - self._last_expire > 3600:
             self._last_expire = now
-            self.expire()
+            removed = self.expire()
+        if (done or removed) and callable(self._on_change):
+            try:
+                self._on_change()
+            except Exception as ex:     # noqa: BLE001  a listener must not stop the worker
+                BBS_LOG.error(f'BBS 7plus RX> change listener failed ({type(ex).__name__})')
         return done
+
+    @property
+    def root(self) -> str:
+        """ the folder of the received files (absolute) """
+        return self._root
 
     def _budget(self, sender: str):
         """ the sender's budget joined with the global one. The table is never emptied: the sender used longest

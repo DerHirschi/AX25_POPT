@@ -4178,8 +4178,15 @@ class BBS:
             from bbs.bbs_7plus_rx import SevenPlusInbox
             from cfg.constant import CFG_bbs_data_path
             inbox = self._7plus_inbox = SevenPlusInbox(CFG_bbs_data_path + 'files', self._attach_calls,
-                                                       unzip_on=self._attach_unzip_on)
+                                                       unzip_on=self._attach_unzip_on,
+                                                       on_change=self._attach_changed)
         return inbox
+
+    def _attach_changed(self):
+        """ PRIO 88 stage 4: the attachment snapshots of the facade are built again (bbs/bbs_ui_port.py) """
+        events = getattr(self._port_handler, 'ui_events', None)
+        if events is not None:
+            events.publish('bbs_attach_changed')
 
     def _attach_calls(self) -> list:
         """ PN to these calls are collected: the sysop stations and the BBS sysop """

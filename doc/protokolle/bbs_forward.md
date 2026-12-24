@@ -573,6 +573,30 @@ packed, with the reason in the index and one WARNING:
 
 Entries are stored with plain names only (folders in the ZIP are dropped), through `RxFile` as above.
 
+### 3.11 File attachments in the S2 facade (PRIO 88, stage 4)
+
+`bbs/bbs_ui_port.py` registers the attachments for the message center (`core/ui_port/REGISTRIEREN.md`). All of
+them need the role operator (sender calls are QSO content) and are local only. A network release is DEV-Security's
+(S3). `bbs.attach_folder` and the paths of `bbs.attach_send` are places on the PoPT computer, so they stay local.
+
+| Name | Kind | Arguments | Answer / effect |
+|---|---|---|---|
+| `bbs.attach_files` | snapshot | - | the index of 3.10, newest last; time in epoch seconds |
+| `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first |
+| `bbs.attach_get` | query | name, offset (0), length (32768) | `{name, size, offset, data (base64), eof}` |
+| `bbs.attach_folder` | query | - | the folder of the received files |
+| `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs | 3.9 as PN |
+
+* The snapshots are built again on the UI event `bbs_attach_changed` (no fields). The inbox's worker publishes it
+  after it took a mail or removed an expired group. Without the event they are built every 30 s.
+* `bbs.attach_get`: only names of the index (a stored name or one of its unpacked names). The path must stay below
+  the folder after resolving links, and it is opened without following a link. Length 1..32768, offset >= 0;
+  anything else is refused.
+* `bbs.attach_send`: 1..32 paths of at most 4096 characters. Sends of different receivers do not wait for each
+  other (job key `to_call`). A failure ends the job with the `bbs_7p_*` key as error text. `bbs_7p_partial` adds
+  the MIDs of the parts that went: `bbs_7p_partial: 5 6`.
+* BBS off: the snapshots answer `[]`, the queries and the command fail with `BBS is off`.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
