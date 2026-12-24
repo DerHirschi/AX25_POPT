@@ -539,10 +539,15 @@ class ChartPanel(ttk.Frame, _Themed):
 
 
 class TablePanel(ttk.Frame):
-    def __init__(self, master, table_def: dict, tr, height=8, call_actions=None):
+    def __init__(self, master, table_def: dict, tr, height=8, call_actions=None, on_row=None):
         """ call_actions: [(label key, callback(call))] for the row menu of a table with a call column
-        (PRIO 67 stage 2: they filter or show, nothing sends, disconnects or deletes); greyed on the total row """
+        (PRIO 67 stage 2: they filter or show, nothing sends, disconnects or deletes); greyed on the total row.
+        on_row(first cell): a click on a row of an entity table takes the entity into the charts or out (R48) """
         super().__init__(master)
+        self._on_row = on_row
+        self._keys = {}                     # row iid -> raw first cell (on_row)
+        self.chosen = None                  # first cells shown in the charts (bold rows; None: no marks)
+        self._table = None
         self._def = table_def
         cols = table_def.get('columns', [])
         self._units = [c.get('unit', 'count') for c in cols]
@@ -557,6 +562,13 @@ class TablePanel(ttk.Frame):
         ttk.Label(self, text=tr(table_def.get('title_key', ''))).pack(anchor=tk.W)
         self.tree = SortableTree(self, columns, height=height, translate=False)
         self.tree.pack(fill=tk.BOTH, expand=True)
+        if on_row is not None:
+            self.tree.tree.bind('<ButtonRelease-1>', self._row_clicked, add='+')
+            Tooltip(self.tree.tree, tr('stat_win_row_toggle'))
+            bold = tkfont.nametofont('TkDefaultFont').copy()
+            bold.configure(weight='bold')
+            self._bold = bold                   # referenced: a collected font would drop the tag font
+            self.tree.tree.tag_configure('chosen', font=bold)
         self.call_column = next((c['id'] for c in cols if c['id'] in CALL_COLUMNS), '')
         if self.call_column and call_actions:
             from gui.gui_classes.guiCL_row_menu import RowMenu
@@ -576,16 +588,38 @@ class TablePanel(ttk.Frame):
             return self._tr(str(value))     # string table key of the provider (e.g. a reason code)
         return raw_cell(value, unit)
 
+    def set_chosen(self, chosen):
+        """ first cells shown in the charts: bold rows (the selection may change after the table arrived) """
+        chosen = set(chosen) if chosen is not None else None
+        if chosen != self.chosen:
+            self.chosen = chosen
+            if self._table is not None:
+                self.set_data(self._table)
+
     def set_data(self, table):
+        self._table = table
         rows = []
+        self._keys = {}
         for idx, row in enumerate((table.rows if table else []) or []):
-            rows.append((idx, [self._cell(v, i) for i, v in enumerate(row)], ()))
+            mark = ('chosen',) if self.chosen is not None and row and str(row[0]) in self.chosen else ()
+            rows.append((idx, [self._cell(v, i) for i, v in enumerate(row)], mark))
+            if row:
+                self._keys[str(idx)] = row[0]
         if table is not None and table.total:
             cells = [self._cell(v, i) for i, v in enumerate(table.total)]
             if cells and str(cells[0]).startswith('Total'):           # providers write 'Total' / 'Total 12'
                 cells[0] = self._tr('stat_win_total') + str(cells[0])[len('Total'):]
             rows.append(('total', cells, ('static',)))
         self.tree.set_rows(rows)
+
+
+    def _row_clicked(self, event):
+        tree = self.tree.tree
+        if tree.identify_region(event.x, event.y) not in ('cell', 'tree'):
+            return                          # heading (sorting) or empty space
+        iid = tree.identify_row(event.y)
+        if iid in self._keys:               # not the total row
+            self._on_row(self._keys[iid])
 
 
 class KpiTiles(ttk.Frame):

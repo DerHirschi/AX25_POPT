@@ -174,6 +174,7 @@ class TestBoxLogin(unittest.TestCase):
 
     def box(self, call='MD3USR-2', entries=None):
         c, sent = make_cli('BOX', call=call)
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         c._user_db = FakeUserDB(entries if entries is not None else {'MD3USR': ent()})
         bbs = c._port_handler.get_bbs.return_value
         bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {}}
@@ -449,15 +450,14 @@ class TestBoxLogin(unittest.TestCase):
         c._s0()
         self.assertNotIn('MD1BBS>', self.out(sent))
 
-    def test_other_ssid_of_a_partner_is_asked(self):
-        """ Rights review L7: only the exact partner call skips the login. """
-        c, sent = self.box(call='MD7BOX-5', entries={'MD7BOX': ent()})
+    def test_other_base_call_than_the_partner_is_asked(self):
+        """ Rights review L7: only the partner call skips the login; any SSID of it since BBS-76 (user). """
+        c, sent = self.box(call='MD7BOY-5', entries={'MD7BOY': ent()})
         bbs = c._port_handler.get_bbs.return_value
         bbs.get_pms_cfg.return_value = {'user': 'MD1BBS', 'regio': 'TEST',
                                         'fwd_bbs_cfg': {'MD7BOX': {'dest_call': 'MD7BOX', 'port_id': 0}}}
         c._connection.circuit = None
-        with self.assertLogs('PoPT', level='WARNING'):
-            c._s0()
+        c._s0()
         self.assertEqual(c.state_index, 15)
 
 
@@ -466,6 +466,7 @@ class TestAlterNotLogged(unittest.TestCase):
         """ Review R17b M2: 'A PW <password>' must not reach the command log. """
         from cli import cli_cmd_log
         c, _ = make_cli('BOX')
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         self.assertEqual(c._cmd_meta['ALTER'].log_args, 'none')
         event = cli_cmd_log.make_event(c._connection, 'BOX', 'ALTER', ['PW', 'Geheim123'], 'ok', False,
                                        c._cmd_meta['ALTER'].log_args)
@@ -490,6 +491,7 @@ def proven(**kw):
 class TestAlter(unittest.TestCase):
     def box(self, call='MD3USR-2', entries=None, telnet=True):
         c, sent = make_cli('BOX', call=call)
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         c._to_call = call.split('-')[0]
         self.db = FakeEntryDB(entries if entries is not None else {'MD3USR': proven()})
         c._user_db = self.db
@@ -637,6 +639,7 @@ class TestAlter(unittest.TestCase):
     def test_a_resolves_to_alter_in_box(self):
         from cli_fake import resolve
         c, _ = make_cli('BOX')
+        c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         self.assertEqual(resolve(c, 'A'), 'ALTER')
 
 

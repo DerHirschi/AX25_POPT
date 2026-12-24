@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
@@ -22,6 +22,7 @@ from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
@@ -30,6 +31,7 @@ from gui.routing.common import SortableTree, Tooltip, palette, param_tip, headin
 from gui.routing.link_dialog import LinkDialog, port_choices
 from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
+from gui.routing import share_model as sm
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
@@ -133,18 +135,21 @@ class ConfigTab(ttk.Frame):
         ip = ttk.Frame(self._nb)
         auto = ttk.Frame(self._nb)
         audit = ttk.Frame(self._nb)
+        share = ttk.Frame(self._nb)
         self._nb.add(node_links, text=s('rt_cfg_node_links'))
         self._nb.add(auto, text=s('rt_cfg_auto'))
         self._nb.add(params, text=s('rt_cfg_params'))
         self._nb.add(bridge, text=s('rt_cfg_bridge'))
         self._nb.add(ip, text=s('rt_cfg_ip'))
         self._nb.add(audit, text=s('rt_cfg_audit'))
+        self._nb.add(share, text=s('rt_cfg_axip_share'))
         self._build_node_links(node_links)
         self._build_params(params)
         self._build_bridge(bridge)
         self._build_ip(ip)
         self._build_auto(auto)
         self._build_audit(audit)
+        self._build_share(share)
         self._fill_all()
 
     # ================================================================ build
@@ -267,6 +272,80 @@ class ConfigTab(ttk.Frame):
                 for widget in (label, spin):
                     Tooltip(widget, lambda k=key: am.help_text(k, POPT_CFG.get_guiCFG_language()))
                 self._audit[key] = var
+
+    def _build_share(self, frame):
+        """NETROM-107 (R48): several node programs behind one AXIP address - detection, lock, rechecks."""
+        s = self._getTabStr
+        ttk.Label(frame, text=s('rt_share_intro'), wraplength=760, justify=tk.LEFT).grid(
+            row=0, column=0, columnspan=2, sticky='w', padx=8, pady=(8, 4))
+        self._share = {}                # setting -> BooleanVar / StringVar
+        switches = ttk.LabelFrame(frame, text=s('rt_share_box_switches'), padding=6)
+        switches.grid(row=1, column=0, sticky='nw', padx=4, pady=4)
+        for row, key in enumerate(sm.SWITCHES):
+            var = tk.BooleanVar(self)
+            check = ttk.Checkbutton(switches, text=s(f'rt_share_{key}'), variable=var, command=self._mark)
+            check.grid(row=row, column=0, sticky='w', pady=1)
+            param_tip(sm.doc_key(key), check)
+            self._share[key] = var
+        times = ttk.LabelFrame(frame, text=s('rt_share_box_times'), padding=6)
+        times.grid(row=1, column=1, rowspan=2, sticky='nw', padx=4, pady=4)
+        for row, key in enumerate(sm.VALUES):
+            low, high = sm.limits(key)
+            label = ttk.Label(times, text=s(f'rt_share_{key}'), wraplength=WRAP_PARAM, justify=tk.LEFT)
+            label.grid(row=row, column=0, sticky='w', padx=(2, 2), pady=1)
+            var = tk.StringVar(self)
+            trace_owned(self, var, 'write', lambda *_a: self._mark())
+            spin = ttk.Spinbox(times, from_=low, to=high, textvariable=var, width=6)
+            spin.grid(row=row, column=1, padx=4)
+            ttk.Label(times, text=f'{low}…{high}').grid(row=row, column=2, sticky='w')
+            param_tip(sm.doc_key(key), label, spin)
+            self._share[key] = var
+        # allowed addresses (AXUDP bridges with several nodes): no warning, no lock there; under the switches (as a
+        # third column PT/RU with 10 % wider fonts were 11 px too wide at 1280x720)
+        allow = ttk.LabelFrame(frame, text=s('rt_share_box_allow'), padding=6)
+        allow.grid(row=2, column=0, sticky='nw', padx=4, pady=4)
+        self._share_allow = tk.Listbox(allow, height=5, width=26, exportselection=False)
+        self._share_allow.grid(row=0, column=0, columnspan=2, sticky='we')
+        self._share_addr = tk.StringVar(self)
+        entry = ttk.Entry(allow, textvariable=self._share_addr, width=26)
+        entry.grid(row=1, column=0, columnspan=2, sticky='we', pady=(4, 2))
+        entry.bind('<Return>', lambda _e: self._share_allow_add())
+        add = ttk.Button(allow, text=s('rt_share_allow_add'), command=self._share_allow_add)
+        add.grid(row=2, column=0, sticky='we', padx=(0, 2))
+        rem = ttk.Button(allow, text=s('rt_share_allow_del'), command=self._share_allow_del)
+        rem.grid(row=2, column=1, sticky='we')
+        param_tip(sm.doc_key('allow'), self._share_allow, entry, add, rem)
+
+    def _share_allowed(self) -> list:
+        return list(self._share_allow.get(0, tk.END))
+
+    def _share_allow_add(self):
+        text = self._share_addr.get().strip()
+        if not text:
+            return
+        allowed, addr = sm.add_allowed(self._share_allowed(), text)
+        if not addr:
+            self._win.set_status(self._getTabStr('rt_share_allow_bad').format(addr=text), 'down')
+            return
+        self._share_addr.set('')
+        if allowed != self._share_allowed():
+            self._share_allow.delete(0, tk.END)
+            self._share_allow.insert(tk.END, *allowed)
+            self._mark()
+
+    def _share_allow_del(self):
+        for index in reversed(self._share_allow.curselection()):
+            self._share_allow.delete(index)
+            self._mark()
+
+    def _fill_share(self):
+        values = sm.form(self._cfg.get('axip_share'))
+        self._share_allow.delete(0, tk.END)
+        if values['allow']:
+            self._share_allow.insert(tk.END, *values.pop('allow'))
+        values.pop('allow', None)
+        for key, value in values.items():
+            self._share[key].set(value)
 
     def _fill_audit(self):
         for key, text in am.form(self._audit_base).items():
@@ -575,6 +654,7 @@ class ConfigTab(ttk.Frame):
         self._fill_ip_tables()
         self._fill_auto()
         self._fill_audit()
+        self._fill_share()
         self._loading = False
         self._dirty = False
         self._run_check()
@@ -672,6 +752,8 @@ class ConfigTab(ttk.Frame):
         values['ctext_hold'] = {pid: var.get().strip() for pid, var in self._auto_holds.items()}
         cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
+        cfg['axip_share'] = sm.collect(dict({key: var.get() for key, var in self._share.items()},
+                                            allow=self._share_allowed()))
         return cfg
 
     @staticmethod
@@ -866,8 +948,8 @@ class ConfigTab(ttk.Frame):
         item = self._local_item(create=True)
         if not item:
             return
-        value = simpledialog.askstring('Alias', self._getTabStr('rt_ask_local_alias').format(call=item['call']),
-                                       initialvalue=item.get('alias', ''), parent=self)
+        value = ask_string('Alias', self._getTabStr('rt_ask_local_alias').format(call=item['call']),
+                           initialvalue=item.get('alias', ''), parent=self)
         if value is None:
             return
         value = value.strip().upper()
@@ -880,8 +962,8 @@ class ConfigTab(ttk.Frame):
 
     # ================================================================ IP tables
     def _ask(self, key: str, initial: str = ''):
-        return simpledialog.askstring(self._getTabStr('rt_cfg_ip'), self._getTabStr(key), initialvalue=initial,
-                                      parent=self)
+        return ask_string(self._getTabStr('rt_cfg_ip'), self._getTabStr(key), initialvalue=initial,
+                          parent=self)
 
     def _add_route(self):
         """Fields like TNN: IPR <dest>/<bits> + [port|K|NETROM] [gateway] [metric]."""

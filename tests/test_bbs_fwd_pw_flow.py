@@ -56,7 +56,7 @@ def bbs_obj(fwd_cfg, user_db):
 def ax25(call, cli_=None):
     out = []
     conn = SimpleNamespace(to_call_str=call, port_id=0, bbs_connection=None, cli=cli_, axip_add=('', 0),
-                           via_calls=[], sent=out, disco=[])
+                           via_calls=[], sent=out, disco=[], is_incoming_conn=True)
     conn.send_data = lambda data: out.append(bytes(data))
     conn.conn_disco = lambda: conn.disco.append(True)
     return conn
@@ -76,6 +76,7 @@ class FlowEnv(unittest.TestCase):
     # --- called side (PoPT is MD1BBS, MD7BOX connects) ---------------------------------------
     def called(self, typ, pw=PW):
         box, sent = make_cli('BOX', call='MD7BOX')
+        box._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
         box._user_db = FakeUserDB({'MD7BOX': SimpleNamespace(bbs_pw=pw, bbs_pw_type='OFF')})
         cfg = {'dest_call': 'MD7BOX', 'port_id': 0, 'sf_pw_type': typ}
         bbs = box._port_handler.get_bbs.return_value

@@ -269,9 +269,10 @@ class TestForward(_Base):
                 self.assertIn('*** No forward partner here', self.feed(c, conn, sid + '\r'))
                 self.assertEqual(conn.fwd_started, [])
 
-    def test_partner_wrong_port_or_ssid_is_a_user(self):
+    def test_partner_wrong_port_is_a_user(self):
+        # another SSID on the right way is the partner (user decision BBS-76), the wrong port is not
         call, sid = PARTNERS['FBB']
-        for way, caller in (('L2_P2', call), ('L2', call + '-1')):
+        for way, caller in (('L2_P2', call), ('L2_P2', call + '-1')):
             with self.subTest(way=way, caller=caller):
                 c, conn, _bbs, out = self.welcome(way, call=caller, partners=partner_cfg(call))
                 self.assertIn(CTEXT, out)

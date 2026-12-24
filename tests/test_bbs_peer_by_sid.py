@@ -14,6 +14,7 @@ SID = b'[FBB-7.0.15-AB1FHMRX$]\r'
 
 def _box(call='MD2NOD', typ='', partner=False):
     c, sent = make_cli('BOX', call=call)
+    c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
     bbs = c._port_handler.get_bbs.return_value
     cfg = {'user': 'MD1BBS', 'regio': 'TEST', 'fwd_bbs_cfg': {}}
     if partner:

@@ -26,7 +26,8 @@ import threading
 import time
 from datetime import datetime
 
-from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
+from bbs.bbs_fwd_partner import axip_without_address, conn_way, partner_cfg, partner_key, prime_hosts, ssid_ignored, \
+    sysop_hint, why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
@@ -233,6 +234,7 @@ class BBS:
             self._build_fwd_port_vars()
             self._build_fwd_BBSq_vars()
             self._pms_cfg_hasChanged = False
+            self._self_loop_done = False         # R48: check the new partner entries again
             if not self._pms_cfg.get('enable_fwd', True):
                 BBS_LOG.info(self._logTag + "ReInit: FWD is disabled. BBS is in PMS Mode")
             BBS_LOG.info(self._logTag + 'ReInit: Auto Mail Tasks')
@@ -420,6 +422,7 @@ class BBS:
         passive = getattr(self, '_passive_fwd', None)
         if passive is not None:
             passive.close()
+        self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
         # self._email_server.stop()
         pass
@@ -451,24 +454,51 @@ class BBS:
                 logger.error(self._logTag + f'dead connection timeout: saving the fix failed: {ex!r}')
         return fixed
 
+    # R48 (KOORDINATION>BBS-73): BBS.tasker / main_cron took up to 2.6 s of the core tasker (U3, live start).
+    # A step that takes longer than STEP_SLOW_S is logged (throttled, per step) so the field names it; main_cron
+    # and the forward check of incoming mails stop after TASK_BUDGET_S and go on in the next call.
+    STEP_SLOW_S   = 0.3
+    TASK_BUDGET_S = 0.25
+
     def _step(self, name: str, fnc, *args):
         """ Long run (CLEANUP>BBS-7 H2): one failing step must not stop the steps after it - before, a
             mail import failing for good stopped the forward silently. Logged per step, throttled. """
+        start = time.monotonic()
         try:
             return fnc(*args)
         except Exception as ex:
             log_throttled(logger, logging.ERROR, f'bbs_step_{name}', self._logTag + f'{name} failed: {ex!r}',
                           exc_info=True)
             return None
+        finally:
+            took = time.monotonic() - start
+            if took > self.STEP_SLOW_S:
+                log_throttled(logger, logging.WARNING, f'bbs_step_slow_{name}',
+                              self._logTag + f'{name} took {took:.2f} s in the core tasker')
+
+    def _main_cron_steps(self) -> tuple:
+        return (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
+                ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
+                ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
+                ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
+                ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task))
 
     def main_cron(self):
-        """ 2 Sec. called fm PortInit Loop """
-        for name, fnc in (('prune_dead_fwd', self._prune_dead_fwd_conns), ('web_pn', self._web_pn_task),
-                          ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
-                          ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
-                          ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
-                          ('user_msg', self._user_msg_task)):
+        """ 2 Sec. called fm PortInit Loop. R48: the steps after TASK_BUDGET_S wait for the next call (in turn,
+            none is skipped for good); reinit and the 60 s task only after a full round. """
+        steps = self._main_cron_steps()
+        nxt = int(self.__dict__.get('_cron_next', 0)) % len(steps)
+        start = time.monotonic()
+        while True:
+            name, fnc = steps[nxt]
             self._step(name, fnc)
+            nxt += 1
+            if nxt >= len(steps):
+                break
+            if time.monotonic() - start >= self.TASK_BUDGET_S:
+                self._cron_next = nxt
+                return
+        self._cron_next = 0
         if self._pms_cfg_hasChanged:
             if self._step('reinit', self._reinit):
                 return
@@ -1352,6 +1382,54 @@ class BBS:
     L4_HINT_EVERY = 600     # s: partners that become reachable later
     L4_HINT_FIELD = 'l4_hint_sent'
 
+    # R48 (KOORDINATION>BBS-74): partner entries from the time node and box were two instances point at this one
+    # (via = own call, AXIP address = this computer with our own AXIP port): the forward loops into our own digi.
+    # Checked once after start and after each reinit; logged every time, the sysop gets a PN once per finding
+    # (fingerprint in the partner entry). Nothing is changed.
+    SELF_LOOP_FIELD = 'self_loop_hint'
+
+    def _self_loop_task(self):
+        if self.__dict__.get('_self_loop_done'):
+            return
+        self._self_loop_done = True
+        self._self_loop_check()
+
+    def _self_loop_check(self) -> list:
+        """ -> base calls of the partners with a self loop finding """
+        own = [str(self._pms_cfg.get('user', '') or '')] + list(POPT_CFG.get_stat_CFG_keys() or ())
+        own_ports = bbs_cfg_check.own_axip_ports(POPT_CFG)
+        bbs_cfg = POPT_CFG.get_BBS_cfg()
+        found, changed = [], False
+        for base, cfg in dict(bbs_cfg.get('fwd_bbs_cfg', {}) or {}).items():
+            if not isinstance(cfg, dict):
+                continue
+            warns = bbs_cfg_check.self_loop_warnings(cfg, own, own_ports)
+            mark = '|'.join(sorted(f'{field}={value}' for field, _key, value in warns))
+            if warns:
+                found.append(base)
+                text = '; '.join(get_strTab(key, 1).format(value) for _f, key, value in warns)
+                logger.warning(self._logTag + f'Forward partner {base}: {text}')
+                BBS_LOG.warning(self._logTag + f'Forward partner {base}: {text}')
+            if cfg.get(self.SELF_LOOP_FIELD, '') == mark:
+                continue
+            if warns:
+                self.send_sysop_msg(
+                    topic=f'FORWARD LOOP? {base}',
+                    msg=(f"Forward partner {base} points at this PoPT itself:\r"
+                         + ''.join(f"- {get_strTab(key, 1).format(value)}\r" for _f, key, value in warns)
+                         + "Node and box run in one PoPT now. Enter the partner as described in the help "
+                           "'Forward partner when node and box run in one PoPT' (BBS settings, partner).\r"
+                           "Nothing was changed. This note comes again only if the entry changes.\r"))
+            cfg[self.SELF_LOOP_FIELD] = mark
+            live = (getattr(self, '_fwd_cfg', None) or {}).get(base)
+            if isinstance(live, dict):
+                live[self.SELF_LOOP_FIELD] = mark
+            changed = True
+        if changed:
+            POPT_CFG.set_BBS_cfg(bbs_cfg)
+            POPT_CFG.request_save()
+        return found
+
     def _l4_hint_task(self, now=None):
         now = time.time() if now is None else now
         due = getattr(self, '_l4_hint_next', None)
@@ -1919,10 +1997,60 @@ class BBS:
         self._add_tasker_q("_in_msg_fwd_check")
 
     def _in_msg_fwd_check_task(self):
-        """ All 60 Secs. Check Incoming MSG to need forwarded """
-        msg_fm_db = self._db.bbs_get_msg_fwd_check()
+        """ All 60 Secs. Check Incoming MSG to need forwarded.
+            R48: the DB hands over all new mails at once (and marks them); they are routed in turns of
+            TASK_BUDGET_S, the rest waits in memory and the task queues itself again. """
+        backlog = self.__dict__.setdefault('_fwd_check_backlog', [])
+        continued = bool(backlog)
+        if not backlog:
+            backlog.extend(self._db.bbs_get_msg_fwd_check() or ())
         log_tag   = self._logTag + 'Forward Check> '
-        for raw_msg in msg_fm_db:
+        start = time.monotonic()
+        while backlog:
+            raw_msg = backlog.pop(0)
+            try:
+                self._fwd_check_one(raw_msg, log_tag)
+            except Exception as ex:
+                # one broken mail must not drop the rest of the backlog (it would never be checked again). The DB
+                # marked it checked already: the sysop needs its MSGID for every such mail (H48-BBS-5), the
+                # traceback only once per cause
+                mid = raw_msg[0] if isinstance(raw_msg, (list, tuple)) and raw_msg else '?'
+                BBS_LOG.error(log_tag + f'mail MSGID {mid} not routed for forward: {type(ex).__name__}: {ex}')
+                log_throttled(logger, logging.ERROR, ('bbs_fwd_check_one', type(ex).__name__),
+                              log_tag + f'mail MSGID {mid} not checked: {type(ex).__name__}: {ex}', exc_info=True)
+            if backlog and time.monotonic() - start >= self.TASK_BUDGET_S:
+                BBS_LOG.debug(log_tag + f'{len(backlog)} mails wait for the next turn')
+                self._in_msg_fwd_check()
+                return
+        if continued:
+            # the last turn of a split check: the queue build and the call follow at once, not with the next 60 s
+            self._build_new_fwd_Q()
+            self._check_new_port_tasks()
+            self._exec_fwdQ()
+
+    CLOSE_BACKLOG_S = 3.0
+
+    def _finish_fwd_check_backlog(self) -> int:
+        """ R48: at the end the mails still waiting from a split forward check are routed now (the DB marked
+            them checked already: left over they would never be forwarded). Up to CLOSE_BACKLOG_S; what is left
+            then is logged with its message IDs. -> mails left """
+        backlog = self.__dict__.get('_fwd_check_backlog') or []
+        log_tag = self._logTag + 'Forward Check> '
+        start = time.monotonic()
+        while backlog and time.monotonic() - start < self.CLOSE_BACKLOG_S:
+            raw_msg = backlog.pop(0)
+            try:
+                self._fwd_check_one(raw_msg, log_tag)
+            except Exception as ex:
+                logger.error(log_tag + f'mail not checked at the end: {type(ex).__name__}: {ex}')
+        if backlog:
+            ids = ', '.join(str((row or ('?',))[0]) for row in backlog[:20])
+            logger.error(log_tag + f'{len(backlog)} incoming mails not routed for forward at the end (MSGID {ids})')
+        return len(backlog)
+
+    def _fwd_check_one(self, raw_msg, log_tag: str):
+        """ route one incoming mail into the forward queue (body of the old loop) """
+        for raw_msg in (raw_msg,):          # one pass: the 'continue's of the old loop body end this mail
             if not raw_msg:
                 BBS_LOG.error(log_tag + 'No msg')
                 continue
@@ -2767,17 +2895,23 @@ class BBS:
             outgoing_fwd        = not cfg.get('noConnect', False) and self.outgoing_calls_on()
             if all((revers_fwd, outgoing_fwd)):
                 sched_cfg       = fwd_window.with_conn_window(cfg.get('scheduler_cfg', {}), cfg)
-            autoconn_cfg = {
-                'task_typ':     TASK_TYP_FWD,
-                'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
-                'port_id':      cfg.get('port_id'),
-                'own_call':     self._pms_cfg.get('user', ''),
-                'dest_call':    cfg.get('dest_call'),
-                'via_calls':    cfg.get('via_calls'),
-                'axip_add':     cfg.get('axip_add'),
-                'conn_script':  cfg.get('conn_script', []),
-            }
-            self._port_handler.insert_SchedTask(sched_cfg, autoconn_cfg)
+            self._port_handler.insert_SchedTask(sched_cfg, self._autoconn_cfg(cfg))
+
+    def _autoconn_cfg(self, cfg: dict) -> dict:
+        """ The one task conf of a forward partner. The scheduler finds a task by comparing this dict
+            (start_scheduler_Task_manual: task[1] == conf), so schedule, start_autoFwd and start_man_autoFwd
+            must build it the same way (TESTWACHE>BBS-11 H48-BBS-1). """
+        return {
+            'task_typ':     TASK_TYP_FWD,
+            'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
+            'port_id':      cfg.get('port_id'),
+            'own_call':     self._pms_cfg.get('user', ''),
+            'dest_call':    cfg.get('dest_call'),
+            'via_calls':    cfg.get('via_calls'),
+            'axip_add':     cfg.get('axip_add'),
+            'conn_script':  cfg.get('conn_script', []),
+            'via_node':     bool(cfg.get('fwd_via_node', False)),
+        }
 
     def _del_all_pms_fwd_schedule(self):
         """
@@ -2836,11 +2970,27 @@ class BBS:
             BBS_LOG.info(self._logTag + f"init_fwd_conn: forward is stopping (J3), no new session")
             return None
         # Incoming forward only from the partner with the exact call and way (rights review L7)
-        reason = why_not_partner(partner_cfg(self._fwd_cfg, getattr(ax25_conn, 'to_call_str', '')), ax25_conn)
+        cfg = partner_cfg(self._fwd_cfg, getattr(ax25_conn, 'to_call_str', ''))
+        reason = why_not_partner(cfg, ax25_conn)
         if reason:
+            hint = sysop_hint(cfg, ax25_conn, reason) if cfg else ''      # what the partner entry lacks (R47)
             BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} "
-                                           f"is no forward partner ({reason})")
+                                           f"is no forward partner ({reason})" + (f" - {hint}" if hint else ''))
             return None
+        if ssid_ignored(cfg, ax25_conn):
+            # BBS-76 (user): digis and nodes change the SSID; the log names the one that came
+            BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as forward "
+                                        f"partner {cfg.get('dest_call', '')} (way {conn_way(ax25_conn)}), SSID "
+                                        f"not checked")
+        if axip_without_address(cfg, ax25_conn):
+            # N148: accepted without an address check; the sysop sees it for every session
+            if str(cfg.get('sf_pw_type', 'OFF') or 'OFF').upper() == 'OFF':
+                BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as "
+                                               f"forward partner over AXIP without address and without password, "
+                                               f"call not checked")
+            else:
+                BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} over AXIP "
+                                            f"without address, the forward password is checked")
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)
         if conn.e:
@@ -2920,17 +3070,7 @@ class BBS:
         if not force and not fwd_window.conn_open(fwd_bbs_cfg):
             BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs} outside its call window, no connect")
             return None
-        autoconn_cfg = {
-            'task_typ':     TASK_TYP_FWD,
-            'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
-            'port_id':      fwd_bbs_cfg.get('port_id'),
-            'own_call':     self._pms_cfg.get('user', ''),
-            'dest_call':    fwd_bbs_cfg.get('dest_call'),
-            'via_calls':    fwd_bbs_cfg.get('via_calls'),
-            'axip_add':     fwd_bbs_cfg.get('axip_add'),
-            'conn_script':  fwd_bbs_cfg.get('conn_script', []),
-        }
-        return self._port_handler.start_SchedTask_man(autoconn_cfg)
+        return self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 
     def start_man_autoFwd(self):
         """
@@ -2941,18 +3081,9 @@ class BBS:
             return
         self._new_man_FWD_wait_t = time.time() + 10
         for fwd_bbs_call, fwd_bbs_cfg in self._fwd_cfg.items():
-            if fwd_bbs_cfg:
-                autoconn_cfg = {
-                    'task_typ':     TASK_TYP_FWD,
-                    'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
-                    'port_id':      fwd_bbs_cfg.get('port_id'),
-                    'own_call':     self._pms_cfg.get('user', ''),
-                    'dest_call':    fwd_bbs_cfg.get('dest_call'),
-                    'via_calls':    fwd_bbs_cfg.get('via_calls'),
-                    'axip_add':     fwd_bbs_cfg.get('axip_add'),
-                    'conn_script': fwd_bbs_cfg.get('conn_script', []),
-                }
-                self._port_handler.start_SchedTask_man(autoconn_cfg)
+            # H48-BBS-4: a partner without outgoing connect is never called (also not by 'all partners')
+            if fwd_bbs_cfg and not fwd_bbs_cfg.get('noConnect', False):
+                self._port_handler.start_SchedTask_man(self._autoconn_cfg(fwd_bbs_cfg))
 
     ####################################
     # Incoming FWD Headers
@@ -3835,7 +3966,13 @@ class BBS:
         return sorted(str(call) for call, cfg in dict(getattr(self, '_fwd_cfg', {}) or {}).items() if cfg)
 
     def get_fwdCfg(self, fwd_bbs_call: str):
-        return self._fwd_cfg.get(fwd_bbs_call, {})
+        """ The partner entry for this call (key, base call or full call with SSID): the same entry the partner
+            check takes (bbs_fwd_partner.partner_key, H48F-BBS-2); {} if none or not unique. """
+        cfgs = self._fwd_cfg
+        if fwd_bbs_call in cfgs:            # a key as before (queue, status, scheduler)
+            return cfgs.get(fwd_bbs_call, {})
+        key, _several = partner_key(cfgs, fwd_bbs_call)
+        return cfgs.get(key, {}) if key is not None else {}
 
     def get_bbsQ_vars(self):
         return self._fwd_BBS_q

@@ -8,6 +8,7 @@ from cli_fake import make_cli
 
 def _box(call='MD7BOX'):
     c, _ = make_cli('BOX', call=call)
+    c._connection.is_incoming_conn = True   # incoming caller (H48-BBS-6 B)
     bbs = c._port_handler.get_bbs.return_value
     # complete partner config: exact call and port (rights review L7)
     bbs.get_pms_cfg.return_value = {'fwd_bbs_cfg': {call: {'dest_call': call, 'port_id': 0}}}

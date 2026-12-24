@@ -181,7 +181,7 @@ class TestBbsWindow(unittest.TestCase):
             self.win.model.set_period('24h')
             self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
             self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertEqual(sorted(self.win._ent_vars), ['MD2BBS', 'MD3BBS', 'MD4BBS'])
+        self.assertEqual(sorted([e.id for e in self.win._entity_list]), ['MD2BBS', 'MD3BBS', 'MD4BBS'])
         tree = self.win._widgets[4].tree.tree
         cells = ' '.join(str(v) for i in tree.get_children() for v in tree.item(i, 'values'))
         self.assertEqual(len(tree.get_children()), 4)                      # 3 partners + total

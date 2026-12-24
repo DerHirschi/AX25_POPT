@@ -18,7 +18,7 @@ from __future__ import annotations
 import textwrap
 
 from core.routing.bridge import CLASSES
-from core.routing.config import (AUTO_LIMITS, CTEXT_HOLD_MAX, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
@@ -87,6 +87,14 @@ GROUPS = {
                'und die Nachbarn mit ihrer Laufzeit, als UI-Frame an „STATUS“.',
                'The STATUS beacon like TheNetNode: number of connections, converse users and destinations, '
                'uptime and the neighbours with their transport time, as a UI frame to "STATUS".'),
+    'axip_share': ('Mehrere Knoten hinter einer AXIP-Adresse', 'Several nodes behind one AXIP address',
+                   'Zwei Node-Programme, die sich dieselbe IP und denselben UDP-Port teilen, bekommen die Frames '
+                   'abwechselnd und brechen ihre Links. PoPT erkennt das an den Rundsendungen, warnt und sperrt die '
+                   'betroffenen Auto-Links mit Nachprüfung. Eine PoPT-Instanz mit Node und Box auf einer Adresse '
+                   'zählt nicht: nur Nachbarn, die selbst Rundsendungen schicken.',
+                   'Two node programs sharing one IP and one UDP port get the frames in turn and break their links. '
+                   'PoPT detects it by the broadcasts, warns and locks the auto links concerned, with rechecks. A PoPT '
+                   'instance with node and box on one address does not count: only neighbours that send broadcasts.'),
     'debug': ('Diagnose', 'Diagnostics',
               'Das Routing-Log data/logs/routing.log und das Debug-Paket für die Fehlersuche. Ändert nichts am Funk.',
               'The routing log data/logs/routing.log and the debug bundle for troubleshooting. No effect on the radio.'),
@@ -100,6 +108,7 @@ _IP = ('IP', 'IP')
 _DBG = ('Debug', 'Debug')
 _NODE = ('Konfiguration › Node und Links', 'Configuration › node and links')
 _BEACON = ('Konfiguration › Parameter › Status-Bake', 'Configuration › parameters › status beacon')
+_SHARE = ('Konfiguration › AXIP-Adresse', 'Configuration › AXIP address')
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -766,6 +775,69 @@ DOC = {
             'Switch it on together with the export lock.'),
         gui=_AUTO),
 
+    # ---------------------------------------------------------------- several nodes behind one AXIP address
+    'axip_share.enabled': Doc(
+        'axip_share', ('Erkennen und warnen', 'Detect and warn'),
+        ('Meldet, wenn zwei Node-Programme dieselbe IP und denselben UDP-Port nutzen.',
+         'Reports when two node programs use the same IP and the same UDP port.'),
+        ('Zählt nur Nachbarn, die selbst NODES- oder INP-Rundsendungen schicken. Verschiedene Basisrufzeichen an '
+         'einer Adresse ergeben eine Warnung im Log und im Routing-Fenster: beim Sysop um getrennte UDP-Ports bitten.',
+         'Counts only neighbours that send NODES or INP broadcasts themselves. Different base calls at one address '
+         'give a warning in the log and the routing window: ask the sysop for separate UDP ports.'),
+        advice=('Eingeschaltet lassen (Vorgabe).', 'Leave it on (default).'), gui=_SHARE),
+    'axip_share.lock': Doc(
+        'axip_share', ('Auto-Links sperren', 'Lock auto links'),
+        ('Sperrt die betroffenen Auto-Links, wenn genug Auffälligkeiten zusammenkommen.',
+         'Locks the auto links concerned once enough anomalies come together.'),
+        ('Gesperrt: kein Link, eingehende Verbindungen werden mit Grund getrennt. Nachprüfung in steigenden '
+         'Abständen; frei, sobald nur noch ein Rufzeichen dort sendet. Freigabe von Hand: ROUTING UNLOCK '
+         '<call>|<ip:port>. Getrennt werden nur Links mit eigenen Auffälligkeiten; die anderen Rufzeichen der Adresse '
+         'behalten einen laufenden Link, bekommen aber keinen neuen.',
+         'Locked: no link, incoming connections are ended with a reason. Rechecks at growing intervals; free once '
+         'only one call sends there. Manual release: ROUTING UNLOCK <call>|<ip:port>. Only links with anomalies of '
+         'their own are ended; the other calls of the address keep a running link but get no new one.'),
+        gui=_SHARE),
+    'axip_share.lock_fixed': Doc(
+        'axip_share', ('Auch feste Links sperren', 'Lock configured links too'),
+        ('Sperrt auch Links, die in der Konfiguration eingetragen sind.',
+         'Also locks links entered in the configuration.'),
+        ('Aus (Vorgabe): Für eingetragene Links gibt es nur die Warnung.',
+         'Off (default): configured links only get the warning.'), gui=_SHARE),
+    'axip_share.anomalies': Doc(
+        'axip_share', ('Auffälligkeiten bis zur Sperre', 'Anomalies before the lock'),
+        ('So viele Auffälligkeiten im Zeitfenster führen zur Sperre.',
+         'This many anomalies within the window lead to the lock.'),
+        ('Zählen ab der Warnung: L3RTT-Timeout, Abbrüche beider Links binnen 60 s, L3-Frames des anderen '
+         'Rufzeichens auf dem Link. Gesperrt wird nur, wenn eine kreuzende Auffälligkeit (Abbrüche oder Frames) '
+         'dabei ist; L3RTT-Timeouts allein geben nur die Warnung. Ein einzelnes down (failed) zählt nicht.',
+         'Counted from the warning on: L3RTT timeout, downs of both links within 60 s, L3 frames of the other '
+         'call on the link. A lock needs one crossing anomaly (downs or frames); L3RTT timeouts alone only give '
+         'the warning. A single down (failed) does not count.'), gui=_SHARE),
+    'axip_share.allow': Doc(
+        'axip_share', ('Erlaubte Adressen (Brücken)', 'Allowed addresses (bridges)'),
+        ('IP:Port-Adressen, hinter denen mehrere Knoten erlaubt sind, z. B. eine transparente AXUDP-Funkbrücke.',
+         'IP:port addresses with several nodes allowed behind them, e.g. a transparent AXUDP radio bridge.'),
+        ('Dort gibt es weder Warnung noch Sperre. CLI: ROUTING SHARE ALLOW|DENY <ip:port>.',
+         'No warning and no lock there. CLI: ROUTING SHARE ALLOW|DENY <ip:port>.'), gui=_SHARE),
+    'axip_share.window': Doc(
+        'axip_share', ('Zeitfenster', 'Window'),
+        ('Rundsendungen und Auffälligkeiten zählen so lange.', 'Broadcasts and anomalies count this long.'),
+        ('Älteres fällt heraus.', 'Older ones drop out.'), unit='min', gui=_SHARE),
+    'axip_share.recheck_1': Doc(
+        'axip_share', ('1. Nachprüfung', '1st recheck'),
+        ('Nach so vielen Minuten Sperre wird zum ersten Mal geprüft.', 'The first check after this many minutes '
+         'of lock.'),
+        ('Geprüft wird ohne Funkverkehr: Hat in der Zeit nur noch ein Rufzeichen dort gesendet, ist die Sperre weg.',
+         'The check sends nothing: if only one call sent there meanwhile, the lock ends.'), unit='min', gui=_SHARE),
+    'axip_share.recheck_2': Doc(
+        'axip_share', ('2. Nachprüfung', '2nd recheck'),
+        ('Abstand zur zweiten Prüfung.', 'Interval to the second check.'),
+        ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min', gui=_SHARE),
+    'axip_share.recheck_3': Doc(
+        'axip_share', ('Weitere Nachprüfungen', 'Further rechecks'),
+        ('Abstand zur dritten und jeder weiteren Prüfung.', 'Interval to the third and every further check.'),
+        ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min', gui=_SHARE),
+
     # ---------------------------------------------------------------- route check
     'check.passive': Doc(
         'check', ('Beobachten', 'Watch'), ('Gelingende und scheiternde L4-Verbindungen zählen als Prüfung, ohne Funkverkehr.',
@@ -1393,6 +1465,8 @@ def _limits_table(key: str):
         return CHECK_LIMITS[name][1:]
     if section == 'beacon' and name in BEACON_LIMITS:
         return BEACON_LIMITS[name][1:]
+    if section == 'axip_share' and name in AXIP_SHARE_LIMITS:
+        return AXIP_SHARE_LIMITS[name][1:]
     if section == 'debug' and name in DEBUG_LIMITS:
         return DEBUG_LIMITS[name][1:]
     if key.startswith('ip.limits.'):

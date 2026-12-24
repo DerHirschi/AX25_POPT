@@ -10,6 +10,8 @@ The rules are in bbs/bbs_cfg_check.py (check_partner); here only the form, the l
 - collect(pms_cfg, call, form, ports=None, own_calls=(), has_bbs_pw=None) -> (new_cfg, errors)
 - warnings(pms_cfg, call, ports, own_calls, has_bbs_pw) -> warnings that don't block saving
 - field_states(form, ports)                    -> {field: bool enabled} (which fields the editor greys out)
+- axip_suggestion(call, userdb_axip, mh_entries, own_calls) -> AXIP address to offer for an empty host (R48)
+- via_without(text, calls)                     -> the Via text without the given calls ('repair', R48 F2)
 - new_partner / copy_partner / rename_partner / delete_partner -> (new_cfg, error_key or '')
 - suggestion_rows(sugs)                        -> rows for the 'Suggest partners' list (PRIO 58c, see below)
 - fwdneg_rows(drafts) / partner_from_draft(pms_cfg, draft) -> FWDNEG drafts (PRIO 58e, see below)
@@ -19,6 +21,8 @@ schedule, the connect script and keys unknown to this version stay as they are. 
 has_bbs_pw(call) only answers whether the user DB holds one.
 """
 import copy
+import ipaddress
+from datetime import datetime
 
 from bbs import bbs_cfg_check as chk
 from cfg.default_config import getNew_BBS_FWD_cfg
@@ -28,7 +32,8 @@ TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o
 CHOICE_FIELDS = ('port_id', 'fwd_mode', 'sf_pw_type')
 # pn_fwd_alter_path: the one routing switch the old Forward tab showed (MULTICAST>BBS-5); the lists come with BS4
 BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
-               'pn_fwd_alter_path')
+               'pn_fwd_alter_path', 'fwd_via_node',
+               'axip_no_addr_strict')
 FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS
 # not copied to a new partner: set by the running BBS for one partner only
 NOT_COPIED = chk.RUNTIME_PARTNER_FIELDS
@@ -149,30 +154,128 @@ def collect(pms_cfg: dict, call: str, form: dict, ports: dict = None, own_calls=
     return new, [(f'{key}.{field}', err, value) for field, err, value in errors]
 
 
-def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs_pw=None) -> list:
+def warnings(pms_cfg: dict, call: str, ports: dict = None, own_calls=(), has_bbs_pw=None, own_ports=None) -> list:
+    """ warnings of one partner (never block saving). own_ports: chk.own_axip_ports(popt_cfg), then an AXIP address
+        on this computer with our own AXIP port is named as a loop (R48), else only as 'this computer' """
     key = _key(call)
     entry = _partners(pms_cfg).get(key) or {}
     if ports is None:
         ports = {entry.get('port_id'): ''}
     return [(f'{key}.{field}', err, value)
-            for field, err, value in chk.check_partner(key, entry, ports, own_calls, has_bbs_pw)[1]]
+            for field, err, value in chk.check_partner(key, entry, ports, own_calls, has_bbs_pw, own_ports)[1]]
+
+
+STALE_OPEN = ('via_calls', 'axip_host', 'axip_port', 'bin_mode')
+
+
+def _has_value(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return bool(str(value or '').strip()) and str(value).strip() != '0'
 
 
 def field_states(form: dict, ports: dict = None) -> dict:
-    """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no via_calls
-        (schedule and connect script are greyed out by the editor with the same flag 'schedule'). """
+    """ {field: enabled}. W0RLI -> no bin_mode; not an AXIP port -> no AXIP address; noConnect -> no schedule and
+        no connect script. via_calls stays open with noConnect (R48, user): a stale Via must be deletable.
+        fwd_via_node -> no via_calls, no AXIP address (the connect script stays).
+        axip_no_addr_strict (N148) only while the AXIP address is open and empty.
+        H48-GUI-1 (Testwache): a field that still holds a value stays open until it is empty - an old Via or AXIP
+        address must be deletable (help fwdnode cases 3/4), else its warning stays and it is saved unseen. """
     form = form or {}
     states = {f: True for f in FIELDS}
     if str(form.get('fwd_mode', 'AUTO')).upper() == 'W0RLI':
         states['bin_mode'] = False
     port = _int(form.get('port_id'))
     is_axip = str((ports or {}).get(port, '')).upper() in chk.AXIP_PORT_TYPES
-    states['axip_host'] = states['axip_port'] = is_axip
+    # fwd_via_node (BBS-74c): the own node makes the connect and finds the way - no Via, no AXIP address
+    via_node = bool(form.get('fwd_via_node'))
+    states['axip_host'] = states['axip_port'] = is_axip and not via_node
+    states['via_calls'] = not via_node
+    for key in STALE_OPEN:
+        if not states[key] and _has_value(form.get(key)):
+            states[key] = True
+    # N148: only an AXIP partner without address is checked by its password; with an address it means nothing.
+    # Also over the own node (fwd_via_node): the runtime takes such a partner without address, the switch is the
+    # sysop's only lock there (H48F-BBS-1)
+    states['axip_no_addr_strict'] = is_axip and not str(form.get('axip_host') or '').strip()
     no_conn = bool(form.get('noConnect'))
-    states['via_calls'] = not no_conn
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
     return states
+
+
+def no_addr_open(form: dict, states: dict) -> bool:
+    """ N148: an AXIP partner without address is taken without password (factory setting) - the switch
+        axip_no_addr_strict is usable and off: the editor marks it (no line, no block) """
+    return bool(states.get('axip_no_addr_strict')) and not form.get('axip_no_addr_strict')
+
+
+# ------------------------------------------------------------------------------------- R48 AXIP suggestion
+# An incoming AXIP partner is checked by its host (bbs_fwd_partner.why_not_partner), so the editor offers one when
+# the host is empty: first the user DB, then MH of the partner's port. Never offered: loopback / unspecified
+# addresses (old MH entries of local tests) and MH entries heard over a digipeater (their address is the last
+# hop's, e.g. a way over the own node call), and entries of an own call.
+def usable_axip_host(host) -> bool:
+    host = str(host or '').strip()
+    if not host or chk.is_loopback(host) or host.lower() == 'localhost.localdomain':
+        return False
+    try:
+        ip = ipaddress.ip_address(host.strip('[]'))
+    except ValueError:
+        return True                     # a host name: the BBS resolves it
+    return not (ip.is_loopback or ip.is_unspecified)
+
+
+def _axip_pair(axip) -> tuple:
+    if not isinstance(axip, (list, tuple)) or not axip:
+        return '', 0
+    host = str(axip[0] or '').strip()
+    port = _int(axip[1]) if len(axip) > 1 else 0
+    return host, port if port and 0 < port < 65536 else 0
+
+
+def _seen(ent) -> float:
+    value = getattr(ent, 'last_seen', None)
+    if isinstance(value, datetime):
+        try:
+            return value.timestamp()
+        except (OverflowError, OSError, ValueError):
+            return 0.0
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def axip_suggestion(call: str, userdb_axip=None, mh_entries=(), own_calls=()) -> dict:
+    """ -> dict(host, port, source='userdb'|'mh', when=last heard (MH) or None), {} if there is none.
+        mh_entries: MyHeard entries of the partner's port (any SSID of the call). """
+    key = _key(call)
+    own = {_key(c) for c in own_calls or () if c}
+    if not key or key in own:
+        return {}
+    host, port = _axip_pair(userdb_axip)
+    if usable_axip_host(host):
+        return dict(host=host, port=port, source='userdb', when=None)
+    best = None
+    for ent in list(mh_entries or ()):
+        if _key(getattr(ent, 'own_call', '')) != key or list(getattr(ent, 'route', None) or ()):
+            continue
+        host, port = _axip_pair(getattr(ent, 'axip_add', None))
+        if not usable_axip_host(host):
+            continue
+        if best is None or _seen(ent) > _seen(best[0]):
+            best = (ent, host, port)
+    if best is None:
+        return {}
+    return dict(host=best[1], port=best[2], source='mh', when=getattr(best[0], 'last_seen', None))
+
+
+def via_without(text, calls) -> str:
+    """ R48 F2 'repair': the Via text without exactly the given calls (the own calls the warning names, value of
+        bbs_warn_via_own); order and the other calls stay """
+    drop = {str(c or '').strip().upper() for c in calls or ()}
+    return ' '.join(v for v in str(text or '').replace(',', ' ').split() if v.upper() not in drop)
 
 
 def new_partner(pms_cfg: dict, call: str) -> tuple:

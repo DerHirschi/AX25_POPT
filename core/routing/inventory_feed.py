@@ -88,7 +88,7 @@ def collect(engine, now: float = None) -> tuple:
     for dest, path in list(getattr(check, 'paths', {}).items()):
         hops = [_call(c) for c in path if c]
         for a, b in zip(hops, hops[1:]):
-            if a != b:
+            if a != b and '?' not in (a, b):    # H48F-CORE-8: '?' = node without NRR entry, no call
                 links.append(dict(a=a, b=b, kind='nr_path', ts=now, port=NO_PORT, quality=None))
     return sights, links
 

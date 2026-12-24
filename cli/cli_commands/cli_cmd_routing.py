@@ -428,6 +428,22 @@ class CliCmdRouting(CliModulBase):
                 return '\r' + self._debug(engine, words[1:])
             except AdminError as ex:
                 return f'\r{ex}\r'
+        if sub == 'UNLOCK':
+            # NETROM-107: release a link locked for 'two node programs behind one AXIP address' (sysop)
+            if not self._is_sysop():
+                return '\r' + self.SYSOP_REQUIRED
+            if len(words) < 2:
+                return '\rSyntax: ROUTING UNLOCK <call>|<ip:port> [port]\r'
+            port_id = int(words[2]) if len(words) > 2 and words[2].isdigit() else None
+            what = words[1] if ':' in words[1] else norm_call(words[1])
+            engine.post('gui', 'axip_unlock', what, port_id)
+            logger.info(f'{self._logTag}ROUTING UNLOCK by {self._to_call_str}')
+            return f'\r{what}: release requested (see ROUTING LOG).\r'
+        if sub == 'SHARE':
+            try:
+                return '\r' + self._share(engine, words[1:])
+            except AdminError as ex:
+                return f'\r{ex}\r'
         if sub == 'FLAP':
             return '\r' + self._flap(engine, words[1:])
         if sub.startswith('LOCK'):
@@ -442,7 +458,25 @@ class CliCmdRouting(CliModulBase):
         return ('\r # ROUTING [STAT | CIRCUITS | LOG [n] | ON | OFF | ENABLE <call> [port] | '
                 'DISABLE <call> [port] | ALIAS <alias> | CHECK [ON|OFF|CYCLIC|DEMAND|EFFECT|VERIFY|BACKOFF ON|OFF] | '
                 'BLOCK <dest> <neighbour> | UNBLOCK <dest> <neighbour> | AUTO [... | EXPORTLOCK|TRANSITLOCK ON|OFF] | DEBUG ... | '
-                'FLAP [hours] | LOCKS [call]]\r')
+                'FLAP [hours] | LOCKS [call] | UNLOCK <call>|<ip:port> [port] | SHARE [ALLOW|DENY <ip:port>]]\r')
+
+    def _share(self, engine, words: list) -> str:
+        """NETROM-107: ROUTING SHARE [ALLOW|DENY <ip:port>] - addresses with several nodes allowed (bridges)"""
+        what = words[0].upper() if words else ''
+        if what in ('ALLOW', 'DENY'):
+            if not self._is_sysop():
+                return self.SYSOP_REQUIRED
+            if len(words) < 2:
+                return f'Syntax: ROUTING SHARE {what} <ip:port>\r'
+            addr = engine.admin.share_allow(words[1], what == 'ALLOW')
+            logger.info(f'{self._logTag}ROUTING SHARE {what} by {self._to_call_str}')
+            return f'{addr}: {"several nodes allowed" if what == "ALLOW" else "allowance taken back"}.\r'
+        if what:
+            return 'Syntax: ROUTING SHARE [ALLOW|DENY <ip:port>]\r'
+        if not self._is_sysop():
+            return self.SYSOP_REQUIRED          # addresses: sysop only
+        allow = list(engine.axip_share.cfg.get('allow', []))
+        return ('Addresses with several nodes allowed: ' + (', '.join(allow) if allow else 'none') + '\r')
 
     def _locks(self, engine, words: list) -> str:
         """ROUTING LOCKS [call]: export/transit/route locks (PRIO 10), read only, for everybody."""

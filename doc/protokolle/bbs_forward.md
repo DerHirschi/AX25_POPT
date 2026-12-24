@@ -250,9 +250,29 @@ Before this fix the mail was dropped after `OK`. Code: `bbs/bbs_fwd_connection.p
 
 **Partner and path check:**
 
-- A partner is accepted only with the exact callsign and SSID, over the registered way: port, AXIP address or
-  Telnet.
-- NET/ROM L4 only with the partner key `fwd_in_l4` (default off).
+- A partner is matched by its base callsign, any SSID, on every way (user decision R48, BBS-76: digis and nodes
+  change the SSID). It is accepted only over the registered way: port, AXIP address, never Telnet. The accept line
+  in the log names the SSID that came.
+- Several partner entries with the same base callsign: the exact SSID picks one; without an exact match the
+  connection is refused ("several partners ..., SSID not unique"), never the first entry of the list.
+- Local link at the own node: the link itself stays exact (node -> box chain, wired by object reference, the same
+  call at origin and target); the origin, i.e. the partner, is compared by its base callsign.
+- NET/ROM L4 only with the partner key `fwd_in_l4` (default off). An old key `l4_any_ssid` is ignored.
+- Only an incoming connection can be an incoming forward partner; one without is_incoming_conn True (missing, or an
+  error reading it) is refused (R48, H48-BBS-6). Outgoing, the entered call with its SSID is called unchanged:
+  direct, via digis and over the own node ("C <dest_call>").
+- Forward over the own node: the onward link the node builds for the box (under the box's call) runs no CLI; the
+  forward runs on the box's uplink of the local link (object references: target -> uplink with onward_detect).
+- A forward connection sends nothing of its own before the forward (F3, TestBBS R48b): the CLI of a forward task
+  connection (AutoConnTask, cli_type `Task: FWD`; also while its connect script or the onward connect over the own
+  node still runs), of a connection with a running BBS forward and of a connection linked through sends no name
+  (`N ..`), no `//SI` and no PRP handshake on a station ID with `?` (`DefaultCLI._may_send_on_its_own`). Before,
+  the node's `{PoPTNode-..?}` came in before the onward connect was taken, the box sent `N <name>`, and the partner
+  read it as its first line (no SID) and refused the forward. The station ID itself is still taken.
+- AXIP partner without an entered address (user decision N148, R48): accepted by default. A set S&F password must
+  be right. Without a password every session logs a WARNING "call not checked". The partner key
+  `axip_no_addr_strict` (default off) refuses such a partner unless an S&F password is set.
+- Self-loop warning: an AXIP address on this computer (127.x, ::1, 0.0.0.0, ::, localhost, localhost.localdomain).
 - An AXIP address given as a host name is resolved in the background. An old address stays valid at most 1 h
   after the last successful resolution.
 
@@ -341,6 +361,39 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
 | `passive_fwd` | `False` | main switch; a config import never switches it on |
 | `passive_fwd_calls` | `[]` | listed stations (base callsigns); both ends of a session must be listed |
 | `passive_fwd_hold_p` | `True` | hold private mail taken passively until the sysop releases it |
+
+### 3.7 Outgoing forward over the own node (R48)
+
+- **What it is:** node and box run in one PoPT. A partner with `fwd_via_node` (default off) is called the TNN way:
+  the box connects its own node over a local link (no frame, no port) and sends the connect script, by default
+  `C <dest_call>`. The node finds the way (radio, AXIP, NET/ROM L4). The box needs neither the neighbour nor an
+  AXIP address; `via_calls` and `axip_add` are not used and not checked for the partner.
+- **Flow:**
+  1. `core/routing/local_link.connect_outgoing(engine, box, channel, port_id)`: a pair of local link sessions.
+     The uplink is the box's own outgoing session; the target runs the node CLI with the box as its user
+     (proven call, its user DB rights). Refused: no node station, box is no station of this PoPT, box = node,
+     node switched off or without CLI.
+  2. The forward task (`AutoConnTask`, `via_node`) sends the script steps on the uplink.
+  3. The node's answer `*** connected to <call>` (TNN format, also `ALIAS:CALL} Connected to`) moves the uplink to
+     the partner: only after our own connect command, inside the window, only the call of that command
+     (`fwd_connect` rules, same as an AX.25 link). `reconnected to` takes nothing. An alias as target makes the
+     call unproven.
+  4. The forward starts on the uplink (`init_tx_fwd`). From then on no line is looked at (`rx_gap`).
+  5. When the node's link to the partner ends (object reference, not text), the uplink sends nothing more and is
+     closed at once (Security SOLL BBS-40): no forward rest goes into the node CLI under the box's call.
+- **Port:** `port_id` of the partner stays mandatory. It is the forward port for the limits per port (block time,
+  send limit, connection limit); the local link carries it, no frame goes out on it. The node CLI applies the
+  filters of that port (`link_port_allowed`): a Telnet port with `link_ports` would restrict the `C`. Use the
+  port the node normally reaches the partner on.
+- **Call at the partner:** the node connects on with the user's call, i.e. the box (also over L4 when both ends are
+  PoPT: user call in the CONREQ, downlink with that call). A TNN node at the far end may change the SSID on its
+  downlink (classic NET/ROM: 15 - SSID); not yet checked with a capture.
+- **Incoming:** unchanged. A partner that connects the node and then `C <box>` is followed back over the local
+  link to its way at the node (R47, `bbs_fwd_partner.local_origin`).
+- **Not:** the user's own local link (node CLI `BBS`) never moves its call by text (`onward_detect` only on the
+  uplink of `connect_outgoing`).
+- Code: `core/routing/local_link.py`, `ax25/ax25_netrom/local_link.py`, `schedule/tasks/AutoConnTask.py`; tests
+  `tests/test_bbs_fwd_via_node.py`.
 
 ## 4. States
 

@@ -38,7 +38,7 @@ def make_bbs():
 def link(call='MD7BOX'):
     conn = SimpleNamespace(to_call_str=call, port_id=0, bbs_connection=None, axip_add=('', 0), via_calls=[],
                            circuit=None, rx_buf_last_data=b'', sent=[], disco=[],
-                           own_port=SimpleNamespace(port_kind='KISS'))
+                           own_port=SimpleNamespace(port_kind='KISS'), is_incoming_conn=True)
     conn.send_data = lambda data: conn.sent.append(bytes(data))
     conn.conn_disco = lambda: conn.disco.append(True)
     return conn

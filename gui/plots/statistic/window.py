@@ -25,6 +25,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.mon_filter_model import only_call_config
 from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED_AREAS, OVERVIEW, PERIOD_NAMES,
                                        RESOLUTIONS, StatViewModel)
+from gui.plots.statistic.entity_picker import EntityPicker, summary
 from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiTiles, TablePanel
 from gui.routing.common import palette, theme_background
 
@@ -122,7 +123,7 @@ class StatWindow(PoPTToplevel):
         self._note = ''                     # status hint kept until the next navigation (area not available)
         self._entity_list = []              # [Entity] of the open view (provider order)
         self._ent_bar = None
-        self._ent_vars = {}
+        self._picker = None                 # open EntityPicker (R48)
         self._ent_defaulted = set()         # views whose default selection was set once
         self._pending = 0
         self._reload_t = 0.0
@@ -427,7 +428,8 @@ class StatWindow(PoPTToplevel):
         if not panels:
             ttk.Label(self.body, text=tr('stat_win_no_view')).pack(padx=8, pady=8)
             return
-        self._entity_list, self._ent_vars, self._ent_bar = [], {}, None
+        self._close_picker()                # another view: its own entities
+        self._entity_list, self._ent_bar = [], None
         if self.model.entity_type():
             self._ent_bar = ttk.Frame(self.body)
             self._ent_bar.pack(fill=tk.X, padx=4, pady=(2, 0))
@@ -461,7 +463,9 @@ class StatWindow(PoPTToplevel):
                 if col:
                     widen()
                     row, col = row + 1, 0
-                widget = TablePanel(grid, tables[refs[0]], tr, call_actions=self._call_actions())
+                on_row = (self._entity_row_clicked if tables[refs[0]].get('entity_type')
+                          and tables[refs[0]].get('entity_type') == self.model.entity_type() else None)
+                widget = TablePanel(grid, tables[refs[0]], tr, call_actions=self._call_actions(), on_row=on_row)
                 widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
                 weights[row] = 1
                 row += 1
@@ -805,31 +809,67 @@ class StatWindow(PoPTToplevel):
                 widget.entity_order = order
                 if widget.result is not None:
                     widget.set_data(keep=True)
+            elif isinstance(widget, TablePanel) and widget._on_row is not None:
+                chosen = set(self._selected_entities())     # bold rows: in the charts (ids and labels)
+                widget.set_chosen(chosen | {e.label for e in entities if e.id in chosen})
 
     def _fill_entity_bar(self):
+        """ one short row whatever the number of entities (R48: about 20 links ran out of the window): the
+        button opens the picker (list with search, it scrolls), the chosen labels follow as a short text """
         bar = self._ent_bar
         if bar is None:
             return
         for child in bar.winfo_children():
             child.destroy()
         s = self._getTabStr
+        chosen = self._selected_entities()
         ttk.Label(bar, text=s('stat_win_entities')).pack(side=tk.LEFT, padx=(2, 6))
-        chosen = set(self._selected_entities())
-        self._ent_vars = {}
-        for ent in self._entity_list:
-            var = tk.BooleanVar(bar, value=ent.id in chosen)
-            ttk.Checkbutton(bar, text=ent.label, variable=var, command=self._entities_toggled).pack(
-                side=tk.LEFT, padx=2)
-            self._ent_vars[ent.id] = var
+        self._ent_btn = ttk.Button(bar, text=s('stat_win_pick_btn').format(len(chosen), len(self._entity_list)),
+                                   command=self._open_picker)
+        self._ent_btn.pack(side=tk.LEFT)
         ttk.Button(bar, text=s('stat_win_all_entities'),
-                   command=lambda: self._call(self.model.set_entities, None)).pack(side=tk.LEFT, padx=(8, 0))
+                   command=lambda: self._call(self.model.set_entities, None)).pack(side=tk.LEFT, padx=(6, 0))
+        labels = {e.id: e.label for e in self._entity_list}
+        self._ent_summary = ttk.Label(bar, text=summary([labels[eid] for eid in chosen]), anchor=tk.W)
+        self._ent_summary.pack(side=tk.LEFT, padx=(8, 0), fill=tk.X, expand=True)
+        if self._picker is not None and self._picker.winfo_exists():
+            self._picker.set_entities([(e.id, e.label) for e in self._entity_list], set(chosen))
 
-    def _entities_toggled(self):
-        ids = [eid for eid, var in self._ent_vars.items() if var.get()]
+    def _open_picker(self):
+        if self._picker is not None and self._picker.winfo_exists():
+            self._picker.lift()
+            return
+        entities = [(e.id, e.label) for e in self._entity_list]
+        self._picker = EntityPicker(self, entities, set(self._selected_entities()), self._getTabStr,
+                                    self._apply_entities, top_n=DEFAULT_ENTITIES)
+        self._picker.show_below(self._ent_btn)
+
+    def _apply_entities(self, ids):
+        """ picker or table click: all chosen means no filter (as the 'All' button) """
         if not ids or len(ids) == len(self._entity_list):
             self._call(self.model.set_entities, None)
         else:
             self._call(self.model.set_entities, ids)
+
+    def _close_picker(self):
+        if self._picker is not None:
+            try:
+                self._picker.close()
+            except tk.TclError:     # already gone with the window
+                pass
+            self._picker = None
+
+    def _entity_row_clicked(self, key):
+        """ a row of the entity table: the entity into the charts or out of them """
+        key = str(key)
+        ent = next((e for e in self._entity_list if e.id == key), None) or next(
+            (e for e in self._entity_list if e.label == key), None)
+        if ent is None:
+            return
+        chosen = self._selected_entities()
+        ids = [eid for eid in chosen if eid != ent.id] if ent.id in chosen else chosen + [ent.id]
+        if ids:
+            self._apply_entities(ids)
 
     # ================================================================ close
     def destroy_win(self):
@@ -854,6 +894,7 @@ class StatWindow(PoPTToplevel):
             except tk.TclError:   # window or binding already gone on close
                 pass
         self._traces = []
+        self._close_picker()
         self._dispose_panels()
         super().destroy_win()
         # matplotlib canvases hold Tk images in reference cycles; collect them here in the Tk thread,

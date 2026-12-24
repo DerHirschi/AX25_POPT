@@ -196,7 +196,7 @@ class TestFieldStates(unittest.TestCase):
         st = pm.field_states(dict(fwd_mode='W0RLI', port_id='0', noConnect=True), PORTS)
         self.assertFalse(st['bin_mode'])
         self.assertFalse(st['axip_host'])
-        self.assertFalse(st['via_calls'])
+        self.assertTrue(st['via_calls'])     # R48 (user): a stale Via must stay deletable with noConnect
         self.assertFalse(st['schedule'])
         st = pm.field_states(dict(fwd_mode='AUTO', port_id='1', noConnect=False), PORTS)
         self.assertTrue(st['bin_mode'] and st['axip_host'] and st['axip_port'] and st['via_calls'] and st['schedule'])
@@ -210,6 +210,7 @@ class _Conn:
         self.axip_add = (host, 10093)
         self.circuit = object() if l4 else None
         self.is_local_link = lambda: False
+        self.is_incoming_conn = True
 
 
 class TestAgreesWithForward(unittest.TestCase):
@@ -225,13 +226,18 @@ class TestAgreesWithForward(unittest.TestCase):
             errors, _w = chk.check_partner('MD2BBS', cfg['fwd_bbs_cfg']['MD2BBS'], PORTS, OWN)
             self.assertEqual(errors, [], extra)
             self.assertEqual(fp.why_not_partner(cfg['fwd_bbs_cfg']['MD2BBS'], conn), '', extra)
-        # an SSID that differs from the connection: refused by the forward (the editor shows the dest_call)
+        # an SSID that differs from the connection: accepted (user decision BBS-76), another base call is not
+        self.assertEqual(fp.why_not_partner(dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0),
+                                            _Conn('MD2BBS-1', 0)), '')
         self.assertTrue(fp.why_not_partner(dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0),
-                                           _Conn('MD2BBS-1', 0)))
-        # rejected by check_partner -> also refused by the forward
+                                           _Conn('MD2BBT', 0)))
+        # AXIP without address: the editor needs one to connect out; incoming N148 accepts it (logged), the
+        # switch axip_no_addr_strict refuses it without a password
         bad = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=1, axip_add=('', 0))
         self.assertTrue(chk.check_partner('MD2BBS', bad, PORTS, OWN)[0])
-        self.assertTrue(fp.why_not_partner(bad, _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')))
+        self.assertEqual(fp.why_not_partner(bad, _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')), '')
+        self.assertTrue(fp.why_not_partner(dict(bad, axip_no_addr_strict=True),
+                                           _Conn('MD2BBS', 1, 'AXIP', '192.0.2.7')))
         telnet = dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=2)
         self.assertTrue(fp.why_not_partner(telnet, _Conn('MD2BBS', 2, 'TELNET')))
 

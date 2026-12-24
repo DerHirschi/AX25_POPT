@@ -158,7 +158,7 @@ class TestFtWindow(unittest.TestCase):
         self.win.model.set_period('24h')
         self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertEqual(sorted(self.win._ent_vars), ['AutoBin', 'DIDADIT', 'YAPP'])
+        self.assertEqual(sorted([e.id for e in self.win._entity_list]), ['AutoBin', 'DIDADIT', 'YAPP'])
         widgets = self.win._widgets
         self.assertTrue(widgets[1].fig.axes[0].patches)                     # stacked bars per protocol
         tree = widgets[4].tree.tree

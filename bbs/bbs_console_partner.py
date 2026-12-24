@@ -26,6 +26,7 @@ from cfg.default_config import getNew_BBS_FWD_cfg
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.console_files import check_writable, FileWatch
+from fnc.str_fnc import get_strTab
 
 PLACEHOLDER = 'NOCALL'         # the empty partner of the factory config (partner_model.PLACEHOLDER)
 EXIT_OK = 0
@@ -142,7 +143,7 @@ def set_partner(cfg, spec: str, out=print) -> int:
     if is_axip:
         entry['axip_add'] = (host, udp)
     own = list(cfg.get_stat_CFG_keys()) + [str(old_cfg.get('user', '') or '')]
-    errors, _warnings = chk.check_partner(call, entry, ports, own_calls=own)
+    errors, warns = chk.check_partner(call, entry, ports, own_calls=own, own_ports=chk.own_axip_ports(cfg))
     if errors:
         for field, key, value in errors:
             out(f"Partner not set: {call}.{field}: {key} ({value})")
@@ -166,6 +167,8 @@ def set_partner(cfg, spec: str, out=print) -> int:
     where = f"{host}:{udp}" if is_axip else 'radio'
     out(f"Partner {call} {'added' if new_partner else 'changed'}: port {port_id} ({where}). "
         f"The forward to it runs once PoPT is started and the forward is switched on.")
+    for _field, key, value in warns:
+        out(f"Warning: {get_strTab(key, 1).format(value)}")
     logger.info(f"Console-BBS: partner {call} {'added' if new_partner else 'changed'} (port {port_id})")
     return EXIT_OK
 

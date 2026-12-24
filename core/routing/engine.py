@@ -42,7 +42,7 @@ from core.routing.l3_heard import L3Heard
 from core.routing.admin import RoutingAdmin
 from core.routing.ip.ip_service import IpService
 from core.routing.ip.ip_codec import PID_IP, PID_ARP, QST_CALL
-from core.routing.link_manager import LinkManager
+from core.routing.link_manager import LinkManager, link_end_cause, mark_disco
 from core.routing.local_measure import LocalMeasure
 from core.routing import local_link
 from ax25.ax25_flexnet.flexnet_l3 import FlexNetL3, FLEXNET_PID
@@ -53,6 +53,7 @@ from core.routing.route_check import RouteCheck
 from core.routing.auto_route import AutoRoute
 from core.routing.history import BestTracker, RoutingHistory
 from core.routing.link_fault import LinkFault
+from core.routing.axip_share import AxipShare, HINT_EN as AXIP_HINT
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -159,6 +160,8 @@ class RoutingEngine:
         self.lock_seen = LockSeen()      # first-seen times of the locks (snapshot part 'locks')
         self.inventory = InventoryFeed()  # NET/ROM side of the network inventory (pulled)
         self.best = BestTracker()         # route audit E2: change of the best neighbour per destination
+        self.axip_share = AxipShare(self)   # NETROM-107: several node programs behind one AXIP address
+        self.axip_share.resolve = self._share_resolve
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
@@ -271,7 +274,7 @@ class RoutingEngine:
             if node_call != self.node_call:
                 for peer in self.db.peers:
                     if peer.conn is not None:
-                        self.links.disconnect(peer)
+                        self.links.disconnect(peer, 'node call changed')
                 for call in list(self.db.nodes):
                     self.ip.node_removed(call)
                 self.db.nodes.clear()
@@ -281,6 +284,7 @@ class RoutingEngine:
             self.alias = routing.get('alias', '') or (node_call.split('-')[0][:6] if node_call else '')
             self.virtual_ports = self._find_virtual_ports(POPT_CFG)
             self.auto.configure(routing.get('auto', {}))
+            self.axip_share.configure(routing.get('axip_share', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
                 peers = self.auto.merge(peers)
@@ -288,7 +292,7 @@ class RoutingEngine:
                 self.auto.peers.clear()
             for peer in self.db.peers:
                 if peer not in peers and peer.conn is not None:
-                    self.links.disconnect(peer)
+                    self.links.disconnect(peer, 'link no longer in the config' if self.enabled else 'routing off')
             self.db.set_peers(peers)
             self._local_calls = frozenset(p.call for p in peers if p.internal)
             self._own_calls = frozenset(c for c in (norm_call(x) for x in (node_call, *self._local_calls)) if c)
@@ -758,6 +762,13 @@ class RoutingEngine:
         if norm_call(conn.my_call_str) != self.node_call:
             return None
         call, port_id = norm_call(conn.to_call_str), int(conn.port_id)
+        self._q.put(('share_heard', call, port_id, getattr(conn, 'axip_add', None)))     # port thread: to the worker
+        if self.axip_share.locked_call(call, port_id, getattr(conn, 'axip_add', None)):
+            # NETROM-107: address locked (two node programs behind it): no auto link, ended with the reason
+            if not getattr(conn, 'l3_disco_why', ''):
+                mark_disco(conn, f'locked: {AXIP_HINT}')
+                self.links.request('disconnect_conn', conn)
+            return False
         typ, reason, km = self.auto.decide(call, port_id, int(pid))
         if typ is None:
             self._q.put(('auto_refused', call, port_id, reason, km, 'link', conn, int(pid), bytes(data)))
@@ -799,13 +810,14 @@ class RoutingEngine:
         peer = self._claim_map.get((norm_call(conn.to_call_str), int(conn.port_id)))
         if peer is None or not peer.enabled:
             return None
+        self._q.put(('share_heard', peer.call, peer.port_id, getattr(conn, 'axip_add', None)))   # port thread
         return self
 
     def on_l3_link_up(self, conn):
         self._q.put(('link_up', conn))
 
     def on_l3_link_down(self, conn):
-        self._q.put(('link_down', conn, str(getattr(conn, 'l2_end_reason', '') or '')))
+        self._q.put(('link_down', conn, str(getattr(conn, 'l2_end_reason', '') or ''), link_end_cause(conn)))
 
     def on_l3_link_reset(self, conn):
         self._q.put(('link_reset', conn))
@@ -967,6 +979,7 @@ class RoutingEngine:
         logger.info('Routing: worker stopped')
 
     def _second_tick(self, second: int):
+        self._guarded('axip_share', self._axip_share_tick)
         self.links.tick()
         self.auto.tick(time.time())
         self.lplus.tick()
@@ -1086,7 +1099,7 @@ class RoutingEngine:
         kind = event[0]
         if kind == 'rx':
             _, conn, pid, data = event
-            peer = self.db.find_peer_by_conn(conn) or self._attach(conn)
+            peer = self.db.find_peer_by_conn(conn) or self._second_link(conn) or self._attach(conn)
             if peer is None:
                 return
             if pid == codec.NETROM_PID and peer.typ != FLEXNET:
@@ -1104,8 +1117,12 @@ class RoutingEngine:
                 self._link_up(conn)
         elif kind == 'auto_refused':
             self.auto.refuse(*event[1:])
+        elif kind == 'share_heard':
+            self.axip_share.heard(*event[1:])
         elif kind == 'ui':
             _, port_id, conf = event
+            if not conf.get('via_calls_str'):       # a digipeated UI is not sent by the station at the address
+                self.axip_share.heard(conf.get('from_call_str', ''), port_id, conf.get('axip_add'))
             peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
             if peer is None and not conf.get('via_calls_str'):
                 peer = self._auto_from_nodes(port_id, conf)
@@ -1123,6 +1140,8 @@ class RoutingEngine:
             payload = bytes(conf.get('payload', b''))
             self.count_traffic('RX', peer.call, peer.port_id, len(payload), 'nodes')
             self.l3.rx_ui_broadcast(peer, payload)
+            if payload[:1] == bytes([codec.NODES_SIGNATURE]):
+                self.axip_share.broadcast_ui(peer, port_id, conf.get('axip_add'))   # only over its own link
         elif kind == 'ip_ui':
             _, port_id, pid, conf = event
             self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper(),
@@ -1132,12 +1151,22 @@ class RoutingEngine:
         elif kind == 'link_up':
             self._link_up(event[1])
         elif kind == 'link_down':
-            self._link_down(event[1], event[2] if len(event) > 2 else '')
+            self._link_down(event[1], event[2] if len(event) > 2 else '', event[3] if len(event) > 3 else '')
         elif kind == 'link_reset':
             self._link_reset(event[1])
         elif kind == 'link_connecting':
             _, peer, conn = event
             peer.conn = conn
+        elif kind == 'link_port_wait':
+            # NETROM-105: the port restarts: the try does not count, the link is set up when it runs again
+            peer = event[1]
+            peer.set_link_state('down')
+            peer.connect_tries = max(0, peer.connect_tries - 1)
+            peer.next_connect = 0.0
+            peer.port_wait = True
+            undo = getattr(self.history, 'link_try_undo', None)
+            if undo is not None:
+                undo(peer.call)             # the neighbour audit counts no attempt either (review DEV-AX25)
         elif kind == 'link_failed':
             _, peer, text = event
             peer.set_link_state('down')
@@ -1200,6 +1229,12 @@ class RoutingEngine:
         self.db.log_change('link', f'{peer.call}: quality set to {peer.quality} by sysop')
 
     def _gui_action(self, action: str, arg1, arg2):
+        if action == 'axip_unlock':
+            # NETROM-107: release by hand (GUI-2 button, CLI ROUTING UNLOCK): arg1 call, arg2 port or None
+            # arg1 a call of the lock or its address 'ip:port' (SECURITY>NETROM-15: by the lock, not the mapping)
+            for key in self.axip_share.unlock(str(arg1), None if arg2 is None else int(arg2), 'sysop'):
+                self.db.log_change('link', f'{arg1} port {key[0]}: released by sysop')
+            return
         if action == 'l4_disc':
             if 0 <= int(arg1) < len(self.l4.circuits):
                 self.l4.request_disconnect(self.l4.circuits[int(arg1)])
@@ -1216,25 +1251,95 @@ class RoutingEngine:
             self.db.log_change('link', f'{peer.call}: connect now by sysop')
         elif action == 'disconnect':
             peer.next_connect = time.time() + 60
-            self.links.disconnect(peer)
+            self.links.disconnect(peer, 'by sysop')
             self.db.log_change('link', f'{peer.call}: disconnect by sysop')
 
     def _attach(self, conn):
         peer = self.db.find_peer(conn.to_call_str, conn.port_id)
         if peer is None:
             return None
+        if (self.axip_share.locked(peer) or (self.axip_share.held(peer) and peer.conn is not conn)) \
+                and self.axip_share.locked_call(peer.call, peer.port_id, getattr(conn, 'axip_add', None)):
+            # H48F-CORE-1: only a link FROM the locked address is refused; the call from a new address comes up
+            # NETROM-107: the address is locked (two node programs behind it): the link does not come up; a held
+            # call (no anomaly on its own link, variant b) keeps a running link but gets no new one
+            if not getattr(conn, 'l3_disco_why', ''):
+                mark_disco(conn, f'locked: {AXIP_HINT}')
+                self.links.request('disconnect_conn', conn)
+                self.db.log_change('link', f'{peer.call} port {peer.port_id}: locked, link not taken up')
+            return None
         if peer.conn is not None and peer.conn is not conn:
             logger.info(f'Routing: {peer.call} new L2 link replaces the old one')
         peer.conn = conn
         return peer
+
+    def _second_link(self, conn):
+        """NETROM-105: the neighbour whose link is up on another L2 connection than this one, else None. Its
+        frames on the second connection are its frames: taken, but the link stays on the first (before, every
+        frame moved the link to the connection it came on)."""
+        peer = self.db.find_peer(conn.to_call_str, conn.port_id)
+        if peer is None or peer.conn is None or peer.conn is conn or not peer.is_up:
+            return None
+        if int(getattr(peer.conn, 'l3_state_id', 5) or 0) < 5:
+            return None                 # the first one is gone already
+        return peer
+
+    def _axip_share_tick(self):
+        """NETROM-107: rechecks of locked addresses; the link rows of the snapshot get their state"""
+        self.axip_share.tick()
+        for peer in self.db.peers:
+            peer.share = self.axip_share.snapshot(peer)
+
+    def _share_resolve(self, port_id, host: str) -> str:
+        """NETROM-107 (Testwache H48-CORE-3): IP of a link host name from the AXIP port's cache, no DNS lookup
+        (worker and port thread). The port resolves it before it sends, so a standing link has it."""
+        hosts = getattr(self.get_port(port_id), '__dict__', {}).get('_axip_hosts')
+        peek = getattr(hosts, 'peek', None)
+        return (peek(host) or '') if callable(peek) else ''
+
+    def share_broadcast(self, peer):
+        """NETROM-107: a broadcast of this neighbour came over its link (INP RIF, TNN BROAD, NODES in I)"""
+        conn = peer.conn
+        if conn is not None:
+            self.axip_share.broadcast(peer.call, peer.port_id, getattr(conn, 'axip_add', None))
+
+    def _link_caller(self, conn) -> str:
+        """call of the side that set this L2 link up (NETROM-105 tie-break)"""
+        if getattr(conn, 'is_incoming_conn', False):
+            return norm_call(conn.to_call_str)
+        return norm_call(getattr(conn, 'my_call_str', '') or self.node_call)
 
     def _link_up(self, conn):
         off = self.db.find_peer(conn.to_call_str, conn.port_id)
         if off is not None and not off.enabled and not off.internal:
             # a switched-off link never becomes active (connect request queued before the
             # switch-off, connection claimed meanwhile): drop the L2 link, keep the peer down
+            mark_disco(conn, 'link switched off')
             self.links.request('disconnect_conn', conn)
             self.db.log_change('link', f'{off.call} port {off.port_id}: switched off, link not taken up')
+            return
+        old = self._second_link(conn)
+        if old is not None:
+            # NETROM-105 (operation 2.127.63): the neighbour calls us while our link to it stands (both set up at
+            # the same time). For TNN that is one L2 link, a SABM on it a link reset (routes kept, timeout 4); the
+            # routes were dropped here. Now: the new link takes over like a link reset, the old one is ended
+            # Which one stays must not depend on the side (a PoPT neighbour decides the same): the link set up by
+            # the lower call; set up by the same side twice: the new one (the caller has given up the old one)
+            prev = old.conn
+            how = 'in' if getattr(conn, 'is_incoming_conn', False) else 'out'
+            if self._link_caller(conn) <= self._link_caller(prev):
+                if self._attach(conn) is None:
+                    return      # H48F-CORE-3: refused (held call): the running link stays, nothing replaced
+                mark_disco(prev, 'replaced by a second L2 link')
+                self.links.request('disconnect_conn', prev)
+                self.db.log_change('link', f'{old.call} port {old.port_id}: second L2 link ({how}) replaces the '
+                                           f'old one, routes kept')
+                self._link_reset(conn)
+            else:
+                mark_disco(conn, 'second L2 link, the old one stays')
+                self.links.request('disconnect_conn', conn)
+                self.db.log_change('link', f'{old.call} port {old.port_id}: second L2 link ({how}) ended, the old '
+                                           f'one stays')
             return
         peer = self._attach(conn)
         if peer is None:
@@ -1292,7 +1397,9 @@ class RoutingEngine:
         if peer.typ in (INP, TNN):
             peer._apply_type(NETROM)
 
-    def _link_down(self, conn, reason: str = ''):
+    def _link_down(self, conn, reason: str = '', cause: str = ''):
+        """reason: '' / 'busy' / 'failed' (decides about the routes, as TNN netrom_status); cause: text for the
+        log - every down says why (NETROM-105: 'down' without a reason in operation 2.127.63)"""
         peer = self.db.find_peer_by_conn(conn)
         if peer is None:
             return
@@ -1311,8 +1418,10 @@ class RoutingEngine:
             if not (THENETMOD and peer.typ == THENET and reason == ''):
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
-        self.db.log_change('link', f'{peer.call} port {peer.port_id} down{" (" + reason + ")" if reason else ""}')
+        why = ', '.join(x for x in (reason, cause or ('' if reason else 'L2 link ended')) if x)
+        self.db.log_change('link', f'{peer.call} port {peer.port_id} down ({why})')
         self.history.link_down(peer.call)
+        self.axip_share.link_down(peer.call, peer.port_id, axip=getattr(conn, 'axip_add', None))
 
     # ================================================================ NODES UI
     def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):

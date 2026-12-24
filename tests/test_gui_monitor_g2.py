@@ -147,6 +147,7 @@ class TestQsoFrame(TkCase):
         fake._ansi_dec, fake._ansi_tags = {}, set()                                  # G8 ANSI helpers
         fake._ansi_segments = lambda *a: QsoFrame._ansi_segments(fake, *a)
         fake._config_ansi_tags = lambda: QsoFrame._config_ansi_tags(fake)
+        fake._tag_call = lambda *a: QsoFrame._tag_call(fake, *a)                   # CORE-53 tag helper
         return fake, qso, ch_var
 
     def test_sys_msg_tag_covers_the_new_lines(self):

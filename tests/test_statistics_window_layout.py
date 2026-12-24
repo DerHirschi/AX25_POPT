@@ -135,8 +135,8 @@ class TestWindowLayout(unittest.TestCase):
         first, second = colours(widgets[0]), colours(widgets[1])
         self.assertTrue(first)
         self.assertEqual(first, {k: v for k, v in second.items() if k in first})
-        self.win._ent_vars[LINKS[0]].set(False)                            # drop the first: colours stay
-        self.win._entities_toggled()
+        self.win._apply_entities([link for link in self.win._selected_entities() if link != LINKS[0]])
+        # dropped the first: colours stay
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
         after = colours(self.win._widgets[0])
         self.assertEqual(after[LINKS[1]], first[LINKS[1]])

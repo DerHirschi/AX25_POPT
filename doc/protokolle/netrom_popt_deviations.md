@@ -380,6 +380,93 @@ within the term, beyond the term with message and no frame, term 0, obsolescence
 DiscReq at once, Set-up with the same term, node never known, node back after the term with one DISREQ for a
 late frame, old configurations).
 
+### 3.13 Second L2 link of a neighbour, link waits for its port, down reason (NETROM-105, R47)
+
+From operation 2.127.63, about 16 AXIP links.
+
+**Second L2 link of a neighbour.** For TNN there is one L2 link per call pair: a SABM of the neighbour on a link
+that stands is a link reset (routes kept, timeout 4). PoPT can get a second L2 connection of the same neighbour
+on the same port, e.g. when both sides set up at the same time with different address fields. Before, the
+second one came up like a new neighbour and the routes over it were dropped. Now (`engine._link_up`):
+
+- A second link while the first is up counts as a link reset: routes kept, type detected again, L3RTT at once.
+- One of the two ends with an own DISC. It stays the link set up by the lower call. A link set up twice by the
+  same side keeps the new one. So both sides keep the same link (a PoPT neighbour decides the same way). TNN
+  has no such rule: if we end the link a TNN neighbour routes over, it gets an L2 down there and drops its
+  routes over it; they come back with its next NODES over the link that stays (before, our side lost them).
+- Frames on the second link before it ends are taken for the neighbour; the link does not move to that
+  connection (`engine._second_link`).
+- A connect after a real down is unchanged: routes new, as TNN on L2MCONNT.
+
+**Link waits for its port.** While a port restarts (e.g. its AXIP station list changed) it is out of the port
+list for a moment or its device is not up. Before, a connect then failed with `Invalid Port` and counted as a
+failed try (longer pause). Now no connect is tried and no try counted until the port runs; then the link is set
+up at once (`LinkManager.port_ready`, event `link_port_wait`).
+
+**Down reason.** Every `<call> port <n> down (...)` line of the change log says why: `DISC from neighbour`,
+`DM from neighbour`, `own DISC: <why>` (no L3 activity, link switched off, by sysop, link no longer in the config,
+node call changed, auto link no longer allowed, replaced by a second L2 link), `failed, no answer to <n> polls`,
+`busy` (DM on SABM), or `L2 link ended` when the connection does not know. Nothing changes on the wire.
+
+Tests: `tests/test_routing_live_r47.py`.
+
+### 3.14 Several node programs behind one AXIP address (NETROM-107, R48)
+
+From operation 2.127.63: two node programs of one sysop on the same IP and UDP port get our frames in turn; both
+links break (L3RTT timeouts, downs, no answer to SABM for minutes). TNN has nothing for it. PoPT
+(`core/routing/axip_share.py`, decision KOORDINATION 23.12. with conditions a–c):
+
+- Key: (port, IP, UDP port). A call counts only when the neighbour sends broadcasts itself over its own L2 link
+  from that address: INP RIF or NODES in an I-frame, TNN BROAD, or a NODES UI from the address of its standing
+  link. A UI alone binds nothing: its source call and UDP sender can be forged (SECURITY>NETROM-15). Base calls,
+  not SSIDs. So a
+  PoPT instance with node and box on one address (the box sends none) never counts. NAT without a fixed port:
+  a call whose broadcasts come from a new address lives at that one only and counts at no address as shared for
+  the window (its old public address may go to another station, carrier-grade NAT).
+- Addresses in `allow` (sysop: CLI `ROUTING SHARE ALLOW|DENY <ip:port>`, GUI field), e.g. a transparent AXUDP
+  radio bridge with several nodes: neither warning nor lock; allowing an address ends its lock.
+- Two or more base calls within `window` minutes (30): one WARNING with the address, a change log line (without
+  the address) and the link row state `warn` (`share_*` fields of the peer snapshot).
+- Anomalies within the window, counted at the address of the link they happen on (never at an address learned
+  from a broadcast): L3RTT timeout, downs of two links of the address within 60 s, a link-local L3 frame (L3RTT,
+  BROAD) of the other call on a link, both calls bound to that address. A down (failed) alone does not count, and only anomalies since
+  the warning count: old ones of a node alone on a shaky path never lock without a warning first. At `anomalies` (3),
+  of which at least one crossing one (downs of both links or L3 frames of the other call; L3RTT timeouts alone only
+  give the warning, they are usual on radio bridges, KOORDINATION 23.12.), the auto links of the address are locked: running links end with `own DISC: locked: ...`, we set up none, an
+  incoming one is not taken (auto: refused and ended; configured: ended when it comes up). Configured links get
+  the warning only, unless `lock_fixed`.
+- Variant (b) (SECURITY>NETROM-16, decision KOORDINATION 23.12.): only the calls with an anomaly on their own link
+  (L3RTT timeout or a frame of the other call on it; a crossing down counts for both links) are locked and their
+  links ended. The other calls of the address are held: a running link stays, no new one is set up and an
+  incoming one from the address is refused while the address is locked. So a blind L2 link with a forged sender
+  cannot end a healthy link. The held link row shows `warn` with 'address locked, link kept'. Known limit: if the
+  held link ends anyway (e.g. a DISC with a forged sender, the general AXIP weakness), it is not set up again
+  until the recheck frees the address.
+- A lock keeps its calls and its address: a later broadcast or UI moves no call into or out of it. An incoming
+  link is refused only for a call of the lock from the locked address (from a new address it comes up). A link
+  belongs to a lock only at the lock's address (its running connection, else its known AXIP address): a link of
+  the same base call at another address (other SSID or station) is neither ended nor held nor shown as warned. A held call that
+  gets a second L2 link keeps the running one. Switching `lock` off frees running locks at once.
+- Rechecks without traffic after `recheck_1` (10) and `recheck_2` (30) minutes: if at most one of the locked base
+  calls sent anything there (UI, SABM) since the last check, the lock ends (users connecting through the node
+  that is left do not count); else the next step. Only the calls of locked addresses are noted (bounded). Heard
+  frames can be forged, so after `recheck_3` (120) minutes the address is freed on trial: if the two programs are
+  still there, their links show it again, and a new lock within 24 h of a release goes on with the next step.
+  Release by hand: CLI `ROUTING UNLOCK <call>|<ip:port> [port]`, GUI action `axip_unlock` (by the lock's calls or
+  its address, not by a learned mapping).
+- Config `routing.axip_share`: enabled, lock, lock_fixed, anomalies, window, recheck_1..3 (limits in
+  `config.AXIP_SHARE_LIMITS`), allow (list of 'ip:port', IPv6 as '[ip]:port', at most 64). Visible to neighbours: only the DISC of a locked link.
+- Not detected, on purpose (no false alarms): two programs with the same base call and other SSIDs (e.g. two
+  node programs of one host as -1 and -2). A PoPT instance broadcasts under its one node call only, so it never
+  looks like two programs; another program with two broadcasting calls of one instance gets the warning (no
+  crossing anomalies, so no lock) and is put into `allow`.
+
+Tests: `tests/test_routing_axip_share_r48.py` (warning, lock at 3, a down alone, crossing downs, foreign L3,
+rechecks and release, relapse, by hand, auto caller refused, snapshot; configured links; bridge with L3RTT only
+(no lock) against one crossing anomaly, allowed address, allowing ends a lock, NAT call that moved; CLI ROUTING
+SHARE; security R48: forged UI binds nothing, no call taken into a foreign lock, lock stays and unlock hits after a
+UI from elsewhere, unlock by address, forged heard only until the trial, tables bounded; counter-checks node + box, SSIDs, NAT source port, other UDP port, window, switched off).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,

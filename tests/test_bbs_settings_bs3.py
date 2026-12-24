@@ -87,7 +87,7 @@ class _Base(unittest.TestCase):
         self.addCleanup(self.tab.destroy_win)
 
     def ask(self, answer):
-        return mock.patch(f'{MOD}.simpledialog.askstring', return_value=answer)
+        return mock.patch(f'{MOD}.ask_string', return_value=answer)
 
     def yes(self, answer=True):
         return mock.patch(f'{MOD}.messagebox.askyesno', return_value=answer)
@@ -160,14 +160,15 @@ class TestEditor(_Base):
         self.assertIn('abc', self.tab._err_label.cget('text'))
 
     def test_greying_from_model(self):
-        """ 3.8: W0RLI -> no bin_mode; not AXIP -> no AXIP address; noConnect -> no via, schedule, script """
+        """ 3.8: W0RLI -> no bin_mode; not AXIP -> no AXIP address; noConnect -> no schedule, script
+            (Via stays open since R48, user: a stale Via must be deletable) """
         self.assertIn('disabled', self.tab._widgets['axip_host'].state())
         self.assertNotIn('disabled', self.tab._widgets['bin_mode'].state())
         self.tab._vars['fwd_mode'].set('W0RLI')
         self.tab._vars['noConnect'].set(True)
         self.tab._update_states()
         self.assertIn('disabled', self.tab._widgets['bin_mode'].state())
-        self.assertIn('disabled', self.tab._widgets['via_calls'].state())
+        self.assertNotIn('disabled', self.tab._widgets['via_calls'].state())
         self.assertIn('disabled', self.tab._btn_sched.state())
         self.assertIn('disabled', self.tab._btn_script.state())
         axip = next(t for t, p in self.tab._port_choice.items() if p == '3')
@@ -361,7 +362,7 @@ class TestWindow(unittest.TestCase):
         routing._select('MD4BBS')
         routing._texts['bl_dist_out'].insert('1.0', 'eu')
         with mock.patch.object(routing, 'save_config', wraps=routing.save_config) as save, \
-                mock.patch(f'{MOD}.simpledialog.askstring', return_value='MD6BBS'):
+                mock.patch(f'{MOD}.ask_string', return_value='MD6BBS'):
             self.tab._new()
         save.assert_called_once()
         self.assertIs(self.win._tab_list['routing_settings'], routing)

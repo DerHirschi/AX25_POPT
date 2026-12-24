@@ -128,8 +128,8 @@ class TestLinkViews(unittest.TestCase):
     def test_first_five_preselected_lines_band_and_marks(self):
         widgets = self.open('rtt')
         self.assertEqual(self.win.model.entities(), sorted(LINKS[:5]))
-        self.assertEqual(sorted(self.win._ent_vars), sorted(LINKS))
-        self.assertEqual([e for e, v in self.win._ent_vars.items() if v.get()], LINKS[:5])
+        self.assertEqual(sorted([e.id for e in self.win._entity_list]), sorted(LINKS))
+        self.assertEqual(self.win._selected_entities(), LINKS[:5])
         self.assertEqual(self.prov.queries[-1].entity_ids, sorted(LINKS[:5]))
         chart = widgets[0]
         ax = chart.fig.axes[0]
@@ -175,20 +175,15 @@ class TestLinkViews(unittest.TestCase):
 
     def test_toggle_and_all(self):
         self.open('rtt')
-        self.win._ent_vars['MD2BBB'].set(False)
-        self.win._entities_toggled()
+        self.win._apply_entities([link for link in LINKS[:5] if link != 'MD2BBB'])
         self.assertEqual(self.win.model.entities(), sorted(['MD1AAA', 'MD3CCC', 'MD4DDD', 'MD5EEE']))
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
         labels = [ln.get_label() for ln in self.win._widgets[0].fig.axes[0].get_lines()]
         self.assertNotIn('MD2BBB', labels)
-        for link, var in self.win._ent_vars.items():
-            var.set(link in ('MD1AAA', 'MD3CCC'))
-        self.win._entities_toggled()
+        self.win._apply_entities(['MD1AAA', 'MD3CCC'])
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
         self.assertEqual(len(self.win._widgets[0].fig.axes[0].collections), 2)  # 2 lines: one band each
-        for var in self.win._ent_vars.values():
-            var.set(True)
-        self.win._entities_toggled()                                              # all ticked = all
+        self.win._apply_entities(list(LINKS))                                     # all ticked = all
         self.assertIsNone(self.win.model.entities())
         self.assertTrue(self.pump(lambda: self.win._pending == 0))
         self.assertEqual(len([ln for ln in self.win._widgets[0].fig.axes[0].get_lines()

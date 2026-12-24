@@ -1,0 +1,68 @@
+# PoPT CLI-Hilfe (fwdnode, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Forward-Partner, wenn Node und Box in einer PoPT laufen
+@see FWDINFO, FWDNEG
+Node und Mailbox laufen in einer PoPT und teilen alle Ports. Die Box muss
+nicht über den eigenen Node gehen, sie ruft den Partner selbst. Darum
+gehören in einen Partner-Eintrag nie das eigene Node-Rufzeichen als Via
+und nie 127.0.0.1 mit dem eigenen AXIP-Port. Beides meldet PoPT beim Start
+als Schleife (Logzeile und Sysop-PN "FORWARD LOOP?"), ändert aber nichts.
+Beispiel: Node MD1ABC, Box MD1ABC-8, Partner MD2XYZ.
+
+Fall 1, Partner direkt über AXIP:
+- Port: der AXIP-Port.
+- AXIP-Adresse: Adresse und UDP-Port des Partners, wie beim Node in der
+  Linkliste, z. B. 192.0.2.10:10093. Nicht 127.0.0.1.
+- Via und Connect-Skript: leer.
+- Eingehend nimmt die Box den Partner an, wenn er die Box direkt ruft oder
+  den Node ruft und dort "C MD1ABC-8" eingibt.
+
+Fall 2, Partner hinter einem NET/ROM-Nachbarn (z. B. MD3NBR):
+- Port und AXIP-Adresse: die des Nachbarn.
+- Via: MD3NBR.
+- Connect-Skript: ein Schritt "C MD2XYZ", Ziel MD2XYZ.
+- Die Box verbindet sich selbst mit dem Nachbarn und gibt dort "C MD2XYZ"
+  ein, ohne Umweg über den eigenen Node.
+- Kommt der Partner eingehend über NET/ROM, beim Partner "Forward auch
+  über NET/ROM-L4 annehmen" anhaken.
+
+Fall 3, Partner über Funk:
+- Port: der Funkport. AXIP-Adresse: keine.
+- Via: leer, oder nur fremde Digis, die der Partner braucht.
+- Die Box sendet selbst auf dem Funkport; dafür muss ihr Rufzeichen dort
+  als Station eingetragen sein.
+
+Fall 4, über den eigenen Node:
+- Haken "Ausgehend über den eigenen Node (C <Partner>)", ab Werk aus.
+- Port: bleibt Pflicht, bestimmt aber nur die Forward-Grenzen je Port
+  (Sperrzeit, Sendelimit, Verbindungslimit). Am besten der Port, über den
+  der Node den Partner meist erreicht.
+- AXIP-Adresse und Via: leer. Den Weg findet der Node.
+- Connect-Skript: leer heißt "C MD2XYZ". Braucht der Node mehr Schritte,
+  z. B. "C MD3NBR" und dort "C MD2XYZ", diese selbst eintragen. Der
+  letzte Schritt muss beim Partner ankommen.
+- Voraussetzung: eine Node-Station in derselben PoPT (Routing an,
+  Node-Rufzeichen gesetzt, CLI nicht abgeschaltet); die Box ist eine
+  eigene Station dieser PoPT.
+- Die Box verbindet sich lokal mit dem Node (kein Funk), schickt
+  "C MD2XYZ", wartet auf "connected to" und startet dann den Forward.
+  Ohne Antwort bricht sie nach der Totzeit ab und versucht es beim
+  nächsten Connect erneut.
+- Log: "Local link ... (outgoing): connected", "onward connect ...",
+  bei Ablehnung "refused, <Grund>".
+- Nach dem Zusammenlegen von Node und Box ist das der empfohlene Weg:
+  Haken setzen, Via und AXIP-Adresse leeren. So arbeitete auch TNN.
+
+Kein ausgehender Connect:
+- Ruft nur der Partner diese Box, braucht der Eintrag keine AXIP-Adresse.
+- Ein AXIP-Partner ohne Adresse (auch über den eigenen Node) wird
+  eingehend von jeder IP angenommen. Ist ein S&F-Passwort gesetzt, prüft
+  die Forward-Sitzung es; ohne Passwort steht je Sitzung eine Warnung im
+  BBS-Log. Der Haken "Ohne AXIP-Adresse nur mit Forward-Passwort" (ab
+  Werk aus) lehnt einen solchen Partner ohne Passwort ab. Er ist auch bei
+  "über den eigenen Node" bedienbar.
+- Ein Connect-Skript ohne Via und ohne "über den eigenen Node" ist ein
+  Fehler; so lässt sich der Eintrag nicht speichern.
+
+In allen Fällen:
+- Nach dem Ändern steht beim Start keine Schleifen-Warnung mehr im Log.
+- Die Box ruft den Partner nach ihrem Zeitplan; mit "Forward jetzt" sofort.

@@ -31,9 +31,12 @@ Samples use the monotonic clock, time stamps in the record wall time (spec 7). N
 the RX/TX path.
 """
 import collections
+import logging
 import re
+import threading
 import time
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 RECORD_VER = 1
@@ -49,6 +52,7 @@ N2_GAP_SPREAD = 0.5             # each gap within +-50 % of the first gap of the
 OUTBOX_MAX = 500
 DRAIN_MAX = 50                  # records per core tasker round
 DRAIN_BUDGET_S = 0.2            # ... and at most this long (a locked DB must not hold the core tasker, CORE>AX25-39)
+WRITER_INTERVAL_S = 1.0         # R48: the writer thread looks into the outbox this often (the tasker did every 1 s)
 
 _POLL_FLAGS = ('RR', 'RNR', 'REJ', 'I')
 _NR_FLAGS = ('I', 'RR', 'RNR', 'REJ')
@@ -326,3 +330,121 @@ def drain(store, limit: int = DRAIN_MAX, budget_s: float = DRAIN_BUDGET_S, clock
         except Exception as ex:     # noqa: a store error must not stop the core tasker
             logger.warning(f'peer_params: put_link {rec.get("call")} port {rec.get("port")}: {ex!r}')
     return n
+
+
+# ---------------------------------------------------------------------- writer thread (R48, KOORDINATION>AX25-74)
+class PeerParamsWriter:
+    """ Writes the outbox in its own thread, not in the core tasker. In the U3 run (TESTBBS>KOORDINATION-108)
+        _peer_params_task took up to 2.26 s: the time budget of drain() is checked between records, but ONE
+        put_link waits for the DB lock (a BBS mail being stored, an index build, the first write creating the
+        table), and the core tasker skipped up to 11 tasks after it. With the writer running the task does nothing
+        (writer_running()); if the thread cannot start or ends, the tasker drains as before. Like
+        core/conn_hist_worker. get_store: callable -> the PeerParamsStore or None (read at every round). """
+
+    def __init__(self, get_store, interval: float = WRITER_INTERVAL_S):
+        self._get_store = get_store
+        self._interval = float(interval)
+        self._stop = threading.Event()
+        self._thread = None
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self) -> bool:
+        if self.running:
+            return True
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name='PeerParamsWriter', daemon=True)
+        self._thread.start()
+        return True
+
+    def stop(self, timeout: float = 2.0):
+        """ ends the thread (PoPT exit). The store is still open then (popt_core stops the writer before the
+            step 'services' closes it): the thread writes one last portion of the outbox (DRAIN_MAX records or
+            DRAIN_BUDGET_S) before it ends (H48-CORE-5 a). Still busy after timeout (DB slow): the thread is kept,
+            running stays True until it has ended, so the core tasker does not write next to it (H48-CORE-5 c) """
+        self._stop.set()
+        thread = self._thread
+        if thread is None:
+            return
+        thread.join(timeout)
+        if thread.is_alive():
+            logger.warning(f'peer_params: writer still busy after {timeout} s (database slow)')
+            return
+        if self._thread is thread:
+            self._thread = None
+
+    def round(self) -> int:
+        """ one round: the whole outbox, in portions of DRAIN_MAX; stops early when asked to """
+        n = 0
+        while pending() and not self._stop.is_set():
+            store = self._get_store() if callable(self._get_store) else None
+            done = drain(store)
+            n += done
+            if not done:
+                break
+        return n
+
+    def _run(self):
+        try:
+            while not self._stop.wait(self._interval):
+                try:
+                    self.round()
+                except Exception as ex:     # noqa: the thread goes on
+                    log_throttled(logger, logging.ERROR, 'peer_params_writer',
+                                  f'peer_params: writer failed: {ex!r}', exc_info=True)
+            self._last_portion()
+        finally:
+            if not self._stop.is_set():
+                logger.error('peer_params: writer ended unexpectedly, the core tasker writes again')
+
+
+    def _last_portion(self):
+        """ asked to stop: one last portion (bounded like a tasker round), the store is still open """
+        if not pending():
+            return
+        try:
+            drain(self._get_store() if callable(self._get_store) else None)
+        except Exception as ex:     # noqa: shutdown goes on
+            logger.warning(f'peer_params: last write at stop failed: {ex!r}')
+
+
+_WRITER = [None]
+_WRITER_LOCK = threading.Lock()
+
+
+def start_writer(get_store):
+    """ popt_core: start the writer thread; None (the core tasker writes as before) when it cannot start.
+        A writer that runs already is kept and returned: one writer only, else two threads write and the order
+        per peer is lost (Testwache H48-CORE-5) """
+    with _WRITER_LOCK:
+        running = _WRITER[0]
+        if running is not None and running.running:
+            return running
+        writer = PeerParamsWriter(get_store)
+        try:
+            writer.start()
+        except Exception as ex:     # noqa: never stops the core start
+            logger.error(f'peer_params: writer not started, the core tasker writes: {ex!r}')
+            return None
+        _WRITER[0] = writer
+        return writer
+
+
+def stop_writer(timeout: float = 2.0):
+    """ ends the writer; one still busy after timeout stays registered (writer_running() True) until its
+        thread has ended, so the core tasker never writes next to it (H48-CORE-5 c) """
+    with _WRITER_LOCK:
+        writer = _WRITER[0]
+    if writer is None:
+        return
+    writer.stop(timeout)
+    with _WRITER_LOCK:
+        if _WRITER[0] is writer and not writer.running:
+            _WRITER[0] = None
+
+
+def writer_running() -> bool:
+    writer = _WRITER[0]
+    return writer is not None and writer.running

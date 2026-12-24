@@ -3214,6 +3214,46 @@ for _key, _texts in _MH_LIMITS.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# R48: entity picker of the statistics window - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_PICKER = {
+    'stat_win_pick_btn': ('{} von {} ▾', '{} of {} ▾', '{} van {} ▾', '{} sur {} ▾', '{} z {} ▾', '{} z {} ▾',
+                          '{} de {} ▾', '{} di {} ▾', '{} из {} ▾', '{} з {} ▾', '{} de {} ▾'),
+    'stat_win_pick_title': ('Auswahl', 'Selection', 'Selectie', 'Sélection', 'Výběr', 'Wybór', 'Seleção',
+                            'Selezione', 'Выбор', 'Вибір', 'Selección'),
+    'stat_win_pick_search': ('Suche:', 'Search:', 'Zoeken:', 'Recherche :', 'Hledat:', 'Szukaj:', 'Procurar:',
+                             'Cerca:', 'Поиск:', 'Пошук:', 'Buscar:'),
+    'stat_win_pick_none': ('Keine', 'None', 'Geen', 'Aucun', 'Žádné', 'Żadne', 'Nenhum', 'Nessuno', 'Ничего',
+                           'Нічого', 'Ninguno'),
+    'stat_win_pick_top': ('Top {}', 'Top {}', 'Top {}', 'Top {}', 'Top {}', 'Top {}', 'Top {}', 'Top {}',
+                          'Топ {}', 'Топ {}', 'Top {}'),
+    'stat_win_pick_close': ('Schließen', 'Close', 'Sluiten', 'Fermer', 'Zavřít', 'Zamknij', 'Fechar', 'Chiudi',
+                            'Закрыть', 'Закрити', 'Cerrar'),
+    'stat_win_pick_min_one': ('Mindestens einen Eintrag wählen.', 'Choose at least one entry.',
+                              'Kies ten minste één item.', 'Choisissez au moins une entrée.',
+                              'Vyberte alespoň jednu položku.', 'Wybierz co najmniej jedną pozycję.',
+                              'Escolha pelo menos uma entrada.', 'Scegli almeno una voce.',
+                              'Выберите хотя бы одну запись.', 'Виберіть хоча б один запис.',
+                              'Elija al menos una entrada.'),
+    'stat_win_row_toggle': ('Klick auf eine Zeile: in den Graph nehmen oder herausnehmen',
+                            'Click a row: add it to the chart or remove it',
+                            'Klik op een rij: in de grafiek opnemen of eruit halen',
+                            'Clic sur une ligne : l’ajouter au graphique ou l’en retirer',
+                            'Klik na řádek: přidat do grafu nebo odebrat',
+                            'Kliknij wiersz: dodaj do wykresu lub usuń',
+                            'Clique numa linha: adicionar ao gráfico ou retirar',
+                            'Clic su una riga: aggiungerla al grafico o toglierla',
+                            'Щелчок по строке: добавить в график или убрать',
+                            'Клік по рядку: додати до графіка або прибрати',
+                            'Clic en una fila: añadirla al gráfico o quitarla'),
+    'stat_win_entities': ('Auswahl:', 'Selection:', 'Selectie:', 'Sélection :', 'Výběr:', 'Wybór:', 'Seleção:',
+                          'Selezione:', 'Выбор:', 'Вибір:', 'Selección:'),
+    'stat_win_all_entities': ('Alle', 'All', 'Alle', 'Tous', 'Vše', 'Wszystkie', 'Todos', 'Tutti', 'Все', 'Усі',
+                              'Todos'),
+}
+for _key, _texts in _PICKER.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():

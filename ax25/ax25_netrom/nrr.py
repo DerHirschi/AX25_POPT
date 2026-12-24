@@ -24,12 +24,28 @@ RESULT_KEEP = 200
 FAILED_REASONS = {'no route': 'no_route', 'loop': 'loop'}
 
 
-def answer_status(hops: list) -> str:
-    """Result status of a returned NRR answer: 'ok', 'no_route' or 'loop'."""
+def answer_status(hops: list, dest: str = '', origin: str = '') -> str:
+    """Result status of a returned NRR answer: 'ok', 'no_route', 'loop' or 'not_reached' (no node turned it
+    with '*': it never reached the destination, KOORDINATION>NETROM-108).
+    dest (Testwache H48-NRR-2): a '*' without reason ('direct') counts only at the destination itself - a '*' on
+    another node (e.g. on our own entry) is no proof that the destination was reached.
+    origin (KOORDINATION, H48-NRR-2): the L3 origin of the answer - the destination turns it as dest>us."""
     for hop in hops:
         if hop.get('echo'):
-            return FAILED_REASONS.get(hop.get('reason', ''), 'ok')
-    return 'ok'
+            reason = hop.get('reason', '')
+            if not reason and dest and (hop.get('call') != dest or (origin and origin != dest)):
+                return 'not_reached'
+            return FAILED_REASONS.get(reason, 'ok')
+    return 'not_reached'
+
+
+def _not_reached(hops: list, dest: str) -> str:
+    """mark the hop where the request turned (the last one before our own call) and name it in the text"""
+    turn = next((hop for hop in reversed(hops[:-1]) if not hop.get('missing')), None)
+    if turn is None:
+        return f' - {dest} not reached'
+    turn['turn'] = True
+    return f" - {dest} not reached, turned at {turn['call']} (loop)"
 
 
 class NetRomNRR:
@@ -44,6 +60,10 @@ class NetRomNRR:
     @property
     def db(self):
         return self.e.db
+
+    def _own(self, call: str) -> bool:
+        is_own = getattr(self.e, 'is_own_call', None)
+        return is_own(call) if is_own is not None else call == self.e.node_call
 
     # ------------------------------------------------------------------ RX
     def rx(self, rxpeer, origin: str, dest: str, ttl: int, payload: bytes):
@@ -64,6 +84,16 @@ class NetRomNRR:
                     tome = VIAFLEX
         dec = codec.decode_nrr(payload)
         entries = list(dec['entries'])
+        if self._own(origin) and not self._own(dest) and entries and codec.nrr_entry_call(entries[0][0]) == myid \
+                and not any(lt & codec.NRR_ECHO_FLAG for _raw, lt in entries):
+            # KOORDINATION>NETROM-108/109: our own request came back on its way out (a node behind the first hop
+            # routes the destination over us): L3 origin is one of our calls, the destination is not, and the list
+            # starts with us without any '*'. A real answer comes as dest>us with the turning node marked '*'.
+            # Testwache H48-NRR-1: an answer WE turned for someone else (origin us, foreign destination) starts with
+            # the foreign requester and carries a '*' - it is no request of ours and goes on as before.
+            # Ended here, never sent on again (no circling until the TTL runs out)
+            self._looped_back(dec['uid'], entries, ttl, dest)
+            return
         looped = False
         back = False
         for raw, lt in entries:
@@ -75,8 +105,8 @@ class NetRomNRR:
         if not entries or rxpeer is topp:
             self.e.stat('nrr_dropped')
             return
-        if codec.nrr_entry_call(entries[0][0]) == myid:
-            self._answer(dec['uid'], entries, ttl)
+        if codec.nrr_entry_call(entries[0][0]) == myid and self._own(dest):
+            self._answer(dec['uid'], entries, ttl, origin)
             return
         if back and (topp is None or tome == VIAFLEX):
             self.e.stat('nrr_dropped')
@@ -208,11 +238,31 @@ class NetRomNRR:
         hops = [part for part in path.split(' ') if part]
         self._store(uid, req, 'ok', 'Route (VC): ' + path, hops)
 
-    def _answer(self, uid: int, entries: list, ttl: int):
+    def _answer(self, uid: int, entries: list, ttl: int, origin: str = ''):
         """TNN nrr2usr(): our own request came back."""
         req = self.pending.pop(uid, None)
+        if req is None:
+            # H48F-CORE-6: unknown or timed out uid - no result (before: a green 'ok' row with destination '?')
+            self.e.stat('nrr_dropped')
+            return
         text, hops = codec.format_nrr(entries, ttl, self.e.node_call)
-        self._store(uid, req, answer_status(hops), 'Route (DG):' + text, hops)
+        status = answer_status(hops, (req or {}).get('dest', ''), origin)
+        if status == 'not_reached':
+            text += _not_reached(hops, (req or {}).get('dest', '?'))
+        self._store(uid, req, status, 'Route (DG):' + text, hops)
+
+    def _looped_back(self, uid: int, entries: list, ttl: int, dest: str):
+        """NETROM-108: our own request reached us again on its way to `dest`: status 'not_reached', the hop that
+        sent it back is marked (turn)."""
+        self.e.stat('nrr_looped_back')
+        req = self.pending.get(uid)
+        if req is None or req.get('dest') != dest:
+            # H48-NRR-1 (KOORDINATION): only a pending request of ours with this uid AND this destination is matched;
+            # an old (timed out) or unknown one is dropped quietly and touches no pending check
+            return
+        del self.pending[uid]
+        text, hops = codec.format_nrr(entries, ttl, self.e.node_call)
+        self._store(uid, req, 'not_reached', 'Route (DG):' + text + _not_reached(hops, dest), hops)
 
     def second_tick(self):
         now = time.time()
@@ -230,7 +280,8 @@ class NetRomNRR:
             alias=req.get('alias', ''), via=req.get('via', ''), forced=bool(req.get('forced')),
             flex=bool(req.get('flex')), requester=req.get('requester', ''),
             started=req.get('started', 0.0), finished=time.time(),
-            rtt=(time.time() - req['started']) if req.get('started') else 0.0,
+            # NETROM-108: a request that never reached its destination has no round trip time
+            rtt=(time.time() - req['started']) if req.get('started') and status != 'not_reached' else 0.0,
         ))
         self.db.log_change('nrr', f"{req.get('dest', '?')}: {text}")
         self.e.check.nrr_result(self.results[-1])

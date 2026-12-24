@@ -215,7 +215,7 @@ class TestMeshWindow(unittest.TestCase):
             self.assertTrue(self.win.model.select('meshtastic', view))
             self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._entity_list))
             self.assertTrue(self.pump(lambda: self.win._pending == 0))
-        self.assertEqual(sorted(self.win._ent_vars), ['5', '6'])
+        self.assertEqual(sorted([e.id for e in self.win._entity_list]), ['5', '6'])
         tree = self.win._widgets[1].tree.tree
         self.assertEqual(len(tree.get_children()), 3)                       # 2 nodes + total
 

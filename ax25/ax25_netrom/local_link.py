@@ -12,7 +12,10 @@ in that side's cron() (core thread, engine.core_task). The side that ends first 
 other one; that side ends in its next cron, after the data still on the wire.
 The target side can link on (BBS -> NODE): it is a complete session, as an L4 session is.
 """
+import time
+
 from classes.CLbuffers import ByteArrayBuffer
+from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, norm_call, parse_answer, target_matches
 from ax25.ax25_netrom.l4_session import NetRomL4Session, _DummyPRP
 from cfg.logger_config import logger
 
@@ -30,6 +33,11 @@ class LocalLinkSession(NetRomL4Session):
         self._start_pending = False         # target side: start the station CLI in the next cron
         self.local_chain = ()               # stations of the user's local chain, this one last
         self.reconnect_str = ''             # uplink side: '*** Reconnected to <this>'
+        # R48: uplink of the BBS forward over the own node (core/routing/local_link.connect_outgoing): the answers
+        # of the node to our connect script move the remote call on (fwd_connect rules, as on an AX.25 link)
+        self.onward_detect = False
+        self.call_by_alias = False
+        self._onward_taken = False          # the uplink went on to the partner ('connected to' taken)
         super().__init__(popt_handler, dest_call=dest_call, own_call=own_call, port_id=port_id,
                          incoming=incoming, fixed_rights_level=fixed_rights_level)
         self.uid = 'LL' + self.uid[2:]
@@ -39,7 +47,43 @@ class LocalLinkSession(NetRomL4Session):
         """ C5 (rights bug hunt R42): the user's call is unproven on the connection that came in here (alias,
             'reconnected to', Telnet guest); the station CLI then treats it like a claimed one. It goes on with
             every further local link, as this session is the user's connection there. """
-        return self._call_unproven
+        return self._call_unproven or self.call_by_alias is True
+
+    # ------------------------------------------------------------------ onward connect (forward over the node)
+    def expect_onward_connect(self, target: str):
+        """ same as AX25Conn: a script step without 'C' in it announces its target """
+        if self.onward_detect and target:
+            fwd_state(self).expect_target(target, time.time(), explicit=True)
+
+    def _onward_rx(self, data: bytes):
+        """ Core thread, uplink of connect_outgoing: an expected 'connected to' answer takes the call of the next
+            hop (only one our script asked for; fwd_connect, Security SOLL S1). 'reconnected to' takes nothing: the
+            forward task ends on it by its timeout. """
+        fwd = fwd_state(self)
+        if self.bbs_connection is not None:
+            fwd.rx_gap()                    # forward protocol data, no node answers
+            return
+        now = time.time()
+        for line in fwd.rx_lines(data):
+            answer = parse_answer(line)
+            expect = fwd.expecting(now)
+            if answer is None:
+                if expect is not None and is_end_answer(line):
+                    fwd.expect = None
+                continue
+            again, call, alias = answer
+            if again or expect is None or not target_matches(expect['target'], call, alias):
+                continue
+            fwd.expect = None
+            self._onward_taken = True
+            old = self.to_call_str
+            self.to_call_str = self.to_call_str_add = norm_call(call)
+            self.call_by_alias = by_alias(expect['target'])
+            # as AX25Conn: the text so far was the node's (greeting, C-text, prompt), not the partner's - the
+            # forward start looks for the partner's SID in it (TESTWACHE>BBS-11 H48-BBS-2)
+            self.rx_buf_rawData = bytearray()
+            self.rx_buf_last_data = bytearray()
+            logger.info(f'{self._log_ctx()} onward connect {old} -> {self.to_call_str}')
 
     def _init_prp(self):
         return _DummyPRP()                  # no remote maintenance (PRP) over a local link
@@ -53,10 +97,30 @@ class LocalLinkSession(NetRomL4Session):
     def is_local_link(self) -> bool:
         return True
 
+    def onward_gone(self) -> bool:
+        """ Security SOLL (SECURITY>BBS-40): the uplink went on to the partner and the node's link to it has ended
+            (object reference, not the node's 'reconnected' text). The uplink is back at the node CLI then: nothing
+            more may go there under the box's call. """
+        if not self._onward_taken:
+            return False
+        target = self._wire
+        return target is None or not (getattr(target, 'is_link', False)
+                                       and getattr(target, 'LINK_Connection', None) is not None)
+
+    def _from_gone_onward(self) -> bool:
+        """ target side of connect_outgoing: the box's uplink went on to a partner over this session, and that
+            link has ended """
+        wire = self._wire
+        check = getattr(wire, 'onward_gone', None)
+        return wire is not None and getattr(wire, 'onward_detect', False) is True and callable(check) \
+            and check() is True
+
     # ------------------------------------------------------------------ wire
     def send_data(self, data: bytes, gui_echo=True, file_trans=False, use_prp=False):
         if self._disconnected or not data or not isinstance(data, (bytes, bytearray)):
             return False
+        if self.onward_gone():
+            return False                    # never into the node CLI after the partner left
         data = bytes(data)
         if self.ft_obj is not None and not file_trans:
             return False
@@ -64,6 +128,14 @@ class LocalLinkSession(NetRomL4Session):
         if wire is None or self._wire_end:
             return False
         self._link_holder_reset()
+        if self.onward_detect:
+            fwd = fwd_state(self)
+            if self.bbs_connection is not None or self.ft_obj is not None:
+                # forward/file data is no command: a mail line 'C <call>' must set no expectation (SECURITY>BBS-42)
+                fwd.note_tx_gap()
+                fwd.expect = None
+            else:
+                fwd.note_tx(data, time.time())     # a connect command of the script (fwd_connect)
         if gui_echo:
             self._send_gui_QSO_tx(data)
         self.tx_pack_count += 1
@@ -82,8 +154,20 @@ class LocalLinkSession(NetRomL4Session):
             self._start_pending = False
             self.start_cli()
         data = self._wire_rx.buffer_flush()
+        if data and self._from_gone_onward():
+            # target side: the box's data was sent while the partner was still linked here, it arrives after the
+            # partner left - never into the node CLI under the box's call (SECURITY>BBS-42 SOLL)
+            logger.info(f'{self._log_ctx()} {len(data)} bytes from the box dropped, the partner has left')
+            data = b''
         if data:
+            if self.onward_detect:
+                self._onward_rx(bytes(data))
             self.receive_netrom_data(bytes(data))
+        if self.onward_gone():
+            # the partner's link at the node ended: close now, not by the forward task's timeout (SECURITY>BBS-40)
+            logger.info(f'{self._log_ctx()} link to the partner ended at the node, closing')
+            self.conn_disco()
+            return
         super().cron()          # linked partner -> send_data(), BBS forward
         if self._wire_end and not self._disconnected:
             self._other_side_ended(self._wire_end)

@@ -13,7 +13,7 @@ import queue
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import matplotlib.dates as mdates
 from matplotlib.figure import Figure
@@ -23,6 +23,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
+from gui.gui_classes.guiCL_ask import ask_integer
 from gui.aprs.wx_view_model import GRAPHS, LIST_COLUMNS, LIST_PERIODS, LIVE_PLOT_S, PLOT_PERIODS, SOURCES, \
     WXViewModel, normalize_wx_gui_cfg
 from gui.plots.compact_toolbar import CompactToolbar
@@ -723,8 +724,8 @@ class WXWin(tk.Toplevel):
 
     def _ask_keep_days(self):
         """ F2: retention of the WX packets (aprs_ais 'aprs_wx_keep_days'); deleting runs in the nightly job """
-        days = simpledialog.askinteger(_tr('aprs_wx_title'), _tr('aprs_wx_keep_days'), parent=self,
-                                       initialvalue=wx_keep_days(), minvalue=0, maxvalue=36500)
+        days = ask_integer(_tr('aprs_wx_title'), _tr('aprs_wx_keep_days'), parent=self,
+                           initialvalue=wx_keep_days(), minvalue=0, maxvalue=36500)
         if days is not None:
             set_wx_keep_days(days)
 

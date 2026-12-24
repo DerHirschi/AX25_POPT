@@ -64,8 +64,9 @@ def make(cfg=None, store=None, clock=None):
 
 class CallTest(unittest.TestCase):
     def test_normalize(self):
+        # KOORDINATION>USERDB-55: no digit/letter required any more (AX.25/NET/ROM rule, CB nodes like 'FRNOD')
         for raw, want in (('md1abc', 'MD1ABC'), ('MD1ABC-0', 'MD1ABC'), ('MD1ABC-07', 'MD1ABC-7'),
-                          (' MD2XY-15 ', 'MD2XY-15'), ('MD1ABC-16', ''), ('ABCDEF', ''), ('123', ''),
+                          (' MD2XY-15 ', 'MD2XY-15'), ('MD1ABC-16', ''), ('ABCDEF', 'ABCDEF'), ('123', '123'),
                           ('MD1ABCD', ''), ('MD1-A', ''), ('', ''), (None, ''), ('MD1 ABC', '')):
             with self.subTest(raw=raw):
                 self.assertEqual(normalize_call(raw), want)

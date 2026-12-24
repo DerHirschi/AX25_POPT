@@ -252,16 +252,42 @@ def rest_flaps(hours: list[dict]) -> int:
     return sum(rec.get('flaps_rest', 0) for rec in hours)
 
 
+def _rtt_triple(entry):
+    """ (sum, count, max) of an hour's rtt entry, or None for a broken one. R2 records have 3 values, later
+        ones 4 (min added): the routing window's statistics tab broke on the 4th (NETROM-105, operation 2.127.63) """
+    try:
+        total, num, high = entry[0], entry[1], entry[2]
+        return int(total), int(num), int(high)
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+
+
+def _pair(entry):
+    """ (up, seen) minutes of an hour's link_min entry, or None for a broken one """
+    try:
+        return int(entry[0]), int(entry[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+
+
 def link_availability(hours: list[dict]) -> list[dict]:
     """Per link over the given hours: [{link, up_min, seen_min, pct, rtt_mean, rtt_max, rtt_num}],
     rtt in ms. Sums first, then one division (hours add up to days)."""
     result = {}
     for rec in hours:
-        for link, (up, seen) in rec.get('link_min', {}).items():
+        for link, pair in (rec.get('link_min') or {}).items():
+            pair = _pair(pair)
+            if pair is None:
+                continue
+            up, seen = pair
             entry = result.setdefault(link, dict(link=link, up_min=0, seen_min=0, rtt_sum=0, rtt_num=0, rtt_max=None))
             entry['up_min'] += up
             entry['seen_min'] += seen
-        for link, (total, num, high) in rec.get('rtt', {}).items():
+        for link, triple in (rec.get('rtt') or {}).items():
+            triple = _rtt_triple(triple)
+            if triple is None:
+                continue
+            total, num, high = triple
             entry = result.setdefault(link, dict(link=link, up_min=0, seen_min=0, rtt_sum=0, rtt_num=0, rtt_max=None))
             entry['rtt_sum'] += total
             entry['rtt_num'] += num

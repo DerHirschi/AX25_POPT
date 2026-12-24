@@ -10,24 +10,26 @@ from core.net_inventory import catalog as cat
 
 TS_FUTURE_S = 300           # ts at most this far in the future
 TS_PAST_S = 7 * 86400       # ... and at most this old
+BAD_CALLS_MAX = 20          # rejected call values kept per batch for the log
+_DIGITS = frozenset('0123456789')
 _CALL_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')
 
 
 def normalize_call(value) -> str:
     """ AX.25 call 'BASE[-SSID]' in upper case without '-0', or '' if it is no valid call.
-        Base 1-6 letters/digits with at least one digit and one letter, SSID 0-15. """
-    if not isinstance(value, str):
-        return ''
+        Base 1-6 letters/digits, SSID 0-15 - what AX.25/NET/ROM take (fnc.ax25_fnc.validate_ax25Call,
+        ax25_netrom.codec.is_valid_call). No digit or letter is required: CB nodes like 'FRNOD' are
+        legitimate (KOORDINATION>USERDB-55, before every such NR entry was dropped as 'call'). """
+    if not isinstance(value, str) or not value.isascii():
+        return ''               # H48F-CORE-7: upper()/isdigit() take Unicode ('ı' -> 'I', '²' is a digit)
     text = value.strip().upper()
     if not text or len(text) > 9:
         return ''
     base, sep, ssid = text.partition('-')
     if not 1 <= len(base) <= 6 or not set(base) <= _CALL_CHARS:
         return ''
-    if not any(ch.isdigit() for ch in base) or not any(ch.isalpha() for ch in base):
-        return ''
     if sep:
-        if not ssid.isdigit() or len(ssid) > 2 or int(ssid) > 15:
+        if not 1 <= len(ssid) <= 2 or not set(ssid) <= _DIGITS or int(ssid) > 15:
             return ''
         if int(ssid):
             return f'{base}-{int(ssid)}'
@@ -98,9 +100,15 @@ class CheckResult:
         self.links = []
         self.rejected = Counter()       # reason -> number of entries
         self.unknown_keys = set()
+        self.bad_calls = []             # rejected call values (repr, at most BAD_CALLS_MAX) for the log
 
     def reject(self, reason: str, n: int = 1):
         self.rejected[reason] += n
+
+    def bad_call(self, *values):
+        for value in values:
+            if len(self.bad_calls) < BAD_CALLS_MAX:
+                self.bad_calls.append(repr(value)[:24])
 
 
 def check_sight(entry, src: str, now: float, ports, res: CheckResult):
@@ -115,6 +123,7 @@ def check_sight(entry, src: str, now: float, ports, res: CheckResult):
     call = normalize_call(entry.get('call'))
     if not call:
         res.reject('call')
+        res.bad_call(entry.get('call'))
         return None
     ts = _ts(entry.get('ts'), now)
     if ts is None:
@@ -170,6 +179,7 @@ def check_link(entry, src: str, now: float, ports, res: CheckResult):
     a, b = normalize_call(entry.get('a')), normalize_call(entry.get('b'))
     if not a or not b or a == b:
         res.reject('call')
+        res.bad_call(*[v for v, ok in ((entry.get('a'), a), (entry.get('b'), b)) if not ok])
         return None
     kind = entry.get('kind')
     if kind not in cat.KIND:
@@ -207,12 +217,13 @@ def check_batch(batch, now: float, ports=None, batch_max_items: int = cat.DEFAUL
         res.reject('batch_too_big', len(sights) + len(links))
         return res
     src = batch.get('src', default_src)
-    for entry in sights:
-        out = check_sight(entry, src, now, ports, res)
-        if out is not None:
-            res.sights.append(out)
-    for entry in links:
-        out = check_link(entry, src, now, ports, res)
-        if out is not None:
-            res.links.append(out)
+    for entries, check, target in ((sights, check_sight, res.sights), (links, check_link, res.links)):
+        for entry in entries:
+            try:
+                out = check(entry, src, now, ports, res)
+            except Exception:   # H48F-CORE-7: one broken entry is dropped and counted, never the whole batch
+                res.reject('format')
+                continue
+            if out is not None:
+                target.append(out)
     return res

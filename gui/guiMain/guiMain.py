@@ -1052,7 +1052,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if gui_cfg is None:
             gui_cfg = POPT_CFG.load_guiPARM_main()
         self.mon_colors = MonitorColors(gui_cfg.get(MON_COLORS_CFG_KEY, {}),
-                                        pms_calls=(POPT_CFG.get_BBS_cfg().get('user', ''),))
+                                        pms_calls=(POPT_CFG.get_BBS_cfg().get('user', ''),),
+                                        own_calls=POPT_CFG.get_stat_CFG_keys())
         if hasattr(self, 'monFrame'):
             self.monFrame.set_category_tags()
 

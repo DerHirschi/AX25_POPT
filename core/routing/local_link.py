@@ -163,3 +163,54 @@ def connect(engine, conn, dest: str):
     cm.accept_new_connection(target)
     logger.info(f'Local link {user}>{st["call"]}: connected from {here}, hop {len(chain)}')
     return uplink, ''
+
+
+def connect_outgoing(engine, own_call: str, channel: int = 1, port_id: int = -1):
+    """R48 (KOORDINATION>BBS-74 c): the BBS forward 'over the own node' (as under TNN: box -> node -> 'C P').
+    A local link from the station `own_call` (the box) into the node station, without a user connection: the
+    uplink side is the box's own outgoing session (the forward task sends the connect script over it and the BBS
+    forward runs on it), the target side runs the node CLI with the box as its user.
+    port_id: the forward port of the partner (BBS limits per port); no frame goes out on it here.
+    Returns (uplink session, '') or (None, text)."""
+    from cfg.popt_config import POPT_CFG
+    stations = local_stations(POPT_CFG, node_routing_cfg(POPT_CFG), engine.node_call, engine.alias)
+    own = norm_call(own_call)
+    node = find_station(stations, engine.node_call) if engine.node_call else None
+    if node is None:
+        return None, '*** No node station in this PoPT'
+    fail = f'*** Failure with {station_str(node)}'
+    why = ''
+    if find_station(stations, own) is None:
+        why = f'{own or "-"} is no station of this PoPT'
+    elif own == node['call']:
+        why = 'box and node are the same station'
+    elif not node['enabled']:
+        why = 'switched off'
+    elif node['cli'] in NO_TARGET_CLI:
+        why = f"no CLI ({node['cli'] or '-'})"
+    if why:
+        logger.info(f'Local link {own}>{node["call"]} (outgoing): refused, {why}')
+        return None, fail
+    from ax25.ax25_netrom.local_link import LocalLinkSession
+    popt = engine.popt
+    try:
+        # our own station: its call is proven (no claimed call, no guest)
+        target = LocalLinkSession(popt, dest_call=own, own_call=node['call'], port_id=port_id, incoming=True)
+        uplink = LocalLinkSession(popt, dest_call=node['call'], own_call=own, port_id=port_id)
+    except Exception as ex:
+        logger.error(f'Local link {own}>{node["call"]} (outgoing): cannot create session: {ex}', exc_info=True)
+        return None, fail
+    target.local_chain = (own, node['call'])
+    target._start_pending = True
+    uplink.dest_alias = node['alias']
+    uplink.onward_detect = True         # the node's 'connected to' answers move the uplink on (connect script)
+    uplink._connect_pending = True
+    target._wire, uplink._wire = uplink, target
+    cm = popt.connection_manager
+    cm.l4_sessions[uplink.uid] = uplink
+    cm.l4_sessions[target.uid] = target
+    cm.insert_new_connection_PH(new_conn=target, ind=1, is_service=target._is_service_connection)
+    cm.accept_new_connection(target)
+    cm.insert_new_connection_PH(new_conn=uplink, ind=channel)
+    logger.info(f'Local link {own}>{node["call"]} (outgoing): connected')
+    return uplink, ''

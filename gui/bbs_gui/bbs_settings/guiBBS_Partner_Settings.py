@@ -11,24 +11,27 @@ partner and the 'NOCALL' placeholder (BS0 F3/F4).
 - New / copy / rename / delete change the partner list. The routing tab (until BS4) first writes its inputs into
   the config, then it is rebuilt (B4: inputs were lost before).
 - No password ever passes here: has_bbs_pw(call) only answers whether the user DB has one.
+- R48 (user): an empty AXIP host is filled with a suggestion (partner_model.axip_suggestion: user DB, then MH of
+  the port heard direct; never loopback). It stays a normal input; its source is in the field's tooltip.
 - 'Suggest partners...' (PRIO 58c, kernel DEV-BBS): list in guiBBS_Suggest.py; accepting pre-fills a new partner
   here, nothing is saved or connected; 'accepted' is stored only after the window saved it.
 User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 """
 import threading
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import messagebox, ttk
 
 from bbs import bbs_cfg_check as chk
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
 from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
-from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.gui_classes.guiCL_tooltip import Tooltip, attach_texts
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
@@ -49,6 +52,9 @@ STATE_SHOWN = {
 # the editor's two columns are uniform: the widest group sets both. 330 made the forward group 367 px with +10 %
 # fonts in UA (R40, stricter guiCL_fit); the routing tab uses the same value (one Tk style for both tabs)
 HINT_WRAP = 260
+# R48: fields whose label carries the warning mark; a warning of axip_add marks the host field
+WARN_FIELDS = ('via_calls', 'axip_host', 'sf_pw_type')
+WARN_FIELD_OF = {'axip_add': 'axip_host'}
 WRAP_STYLE = 'BBSWrap.TCheckbutton'
 
 
@@ -70,8 +76,27 @@ def own_calls(pms_cfg: dict, popt_cfg) -> tuple:
     return tuple(c.upper() for c in calls if c)
 
 
+# R48b: hints that have no line of their own (coordinator, Security condition + user decision)
+MORE_TIP = {'fwd_in_l4': 'bbs_fwd_way_hint', 'axip_no_addr_strict': 'bbs_axip_no_addr_hint'}
+
+
+class ShownWithText(ttk.Label):
+    """ a label in a grid that takes room only while it has a text (error line of the editor) """
+
+    def configure(self, cnf=None, **kw):
+        ret = super().configure(cnf, **kw)
+        if 'text' in kw or (isinstance(cnf, dict) and 'text' in cnf):
+            if str(self.cget('text')):
+                self.grid()
+            else:
+                self.grid_remove()
+        return ret
+
+    config = configure
+
+
 class BBSPartnerSettings(SettingsTab):
-    def __init__(self, tabctl, root_win, source=None, popt_cfg=None, has_bbs_pw=None):
+    def __init__(self, tabctl, root_win, source=None, popt_cfg=None, has_bbs_pw=None, axip_lookup=None):
         SettingsTab.__init__(self, tabctl, root_win, source=source)
         self._root_win = root_win
         self._popt_cfg = popt_cfg if popt_cfg is not None else POPT_CFG
@@ -81,6 +106,11 @@ class BBSPartnerSettings(SettingsTab):
         if has_bbs_pw is None and callable(getattr(root_win, 'get_has_bbs_pw', None)):
             has_bbs_pw = root_win.get_has_bbs_pw()
         self._has_bbs_pw = has_bbs_pw
+        # R48: dict(userdb=UserDB, mh=MHList) for the AXIP suggestion; None = no suggestion
+        if axip_lookup is None and callable(getattr(root_win, 'get_axip_lookup', None)):
+            axip_lookup = root_win.get_axip_lookup()
+        self._axip_lookup = axip_lookup or {}
+        self._axip_offer = {}           # the suggestion put into the empty host field (tooltip names the source)
         self._ports = chk.port_types(self._popt_cfg)
         self._port_names = self._read_port_names()
         self._call = ''                 # partner in the editor
@@ -94,6 +124,9 @@ class BBSPartnerSettings(SettingsTab):
         self._fwdneg_taken = set()      # 58e: drafts taken into the editor, dropped once the window saved them
         self._vars = {}
         self._widgets = {}
+        self._labels = {}               # field -> (label, its text) for the warning mark (R48)
+        self._field_warn = {}           # field -> warning lines (tooltip of the marked label)
+        self._via_own = []              # own calls in Via named by the warning (R48 F2 'repair')
         self._tips = []
         # for PoPT_Set_Scheduler (it reads/writes these on its owner)
         self.schedule_config = getNew_schedule_config()
@@ -191,6 +224,9 @@ class BBSPartnerSettings(SettingsTab):
         head.grid(row=0, column=0, columnspan=2, sticky='we', pady=(0, 4))
         self._call_label = ttk.Label(head, font=('TkDefaultFont', 12, 'bold'))
         self._call_label.pack(side=tk.LEFT)
+        # R48b (user): incoming the SSID is not checked - said where the call is shown
+        self._tips.append(attach_texts(self._call_label, '\n'.join(
+            t for t in (self._get_optional('bbs_tip_dest_call'), self._get('bbs_tip_call_ssid_in')) if t)))
         self._state_label = ttk.Label(head)
         self._state_label.pack(side=tk.LEFT, padx=(12, 0))
 
@@ -205,12 +241,21 @@ class BBSPartnerSettings(SettingsTab):
         var = tk.StringVar(self)
         combo = ttk.Combobox(conn, textvariable=var, values=list(self._port_choice), state='readonly', width=13)
         combo.grid(row=row, column=1, sticky='we', padx=(6, 0), pady=2)
-        combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
+        combo.bind('<<ComboboxSelected>>', lambda _e: self._port_changed())
         self._vars['port_id'], self._widgets['port_id'] = var, combo
         self._tip(combo, 'port_id')
         # +10 % fonts (DEV-GUI GUI>MULTICAST-11): smaller start width, the long fields grow with the column
-        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=13, grow=True)
-        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=13, tip='axip_add', grow=True)
+        via_row = row + 1
+        row = self._entry(conn, via_row, 'via_calls', 'bbs_lbl_via_calls', width=13, grow=True)
+        # R48 F2: removes the own calls the warning names from Via; shown only then (a row of its own under Via:
+        # beside it the uniform columns made the editor 37-128 px too wide), saved with Save
+        self._btn_via_repair = ttk.Button(conn, text=self._get('bbs_via_repair'), command=self._repair_via)
+        self._btn_via_repair.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=(0, 2))
+        self._btn_via_repair.grid_remove()
+        row += 1
+        self._tip(self._btn_via_repair, 'via_repair')
+        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=13, tip=False, grow=True)
+        self._tips.append((Tooltip(self._widgets['axip_host'], self._axip_tip_text), None))
         self._entry(conn, row, 'axip_port', 'bbs_lbl_axip_port', width=7, tip='axip_add')
 
         times = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_times'), padding=(8, 4))
@@ -229,59 +274,88 @@ class BBSPartnerSettings(SettingsTab):
 
         fwd = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_fwd'), padding=(8, 4))
         fwd.grid(row=1, column=1, rowspan=3, sticky='nsew')
-        self._choice(fwd, 0, 'fwd_mode', 'bbs_fwd_mode', FWD_MODES)
-        ttk.Label(fwd, text=self._get('bbs_fwd_mode_hint'), wraplength=HINT_WRAP, justify='left') \
-            .grid(row=1, column=0, columnspan=2, sticky='w', pady=(0, 4))
-        row = 2
+        # R48: the mode hint is in the tooltip of the choice - the switch fwd_via_node (BBS-74c) made the group
+        # 22-44 px too high (DE/FR/IT/RU/UA, +10 % fonts, 1280x720)
+        self._choice(fwd, 0, 'fwd_mode', 'bbs_fwd_mode', FWD_MODES, more_tip='bbs_fwd_mode_hint')
+        row = 1
         for key, label in (('reverseFWD', 'bbs_lbl_reverseFWD'), ('noConnect', 'noConnect'),
                            ('bin_mode', 'bbs_lbl_bin_mode'), ('fwd_in_l4', 'bbs_fwd_in_l4'),
+                           # N148: an AXIP partner without address only with a forward password (factory: off),
+                           # a mark while usable and off. Here, not under the address: the left column was
+                           # 11 px too high (RU/UA, +10 % fonts), this group has room since the way hint is a tooltip
+                           ('axip_no_addr_strict', 'bbs_axip_no_addr_strict'),
+                           ('fwd_via_node', 'bbs_fwd_via_node'),
                            ('fwd_on_beacon', 'bbs_fwd_on_beacon'),
                            ('pn_fwd_alter_path', 'bbs_lbl_pn_fwd_alter_path')):
-            row = self._check(fwd, row, key, label)
-        ttk.Label(fwd, text=self._get('bbs_fwd_way_hint'), wraplength=HINT_WRAP, justify='left') \
-            .grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 6))
+            # R48b (coordinator, Security condition + user decision): the way hint (AXIP/L4 prove nothing) is no
+            # line of its own any more, it is in the tooltips of the L4 switch and of the AXIP address
+            row = self._check(fwd, row, key, label,
+                              more_tip=MORE_TIP.get(key, ''))
         dialogs = ttk.Frame(fwd)
-        dialogs.grid(row=row + 1, column=0, columnspan=2, sticky='w')
+        dialogs.grid(row=row, column=0, columnspan=2, sticky='w')
         # R42 (DEV-GUI-2): one below the other - side by side they made the forward group 320-330 px in IT/RU
         self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
         self._btn_sched.grid(row=0, column=0, sticky='w', pady=(0, 4))
         self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
         self._btn_script.grid(row=1, column=0, sticky='w')
 
-        self._err_label = ttk.Label(ed, justify='left', wraplength=700)
+        # R48b: only with text - empty it still took a line (the tab is tight: RU/UA, +10 % fonts, 1280x720)
+        self._err_label = ShownWithText(ed, justify='left', wraplength=700)
         self._err_label.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self._err_label.grid_remove()
+        # R48 (DEV-BBS BBS>GUI-54): warnings of the partner (Via = own call, AXIP on this computer, S&F password
+        # missing) never block saving. Shown beside the field: a mark on its label, the text in the label's
+        # tooltip - a line below the editor made the tab 84 px too high (+10 % fonts, 1280x720)
+        for key in WARN_FIELDS:
+            self._tips.append((Tooltip(self._labels[key][0], lambda k=key: '\n'.join(self._field_warn.get(k, ()))),
+                               None))
+        for key in ('via_calls', 'axip_host', 'axip_port'):
+            self._widgets[key].bind('<KeyRelease>', lambda _e: self._show_warnings(), add='+')
+        self._widgets['axip_host'].bind('<KeyRelease>', lambda _e: self._mark_no_addr(), add='+')
 
     def _label(self, label_key: str) -> str:
         """ 'Text:' - some older texts bring their colon already """
         return self._get(label_key).strip().rstrip(':').strip() + ':'
 
     def _entry(self, frame, row, key, label_key, width, tip=None, grow=False) -> int:
-        ttk.Label(frame, text=self._label(label_key), wraplength=200, justify='left') \
-            .grid(row=row, column=0, sticky='w', pady=2)
+        label = ttk.Label(frame, text=self._label(label_key), wraplength=200, justify='left')
+        label.grid(row=row, column=0, sticky='w', pady=2)
+        self._labels[key] = (label, self._label(label_key))
         var = tk.StringVar(self)
         entry = ttk.Entry(frame, textvariable=var, width=width)
         entry.grid(row=row, column=1, sticky='we' if grow else 'w', padx=(6, 0), pady=2)
         self._vars[key], self._widgets[key] = var, entry
-        self._tip(entry, tip or key)
+        if tip is not False:
+            self._tip(entry, tip or key)
         return row + 1
 
-    def _check(self, frame, row, key, label_key) -> int:
+    def _check(self, frame, row, key, label_key, more_tip='') -> int:
         var = tk.BooleanVar(self)
         widget = ttk.Checkbutton(frame, text=self._get(label_key), variable=var, command=self._update_states,
                                  style=WRAP_STYLE)
         widget.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
         self._vars[key], self._widgets[key] = var, widget
-        self._tip(widget, key)
+        if more_tip:
+            text = '\n'.join(t for t in (self._get_optional(f'bbs_tip_{key}'), self._get(more_tip)) if t)
+            self._tips.append(attach_texts(widget, text))
+        else:
+            self._tip(widget, key)
         return row + 1
 
-    def _choice(self, frame, row, key, label_key, values):
-        ttk.Label(frame, text=self._label(label_key)).grid(row=row, column=0, sticky='w', pady=2)
+    def _choice(self, frame, row, key, label_key, values, more_tip=''):
+        label = ttk.Label(frame, text=self._label(label_key))
+        label.grid(row=row, column=0, sticky='w', pady=2)
+        self._labels[key] = (label, self._label(label_key))
         var = tk.StringVar(self)
         combo = ttk.Combobox(frame, textvariable=var, values=list(values), state='readonly', width=9)
         combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
         combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
         self._vars[key], self._widgets[key] = var, combo
-        self._tip(combo, key)
+        if more_tip:
+            text = '\n'.join(t for t in (self._get_optional(f'bbs_tip_{key}'), self._get(more_tip)) if t)
+            self._tips.append(attach_texts(combo, text))
+        else:
+            self._tip(combo, key)
 
     # ------------------------------------------------------------------ list
     def _row_values(self, row: dict) -> tuple:
@@ -371,10 +445,69 @@ class BBSPartnerSettings(SettingsTab):
             else:
                 var.set(value)
         self._form0 = self.form_now()   # as the widgets show it ('no change' = this)
+        self._axip_offer = {}
+        self._offer_axip()              # after form0: a suggestion is a change the sysop saves (or deletes)
         self._err_label.configure(text='')
         self._show_pw_state()
         self._show_state_label()
         self._update_states()
+
+    # ------------------------------------------------------------------ R48 AXIP suggestion
+    def _port_changed(self):
+        self._offer_axip()
+        self._update_states()           # greying and warnings of the new port (with the suggestion)
+
+    def _mh_entries(self, port_id) -> list:
+        mh = self._axip_lookup.get('mh')
+        get = getattr(mh, 'get_mh_db_by_port', None)
+        if not callable(get):
+            return []
+        try:
+            return list((get(port_id) or {}).values())
+        except Exception as ex:          # MH changes while read: no suggestion this time
+            logger.debug(f"BBS partner: MH not readable: {ex}")
+            return []
+
+    def _userdb_axip(self, call: str):
+        get = getattr(self._axip_lookup.get('userdb'), 'get_AXIP', None)
+        if not callable(get):
+            return None
+        try:
+            return get(call)
+        except Exception as ex:          # user DB not reachable: MH only
+            logger.debug(f"BBS partner: user DB AXIP not readable: {ex}")
+            return None
+
+    def _offer_axip(self):
+        """ an empty host on an AXIP port gets the suggested address; a typed host is never replaced """
+        if not self._call or 'axip_host' not in self._vars or self._vars['axip_host'].get().strip():
+            return
+        form = self.form_now()
+        if not pm.field_states(form, self._ports).get('axip_host'):
+            return
+        port_id = pm._int(form.get('port_id'))
+        offer = pm.axip_suggestion(self._call, self._userdb_axip(self._call), self._mh_entries(port_id),
+                                   own_calls(self._pms_cfg, self._popt_cfg))
+        if not offer:
+            return
+        self._vars['axip_host'].set(offer['host'])
+        if offer.get('port') and not self._vars['axip_port'].get().strip():
+            self._vars['axip_port'].set(str(offer['port']))
+        self._axip_offer = dict(offer, port_id=port_id)
+
+    def _axip_tip_text(self) -> str:
+        text = '\n'.join(t for t in (self._get_optional('bbs_tip_axip_add'), self._get('bbs_fwd_way_hint'),
+                                     self._get('bbs_axip_no_addr_hint')) if t)
+        offer = self._axip_offer
+        if not offer or 'axip_host' not in self._vars or self._vars['axip_host'].get().strip() != offer['host']:
+            return text
+        if offer['source'] == 'userdb':
+            src = self._get('bbs_axip_sugg_userdb')
+        else:
+            when = offer.get('when')
+            when = when.strftime('%d.%m.%y %H:%M') if hasattr(when, 'strftime') else '-'
+            src = self._get('bbs_axip_sugg_mh').format(offer.get('port_id'), when)
+        return f"{text}\n{src}" if text else src
 
     def _show_pw_state(self):
         if self._has_bbs_pw is None or not self._call:
@@ -404,6 +537,56 @@ class BBSPartnerSettings(SettingsTab):
                 widget.state(['!disabled'] if on else ['disabled'])
         for key, btn in (('schedule', self._btn_sched), ('conn_script', self._btn_script)):
             btn.state(['!disabled'] if states.get(key, True) else ['disabled'])
+        self._mark_no_addr(states)
+        self._show_warnings()
+
+    def _mark_no_addr(self, states=None):
+        """ N148: the tab's warning mark (▲, as on the labels) behind the switch while an AXIP partner without
+            address is taken without password """
+        form = self.form_now()
+        if states is None:
+            states = pm.field_states(form, self._ports)
+            on = states.get('axip_no_addr_strict', True)
+            self._widgets['axip_no_addr_strict'].state(['!disabled'] if on else ['disabled'])
+        text = self._get('bbs_axip_no_addr_strict')
+        self._widgets['axip_no_addr_strict'].configure(
+            text=f"{text} {STATE_SYMBOL['wait']}" if pm.no_addr_open(form, states) else text)
+
+    def _show_warnings(self):
+        self._field_warn, self._via_own = {}, []
+        if self._call:
+            self._field_warn = self._warnings_by_field()
+        for key in WARN_FIELDS:
+            label, text = self._labels[key]
+            label.configure(text=f"{STATE_SYMBOL['wait']} {text}" if key in self._field_warn else text)
+        if self._via_own and not self._widgets['via_calls'].instate(['disabled']):
+            self._btn_via_repair.grid()
+        else:
+            self._btn_via_repair.grid_remove()
+
+    def _repair_via(self):
+        """ R48 F2: only the own calls the warning names leave Via; a change like typing, saved with Save """
+        if not self._via_own:
+            return
+        var = self._vars['via_calls']
+        var.set(pm.via_without(var.get(), self._via_own))
+        self._show_warnings()
+
+    def _warnings_by_field(self) -> dict:
+        new, _errors = self._collect()
+        try:
+            own_ports = chk.own_axip_ports(self._popt_cfg)
+        except Exception as ex:          # no port config: loopback is named without 'own port'
+            logger.debug(f"BBS partner: own AXIP ports not readable: {ex}")
+            own_ports = None
+        warns = pm.warnings(new, self._call, self._ports, own_calls(self._pms_cfg, self._popt_cfg),
+                            self._has_bbs_pw, own_ports)
+        ret = {}
+        self._via_own = [str(w[2]) for w in warns if w[1] == 'bbs_warn_via_own']
+        for warn in warns:
+            field = str(warn[0]).partition('.')[2]
+            ret.setdefault(WARN_FIELD_OF.get(field, field), []).append(error_line(warn, self._lang))
+        return {k: v for k, v in ret.items() if k in WARN_FIELDS}
 
     def _changed(self) -> bool:
         return bool(self._call) and self.form_now() != self._form0
@@ -460,8 +643,8 @@ class BBSPartnerSettings(SettingsTab):
     # ------------------------------------------------------------------ actions
     def _ask_call(self, title_key: str, initial: str = ''):
         try:
-            call = simpledialog.askstring(self._get(title_key), self._get('bbs_p_ask_call'),
-                                          initialvalue=initial, parent=self)
+            call = ask_string(self._get(title_key), self._get('bbs_p_ask_call'),
+                              initialvalue=initial, parent=self)
         except tk.TclError:
             return None
         return str(call).strip().upper() if call else None

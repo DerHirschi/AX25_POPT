@@ -171,6 +171,27 @@ class RoutingAdmin:
         return dict(cfg=result, warnings=problems, overwritten=overwritten)
 
     # ---- routing on/off ------------------------------------------------
+    def share_allow(self, text: str, allow: bool) -> str:
+        """NETROM-107 (KOORDINATION 23.12.): allow several nodes behind an AXIP address (bridge) or take it back.
+        Returns the normalized 'ip:port'."""
+        from core.routing.config import AXIP_SHARE_ALLOW_MAX, norm_share_addr
+        addr = norm_share_addr(text)
+        if not addr:
+            raise AdminError('Syntax: <ip:port>, e.g. 192.0.2.1:10093')
+
+        def fnc(routing):
+            share = routing.setdefault('axip_share', {})
+            entries = [a for a in (norm_share_addr(x) for x in share.get('allow', []) or []) if a]
+            if allow and addr not in entries:
+                if len(entries) >= AXIP_SHARE_ALLOW_MAX:
+                    raise AdminError(f'At most {AXIP_SHARE_ALLOW_MAX} addresses.')
+                entries.append(addr)
+            elif not allow and addr in entries:
+                entries.remove(addr)
+            share['allow'] = entries
+        self._change(fnc)
+        return addr
+
     def set_enabled(self, enabled: bool):
         def fnc(routing):
             routing['enabled'] = bool(enabled)

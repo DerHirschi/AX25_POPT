@@ -24,6 +24,7 @@ from core.qso_store import QsoStore
 from core import release_request
 from core.shutdown_steps import ShutdownCoordinator
 from core.conn_hist_worker import start_conn_hist_worker
+from ax25.ax25_l3.peer_params import start_writer as start_peer_params_writer, stop_writer as stop_peer_params_writer
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -82,6 +83,7 @@ CORE_PART_SLOTS = (
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
     '_core_tasker', '_qso_store', '_net_inventory', '_peer_params', '_dx_mode', '_conn_hist_worker',
+    '_peer_params_writer',
 )
 
 
@@ -258,6 +260,7 @@ class PoPTCore(object):
         # Peer station parameters (AX25_GEGENSTATION_PARAMETER.md, DEV-UserDB, R43): store over the DB, limit
         # db_maint_cfg.peer_params_max, closed by its shutdown step before the DB
         self._peer_params = self._start_peer_params()
+        self._peer_params_writer = self._start_peer_params_writer()
 
         #######################################################
         # BBS
@@ -462,6 +465,9 @@ class PoPTCore(object):
         if notify_hub is not None:
             step('notify uninstall', uninstall_notify)
             step('notify', notify_hub.stop, timeout=3.0)
+        # R48: the peer_params writer before 'services', which closes its store (CORE>AX25-41)
+        if self._peer_params_writer is not None:
+            step('peer_params writer', stop_peer_params_writer, timeout=2.0)
         # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
         if self._shutdown is not None:
             step('services', self._shutdown.run, port_id=None)
@@ -706,6 +712,15 @@ class PoPTCore(object):
             return start_peer_params(self, self._shutdown)
         except Exception as ex:
             logger.error(f"PH: peer params start failed: {ex!r}")
+            return None
+
+    def _start_peer_params_writer(self):
+        """ R48 (KOORDINATION>AX25-74): peer parameters are written in their own thread, not in the core tasker;
+            None: the tasker writes as before """
+        try:
+            return start_peer_params_writer(self.get_peer_params)
+        except Exception as ex:
+            logger.error(f"PH: peer_params writer not started: {ex!r}")
             return None
 
     def get_peer_params(self):

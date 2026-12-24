@@ -6,8 +6,9 @@ admin.reset_history/set_ban_note, sec.load_archive.
 """
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk, simpledialog
+from tkinter import messagebox, ttk
 
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
 from gui.security import row_menus as rmenu
@@ -159,8 +160,8 @@ class BansTab(ttk.Frame):
                 self._win.refresh()
                 return
             if 'protected' in err and not force:
-                answer = simpledialog.askstring(tr('sec_confirm_title'), tr('sec_confirm_protected').format(target),
-                                                parent=self._win.window)
+                answer = ask_string(tr('sec_confirm_title'), tr('sec_confirm_protected').format(target),
+                                    parent=self._win.window)
                 if answer is not None and answer.strip() == target:
                     self._ban(force=True)
                 else:

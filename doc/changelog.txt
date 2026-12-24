@@ -1,6 +1,93 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Monitor, Farbe „Eigene PMS/BBS“: Hat die Box dasselbe Grundrufzeichen wie die eigene Station (z. B. Box -8),
+  zählt nur noch genau das Box-Rufzeichen. Vorher wurde jeder eigene Verkehr in der PMS-Farbe gezeigt, und die
+  TX/RX-Farben des Ports gingen verloren.
+- Routenverfolgung: Eine NRR-Antwort ohne offene Anfrage erscheint nicht mehr als grüne Zeile mit Ziel „?“.
+  Pfade mit „?“ erzeugen im Netzinventar keine stündliche Warnung mehr.
+- AXIP-Adressprüfung: Eine Sperre trifft nur noch Links an der gesperrten Adresse. Derselbe Call von einer
+  neuen Adresse (dynamische IP, NAT, eigener UDP-Port) kommt wieder hoch. Ein Link mit anderer SSID an anderer
+  Adresse bleibt unberührt und wird auch nicht als gewarnt angezeigt. Ein zweiter L2-Link eines gehaltenen Calls
+  beendet nicht mehr den laufenden. Wird „lock“ ausgeschaltet, enden laufende Sperren sofort.
+- BBS-Forward über den eigenen Node: Die Box schickt vor dem Forward keine eigene Zeile mehr („N <Name>“ auf eine
+  Kennung mit „?“). Die Gegenstelle las sie als erste Zeile ohne SID und lehnte den Forward ab. Dasselbe gilt für
+  durchgeschaltete Verbindungen: Dort sendet die CLI weder Namen noch //SI noch einen PRP-Start.
+- Routing, Reiter Routenverfolgung: Kehrt eine eigene NRR-Anfrage über eine Schleife zurück, ohne das Ziel
+  erreicht zu haben, steht sie jetzt orange als „nicht erreicht“ in der Liste. Die Pfad-Anzeige markiert den Hop,
+  an dem sie umkehrte, und schreibt „Schleife – Ziel … nicht erreicht (kehrt um bei …)“.
+- Routing, Pfad der Routenverfolgung: Ein Tooltip auf „?“ erklärt „Knoten ohne NRR-Eintrag“ (die Anfrage wurde
+  weitergeleitet, ohne dass sich der Knoten eingetragen hat, z. B. ein Digipeater ohne NRR).
+- Zeitplan-Dialog (Baken, FWD-Partner, AutoMail): Stunden lassen sich als „von – bis“ ankreuzen, auch über
+  Mitternacht (22 bis 6 = 22, 23, 0 … 5). „bis“ zählt nicht mit, leere Felder bedeuten den ganzen Tag. Gespeichert
+  wird wie bisher als Stunden-Haken.
+- Seitenleiste, Set > CH: wieder eine Ansicht ohne Unterreiter, angeordnet wie im Zweig dev. Links
+  Max Pac, Pac Len, T2 und die Schalter, daneben RTT, „QSO löschen“, Link-Halter und die neuen Schalter ANSI,
+  Zeitstempel und RX-BEEP, rechts Verbindungsdauer, Puffer, TX/RX, Status und die Dateiübertragung.
+- GUI: Eingabefenster (z. B. Alias, Qualität, IP-Routen, Token, Stufen) im Stil des gewählten Themes, auch
+  im dunklen Theme. Lange Texte brechen um, Enter = OK, Esc = Abbrechen; eine falsche Zahl oder zu lange
+  Eingabe wird im Fenster erklärt, statt es zu schließen. Bisher kam das Tk-Standardfenster.
+- Routenverfolgung (NRR): Kommt die eigene Anfrage über eine Schleife zurück, ohne das Ziel erreicht zu haben
+  (kein Ziel und kein Wendepunkt-* im Pfad), heißt das Ergebnis jetzt „Ziel nicht erreicht“ (not_reached) mit dem
+  Knoten, an dem sie umgekehrt ist. Vorher stand dort „ok“. Das zählt jetzt überall wie „nicht erreichbar“:
+  Wie bei einem Timeout sperrt die Wegprüfung diesen Weg (Ziel über den ersten Hop) erst nach „Fehler bis
+  tot“ (fail_count) und nur mit „Tote Wege sperren“; andere Wege zum Ziel bleiben. Kein Erfolg in Statistik und
+  Laufzeit. Eine beantwortete Prüfung (ok) dazwischen setzt die Zählung zurück, auch für Timeouts. Eine von TNN
+  gemeldete Schleife (*<loop>) zählt jetzt genauso und sperrt nicht mehr sofort. Als „ok“ gilt eine Antwort nur
+  noch, wenn das Ziel selbst sie mit * gewendet hat.
+- Gegenstations-Parameter: Gegenstellen mit EAX (Modulo 128) werden jetzt gespeichert. Bisher lehnte die Datenbank
+  ihren ganzen Eintrag ab (Warnung „modulo = 128 is no integer for TINYINT“). Eine bestehende MySQL-Tabelle wird beim
+  ersten Schreiben einmal angepasst (Spalte modulo), SQLite braucht nichts.
+- BBS: Die BBS bremst den Kern nicht mehr bis 2,6 s. Neue Mails werden in Häppchen von 0,25 s für den Forward
+  geprüft und die Zweisekunden-Aufgaben auf mehrere Läufe verteilt. Ein Schritt über 0,3 s steht mit Namen und
+  Dauer im Log.
+- BBS: Zeigt ein Forward-Partner auf diese PoPT selbst (Via ist ein eigenes Rufzeichen oder die AXIP-Adresse
+  ist dieser Rechner mit dem eigenen AXIP-Port), warnt die BBS beim Start im Log und einmal per Sysop-PN, die
+  Einstellungsprüfung und --bbs-partner ebenfalls. Typisch nach dem Zusammenlegen von Node und Box; geändert
+  wird nichts.
+- BBS: Forward-Partner "Ausgehend über den eigenen Node": Die Box ruft den Partner wie unter TNN über den eigenen
+  Node (lokaler Link, dann "C <Partner>"). Nachbar und AXIP-Adresse muss nur der Node kennen.
+- BBS: Ein Forward-Partner wird mit jeder SSID seines Rufzeichens angenommen, auf jedem Weg (Digis und Nodes ändern
+  die SSID). Nur bei mehreren Partner-Einträgen mit demselben Rufzeichen entscheidet die exakte SSID.
+- BBS: Ein Forward-Partner ohne eingetragene AXIP-Adresse wird eingehend angenommen (Nutzerentscheid). Ein gesetztes
+  Forward-Passwort muss stimmen; ohne Passwort steht je Sitzung eine Warnung im Log. Neuer Schalter je Partner
+  "Ohne AXIP-Adresse nur mit Forward-Passwort" (ab Werk aus). Auch für Partner mit "Ausgehend über den eigenen Node".
+- BBS: Die Schleifenwarnung erkennt auch 0.0.0.0, :: und localhost.localdomain als diesen Rechner.
+- BBS: Forward über den eigenen Node im echten Betrieb: Die Weiterverbindung des Nodes zum Partner bekommt keine
+  Box-Oberfläche mehr, die die Kennung des Partners als eingehenden Forward las. Eine ausgehende Verbindung wird nie
+  als eingehender Forward angenommen. Kein PRP-Versuch und kein ERROR "Can't get PRP" mehr nach einer BBS-Kennung.
+- BBS: Forward-Partner, die zuerst den eigenen Node und dann per C die Box auf demselben Rechner verbinden
+  (Local Link), werden wieder angenommen. Geprüft wird ihre Verbindung am Node: genaues Rufzeichen mit SSID,
+  konfigurierter Port, bei AXIP die eingetragene Adresse, L4 nur mit "Forward über L4", Telnet nie. Wird ein
+  Partner abgelehnt, sagt das Log, was im Partner-Eintrag fehlt (z. B. "AXIP address of ... not set").
+- Routing: PoPT erkennt zwei Node-Programme hinter derselben AXIP-Adresse (gleiche IP und gleicher UDP-Port).
+  Es zählen nur Nachbarn, die selbst Rundsendungen schicken; eine PoPT-Instanz mit Node und Box auf einer
+  Adresse zählt nicht. PoPT warnt im Log und im Routing-Fenster: „beim Sysop um getrennte UDP-Ports bitten“.
+  Nach 3 Auffälligkeiten (L3RTT-Timeout, gleichzeitige Abbrüche, Frames des anderen Rufzeichens) werden
+  Auto-Links gesperrt, mit Nachprüfung nach 10 min, 30 min, dann alle 2 h. Feste Links bekommen nur die Warnung.
+  Freigabe von Hand: ROUTING UNLOCK <call>. Alles einstellbar unter routing.axip_share.
+  L3RTT-Timeouts allein sperren nicht. Adressen mit mehreren Knoten (z. B. Funkbrücken) lassen sich mit
+  ROUTING SHARE ALLOW <ip:port> freigeben. Getrennt werden nur Links, auf denen selbst Auffälligkeiten
+  ankamen; die anderen Links der Adresse bleiben stehen, werden aber nicht neu aufgebaut.
+- Routing-Fenster: Im Reiter Links steht bei einem gesperrten Link „gesperrt: <Grund>, nächste Prüfung hh:mm“,
+  bei einer Warnung der Sysop-Hinweis. Der Knopf „Freigeben“ hebt die Sperre nach Rückfrage auf. Neuer Reiter
+  Konfiguration › AXIP-Adresse mit allen Schaltern, Zeiten und erlaubten Adressen (Brücken), mit Tooltips.
+- Digi: „C BOX via NODE“ geht wieder, wenn Box und Node in derselben Instanz laufen. Ist das Ziel eine Station
+  dieser Instanz auf dem Port, stellt der Digi lokal zu, statt weiterzusenden. Bisher trennten beide Seiten alle
+  paar Sekunden („already on the sending port“).
+- Routing: Ein L3RTT-Timeout löst nur noch einen Link-Reset aus. Bisher standen zwei bis drei Resets in derselben
+  Sekunde im Log.
+- Routing-Fenster, Statistik-Reiter: öffnet wieder ohne Fehler, auch mit Stunden-Daten im neuen RTT-Format
+  (4 Werte statt 3). Kaputte Einträge werden übersprungen.
+- Routing-Log: Jedes „down“ eines Links nennt jetzt den Grund, z. B. DISC oder DM vom Nachbarn, eigener DISC
+  mit Anlass (keine L3-Aktivität, Link aus, vom Sysop) oder keine Antwort auf Polls.
+- Routing: Während ein Port neu startet (z. B. geänderte AXIP-Stationsliste), wartet der Link-Aufbau auf den
+  Port. Bisher kam „refused: Error: Invalid Port“, und der Versuch zählte als Fehlversuch.
+- Routing: Ruft ein Nachbar an, während unser Link zu ihm steht, behandelt PoPT das wie einen Link-Reset. Die
+  Routen bleiben, einer der beiden L2-Links wird beendet; auf beiden Seiten derselbe. Bisher gingen die Routen
+  verloren.
+- Seitenleiste, Reiter PRP: wieder eine Ansicht ohne Unterreiter. Die Knöpfe stehen in drei Zeilen
+  (Verbindung, Remote-Monitor, Admin mit CLI-ESC) und passen bei 1280x720 ohne Scrollen.
 - Security: Binärdaten an der CLI (z. B. Frames eines Nachbarknotens) zählen nicht mehr als Abtasten (cmd_probe), sondern als eigene Art cmd_binary (nur erfasst, NETROM-104)
 - Node-CLI: Ein Nachbarknoten, den die Autoroute ablehnt, bleibt verbunden, aber seine IP-, ARP- und Segment-Frames
   (bei abgeschaltetem Routing auch NET/ROM und FlexNet) landen nicht mehr als Befehle in der CLI. Bisher zählte das
@@ -107,6 +194,11 @@ Neu:
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.
 - MH: Die Grenzen der MH-Liste (höchstens Einträge, Wege und Ziele je Station) lassen sich jetzt im MH-Fenster
   einstellen, Reiter MH, Knopf „Grenzen …“. Bisher ging das nur aus der Ferne per PRP-Admin.
+- Statistik-Fenster: Die Auswahl (Links, Ports, Partner …) passt bei beliebig vielen Einträgen ins Fenster. Statt
+  einer Zeile Haken, die bei vielen Links rechts aus dem Fenster lief, steht dort „Auswahl: 5 von 20 ▾“. Der Knopf
+  öffnet eine Liste mit Suchfeld und Haken, dazu „Alle“, „Keine“ und „Top 5“; jede Änderung gilt sofort. Ab Werk
+  sind weiter die 5 aktivsten bzw. schlechtesten gewählt. Neu: Die Tabelle darunter zeigt alle Einträge, die
+  gewählten fett; ein Klick auf eine Zeile nimmt den Eintrag in den Graph oder heraus.
 - Statistik-Fenster: Die Zeitraum-Leiste zeigt das Jahr zweistellig (z. B. „23.12.26 02:15 bis 23.12.26 03:15“).
   So passt die Knopfzeile auch im Thema „classic“ mit breiterer Schrift ganz ins Fenster (vorher ragte
   „Neu laden“ bei 1280×720 um 12 px hinaus).

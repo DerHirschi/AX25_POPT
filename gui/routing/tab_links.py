@@ -1,10 +1,11 @@
 """Tab 'Links': TNN-like state of every configured link (TNN commands L + R) and link actions."""
 import tkinter as tk
-from tkinter import ttk, simpledialog, messagebox
+from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from core.routing.config import getNew_link_cfg
+from gui.gui_classes.guiCL_ask import ask_integer
 from gui.routing.status_model import link_state
 from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, source_text, lock_text, \
     link_off_from_auto, is_auto_link
@@ -12,7 +13,9 @@ from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag,
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.routing.link_dialog import LinkDialog, port_choices
 from gui.routing import locks_model
+from gui.routing import share_model
 from gui.gui_classes.guiCL_tooltip import CellTip
+from gui.gui_classes.guiCL_info import info_icon
 
 COLUMNS = [
     ('call', 'rt_col_alias_call', 140),
@@ -52,9 +55,13 @@ class LinksTab(ttk.Frame):
         ttk.Button(bar, text=s('rt_btn_enable_toggle'), command=self._toggle_enabled).pack(side=tk.LEFT, padx=2)
         self._qual_btn = ttk.Button(bar, text=s('rt_btn_quality'), command=self._set_quality)
         self._qual_btn.pack(side=tk.LEFT, padx=2)
+        # NETROM-107: release a link locked for a shared AXIP address (with a question)
+        self._unlock_btn = ttk.Button(bar, text=s('rt_btn_share_unlock'), command=self._share_unlock)
+        self._unlock_btn.pack(side=tk.LEFT, padx=2)
         self._count = ttk.Label(bar, text='')
         self._count.pack(side=tk.RIGHT, padx=4)
-        ttk.Label(bar, text=s('rt_hint_measure'), foreground='').pack(side=tk.LEFT, padx=12)
+        # the hint behind ⓘ: with 'Release' (NETROM-107) the row was up to 55 px too wide at 1280x720 (vps)
+        info_icon(bar, s('rt_hint_measure')).pack(side=tk.LEFT, padx=8)
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
         self.table = SortableTree(pane, COLUMNS, height=12)
@@ -63,7 +70,8 @@ class LinksTab(ttk.Frame):
         self._detail.pack(fill=tk.BOTH, expand=True)
         pane.add(self.table, weight=3)
         pane.add(detail, weight=2)
-        ttk.Label(self, text=s('rtl_legend')).pack(fill=tk.X, padx=6, pady=(0, 4))
+        # wraps: RU with 10 % wider fonts was 7 px too wide at 1280x720 (ws, R48 fit test)
+        ttk.Label(self, text=s('rtl_legend'), wraplength=1180, justify=tk.LEFT).pack(fill=tk.X, padx=6, pady=(0, 4))
         self.table.heading_tips({'locks': s('rtl_heading_tip')})
         self.lock_tip = CellTip(self.table.tree, self._lock_tip)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
@@ -93,11 +101,14 @@ class LinksTab(ttk.Frame):
             alias = (('#' if peer['hidden'] and not peer['alias'].startswith('#') else '') + peer['alias'])
             typ = peer['soll_typ'] if peer['soll_typ'] == peer['typ'] else f"{peer['soll_typ']}/{peer['typ']}"
             info = peer['last_error'] or peer['info']
+            share = share_model.state_line(peer, s)
             if peer['soll_typ'] == 'F' and not peer['last_error']:
                 ssid_low = peer['call'].partition('-')[2] or '0'
                 info = f"SSID {ssid_low}-{peer.get('ssid_high', 0)}  {peer.get('version') or ''}  {info}".strip()
             if not peer['enabled']:
                 state = s('rt_state_off')
+            elif share_model.is_locked(peer):
+                state = s('rt_state_share_locked')
             elif peer.get('on_demand') and peer['link_state'] == 'down':
                 state = s('rt_state_on_demand')
             else:
@@ -118,7 +129,7 @@ class LinksTab(ttk.Frame):
                 f"{st['rx_frames']}/{st['rx_l3']}/{st['rx_nodes']}/{st['rx_rtt']}",
                 f"{st['tx_frames']}/{st['tx_l3']}/{st['tx_nodes']}/{st['tx_rtt']}",
                 f"{st['errors']}/{st['resets']}",
-                info,
+                f'{share}  {info}'.strip() if share else info,
             ), (tag,)))
         self.table.set_rows(rows)
         self._count.configure(text=s('rt_links_count').format(links=len(rows), nodes=len(snap.get('nodes', []))))
@@ -150,7 +161,9 @@ class LinksTab(ttk.Frame):
         if peer is None:
             self._detail.set_text(s('rt_links_select'))
             self._qual_btn.state(['disabled'])
+            self._unlock_btn.state(['disabled'])
             return
+        self._unlock_btn.state(['!disabled'] if share_model.is_locked(peer) else ['disabled'])
         if peer['soll_typ'] == 'N-':
             self._qual_btn.state(['!disabled'])
         else:
@@ -172,6 +185,7 @@ class LinksTab(ttk.Frame):
                                          idle=peer.get('l3_idle', 0)),
             s('rt_link_detail_export').format(calls=' '.join(peer.get('no_export_via', [])) or '-'),
         ]
+        lines += share_model.detail_lines(peer, s)
         if is_auto_link(peer, self._snap):
             entry = next((a for a in (self._snap.get('auto') or {}).get('links', [])
                           if (a['call'], a['port_id']) == (peer['call'], peer['port_id'])), {})
@@ -219,6 +233,18 @@ class LinksTab(ttk.Frame):
         if peer:
             self._win.engine_call('disconnect', peer['call'], peer['port_id'])
             self._win.set_status(self._getTabStr('rt_done_disconnect').format(call=peer['call']))
+
+    def _share_unlock(self):
+        """NETROM-107: lift the lock for a shared AXIP address by hand (engine action, like ROUTING UNLOCK)"""
+        s = self._getTabStr
+        peer = self._selected_peer()
+        if peer is None or not share_model.is_locked(peer):
+            return
+        if not messagebox.askyesno(s('rt_btn_share_unlock'), s('rt_share_ask_unlock').format(call=peer['call']),
+                                   default='no', parent=self):
+            return
+        self._win.engine_call('axip_unlock', peer['call'], peer['port_id'])
+        self._win.set_status(s('rt_done_share_unlock').format(call=peer['call']))
 
     def _toggle_enabled(self):
         peer = self._selected_peer()
@@ -271,9 +297,9 @@ class LinksTab(ttk.Frame):
         admin = self._win.admin()
         if peer is None or admin is None:
             return
-        value = simpledialog.askinteger(self._getTabStr('rt_btn_quality'),
-                                        self._getTabStr('rt_ask_quality').format(call=peer['call']),
-                                        minvalue=10, maxvalue=255, parent=self)
+        value = ask_integer(self._getTabStr('rt_btn_quality'),
+                            self._getTabStr('rt_ask_quality').format(call=peer['call']),
+                            minvalue=10, maxvalue=255, parent=self)
         if value is None:
             return
         admin.peer_l4para(peer['call'], peer['port_id'], quality=value)

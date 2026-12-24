@@ -56,6 +56,17 @@ _DE_EN = {
     'bbs_fwd_sf_pw_hint': ('Passwort = BBS-Passwort des Partners in der UserDB',
                            "Password = the partner's BBS password in the UserDB"),
     'bbs_fwd_in_l4': ('Forward auch über NET/ROM-L4 annehmen', 'Accept the forward over NET/ROM L4 too'),
+    # R48 (BBS-74 c): outgoing forward over the own node (fwd_via_node)
+    'bbs_fwd_via_node': ('Ausgehend über den eigenen Node (C <Partner>)', 'Outgoing over the own node (C <partner>)'),
+    # N148 (user): AXIP partner without address
+    'bbs_axip_no_addr_strict': ('Ohne AXIP-Adresse nur mit Forward-Passwort',
+                                 'Without AXIP address only with a forward password'),
+    'bbs_axip_no_addr_hint': ('Ohne AXIP-Adresse prüft PoPT nicht, woher der Partner kommt: Wer sein Rufzeichen über '
+                              'AXIP nennt, kann Mails einspeisen und die Mails für ihn abholen. Schutz: Adresse '
+                              'eintragen oder Forward-Passwort setzen',
+                              'Without an AXIP address PoPT does not check where the partner comes from: whoever '
+                              'gives its call over AXIP can feed in mails and fetch the mails for it. Protection: '
+                              'enter the address or set a forward password'),
     # review R19d SOLL 2: neither way proves the partner's call
     'bbs_fwd_way_hint': ('AXIP-Adresse und NET/ROM-L4 sind kein Nachweis (UDP-Absender fälschbar): '
                          'nur nach Absprache, besser mit S&F-Passwort',
@@ -166,10 +177,21 @@ _DE_EN = {
     'bbs_err_axip_port': ('AXIP-Port 1–65535: {}', 'AXIP port 1-65535: {}'),
     'bbs_err_via_many': ('höchstens 7 Digipeater, eingetragen: {}', 'at most 7 digipeaters, entered: {}'),
     'bbs_err_partner_exists': ('Partner gibt es schon', 'partner exists already'),
+    'bbs_err_script_no_via': ('Connect-Skript braucht einen Via-Eintrag oder "über den eigenen Node"',
+                              'a connect script needs a via call or "over the own node"'),
     'bbs_err_partner_unknown': ('Partner gibt es nicht', 'no such partner'),
     'bbs_warn_sf_pw_missing': ('Passwortschutz an, aber in der User-DB fehlt das BBS-Passwort von {}',
                                'password check on, but the user DB has no BBS password for {}'),
     'bbs_warn_sysop_is_box': ('Sysop-Rufzeichen ist das BBS-Rufzeichen: {}', 'sysop call is the BBS call: {}'),
+    # R48 (KOORDINATION>BBS-74): partner entry points at this very instance (node and box merged)
+    'bbs_warn_via_own': ('Via {} ist ein eigenes Rufzeichen: der Forward läuft in den eigenen Digi (Schleife). '
+                         'Via leeren', 'via {} is one of our own calls: the forward runs into our own digi (loop). '
+                         'Clear via'),
+    'bbs_warn_axip_self': ('AXIP-Adresse {} ist dieser Rechner mit dem eigenen AXIP-Port: Schleife. Echte Adresse '
+                           'des Partners eintragen', 'AXIP address {} is this computer with our own AXIP port: '
+                           "loop. Enter the partner's real address"),
+    'bbs_warn_axip_loopback': ('AXIP-Adresse {} ist dieser Rechner: nur richtig, wenn der Partner hier läuft',
+                               'AXIP address {} is this computer: only right if the partner runs here'),
     'bbs_warn_unknown_value': ('unbekannter Wert {} bleibt, bis du ihn änderst',
                                'unknown value {} stays until you change it'),
     # BBS settings: tooltips, tabs General and Ports (BS1)
@@ -633,6 +655,18 @@ _DE_EN = {
     'bbs_hold_gui_busy': ('Lade …', 'Loading …'),
     # R41 hold log: the mail was held (action 'hold', DEV-GUI-2 GUI-2>BBS-5)
     'bbs_hold_gui_act_hold': ('gehalten', 'held'),
+    # R48 partner tab: source of the suggested AXIP address (tooltip of the host field)
+    'bbs_axip_sugg_userdb': ('Vorschlag aus der Benutzerdatenbank – prüfen und speichern',
+                             'Suggested from the user DB - check and save'),
+    'bbs_axip_sugg_mh': ('Vorschlag aus MH, Port {}, zuletzt gehört {} – prüfen und speichern',
+                         'Suggested from MH, port {}, last heard {} - check and save'),
+    'bbs_via_repair': ('reparieren', 'repair'),
+    'bbs_tip_call_ssid_in': ('SSID wird beim Eingang nicht geprüft, außer es gibt mehrere Einträge mit demselben '
+                             'Rufzeichen',
+                             'The SSID is not checked on incoming forward, unless there are several entries with '
+                             'the same call'),
+    'bbs_tip_via_repair': ('Entfernt die eigenen Rufzeichen aus Via; gilt erst mit Speichern',
+                           'Removes the own calls from Via; takes effect with Save'),
 }
 
 _TR_BBS = {
@@ -872,6 +906,15 @@ _TR_BBS = {
                          'no máximo 7 digipeaters, inseridos: {}', 'al massimo 7 digipeater, inseriti: {}',
                          'не более 7 дигипитеров, введено: {}', 'не більше 7 дигіпітерів, введено: {}',
                          'como máximo 7 digipeaters, introducidos: {}'),
+    'bbs_err_script_no_via': ('een connect-script heeft een via-roepnaam of "via de eigen node" nodig',
+                              'un script de connexion demande un indicatif via ou « par le propre nœud »',
+                              'skript spojení potřebuje via značku nebo „přes vlastní uzel“',
+                              'skrypt połączenia wymaga znaku via lub „przez własny węzeł”',
+                              'um script de ligação precisa de um indicativo via ou "pelo próprio nó"',
+                              'uno script di connessione richiede un nominativo via o "tramite il proprio nodo"',
+                              'скрипту соединения нужен позывной via или «через свой узел»',
+                              'скрипту з\'єднання потрібен позивний via або «через власний вузол»',
+                              'un script de conexión necesita un indicativo via o "por el nodo propio"'),
     'bbs_err_partner_exists': ('partner bestaat al', 'le partenaire existe déjà', 'partner už existuje',
                                'partner już istnieje', 'o parceiro já existe', 'il partner esiste già',
                                'партнёр уже существует', 'партнер уже існує', 'el socio ya existe'),
@@ -894,6 +937,39 @@ _TR_BBS = {
                               'позывной sysop совпадает с позывным BBS: {}',
                               'позивний sysop збігається з позивним BBS: {}',
                               'el indicativo del sysop es el de la BBS: {}'),
+    'bbs_warn_via_own': (
+        'via {} is een eigen roepnaam: de forward loopt in de eigen digi (lus). Via leegmaken',
+        "via {} est un de nos indicatifs : le forward entre dans notre propre digi (boucle). Videz via",
+        'via {} je naše vlastní značka: forward vede do vlastního digi (smyčka). Vymažte via',
+        'via {} to nasz własny znak: forward trafia do własnego digi (pętla). Wyczyść via',
+        'via {} é um indicativo nosso: o forward entra no próprio digi (laço). Limpe o via',
+        'via {} è un nostro nominativo: il forward entra nel nostro digi (ciclo). Svuotare via',
+        'via {} — наш собственный позывной: форвард идёт в свой же диги (петля). Очистите via',
+        'via {} — наш власний позивний: форвард іде у власний дигі (петля). Очистіть via',
+        'via {} es un indicativo propio: el forward entra en el propio digi (bucle). Vacíe via'),
+    'bbs_warn_axip_self': (
+        'AXIP-adres {} is deze computer met onze eigen AXIP-poort: lus. Vul het echte adres van de partner in',
+        "l'adresse AXIP {} est cet ordinateur avec notre propre port AXIP : boucle. Saisissez la vraie adresse "
+        "du partenaire",
+        'AXIP adresa {} je tento počítač s naším AXIP portem: smyčka. Zadejte skutečnou adresu partnera',
+        'adres AXIP {} to ten komputer z naszym portem AXIP: pętla. Wpisz prawdziwy adres partnera',
+        'o endereço AXIP {} é este computador com a nossa porta AXIP: laço. Indique o endereço real do parceiro',
+        "l'indirizzo AXIP {} è questo computer con la nostra porta AXIP: ciclo. Inserire l'indirizzo reale del "
+        "partner",
+        'адрес AXIP {} — этот компьютер с нашим портом AXIP: петля. Введите настоящий адрес партнёра',
+        'адреса AXIP {} — цей комп’ютер з нашим портом AXIP: петля. Введіть справжню адресу партнера',
+        'la dirección AXIP {} es este ordenador con nuestro puerto AXIP: bucle. Introduzca la dirección real '
+        'del socio'),
+    'bbs_warn_axip_loopback': (
+        'AXIP-adres {} is deze computer: alleen juist als de partner hier draait',
+        "l'adresse AXIP {} est cet ordinateur : correct seulement si le partenaire tourne ici",
+        'AXIP adresa {} je tento počítač: správně jen tehdy, když partner běží zde',
+        'adres AXIP {} to ten komputer: poprawne tylko, gdy partner działa tutaj',
+        'o endereço AXIP {} é este computador: só está certo se o parceiro correr aqui',
+        "l'indirizzo AXIP {} è questo computer: giusto solo se il partner gira qui",
+        'адрес AXIP {} — этот компьютер: верно, только если партнёр работает здесь',
+        'адреса AXIP {} — цей комп’ютер: правильно, лише якщо партнер працює тут',
+        'la dirección AXIP {} es este ordenador: solo es correcto si el socio funciona aquí'),
     'bbs_warn_unknown_value': ('onbekende waarde {} blijft tot je hem wijzigt',
                                "la valeur inconnue {} reste jusqu'à ce que vous la modifiiez",
                                'neznámá hodnota {} zůstane, dokud ji nezměníte',
@@ -1556,6 +1632,36 @@ _TR_BBS = {
                       'Aceitar também o forward por NET/ROM L4', 'Accetta il forward anche via NET/ROM L4',
                       'Принимать forward и через NET/ROM L4', 'Приймати forward також через NET/ROM L4',
                       'Aceptar también el forward por NET/ROM L4'),
+    'bbs_fwd_via_node': ('Uitgaand via de eigen node (C <partner>)', 'Sortant via le propre nœud (C <partenaire>)',
+                         'Odchozí přes vlastní uzel (C <partner>)', 'Wychodzący przez własny węzeł (C <partner>)',
+                         'Saída pelo próprio nó (C <parceiro>)', 'In uscita tramite il proprio nodo (C <partner>)',
+                         'Исходящий через свой узел (C <партнёр>)', 'Вихідний через власний вузол (C <партнер>)',
+                         'Saliente por el propio nodo (C <socio>)'),
+    'bbs_axip_no_addr_strict': (
+        'Zonder AXIP-adres alleen met forward-wachtwoord', "Sans adresse AXIP seulement avec mot de passe de forward",
+        'Bez adresy AXIP jen s heslem forwardu', 'Bez adresu AXIP tylko z hasłem forwardu',
+        'Sem endereço AXIP só com senha de forward', 'Senza indirizzo AXIP solo con password di forward',
+        'Без адреса AXIP только с паролем форварда', 'Без адреси AXIP лише з паролем форварду',
+        'Sin dirección AXIP solo con contraseña de forward'),
+    'bbs_axip_no_addr_hint': (
+        'Zonder AXIP-adres controleert PoPT niet waar de partner vandaan komt: wie zijn roepnaam via AXIP noemt, kan '
+        'berichten invoeren en de berichten voor hem ophalen. Bescherming: adres invullen of forward-wachtwoord',
+        "Sans adresse AXIP, PoPT ne vérifie pas d'où vient le partenaire : qui donne son indicatif via AXIP peut "
+        "injecter des messages et récupérer ceux qui lui sont destinés. Protection : adresse ou mot de passe",
+        'Bez adresy AXIP PoPT nekontroluje, odkud partner přichází: kdo uvede jeho značku přes AXIP, může vkládat '
+        'zprávy a vyzvednout zprávy pro něj. Ochrana: zadat adresu nebo heslo forwardu',
+        'Bez adresu AXIP PoPT nie sprawdza, skąd przychodzi partner: kto poda jego znak przez AXIP, może wprowadzać '
+        'wiadomości i odbierać wiadomości dla niego. Ochrona: wpisać adres lub hasło forwardu',
+        'Sem endereço AXIP o PoPT não verifica de onde vem o parceiro: quem indicar o seu indicativo por AXIP pode '
+        'inserir mensagens e levantar as mensagens para ele. Proteção: endereço ou senha de forward',
+        "Senza indirizzo AXIP PoPT non controlla da dove arriva il partner: chi indica il suo nominativo via AXIP può "
+        "immettere messaggi e prelevare quelli per lui. Protezione: indirizzo o password di forward",
+        'Без адреса AXIP PoPT не проверяет, откуда приходит партнёр: кто назовёт его позывной через AXIP, может '
+        'вносить сообщения и забирать сообщения для него. Защита: адрес или пароль форварда',
+        'Без адреси AXIP PoPT не перевіряє, звідки приходить партнер: хто назве його позивний через AXIP, може '
+        'вносити повідомлення й забирати повідомлення для нього. Захист: адреса або пароль форварду',
+        'Sin dirección AXIP PoPT no comprueba de dónde viene el socio: quien dé su indicativo por AXIP puede '
+        'introducir mensajes y recoger los mensajes para él. Protección: dirección o contraseña de forward'),
     'bbs_fwd_way_hint': (
         'AXIP-adres en NET/ROM L4 bewijzen niets (UDP-afzender is te vervalsen): alleen na afspraak, beter met een '
         'S&F-wachtwoord',
@@ -3003,6 +3109,52 @@ _TR_BBS = {
         'Почта для {} ждёт окна больше 24 ч. Проверь окно.',
         'Пошта для {} чекає на вікно понад 24 год. Перевір вікно.',
         'El correo para {} espera la ventana desde hace más de 24 h. Revisa la ventana.'),
+    # R48 (DEV-GUI, AI translated)
+    'bbs_axip_sugg_userdb': (
+        'Voorstel uit de gebruikersdatabase - controleren en opslaan',
+        "Proposé depuis la base d'utilisateurs - vérifier et enregistrer",
+        'Návrh z databáze uživatelů - zkontrolovat a uložit',
+        'Propozycja z bazy użytkowników - sprawdź i zapisz',
+        'Sugestão da base de utilizadores - verificar e guardar',
+        'Proposta dal database utenti - controlla e salva',
+        'Предложено из базы пользователей - проверь и сохрани',
+        'Запропоновано з бази користувачів - перевір і збережи',
+        'Sugerido desde la base de usuarios - revisar y guardar'),
+    'bbs_axip_sugg_mh': (
+        'Voorstel uit MH, poort {}, laatst gehoord {} - controleren en opslaan',
+        'Proposé depuis MH, port {}, entendu le {} - vérifier et enregistrer',
+        'Návrh z MH, port {}, naposledy slyšen {} - zkontrolovat a uložit',
+        'Propozycja z MH, port {}, ostatnio słyszany {} - sprawdź i zapisz',
+        'Sugestão do MH, porta {}, ouvido por último {} - verificar e guardar',
+        'Proposta da MH, porta {}, ultimo ascolto {} - controlla e salva',
+        'Предложено из MH, порт {}, последний раз слышен {} - проверь и сохрани',
+        'Запропоновано з MH, порт {}, востаннє чути {} - перевір і збережи',
+        'Sugerido desde MH, puerto {}, oído por última vez {} - revisar y guardar'),
+    'bbs_tip_call_ssid_in': (
+        'De SSID wordt bij inkomende forward niet gecontroleerd, behalve als er meerdere items met dezelfde '
+        'roepnaam zijn',
+        "Le SSID n'est pas vérifié en entrée, sauf s'il y a plusieurs entrées avec le même indicatif",
+        'SSID se u příchozího forwardu nekontroluje, pokud neexistuje více záznamů se stejnou značkou',
+        'SSID nie jest sprawdzany przy przychodzącym forwardzie, chyba że jest kilka wpisów z tym samym znakiem',
+        'O SSID não é verificado na entrada, exceto se houver várias entradas com o mesmo indicativo',
+        "L'SSID non viene controllato in ingresso, salvo se ci sono più voci con lo stesso nominativo",
+        'SSID при входящем форварде не проверяется, кроме случая, когда есть несколько записей с тем же '
+        'позывным',
+        'SSID під час вхідного форварду не перевіряється, крім випадку, коли є кілька записів з тим самим '
+        'позивним',
+        'El SSID no se comprueba en la entrada, salvo que haya varias entradas con el mismo indicativo'),
+    'bbs_via_repair': ('herstellen', 'réparer', 'opravit', 'napraw', 'reparar', 'ripara', 'исправить',
+                       'виправити', 'reparar'),
+    'bbs_tip_via_repair': (
+        'Verwijdert de eigen roepnamen uit Via; geldt pas na Opslaan',
+        'Retire les indicatifs propres de Via ; effectif après Enregistrer',
+        'Odstraní vlastní značky z Via; platí až po Uložit',
+        'Usuwa własne znaki z Via; obowiązuje dopiero po Zapisz',
+        'Remove os indicativos próprios de Via; vale só depois de Guardar',
+        'Rimuove i nominativi propri da Via; vale solo dopo Salva',
+        'Удаляет собственные позывные из Via; действует после Сохранить',
+        'Видаляє власні позивні з Via; діє після Зберегти',
+        'Quita los indicativos propios de Via; vale tras Guardar'),
 }
 
 

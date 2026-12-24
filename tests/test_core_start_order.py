@@ -24,7 +24,9 @@ BUILDERS = ('SQL_Database', 'StatisticsHub', 'DbNightJob', 'MH', 'ThreadManager'
             'default_sources', 'AutomationManager', 'PoPTCoreTasker', 'prune_logs_at_start', '_load_sound',
             # starts a thread on the (mock) MH: unmocked it polled the MagicMock every second until the end of
             # the run and let the cyclic GC free Tk objects of GUI tests in its thread (TK-GC1)
-            'start_conn_hist_worker')
+            'start_conn_hist_worker',
+            # R48: the peer_params writer thread, same reason
+            'start_peer_params_writer')
 
 
 def _read(core, getter):

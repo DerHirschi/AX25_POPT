@@ -56,7 +56,7 @@ CONV_CONNECTING_WARN_S = 60     # a host link that dials longer than this turns 
 # fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
 STAGES = {
     'host':     (2, 2),
-    'router':   (2, 0),
+    'router':   (2, 1),
     'digi':     (1, 0),
     'rx_echo':  (1, 1),         # PRIO 31: beside the digi, its own lines from source to target port
     'security': (3, 1),
@@ -251,7 +251,8 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         node.state, node.lines = OFF, [tr('sy_no_ports')]
         view.nodes[node.id] = node
     # services on the IP side without an own port box
-    ip_row = min(len(ip), MAX_SIDE_PORTS)
+    # R48: without port data the 'no data' box holds row 0 of the IP side (web lay on top of it)
+    ip_row = 1 if ports is None else min(len(ip), MAX_SIDE_PORTS)
     _web(view, inputs.get('web'), (4, ip_row), tr, inputs.get('converse'))
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
     _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
@@ -435,7 +436,7 @@ def _bbs(node: SchemaNode, b: Optional[dict], tr):
     node.lines = [f"{tr('sy_fwd_active')} {b.get('active', 0)}  {tr('sy_queue')} {b.get('queued', 0)}"]
     if b.get('last_error'):
         node.state = WARN
-        node.lines.append(str(b.get('last_error'))[:28])
+        node.lines.append(str(b.get('last_error')))      # whole: the box cuts it, its tooltip shows it (R48)
     else:
         node.state = ACTIVE if b.get('active') else OK
 

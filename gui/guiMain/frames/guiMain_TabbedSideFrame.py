@@ -30,6 +30,27 @@ from gui.aprs.aprs_side_view import APRSMsgSideView
 from sound.popt_sound import SOUND
 
 
+
+def connection_rows(port_handler) -> list:
+    """ [(key, conn)] of the side tab 'Connects', by channel. Channel 0 is no channel (CORE-53): many connections
+        can have it at once (uplink of a local link, not yet assigned) - each gets a row of its own, keyed
+        '0:<id>'; get_all_connections(with_null=True) held only one of them. Falls back to that dict without
+        ConnectionManager.all_connections (older core). """
+    cm = getattr(port_handler, 'connection_manager', None)
+    every = getattr(cm, 'all_connections', None)
+    if not callable(every):
+        return sorted(port_handler.get_all_connections(with_null=True).items(), key=lambda kv: kv[0])
+    rows, used = [], set()
+    for conn in every():
+        try:
+            ch = int(getattr(conn, 'ch_index', 0) or 0)
+        except (TypeError, ValueError):
+            ch = 0
+        key = ch if ch > 0 and ch not in used else f'{ch}:{id(conn)}'
+        used.add(key)
+        rows.append((ch, str(key), key, conn))
+    return [(key, conn) for _ch, _s, key, conn in sorted(rows, key=lambda r: (r[0], r[1]))]
+
 class SideTabbedFrame:
     def __init__(self, main_cl, frame, plot_frame=None, path_frame=None):
         """ plot_frame / path_frame: a frame, or a factory fnc(notebook) -> frame (B11: the plot frame is a
@@ -155,7 +176,7 @@ class SideTabbedFrame:
         ################################################
         #tab6_monitor.pack(expand=True, fill='both')
         ##############################################################
-        # Kanal: four inner tabs (user rule 22.12., sketch GUI-2>GUI-18 accepted), side_kanal.py
+        # Kanal: one view laid out like the branch dev (user decision N149), side_kanal.py
         build_kanal(tab1_kanal, self)
         #######################################################################
         # MH ##########################
@@ -644,7 +665,8 @@ class SideTabbedFrame:
             return
         item = self._connects_tree.item(selected_items[0])
         ch_id = int(item['values'][0])
-        self._root_class.switch_channel(ch_id)
+        if ch_id > 0:                   # channel 0 is no channel (CORE-53), like the row menu
+            self._root_class.switch_channel(ch_id)
 
     def _trace_entry_selected(self, event=None):
         pass
@@ -706,7 +728,8 @@ class SideTabbedFrame:
     def _update_connects(self):
         self._update_conn_his()
         port_handler = self._root_class.get_PH_mainGUI()
-        connects = port_handler.get_all_connections(with_null=True)
+        rows = connection_rows(port_handler)    # CORE-53: every connection on channel 0, not just one of them
+        connects = dict(rows)
         current_chids = set(connects.keys())  # Set für schnelle Checks
 
         # Entferne Einträge, die nicht mehr existieren
@@ -716,7 +739,7 @@ class SideTabbedFrame:
                 del self._connects_iid_map[ch_id]
 
         # Update oder füge neue Einträge hinzu (sortiert)
-        ch_list = sorted(connects.keys())
+        ch_list = [key for key, _conn in rows]
         for ch_id in ch_list:
             conn        = connects[ch_id]
             timer       = datetime.now() - conn.time_start
@@ -934,6 +957,9 @@ class SideTabbedFrame:
         if self._t2speech_var.get() != self._root_class.get_ch_var().t2speech:
             self._t2speech_var.set(self._root_class.get_ch_var().t2speech)
             ret = True
+        if self._autoscroll_var.get() != bool(self._root_class.get_ch_var().autoscroll):
+            self._autoscroll_var.set(bool(self._root_class.get_ch_var().autoscroll))
+            ret = True
         if self.show_channel_checks():      # the other side frame may have switched them
             ret = True
         return ret
@@ -1044,6 +1070,7 @@ class SideTabbedFrame:
 
     def _add_group(self, notebook, group: str):
         inner = ttk.Notebook(notebook, style=TAB_STYLE)
+        inner.bind('<<NotebookTabChanged>>', self.on_ch_stat_change, add='+')
         notebook.add(inner, text=GROUP_SHORT[group])
         self._sub_nbs[group] = inner
         return inner

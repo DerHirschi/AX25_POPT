@@ -1,6 +1,6 @@
 # gui/UserDB/guiRightLevelEditor.py
 import tkinter as tk
-from tkinter import ttk, messagebox, simpledialog
+from tkinter import ttk, messagebox
 
 from UserDB.UserDBmain import USER_DB, save_soon
 from cfg.constant import COLOR_MAP
@@ -9,6 +9,7 @@ from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
+from gui.gui_classes.guiCL_ask import ask_string
 from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.guiCL_cmd_rights import CmdRights, confirm_no_login
 from gui import rights_block_list as rbl
@@ -383,7 +384,7 @@ class RightLevelEditor(PoPTToplevel):
 
     # --- Level-Management-Methoden bleiben gleich ---
     def _add_new_level(self):
-        name = simpledialog.askstring(self._getTabStr('new_level'), self._getTabStr('new_level_name'), parent=self)
+        name = ask_string(self._getTabStr('new_level'), self._getTabStr('new_level_name'), parent=self)
         if not name or not name.strip():
             return
         name = name.strip()
@@ -406,7 +407,7 @@ class RightLevelEditor(PoPTToplevel):
             messagebox.showerror(self._getTabStr('error'), self._getTabStr(error), parent=self)
             return
 
-        new_name = simpledialog.askstring(self._getTabStr('rename_level'), f"{self._getTabStr('new_name')}:", initialvalue=current_name, parent=self)
+        new_name = ask_string(self._getTabStr('rename_level'), f"{self._getTabStr('new_name')}:", initialvalue=current_name, parent=self)
         if not new_name or not new_name.strip():
             return
         new_name = new_name.strip()
