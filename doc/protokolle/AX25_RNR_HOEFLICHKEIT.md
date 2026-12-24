@@ -155,6 +155,14 @@ t=15   MD2XYZ>MD1ABC I ...          normal transfer
 - So no T3 poll of ours falls into a courtesy period. When the reason `courtesy` is removed, T3 goes back to the
   own value: it is restarted with the own T3 from that moment (never earlier than the courtesy end).
 - Only T3. T1, N2, T2 and the T1 hold of the TX confirmation stay as they are (3.4).
+- T2 (since R50 automatic with a reserve for the peer's keying and a measured burst gap, foreign_protocols_ax25.md
+  L11; 1200 Bd factory 2.0 s, at most 2.30 s): the courtesy RNR goes out like every S frame of ours only after T2,
+  so it never cuts into a burst of the peer; it starts up to T2 after the peer's last I frame (before R50 about
+  1.5 s at 1200 Bd). RNR F and RR F answers to a poll go out at once as before. While holding, the peer sends no
+  I frames, so T2 does not run; the RR at the end goes out without delay. The gap measurement of T2 needs two
+  I frames in sequence that came faster after a frame of ours than the peer could have answered it; the first
+  I frame after the RR at the end of a courtesy normally does not meet that (the peer must key up first), and
+  when it does, the measured T2 stays under the cap of L11 like any other measurement.
 - A frame of the peer restarts T3 as today; the peer's polls during the courtesy therefore keep T3 from running
   out anyway. The rule matters when the peer does not poll (it has nothing to send any more).
 - Other busy reasons (`ft`, `app`, `digi`, `user`) keep today's T3 handling.
