@@ -47,6 +47,7 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
+from gui.guiMain.ui_access import core_call, gui_cfg_set
 
 
 
@@ -393,6 +394,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
         self.ui_collector = self._make_ui_collector()
         self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
+        # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror
+        self.ui_client, self.cfg_mirror = self._make_ui_client()
         # set GUI Var to Port Handler
         self._popt_handler.set_gui(self)
         #######################
@@ -418,6 +421,24 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         logger.info(self._logTag + f"stop requested ({req.reason}), closing PoPT without asking")
         self._destroy_win()
         return True
+
+    def _make_ui_client(self):
+        """ (LocalClient, CfgMirror): the only way of the window to the core (S2); (None, mirror) if the core
+        has no UI port (the mirror still writes the GUI's own areas) """
+        from cfg.cfg_mirror import CfgMirror
+        try:
+            from core.ui_port.client import LocalClient
+            client = LocalClient(self._popt_handler)
+        except (ImportError, AttributeError, TypeError, ValueError) as ex:
+            logger.warning(self._logTag + f"no UI client for the core ({ex!r}), commands are not sent")
+            client = None
+        return client, CfgMirror(client=client)
+
+    def close_ui_client(self):
+        """ the client id and its subscriptions go away (quit) """
+        client, self.ui_client = getattr(self, 'ui_client', None), None
+        if client is not None:
+            client.close()
 
     def _make_ui_collector(self):
         get_events = getattr(self._popt_handler, 'get_ui_events', None)
@@ -506,7 +527,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_parm_connect_history']  = trim_conn_history(dict(self.connect_history))   # cleanup 13g
         # guiCfg['gui_cfg_locator'] = str(self.own_loc)
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
-        POPT_CFG.save_guiPARM_main(guiCfg)
+        gui_cfg_set(self, 'gui_main_parm', guiCfg)
 
     def save_all_data(self, save_cfg=True):
         """ GUI state into the config; save_cfg: then hand the main config to the background
@@ -520,7 +541,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
         # non-blocking, the writer keeps only the newest snapshot per file
         if save_cfg:
-            POPT_CFG.request_save()
+            core_call(self, 'cfg.save')
 
     def add_save_all_data_task(self) -> bool:
         """ Autosave: queue the GUI part. True = save_all_data() requests the config save after the
@@ -695,7 +716,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 guiCfg['gui_parm_mon_pw_ratio'] = self._mon_pw.sashpos(tree_sash) / mon_h
             guiCfg['gui_parm_mon_pw_pos'] = int(self._mon_pw.sashpos(tree_sash))
 
-        POPT_CFG.save_guiPARM_main(guiCfg)
+        gui_cfg_set(self, 'gui_main_parm', guiCfg)
 
     ###############################################################
     # GUI Init Stuff

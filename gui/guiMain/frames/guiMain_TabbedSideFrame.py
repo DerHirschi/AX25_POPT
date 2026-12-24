@@ -23,6 +23,7 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
+from gui.guiMain.ui_access import gui_cfg_merge
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
@@ -451,7 +452,7 @@ class SideTabbedFrame:
         self._root_class.set_tracer()
 
     def _chk_beacon(self):
-        POPT_CFG.set_guiPARM_main({
+        gui_cfg_merge(self._root_class, 'gui_main_parm', {
             'gui_cfg_beacon': bool(self._root_class.setting_bake.get())
         })
         self._root_class.set_Beacon_icon(self._root_class.setting_bake.get())

@@ -164,6 +164,9 @@ class GuiTasker:
         collector = getattr(self._gui_root, 'ui_collector', None)
         if collector is not None:
             collector.close()                       # S1 U8: no handler on a destroyed window
+        close_client = getattr(self._gui_root, 'close_ui_client', None)
+        if callable(close_client):
+            close_client()                          # S2: the client id goes away with the window
         self._gui_main_win.quit()
         try:
             self._gui_main_win.destroy()
