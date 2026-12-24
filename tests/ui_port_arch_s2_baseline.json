@@ -261,7 +261,6 @@
   "get_PH_mainGUI": 1,
   "live_derived": 2,
   "live_handed": 3,
-  "popt_handler": 1,
   "runtime_import": 2
  },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
@@ -288,11 +287,11 @@
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "POPT_CFG_read": 1,
-  "get_PH_mainGUI": 9,
+  "get_PH_mainGUI": 1,
   "live_derived": 14,
   "live_handed": 6,
   "live_singletons": 3,
-  "popt_handler": 11,
+  "popt_handler": 2,
   "runtime_import": 2
  },
  "gui/guiMain/frames/side_global.py": {
@@ -317,7 +316,7 @@
   "live_derived": 5,
   "live_handed": 2,
   "live_singletons": 4,
-  "popt_handler": 5,
+  "popt_handler": 1,
   "runtime_import": 1
  },
  "gui/guiMain/guiMain_ChVars.py": {

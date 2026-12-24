@@ -79,6 +79,38 @@ class MHEnt:
         self.axip_fail = int(fail or 0)
 
 
+def conn_hist_seq(ask, since: int = 0) -> tuple:
+    """ (gen, next seq, entries, store) of the connect history stream mh.conn_hist, read until 'more' is False;
+        ask(name, **args) -> the answer, None if refused or not answered (store None then) """
+    from core.ui_port.streams import unpack
+    entries, gen, seq, store = [], 0, int(since), None
+    for _ in range(100):
+        part = ask('mh.conn_hist', since=seq)
+        if not isinstance(part, dict):
+            break
+        if entries and part.get('gen') != gen:       # reset while reading: from the start
+            entries, seq = [], 0
+            gen = part.get('gen')
+            continue
+        gen, seq = part.get('gen'), int(part.get('seq') or seq)
+        entries += [unpack(e) for e in part.get('entries') or []]
+        store = unpack(part.get('store') or {})
+        if not part.get('more'):
+            break
+    return gen, seq, entries, store
+
+
+class ConnHistSource:
+    """ what ConnHistFeed.poll reads (get_conn_hist_seq) over the query mh.conn_hist - the side bar's connect
+        history (GUI-177); ask(name, **args) as for conn_hist_seq """
+
+    def __init__(self, ask):
+        self._ask = ask
+
+    def get_conn_hist_seq(self, since: int = 0):
+        return conn_hist_seq(self._ask, since)[:3]
+
+
 class FacadeMH:
     """ MHList stand-in for the MH window (Tk thread) """
 
@@ -207,21 +239,9 @@ class FacadeMH:
     # ------------------------------------------------------------ connect history (ConnHistFeed.poll)
     def get_conn_hist_seq(self, since: int = 0):
         """ (gen, next seq, entries) as MHList: reads the stream until 'more' is False """
-        from core.ui_port.streams import unpack
-        entries, gen, seq = [], 0, int(since)
-        for _ in range(100):
-            part = self._ask('mh.conn_hist', None, since=seq)
-            if not isinstance(part, dict):
-                break
-            if entries and part.get('gen') != gen:       # reset while reading: from the start
-                entries, seq = [], 0
-                gen = part.get('gen')
-                continue
-            gen, seq = part.get('gen'), int(part.get('seq') or seq)
-            entries += [unpack(e) for e in part.get('entries') or []]
-            self._hist_store = unpack(part.get('store') or {})
-            if not part.get('more'):
-                break
+        gen, seq, entries, store = conn_hist_seq(lambda name, **args: self._ask(name, None, **args), since)
+        if store is not None:
+            self._hist_store = store
         return gen, seq, entries
 
     def conn_hist_store_state(self) -> dict:

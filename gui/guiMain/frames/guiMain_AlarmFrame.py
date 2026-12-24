@@ -8,8 +8,8 @@ from classes.CLbuffers import ListBuffer
 from core.security import remote_lock
 from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
-from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
-    security_level, web_problems
+from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_health_of, router_tip, \
+    security_level, security_of, service_states, web_problems
 from gui.guiMain.incoming_mode import tip_key
 from gui.guiMain.ui_access import core_call, has_query, snapshot
 from gui.routing.common import Tooltip
@@ -406,20 +406,40 @@ class AlarmIconFrame(tk.Frame):
         if self._service_state.get('web') != active:
             self._service_state['web'] = active
             self._status_frame.set_icon_state('web', active)
-        self._service_state['security'] = states['security']
-        try:
-            health = router_health(self._popt_handler)
-        except Exception:       # the icon must never break the tasker
-            health = {'level': 'off'}
+        security, level = self._security_read(states)
+        self._service_state['security'] = security
+        health = self._router_read()
         self._service_state['router'] = health.get('level') != 'off'
         self.show_router_health(health)
         self._show_web_problems(web_problems())
-        try:
-            level = security_level(self._popt_handler)
-        except Exception:
-            level = ('off', 0)
         self.show_security_level(*level)
         self.show_remote_lock(remote_lock.lock_state())
+
+    def _security_read(self, states) -> tuple:
+        """ (active, (level, notices)): snapshot security.icon of DEV-Security (GUI-177 B3); until it is there the
+            direct read. No answer: the last values """
+        if has_query('security.icon'):
+            snap = snapshot(getattr(self, '_main_gui', None), 'security.icon')
+            if snap is None:
+                return self._service_state.get('security', False), (self._sec_level or ('off', 0))
+            return security_of(snap)
+        try:
+            level = security_level(self._popt_handler)
+        except Exception:       # the icon must never break the tasker
+            level = ('off', 0)
+        return states['security'], level
+
+    def _router_read(self) -> dict:
+        """ router_health(): snapshot routing.health of DEV-NetRom (GUI-177 B4); until it is there the direct read """
+        if has_query('routing.health'):
+            snap = snapshot(getattr(self, '_main_gui', None), 'routing.health')
+            if snap is None:        # no answer: as shown
+                return dict(zip(('level', 'links_up', 'links_total', 'problem'), self._router_health or ('off',)))
+            return router_health_of(snap)
+        try:
+            return router_health(self._popt_handler)
+        except Exception:       # the icon must never break the tasker
+            return {'level': 'off'}
 
     def show_remote_lock(self, state: dict):
         """ lock icon while remote control is locked (or its file is broken: fail closed); the tooltip says since
@@ -609,22 +629,14 @@ class AlarmIconFrame(tk.Frame):
 
     def _TracerIcon_tasker(self):
         """ tracer icon: beacon tracer / auto tracer on """
-        if has_query('aprs.state'):
-            # S2 (area module of DEV-APRS): snapshot aprs.state
-            state = snapshot(getattr(self, '_main_gui', None), 'aprs.state')
-            if state is None:           # no answer (no client, refused): the icon stays as it is
-                return
-            if not state.get('available'):
-                self.set_Tracer(False)
-                return
-            at_active, t_active = bool(state.get('auto_tracer')), bool(state.get('tracer'))
-        else:
-            tracer  = self._popt_handler.get_aprs_ais()
-            if not tracer:
-                self.set_Tracer(False)
-                return
-            at_active = tracer.tracer_auto_tracer_get_active()
-            t_active  = tracer.tracer_tracer_get_active()
+        # snapshot aprs.state of DEV-APRS
+        state = snapshot(getattr(self, '_main_gui', None), 'aprs.state')
+        if state is None:           # no answer (no client, refused): the icon stays as it is
+            return
+        if not state.get('available'):
+            self.set_Tracer(False)
+            return
+        at_active, t_active = bool(state.get('auto_tracer')), bool(state.get('tracer'))
         if not t_active and not at_active:
             self.set_Tracer(False)
             self.set_autoTracer(False)

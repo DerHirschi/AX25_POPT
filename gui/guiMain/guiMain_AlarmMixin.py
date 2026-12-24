@@ -4,17 +4,22 @@ PoPT main window: alarm/icon frame, notification bell, DX alarm and APRS tracer 
 Moved unchanged out of gui/guiMain/guiMain.py; PoPT_GUI_Main inherits it. Every public ``x()`` may be
 called from any thread: it only queues ``x_task()`` in the GUI tasker, which runs it in the Tk thread.
 Uses on the host: setting_sound, _GuiTasker, Alarm_Frame, toplevel_manager, tabbed_sideFrame(2), setting_* Tk variables,
-_popt_handler, _tracer_alarm, _quit, _init_state, _getTabStr, get_conn(), switch_channel(), main_win,
-channel_index.
+_popt_handler (only until the auto tracer commands of DEV-APRS are there), _tracer_alarm, _quit, _init_state,
+_getTabStr, get_conn(), switch_channel(), main_win, channel_index.
+The tracer switches go through the area module of DEV-APRS (GUI-177): snapshot aprs.state, commands
+aprs.tracer_active and - once registered - aprs.auto_tracer(on) / aprs.auto_tracer_duration(minutes).
 """
 import time
+from collections.abc import Mapping
 from tkinter import messagebox
 
 from sound.popt_sound import SOUND
-from gui.guiMain.ui_access import channel_row, core_call
+from gui.guiMain.ui_access import channel_row, core_call, has_command, snapshot
 
 
 DX_SOUND_MIN_GAP = 60     # s; DX alarm sound at most this often (a series of alarms rings once)
+# s after an own tracer switch in which aprs.state (built every 2 s) may still show the value before it
+TRACER_HOLD_S = 3.0
 
 
 class GuiAlarmMixin:
@@ -23,54 +28,66 @@ class GuiAlarmMixin:
     _pms_mail_on = False
     _aprs_mail_on = False
 
+    _tracer_sent_ts = 0.0   # monotonic time of the last own aprs.tracer_active
+    dx_alarm_on = False     # the DX alarm is on (alarm events; the side MH marks its stations, GUI-177)
+
+    def _aprs_state(self):
+        """ snapshot aprs.state of DEV-APRS, {} without APRS or answer """
+        state = snapshot(self, 'aprs.state')       # a frozen mapping (mappingproxy)
+        return state if isinstance(state, Mapping) and state.get('available') else {}
+
     def set_tracer(self, state=None):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            ais_obj.set_be_tracer_active(bool(self.setting_tracer.get()))
+        """ beacon tracer on / off as the switch says (command aprs.tracer_active); without APRS it goes off """
+        if self._aprs_state():
+            self._tracer_sent_ts = time.monotonic()
+            core_call(self, 'aprs.tracer_active', on=bool(self.setting_tracer.get()))
         else:
             self.setting_tracer.set(False)
         self.set_auto_tracer()
-        # FIXME
-        # self.tabbed_sideFrame.set_auto_tracer_state()
-        # self.tabbed_sideFrame.set_auto_tracer_state()
-        # self.set_tracer_icon()
 
     def get_tracer(self):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            return bool(ais_obj.get_be_tracer_active)
-        return False
+        """ the beacon tracer is on (the switch; it follows aprs.state) - False without APRS """
+        return bool(self.setting_tracer.get()) if self._aprs_state() else False
 
-    def set_tracer_fm_aprs(self):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            self.setting_tracer.set(ais_obj.get_be_tracer_active)
-        else:
+    def set_tracer_fm_aprs(self, state=None):
+        """ the tracer switch from aprs.state - not just after an own switch (the snapshot is built every 2 s) """
+        state = self._aprs_state() if state is None else state
+        if not state:
             self.setting_tracer.set(False)
+        elif time.monotonic() - self._tracer_sent_ts >= TRACER_HOLD_S:
+            self.setting_tracer.set(bool(state.get('tracer')))
         self.tabbed_sideFrame.set_auto_tracer_state()
         self.tabbed_sideFrame2.set_auto_tracer_state()
 
-    def set_auto_tracer(self, event=None):
+    def _auto_tracer_send(self, name: str, **args):
+        """ the auto tracer commands of DEV-APRS (GUI-177 B1); until they are registered the direct way """
+        if has_command(name):
+            core_call(self, name, **args)
+            return
         ais_obj = self._popt_handler.get_aprs_ais()
+        if ais_obj is None:
+            return
+        if name == 'aprs.auto_tracer':
+            ais_obj.tracer_auto_tracer_set(args['on'])
+        else:
+            ais_obj.tracer_auto_tracer_duration_set(args['minutes'])
+
+    def set_auto_tracer(self, event=None):
+        state = self._aprs_state()
         set_to = False
-        if ais_obj is not None:
-            self.set_tracer_fm_aprs()
-            if self.setting_tracer.get():
-                set_to = False
-            else:
+        if state:
+            self.set_tracer_fm_aprs(state)
+            if not self.setting_tracer.get():
                 set_to = bool(self.setting_auto_tracer.get())
-            ais_obj.tracer_auto_tracer_set(set_to)
+            self._auto_tracer_send('aprs.auto_tracer', on=set_to)
         self.setting_auto_tracer.set(set_to)
         self.tabbed_sideFrame.set_auto_tracer_state()
         self.tabbed_sideFrame2.set_auto_tracer_state()
-        # self.set_tracer_icon()
 
     def set_auto_tracer_duration(self, dur):
-        ais_obj = self._popt_handler.get_aprs_ais()
-        if ais_obj is not None:
-            if type(dur) is int:
-                ais_obj.tracer_auto_tracer_duration_set(dur)
-                self.set_auto_tracer()
+        if type(dur) is int and self._aprs_state():
+            self._auto_tracer_send('aprs.auto_tracer_duration', minutes=dur)
+            self.set_auto_tracer()
 
     ########
     def set_dx_alarm(self, event=None):
@@ -110,6 +127,7 @@ class GuiAlarmMixin:
 
     def dx_alarm_task(self):
         """ Alarm when new User in MH List """
+        self.dx_alarm_on = True     # the side MH marks its stations at its next round (its key has the flag)
         if self.setting_dx_alarm.get():
             self.Alarm_Frame.set_dxAlarm(True)
             self._dx_alarm_sound()
@@ -146,6 +164,7 @@ class GuiAlarmMixin:
         self._GuiTasker.add_tasker_q(self.reset_dx_alarm_task)
 
     def reset_dx_alarm_task(self):
+        self.dx_alarm_on = False
         self._dx_sound_ts = 0.0
         dx_alarm = bool(self.setting_dx_alarm.get())
         self.Alarm_Frame.set_dxAlarm_active(dx_alarm)

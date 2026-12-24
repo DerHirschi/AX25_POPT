@@ -35,6 +35,21 @@ def traces_change_key(traces: dict) -> tuple:
 TRACE_MAX_AGE_S = 24 * 3600         # the side bar shows the traces of the last day
 
 
+def side_mh_rows(rows) -> list:
+    """Rows of the side bar MH table from the S2 snapshot mh_recent ([{call, last_seen (epoch), distance, port,
+    pac_n, route, dx_alarm}], newest first, GUI-177): [((HH:MM:SS, call, distance, port, pac_n, 'route'), dx_alarm)]
+    - the time as the side bar showed it (MyHeard.last_seen, local time); no time: empty."""
+    import time
+    out = []
+    for row in rows or ():
+        seen = row.get('last_seen') or 0
+        shown = time.strftime('%H:%M:%S', time.localtime(float(seen))) if seen else ''
+        out.append(((shown, str(row.get('call', '') or ''), f"{row.get('distance', -1)}", f"{row.get('port', '')}",
+                     f"{row.get('pac_n', 0)}", ' '.join(str(d) for d in row.get('route') or ())),
+                    bool(row.get('dx_alarm'))))
+    return out
+
+
 def trace_rows(rows, now=None) -> list:
     """Rows of the side bar tracer table from the S2 snapshot aprs.traces ([{call, port_id, distance, path,
     rx_time (epoch)}], newest first): (HH:MM:SS, call, port_id, distance, 'path, path'), traces of the last day."""

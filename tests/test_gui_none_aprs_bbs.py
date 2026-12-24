@@ -14,22 +14,23 @@ def _ph(ais=None, bbs=None):
 
 
 class TestNoAprs(unittest.TestCase):
-    def _side(self, ais):
-        return SimpleNamespace(_root_class=SimpleNamespace(get_PH_mainGUI=lambda: _ph(ais=ais)),
-                               _trace_tree_data_old='old', _trace_tree_data=['keep'])
+    """ GUI-177: the side frame reaches APRS only over DEV-APRS' area module - without APRS the core refuses """
+    def _side(self):
+        def no_core():
+            raise AssertionError('direct core access')
+        return SimpleNamespace(_root_class=SimpleNamespace(get_PH_mainGUI=no_core), _trace_tree_data=['keep'])
 
-    def test_tracer_send_without_aprs(self):
-        SideTabbedFrame._tracer_send(self._side(None))          # no AttributeError
+    def test_tracer_send_is_the_command(self):
+        side = self._side()
+        with mock.patch('gui.guiMain.frames.guiMain_TabbedSideFrame.core_call', return_value=0) as call:
+            SideTabbedFrame._tracer_send(side)          # refused (no APRS): 0, nothing else happens
+        call.assert_called_once_with(side._root_class, 'aprs.tracer_send')
 
-    def test_tracer_send_with_aprs(self):
-        ais = mock.Mock()
-        SideTabbedFrame._tracer_send(self._side(ais))
-        ais.tracer_sendit.assert_called_once_with()
-
-    def test_trace_table_without_aprs_keeps_old_rows(self):
-        side = self._side(None)
-        SideTabbedFrame._format_trace_tree_data(side)
-        self.assertEqual((side._trace_tree_data_old, side._trace_tree_data), ('old', ['keep']))
+    def test_trace_table_without_answer_keeps_old_rows(self):
+        side = self._side()
+        with mock.patch('gui.guiMain.frames.guiMain_TabbedSideFrame.snapshot', return_value=None):
+            SideTabbedFrame._format_trace_tree_data(side)
+        self.assertEqual(side._trace_tree_data, ['keep'])
 
 
 class TestNoBbs(unittest.TestCase):
