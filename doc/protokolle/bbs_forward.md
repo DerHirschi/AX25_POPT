@@ -484,6 +484,41 @@ transaction (`bbs_fwd_q_move`, reserved) hands the row over, else it goes back u
 
 The BBS log gets one INFO line `Reroute (sysop): <bid> moved from <old> to <new>`.
 
+### 3.9 File attachments as 7PLUS mails (PRIO 88, stage 1: sending)
+
+`bbs/bbs_attach.py`, message center facade `BbsCenterWrite.send_7plus`. No protocol change: every part is an
+ordinary text PN, so every box forwards it (FBB, OpenBCM, BayBox, BPQ). The coding is `doc/protokolle/7plus.md`.
+
+Sending a file:
+
+1. Each file is a regular file; the size is checked before reading and after (read at most limit + 1 bytes).
+   The result to be coded has at most 512 KiB (`bbs_attach.MAX_FILE`). Empty: `bbs_7p_empty`; too big:
+   `bbs_7p_too_big`; no regular file or not readable: `bbs_7p_no_file`.
+2. ZIP (option, on by default; `bbs_attach.pack`): one file becomes `NAME.zip` (deflate, `zipfile`) only when that
+   is smaller; a file in a compressed format (`zip`, `gz`, `7z`, `jpg`, `png`, `mp3` … list `PACKED_EXT`) is not
+   packed again. Several files (at most 32, `bbs_7p_too_many`) always go in one ZIP, named after the first file,
+   also with the option off. Entries: plain names (`safe_name`, a second equal name gets `_2`), no directories,
+   rights 0644, no encryption. A ZIP with an encrypted entry, or a file that starts like a ZIP but cannot be read,
+   is refused: `bbs_7p_encrypted` (no encryption on the air). At most 8 MiB are read in all; the 512 KiB limit
+   holds for the result.
+3. Encoding with `sevenplus.encode`, 138 code lines per part (8556 bytes of data, about 9.8 kB of text per mail;
+   the 7PLUS manual: some boxes forward only up to 10 kB). Footer time: MS-DOS date/time of the sending.
+4. One PN per part with an own BID, stored and queued like a mail written in the PMS (`new_msg`,
+   `add_local_msg_to_fwd_by_id`, with the CC table). Body: only the part text, lines end with CR.
+5. Subject: `[PREFIX ]NAME.EXT NN/TT 7+`, part numbers with as many digits as the total (at least two),
+   at most 80 characters (the title limit of a binary proposal); the name is the plain name of `safe_name`
+   (at most 40 characters), the prefix a text of the user (at most 30 characters).
+6. Stage 1 sends PN only; a bulletin gives `bbs_7p_bulletin` and stores nothing.
+
+All checks run before the first mail is stored. Part 1 checks the route: if it is not queued (no route), it gets
+flag `DL` and nothing else is stored (`bbs_7p_no_route`). A later part that is not queued (DB error) stops the
+sending: `bbs_7p_partial` with the MIDs of the parts that went, one ERROR line in the BBS log. Success:
+`bbs_7p_ok` with the MIDs, one INFO line. Any other error: `bbs_7p_failed`.
+
+Not yet: receiving (collect parts, decode in a worker thread with a `RepairBudget` per sender, store with
+`sanitize_filename`), unpacking a received ZIP (stage 2: option, off by default, limits against ZIP bombs),
+`.err`/`.cor`, binary mails (stage 3, only after a test against a real FBB/OpenBCM).
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

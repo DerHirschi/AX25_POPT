@@ -739,6 +739,27 @@ _DE_EN = {
     'bbs_warn_sysop_msg_to_local': ('Adresse liegt in dieser Box: dafür gibt es das Sysop-Rufzeichen, es wird '
                                     'keine Kopie gesendet',
                                     'the address is in this box: that is what the sysop call is for, no copy is sent'),
+    # PRIO 88 stage 1: a file as 7plus mails
+    'bbs_7p_ok': ('Datei als 7plus-Mails in die Weiterleitung gestellt', 'file queued as 7plus mails'),
+    'bbs_7p_empty': ('Die Datei ist leer', 'the file is empty'),
+    'bbs_7p_too_big': ('Die Datei ist zu groß (höchstens 512 KB)', 'the file is too big (at most 512 KB)'),
+    'bbs_7p_no_file': ('Datei nicht gefunden oder nicht lesbar', 'file not found or not readable'),
+    'bbs_7p_bulletin': ('Dateien gehen vorerst nur als PN, nicht als Bulletin',
+                        'files go as PN only for now, not as bulletin'),
+    'bbs_7p_no_route': ('Kein Weg zu dieser Adresse, nichts gesendet', 'no route to this address, nothing sent'),
+    'bbs_7p_partial': ('Nur ein Teil der Mails ging raus, Grund im BBS-Log',
+                       'only some of the mails went, reason in the BBS log'),
+    'bbs_7p_failed': ('Senden fehlgeschlagen, Grund im BBS-Log', 'sending failed, reason in the BBS log'),
+    'bbs_7p_encrypted': ('Verschlüsselte ZIP-Dateien gehen nicht über Funk',
+                         'encrypted ZIP files do not go on the air'),
+    'bbs_7p_too_many': ('Zu viele Dateien auf einmal (höchstens 32)', 'too many files at once (at most 32)'),
+    'bbs_lbl_7p_zip': ('Vor dem Versand als ZIP packen', 'Pack as ZIP before sending'),
+    'bbs_tip_7p_zip': ('Packt die Datei vor dem 7plus-Kodieren als ZIP, wenn sie dadurch kleiner wird. Mehrere '
+                       'Dateien gehen immer in eine ZIP. Schon gepackte Formate (zip, gz, 7z, jpg, png, mp3 …) '
+                       'bleiben, wie sie sind.',
+                       'Packs the file as ZIP before the 7plus coding when that makes it smaller. Several files '
+                       'always go in one ZIP. Formats compressed already (zip, gz, 7z, jpg, png, mp3 …) stay as they '
+                       'are.'),
 }
 
 _TR_BBS = {
@@ -3517,6 +3538,93 @@ _TR_BBS = {
                                     'адреса в цій BBS: для цього є позивний сисопа, копія не надсилається',
                                     'la dirección está en esta BBS: para eso está el indicativo del sysop, no '
                                     'se envía copia'),
+    'bbs_7p_ok': ('bestand als 7plus-mails in het forward gezet', 'fichier mis en forward en mails 7plus',
+                  'soubor zařazen do forwardu jako 7plus zprávy', 'plik dodany do forwardu jako wiadomości 7plus',
+                  'ficheiro colocado no forward como mensagens 7plus', 'file messo in forward come messaggi 7plus',
+                  'файл поставлен в форвард как письма 7plus', 'файл поставлено у форвард як листи 7plus',
+                  'archivo puesto en el forward como mensajes 7plus'),
+    'bbs_7p_empty': ('het bestand is leeg', 'le fichier est vide', 'soubor je prázdný', 'plik jest pusty',
+                     'o ficheiro está vazio', 'il file è vuoto', 'файл пуст', 'файл порожній', 'el archivo está vacío'),
+    'bbs_7p_too_big': ('het bestand is te groot (maximaal 512 KB)', 'le fichier est trop gros (512 Ko au plus)',
+                       'soubor je příliš velký (nejvýše 512 KB)', 'plik jest za duży (maksymalnie 512 KB)',
+                       'o ficheiro é demasiado grande (no máximo 512 KB)',
+                       'il file è troppo grande (al massimo 512 KB)', 'файл слишком большой (не более 512 КБ)',
+                       'файл завеликий (не більше 512 КБ)', 'el archivo es demasiado grande (como máximo 512 KB)'),
+    'bbs_7p_no_file': ('bestand niet gevonden of niet leesbaar', 'fichier introuvable ou illisible',
+                       'soubor nenalezen nebo nečitelný', 'nie znaleziono pliku lub nie można go odczytać',
+                       'ficheiro não encontrado ou ilegível', 'file non trovato o non leggibile',
+                       'файл не найден или не читается', 'файл не знайдено або не читається',
+                       'archivo no encontrado o ilegible'),
+    'bbs_7p_bulletin': ('bestanden gaan voorlopig alleen als PN, niet als bulletin',
+                        "les fichiers ne partent pour l'instant qu'en PN, pas en bulletin",
+                        'soubory zatím jen jako PN, ne jako bulletin',
+                        'pliki na razie tylko jako PN, nie jako biuletyn',
+                        'por agora os ficheiros só vão como PN, não como boletim',
+                        'per ora i file vanno solo come PN, non come bollettino',
+                        'файлы пока только как PN, не как бюллетень', 'файли поки що лише як PN, не як бюлетень',
+                        'por ahora los archivos solo van como PN, no como boletín'),
+    'bbs_7p_no_route': ('geen route naar dit adres, niets verzonden',
+                        "pas de route vers cette adresse, rien n'est envoyé",
+                        'žádná cesta na tuto adresu, nic neodesláno', 'brak trasy do tego adresu, nic nie wysłano',
+                        'sem rota para este endereço, nada enviado',
+                        'nessun percorso verso questo indirizzo, niente inviato',
+                        'нет маршрута к этому адресу, ничего не отправлено',
+                        'немає маршруту до цієї адреси, нічого не надіслано',
+                        'no hay ruta a esta dirección, no se envió nada'),
+    'bbs_7p_partial': ('slechts een deel van de mails is verzonden, reden in het BBS-log',
+                       'seule une partie des mails est partie, raison dans le journal BBS',
+                       'odešla jen část zpráv, důvod v BBS logu', 'wysłano tylko część wiadomości, powód w logu BBS',
+                       'só parte das mensagens saiu, motivo no registo da BBS',
+                       'è partita solo una parte dei messaggi, motivo nel log BBS',
+                       'ушла только часть писем, причина в журнале BBS',
+                       'пішла лише частина листів, причина в журналі BBS',
+                       'solo salió parte de los mensajes, motivo en el registro BBS'),
+    'bbs_7p_failed': ('verzenden mislukt, reden in het BBS-log', "échec de l'envoi, raison dans le journal BBS",
+                      'odeslání selhalo, důvod v BBS logu', 'wysyłanie nie powiodło się, powód w logu BBS',
+                      'falha no envio, motivo no registo da BBS', 'invio non riuscito, motivo nel log BBS',
+                      'отправка не удалась, причина в журнале BBS', 'надсилання не вдалося, причина в журналі BBS',
+                      'el envío falló, motivo en el registro BBS'),
+    'bbs_7p_encrypted': ('versleutelde ZIP-bestanden gaan niet door de ether',
+                         'les fichiers ZIP chiffrés ne passent pas sur les ondes',
+                         'šifrované soubory ZIP se nevysílají', 'zaszyfrowane pliki ZIP nie idą w eter',
+                         'ficheiros ZIP cifrados não vão para o ar', 'i file ZIP cifrati non vanno in aria',
+                         'зашифрованные ZIP-файлы не передаются в эфир', 'зашифровані ZIP-файли не передаються в ефір',
+                         'los archivos ZIP cifrados no salen al aire'),
+    'bbs_7p_too_many': ('te veel bestanden tegelijk (maximaal 32)', 'trop de fichiers à la fois (32 au plus)',
+                        'příliš mnoho souborů najednou (nejvýše 32)', 'za dużo plików naraz (maksymalnie 32)',
+                        'demasiados ficheiros de uma vez (no máximo 32)', 'troppi file insieme (al massimo 32)',
+                        'слишком много файлов сразу (не более 32)', 'забагато файлів одразу (не більше 32)',
+                        'demasiados archivos a la vez (como máximo 32)'),
+    'bbs_lbl_7p_zip': ('Vóór verzending als ZIP inpakken', "Compresser en ZIP avant l'envoi",
+                       'Před odesláním zabalit do ZIP', 'Spakuj do ZIP przed wysłaniem',
+                       'Compactar em ZIP antes de enviar', "Comprimi in ZIP prima dell'invio",
+                       'Упаковать в ZIP перед отправкой', 'Запакувати в ZIP перед надсиланням',
+                       'Comprimir en ZIP antes de enviar'),
+    'bbs_tip_7p_zip': ('Pakt het bestand vóór de 7plus-codering in als ZIP als het daardoor kleiner wordt. Meerdere '
+                       'bestanden gaan altijd in één ZIP. Reeds gecomprimeerde formaten (zip, gz, 7z, jpg, png, mp3 '
+                       '…) blijven zoals ze zijn.',
+                       "Compresse le fichier en ZIP avant le codage 7plus s'il devient plus petit. Plusieurs "
+                       'fichiers vont toujours dans un seul ZIP. Les formats déjà compressés (zip, gz, 7z, jpg, png, '
+                       'mp3 …) restent tels quels.',
+                       'Zabalí soubor před kódováním 7plus do ZIP, pokud se tím zmenší. Více souborů jde vždy do '
+                       'jednoho ZIP. Již komprimované formáty (zip, gz, 7z, jpg, png, mp3 …) zůstanou beze změny.',
+                       'Pakuje plik do ZIP przed kodowaniem 7plus, jeśli przez to będzie mniejszy. Kilka plików '
+                       'zawsze trafia do jednego ZIP. Formaty już skompresowane (zip, gz, 7z, jpg, png, mp3 …) '
+                       'zostają bez zmian.',
+                       'Compacta o ficheiro em ZIP antes da codificação 7plus, se assim ficar menor. Vários '
+                       'ficheiros vão sempre num só ZIP. Formatos já comprimidos (zip, gz, 7z, jpg, png, mp3 …) '
+                       'ficam como estão.',
+                       'Comprime il file in ZIP prima della codifica 7plus, se così diventa più piccolo. Più file '
+                       'vanno sempre in un unico ZIP. I formati già compressi (zip, gz, 7z, jpg, png, mp3 …) restano '
+                       'come sono.',
+                       'Упаковывает файл в ZIP перед кодированием 7plus, если он от этого становится меньше. '
+                       'Несколько файлов всегда идут в один ZIP. Уже сжатые форматы (zip, gz, 7z, jpg, png, mp3 …) '
+                       'остаются как есть.',
+                       'Пакує файл у ZIP перед кодуванням 7plus, якщо він від цього стає меншим. Кілька файлів '
+                       'завжди йдуть в один ZIP. Уже стиснені формати (zip, gz, 7z, jpg, png, mp3 …) лишаються як є.',
+                       'Comprime el archivo en ZIP antes de la codificación 7plus si así queda más pequeño. Varios '
+                       'archivos van siempre en un solo ZIP. Los formatos ya comprimidos (zip, gz, 7z, jpg, png, mp3 '
+                       '…) quedan como están.'),
 }
 
 
