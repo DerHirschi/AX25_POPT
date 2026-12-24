@@ -9,7 +9,26 @@ from unittest import mock
 from core import db_nightjob as nj
 from tests.log_assert import assert_no_logs
 from tests.test_core_db_nightjob import SUNDAY_0331, _Clock, _Jobs, _Now
-from tests.test_core_db_nightjob_peer import _PeerDb
+from tests.test_core_db_nightjob import _HoldDb
+
+
+class _PeerDb(_HoldDb):
+    """ DB with hold log and peer_params retention that notes the order of the night's steps (the helper of the
+    old R43 peer test, kept here: on r50 that test is test_core_db_nightjob_peer_params with its own helper) """
+    def __init__(self, result=4, peer=3):
+        super().__init__(result)
+        self.peer, self.peer_calls, self.order = peer, 0, []
+
+    def bbs_hold_log_prune(self, days, should_stop=None):
+        self.order.append('hold')
+        return super().bbs_hold_log_prune(days, should_stop)
+
+    def peer_params_purge(self, now=None, keep_days=365):
+        self.peer_calls += 1
+        self.order.append('peer')
+        if isinstance(self.peer, Exception):
+            raise self.peer
+        return self.peer
 
 
 class _StatDb(_PeerDb):
