@@ -28,6 +28,7 @@ from collections import deque
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.ui_port.roles import may_receive, rank
 
 QUEUE_MAX = 2000            # events waiting per subscriber
 DRAIN_BUDGET_S = 0.05       # one drain() call: at most this long (the rest waits for the next round)
@@ -76,12 +77,16 @@ class Subscription:
     """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
 
     def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX, client=None,
-                 kinds=None):
+                 kinds=None, role=None):
         self.handler = handler
         self.name = str(name)
         # S2: client id of a UiClient (job_done only for its own jobs, tag == client); kinds: filter at the source
         self.client = None if client is None else str(client)
         self.kinds = None if kinds is None else frozenset(kinds)
+        # M1 (security review): a client's subscription gets only the kinds its role may see (roles.KIND_ROLE)
+        if self.client is not None:
+            rank(role)
+        self.role = role
         self.owner = owner
         self.maxlen = int(maxlen)
         self.delivered = 0
@@ -102,6 +107,8 @@ class Subscription:
         """ S2: filter per subscription at the source; 'resync' always comes """
         if self.kinds is not None and kind not in self.kinds:
             return False
+        if self.client is not None and not may_receive(self.role, kind):
+            return False                    # allow-list per role (M1)
         if kind == 'job_done' and self.client is not None and fields.get('tag') != self.client:
             return False                    # job_done only to the sender's subscription (M3)
         return True
@@ -201,11 +208,12 @@ class UiEvents:
         self.published = 0
 
     def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
-                  kinds=None) -> Subscription:
-        """ client: a UiClient's id - it gets job_done only of its own jobs (tag == client), nobody else's;
-        kinds: only these kinds reach it (resync always) """
+                  kinds=None, role=None) -> Subscription:
+        """ client: a UiClient's id (issued by the core) - it gets job_done only of its own jobs (tag == client),
+        and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
+        (resync always). Without client: an in-process collector (the Tk window), every kind """
         sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
-                           kinds=kinds)
+                           kinds=kinds, role=role)
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")

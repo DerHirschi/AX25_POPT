@@ -1,0 +1,324 @@
+"""
+S2 Fern-GUI facade, security review SECURITY>KOORDINATION-250 (R53): M1 events per role and client, M2 client ids
+issued by the core, M3 limits per client and lanes, M4 origin as class constant (+ architecture probe), S1 general
+error texts for 'net', S2 exact plain types, S3 size limits for 'net', S4 leak scan of every query, S5 audit,
+S6 local_only by area. Fake core, no Tk. Calls and addresses are free inventions (MD<n>xxx, RFC 5737).
+"""
+import enum
+import inspect
+import os
+import re
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from core.ui_port import commands, leaks, queries
+from core.ui_port.client import LocalClient, NetSession
+from core.ui_port.clients import MAX_OPEN_QUERIES, RATE_BURST, ClientRecord, registry
+from core.ui_port.commands import COMMANDS, CommandRefused, command, dispatch
+from core.ui_port.events import KINDS, UiEvents
+from core.ui_port.jobs import NET_JOBS_MAX, JobFailed, JobRunner
+from core.ui_port.plain import plain, thaw
+from core.ui_port.queries import QUERIES, QueryRefused, run_query
+from core.ui_port.roles import KIND_ROLE, NOT_FOR_CLIENTS
+from tests.log_assert import assert_no_logs
+from tests.test_ui_port_s2_facade import SAMPLE_ARGS, Conn, Rec, fake_core, in_thread, tasker_round
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# S6: what a network client may send / read. A new entry is a decision with DEV-Security.
+NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr'}
+NET_QUERIES = {'channels', 'ports', 'channel'}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.core = fake_core({3: Conn(3)})
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+
+
+class TestM1EventsPerRole(Base):
+    def test_every_kind_decided(self):
+        self.assertEqual(set(KIND_ROLE) | NOT_FOR_CLIENTS, set(KINDS))
+        self.assertFalse(set(KIND_ROLE) & NOT_FOR_CLIENTS)
+
+    def test_client_subscription_needs_a_role(self):
+        with self.assertRaises(ValueError):
+            self.core.ui_events.subscribe(Rec(), client='net1')
+
+    def test_viewer_gets_only_its_kinds(self):
+        viewer, admin, tk = Rec(), Rec(), Rec()
+        NetSession(self.core, 'viewer').subscribe(viewer)
+        NetSession(self.core, 'admin').subscribe(admin)
+        self.core.ui_events.subscribe(tk, name='tk')
+        ev = self.core.ui_events
+        with self.assertLogs('PoPT', 'WARNING'):            # an unknown kind is logged by the bus
+            for kind, fields in (('alarm', {'name': 'dx', 'on': True}), ('sysmsg', {'text': 'x', 'target': 'qso'}),
+                                 ('prp', {'kind': 'init', 'uid': 'u'}), ('cfg_changed', {'area': 'a', 'version': 1}),
+                                 ('save_all', {}), ('made_up', {})):
+                ev.publish(kind, **fields)
+        self.assertEqual([k for k, _ in viewer.got], ['alarm'])
+        self.assertEqual([k for k, _ in admin.got], ['alarm', 'sysmsg', 'prp', 'cfg_changed'])
+        self.assertEqual([k for k, _ in tk.got], ['alarm', 'sysmsg', 'prp', 'cfg_changed', 'save_all', 'made_up'])
+
+    def test_kinds_filter_cannot_widen(self):
+        got = Rec()
+        NetSession(self.core, 'viewer').subscribe(got, kinds={'prp', 'alarm'})
+        self.core.ui_events.publish('prp', kind='init', uid='u')
+        self.assertEqual(got.got, [])
+
+
+class TestM2ClientIds(Base):
+    def test_ids_are_issued_and_unique(self):
+        a, b = LocalClient(self.core), NetSession(self.core, 'viewer')
+        self.assertNotEqual(a.client_id, b.client_id)
+        self.assertRegex(b.client_id, r'^net\d+$')
+        self.assertNotIn('client_id', inspect.signature(LocalClient).parameters)      # not to be chosen
+        self.assertNotIn('client_id', inspect.signature(NetSession).parameters)
+
+    def test_foreign_or_wrong_ids_refused(self):
+        net = NetSession(self.core, 'operator')
+        for origin, role, client in (('local', 'admin', 'local99'), ('local', 'operator', net.client_id),
+                                     ('net', 'admin', net.client_id), ('net', 'operator', 'gui1'),
+                                     ('net', 'operator', None)):
+            with self.subTest(origin=origin, role=role, client=client), self.assertRaises(CommandRefused):
+                dispatch(self.core, origin, role, 'chan.set_rnr', {'ch_id': 3, 'on': True}, client=client)
+            with self.subTest(query=client), self.assertRaises(QueryRefused):
+                run_query(self.core, origin, role, 'channels', client=client)
+        self.assertEqual(self.core.ui_jobs.waiting(), 0)
+
+    def test_closed_client_is_gone(self):
+        net = NetSession(self.core, 'operator')
+        net.close()
+        with self.assertRaises(CommandRefused):
+            net.call('chan.set_rnr', ch_id=3, on=True)
+
+
+class TestM3Limits(Base):
+    def test_open_queries_per_client_and_expired_jobs_dropped(self):
+        net = NetSession(self.core, 'viewer')
+        ran = []
+        orig = QUERIES['channel'].fnc
+        with mock.patch.object(QUERIES['channel'], 'fnc', side_effect=lambda core, **a: ran.append(1) or orig(core, **a)), \
+                mock.patch.object(queries, 'JOB_WAIT_S', 0.02):
+            for _ in range(MAX_OPEN_QUERIES):
+                with self.assertRaises(queries.QueryTimeout):       # the tasker does not run
+                    net.query('channel', ch_id=3)
+            with self.assertRaises(QueryRefused) as cm:
+                net.query('channel', ch_id=3)
+            self.assertIn('too many open', str(cm.exception))
+            self.core.ui_jobs.run_fast()                            # the expired jobs are dropped, not run
+            self.assertEqual(ran, [])
+            self.assertEqual(registry(self.core).get(net.client_id).open_queries, 0)
+
+    def test_rate(self):
+        rec = registry(self.core).register('net', 'viewer')
+        now = time.monotonic()
+        results = [rec.take_rate(now) for _ in range(int(RATE_BURST) + 5)]
+        self.assertEqual(results.count(''), int(RATE_BURST))
+        self.assertEqual(results[-1], 'too many queries')
+        self.assertEqual(rec.take_rate(now + 1.0), '')              # refilled
+
+    def test_snapshot_query_rate_limited(self):
+        net = NetSession(self.core, 'viewer')
+        with mock.patch.object(ClientRecord, 'take_rate', return_value='too many queries'):
+            with self.assertRaises(QueryRefused):
+                net.query('channels')
+
+    def test_local_lane_first_and_net_lane_bounded(self):
+        jobs = JobRunner(UiEvents())
+        order = []
+        for i in range(NET_JOBS_MAX):
+            self.assertTrue(jobs.submit(f'net{i}', lambda i=i: order.append(f'n{i}'), lane='net'))
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertFalse(jobs.submit('net_more', lambda: None, lane='net'))
+        self.assertTrue(jobs.submit('local', lambda: order.append('local')))      # the sysop keeps room
+        jobs.run_fast(budget_s=5)
+        self.assertEqual(order[0], 'local')
+        with self.assertRaises(ValueError):
+            jobs.submit('x', lambda: None, lane='lan')
+        jobs.stop(1.0)
+
+    def test_net_commands_in_the_net_lane(self):
+        order = []
+        net = NetSession(self.core, 'operator')
+        loc = LocalClient(self.core)
+        with mock.patch.dict(COMMANDS):
+            command('t.mark', role='viewer', args={'who': str})(lambda core, who: order.append(who))
+            net.call('t.mark', who='net')
+            loc.call('t.mark', who='local')
+            tasker_round(self.core)
+        self.assertEqual(order, ['local', 'net'])
+
+
+class TestM4Origin(Base):
+    def test_origin_is_a_class_constant(self):
+        self.assertEqual((LocalClient.origin, NetSession.origin), ('local', 'net'))
+        self.assertNotIn('origin', NetSession.__init__.__code__.co_varnames)
+        net = NetSession(self.core, 'admin')
+        with self.assertRaises(CommandRefused):
+            net.call('cfg.save')                                    # local_only, also for an admin from the net
+        with self.assertRaises(ValueError):
+            NetSession(self.core, 'root')
+
+    def test_network_code_never_acts_as_local(self):
+        """ architecture probe: web/ and network modules never build a LocalClient; only core/ui_port/client.py
+        passes origin 'local' to dispatch/run_query """
+        bad = []
+        local_call = re.compile(r"\b(dispatch|run_query)\([^)]*['\"]local['\"]")
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in {'.git', 'data', 'venv', '.venv', '__pycache__', 'tests',
+                                                            'doc'}]
+            for fn in filenames:
+                if not fn.endswith('.py'):
+                    continue
+                path = os.path.join(dirpath, fn)
+                rel = os.path.relpath(path, ROOT).replace(os.sep, '/')
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    src = f.read()
+                net_module = rel.startswith('web/') or re.search(r'(^|/)(net|remote)\w*\.py$', rel)
+                if net_module and re.search(r'\bLocalClient\b', src):
+                    bad.append(f'{rel}: LocalClient')
+                if rel != 'core/ui_port/client.py' and local_call.search(src):
+                    bad.append(f"{rel}: dispatch/run_query with 'local'")
+        self.assertEqual(bad, [])
+
+
+class TestS1ErrorTexts(Base):
+    def test_net_command_failure_is_general(self):
+        net, loc = NetSession(self.core, 'operator'), LocalClient(self.core)
+        got_net, got_loc = Rec(), Rec()
+        net.subscribe(got_net, kinds={'job_done'})
+        loc.subscribe(got_loc, kinds={'job_done'})
+        with self.assertLogs('PoPT', 'ERROR') as cm:
+            net.call('chan.set_rnr', ch_id=9, on=True)              # no connection on channel 9
+            loc.call('chan.set_rnr', ch_id=9, on=True)
+            tasker_round(self.core)
+        self.assertEqual(got_net.got[0][1]['error'], commands.NET_ERROR)
+        self.assertIn('channel 9', got_loc.got[0][1]['error'])
+        self.assertTrue(any('channel 9' in line for line in cm.output))     # the detail stays in the local log
+
+    def test_net_query_failure_is_general(self):
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.core.get_all_connections = mock.Mock(side_effect=OSError('/home/sysop/secret path'))
+        net = NetSession(self.core, 'viewer')
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(JobFailed) as cm:
+            net.query('channel', ch_id=3)
+        self.assertEqual(str(cm.exception), queries.NET_ERROR)
+        with self.assertRaises(OSError):
+            LocalClient(self.core).query('channel', ch_id=3)        # the local sysop sees it
+
+    def test_base_exception_not_raised_in_the_caller(self):
+        self.core.get_all_connections = mock.Mock(side_effect=KeyboardInterrupt)
+        loc = LocalClient(self.core)
+        th, box = in_thread(lambda: loc.query('channel', ch_id=3))
+        end = time.monotonic() + 2
+        while th.is_alive() and time.monotonic() < end:
+            try:
+                self.core.ui_jobs.run_fast()
+            except KeyboardInterrupt:
+                pass
+            time.sleep(0.005)
+        th.join(2)
+        self.assertIsInstance(box.get('error'), QueryRefused)
+
+
+class TestS2ExactTypes(unittest.TestCase):
+    def test_subclasses_refused(self):
+        class Num(enum.IntEnum):
+            A = 1
+
+        class Text(str):
+            pass
+        for bad in (Num.A, Text('x'), {'k': Num.A}, {Text('k'): 1}):
+            with self.subTest(bad=repr(bad)), self.assertRaises(TypeError):
+                plain(bad)
+
+
+class TestS3Sizes(Base):
+    def test_net_limits_local_not(self):
+        with mock.patch.dict(COMMANDS):
+            command('t.any', role='viewer', args={'v': object})(lambda core, v: None)
+            net, loc = NetSession(self.core, 'viewer'), LocalClient(self.core)
+            deep = 'x'
+            for _ in range(commands.NET_MAX_DEPTH + 2):
+                deep = [deep]
+            for bad in ('x' * (commands.NET_MAX_STR + 1), list(range(commands.NET_MAX_ITEMS + 1)), deep,
+                        ['y' * 4000] * 20):
+                with self.subTest(size=len(str(bad))), self.assertRaises(CommandRefused):
+                    net.call('t.any', v=bad)
+                self.assertGreater(loc.call('t.any', v=bad), 0)
+                tasker_round(self.core)
+
+
+class TestS4Leaks(Base):
+    def test_scanner(self):
+        found = leaks.find_secrets({'web': {'password': 'x', 'host': '192.0.2.7', 'list': ['2001:db8::1']},
+                                    'call': 'MD1XYZ', 'api_key': 'k', 'keys': 3, 'version': '2.127.69'})
+        self.assertEqual(sorted(p for p, _ in found), ['api_key', 'web.host', 'web.list[0]', 'web.password'])
+        self.assertEqual(leaks.redact({'pw': 'x', 'a': {'token': 'y', 'b': 1}}), {'pw': '***', 'a': {'token': '***',
+                                                                                                      'b': 1}})
+
+    def test_no_query_below_admin_leaks(self):
+        """ every query a network client below admin may run, with sample data: nothing that looks secret """
+        self.core.ui_tasker_thread = threading.current_thread()
+        tasker_round(self.core)
+        for name, q in QUERIES.items():
+            if q.local_only or q.role == 'admin':
+                continue
+            with self.subTest(name):
+                net = NetSession(self.core, q.role)
+                value = net.query(name, **{a: SAMPLE_ARGS[a] for a in q.args})
+                self.assertEqual(leaks.find_secrets(thaw(value)), [])
+
+
+class TestS5Audit(Base):
+    def test_net_commands_audited_redacted(self):
+        seen = []
+        commands.set_audit_hook(lambda *a: seen.append(a))
+        self.addCleanup(commands.set_audit_hook, None)
+        with mock.patch.dict(COMMANDS):
+            command('t.login', role='viewer', args={'user': str, 'password': str})(lambda core, **a: None)
+            net = NetSession(self.core, 'viewer')
+            net.call('t.login', user='MD2ABC', password='geheim')
+            LocalClient(self.core).call('t.login', user='MD2ABC', password='geheim')
+        self.assertEqual(seen, [(net.client_id, 'viewer', 't.login', {'user': 'MD2ABC', 'password': '***'})])
+
+    def test_refused_net_commands_logged(self):
+        from cfg.log_helpers import Throttle
+        p = mock.patch('cfg.log_helpers._THROTTLE', Throttle(interval=60))
+        p.start()
+        self.addCleanup(p.stop)
+        net = NetSession(self.core, 'viewer')
+        with self.assertLogs('PoPT', 'WARNING') as cm, self.assertRaises(CommandRefused):
+            net.call('chan.set_rnr', ch_id=3, on=True)
+        self.assertIn(net.client_id, cm.output[0])
+
+    def test_default_hook_logs(self):
+        net = NetSession(self.core, 'operator')
+        with self.assertLogs('PoPT', 'INFO') as cm:
+            net.call('alarm.reset', name='dx')
+        self.assertTrue(any('UI audit' in line and 'alarm.reset' in line for line in cm.output))
+
+
+class TestS6LocalOnly(unittest.TestCase):
+    def test_net_lists(self):
+        self.assertEqual({n for n, c in COMMANDS.items() if not c.local_only}, NET_COMMANDS)
+        self.assertEqual({n for n, q in QUERIES.items() if not q.local_only}, NET_QUERIES)
+
+    def test_restricted_areas(self):
+        with mock.patch.dict(COMMANDS):
+            for prefix in commands.LOCAL_ONLY_PREFIXES:
+                with self.subTest(prefix):
+                    command(prefix + 'x')(lambda core: None)
+                    self.assertTrue(COMMANDS[prefix + 'x'].local_only)
+                    with self.assertRaises(ValueError):
+                        command(prefix + 'y', local_only=False)(lambda core: None)
+        for name in ('cfg.get', 'cfg.set', 'cfg.save'):
+            self.assertTrue((QUERIES.get(name) or COMMANDS.get(name)).local_only, name)
+
+
+if __name__ == '__main__':
+    unittest.main()

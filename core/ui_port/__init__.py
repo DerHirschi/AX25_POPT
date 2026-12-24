@@ -9,6 +9,9 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   client.py      S2: UiClient, LocalClient - the only object a user interface knows of the core
   cfg_port.py    S2: cfg.get / cfg.set / cfg.save and the event cfg_changed (the GUI's config mirror)
   wire.py        S2/S3: the JSON wire form (int keys tagged) and errors as {error, msg}
+  roles.py       S2: roles viewer/operator/admin, which event kinds each role receives (allow-list)
+  clients.py     S2: client ids issued by the core, limits per client (open queries, rate)
+  leaks.py       S2: no secret crosses the facade - scan (tests) and redaction (audit)
 
 Event kinds (plain fields only):
   alarm(name, on[, ch_id, text])      name: dx, aprs_mail, pms_mail, pms_fwd, tracer, diesel, bell
@@ -27,5 +30,5 @@ from core.ui_port.events import KINDS, UiEvents, Subscription  # noqa: F401
 from core.ui_port.jobs import JobRunner  # noqa: F401
 from core.ui_port.commands import COMMANDS, CommandRefused, dispatch  # noqa: F401
 from core.ui_port.queries import QUERIES, QueryRefused, QueryTimeout, Snapshots, run_query  # noqa: F401
-from core.ui_port.client import LocalClient, UiClient  # noqa: F401
+from core.ui_port.client import LocalClient, NetSession, UiClient  # noqa: F401
 from core.ui_port import cfg_port  # noqa: F401  (registers cfg.get/cfg.set/cfg.save)

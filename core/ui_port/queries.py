@@ -26,7 +26,8 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from core.ui_port.commands import Command, CommandRefused, role_rank
+from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, role_rank
+from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
@@ -41,6 +42,9 @@ class QueryTimeout(TimeoutError):
     """ the core tasker did not answer within JOB_WAIT_S (busy or stopped) """
 
 
+NET_ERROR = 'the query failed (details in the log of the station)'
+
+
 class _Query(Command):
     __slots__ = ('kind', 'dirty_on')
 
@@ -49,11 +53,11 @@ SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
 QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
-def _register(name, fnc, kind, role, args, dirty_on=()):
+def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
-    q = _Query(name, fnc, role, False, False, args, (fnc.__doc__ or '').strip())
+    q = _Query(name, fnc, role, False, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip())
     q.kind, q.dirty_on = kind, tuple(dirty_on)
     QUERIES[name] = q
     if kind == 'snapshot':
@@ -61,14 +65,14 @@ def _register(name, fnc, kind, role, args, dirty_on=()):
     return fnc
 
 
-def snapshot(name: str, role: str = 'viewer', dirty_on=()):
-    """ fnc(core) -> plain data; built in the core tasker round """
-    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on)
+def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None):
+    """ fnc(core) -> plain data; built in the core tasker round. local_only: None = by area (S6) """
+    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only)
 
 
-def query(name: str, role: str = 'viewer', args=None):
-    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round """
-    return lambda fnc: _register(name, fnc, 'job', role, args)
+def query(name: str, role: str = 'viewer', args=None, local_only=None):
+    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area """
+    return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only)
 
 
 class Snapshots:
@@ -138,45 +142,80 @@ class Snapshots:
             self._events.unsubscribe(sub)
 
 
-def run_query(core, role: str, name: str, args=None, client: str = 'gui'):
-    """ the query's answer (plain data, a snapshot frozen). QueryRefused / QueryTimeout; an error of the query
-    itself comes up as it is (the caller's thread got no live object either way) """
+def run_query(core, origin: str, role: str, name: str, args=None, client: str = ''):
+    """ the query's answer (plain data, a snapshot frozen). Refused before anything runs (QueryRefused): an unknown
+    client (M2), name, role, local_only from 'net', arguments, too many open or too many queries of this client (M3).
+    QueryTimeout after JOB_WAIT_S: the job is then dropped, not run later. An error of the query reaches a local
+    caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1) """
+    try:
+        rec = check_client(core, origin, role, client)
+    except CommandRefused as ex:
+        raise QueryRefused(str(ex)) from None
     q = QUERIES.get(name)
     if q is None:
         raise QueryRefused(f'unknown query {name!r}')
     if role_rank(role) < role_rank(q.role):
         raise QueryRefused(f"{name}: needs role '{q.role}'")
+    if q.local_only and origin != 'local':
+        raise QueryRefused(f'{name}: only from the local user interface')
     try:
-        args = q.check_args(args)
+        args = q.check_args(args, origin)
     except CommandRefused as ex:
         raise QueryRefused(str(ex)) from None
     if q.kind == 'snapshot':
+        refused = rec.take_rate()
+        if refused:
+            raise QueryRefused(f'{name}: {refused}')
         snaps = getattr(core, 'ui_snapshots', None)
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
         return snaps.get(name)[1]
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
-        return plain(q.fnc(core, **args))
+        return _answer(origin, f'{rec.id}:?{name}', lambda: q.fnc(core, **args))
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
-    done, box = threading.Event(), {}
+    refused = rec.take_query()
+    if refused:
+        raise QueryRefused(f'{name}: {refused}')
+    done, box = threading.Event(), {'expired': False}
 
     def job():
         try:
-            box['value'] = plain(q.fnc(core, **args))
-        except BaseException as ex:     # handed to the caller, not logged as a failed job
+            if box['expired']:          # the caller gave up: do not run it any more (M3)
+                return
+            box['value'] = _answer(origin, f'{rec.id}:?{name}', lambda: q.fnc(core, **args))
+        except Exception as ex:         # handed to the caller, not logged as a failed job
             box['error'] = ex
         finally:
+            rec.query_done()
             done.set()
-    job_id = jobs.submit(f'{client}:?{name}:{id(done)}', job, notify=False)
+    job_id = jobs.submit(f'{rec.id}:?{name}:{id(done)}', job, notify=False, lane=origin)
     if not job_id:
+        rec.query_done()
         raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
     if not done.wait(JOB_WAIT_S):
+        box['expired'] = True
         raise QueryTimeout(f'{name}: no answer from the core within {JOB_WAIT_S} s')
     if 'error' in box:
         raise box['error']
+    if 'value' not in box:              # the job ended without an answer (a BaseException in the core tasker)
+        raise QueryRefused(f'{name}: no answer')
     return box['value']
+
+
+def _answer(origin, label, fnc):
+    """ plain copy of the answer; for 'net' a general error text (S1) """
+    if origin == 'local':
+        return plain(fnc())
+    try:
+        return plain(fnc())
+    except JobFailed:
+        raise
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('ui_net_query', label), f"UI queries: '{label}' failed: {ex!r}",
+                      exc_info=True)
+        raise JobFailed(NET_ERROR) from None
 
 
 # ---------------------------------------------------------------------------------------------- the queries

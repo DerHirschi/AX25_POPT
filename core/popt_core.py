@@ -29,6 +29,7 @@ from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_p
 from UserDB.peer_params import close_peer_params
 from core.ui_port import JobRunner, UiEvents
 from core.ui_port import cfg_port
+from core.ui_port.clients import ClientRegistry
 from core.ui_port.queries import Snapshots
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
@@ -133,6 +134,7 @@ class PoPTCore(object):
     ui_snapshots = None     # S2: snapshot queries, built in the core tasker round (core/ui_port/queries)
     ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
     _ui_cfg_detach = None   # S2: removes the cfg_changed listener from POPT_CFG
+    ui_clients = None       # S2: client ids issued by the core, limits per client (core/ui_port/clients)
     _ui_tk_sub = None
 
     def __init__(self, gui_app=True, start_blocked=False):
@@ -170,6 +172,7 @@ class PoPTCore(object):
         self.ui_events      = UiEvents()
         self.ui_jobs        = JobRunner(self.ui_events)
         self.ui_snapshots   = Snapshots(self, self.ui_events)
+        self.ui_clients     = ClientRegistry()
         self._ui_cfg_detach = cfg_port.attach(self.ui_events, POPT_CFG)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)

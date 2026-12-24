@@ -6,7 +6,8 @@ S2 (Fern-GUI, M1): what crosses the facade is plain data - a copy, never a live 
     thaw(value)      a frozen value back to ordinary dicts and lists (what a network client would get)
 
 Plain data: None, bool, int, float, str, and lists, tuples and dicts of plain data with str keys (int keys are
-allowed too: channel and port numbers). Bytes are not plain (a network client gets JSON).
+allowed too: channel and port numbers). Bytes are not plain (a network client gets JSON). Scalars must be of exactly
+these types (an IntEnum or a str subclass is refused); containers of any dict/list/tuple kind become plain copies.
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -19,12 +20,12 @@ MAX_DEPTH = 32
 def plain(value, _depth: int = 0):
     if _depth > MAX_DEPTH:
         raise TypeError('plain data nested too deep')
-    if isinstance(value, SCALARS):
+    if type(value) in SCALARS:          # exact (S2 security S2): a str/int subclass may carry a live object
         return value
     if isinstance(value, (dict, MappingProxyType)):
         out = {}
         for key, item in value.items():
-            if not isinstance(key, (str, int)) or isinstance(key, bool):
+            if type(key) not in (str, int):
                 raise TypeError(f'not plain data: key {type(key).__name__}')
             out[key] = plain(item, _depth + 1)
         return out

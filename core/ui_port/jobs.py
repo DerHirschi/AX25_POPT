@@ -21,6 +21,8 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 JOBS_MAX = 50               # waiting jobs per queue
+NET_JOBS_MAX = 20           # waiting jobs of network clients per queue (S2 security M3: the local sysop keeps room)
+LANES = ('local', 'net')
 FAST_BUDGET_S = 0.05        # run_fast(): at most this long per round
 SLOW_IDLE_S = 30.0          # the worker thread ends after this long without work (started again on demand)
 
@@ -37,6 +39,9 @@ class JobRunner:
         self._maxlen = int(maxlen)
         self._fast = deque()
         self._slow = deque()
+        self._fast_net = deque()        # S2 M3: network clients wait in their own lane, after the local one
+        self._slow_net = deque()
+        self._net_maxlen = min(self._maxlen, NET_JOBS_MAX)
         self._names = set()             # names waiting in either queue
         self._lock = threading.Lock()
         self._wake = threading.Event()
@@ -45,15 +50,19 @@ class JobRunner:
         self._next_id = 0
 
     # ------------------------------------------------------------ any thread
-    def submit(self, name: str, fnc, slow: bool = False, tag=None, notify: bool = True) -> int:
+    def submit(self, name: str, fnc, slow: bool = False, tag=None, notify: bool = True, lane: str = 'local') -> int:
         """ job id (> 0), or 0 when refused (same name still waiting, queue full, shutdown).
-        notify=False: no job_done (S2 query jobs: the caller waits for the result itself) """
+        notify=False: no job_done (S2 query jobs: the caller waits for the result itself).
+        lane 'net': a network client's job - its own, smaller queue, run after the local ones (S2 M3) """
         name = str(name)
+        if lane not in LANES:
+            raise ValueError(f'unknown job lane {lane!r}')
+        net = lane == 'net'
         with self._lock:
             if self._stopped or name in self._names:
                 return 0
-            q = self._slow if slow else self._fast
-            if len(q) >= self._maxlen:
+            q = (self._slow_net if slow else self._fast_net) if net else (self._slow if slow else self._fast)
+            if len(q) >= (self._net_maxlen if net else self._maxlen):
                 full = True
             else:
                 full = False
@@ -64,15 +73,15 @@ class JobRunner:
                 if slow:
                     self._ensure_worker()
         if full:
-            log_throttled(logger, logging.WARNING, ('ui_jobs_full', bool(slow)),
-                          f"UI jobs: {'slow' if slow else 'fast'} queue full ({self._maxlen}), '{name}' refused")
+            log_throttled(logger, logging.WARNING, ('ui_jobs_full', bool(slow), lane),
+                          f"UI jobs: {lane} {'slow' if slow else 'fast'} queue full, '{name}' refused")
             return 0
         if slow:
             self._wake.set()
         return job_id
 
     def waiting(self) -> int:
-        return len(self._fast) + len(self._slow)
+        return len(self._fast) + len(self._slow) + len(self._fast_net) + len(self._slow_net)
 
     # ------------------------------------------------------------ core tasker
     def run_fast(self, budget_s: float = FAST_BUDGET_S) -> int:
@@ -80,9 +89,10 @@ class JobRunner:
         n = 0
         while True:
             with self._lock:
-                if not self._fast:
+                q = self._fast or self._fast_net      # local first (S2 M3)
+                if not q:
                     break
-                job = self._fast.popleft()
+                job = q.popleft()
                 self._names.discard(job[0])
             self._run(*job)
             n += 1
@@ -100,7 +110,8 @@ class JobRunner:
     def _worker(self):
         while True:
             with self._lock:
-                job = self._slow.popleft() if self._slow else None
+                q = self._slow or self._slow_net
+                job = q.popleft() if q else None
                 if job is not None:
                     self._names.discard(job[0])
                 elif self._stopped:
@@ -112,7 +123,7 @@ class JobRunner:
                 continue
             if not self._wake.wait(SLOW_IDLE_S):
                 with self._lock:
-                    if not self._slow:
+                    if not self._slow and not self._slow_net:
                         self._thread = None
                         return
 
@@ -135,9 +146,9 @@ class JobRunner:
         """ Shutdown: no new jobs; the slow job running now may finish within timeout; waiting ones are dropped """
         with self._lock:
             self._stopped = True
-            dropped = len(self._slow) + len(self._fast)
-            self._slow.clear()
-            self._fast.clear()
+            dropped = len(self._slow) + len(self._fast) + len(self._slow_net) + len(self._fast_net)
+            for q in (self._slow, self._fast, self._slow_net, self._fast_net):
+                q.clear()
             self._names.clear()
             th = self._thread
         self._wake.set()

@@ -9,7 +9,8 @@ from types import MappingProxyType, SimpleNamespace
 from unittest import mock
 
 from core.ui_port import commands, queries
-from core.ui_port.client import LocalClient, UiClient
+from core.ui_port.client import LocalClient, NetSession, UiClient
+from core.ui_port.clients import registry
 from core.ui_port.commands import COMMANDS, CommandRefused, check, command, dispatch
 from core.ui_port.events import KINDS, UiEvents
 from core.ui_port.jobs import JobRunner
@@ -54,6 +55,18 @@ def fake_core(conns=None):
     core.api = mock.Mock()
     core.ui_snapshots = Snapshots(core, events)
     return core
+
+
+def cid(core, origin='local', role='admin'):
+    """ a client id issued by the core; 'nobody' for an origin or role it would not issue """
+    try:
+        return registry(core).register(origin, role).id
+    except ValueError:
+        return 'nobody'
+
+
+def rq(core, role, name, args=None, origin='local'):
+    return run_query(core, origin, role, name, args, client=cid(core, origin, role))
 
 
 def tasker_round(core):
@@ -122,6 +135,7 @@ class TestCommandTable(unittest.TestCase):
         command('t.slow', slow=True)(lambda core: self.ran.append(threading.current_thread().name))
         self.core = fake_core()
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.c = cid(self.core)
 
     def test_refused_before_anything_runs(self):
         cases = [('local', 'admin', 'nope', {}), ('local', 'viewer', 't.op', {'n': 1}),
@@ -133,7 +147,7 @@ class TestCommandTable(unittest.TestCase):
                  ('local', 'admin', 't.op', [1])]
         for origin, role, name, args in cases:
             with self.subTest(origin=origin, role=role, name=name, args=args), self.assertRaises(CommandRefused):
-                dispatch(self.core, origin, role, name, args, client='gui1')
+                dispatch(self.core, origin, role, name, args, client=cid(self.core, origin, role))
         self.assertEqual(self.core.ui_jobs.waiting(), 0)
         self.assertEqual(self.ran, [])
 
@@ -143,27 +157,28 @@ class TestCommandTable(unittest.TestCase):
         self.assertIsInstance(args['f'], float)
 
     def test_runs_in_the_tasker_round_not_in_dispatch(self):
-        job_id = dispatch(self.core, 'local', 'admin', 't.op', {'n': 5}, client='gui1')
+        job_id = dispatch(self.core, 'local', 'admin', 't.op', {'n': 5}, client=self.c)
         self.assertGreater(job_id, 0)
         self.assertEqual(self.ran, [])
         tasker_round(self.core)
         self.assertEqual(self.ran, [{'n': 5, 'f': 1.0, 's': ''}])
 
     def test_job_name_carries_the_client(self):
-        dispatch(self.core, 'local', 'admin', 't.op', {'n': 1}, client='gui1')
-        with self.assertRaises(CommandRefused):           # the same command of gui1 still waits
-            dispatch(self.core, 'local', 'admin', 't.op', {'n': 1}, client='gui1')
-        self.assertGreater(dispatch(self.core, 'net', 'admin', 't.op', {'n': 1}, client='gui2'), 0)
+        dispatch(self.core, 'local', 'admin', 't.op', {'n': 1}, client=self.c)
+        with self.assertRaises(CommandRefused):           # the same command of this client still waits
+            dispatch(self.core, 'local', 'admin', 't.op', {'n': 1}, client=self.c)
+        net = cid(self.core, 'net', 'admin')
+        self.assertGreater(dispatch(self.core, 'net', 'admin', 't.op', {'n': 1}, client=net), 0)
 
     def test_local_only_from_local(self):
-        dispatch(self.core, 'local', 'viewer', 't.local', {}, client='gui1')
+        dispatch(self.core, 'local', 'viewer', 't.local', {}, client=cid(self.core, 'local', 'viewer'))
         tasker_round(self.core)
         self.assertEqual(self.ran, ['local'])
 
     def test_slow_command_in_the_worker(self):
         rec = Rec()
-        self.core.ui_events.subscribe(rec, client='gui1')
-        dispatch(self.core, 'local', 'admin', 't.slow', {}, client='gui1')
+        self.core.ui_events.subscribe(rec, client=self.c, role='admin')
+        dispatch(self.core, 'local', 'admin', 't.slow', {}, client=self.c)
         end = time.monotonic() + 5
         while not rec.got and time.monotonic() < end:
             time.sleep(0.01)
@@ -173,19 +188,20 @@ class TestCommandTable(unittest.TestCase):
 
     def test_job_done_only_to_the_sender(self):
         own, other, tk = Rec(), Rec(), Rec()
-        self.core.ui_events.subscribe(own, client='gui1')
-        self.core.ui_events.subscribe(other, client='gui2')
+        self.core.ui_events.subscribe(own, client=self.c, role='admin')
+        self.core.ui_events.subscribe(other, client=cid(self.core, 'net', 'admin'), role='admin')
         self.core.ui_events.subscribe(tk, name='tk')            # no client: the Tk collector (shows none)
-        job_id = dispatch(self.core, 'local', 'admin', 't.op', {'n': 1}, client='gui1')
+        job_id = dispatch(self.core, 'local', 'admin', 't.op', {'n': 1}, client=self.c)
         tasker_round(self.core)
-        self.assertEqual([e for e in own.got if e[0] == 'job_done'], [('job_done', {'name': 'gui1:t.op', 'ok': True, 'error': '', 'id': job_id,
-                                                 'tag': 'gui1'})])
+        self.assertEqual([e for e in own.got if e[0] == 'job_done'],
+                         [('job_done', {'name': f'{self.c}:t.op', 'ok': True, 'error': '', 'id': job_id,
+                                        'tag': self.c})])
         self.assertEqual([k for k, _ in tk.got if k == 'job_done'], ['job_done'])
         self.assertNotIn('job_done', [k for k, _ in other.got])
 
     def test_argument_called_name(self):
         command('t.named', args={'name': str})(lambda core, name: self.ran.append(name))
-        LocalClient(self.core, 'gui1').call('t.named', name='x')
+        LocalClient(self.core).call('t.named', name='x')
         tasker_round(self.core)
         self.assertEqual(self.ran, ['x'])
 
@@ -205,7 +221,7 @@ class TestTheCommands(unittest.TestCase):
         self.conn = Conn(3)
         self.core = fake_core({3: self.conn})
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
-        self.client = LocalClient(self.core, 'gui1')
+        self.client = LocalClient(self.core)
         self.rec = Rec()
         self.client.subscribe(self.rec, kinds={'job_done'})
 
@@ -264,7 +280,7 @@ class TestSnapshots(unittest.TestCase):
 
     def test_none_before_the_first_round(self):
         self.assertEqual(self.core.ui_snapshots.get('channels'), (0, None))
-        self.assertIsNone(run_query(self.core, 'viewer', 'channels'))
+        self.assertIsNone(rq(self.core, 'viewer', 'channels'))
 
     def test_built_in_the_round_frozen_and_versioned(self):
         tasker_round(self.core)
@@ -275,7 +291,7 @@ class TestSnapshots(unittest.TestCase):
                                           'rnr': False}})
         with self.assertRaises(TypeError):
             rows[3]['rnr'] = True
-        self.assertEqual(thaw(run_query(self.core, 'viewer', 'ports')),
+        self.assertEqual(thaw(rq(self.core, 'viewer', 'ports')),
                          {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True}})
         self.assertIn(('snapshot_changed', {'name': 'channels', 'version': 1}), self.rec.got)
 
@@ -355,15 +371,15 @@ class TestJobQueries(unittest.TestCase):
 
     def test_in_the_tasker_thread_at_once(self):
         self.core.ui_tasker_thread = threading.current_thread()
-        row = run_query(self.core, 'viewer', 'channel', {'ch_id': 3})
+        row = rq(self.core, 'viewer', 'channel', {'ch_id': 3})
         self.assertEqual((row['pac_len'], row['max_frame'], row['incoming']), (128, 3, True))
-        self.assertIsNone(run_query(self.core, 'viewer', 'channel', {'ch_id': 9}))
+        self.assertIsNone(rq(self.core, 'viewer', 'channel', {'ch_id': 9}))
 
     def test_from_another_thread_waits_for_the_round(self):
         rec = Rec()
         self.core.ui_events.subscribe(rec)
         tasker_round(self.core)                 # the tasker is this thread
-        th, box = in_thread(lambda: run_query(self.core, 'viewer', 'channel', {'ch_id': 3}, client='gui1'))
+        th, box = in_thread(lambda: rq(self.core, 'viewer', 'channel', {'ch_id': 3}))
         end = time.monotonic() + 2
         while th.is_alive() and time.monotonic() < end:
             self.core.ui_jobs.run_fast()
@@ -375,11 +391,11 @@ class TestJobQueries(unittest.TestCase):
 
     def test_timeout_when_the_tasker_does_not_run(self):
         with mock.patch.object(queries, 'JOB_WAIT_S', 0.05), self.assertRaises(QueryTimeout):
-            run_query(self.core, 'viewer', 'channel', {'ch_id': 3})
+            rq(self.core, 'viewer', 'channel', {'ch_id': 3})
 
     def test_error_of_the_query_reaches_the_caller(self):
         self.core.get_all_connections = mock.Mock(side_effect=KeyError('gone'))
-        th, box = in_thread(lambda: run_query(self.core, 'viewer', 'channel', {'ch_id': 3}))
+        th, box = in_thread(lambda: rq(self.core, 'viewer', 'channel', {'ch_id': 3}))
         end = time.monotonic() + 2
         while th.is_alive() and time.monotonic() < end:
             self.core.ui_jobs.run_fast()
@@ -391,9 +407,9 @@ class TestJobQueries(unittest.TestCase):
         for role, name, args in (('viewer', 'nope', {}), ('viewer', 'channel', {}),
                                  ('viewer', 'channel', {'ch_id': 'x'}), ('guest', 'channel', {'ch_id': 1})):
             with self.subTest(name=name, args=args), self.assertRaises(CommandRefused):
-                run_query(self.core, role, name, args)
+                rq(self.core, role, name, args)
         with self.assertRaises(QueryRefused):
-            run_query(SimpleNamespace(), 'viewer', 'channels')
+            rq(SimpleNamespace(), 'viewer', 'channels')
 
     def test_every_answer_is_plain_data(self):
         """ M1 type check: no query hands out an object of ax25/, core/ or bbs/ """
@@ -402,7 +418,7 @@ class TestJobQueries(unittest.TestCase):
         for name, q in QUERIES.items():
             with self.subTest(name):
                 args = {a: SAMPLE_ARGS[a] for a in q.args}
-                value = run_query(self.core, 'admin', name, args)
+                value = rq(self.core, 'admin', name, args)
                 self.assertEqual(plain(thaw(value)), thaw(value))
                 self.assertTrue(q.doc)
 
@@ -415,7 +431,8 @@ class TestLocalClient(unittest.TestCase):
     def test_interface(self):
         client = LocalClient(self.core)
         self.assertIsInstance(client, UiClient)
-        self.assertEqual((client.origin, client.role, client.client_id), ('local', 'admin', 'gui1'))
+        self.assertEqual((client.origin, client.role), ('local', 'admin'))
+        self.assertRegex(client.client_id, r'^local\d+$')
         for name in ('query', 'call', 'subscribe', 'unsubscribe', 'close'):
             with self.assertRaises(NotImplementedError):
                 getattr(UiClient(), name)(*(['x'] if name in ('query', 'call', 'subscribe', 'unsubscribe') else []))
@@ -423,7 +440,7 @@ class TestLocalClient(unittest.TestCase):
             LocalClient(self.core, role='root')
 
     def test_query_call_subscribe_close(self):
-        client = LocalClient(self.core, 'gui1')
+        client = LocalClient(self.core)
         got = Rec()
         sub = client.subscribe(got, kinds={'job_done', 'snapshot_changed'})
         self.assertEqual(client.snapshot_version('channels'), 0)
@@ -432,15 +449,15 @@ class TestLocalClient(unittest.TestCase):
         self.assertEqual(client.query('channels')[3]['to_call'], 'MD2ABC')
         job_id = client.call('chan.set_rnr', ch_id=3, on=True)
         tasker_round(self.core)
-        self.assertIn(('job_done', {'name': 'gui1:chan.set_rnr', 'ok': True, 'error': '', 'id': job_id,
-                                    'tag': 'gui1'}), got.got)
+        self.assertIn(('job_done', {'name': f'{client.client_id}:chan.set_rnr', 'ok': True, 'error': '',
+                                    'id': job_id, 'tag': client.client_id}), got.got)
         self.assertEqual({k for k, _ in got.got}, {'job_done', 'snapshot_changed'})
         self.assertIn(sub, self.core.ui_events.subscribers())
         client.close()
         self.assertNotIn(sub, self.core.ui_events.subscribers())
 
     def test_viewer_cannot_command(self):
-        client = LocalClient(self.core, 'gui1', role='viewer')
+        client = LocalClient(self.core, role='viewer')
         tasker_round(self.core)
         self.assertIn(3, client.query('channels'))                 # a viewer reads
         with self.assertRaises(CommandRefused):
@@ -539,7 +556,7 @@ class TestCfgPort(unittest.TestCase):
         self.core = fake_core()
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
         self.detach = cfg_port.attach(self.core.ui_events, self.cfg)
-        self.client = LocalClient(self.core, 'gui1')
+        self.client = LocalClient(self.core)
         self.rec = Rec()
         self.client.subscribe(self.rec, kinds={'job_done', 'cfg_changed'})
         self.core.ui_tasker_thread = threading.current_thread()
@@ -583,7 +600,7 @@ class TestCfgPort(unittest.TestCase):
 
     def test_admin_only(self):
         for role in ('viewer', 'operator'):
-            client = LocalClient(self.core, 'gui2', role=role)
+            client = LocalClient(self.core, role=role)
             with self.subTest(role), self.assertRaises(CommandRefused):
                 client.query('cfg.get', area='web_cfg')
             with self.subTest(role), self.assertRaises(CommandRefused):
@@ -649,7 +666,7 @@ class TestWire(unittest.TestCase):
         core = fake_core({3: Conn(3)})
         self.addCleanup(core.ui_jobs.stop, 2.0)
         tasker_round(core)
-        rows = run_query(core, 'viewer', 'channels')
+        rows = rq(core, 'viewer', 'channels')
         self.assertEqual(wire.loads(wire.dumps(rows)), thaw(rows))
 
     def test_refused(self):
