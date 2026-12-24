@@ -1,0 +1,129 @@
+"""
+S2 facade of the statistics hub (core/ui_port/REGISTRIEREN.md; Fern-S2 order 8 l/m, KOORDINATION>STATISTIK-63,
+GUI-2>KOORDINATION-118): what the statistics window and the route audit window read from the StatisticsHub.
+
+    query   stats.providers                       viewer    [{id, title_key, order, public, area, available,
+                                                            reason}]
+    query   stats.describe(provider)              viewer    the provider's views, metrics, tables (plain) or None
+    query   stats.cached(kind, provider, args)    operator  {'value': the last result or None, 'pending': bool}
+                                                            pending True: a refresh runs in the hub thread; when it
+                                                            is done the event stats_ready(kind, provider) follows
+                                                            (registered by DEV-Core) - then ask again
+    command stats.port_reset                      admin     clears the port statistics of the MH (PortStat_reset)
+
+hub.cached() never blocks: the query only reads the cache and queues a refresh. Results are dataclasses of
+core/statistics/types (and the route audit Suggestion) - turned into plain dicts here. args: as for hub.cached(),
+except that kind 'series' takes 'query' as a dict of types.Query. Everything local_only (S3: DEV-Security).
+Tk-free, Python >= 3.8.
+"""
+import dataclasses
+import datetime
+import enum
+
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
+
+KINDS = ('series', 'table', 'kpis', 'events', 'entities', 'snapshot', 'audit', 'routes', 'route_detail',
+         'conditions', 'suggestions')
+ARGS = {'series': {'query'}, 'table': {'table_id', 'start', 'end', 'entity_ids', 'limit'},
+        'kpis': {'start', 'end', 'public_only'}, 'events': {'start', 'end', 'kinds', 'public_only'},
+        'entities': {'entity_type', 'start', 'end'}, 'snapshot': set(), 'audit': {'start', 'end'},
+        'routes': {'start', 'end', 'filters'}, 'route_detail': {'route_id', 'start', 'end'},
+        'conditions': {'public_only'}, 'suggestions': {'force', 'with_hidden', 'rev'}}
+QUERY_KEYS = ('metric_ids', 'start', 'end', 'resolution', 'entity_ids')
+READY_EVENT = 'stats_ready'
+DEPTH_MAX = 12
+
+
+def _hub(core):
+    get = getattr(core, 'get_statistics', None)
+    hub = get() if callable(get) else None
+    if hub is None:
+        raise JobFailed('no statistics')
+    return hub
+
+
+def to_plain(value, _depth: int = 0):
+    """ results of the hub as plain data: dataclasses -> dicts, tuples/sets -> lists, datetimes -> epoch, enums ->
+        their value, dict keys str (int kept) """
+    if _depth > DEPTH_MAX:
+        raise ValueError('result nested too deep')
+    if value is None or type(value) in (bool, int, float, str):
+        return value
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+    if isinstance(value, enum.Enum):
+        return to_plain(value.value, _depth + 1)
+    if isinstance(value, datetime.datetime):
+        return value.timestamp()
+    if isinstance(value, dict):
+        return {(k if type(k) in (int, str) else str(k)): to_plain(v, _depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [to_plain(v, _depth + 1) for v in value]
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    return str(value)
+
+
+def hub_args(kind: str, args: dict) -> dict:
+    """ the arguments of hub.cached() from plain ones; unknown keys: ValueError """
+    extra = set(args) - ARGS[kind]
+    if extra:
+        raise ValueError(f'{kind}: unknown arguments {", ".join(sorted(extra))}')
+    out = dict(args)
+    if kind == 'series':
+        from core.statistics.types import Query
+        raw = args.get('query')
+        if not isinstance(raw, dict) or not isinstance(raw.get('metric_ids'), list):
+            raise ValueError('series: query {metric_ids, start, end, resolution, entity_ids} needed')
+        if set(raw) - set(QUERY_KEYS):
+            raise ValueError('series: unknown query keys')
+        try:
+            out['query'] = Query(**raw)
+        except TypeError as ex:
+            raise ValueError(f'series: {ex}') from None
+    return out
+
+
+@query('stats.providers', role='viewer', local_only=True, args={})
+def _providers(core):
+    """ the statistics and route audit providers: [{id, title_key, order, public, area, available, reason}] """
+    return to_plain(_hub(core).providers())
+
+
+@query('stats.describe', role='viewer', local_only=True, args={'provider': str})
+def _describe(core, provider):
+    """ views, metrics and tables of one provider (plain), None for an unknown one """
+    if not provider or len(provider) > 64:
+        raise ValueError('provider 1..64 characters')
+    return to_plain(_hub(core).describe(provider))
+
+
+@query('stats.cached', role='operator', local_only=True,
+       args={'kind': str, 'provider': (str, ''), 'args': (dict, {})})
+def _cached(core, kind, provider, args):
+    """ the last result of a hub request at once: {value, pending}; pending: a refresh runs, the event
+        stats_ready(kind, provider) follows when it is done (then ask again) """
+    if kind not in KINDS:
+        raise ValueError(f'kind one of {", ".join(KINDS)}')
+    if len(provider) > 64:
+        raise ValueError('provider at most 64 characters')
+    hub = _hub(core)
+    events = getattr(core, 'ui_events', None)
+
+    def ready(_result):          # hub thread; publish never blocks or raises
+        if events is not None:
+            events.publish(READY_EVENT, kind=kind, provider=provider)
+    value, pending = hub.lookup(kind, provider, callback=ready, **hub_args(kind, args))
+    return {'value': to_plain(value), 'pending': bool(pending)}
+
+
+@command('stats.port_reset', role='admin', local_only=True, args={}, key='')
+def _port_reset(core):
+    """ clears the port statistics of the MH (MH.PortStat_reset) """
+    get = getattr(core, 'get_mh', None)
+    mh = get() if callable(get) else None
+    if mh is None or not callable(getattr(mh, 'PortStat_reset', None)):
+        raise JobFailed('no MH list')
+    mh.PortStat_reset()

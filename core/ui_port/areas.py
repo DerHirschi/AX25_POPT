@@ -15,6 +15,7 @@ from cfg.logger_config import logger
 AREA_MODULES = (
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
     'ax25.ax25_util.mh_ui_port',             # DEV-Statistik, Fern-S2 order 8: mh.* (MH list, plots, DX alarm)
+    'core.statistics.stats_ui_port',         # DEV-Statistik, Fern-S2 order 8: stats.* (statistics hub)
 )
 
 _loaded = {}
