@@ -32,6 +32,24 @@ def box_label(own: str, box: str) -> str:
     return f"{box}  ({own})"
 
 
+def row_box(row) -> tuple:
+    """ (own, box) of a channel row (query 'channels' / 'channel'), ('', '') without one """
+    if not row:
+        return '', ''
+    return box_key(row.get('my_call', '')), box_key(row.get('to_call', ''))
+
+
+def send_encoding(name) -> str:
+    """ the station's encoding (UserDB) for the read command; UTF-8 when empty or unknown, as before """
+    import codecs
+    name = str(name or '') or 'UTF-8'
+    try:
+        codecs.lookup(name)
+    except LookupError:
+        return 'UTF-8'
+    return name
+
+
 def conn_box(conn) -> tuple:
     """ (own, box) of a connection, ('', '') without one """
     if conn is None:

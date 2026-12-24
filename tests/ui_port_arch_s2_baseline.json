@@ -85,12 +85,6 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 2
  },
- "gui/boxmail/hook.py": {
-  "POPT_CFG_write": 1
- },
- "gui/boxmail/view.py": {
-  "get_conn": 2
- },
  "gui/converse_win/window.py": {
   "get_PH_mainGUI": 1
  },
