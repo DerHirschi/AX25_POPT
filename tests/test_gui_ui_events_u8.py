@@ -13,7 +13,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 from core.ui_port.events import KINDS, UiEvents
-from core.ui_port.tk_adapter import TkAdapter
 from gui.guiMain import ui_events_tk as ue
 from log_assert import assert_no_logs
 
@@ -59,15 +58,6 @@ class TestMapping(unittest.TestCase):
         missing = [k for k in KINDS if not callable(getattr(ue.TkUiCollector, '_ev_' + k, None))]
         self.assertEqual(missing, [])
         self.assertEqual({k for k, _f in SAMPLES} | {'resync', 'save_all'}, set(KINDS))
-
-    def test_same_window_calls_as_the_core_adapter(self):
-        """ moved, not changed: every sample gives the calls of core/ui_port/tk_adapter (U0-U7) """
-        for kind, fields in SAMPLES:
-            old, new = FakeGui(), FakeGui()
-            TkAdapter(old)(kind, dict(fields))
-            col = ue.TkUiCollector(new, UiEvents())
-            col.handle(kind, dict(fields))
-            self.assertEqual(new.calls, old.calls, (kind, fields))
 
     def test_window_has_every_method(self):
         """ a renamed window method would show nothing without an error: they all exist on the main window """
@@ -218,10 +208,10 @@ class TestCoreKeepsTheWindowsSubscription(unittest.TestCase):
         core._unsubscribe_tk()
         self.assertEqual(core.ui_events.subscribers(), ())
 
-    def test_old_adapter_replaced(self):
+    def test_window_without_subscription_then_with_one(self):
         core = self.core()
-        core.set_gui(FakeGui())                             # a window without own subscription: the adapter
-        self.assertIsInstance(core._ui_tk_sub.handler, TkAdapter)
+        core.set_gui(FakeGui())                             # no own subscription: no events (U8b: no adapter)
+        self.assertIsNone(core._ui_tk_sub)
         gui = FakeGui()
         gui.ui_event_sub = ue.TkUiCollector(gui, core.ui_events).sub
         core.set_gui(gui)

@@ -215,10 +215,12 @@ class UiEvents:
                               f"UI events: publish '{kind}' failed: {ex!r}", exc_info=True)
         return n
 
-    def drain_owned(self, budget_s: float = DRAIN_BUDGET_S) -> int:
-        """ Drains every subscriber owned by the calling thread (the core tasker in the Tk thread) """
+    def drain_owned(self, budget_s: float = DRAIN_BUDGET_S, skip=()) -> int:
+        """ Drains every subscriber owned by the calling thread (the core tasker in the Tk thread), except those
+        in skip (drained by their own collector, U8b) """
         me = threading.current_thread()
-        return sum(sub.drain(budget_s) for sub in self._subs if sub.owner is me and sub.has_work())
+        return sum(sub.drain(budget_s) for sub in self._subs
+                   if sub.owner is me and not any(sub is s for s in skip) and sub.has_work())
 
     def stats(self) -> list:
         return [sub.stats() for sub in self._subs]

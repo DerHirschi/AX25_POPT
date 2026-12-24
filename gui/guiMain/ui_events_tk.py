@@ -16,7 +16,7 @@ Rules:
     DX alarm. Lost mail alarms and APRS packets cannot be read back: they show again with the next event.
   * APRS packs: rx_time may come as epoch seconds (plain data, U8d with DEV-APRS) or as datetime (today); the APRS
     windows get a datetime either way.
-The mapping is the one of core/ui_port/tk_adapter.py (U0-U7), moved here.
+The mapping is the one of the former core/ui_port/tk_adapter.py (U0-U7), moved here (U8b removed it).
 """
 import datetime
 import logging

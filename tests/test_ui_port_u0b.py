@@ -11,7 +11,8 @@ from cfg.log_helpers import Throttle
 from core.ui_port import events as ev_mod
 from core.ui_port.events import KINDS, UiEvents
 from core.ui_port.jobs import JobRunner
-from core.ui_port.tk_adapter import TkAdapter
+from gui.guiMain.ui_events_tk import TkUiCollector
+from tests.ui_tk_fakes import attach_window, tk_handler
 from tests.log_assert import assert_no_logs
 from tests.test_ui_port_u0 import FakeGui, Rec, in_thread
 
@@ -78,9 +79,9 @@ class TestResync(unittest.TestCase):
         sub.drain()
         self.assertEqual(rec.got[-1], ('resync', {'dropped': 2}))
 
-    def test_tk_adapter_refreshes_on_resync(self):
+    def test_tk_collector_refreshes_on_resync(self):
         gui = FakeGui()
-        TkAdapter(gui)('resync', {'dropped': 3})
+        tk_handler(gui)('resync', {'dropped': 3})
         self.assertEqual([c[0] for c in gui.calls], ['ch_status_update', 'conn_btn_update'])
 
 
@@ -133,12 +134,12 @@ class TestOrderAndCleanup(unittest.TestCase):
         from core.popt_core import PoPTCore
         core = PoPTCore.__new__(PoPTCore)
         core.ui_events = UiEvents()
-        core._subscribe_tk(FakeGui())
+        attach_window(core, FakeGui())
         self.assertEqual(len(core.ui_events.subscribers()), 1)
         core._unsubscribe_tk()
         self.assertEqual(core.ui_events.subscribers(), ())
         core._unsubscribe_tk()                              # twice is harmless
-        core._subscribe_tk(FakeGui())
+        attach_window(core, FakeGui())
         core._gui = None
         with mock.patch('core.popt_core.logger'):
             core.set_gui(None)
@@ -226,7 +227,7 @@ class TestKinds(unittest.TestCase):
 
     def test_prp(self):
         gui = FakeGui()
-        ad = TkAdapter(gui)
+        ad = tk_handler(gui)
         ad('prp', {'kind': 'init', 'uid': 'u1'})
         ad('prp', {'kind': 'remote_mon', 'uid': 'u1', 'data': {'to': 'MD1ABC'}})
         ad('prp', {'kind': 'response', 'uid': 'u1', 'data': 'ok'})
@@ -236,9 +237,9 @@ class TestKinds(unittest.TestCase):
         with self.assertRaises(ValueError):
             ad('prp', {'kind': 'nope', 'uid': 'u1'})
 
-    def test_tk_adapter_maps_every_kind(self):
+    def test_tk_collector_maps_every_kind(self):
         for kind in KINDS:
-            self.assertTrue(hasattr(TkAdapter, '_ev_' + kind), kind)
+            self.assertTrue(hasattr(TkUiCollector, '_ev_' + kind), kind)
 
     def test_coalesce_kinds_are_in_the_catalogue(self):
         for kind, field in ev_mod.COALESCE.items():

@@ -10,7 +10,7 @@ from unittest import mock
 
 from ax25.ax25_ports.ax25Port import AX25Port
 from core.ui_port.events import UiEvents
-from core.ui_port.tk_adapter import TkAdapter
+from ui_tk_fakes import tk_subscribe
 from test_ax25_fwd_connect_r42 import _Base
 
 
@@ -32,9 +32,9 @@ class TestPortBlockHit(unittest.TestCase):
         AX25Port._ui_block_hit(SimpleNamespace(port_id=1, _popt_handler=SimpleNamespace()))
         AX25Port._ui_block_hit(SimpleNamespace(port_id=1))
 
-    def test_tk_adapter_calls_the_old_window_method(self):
+    def test_tk_collector_calls_the_old_window_method(self):
         bus, gui = UiEvents(), mock.Mock()
-        bus.subscribe(TkAdapter(gui), name='tk')
+        tk_subscribe(bus, gui, name='tk')
         AX25Port._ui_block_hit(SimpleNamespace(port_id=2, _popt_handler=SimpleNamespace(ui_events=bus)))
         bus.drain_owned()
         gui.set_port_block_warning.assert_called_once_with()
@@ -58,9 +58,9 @@ class TestSwitchEvents(_Base):
         self.gui.add_LivePath_plot.assert_not_called()
         self.gui.on_channel_status_change.assert_not_called()
 
-    def test_tk_adapter_calls_the_old_window_methods(self):
+    def test_tk_collector_calls_the_old_window_methods(self):
         bus, gui = UiEvents(), mock.Mock()
-        bus.subscribe(TkAdapter(gui), name='tk')
+        tk_subscribe(bus, gui, name='tk')
         self.conn._popt_handler.ui_events = bus
         self.send(b'C MD4XXX\r')
         self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))

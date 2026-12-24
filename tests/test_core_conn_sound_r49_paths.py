@@ -19,7 +19,8 @@ from bbs import bbs_fwdneg_link as fl
 from cfg.constant import SERVICE_CH_START, CLI_TYP_TASK_FWD
 from core import connection_manager as cm_mod
 from core.connection_manager import ConnectionManager
-from core.ui_port import TkAdapter, UiEvents
+from core.ui_port import UiEvents
+from ui_tk_fakes import tk_subscribe
 from tests.test_bbs_fwdneg import A, B, PW
 from tests import test_bbs_fwdneg_link as fnl     # module, so its tests do not run twice from here
 
@@ -73,7 +74,7 @@ class TestConnectScriptSpeech(unittest.TestCase):
         self.cm = _manager(self.sound, self.gui)
         # S1 U4: the live path reaches the window as a UI event (subscribed in this thread: delivered at once)
         self.events = UiEvents()
-        self.events.subscribe(TkAdapter(self.gui), name='tk')
+        tk_subscribe(self.events, self.gui, name='tk')
 
     def _conn(self, ch, **kw):
         handler = SimpleNamespace(get_gui=lambda: self.gui, get_sound_modul=lambda: self.sound,

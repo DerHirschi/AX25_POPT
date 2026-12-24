@@ -15,21 +15,22 @@ from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 from core import popt_core
-from core.ui_port import TkAdapter, UiEvents
+from core.ui_port import UiEvents
+from ui_tk_fakes import tk_subscribe
 from gui.guiMain import guiMain
 
 WAIT = 30
 
 
 def fake_core(gui, subscribed=False):
-    """ subscribed: the window collects UI events (S1 U3: autosave reaches it as 'save_all' through the Tk
-    adapter); not subscribed: no window, or close_popt already unsubscribed it """
+    """ subscribed: the window collects UI events (S1 U3: autosave reaches it as 'save_all' through the
+    window's collector); not subscribed: no window, or close_popt already unsubscribed it """
     mh = SimpleNamespace(**{name: (lambda: None) for name in (
         'save_mh_data', 'save_PortStat', 'save_conn_hist', 'save_pacman_data', 'save_netplan_data')})
     core = SimpleNamespace(_mh=mh, _gui=gui, _mcast_server=SimpleNamespace(mcast_save_cfgs=lambda: None))
     if subscribed:
         core.ui_events = UiEvents()
-        core._ui_tk_sub = core.ui_events.subscribe(TkAdapter(gui), name='tk')
+        core._ui_tk_sub = tk_subscribe(core.ui_events, gui)
     return core
 
 
@@ -77,7 +78,7 @@ class SavePoptDataTest(unittest.TestCase):
         self.assertEqual(self.calls, ['save'])
 
     def test_gui_quitting_core_saves(self):
-        self.autosave(fake_gui(quitting=True))          # the window declines: the Tk adapter requests it once
+        self.autosave(fake_gui(quitting=True))          # the window declines: its collector requests it once
         self.assertEqual(self.calls, ['save'])
 
     def test_older_gui_without_answer_core_saves(self):

@@ -3,7 +3,8 @@ S1 architecture guard (KOORDINATION>CORE-19): code outside gui/ calls no method 
 
 KNOWN lists the call sites left (file -> {method: count}). Since R51 it is empty: U0-U7 are done (U1 core_api,
 U2 connection_manager, U3 popt_core in R51), no code outside gui/ calls the window. The test fails on a new site
-(publish an event instead, core/ui_port). Left for S1: U8, the Tk side collects the events itself (DEV-GUI).
+(publish an event instead, core/ui_port). U8 (R52): the Tk window collects the events itself
+(gui/guiMain/ui_events_tk); U8b: the core's Tk adapter is gone, and nothing may bring it back.
 """
 import os
 import re
@@ -68,6 +69,29 @@ class TestNoGuiCallsOutsideGui(unittest.TestCase):
         self.assertTrue(CALL.search("gui = x; gui.set_port_block_warning()"))
         self.assertFalse(CALL.search("self._popt_handler.api.set_diesel(True)"))
         self.assertFalse(CALL.search("def dx_alarm(self):"))
+
+
+class TestNoTkAdapter(unittest.TestCase):
+    """ U8b: one Tk mapping only, in gui/guiMain/ui_events_tk - no Tk adapter in core/ui_port, and the core never
+    subscribes a window itself (the window brings its own subscription) """
+
+    def test_adapter_module_gone(self):
+        self.assertFalse(os.path.exists(os.path.join(ROOT, 'core', 'ui_port', 'tk_adapter.py')))
+
+    def test_no_code_uses_it(self):
+        users = []
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in {'.git', 'data', 'venv', '.venv', '__pycache__', 'doc'}]
+            for fn in filenames:
+                if fn.endswith('.py'):
+                    path = os.path.join(dirpath, fn)
+                    if path == os.path.abspath(__file__):
+                        continue
+                    with open(path, encoding='utf-8', errors='replace') as f:
+                        src = f.read()
+                    if re.search(r'\bTkAdapter\b|ui_port\.tk_adapter|import tk_adapter|_subscribe_tk\(', src):
+                        users.append(os.path.relpath(path, ROOT))
+        self.assertEqual(users, [])
 
 
 if __name__ == '__main__':

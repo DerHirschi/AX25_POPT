@@ -18,7 +18,8 @@ class TestPrpGuiCallsHeadless(unittest.TestCase):
         core._gui = gui
         core.ui_events = UiEvents()             # S1 U3: the window gets the data as UI event 'prp'
         if gui is not None:
-            core._subscribe_tk(gui)
+            from ui_tk_fakes import attach_window
+            attach_window(core, gui)
         return core
 
     def _run(self, core, n=20):

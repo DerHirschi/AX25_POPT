@@ -27,7 +27,7 @@ from core.conn_hist_worker import start_conn_hist_worker
 from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_params_writer,
                                      stop_writer as stop_peer_params_writer)
 from UserDB.peer_params import close_peer_params
-from core.ui_port import JobRunner, TkAdapter, UiEvents
+from core.ui_port import JobRunner, UiEvents
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -1142,15 +1142,7 @@ class PoPTCore(object):
         logger.info('PH: GUI set')
         if gui is not None:
             self._gui = gui
-            own = getattr(gui, 'ui_event_sub', None)
-            if own is not None and callable(getattr(own, 'drain', None)):
-                # S1 U8 (DEV-GUI): the window subscribed itself in the Tk thread and drains it in its tasker; the
-                # core only keeps it (save_all, unsubscribe at close) - no Tk adapter
-                if self._ui_tk_sub is not None and self._ui_tk_sub is not own and self.ui_events is not None:
-                    self.ui_events.unsubscribe(self._ui_tk_sub)
-                self._ui_tk_sub = own
-            else:
-                self._subscribe_tk(gui)
+            self._keep_tk_sub(getattr(gui, 'ui_event_sub', None))
             self._security_load_to_monitor()
             # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
             # go to the monitor as system messages
@@ -1175,15 +1167,18 @@ class PoPTCore(object):
         from fnc.str_fnc import get_strTab
         self.api.sysmsg_to_gui(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
 
-    def _subscribe_tk(self, gui):
-        """ S1: the Tk window collects the UI events. set_gui runs in the Tk thread and the core tasker runs
-        there too (gui_app=True): events published in it are delivered at once, the others in the next round """
-        events = self.ui_events
-        if events is None:
-            return
-        if self._ui_tk_sub is not None:
-            events.unsubscribe(self._ui_tk_sub)
-        self._ui_tk_sub = events.subscribe(TkAdapter(gui), name='tk')
+    def _keep_tk_sub(self, own):
+        """ S1 U8/U8b: the Tk window subscribed itself in the Tk thread (gui/guiMain/ui_events_tk.TkUiCollector) and
+        drains it in its tasker. The core only keeps it: save_all goes there while it is active, close_popt
+        unsubscribes it. A window without its own subscription gets no UI events (no Tk adapter since U8b) """
+        if own is not None and not callable(getattr(own, 'drain', None)):
+            own = None
+        old = self._ui_tk_sub
+        if old is not None and old is not own and self.ui_events is not None:
+            self.ui_events.unsubscribe(old)
+        self._ui_tk_sub = own
+        if own is None:
+            logger.info('PH: the window has no UI event subscription: no alarms, channel or LivePath updates')
 
     def _unsubscribe_tk(self):
         sub, self._ui_tk_sub = self._ui_tk_sub, None
@@ -1209,9 +1204,9 @@ class PoPTCore(object):
         return True
 
     def ui_task(self):
-        """ Core tasker, every round: UI events from other threads to the subscribers of this thread
-        (the Tk window), then the short UI jobs """
+        """ Core tasker, every round: UI events from other threads to the subscribers of this thread, then the
+        short UI jobs. The Tk window's own subscription is drained by the window itself (U8b: one drain a round) """
         if self.ui_events is not None:
-            self.ui_events.drain_owned()
+            self.ui_events.drain_owned(skip=(self._ui_tk_sub,))
         if self.ui_jobs is not None:
             self.ui_jobs.run_fast()

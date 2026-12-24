@@ -1,7 +1,7 @@
 """
 S1 U1-U3 (R51): core_api, connection_manager and popt_core publish UI events instead of calling the Tk window.
 
-Each probe runs the real bus with the Tk adapter on a fake window, so it shows the window still gets the same calls
+Each probe runs the real bus with the Tk window's collector (U8) on a fake window, so it shows the window still gets the same calls
 (subscribed in the test thread: delivered at once, like the direct call before). From another thread the calls wait
 for the owner's drain. Calls are free inventions (MD<n>xxx).
 """
@@ -14,7 +14,8 @@ from unittest import mock
 from core.connection_manager import ConnectionManager
 from core.core_api import CoreAPI
 from core.popt_core import PoPTCore
-from core.ui_port import TkAdapter, UiEvents
+from core.ui_port import UiEvents
+from ui_tk_fakes import attach_window, tk_subscribe
 
 
 class _Window:
@@ -59,7 +60,7 @@ class _Window:
 
 def _bus(win):
     events = UiEvents()
-    sub = events.subscribe(TkAdapter(win), name='tk')
+    sub = tk_subscribe(events, win)
     return events, sub
 
 
@@ -211,7 +212,7 @@ def _core(win):
     core = PoPTCore.__new__(PoPTCore)
     core.ui_events = UiEvents()
     core._gui = win
-    core._subscribe_tk(win)
+    attach_window(core, win)
     return core
 
 
@@ -236,14 +237,14 @@ class TestU3PoptCore(unittest.TestCase):
         self.assertTrue(self.core._ui_save_all())
         self.assertEqual(self.win.names(), ['add_save_all_data_task'])
 
-    def test_save_all_window_declines_adapter_requests_the_config_once(self):
+    def test_save_all_window_declines_collector_requests_the_config_once(self):
         self.win.add_save_all_data_task = lambda: False         # quitting window
         with mock.patch('cfg.popt_config.POPT_CFG.request_save') as req:
             self.assertTrue(self.core._ui_save_all())
             self.core._ui_save_all()
         self.assertEqual(req.call_count, 2)                      # one per autosave, as before
 
-    def test_save_all_window_saves_no_request_from_the_adapter(self):
+    def test_save_all_window_saves_no_request_from_the_collector(self):
         with mock.patch('cfg.popt_config.POPT_CFG.request_save') as req:
             self.core._ui_save_all()
         req.assert_not_called()

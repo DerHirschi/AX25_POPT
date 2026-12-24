@@ -16,7 +16,8 @@ import unittest
 
 from aprs_fakes import CfgStore, FakeHandler, aprs_cfg_patch, ax25_conf, digi_cfg, igate_cfg, make_aprs_main
 from core.ui_port.events import UiEvents
-from core.ui_port.tk_adapter import TkAdapter
+from gui.guiMain.ui_events_tk import TkUiCollector
+from ui_tk_fakes import tk_subscribe
 
 
 class _Mon:
@@ -118,7 +119,7 @@ class TestCatalogue(unittest.TestCase):
         from core.ui_port.events import KINDS
         for kind in ('aprs_monitor', 'aprs_tree', 'aprs_tab', 'aprs_msg', 'aprs_ais_changed', 'alarm'):
             self.assertIn(kind, KINDS)
-            self.assertTrue(hasattr(TkAdapter, '_ev_' + kind), kind)
+            self.assertTrue(hasattr(TkUiCollector, '_ev_' + kind), kind)
 
 
 class TestAdapter(unittest.TestCase):
@@ -126,7 +127,7 @@ class TestAdapter(unittest.TestCase):
         self.mon = _Mon()
         self.gui = _Main(self.mon)
         self.ev = UiEvents()
-        self.sub = self.ev.subscribe(TkAdapter(self.gui), name='tk')
+        self.sub = tk_subscribe(self.ev, self.gui, name='tk')
 
     def test_same_window_methods_as_before(self):
         self.ev.publish('aprs_monitor', pack={'from': 'A'})

@@ -16,7 +16,8 @@ from unittest import mock
 from cfg.constant import SERVICE_CH_START
 from core import connection_manager as cm_mod
 from core.connection_manager import ConnectionManager
-from core.ui_port import TkAdapter, UiEvents
+from core.ui_port import UiEvents
+from ui_tk_fakes import tk_subscribe
 
 
 class _Conn:
@@ -37,7 +38,7 @@ def _bus(gui):
     if gui is None:
         return None
     events = UiEvents()
-    events.subscribe(TkAdapter(gui), name='tk')
+    tk_subscribe(events, gui, name='tk')
     return events
 
 

@@ -1,5 +1,6 @@
 """
-S1 U0 (KOORDINATION>CORE-19): core/ui_port - UiEvents bus, Tk adapter, JobRunner, wiring into the core.
+S1 U0 (KOORDINATION>CORE-19): core/ui_port - UiEvents bus, JobRunner, wiring into the core; the Tk mapping
+(since U8b in the window's collector gui/guiMain/ui_events_tk).
 """
 import threading
 import time
@@ -10,7 +11,8 @@ from core.ui_port import events as ev_mod
 from core.ui_port import jobs as jobs_mod
 from core.ui_port.events import UiEvents
 from core.ui_port.jobs import JobRunner
-from core.ui_port.tk_adapter import ALARM_METHODS, TkAdapter
+from gui.guiMain.ui_events_tk import ALARM_METHODS
+from tests.ui_tk_fakes import tk_handler, tk_subscribe
 from tests.log_assert import assert_no_logs
 
 
@@ -143,11 +145,11 @@ class FakeGui:
         return lambda *a, **k: self.calls.append((name, a, k))
 
 
-class TestTkAdapter(unittest.TestCase):
+class TestTkMapping(unittest.TestCase):
 
     def setUp(self):
         self.gui = FakeGui()
-        self.ad = TkAdapter(self.gui)
+        self.ad = tk_handler(self.gui)
 
     def names(self):
         return [c[0] for c in self.gui.calls]
@@ -184,7 +186,7 @@ class TestTkAdapter(unittest.TestCase):
     def test_missing_method_skipped(self):
         class Bare:
             pass
-        ad = TkAdapter(Bare())
+        ad = tk_handler(Bare())
         with assert_no_logs(self, ev_mod.logger, 'WARNING'):
             ad('alarm', {'name': 'dx', 'on': True})
             ad('sysmsg', {'text': 'x'})
@@ -284,26 +286,46 @@ class TestWiring(unittest.TestCase):
         core._gui = None
         return core
 
-    def test_set_gui_subscribes_the_tk_adapter_once(self):
-        core = self.core()
+    def window(self, core):
+        """ like PoPT_GUI_Main (U8): the window subscribes itself before set_gui """
         gui = FakeGui()
+        gui.__dict__['ui_event_sub'] = tk_subscribe(core.ui_events, gui)
+        return gui
+
+    def test_set_gui_keeps_the_windows_subscription_once(self):
+        core = self.core()
+        gui = self.window(core)
         core.set_gui(gui)
         core.set_gui(gui)
+        self.assertIs(core._ui_tk_sub, gui.ui_event_sub)
         self.assertEqual([s.name for s in core.ui_events.subscribers()], ['tk'])
         core.ui_events.publish('alarm', name='dx', on=True)
         self.assertEqual(gui.calls, [('dx_alarm', (), {})])
 
     def test_ui_task_drains_foreign_events_and_runs_fast_jobs(self):
         core = self.core()
-        gui = FakeGui()
+        gui = self.window(core)
         core.set_gui(gui)
+        other = Rec()
+        core.ui_events.subscribe(other, name='other')        # another subscriber of this thread, no own collector
         in_thread(lambda: core.ui_events.publish('port_block_hit', port_id=1))
         ran = []
         core.ui_jobs.submit('x', lambda: ran.append(1))
-        self.assertEqual(gui.calls, [])
         core.ui_task()
-        self.assertEqual([c[0] for c in gui.calls], ['set_port_block_warning'])
+        self.assertEqual([k for k, _f in other.got if k != 'job_done'], ['port_block_hit'])
         self.assertEqual(ran, [1])
+        # U8b: exactly one drain a round - the window's own subscription is left to the window's tasker
+        self.assertEqual(gui.calls, [])
+        self.assertTrue(gui.ui_event_sub.has_work())
+        gui.ui_event_sub.drain()
+        self.assertEqual([c[0] for c in gui.calls], ['set_port_block_warning'])
+
+    def test_window_without_own_subscription_gets_none(self):
+        core = self.core()
+        core.set_gui(FakeGui())
+        self.assertIsNone(core._ui_tk_sub)
+        self.assertEqual(core.ui_events.subscribers(), ())
+        self.assertFalse(core._ui_save_all())                 # the core requests the config save itself
 
     def test_core_without_ui_port_parts(self):
         from core.popt_core import PoPTCore
