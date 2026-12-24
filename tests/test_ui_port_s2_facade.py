@@ -355,6 +355,11 @@ def _a_core_area():
     return sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0]
 
 
+def core_only(table) -> dict:
+    """ the queries/commands of core/ui_port itself (an area module brings its own contract test) """
+    return {n: c for n, c in table.items() if c.fnc.__module__.startswith('core.ui_port.')}
+
+
 class _SampleArgs(dict):
     def __missing__(self, key):
         if key == 'area':
@@ -424,7 +429,7 @@ class TestJobQueries(unittest.TestCase):
         core.port_manager.get_all_dualPorts_primary = lambda: {1: port}
         core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ']
         tasker_round(self.core)
-        for name, q in QUERIES.items():
+        for name, q in core_only(QUERIES).items():      # area modules: tests/ui_port_area_check.py
             with self.subTest(name):
                 args = {a: SAMPLE_ARGS[a] for a in q.args}
                 value = rq(self.core, 'admin', name, args)

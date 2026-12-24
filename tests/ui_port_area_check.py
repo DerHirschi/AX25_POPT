@@ -1,0 +1,70 @@
+"""
+Contract test for an area module of the S2 facade (core/ui_port/REGISTRIEREN.md): the owner of the area derives
+his test from AreaContract and says which module, which sample arguments and which fake core.
+
+    class TestMyAreaContract(AreaContract, unittest.TestCase):
+        MODULE = 'bbs.bbs_ui_port'
+        AREA = 'bbs'
+        SAMPLE_ARGS = {'name': 'x.7pl'}
+        def make_core(self):          # the fake core with what the handlers read (default: fake_core())
+            core = fake_core(); core.get_bbs = lambda: FakeBbs(); return core
+
+What it checks for every query and command the module registers: the name belongs to the area, a docstring, a known
+role, local only (a network release is DEV-Security's: NET_RELEASED), the arguments typed; every query answers
+plain data that survives the JSON wire; below admin nothing that looks secret.
+"""
+import importlib
+import threading
+
+from core.ui_port import COMMANDS, QUERIES, LocalClient, leaks, wire
+from core.ui_port.plain import plain, thaw
+from core.ui_port.roles import ROLES
+from test_ui_port_s2_facade import fake_core, tasker_round
+
+NET_RELEASED = frozenset()      # names DEV-Security released for the network (S3); none yet
+
+
+class AreaContract:
+    MODULE = ''
+    AREA = ''
+    SAMPLE_ARGS = {}
+
+    def make_core(self):
+        return fake_core()
+
+    def _names(self, table):
+        importlib.import_module(self.MODULE)
+        return {n: c for n, c in table.items() if c.fnc.__module__ == self.MODULE}
+
+    def test_module_registers_something(self):
+        self.assertTrue(self._names(QUERIES) or self._names(COMMANDS), f'{self.MODULE} registers nothing')
+
+    def test_names_roles_docs_local_only(self):
+        for table in (QUERIES, COMMANDS):
+            for name, c in self._names(table).items():
+                with self.subTest(name):
+                    self.assertTrue(name.startswith(self.AREA + '.') or name == self.AREA, name)
+                    self.assertRegex(name, r'^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$')
+                    self.assertTrue(c.doc, f'{name}: no docstring')
+                    self.assertIn(c.role, ROLES)
+                    if name not in NET_RELEASED:
+                        self.assertTrue(c.local_only, f'{name}: local_only=True until DEV-Security releases it')
+                    for arg, spec in c.args.items():
+                        typ = spec[0] if isinstance(spec, tuple) else spec
+                        self.assertIsInstance(typ, type, f'{name}.{arg}')
+
+    def test_queries_answer_plain_and_wire_data(self):
+        core = self.make_core()
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        core.ui_tasker_thread = threading.current_thread()
+        tasker_round(core)
+        client = LocalClient(core)
+        for name, q in self._names(QUERIES).items():
+            with self.subTest(name):
+                missing = [a for a in q.args if a not in self.SAMPLE_ARGS and not isinstance(q.args[a], tuple)]
+                self.assertEqual(missing, [], f'{name}: add sample values to SAMPLE_ARGS')
+                value = thaw(client.query(name, **{a: self.SAMPLE_ARGS[a] for a in q.args if a in self.SAMPLE_ARGS}))
+                self.assertEqual(plain(value), value)
+                self.assertEqual(wire.loads(wire.dumps(value)), value)
+                if q.role != 'admin':
+                    self.assertEqual(leaks.find_secrets(value), [], f'{name}: looks secret below admin')

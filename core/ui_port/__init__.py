@@ -15,6 +15,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   conn_port.py   S2: connect dialog (free_ssids, mh_axip, userdb.set_axip, chan.connect), Priv login
   actions.py     S2: commands of the main window (send, disconnect, channel parameters, ports, quit/restart)
   streams.py     S2: QSO and monitor as streams with sequence numbers (qso, monitor, qso.note, qso_new, mon_new)
+  areas.py       S2: modules of other areas that register their own queries/commands (REGISTRIEREN.md)
   state_port.py  S2: core_state (ending, can_restart, rx_echo), port_calls
   chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
   dualport.py    S2: port group monitor as a stream (ring with sequence numbers, port_groups, portgroup.monitor_clear)

@@ -28,6 +28,7 @@ from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_p
                                      stop_writer as stop_peer_params_writer)
 from UserDB.peer_params import close_peer_params
 from core.ui_port import JobRunner, UiEvents
+from core.ui_port import areas as ui_areas
 from core.ui_port import cfg_port
 from core.ui_port.clients import ClientRegistry
 from core.ui_port.queries import Snapshots
@@ -177,6 +178,7 @@ class PoPTCore(object):
         self.ui_snapshots   = Snapshots(self, self.ui_events)
         self.ui_clients     = ClientRegistry()
         self._ui_cfg_detach = cfg_port.attach(self.ui_events, POPT_CFG)
+        ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
         prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
