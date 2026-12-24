@@ -142,6 +142,28 @@ def core_query(owner, name: str, /, **args):
         return None
 
 
+def cfg_area_version(owner, area: str) -> int:
+    """ the version of a core config area now: a settings window keeps it when it reads, as base for saving """
+    return int(mirror_of(owner).version(area) or 0)
+
+
+def cfg_areas_set(owner, values: dict, done, bases: dict = None) -> int:
+    """ Tk thread: core config areas {area: value} of one settings window, all or nothing - the command
+    cfg.set_many with bases {area: version the window read} (cfg_area_version; missing: the current one),
+    done(ok, error) when its job_done arrives; the job id. The core
+    normalizes each area (cfg_mirror.set_area) and saves soon; a stale area gives ok=False 'StaleVersion: ...'.
+    Refused or without client: done(False, '') at once and 0 - the GUI never writes the core config itself """
+    if not values:
+        return 0
+    bases = dict(bases or {})
+    items = [{'area': area, 'value': value, 'base_version': int(bases.get(area, cfg_area_version(owner, area)))}
+             for area, value in values.items()]
+    job = core_call_then(owner, 'cfg.set_many', done, items=items)
+    if not job:
+        done(False, '')
+    return job
+
+
 def gui_cfg_set(owner, area: str, value):
     """ the GUI's own config area (gui_main_parm, gui_channel_vars ...): never sent to the core """
     mirror_of(owner).set_gui(area, value)

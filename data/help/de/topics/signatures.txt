@@ -1,0 +1,18 @@
+# PoPT help (signatures, de) - lines <= 79 chars, see data/help/README.txt
+@short Signaturen und Zitat im Nachrichten-Center
+Fenster "Signaturen ...": Menü PMS/BBS oder im Schreibfenster das Menü
+"Signatur: <Name>".
+Liste: bis zu 20 Signaturen mit Name und Text. Neu legt Name und Text als
+neue Signatur an, Ändern übernimmt sie für die gewählte, Löschen entfernt
+sie. Ein Name kommt nur einmal vor (groß/klein gleich).
+Standard je Rufzeichen: welche Signatur von selbst unter eine neue Mail
+kommt, je eigenem Rufzeichen und Typ (PN persönlich, BL Bulletin).
+"* (alle übrigen)" gilt für jedes eigene Rufzeichen ohne eigenen Eintrag.
+"(keine)" heißt: keine Signatur, auch nicht die von "*".
+Zitat beim Antworten: Zitat einfügen an/aus, ältere Zitate weglassen
+an/aus, höchstens so viele Zeilen (Bandbreite auf Funk).
+Speichern schreibt beides zusammen. Hat jemand die Einstellungen in der
+Zwischenzeit woanders geändert, wird nichts überschrieben: Fenster neu
+öffnen.
+Im Schreibfenster tauscht das Menü "Signatur: <Name>" die Signatur unter
+"-- " aus; es entsteht nie eine zweite.
