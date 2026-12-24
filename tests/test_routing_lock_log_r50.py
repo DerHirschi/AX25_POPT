@@ -380,6 +380,9 @@ class TestGui(unittest.TestCase):
                     bar = tab._ways_label.master
                     if bar.winfo_reqwidth() > bar.winfo_width():
                         out.append((lang, width, 'ways bar', bar.winfo_reqwidth(), bar.winfo_width()))
+                    for child in bar.winfo_children():          # label, filter, buttons: full width each
+                        if child.winfo_width() < child.winfo_reqwidth():
+                            out.append((lang, width, 'bar item', str(child), child.winfo_width()))
                     head = tab._detail.master.cget('labelwidget')
                     head = tab.nametowidget(head)
                     frame = tab._detail.master

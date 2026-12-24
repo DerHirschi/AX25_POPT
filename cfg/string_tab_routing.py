@@ -6579,8 +6579,8 @@ STR_TABLE_ROUTING = {
         'tylko zablokowane',
         'só bloqueados',
         'solo bloccati',
-        'только заблокированные',
-        'лише заблоковані',
+        'заблокированные',
+        'заблоковані',
         'solo bloqueados',
     ),
     'rt_check_view_history': (

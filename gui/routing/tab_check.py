@@ -38,6 +38,9 @@ PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state
                 ('check', 'rt_col_last_check', 90, tk.CENTER), ('last', 'rt_col_last_event', 330)]
 
 
+FILTER_BOX_CHARS = 13     # NETROM-119: the filter box never pushes the buttons out (ru/uk at 1280 +10 %)
+
+
 class CheckTab(ttk.Frame):
     parts = ('check', 'peers')
 
@@ -95,7 +98,7 @@ class CheckTab(ttk.Frame):
         self._filter = norm_filter(POPT_CFG.get_guiPARM_main_param_by_key(FILTER_CFG_KEY))
         self._filter_names = [s(f'rt_check_filter_{key}') for key in FILTERS]
         self._filter_box = ttk.Combobox(bar, state='readonly', values=self._filter_names,
-                                        width=max(len(n) for n in self._filter_names) + 1)
+                                        width=min(FILTER_BOX_CHARS, max(len(n) for n in self._filter_names) + 1))
         self._filter_box.current(FILTERS.index(self._filter))
         self._filter_box.bind('<<ComboboxSelected>>', lambda _e: self._filter_changed())
         self._filter_box.pack(side=tk.LEFT, padx=(8, 0))
