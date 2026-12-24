@@ -6,8 +6,8 @@
   "runtime_import": 1
  },
  "gui/UserDB/guiUserDB.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 4
+  "POPT_CFG_read": 4,
+  "runtime_import": 2
  },
  "gui/UserDB/guiUserDB_connHistory.py": {
   "live_derived": 2,
@@ -26,8 +26,8 @@
   "runtime_import": 1
  },
  "gui/UserDB/guiUserDBoverview.py": {
-  "live_derived": 1,
-  "POPT_CFG_read": 3
+  "POPT_CFG_read": 3,
+  "live_derived": 1
  },
  "gui/UserDB/overview_model.py": {
   "runtime_import": 1
@@ -39,9 +39,9 @@
   "runtime_import": 1
  },
  "gui/aprs/aprs_side_view.py": {
+  "POPT_CFG_read": 1,
   "live_singletons": 1,
-  "runtime_import": 1,
-  "POPT_CFG_read": 1
+  "runtime_import": 1
  },
  "gui/aprs/aprs_ui.py": {
   "runtime_import": 2
@@ -68,34 +68,34 @@
   "runtime_import": 1
  },
  "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
+  "POPT_CFG_read": 2,
   "live_singletons": 1,
-  "runtime_import": 3,
-  "POPT_CFG_read": 2
+  "runtime_import": 3
  },
  "gui/aprs/guiAPRS_SMS/guiAPRSnewMSG.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 4
+  "POPT_CFG_read": 4,
+  "runtime_import": 2
  },
  "gui/aprs/guiAPRS_SMS/route_schema.py": {
   "runtime_import": 1
  },
  "gui/aprs/guiAPRS_SMS_frame.py": {
-  "runtime_import": 3,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "runtime_import": 3
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_AIS.py": {
   "runtime_import": 2
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Beacon.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "runtime_import": 1
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Monitor.py": {
   "runtime_import": 3
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Msg.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 1
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py": {
   "runtime_import": 1
@@ -113,8 +113,8 @@
   "runtime_import": 4
  },
  "gui/automation/guiDxMode.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "runtime_import": 1
  },
  "gui/bbs_gui/bbs_MSGcenter_gui/guiBBS_MSG_c_BBS.py": {
   "runtime_import": 1
@@ -142,15 +142,15 @@
   "runtime_import": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_AutoMail_Settings.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_General_Settings.py": {
   "live_derived": 2
  },
  "gui/bbs_gui/bbs_settings/guiBBS_MailBeacon_Settings.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Partner_Settings.py": {
   "live_derived": 2,
@@ -164,11 +164,11 @@
   "live_handed": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
+  "POPT_CFG_read": 1,
   "get_PH_mainGUI": 1,
   "live_handed": 1,
   "popt_handler": 2,
-  "runtime_import": 1,
-  "POPT_CFG_read": 1
+  "runtime_import": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_fwdPort_Settings.py": {
   "runtime_import": 1
@@ -189,8 +189,8 @@
   "POPT_CFG_read": 3
  },
  "gui/bbs_gui/guiBBS_newMSG.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 3
+  "POPT_CFG_read": 3,
+  "runtime_import": 2
  },
  "gui/boxmail/hook.py": {
   "runtime_import": 2
@@ -212,8 +212,8 @@
   "runtime_import": 2
  },
  "gui/ft/ft_view.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "runtime_import": 2
  },
  "gui/ft/guiFT_AskBar.py": {
   "runtime_import": 1
@@ -230,19 +230,19 @@
   "runtime_import": 2
  },
  "gui/guiDualPortMon.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "runtime_import": 1
  },
  "gui/guiMH/guiMH.py": {
+  "POPT_CFG_read": 6,
   "get_PH_mainGUI": 1,
   "live_derived": 18,
-  "live_handed": 15,
-  "POPT_CFG_read": 6
+  "live_handed": 15
  },
  "gui/guiMH/gui_ConnPath_plot.py": {
+  "POPT_CFG_read": 1,
   "live_derived": 1,
-  "live_handed": 1,
-  "POPT_CFG_read": 1
+  "live_handed": 1
  },
  "gui/guiMH/gui_EnhancedConnPathsPlot.py": {
   "live_derived": 3,
@@ -265,35 +265,35 @@
   "runtime_import": 2
  },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
+  "POPT_CFG_read": 1,
   "get_PH_mainGUI": 1,
-  "live_handed": 1,
-  "POPT_CFG_read": 1
+  "live_handed": 1
  },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
+  "POPT_CFG_read": 3,
   "get_PH_mainGUI": 1,
   "live_derived": 4,
   "live_handed": 1,
-  "popt_handler": 1,
-  "POPT_CFG_read": 3
+  "popt_handler": 1
  },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
+  "POPT_CFG_read": 4,
   "get_PH_mainGUI": 1,
   "live_derived": 3,
   "popt_handler": 2,
-  "runtime_import": 1,
-  "POPT_CFG_read": 4
+  "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_QsoFrame.py": {
   "POPT_CFG_read": 1
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
+  "POPT_CFG_read": 1,
   "get_PH_mainGUI": 9,
   "live_derived": 14,
   "live_handed": 6,
   "live_singletons": 3,
   "popt_handler": 11,
-  "runtime_import": 2,
-  "POPT_CFG_read": 1
+  "runtime_import": 2
  },
  "gui/guiMain/frames/side_global.py": {
   "get_PH_mainGUI": 1,
@@ -306,12 +306,12 @@
   "runtime_import": 1
  },
  "gui/guiMain/guiMain.py": {
+  "POPT_CFG_read": 3,
   "live_derived": 4,
   "live_handed": 6,
   "live_singletons": 20,
   "popt_handler": 13,
-  "runtime_import": 4,
-  "POPT_CFG_read": 3
+  "runtime_import": 4
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
   "live_derived": 5,
@@ -337,9 +337,9 @@
   "popt_handler": 1
  },
  "gui/guiMain/guiMain_Utilities.py": {
+  "POPT_CFG_read": 2,
   "get_PH_mainGUI": 1,
   "popt_handler": 1,
-  "POPT_CFG_read": 2,
   "runtime_import": 1
  },
  "gui/guiMain/incoming_mode.py": {
@@ -355,8 +355,8 @@
   "POPT_CFG_write": 1
  },
  "gui/guiNewConnWin.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 2
  },
  "gui/guiNotifyPopup.py": {
   "runtime_import": 1
@@ -376,12 +376,12 @@
   "runtime_import": 1
  },
  "gui/msgcenter/center_win.py": {
+  "POPT_CFG_read": 2,
   "get_PH_mainGUI": 1,
   "live_derived": 1,
   "live_handed": 1,
   "popt_handler": 1,
-  "runtime_import": 4,
-  "POPT_CFG_read": 2
+  "runtime_import": 4
  },
  "gui/msgcenter/data_model.py": {
   "runtime_import": 1
@@ -393,8 +393,8 @@
   "runtime_import": 1
  },
  "gui/msgcenter/signature_win.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 2
  },
  "gui/planner/model.py": {
   "runtime_import": 1
@@ -406,15 +406,15 @@
   "runtime_import": 2
  },
  "gui/planner/window.py": {
+  "POPT_CFG_read": 2,
   "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1,
   "live_handed": 3,
-  "runtime_import": 2,
-  "POPT_CFG_read": 2
+  "runtime_import": 2
  },
  "gui/plots/guiLiveConnPath.py": {
-  "live_derived": 5,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "live_derived": 5
  },
  "gui/plots/statistic/facade_hub.py": {
   "runtime_import": 1
@@ -496,8 +496,8 @@
   "runtime_import": 1
  },
  "gui/routing/link_dialog.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 1
  },
  "gui/routing/locks_model.py": {
   "runtime_import": 1
@@ -505,59 +505,47 @@
  "gui/routing/param_tips.py": {
   "runtime_import": 1
  },
- "gui/routing/routing_window.py": {
-  "live_derived": 6,
-  "live_handed": 3,
-  "popt_handler": 1,
-  "POPT_CFG_read": 1
+ "gui/routing/port_model.py": {
+  "runtime_import": 1
  },
- "gui/routing/tab_check.py": {
-  "live_derived": 17,
-  "live_handed": 6
+ "gui/routing/routing_window.py": {
+  "POPT_CFG_read": 1,
+  "live_derived": 1,
+  "live_handed": 1,
+  "popt_handler": 1
  },
  "gui/routing/tab_circuits.py": {
   "live_derived": 1
  },
  "gui/routing/tab_config.py": {
-  "live_derived": 2,
-  "live_handed": 9,
   "POPT_CFG_read": 5,
+  "live_handed": 1,
   "runtime_import": 4
  },
  "gui/routing/tab_debug.py": {
-  "live_derived": 4,
-  "live_handed": 2,
-  "runtime_import": 2
- },
- "gui/routing/tab_heard.py": {
-  "live_derived": 2,
-  "live_handed": 4
- },
- "gui/routing/tab_ip.py": {
   "live_derived": 2,
   "live_handed": 1,
+  "runtime_import": 2
+ },
+ "gui/routing/tab_ip.py": {
   "POPT_CFG_read": 1,
   "runtime_import": 1
  },
  "gui/routing/tab_links.py": {
-  "live_derived": 10,
-  "live_handed": 5
+  "live_derived": 3,
+  "live_handed": 1
  },
  "gui/routing/tab_monitor.py": {
   "runtime_import": 1
  },
  "gui/routing/tab_network.py": {
-  "live_derived": 5,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "live_derived": 5
  },
  "gui/routing/tab_stats.py": {
   "live_derived": 3,
   "live_handed": 1,
   "runtime_import": 2
- },
- "gui/routing/tab_trace.py": {
-  "live_derived": 5,
-  "live_handed": 2
  },
  "gui/routing/tab_traffic.py": {
   "runtime_import": 1
@@ -579,9 +567,9 @@
   "runtime_import": 1
  },
  "gui/security/tab_allow.py": {
+  "POPT_CFG_read": 1,
   "live_derived": 6,
   "live_handed": 3,
-  "POPT_CFG_read": 1,
   "runtime_import": 2
  },
  "gui/security/tab_analysis.py": {
@@ -621,18 +609,18 @@
   "runtime_import": 2
  },
  "gui/settings/gui1WireSettings.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 4
+  "POPT_CFG_read": 4,
+  "runtime_import": 1
  },
  "gui/settings/guiBeaconSettings.py": {
+  "POPT_CFG_read": 2,
   "live_handed": 1,
   "popt_handler": 2,
-  "POPT_CFG_read": 2,
   "runtime_import": 3
  },
  "gui/settings/guiConverseSettings.py": {
-  "popt_handler": 5,
-  "POPT_CFG_read": 5
+  "POPT_CFG_read": 5,
+  "popt_handler": 5
  },
  "gui/settings/guiDBSettings.py": {
   "POPT_CFG_read": 6
@@ -641,8 +629,8 @@
   "POPT_CFG_read": 2
  },
  "gui/settings/guiDxModeSettings.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 5
+  "POPT_CFG_read": 5,
+  "runtime_import": 2
  },
  "gui/settings/guiFTSettings.py": {
   "POPT_CFG_read": 6
@@ -654,14 +642,14 @@
   "POPT_CFG_read": 2
  },
  "gui/settings/guiGeneralSettings.py": {
+  "POPT_CFG_read": 4,
   "live_derived": 1,
   "popt_handler": 1,
-  "POPT_CFG_read": 4,
   "runtime_import": 2
  },
  "gui/settings/guiKISS_Settings.py": {
-  "runtime_import": 3,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "runtime_import": 3
  },
  "gui/settings/guiLinkholderSettings.py": {
   "get_conn": 1,
@@ -669,9 +657,9 @@
   "live_handed": 2
  },
  "gui/settings/guiMCastSettings.py": {
+  "POPT_CFG_read": 2,
   "live_handed": 1,
   "popt_handler": 1,
-  "POPT_CFG_read": 2,
   "runtime_import": 1
  },
  "gui/settings/guiMonColorSettings.py": {
@@ -681,44 +669,44 @@
   "POPT_CFG_read": 4
  },
  "gui/settings/guiNotifySettings.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 3
+  "POPT_CFG_read": 3,
+  "runtime_import": 1
  },
  "gui/settings/guiPRPSettings.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 2
  },
  "gui/settings/guiPipeToolSettings.py": {
   "runtime_import": 3
  },
  "gui/settings/guiPortSettings.py": {
+  "POPT_CFG_read": 4,
   "POPT_CFG_write": 1,
   "live_derived": 8,
   "live_handed": 1,
   "popt_handler": 5,
-  "runtime_import": 2,
-  "POPT_CFG_read": 4
+  "runtime_import": 2
  },
  "gui/settings/guiPrinterSettings.py": {
-  "runtime_import": 1,
-  "POPT_CFG_read": 4
+  "POPT_CFG_read": 4,
+  "runtime_import": 1
  },
  "gui/settings/guiRxEchoSettings.py": {
+  "POPT_CFG_read": 2,
   "live_handed": 1,
-  "popt_handler": 2,
-  "POPT_CFG_read": 2
+  "popt_handler": 2
  },
  "gui/settings/guiSettingsMain.py": {
+  "POPT_CFG_read": 1,
   "get_PH_mainGUI": 2,
   "live_handed": 1,
   "popt_handler": 1,
-  "runtime_import": 1,
-  "POPT_CFG_read": 1
+  "runtime_import": 1
  },
  "gui/settings/guiStationSettings.py": {
+  "POPT_CFG_read": 5,
   "POPT_CFG_write": 2,
-  "runtime_import": 5,
-  "POPT_CFG_read": 5
+  "runtime_import": 5
  },
  "gui/settings/guiWebSettings.py": {
   "POPT_CFG_read": 3
@@ -730,8 +718,8 @@
   "runtime_import": 1
  },
  "gui/settings/port_settings/direwolf_model.py": {
-  "runtime_import": 5,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 5
  },
  "gui/settings/port_settings/direwolf_views.py": {
   "popt_handler": 1,
@@ -761,8 +749,8 @@
   "runtime_import": 2
  },
  "gui/settings/port_settings/tnc2emu_model.py": {
-  "runtime_import": 4,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 4
  },
  "gui/settings/prp_ui_section.py": {
   "runtime_import": 5
@@ -784,11 +772,11 @@
   "runtime_import": 2
  },
  "gui/tnc_term/targets.py": {
+  "POPT_CFG_read": 1,
   "live_derived": 1,
   "live_handed": 3,
   "popt_handler": 2,
-  "runtime_import": 3,
-  "POPT_CFG_read": 1
+  "runtime_import": 3
  },
  "gui/tnc_term/term_model.py": {
   "live_handed": 2
@@ -798,26 +786,26 @@
   "live_handed": 1
  },
  "gui/wizard/access_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 1
+  "POPT_CFG_read": 1,
+  "runtime_import": 2
  },
  "gui/wizard/aprs_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 4
+  "POPT_CFG_read": 4,
+  "runtime_import": 2
  },
  "gui/wizard/bbs_app.py": {
   "runtime_import": 2
  },
  "gui/wizard/beacon_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 3
+  "POPT_CFG_read": 3,
+  "runtime_import": 2
  },
  "gui/wizard/center_app.py": {
   "runtime_import": 1
  },
  "gui/wizard/converse_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 4
+  "POPT_CFG_read": 4,
+  "runtime_import": 2
  },
  "gui/wizard/core_link.py": {
   "runtime_import": 1
@@ -829,22 +817,22 @@
   "runtime_import": 2
  },
  "gui/wizard/netrom_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 3
+  "POPT_CFG_read": 3,
+  "runtime_import": 2
  },
  "gui/wizard/node_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 3
+  "POPT_CFG_read": 3,
+  "runtime_import": 2
  },
  "gui/wizard/port_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 2
+  "POPT_CFG_read": 2,
+  "runtime_import": 2
  },
  "gui/wizard/tk_wizard.py": {
   "runtime_import": 1
  },
  "gui/wizard/tnn_app.py": {
-  "runtime_import": 2,
-  "POPT_CFG_read": 4
+  "POPT_CFG_read": 4,
+  "runtime_import": 2
  }
 }
