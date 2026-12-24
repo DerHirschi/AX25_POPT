@@ -332,9 +332,5 @@
  },
  "gui/tnc_term/term_win.py": {
   "get_PH_mainGUI": 1
- },
- "gui/wizard/port_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
  }
 }

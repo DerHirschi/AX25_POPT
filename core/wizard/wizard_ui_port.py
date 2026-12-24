@@ -70,6 +70,7 @@ APPLY = {
     'access': _apply_of('access_wizard', lambda core, lang: {'lang': lang}),     # user_db: USER_DB (default)
     'aprs': _apply_of('aprs_wizard', lambda core, lang: {'ais': _get(core, 'get_aprs_ais')}),
     'converse': _apply_of('converse_wizard', lambda core, lang: {'converse': _get(core, 'get_loConverse')}),
+    'port': _apply_of('port_wizard', lambda core, lang: {'port_manager': getattr(core, 'port_manager', None)}),
     'netrom': _apply_of('netrom_wizard', lambda core, lang: {'admin': _routing_admin(core), 'node': _netrom_node(),
                                                              'lang': lang}),
     'node': _apply_of('node_wizard', lambda core, lang: {'admin': _routing_admin(core), 'lang': lang}),
