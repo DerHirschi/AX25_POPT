@@ -33,6 +33,26 @@ def _get(core, name: str):
         return None
 
 
+def _routing_admin(core):
+    """ RoutingAdmin of the running engine, None without one (then the wizard writes the config directly) """
+    return getattr(_get(core, 'get_routing_engine'), 'admin', None)
+
+
+def _netrom_node() -> str:
+    """ the node call the NET/ROM wizard shows (Wizard.node, built from the same config as in the window) """
+    from cfg.popt_config import POPT_CFG
+    from core.wizard import netrom_wizard
+    return netrom_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs()).node
+
+
+def _tnn_wizard():
+    """ the TNN import wizard built from the same config as in the window: its save is a closure of build() """
+    from cfg.popt_config import POPT_CFG
+    from core.wizard import tnn_wizard
+    return tnn_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs(),
+                            POPT_CFG.get_converse_cfg())
+
+
 def _apply_of(module: str, ctx):
     """ the Wizard.apply of core/wizard/<module>.py with ctx(core, lang) of the live parts it needs """
     def run(core, state, lang):
@@ -47,6 +67,13 @@ APPLY = {
     'bbs': _apply_of('bbs_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
     'fwd': _apply_of('fwd_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
     'beacon': _apply_of('beacon_wizard', lambda core, lang: {'popt_handler': core}),
+    'converse': _apply_of('converse_wizard', lambda core, lang: {'converse': _get(core, 'get_loConverse')}),
+    'netrom': _apply_of('netrom_wizard', lambda core, lang: {'admin': _routing_admin(core), 'node': _netrom_node(),
+                                                             'lang': lang}),
+    'node': _apply_of('node_wizard', lambda core, lang: {'admin': _routing_admin(core), 'lang': lang}),
+    'tnn': lambda core, state, lang: _tnn_wizard().apply(state, {'admin': _routing_admin(core),
+                                                                 'converse': _get(core, 'get_loConverse'),
+                                                                 'lang': lang}),
 }
 
 _lock = threading.Lock()
@@ -123,6 +150,16 @@ def _wizard_port_cfgs(core):
     (cfg.get('port_cfgs') refuses the area: it holds bytes) """
     from cfg.popt_config import POPT_CFG
     return _plain_only(POPT_CFG.get_port_CFGs())
+
+
+@query('wizard.converse_l4', role='admin', local_only=True, args={})
+def _wizard_converse_l4(core):
+    """ True if the running converse can link over NET/ROM (L4) - the converse wizard asks it on every redraw """
+    conv = _get(core, 'get_loConverse')
+    try:
+        return bool(conv is not None and conv.l4_available())
+    except Exception:           # noqa: treated as 'NET/ROM not available' (as the window did)
+        return False
 
 
 @query('wizard.apply_result', role='admin', local_only=True, args={'token': str})

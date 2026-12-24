@@ -340,14 +340,6 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 1
  },
- "gui/wizard/converse_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/wizard/netrom_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
  "gui/wizard/port_app.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 1
