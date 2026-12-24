@@ -160,6 +160,9 @@ class TestTypeCheckM1(Base):
         core.ui_tasker_thread = threading.current_thread()
         core.connection_manager = mock.Mock(**{'get_free_ssid_s_fm_call.return_value': [0, 1]})
         core.get_MH = mock.Mock(**{'get_AXIP_fm_DB_MH.return_value': ('192.0.2.1', 10093)})
+        api = getattr(core, 'api', None)
+        if isinstance(api, mock.Mock):
+            api.get_stat_calls_fm_port.return_value = ['MD1XYZ']        # port_calls (R54 part 1-5)
         ports = getattr(getattr(core, 'port_manager', None), 'ax25_ports', None)
         port = ports.get(1) if isinstance(ports, dict) else None
         if port is None:
