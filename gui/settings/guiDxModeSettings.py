@@ -12,6 +12,7 @@ from tkinter import ttk
 from cfg.dx_mode_cfg import LIMITS, PORT_PARAM_LIMITS
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings.cfg_write import cfg_tx
 from gui.settings import dx_mode_model as dm
 from gui.settings.settings_base import SettingsTab
 
@@ -159,9 +160,11 @@ class DxModeSettings(SettingsTab):
         dx = self._dx()
         if dx is not None and callable(getattr(dx, 'set_cfg', None)):
             dx.set_cfg(changes, by='GUI', save=False)      # the settings window saves the main config
+            self._cfg0 = POPT_CFG.get_dx_mode_cfg()
         else:
-            POPT_CFG.set_dx_mode_cfg(dict(POPT_CFG.get_dx_mode_cfg(), **changes))
-        self._cfg0 = POPT_CFG.get_dx_mode_cfg()
+            with cfg_tx(self) as tx:
+                tx.set_dx_mode_cfg(dict(tx.get_dx_mode_cfg(), **changes))
+                self._cfg0 = tx.get_dx_mode_cfg()
         return True
 
     def _dx(self):

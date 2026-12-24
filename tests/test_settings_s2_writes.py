@@ -29,6 +29,7 @@ WINDOWS = (
     'gui/settings/guiMonColorSettings.py',
     'gui/settings/guiGPIO_PinSetup.py',
     'gui/settings/guiWebSettings.py',
+    'gui/settings/guiDxModeSettings.py',
 )
 # writes that remove a record: cfg.set never does that, the core command is still missing (list no. 2 and 23)
 LEFT = {
