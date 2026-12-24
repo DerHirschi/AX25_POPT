@@ -59,6 +59,7 @@ KINDS = {
     'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
     'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
     'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
+    'bbs_attach_changed': (),                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -68,6 +69,7 @@ COALESCE = {
     'cfg_changed': 'area',
     'qso_new': 'ch_id',
     'mon_new': None,
+    'bbs_attach_changed': None,
 }
 
 
