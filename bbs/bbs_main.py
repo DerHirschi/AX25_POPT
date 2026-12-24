@@ -962,7 +962,8 @@ class BBS:
         try:
             conn, msg = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=target['dest'], own_call=own, via_calls=[], port_id=target['port'],
-                axip_add=target['axip'], exclusive=True)
+                axip_add=target['axip'], exclusive=True,
+                is_service=True)        # a service channel like every forward: no connect sound (CORE-54)
         except Exception as ex:
             conn, msg = False, f'{type(ex).__name__}'
         if not conn:

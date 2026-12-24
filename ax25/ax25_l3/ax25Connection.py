@@ -3403,12 +3403,12 @@ class AX25Conn:
             gui = self._popt_handler.get_gui()
 
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
-                # TODO
-                speech = ' '.join(self.to_call_str.replace('-', ' '))
-                get_sound = getattr(self._popt_handler, 'get_sound_modul', None)
-                if callable(get_sound):
-                    # prio: interrupts the connect announcement instead of queueing behind it
-                    get_sound().sprech(speech, wait=False)
+                # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward
+                # task, BBS forward ...: KOORDINATION>CORE-54, conn_sound_ok); wait=False: interrupts the connect
+                # announcement instead of queueing behind it
+                announce = getattr(getattr(self._popt_handler, 'connection_manager', None), 'announce_call', None)
+                if callable(announce):
+                    announce(self, str(self.to_call_str))
 
                 gui.add_LivePath_plot(node=str(self.to_call_str),
                                       port_id=int(self.port_id),
