@@ -31,6 +31,12 @@ class TestPath(unittest.TestCase):
             hops = rm.path_hops(b'R:261223/1801Z @:MD3BBS.#NDS $:1-MD2BBS\rR:261223/1740Z 1@MD2BBS.#HH.DEU.EU')
         self.assertEqual([h['bbs'] for h in hops], ['MD2BBS', 'MD3BBS'])
         self.assertEqual(hops[0]['time'], '23.12. 17:40')
+
+    def test_host_not_at_the_second_place(self):
+        """ R49-MC-1: a host part after other fields (e.g. a box that writes its number first) is still found """
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            hops = rm.path_hops(b'R:261223/1801Z #:18445 @:MD3BBS.#NDS.DEU.EU $:1-MD2BBS')
+        self.assertEqual([h['bbs'] for h in hops], ['MD3BBS'])
         self.assertEqual(rm.path_hops(None), [])
         self.assertEqual(rm.path_hops('R:261223/1801Z @:MD3BBS.#NDS $:1-MD3BBS'), [{'bbs': 'MD3BBS',
                          'address': 'MD3BBS.#NDS', 'time': '23.12. 18:01'}])

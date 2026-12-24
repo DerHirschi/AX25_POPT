@@ -1,8 +1,7 @@
 """
 PRIO 86 E8 (user wish, KOORDINATION>GUI-149): the way of a mail as a small network plan, like the APRS chat.
 Tk-free. Source: the R: lines of the mail header (read() of DEV-BBS' facade gives 'header' as bytes), split by the
-BBS parser helpers of bbs/bbs_fnc (time and host part; parse_path_line itself logs an ERROR for a line with less
-than three parts, the preview stays quiet). The newest R: line is on top, so the way in travel direction is the list
+BBS parser bbs/bbs_fnc.parse_path_line (finds each part by its marker, R49-MC-1). The newest R: line is on top, so the way in travel direction is the list
 read from the bottom: origin BBS (sender), the BBSes it passed (digi), our own BBS at the end (own).
 A mail without R: lines (our own, a draft, the forward queue) shows the planned way: own BBS -> forward partner ->
 destination BBS, dashed (not used yet). The hops are those of ax25aprs/aprs_msg_route, so the APRS drawing
@@ -11,7 +10,7 @@ gui/aprs/guiAPRS_SMS/route_schema.RouteSchema draws them unchanged; the time of 
 from typing import List, Optional
 
 from bbs.bbs_constant import STAMP
-from bbs.bbs_fnc import parse_path_host, parse_path_timestamp
+from bbs.bbs_fnc import parse_path_line
 
 ROUTE_MAX_HOPS = 8              # a long forward chain: the origin, '…', the last hops (fits 1280 px with times)
 TIME_FMT_IN = '%Y-%m-%d %H:%M:%S'
@@ -44,13 +43,12 @@ def path_hops(header) -> List[dict]:
         read are left out (never an error log from the preview) """
     out = []
     for line in header_lines(header):
-        parts = line.split()
-        if not line.startswith(STAMP) or len(parts) < 2 or b'@' not in parts[1]:
+        if not line.startswith(STAMP):
             continue
-        _bid, bbs_call, address = parse_path_host(parts[1])
-        if bbs_call:
-            out.append({'bbs': str(bbs_call).upper(), 'address': str(address or ''),
-                        'time': _short_time(parse_path_timestamp(parts[0]))})
+        data = parse_path_line(line)            # finds the host part by its marker, wherever it stands (R49-MC-1)
+        if data and data.get('bbs_call'):
+            out.append({'bbs': str(data['bbs_call']).upper(), 'address': str(data.get('bbs_address') or ''),
+                        'time': _short_time(data.get('time_stamp'))})
     out.reverse()
     return out
 
