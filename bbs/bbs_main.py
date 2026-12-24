@@ -27,7 +27,7 @@ import time
 from datetime import datetime
 
 from bbs.bbs_fwd_partner import axip_without_address, conn_way, partner_cfg, partner_key, prime_hosts, ssid_ignored, \
-    sysop_hint, why_not_partner
+    sysop_hint, why_not_partner, WAY_LOCAL
 from bbs import bbs_web_notify
 from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
@@ -1043,6 +1043,10 @@ class BBS:
             fix = f"Forward settings, partner {base}: the call is set to {dest}, it came as {call}."
         elif reason.startswith('port ') or reason.startswith('AXIP'):
             fix = f"Forward settings, partner {base}: check port and AXIP address ({reason})."
+        elif reason.startswith('SID '):
+            # TESTBBS-112 O3: entry and way are right, the partner's side sent text before its SID
+            fix = (f"Partner {base}: the entry is right, its SID came out of turn ({reason}). Mostly a line of the "
+                   f"partner's side before its SID (connect script, name, text of a node); check its script.")
         else:
             fix = f"Forward settings, partner {base}: {reason}."
         msg = (f"{call} tried to forward, refused ({reason}).\r{fix}\r"
@@ -2739,6 +2743,10 @@ class BBS:
             BBS_LOG.debug(log_tag + "No Msg in BBS-FWD-Q")
             return
         bbs_fwd_next_q = bbs_fwd_q_cfg.get('bbs_fwd_next_q', [])
+        if bid in bbs_fwd_q and bid not in bbs_fwd_next_q:
+            # O5: already acknowledged (another session to this partner had the same BID); the DB has the flag
+            BBS_LOG.info(log_tag + f"BID({bid}) already acknowledged, flag {flag} noted in the DB")
+            return
         if any((
             bid not in bbs_fwd_q,
             bid not in bbs_fwd_next_q
@@ -3015,12 +3023,16 @@ class BBS:
                                         f"not checked")
         if axip_without_address(cfg, ax25_conn):
             # N148: accepted without an address check; the sysop sees it for every session
+            # TESTBBS-112 O4: over the own node the local link proves only that the node's caller is this call;
+            # the caller came to the node over AXIP and its call is still not checked by an address
+            way = ('over the local link of the node, at the node over AXIP' if conn_way(ax25_conn) == WAY_LOCAL
+                   else 'over AXIP')
             if str(cfg.get('sf_pw_type', 'OFF') or 'OFF').upper() == 'OFF':
                 BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as "
-                                               f"forward partner over AXIP without address and without password, "
-                                               f"call not checked")
+                                               f"forward partner {way} without address and without password, "
+                                               f"call not checked by address")
             else:
-                BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} over AXIP "
+                BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} {way} "
                                             f"without address, the forward password is checked")
         conn = BBSConnection(self, ax25_conn, tx=False)
         conn.connection_rx(ax25_conn.rx_buf_last_data)
@@ -3807,9 +3819,34 @@ class BBS:
 
     ########################################################################
     # FWD handling
-    def get_bbs_next_fwd_header_fm_next_q(self, bbs_call: str, bin_mode=False):
+    def _bids_in_flight(self, bbs_call: str, conn) -> set:
+        """ TESTBBS-112 O5: BIDs another running session to this partner has proposed and not finished. Two sessions
+            to one partner (both sides called at the same second) took the same next_q and proposed the same BIDs:
+            the second acknowledgement found none left (ERROR). Never raises. """
+        busy = set()
+        for other in list(self._fwd_connections):
+            if other is conn:
+                continue
+            try:
+                if other.get_dest_bbs_call() != bbs_call:
+                    continue
+                busy.update(str(b) for b in (getattr(other, '_tx_msg_BIDs', None) or ()))
+                w_bid = getattr(other, '_w_bid', None)
+                if w_bid:
+                    busy.add(str(w_bid))
+            except Exception:           # a half built session: it holds nothing yet
+                continue
+        return busy
+
+    def get_bbs_next_fwd_header_fm_next_q(self, bbs_call: str, bin_mode=False, conn=None):
+        """ conn: the asking session; BIDs in flight in another session to the same partner are left out (O5) """
         log_tag = self._logTag + f'Next FW-Header fm Next-Q({bbs_call})> '
         next_q    = self._process_bbs_next_fwd_q(bbs_call)
+        if conn is not None and next_q:
+            busy = self._bids_in_flight(bbs_call, conn)
+            if busy:
+                BBS_LOG.debug(log_tag + f"in flight in another session: {sorted(busy & set(next_q))}")
+                next_q = [bid for bid in next_q if bid not in busy]
         bbs_q_cfg = self._fwd_BBS_q.get(bbs_call, {})
         bbs_q     = bbs_q_cfg.get('bbs_fwd_q', {})
         # next_q    = bbs_q_cfg.get('bbs_fwd_next_q', [])

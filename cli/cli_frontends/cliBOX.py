@@ -506,7 +506,7 @@ class BoxCLI(DefaultCLI):
                 return True
         return False
 
-    def _refuse_fwd(self) -> str:
+    def _refuse_fwd(self, late: str = '') -> str:
         """ A BBS starts a forward on a connection that is no forward partner here (other SSID or way,
             e.g. NET/ROM L4 without 'fwd_in_l4'). Never go on silently as a BOX user: the partner waited
             for our proposals until its timeout, every 15 min (live bug KOORDINATION>BBS-42).
@@ -516,6 +516,10 @@ class BoxCLI(DefaultCLI):
         except Exception:
             cfg = {}
         reason = why_not_partner(cfg, self._connection) if cfg else 'no partner'
+        if not reason:
+            # TESTBBS-112 O3: the partner and its way are right, the SID came out of turn (after text, at the login
+            # or the new user menu). Before: 'forward refused ()' in the log and an empty sysop PN
+            reason = late or 'SID out of turn'
         if reason == 'way L4 not allowed':
             text = '*** Forward over NET/ROM L4 is not enabled here\r'
         else:
@@ -639,7 +643,7 @@ class BoxCLI(DefaultCLI):
             # a BBS answers the login challenge with its SID: no login try (no fail count, no lock), also with
             # an S&F answer behind it (PLAN-PROTOKOLL>BBS-2 MUSS 2); counted for the security log (SECURITY>BBS-34)
             self._report_login('fwd_refused', self._user_login.pw_type)
-            return self._refuse_fwd()
+            return self._refuse_fwd('SID at the login challenge')
         if self._fwdneg_at_login():
             return ''
         res = self._user_login.feed(self._raw_input.decode(self._encoding[0], 'ignore'))
@@ -722,7 +726,7 @@ class BoxCLI(DefaultCLI):
                 return "******* PoPT-BBS Error !! \r"
         self._software_identifier()
         if getattr(self.stat_identifier, 'typ', '') == 'BBS' and self._input_has_bbs_sid():
-            return self._refuse_fwd()
+            return self._refuse_fwd('SID after text, served as BOX user' if self._partner_as_user else '')
         if hasattr(self.stat_identifier, 'typ'):
             if any((
                 # Disabling Remote CMDs for non Sysop Stations
@@ -887,7 +891,7 @@ class BoxCLI(DefaultCLI):
         if self._input_has_bbs_sid():
             # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
             # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
-            return self._refuse_fwd()
+            return self._refuse_fwd('SID at the new user menu')
         if self._s9_state == 0 and self._fwdneg_start():
             # TESTBBS>BBS-59 N3: a box unknown here negotiates (way b, one-time code) and answers the first
             # contact menu with 'FWDNEG <n>'. bbs_newUser stays cleared: set again, every try of the same box sent
