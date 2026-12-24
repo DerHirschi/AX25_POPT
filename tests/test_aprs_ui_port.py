@@ -62,6 +62,13 @@ class FakeAis:
     def node_position(call):
         return (50.0, 8.0) if call == 'MD2ABC' else None
 
+    @staticmethod
+    def srv_status():
+        # CORE>APRS-11: a server host and passcode in the sample world, so that the leak scan sees them if an
+        # operator answer ever passes them on (aprs.srv_status keeps only running/problem/clients)
+        return {'running': True, 'problem': '', 'clients': 2, 'host': 'aprs.example.org', 'passcode': '12345',
+                'bind': '192.0.2.10', 'port': 10093}
+
 
 def _core(ais):
     core = fake_core()

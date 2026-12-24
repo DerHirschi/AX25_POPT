@@ -4,6 +4,7 @@ beacon tracer and auto tracer on/off, their timers, the traces and the alarm his
 Queries only: the APRS events stay closed for clients until U8d, switching stays in the GUI for now.
 All local only until DEV-Security releases names for the network (S3). Tk-free (Python >= 3.8).
 """
+import re
 import time
 
 from core.ui_port.commands import command
@@ -342,11 +343,15 @@ def _settings_save(core, ais, areas, reinit):
 
 @query('aprs.srv_status', role='operator', local_only=True)
 def _srv_status(core):
-    """ the built-in APRS server: {running, problem, clients, public, counters ...}, without APRS not running """
+    """ the built-in APRS server: {running, problem (a code such as 'bind'), clients}; without APRS not running.
+    Only these fields (CORE>APRS-11): no host, port or passcode ever in an operator answer """
     ais = _ais(core)
     fnc = getattr(ais, 'srv_status', None)
-    state = fnc() if callable(fnc) else {'running': False, 'problem': ''}
-    return {str(k): v for k, v in dict(state).items() if isinstance(v, (bool, int, float, str)) or v is None}
+    state = dict(fnc() if callable(fnc) else {})
+    problem = str(state.get('problem') or '')
+    return {'running': bool(state.get('running')),
+            'problem': problem if re.fullmatch(r'[a-z_]{1,32}', problem) else ('error' if problem else ''),
+            'clients': int(state.get('clients') or 0)}
 
 
 # ------------------------------------------------------------------ monitor window (Fern-GUI S2 order 5)
