@@ -55,8 +55,9 @@ class NewConnWin(PoPTToplevel):
                          size=(640, 220), offset=(0, 0))
         self._main          = root_gui
         # Fern-GUI S2: the core only through the facade (queries, commands, job_done), never the live handler
-        self._ui            = root_gui.get_ui_client()
-        self._ui_sub        = self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='new_conn_win')
+        self._ui            = root_gui.get_ui_client()      # None: the core has no UI port (nothing connects)
+        self._ui_sub        = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='new_conn_win')
+                               if self._ui is not None else None)
         self._pending       = None      # (job id, address string, history entry, ch_id) of the running connect
         self._conn_hist     = self._main.connect_history
         self.attributes("-topmost", True)

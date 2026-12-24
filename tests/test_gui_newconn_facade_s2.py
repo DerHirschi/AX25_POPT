@@ -138,6 +138,14 @@ class TestDialog(unittest.TestCase):
         self.assertEqual((args['port_id'], args['axip_host'], args['axip_port']), (2, '192.0.2.20', 10093))
         win.destroy_win()
 
+    def test_without_ui_client_the_dialog_opens_and_says_why(self):
+        self.root.get_ui_client = lambda: None          # core without UI port: get_ui_client() gives None
+        win = self.open()
+        self.assertEqual(win._port_btn, {})
+        win._call_txt_inp_var.set('MD5XYZ')
+        win._process_new_conn_win()                     # no port: nothing happens, no exception
+        win.destroy_win()
+
     def test_core_unreachable_dialog_still_opens(self):
         self.ui.queries.clear()                         # every query refused
         win = self.open()
