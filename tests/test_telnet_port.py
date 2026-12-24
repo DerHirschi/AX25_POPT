@@ -76,7 +76,10 @@ class TestVirtualStation(unittest.TestCase):
 
     def test_dm_refused(self):
         self.vs.connect()
-        self.vs.take_rx_frames()        # the SABM went out: a DM now refuses it (before: answer to an older frame)
+        self.vs.take_rx_frames()        # the SABM went out (before: a DM answers an older frame)
+        self.vs.on_tx_frame(popt_frame('DM', pf=True))
+        self.assertEqual(self.closed, [])       # AX25-89: maybe a stray DM of the last session - one more SABM
+        self.assertEqual([f.ctl_byte.flag for f in self.frames()], ['SABM'])
         self.vs.on_tx_frame(popt_frame('DM', pf=True))
         self.assertEqual(self.closed, ['refused'])
 

@@ -2947,6 +2947,11 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Telnet: Eine neue Anmeldung bekam unter Last selten „*** Node refused the connection.“ (Soak: 2 von ~25.000). Die
+  alte Sitzung desselben Calls hatte ihren DISC wiederholt; die Wiederholung traf auf keinen Link mehr, und das DM
+  darauf ging an die neue Sitzung, deren SABM schon draußen war. Jetzt schickt die neue Sitzung nach so einem DM
+  einmal SABM nach (eine echte Ablehnung kommt dann wieder als DM), und eine noch nicht gesendete DISC-Wiederholung
+  fällt beim UA weg. Ein INFO-Log nennt die Ursache jedes DM (Zustand, Dauer).
 - BBS-Einstellungen, Reiter Routing: Die Listenfelder (Boxen dahinter, H-Routing, Rufzeichen, Verteiler, Rubriken)
   waren im dunklen Theme (awdark) weiß auf weiß – getippter Text, Cursor und Auswahl unsichtbar. Sie nehmen jetzt
   die Farben des Themes; gesperrte Felder werden aus diesen Farben abgetönt.
