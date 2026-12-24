@@ -147,7 +147,9 @@ class TestMainWindow(unittest.TestCase):
         self.assertTrue(client.client_id)
         self.assertIs(mirror._client, client)
         win.ui_client = client
+        self.assertIs(win.get_ui_client(), client)              # KOORDINATION>GUI-162: one client for all windows
         win.close_ui_client()
+        self.assertIsNone(win.get_ui_client())
         self.assertIsNone(win.ui_client)
         win.close_ui_client()                                     # twice: nothing
 

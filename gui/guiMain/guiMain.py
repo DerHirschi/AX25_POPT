@@ -434,6 +434,12 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             client = None
         return client, CfgMirror(client=client)
 
+    def get_ui_client(self):
+        """ the one UiClient of the GUI (KOORDINATION>GUI-162): every window reaches the core through it -
+        query(), call(), subscribe(); None if the core has no UI port. Events of a window: its own
+        get_ui_client().subscribe(handler, kinds=...) in the Tk thread, drained in its tasker """
+        return getattr(self, 'ui_client', None)
+
     def close_ui_client(self):
         """ the client id and its subscriptions go away (quit) """
         client, self.ui_client = getattr(self, 'ui_client', None), None
