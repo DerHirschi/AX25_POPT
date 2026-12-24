@@ -7,6 +7,7 @@ import unittest
 from tkinter import ttk
 from unittest import mock
 
+from rights_rle_facade import RleFacade
 from test_gui_ap9b_windows import _Case
 
 from cfg.constant import LANG_IND
@@ -68,26 +69,25 @@ class _EditorCase(_Case):
         self.gui_root.style_name = 'default'
         from cfg.popt_config import POPT_CFG
         from cfg.default_config import getNew_RightLevelTab
-        import gui.guiRightLevelEditor as editor_mod
-        self.glb = dict(self.GLB)
+        # Fern-S2: the window writes over the facade (tests/rights_rle_facade.py), glb_rights is in its config
+        self.facade = RleFacade(getNew_RightLevelTab(), self.GLB, own_calls=OWN).install(self, self.gui_root)
         self.lang = 0
         patches = [
-            mock.patch.object(type(POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
-                              return_value=getNew_RightLevelTab()),
-            mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
-                              side_effect=lambda: dict(self.glb)),
-            mock.patch.object(POPT_CFG, 'set_global_rights', side_effect=lambda g: self.glb.update(g)),
-            mock.patch.object(POPT_CFG, 'set_right_level_tab'),
-            mock.patch.object(POPT_CFG, 'request_save'),
-            mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=list(OWN)),
-            mock.patch.object(POPT_CFG, 'get_guiCFG_language', side_effect=lambda: self.lang),
-            mock.patch.object(editor_mod, 'USER_DB'),
+            mock.patch.object(POPT_CFG, 'get_guiCFG_language', side_effect=lambda: self.lang),   # texts
             mock.patch.object(rbl, 'audit_change'),
         ]
         mocks = [p.start() for p in patches]
         for p in patches:
             self.addCleanup(p.stop)
-        self.set_glb, self.audit = mocks[2], mocks[-1]
+        self.audit = mocks[-1]
+
+    @property
+    def glb(self):
+        """ glb_rights as the core has them now """
+        return self.facade.cfg.data['glb_rights']
+
+    def pump(self, win):
+        self.facade.pump(win)
 
     def tearDown(self):
         self.tm.destroy_win()
@@ -105,6 +105,7 @@ class TestEditorField(_EditorCase):
         self.assertEqual(win.block_list_var.get(), 'MD2ABC')
         win.block_list_var.set('md2abc, md4ghi, nonsense!, MD1OWN-1')
         win._save_block_list()
+        self.pump(win)
         self.assertEqual(self.glb['block_list'], ['MD2ABC', 'MD4GHI'])
         self.assertEqual(self.glb['other'], 1)                      # the rest of glb_rights stays
         self.assertEqual(win.block_list_var.get(), 'MD2ABC, MD4GHI')
@@ -115,9 +116,11 @@ class TestEditorField(_EditorCase):
 
     def test_no_change_no_save_no_audit(self):
         win = self.open()
+        versions = dict(self.facade.cfg.versions)
         win.block_list_var.set(' md2abc ')
         win._save_block_list()
-        self.set_glb.assert_not_called()
+        self.pump(win)
+        self.assertEqual(self.facade.cfg.versions, versions)
         self.audit.assert_not_called()
 
     def test_return_and_focus_out_save(self):
@@ -129,19 +132,24 @@ class TestEditorField(_EditorCase):
         """ RECHTE>GUI-2-4: no FocusOut when the window is closed by its X """
         win = self.open()
         win.block_list_var.set('MD2ABC, MD4GHI')
+        writer = win._writer
         win.tk.call(win.protocol('WM_DELETE_WINDOW'))
+        self.pump(writer)                   # the write is answered after the window is gone
         self.assertEqual(self.glb['block_list'], ['MD2ABC', 'MD4GHI'])
         self.assertIsNone(self.tm.right_level_win)
 
     def test_typed_calls_saved_by_the_close_button(self):
         win = self.open()
         win.block_list_var.set('MD5JKL')
+        writer = win._writer
         win.close()
+        self.pump(writer)
         self.assertEqual(self.glb['block_list'], ['MD5JKL'])
 
     def test_other_global_rights_keep_the_list(self):
         win = self.open()
         win._save_glb_rights()
+        self.pump(win)
         self.assertEqual(self.glb['block_list'], ['MD2ABC'])
 
 
@@ -153,12 +161,14 @@ class TestEditorFitsInEveryTheme(_EditorCase):
         from gui.gui_classes import guiCL_fit as fit
         fit.scale_fonts(self.tk_root, 1.1)          # a new Tk root per test (_Case)
         style = ttk.Style(self.tk_root)
-        self.glb['block_list'] = ['MD2ABC-1', 'MD3DEF', 'MD4GHI-15', 'MD5JKL', 'MD6MNO-2', 'MD7PQR']
+        self.facade.cfg.put('glb_rights', dict(self.glb, block_list=['MD2ABC-1', 'MD3DEF', 'MD4GHI-15', 'MD5JKL',
+                                                                    'MD6MNO-2', 'MD7PQR']))
         bad = []
         for theme in [t for t in THEMES if t in style.theme_names()]:
             style.theme_use(theme)
             for lang in range(len(LANG_IND)):
                 self.lang = lang
+                self.facade.cfg.put('gui_main_parm', {'language': lang})       # the window title
                 win = self.open()
                 win._block_hint.configure(text=win._getTabStr('rights_block_list_own').format('MD1OWN-1') + ' ' +
                                           win._getTabStr('rights_block_list_bad').format('X, Y, Z'))

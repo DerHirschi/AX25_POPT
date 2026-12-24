@@ -105,9 +105,8 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 17
  },
- "gui/guiRightLevelEditor.py": {
-  "POPT_CFG_write": 6,
-  "USER_DB": 5
+ "gui/guiPriv.py": {
+  "get_conn": 1
  },
  "gui/mesh/guiMeshChat.py": {
   "get_PH_mainGUI": 1

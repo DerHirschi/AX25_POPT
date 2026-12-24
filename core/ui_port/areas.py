@@ -28,6 +28,7 @@ AREA_MODULES = (
     'core.route_audit.ui_port',              # DEV-Statistik, PRIO 89: routeaudit.report_* (sysop reports)
     'ax25aprs.aprs_ui_port',            # APRS state (DEV-APRS, GUI-294 Q7)
     'UserDB.userdb_ui_port',        # DEV-UserDB: userdb.stations, userdb.state (GUI-294 Q8)
+    'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
 )
 
 _loaded = {}
