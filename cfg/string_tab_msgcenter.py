@@ -108,6 +108,30 @@ _MC = {
                     'A / @BBS', 'Кому / @BBS', 'Кому / @BBS', 'Para / @BBS'),
     'mc_c_waiting': ('Wartet seit', 'Waiting since', 'Wacht sinds', 'En attente depuis', 'Čeká od', 'Czeka od',
                      'Em espera desde', 'In attesa da', 'Ждёт с', 'Чекає з', 'En espera desde'),
+    'mc_rerouted': ('umgeleitet', 'rerouted', 'omgeleid', 'redirigé', 'přesměrováno', 'przekierowano',
+                    'redirecionado', 'reindirizzato', 'перенаправлено', 'перенаправлено', 'redirigido'),
+    'mc_tip_rerouted': ('Die Mail wurde über eine andere BBS umgeleitet. Die Wartezeit beginnt neu, sobald sie dort '
+                        'neu eingereiht ist.',
+                        'The mail was rerouted via another BBS. The waiting time starts again once it is queued '
+                        'there anew.',
+                        'De mail is via een andere BBS omgeleid. De wachttijd begint opnieuw zodra hij daar opnieuw '
+                        'in de wachtrij staat.',
+                        "Le message a été redirigé via une autre BBS. Le temps d'attente recommence dès qu'il y est "
+                        'de nouveau en file.',
+                        'Zpráva byla přesměrována přes jinou BBS. Čekací doba začne znovu, jakmile tam bude znovu '
+                        'zařazena.',
+                        'Wiadomość przekierowano przez inny BBS. Czas oczekiwania zacznie się od nowa, gdy zostanie '
+                        'tam ponownie umieszczona w kolejce.',
+                        'A mensagem foi redirecionada por outra BBS. O tempo de espera recomeça quando voltar a '
+                        'entrar na fila.',
+                        'Il messaggio è stato reindirizzato tramite un altro BBS. Il tempo di attesa riparte appena '
+                        'è di nuovo in coda.',
+                        'Письмо перенаправлено через другую BBS. Время ожидания начнётся заново, как только оно '
+                        'снова встанет в очередь.',
+                        'Лист перенаправлено через іншу BBS. Час очікування почнеться знову, щойно він знову стане '
+                        'в чергу.',
+                        'El mensaje se redirigió por otra BBS. El tiempo de espera empieza de nuevo en cuanto vuelva '
+                        'a estar en cola.'),
     'mc_c_date': ('Datum', 'Date', 'Datum', 'Date', 'Datum', 'Data', 'Data', 'Data', 'Дата', 'Дата', 'Fecha'),
     'mc_c_size': ('Größe', 'Size', 'Grootte', 'Taille', 'Velikost', 'Rozmiar', 'Tamanho', 'Dimensione', 'Размер',
                   'Розмір', 'Tamaño'),

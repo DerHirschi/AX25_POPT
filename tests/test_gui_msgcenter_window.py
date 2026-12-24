@@ -168,6 +168,34 @@ class TestWindow(_Base):
         self.assertEqual(int(win._list.column('to', 'width')), 160)             # back to its own width
         self.assertEqual(win._list.heading('time', 'text'), win._getTabStr('mc_c_date'))
 
+    def test_rerouted_queue_row(self):
+        """ KOORDINATION 24.12.: tx_time NULL in the queue (after a reroute) shows 'rerouted' with a tip; in a mail
+            folder an empty time stays empty """
+        from gui.msgcenter import center_win
+        row = dm.row_of({'bid': '7_MD1BBS', 'tx_time': None, 'typ': 'P'})
+        self.assertEqual(center_win.row_values(row)[7], '')
+        self.assertEqual(center_win.row_values(row, 'x')[7], 'x')
+        win = self.open()
+        orig = win._facade.list
+
+        def list_null(folder, *a, **kw):
+            answer = orig(folder, *a, **kw)
+            if folder == 'fwd_q':                   # one rerouted row (tx_time NULL), one waiting since 18:10
+                first = dict(answer['items'][0], tx_time=None)
+                answer = dict(answer, items=[first, dict(first, fwd_id=10, bid='10_MD1BBS',
+                                                         tx_time='2026-12-23 18:10:00')], total=2)
+            return answer
+        win._facade.list = list_null
+        win.show('partner:MD2BBS')
+        self.pump(win)
+        cells = [(i, cell(win, i, 'time')) for i in win._list.get_children()]
+        rerouted = [i for i, t in cells if t == win._getTabStr('mc_rerouted')]
+        self.assertEqual(len(rerouted), 1)
+        self.assertEqual(win.cell_tip(rerouted[0], 'time'), win._getTabStr('mc_tip_rerouted'))
+        other = next(i for i, _t in cells if i != rerouted[0])
+        self.assertEqual(win.cell_tip(other, 'time'), '')
+        self.assertEqual(win.cell_tip(rerouted[0], 'from'), '')
+
     def test_show_opens_the_parent(self):
         """ screenshot check 24.12.: a partner folder chosen from outside must not hide in a closed branch """
         win = self.open()

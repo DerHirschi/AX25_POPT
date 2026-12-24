@@ -20,7 +20,7 @@ from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_row_menu import RowMenu
-from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
@@ -69,11 +69,12 @@ def fmt_size(size) -> str:
     return str(size) if size < 1000 else f'{size / 1000:.1f}k'
 
 
-def row_values(row: dict) -> tuple:
-    """ values in the order of COLUMNS; which of them show is the folder's choice (displaycolumns) """
+def row_values(row: dict, no_time: str = '') -> tuple:
+    """ values in the order of COLUMNS; which of them show is the folder's choice (displaycolumns).
+        no_time: text for a row without any time (forward queue: tx_time NULL after a reroute) """
     return (STAR if row.get('important') else '', NEW_MARK if row.get('new') else '', row.get('bid', ''),
-            row.get('from', ''), row.get('to', ''), row.get('typ', ''), row.get('subject', ''), fmt_time(row),
-            fmt_size(row.get('size')))
+            row.get('from', ''), row.get('to', ''), row.get('typ', ''), row.get('subject', ''),
+            fmt_time(row) or no_time, fmt_size(row.get('size')))
 
 
 def quote_cfg() -> dict:
@@ -265,6 +266,7 @@ class MessageCenter(PoPTToplevel):
         self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
         # N5: the row menu only opens or files away, it never sends or deletes
         RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from')], self._getTabStr)
+        self._tips.append(CellTip(self._list, self.cell_tip))
         right.add(top, weight=2)
         bottom = ttk.Frame(right)
         # E8: the mail head (from -> to, date / subject, BID), the way of the mail under it over the full width
@@ -458,6 +460,13 @@ class MessageCenter(PoPTToplevel):
         if have > 1 and rest > base:
             self._list.column(wide, width=rest)
 
+    def cell_tip(self, iid: str, col: str) -> str:
+        """ 'rerouted' in the waiting column says why there is no time """
+        if col == 'time' and iid and self._list.exists(iid) and \
+                self._list.set(iid, 'time') == self._getTabStr('mc_rerouted'):
+            return self._getTabStr('mc_tip_rerouted')
+        return ''
+
     def _load_more(self):
         args = self._page.more_args()
         if args is None:
@@ -484,8 +493,10 @@ class MessageCenter(PoPTToplevel):
         rows = fm.sort_rows(fm.filter_rows(self._page.rows, quick=self._quick()), *self._sort)
         self._rows = rows
         self._list.delete(*self._list.get_children())
+        # the forward queue: tx_time NULL means rerouted, waiting for its new queue entry (KOORDINATION 24.12.)
+        no_time = self._getTabStr('mc_rerouted') if fm.list_columns(self._item) == fm.QUEUE_COLUMNS else ''
         for i, row in enumerate(rows):
-            self._list.insert('', 'end', iid=str(i), values=row_values(row))
+            self._list.insert('', 'end', iid=str(i), values=row_values(row, no_time))
         total = self._page.total if self._page.total is not None else len(self._page.rows)
         if self._page.failed:
             self._count_label.configure(text=self._getTabStr('mc_no_data'))
