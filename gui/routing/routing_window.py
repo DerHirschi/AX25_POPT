@@ -9,11 +9,11 @@ Areas (top notebook) with sub-tabs:
     Configuration node & links, parameters, bridge, IP
 
 Threading (BERICHT_PHASE6.md 3):
-    reading  – engine.want_snapshot(parts) + engine.latest_snapshot(): a finished copy
-               published by the routing worker, no lock in the Tk thread;
-    changing – RoutingAdmin / l4_connect / route_trace / ip_ping run in the window's
-               AdminRunner thread, results come back in tasker() (Tk thread);
-               runtime actions without persistence go through engine.post().
+    reading  – query routing.snapshot (S2 facade, core/routing/routing_ui_port.py): a plain copy of the
+               snapshot the routing worker published, no lock in the Tk thread;
+    changing – commands routing.* (NETROM-121 stage 1): admin setters, trace, ping, L4 connect and the
+               runtime actions; results come back as job_done (Tk thread, command());
+               still direct (stage 2): monitor trace, statistics history, debug bundle - AdminRunner.
 Life cycle like the APRS monitor (guiAPRSmon.py): guiMain's ToplevelManager calls
 tasker() while the window is open; on close the window hands itself to guiMain's
 win_gc, stops its runner and the MapView threads, and destroys the Toplevel only
@@ -27,6 +27,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
+from gui.guiMain.ui_access import core_call_result, core_query
 from gui.routing.admin_runner import AdminRunner
 from gui.routing.tab_circuits import CircuitsTab
 from gui.routing.tab_config import ConfigTab
@@ -207,8 +208,7 @@ class RoutingWindow:
             if now >= self._next_data:
                 self._next_data = now + DATA_INTERVAL
                 parts = {'status'} | set(getattr(tab, 'parts', ()))
-                self._engine.want_snapshot(*parts)
-                snap = self._engine.latest_snapshot()
+                snap = self.fetch_snapshot(parts)
                 if snap is not None and parts <= snap['parts'] and hasattr(tab, 'update_snapshot') \
                         and (snap['time'] != self._tab_snap_time.get(tab) or getattr(tab, 'dirty', False)):
                     self._tab_snap_time[tab] = snap['time']
@@ -224,10 +224,52 @@ class RoutingWindow:
             logger.exception(f'Routing window: {ex}')
         return ret
 
+    def fetch_snapshot(self, parts):
+        """ routing.snapshot of these parts (plain copy); parts back as frozenset, None until published """
+        snap = core_query(self, 'routing.snapshot', parts=sorted(parts))
+        if not isinstance(snap, dict):
+            return None
+        snap['parts'] = frozenset(snap.get('parts') or ())
+        return snap
+
+    def port_choices(self) -> dict:
+        """ {port_id: (name, type)} of the ports that can carry routing (query routing.ports) """
+        rows = core_query(self, 'routing.ports')
+        return {int(k): tuple(v) for k, v in rows.items()} if isinstance(rows, dict) else {}
+
     # ---- actions ----------------------------------------------------------------------------
+    ENGINE_ACTIONS = {'measure': 'routing.measure', 'disconnect': 'routing.disconnect'}
+
     def engine_call(self, action: str, arg1, arg2):
-        if self._engine is not None:
-            self._engine.post('gui', action, arg1, arg2)
+        """ runtime actions without persistence: commands routing.* """
+        if action in self.ENGINE_ACTIONS:
+            self.command(self.ENGINE_ACTIONS[action], call=arg1, port_id=arg2)
+        elif action == 'l4_disc':
+            self.command('routing.circuit_disc', circuit=int(arg1))
+        elif action == 'axip_unlock':
+            self.command('routing.axip_unlock', call=arg1, port_id=arg2)
+        else:
+            logger.warning(f'Routing window: unknown action {action!r}')
+
+    def command(self, name: str, done_text: str = '', on_done=None, **args) -> int:
+        """A command routing.* (S2 facade); on_done(result, error) in the Tk thread, the error text also in the
+        status line. A refusal at once (no core, wrong value) counts as an error."""
+        def finished(ok, error, result=None):
+            if not ok:
+                text = error or self._getTabStr('rt_action_failed')
+                self.set_status(f"{self._getTabStr('rt_action_failed')}: {text}", 'down')
+                if on_done is not None:
+                    on_done(None, RuntimeError(text))
+                return
+            if done_text:
+                self.set_status(done_text, 'up')
+            if on_done is not None:
+                on_done(result, None)
+            self._next_data = 0.0
+        job = core_call_result(self, name, finished, **args)
+        if not job:
+            finished(False, f'{name}: not sent')
+        return job
 
     def submit(self, fnc, *args, done_text: str = '', on_done=None, **kwargs):
         """Run a blocking call in the runner thread; report the result in the status line."""
@@ -270,7 +312,7 @@ class RoutingWindow:
     def check_route(self, call: str):
         """One NRR over the best way (TNN 'NODES <call>'), then the route trace of this
         destination, where the answer appears (right-click menus of the destination lists)."""
-        if self._engine is None or not call:
+        if not call:
             return
 
         def done(result, error):
@@ -278,29 +320,26 @@ class RoutingWindow:
                 return
             _uid, err = result
             self.set_status(err or self._getTabStr('rt_done_nrr_sent').format(dest=call), 'down' if err else '')
-        self.submit(self._engine.route_trace, call, 'GUI', '', on_done=done)
+        self.command('routing.trace', dest=call, on_done=done)
         self.show('network', 'trace', select=call)
 
     def l4_connect(self, own_call: str, dest: str):
-        """engine.l4_connect() takes the DB lock and creates the session: runner thread;
-        the channel switch happens back in the Tk thread."""
-        if self._engine is None:
-            return
-
+        """command routing.l4_connect (the core opens the session); the channel switch happens back in the
+        Tk thread."""
         def done(result, error):
             if error is not None or result is None:
+                if error is not None:
+                    messagebox.showerror('NET/ROM', str(error), parent=self._window)
                 return
-            session, msg = result
-            if session is None:
-                messagebox.showerror('NET/ROM', msg, parent=self._window)
-                return
+            channel, msg = result
             self.set_status(msg, 'up')
+            if channel is None:
+                return
             try:
-                self._gui_root.switch_channel(session.ch_index)
+                self._gui_root.switch_channel(channel)
             except Exception as ex:   # noqa: BLE001 - the L4 session stands; only the view did not follow
-                logger.warning(f'Routing window: L4 session to {dest} up, channel switch '
-                               f'to {getattr(session, "ch_index", "?")} failed: {ex!r}')
-        self.submit(self._engine.l4_connect, own_call, dest, on_done=done)
+                logger.warning(f'Routing window: L4 session to {dest} up, channel switch to {channel} failed: {ex!r}')
+        self.command('routing.l4_connect', own_call=own_call, dest=dest, on_done=done)
 
     # ---- window -------------------------------------------------------------------------------
     def lift(self):

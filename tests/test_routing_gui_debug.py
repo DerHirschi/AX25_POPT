@@ -12,7 +12,7 @@ from gui.routing.tab_debug import DebugTab
 
 
 class FakeWindow:
-    """Routing window stand-in: submit() runs at once (no runner thread)."""
+    """Routing window stand-in: submit() and command() run at once (no runner thread, no core)."""
 
     def __init__(self, admin=None, snap=None):
         self._admin = admin
@@ -26,6 +26,13 @@ class FakeWindow:
     def submit(self, fnc, *args, done_text='', on_done=None, **kwargs):
         self.calls.append((fnc, args, kwargs))
         result = fnc(*args, **kwargs)
+        if on_done is not None:
+            on_done(result, None)
+
+    def command(self, name, done_text='', on_done=None, values=None, **args):
+        """ commands routing.* (S2 facade, NETROM-121): routing.debug_set ends in admin.debug_set """
+        self.calls.append((name, (), dict(values or {}, **args)))
+        result = getattr(self._admin, name.split('.', 1)[1])(**dict(values or {}, **args))
         if on_done is not None:
             on_done(result, None)
 

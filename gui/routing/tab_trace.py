@@ -201,13 +201,12 @@ class TraceTab(ttk.Frame):
         return node['call'] if node else ''
 
     def _toggle_block(self):
-        engine = self._win.engine
         dest, nbr = self._dest_call(), self._selected_way()
-        if engine is None or not dest or not nbr:
+        if not dest or not nbr:
             return
         blocked = (dest, nbr) not in self._manual_blocks()
         text = self._getTabStr('rt_done_blocked' if blocked else 'rt_done_unblocked').format(dest=dest, nbr=nbr)
-        self._win.submit(engine.admin.check_block, dest, nbr, blocked, done_text=text)
+        self._win.command('routing.check_block', done_text=text, dest=dest, nbr=nbr, blocked=bool(blocked))
 
     def _check_via(self):
         via = self._selected_way()
@@ -215,9 +214,8 @@ class TraceTab(ttk.Frame):
             self._check(via)
 
     def _check(self, via: str = ''):
-        engine = self._win.engine
         dest = self._dest.get().strip().upper()
-        if engine is None or not dest:
+        if not dest:
             return
 
         def done(result, error):
@@ -228,7 +226,7 @@ class TraceTab(ttk.Frame):
                 self._win.set_status(err)
             else:
                 self._win.set_status(self._getTabStr('rt_done_nrr_sent').format(dest=dest))
-        self._win.submit(engine.route_trace, dest, 'GUI', via, on_done=done)
+        self._win.command('routing.trace', dest=dest, via=via, on_done=done)
 
     def _draw_selected(self):
         canvas = self._canvas

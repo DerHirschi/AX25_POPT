@@ -1,6 +1,8 @@
-"""S2 facade of the routing (GUI-294 Q10, GUI-177): routing.status and routing.health, read only, local only."""
+"""S2 facade of the routing (GUI-294 Q10, GUI-177, NETROM-121): routing.status, routing.health and the routing
+window's snapshot, ports, actions and admin setters - all local only."""
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from ui_port_area_check import AreaContract
 from test_ui_port_s2_facade import fake_core
@@ -12,6 +14,22 @@ SNAP = dict(parts={'status', 'peers', 'circuits'}, status=dict(enabled=True, nod
 class FakeEngine:
     def __init__(self, snap, enabled=True):
         self.snap, self.wanted, self.enabled = snap, [], enabled
+        self.admin = FakeAdmin()
+        self.posted, self.traces, self.pings = [], [], []
+
+    def post(self, *event):
+        self.posted.append(event)
+
+    def route_trace(self, dest, requester='GUI', via=''):
+        self.traces.append((dest, requester, via))
+        return 7, ''
+
+    def ip_ping(self, target, requester=''):
+        self.pings.append((target, requester))
+        return 3
+
+    def l4_connect(self, own_call, dest):
+        return SimpleNamespace(ch_index=4), f'connected to {dest}'
 
     def want_snapshot(self, *parts):
         self.wanted.append(parts)
@@ -20,9 +38,27 @@ class FakeEngine:
         return self.snap
 
 
+class FakeAdmin:
+    def __init__(self):
+        self.calls = []
+
+    def station_calls(self):
+        return ['MD1XYZ', 'MD1XYZ-2']
+
+    def port_choices(self):
+        return {1: ('KISS 1', 'KISS'), 3: ('AXIP', 'AXIP')}
+
+    def __getattr__(self, name):
+        def fnc(*args, **kwargs):
+            self.calls.append((name, args, kwargs))
+            return dict(kwargs) if name.endswith('_set') else True
+        return fnc
+
+
 class TestRoutingUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'core.routing.routing_ui_port'
     AREA = 'routing'
+    SAMPLE_ARGS = {'parts': ['status', 'peers']}
 
     def make_core(self):
         core = fake_core()
@@ -86,6 +122,165 @@ class TestRoutingHealth(unittest.TestCase):
             local = service_states.router_health(SimpleNamespace(get_routing_engine=lambda: engine))
             got = self._ask(engine)
             self.assertEqual({k: got[k] for k in local}, local)
+
+
+def _core(engine):
+    return SimpleNamespace(get_routing_engine=lambda: engine)
+
+
+class TestWindowQueries(unittest.TestCase):
+
+    def setUp(self):
+        from core.routing import routing_ui_port
+        self.m = routing_ui_port
+
+    def test_snapshot_only_known_parts_and_plain(self):
+        engine = FakeEngine(dict(SNAP, time=1.5))
+        got = self.m._routing_snapshot(_core(engine), parts=['status', 'peers'])
+        self.assertEqual(engine.wanted, [('status', 'peers')])
+        self.assertEqual(got['parts'], ['circuits', 'peers', 'status'])
+        self.assertEqual(got['time'], 1.5)
+        with self.assertRaises(ValueError):
+            self.m._routing_snapshot(_core(engine), parts=['status', 'secret'])
+        self.assertIsNone(self.m._routing_snapshot(_core(engine), parts=['ip']))       # not published yet
+        self.assertIsNone(self.m._routing_snapshot(_core(None), parts=['status']))
+
+    def test_ports_and_stations(self):
+        engine = FakeEngine(SNAP)
+        self.assertEqual(self.m._routing_ports(_core(engine)), {1: ['KISS 1', 'KISS'], 3: ['AXIP', 'AXIP']})
+        self.assertEqual(self.m._routing_stations(_core(engine)), ['MD1XYZ', 'MD1XYZ-2'])
+        self.assertEqual(self.m._routing_ports(_core(None)), {})
+        self.assertEqual(self.m._routing_stations(_core(None)), [])
+
+
+class TestWindowCommands(unittest.TestCase):
+
+    def setUp(self):
+        from core.routing import routing_ui_port
+        self.m = routing_ui_port
+        self.engine = FakeEngine(SNAP)
+        self.core = _core(self.engine)
+        for pace in (self.m.TRACE_PACE, self.m.PING_PACE):
+            patcher = mock.patch.object(pace, '_times', [])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            patcher = mock.patch.object(pace, '_last', {})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_roles_and_slow(self):
+        from core.ui_port import COMMANDS
+        admin = {'routing.axip_unlock', 'routing.check_set', 'routing.flap_damp_set', 'routing.debug_set',
+                 'routing.check_block', 'routing.link_set', 'routing.link_put', 'routing.link_delete',
+                 'routing.peer_l4para', 'routing.config_apply'}
+        mine = {n: c for n, c in COMMANDS.items() if n.startswith('routing.')}
+        self.assertTrue(admin <= set(mine))
+        for name, cmd in mine.items():
+            self.assertEqual(cmd.role, 'admin' if name in admin else 'operator', name)
+            self.assertTrue(cmd.local_only, name)
+        for name in admin - {'routing.axip_unlock'} | {'routing.trace', 'routing.ip_ping', 'routing.l4_connect'}:
+            self.assertTrue(mine[name].slow, name)
+
+    def test_simple_actions_post_to_the_worker(self):
+        self.m._measure(self.core, call='md2abc', port_id=1)
+        self.m._disconnect(self.core, call='MD2ABC-0', port_id=1)
+        self.m._circuit_disc(self.core, circuit=5)
+        self.m._axip_unlock(self.core, call='MD2ABC', port_id=None)
+        self.assertEqual(self.engine.posted, [('gui', 'measure', 'MD2ABC', 1), ('gui', 'disconnect', 'MD2ABC', 1),
+                                              ('gui', 'l4_disc', 5, 0), ('gui', 'axip_unlock', 'MD2ABC', None)])
+        for bad in (dict(call='ÄÖÜ', port_id=1), dict(call='MD2ABC', port_id=300), dict(call='', port_id=1)):
+            with self.assertRaises(ValueError):
+                self.m._measure(self.core, **bad)
+        with self.assertRaises(ValueError):
+            self.m._circuit_disc(self.core, circuit=-1)
+
+    def test_trace_is_paced(self):
+        from core.ui_port.jobs import JobFailed
+        self.assertEqual(self.m._trace(self.core, dest='MD2ABC', via='MD3DEF'), [7, ''])
+        with self.assertRaises(JobFailed):              # same destination again at once
+            self.m._trace(self.core, dest='MD2ABC', via='')
+        for n in range(9):
+            self.m._trace(self.core, dest=f'MD{n}XYZ', via='')
+        with self.assertRaises(JobFailed):              # at most 10 a minute
+            self.m._trace(self.core, dest='MD9ABC', via='')
+        self.assertEqual(len(self.engine.traces), 10)
+
+    def test_pace_frees_after_the_gap(self):
+        pace = self.m._Pace(gap=10.0, burst=2, window=60.0)
+        self.assertTrue(pace.take('a', now=100.0))
+        self.assertFalse(pace.take('a', now=105.0))
+        self.assertTrue(pace.take('a', now=111.0))
+        self.assertFalse(pace.take('b', now=112.0))     # burst full
+        self.assertTrue(pace.take('b', now=161.0))
+
+    def test_ping_checks_the_address_and_is_paced(self):
+        from core.ui_port.jobs import JobFailed
+        self.assertEqual(self.m._ip_ping(self.core, target='192.0.2.1'), 3)
+        with self.assertRaises(JobFailed):
+            self.m._ip_ping(self.core, target='192.0.2.1')
+        with self.assertRaises(ValueError):
+            self.m._ip_ping(self.core, target='no address')
+
+    def test_l4_connect_only_from_an_own_call(self):
+        self.assertEqual(self.m._l4_connect(self.core, own_call='md1xyz-2', dest='MD2NOD'),
+                         [4, 'connected to MD2NOD'])
+        with self.assertRaises(ValueError):
+            self.m._l4_connect(self.core, own_call='MD5OTH', dest='MD2NOD')
+        with self.assertRaises(ValueError):
+            self.m._l4_connect(self.core, own_call='MD1XYZ', dest='a b')
+
+    def test_setters_check_the_range(self):
+        got = self.m._check_set(self.core, values={'fail_count': 4, 'passive': False, 'links': ['md2abc']})
+        self.assertEqual(got, {'fail_count': 4, 'passive': False, 'links': ['MD2ABC']})
+        for bad in ({'fail_count': 1}, {'fail_count': 11}, {'fail_count': True}, {'passive': 1},
+                    {'unknown': 1}, {'links': ['bad call!']}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.m._check_set(self.core, values=bad)
+        with self.assertRaises(ValueError):
+            self.m._flap_damp_set(self.core, values={'factor': 99})
+        with self.assertRaises(ValueError):
+            self.m._debug_set(self.core, values={'categories': ['l3', 'nope']})
+        with self.assertRaises(ValueError):
+            self.m._debug_set(self.core, values={'frame_calls': ['MD1*']})
+        self.assertEqual(self.m._debug_set(self.core, values={'log_mb': 10, 'categories': ['l3']}),
+                         {'log_mb': 10, 'categories': ['l3']})
+        with self.assertRaises(ValueError):
+            self.m._peer_l4para(self.core, call='MD2ABC', port_id=1, quality=300, constatus=None)
+        with self.assertRaises(ValueError):
+            self.m._link_set(self.core, call='MD2ABC', port_id=1, values={'enabled': 'yes'})
+        with self.assertRaises(ValueError):
+            self.m._check_block(self.core, dest='MD2ABC', nbr='MD2ABC', blocked=True)
+
+    def test_link_put_checks_calls_and_keys(self):
+        link = dict(call='md2abc', port_id=1, typ='N', digis=['MD3DEF'], info='x')
+        self.assertTrue(self.m._link_put(self.core, link=link, orig=['MD2ABC', 1]))
+        name, args, _kw = self.engine.admin.calls[-1]
+        self.assertEqual((name, args[0]['call'], args[1]), ('link_put', 'MD2ABC', ('MD2ABC', 1)))
+        for bad in (dict(link, password='x'), dict(link, digis=['bad call!']), dict(link, port_id='1'),
+                    dict(link, info='x' * 201)):
+            with self.assertRaises(ValueError, msg=bad):
+                self.m._link_put(self.core, link=bad, orig=None)
+
+    def test_admin_error_reaches_the_sysop(self):
+        from core.routing.admin import AdminError
+        from core.ui_port.jobs import JobFailed
+        self.engine.admin = mock.Mock(link_put=mock.Mock(side_effect=AdminError('Invalid Port!')))
+        with self.assertRaisesRegex(JobFailed, 'Invalid Port'):
+            self.m._link_put(self.core, link=dict(call='MD2ABC', port_id=1), orig=None)
+
+    def test_config_apply_names_the_problems(self):
+        from core.routing.admin import AdminValidationError
+        from core.routing.config_check import Problem
+        problem = Problem('ERROR', 'link MD2ABC/1', 'rt_chk_x', dict(n=1))
+        self.engine.admin = mock.Mock(apply_config_checked=mock.Mock(side_effect=AdminValidationError([problem])))
+        got = self.m._config_apply(self.core, draft={}, base=None)
+        self.assertEqual(got, {'ok': False, 'problems': [dict(level='ERROR', where='link MD2ABC/1',
+                                                                key='rt_chk_x', args={'n': 1})]})
+        self.engine.admin = mock.Mock(apply_config_checked=mock.Mock(
+            return_value=dict(cfg={'links': [('a', 1)]}, warnings=[problem], overwritten=[])))
+        got = self.m._config_apply(self.core, draft={}, base={})
+        self.assertEqual((got['ok'], got['cfg'], got['warnings'][0]['where']), (True, {'links': [['a', 1]]},
+                                                                                  'link MD2ABC/1'))
 
 
 if __name__ == '__main__':

@@ -1,11 +1,17 @@
 """
-S2 facade of the routing (core/ui_port/REGISTRIEREN.md, GUI-294 Q10): what the status view of the side frame shows
-(RoutingStatusView: engine, circuits, bridge, IP, traffic, links), read only.
+S2 facade of the routing (core/ui_port/REGISTRIEREN.md): what the status view of the side frame shows (GUI-294 Q10,
+routing.status), the router icon (GUI-177, routing.health), and the routing window (NETROM-121 stage 1: its
+snapshot, its port choice, its actions and the admin setters).
 
 The handler runs in the core thread: it only reads the snapshot the routing worker already published (no lock, no
 building) and asks for the parts of the next one; the first call after a pause therefore answers None until the
 worker published them (at most 1 s, like the local GUI).
 """
+import threading
+import time
+
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
 PARTS = ('status', 'peers', 'circuits', 'ip', 'traffic')
@@ -67,3 +73,342 @@ def _routing_health(core):
     if status.get('problem'):
         out.update(problem=str(status['problem']), level='warn')
     return out
+
+
+
+# ================================================================ routing window (NETROM-121 stage 1)
+def _engine(core):
+    engine = core.get_routing_engine()
+    if engine is None:
+        raise JobFailed('NET/ROM routing is not available')
+    return engine
+
+
+def _admin(core):
+    admin = getattr(_engine(core), 'admin', None)
+    if admin is None:
+        raise JobFailed('NET/ROM routing is not available')
+    return admin
+
+
+def _call(value, what='call') -> str:
+    """ a call of user input (call_ok), normalised like the routing does (no -0) """
+    from cli.cli_call_ok import call_ok
+    call = str(value or '').strip().upper()
+    if call.endswith('-0'):
+        call = call[:-2]
+    if not call_ok(call):
+        raise ValueError(f'{what}: no valid call')
+    return call
+
+
+def _port(value) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 255:
+        raise ValueError('port_id: 0..255')
+    return value
+
+
+def _limited(values, limits: dict, switches: dict, what: str) -> dict:
+    """ the setter values by range: limits {key: (default, low, high)} ints, switches {key: default} bools """
+    out = {}
+    for key, value in values.items():
+        if key in limits:
+            _default, low, high = limits[key]
+            if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+                raise ValueError(f'{what}.{key}: {low}..{high}')
+        elif key in switches:
+            if not isinstance(value, bool):
+                raise ValueError(f'{what}.{key}: true or false')
+        else:
+            raise ValueError(f'{what}: unknown key {key!r}')
+        out[key] = value
+    return out
+
+
+def _calls(value, what, most=64) -> list:
+    if not isinstance(value, list) or len(value) > most:
+        raise ValueError(f'{what}: list of at most {most} calls')
+    return [_call(v, what) for v in value]
+
+
+def _admin_run(fnc, *args, **kwargs):
+    """ an admin setter; its expected refusals (AdminError) reach the sysop as job_done.error """
+    from core.routing.admin import AdminError
+    try:
+        return fnc(*args, **kwargs)
+    except AdminError as ex:
+        raise JobFailed(str(ex) or type(ex).__name__)
+
+
+class _Pace:
+    """ at most `burst` requests per `window` s, and per target one every `gap` s (no constant fire on the net) """
+
+    def __init__(self, gap: float, burst: int, window: float):
+        self.gap, self.burst, self.window = gap, burst, window
+        self._lock = threading.Lock()
+        self._last = {}
+        self._times = []
+
+    def take(self, target: str, now=None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._times = [t for t in self._times if now - t < self.window]
+            if len(self._times) >= self.burst or now - self._last.get(target, -1e9) < self.gap:
+                return False
+            self._times.append(now)
+            self._last = {k: t for k, t in self._last.items() if now - t < self.gap}
+            self._last[target] = now
+            return True
+
+
+TRACE_PACE = _Pace(gap=10.0, burst=10, window=60.0)       # NRR: a frame through the whole net
+PING_PACE = _Pace(gap=5.0, burst=10, window=60.0)
+PACE_TEXT = 'too many requests, try again in a few seconds'
+
+
+@query('routing.snapshot', role='operator', args={'parts': list}, local_only=True)
+def _routing_snapshot(core, parts):
+    """ the routing window's data: the asked parts of the last published snapshot as plain data, plus parts and
+    time; None without a routing engine or before the worker published them (ask again in the next round) """
+    from core.routing.engine import SNAP_PARTS
+    if len(parts) > len(SNAP_PARTS) or any(p not in SNAP_PARTS for p in parts):
+        raise ValueError(f'parts: some of {", ".join(SNAP_PARTS)}')
+    engine = core.get_routing_engine()
+    if engine is None:
+        return None
+    engine.want_snapshot(*parts)
+    snap = engine.latest_snapshot()
+    if not snap or not set(parts) <= set(snap.get('parts', ())):
+        return None
+    return _plain(snap)
+
+
+@query('routing.ports', role='operator', local_only=True)
+def _routing_ports(core):
+    """ ports that can carry routing (links, autorouting, IP): {port_id: [name, type]}, virtual ports left out;
+    {} without a routing engine """
+    engine = core.get_routing_engine()
+    admin = getattr(engine, 'admin', None) if engine is not None else None
+    if admin is None:
+        return {}
+    return {int(k): [str(v[0]), str(v[1])] for k, v in admin.port_choices().items()}
+
+
+@query('routing.stations', role='operator', local_only=True)
+def _routing_stations(core):
+    """ calls of the own PoPT stations (choice of the own call of an L4 connect); [] without a routing engine """
+    engine = core.get_routing_engine()
+    admin = getattr(engine, 'admin', None) if engine is not None else None
+    return list(admin.station_calls()) if admin is not None else []
+
+
+# ---- simple actions (the routing worker does them in its next round) -----------------------------------------
+def _post(core, action, arg1, arg2):
+    _engine(core).post('gui', action, arg1, arg2)
+
+
+@command('routing.measure', role='operator', key='call', local_only=True, args={'call': str, 'port_id': int})
+def _measure(core, call, port_id):
+    """ measure the link to a neighbour now (an up NET/ROM link), or connect it again when it is down """
+    _post(core, 'measure', _call(call), _port(port_id))
+
+
+@command('routing.disconnect', role='operator', key='call', local_only=True, args={'call': str, 'port_id': int})
+def _disconnect(core, call, port_id):
+    """ disconnect the link to a neighbour """
+    _post(core, 'disconnect', _call(call), _port(port_id))
+
+
+@command('routing.circuit_disc', role='operator', key='circuit', local_only=True, args={'circuit': int})
+def _circuit_disc(core, circuit):
+    """ disconnect an L4 circuit (its index in the snapshot's circuits) """
+    if isinstance(circuit, bool) or not 0 <= circuit < 4096:
+        raise ValueError('circuit: 0..4095')
+    _post(core, 'l4_disc', circuit, 0)
+
+
+@command('routing.axip_unlock', role='admin', key='call', local_only=True,
+         args={'call': str, 'port_id': (int, None)})
+def _axip_unlock(core, call, port_id):
+    """ release an AXIP address lock by hand (a call of the lock; port_id None: on every port) """
+    _post(core, 'axip_unlock', _call(call), None if port_id is None else _port(port_id))
+
+
+# ---- requests to the net (paced) -----------------------------------------------------------------------------
+@command('routing.trace', role='operator', slow=True, result=True, key='dest', local_only=True,
+         args={'dest': str, 'via': (str, '')})
+def _trace(core, dest, via):
+    """ NET/ROM route trace (NRR) to dest, via: first hop over this neighbour; [request id, error text] """
+    dest = _call(dest, 'dest')
+    via = _call(via, 'via') if via else ''
+    if not TRACE_PACE.take(dest):
+        raise JobFailed(PACE_TEXT)
+    uid, err = _engine(core).route_trace(dest, 'GUI', via)
+    return [int(uid or 0), str(err or '')]
+
+
+@command('routing.ip_ping', role='operator', slow=True, result=True, key='target', local_only=True,
+         args={'target': str})
+def _ip_ping(core, target):
+    """ IP ping (TNN PING) to an address a.b.c.d; the request token, 0 without a route """
+    from core.routing.ip.ip_codec import ip2int
+    try:
+        number = ip2int(str(target).strip())
+    except (ValueError, TypeError):
+        raise ValueError('target: an IPv4 address')
+    if not PING_PACE.take(str(number)):
+        raise JobFailed(PACE_TEXT)
+    token = _engine(core).ip_ping(number, 'GUI')
+    if token is None:
+        raise JobFailed('NET/ROM routing busy, try again')
+    return int(token)
+
+
+@command('routing.l4_connect', role='operator', slow=True, result=True, key='dest', local_only=True,
+         args={'own_call': str, 'dest': str})
+def _l4_connect(core, own_call, dest):
+    """ open a NET/ROM L4 circuit (or a plain connect behind it) from an own station call to dest (node call or
+    alias); [channel, text] - the window switches to the channel """
+    engine = _engine(core)
+    own = str(own_call or '').strip().upper()
+    if own not in {str(c).upper() for c in engine.admin.station_calls()}:
+        raise ValueError('own_call: not a station of this PoPT')
+    dest = str(dest or '').strip().upper()
+    if not dest or len(dest) > 9 or not dest.replace('-', '').isalnum() or not dest.isascii():
+        raise ValueError('dest: node call or alias')
+    session, msg = engine.l4_connect(own, dest)
+    if session is None:
+        raise JobFailed(str(msg or 'no connection'))
+    ch = getattr(session, 'ch_index', None)
+    return [ch if isinstance(ch, int) and not isinstance(ch, bool) else None, str(msg or '')]
+
+
+# ---- admin setters (stored in the config and applied) ---------------------------------------------------------
+@command('routing.check_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _check_set(core, values):
+    """ switches and limits of the route check (config CHECK_LIMITS / CHECK_SWITCHES, links: calls); the stored
+    check settings """
+    from core.routing.config import CHECK_LIMITS, CHECK_SWITCHES
+    values = dict(values)
+    links = values.pop('links', None)
+    clean = _limited(values, CHECK_LIMITS, CHECK_SWITCHES, 'check')
+    if links is not None:
+        clean['links'] = _calls(links, 'check.links', most=256)
+    return _plain(_admin_run(_admin(core).check_set, **clean))
+
+
+@command('routing.flap_damp_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _flap_damp_set(core, values):
+    """ flap damping (config FLAP_DAMP_LIMITS / FLAP_DAMP_SWITCHES); the stored settings """
+    from core.routing.config import FLAP_DAMP_LIMITS, FLAP_DAMP_SWITCHES
+    clean = _limited(dict(values), FLAP_DAMP_LIMITS, FLAP_DAMP_SWITCHES, 'flap')
+    return _plain(_admin_run(_admin(core).flap_damp_set, **clean))
+
+
+@command('routing.debug_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _debug_set(core, values):
+    """ routing debug log (categories, frames, frame_calls, anonymize, log_mb, log_files, status_min); the stored
+    settings """
+    from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS, DEBUG_SWITCHES
+    values = dict(values)
+    cats = values.pop('categories', None)
+    calls = values.pop('frame_calls', None)
+    clean = _limited(values, DEBUG_LIMITS, DEBUG_SWITCHES, 'debug')
+    if cats is not None:
+        if not isinstance(cats, list) or any(c not in CATEGORIES for c in cats):
+            raise ValueError(f'debug.categories: some of {", ".join(CATEGORIES)}')
+        clean['categories'] = list(cats)
+    if calls is not None:
+        clean['frame_calls'] = _calls(calls, 'debug.frame_calls')
+    return _plain(_admin_run(_admin(core).debug_set, **clean))
+
+
+@command('routing.check_block', role='admin', slow=True, result=True, key='dest', local_only=True,
+         args={'dest': str, 'nbr': str, 'blocked': bool})
+def _check_block(core, dest, nbr, blocked):
+    """ lock (blocked true) or release the way dest via the neighbour nbr by hand; true if it changed """
+    dest, nbr = _call(dest, 'dest'), _call(nbr, 'nbr')
+    if dest == nbr:
+        raise ValueError('dest and nbr are the same')
+    return bool(_admin_run(_admin(core).check_block, dest, nbr, blocked))
+
+
+@command('routing.link_set', role='admin', slow=True, result=True, key='call', local_only=True,
+         args={'call': str, 'port_id': (int, None), 'values': dict})
+def _link_set(core, call, port_id, values):
+    """ switch a link on / off (enabled) or its constatus; the number of changed links """
+    clean = _limited(dict(values), {}, {'enabled': True, 'constatus': True}, 'link')
+    return int(_admin_run(_admin(core).link_set, _call(call), None if port_id is None else _port(port_id),
+                          **clean))
+
+
+LINK_KEYS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',
+             'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only')
+
+
+@command('routing.link_put', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'link': dict, 'orig': (list, None)})
+def _link_put(core, link, orig):
+    """ store one complete link (the link dialog); orig [call, port_id] is replaced when the dialog changed call or
+    port; the text for the sysop """
+    unknown = set(link) - set(LINK_KEYS)
+    if unknown:
+        raise ValueError(f'link: unknown keys {sorted(unknown)}')
+    clean = dict(link, call=_call(link.get('call'), 'link.call'), port_id=_port(link.get('port_id')))
+    for key in ('digis', 'no_export_via', 'no_transit_with'):
+        if key in clean:
+            clean[key] = _calls(clean[key], f'link.{key}', most=8 if key == 'digis' else 64)
+    if 'info' in clean and (not isinstance(clean['info'], str) or len(clean['info']) > 200):
+        raise ValueError('link.info: text of at most 200 characters')
+    if orig is not None:
+        if len(orig) != 2:
+            raise ValueError('orig: [call, port_id]')
+        orig = (_call(orig[0], 'orig'), _port(orig[1]))
+    return str(_admin_run(_admin(core).link_put, clean, orig))
+
+
+@command('routing.link_delete', role='admin', slow=True, result=True, key='call', local_only=True,
+         args={'call': str, 'port_id': int})
+def _link_delete(core, call, port_id):
+    """ remove a link; true if there was one """
+    return bool(_admin_run(_admin(core).link_delete, _port(port_id), _call(call)))
+
+
+@command('routing.peer_l4para', role='admin', slow=True, key='call', local_only=True,
+         args={'call': str, 'port_id': int, 'quality': (int, None), 'constatus': (int, None)})
+def _peer_l4para(core, call, port_id, quality, constatus):
+    """ ROUTES <call> QUAL= / CONSTATUS= of a neighbour: applied at once and stored """
+    from core.routing.config import ROUTE_QUALITY_RANGE
+    low, high = ROUTE_QUALITY_RANGE
+    if quality is not None and not low <= quality <= high:
+        raise ValueError(f'quality: {low}..{high}')
+    if constatus not in (None, 0, 1):
+        raise ValueError('constatus: 0 or 1')
+    _admin_run(_admin(core).peer_l4para, _call(call), _port(port_id), quality=quality, constatus=constatus)
+
+
+@command('routing.config_apply', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'draft': dict, 'base': (dict, None)})
+def _config_apply(core, draft, base):
+    """ store and apply the whole routing config of the editor (base: the config it started from, changes made
+    meanwhile elsewhere are named in overwritten); {ok, cfg, warnings, overwritten} or {ok false, problems} """
+    from core.routing.admin import AdminValidationError
+    admin = _admin(core)
+    try:
+        result = admin.apply_config_checked(draft, base)
+    except AdminValidationError as ex:
+        return dict(ok=False, problems=[_problem(p) for p in getattr(ex, 'problems', None) or []])
+    except Exception as ex:     # noqa: BLE001 - AdminError and a failed save: the text for the sysop
+        from core.routing.admin import AdminError
+        if isinstance(ex, AdminError):
+            raise JobFailed(str(ex) or type(ex).__name__)
+        raise
+    return _plain(dict(result, ok=True, warnings=[_problem(p) for p in result.get('warnings', [])]))
+
+
+def _problem(p) -> dict:
+    return dict(level=str(getattr(p, 'level', '')), where=str(getattr(p, 'where', '')),
+                key=str(getattr(p, 'key', '')), args=_plain(dict(getattr(p, 'args', {}) or {})))

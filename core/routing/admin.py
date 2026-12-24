@@ -170,6 +170,25 @@ class RoutingAdmin:
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return dict(cfg=result, warnings=problems, overwritten=overwritten)
 
+    # ---- facade helpers (core/routing/routing_ui_port.py, NETROM-121) -------------------------
+    def station_calls(self) -> list:
+        """The calls of the PoPT stations (the window's choice of the own call), [] without a config."""
+        try:
+            return sorted(str(call) for call in dict(self._cfg().get_stat_CFGs() or {}))
+        except Exception:   # noqa: BLE001 - no station config yet (start, tests): no choice
+            return []
+
+    def port_choices(self) -> dict:
+        """{port_id: (name, type)} of the ports that can carry routing (virtual ports left out)."""
+        from core.routing.port_model import routing_ports, running_ports
+        popt = getattr(self.e, 'popt', None)
+        return routing_ports(self._cfg().get_port_CFGs(), running_ports(popt) if popt is not None else None)
+
+    def apply_config_checked(self, draft: dict, base: dict | None = None) -> dict:
+        """apply_config with the ports and node stations of this PoPT (the window no longer reads them)."""
+        from core.routing.config import get_node_stations
+        return self.apply_config(draft, base, set(self.port_choices()), get_node_stations(self._cfg()))
+
     # ---- routing on/off ------------------------------------------------
     def share_allow(self, text: str, allow: bool) -> str:
         """NETROM-107 (KOORDINATION 23.12.): allow several nodes behind an AXIP address (bridge) or take it back.

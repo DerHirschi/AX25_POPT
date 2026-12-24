@@ -174,9 +174,9 @@ class DebugTab(ttk.Frame):
         def done(_result, _error):
             self._load_limits()
             self._show_status()
-        self._win.submit(admin.debug_set, categories=cats, frames=self._frames.get(), frame_calls=calls,
-                         anonymize=self._anon.get(), done_text=self._getTabStr('rt_dbg_applied'),
-                         on_done=done, **limits)
+        self._win.command('routing.debug_set', done_text=self._getTabStr('rt_dbg_applied'), on_done=done,
+                          values=dict(limits, categories=cats, frames=bool(self._frames.get()), frame_calls=calls,
+                                      anonymize=bool(self._anon.get())))
 
     def _mark_by(self) -> str:
         snap = getattr(self._win, 'snap', None)

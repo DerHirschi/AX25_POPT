@@ -7,7 +7,7 @@ import os
 import tkinter as tk
 import unittest
 from tkinter import ttk
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
@@ -120,16 +120,16 @@ class TestTab(unittest.TestCase):
         window.popt = MagicMock()
         self.engine = window.popt.get_statistics.return_value.route_audit
 
-        def submit(_fn, _draft, base, *_args, on_done):
+        def command(name, on_done, draft, base):      # routing.config_apply (S2 facade, NETROM-121)
             if fail:
                 on_done(None, RuntimeError('disk full'))
             else:
-                on_done(dict(cfg=base, overwritten=[]), None)
-        window.submit = submit
-        with patch('gui.routing.tab_config.port_choices', return_value={0: 'P0'}):
-            tab = ConfigTab(nb, window)
-            nb.add(tab, text='cfg')
-            top.update()
+                on_done(dict(ok=True, cfg=base, overwritten=[], warnings=[]), None)
+        window.command = command
+        window.port_choices.return_value = {0: ('P0', 'KISS')}
+        tab = ConfigTab(nb, window)
+        nb.add(tab, text='cfg')
+        top.update()
         return tab
 
     def test_tab_shows_stored_thresholds(self):

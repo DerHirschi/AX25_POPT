@@ -10,7 +10,7 @@ from fnc.str_fnc import get_strTab
 from gui.routing.auto_model import refused_rows, auto_info, MODE_TYPE
 from gui.routing.common import SortableTree, fmt_age, fmt_bytes
 from gui.gui_classes.row_menu_model import call_from_shown, is_empty
-from gui.routing.link_dialog import LinkDialog, port_choices
+from gui.routing.link_dialog import LinkDialog
 
 L3MH_COLUMNS = [
     ('call', 'Call', 110),
@@ -106,7 +106,7 @@ class HeardTab(ttk.Frame):
         if item is None or item.get('port_id') is None or self._win.admin() is None:
             return
         link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ='N')
-        LinkDialog(self, port_choices(self._win.popt), link, self._store, [], self._win.add_win_gc, new=True,
+        LinkDialog(self, self._win.port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
                    link_calls=[p['call'] for p in self._snap.get('peers', [])])
 
     def update_snapshot(self, snap: dict):
@@ -139,7 +139,7 @@ class HeardTab(ttk.Frame):
             return
         link = dict(getNew_link_cfg(), call=item['call'], alias=item.get('alias', ''), port_id=item['port_id'],
                     typ='N', digis=item.get('digis', '').split()[:2])
-        LinkDialog(self, port_choices(self._win.popt), link, self._store, [], self._win.add_win_gc, new=True,
+        LinkDialog(self, self._win.port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
                    link_calls=[p['call'] for p in self._snap.get('peers', [])])
 
     def _add_refused(self):
@@ -151,10 +151,9 @@ class HeardTab(ttk.Frame):
             return              # the own call is never a link
         mode = ((self._snap.get('auto') or {}).get('cfg') or {}).get('ports', {}).get(item['port_id'], 4)
         link = dict(getNew_link_cfg(), call=item['call'], port_id=item['port_id'], typ=MODE_TYPE.get(mode, 'N'))
-        LinkDialog(self, port_choices(self._win.popt), link, self._store, [], self._win.add_win_gc, new=True,
+        LinkDialog(self, self._win.port_choices(), link, self._store, [], self._win.add_win_gc, new=True,
                    link_calls=[p['call'] for p in self._snap.get('peers', [])])
 
     def _store(self, orig, link):
-        admin = self._win.admin()
-        self._win.submit(admin.link_put, link, None,
-                         done_text=self._getTabStr('rt_done_link_saved').format(call=link['call']))
+        self._win.command('routing.link_put', done_text=self._getTabStr('rt_done_link_saved').format(call=link['call']),
+                          link=dict(link), orig=None)

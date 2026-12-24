@@ -11,7 +11,7 @@ from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, sour
     link_off_from_auto, is_auto_link
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag, STATE_SYMBOL
 from gui.gui_classes.row_menu_model import call_from_shown
-from gui.routing.link_dialog import LinkDialog, port_choices
+from gui.routing.link_dialog import LinkDialog
 from gui.routing import locks_model
 from gui.routing import share_model
 from gui.gui_classes.guiCL_tooltip import CellTip
@@ -256,7 +256,8 @@ class LinksTab(ttk.Frame):
             return
         new = not peer['enabled']
         text = self._getTabStr('rt_done_enabled' if new else 'rt_done_disabled').format(call=peer['call'])
-        self._win.submit(admin.link_set, peer['call'], peer['port_id'], enabled=new, done_text=text)
+        self._win.command('routing.link_set', done_text=text, call=peer['call'], port_id=peer['port_id'],
+                          values={'enabled': bool(new)})
 
     def _auto_off(self, peer, admin):
         """Switch an automatic link off: it is stored as configured, disabled link (a configured
@@ -266,8 +267,8 @@ class LinksTab(ttk.Frame):
         if not messagebox.askyesno(s('rt_btn_enable_toggle'), s('rt_ask_auto_off').format(call=peer['call']),
                                    parent=self):
             return
-        self._win.submit(admin.link_put, dict(getNew_link_cfg(), **link_off_from_auto(peer)), None,
-                         done_text=s('rt_done_auto_off').format(call=peer['call']))
+        self._win.command('routing.link_put', done_text=s('rt_done_auto_off').format(call=peer['call']),
+                          link=dict(getNew_link_cfg(), **link_off_from_auto(peer)), orig=None)
 
     def _take_auto(self):
         """Automatic link -> configured link: the link dialog, prefilled with call, port and
@@ -280,7 +281,7 @@ class LinksTab(ttk.Frame):
             return
         link = dict(getNew_link_cfg(), **link_from_auto(peer))
         configured = [p for p in self._snap.get('peers', []) if not is_auto_link(p, self._snap)]
-        LinkDialog(self, port_choices(self._win.popt), link, self._store_link,
+        LinkDialog(self, self._win.port_choices(), link, self._store_link,
                    [dict(call=p['call'], port_id=p['port_id']) for p in configured], self._win.add_win_gc,
                    new=True, link_calls=[p['call'] for p in configured])
 
@@ -288,8 +289,8 @@ class LinksTab(ttk.Frame):
         admin = self._win.admin()
         if admin is None:
             return
-        self._win.submit(admin.link_put, link, None,
-                         done_text=self._getTabStr('rt_done_link_saved').format(call=link['call']))
+        self._win.command('routing.link_put', done_text=self._getTabStr('rt_done_link_saved').format(call=link['call']),
+                          link=dict(link), orig=None)
 
     def _set_quality(self):
         """ROUTES <call> QUAL= (THENET links): runtime only, through the worker queue."""
@@ -302,5 +303,5 @@ class LinksTab(ttk.Frame):
                             minvalue=10, maxvalue=255, parent=self)
         if value is None:
             return
-        admin.peer_l4para(peer['call'], peer['port_id'], quality=value)
+        self._win.command('routing.peer_l4para', call=peer['call'], port_id=peer['port_id'], quality=int(value))
         self._win.set_status(self._getTabStr('rt_done_quality').format(call=peer['call'], q=value))
