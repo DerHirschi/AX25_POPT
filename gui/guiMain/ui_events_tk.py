@@ -20,6 +20,7 @@ The mapping is the one of the former core/ui_port/tk_adapter.py (U0-U7), moved h
 """
 import datetime
 import logging
+import tkinter as tk
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -46,6 +47,22 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
     'sysMsg_to_qso', 'sysMsg_to_monitor', 'resetHome_LivePath_plot', 'add_LivePath_plot', 'set_port_block_warning',
     'get_ais_mon_gui', 'update_aprs_msg_win', 'add_save_all_data_task', 'init_popt_remote',
     'remote_monitor_update_gui', 'prp_response_update'}))
+
+
+STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
+
+
+def open_toplevels(root) -> list:
+    """ every Toplevel below root, also one opened by another window (a graph of the WX window); only Toplevels
+    are walked into, never the widgets of a window """
+    found, todo = [], [root]
+    while todo:
+        children = getattr(todo.pop(), 'children', None)
+        for child in list(children.values()) if isinstance(children, dict) else ():
+            if isinstance(child, tk.Toplevel):
+                found.append(child)
+                todo.append(child)
+    return found
 
 
 def aprs_pack(pack) -> dict:
@@ -270,8 +287,17 @@ class TkUiCollector:
         return None
 
     def _ev_stats_ready(self, f: dict):
-        """ S2 (DEV-Statistik): a stats.cached refresh is done; the statistics windows ask again themselves """
-        return None
+        """ S2 (DEV-Statistik): a stats.cached refresh is done - every open window with stats_ready(kind, provider)
+        hears it and asks again (first the WX window of DEV-APRS, KOORDINATION>GUI-171); the others ignore it """
+        root = getattr(self._gui, 'main_win', None)
+        for win in open_toplevels(root) if root is not None else ():
+            fnc = getattr(win, STATS_READY_METHOD, None)
+            if not callable(fnc):
+                continue
+            try:
+                fnc(str(f.get('kind') or ''), str(f.get('provider') or ''))
+            except tk.TclError:
+                pass                        # closed while the event was on its way: nothing to show
 
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
