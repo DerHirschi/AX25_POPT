@@ -50,9 +50,11 @@ class JobRunner:
         self._next_id = 0
 
     # ------------------------------------------------------------ any thread
-    def submit(self, name: str, fnc, slow: bool = False, tag=None, notify: bool = True, lane: str = 'local') -> int:
+    def submit(self, name: str, fnc, slow: bool = False, tag=None, notify: bool = True, lane: str = 'local',
+               with_result: bool = False) -> int:
         """ job id (> 0), or 0 when refused (same name still waiting, queue full, shutdown).
         notify=False: no job_done (S2 query jobs: the caller waits for the result itself).
+        with_result: job_done carries result = what fnc returned (None when it failed; slow queries, CORE-94).
         lane 'net': a network client's job - its own, smaller queue, run after the local ones (S2 M3) """
         name = str(name)
         if lane not in LANES:
@@ -68,7 +70,7 @@ class JobRunner:
                 full = False
                 self._next_id += 1
                 job_id = self._next_id
-                q.append((name, fnc, job_id, tag, notify))
+                q.append((name, fnc, job_id, tag, notify, with_result))
                 self._names.add(name)
                 if slow:
                     self._ensure_worker()
@@ -127,20 +129,23 @@ class JobRunner:
                         self._thread = None
                         return
 
-    def _run(self, name: str, fnc, job_id: int = 0, tag=None, notify: bool = True):
-        ok, error = True, ''
+    def _run(self, name: str, fnc, job_id: int = 0, tag=None, notify: bool = True, with_result: bool = False):
+        ok, error, result = True, '', None
         try:
-            fnc()
+            result = fnc()
         except JobFailed as ex:
-            ok, error = False, str(ex)
+            ok, error, result = False, str(ex), None
             logger.info(f"UI jobs: '{name}' refused: {error}")
         except Exception as ex:
-            ok, error = False, f"{type(ex).__name__}: {ex}"
+            ok, error, result = False, f"{type(ex).__name__}: {ex}", None
             log_throttled(logger, logging.ERROR, ('ui_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
         if self._events is not None and notify:
             # error: 'Type: text' of the exception - for the sysop, it may name paths (W4)
-            self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag)
+            if with_result:
+                self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag, result=result)
+            else:
+                self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag)
 
     def stop(self, timeout: float = 2.0) -> bool:
         """ Shutdown: no new jobs; the slow job running now may finish within timeout; waiting ones are dropped """

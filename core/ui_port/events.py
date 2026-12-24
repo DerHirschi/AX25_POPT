@@ -43,7 +43,8 @@ KINDS = {
     'livepath':        ('ch_id',),                          # node, port_id, path | reset=True
     'port_block_hit':  ('port_id',),
     'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4);
-                                                                # the Tk window shows none on purpose
+                                                                # the Tk window shows none on purpose; [result]
+                                                                # of a slow query: only to client tag (CORE-94)
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
     # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);
@@ -127,9 +128,17 @@ class Subscription:
             return False                    # job_done only to the sender's subscription (M3)
         return True
 
+    def _fields_for(self, kind: str, fields: dict) -> dict:
+        """ a slow query's result goes only to the asking client (CORE-94): a subscription without a client (the
+        Tk collector, the snapshots, a log) gets its job_done without it """
+        if kind == 'job_done' and 'result' in fields and self.client is None:
+            return {k: v for k, v in fields.items() if k != 'result'}
+        return fields
+
     def _offer(self, kind: str, fields: dict) -> bool:
         if not self._wants(kind, fields):
             return False
+        fields = self._fields_for(kind, fields)
         if self.client is not None:
             # a client's subscription gets a plain copy, made now (R53 security SOLL 1): no live object, and a
             # later change of the published dict cannot reach it; not plain -> not delivered

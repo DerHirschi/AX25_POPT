@@ -35,6 +35,8 @@ Event kinds (plain fields only):
   livepath(ch_id, node, port_id, path) / livepath(ch_id, reset=True)
   port_block_hit(port_id)             (coalesced)
   job_done(name, ok, error, id, tag)  result of a JobRunner job (error is for the sysop, not for end users)
+                                      [result]: the answer of a slow query (query(..., slow=True)), only
+                                      to the asking client (KOORDINATION>CORE-94)
   resync(dropped)                     from the bus: events were lost, read the state again
   prp(kind, uid[, data])              kind: init, remote_mon (data: frame dict), response (data: str)
   snapshot_changed(name, version)     S2: a snapshot query has a new version

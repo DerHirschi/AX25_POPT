@@ -63,6 +63,7 @@ def _attach_send(core, to_call, paths, zip):
   - Für verschachtelte Werte mit bytes und Zeiten gibt es `core.ui_port.streams.pack/unpack`.
 - **Ablauf:**
   - Abfragen (`@query`) laufen als kurzer Job im Core-Tasker. Eine lokale GUI wartet höchstens 0,5 s darauf, also nichts Langsames.
+  - Langsame Abfragen (DB, große Tabellen; KOORDINATION>CORE-94): `@query(..., slow=True)`. Sie laufen im Arbeits-Thread; `client.query()` gibt sofort die Job-ID zurück, die Antwort kommt als `job_done.result`, nur an den fragenden Client. Höchstens 192 KiB in der Wire-Form, sonst `ok=False` („result too large“); bei Fehlern `ok=False` ohne `result`. Im Arbeits-Thread keine lebenden Core-Objekte ohne Lock anfassen. Das Token-Muster (`wizard.apply_result`) bleibt gültig.
   - Befehle laufen im Core-Tasker. Alles, was länger als etwa 50 ms dauern kann (Dateien, Netz, viele Datensätze), bekommt `slow=True` und läuft dann im Arbeits-Thread.
   - Erwartete Fehlschläge meldet ihr mit `raise JobFailed('Text für den Sysop')`, der Text kommt in `job_done.error`. Alles andere ist ein Fehler im Log.
 - **Momentaufnahmen** (`@snapshot`): Sie werden im Core-Takt gebaut, wenn eines der `dirty_on`-Ereignisse kam, sonst nach `refresh_s` (Vorgabe 1 s).

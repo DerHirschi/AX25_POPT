@@ -16,11 +16,19 @@ Two kinds:
     @query('channel', args={'ch_id': int})
     def _channel(core, ch_id): return {...}
 
-Expensive queries (DB, large tables) come later as long jobs whose result arrives as job_done (S3/S4).
+  * slow      (KOORDINATION>CORE-94) a job query with slow=True: DB reads, large tables. It runs in the JobRunner's
+              worker thread, never in the caller's thread nor in the core round. query() returns the job id at
+              once; the answer comes as job_done(name, ok, error, id, tag, result) - only to the asking client's
+              subscriptions (tag), plain data of at most RESULT_MAX_BYTES in the wire form (JobFailed above).
+              The token pattern (a slow command + a '<name>_result(token)' query, wizard.apply_result) stays valid.
+
+    @query('userdb.search', role='operator', args={'text': str}, slow=True)
+    def _search(core, text): return [...]          # in the worker thread: no live core objects without a lock
 
 Tk-free, standard library only (Python >= 3.8).
 """
 import datetime
+import itertools
 import logging
 import threading
 import time
@@ -33,6 +41,8 @@ from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
 REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)
+RESULT_MAX_BYTES = 192 * 1024   # a slow query's result in the wire form (one wire message is at most 256 KiB)
+_slow_numbers = itertools.count(1)
 
 
 class QueryRefused(CommandRefused):
@@ -54,11 +64,11 @@ SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
 QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
-def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None):
+def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
-    q = _Query(name, fnc, role, False, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip())
+    q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip())
     q.kind, q.dirty_on = kind, tuple(dirty_on)
     q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
@@ -73,9 +83,10 @@ def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refr
     return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
 
 
-def query(name: str, role: str = 'viewer', args=None, local_only=None):
-    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area """
-    return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only)
+def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False):
+    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area.
+    slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text) """
+    return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow)
 
 
 class Snapshots:
@@ -196,6 +207,8 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
         return snaps.get(name)[1]
+    if q.slow:
+        return _run_slow(core, origin, rec, q, args)
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
         return _answer(origin, f'{rec.id}:?{name}', lambda: q.fnc(core, **args))
     jobs = getattr(core, 'ui_jobs', None)
@@ -228,6 +241,37 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
     if 'value' not in box:              # the job ended without an answer (a BaseException in the core tasker)
         raise QueryRefused(f'{name}: no answer')
     return box['value']
+
+
+def _run_slow(core, origin, rec, q, args) -> int:
+    """ queues a slow query on the worker thread; its job id. The answer goes out as job_done.result """
+    jobs = getattr(core, 'ui_jobs', None)
+    if jobs is None:
+        raise QueryRefused(f'{q.name}: the core takes no queries (no job runner)')
+    refused = rec.take_query()          # open until the job ended: a client's slow queries count as open (M3)
+    if refused:
+        raise QueryRefused(f'{q.name}: {refused}')
+    name = f'{rec.id}:?{q.name}:{next(_slow_numbers)}'
+
+    def job():
+        try:
+            return _sized(q.name, _answer(origin, name, lambda: q.fnc(core, **args)))
+        finally:
+            rec.query_done()
+    job_id = jobs.submit(name, job, slow=True, tag=rec.id, lane=origin, with_result=True)
+    if not job_id:
+        rec.query_done()
+        raise QueryRefused(f'{q.name}: not queued (queue full or shutdown)')
+    return job_id
+
+
+def _sized(name, value):
+    """ the answer, if its wire form fits into RESULT_MAX_BYTES - else JobFailed (no partial answer) """
+    from core.ui_port import wire
+    size = len(wire.dumps(value).encode('utf-8'))
+    if size > RESULT_MAX_BYTES:
+        raise JobFailed(f'{name}: result too large ({size} bytes, at most {RESULT_MAX_BYTES})')
+    return value
 
 
 def _answer(origin, label, fnc):
