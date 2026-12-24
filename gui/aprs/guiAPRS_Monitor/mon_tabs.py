@@ -151,12 +151,18 @@ def table_add(table, entry: dict, symbol=None):
     return table.add(values, entry, key=key, symbol=symbol or sym)
 
 
-def load_filter_cfg() -> dict:
-    return normalize_mon_filter_cfg(POPT_CFG.get_guiPARM_main_param_by_key(FILTER_CFG_KEY))
+def load_filter_cfg(owner) -> dict:
+    """ the monitor filter from the GUI's own config (gui_main_parm over the config mirror of owner's main window) """
+    from gui.aprs import aprs_ui
+    return normalize_mon_filter_cfg(aprs_ui.cfg(owner).get_guiPARM_main_param_by_key(FILTER_CFG_KEY))
 
 
-def save_filter_cfg(cfg: dict):
-    POPT_CFG.set_guiPARM_main({FILTER_CFG_KEY: dict(cfg)})
+def save_filter_cfg(owner, cfg: dict):
+    """ the GUI's own config, never sent to the core (Fern-GUI S2: ui_access.gui_cfg_merge, only a key the
+    area already has, as before) """
+    from gui.aprs import aprs_ui
+    from gui.guiMain import ui_access
+    ui_access.gui_cfg_merge(aprs_ui.main_gui(owner), 'gui_main_parm', {FILTER_CFG_KEY: dict(cfg)})
 
 
 # ---------------------------------------------------------------------- filter bar

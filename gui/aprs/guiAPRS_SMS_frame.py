@@ -1,5 +1,7 @@
 """
 Vorlage: ChatGPT
+Fern-GUI S2 order 5: the chat tab of the APRS monitor reaches the core only over core/ui_port (aprs.msg_pool,
+aprs.spooler, aprs.msg_for_call, aprs.msg_send - the core's send_pn_msg as before; ax25aprs/aprs_ui_port.py).
 """
 
 import tkinter as tk
@@ -8,8 +10,8 @@ from tkinter import ttk
 
 from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from cfg.popt_config import POPT_CFG
+from gui.aprs import aprs_ui
 from gui.gui_classes import guiCL_wheel
-from gui.settings.port_settings.radio_ports import radio_port_ids
 from ax25aprs.aprs_dec import is_cq_call
 from ax25aprs.aprs_msg_store import MSG_STATE_SYMBOL, msg_status
 from ax25aprs.aprs_sms import clean_tx_path
@@ -105,20 +107,31 @@ class ChatBubbleCanvas(tk.Canvas):
         self.config(scrollregion=(0, 0, width, y))
 
 class APRSChatFrame(ttk.Frame):
-    def __init__(self, parent, popt_handler):
+    def __init__(self, parent, aprs_win):
+        """ aprs_win: the APRS monitor (its way to the main window and the UiClient) """
         super().__init__(parent)
 
-        self._popt_handler = popt_handler
-        self._aprs_main    = popt_handler.get_aprs_ais()
+        self._aprs_root    = aprs_win
 
         self._current_call = None
 
         self._build_ui()
         """"""
-        gui = popt_handler.get_gui()
-        gui.toplevel_manager.aprs_pn_msg_frame.append(self)
+        manager = getattr(aprs_ui.main_gui(self), 'toplevel_manager', None)
+        if manager is not None:
+            manager.aprs_pn_msg_frame.append(self)
         """"""
         self.update_aprs_msg_frame()
+
+    # =====================================================
+    def _messages(self) -> list:
+        """ query aprs.msg_pool (no answer: empty) """
+        pool = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.msg_pool')) or {}
+        return list(pool.get('message') or [])
+
+    def _spooled(self) -> set:
+        """ query aprs.spooler: the msg numbers still in the outbox """
+        return set((aprs_ui.query(self, 'aprs.spooler') or {}).keys())
 
     # =====================================================
     def _build_ui(self):
@@ -169,7 +182,7 @@ class APRSChatFrame(ttk.Frame):
         ).pack(side="left")
 
         # Port
-        ports = radio_port_ids(self._popt_handler.get_all_ports())
+        ports = aprs_ui.radio_port_ids(self)        # snapshot 'ports'
         self.port_var = tk.StringVar(value=str(ports[0] if ports else 0))
         ttk.Combobox(bottom, textvariable=self.port_var, values=ports, width=5).pack(side="left")
 
@@ -211,14 +224,16 @@ class APRSChatFrame(ttk.Frame):
         if not msg_no:
             return ""
         # PRIO 32 E2/M2: status per message from the core (ack, rej, sent, timeout, resent ...)
-        state = msg_status(msg, in_spooler=msg_no in self._aprs_main.get_spooler_buffer())
+        spool = getattr(self, '_spool_now', None)       # read once per reload (_reload_chat)
+        state = msg_status(msg, in_spooler=str(msg_no) in (self._spooled() if spool is None else spool))
         return MSG_STATE_SYMBOL.get(state, "")
 
     # =====================================================
     def _reload_chat(self):
         self.canvas.clear()
 
-        msgs = self._aprs_main.get_aprs_msg_pool()["message"]
+        msgs = self._messages()
+        self._spool_now = self._spooled()
 
         for m in msgs:
             if not self._filter(m):
@@ -232,6 +247,7 @@ class APRSChatFrame(ttk.Frame):
                 "from": m.get("from"),
                 "own": m.get("from") == self.mycall_var.get()
             })
+        self._spool_now = None
 
     # =====================================================
     def _filter(self, m):
@@ -261,7 +277,8 @@ class APRSChatFrame(ttk.Frame):
             "path": path,
         }
 
-        self._aprs_main.send_pn_msg(pack, msg, self.ack_var.get())
+        # command aprs.msg_send: the core's send_pn_msg as before (its result was not looked at before either)
+        aprs_ui.call(self, "aprs.msg_send", pack=aprs_ui.packed(pack), text=msg, ack=bool(self.ack_var.get()))
 
         self.entry.delete(0, tk.END)
 
@@ -270,7 +287,7 @@ class APRSChatFrame(ttk.Frame):
         # PRIO 32 S1: fixed, ordered choice - the usual paths first (no WIDE3-3 ... WIDE7-7, no random
         # preselection); paths of earlier messages follow without '*' and APRS-IS parts (S3)
         paths = list(TX_PATH_PRESETS)
-        for m in self._aprs_main.get_pn_msg_for_call(self._current_call):
+        for m in aprs_ui.unpacked(aprs_ui.query(self, "aprs.msg_for_call", call=str(self._current_call))) or []:
             p = ">".join(clean_tx_path(m.get("path", [])))
             if p and p not in paths:
                 paths.append(p)
@@ -279,7 +296,7 @@ class APRSChatFrame(ttk.Frame):
             self.path_var.set(paths[0])
 
     def _update_call_list(self):
-        msgs = self._aprs_main.get_aprs_msg_pool()["message"]
+        msgs = self._messages()
 
         calls = set()
 

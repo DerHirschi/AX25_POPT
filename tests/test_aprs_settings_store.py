@@ -56,7 +56,8 @@ class TestStorePage(_TkCase):
         page.save_config()
         self.assertEqual(self.root_win.cfg, {'be_tracer_runs_max': 50, 'be_tracer_keep_days': 7})
         self.assertEqual(tracer_limits(self.root_win.cfg), (50, 7, 500))
-        self.aprs.set_tracer_limits.assert_called_once_with(50, 7, 500)
+        # Fern-GUI S2 order 5: applied at once by aprs.settings_save (tests/test_aprs_s2_settings.py), not the tab
+        self.aprs.set_tracer_limits.assert_not_called()
 
     def test_invalid_number_warns_and_keeps(self):
         self.root_win.cfg = {'aprs_msg_retry_max': 4}

@@ -111,18 +111,18 @@ class TestAprsMonitorWindow(unittest.TestCase):
                    mock.patch('gui.aprs.guiAPRS_Monitor.guiAPRSmon.APRSChatFrame', _Chat),
                    mock.patch('gui.aprs.guiAPRS_Monitor.guiAPRSmon.load_filter_cfg', return_value={}),
                    mock.patch('gui.aprs.guiAPRS_Monitor.guiAPRSmon.save_filter_cfg',
-                              side_effect=self.saved.append)]
+                              side_effect=lambda owner, cfg: self.saved.append(cfg))]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
         self.ais = _AIS()
-        handler = SimpleNamespace(get_aprs_ais=lambda: self.ais, get_userDB=lambda: None)
-        manager = SimpleNamespace(aprs_mon_win=None, aprs_pn_msg_frame=[])
-        self.root_win = SimpleNamespace(main_win=self.root, text_size=10, toplevel_manager=manager,
-                                        guiIcon=SimpleNamespace(get_aprs_icon_tab_16=lambda: {},
-                                                                get_aprs_icon_tab_24=lambda: {}),
-                                        get_PH_mainGUI=lambda: handler, add_win_gc=lambda w: None,
-                                        add_thread_gc=lambda t: None)
+        # Fern-GUI S2 order 5: the window reaches this APRS object only over the facade (aprs_ui_client.py)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.client = AprsUiClient(aprs_core(self.ais))
+        self.root_win = aprs_gui(self.client, main_win=self.root, text_size=10,
+                                 guiIcon=SimpleNamespace(get_aprs_icon_tab_16=lambda: {},
+                                                         get_aprs_icon_tab_24=lambda: {}),
+                                 add_win_gc=lambda w: None, add_thread_gc=lambda t: None)
         from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
         self.mon = AISmonitor(self.root_win)
         self.drain()
@@ -344,7 +344,8 @@ class TestAprsMonitorWindow(unittest.TestCase):
         # map: position from the user DB; unknown position -> map tab stays where it is
         db = mock.Mock()
         db.get_location.return_value = (0, 0, '')
-        with mock.patch.object(self.mon, '_get_userDB', return_value=db):
+        db.get_typ.return_value = ''
+        with mock.patch.object(self.client.core, 'get_userDB', create=True, return_value=db):
             self.assertFalse(self.mon._show_call_on_map('MD1TEL'))
             self.assertEqual(self.mon._right_tabs.select(), str(tab))
             db.get_location.return_value = (51.5, 7.5, 'JO31SM')

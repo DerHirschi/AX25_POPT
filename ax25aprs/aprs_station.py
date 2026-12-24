@@ -732,6 +732,9 @@ class APRSmain(object):
     def get_update_tr(self):
         return self._aprs_wx.get_update_tr()
 
+    def get_update_count(self) -> int:
+        return self._aprs_wx.get_update_count()
+
     #########################################
     # APRS MSG System
     # TX-Stuff
@@ -814,6 +817,9 @@ class APRSmain(object):
 
     def tracer_auto_tracer_get_active(self):
         return self._aprs_tracer.tracer_auto_tracer_get_active()
+
+    def tracer_auto_tracer_get_duration(self) -> int:
+        return self._aprs_tracer.tracer_auto_tracer_get_duration()
 
     def tracer_tracer_get_active(self):
         return self._aprs_tracer.tracer_tracer_get_active()

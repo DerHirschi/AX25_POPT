@@ -8,9 +8,9 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from ax25aprs.aprs_server import MAX_CLIENTS, cfg_from_form
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.aprs import aprs_ui
 
 
 class APRSserverSettings(ttk.Frame):
@@ -18,8 +18,9 @@ class APRSserverSettings(ttk.Frame):
         ttk.Frame.__init__(self, tabctl)
         self._root_win = root_win
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        cfg = POPT_CFG.get_CFG_aprs_srv()
+        cfg = dict(aprs_ui.cfg(self).get_CFG_aprs_srv())   # the mirror's copy (Fern-GUI S2 order 5)
         self._cfg = cfg
+        self._error = ''
         self.on_var = tk.BooleanVar(self, value=bool(cfg.get('on')))
         self.bind_var = tk.StringVar(self, value=str(cfg.get('bind', '127.0.0.1')))
         self.port_var = tk.StringVar(self, value=str(cfg.get('port', 14580)))
@@ -61,20 +62,13 @@ class APRSserverSettings(ttk.Frame):
             fill='x', padx=15, pady=(8, 4))
         self._show_state()
 
-    def _ais(self):
-        try:
-            return self._root_win.popt_main_gui.get_AIS_mainGUI()
-        except AttributeError:
-            return None
-
     def _show_state(self, error: str = '', arg: str = ''):
         has_pw = bool(self._cfg.get('secret')) and not self._clear_pw
         self._pw_state.configure(text=self._getTabStr('aprs_srv_pw_set' if has_pw else 'aprs_srv_pw_unset'))
         if error:
             self._status.configure(text=self._getTabStr(f'aprs_srv_err_{error}').format(arg))
             return
-        ais = self._ais()
-        state = ais.srv_status() if hasattr(ais, 'srv_status') else {'running': False, 'problem': ''}
+        state = aprs_ui.query(self, 'aprs.srv_status') or {'running': False, 'problem': ''}
         if state.get('running'):
             text = self._getTabStr('aprs_srv_status_run').format(clients=state.get('clients', 0))
         elif state.get('problem') and state.get('problem') != 'off':
@@ -113,16 +107,17 @@ class APRSserverSettings(ttk.Frame):
                 error = 'not_confirmed'
         self._clear_pw = False
         if cfg == self._cfg:
+            self._error = error
             self._show_state(error)
             return False
         self._cfg = cfg
-        POPT_CFG.set_CFG_aprs_srv(cfg)
-        POPT_CFG.request_save()
-        ais = self._ais()
-        if hasattr(ais, 'srv_apply'):
-            try:
-                ais.srv_apply()
-            except Exception as ex:     # noqa: BLE001 - the settings window must stay usable
-                logger.error(f'APRS server: apply failed: {ex!r}')
+        # written, saved and applied (srv_apply) by aprs.settings_save; the state is shown when it is done
+        self._root_win.set_area_cfg('aprs_srv', cfg)
+        self._error = error
         self._show_state(error)
         return False
+
+    def after_save(self, _ok: bool = True):
+        """ the main window's 'Save' is done in the core: the server state now """
+        self._show_state(self._error)
+        self._error = ''

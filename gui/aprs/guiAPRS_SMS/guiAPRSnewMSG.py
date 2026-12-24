@@ -8,7 +8,7 @@ from ax25aprs.aprs_msg_store import msg_default_path
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.settings.port_settings.radio_ports import radio_port_ids
+from gui.aprs import aprs_ui
 from fnc.str_fnc import get_strTab, zeilenumbruch, convert_umlaute_to_ascii
 
 
@@ -39,8 +39,7 @@ class NewMessageWindow(tk.Toplevel):
         self.lift()
         self.title(self._getTabStr('new_msg'))
         ############################################################
-        port_handler = self._aprs_root.get_PH_guiAPRS_msg_sys()
-        radio_ids = radio_port_ids(port_handler.get_all_ports())
+        radio_ids = aprs_ui.radio_port_ids(self)        # snapshot 'ports' (Fern-GUI S2 order 5)
         if radio_ids:
             self._port_var            = tk.StringVar(self, value=str(radio_ids[0]))
         else:
@@ -172,17 +171,28 @@ class NewMessageWindow(tk.Toplevel):
                     return
                 aprs_pack['port_id'] = port_id
                 aprs_pack['rx_time'] = datetime.datetime.now()
-                aprs_ais = self._aprs_root.get_aprs_ais()
-                if not hasattr(aprs_ais, 'send_pn_msg'):
-                    self._error('aprs_nm_err_send')
-                    return
                 if 'addresse' in aprs_pack:
                     aprs_pack['address'] = aprs_pack['addresse']
-                if aprs_ais.send_pn_msg(aprs_pack, msg, with_ack) is False:
-                    # stored as 'unsent' in the conversation; the window stays for another try
+                try:
+                    pack = aprs_ui.packed(aprs_pack)
+                except TypeError as ex:
+                    logger.warning(f"APRS new message: packet not sendable: {ex}")
                     self._error('aprs_nm_err_send')
                     return
-                self.destroy_win()
+                # command aprs.msg_send (the core's send_pn_msg as before); no client / refused: told at once
+                if not aprs_ui.call_then(self, 'aprs.msg_send', self._sent, pack=pack, text=msg,
+                                         ack=bool(with_ack)):
+                    self._error('aprs_nm_err_send')
+
+    def _sent(self, ok: bool, _error: str = ''):
+        """ job_done of aprs.msg_send: closed when sent; else stored as 'unsent' in the conversation and the
+        window stays for another try """
+        if not self.winfo_exists():
+            return
+        if ok:
+            self.destroy_win()
+        else:
+            self._error('aprs_nm_err_send')
 
     def _error(self, key: str):
         logger.info(f"APRS new message: {key}")

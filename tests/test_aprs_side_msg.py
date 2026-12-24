@@ -115,8 +115,11 @@ class TestView(unittest.TestCase):
         self.win = FakeWin()
         mgr = SimpleNamespace(aprs_pn_msg_win=self.win, aprs_mon_win=None)
         mgr.open_window = self.opened.append
-        self.gui = SimpleNamespace(toplevel_manager=mgr, get_AIS_mainGUI=lambda: ais,
-                                   get_PH_mainGUI=lambda: SimpleNamespace(get_userDB=lambda: None))
+        # Fern-GUI S2 order 5: the pool comes from the query aprs.msg_pool (tests/aprs_ui_client.py)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.core = aprs_core(ais)
+        self.core.get_userDB = lambda: None
+        self.gui = aprs_gui(AprsUiClient(self.core), toplevel_manager=mgr)
         p = mock.patch('gui.aprs.aprs_side_view.POPT_CFG.get_stat_CFG_keys', return_value=OWN)
         p.start()
         self.addCleanup(p.stop)
@@ -165,7 +168,7 @@ class TestView(unittest.TestCase):
         self.assertEqual(view._tree.get_children(), before)
 
     def test_empty_and_no_core(self):
-        self.gui.get_AIS_mainGUI = lambda: None
+        self.core.get_aprs_ais = lambda: None
         view = self._view()
         self.assertEqual(view._tree.get_children(), ())
         self.assertEqual(view._state.cget('text'), 'aprs_side_empty')
@@ -194,10 +197,11 @@ class TestWindowHooks(unittest.TestCase):
         from tests.test_aprs_msg_window import FakeAIS
         self.ais = FakeAIS()
         self.mgr = SimpleNamespace(aprs_pn_msg_win=None, aprs_mon_win=None)
-        self.win_root = SimpleNamespace(main_win=self.root, style=None, style_name='default',
-                                        get_PH_mainGUI=lambda: SimpleNamespace(get_userDB=lambda: None,
-                                                                               get_all_ports=lambda: {}),
-                                        get_AIS_mainGUI=lambda: self.ais, toplevel_manager=self.mgr)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        core = aprs_core(self.ais)
+        core.get_userDB = lambda: None
+        self.win_root = aprs_gui(AprsUiClient(core), main_win=self.root, style=None, style_name='default',
+                                 toplevel_manager=self.mgr)
         p = mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_stat_CFG_keys', return_value=OWN)
         p.start()
         self.addCleanup(p.stop)

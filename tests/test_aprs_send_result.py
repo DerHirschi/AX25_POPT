@@ -8,6 +8,7 @@ Fehlerjagd r42 (CLEANUP>APRS-3, MUSS): the result of an APRS send is no longer d
     - the new message window stays open with a warning when the recipient is invalid or nothing was sent
 Example calls MD<n>xxx only; APRS-IS is never connected (fakes).
 """
+import datetime
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -141,9 +142,11 @@ class TestNewMessageWindow(unittest.TestCase):
         self.sent = []
         self.result = True
         ais = SimpleNamespace(send_pn_msg=lambda pack, msg, ack: self.sent.append((pack, msg, ack)) or self.result)
-        self.aprs_root = SimpleNamespace(new_msg_win=None, style=None, winfo_x=lambda: 0, winfo_y=lambda: 0,
-                                         get_aprs_ais=lambda: ais,
-                                         get_PH_guiAPRS_msg_sys=lambda: SimpleNamespace(get_all_ports=lambda: {}))
+        # Fern-GUI S2 order 5: the window sends over the command aprs.msg_send (tests/aprs_ui_client.py)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.client = AprsUiClient(aprs_core(ais))
+        self.aprs_root = aprs_gui(self.client, new_msg_win=None, style=None, winfo_x=lambda: 0,
+                                  winfo_y=lambda: 0)
         for target in ('gui.aprs.guiAPRS_SMS.guiAPRSnewMSG.POPT_CFG.get_stat_CFG_keys',):
             p = mock.patch(target, return_value=['MD9OWN'])
             p.start()
@@ -182,6 +185,7 @@ class TestNewMessageWindow(unittest.TestCase):
         win = self._win('MD1AAA')
         win._send_message()
         self.assertEqual(len(self.sent), 1)
+        self.client.deliver(self.aprs_root)              # job_done ok False
         self.assertTrue(win.winfo_exists())
         self.assertEqual(self.warn.call_count, 1)
 
@@ -189,6 +193,11 @@ class TestNewMessageWindow(unittest.TestCase):
         win = self._win('MD1AAA')
         win._send_message()
         self.assertEqual(len(self.sent), 1)
+        pack, msg, ack = self.sent[0]
+        self.assertEqual((pack['from'], pack['addresse'], msg, ack), ('MD9OWN', 'MD1AAA', 'hallo', True))
+        self.assertIs(type(pack['rx_time']), datetime.datetime)      # packed for the wire, unpacked by the core
+        self.assertIsNotNone(self.aprs_root.new_msg_win)            # closed when the core has sent it
+        self.client.deliver(self.aprs_root)
         self.assertIsNone(self.aprs_root.new_msg_win)
         self.assertEqual(self.warn.call_count, 0)
         self.assertFalse(bool(win.winfo_exists()))

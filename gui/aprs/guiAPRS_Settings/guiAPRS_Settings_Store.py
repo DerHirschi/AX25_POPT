@@ -112,17 +112,5 @@ class APRSstoreSettings(ttk.Frame):
         for key, value in new.items():
             if used.get(key) != value:
                 aprs_cfg[key] = value
-        limits = tuple(new[key] for key, *_rest in TRACER_FIELDS)
-        if limits != tuple(used[key] for key, *_rest in TRACER_FIELDS):
-            self._apply_tracer(limits)
-        return False
+        return False                    # new tracer limits: applied at once by aprs.settings_save
 
-    def _apply_tracer(self, limits):
-        try:
-            aprs_main = self._root_win.get_AIS_mainGUI()
-        except Exception as ex:     # noqa: BLE001 - APRS not built: the limits come with the next start
-            logger.warning(f"APRS settings retention: tracer limits not applied now: {ex!r}")
-            return
-        setter = getattr(aprs_main, 'set_tracer_limits', None)
-        if callable(setter):
-            setter(*limits)
