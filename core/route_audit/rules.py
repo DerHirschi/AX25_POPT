@@ -469,7 +469,8 @@ def rule_b2(data, now, cfg):
             id=f'B2|bbs|{dest}|{p["via"]}', kind='bbs', rule='B2', title_key='ra_s_b2',
             params={'dest': dest, 'via': p['via']}, reason_key=key,
             reason_params={'dest': dest, 'via': p['via'], 'hops': p['hops'], 'alt': alt,
-                           'alt_hops': p['other_best'] if alt else '', 'max': c['b2_max_hops']},
+                           'alt_hops': p['other_best'] if alt else '', 'max': c['b2_max_hops'],
+                           'path': _br.flow_text(p['path'])},
             benefit_key='ra_s_b2_benefit', risk='medium', target=('route_audit', dest),
             basis=('B2', dest, p['via'], p['hops'], alt), since=p['seen'],
             apply=_route_rule(dest, p['region'], alt) if alt else None))

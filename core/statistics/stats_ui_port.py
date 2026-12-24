@@ -95,6 +95,34 @@ def hub_args(kind: str, args: dict) -> dict:
     return out
 
 
+def lookup(core, kind: str, provider: str, hargs: dict, max_age=None):
+    """ hub.lookup() without waiting: (last result or None, pending). pending: a refresh runs and the event
+        stats_ready(kind, provider) follows when it is done - one callback per running refresh, asking again
+        while it runs adds none (review DEV-Core). Also used by core/route_audit/ui_port.py. """
+    hub = _hub(core)
+    events = getattr(core, 'ui_events', None)
+    key = hub._cache_key(kind, provider, hargs)
+    now = time.monotonic()
+    with _waiting_lock:
+        keys = _waiting.setdefault(hub, {})
+        handed = keys.get(key)
+        first = handed is None or now - handed > WAIT_MAX_S
+        if first:
+            keys[key] = now
+
+    def ready(_result):          # hub thread; publish never blocks or raises
+        with _waiting_lock:
+            _waiting.get(hub, {}).pop(key, None)
+        if events is not None:
+            events.publish(READY_EVENT, kind=kind, provider=provider)
+    extra = {} if max_age is None else {'max_age': max_age}
+    value, pending = hub.lookup(kind, provider, callback=ready if first else None, **extra, **hargs)
+    if first and not pending:    # fresh hit: the hub never calls ready
+        with _waiting_lock:
+            _waiting.get(hub, {}).pop(key, None)
+    return value, bool(pending)
+
+
 @query('stats.providers', role='viewer', local_only=True, args={})
 def _providers(core):
     """ the statistics and route audit providers: [{id, title_key, order, public, area, available, reason}] """
@@ -118,28 +146,7 @@ def _cached(core, kind, provider, args):
         raise ValueError(f'kind one of {", ".join(KINDS)}')
     if len(provider) > 64:
         raise ValueError('provider at most 64 characters')
-    hub = _hub(core)
-    events = getattr(core, 'ui_events', None)
-    hargs = hub_args(kind, args)
-    key = hub._cache_key(kind, provider, hargs)
-    now = time.monotonic()
-    with _waiting_lock:
-        keys = _waiting.setdefault(hub, {})
-        handed = keys.get(key)
-        first = handed is None or now - handed > WAIT_MAX_S
-        if first:
-            keys[key] = now
-
-    def ready(_result):          # hub thread; publish never blocks or raises
-        with _waiting_lock:
-            _waiting.get(hub, {}).pop(key, None)
-        if events is not None:
-            events.publish(READY_EVENT, kind=kind, provider=provider)
-    # one callback per running refresh: asking again while it runs must not add a second stats_ready
-    value, pending = hub.lookup(kind, provider, callback=ready if first else None, **hargs)
-    if first and not pending:    # fresh hit: the hub never calls ready
-        with _waiting_lock:
-            _waiting.get(hub, {}).pop(key, None)
+    value, pending = lookup(core, kind, provider, hub_args(kind, args))
     return {'value': to_plain(value), 'pending': bool(pending)}
 
 

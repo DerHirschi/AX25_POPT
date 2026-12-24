@@ -4,6 +4,12 @@ Neu:
 - Routen-Audit, BBS-Routen: Der Vorschlag „Schleife im Weg“ (B3) nannte den Weg verkehrt herum, von der
   Nachbarbox zum Absender. Jetzt steht er in Laufrichtung der Mail, vom Absender bis zur Nachbarbox. Die Tabelle
   der Wege zeigt wie bisher den Weg von uns zum Ziel.
+- Routen-Audit, Bereich Vorschläge: neuer Knopf „Bericht an Sysop …“. Er schreibt den Sysops der beteiligten
+  Boxen ihre offenen BBS-Vorschläge (Regel, Weg in Laufrichtung, Befund, Hinweis, seit) als PN an SYSOP@Box über
+  den normalen Forward, auf Deutsch oder Englisch nach der UserDB. Erst eine Vorschau, gesendet wird nach
+  Bestätigung, für den markierten Vorschlag oder alle Boxen. Auf Wunsch automatisch (ab Werk aus): je Box höchstens
+  einmal im Intervall (ab Werk 30 Tage) und nur bei Änderungen. Ausgeblendete Vorschläge gehen nie mit. Protokoll in
+  data/route_audit/sysop_reports.json.
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein

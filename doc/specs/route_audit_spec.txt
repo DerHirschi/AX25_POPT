@@ -348,3 +348,36 @@ Regeln (Schwellen in route_audit_cfg, ab Werk):
 'route_rule' | 'pause_partner', args, undo_hint_key}. Der BBS-Dialog öffnet
 damit als vorausgefüllter Entwurf; gespeichert wird nur vom Sysop. Nie
 Übernehmen: neue Partner, Schleifen, fremde Fehlkonfig, Pfade löschen.
+Laufrichtung (PRIO 89 A): Gespeicherte BBS-Pfade folgen den R:-Zeilen
+(neueste zuerst): Nachbar vorn, Absender hinten. Tabelle, Detail-Kette und
+CSV zeigen den Weg von uns zum Ziel (Ich ─ Nachbar ─ … ─ Ziel, wie bei
+AX.25). Begründungen und Berichte nennen den Weg dagegen in Laufrichtung der
+Mail: Absender > … > Nachbar (flow_text). Die Vorschlags-IDs bleiben.
+
+8. Bericht an die Sysops anderer Boxen (PRIO 89 B, core/route_audit/sysop_report.py)
+------------------------------------------------------------------------------------
+Inhalt: je beteiligter Box (nie die eigene) ein Text aus den offenen
+BBS-Vorschlägen B1–B5 (ausgeblendete nie): Titel und Regel, Weg in
+Laufrichtung (B2, B3), Befund, ein Hinweis an den anderen Sysop
+(ra_rp_hint_*, nicht der Nutzen-Text für den eigenen Sysop), seit (UTC).
+Höchstens 30 Punkte, Zeilen höchstens 79 Zeichen. Sprache: UserDB-Language
+der Box (Deutsch), sonst Englisch.
+Beteiligt: B1a das Ziel, B1b/B4/B5 der Partner, B1c die Partner ohne Weg,
+B2 der Partner des langen Wegs, B3 jede Box im Schleifenweg.
+Versand: PN an SYSOP@<Box>, Absender die eigene Box (pms_cfg user), über
+BBS.submit_user_msg (DEV-BBS: Adress- und Textprüfung, Speichern, Forward
+binnen 2 s). Nie im Tk-Thread.
+Händisch: Knopf „Bericht an Sysop …“ im Bereich Vorschläge. Vorschau je Box
+(An, Sprache, Punkte, zuletzt gesendet), Umfang markierter Vorschlag oder
+alle Boxen, Senden erst nach Bestätigung. Fassade (admin, local_only):
+query routeaudit.report_preview(scope) -> {value: [Bericht] | None, pending}
+(pending: die Vorschläge rechnen, danach Ereignis stats_ready mit kind
+'suggestions'); command routeaudit.report_send(boxes, scope), slow.
+Automatisch: route_audit_cfg report_auto (ab Werk aus), report_days (30,
+1–365). Der Hub-Thread fragt höchstens stündlich, zuerst 10 min nach dem
+Start. Je Box höchstens ein Bericht je Intervall und nur, wenn sich die
+Befunde seit dem letzten Bericht geändert haben (Signatur aus IDs und
+Grundlagen).
+Protokoll: data/route_audit/sysop_reports.json, {state: {Box: [Zeit,
+Signatur]}, log: [{time, box, to, n, how (manual|auto|remote), ok, mid,
+error}]}, höchstens 500 Einträge; dazu eine INFO-Zeile je Bericht.
