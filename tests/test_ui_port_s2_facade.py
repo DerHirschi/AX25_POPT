@@ -289,7 +289,7 @@ class TestSnapshots(unittest.TestCase):
         self.assertEqual(thaw(rows), {3: {'ch_id': 3, 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC', 'port_id': 1,
                                           'is_link': False, 'digi_call': '', 'cli_type': 'PoPT', 'bell': False,
                                           'rnr': False, 'time_start': None, 'link_ch': None, 'pipe': False,
-                                          'user_name': '', 'port_name': ''}})
+                                          'port_name': ''}})
         with self.assertRaises(TypeError):
             rows[3]['rnr'] = True
         self.assertEqual(thaw(rq(self.core, 'viewer', 'ports')),
