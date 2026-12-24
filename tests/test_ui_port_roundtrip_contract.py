@@ -153,11 +153,33 @@ class TestSameAnswers(Base):
 
 
 class TestTypeCheckM1(Base):
+    def _state_for_order3_queries(self):
+        """ what the Fern-S2 order 3 queries read (free_ssids, mh_axip, port_groups, dualport_monitor; as
+            test_ui_port_s2_facade.TestJobQueries): harmless on a facade without them """
+        core = self.core
+        core.ui_tasker_thread = threading.current_thread()
+        core.connection_manager = mock.Mock(**{'get_free_ssid_s_fm_call.return_value': [0, 1]})
+        core.get_MH = mock.Mock(**{'get_AXIP_fm_DB_MH.return_value': ('192.0.2.1', 10093)})
+        ports = getattr(getattr(core, 'port_manager', None), 'ax25_ports', None)
+        port = ports.get(1) if isinstance(ports, dict) else None
+        if port is None:
+            return
+        port.port_id, port.check_dualPort = 1, (lambda: True)
+        port.dualPort_primaryPort, port.dualPort_secondaryPort = port, None
+        port.dualPort_monitor_take = lambda: [[{'tx': True, 'ax25frame': {}, 'frame_rawData': b'\x01'}, {}]]
+        core.port_manager.get_all_dualPorts_primary = lambda: {1: port}
+
     def test_every_query_answer_is_plain_before_and_json_after_the_wire(self):
         from cfg.cfg_mirror import GUI_AREAS
         from cfg.popt_config import POPT_CFG
+        self._state_for_order3_queries()
         tasker_round(self.core)
-        samples = {'ch_id': 3, 'area': sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0]}
+        # sample values for every query argument (as SAMPLE_ARGS of test_ui_port_s2_facade); a new argument without
+        # one fails with its name, not with a bare KeyError (CORE>TESTWACHE-7, Fern-S2 order 3)
+        samples = {'ch_id': 3, 'area': sorted(set(POPT_CFG.cfg_areas()) - GUI_AREAS)[0],
+                   'call': 'MD1XYZ', 'port_id': 1, 'since': 0}
+        missing = sorted({a for q in QUERIES.values() for a in q.args} - set(samples))
+        self.assertEqual(missing, [], 'query arguments without a sample value: add them to samples')
         direct, rt = LocalClient(self.core), RoundTripClient(inner=LocalClient(self.core))
         for name, q in sorted(QUERIES.items()):
             args = {a: samples[a] for a in q.args}
