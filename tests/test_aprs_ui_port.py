@@ -87,7 +87,18 @@ class TestAprsUiPortContract(AreaContract, unittest.TestCase):
         ais.tracer = True
         ais.traces = {'MD2ABC': [{'call': 'MD2ABC', 'port_id': 1, 'distance': 12.5, 'path': ['MD3DIG*'],
                                   'rx_time': datetime(2026, 12, 24, 12, 0)}]}
-        return _core(ais)
+        core = _core(ais)
+        # aprs.wx_export (slow, R54) reads the statistics hub: a real one with the APRS provider over the fake
+        # DB of the WX window tests (KOORDINATION>APRS-50)
+        from ax25aprs.aprs_stat_provider import APRSStatProvider
+        from core.statistics.hub import StatisticsHub
+        from test_aprs_wx_window import _DB
+        db = _DB()
+        hub = StatisticsHub(None, factories=())
+        hub.register(APRSStatProvider(get_db=lambda: db))
+        self.addCleanup(hub.stop, timeout=2.0)
+        core.get_statistics = lambda: hub
+        return core
 
 
 class TestAprsUiPortValues(unittest.TestCase):

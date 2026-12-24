@@ -70,8 +70,11 @@ class TestWxR47(_wx_window.TestWXWindow):
         csv_id = self.win.after(600000, lambda: None)       # stands for the wait timer of a running CSV export
         self.win._wait_ids.add(csv_id)
         done = []
-        with mock.patch.object(self.win, 'refresh_list', side_effect=lambda force=False: done.append(1)):
-            self.win._run_db('delete', lambda: None)
+        # Fern-GUI S2 (3c8dfca67): the delete is a core command, its job_done reloads the list
+        with mock.patch.object(self.win, 'refresh_list', side_effect=lambda force=False: done.append(1)), \
+                mock.patch('gui.aprs.guiAPRS_wx_win.aprs_ui.call_then',
+                           side_effect=lambda win, name, fnc, **args: fnc(True, '') or 1):
+            self.win._run_delete('aprs.wx_delete_call', call='MD5WX')
             self.assertTrue(self.pump(lambda: bool(done)))
         self.assertIn(csv_id, self.win._wait_ids, 'the CSV export timer was dropped; close cannot cancel it')
         self.win.after_cancel(csv_id)
