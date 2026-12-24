@@ -8,13 +8,16 @@ checked at once (GUI>GUI-2-2). A page that grows past its room fails here instea
 Every page in all GUI languages (GUI>GUI-2-8: French was 18 px too wide on the monitor colours with DejaVu), with
 +10 % also in the built-in themes clam/alt/classic (KOORDINATION>GUI-2-2).
 OWN_TEST: pages with a fit test of their own (measured here in the other themes only, OWN_THEME_PENDING); PENDING: pages
-still being rebuilt - the sets only shrink."""
+still being rebuilt - the sets only shrink.
+Split into PARTS modules by page (KOORDINATION>GUI-2-61): this one runs part 1, test_gui_settings_pages_fit_p2 ... _p5
+the others, see fit_parts."""
 import ast
 import contextlib
 import importlib
 import os
 import unittest
 
+from fit_parts import check_parts, part
 from settings_fit_base import THEMES, PageFitTest, all_langs
 
 MAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gui', 'settings', 'guiSettingsMain.py')
@@ -34,6 +37,7 @@ THEME_PENDING = set()
 OWN_THEME_PENDING = {
     'web_settings',         # BBS web > accounts: button row 7-41 px in clam/classic (DEV-Web, GUI-2>WEB-1)
 }
+PARTS = 5
 
 
 def window_pages() -> dict:
@@ -72,16 +76,21 @@ def page_class(entry):
 
 
 class TestPagesFit(PageFitTest):
+    PART = (0, PARTS)       # the _p<n> modules run the other parts
+
+    def my_pages(self) -> dict:
+        pages = checked_pages()
+        return {k: pages[k] for k in part(sorted(pages), self.PART)}
 
     def test_every_page_fits(self):
         keys = list(window_pages())
-        for key, entry in checked_pages().items():
+        for key, entry in self.my_pages().items():
             with self.subTest(page=key):
                 self.assertFits(page_class(entry), langs=all_langs(), tab_keys=keys)
 
     def test_every_page_fits_with_ten_percent_wider_fonts(self):
         keys = list(window_pages())
-        for key, entry in checked_pages().items():
+        for key, entry in self.my_pages().items():
             with self.subTest(page=key):
                 self.assertFitsWiderFonts(page_class(entry), langs=all_langs(), tab_keys=keys)
 
@@ -89,7 +98,7 @@ class TestPagesFit(PageFitTest):
         """ KOORDINATION>GUI-2-2: the built-in themes need more room than 'default' (classic: thicker borders and
         focus rings) - the worst case of fonts, every language, the other themes """
         keys = list(window_pages())
-        for key, entry in checked_pages().items():
+        for key, entry in self.my_pages().items():
             if key in THEME_PENDING:
                 continue
             with self.subTest(page=key):
@@ -101,7 +110,7 @@ class TestPagesFit(PageFitTest):
         with the stand-ins of their own tests; the station page also with a new station """
         keys = list(window_pages())
         pages = window_pages()
-        for key in OWN_TEST:
+        for key in part(sorted(OWN_TEST), self.PART):
             if key in OWN_THEME_PENDING:
                 continue
             with self.subTest(page=key), own_page_stand_ins(key):
@@ -154,6 +163,9 @@ class TestPageList(unittest.TestCase):
         here = os.path.dirname(os.path.abspath(__file__))
         for module in OWN_TEST.values():
             self.assertTrue(os.path.isfile(os.path.join(here, module + '.py')), module)
+
+    def test_all_parts_there(self):
+        check_parts(self, 'test_gui_settings_pages_fit', PARTS)
 
 
 if __name__ == '__main__':
