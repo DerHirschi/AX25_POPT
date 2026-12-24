@@ -90,9 +90,6 @@
  "gui/converse_win/window.py": {
   "get_PH_mainGUI": 1
  },
- "gui/dama/window.py": {
-  "get_PH_mainGUI": 1
- },
  "gui/ft/guiFT_Manager.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 1
