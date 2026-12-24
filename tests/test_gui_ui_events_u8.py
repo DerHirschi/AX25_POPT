@@ -57,7 +57,8 @@ class TestMapping(unittest.TestCase):
     def test_every_kind_has_a_handler(self):
         missing = [k for k in KINDS if not callable(getattr(ue.TkUiCollector, '_ev_' + k, None))]
         self.assertEqual(missing, [])
-        self.assertEqual({k for k, _f in SAMPLES} | {'resync', 'save_all', 'snapshot_changed', 'cfg_changed'}, set(KINDS))
+        self.assertEqual({k for k, _f in SAMPLES} | {'resync', 'save_all', 'snapshot_changed', 'cfg_changed',
+                                                    'qso_new', 'mon_new'}, set(KINDS))
 
     def test_window_has_every_method(self):
         """ a renamed window method would show nothing without an error: they all exist on the main window """

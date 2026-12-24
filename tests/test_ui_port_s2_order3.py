@@ -546,6 +546,122 @@ class TestMainWindowCommands(Base):
         self.assertIn('no restart', self.failed(self.admin, 'core.restart'))
 
 
+class _Buf:
+    """ conn.rx_tx_buf_guiData (ListBuffer) """
+
+    def __init__(self, items=()):
+        self.items = list(items)
+
+    @property
+    def is_empty(self):
+        return not self.items
+
+    def buffer_read_all(self):
+        out, self.items = self.items, []
+        return out
+
+
+class TestStreams(Base):
+    """ part 4 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 Q3/Q4, sketch 3.5) """
+
+    def setUp(self):
+        super().setUp()
+        from core.ui_port import streams as st_mod
+        self.st_mod = st_mod
+        self.conn = self.core.conns[3]
+        self.conn.uid = 'MD2ABC:MD1XYZ'
+        self.conn.rx_tx_buf_guiData = _Buf([('SYS', '*** Connected'), ('RX', 'Grüße'.encode('cp437'))])
+        self.got = Rec()
+        self.client.subscribe(self.got, kinds={'qso_new', 'mon_new'})
+
+    def round(self):
+        self.st_mod.ui_round(self.core)
+        for sub in self.core.ui_events.subscribers():
+            if sub.owner is threading.current_thread():
+                sub.drain()
+
+    def test_qso_off_until_read(self):
+        self.round()
+        self.assertEqual(len(self.conn.rx_tx_buf_guiData.items), 2)          # left to the Tk window
+        self.assertIsNone(getattr(self.core, 'ui_streams', None))
+
+    def test_qso_in_order_with_notes(self):
+        got = self.client.query('qso', ch_id=3, since=0)                  # switches on, drains at once
+        self.assertEqual([e['dir'] for e in got['entries']], ['SYS', 'RX'])
+        self.assertEqual(self.st_mod.decode_qso(got['entries'][1], 'cp437'), 'Grüße')
+        self.assertEqual(got['entries'][1]['uid'], 'MD2ABC:MD1XYZ')
+        self.conn.rx_tx_buf_guiData.items.append(('TX', b'hallo\r'))
+        self.run_job(self.client, 'qso.note', ch_id=3, text='*** Error. No valid Address.')
+        self.round()
+        nxt = self.client.query('qso', ch_id=3, since=got['seq'])
+        self.assertEqual([(e['dir'], self.st_mod.decode_qso(e)) for e in nxt['entries']],
+                         [('TX', 'hallo\r'), ('SYS', '*** Error. No valid Address.')])
+        self.assertEqual([f for k, f in self.got.got if k == 'qso_new'][-1], {'ch_id': 3, 'seq': nxt['seq']})
+
+    def test_qso_new_once_per_round(self):
+        self.client.query('qso', ch_id=3, since=0)
+        self.round()
+        n = len([1 for k, _ in self.got.got if k == 'qso_new'])
+        self.round()
+        self.assertEqual(len([1 for k, _ in self.got.got if k == 'qso_new']), n)     # nothing new: no event
+
+    def test_prp_and_channel_0(self):
+        from cfg.constant import TAG_QSO_PRP_STATUS_TX
+        self.conn.rx_tx_buf_guiData.items = [(TAG_QSO_PRP_STATUS_TX, 'PRP ok')]
+        zero = Conn(0)
+        zero.rx_tx_buf_guiData = _Buf([('RX', b'x')])
+        self.core.conns[0] = zero
+        got = self.client.query('qso', ch_id=3, since=0)
+        self.assertEqual([(e['dir'], e['text']) for e in got['entries']], [('PRP_TX', 'PRP ok')])
+        self.assertEqual(zero.rx_tx_buf_guiData.items, [(  'RX', b'x')])          # channel 0: the QSO store's
+
+    def test_monitor_stream(self):
+        conf = _side(ui_frame_bytes('MD1ABC', 'MD2XYZ', b'mon'))['ax25frame']
+        conf.update(tx=True, port=1, prp_mon={'dup': False, 'items': [{'k': 'head', 'got': b'\x01'}], 'rest': b''},
+                    axip_add=('192.0.2.7', 10093))
+        st = self.st_mod.streams(self.core)
+        st.feed_monitor(conf)                                              # off: nothing kept
+        self.assertEqual(self.client.query('monitor', since=0)['entries'], [])
+        st.feed_monitor(conf)
+        got = self.client.query('monitor', since=0)
+        self.assertEqual(got['seq'], 1)
+        entry = got['entries'][0]
+        self.assertEqual((entry['port'], entry['tx'], entry['axip']), (1, True, ['192.0.2.7', 10093]))
+        back = self.st_mod.decode_mon(entry)
+        self.assertEqual((back['from_call_str'], back['payload'], back['tx'], back['port']), ('MD1ABC', b'mon', True, 1))
+        self.assertEqual(back['prp_mon'], {'dup': False, 'items': [{'k': 'head', 'got': b'\x01'}], 'rest': b''})
+        self.round()
+        self.assertIn(('mon_new', {'seq': 1}), self.got.got)
+        from core.ui_port import wire
+        self.assertEqual(wire.loads(wire.dumps(got)), got)
+
+    def test_monitor_feed_never_raises(self):
+        st = self.st_mod.streams(self.core)
+        st.mon_on = True
+        st.feed_monitor({'ax25_raw': object()})
+        st.feed_monitor({})
+        self.assertEqual(st.mon.seq, 1)
+
+    def test_pack_unpack(self):
+        value = {'b': b'\x00\xff', 't': datetime.datetime(2026, 12, 24, 16, 0), 'l': (1, [b'a'])}
+        packed = self.st_mod.pack(value)
+        from core.ui_port.plain import plain
+        self.assertEqual(plain(packed), packed)
+        self.assertEqual(self.st_mod.unpack(packed), {'b': b'\x00\xff', 't': datetime.datetime(2026, 12, 24, 16, 0),
+                                                       'l': [1, [b'a']]})
+        with self.assertRaises(TypeError):
+            self.st_mod.pack({'x': object()})
+
+    def test_events_known_and_roles(self):
+        from core.ui_port.events import COALESCE, KINDS
+        from core.ui_port.roles import KIND_ROLE
+        self.assertEqual((KINDS['qso_new'], KINDS['mon_new']), (('ch_id', 'seq'), ('seq',)))
+        self.assertEqual((COALESCE['qso_new'], KIND_ROLE['qso_new'], KIND_ROLE['mon_new']),
+                         ('ch_id', 'operator', 'viewer'))
+        self.assertTrue(QUERIES['qso'].local_only and QUERIES['monitor'].local_only and
+                        COMMANDS['qso.note'].local_only)
+
+
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
 except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged

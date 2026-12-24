@@ -26,6 +26,8 @@ KIND_ROLE = {
     'sysmsg': 'operator',               # QSO lines carry what was said
     'prp': 'admin',                     # remote monitor and PRP answers of another station
     'cfg_changed': 'admin',             # names config areas (cfg.* is local only anyway)
+    'qso_new': 'operator',              # channel and sequence number only (qso() itself is operator)
+    'mon_new': 'viewer',
 }
 # kinds only for a client the registry issued with origin 'local' (the window in this process), any role:
 # its autosave (KOORDINATION>CORE-62 point 3). Never over the network
