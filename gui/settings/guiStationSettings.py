@@ -15,6 +15,7 @@ from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReini
     dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
@@ -924,9 +925,9 @@ class StatSetTab:
 
 
         if old_call != call and old_call:
-            # renamed: the old station goes once the new one is stored (cfg.set never removes a station; the
-            # command stat.delete of DEV-Core takes this over, CONFIG>KOORDINATION-140 no. 23)
-            tx.on_done(lambda failed: None if failed else POPT_CFG.del_stat_CFG_fm_call(old_call))
+            # renamed: the old station goes once the new one is stored (cfg.set never removes a station: the
+            # core's stat.delete does, CONFIG>KOORDINATION-140 no. 23, R56)
+            tx.on_done(lambda failed: None if failed else core_link.call(self._root_win, 'stat.delete', call=old_call))
 
         tx.set_digi_CFG_f_call(call, tx.get_digi_CFG_for_Call(call))
 
@@ -936,6 +937,7 @@ class StatSetTab:
 class StationSettingsWin(ttk.Frame):
     def __init__(self, tabctl, root_win=None):
         ttk.Frame.__init__(self, tabctl)
+        self._root_win = root_win       # the settings window: its main window's client carries stat.delete
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._old_cfg   = self._get_config()
         self.style_name = root_win.style_name
@@ -1052,13 +1054,30 @@ class StationSettingsWin(ttk.Frame):
             else:
                 tab: StatSetTab = self._tab_list[ind]
                 call = tab.call_var.get()
-                POPT_CFG.del_stat_CFG_fm_call(call=call)   # Del Pipe-CFG
-                del self._tab_list[ind]
-                self._tabControl.forget(ind)
-
-                messagebox.showwarning(self._getTabStr('del_station_warning_1'), self._getTabStr('del_station_warning_2'), parent=self)
+                if call not in (POPT_CFG.get_stat_CFGs() or {}):
+                    self._station_deleted(tab, True, '')        # never saved: only its tab goes
+                    return
+                # the core deletes config, digi and pipe entries and the user data (stat.delete, saves at once)
+                job = core_link.call_then(self, 'stat.delete', lambda ok, error: self._station_deleted(tab, ok, error),
+                                          call=call)
+                if not job:
+                    logger.error(f"Station settings: {call} not deleted, no connection to the core")
         else:
             messagebox.showinfo(self._getTabStr('aborted'), self._getTabStr('lob3'), parent=self)
+
+    def _station_deleted(self, tab, ok: bool, error: str):
+        """ the core answered stat.delete (or the tab was never saved): the tab goes """
+        if not ok:
+            logger.error(f"Station settings: station not deleted: {error}")
+            return
+        try:
+            if tab in self._tab_list:
+                self._tab_list.remove(tab)
+                self._tabControl.forget(tab.own_tab)
+            messagebox.showwarning(self._getTabStr('del_station_warning_1'), self._getTabStr('del_station_warning_2'),
+                                   parent=self)
+        except tk.TclError:
+            pass                    # settings window closed meanwhile: the station is gone all the same
 
     def clear_clipboard(self):
         self.clipboard_clear()
