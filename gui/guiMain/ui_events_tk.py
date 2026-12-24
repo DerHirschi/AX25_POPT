@@ -73,16 +73,60 @@ class TkUiCollector:
         self.streams_lost = False           # resync: read every stream again
         # job id -> done(ok, error): a window that must react to the result of its command (ui_access.core_call_then)
         self.job_waiters = {}
+        # job id -> done(ok, error, result): slow queries (ui_access.core_query_then). Their result reaches only a
+        # subscription of the asking client (KOORDINATION>CORE-94), so the collector keeps one of the client too
+        self.result_waiters = {}
+        self.result_sub, self._result_client = None, None
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
     def drain(self) -> int:
+        n = 0
+        rsub = self.result_sub
+        if rsub is not None and rsub.has_work():
+            n += rsub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
         sub = self.sub
         if sub is None or not sub.has_work():
-            return 0
-        return sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+            return n
+        return n + sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+
+    def results_of(self, client) -> bool:
+        """ Tk thread: the subscription of this client for the results of its slow queries (job_done only, its own
+        jobs only); made once per client, again for a new one. False if the client offers none """
+        if self.result_sub is not None and self._result_client is client:
+            return True
+        self._drop_results()
+        subscribe = getattr(client, 'subscribe', None)
+        if not callable(subscribe):
+            return False
+        try:
+            self.result_sub = subscribe(self._result, kinds=('job_done',), name='tk-results')
+        except RuntimeError as ex:          # no event bus / client closed: no result can come
+            log_throttled(logger, logging.WARNING, 'ui_events_tk_results', f'UI events: no result subscription ({ex})')
+            self.result_sub = None
+            return False
+        self._result_client = client
+        return True
+
+    def _drop_results(self):
+        sub, client = self.result_sub, self._result_client
+        self.result_sub, self._result_client = None, None
+        if sub is not None and client is not None:
+            try:
+                client.unsubscribe(sub)
+            except (RuntimeError, AttributeError):
+                pass                        # closed meanwhile: nothing left to stop
+
+    def _result(self, kind: str, fields: dict):
+        """ the asking client's job_done: the waiting slow query gets ok, error and its result """
+        if kind != 'job_done':
+            return                          # resync: a lost result stays lost, its waiter is dropped by age
+        done = self.result_waiters.pop(fields.get('id'), None)
+        if done is not None:
+            done(bool(fields.get('ok')), str(fields.get('error') or ''), fields.get('result'))
 
     def close(self):
+        self._drop_results()
         sub, self.sub = self.sub, None
         if sub is not None:
             self._events.unsubscribe(sub)

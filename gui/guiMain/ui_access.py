@@ -83,6 +83,50 @@ def core_call_then(owner, name: str, done, /, **args) -> int:
     return job
 
 
+def _collector_of(owner):
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None), getattr(owner, '_root_win', None)):
+        col = getattr(obj, 'ui_collector', None) if obj is not None else None
+        if col is not None:
+            return col
+    return None
+
+
+def core_query_then(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: a slow query (query(..., slow=True), KOORDINATION>CORE-94) - done(ok, error, result) in the Tk
+    thread when its job_done arrives; the result reaches only a subscription of the asking client, the collector
+    keeps one (TkUiCollector.results_of). A query that is not slow answers at once: done(True, '', answer) now.
+    The job id; -1 for a query that answered at once; 0 if refused or without client / collector (done is not
+    called then) """
+    client, col = client_of(owner), _collector_of(owner)
+    if client is None or col is None or not hasattr(col, 'result_waiters'):
+        log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
+                      f"GUI: query {name!r} not sent, no connection to the core (UiClient)")
+        return 0
+    from core.ui_port.queries import QUERIES
+    slow = bool(getattr(QUERIES.get(name), 'slow', False))
+    if slow and not col.results_of(client):
+        return 0
+    from core.ui_port.commands import CommandRefused
+    from core.ui_port.jobs import JobFailed
+    from core.ui_port.queries import QueryTimeout
+    try:
+        answer = client.query(name, **args)
+    except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
+        return 0
+    if not slow:
+        done(True, '', answer)
+        return -1
+    job = int(answer or 0)
+    if job:
+        waiters = col.result_waiters
+        while len(waiters) >= JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
+        waiters[job] = done
+    return job
+
+
 def core_query(owner, name: str, /, **args):
     """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered """
     client = client_of(owner)
