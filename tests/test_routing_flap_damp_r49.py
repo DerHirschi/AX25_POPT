@@ -241,6 +241,38 @@ class TestFindBest(unittest.TestCase):
         self._routes(50, 0)                                           # B reports the way dead: only way again
         self.assertEqual(self.db.find_best(DEST), (150, self.a))
 
+    def test_learned_way_is_no_alternative(self):
+        """NETROM-111: a fast-learned entry (LEARN, NRR answer) is no other way, like in has_alternative"""
+        from core.routing.constants import FLEXNET, LEARN
+        flex = Peer(dict(call=C, port_id=1, typ=FLEXNET))             # no NET/ROM class: LEARN stays below HORIZON
+        flex.quality = 100
+        self.db.set_peers([self.a, flex])
+        self._routes(50, None)
+        flex.route(DEST).quality = LEARN
+        self._wobble(self.a)
+        self.assertEqual(self.db.find_best(DEST, HOST_MASK), (150, self.a))   # only real way: unchanged
+        self.assertFalse(RoutingDB.is_alternative(flex.routes[DEST], flex))
+        self.db.update_route(flex, DEST, 300)                        # counter-check: a reported way
+        self.assertTrue(RoutingDB.is_alternative(flex.routes[DEST], flex))
+        self.assertEqual(self.db.find_best(DEST, HOST_MASK), (300, flex))      # A x4 = 600
+
+    def test_probation_uses_the_same_rule(self):
+        """route_check.has_alternative calls RoutingDB.is_alternative: LEARN and HORIZON ways count for neither"""
+        from core.routing.constants import LEARN
+        from core.routing.route_check import RouteCheck
+        check = RouteCheck.__new__(RouteCheck)
+        check.db, check.pairs = self.db, {}
+        self._routes(50, None)
+        self.b.route(DEST).quality = LEARN
+        self.assertFalse(check.has_alternative(DEST, A))
+        self.db.update_route(self.b, DEST, HORIZON - 100)              # 59900 + 150: at HORIZON
+        self.assertFalse(check.has_alternative(DEST, A))
+        self.db.update_route(self.b, DEST, 50)                        # counter-check
+        self.assertTrue(check.has_alternative(DEST, A))
+        with mock.patch.object(RoutingDB, 'is_alternative', return_value=False) as rule:
+            self.assertFalse(check.has_alternative(DEST, A))
+        rule.assert_called()
+
     def test_notthis_and_port_filter_count_for_only_way(self):
         self._routes(50, 50)
         self._wobble(self.a)

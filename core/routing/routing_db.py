@@ -481,6 +481,16 @@ class RoutingDB:
             return min(HORIZON, route_qual + peer.quality)
         return route_qual
 
+    @classmethod
+    def is_alternative(cls, entry, peer: Peer) -> bool:
+        """A way that counts as another way to the destination: reported, not only fast-learned (LEARN, e.g.
+        from a NRR answer), usable and below HORIZON. One rule for the probation (route_check.has_alternative)
+        and the flap damping (find_best), KOORDINATION NETROM-111 / Testwache R49-FLAP-1."""
+        if entry is None or not entry.quality or entry.quality == LEARN:
+            return False
+        quality = cls.getquality(entry.quality, peer)
+        return bool(quality) and quality < HORIZON
+
     def find_best(self, call: str, options: int = DG,
                   notthis: Peer | None = None, port_ok=None) -> tuple[int, Peer | None]:
         """do_find_best_qual(): lowest transport time over usable peers.
@@ -500,7 +510,7 @@ class RoutingDB:
             quality = self.getquality(entry.quality, peer)
             if not quality:
                 continue
-            if quality < HORIZON:               # a way at HORIZON is unreachable: no alternative (R49-FLAP-1)
+            if self.is_alternative(entry, peer):    # not at HORIZON, not only fast-learned (R49-FLAP-1)
                 usable += 1
                 if damp is not None and damp.factor(peer) > 1:
                     damped_seen = True
@@ -509,7 +519,7 @@ class RoutingDB:
         if damped_seen and usable > 1:
             # NETROM-110: a wobbly link counts `factor` times worse, only if another usable way exists (only way:
             # unchanged, like the probation); below HORIZON, a damped way never becomes 'unreachable', and a way at
-        # HORIZON never becomes reachable by it (Testwache R49-FLAP-1)
+            # HORIZON never becomes reachable by it (Testwache R49-FLAP-1)
             best_q, best_p = self._find_best_damped(call, options, notthis, port_ok, damp)
         return best_q, best_p
 

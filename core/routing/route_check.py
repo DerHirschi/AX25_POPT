@@ -336,10 +336,7 @@ class RouteCheck:
         for peer in self.db.peers:
             if peer.call == nbr or peer.internal:
                 continue
-            entry = peer.routes.get(dest)
-            if entry is None or not entry.quality or entry.quality == LEARN:
-                continue
-            if not self.db.getquality(entry.quality, peer):
+            if not self.db.is_alternative(peer.routes.get(dest), peer):   # same rule as the flap damping
                 continue
             other = self.pairs.get((dest, peer.call))
             if other is not None and other.state == DEAD:

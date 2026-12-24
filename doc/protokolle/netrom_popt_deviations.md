@@ -487,8 +487,12 @@ acts on the choice of the way and on what we broadcast (NODES, INP RIF use `find
 L3RTT measurement and its shown link quality. Capped below HORIZON (a damped way never becomes 'unreachable').
 
 **Only way.** Per destination: if the damped link is the only usable way to it, it counts unchanged for that
-destination (like the probation, `route_check.has_alternative`). Damping only steers to another way, it never makes
-a destination worse or unreachable by itself.
+destination (like the probation). Damping only steers to another way, it never makes a destination worse or
+unreachable by itself. What counts as another way is one rule for the damping and the probation,
+`RoutingDB.is_alternative()` (used by `find_best` and `route_check.has_alternative`): a reported entry, not only
+fast-learned (LEARN, e.g. from a NRR answer), usable and below HORIZON (Testwache R49-FLAP-1, KOORDINATION
+NETROM-111). A way at HORIZON is never made reachable by the damping. Since then the probation also no longer
+counts a way at HORIZON as an alternative (a release without another real way is full).
 
 **Interplay.**
 - Route check: a lock (quality 0) stays a lock; damping does not touch locks, verifications or the fail counter.
