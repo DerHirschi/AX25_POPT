@@ -24,27 +24,34 @@ KEEP = 16                       # results not read yet (a window closed before t
 TOKEN_MAX = 64
 
 
-def _bbs_apply(core, state, lang):
-    from core.wizard import bbs_wizard
-    getter = getattr(core, 'get_bbs', None)
-    bbs = getter() if callable(getter) else None
-    return bbs_wizard.apply(state, ctx={'bbs': bbs, 'lang': lang})
+def _get(core, name: str):
+    """ a live part of the core by its getter (None without one: the wizard saves for the next start) """
+    getter = getattr(core, name, None)
+    try:
+        return getter() if callable(getter) else None
+    except Exception:           # noqa: a part that is not up (start, DB init failed) - same as the windows did
+        return None
 
 
-def _fwd_apply(core, state, lang):
-    from core.wizard import fwd_wizard
-    getter = getattr(core, 'get_bbs', None)
-    bbs = getter() if callable(getter) else None
-    return fwd_wizard.apply(state, ctx={'bbs': bbs, 'lang': lang})
+def _apply_of(module: str, ctx):
+    """ the Wizard.apply of core/wizard/<module>.py with ctx(core, lang) of the live parts it needs """
+    def run(core, state, lang):
+        import importlib
+        mod = importlib.import_module(f'core.wizard.{module}')
+        return mod.apply(state, ctx=ctx(core, lang))
+    return run
 
 
 APPLY = {
-    'bbs': _bbs_apply,          # mailbox wizard W9 (gui/wizard/bbs_app.py)
-    'fwd': _fwd_apply,          # forward partner wizard W7 (gui/wizard/fwd_app.py)
+    # the same live parts the windows gave before Fern-S2
+    'bbs': _apply_of('bbs_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
+    'fwd': _apply_of('fwd_wizard', lambda core, lang: {'bbs': _get(core, 'get_bbs'), 'lang': lang}),
+    'beacon': _apply_of('beacon_wizard', lambda core, lang: {'popt_handler': core}),
 }
 
 _lock = threading.Lock()
-_results = OrderedDict()        # token -> [[ok, text_key, [args]], ...]
+_results = OrderedDict()        # token -> [[ok, text_key, [args], has_poll], ...]
+_polls = OrderedDict()          # token -> {row index: poll fnc} until each answered
 
 
 def _check_token(token: str):
@@ -59,15 +66,21 @@ def _plain(value):
 
 
 def _rows(results) -> list:
-    """ ApplyResults -> plain rows; a poll of a result stays in the core (none of the wizards here has one) """
-    return [[bool(r.ok), str(r.text_key), [_plain(a) for a in r.args]] for r in results]
+    """ ApplyResults -> plain rows [ok, text_key, [args], has_poll]; a poll stays in the core (wizard.apply_poll) """
+    return [[bool(r.ok), str(r.text_key), [_plain(a) for a in r.args], getattr(r, 'poll', None) is not None]
+            for r in results]
 
 
-def _keep(token: str, rows: list):
+def _keep(token: str, rows: list, polls=None):
+    """ polls: {row index: poll fnc} of the results (port runs, routing took the config) """
     with _lock:
         _results[token] = rows
         while len(_results) > KEEP:
             _results.popitem(last=False)
+        if polls:
+            _polls[token] = dict(polls)
+            while len(_polls) > KEEP:
+                _polls.popitem(last=False)
 
 
 @command('wizard.apply', role='admin', slow=True, local_only=True, key='wizard',
@@ -80,11 +93,12 @@ def _wizard_apply(core, wizard, state, lang, token):
         fnc = APPLY.get(wizard)
         if fnc is None:
             raise ValueError(f'unknown wizard {wizard!r} (known: {", ".join(sorted(APPLY))})')
-        rows = _rows(fnc(core, dict(state), int(lang)) or [])
+        results = list(fnc(core, dict(state), int(lang)) or [])
+        rows = _rows(results)
     except Exception as ex:     # noqa: like WizardRun.finish - the window shows the error, the log has it too
-        _keep(token, [[False, 'wz_apply_error', [f'{type(ex).__name__}: {ex}']]])
+        _keep(token, [[False, 'wz_apply_error', [f'{type(ex).__name__}: {ex}'], False]])
         raise
-    _keep(token, rows)
+    _keep(token, rows, {i: r.poll for i, r in enumerate(results) if getattr(r, 'poll', None) is not None})
 
 
 def _plain_only(value):
@@ -113,7 +127,30 @@ def _wizard_port_cfgs(core):
 
 @query('wizard.apply_result', role='admin', local_only=True, args={'token': str})
 def _wizard_apply_result(core, token):
-    """ the result rows of wizard.apply [[ok, text_key, [args]], ...]; None while it runs (read once) """
+    """ the result rows of wizard.apply [[ok, text_key, [args], has_poll], ...]; None while it runs (read once) """
     _check_token(token)
     with _lock:
         return _results.pop(token, None)
+
+
+@query('wizard.apply_poll', role='admin', local_only=True, args={'token': str, 'index': int})
+def _wizard_apply_poll(core, token, index):
+    """ the answer of the poll of result row index (e.g. 'port runs'): None while it waits, then
+    [ok, text_key, [args]] (once) """
+    _check_token(token)
+    with _lock:
+        poll = (_polls.get(token) or {}).get(index)
+    if poll is None:
+        return [False, 'wz_apply_error', ['no such result']]
+    try:
+        answer = poll()
+    except Exception as ex:     # noqa: like tk_wizard._poll_result
+        answer = (False, 'wz_apply_error', (repr(ex),))
+    if answer is None:
+        return None
+    with _lock:
+        (_polls.get(token) or {}).pop(index, None)
+        if not _polls.get(token, True):
+            _polls.pop(token, None)
+    ok, key, args = answer
+    return [bool(ok), str(key), [_plain(a) for a in args]]

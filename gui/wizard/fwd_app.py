@@ -13,8 +13,8 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from core.wizard import fwd_wizard
 from core.wizard.model import WizardRun
-from core.wizard.remote import remote_apply
-from gui.wizard.bbs_app import bbs_cfg_areas, open_bbs_settings, ui_client
+from gui.wizard.bbs_app import bbs_cfg_areas, open_bbs_settings
+from gui.wizard.core_link import link, ui_client
 from gui.wizard.beacon_app import _settings_open_fnc
 from gui.wizard.tk_wizard import WizardWindow
 
@@ -38,8 +38,7 @@ def open_fwd_wizard(main_gui):
         logger.error('Forward wizard: no UI client of the core, the wizard can not save')
         return None
     wizard = fwd_wizard.build(*bbs_cfg_areas(client), settings_open=_settings_open_fnc(main_gui))
-    wizard.apply = remote_apply('fwd')          # the save runs in the core (wizard.apply)
-    run = WizardRun(wizard, ctx={'client': client, 'lang': lang})
+    run = WizardRun(wizard, ctx=link(wizard, 'fwd', client, lang))      # the save runs in the core
 
     def on_close(_run):
         _OPEN.pop('win', None)

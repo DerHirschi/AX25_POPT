@@ -14,9 +14,24 @@ from core.wizard.model import ApplyResult, PendingResult
 WAIT_S = 120.0                  # longest save (backup, BBS reinit): then the window says so
 
 
-def _results(rows) -> list:
-    return [ApplyResult(ok, key, tuple(args or ())) for ok, key, args in rows] or \
-        [ApplyResult(False, 'wz_apply_error', ('?',))]
+def _results(rows, client=None, token='') -> list:
+    """ rows [ok, key, [args], has_poll] -> ApplyResults; a poll asks the core (wizard.apply_poll) """
+    out = []
+    for i, row in enumerate(rows):
+        ok, key, args = row[:3]
+        poll = _poll(client, token, i) if (len(row) > 3 and row[3] and client is not None) else None
+        out.append(ApplyResult(ok, key, tuple(args or ()), poll=poll))
+    return out or [ApplyResult(False, 'wz_apply_error', ('?',))]
+
+
+def _poll(client, token: str, index: int):
+    def poll():
+        try:
+            answer = client.query('wizard.apply_poll', token=token, index=index)
+        except TimeoutError:            # core busy: ask again
+            return None
+        return None if answer is None else (answer[0], answer[1], tuple(answer[2] or ()))
+    return poll
 
 
 def remote_apply(wizard_id: str):
@@ -43,7 +58,7 @@ def remote_apply(wizard_id: str):
             except Exception as ex:         # noqa: the answer can not be read
                 return _results([[False, 'wz_apply_error', [f'{type(ex).__name__}: {ex}']]])
             if rows is not None:
-                return _results(rows)
+                return _results(rows, client, token)
             if time.monotonic() > end:
                 return _results([[False, 'wz_apply_error', ['no answer from the core']]])
             return None

@@ -11,6 +11,7 @@ from unittest import mock
 from core.wizard import remote, wizard_ui_port
 from core.wizard.model import ApplyResult, PendingResult
 
+WINDOWS = ['gui/wizard/bbs_app.py', 'gui/wizard/fwd_app.py', 'gui/wizard/beacon_app.py']
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN = '0123456789abcdef'
 
@@ -47,7 +48,8 @@ class TestFacade(unittest.TestCase):
         state, kwargs = app.call_args[0][0], app.call_args[1]
         self.assertEqual(state, {'call': 'MD1BOX'})
         self.assertEqual(kwargs['ctx'], {'bbs': bbs, 'lang': 1})
-        self.assertEqual(wizard_ui_port._wizard_apply_result(None, TOKEN), [[True, 'wz_res_bb_saved', ['MD1BOX']]])
+        self.assertEqual(wizard_ui_port._wizard_apply_result(None, TOKEN),
+                         [[True, 'wz_res_bb_saved', ['MD1BOX'], False]])
         self.assertIsNone(wizard_ui_port._wizard_apply_result(None, TOKEN))       # read once
 
     def test_fwd_without_running_bbs(self):
@@ -70,6 +72,42 @@ class TestFacade(unittest.TestCase):
         self.assertEqual(got, {0: {'parm_PortName': 'TNC', 'n': [1, 2]}})
         from core.ui_port.queries import QUERIES
         self.assertEqual((QUERIES['wizard.port_cfgs'].role, QUERIES['wizard.port_cfgs'].local_only), ('admin', True))
+
+    def test_poll_stays_in_the_core(self):
+        answers = [None, (True, 'wz_res_port_running', (1,))]
+        res = ApplyResult(True, 'wz_res_port_starting', (1,), poll=lambda: answers.pop(0))
+        with mock.patch('core.wizard.port_wizard.apply', return_value=[ApplyResult(True, 'x'), res]):
+            wizard_ui_port.APPLY['probe'] = wizard_ui_port._apply_of('port_wizard', lambda core, lang: {})
+            try:
+                wizard_ui_port._wizard_apply(_Core(), 'probe', {}, 0, TOKEN)
+            finally:
+                wizard_ui_port.APPLY.pop('probe')
+        rows = wizard_ui_port._wizard_apply_result(None, TOKEN)
+        self.assertEqual([r[3] for r in rows], [False, True])
+        client = _Client([rows])
+        client.query = lambda name, /, **args: (wizard_ui_port._wizard_apply_result(None, args['token'])
+                                                if name == 'wizard.apply_result' else
+                                                wizard_ui_port._wizard_apply_poll(None, **args))
+        wizard_ui_port._keep(TOKEN, rows, {1: res.poll})
+        with mock.patch('core.wizard.remote.secrets.token_hex', return_value=TOKEN):
+            got = remote.remote_apply('port')({}, {'client': client})[0]
+        client.calls.clear()
+        out = got.poll()
+        self.assertIsNone(out[0].poll)
+        self.assertIsNone(out[1].poll())
+        self.assertEqual(out[1].poll(), (True, 'wz_res_port_running', (1,)))
+        self.assertEqual(wizard_ui_port._wizard_apply_poll(None, TOKEN, 1)[:2], [False, 'wz_apply_error'])
+
+    def test_live_parts_like_the_windows_gave(self):
+        core = _Core('BBS')
+        seen = {}
+        for wid, module in (('bbs', 'bbs_wizard'), ('fwd', 'fwd_wizard'), ('beacon', 'beacon_wizard')):
+            with mock.patch(f'core.wizard.{module}.apply', return_value=[]) as app:
+                wizard_ui_port.APPLY[wid](core, {}, 2)
+            seen[wid] = app.call_args[1]['ctx']
+        self.assertEqual(seen['bbs'], {'bbs': 'BBS', 'lang': 2})
+        self.assertEqual(seen['fwd'], {'bbs': 'BBS', 'lang': 2})
+        self.assertIs(seen['beacon']['popt_handler'], core)
 
     def test_rows_are_plain(self):
         rows = wizard_ui_port._rows([ApplyResult(True, 'k', (1, 'a', None, object))])
@@ -130,20 +168,21 @@ class TestRemoteApply(unittest.TestCase):
 
 
 class TestNoCoreAccessInWindows(unittest.TestCase):
-    """ what the S2 architecture guard counts (get_PH_mainGUI, the handler, POPT_CFG writes) is gone """
+    """ what the S2 architecture guard counts (get_PH_mainGUI, the handler, USER_DB) and the live parts are gone;
+    reading POPT_CFG is allowed (the guard counts writes only) """
 
     def test_sources(self):
-        for rel in ('gui/wizard/bbs_app.py', 'gui/wizard/fwd_app.py'):
+        for rel in WINDOWS:
             with open(os.path.join(ROOT, rel), encoding='utf-8') as fh:
                 tree = ast.parse(fh.read())
             names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
                     {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-            for bad in ('get_PH_mainGUI', 'popt_handler', 'get_bbs', 'get_BBS_cfg', 'get_port_CFGs',
-                        'get_stat_CFGs'):
+            for bad in ('get_PH_mainGUI', 'popt_handler', 'port_handler', 'get_bbs', 'get_aprs_ais', 'get_loConverse',
+                        'get_routing_engine', 'port_manager', 'USER_DB'):
                 self.assertNotIn(bad, names, (rel, bad))
 
     def test_open_uses_the_client(self):
-        from gui.wizard import bbs_app, fwd_app
+        from gui.wizard import beacon_app, bbs_app, fwd_app
 
         class Gui:
             main_win = None
@@ -161,7 +200,8 @@ class TestNoCoreAccessInWindows(unittest.TestCase):
                 return {'area': args['area'], 'version': 1, 'value': {'bbs_main': {}, 'stat_cfgs': {}}[args['area']]}
 
         made = []
-        for mod, opener in ((bbs_app, bbs_app.open_bbs_wizard), (fwd_app, fwd_app.open_fwd_wizard)):
+        for mod, opener in ((bbs_app, bbs_app.open_bbs_wizard), (fwd_app, fwd_app.open_fwd_wizard),
+                            (beacon_app, beacon_app.open_beacon_wizard)):
             mod._OPEN.clear()
             with mock.patch.object(mod, 'WizardWindow', side_effect=lambda run, **kw: made.append(run) or
                                    mock.Mock(_closed=False, run=run)):

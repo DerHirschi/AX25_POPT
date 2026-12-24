@@ -340,13 +340,6 @@
   "get_PH_mainGUI": 1,
   "popt_handler": 1
  },
- "gui/wizard/bbs_app.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
- "gui/wizard/beacon_app.py": {
-  "get_PH_mainGUI": 1
- },
  "gui/wizard/converse_app.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 1
