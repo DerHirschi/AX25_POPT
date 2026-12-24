@@ -6,6 +6,8 @@
     status line; panels in panels.py. State lives in the Tk-free StatViewModel (model.py). Data only through the hub:
     hub.cached() runs the requests in the hub thread; the callbacks only put the results into a queue
     that the window empties in the Tk thread (after() timer), so no Tk call ever leaves the Tk thread.
+    Fern-S2 order 8 (KOORDINATION>GUI-2-62): the hub is a FacadeHub (facade_hub.py) over the S2 facade (stats.*,
+    DEV-Statistik); it hands pending results to the same callbacks from the window's poll.
 """
 import gc
 import os
@@ -34,6 +36,7 @@ PENDING_MAX_S = 600.0       # a load still running holds the refresh back at mos
 POLL_MS = 100               # results from the hub thread
 DEFAULT_ENTITIES = 5        # more entities than this and none chosen: the provider's first ones are preselected
 ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
+RESET_RELOAD_MS = 500       # after stats.port_reset: reload once the core tasker ran the job
 TIME_FMT = '%d.%m.%Y %H:%M'
 RANGE_FMT = '%d.%m.%y %H:%M'     # period bar: two-digit year, the bar fits classic on DejaVu (GUI-2, R43)
 RANGE_WIDTH = 33                 # characters of the period label (longest: '{} bis {}' with RANGE_FMT)
@@ -41,13 +44,22 @@ AUDIT_COLORS = {'alarm': 'down', 'warn': 'wait', 'info': 'static'}     # palette
 
 
 def get_hub(root_win):
-    """ StatisticsHub of the core, None without one """
+    """ StatisticsHub of the core, None without one (route audit window; the statistics window: get_facade_hub) """
     getter = getattr(root_win, 'get_PH_mainGUI', None) or getattr(root_win, 'get_popt_handler', None)
     core = getter() if callable(getter) else None
     if core is None:
         return None
     getter = getattr(core, 'get_statistics', None)
     return getter() if callable(getter) else None
+
+
+def get_facade_hub(root_win):
+    """ the statistics hub as the window sees it: FacadeHub over the S2 facade (Fern-S2 order 8, stats.*),
+    None without a UiClient """
+    from gui.plots.statistic.facade_hub import FacadeHub
+    getter = getattr(root_win, 'get_ui_client', None)
+    ui = getter() if callable(getter) else None
+    return FacadeHub(ui) if ui is not None else None
 
 
 class ScrollArea(ttk.Frame):
@@ -115,7 +127,7 @@ class ScrollArea(ttk.Frame):
 class StatWindow(PoPTToplevel):
     def __init__(self, root_win, hub=None, manager_attr: str = ''):
         """ hub: StatisticsHub (default: the core's); manager_attr: slot in the ToplevelManager """
-        self._hub = hub if hub is not None else get_hub(root_win)
+        self._hub = hub if hub is not None else get_facade_hub(root_win)
         super().__init__(root_win, size=(1100, 720), manager_attr=manager_attr)
         self.title(self._getTabStr('stat_win_title'))
         self._gen = 0                       # request generation: older results are dropped
@@ -215,15 +227,22 @@ class StatWindow(PoPTToplevel):
         self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=(2, 4), before=pane)
 
     def _reset_port_stat(self):
-        """ menu Data > delete all: the port statistics (as in the former port statistics window) """
-        getter = getattr(self._root_win, 'get_PH_mainGUI', None)
-        mh = getattr(getter(), 'get_MH', None) if callable(getter) else None
-        if mh is None:
+        """ menu Data > delete all: the port statistics (as in the former port statistics window), command
+        stats.port_reset (admin); refused: the reason in the status line """
+        getter = getattr(self._root_win, 'get_ui_client', None)
+        ui = getter() if callable(getter) else None
+        if ui is None:
             return
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
                                   message=self._getTabStr('msg_box_delete_data_msg'), parent=self):
-            mh.PortStat_reset()
-            self._reload()
+            try:
+                ui.call('stats.port_reset')
+            except Exception as ex:     # noqa: BLE001 - CommandRefused (no admin), core gone
+                logger.warning(f'Statistics window: port reset: {ex}')
+                self._note = str(ex)
+                self._update_status()
+                return
+            self.after(RESET_RELOAD_MS, self._reload)       # the job runs in the core tasker
 
     def _call(self, fnc, *args):
         if self.model is None:
@@ -362,6 +381,9 @@ class StatWindow(PoPTToplevel):
         if self._iconic():
             self._poll_id = self.after(ICONIC_POLL_MS, self._poll)
             return
+        poll = getattr(self._hub, 'poll', None)
+        if callable(poll):
+            poll()                          # FacadeHub: asks again for the requests still pending
         while True:
             try:
                 gen, req, result = self._inbox.get_nowait()

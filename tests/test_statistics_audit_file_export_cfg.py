@@ -13,6 +13,7 @@ from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
 from core.statistics import audit_export
 from core.statistics.hub import StatisticsHub
 from gui.plots.statistic.audit_export_dlg import clean_cfg, load_cfg
+from stats_facade_fake import stats_facade
 
 
 class FakeCfg:
@@ -85,7 +86,8 @@ class TestWindowButton(unittest.TestCase):
         self.hub.restart_audit_export = mock.MagicMock(return_value=True)
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         from gui.plots.statistic.model import AUDIT
         self.win = StatWindow(root_win)

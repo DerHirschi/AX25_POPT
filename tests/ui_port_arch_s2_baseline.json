@@ -226,7 +226,7 @@
   "popt_handler": 2
  },
  "gui/plots/statistic/window.py": {
-  "get_PH_mainGUI": 2
+  "get_PH_mainGUI": 1
  },
  "gui/portgroup/window.py": {
   "get_PH_mainGUI": 1

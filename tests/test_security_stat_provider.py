@@ -16,6 +16,7 @@ from cfg.log_helpers import mask_host
 from core.security.stat_provider import GROUP_METRICS, SecurityStatProvider, make
 from core.security.store import SecurityStore, month_key
 from core.statistics.types import Query
+from stats_facade_fake import stats_facade
 
 IP_A, IP_B = '192.0.2.10', '198.51.100.20'
 
@@ -361,7 +362,8 @@ class TestInStatisticsWindow(StatCase):
         hub.register(self.prov)
         core = SimpleNamespace(get_statistics=lambda: hub)
         manager = SimpleNamespace(stat_sec=None)
-        root_win = SimpleNamespace(main_win=root, toplevel_manager=manager, get_PH_mainGUI=lambda: core)
+        root_win = SimpleNamespace(main_win=root, toplevel_manager=manager, get_PH_mainGUI=lambda: core,
+                                                                            get_ui_client=lambda: stats_facade(core))
         win = StatWindow(root_win, manager_attr='stat_sec')
         try:
             views = [v['id'] for v in win.model.describe('security')['views']]

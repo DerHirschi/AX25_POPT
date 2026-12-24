@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from core.statistics.aprs_provider import APRSTrafficProvider
 from core.statistics.hourly import HourlyCounters
 from core.statistics.hub import StatisticsHub
+from stats_facade_fake import stats_facade
 
 NOW = time.time()
 
@@ -40,7 +41,8 @@ class TestAprsTrafficInWindow(unittest.TestCase):
         self.hub.register(APRSTrafficProvider(get_mon_stats=lambda: self.stats))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_PH_mainGUI=lambda: core,
+                                        get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(self.root_win)
 

@@ -8,6 +8,7 @@ from core.statistics.hub import StatisticsHub
 from core.statistics.provider import StatProvider
 from core.statistics.types import MetricDef, PanelDef, Series, SeriesSet, Table, TableDef, ColumnDef, ViewDef, Kpi
 from gui.plots.statistic.model import AUDIT, OVERVIEW
+from stats_facade_fake import stats_facade
 
 
 class _Prov(StatProvider):
@@ -76,7 +77,8 @@ class TestStatWindow(unittest.TestCase):
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.manager = SimpleNamespace(stat_test=None)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: core)
+                                        get_PH_mainGUI=lambda: core,
+                                        get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(self.root_win, manager_attr='stat_test')
 
@@ -187,13 +189,21 @@ class TestStatWindow(unittest.TestCase):
         from unittest.mock import MagicMock, patch
         from gui.plots.statistic import window as wmod
         mh = MagicMock()
-        self.root_win.get_PH_mainGUI = lambda: SimpleNamespace(get_statistics=lambda: self.hub, get_MH=mh)
+        ui = stats_facade(SimpleNamespace(get_statistics=lambda: self.hub, get_mh=lambda: mh))
+        self.root_win.get_ui_client = lambda: ui
         with patch.object(wmod.messagebox, 'askokcancel', return_value=False):
             self.win._reset_port_stat()
         mh.PortStat_reset.assert_not_called()
         with patch.object(wmod.messagebox, 'askokcancel', return_value=True):
             self.win._reset_port_stat()
+        mh.PortStat_reset.assert_called_once_with()                     # command stats.port_reset
+        self.assertEqual([c[0] for c in ui.calls], ['stats.port_reset'])
+        # Fern-S2: no admin - refused, the reason in the status line, nothing reset
+        ui.refuse.add('stats.port_reset')
+        with patch.object(wmod.messagebox, 'askokcancel', return_value=True), self.assertLogs('PoPT', 'WARNING'):
+            self.win._reset_port_stat()
         mh.PortStat_reset.assert_called_once_with()
+        self.assertIn('stats.port_reset', self.win._status.cget('text'))
 
     def test_minimised_no_refresh_no_poll(self):
         from unittest.mock import patch
@@ -327,7 +337,8 @@ class TestPortViewsRender(unittest.TestCase):
                                            get_port_cfgs=lambda: {0: {'parm_baud': 1200}}))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
         self.MagicMock = MagicMock

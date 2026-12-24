@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from core.statistics.hub import StatisticsHub
 from core.statistics.log_provider import LogProvider
 from core.statistics.log_ring import LogRing
+from stats_facade_fake import stats_facade
 
 NOW = time.time()
 
@@ -34,7 +35,8 @@ class TestLogsInWindow(unittest.TestCase):
         self.hub.register(LogProvider(lambda: self.ring))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
 

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.statistics.hub import StatisticsHub
+from stats_facade_fake import stats_facade
 
 
 class TestExportStatus(unittest.TestCase):
@@ -22,7 +23,8 @@ class TestExportStatus(unittest.TestCase):
         self.hub = StatisticsHub(None, factories=())
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
         self.win._audit_chosen = []

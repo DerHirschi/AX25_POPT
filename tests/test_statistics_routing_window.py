@@ -14,6 +14,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from core.statistics.hub import StatisticsHub
+from stats_facade_fake import stats_facade
 
 HAVE_PROVIDER = importlib.util.find_spec('core.routing.stat_provider') is not None
 BASE = datetime(2026, 12, 18, 10, 0).timestamp()        # two local hours: 10:00 and 11:00
@@ -72,7 +73,8 @@ class TestRoutingProviderInWindow(unittest.TestCase):
         self.hub.register(RoutingStatProvider(get_engine=lambda: engine, clock=lambda: BASE + 7200))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core)
+                                   get_PH_mainGUI=lambda: core,
+                                   get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
 

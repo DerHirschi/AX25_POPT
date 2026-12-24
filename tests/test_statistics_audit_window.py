@@ -10,6 +10,7 @@ from core.statistics import audit
 from core.statistics.hub import StatisticsHub
 from core.statistics.provider import StatProvider
 from core.statistics.types import Event
+from stats_facade_fake import stats_facade
 
 NOW = time.time()
 
@@ -49,7 +50,8 @@ class TestAuditArea(unittest.TestCase):
         self.hub.register(_Prov('security', 'stat_area_security', SECURITY))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_PH_mainGUI=lambda: core,
+                                        get_ui_client=lambda: stats_facade(core))
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(self.root_win)
         from gui.plots.statistic.model import AUDIT

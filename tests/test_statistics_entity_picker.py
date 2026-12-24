@@ -14,6 +14,7 @@ from cfg.constant import LANG_IND
 from core.statistics.hub import StatisticsHub
 from core.statistics.types import PanelDef, ViewDef
 from gui.plots.statistic.entity_picker import CHECK_ON, EntityPicker, summary
+from stats_facade_fake import stats_facade
 
 MANY = [f'MD{n % 10}{chr(65 + n // 10)}{chr(65 + n % 26)}X' for n in range(40)]     # invented calls
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
@@ -56,7 +57,8 @@ class _Base(unittest.TestCase):
         self.hub.register(self.prov)
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_PH_mainGUI=lambda: core,
+                                        get_ui_client=lambda: stats_facade(core))
 
     def tearDown(self):
         if hasattr(self, 'win'):
