@@ -3,7 +3,9 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.69'
+from cfg.bundled import bundled_dir    # R53: shipped files also from a one-file exe (sys._MEIPASS)
+
+VER = '2.127.70'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -55,9 +57,9 @@ CFG_bbs_import_file     = 'import.poxt'
 CFG_MAIN_data_file      = 'popt_cfg.popt'    # New Global CFG
 CFG_MAIN_json_file      = 'popt_cfg.json'    # New Global CFG
 """ ICONS """
-CFG_aprs_icon_path       = 'data/image/APRS_icons'
-CFG_gui_icon_path        = 'data/image/gui_png'
-CFG_gui_conn_hist_path   = 'data/image/gui_png/conn_hist'
+CFG_aprs_icon_path       = bundled_dir('data/image/APRS_icons')        # shipped: working folder, bundle, source
+CFG_gui_icon_path        = bundled_dir('data/image/gui_png')
+CFG_gui_conn_hist_path   = bundled_dir('data/image/gui_png/conn_hist')
 
 ###################################################################################
 """ CONST Stuff """

@@ -22,12 +22,13 @@ changed sysop file works without restart. Read errors are logged once and treate
 import os
 import threading
 
+from cfg.bundled import bundled_dir
 from cfg.constant import CFG_data_path, CFG_usertxt_path, LANG_IND
 from cfg.logger_config import logger
 
 HELP_DIR      = 'help/'
 TOPIC_DIR     = 'topics/'
-SHIPPED_BASE  = CFG_data_path + HELP_DIR                       # data/help/
+SHIPPED_BASE  = bundled_dir(CFG_data_path + HELP_DIR)          # data/help/ (R53: also from a one-file exe)
 OVERRIDE_BASE = CFG_data_path + CFG_usertxt_path + HELP_DIR    # data/userdata/help/
 FALLBACK_LANG = 'en'
 MAX_COLS      = 79

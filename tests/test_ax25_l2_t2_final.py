@@ -18,6 +18,21 @@ from unittest import mock
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.ax25Port import AX25Port
 from test_ax25_l2_two_station_sim import Sim, SimConn
+from ax25.ax25_l3 import ax25Connection  # noqa: E402
+
+
+# R53 fix (AX25_PEER_RESET.md 2a): these tests reset the link by SABM right after the connect, with the
+# clock standing; a real peer reset comes later than PEER_SABM_REPEAT_S. The repeat rule is off here
+# (tested in test_ax25_peer_reset_r53).
+_SABM_REPEAT_OFF = mock.patch.object(ax25Connection, 'PEER_SABM_REPEAT_S', 0.0)
+
+
+def setUpModule():
+    _SABM_REPEAT_OFF.start()
+
+
+def tearDownModule():
+    _SABM_REPEAT_OFF.stop()
 
 
 def _i(sim, ns, pf=False, payload=b'x'):

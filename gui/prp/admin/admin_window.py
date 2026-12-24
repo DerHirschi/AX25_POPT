@@ -14,6 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.bundled import bundled
 from cfg.constant import SERVICE_CH_START
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_ADMIN
 from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
@@ -115,10 +116,10 @@ class PRPAdminWindow(tk.Toplevel):
         self.minsize(760, 460)          # 7"-Display am Raspberry Pi: 800x480
         self.protocol('WM_DELETE_WINDOW', self.destroy_win)
         try:
-            self.iconbitmap('favicon.ico')
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except tk.TclError:
                 pass
 

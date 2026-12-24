@@ -192,15 +192,20 @@ class StatisticsHub:
         prov = self.get_provider(provider_id)
         return (self._call(prov, 'entities', entity_type, start, end) if prov else None) or []
 
-    def kpis(self, start: float, end: float, provider_id: str = None, public_only: bool = False) -> list:
-        """ [(provider id, Kpi)] of one or all available providers """
+    def kpis(self, start: float, end: float, provider_id: str = None, public_only: bool = False,
+             none_if_unanswered: bool = False):
+        """ [(provider id, Kpi)] of one or all available providers. none_if_unanswered (one provider): None
+            when it gave no answer (None: snapshot not ready, failed) - the route audit keeps its tiles then """
         out = []
         for info in self.providers():
             if provider_id and info['id'] != provider_id:
                 continue
             if not info['available'] or (public_only and not info['public']):
                 continue
-            for kpi in self._call(self.get_provider(info['id']), 'kpis', start, end) or []:
+            got = self._call(self.get_provider(info['id']), 'kpis', start, end)
+            if got is None and provider_id and none_if_unanswered:
+                return None
+            for kpi in got or []:
                 if public_only and not kpi.public:
                     continue
                 out.append((info['id'], kpi))
@@ -336,7 +341,8 @@ class StatisticsHub:
             return self.table(provider_id, args['table_id'], args['start'], args['end'],
                               args.get('entity_ids'), args.get('limit', 200))
         if kind == 'kpis':
-            return self.kpis(args['start'], args['end'], provider_id or None, args.get('public_only', False))
+            return self.kpis(args['start'], args['end'], provider_id or None, args.get('public_only', False),
+                             none_if_unanswered=True)
         if kind == 'events':
             return self.events(args['start'], args['end'], args.get('kinds'), args.get('public_only', False),
                                provider_id or None)

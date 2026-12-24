@@ -1,0 +1,298 @@
+"""
+S2 (Fern-GUI, M3): the one table of commands a user interface may send to the core, and dispatch().
+
+    @command('chan.set_rnr', role='operator', args={'ch_id': int, 'on': bool})
+    def _set_rnr(core, ch_id, on): ...
+
+    job_id = dispatch(core, origin, role, 'chan.set_rnr', {'ch_id': 3, 'on': True}, client=client_id)
+    # origin and role: the client's class constant and login; client_id: issued by the core (clients.registry)
+
+Rules:
+  * Every command is in COMMANDS: name, argument check, lowest role (viewer < operator < admin), short or long
+    (slow: the worker thread), local_only (never from the network). local_only defaults by area: security.*,
+    rights.*, cfg.*, port.* and system.* stay local (S6, security review).
+  * dispatch() refuses (CommandRefused) before anything runs: a client id the core did not issue with this origin
+    and role (M2), an unknown name, a role too low, a local_only command from 'net', every failed argument check,
+    and from 'net' arguments that are too large (S3). origin is 'local' only for the LocalClient in the same
+    process; a network client is always 'net', also over 127.0.0.1 (M4).
+  * The command never runs in the caller's thread: always through the core's JobRunner (core tasker round or worker
+    thread), network clients in their own lane after the local one (M3). The job name carries the client
+    ('local1:chan.set_rnr'), so one client does not block another; the result is the event
+    job_done(name, ok, error, id, tag=client), sent only to that client's subscriptions.
+  * 'net': commands share the client's rate with its queries (clients.RATE_PER_S, M5); every command is audited (client, role, name, redacted arguments; refusals throttled, S5); a failure
+    reaches the client as a general text, the details stay in the local log (S1).
+  * A command gets plain arguments and returns nothing to the caller: no live object ever goes back.
+
+Tk-free, standard library only (Python >= 3.8).
+"""
+import logging
+import threading
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from core.ui_port import leaks
+from core.ui_port.clients import ORIGINS, registry
+from core.ui_port.jobs import JobFailed
+from core.ui_port.plain import plain
+from core.ui_port.roles import ROLES, rank  # noqa: F401  (ROLES: re-exported)
+
+_REQUIRED = object()
+
+# S6 (security review): areas whose commands and queries stay with the local user interface unless decided
+# otherwise; a registration with local_only=False there is refused
+LOCAL_ONLY_PREFIXES = ('security.', 'rights.', 'cfg.', 'port.', 'system.')
+
+# S3: limits for arguments from the network
+NET_MAX_STR = 4096
+NET_MAX_ITEMS = 1000
+NET_MAX_DEPTH = 8
+NET_MAX_BYTES = 65536
+
+NET_ERROR = 'the command failed (details in the log of the station)'
+
+
+class CommandRefused(ValueError):
+    """ the command was not queued: unknown, role, origin, client, arguments, or the job queue refused it """
+
+
+def role_rank(role) -> int:
+    try:
+        return rank(role)
+    except ValueError as ex:
+        raise CommandRefused(str(ex)) from None
+
+
+def _check_size(name, value, depth=0):
+    """ S3: what a network client may send """
+    if depth > NET_MAX_DEPTH:
+        raise CommandRefused(f'{name}: arguments nested too deep')
+    if isinstance(value, str):
+        if len(value) > NET_MAX_STR:
+            raise CommandRefused(f'{name}: a text argument is too long')
+    elif isinstance(value, dict):
+        if len(value) > NET_MAX_ITEMS:
+            raise CommandRefused(f'{name}: too many items in an argument')
+        for key, item in value.items():
+            _check_size(name, key, depth + 1)
+            _check_size(name, item, depth + 1)
+    elif isinstance(value, list):
+        if len(value) > NET_MAX_ITEMS:
+            raise CommandRefused(f'{name}: too many items in an argument')
+        for item in value:
+            _check_size(name, item, depth + 1)
+
+
+class Command:
+    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc')
+
+    def __init__(self, name, fnc, role, slow, local_only, args, doc=''):
+        self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
+        self.args = dict(args or {})        # name -> type | (type, default)
+        self.doc = doc
+
+    def check_args(self, args, origin: str = 'local') -> dict:
+        """ plain, known, complete, of the right type and (from the network) not too large - else CommandRefused """
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            raise CommandRefused(f"{self.name}: arguments must be a dict")
+        try:
+            args = plain(args)
+        except TypeError as ex:
+            raise CommandRefused(f"{self.name}: {ex}") from None
+        if origin != 'local':
+            _check_size(self.name, args)
+            from core.ui_port.wire import dumps
+            try:
+                size = len(dumps(args).encode('utf-8'))
+            except (TypeError, ValueError):     # NaN / Infinity: not JSON, not from a network client
+                raise CommandRefused(f'{self.name}: arguments are not wire data') from None
+            if size > NET_MAX_BYTES:
+                raise CommandRefused(f'{self.name}: arguments too large')
+        unknown = sorted(set(args) - set(self.args))
+        if unknown:
+            raise CommandRefused(f"{self.name}: unknown argument(s) {', '.join(map(str, unknown))}")
+        out = {}
+        for arg, spec in self.args.items():
+            typ, default = spec if isinstance(spec, tuple) else (spec, _REQUIRED)
+            if arg not in args:
+                if default is _REQUIRED:
+                    raise CommandRefused(f"{self.name}: argument '{arg}' missing")
+                out[arg] = default
+                continue
+            value = args[arg]
+            if typ is float and type(value) is int:
+                value = float(value)
+            if not isinstance(value, typ) or (typ is int and isinstance(value, bool)):
+                raise CommandRefused(f"{self.name}: argument '{arg}' must be {typ.__name__}")
+            out[arg] = value
+        return out
+
+
+def local_only_for(name: str, local_only) -> bool:
+    """ S6: None = by area (LOCAL_ONLY_PREFIXES); an explicit False there is refused """
+    restricted = name.startswith(LOCAL_ONLY_PREFIXES)
+    if local_only is None:
+        return restricted
+    if restricted and not local_only:
+        raise ValueError(f"{name!r}: commands and queries of this area stay local (S6) - "
+                         f"change LOCAL_ONLY_PREFIXES only with DEV-Security")
+    return bool(local_only)
+
+
+COMMANDS = {}
+
+
+def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None):
+    """ registers fnc(core, **args) as command name. local_only: None = by area (S6) """
+    role_rank(role)
+    local_only = local_only_for(name, local_only)
+
+    def deco(fnc):
+        if name in COMMANDS:
+            raise ValueError(f'command {name!r} registered twice')
+        COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip())
+        return fnc
+    return deco
+
+
+def check_client(core, origin: str, role: str, client):
+    """ M2: the client id must be one the core issued, with this origin and role """
+    if origin not in ORIGINS:
+        raise CommandRefused(f'unknown origin {origin!r}')
+    rec = registry(core).get(client)
+    if rec is None or rec.origin != origin or rec.role != role:
+        raise CommandRefused('unknown client')
+    return rec
+
+
+def check(origin: str, role: str, name: str, args=None) -> tuple:
+    """ (Command, checked args) or CommandRefused - nothing runs """
+    if origin not in ORIGINS:
+        raise CommandRefused(f'unknown origin {origin!r}')
+    cmd = COMMANDS.get(name)
+    if cmd is None:
+        raise CommandRefused(f'unknown command {name!r}')
+    if role_rank(role) < role_rank(cmd.role):
+        raise CommandRefused(f"{name}: needs role '{cmd.role}'")
+    if cmd.local_only and origin != 'local':
+        raise CommandRefused(f'{name}: only from the local user interface')
+    return cmd, cmd.check_args(args, origin)
+
+
+# S5: audit of network commands. audit_hook(client, role, name, args) - args already redacted; the security
+# center may set its own (set_audit_hook). Default: the PoPT log.
+def _log_audit(client, role, name, args):
+    logger.info(f"UI audit: {client} ({role}) {name} {args}")
+
+
+_audit = {'hook': _log_audit}
+_audit_lock = threading.Lock()
+
+
+def set_audit_hook(fnc):
+    with _audit_lock:
+        _audit['hook'] = fnc or _log_audit
+
+
+def _short(value, n: int = 40) -> str:
+    """ what a network client sent, safe for the log: repr, cut """
+    text = value if isinstance(value, str) else repr(value)
+    text = text.encode('unicode_escape', 'replace').decode('ascii', 'replace')
+    return text if len(text) <= n else text[:n] + '...'
+
+
+def _audit_net(client, role, name, args, refused: str = ''):
+    if refused:
+        # the client may be anything a network client sent: a str key for the throttle (SOLL 3, R53 hunt)
+        log_throttled(logger, logging.WARNING, ('ui_net_refused', _short(client)),
+                      f"UI audit: {_short(client)} ({_short(role, 12)}) {_short(name)} refused: {_short(refused, 120)}")
+        return
+    try:
+        _audit['hook'](client, role, name, leaks.redact(args))
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, 'ui_audit_hook', f"UI audit: hook failed: {ex!r}")
+
+
+def _net_guard(name, fnc):
+    """ S1: a network client learns that it failed, not why (paths, reprs, values stay in the local log) """
+    def run():
+        try:
+            fnc()
+        except JobFailed:
+            raise
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('ui_net_job', name), f"UI jobs: '{name}' failed: {ex!r}",
+                          exc_info=True)
+            raise JobFailed(NET_ERROR) from None
+    return run
+
+
+def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '') -> int:
+    """ queues the command on the core's JobRunner; job id (> 0). CommandRefused when it was not queued """
+    try:
+        rec = check_client(core, origin, role, client)
+        cmd, args = check(origin, role, name, args)
+    except CommandRefused as ex:
+        if origin == 'net':
+            _audit_net(client, role, name, None, refused=str(ex))
+        raise
+    jobs = getattr(core, 'ui_jobs', None)
+    if jobs is None:
+        raise CommandRefused(f'{name}: the core takes no commands (no job runner)')
+    if origin == 'net':
+        refused = rec.take_rate()       # M5: commands cost rate like queries (no audit flood)
+        if refused:
+            _audit_net(rec.id, role, name, None, refused=refused)
+            raise CommandRefused(f'{name}: {refused}')
+        _audit_net(rec.id, role, name, args)
+        fnc = _net_guard(f'{rec.id}:{name}', lambda: cmd.fnc(core, **args))
+    else:
+        fnc = lambda: cmd.fnc(core, **args)     # noqa: E731
+    job_id = jobs.submit(f'{rec.id}:{name}', fnc, slow=cmd.slow, tag=rec.id, lane=origin)
+    if not job_id:
+        raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')
+    return job_id
+
+
+# ---------------------------------------------------------------------------------------------- the commands
+# First examples (S2 Auftrag 1); the window orders add theirs here, grouped by area.
+
+ALARMS = ('dx', 'aprs_mail', 'pms_mail', 'pms_fwd', 'tracer', 'diesel')     # the bell: chan.bell_ack
+
+
+def _live_conn(core, ch_id: int):
+    conn = core.get_all_connections().get(ch_id)
+    if conn is None:
+        raise LookupError(f'no connection on channel {ch_id}')
+    return conn
+
+
+@command('alarm.reset', role='operator', args={'name': str})
+def _alarm_reset(core, name):
+    """ switches an alarm of the status bar off (the window's alarm button) """
+    api = core.api
+    setter = {'dx': api.set_dxAlarm, 'aprs_mail': api.set_aprsMailAlarm_PH, 'pms_mail': api.set_pmsMailAlarm,
+              'pms_fwd': api.set_pmsFwdAlarm, 'tracer': api.set_tracerAlarm, 'diesel': api.set_diesel}.get(name)
+    if setter is None:
+        raise ValueError(f'unknown alarm {name!r}')
+    setter(False)
+
+
+@command('chan.bell_ack', role='operator', args={'ch_id': int})
+def _chan_bell_ack(core, ch_id):
+    """ the sysop heard the bell of a channel; the bell alarm goes off when no channel rings any more """
+    conn = core.get_all_connections().get(ch_id)
+    if conn is not None and conn.noty_bell:
+        conn.noty_bell = False
+        core.api.reset_noty_bell_PH()
+
+
+@command('chan.set_rnr', role='operator', args={'ch_id': int, 'on': bool})
+def _chan_set_rnr(core, ch_id, on):
+    """ receive not ready on a channel (the side frame's RNR switch) """
+    conn = _live_conn(core, ch_id)
+    if on:
+        conn.set_RNR()
+    else:
+        conn.unset_RNR()

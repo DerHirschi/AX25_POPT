@@ -130,6 +130,15 @@ def _norm_call(call) -> str:
 # frames out of order can be told from old ones; resequencing needs it)
 K_MAX_MOD8   = 7
 NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
+# R53 peer reset (spec AX25_PEER_RESET.md): SABM(E) from the peer on an established link with our frames open.
+# SABMs closer than PEER_RESET_BUNDLE_S to the last one are one attempt of the peer (its T1 x N2, live: 3 SABM
+# 2.4 s apart); after PEER_RESET_BUNDLES_MAX bundles with no frame of ours acknowledged, DISC
+PEER_RESET_BUNDLE_S = 30.0
+PEER_RESET_BUNDLE_MAX_S = 60.0    # ... and a bundle ends 60 s after its first SABM (a SABM every 25 s: new bundles)
+PEER_RESET_BUNDLES_MAX = 3
+# R53 fix (mcast soak seeds 17/19): a SABM(E) less than this after the last one of the peer, on an established
+# link, is a copy or a repeat of it - UA, no second reset (spec AX25_PEER_RESET.md 2a)
+PEER_SABM_REPEAT_S = 3.0
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its final (TX confirmation: no samples)
@@ -834,6 +843,8 @@ class AX25Conn:
             also by air time (PLAN 3.1.3, P-4): a block of k frames takes at most parm_eax_burst_max_s. """
         cap = K_MAX_MOD128 if self.modulo == 128 else K_MAX_MOD8
         k = max(1, min(int(self.parm_MaxFrame), cap))
+        if self.__dict__.get('_peer_reset_slow'):
+            return 1                    # R53 careful restart after a peer reset: one I frame with P until acked
         k_peer = self.__dict__.get('_k_peer')
         if k_peer:
             k = min(k, k_peer)          # receive window the peer gave in XID (P4)
@@ -1023,6 +1034,7 @@ class AX25Conn:
         self.vs = self.vr = 0
         self._nr = -1
         self._nr_bad = None                 # a fresh count after the reset (PLAN-PROTOKOLL>AX25-13 KANN 3)
+        self._sabm_pending = None           # R53-REP-6: our own reset decides it (no second, wrong reset later)
         self.__dict__.pop('_reseq', None)
         self.__dict__.pop('_k_peer', None)
         self.REJ_is_set = False
@@ -1143,6 +1155,8 @@ class AX25Conn:
                 self.set_modulo(8)      # SABM sets the link up (again) modulo 8, also after EAX
         self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
+        if self.__dict__.get('_sabm_pending') is not None:
+            AX25Conn._sabm_pending_rx(self, ax25_frame)     # R53 2a: a real reset of the peer shows now
         if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
             return
         AX25Conn._pp_rx(self, ax25_frame)            # unbound like _nr_error: stand-in conns of tests
@@ -1152,9 +1166,12 @@ class AX25Conn:
         self._rx_pid = int(ax25_frame.pid_byte.hex)
         # R43 AX25-52: an AXIP port hangs a callback on the frame; called once the frame is taken as new (V(R) moves)
         self._rx_i_taken = getattr(ax25_frame, 'axip_i_taken', None)
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
+            self._sabm_repeat = AX25Conn._sabm_is_repeat(self, ax25_frame.ctl_byte.flag)
         # SABM on an established link = link reset by the other side (TNN L2MLRESF)
         l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
-                    and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
+                    and ax25_frame.ctl_byte.flag in ('SABM', 'SABME')
+                    and not self.__dict__.get('_sabm_repeat'))
         if ax25_frame.ctl_byte.flag in ('DISC', 'DM') and self.l3_state_id >= 5 and \
                 not self.__dict__.get('l2_end_cause'):
             # NETROM-105: why the link ended, for the routing log ("down" without a reason before)
@@ -1677,6 +1694,8 @@ class AX25Conn:
             gone.append(self.tx_buf_unACK.pop(i))
             self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
             self._frmr_no_progress = 0      # progress: FRMR resets before were no loop (frmr_reset_loop)
+            self._peer_reset_bundles = 0    # R53 progress: peer resets before were no loop (peer_reset_loop)
+            self._peer_reset_slow = False   # R53 careful restart over: the normal window again
             # RTT
             self.RTT_Timer.rtt_rx(i)
             acked.append(i)
@@ -3396,6 +3415,8 @@ class AX25Conn:
         #####################################################################
         # AX25Frame Init                        #
         new_axFrame = self._get_new_ax25frame() # Get preseted AX25Frame
+        if self.__dict__.get('_peer_reset_slow') and not self._dama_slave_now():
+            pf_bit = True                       # R53 careful restart: the peer answers with F, we learn it hears us
         new_axFrame.ctl_byte.pf = bool(pf_bit)  # Poll/Final Bit / True if REJ is received
         new_axFrame.ctl_byte.nr = self.vr       # Receive PAC Counter OBJ (keeping vr updated)
         new_axFrame.ctl_byte.ns = int(self.vs)  # Send PAC Counter
@@ -3538,7 +3559,140 @@ class AX25Conn:
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
 
-    def link_reset_by_peer(self, modulo: int = None, pf=True):
+    def _sabm_is_repeat(self, flag: str) -> bool:
+        """ R53 fix (spec AX25_PEER_RESET.md 2a): True - this SABM(E) comes less than PEER_SABM_REPEAT_S after
+            the last SABM(E) of the peer (the same kind) and the link is established: a late copy (AXIP/MCast
+            duplicate) or the peer's repeat of it (our UA lost). Both are answered with UA and change nothing:
+            - a copy: the peer is in the information transfer state with the numbers since the first SABM; a
+              second reset here (V(S) = V(R) = 0, open frames again) puts us out of step with it. Before the
+              careful restart the full window went out again with the same N(S) and the peer's old N(R) took
+              it by chance; with k = 1 that N(R) lay beyond V(S), the link reset itself and data came twice
+              (mcast soak seeds 17/19)
+            - a repeat: the peer is still in state 2 and took nothing; our numbers count from that SABM, so it
+              fits once the UA arrives
+            A third case looks the same: a real reset of the peer (after an N(R) error, FRMR) within 3 s. That one
+            is decided by the next frame of the peer (_sabm_repeat_taken, _sabm_pending_rx; R53-REP-1).
+            R53-REP-2: a SABM counts as a repeat only up to PEER_RESET_BUNDLE_MAX_S after the last SABM taken as a
+            reset - a chain of SABMs less than 3 s apart does not hold the link up for ever (spec 2a, 3.2). """
+        now = time.time()
+        last = self.__dict__.get('_sabm_rx_last')
+        taken = self.__dict__.get('_sabm_taken_at')
+        self._sabm_rx_last = (now, flag)
+        repeat = (getattr(self, 'l3_state_id', 0) >= 5 and last is not None and last[1] == flag
+                  and now - last[0] < PEER_SABM_REPEAT_S
+                  and taken is not None and now - taken < PEER_RESET_BUNDLE_MAX_S)
+        if not repeat:
+            self._sabm_taken_at = now
+        return repeat
+
+    def _sabm_repeat_taken(self, modulo: int):
+        """ R53-REP-1 (spec 2a): a repeat got UA only. Was it a copy or a real reset of the peer? Both look alike
+            until the peer sends again: after a copy it goes on with the old numbers, after a real reset it counts
+            from 0 (N(S) 0, N(R) 0). Undecided only where the numbers differ: we took frames of the peer since its
+            SABM (V(R) not 0) or it acknowledged frames of ours (V(A) not 0). Otherwise both numberings are the
+            same (our open frames start at N(S) 0 either way) and nothing is to be decided. """
+        va = next(iter(self.tx_buf_unACK), self.vs)
+        if not (self.vr or va):
+            return
+        self._sabm_pending = dict(t=time.time(), va=int(va), vr=int(self.vr), modulo=modulo)
+
+    def _sabm_pending_rx(self, ax25_frame):
+        """ R53-REP-1 (spec 2a): the first frames of the peer after a SABM taken as a repeat with numbers that
+            differ (_sabm_repeat_taken). Before the N(R) check:
+            - our side (V(A) was not 0): N(R) 0 outside V(A)..V(S) - the peer counts from 0, it reset for real (a
+              peer that kept the numbers cannot acknowledge less than V(A)); any other N(R) in V(A)..V(S): a copy
+            - its side (V(R) was not 0), from an I frame: N(S) = V(R) - a copy, it goes on; N(S) 0 - a real reset,
+              its first frame. A frame of ours numbered from 0 either way (V(A) 0) tells nothing, an S frame tells
+              nothing about its side: still undecided
+            - N(R) 0 inside V(A)..V(S) (the window runs over 0, open 6, 7, 0): both fit. An I frame N(S) = V(R)
+              (not 0) still shows a copy; otherwise a reset (R53-REP-3: taken as an acknowledgement, 6 and 7 were
+              lost without a trace)
+            A real reset is done now as if the SABM had reset the link (link_reset_by_peer without a second UA),
+            then the frame is taken as usual - with V(R) 0 its N(S) 0 fits. In doubt the reset: a copy taken as a
+            reset costs a duplicate, a reset taken as a copy loses the frames of the peer without a trace (55 of
+            240 blocks, Testwache R53-REP-1). No time limit (R53-REP-4, DEV-Koordination): only a frame of the
+            peer decides, also its answer to our T3 poll; a silent peer loses nothing meanwhile. """
+        pend = self._sabm_pending
+        ctl = ax25_frame.ctl_byte
+        if ctl.flag not in ('I', 'RR', 'RNR', 'REJ'):
+            return
+        if self.l3_state_id < 5:
+            self._sabm_pending = None
+            return
+        nr = int(ctl.nr)
+        verdict = None
+        ambiguous = False
+        if pend['va']:
+            va = next(iter(self.tx_buf_unACK), self.vs)
+            fits = (nr - va) % self.modulo <= (self.vs - va) % self.modulo
+            if not fits:
+                verdict = 'reset' if nr == 0 else 'copy'    # another N(R): the usual N(R) error handling
+            elif nr != 0:
+                verdict = 'copy'
+            else:                           # N(R) 0 in a window over 0: fits both (REP-3)
+                ambiguous = True
+        if verdict is None and pend['vr'] and ctl.flag == 'I':
+            ns = int(ctl.ns)
+            if ns == self.vr:
+                verdict = 'copy'
+            elif ns == 0:
+                verdict = 'reset'
+        if verdict is None and ambiguous:
+            verdict = 'reset'               # in doubt the reset: a resend is cheaper than a silent loss
+        if verdict is None:
+            return
+        self._sabm_pending = None
+        if verdict == 'copy':
+            return
+        logger.info(f"Conn {self.uid}: {self.to_call_str}: the SABM shortly after the last one was a real reset "
+                    f"(the peer counts from 0 again), link reset now")
+        self._sabm_taken_at = pend['t']
+        self.link_reset_by_peer(pend['modulo'], ua=False)
+        new_state = 8 if self.is_RNR else 5
+        if new_state != self.l3_state_id:
+            self._l3_state_exec._change_state(new_state)
+        if self.l3_link is not None:
+            self._l3_link_reset_event()
+
+    def _dama_slave_now(self) -> bool:
+        """ R53 (spec AX25_PEER_RESET.md 2.5): the port is a DAMA slave with an active master - no P of ours,
+            the master polls """
+        master = getattr(getattr(self, 'own_port', None), '_dama_master', None)
+        try:
+            return callable(master) and master() is not None
+        except Exception:                   # a stand-in port of a test
+            return False
+
+    def peer_reset_loop(self) -> bool:
+        """ R53 (spec AX25_PEER_RESET.md 3): SABM(E) of the peer on an established link. Counts bundles (SABMs
+            less than PEER_RESET_BUNDLE_S apart are one, a bundle lasts at most PEER_RESET_BUNDLE_MAX_S from its
+            first SABM), only while frames of ours wait (open or still to send: on an idle link a reset costs
+            nothing). True: PEER_RESET_BUNDLES_MAX bundles already went by with no
+            frame of ours acknowledged - give the link up (DISC) instead of another reset. """
+        now = time.time()
+        last = self.__dict__.get('_peer_reset_last')
+        first = self.__dict__.get('_peer_reset_first')
+        new_bundle = (last is None or now - last >= PEER_RESET_BUNDLE_S
+                      or first is None or now - first >= PEER_RESET_BUNDLE_MAX_S)
+        self._peer_reset_last = now
+        if new_bundle:
+            self._peer_reset_first = now
+        waiting = getattr(self, '_is_tx_buffer', None)
+        if not (self.tx_buf_unACK or (callable(waiting) and waiting())):
+            return False                    # spec 3.3: on an idle link a reset is no failure, the bundle not counted
+        if not new_bundle:
+            return False                    # the same attempt of the peer (its T1 repeat)
+        bundles = self.__dict__.get('_peer_reset_bundles', 0)
+        if bundles < PEER_RESET_BUNDLES_MAX:
+            self._peer_reset_bundles = bundles + 1
+            return False
+        logger.warning(f"Conn {self.uid}: {self.to_call_str}: peer resets without progress "
+                       f"({bundles} bundles of SABM, nothing acknowledged), link given up (DISC)")
+        self.l2_end_reason = 'failed'
+        self.l2_end_cause = 'peer resets without progress'
+        return True
+
+    def link_reset_by_peer(self, modulo: int = None, pf=True, ua=True):
         """ SABM/SABME on an established link: the peer (re)starts it. AX.25 2.2 SDL (connected and timer
             recovery): UA, exception conditions cleared (peer busy, REJ sent, acknowledge pending), V(S) = V(R) =
             V(A) = 0, T1 stopped, T3 started. Linux ax25_std_in.c (state 3 and 4): the same, the unacknowledged
@@ -3550,7 +3704,9 @@ class AX25Conn:
               (deviation: 2.2 clears it and lets the next frame set it again; Linux sets it again from the
               receive queue).
             Before (TESTBBS N1): one UA per SABM, counters kept, the stopped T1 (0) counted as run out and
-            queued the frame once more per SABM (3 SABM from TNN: 3 UA, greeting I00 3x); S7-S16 only sent UA. """
+            queued the frame once more per SABM (3 SABM from TNN: 3 UA, greeting I00 3x); S7-S16 only sent UA.
+            - ua False: the delayed reset of R53-REP-1 (_sabm_pending_rx), the UA for the SABM went out already
+              (one still waiting stays). """
         # RNR courtesy: no RNR after the UA for it, it starts again with the next foreign frame (spec 3.5)
         self._courtesy_end(send=False)
         unacked = list(self.tx_buf_unACK.values())
@@ -3573,15 +3729,26 @@ class AX25Conn:
         self.n2 = 0
         self.REJ_is_set = False
         self.set_T1(stop=True)
+        # R53 careful restart (spec AX25_PEER_RESET.md 2): k = 1 with P until the first frame is acknowledged; the
+        # UA goes out without the full window behind it (1200 Bd: UA + 7 x 256 octets ~ 13 s on air)
+        self._peer_reset_slow = True
         if unacked:
             logger.info(f"Conn {self.uid}: link reset by the peer (SABM), {len(unacked)} unacknowledged "
                         f"frames go out again")
+        self._sabm_pending = None
+        if not ua:
+            self.tx_buf_ctl = [f for f in self.tx_buf_ctl if f.ctl_byte.flag == 'UA']
+            if self.is_RNR:
+                waiting = list(self.tx_buf_ctl)
+                self.send_RNR()                 # replaces the buffer: a waiting UA goes first
+                self.tx_buf_ctl[:0] = waiting
+            return
         self.tx_buf_ctl = []
         self.send_UA(pf)
         if self.is_RNR:
-            ua = self.tx_buf_ctl[-1]
+            ua_frame = self.tx_buf_ctl[-1]
             self.send_RNR()                     # replaces the buffer: the UA goes first
-            self.tx_buf_ctl.insert(0, ua)
+            self.tx_buf_ctl.insert(0, ua_frame)
 
     def _final_now(self, pf_bit, cmd_bit):
         """ A response with F answers a poll: the peer waits for it, it goes out without T2 (AX.25 2.2: a

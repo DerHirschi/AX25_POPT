@@ -5,6 +5,7 @@ from tkinter import messagebox, ttk
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID
 from ax25aprs.aprs_msg_store import msg_default_path
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
@@ -29,10 +30,10 @@ class NewMessageWindow(tk.Toplevel):
         self.resizable(False, True)
         self.attributes("-topmost", True)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

@@ -23,6 +23,7 @@
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
@@ -35,7 +36,7 @@ CLOSE_METHODS = ('destroy_win', '_destroy_win', 'close', '_close')
 def set_popt_icon(win):
     """ favicon.ico (Windows), fallback popt.png (Linux/macOS). Never raises. """
     try:
-        win.iconbitmap("favicon.ico")
+        win.iconbitmap(bundled('favicon.ico'))
     except tk.TclError:
         try:
             # PRIO 33: the cached 64 px logo - was popt.png (1024 px, 2.4 MB) decoded anew for every window

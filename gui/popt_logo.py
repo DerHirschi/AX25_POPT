@@ -10,9 +10,10 @@ import math
 import os
 import tkinter as tk
 
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 
-# relative to the PoPT folder, like every other path of PoPT (it runs from there)
+# relative to the PoPT folder; read through cfg.bundled.bundled (R53: one-file exe has them in sys._MEIPASS)
 LOGO_SMALL = os.path.join('gui', 'popt_logo_128.png')
 LOGO_FULL = 'popt.png'
 SMALL_SIZE = 128
@@ -23,9 +24,10 @@ _CACHE_ATTR = '_popt_logo_cache'
 
 def logo_file(size: int) -> str:
     """ the small copy up to its size, popt.png above it or when the copy is missing """
-    if size <= SMALL_SIZE and os.path.isfile(LOGO_SMALL):
-        return LOGO_SMALL
-    return LOGO_FULL
+    small = bundled(LOGO_SMALL)
+    if size <= SMALL_SIZE and os.path.isfile(small):
+        return small
+    return bundled(LOGO_FULL)
 
 
 def subsample_step(width: int, size: int) -> int:

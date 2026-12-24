@@ -107,6 +107,150 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.aprs_srv_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.bundled"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_backup"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_fnc"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_migrate"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_mirror"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_notices"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_schema"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_transfer"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_versions"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.cfg_writer"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.charset_codecs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.constant"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.converse_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.db_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.default_config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.dx_mode_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.ext_process_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.ft_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.guestbook_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.log_files"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.log_helpers"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.logger_config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.net_inventory_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.notify_category_tr"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.notify_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.pipe_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.planner_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.pms_compose_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.popt_config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.port_kind"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.printer_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.route_audit_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.runtime_store"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.rx_echo_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema"
     },
     {
@@ -212,6 +356,154 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.web"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.settings_page"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.stat_audit_export_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.stat_compaction_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.station_text_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_DUMMY"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_SP"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_aprs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_automation"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_converse"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_dama"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_db"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_direwolf"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_ft"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_ft_tr"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_meshtastic"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_mon"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_msgcenter"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_notify"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_pipe"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_planner"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_printer"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_prp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_rights"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_routing"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_security"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_stat"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_stationtext"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_telnet"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_tnc2emu"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_userdb"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_wizard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.units"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.value_check"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.web_cfg"
     },
     {
       "optionDest": "hiddenimports",

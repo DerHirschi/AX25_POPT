@@ -2,6 +2,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.bundled import bundled
 from cfg.constant import MAX_MCAST_CH
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.popt_config import POPT_CFG
@@ -78,10 +79,10 @@ class MCastAddMember(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.destroy_win)
         self.resizable(False, False)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()
@@ -188,10 +189,10 @@ class MCastMoveMember(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.destroy_win)
         self.resizable(False, False)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()
@@ -488,7 +489,7 @@ class MulticastSettings(ttk.Frame):
         self.protocol("WM_DELETE_WINDOW", self.destroy_win)
         self.resizable(True, False)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             pass
         self.lift()

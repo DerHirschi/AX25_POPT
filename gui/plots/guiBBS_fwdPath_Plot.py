@@ -4,6 +4,7 @@ import random
 from datetime import datetime
 import networkx as nx
 
+from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 #from matplotlib.backends._backend_tk import NavigationToolbar2Tk
@@ -51,10 +52,10 @@ class FwdGraph(tk.Toplevel):
                       f"{self._root_win.main_win.winfo_y()}")
         self.protocol("WM_DELETE_WINDOW", self._destroy_plot)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         #######################################################################

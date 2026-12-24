@@ -12,8 +12,15 @@ import unittest
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from tests.test_ax25_fbb_live_2212 import _Link, _frame
+from ax25.ax25_l3 import ax25Connection  # noqa: E402
 
 REASONS = ('app', 'digi', 'ft', 'user', 'courtesy')
+
+
+# R53 (AX25_PEER_RESET.md 2a): a SABM less than 3 s after the last one of the peer is a repeat (UA only). These
+# tests reset the link by SABM right after the connect: make_link lets the clock run SETTLE_S past the connect
+# SABM and counts the test time from there (the rule stays on).
+SETTLE_S = 3.05
 
 
 def setUpModule():
@@ -24,12 +31,21 @@ def tearDownModule():
     logging.disable(logging.NOTSET)
 
 
+def settle(link, secs=SETTLE_S):
+    """ the connect SABM secs before the test time 0: run the clock on and move t0 along """
+    if secs:
+        start = link.now()
+        link.run(start + secs)
+        link.t0 += secs
+
+
 # ---------------------------------------------------------------- helpers (also for the other r52 modules)
 def make_link(test, on=True, **kw):
     """ an incoming link, up (SABM at t 0, UA sent); on: set_courtesy(on), None = the port's setting """
     link = _Link(**kw)
     test.addCleanup(link.stop)
     link.run(0.01, [(0, _frame('SABM', pf=True, cmd=True))])
+    settle(link)
     if on is not None:
         link.c.set_courtesy(on)
     return link

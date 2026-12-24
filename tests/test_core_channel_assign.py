@@ -17,6 +17,7 @@ from cfg.constant import SERVICE_CH_START
 from core import connection_manager as cm_mod
 from core.connection_manager import ConnectionManager
 from core.ui_port import UiEvents
+from log_assert import assert_no_logs
 from ui_tk_fakes import tk_subscribe
 
 
@@ -137,23 +138,40 @@ class TestGetter(unittest.TestCase):
         s1, s2 = _Conn(SERVICE_CH_START), _Conn(SERVICE_CH_START)
         c3 = _Conn(3)
         cm, _ports = _manager({0: {'a': a, 's1': s1}, 1: {'b': b, 's2': s2, 'c3': c3}}, gui=gui)
+        with assert_no_logs(self, cm_mod.logger, 'ERROR'):
+            before = cm.get_all_connections()                    # S2 1d: a pure read - the twins wait
+        self.assertEqual(before, {2: a, 3: c3, SERVICE_CH_START: s1})
+        self.assertEqual((b.ch_index, s2.ch_index, gui.updates), (2, SERVICE_CH_START, 0))
         with self.assertLogs(cm_mod.logger, 'ERROR') as logs:
-            ret = cm.get_all_connections()
+            self.assertEqual(cm.repair_channel_twins(), 2)       # the core tasker's check step
+        ret = cm.get_all_connections()
         self.assertEqual(a.ch_index, 2)                          # the first keeps it
         self.assertEqual(b.ch_index, 1)                          # next free user channel
         self.assertEqual(s2.ch_index, SERVICE_CH_START + 1)      # stays a service channel
         self.assertEqual(ret, {1: b, 2: a, 3: c3, SERVICE_CH_START: s1, SERVICE_CH_START + 1: s2})
         self.assertEqual(len(logs.output), 2)
         self.assertEqual(gui.updates, 1)
-        cm.get_all_connections()                                 # repaired: nothing more to do
+        self.assertEqual(cm.repair_channel_twins(), 0)           # repaired: nothing more to do
         self.assertEqual(gui.updates, 1)
 
     def test_l4_collision_logged_too(self):
         a, l4 = _Conn(1), _Conn(1)
         cm, _ports = _manager({0: {'a': a}}, l4={'x': l4})
         with self.assertLogs(cm_mod.logger, 'ERROR'):
-            cm.get_all_connections()
+            cm.repair_channel_twins()
         self.assertEqual((a.ch_index, l4.ch_index), (1, 2))
+
+    def test_tasker_runs_the_repair_every_second(self):
+        from core.core_tasker import PoPTCoreTasker
+        import inspect
+        self.assertIn('self._add_task_to_q(self._channel_twins_task)', inspect.getsource(PoPTCoreTasker._1sec_task))
+        t = PoPTCoreTasker.__new__(PoPTCoreTasker)
+        cm = mock.Mock()
+        t._popt_handler = mock.Mock(connection_manager=cm)
+        t._channel_twins_task()
+        cm.repair_channel_twins.assert_called_once_with()
+        t._popt_handler = object()
+        t._channel_twins_task()                                  # no manager: nothing to do
 
 
 if __name__ == '__main__':

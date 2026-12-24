@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+from cfg.bundled import bundled
 from cfg.cfg_fnc import exist_awthemes_path
 from cfg.constant import STYLES_AWTHEMES, STYLES_AWTHEMES_PATH, STYLES_BULD_IN_LINUX, STYLES_BULD_IN_WIN, \
     CFG_aprs_icon_path, CLI_TYP_SYSOP
@@ -12,9 +13,11 @@ from fnc.gui_fnc import get_image
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import get_strTab
 from UserDB.UserDBmain import USER_DB
+from gui.xft_emoji_guard import apply as xft_guard
 
 class SetupWizardAPP:
     def __init__(self):
+        xft_guard()                 # R53: old libXft and colour emoji
         self.app_win = tk.Tk()
         # Window setup
         self.app_win.attributes('-topmost', True)
@@ -56,12 +59,12 @@ class SetupWizardAPP:
         logger.info(f'Using style_name: {self._style_name}')
 
         try:
-            self.app_win.iconbitmap("favicon.ico")
+            self.app_win.iconbitmap(bundled("favicon.ico"))
         except Exception as ex:
             # .ico is not supported on every platform (Linux): expected, popt.png follows
             logger.debug(f"favicon.ico not loaded ({ex}), using popt.png")
             try:
-                self.app_win.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.app_win.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(f"Couldn't load popt.png: {ex}")
         self.app_win.protocol("WM_DELETE_WINDOW", self._abort)
@@ -118,7 +121,7 @@ class SetupWizardAPP:
         # Image frame
         png_frame = ttk.Frame(self.main_frame)
         png_frame.pack(pady=20)
-        img = get_image('popt.png', (256, 256))
+        img = get_image(bundled('popt.png'), (256, 256))
         png_lable = ttk.Label(png_frame, image=img)
         png_lable.image = img
         png_lable.pack()
@@ -482,5 +485,4 @@ class SetupWizardAPP:
 
 
 if __name__ == "__main__":
-    CFG_aprs_icon_path = '../data/image/APRS_icons'
     SetupWizardAPP()

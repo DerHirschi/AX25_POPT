@@ -2,6 +2,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.bundled import bundled
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -27,10 +28,10 @@ class LinkHolderSettings(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.destroy_win)
         self.resizable(True, True)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

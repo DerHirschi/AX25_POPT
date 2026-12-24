@@ -4,6 +4,7 @@ from tkinter import messagebox
 
 from UserDB.UserDBmain import USER_DB
 from bbs.bbs_constant import GET_MSG_STRUC
+from cfg.bundled import bundled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
@@ -49,10 +50,10 @@ class BBS_newMSG(tk.Toplevel):
         # self.attributes("-topmost", True)
         # self.attributes("-topmost", False)
         try:
-            self.iconbitmap("favicon.ico")
+            self.iconbitmap(bundled('favicon.ico'))
         except tk.TclError:
             try:
-                self.iconphoto(False, tk.PhotoImage(file='popt.png'))
+                self.iconphoto(False, tk.PhotoImage(file=bundled('popt.png')))
             except Exception as ex:
                 logger.warning(ex)
         self.lift()

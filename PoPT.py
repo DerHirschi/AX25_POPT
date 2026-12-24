@@ -442,11 +442,11 @@ def _mark_old_install(new_dirs: bool) -> bool:
     return True
 
 
-def _first_start_wizard():
+def _first_start_wizard(stop_request=None):
     """ New first start wizard; if it fails to open, the old one keeps PoPT usable. """
     try:
         from gui.wizard.first_start_app import run_first_start
-        if run_first_start():
+        if run_first_start(stop_request):
             logger.info("PoPT: first setup saved")
         else:
             logger.info("PoPT: first setup not saved (cancelled or failed), asked again on the next start")
@@ -461,6 +461,11 @@ def main(argv=None, nogui=None):
     args = parse_args(argv, nogui_default=nogui)
     gui  = GUI and not args.nogui
     _log_start()
+    if gui:
+        # R53: before the first Tk window (wizard, message box, main window): an old libXft ends the process on
+        # a colour emoji glyph
+        from gui.xft_emoji_guard import apply as xft_guard
+        xft_guard()
     if not gui:
         logger.info("PoPT: no GUI (--nogui)")
 
@@ -520,6 +525,8 @@ def _show_gui_error(text):
     try:
         import tkinter
         from tkinter import messagebox
+        from gui.xft_emoji_guard import apply as xft_guard
+        xft_guard()                                         # R53: no-op after main()
         root = tkinter.Tk()
         root.withdraw()
         messagebox.showerror('PoPT', text, parent=root)
@@ -572,11 +579,23 @@ def _run_locked(args, gui, tool, first_setup):
         return run_console_tools(args)
     _mark_old_install(first_setup)
     need_setup  = first_setup or not POPT_CFG.get_first_setup()
+    # Signals before the core starts its threads: a stop during the init is seen, too. With GUI as well
+    # (KOORDINATION>PLAN-HEADLESS-14): SIGTERM/SIGHUP/SIGINT close PoPT like 'close window', data saved.
+    # GUI: already before the first start wizard (R53). Console setup: after it - its input() must keep
+    # Python's own Ctrl+C (KeyboardInterrupt).
+    from core.headless import ShutdownRequest
+    shutdown = ShutdownRequest(tag='GUI' if gui else 'Headless')
     if gui:
+        shutdown.install()
         if need_setup:
             # ========================================
             # First start wizard (DEV-Wizard W1). Cancel saves nothing, it is asked again next start.
-            _first_start_wizard()
+            # R53: Ctrl+C / SIGTERM in the wizard cancel it and end PoPT (before: only SIGTERM ended it).
+            _first_start_wizard(shutdown)
+            if shutdown.is_set():
+                logger.info(f"PoPT: stop requested in the first start wizard ({shutdown.reason}), not started")
+                shutdown.done.set()
+                return 0
     elif need_setup or args.setup:
         from core.console_setup import run_console_setup
         if not run_console_setup(args):
@@ -586,11 +605,8 @@ def _run_locked(args, gui, tool, first_setup):
     # ========================================
     # Popt Core
     from core.popt_core import PoPTCore
-    # Signals before the core starts its threads: a stop during the init is seen, too. With GUI as well
-    # (KOORDINATION>PLAN-HEADLESS-14): SIGTERM/SIGHUP/SIGINT close PoPT like 'close window', data saved.
-    from core.headless import ShutdownRequest
-    shutdown = ShutdownRequest(tag='GUI' if gui else 'Headless')
-    shutdown.install()
+    if not gui:
+        shutdown.install()
     logger.debug("PoPT: starting core")
     popt_core = _start_core(PoPTCore, gui, args)
     if popt_core is None:

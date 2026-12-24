@@ -43,6 +43,7 @@ from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg
 from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
+from cfg.cfg_versions import AreaVersions, writer_areas
 from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, STEPS_KEY, OBSOLETE_KEYS, all_steps, migrate_main_cfg, \
     merge_defaults
 from cfg.cfg_backup import make_backup
@@ -130,11 +131,28 @@ VERSION_COPIES = 3
 
 def _locked(method):
     """ Run a Main_CFG method under self._cfg_lock (RLock: locked methods may call each other).
-    For every public method that writes into self._config (tests/test_popt_config_lock.py). """
+    For every public method that writes into self._config (tests/test_popt_config_lock.py).
+    A writer also counts its areas up (cfg/cfg_versions.py, Fern-GUI S2); the outermost call announces them
+    after the lock is released. """
+    areas_of = functools.partial(writer_areas, method.__name__)
+
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
-        with self._cfg_lock:
-            return method(self, *args, **kwargs)
+        versions = getattr(self, 'versions', None)
+        if versions is None:
+            with self._cfg_lock:
+                return method(self, *args, **kwargs)
+        versions.enter()
+        try:
+            with self._cfg_lock:
+                try:
+                    return method(self, *args, **kwargs)
+                finally:
+                    areas = areas_of(args if args else tuple(kwargs.values()))
+                    if areas:
+                        versions.bump(*areas)
+        finally:
+            versions.leave()
     return wrapper
 
 
@@ -163,6 +181,7 @@ class Main_CFG:
         # Writers of self._config hold this lock (@_locked); dump_main_bytes() takes a consistent
         # snapshot under it. __init__, loading and migration run before any other thread.
         self._cfg_lock = threading.RLock()
+        self.versions = AreaVersions()          # version per area (cfg/cfg_versions.py, Fern-GUI S2)
         self._dump_gen = 0                      # number of the last snapshot taken
         self._saved_gen = 0                     # number of the snapshot in the file
         # Background saving (K2): request_save() hands snapshots to self._writer
@@ -969,6 +988,33 @@ class Main_CFG:
         port_cfgs = self._config.get('port_cfgs', {})
         logger.info(f"Port CFG: saved {len(port_cfgs)}{_key_list(port_cfgs)}")
 
+
+    ####################
+    # Areas for the GUI facade (Fern-GUI S2, cfg/cfg_mirror.py; DEV-Core cfg.get/cfg.set/cfg_changed)
+    def cfg_areas(self) -> tuple:
+        from cfg.cfg_mirror import known_areas
+        return tuple(sorted(known_areas(self)))
+
+    def get_area(self, area: str) -> tuple:
+        """ (version, copy in wire form: plain data, bytes and tuples tagged, cfg_mirror.to_wire) of one area;
+        ValueError for an unknown area """
+        from cfg.cfg_mirror import read_area, to_wire
+        if area not in self.cfg_areas():
+            raise ValueError(f"unknown config area {area!r}")
+        got = read_area(area, cfg=self)
+        return got['version'], to_wire(got['value'])
+
+    def set_area(self, area: str, value, base_version: int) -> int:
+        """ New version; StaleVersion (ValueError) if base_version is old, ValueError if refused. Not saved. """
+        from cfg.cfg_mirror import set_area
+        return set_area(self, area, value, base_version)
+
+    def add_change_listener(self, fnc):
+        """ fnc(area, version) after every change of an area (writer's thread, outside the lock, must not block) """
+        self.versions.add_listener(fnc)
+
+    def remove_change_listener(self, fnc):
+        self.versions.remove_listener(fnc)
 
     ####################
     # Global CFG by Key

@@ -290,8 +290,10 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
     if not '.' in sender_bbs and path_data:
         # B0.13: origin BBS from the lowest R: line
         sender_bbs = path_data[-1].get('bbs_address', '') or sender_bbs
-    if not '.' in receiver_bbs and '.' in headers[bid]['recipient_bbs']:
-        receiver_bbs = headers[bid]['recipient_bbs']
+    if not sender_bbs:
+        # KOORDINATION>BBS-106: no From: line and no R: line - the BBS of the proposal's BID, never empty
+        sender_bbs = headers[bid]['sender_bbs']
+    receiver_bbs = proposal_bbs(receiver_bbs, headers[bid]['recipient_bbs'], logTag)
 
     headers[bid]['sender_bbs']    = sender_bbs
     headers[bid]['recipient_bbs'] = receiver_bbs
@@ -321,6 +323,25 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
     headers[bid]['subject']       = subject
     headers[bid]['bid']           = bid
     return bid, path_data, from_address, msg
+
+
+def proposal_bbs(head_bbs: str, prop_bbs: str, log_tag: str = '') -> str:
+    """ KOORDINATION>BBS-106: the @BBS of the mail. The FB/FA proposal decides routing and forward: a To: line
+        without @BBS (WP updates, some box programs send no From:/To: at all) takes the proposal's - before, a
+        bulletin to 'WP@EU' was stored as 'WP@' and counted as local, so never forwarded. A To: @BBS that
+        extends the proposal's (the full H address of a cut one) is kept; any other differing one gives way to
+        the proposal, logged. """
+    head = (head_bbs or '').strip().upper()
+    prop = (prop_bbs or '').strip().upper()
+    if not prop or head == prop:
+        return head or prop
+    if not head:
+        BBS_LOG.info(log_tag + f"No @BBS in To:, using the proposal's: {prop}")
+        return prop
+    if head.startswith(prop + '.'):
+        return head
+    BBS_LOG.warning(log_tag + f"To: @BBS {head} != proposal {prop}, using the proposal")
+    return prop
 
 
 _SID_B1_RE = re.compile(r'B[1-4]')
@@ -367,6 +388,9 @@ class BBSConnection:
         self._tx_total       = 0     # bytes sent in this session (58d speed)
         ################################
         self._rx_buff        = b''
+        self._fq_wait_from   = None   # BBS-106/110: start of the short wait after our FF (monotonic)
+        self._fq_wait_mark   = None   # (partner frames, bytes received) at that start
+        self._fq_wait_off    = False  # partner active after our FF: only the long timeout
         self._rx_msg_header  = {}
         self._tx_msg_header  = b''
         self._tx_msg_BIDs    = []
@@ -517,6 +541,8 @@ class BBSConnection:
             self._close(send_fq=True)
             return
         self._connection_tx(b'FF\r')
+        self._fq_wait_from = None
+        self._fq_wait_off = False
         self._state = next_state
 
     def _claim_close(self) -> bool:
@@ -1044,6 +1070,51 @@ class BBSConnection:
         self._state = 3
         return True
 
+    FQ_WAIT_S = 60          # BBS-106: after our FF, this long in the clear case (see _fq_wait_over), then FQ
+
+    def _link_all_acked(self) -> bool:
+        """ Our data has left the link and the partner has acknowledged all of it: TX buffer empty, no unACK
+            I frame (L2), no unacknowledged frame of the circuit (L4). False if the link does not tell. """
+        if self._link_tx_pending() != 0:
+            return False
+        try:
+            return not int(getattr(self._ax25_conn, 'l4_unacked', 0) or 0)
+        except (AttributeError, TypeError, ValueError):
+            return False
+
+    def _link_rx_frames(self):
+        """ Frames of the partner on the link (I, S, U, also RR and polls); None if the link does not tell """
+        try:
+            count = getattr(self._ax25_conn, 'rx_frame_count', None)
+            return None if count is None else int(count)
+        except (AttributeError, TypeError, ValueError):
+            return None
+
+    def _fq_wait_over(self) -> bool:
+        """ KOORDINATION>BBS-106/110: after our FF the partner has the turn (proposals or FQ, bbs_forward.md 2.4).
+            Some boxes stay silent there, and the session held the port until the dead-connection timeout.
+            The short wait applies only in the clear case (user rule 24.12., radio may answer late): our FF has
+            left the link and is acknowledged, and since then the partner sent nothing, not even an RR or a poll.
+            Any frame or data after that start ends the short wait for this turn: the long timeout applies. """
+        if getattr(self, '_fq_wait_off', False):
+            return False
+        since = getattr(self, '_fq_wait_from', None)
+        if since is None:
+            if self._rx_buff or not self._link_all_acked():
+                return False
+            frames = self._link_rx_frames()
+            if frames is None:
+                return False
+            self._fq_wait_from = time.monotonic()
+            self._fq_wait_mark = (frames, self._rx_total)
+            return False
+        if (self._link_rx_frames(), self._rx_total) != self._fq_wait_mark or self._rx_buff:
+            BBS_LOG.debug(self._logTag + 'Partner active after our FF: no short wait, the dead-connection timeout '
+                                         'applies')
+            self._fq_wait_off = True
+            return False
+        return time.monotonic() - since >= self.FQ_WAIT_S
+
     def _wait_fq(self):
         # 11
         if self._get_lines_fm_rx_buff('FF', cut_rx_buff=True, whole_line=True):
@@ -1063,6 +1134,10 @@ class BBSConnection:
             self._state = 21
             self.end_conn()
             return
+        if self._fq_wait_over():
+            BBS_LOG.info(self._logTag + f'Partner silent {self.FQ_WAIT_S} s after our acknowledged FF: '
+                                        f'FQ and disconnect')
+            self._close(send_fq=True)
 
     ###########################
     # W0RLI/MBL forward (bbs/bbs_fwd_w0rli.py, KOORDINATION>BBS-39): one mail per exchange

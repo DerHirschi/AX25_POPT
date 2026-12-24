@@ -28,6 +28,8 @@ from collections import deque
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.ui_port.plain import plain
+from core.ui_port.roles import may_receive, rank
 
 QUEUE_MAX = 2000            # events waiting per subscriber
 DRAIN_BUDGET_S = 0.05       # one drain() call: at most this long (the rest waits for the next round)
@@ -53,12 +55,15 @@ KINDS = {
     'aprs_msg':        ('pack',),                           # message / ack for the message window
     'aprs_ais_changed': (),                                 # the APRS-IS object was built anew
     'save_all':        (),                                  # autosave: the window stores its own state (U3)
+    'snapshot_changed': ('name', 'version'),               # S2: a snapshot query has a new version
+    'cfg_changed':     ('area', 'version'),                 # S2: an area of the main config changed (coalesced)
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
 COALESCE = {
     'channel_changed': 'what',
     'port_block_hit': None,
+    'cfg_changed': 'area',
 }
 
 
@@ -72,9 +77,17 @@ def coalesce_key(kind: str, fields: dict):
 class Subscription:
     """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
 
-    def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX):
+    def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX, client=None,
+                 kinds=None, role=None):
         self.handler = handler
         self.name = str(name)
+        # S2: client id of a UiClient (job_done only for its own jobs, tag == client); kinds: filter at the source
+        self.client = None if client is None else str(client)
+        self.kinds = None if kinds is None else frozenset(kinds)
+        # M1 (security review): a client's subscription gets only the kinds its role may see (roles.KIND_ROLE)
+        if self.client is not None:
+            rank(role)
+        self.role = role
         self.owner = owner
         self.maxlen = int(maxlen)
         self.delivered = 0
@@ -91,7 +104,28 @@ class Subscription:
         return f"Subscription({self.name!r}, waiting={len(self._q)})"
 
     # ------------------------------------------------------------ publisher side
+    def _wants(self, kind: str, fields: dict) -> bool:
+        """ S2: filter per subscription at the source; 'resync' always comes """
+        if self.kinds is not None and kind not in self.kinds:
+            return False
+        if self.client is not None and not may_receive(self.role, kind):
+            return False                    # allow-list per role (M1)
+        if kind == 'job_done' and self.client is not None and fields.get('tag') != self.client:
+            return False                    # job_done only to the sender's subscription (M3)
+        return True
+
     def _offer(self, kind: str, fields: dict) -> bool:
+        if not self._wants(kind, fields):
+            return False
+        if self.client is not None:
+            # a client's subscription gets a plain copy, made now (R53 security SOLL 1): no live object, and a
+            # later change of the published dict cannot reach it; not plain -> not delivered
+            try:
+                fields = plain(fields)
+            except TypeError as ex:
+                log_throttled(logger, logging.ERROR, ('ui_events_not_plain', kind),
+                              f"UI events: '{kind}' not delivered to client subscriptions: {ex}")
+                return False
         key = coalesce_key(kind, fields)
         with self._lock:
             # owner thread: at once, but only if nothing older waits; else it queues behind the older events,
@@ -183,8 +217,13 @@ class UiEvents:
         self._lock = threading.Lock()
         self.published = 0
 
-    def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None) -> Subscription:
-        sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen)
+    def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None, client=None,
+                  kinds=None, role=None) -> Subscription:
+        """ client: a UiClient's id (issued by the core) - it gets job_done only of its own jobs (tag == client),
+        and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
+        (resync always). Without client: an in-process collector (the Tk window), every kind """
+        sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
+                           kinds=kinds, role=role)
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")

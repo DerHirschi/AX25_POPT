@@ -1,8 +1,17 @@
 """
-core/ui_port: the toolkit-free interface between the core and its user interfaces (S1).
+core/ui_port: the toolkit-free interface between the core and its user interfaces (S1, S2).
 
   events.py      UiEvents bus: core -> user interface (push, collected in the interface's own thread)
   jobs.py        JobRunner: commands from a user interface that take longer run off its thread (thread rule 3)
+  plain.py       S2: plain-data copies (plain/freeze/thaw) - no live core object crosses the facade
+  queries.py     S2: queries - snapshots (core tasker, frozen, lock-free) and short job queries
+  commands.py    S2: the one command table, dispatch(core, origin, role, name, args, client)
+  client.py      S2: UiClient, LocalClient - the only object a user interface knows of the core
+  cfg_port.py    S2: cfg.get / cfg.set / cfg.save and the event cfg_changed (the GUI's config mirror)
+  wire.py        S2/S3: the JSON wire form (int keys tagged) and errors as {error, msg}
+  roles.py       S2: roles viewer/operator/admin, which event kinds each role receives (allow-list)
+  clients.py     S2: client ids issued by the core, limits per client (open queries, rate)
+  leaks.py       S2: no secret crosses the facade - scan (tests) and redaction (audit)
 
 Event kinds (plain fields only):
   alarm(name, on[, ch_id, text])      name: dx, aprs_mail, pms_mail, pms_fwd, tracer, diesel, bell
@@ -13,7 +22,13 @@ Event kinds (plain fields only):
   job_done(name, ok, error, id, tag)  result of a JobRunner job (error is for the sysop, not for end users)
   resync(dropped)                     from the bus: events were lost, read the state again
   prp(kind, uid[, data])              kind: init, remote_mon (data: frame dict), response (data: str)
+  snapshot_changed(name, version)     S2: a snapshot query has a new version
+  cfg_changed(area, version)          S2: an area of the main config changed (coalesced per area)
 Catalogue: events.KINDS. The Tk main window collects them itself: gui/guiMain/ui_events_tk.py (U8). A collector in its own thread: sub.wait(timeout), then sub.drain().
 """
 from core.ui_port.events import KINDS, UiEvents, Subscription  # noqa: F401
 from core.ui_port.jobs import JobRunner  # noqa: F401
+from core.ui_port.commands import COMMANDS, CommandRefused, dispatch  # noqa: F401
+from core.ui_port.queries import QUERIES, QueryRefused, QueryTimeout, Snapshots, run_query  # noqa: F401
+from core.ui_port.client import LocalClient, NetSession, UiClient  # noqa: F401
+from core.ui_port import cfg_port  # noqa: F401  (registers cfg.get/cfg.set/cfg.save)

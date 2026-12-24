@@ -4,6 +4,7 @@ system. Calls MD<n>xxx, addresses RFC 5737, ports 0 (the OS picks one). """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
 import json
+import time
 import os
 import unittest
 from types import SimpleNamespace
@@ -113,7 +114,7 @@ class TestUnban(ActHelpers, WebEnv):
         for call in ('MD2VWR', 'MD6OPR'):
             self.assertEqual(self.unban(IP_A, who=self.login(call)), (403, {'error': 403, 'key': 'role'}))
         who = self.login()
-        self.clock.now += SUDO_WINDOW + 1
+        self.clock.now = time.monotonic() + SUDO_WINDOW + 1    # login stamps auth_at by the real clock
         self.assertEqual(self.unban(IP_A, who=who), (403, {'error': 403, 'key': 'sudo'}))
         self.assertEqual(self.secsys.calls, [])
 
