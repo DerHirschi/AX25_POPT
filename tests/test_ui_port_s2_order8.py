@@ -198,6 +198,65 @@ class TestSchema(Base):
         self.assertEqual(got['ports'], [])
         self.assertIsNone(got['router'])
 
+    SEC_SNAP = {'status': {'running': True, 'enabled': True, 'calls': 0, 'events_1h': 3, 'bans': 1,
+                           'per_service': {'lines': {('axip', 3): {'events_1h': 3, 'alerts_1h': 0, 'last': 100.0}},
+                                           'bans': {'axip': 1}}},
+                'services': [{'service': 'axip', 'port_id': 3, 'proto': 'udp', 'local': ('192.0.2.5', 10093)}],
+                'bans': [{'key': '198.51.100.7', 'start': 50.0, 'service': 'axip'}], 'alerts': [], 'events': []}
+
+    def with_security(self, snapshot):
+        import core.security.security_ui_port  # noqa: F401  (registers security.lines)
+        from core.security.config import getNew_security_cfg
+        engine = SimpleNamespace(cfg=getNew_security_cfg())
+        self.core.get_security = lambda: SimpleNamespace(snapshot=snapshot, engine=engine)
+        return engine.cfg
+
+    def schema_state(self):
+        from core import schema_sources
+        got = {'ts': 1.0, 'security': None, 'security_state': None, 'ports': []}
+        with mock.patch.object(schema_sources.SchemaSources, 'collect', return_value=dict(got)):
+            return thaw(self.client.query('schema.state'))
+
+    def test_security_lines_from_the_security_area(self):
+        """ CORE-96 2: the lines of security.lines without language next to the window's (None) """
+        import json
+        self.with_security(lambda: self.SEC_SNAP)
+        state = self.schema_state()
+        lines = thaw(self.client.query('security.lines'))
+        self.assertEqual(state['security_lines'], lines['lines'])
+        self.assertEqual(state['security_system'], lines['system'])
+        self.assertEqual(state['security_system']['state'], 'ok')
+        axip = [r for r in state['security_lines'] if r['service'] == 'axip'][0]
+        self.assertEqual((axip['port_id'], axip['proto'], axip['events_1h'], axip['bans']), (3, 'udp', 3, 1))
+        self.assertNotIn('local', axip)
+        self.assertIsNone(state['security'])            # the sentences are the window's
+        text = json.dumps(state)
+        for raw in ('192.0.2.5', '10093', '198.51.100.7'):
+            self.assertNotIn(raw, text)
+
+    def test_window_sentences_from_the_rows(self):
+        """ the window gets the same sentences from the rows as from its own snapshot (one computation) """
+        from gui.security import model
+        cfg = self.with_security(lambda: self.SEC_SNAP)
+        rows = self.schema_state()['security_lines']
+        own = model.line_states(self.SEC_SNAP, cfg)
+        self.assertEqual([model.line_sentence(r) for r in rows], [x['sentence'] for x in own])
+
+    def test_security_failing_or_missing_gives_none(self):
+        def broken():
+            raise RuntimeError('snapshot gone')
+        self.with_security(broken)
+        with mock.patch('core.schema_sources._log_source_error') as log:
+            state = self.schema_state()
+        self.assertIsNone(state['security_lines'])
+        self.assertIsNone(state['security_system'])
+        self.assertEqual(state['ts'], 1.0)                 # the rest of the schema stays
+        self.assertTrue(log.called)
+        del self.core.get_security                          # no security system: every line empty, state down
+        state = self.schema_state()
+        self.assertEqual(state['security_system']['state'], 'down')
+        self.assertTrue(all(r['level'] == 'empty' for r in state['security_lines']))
+
     def test_no_gui_import(self):
         import ast
         import inspect

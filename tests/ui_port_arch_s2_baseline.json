@@ -1,8 +1,4 @@
 {
- "gui/UserDB/guiUserDB.py": {
-  "get_PH_mainGUI": 2,
-  "popt_handler": 1
- },
  "gui/aprs/guiAPRS_wx_win.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 1

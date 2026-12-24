@@ -1017,6 +1017,13 @@ class TelnetServer:
             session.eof_done = True
             self._begin_close(session, 'client')
             return
+        in_link = getattr(self._port, 'input_in_link', None)
+        if not late and callable(in_link) and in_link(session):
+            # KOORDINATION>AX25-91 (Testwache F3): the input is not at the node yet (lines typed during the password
+            # check go with the login, never counted as input_queued; a busy node takes them late): the quiet
+            # time counts from the moment the node has them. Before: closed EOF_QUIET_SEC after the connect text
+            session._eof_quiet_since = now
+            return
         # the link may still wait for the old link of the call (port: OPEN_WAIT_SEC): quiet counts once it answered
         link_quiet = session.out_total > session.online_out and now - session._eof_quiet_since >= EOF_QUIET_SEC
         if not late and (session.input_queued or not link_quiet):

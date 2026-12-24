@@ -19,6 +19,7 @@ from gui.gui_classes.guiRightClick_Menu import ContextMenu
 
 SAVE_WAIT_S = 30           # no job_done after this long: the save counts as failed (core gone or stuck)
 NO_ANSWER = 'no answer from the core'
+BUSY_JOB = -1              # msg_save not sent yet, the client's open slow queries are full: poll tries again
 
 
 def owner_of(root_win):
@@ -35,73 +36,94 @@ def _offered(name: str) -> bool:
 
 
 class SaveWatch:
-    """ one save job at a time (bbs.msg_save / bbs.template_save, Fern-GUI S2 order 6): start(name, on_done,
-        **args) sends it, watches job_done and bbs_msg_saved in the window's Tk loop and calls
-        on_done(ok, error, mid). Slow jobs run one after the other: the bbs_msg_saved right before the own
-        job_done is the own one (bbs/bbs_ui_port_msg.py). mid is 0 when the job saved nothing """
+    """ one save job at a time (Fern-GUI S2 order 6), on_done(ok, error, mid) in the window's Tk loop; mid is 0
+        when the job saved nothing; no answer within SAVE_WAIT_S counts as failed (NO_ANSWER).
+        msg_save(on_done, **args) - bbs.msg_save - and template_save(on_done, **args) - bbs.template_save - are
+        slow queries (R55, KOORDINATION>BBS-114 / BBS-115 / GUI-174), sent with ui_access.core_query_then: the
+        mid is their job_done.result {mid, sent, error}, never an event's; msg_save's error 'not queued' gives
+        on_done(False, 'not queued', mid) as before. Refused as busy (the client's open slow queries, shared by
+        all windows) a save goes again with the next poll. A closed watch calls nothing any more. """
 
     def __init__(self, widget, owner, clock=None):
         import time
         self._widget = widget
         self._owner = owner
         self._clock = clock or time.monotonic
-        self._sub = None
         self._job = 0
         self._since = 0.0
         self._last_mid = 0
         self._result = None
         self._on_done = None
+        self._token = None                  # the save core_query_then answers
+        self._again = None                  # sends it (again, while the client is busy)
 
     @property
     def busy(self) -> bool:
         return bool(self._job)
 
-    def start(self, name: str, on_done, **args) -> bool:
+    def msg_save(self, on_done, **args) -> bool:
+        """ bbs.msg_save; False (and on_done(False, error, 0) unless busy) if it did not go out """
+        return self._save(lambda done: self.query_then('bbs.msg_save', done, **args), on_done)
+
+    def template_save(self, on_done, **args) -> bool:
+        """ bbs.template_save, as msg_save """
+        return self._save(lambda done: self.query_then('bbs.template_save', done, **args), on_done)
+
+    def _save(self, send, on_done) -> bool:
         if self._job:
             return False
-        client = ui_access.client_of(self._owner)
-        if client is None:
-            on_done(False, NO_ANSWER, 0)
-            return False
-        if self._sub is None:
-            self._sub = client.subscribe(self._on_event, kinds={'job_done', 'bbs_msg_saved'})   # before the call
-        self._sub.drain()                   # what came before this job is not its answer (no job: ignored)
-        self._last_mid, self._result, self._on_done = 0, None, on_done
-        self._job = ui_access.core_call(self._owner, name, **args)
+        token = object()
+
+        def answered(ok, error, result):
+            if self._token is not token:
+                return                                  # timed out or closed: that save was answered already
+            error = str(error or '')
+            if ok and hasattr(result, 'get'):           # the own mid
+                error = str(result.get('error') or '')
+                ok, self._last_mid = not error, int(result.get('mid') or 0)
+            elif ok:
+                ok, error = False, NO_ANSWER            # no result: nothing known about the save
+            self._result = (ok, error)
+
+        self._token, self._last_mid, self._result, self._on_done = token, 0, None, on_done
+        self._again = lambda: send(answered)
+        self._job, error = self._again()
         if not self._job:
-            on_done(False, NO_ANSWER, 0)
+            self._token, self._on_done, self._again = None, None, None
+            on_done(False, error or NO_ANSWER, 0)
             return False
         self._since = self._clock()
         self._widget.after(100, self.poll)
         return True
 
-    def _on_event(self, kind, fields):
-        if not self._job:
-            return
-        if kind == 'bbs_msg_saved':
-            self._last_mid = int(fields.get('mid') or 0)
-        elif kind == 'job_done' and fields.get('id') == self._job:
-            self._result = (bool(fields.get('ok')), str(fields.get('error') or ''))
+    def query_then(self, name: str, done, **args) -> tuple:
+        """ ui_access.core_query_then of a slow query: (job, '') - or (BUSY_JOB, '') when the client is busy
+            (asked again by poll), (0, reason) refused """
+        job, reason = ui_access.core_query_try(self._owner, name, done, **args)
+        if not job and reason.endswith(ui_access.QUERY_BUSY):
+            return BUSY_JOB, ''
+        return max(job, 0), reason
 
     def poll(self):
-        if self._sub is not None:
-            self._sub.drain()
         if not self._job:
             return
+        if self._job == BUSY_JOB and self._again is not None and self._result is None:
+            job, error = self._again()                  # the client was busy: once more
+            self._job = job if job else BUSY_JOB
+            if not job:
+                self._result = (False, error or NO_ANSWER)
         if self._result is None:
             if self._clock() - self._since < SAVE_WAIT_S:
                 self._widget.after(100, self.poll)
                 return
             self._result = (False, NO_ANSWER)
         (ok, error), on_done, mid = self._result, self._on_done, self._last_mid
-        self._job, self._result, self._on_done = 0, None, None
+        self._job, self._result, self._on_done, self._token, self._again = 0, None, None, None, None
         on_done(ok, error, mid if ok or error == 'not queued' else 0)
 
     def close(self):
-        client = ui_access.client_of(self._owner)
-        if self._sub is not None and client is not None:
-            client.unsubscribe(self._sub)
-        self._sub, self._job, self._on_done = None, 0, None
+        """ the window goes: a later answer calls nothing """
+        self._job, self._on_done, self._token, self._again = 0, None, None, None
 
 
 class BBS_newMSG(tk.Toplevel):
@@ -545,8 +567,7 @@ class BBS_newMSG(tk.Toplevel):
         if cc_msg is None:
             self._on_cc_sent(False, '', 0)
             return
-        self._save_watch.start('bbs.msg_save', self._on_cc_sent, msg=cc_msg, mid=0, send=True,
-                               home_bbs=self._home_bbs_var.get())
+        self._save_watch.msg_save(self._on_cc_sent, msg=cc_msg, mid=0, send=True, home_bbs=self._home_bbs_var.get())
 
     def _on_cc_sent(self, ok, error, mid):
         if not self.winfo_exists():
@@ -570,8 +591,8 @@ class BBS_newMSG(tk.Toplevel):
                 self._draft_mid = mid       # the next click updates this draft, no new one (Cleanup hunt r42)
             on_done(ok, error, mid)
         mid = self._draft_mid or self._opened_draft_mid()
-        return self._save_watch.start('bbs.msg_save', done, msg=dict(self._msg_data), mid=mid, send=send,
-                                      home_bbs=self._home_bbs_var.get() if send else '')
+        return self._save_watch.msg_save(done, msg=dict(self._msg_data), mid=mid, send=send,
+                                         home_bbs=self._home_bbs_var.get() if send else '')
 
     def _opened_draft_mid(self) -> int:
         """ the mid of the draft this window was opened with; a received mail (answer, forward) has none here:
@@ -619,7 +640,7 @@ class BBS_newMSG(tk.Toplevel):
             else:
                 messagebox.showerror(title=self._getTabStr('mc_f_templates'),
                                      message=f"{self._getTabStr('not_save_draft_hint2')}\n{error or ''}", parent=self)
-        self._save_watch.start('bbs.template_save', done, row=row, mid=mid)
+        self._save_watch.template_save(done, row=row, mid=mid)
 
     def _btn_delete_all(self, event=None):
         # self.lower()

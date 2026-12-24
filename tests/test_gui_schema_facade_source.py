@@ -50,6 +50,42 @@ class TestFacadeSource(unittest.TestCase):
         self.assertTrue(all(set(x) == set(src.SEC_FIELDS) and x['level'] == 'empty' for x in inp['security']))
         self.assertEqual(inp['security'], _collect(sec_snap={})['security'])
 
+    SNAPS = (
+        {'status': {'running': True, 'enabled': True, 'calls': 0, 'events_1h': 3, 'bans': 1, 'notices_open': 2,
+                    'per_service': {'lines': {('axip', 3): {'events_1h': 3, 'alerts_1h': 0, 'last': 100.0}},
+                                    'bans': {'axip': 1}}},
+         'services': [{'service': 'axip', 'port_id': 3, 'proto': 'udp', 'local': ('192.0.2.5', 10093)}],
+         'bans': [{'key': '198.51.100.7', 'start': 50.0, 'service': 'axip'}],
+         'alerts': [{'t': 880.0}, {'t': 10.0}], 'events': []},
+        {'status': {'running': True, 'enabled': False, 'incoming_mode': 'deny'}},
+        {'status': {'running': True, 'enabled': True, 'incoming_mode': 'deny', 'load_problems': ['bans']}},
+        {'status': {'running': False}},
+        {},
+    )
+
+    def test_security_from_the_facade_rows(self):
+        """ GUI-2-67: security_lines/security_system of schema.state give the same lines and state sentence as
+            the window's own snapshot (no snapshot needed); they win over sec_snap """
+        from core.security import lines as core_lines
+        for snap in self.SNAPS:
+            with self.subTest(snap=snap):
+                self.state = dict(_core_state(), security_lines=core_lines.line_rows(snap, {}, 900.0),
+                                  security_system=core_lines.system_facts(snap, 900.0))
+                with mock.patch('time.time', return_value=900.0):
+                    inp = self.source(sec_snap={'status': {'running': False}})
+                    own = src.security_lines(snap, None)
+                self.assertTrue(inp['security'])
+                self.assertEqual(inp['security'], own[0])
+                self.assertEqual(inp['security_state'], own[1])
+
+    def test_facade_rows_missing_falls_back(self):
+        self.state = dict(_core_state(), security_lines=None, security_system=None)
+        self.assertIsNone(self.source()['security'])
+        self.assertEqual(self.source(sec_snap={})['security'], _collect(sec_snap={})['security'])
+        lines, state = src.facade_security([{'service': 'axip', 'port_id': 3, 'level': 'full'}, 'junk'], None)
+        self.assertEqual(len(lines), 1)
+        self.assertIsNone(state)
+
     def test_refused_none_logged_once(self):
         del self.ui.queries['schema.state']
         with mock.patch.object(src, '_log_warning') as warn:

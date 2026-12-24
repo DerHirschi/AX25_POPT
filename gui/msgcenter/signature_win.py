@@ -18,7 +18,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import signature_model as sm
 
 WIN_SIZE = (720, 540)
-MIN_SIZE = (640, 460)
+MIN_SIZE = (680, 460)              # GUI-176: the quote line in FR needs ~660 px with the DejaVu fonts of vps
 FIRST_LINE_MAX = 80
 HELP_TOPIC = 'signatures'
 

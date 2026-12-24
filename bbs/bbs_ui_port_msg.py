@@ -3,20 +3,35 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), Fern-GUI S2 order 6: the co
 gui/bbs_gui/guiBBS_newMSG.py).
 
     bbs.compose_cfg     query     own BBS call, region and the home BBS list of the forward choice
-    bbs.msg_save        command   saves the message (new, or the own draft again) and with send=True queues it for
-                                  the forward; answers as event bbs_msg_saved(mid, sent) right before job_done
-    bbs.template_save   command   saves the window's fields as template (BbsCenterWrite.save_template)
+    bbs.msg_save        slow query  saves the message (new, or the own draft again) and with send=True queues it
+                                    for the forward; the answer is job_done.result (KOORDINATION>BBS-114, R55)
+    bbs.template_save   slow query  saves the window's fields as template (BbsCenterWrite.save_template); the
+                                    answer is job_done.result like msg_save's (KOORDINATION>BBS-115, R55)
 
 The window builds the fields as before (addresses, line breaks, CC); the core encodes the text, writes the DB
 (slow: the worker thread) and queues. A mid given is saved again only if it is an own draft (flag E) of the
-outbox; any other mid (a received mail answered or forwarded) gives a new message. Slow jobs run one after the
-other, so the bbs_msg_saved right before a job's job_done is that job's (the window's SaveWatch relies on it).
+outbox - checked first and again in the DB's UPDATE (flag E only) -; any other mid (a received mail answered or
+forwarded) gives a new message.
+
+bbs.msg_save's answer (job_done of the asking client, its id the job id query() returned):
+    ok True     saved. result {'mid': int, 'sent': bool, 'error': str}: mid the saved message; sent True when it
+                was queued for the forward; error '' or 'not queued' (send=True but no partner took it: the
+                message stays as draft mid, saving it again with that mid changes it)
+    ok False    nothing saved, no result. error 'BBS is off', 'unknown home BBS', 'not saved' (the DB took no
+                row, or the draft was given to the forward in between), or the reason of refused fields
+                ('unknown field ...', 'subject: at most 200 characters', 'message_type one of ...',
+                'unknown encoding ...', 'mid >= 0', 'home_bbs: at most 60 characters')
+    Refused at once (QueryRefused, no job): from the network, role below operator, wrong argument types.
+bbs.template_save answers the same way: ok True with result {'mid': the template, 'sent': False, 'error': ''};
+ok False without result: 'BBS is off', the writer's reason ('not an own draft or template', 'not saved', 'flag
+not set', 'bad MID', a field it refuses ...) or the reason of refused fields ('unknown field ...', 'mid >= 0').
+The events bbs_msg_saved(mid, sent) still go out (after the save, after the queueing) for other windows; the
+mid of the own save is the result's, never an event's.
 All operator (calls and texts of the own station), local only.
 Tk-free, imports only core.ui_port, the BBS and the standard library.
 """
 import codecs
 
-from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -81,22 +96,26 @@ def _own_draft(bbs, mid: int) -> bool:
     return old.get('mid') == mid and str(old.get('flag') or '') == 'E'
 
 
-@command('bbs.msg_save', role='operator', slow=True, local_only=True, key='',
-         args={'msg': dict, 'mid': (int, 0), 'send': (bool, False), 'home_bbs': (str, '')})
+@query('bbs.msg_save', role='operator', slow=True, local_only=True,
+       args={'msg': dict, 'mid': (int, 0), 'send': (bool, False), 'home_bbs': (str, '')})
 def _msg_save(core, msg, mid, send, home_bbs):
     """ msg {sender, sender_bbs, receiver, recipient_bbs, subject, cc_add, message_type P/B, encoding, text (lines
         with CR)}: saved (mid an own draft: that draft again; else new), event bbs_msg_saved(mid, sent=False);
         send: queued for the forward (home_bbs: 'AUTO' / '' or one of compose_cfg's home_bbs), then
-        bbs_msg_saved(mid, sent=True). Fails 'not saved' / 'not queued' (the draft stays) """
-    fields = _fields(msg, MSG_FIELDS)
-    typ = fields.get('message_type', 'P').upper()
-    if typ not in TYPS:
-        raise ValueError(f'message_type one of {TYPS}')
-    enc = _encoding(fields.get('encoding') or 'UTF-8')
-    if mid < 0:
-        raise ValueError('mid >= 0')
-    if len(home_bbs) > ADDR_MAX:
-        raise ValueError(f'home_bbs: at most {ADDR_MAX} characters')
+        bbs_msg_saved(mid, sent=True). -> {mid, sent, error ''|'not queued'}; fails (nothing saved) 'not saved',
+        'unknown home BBS', 'BBS is off' or the reason of refused fields (module text) """
+    try:
+        fields = _fields(msg, MSG_FIELDS)
+        typ = fields.get('message_type', 'P').upper()
+        if typ not in TYPS:
+            raise ValueError(f'message_type one of {TYPS}')
+        enc = _encoding(fields.get('encoding') or 'UTF-8')
+        if mid < 0:
+            raise ValueError('mid >= 0')
+        if len(home_bbs) > ADDR_MAX:
+            raise ValueError(f'home_bbs: at most {ADDR_MAX} characters')
+    except ValueError as ex:        # the window's fields: a reason for it, not an error with a trace in the log
+        raise JobFailed(str(ex)) from None
     bbs = _bbs(core)
     if home_bbs not in ('', 'AUTO') and home_bbs not in ((bbs.get_pms_cfg() or {}).get('home_bbs') or []):
         raise JobFailed('unknown home BBS')
@@ -107,7 +126,7 @@ def _msg_save(core, msg, mid, send, home_bbs):
     struc.update(message_type=typ, msg=fields.get('text', '').encode(enc, 'ignore'))
     if mid and _own_draft(bbs, mid):
         struc['mid'] = mid
-        if not bbs.update_msg(struc):
+        if not bbs.update_msg(struc, flags=('E',)):        # the DB checks again: a draft only (CORE>BBS-23)
             raise JobFailed('not saved')
     else:
         mid = bbs.new_msg(struc)
@@ -116,24 +135,28 @@ def _msg_save(core, msg, mid, send, home_bbs):
     mid = int(mid)
     core.ui_events.publish('bbs_msg_saved', mid=mid, sent=False)
     if not send:
-        return
+        return {'mid': mid, 'sent': False, 'error': ''}
     if home_bbs in ('', 'AUTO'):
         queued = bbs.add_local_msg_to_fwd_by_id(mid)
     else:
         queued = bbs.add_local_msg_to_fwd_by_id(mid, home_bbs.split('.')[0])
     if not queued:
-        raise JobFailed('not queued')
+        return {'mid': mid, 'sent': False, 'error': 'not queued'}
     core.ui_events.publish('bbs_msg_saved', mid=mid, sent=True)
+    return {'mid': mid, 'sent': True, 'error': ''}
 
 
-@command('bbs.template_save', role='operator', slow=True, local_only=True, key='',
-         args={'row': dict, 'mid': (int, 0)})
+@query('bbs.template_save', role='operator', slow=True, local_only=True, args={'row': dict, 'mid': (int, 0)})
 def _template_save(core, row, mid):
     """ row {from_call (an own call), to_call, to_bbs, typ, subject, msg}: saved as template (flag VL; mid: that
-        own template again). Event bbs_msg_saved(mid, sent=False); fails with the writer's reason """
-    fields = _fields(row, TEMPLATE_FIELDS)
-    if mid < 0:
-        raise ValueError('mid >= 0')
+        own template again). Event bbs_msg_saved(mid, sent=False); -> {mid, sent False, error ''}; fails (nothing
+        saved) with the writer's reason or the reason of refused fields (module text) """
+    try:
+        fields = _fields(row, TEMPLATE_FIELDS)
+        if mid < 0:
+            raise ValueError('mid >= 0')
+    except ValueError as ex:        # the window's fields: a reason for it, not an error with a trace in the log
+        raise JobFailed(str(ex)) from None
     bbs = _bbs(core)
     from bbs.bbs_center_write import BbsCenterWrite
     if mid:
@@ -142,3 +165,4 @@ def _template_save(core, row, mid):
     if not ok:
         raise JobFailed(str(got or 'not saved'))
     core.ui_events.publish('bbs_msg_saved', mid=int(got), sent=False)
+    return {'mid': int(got), 'sent': False, 'error': ''}

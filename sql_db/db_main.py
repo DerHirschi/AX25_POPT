@@ -520,7 +520,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         # thread (GUI new mail, core system mail, forward) inserted in between
         return self._insert(query, query_data) or 0
 
-    def bbs_update_out_msg(self, msg_struc: dict):
+    OUT_EDIT_FLAGS = ('E', 'VL')    # what bbs_update_out_msg may overwrite: a draft, a template
+
+    def bbs_update_out_msg(self, msg_struc: dict, flags=OUT_EDIT_FLAGS):
+        """ flags: the flags the row may have (a subset of OUT_EDIT_FLAGS; bbs.msg_save: ('E',) only, R55) """
+        flags = tuple(flags or ())
+        if not flags or any(f not in self.OUT_EDIT_FLAGS for f in flags):
+            raise ValueError(f'flags: a subset of {self.OUT_EDIT_FLAGS}')
+        flag_in = ', '.join(['%s'] * len(flags))
         mid = msg_struc.get('mid', '')
         from_call = msg_struc.get('sender', '')
         from_bbs = msg_struc.get('sender_bbs', '')
@@ -546,7 +553,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "msg=%s, "
                  "time=%s, "
                  "utctime=%s, "
-                 "type=%s WHERE MID=%s AND flag IN ('E', 'VL');"       # a draft or template only
+                 f"type=%s WHERE MID=%s AND flag IN ({flag_in});"       # a draft or template only
                  )
         query_data = (from_call,
                       from_bbs,
@@ -560,13 +567,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                       msg_time,
                       utctime,
                       typ,
-                      mid)
+                      mid) + flags
         # KOORDINATION>BBS-105: never a mail in the forward or a received one's number (the callers check before,
         # the WHERE closes the time between); False when no draft / template has this MID
         if not mid:
             return False
         self._commit_query_bin(query, query_data)
-        rows = self._send_query_bin("SELECT COUNT(*) FROM pms_out_msg WHERE MID=%s AND flag IN ('E', 'VL');", (mid,))
+        rows = self._send_query_bin(f"SELECT COUNT(*) FROM pms_out_msg WHERE MID=%s AND flag IN ({flag_in});",
+                                    (mid,) + flags)
         return bool(rows) and rows[0][0] > 0
 
     def bbs_insert_local_msg_to_fwd(self, msg_struc: dict):

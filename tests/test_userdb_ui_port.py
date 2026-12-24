@@ -147,9 +147,10 @@ class TestUserDbWindow(TmpDataDirMixin, unittest.TestCase):
         self.admin.subscribe(self.rec, kinds={'job_done'})
         self.op.subscribe(self.rec, kinds={'job_done'})
 
-    def run_job(self, client, name, /, **args):
-        """ the job_done of the command (fast: in this thread; slow: from the worker, waited for) """
-        job = client.call(name, **args)
+    def run_job(self, client, name, /, ask='call', **args):
+        """ the job_done of the command (fast: in this thread; slow: from the worker, waited for); ask='query': a
+            slow query (its answer is job_done.result) """
+        job = getattr(client, ask)(name, **args)
         self.core.ui_jobs.run_fast()
         end = time.monotonic() + 5
         while time.monotonic() < end:
@@ -159,6 +160,33 @@ class TestUserDbWindow(TmpDataDirMixin, unittest.TestCase):
                 return done[-1]
             time.sleep(0.01)
         self.fail(f'{name}: no job_done')
+
+    def test_slow_reads_peer_params_and_net_seen(self):
+        """ R56 (USERDB-66): the two DB reads of the window are slow queries - the answer comes as job_done.result """
+        from core.ui_port.queries import QUERIES
+        for name in ('userdb.peer_params', 'userdb.net_seen'):
+            self.assertTrue(QUERIES[name].slow, name)
+            self.assertEqual((QUERIES[name].role, QUERIES[name].local_only), ('operator', True), name)
+        recs = [{'call': 'MD1ABC', 'port': 0, 'last_seen': 2}, {'call': 'MD1ABC', 'port': 1, 'last_seen': 1}]
+        store = mock.Mock()
+        store.get_all_ports.return_value = recs
+        self.core.get_peer_params = lambda: store
+        done = self.run_job(self.op, 'userdb.peer_params', ask='query', call='md1abc-7')
+        self.assertEqual((done['ok'], done['result']), (True, recs))
+        store.get_all_ports.assert_called_once_with('MD1ABC-7')
+        store.get_all_ports.side_effect = RuntimeError('db gone')
+        with self.assertLogs('PoPT', 'WARNING'):
+            done = self.run_job(self.op, 'userdb.peer_params', ask='query', call='MD1ABC')
+        self.assertEqual((done['ok'], done['result']), (True, None))       # "not available", no error text
+        self.core.get_peer_params = lambda: None
+        self.assertIsNone(self.run_job(self.op, 'userdb.peer_params', ask='query', call='MD1ABC')['result'])
+        with mock.patch('core.net_inventory.seen.net_seen_line', return_value='MD1ABC via MD2XYZ') as line:
+            done = self.run_job(self.op, 'userdb.net_seen', ask='query', call='md1abc')
+        self.assertEqual(done['result'], 'MD1ABC via MD2XYZ')
+        line.assert_called_once_with(self.core, 'MD1ABC', sysop=True)
+        self.core.get_database = mock.Mock(side_effect=RuntimeError('no db yet'))
+        self.assertEqual(self.run_job(self.op, 'userdb.net_seen', ask='query', call='MD1ABC')['result'], '---')
+        self.assertFalse(self.run_job(self.op, 'userdb.net_seen', ask='query', call='MD1 ÄB')['ok'])
 
     def test_entry_is_a_plain_copy_without_passwords(self):
         ent = self.db.get_entry('MD1ABC', add_new=False)

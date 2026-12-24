@@ -22,6 +22,9 @@ Rules:
   * 'net': commands share the client's rate with its queries (clients.RATE_PER_S, M5); every command is audited (client, role, name, redacted arguments; refusals throttled, S5); a failure
     reaches the client as a general text, the details stay in the local log (S1).
   * A command gets plain arguments and returns nothing to the caller: no live object ever goes back.
+    result=True (KOORDINATION>CORE-96, cfg.import/cfg.export): what it returns goes out as job_done.result, plain
+    data of at most queries.RESULT_MAX_BYTES in the wire form (else the job fails) - as the slow queries do; to
+    the calling client only, client-less subscriptions get job_done without it (events.py).
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -83,10 +86,11 @@ def _check_size(name, value, depth=0):
 
 
 class Command:
-    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key')
+    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key', 'result')
 
-    def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None):
+    def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None, result=False):
         self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
+        self.result = bool(result)
         self.args = dict(args or {})        # name -> type | (type, default)
         self.doc = doc
         self.key = _default_key(self.args) if key is None else (key or None)
@@ -161,16 +165,19 @@ def _default_key(args: dict):
     return None
 
 
-def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None, key=None):
+def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None, key=None,
+            result: bool = False):
     """ registers fnc(core, **args) as command name. local_only: None = by area (S6). key: the argument that names
-    the target, part of the job name (None: the first of TARGET_ARGS the command has; '' or False: none) """
+    the target, part of the job name (None: the first of TARGET_ARGS the command has; '' or False: none).
+    result: its return value goes out as job_done.result (plain, sized) """
     role_rank(role)
     local_only = local_only_for(name, local_only)
 
     def deco(fnc):
         if name in COMMANDS:
             raise ValueError(f'command {name!r} registered twice')
-        COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip(), key=key)
+        COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip(), key=key,
+                                 result=result)
         return fnc
     return deco
 
@@ -247,6 +254,14 @@ def _net_guard(name, fnc):
     return run
 
 
+def _with_result(name: str, fnc):
+    """ the command's return value as plain data that fits into one wire message (JobFailed else) """
+    def run():
+        from core.ui_port.queries import _sized
+        return _sized(name, plain(fnc()))
+    return run
+
+
 def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '') -> int:
     """ queues the command on the core's JobRunner; job id (> 0). CommandRefused when it was not queued """
     try:
@@ -269,7 +284,9 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
         fnc = _net_guard(job_name, lambda: cmd.fnc(core, **args))
     else:
         fnc = lambda: cmd.fnc(core, **args)     # noqa: E731
-    job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin)
+    if cmd.result:
+        fnc = _with_result(cmd.name, fnc)
+    job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)
     if not job_id:
         raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')
     return job_id

@@ -42,8 +42,11 @@ class TestComposeWindow(unittest.TestCase):
         self.bbs = self.world.bbs
         # an earlier test may have loaded all area modules (areas.load()): userdb.prmail_all is asked then
         self.world.core.get_userDB = lambda: SimpleNamespace(get_all_PRmail=lambda: [], get_PRmail=lambda _c: '')
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        self.col = TkUiCollector(SimpleNamespace(), self.world.core.ui_events)     # bbs.msg_save's result (R55)
+        self.addCleanup(self.col.close)
         self.parent = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                      text_size=10, ui_client=self.world.client,
+                                      text_size=10, ui_client=self.world.client, ui_collector=self.col,
                                       toplevel_manager=SimpleNamespace(newPMS_MSG_win=None),
                                       on_bbsTab_select=lambda *_a: None)
 
@@ -58,6 +61,7 @@ class TestComposeWindow(unittest.TestCase):
         end = time.time() + 3
         while time.time() < end and not cond():
             self.world.pump()
+            self.col.drain()
             win.update()
             time.sleep(0.01)
 

@@ -594,3 +594,27 @@ def _locations(core, calls):
         if lat or lon or loc:
             out[call] = [float(lat or 0), float(lon or 0), str(loc or '')]
     return out
+
+
+# -- slow reads of the User-DB window (DB reads: in the worker, answer as job_done.result; R56, USERDB-66)
+@query('userdb.peer_params', role='operator', args={'call': str}, local_only=True, slow=True)
+def _peer_params(core, call):
+    """ the learned link parameters of call on every port (U7-6), newest first; None without store or on a DB
+        error (the window shows "not available") """
+    get_store = getattr(core, 'get_peer_params', None)
+    store = get_store() if callable(get_store) else None
+    if store is None:
+        return None
+    try:
+        return store.get_all_ports(_call(call))
+    except Exception as ex:     # a DB error never reaches the window: shown as "not available"
+        logger.warning(f'userdb.peer_params: {type(ex).__name__}')
+        return None
+
+
+@query('userdb.net_seen', role='operator', args={'call': str}, local_only=True, slow=True)
+def _net_seen(core, call):
+    """ PRIO 63: the 'seen in the net' line of the network inventory ('---' unknown / off); the sysop's view
+        (a hidden alias shown) """
+    from core.net_inventory.seen import net_seen_line
+    return net_seen_line(core, _call(call), sysop=True)

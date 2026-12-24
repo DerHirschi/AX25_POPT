@@ -1646,6 +1646,74 @@ _FULL_R47_DIGI = {
 }
 
 
+# Fern-GUI S2 R55: the Export/Import tab over the core's commands cfg.export / cfg.import (all 11 languages;
+# NL..ESP translated by an AI agent, placeholders kept)
+_FULL_R55_TRANSFER = {
+    'cfg_busy': ('Bitte warten …', 'Please wait …', 'Even geduld …', 'Veuillez patienter …', 'Čekejte prosím …',
+                 'Proszę czekać …', 'Aguarde …', 'Attendere …', 'Подождите …', 'Зачекайте …', 'Espere …'),
+    'cfg_err_no_core': ('Keine Verbindung zum PoPT-Kern – bitte später erneut versuchen.',
+                        'No connection to the PoPT core – please try again later.',
+                        'Geen verbinding met de PoPT-kern – probeer het later opnieuw.',
+                        'Pas de connexion au noyau PoPT – réessayez plus tard.',
+                        'Žádné spojení s jádrem PoPT – zkuste to později znovu.',
+                        'Brak połączenia z rdzeniem PoPT – spróbuj ponownie później.',
+                        'Sem ligação ao núcleo PoPT – tente novamente mais tarde.',
+                        'Nessuna connessione al nucleo PoPT – riprovare più tardi.',
+                        'Нет соединения с ядром PoPT – повторите попытку позже.',
+                        'Немає з’єднання з ядром PoPT – спробуйте пізніше.',
+                        'Sin conexión con el núcleo de PoPT – inténtelo más tarde.'),
+    'cfg_err_path': ('Kein gültiger Dateipfad (der Ordner muss vorhanden sein).',
+                     'Not a valid file path (the folder must exist).',
+                     'Geen geldig bestandspad (de map moet bestaan).',
+                     'Chemin de fichier non valide (le dossier doit exister).',
+                     'Neplatná cesta k souboru (složka musí existovat).',
+                     'Nieprawidłowa ścieżka pliku (folder musi istnieć).',
+                     'Caminho de ficheiro inválido (a pasta tem de existir).',
+                     'Percorso file non valido (la cartella deve esistere).',
+                     'Недопустимый путь к файлу (папка должна существовать).',
+                     'Недійсний шлях до файлу (тека має існувати).',
+                     'Ruta de archivo no válida (la carpeta debe existir).'),
+    'cfg_err_data_dir': ('Nie in den PoPT-Datenordner – bitte einen anderen Ordner wählen.',
+                         'Never into the PoPT data folder – please choose another folder.',
+                         'Nooit in de PoPT-gegevensmap – kies een andere map.',
+                         'Jamais dans le dossier de données PoPT – choisissez un autre dossier.',
+                         'Nikdy do datové složky PoPT – zvolte jinou složku.',
+                         'Nigdy do folderu danych PoPT – wybierz inny folder.',
+                         'Nunca na pasta de dados do PoPT – escolha outra pasta.',
+                         'Mai nella cartella dati di PoPT – scegliere un’altra cartella.',
+                         'Никогда в папку данных PoPT – выберите другую папку.',
+                         'Ніколи в теку даних PoPT – виберіть іншу теку.',
+                         'Nunca en la carpeta de datos de PoPT – elija otra carpeta.'),
+    'cfg_err_exists_foreign': ('Die Datei ist kein PoPT-Export und wird nicht ersetzt.',
+                               'The file is not a PoPT export and is not replaced.',
+                               'Het bestand is geen PoPT-export en wordt niet vervangen.',
+                               'Le fichier n’est pas un export PoPT et n’est pas remplacé.',
+                               'Soubor není export PoPT a nebude nahrazen.',
+                               'Plik nie jest eksportem PoPT i nie zostanie zastąpiony.',
+                               'O ficheiro não é uma exportação do PoPT e não é substituído.',
+                               'Il file non è un’esportazione PoPT e non viene sostituito.',
+                               'Файл не является экспортом PoPT и не заменяется.',
+                               'Файл не є експортом PoPT і не замінюється.',
+                               'El archivo no es una exportación de PoPT y no se reemplaza.'),
+    'cfg_err_refused': ('Vom PoPT-Kern abgelehnt: {}', 'Refused by the PoPT core: {}', 'Geweigerd door de PoPT-kern: {}',
+                        'Refusé par le noyau PoPT : {}', 'Odmítnuto jádrem PoPT: {}', 'Odrzucone przez rdzeń PoPT: {}',
+                        'Recusado pelo núcleo PoPT: {}', 'Rifiutato dal nucleo PoPT: {}', 'Отклонено ядром PoPT: {}',
+                        'Відхилено ядром PoPT: {}', 'Rechazado por el núcleo de PoPT: {}'),
+    'cfg_export_overwrite': ('Die Datei {} gibt es schon. Ersetzen?', 'The file {} exists already. Replace it?',
+                             'Het bestand {} bestaat al. Vervangen?', 'Le fichier {} existe déjà. Le remplacer ?',
+                             'Soubor {} již existuje. Nahradit?', 'Plik {} już istnieje. Zastąpić?',
+                             'O ficheiro {} já existe. Substituir?', 'Il file {} esiste già. Sostituirlo?',
+                             'Файл {} уже существует. Заменить?', 'Файл {} уже існує. Замінити?',
+                             'El archivo {} ya existe. ¿Reemplazarlo?'),
+    'cfg_ui_sections': ('Bleibt auf diesem Rechner, nicht übernommen: {}', 'Stays on this computer, not taken: {}',
+                        'Blijft op deze computer, niet overgenomen: {}', 'Reste sur cet ordinateur, non repris : {}',
+                        'Zůstává na tomto počítači, nepřevzato: {}', 'Zostaje na tym komputerze, nie przejęte: {}',
+                        'Fica neste computador, não importado: {}', 'Resta su questo computer, non ripreso: {}',
+                        'Остаётся на этом компьютере, не перенесено: {}', 'Лишається на цьому комп’ютері, не перенесено: {}',
+                        'Se queda en este ordenador, no se toma: {}'),
+}
+
+
 def _build() -> dict:
     table = {}
     translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
@@ -1655,6 +1723,7 @@ def _build() -> dict:
     table.update(_FULL_U7)
     table.update(_FULL_R46)
     table.update(_FULL_R47_DIGI)
+    table.update(_FULL_R55_TRANSFER)
     return table
 
 

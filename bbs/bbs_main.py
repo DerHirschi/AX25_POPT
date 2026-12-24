@@ -4264,12 +4264,15 @@ class BBS:
         except Exception as ex:     # noqa: BLE001  the mail is stored; collecting is a side job
             BBS_LOG.error(self._logTag + f'7plus: note failed ({type(ex).__name__})')
 
-    def update_msg(self, msg_struc: dict):
-        # Called fm guiBBS_newMSG._save_msg()
+    def update_msg(self, msg_struc: dict, flags=None):
+        """ an own draft / template again; flags: what the row may be (None: draft or template, the DB's
+            OUT_EDIT_FLAGS; bbs.msg_save passes ('E',)) """
         if not msg_struc.get('mid', ''):
             return False
         msg_struc['message_size'] = int(len(msg_struc['msg']))
-        return self._db.bbs_update_out_msg(msg_struc)
+        if flags is None:
+            return self._db.bbs_update_out_msg(msg_struc)
+        return self._db.bbs_update_out_msg(msg_struc, flags=tuple(flags))
 
     ####################################################################################
     def note_fwd_error(self, bbs_call: str, text: str):

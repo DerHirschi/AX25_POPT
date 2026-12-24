@@ -304,9 +304,15 @@ class MessageCenter(PoPTToplevel):
         ttk.Button(find, text=self._getTabStr('mc_ab_title'), command=self.open_address_book).pack(side=tk.RIGHT)
         self._count_label = ttk.Label(find)
         self._count_label.pack(side=tk.RIGHT, padx=(0, 8))
+        # GUI-176: the search row has no room for a long reason - the count says 'no data', the tip says why
+        self._count_tip = ''
+        self._tips.append(Tooltip(self._count_label, lambda: self._count_tip))
 
-        self._status = ttk.Label(page, anchor='w')
+        # GUI-176: width 1 - the line asks for no width of its own (a long reason must not widen the window, the
+        # fonts of vps are wider); it takes the page's width and wraps a longer text
+        self._status = ttk.Label(page, anchor='w', width=1)
         self._status.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+        self._status.bind('<Configure>', lambda e: self._status.configure(wraplength=max(e.width - 4, 50)), add='+')
         split = self._split = ttk.PanedWindow(page, orient=tk.HORIZONTAL)
         split.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(split, width=TREE_WIDTH)
@@ -676,8 +682,11 @@ class MessageCenter(PoPTToplevel):
             self._list.insert('', 'end', iid=str(i), values=row_values(row, no_time))
         total = self._page.total if self._page.total is not None else len(self._page.rows)
         if self._page.failed:
-            self._count_label.configure(text=self._no_data(self._list_error))
+            self._count_tip = self._no_data(self._list_error)
+            short = self._getTabStr('mc_no_answer' if self._list_error == pm.NO_ANSWER else 'mc_no_data')
+            self._count_label.configure(text=short)
         else:
+            self._count_tip = ''
             self._count_label.configure(text=self._getTabStr('mc_count').format(len(rows), total))
         self._update_more()
         self._set_preview('')

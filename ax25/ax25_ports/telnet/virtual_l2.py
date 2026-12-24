@@ -174,6 +174,10 @@ class VirtualStation:
             return -1
         return max(0, MAX_PENDING - len(self._pending))
 
+    def input_in_flight(self) -> bool:
+        """ User input not yet sent or not yet acknowledged by PoPT (any thread: a read of two containers) """
+        return bool(self._pending or self._unacked)
+
     def send_line(self, line: bytes) -> bool:
         return self.send_data(bytes(line) + b'\r')
 

@@ -1,15 +1,16 @@
 """Fern-GUI S2 order 6: the compose window's part of the BBS facade (bbs/bbs_ui_port_msg.py).
 
 Checks: the area contract; bbs.compose_cfg; bbs.msg_save encodes, saves new or the own draft again (never a mid
-that is no own draft of the outbox), queues with send, answers bbs_msg_saved right before job_done, fails
-'not saved' / 'not queued'; limits; bbs.template_save through BbsCenterWrite; operator, local only, slow.
+that is no own draft of the outbox, the DB asked for flag E only), queues with send; since R55 (KOORDINATION>BBS-114)
+a slow query: the answer is job_done.result {mid, sent, error}, 'not queued' with the draft's mid, failures without
+result; limits; bbs.template_save through BbsCenterWrite, the same way since BBS-115; operator, local only, slow.
 Fake core, no Tk, no DB. Inventions only (MD<n>xxx).
 """
 import unittest
 from unittest import mock
 
 from bbs import bbs_ui_port_msg as port
-from core.ui_port import COMMANDS, QUERIES, CommandRefused, NetSession, QueryRefused
+from core.ui_port import COMMANDS, QUERIES, NetSession, QueryRefused
 from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import thaw
 from bbs_facade_world import FacadeWorld
@@ -56,8 +57,8 @@ class FakeBbs:
         self.next_mid += 1
         return self.next_mid
 
-    def update_msg(self, struc):
-        self.calls.append(('update', dict(struc)))
+    def update_msg(self, struc, flags=None):
+        self.calls.append(('update', dict(struc, flags=flags)))
         return True
 
     def add_local_msg_to_fwd_by_id(self, mid, fwd_bbs_call=''):
@@ -80,15 +81,31 @@ class World(FacadeWorld):
         self.drain()
         return job
 
+    def save(self, name='bbs.msg_save', **args):
+        """ bbs.msg_save / bbs.template_save, slow queries: the job id (the answer in self.seen) """
+        job = self.client.query(name, **args)
+        assert isinstance(job, int) and job > 0, job
+        self.pump()
+        self.drain()
+        return job
+
 
 class TestBbsUiPortMsgContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port_msg'
     AREA = 'bbs'
-    SAMPLE_ARGS = {'msg': MSG, 'mid': 0, 'send': False, 'home_bbs': '',
+    # mid 7: an own draft saved again - bbs.msg_save writes, the round trip contract asks twice (same answer)
+    SAMPLE_ARGS = {'msg': MSG, 'mid': 7, 'send': False, 'home_bbs': '',
                    'row': {'from_call': 'MD1USR', 'to_call': 'MD2ABC', 'typ': 'P', 'subject': 's', 'msg': 't'}}
 
     def make_core(self):
-        return World(self).core
+        core = World(self).core
+        del core.ui_jobs._ensure_worker         # the real worker: the slow saves end with their job_done
+        writer = mock.Mock()                    # template 7 saved again: the same answer each time (round trip)
+        writer.save_template.return_value = (True, 7)
+        patch = mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return core
 
 
 class TestRegistered(unittest.TestCase):
@@ -96,8 +113,10 @@ class TestRegistered(unittest.TestCase):
         for name in NAMES:
             entry = QUERIES.get(name) or COMMANDS.get(name)
             self.assertEqual((entry.role, entry.local_only), ('operator', True), name)
-        self.assertTrue(COMMANDS['bbs.msg_save'].slow)
-        self.assertTrue(COMMANDS['bbs.template_save'].slow)
+        self.assertTrue(QUERIES['bbs.msg_save'].slow)
+        self.assertTrue(QUERIES['bbs.template_save'].slow)
+        self.assertNotIn('bbs.msg_save', COMMANDS)
+        self.assertNotIn('bbs.template_save', COMMANDS)
 
     def test_in_the_area_list(self):
         from core.ui_port import areas
@@ -105,11 +124,9 @@ class TestRegistered(unittest.TestCase):
 
     def test_not_from_the_network(self):
         net = NetSession(World(self).core, 'admin')
-        with self.assertRaises(QueryRefused):
-            net.query('bbs.compose_cfg')
-        for name in NAMES[1:]:
-            with self.subTest(name), self.assertRaises(CommandRefused):
-                net.call(name, msg=MSG, row={})
+        for name in NAMES:
+            with self.subTest(name), self.assertRaises(QueryRefused):
+                net.query(name, msg=MSG, row={})
 
 
 class TestComposeCfg(unittest.TestCase):
@@ -130,55 +147,67 @@ class TestMsgSave(unittest.TestCase):
         self.bbs = self.world.bbs
 
     def done(self, job):
-        return [f for k, f in self.world.seen if k == 'job_done' and f['id'] == job][-1]
+        [got] = [f for k, f in self.world.seen if k == 'job_done' and f['id'] == job]
+        return got
 
-    def test_new_message_encoded_and_answered_before_job_done(self):
-        job = self.world.call('bbs.msg_save', msg=MSG)
+    def test_new_message_encoded_and_the_mid_in_the_result(self):
+        job = self.world.save(msg=MSG)
         [(what, struc)] = self.bbs.calls
         self.assertEqual(what, 'new')
         self.assertEqual(struc['msg'], 'Grüße\r73'.encode('cp437'))
         self.assertEqual((struc['receiver'], struc['recipient_bbs'], struc['message_type'], struc['subject']),
                          ('MD2ABC', 'MD2BBS.#BY.DEU.EU', 'P', 'Wochenrunde'))
         self.assertNotIn('text', struc)
-        self.assertEqual([k for k, _f in self.world.seen], ['bbs_msg_saved', 'job_done'])
-        self.assertEqual(self.world.seen[0][1], {'mid': 41, 'sent': False})
-        self.assertTrue(self.done(job)['ok'])
+        got = self.done(job)
+        self.assertEqual((got['ok'], got['error'], thaw(got['result'])), (True, '', {'mid': 41, 'sent': False,
+                                                                                      'error': ''}))
+        self.assertIn(('bbs_msg_saved', {'mid': 41, 'sent': False}), self.world.seen)   # for other windows
 
-    def test_own_draft_saved_again_any_other_mid_new(self):
-        self.world.call('bbs.msg_save', msg=MSG, mid=7)
-        self.world.call('bbs.msg_save', msg=MSG, mid=8)        # in the forward already (flag F)
-        self.world.call('bbs.msg_save', msg=MSG, mid=99)       # a received mail's mid (answer): not in the outbox
-        self.assertEqual([(c[0], c[1].get('mid')) for c in self.bbs.calls],
-                         [('update', 7), ('new', ''), ('new', '')])
-        self.assertEqual([f['mid'] for k, f in self.world.seen if k == 'bbs_msg_saved'], [7, 41, 42])
+    def test_own_draft_saved_again_flag_e_only_any_other_mid_new(self):
+        jobs = [self.world.save(msg=MSG, mid=7), self.world.save(msg=MSG, mid=8),  # 8: in the forward (flag F)
+                self.world.save(msg=MSG, mid=99)]           # a received mail's mid (answer): not in the outbox
+        self.assertEqual([(c[0], c[1].get('mid'), c[1].get('flags')) for c in self.bbs.calls],
+                         [('update', 7, ('E',)), ('new', '', None), ('new', '', None)])
+        self.assertEqual([thaw(self.done(j)['result'])['mid'] for j in jobs], [7, 41, 42])
 
     def test_send_queues_auto_and_home_bbs(self):
-        self.world.call('bbs.msg_save', msg=MSG, send=True)
-        self.world.call('bbs.msg_save', msg=MSG, mid=7, send=True, home_bbs='MD3BBS.#NI.DEU.EU')
+        one = self.world.save(msg=MSG, send=True)
+        two = self.world.save(msg=MSG, mid=7, send=True, home_bbs='MD3BBS.#NI.DEU.EU')
         self.assertEqual([c for c in self.bbs.calls if c[0] == 'queue'], [('queue', 41, ''), ('queue', 7, 'MD3BBS')])
+        self.assertEqual([thaw(self.done(j)['result']) for j in (one, two)],
+                         [{'mid': 41, 'sent': True, 'error': ''}, {'mid': 7, 'sent': True, 'error': ''}])
         self.assertEqual([(f['mid'], f['sent']) for k, f in self.world.seen if k == 'bbs_msg_saved'],
                          [(41, False), (41, True), (7, False), (7, True)])
 
-    def test_not_queued_keeps_the_draft(self):
+    def test_not_queued_keeps_the_draft_mid(self):
         self.bbs.queued = False
-        job = self.world.call('bbs.msg_save', msg=MSG, send=True)
-        self.assertEqual((self.done(job)['ok'], self.done(job)['error']), (False, 'not queued'))
-        self.assertEqual([k for k, _f in self.world.seen], ['bbs_msg_saved', 'job_done'])
-        self.assertEqual(self.world.seen[0][1], {'mid': 41, 'sent': False})
+        got = self.done(self.world.save(msg=MSG, send=True))
+        self.assertEqual((got['ok'], thaw(got['result'])), (True, {'mid': 41, 'sent': False, 'error': 'not queued'}))
+        self.assertEqual([f for k, f in self.world.seen if k == 'bbs_msg_saved'], [{'mid': 41, 'sent': False}])
 
-    def test_not_saved(self):
+    def test_failures_without_result(self):
         self.bbs.new_msg = lambda struc: 0
-        job = self.world.call('bbs.msg_save', msg=MSG, send=True)
-        self.assertEqual(self.done(job)['error'], 'not saved')
-        self.assertEqual([k for k, _f in self.world.seen], ['job_done'])
+        got = self.done(self.world.save(msg=MSG, send=True))
+        self.assertEqual((got['ok'], got['error'], got['result']), (False, 'not saved', None))
+        self.bbs.update_msg = lambda struc, flags=None: False      # the draft went to the forward in between
+        got = self.done(self.world.save(msg=MSG, mid=7))
+        self.assertEqual((got['ok'], got['error'], got['result']), (False, 'not saved', None))
+        got = self.done(self.world.save(msg=dict(MSG, subject='x' * 201)))
+        self.assertEqual((got['ok'], got['error'], got['result']), (False, 'subject: at most 200 characters', None))
+        self.assertEqual([k for k, _f in self.world.seen], ['job_done'] * 3)
+
+    def test_refused_at_once(self):
+        with self.assertRaises(QueryRefused):
+            self.world.client.query('bbs.msg_save', msg='text')
+        self.assertEqual(self.bbs.calls, [])
 
     def test_limits(self):
-        fnc = COMMANDS['bbs.msg_save'].fnc
+        fnc = QUERIES['bbs.msg_save'].fnc
         core = self.world.core
         for msg, args in (({'password': 'x'}, {}), ({'subject': 7}, {}), ({'subject': 'x' * 201}, {}),
                           ({'text': 'x' * (port.TEXT_MAX + 1)}, {}), ({'message_type': 'X'}, {}),
                           ({'encoding': 'nonsense-8'}, {}), ({}, {'mid': -1}), ({}, {'home_bbs': 'x' * 61})):
-            with self.subTest(msg=msg, args=args), self.assertRaises(ValueError):
+            with self.subTest(msg=msg, args=args), self.assertRaises(JobFailed):
                 fnc(core, **dict({'msg': dict(MSG, **msg), 'mid': 0, 'send': False, 'home_bbs': ''}, **args))
         with self.assertRaisesRegex(JobFailed, 'unknown home BBS'):
             fnc(core, msg=MSG, mid=0, send=True, home_bbs='MD9BBS.#XX.DEU.EU')
@@ -187,36 +216,59 @@ class TestMsgSave(unittest.TestCase):
     def test_off(self):
         self.world.bbs = None
         with self.assertRaisesRegex(JobFailed, port.OFF):
-            COMMANDS['bbs.msg_save'].fnc(self.world.core, msg=MSG, mid=0, send=False, home_bbs='')
+            QUERIES['bbs.msg_save'].fnc(self.world.core, msg=MSG, mid=0, send=False, home_bbs='')
 
 
 class TestTemplateSave(unittest.TestCase):
+    """ KOORDINATION>BBS-115: a slow query with the result form of msg_save """
     ROW = {'from_call': 'MD1USR', 'to_call': 'MD2ABC', 'to_bbs': 'MD2BBS', 'typ': 'P', 'subject': 's', 'msg': 't'}
 
-    def test_through_the_writer(self):
-        world = World(self)
-        writer = mock.Mock()
-        writer.save_template.return_value = (True, 9)
-        with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer) as cls:
-            world.call('bbs.template_save', row=self.ROW, mid=9)
-        self.assertIs(cls.call_args[0][0](), world.bbs)
-        self.assertEqual(writer.save_template.call_args[0][0], dict(self.ROW, mid=9))
-        self.assertEqual([(k, f.get('mid')) for k, f in world.seen], [('bbs_msg_saved', 9), ('job_done', None)])
+    def setUp(self):
+        self.world = World(self)
+        self.writer = mock.Mock()
+        patch = mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=self.writer)
+        self.cls = patch.start()
+        self.addCleanup(patch.stop)
 
-    def test_reason_of_the_writer(self):
-        world = World(self)
-        writer = mock.Mock()
-        writer.save_template.return_value = (False, 'no receiver')
-        with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer):
-            job = world.call('bbs.template_save', row=self.ROW)
-        self.assertEqual([(f['id'], f['error']) for k, f in world.seen], [(job, 'no receiver')])
-        self.assertNotIn('mid', writer.save_template.call_args[0][0])
+    def done(self, job):
+        [got] = [f for k, f in self.world.seen if k == 'job_done' and f['id'] == job]
+        return got
+
+    def test_through_the_writer_mid_in_the_result(self):
+        self.writer.save_template.return_value = (True, 9)
+        got = self.done(self.world.save('bbs.template_save', row=self.ROW, mid=9))
+        self.assertIs(self.cls.call_args[0][0](), self.world.bbs)
+        self.assertEqual(self.writer.save_template.call_args[0][0], dict(self.ROW, mid=9))
+        self.assertEqual((got['ok'], got['error'], thaw(got['result'])), (True, '', {'mid': 9, 'sent': False,
+                                                                                      'error': ''}))
+        self.assertIn(('bbs_msg_saved', {'mid': 9, 'sent': False}), self.world.seen)    # for other windows
+
+    def test_reason_of_the_writer_without_result(self):
+        self.writer.save_template.return_value = (False, 'not an own draft or template')
+        got = self.done(self.world.save('bbs.template_save', row=self.ROW))
+        self.assertEqual((got['ok'], got['error'], got['result']), (False, 'not an own draft or template', None))
+        self.assertNotIn('mid', self.writer.save_template.call_args[0][0])
+        self.writer.save_template.return_value = (False, '')
+        got = self.done(self.world.save('bbs.template_save', row=self.ROW))
+        self.assertEqual((got['ok'], got['error']), (False, 'not saved'))
+        self.assertEqual([k for k, _f in self.world.seen], ['job_done'] * 2)
+
+    def test_refused_fields_without_result(self):
+        got = self.done(self.world.save('bbs.template_save', row=dict(self.ROW, subject='x' * 201)))
+        self.assertEqual((got['ok'], got['error'], got['result']), (False, 'subject: at most 200 characters', None))
+        self.writer.save_template.assert_not_called()
 
     def test_limits(self):
-        fnc = COMMANDS['bbs.template_save'].fnc
-        for row in ({'mid': 3}, {'msg': b'x'}, {'subject': 'x' * 201}):
-            with self.subTest(row), self.assertRaises(ValueError):
-                fnc(World(self).core, row=row, mid=0)
+        fnc = QUERIES['bbs.template_save'].fnc
+        for row, mid in (({'mid': 3}, 0), ({'msg': b'x'}, 0), ({'subject': 'x' * 201}, 0), ({}, -1)):
+            with self.subTest(row=row, mid=mid), self.assertRaises(JobFailed):
+                fnc(self.world.core, row=dict(self.ROW, **row), mid=mid)
+        self.writer.save_template.assert_not_called()
+
+    def test_off(self):
+        self.world.bbs = None
+        with self.assertRaisesRegex(JobFailed, port.OFF):
+            QUERIES['bbs.template_save'].fnc(self.world.core, row=self.ROW, mid=0)
 
 
 if __name__ == '__main__':
