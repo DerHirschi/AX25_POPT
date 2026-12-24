@@ -42,3 +42,28 @@ def _routing_status(core):
     if not snap or not {'status', 'peers'} <= set(snap.get('parts', ())):
         return None
     return _plain({key: snap[key] for key in PARTS + ('parts',) if key in snap})
+
+
+def _count(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+@query('routing.health', role='operator', local_only=True)
+def _routing_health(core):
+    """ state of the router icon (GUI-177): {enabled, level off|ok|warn, links_up, links_total, problem}.
+    Reads only the published status part; before it is published (or from an older engine without the fields)
+    ok without counts, never a guessed warning """
+    engine = core.get_routing_engine()
+    out = {'enabled': False, 'level': 'off', 'links_up': None, 'links_total': None, 'problem': None}
+    if engine is None or not getattr(engine, 'enabled', False):
+        return out
+    out.update(enabled=True, level='ok')
+    engine.want_snapshot('status')
+    snap = engine.latest_snapshot()
+    status = snap.get('status') if isinstance(snap, dict) else None
+    if not isinstance(status, dict):
+        return out
+    out['links_up'], out['links_total'] = _count(status.get('links_up')), _count(status.get('links_total'))
+    if status.get('problem'):
+        out.update(problem=str(status['problem']), level='warn')
+    return out
