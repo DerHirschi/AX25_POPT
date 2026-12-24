@@ -59,7 +59,8 @@ class TestMapping(unittest.TestCase):
         self.assertEqual(missing, [])
         self.assertEqual({k for k, _f in SAMPLES} | {'resync', 'save_all', 'snapshot_changed', 'cfg_changed',
                                                     'qso_new', 'mon_new', 'bbs_attach_changed',
-                                                    'port_cfg_applied', 'bbs_changed', 'bbs_msg_saved'}, set(KINDS))
+                                                    'port_cfg_applied', 'bbs_changed', 'bbs_msg_saved',
+                                                    'stats_ready'}, set(KINDS))
 
     def test_window_has_every_method(self):
         """ a renamed window method would show nothing without an error: they all exist on the main window """

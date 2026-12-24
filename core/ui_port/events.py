@@ -60,9 +60,10 @@ KINDS = {
     'qso_new':         ('ch_id', 'seq'),                    # S2: the QSO stream of a channel has new entries
     'mon_new':         ('seq',),                            # S2: the monitor stream has new frames
     'port_cfg_applied': ('port_id', 'result', 'connections'),   # S2: port.apply_cfg/reinit/delete done
-    'bbs_attach_changed': (),
+    'bbs_attach_changed': (),                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
     'bbs_changed':     ('what',),                           # S2 (DEV-BBS): forward partners / status changed
-    'bbs_msg_saved':   ('mid', 'sent'),                     # S2 (DEV-BBS): answer to bbs.msg_save/msg_send                               # S2 (DEV-BBS, PRIO 88): attachment index/pending
+    'bbs_msg_saved':   ('mid', 'sent'),                     # S2 (DEV-BBS): answer to bbs.msg_save/msg_send
+    'stats_ready':     ('kind', 'provider'),                # S2 (DEV-Statistik): a stats.cached refresh is done
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
