@@ -19,6 +19,7 @@ from cfg.constant import SERVICE_CH_START
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_ADMIN
 from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
+from prp.prp_station_view import controls_remote, user_channel, prp_capable, station_state
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
 from . import row_menu as rmenu
 from .channel_strip import ChannelStrip
@@ -38,62 +39,6 @@ LOGIN_WAIT_S      = 120.0
 FAIL_SHOW_S       = 30.0       # so lange blinkt eine Leuchte nach abgelehnter Anmeldung / gescheitertem Handshake
 
 
-
-
-def _ident_typ(ident) -> str:
-    return str(getattr(ident, 'typ', '') or '')
-
-
-def controls_remote(prp) -> bool:
-    """
-    Gehört diese Verbindung in die Stationsliste? Gesteuert wird immer von einer Sysop-Station aus.
-    Maßgeblich ist die Kennung der Gegenstation - aus dem PRP-Handshake, sonst die, die sie beim
-    Connect geschickt hat (CLI). Richtung und eigene CLI-Kennung täuschen beim Loopback.
-    - Gegenstation ist keine Sysop-Station (Node ...): wir steuern sie -> zeigen
-    - Gegenstation ist Sysop: nur zeigen, wenn wir selbst Sysop sind (Loopback MD2SAW > MD2SAW-1)
-    - Gegenstation unbekannt (kein PoPT erkannt): nur zeigen, wenn wir Sysop sind
-    """
-    cli = getattr(prp, 'cli', None)
-    get_own = getattr(cli, 'get_own_stat_identy', None)
-    try:
-        own_typ = _ident_typ(get_own()) if callable(get_own) else ''
-    except (AttributeError, TypeError, ValueError):
-        own_typ = ''
-    try:
-        remote = prp.prp_state_manager.get_remote('stat_identy')
-    except AttributeError:
-        remote = None
-    rem_typ = _ident_typ(remote) or _ident_typ(getattr(cli, 'stat_identifier', None))
-    if rem_typ:
-        return rem_typ != 'SYSOP' or own_typ == 'SYSOP'
-    return own_typ == 'SYSOP'
-
-
-def user_channel(conn) -> bool:
-    """ Only user channels 1 .. SERVICE_CH_START - 1; service channels (forward, node internal ...) never
-        (user wish R41). Unknown channel -> no. """
-    try:
-        ch = int(getattr(conn, 'ch_index', 0))
-    except (TypeError, ValueError):
-        return False
-    return 0 < ch < SERVICE_CH_START
-
-
-def prp_capable(prp) -> bool:
-    """ The station speaks PRP: handshake done or running, or its identity (handshake, else the one it sent at
-        connect via the CLI) is PoPT. Errors -> no. """
-    try:
-        if prp.is_handshake or prp.prp_handshake.is_pending:
-            return True
-    except AttributeError:
-        pass        # PRP stub without handshake state: decide by the identity below
-    try:
-        remote = prp.prp_state_manager.get_remote('stat_identy')
-    except AttributeError:
-        remote = None
-    if remote is None:
-        remote = getattr(getattr(prp, 'cli', None), 'stat_identifier', None)
-    return str(getattr(remote, 'software', '') or '').startswith('PoPT')
 
 
 def _signs(prp) -> bool:
@@ -262,11 +207,7 @@ class PRPAdminWindow(tk.Toplevel):
 
     @staticmethod
     def _station_state(prp):
-        if not prp.is_handshake:
-            return 'none'
-        if prp.get_rem_state_by_key('login_ok'):
-            return 'admin'
-        return 'handshake'
+        return station_state(prp)
 
     def _scan_stations(self, prefer=None):
         self._last_station_scan = time.time()
