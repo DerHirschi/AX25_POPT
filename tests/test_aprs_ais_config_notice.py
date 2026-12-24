@@ -2,7 +2,7 @@
 L20 (Lücken-Audit R42 Teil 2, KOORDINATION>APRS-34): APRS-IS is switched on, but the settings cannot log in
 (no call, no passcode, no server or port). Before, only the log said "Config Error" and PoPT never connected.
 
-    - core: one monitor line (UI event 'sysmsg') and one 'ais_config_error' in the connection history,
+    - core: one monitor line (core API sysmsg_to_gui) and one 'ais_config_error' in the connection history,
       at most once per hour for the same reason (the watchdog tries again every minute)
     - settings tab APRS-IS: saving with APRS-IS on and a missing value shows a warning; saved as before
     - nothing is sent: _login returns before any connection, as before
@@ -11,7 +11,6 @@ import unittest
 from unittest import mock
 
 from aprs_fakes import CfgStore, FakeHandler, ais_cfg, aprs_cfg_patch, make_aprs_main
-from core.ui_port.events import UiEvents
 from test_aprs_silent_errors import _TkCase
 
 
@@ -43,7 +42,7 @@ class TestCoreNotice(unittest.TestCase):
         p.__enter__()
         self.addCleanup(p.__exit__, None, None, None)
         handler = FakeHandler(stat_calls={0: ['MD9OWN']})
-        handler.ui_events = UiEvents()
+        handler.api.sysmsg_to_gui = lambda text: self._calls.append(text)
         main, _ = make_aprs_main(handler)
         main._ais_active = True                 # switched on; _login itself never connects here
         return main
@@ -58,8 +57,7 @@ class TestCoreNotice(unittest.TestCase):
         self.assertEqual(kinds, ['ais_config_error'])
         msgs = self._published(main)
         self.assertEqual(len(msgs), 1)
-        self.assertEqual(msgs[0]['target'], 'monitor')
-        self.assertIn('APRS-IS', msgs[0]['text'])
+        self.assertIn('APRS-IS', msgs[0])
 
     def test_port_zero_is_shown(self):
         main = self._main(ais_call='MD1AAA', ais_pass='12345', ais_host=('192.0.2.1', 0))
@@ -74,22 +72,13 @@ class TestCoreNotice(unittest.TestCase):
         with mock.patch('ax25aprs.aprs_station.APRS_IS'):
             main._login()
         for msg in self._published(main):
-            self.assertNotIn('S3CRETPC', msg['text'])
+            self.assertNotIn('S3CRETPC', msg)
 
     def _published(self, _main):
-        return [f for kind, f in self._calls if kind == 'sysmsg']
+        return list(self._calls)
 
     def setUp(self):
-        self._calls = []
-        from ax25aprs.aprs_station import APRSmain
-        orig = APRSmain._ui_publish
-
-        def spy(this, kind, **fields):
-            self._calls.append((kind, fields))
-            return orig(this, kind, **fields)
-        p = mock.patch('ax25aprs.aprs_station.APRSmain._ui_publish', spy)
-        p.start()
-        self.addCleanup(p.stop)
+        self._calls = []            # texts the core API got for the monitor (R51: no UI-event port on r50)
 
 
 class TestSettings(_TkCase):

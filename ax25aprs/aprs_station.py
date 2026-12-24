@@ -475,9 +475,12 @@ class APRSmain(object):
             return
         self._ais_event('ais_config_error')
         try:
+            send = getattr(getattr(self._port_handler, 'api', None), 'sysmsg_to_gui', None)
+            if send is None:                # headless / tests without core API
+                return
             lang = POPT_CFG.get_guiCFG_language()
             what = get_strTab(f'aprs_ais_cfg_err_{reason}', lang) if reason else '?'
-            self._ui_publish('sysmsg', text=get_strTab('aprs_ais_cfg_err', lang).format(what), target='monitor')
+            send(get_strTab('aprs_ais_cfg_err', lang).format(what))     # core API: queued for the GUI thread
         except Exception as ex:
             logger.debug(f"APRS-IS: config notice failed: {ex!r}")
 
