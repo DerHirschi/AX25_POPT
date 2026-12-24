@@ -500,14 +500,16 @@ class RoutingDB:
             quality = self.getquality(entry.quality, peer)
             if not quality:
                 continue
-            usable += 1
-            if damp is not None and damp.factor(peer) > 1:
-                damped_seen = True
+            if quality < HORIZON:               # a way at HORIZON is unreachable: no alternative (R49-FLAP-1)
+                usable += 1
+                if damp is not None and damp.factor(peer) > 1:
+                    damped_seen = True
             if not best_q or quality < best_q:
                 best_q, best_p = quality, peer
         if damped_seen and usable > 1:
             # NETROM-110: a wobbly link counts `factor` times worse, only if another usable way exists (only way:
-            # unchanged, like the probation); below HORIZON, a damped way never becomes 'unreachable'
+            # unchanged, like the probation); below HORIZON, a damped way never becomes 'unreachable', and a way at
+        # HORIZON never becomes reachable by it (Testwache R49-FLAP-1)
             best_q, best_p = self._find_best_damped(call, options, notthis, port_ok, damp)
         return best_q, best_p
 
@@ -525,7 +527,7 @@ class RoutingDB:
             if not quality:
                 continue
             factor = damp.factor(peer)
-            if factor > 1:
+            if factor > 1 and quality < HORIZON:
                 quality = min(HORIZON - 1, quality * factor)
             if not best_q or quality < best_q:
                 best_q, best_p = quality, peer
