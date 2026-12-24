@@ -14,6 +14,7 @@ the load: the port loop must never stand still (watchdog) and every command must
 
 Example values only: calls MD..., loopback, server port chosen by the OS.
 """
+import gc
 import os
 import random
 import shutil
@@ -149,6 +150,11 @@ class Client:
 
 class TestTelnetSoak(unittest.TestCase):
     def setUp(self):
+        # suite.sh loads tests/tk_main_thread_gc.py: the automatic GC is off and collects run only between tests.
+        # One test of an hour then never frees the cycles of its sessions (RSS 0.1 -> 12+ GB, Testwache 24.12.).
+        # No Tk here: switch it on for this test, tearDown restores the old state.
+        self._gc_was_enabled = gc.isenabled()
+        gc.enable()
         from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
         self.calls = [f'MD1S{i:02d}' for i in range(WORKERS)]
         setup_popt_cfg(PORT_ID, telnet={'station': NODE, 'max_sessions': WORKERS * 2 + 10,
@@ -197,13 +203,17 @@ class TestTelnetSoak(unittest.TestCase):
             time.sleep(0.05)
 
     def tearDown(self):
-        self.stop.set()
-        self.core_stop.set()
-        self.gui.join(5)
-        self.port.close()
-        self.thread.join(10)
-        self.access.stop()
-        shutil.rmtree(self.dir, ignore_errors=True)
+        try:
+            self.stop.set()
+            self.core_stop.set()
+            self.gui.join(5)
+            self.port.close()
+            self.thread.join(10)
+            self.access.stop()
+            shutil.rmtree(self.dir, ignore_errors=True)
+        finally:
+            if not self._gc_was_enabled:
+                gc.disable()
 
     # -- bookkeeping --------------------------------------------------------------------------------------
     def count(self, key):
@@ -402,7 +412,6 @@ class TestTelnetSoak(unittest.TestCase):
 
     @staticmethod
     def snapshot():
-        import gc
         gc.collect()
         return tracemalloc.take_snapshot().filter_traces((tracemalloc.Filter(False, tracemalloc.__file__),
                                                          tracemalloc.Filter(False, __file__)))
