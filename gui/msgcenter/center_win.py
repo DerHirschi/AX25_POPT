@@ -33,6 +33,9 @@ WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule
 TREE_WIDTH = 230
 TREE_MAX = 340                  # the tree grows with its longest folder name up to this (then the user drags)
 TREE_PAD = 14                   # px beside the text in a tree row
+MIN_W, MIN_H = 1040, 500       # minimum size of the window
+SEARCH_W = 16                   # chars of the search field at the minimum size, it grows with the window
+QUICK_W = 14                    # chars of the quick filter
 ROUTE_H = 64                    # E8: the way of the mail under its head (APRS route drawing)
 SEARCH_WINDOWS = 20            # word search: at most so many windows by itself, then the 'more' button
 REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
@@ -137,7 +140,8 @@ class MessageCenter(PoPTToplevel):
     def __init__(self, root_win, folder: str = 'pms_in'):
         super().__init__(root_win, size=WIN_SIZE, offset=(20, 20), manager_attr='MSG_Center_win')
         self.title(self._getTabStr('mc_title'))
-        self.minsize(900, 500)
+        # R49 fit: the longest folder toolbar (PL, +10 %) needs ~1010 px (vps, DejaVu); 900 cut its last button
+        self.minsize(MIN_W, MIN_H)
         # what the compose window BBS_newMSG takes from its parent window
         self.main_win = root_win.main_win
         self.style_name = getattr(root_win, 'style_name', '')
@@ -215,8 +219,9 @@ class MessageCenter(PoPTToplevel):
         find.pack(fill=tk.X, pady=(4, 4))
         ttk.Label(find, text=self._getTabStr('mc_search')).pack(side=tk.LEFT)
         self._search_var = tk.StringVar(self)
-        self._search = ttk.Entry(find, textvariable=self._search_var, width=36)
-        self._search.pack(side=tk.LEFT, padx=(4, 8))
+        # R49 fit: a small fixed width that grows with the window (width 36 cut the row at the minimum size)
+        self._search = ttk.Entry(find, textvariable=self._search_var, width=SEARCH_W)
+        self._search.pack(side=tk.LEFT, padx=(4, 8), fill=tk.X, expand=True)
         self._search.bind('<Return>', lambda _e: self._load_list())
         self._tips.append(Tooltip(self._search, self._getTabStr('mc_tip_search')))
         self._quick_names = {q: self._getTabStr(f'mc_q_{q}') for q in fm.QUICK_FILTERS}
@@ -226,7 +231,7 @@ class MessageCenter(PoPTToplevel):
         body.pack(side=tk.LEFT, padx=(0, 8))
         self._tips.append(Tooltip(body, self._getTabStr('mc_tip_search_body')))
         self._quick_var = tk.StringVar(self, self._quick_names['all'])
-        quick = ttk.Combobox(find, textvariable=self._quick_var, state='readonly', width=14,
+        quick = ttk.Combobox(find, textvariable=self._quick_var, state='readonly', width=QUICK_W,
                              values=list(self._quick_names.values()))
         quick.pack(side=tk.LEFT)
         quick.bind('<<ComboboxSelected>>', lambda _e: self._show_rows())

@@ -52,8 +52,9 @@ class AddressBookWin(PoPTToplevel):
         form.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
         self._vars = {k: tk.StringVar(self) for k in ('call', 'name', 'route', 'note')}
         self._fav = tk.BooleanVar(self, False)
-        for col, (key, label, width) in enumerate((('call', 'mc_ab_call', 11), ('name', 'mc_ab_name', 15),
-                                                  ('route', 'mc_ab_route', 22))):
+        # R49 fit: smaller fixed widths that grow with the window (11/15/22 cut the row at the minimum size)
+        for col, (key, label, width) in enumerate((('call', 'mc_ab_call', 8), ('name', 'mc_ab_name', 10),
+                                                  ('route', 'mc_ab_route', 14))):
             ttk.Label(form, text=self._getTabStr(label)).grid(row=0, column=col * 2, sticky='w', padx=(0, 4))
             ttk.Entry(form, textvariable=self._vars[key], width=width).grid(row=0, column=col * 2 + 1, sticky='we',
                                                                             padx=(0, 8))
@@ -63,7 +64,8 @@ class AddressBookWin(PoPTToplevel):
         ttk.Checkbutton(form, text=self._getTabStr('mc_ab_fav'), variable=self._fav).grid(row=1, column=4,
                                                                                          columnspan=2, sticky='w',
                                                                                          pady=(4, 0))
-        form.columnconfigure(3, weight=1)
+        for column, weight in ((1, 2), (3, 3), (5, 4)):
+            form.columnconfigure(column, weight=weight)
         btns = ttk.Frame(form)
         btns.grid(row=2, column=0, columnspan=6, sticky='we', pady=(6, 0))
         self._btn = {}
