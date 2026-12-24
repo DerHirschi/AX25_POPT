@@ -40,6 +40,8 @@ class TestComposeWindow(unittest.TestCase):
         from test_bbs_ui_port_msg import World
         self.world = World(self)                    # Fern-GUI S2 order 6: the window saves through the facade
         self.bbs = self.world.bbs
+        # an earlier test may have loaded all area modules (areas.load()): userdb.prmail_all is asked then
+        self.world.core.get_userDB = lambda: SimpleNamespace(get_all_PRmail=lambda: [], get_PRmail=lambda _c: '')
         self.parent = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
                                       text_size=10, ui_client=self.world.client,
                                       toplevel_manager=SimpleNamespace(newPMS_MSG_win=None),
