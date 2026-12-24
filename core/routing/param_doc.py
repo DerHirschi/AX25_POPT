@@ -23,6 +23,7 @@ from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX,
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
 from core.routing.ip.ip_config import LIMITS_RANGE
+from core.routing.param_doc_tr import TR
 
 DE, EN = 0, 1
 POPT = 'PoPT'
@@ -886,8 +887,11 @@ DOC = {
     'check.passive': Doc(
         'check', ('Beobachten', 'Watch'), ('Gelingende und scheiternde L4-Verbindungen zählen als Prüfung, ohne Funkverkehr.',
                                            'Working and failing L4 connections count as checks, without radio traffic.'),
-        ('Ein einzelner Fehlschlag sperrt nie; dafür braucht es mindestens eine NRR-Prüfung.',
-         'A single failure never locks; that needs at least one NRR check.'),
+        ('Ein L4-Fehlschlag macht den Weg verdächtig (nur Beobachtung, kein Funkverkehr). Gesperrt wird nie allein '
+         'durch L4: Dafür braucht es mindestens eine automatische NRR-Prüfung. Ohne neuen Fehler im Fehler-Zeitfenster '
+         'verfällt der Verdacht wieder.',
+         'An L4 failure makes the way suspect (watching only, no radio traffic). L4 alone never locks: that needs at '
+         'least one automatic NRR check. Without a new failure within the failure window the suspicion expires.'),
         advice=(
             'Eingeschaltet lassen (Vorgabe): kostet keinen Funkverkehr.',
             'Leave it on (default): it costs no radio traffic.'),
@@ -1012,10 +1016,12 @@ DOC = {
             'Keep the default 6 h; it only acts with "cyclic check" or "check alternatives too".'),
         unit='h', gui=_CHECK),
     'check.bytes_hour': Doc('check', ('Byte-Budget je Stunde', 'Byte budget per hour'),
-                            ('So viele Bytes dürfen NRR-Prüfungen je Stunde auf allen Hops zusammen kosten.',
-                             'NRR checks may cost this many bytes per hour on all hops together.'),
-                            ('PoPT schätzt die Kosten vorher und lässt Prüfungen aus, die das Budget sprengen.',
-                             'PoPT estimates the cost beforehand and skips checks that would exceed the budget.'),
+                            ('So viele Bytes dürfen automatische NRR-Prüfungen je Stunde auf allen Hops zusammen kosten.',
+                             'Automatic NRR checks may cost this many bytes per hour on all hops together.'),
+                            ('PoPT schätzt die Kosten vorher und lässt Prüfungen aus, die das Budget sprengen. '
+                             'Routenverfolgungen von Hand zählen nicht hinein; sie stehen getrennt im Reiter Prüfung.',
+                             'PoPT estimates the cost beforehand and skips checks that would exceed the budget. Manual '
+                             'route traces do not count; they are shown apart in the tab Check.'),
         advice=(
             'Vorgabe 4000 B je Stunde; über Funk nicht erhöhen.',
             'Default 4000 B per hour; do not raise it over radio.'),
@@ -1036,10 +1042,13 @@ DOC = {
     'check.fail_count': Doc('check', ('Fehler bis „tot“', 'Failures until "dead"'),
                             ('So viele Fehlschläge im Zeitfenster machen einen Weg tot.',
                              'This many failures within the window make a way dead.'),
-                            ('Mindestens einer davon muss aus einer NRR-Prüfung stammen. „no route“ oder „loop“ in '
-                             'der Antwort macht sofort tot.',
-                             'At least one of them must come from an NRR check. "no route" or "loop" in the answer '
-                             'makes it dead at once.'),
+                            ('Mindestens einer davon muss aus einer automatischen NRR-Prüfung stammen. So viele '
+                             'automatische Prüfungen in Folge ohne ok dazwischen machen ebenfalls tot, auch über das '
+                             'Zeitfenster hinaus. „no route“ in der Antwort macht sofort tot; „loop“ und „nicht '
+                             'erreicht“ zählen wie ein Timeout.',
+                             'At least one of them must come from an automatic NRR check. As many automatic checks in '
+                             'a row without an ok in between make it dead too, also beyond the window. "no route" in '
+                             'the answer makes it dead at once; "loop" and "not reached" count like a timeout.'),
         advice=(
             'Vorgabe 3; kleiner sperrt schneller, aber auch bei kurzen Störungen.',
             'Default 3; smaller locks faster, but also on short disturbances.'),
@@ -1049,7 +1058,14 @@ DOC = {
         gui=_CHECK),
     'check.fail_window': Doc('check', ('Fehler-Zeitfenster', 'Failure window'), ('Zeitfenster für „Fehler bis tot“.',
                                                                                   'Window for "failures until dead".'),
-                             ('Ältere Fehlschläge zählen nicht mehr.', 'Older failures no longer count.'),
+                             ('Ältere Fehlschläge zählen nicht mehr. Ausnahme: Automatische NRR-Prüfungen, die '
+                              'nacheinander ohne ok scheitern, zählen ohne Fenster. Ohne neuen Fehler im Fenster '
+                              'verfällt ein Verdacht. Passen die Nachprüfungen nicht ins Fenster, zeigt der Reiter '
+                              'Prüfung einen Hinweis.',
+                              'Older failures no longer count. Exception: automatic NRR checks failing one after the '
+                              'other without an ok count without the window. Without a new failure within the window a '
+                              'suspicion expires. If the rechecks do not fit into the window, the tab Check shows a '
+                              'note.'),
         effect=(
             'Größer: auch verstreute Fehlschläge machen einen Weg tot; bestimmt auch den automatischen '
              'Nachprüf-Abstand.',
@@ -1623,24 +1639,38 @@ def others(key: str, lang=EN) -> str:
     out = []
     for prog in _PROGRAMS:
         name, note_de, note_en = entry.get(prog, ('–', '', ''))
-        note = (note_de, note_en)[lang]
+        note = _t((note_de, note_en), lang)
         out.append(f'{prog} {name}' + (f' ({note})' if note else ''))
     return ' · '.join(out)
 
 
 def _lang(lang) -> int:
-    return DE if int(lang or 0) == DE else EN       # other languages: English
+    """Language index as in cfg.constant.LANG_IND (0 DE … 10 ES); unknown -> English."""
+    try:
+        lang = int(lang or 0)
+    except (TypeError, ValueError):
+        return EN
+    return lang if 0 <= lang <= 10 else EN
+
+
+def _t(pair, lang) -> str:
+    """Text of a (DE, EN) pair in the language; NL … ES from param_doc_tr.TR (key: the English text),
+    English when a translation is missing."""
+    lang = _lang(lang)
+    if lang <= EN:
+        return pair[lang]
+    return (TR.get(pair[EN]) or ('',) * 9)[lang - 2] or pair[EN]
 
 
 def _fmt(value, lang: int) -> str:
     if value is _NO_DEFAULT:
         return '–'
     if isinstance(value, bool):
-        return ('an', 'on')[lang] if value else ('aus', 'off')[lang]
+        return _t(('an', 'on'), lang) if value else _t(('aus', 'off'), lang)
     if isinstance(value, (list, tuple)):
-        return ', '.join(str(v) for v in value) or ('leer', 'empty')[lang]
+        return ', '.join(str(v) for v in value) or _t(('leer', 'empty'), lang)
     if value == '':
-        return ('leer', 'empty')[lang]
+        return _t(('leer', 'empty'), lang)
     return str(value)
 
 
@@ -1650,10 +1680,10 @@ def facts(key: str, lang=EN) -> str:
     out = []
     rng = value_range(key)
     if rng is not None:
-        out.append(f"{('Bereich', 'Range')[lang]} {rng[0]}–{rng[1]}")
-    out.append(f"{('Standard', 'Default')[lang]} {_fmt(default(key), lang)}")
+        out.append(f"{_t(('Bereich', 'Range'), lang)} {rng[0]}–{rng[1]}")
+    out.append(f"{_t(('Standard', 'Default'), lang)} {_fmt(default(key), lang)}")
     if entry.unit:
-        out.append(f"{('Einheit', 'Unit')[lang]} {entry.unit}")
+        out.append(f"{_t(('Einheit', 'Unit'), lang)} {entry.unit}")
     return ' · '.join(out)
 
 
@@ -1663,7 +1693,7 @@ def tooltip(key: str, lang=EN) -> str:
     if entry is None:
         return ''
     lang = _lang(lang)
-    return f'{entry.short[lang]}\n{facts(key, lang)}'
+    return f'{_t(entry.short, lang)}\n{facts(key, lang)}'
 
 
 CLI_WIDTH = 79
@@ -1688,14 +1718,14 @@ def cli_help(key: str, lang=EN, head: str = '', width: int = CLI_WIDTH) -> list:
     out = []
     if head:
         out += wrap(head) or ['']
-    out += wrap(f'{entry.name[lang]}: {entry.short[lang]}', '  ')
+    out += wrap(f'{_t(entry.name, lang)}: {_t(entry.short, lang)}', '  ')
     out += wrap(facts(key, lang), '  ')
-    if entry.text[lang]:
-        out += wrap(entry.text[lang])
+    if _t(entry.text, lang):
+        out += wrap(_t(entry.text, lang))
     for label, texts in zip(labels, (entry.effect, entry.advice)):
-        if texts[lang]:
-            out += wrap(f'{label[lang]}: {texts[lang]}', '  ')
-    out += wrap(f'{labels[2][lang]}: {entry.origin}', '  ')
+        if _t(texts, lang):
+            out += wrap(f'{_t(label, lang)}: {_t(texts, lang)}', '  ')
+    out += wrap(f'{_t(labels[2], lang)}: {entry.origin}', '  ')
     if key in OTHERS:
         out += wrap(f'BPQ/XRouter: {others(key, lang)}', '  ')
     return out
@@ -1718,46 +1748,46 @@ def render_markdown(lang=DE) -> str:
          ('Schlüssel', 'Key'), ('Herkunft', 'Origin'), ('Wirkung', 'Effect'), ('Empfehlung', 'Advice'),
          ('Übersicht', 'Overview'), ('Feste Werte (nicht einstellbar)', 'Fixed values (not adjustable)'),
          ('Name', 'Name'), ('Wert', 'Value'), ('Bedeutung', 'Meaning'), ('Ort', 'Place'))
-    tr = [x[lang] for x in t]
+    tr = [_t(x, lang) for x in t]
     out = [f'# {tr[0]}', '',
-           ('Die Schlüssel stehen unter „routing“ in der Konfiguration; * steht für einen Eintrag einer Tabelle. '
+           _t(('Die Schlüssel stehen unter „routing“ in der Konfiguration; * steht für einen Eintrag einer Tabelle. '
             'Herkunft nennt den Namen bei TheNetNode, PoPT = eigene Erweiterung.',
             'The keys are below "routing" in the config; * stands for one entry of a table. Origin gives the '
-            'name in TheNetNode, PoPT = own extension.')[lang], '',
-           ('BPQ/XRouter nennt den Namen mit derselben Bedeutung in diesen Programmen, eigene Zuordnung nach '
+            'name in TheNetNode, PoPT = own extension.'), lang), '',
+           _t(('BPQ/XRouter nennt den Namen mit derselben Bedeutung in diesen Programmen, eigene Zuordnung nach '
             'deren öffentlicher Doku; – heißt: kein Gegenstück. Quellen: ',
             'BPQ/XRouter gives the name with the same meaning in these programs, own assignment after their '
-            'public documentation; – means: no counterpart. Sources: ')[lang]
-           + '; '.join(f'{prog}: {texts[lang]}' for prog, texts in OTHER_SOURCES.items()) + '.', '']
+            'public documentation; – means: no counterpart. Sources: '), lang)
+           + '; '.join(f'{prog}: {_t(texts, lang)}' for prog, texts in OTHER_SOURCES.items()) + '.', '']
     for group, (t_de, t_en, i_de, i_en) in GROUPS.items():
-        out += [f'## {(t_de, t_en)[lang]}', '', (i_de, i_en)[lang], '']
+        out += [f'## {_t((t_de, t_en), lang)}', '', _t((i_de, i_en), lang), '']
         for key in keys(group):
             d = DOC[key]
-            out += [f'### {d.name[lang]}', '']
+            out += [f'### {_t(d.name, lang)}', '']
             line = [f'{tr[1]} `routing.{key}`']
             if d.cli:
                 line.append(f'CLI `{d.cli}`')
-            if d.gui[lang]:
-                line.append(f'GUI {d.gui[lang]}')
+            if _t(d.gui, lang):
+                line.append(f'GUI {_t(d.gui, lang)}')
             origin = f'{facts(key, lang)} · {tr[2]} {d.origin}'
             if key in OTHERS:
                 origin += f'  \nBPQ/XRouter: {others(key, lang)}'
             out += [' · '.join(line) + '  ', origin, '']
-            out += [d.short[lang] + ' ' + d.text[lang], '']
-            if d.effect[lang]:
-                out += [f'*{tr[3]}:* {d.effect[lang]}', '']
-            if d.advice[lang]:
-                out += [f'*{tr[4]}:* {d.advice[lang]}', '']
-    out += [f'## {tr[5]}', '', f'| {tr[7]} | {tr[1]} | {("Bereich", "Range")[lang]} | {("Standard", "Default")[lang]} '
+            out += [_t(d.short, lang) + ' ' + _t(d.text, lang), '']
+            if _t(d.effect, lang):
+                out += [f'*{tr[3]}:* {_t(d.effect, lang)}', '']
+            if _t(d.advice, lang):
+                out += [f'*{tr[4]}:* {_t(d.advice, lang)}', '']
+    out += [f'## {tr[5]}', '', f'| {tr[7]} | {tr[1]} | {_t(("Bereich", "Range"), lang)} | {_t(("Standard", "Default"), lang)} '
             f'| BPQ/XRouter |', '|---|---|---|---|---|']
     for key, d in DOC.items():
         rng = value_range(key)
-        out.append(f"| {d.name[lang]} | `{key}` | {f'{rng[0]}–{rng[1]}' if rng else ''} | "
+        out.append(f"| {_t(d.name, lang)} | `{key}` | {f'{rng[0]}–{rng[1]}' if rng else ''} | "
                    f"{_fmt(default(key), lang)} | {others(key, lang)} |")
     out += ['', f'## {tr[6]}', '', f'| {tr[7]} | {tr[8]} | {tr[9]} | {tr[2]} | BPQ/XRouter |',
             '|---|---|---|---|---|']
     for name, (value, unit, origin, de, en) in FIXED.items():
-        out.append(f"| {name} | {value} {unit} | {(de, en)[lang]} | {origin} | {others(name, lang)} |")
+        out.append(f"| {name} | {value} {unit} | {_t((de, en), lang)} | {origin} | {others(name, lang)} |")
     out.append('')
     return '\n'.join(out)
 

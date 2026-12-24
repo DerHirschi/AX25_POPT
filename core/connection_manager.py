@@ -18,11 +18,27 @@ def _next_free_ch(used, start: int) -> int:
     return ch
 
 
+try:
+    from ax25.ax25_l2.ax25_path import duplicate_digi          # DEV-AX25 (R41 3a), the one rule for both
+except ImportError:                                            # tree without it: the same rule here
+    def duplicate_digi(via_calls) -> str:
+        seen = set()
+        for via in via_calls or ():
+            call = str(getattr(via, 'call_str', via) or '').strip().upper().rstrip('*')
+            call = call[:-2] if call.endswith('-0') else call
+            if call and call in seen:
+                return call
+            seen.add(call)
+        return ''
+
+ERR_DUP_DIGI = 'Error: Duplicate digi'      # new_outgoing_connection: f'{ERR_DUP_DIGI} <call>' (startswith)
+
+
 def route_has_repeat(route) -> bool:
-    """ True if the same call with SSID is twice in a digi path (e.g. A, B, A). Such a path once used is
-        heard back and saved by the MH (ax25MHList all_routes), so it would be chosen again and again. """
-    calls = [str(c).strip().upper() for c in (route or [])]
-    return len(set(calls)) != len(calls)
+    """ True if the same call with SSID is twice in a digi path (e.g. A, B, A; SSID 0 = none, case and a
+        trailing '*' do not count). Such a path once used is heard back and saved by the MH (ax25MHList
+        all_routes), so it would be chosen again and again. """
+    return bool(duplicate_digi(route))
 
 
 def mh_auto_route(mh_entry) -> list:
@@ -118,11 +134,15 @@ class ConnectionManager:
             return False
         return True
 
+    def _ui(self, kind: str, **fields):
+        """ S1 U2: screen state as a UI event (core/ui_port) instead of a window call; never blocks, never raises """
+        events = getattr(getattr(self, '_popt_handler', None), 'ui_events', None)
+        if events is not None:
+            events.publish(kind, **fields)
+
     def _gui_conn_btn_update(self):
         """ outside _ch_lock """
-        gui = self._gui()
-        if hasattr(gui, 'conn_btn_update'):
-            gui.conn_btn_update()
+        self._ui('channel_changed', what='buttons')
 
     def accept_new_connection(self, connection):
         call_str    = str(connection.to_call_str)
@@ -135,21 +155,15 @@ class ConnectionManager:
         # logbook line: written by send_sys_Msg_to_gui below (one line per event)
         # GUI Stuff
         connection.send_sys_Msg_to_gui(msg)
-        if self._gui():
-            # TODO GUI Stuff > guiMain
-            # connect sound and spoken call: user channels 1-10 only, no service connection (conn_sound_ok, R49)
-            if conn_sound_ok(connection):
-                self._sound().new_conn_sound()
-                self.announce_call(connection, call_str)
-
-            self._gui().add_LivePath_plot(node=call_str,
-                                        ch_id=ch_id,
-                                          port_id=connection.port_id,
-                                          path=path,
-
-                                          )
-            self._gui().ch_status_update()
-            self._gui().conn_btn_update()
+        # connect sound and spoken call: as before only with a window (sound belongs to the GUI, Q4); user channels
+        # 1-10 only, no service connection (conn_sound_ok, R49)
+        if self._gui() and conn_sound_ok(connection):
+            self._sound().new_conn_sound()
+            self.announce_call(connection, call_str)
+        # S1 U2: live path and channel state as UI events
+        self._ui('livepath', node=call_str, ch_id=ch_id, port_id=int(connection.port_id), path=[str(c) for c in path])
+        self._ui('channel_changed', what='status')
+        self._ui('channel_changed', what='buttons')
         # Conn History
         self.update_conn_history(connection, disco=False)
 
@@ -160,18 +174,15 @@ class ConnectionManager:
         LOG_BOOK.info(fmt_logbook(ch_id, conn.my_call_str, msg, conn.uid, int(conn.port_id)))
         #conn.send_sys_Msg_to_gui(msg)
         if ch_id:
+            # S1 U2: QSO line, live path and channel state as UI events
+            self._ui('sysmsg', text=msg, target='qso', ch_id=ch_id)
+            self._ui('livepath', ch_id=ch_id, reset=True)
+            self._ui('channel_changed', what='status')
+            self._ui('channel_changed', what='buttons')
             if self._gui():
-                # TODO GUI Stuff > guiMain
                 # TODO: Trigger here, UserDB-Conn C
-                self._gui().sysMsg_to_qso(
-                    data=msg,
-                    ch_index=ch_id)
-
                 if ch_id < SERVICE_CH_START:
                     self._sound().disco_sound()
-                self._gui().resetHome_LivePath_plot(ch_id=ch_id)
-                self._gui().ch_status_update()
-                self._gui().conn_btn_update()
                 if conn.noty_bell:
                     self._popt_handler.api.reset_noty_bell_PH()
                 # === PRP GUI Update  handler
@@ -328,6 +339,16 @@ class ConnectionManager:
                 return False, f'Error: No AXIP Address - PORT-ID: {port_id}'
             if not axip_add[0]:
                 return False, f'Error: No AXIP Address - PORT-ID: {port_id}'
+        # a digi twice (given via_calls, or the link digi in front): clear answer instead of 'Busy'.
+        # build_new_connection (DEV-AX25, 3a) refuses it as well, as the last guard
+        port = self._popt_handler.port_manager.ax25_ports[port_id]
+        out_path = getattr(port, 'outgoing_path', None)
+        try:
+            dup = duplicate_digi(out_path(link_conn, via_calls) if callable(out_path) else via_calls)
+        except Exception:
+            dup = duplicate_digi(via_calls)
+        if dup:
+            return False, f'{ERR_DUP_DIGI} {dup}'
         connection = self._popt_handler.port_manager.ax25_ports[port_id].build_new_connection(own_call=own_call,
                                                                    dest_call=dest_call,
                                                                    via_calls=via_calls,
@@ -448,29 +469,6 @@ class ConnectionManager:
         return res_ssid
 
 
-    """
-    def reset_connection(self, connection):
-        msg = f'*** Reset fm {connection.to_call_str}'
-        lb_msg_1 = f'CH {int(connection.ch_index)} - {str(connection.my_call_str)}: *** Reset fm {connection.to_call_str}'
-        lb_msg = f"CH {int(connection.ch_index)} - {str(connection.my_call_str)}: - {str(connection.uid)} - Port: {int(connection.port_id)}"
-        LOG_BOOK.info(lb_msg)
-        LOG_BOOK.info(lb_msg_1)
-        if self._gui:
-            # TODO GUI Stuff > guiMain
-            if not connection.LINK_Connection:
-                # TODO: Trigger here, UserDB-Conn C
-                self._gui.sysMsg_to_qso(
-                    data=msg,
-                    ch_index=connection.ch_index
-                )
-                if 0 < connection.ch_index < SERVICE_CH_START:
-                    self._sound().new_conn_sound()
-                    speech = ' '.join(connection.to_call_str.replace('-', ' '))
-                    self._sound().sprech(speech, wait=False)
-
-            self._gui.ch_status_update()
-            self._gui.conn_btn_update()
-    """
 
     """
     @staticmethod

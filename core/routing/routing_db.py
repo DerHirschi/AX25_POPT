@@ -28,6 +28,7 @@ from core.routing.constants import (
 )
 from ax25.ax25_netrom.codec import norm_call, split_call
 from core.routing.debug_log import LOG as DEBUG_LOG
+from core.routing.lock_log import LockLog
 
 
 @dataclass
@@ -302,6 +303,8 @@ class RoutingDB:
         # A way released after a lock counts factor times worse (transport time), also in exports.
         self.route_penalty: dict[tuple[str, str], list] = {}
         self.change_hook = None             # callable(kind, text): history of the route check
+        self.lock_log = LockLog()           # NETROM-119: starts and ends of locks (core/routing/lock_log.py)
+        self.lock_hook = None               # callable(entry): history writes locks_YYYY-MM.jsonl
         # NETROM-110 (R49): flap damping of wobbly links (core/routing/flap_damp.py, set by the engine); None = off
         self.flap_damp = None
 
@@ -314,6 +317,12 @@ class RoutingDB:
             self.change_hook(kind, text)
         if len(self.changes) > self._max_changes:
             del self.changes[:len(self.changes) - self._max_changes]
+
+    def log_lock(self, entry: dict):
+        """NETROM-119: one start or end of a lock (lock_log.make_entry)"""
+        self.lock_log.add(entry)
+        if self.lock_hook is not None:
+            self.lock_hook(entry)
 
     # ---- peers ---------------------------------------------------------
     def set_peers(self, peers: list[Peer]):

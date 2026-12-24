@@ -108,6 +108,13 @@ def getNew_port_cfg():
         parm_T1_max = 30000,         # R42: upper limit of the grown T1 in ms (retries; never below 3 x SRTT)
         parm_T1_jitter = 30,         # R42 AX-HT1: random addition to T1 in percent (hidden stations behind a digi)
         parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
+        parm_rnr_courtesy = False,          # R43 RNR channel courtesy (AX25_RNR_HOEFLICHKEIT 5.7), port = link default
+        parm_rnr_courtesy_hold_s = 10,      # s, peer held after the last foreign frame
+        parm_rnr_courtesy_max_s = 120,      # s, at most in a row (0 = courtesy off)
+        parm_rnr_courtesy_rr_min_s = 10,    # s, no courtesy after the upper limit
+        parm_rnr_courtesy_active_s = 30,    # s, only when the peer sent an I frame within this time
+        parm_rnr_courtesy_ui = False,       # UI frames count as foreign traffic (spec 5.6, RNR-K1: default no)
+        parm_rnr_courtesy_own = False,      # frames of our own other links count
         parm_T2_learn = False,       # PRIO 50 F2: learn a shorter T2 from early repeats of the peer (per link)
         parm_rx_wait_bypass = 'off', # PRIO 50: answers before the wait after RX ends: off / poll / ack
         parm_ui_gateway = False,     # PRIO 9 L3 (2): UI via ROUTING-ALIAS-n sent again on port n (TNN gateway_ui)
@@ -178,6 +185,7 @@ def getNew_BBS_cfg():
         user            = 'NOCALL',     # BOX CALL
         regio           = '',           # Own Regio
         sysop           = '',           # Sysop Call
+        sysop_msg_to    = '',           # PRIO 54: sysop notes also as PN to CALL@BBS (DEV-BBS); '' = off
         fwd_bbs_cfg     = {},           # FWD CFGs
         fwd_port_cfg    = {},           # Port CFGs
         home_bbs        = [],           # Used by GUI (newMSG)
@@ -254,10 +262,12 @@ def getNew_BBS_FWD_cfg():
         bin_mode        = False,    # Bin-Mode (OpenBCM False),
         t_o_dead_conn   = 5,        # Timeout Minutes,
         t_o_next_conn   = 5,        # Timeout Minutes,
+        t_o_script      = 5,        # Minutes one connect script step waits for the node, 1..60 (BBS-84)
         t_o_increment   = True,     # Increment Timeout after Fail attempt  # TODO GUI / Check Function
         fwd_in_l4       = False,    # Accept the incoming forward of this partner over a NET/ROM L4 circuit
         axip_no_addr_strict = False,   # AXIP partner without address: only with an S&F password (N148, default off)
         fwd_via_node    = False,    # outgoing forward over the own node (local link + 'C <partner>', as under TNN)
+        fwd_node_port   = False,    # hand the partner's port to the own node (BBS-84, default off)
         sf_pw_type      = 'OFF',    # S&F password (OFF/BAYCOM/MD5, OpenBCM SFPWTYPE); password = BBS password in the UserDB
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
@@ -578,6 +588,10 @@ def getNew_maniGUI_parm():
         gui_aprs_mon_filter         = {},
         # Routing > Netz, options of schema and map (DEV-GUI, gui/routing/topology.normalize_view_cfg); {} = off
         gui_routing_net_view        = {},
+        # Overall system window: the connection table beside the schema shown (DEV-GUI R50, user)
+        gui_schema_table            = True,
+        # Routing window, tab Check: filter of the list of ways all / no_ok / locked (NETROM-119, R50)
+        gui_rt_check_filter         = 'no_ok',
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,

@@ -301,7 +301,7 @@ class FileTransferManager(PoPTToplevel):
 
     def _fill_details(self, row):
         self._det.configure(text=self._getTabStr('ft_det_title').format(row['name']))
-        where = self._getTabStr('ft_det_direct' if row['direct'] else 'ft_det_node')
+        where = self._getTabStr(ft_view.det_key(row))
         self._det_peer.configure(text=self._getTabStr('ft_det_peer').format(
             row['call'], where, f"{row['port_id']} {row['port_name']}".strip(), row['ch'], row['proto']))
         text = self._getTabStr('ft_det_bytes').format(

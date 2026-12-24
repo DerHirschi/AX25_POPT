@@ -18,8 +18,8 @@ from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, pack_all
 from ax25.ax25_ft.ft_bin import tx_name, autobin_name
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
-from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
-    REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename, decode_peer_name
+from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, is_guest, load_ft_cfg, peer_calls, \
+    REASON_DENIED, REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename, decode_peer_name
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
@@ -36,6 +36,7 @@ from fnc.str_fnc import calculate_time_remaining, calculate_percentage, get_strT
 PAUSE_USER = 'user'             # pause of the operator (GUI button, CLI FT P)
 PAUSE_DX = 'dx'                 # pause of the DX mode (PRIO 53): its end resumes only these
 PAUSE_ORIGINS = (PAUSE_USER, PAUSE_DX)
+FT_BUSY = 'ft'                  # busy reason of the file transfer in the link (AX25_RNR_HOEFLICHKEIT 3.1, R43)
 
 
 def _qso_note(conn, key: str, *args):
@@ -335,7 +336,7 @@ class FileTransport(object):
         self._pause_wait_saved = False  # RX pause: param_wait is kept in tmp_param_wait until the resume
         self.can_rnr = False
         self.last_tx = 0
-        self._rnr_by_ft = False     # RNR of the link was set by ft_rnr (released at the end: review R19f FT-S10)
+        self._rnr_by_ft = False     # the peer is held for this transfer (released at the end: review R19f FT-S10)
         self.time_start = 0
         self.tmp_param_wait = 0
         self._cmds = collections.deque()    # (command, value) from other threads, see request_*
@@ -666,24 +667,51 @@ class FileTransport(object):
         if not self.time_start:
             self.time_start = time.time()
 
-    def _ft_rnr_tracked(self):
-        """ ft_rnr (user feature, unchanged), remembering whether the RNR of the link is ours """
+    # RNR of the transfer (RX: send pause param_wait, pause of the operator or the DX mode). Core R43 (DEV-AX25
+    # 673c29c4): the busy reason 'ft' of the link, next to the channel courtesy, the managed digi and the GUI
+    # button; RR goes out only when the last reason goes. Before R43 the link had one flag and the last call won:
+    # the end of the courtesy released our pause, our end released the RNR of the GUI button.
+    def _ft_reasons(self):
+        """ busy_reasons of the link (core R43), None: a core before R43 or a transport without them """
+        reasons = getattr(self.connection, 'busy_reasons', None)
+        return reasons() if callable(reasons) else None
+
+    def _ft_holds(self) -> bool:
+        """ the peer is held for this transfer: the reason 'ft' is set; before R43 the one RNR flag """
+        reasons = self._ft_reasons()
+        if reasons is not None:
+            return FT_BUSY in reasons
+        return bool(getattr(self.connection, 'is_RNR', False))
+
+    def _ft_hold(self, on: bool):
+        """ port thread: hold the peer for this transfer (RNR) or let it go. Core R43: only the reason 'ft'
+            changes. Before R43 set_RNR/unset_RNR. A transport without RNR (NET/ROM L4 circuit) gets nothing. """
+        on = bool(on)
         conn = self.connection
-        was = bool(getattr(conn, 'is_RNR', False))
-        self.ft_rnr()
-        now = bool(getattr(conn, 'is_RNR', False))
-        if now != was:
-            self._rnr_by_ft = now
+        set_busy = getattr(conn, 'set_busy', None)
+        if callable(set_busy):
+            set_busy(FT_BUSY, on)
+        else:
+            switch = getattr(conn, 'set_RNR' if on else 'unset_RNR', None)
+            if not callable(switch):
+                return
+            if bool(getattr(conn, 'is_RNR', False)) != on:
+                switch()
+        self._rnr_by_ft = on
 
     def _release_rnr(self):
-        """ end or abort: take back an RNR set by ft_rnr - nobody else would (review R19f FT-S10) """
+        """ end or abort: take back the RNR of this transfer - nobody else would (review R19f FT-S10).
+            Core R43: the reason 'ft' only. Before R43 only an RNR that ft_rnr/ft_switch_rnr set. """
         self.can_rnr = False
-        if not self._rnr_by_ft:
+        ours, self._rnr_by_ft = self._rnr_by_ft, False
+        if self.connection is None:
             return
-        self._rnr_by_ft = False
-        conn = self.connection
-        if conn is not None and getattr(conn, 'is_RNR', False):
-            conn.unset_RNR()
+        if self._ft_reasons() is None:
+            ours = ours and self._ft_holds()
+        else:
+            ours = self._ft_holds()
+        if ours:
+            self._ft_hold(False)
             logger.debug(f"{self.log_prefix()} RNR pause released at the end of the transfer")
 
     def yapp_pass_on(self) -> bool:
@@ -941,7 +969,7 @@ class FileTransport(object):
         if not self.e:
             # Set RNR for RECV
             if self.dir != 'TX':
-                self._ft_rnr_tracked()
+                self.ft_rnr()
             elif self._chat_tx():
                 return True         # a 'SP\\-' chat frame goes out alone, file data waits
             return self.class_protocol.crone_mode()
@@ -1009,39 +1037,22 @@ class FileTransport(object):
         return True
 
     def ft_rnr(self):
+        """ RX send pause (param_wait): hold the peer until last_tx, then let it go (reason 'ft', R43) """
         if self.connection is not None:
             if not self.param_wait:
-                if self.connection.is_RNR:
-                    self.connection.unset_RNR()
+                if self._ft_holds():
+                    self._ft_hold(False)
                 return
-            if self.connection.is_RNR:
+            if self._ft_holds():
                 if self.last_tx < time.time():
-                    self.connection.unset_RNR()
+                    self._ft_hold(False)
                     self.can_rnr = False
                 return
 
             if self.can_rnr and self.last_tx > time.time():
-                self.connection.set_RNR()
+                self._ft_hold(True)
                 self.ft_set_wait_timer()
                 return
-
-        """
-        if self.connection is not None:
-            if not self.param_wait:
-                if self.connection.is_RNR:
-                    self.connection.unset_RNR()
-            else:
-
-                if not self.connection.is_RNR:
-                    if self.can_rnr:
-                        self.connection.set_RNR()
-                        print("Conn Set RNR")
-                        self.ft_set_wait_timer()
-                else:
-                    if self.last_tx < time.time():
-                        self.connection.unset_RNR()
-                        self.can_rnr = False
-        """
 
 
     def ft_switch_rnr(self):
@@ -1054,13 +1065,9 @@ class FileTransport(object):
                     self.tmp_param_wait = self.param_wait
                     self.param_wait = 0
                     self._pause_wait_saved = True
-                if not self.connection.is_RNR:
-                    self.connection.set_RNR()
-                self._rnr_by_ft = True      # F-a: ours, _release_rnr takes it back at the end or abort
+                self._ft_hold(True)         # F-a: ours, _release_rnr takes it back at the end or abort
             else:
-                if self.connection.is_RNR:
-                    self.connection.unset_RNR()
-                self._rnr_by_ft = False
+                self._ft_hold(False)
                 if self._pause_wait_saved:
                     self.param_wait = self.tmp_param_wait
                     self._pause_wait_saved = False
@@ -1277,6 +1284,8 @@ class DefaultMODE(object):
         trusted, calls = peer_calls(self.ft_root.connection)
         if trusted:
             return trusted
+        if is_guest(self.ft_root.connection):
+            return f"{'/'.join(calls) or '?'} (telnet guest, unconfirmed)"
         return f"{'/'.join(calls) or '?'} (unverified)"
 
     def _name(self) -> str:
@@ -1337,7 +1346,8 @@ class DefaultMODE(object):
             req = ft_ask.request(call=getattr(conn, 'to_call_str', '') or trusted, direct=bool(trusted),
                                  name=root.param_filename or getattr(self, 'filename', ''), size=size, proto=root.param_protocol,
                                  ch_index=getattr(conn, 'ch_index', 0), port_id=getattr(conn, 'port_id', -1),
-                                 timeout_s=cfg.get('rx_ask_timeout_s', ft_ask.DEFAULT_TIMEOUT_S))
+                                 timeout_s=cfg.get('rx_ask_timeout_s', ft_ask.DEFAULT_TIMEOUT_S),
+                                 guest=is_guest(conn))
             if req is None:
                 return headless_decision('ask', base_call(trusted), cfg)
             root.ask_req = req

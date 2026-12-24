@@ -43,6 +43,7 @@ WINDOW_FIELDS = tuple(getattr(rm, 'WINDOW_FIELDS', ()))
 
 TEXT_HEIGHT = 2                     # the lists scroll inside; 3 lines made the tab up to 45 px too high (r42, 58d + windows)
 TEXT_WIDTH = 16
+GROUP_WIDTH = 8                     # the BL group entry: a group name, it widens with its column
 HINT_WRAP = 150
 ROW_WRAP = 110
 
@@ -198,7 +199,9 @@ class BBSRoutingSettings(SettingsTab):
         label.grid(row=row, column=0, sticky='w', padx=(0, 6), pady=(6, 0))
         self._tip(label, 'bbs_tip_fwd_bl_group')
         var = tk.StringVar(self)
-        entry = ttk.Entry(frame, textvariable=var, width=TEXT_WIDTH)
+        # GROUP_WIDTH, not TEXT_WIDTH: the entry asks for less and fills its column ('ew'); with 16 the BL block was
+        # 10-11 px too wide at 1280x720 with the wider font of vps (ru, es; R51 soak report)
+        entry = ttk.Entry(frame, textvariable=var, width=GROUP_WIDTH)
         entry.grid(row=row, column=1, sticky='ew', padx=(0, 4), pady=(6, 0))
         entry.bind('<KeyRelease>', lambda _e: self._changed())
         self._tip(entry, 'bbs_tip_fwd_bl_group')

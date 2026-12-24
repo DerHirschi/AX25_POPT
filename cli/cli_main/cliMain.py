@@ -171,6 +171,10 @@ def _cmd_words(line: bytes) -> list:
 
 # commands never reached by a shorter input than this (Audit T1: 'S' never opens the SYS login)
 MIN_PREFIX = {'SYS': 2}
+# TNN names that are longer than the PoPT command (handbook 1.79mh05: (SY)SOP, (MH)EARD, (AX)IPR).
+# Input longer than the PoPT name but still a prefix of the TNN name is that command (Audit T8):
+# SYSOP, MHEARD, AXIPR from login macros of terminal programs. The rights are those of the command.
+TNN_LONG_NAMES = {'SYSOP': 'SYS', 'MHEARD': 'MH', 'AXIPR': 'AXIP'}
 
 
 class DefaultCLI(object):
@@ -265,7 +269,6 @@ class DefaultCLI(object):
         self._c_text                = self.load_station_text('ctx')
         self._port_handler          = connection.own_port.popt_handler
         # self.channel_index = self._connection.ch_index
-        # self._gui                   = self._port_handler.get_gui()
 
         self._my_call_str           = self._connection.my_call_str
         self._to_call_str           = self._connection.to_call_str
@@ -321,6 +324,7 @@ class DefaultCLI(object):
         self._banner_noted      = False
         self._node_line_buf     = b''       # NODE: line start without CR yet (TNN); not ConverseCLI._line_buf
         self._node_line_drop    = False     # NODE: an over-long line is dropped up to its end of line
+        self._quiet_unknown     = False     # NODE: line that cancelled a connect setup - unknown word: no text
         self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
         self._last_line         = b''
@@ -478,7 +482,17 @@ class DefaultCLI(object):
         kept = [c for c in hits if len(inp) >= MIN_PREFIX.get(c, 1)]
         if len(kept) == 1 and len(hits) > 1:
             return []           # 'S' was SYS or SEC: dropping SYS must not make SEC unique
+        if not hits:
+            return self._tnn_long_name(inp, cmds)
         return kept
+
+    @staticmethod
+    def _tnn_long_name(inp: str, cmds) -> list:
+        """ TNN_LONG_NAMES: 'SYSO', 'SYSOP' -> SYS, 'MHE' ... 'MHEARD' -> MH (only if allowed) """
+        for long_name, cmd in TNN_LONG_NAMES.items():
+            if len(cmd) < len(inp) <= len(long_name) and long_name.startswith(inp) and cmd in cmds:
+                return [cmd]
+        return []
 
     @property
     def cmd_meta(self):
@@ -539,12 +553,7 @@ class DefaultCLI(object):
         if not self._StateManager.set_state_index(state):
             logger.warning(self._logTag + f"Can't change CLI State to {state}")
 
-
     ########################################################
-    @property
-    def _gui(self):
-        return self._port_handler.get_gui()
-
     @property
     def _prp(self):
         if hasattr(self._connection, 'prp'):
@@ -1276,8 +1285,10 @@ class DefaultCLI(object):
 
     # GUI
     def _gui_channel_status_change(self):
-        if hasattr(self._gui, 'on_channel_status_change'):
-            self._gui.on_channel_status_change()
+        """ S1 U5: the core never calls the GUI; the user interface hears 'channel_changed' (core/ui_port) """
+        events = getattr(self._port_handler, 'ui_events', None)
+        if events is not None:
+            events.publish('channel_changed', what='channel')
 
     #########################################################
     # CMD exec
@@ -1308,7 +1319,7 @@ class DefaultCLI(object):
                     self._log_cmd(known[0], cmd_log.RES_DENIED)
                 else:
                     self._log_cmd(inp_cmd, cmd_log.RES_UNKNOWN)
-                return self._unknown_cmd_text()
+                return '' if self._quiet_unknown else self._unknown_cmd_text()
 
             # == Mehrere Treffer
             if len(treffer) > 1:
@@ -1396,6 +1407,7 @@ class DefaultCLI(object):
         if self.cli_name in self.ALIAS_ONLY_LINK_TYPES:
             # no C/C! here, even with a right level that allows it (user decision N18/7)
             return '\r # Only local stations\r'
+        self._digicall_ssid()
         if not exclusive:
             ret = self._connect_local()
             if ret is not None:
@@ -1518,6 +1530,20 @@ class DefaultCLI(object):
         except Exception as ex:
             logger.error(self._logTag + f"local stations: {ex!r}")
             return []
+
+    def _digicall_ssid(self):
+        """ TNN (handbook 1.79mh05, like Flexnet): 'C -12' is 'C <own call>-12' (Audit T10) """
+        if not self._parameter:
+            return
+        first = self._parameter[0]
+        word = (first.decode(self._encoding[0], 'ignore') if isinstance(first, bytes) else str(first)).strip()
+        if len(word) < 2 or word[0] != '-' or not word[1:].isdigit() or len(word) > 3 or int(word[1:]) > 15:
+            return
+        ssid = int(word[1:])
+        call = str(self._my_call_str).split('-')[0] + (f'-{ssid}' if ssid else '')
+        params = list(self._parameter)
+        params[0] = call.encode() if isinstance(first, bytes) else call
+        self._parameter = params
 
     def _connect_local(self):
         """ 'C <call|alias>' to an own PoPT station: link inside the host, nothing on the air.
@@ -1832,8 +1858,14 @@ class DefaultCLI(object):
                 self.send_output(f'\r # Max. {self.max_frame_lines} lines per frame\r', env_vars=False)
                 return
             # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
-            self._exec_input(line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line)
+            line = line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line
+            if self.state_index == 4:
+                self._cancel_setup_and_run(line)
+            else:
+                self._exec_input(line)
             new_cli = getattr(self._connection, 'cli', self)
+            if self.state_index == 4 and self._crone_state_index != 100 and new_cli is self:
+                continue            # 'C ...' set up: the next line of the frame cancels it (TNN)
             if new_cli is not self or self._crone_state_index == 100 or self.state_index != 1:
                 rest, self._node_line_buf = rest + self._node_line_buf, b''     # a held start of a line goes along
             if new_cli is not self and new_cli is not None:
@@ -1876,8 +1908,22 @@ class DefaultCLI(object):
         return complete
 
     def _splits_frame(self) -> bool:
-        """ Line by line only for a CLI without prefix that allows it, in the command state (1) """
-        return self.split_frame_lines and not self.prefix and self.state_index == 1
+        """ Line by line only for a CLI without prefix that allows it, in the command state (1) and while an
+            onward connect is set up (4): TNN waits for the end of line there too """
+        return self.split_frame_lines and not self.prefix and self.state_index in (1, 4)
+
+    def _cancel_setup_and_run(self, line: bytes):
+        """ NODE like TNN (TEST03 22.12., mitschnitte/tnn03_connect_pending*): a line while the onward connect
+            is set up cancels it without a word and then runs as a command line - TI, MH, a new C, B logs out;
+            an unknown word gives only the prompt. An empty line is the plain cancel of _s4. """
+        if self._connection.LINK_Connection:
+            self._connection.link_disco()
+        self.change_cli_state(1)
+        self._quiet_unknown = True
+        try:
+            self._exec_input(line)
+        finally:
+            self._quiet_unknown = False
 
     def _exec_input(self, data: bytes):
         self._raw_input = bytes(data)

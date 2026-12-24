@@ -1150,7 +1150,7 @@ class BBSConnection:
         """ (bid, queue entry) of the next mail for this partner, or None """
         if self._stop_req:
             return None
-        _header, bids = self._bbs.get_bbs_next_fwd_header_fm_next_q(self._dest_bbs_call, bin_mode=False)
+        _header, bids = self._bbs.get_bbs_next_fwd_header_fm_next_q(self._dest_bbs_call, bin_mode=False, conn=self)
         for bid in bids:
             if bid in self._w_offered:
                 # the ack did not take it out of the queue: offering it again would loop on the channel
@@ -1425,7 +1425,7 @@ class BBSConnection:
         return True
 
     def _check_msg_to_fwd(self):
-        tmp = self._bbs.get_bbs_next_fwd_header_fm_next_q(self._dest_bbs_call, bin_mode=self._is_bin_mode)
+        tmp = self._bbs.get_bbs_next_fwd_header_fm_next_q(self._dest_bbs_call, bin_mode=self._is_bin_mode, conn=self)
         for el in tmp[1]:
             if el in self._tx_msg_BIDs:
                 return

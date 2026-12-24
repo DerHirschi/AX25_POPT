@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_l3.ax25Connection import AX25Conn
-from ax25.ax25_l3.fwd_connect import fwd_state, is_end_answer, is_monitor_line, parse_answer
+from ax25.ax25_l3.fwd_connect import command_target, fwd_state, is_end_answer, is_monitor_line, parse_answer
 from test_ax25_fwd_connect_r42 import _Base
 
 
@@ -61,6 +61,34 @@ class TestEndAnswers(_Base):
         self.send(b'C MD4XXX\r')
         self.assertFalse(self.rx(b'*** LOOP DETECTED\r'))
         self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+
+
+class TestPortAfterTheCall(_Base):
+    """ live test TEST02/03 (22.12., KOORDINATION live hunt): TNN 1.79 wants 'C <call> <port>' ('Node / User
+        unknown! Please specify port ... CONNECT MD4XXX axip'), the PoPT node 'C <call> [via ..] <port>'; such a
+        command set no expectation, the link stayed on the node's call """
+
+    def test_commands(self):
+        for line, target in ((b'C MD4XXX 0', 'MD4XXX'), (b'C MD4XXX axip', 'MD4XXX'), (b'connect MD4XXX TestBBS', 'MD4XXX'),
+                             (b'C MD4XXX via MD5DIG 3', 'MD4XXX'), (b'C MD4XXX via MD5DIG axip', 'MD4XXX'),
+                             (b'C BOX 2', 'BOX'), (b'C 2 MD4XXX', 'MD4XXX'), (b'C MD4XXX via BOX', 'MD4XXX')):
+            self.assertEqual(command_target(line), target, line)
+        for line in (b'C MD4XXX ok', b'C MD4XXX 123', b'c box yes', b'C MD4XXX MD5DIG', b'C BOX axip', b'c ok', b'C MD4XXX via', b'C MD4XXX v'):
+            self.assertIsNone(command_target(line), line)
+
+    def test_at_most_one_port_word(self):
+        """ R52-FWD-1 (WEITER_CONNECT 2.3): one port word after the call and its digis, nothing after it """
+        for line in (b'C MD4XXX 2 3', b'C MD4XXX 2 axip', b'C MD4XXX V MD5DIG 2 3', b'c md4xxx 73 88',
+                     b'C MD4XXX via MD5DIG 2 axip'):
+            self.assertIsNone(command_target(line), line)
+        for line in (b'C MD4XXX 2', b'C MD4XXX V MD5DIG axip', b'C 2 MD4XXX 3'):
+            self.assertEqual(command_target(line), 'MD4XXX', line)
+
+    def test_switch_with_port(self):
+        self.send(b'C MD4XXX 2\r')
+        self.assertFalse(self.rx(b'XX:MD6NOD> Downlink setup (axip) ...\r'))
+        self.assertTrue(self.rx(b'*** Connected to MD4XXX\r'))
+        self.assertEqual(self.remote(), ('MD4XXX', ''))
 
 
 class TestNoAutoLoginAfterASwitch(_Base):

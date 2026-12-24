@@ -12,6 +12,7 @@ Formas curtas fixas no nó (como no TNN):
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Nomes TNN mais longos também: SYSOP = SYS, MHEARD = MH, AXIPR = AXIP.
 Na caixa: L listar, R ler, S enviar, K apagar, A ALTER, B BYE como no
 FBB e OpenBCM (lá não há CONNECT).
 A ajuda mostra a forma curta: ? <comando> ou HELP <comando>.

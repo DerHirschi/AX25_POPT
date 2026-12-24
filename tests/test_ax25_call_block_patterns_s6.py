@@ -86,8 +86,8 @@ class TestNewConnection(_Base):
         port.port_id = PORT
         port.connections = {}
         port._block_incoming_conn = 0
-        port._popt_handler = SimpleNamespace(get_gui=lambda: SimpleNamespace(
-            set_port_block_warning=lambda: self.warned.append(1)))
+        port._popt_handler = SimpleNamespace(ui_events=SimpleNamespace(
+            publish=lambda kind, **_f: self.warned.append(1) if kind == 'port_block_hit' else None))
         port.send_DM_frame = lambda ax25_frame_cfg: self.dm.append(ax25_frame_cfg)
         port._routing_alias_target = lambda frame: ''
         port._is_tnc_station = lambda call: False

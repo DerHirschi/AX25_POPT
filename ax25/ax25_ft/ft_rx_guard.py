@@ -148,6 +148,20 @@ def fallback_name() -> str:
     return time.strftime('ft_%Y%m%d_%H%M%S') + '.dat'
 
 
+def is_guest(connection) -> bool:
+    """
+    G2 (DEV-Telnet): a telnet guest only claims its call (no password): never a trusted call for file reception.
+    Recognised by the rights level bound to the connection (UserDB.rights_manager.fixed_rights_level, fail-safe:
+    a port that cannot answer counts as guest) or the telnet login mode.
+    """
+    if connection is None:
+        return False
+    if getattr(connection, 'telnet_login_mode', '') == 'guest':
+        return True
+    from UserDB.rights_manager import fixed_rights_level, TELNET_GUEST_LEVEL
+    return fixed_rights_level(connection) == TELNET_GUEST_LEVEL
+
+
 def peer_calls(connection):
     """
     (trusted call, all calls) of the peer of an AX.25 connection.
@@ -155,7 +169,7 @@ def peer_calls(connection):
     '*** connected to <call>' line in the data stream (node/digi connects, ax25Connection).
     Incoming connection: trusted = L2 call. Outgoing: the L2 call only if the text names the
     same station, else '' (unknown: we cannot tell who is behind a node). The deny list is
-    checked against all calls.
+    checked against all calls. A telnet guest (is_guest) is never trusted: its call is only claimed.
     """
     if connection is None:
         return '', ()
@@ -165,6 +179,8 @@ def peer_calls(connection):
         return '', (text,)
     l2 = str(l2)
     calls = tuple(c for c in (l2, text) if c)
+    if is_guest(connection):
+        return '', calls
     if getattr(connection, 'is_incoming_conn', False):
         return l2, calls
     if base_call(l2) and base_call(l2) == base_call(text):

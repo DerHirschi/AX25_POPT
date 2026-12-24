@@ -16,7 +16,7 @@ from tkinter import ttk
 
 from cfg import pms_compose_cfg as pcc
 from cfg.popt_config import POPT_CFG
-from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS
+from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import HoldRunner, POLL_MS, reason_text
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_row_menu import RowMenu
@@ -26,6 +26,7 @@ from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
 from gui.msgcenter import folder_model as fm
 from gui.msgcenter import route_model as rm
+from gui.msgcenter import way_model as wy
 from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
 
@@ -48,8 +49,10 @@ TOOLBAR = ((fm.A_NEW, 'mc_a_new'), (fm.A_REPLY, 'mc_a_reply'), (fm.A_FORWARD, 'm
            (fm.A_EDIT, 'mc_a_edit'), (fm.A_FROM_TEMPLATE, 'mc_a_from_template'), (fm.A_DELETE, 'mc_a_delete'),
            (fm.A_RESTORE, 'mc_a_restore'),
            (fm.A_STAR, 'mc_a_star'), (fm.A_UNREAD, 'mc_a_unread'), (fm.A_ARCHIVE, 'mc_a_archive'),
-           (fm.A_HOLD, 'mc_a_hold'), (fm.A_RELEASE, 'mc_a_release'), (fm.A_DEQUEUE, 'mc_a_dequeue'),
+           (fm.A_HOLD, 'mc_a_hold'), (fm.A_RELEASE, 'mc_a_release'), (fm.A_REROUTE, 'mc_a_reroute'),
+           (fm.A_DEQUEUE, 'mc_a_dequeue'),
            (fm.A_SEND_NOW, 'mc_a_send_now'))
+WHY_FOLDERS = ('fwd_q', 'bbs_pn', 'bbs_bl')     # stage B: route_why for a mail on its way (not a held one)
 COMPOSE_ACTIONS = (fm.A_NEW, fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE)
 # these change data: they need DEV-BBS' write facade (gui/msgcenter/write_model)
 WRITE_ACTIONS = frozenset(wm.METHOD)
@@ -165,6 +168,7 @@ class MessageCenter(PoPTToplevel):
         self._page = dm.ListPage()
         self._rows = []                     # shown rows, in the order of the list
         self._mail = None                   # the read mail of the preview
+        self.why, self._why_key = {}, None  # stage B: route_why of the read mail (key of its row)
         self._sort = ('time', True)
         self._bbs_on = True
         self._tips = []
@@ -289,6 +293,14 @@ class MessageCenter(PoPTToplevel):
         self._tips.append(Tooltip(route_chk, self._getTabStr('mc_tip_route')))
         self._route = MailRouteSchema(head, width=1, height=ROUTE_H)
         self._route.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(2, 0))
+        # R50 sketch 2.3a stage A: 'way of this mail' in the BBS folders, one line (the full text as tooltip);
+        # 'reroute...' stays out until DEV-BBS' stage B (coordinator: no dead button)
+        self._way = ttk.Label(head, anchor='w', width=1)
+        self._way.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(2, 0))
+        self._way.grid_remove()
+        self.way_text = ''
+        self._tips.append(Tooltip(self._way, lambda: '\n'.join(t for t in (self.way_text,
+                                                                         self._getTabStr('mc_tip_way')) if t)))
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
         fg, bg, cursor = text_colors(self)
@@ -311,6 +323,8 @@ class MessageCenter(PoPTToplevel):
 
     def _button_tip(self, action: str, key: str) -> str:
         text = self._getTabStr(key)
+        if action == fm.A_REROUTE:
+            text = f"{text}\n{self._getTabStr('mc_tip_reroute')}"
         if action in WRITE_ACTIONS and not wm.can(self._writer(), action):
             return f"{text}\n{self._getTabStr('mc_not_yet')}"
         return text
@@ -547,6 +561,13 @@ class MessageCenter(PoPTToplevel):
         if len(rows) != 1 or dm.key_of(self._item, rows[0]) != key:
             return                                  # the selection moved on meanwhile
         self._mail = mail if error is None else None
+        self.why, self._why_key = {}, None
+        if self._mail and fm.folder_of(self._item) in WHY_FOLDERS and callable(getattr(self._facade, 'route_why',
+                                                                                       None)):
+            row = rows[0]
+            partner = row.get('partner', '') if fm.folder_of(self._item) == 'fwd_q' else ''
+            self._submit(self._facade.route_why, row.get('bid', ''), partner,
+                         on_done=lambda why, err: self._why_done(why, err, key))
         self._set_preview(self.preview_text(mail) if self._mail else self._getTabStr('mc_no_data'))
         self._show_head(self._mail, rows[0])
         self._update_buttons()
@@ -568,6 +589,32 @@ class MessageCenter(PoPTToplevel):
         self._head_subj.configure(text=second)
         self.routes = rm.mail_route(mail, self._own_call(), (row or {}).get('partner', '')) if mail else []
         self._route.set_routes(self.routes)
+        self._show_way(mail, row)
+
+    def _why_done(self, why, error, key):
+        """ stage B: route_why came back - the way line gets the 'why' (still the same mail) """
+        if self._closing or not self.winfo_exists():
+            return
+        rows = self.selected_rows()
+        if len(rows) != 1 or dm.key_of(self._item, rows[0]) != key or error is not None:
+            return
+        self.why, self._why_key = (why if isinstance(why, dict) else {}), key
+        self._show_way(self._mail, rows[0])
+
+    def _show_way(self, mail, row=None):
+        """ R50 stage A: the way line in the BBS folders, hidden elsewhere and without a mail """
+        folder = fm.folder_of(self._item)
+        parts = wy.way_parts(folder, row or {}, mail or {}, self._getTabStr,
+                             lambda k, a: reason_text(self._getTabStr, k, a), fmt_time(row or {})) if mail else []
+        # stage B: the why on a line of its own (at the end of the way line it was cut at 1280x720)
+        why = wy.SEP.join(wy.why_parts(getattr(self, 'why', None), self._getTabStr)) if parts else ''
+        self.way_text = wy.SEP.join(parts) + (f"\n{self._getTabStr('mc_w_why_title')} {why}" if why else '')
+        if parts:
+            self._way.configure(text=f"{self._getTabStr('mc_w_title')} {self.way_text}")
+            self._way.grid()
+        else:
+            self._way.configure(text='')
+            self._way.grid_remove()
 
     def _toggle_route(self):
         """ E8: the way can be switched off when it is too tight """
@@ -594,11 +641,16 @@ class MessageCenter(PoPTToplevel):
         acts -= {a for a in WRITE_ACTIONS if not wm.can(writer, a)}
         if self._mail is None:                       # reply/forward/edit need the read mail
             acts -= {fm.A_REPLY, fm.A_FORWARD, fm.A_EDIT, fm.A_FROM_TEMPLATE}
+        rows = self.selected_rows()
+        if len(rows) != 1 or not wy.can_reroute(rows[0]):     # stage B: only a waiting entry moves
+            acts.discard(fm.A_REROUTE)
         return frozenset(acts)
 
     def folder_buttons(self) -> tuple:
         """ the actions with a button in the chosen folder, in toolbar order """
         own = set(fm.FOLDER_ACTIONS.get(fm.folder_of(self._item), ())) | {fm.A_NEW}
+        if not wm.can(self._writer(), fm.A_REROUTE):    # coordinator: no dead button before DEV-BBS' reroute
+            own.discard(fm.A_REROUTE)
         return tuple(a for a, _k in TOOLBAR if a in own)
 
     def _update_buttons(self):
@@ -619,7 +671,23 @@ class MessageCenter(PoPTToplevel):
         if action in COMPOSE_ACTIONS:
             self._compose(action)
             return
+        if action == fm.A_REROUTE:
+            self.open_reroute()
+            return
         self._write(action)
+
+    def open_reroute(self):
+        """ stage B: the one-time reroute dialog for the selected waiting entry """
+        rows = self.selected_rows()
+        if len(rows) != 1 or not wy.can_reroute(rows[0]):
+            return None
+        old = getattr(self, 'reroute_win', None)
+        if old is not None and old.winfo_exists():
+            old.destroy()
+        from gui.msgcenter.reroute_win import RerouteDialog
+        self.reroute_win = RerouteDialog(self, rows[0], self.why if self._why_key == dm.key_of(self._item, rows[0])
+                                         else {})
+        return self.reroute_win
 
     def _own_call(self) -> str:
         bbs = self._get_bbs()

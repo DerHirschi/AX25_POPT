@@ -18,6 +18,8 @@ ROUTING ALIAS [<alias>]        Knoten-Alias zeigen oder setzen
 @sub CHECK
 ROUTING CHECK zeigt die Routenprüfung: Schalter, Budget, verdächtige und
 tote Wege, fehlgeschlagene Abschnitte.
+ROUTING CHECK LOCKLOG [n]               Sperr-Log: die letzten n Sperren
+  und Aufhebungen (Prüfung, Sysop, Flap-Dämpfung, AXIP), Vorgabe 20
 @sysop
 ROUTING CHECK ON | OFF                   beide automatischen Auslöser
 ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF

@@ -275,6 +275,20 @@ class BbsCenterWrite:
         self._bbs().del_fwd_q_by_FWD_ID(fwd_ids)
         return True, ''
 
+    def reroute(self, fwd_id, partner: str):
+        """ PRIO 86 stage B: this one waiting entry to another partner, once (BBS.reroute). (ok, key): key is a
+            string key (bbs_reroute_* or bbs_rw_<reason> when the partner does not take it); the window asked """
+        ok, key = self._do('reroute', self._reroute, _text(fwd_id).strip(), _text(partner).strip().upper())
+        return (ok, key) if str(key).startswith('bbs_') else (False, 'bbs_reroute_failed')
+
+    def _reroute(self, fwd_id, partner):
+        if not fwd_id:
+            return False, 'bbs_reroute_no_entry'
+        if not partner:
+            return False, 'bbs_reroute_no_partner'
+        ok, key = self._bbs().reroute(fwd_id, partner)
+        return bool(ok), key
+
     def send_now(self, partner: str):
         """ forward to this partner now (BBS.fwd_now: also while blocked or outside the call window) """
         return self._do('send_now', self._send_now, _text(partner).strip().upper())
@@ -282,4 +296,8 @@ class BbsCenterWrite:
     def _send_now(self, partner):
         if not partner:
             return False, 'no partner'
-        return (True, '') if self._bbs().fwd_now(partner) else (False, 'no forward started')
+        bbs = self._bbs()
+        if hasattr(bbs, 'fwd_start'):
+            ok, reason = bbs.fwd_start(partner)              # KOORDINATION>BBS-83: the reason is a string key
+            return (True, '') if ok else (False, reason)
+        return (True, '') if bbs.fwd_now(partner) else (False, 'no forward started')

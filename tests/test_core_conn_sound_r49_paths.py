@@ -19,6 +19,8 @@ from bbs import bbs_fwdneg_link as fl
 from cfg.constant import SERVICE_CH_START, CLI_TYP_TASK_FWD
 from core import connection_manager as cm_mod
 from core.connection_manager import ConnectionManager
+from core.ui_port import UiEvents
+from ui_tk_fakes import tk_subscribe
 from tests.test_bbs_fwdneg import A, B, PW
 from tests import test_bbs_fwdneg_link as fnl     # module, so its tests do not run twice from here
 
@@ -70,10 +72,13 @@ class TestConnectScriptSpeech(unittest.TestCase):
         self.addCleanup(p.stop)
         self.sound, self.gui = _Sound(), _Gui()
         self.cm = _manager(self.sound, self.gui)
+        # S1 U4: the live path reaches the window as a UI event (subscribed in this thread: delivered at once)
+        self.events = UiEvents()
+        tk_subscribe(self.events, self.gui, name='tk')
 
     def _conn(self, ch, **kw):
         handler = SimpleNamespace(get_gui=lambda: self.gui, get_sound_modul=lambda: self.sound,
-                                  connection_manager=self.cm)
+                                  connection_manager=self.cm, ui_events=self.events)
         attrs = dict(is_incoming_conn=False, rx_buf_last_data=bytearray(), to_call_str='MD6NOD', _to_call_alias='',
                      tx_byte_count=0, rx_byte_count=0, rx_buf_rawData=bytearray(), _set_user_db_ent=mock.Mock(),
                      _reinit_cli=mock.Mock(), ch_index=ch, my_call_str='MD2BOX', uid='MD2BOX:MD6NOD', port_id=0,

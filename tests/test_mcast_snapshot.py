@@ -52,7 +52,9 @@ class TestSnapshotContract(SnapshotBase):
 
     def test_no_addresses_and_no_calls(self):
         self.rx(make_frame('MD7NEW', IP_D, 10099, to_call=SERVER_CALL))   # learned non-member
-        text = repr(self.srv.mcast_snapshot())
+        snap = self.srv.mcast_snapshot()
+        snap.pop('ts', None)    # the timestamp may contain digits like '1009' (port) by chance
+        text = repr(snap)
         for secret in (IP_A, IP_B, IP_C, IP_D, '1009', 'MD1AAA', 'MD7NEW', SERVER_CALL, 'host-'):
             self.assertNotIn(secret, text)
 

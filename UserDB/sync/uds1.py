@@ -38,6 +38,8 @@ FILE_MAX_WIRE = 64 * 1024
 MAX_HEADER = 512
 MAX_VALUE = 256                     # codec limit; the real limits per field are in userdb_meta.FIELDS
 MAX_HOPS = 15
+REV_STEP_MAX = 100000               # r=<from>-<to>: to at most from - 1 + this (3.1, range check)
+REV_MAX = 2 ** 31 - 1
 MIN_SAVING = 16                     # compress only if it saves at least this many bytes
 SIG_LEN = 16                        # hex characters (8 bytes of HMAC-SHA256)
 
@@ -350,6 +352,20 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
         if record is not None and record.fields:
             records.append(record)
     return Message(kind, sender, base_ts, params, tuple(records), skipped, signed, len(text))
+
+
+def check_range(msg: Message, since: int) -> int:
+    """ Section 3.1: the r=<from>-<to> of a DATA answer to our REQ since=<since>, checked before anything is
+        applied or the cursor moves. Returns to (the next cursor). from must be since + 1, to within
+        from - 1 ... from - 1 + REV_STEP_MAX and below 2^31; otherwise UDSError('range'): a forged, broken or
+        reset peer must not push the cursor ahead (every change below it would never be fetched). """
+    m = re.fullmatch(r'([0-9]{1,10})-([0-9]{1,10})', msg.params.get('r', ''))
+    if msg.kind != 'DATA' or not m or isinstance(since, bool) or not isinstance(since, int) or since < 0:
+        raise UDSError('range')
+    first, to = int(m.group(1)), int(m.group(2))
+    if first != since + 1 or not first - 1 <= to <= first - 1 + REV_STEP_MAX or to > REV_MAX:
+        raise UDSError('range')
+    return to
 
 
 class PartCollector:

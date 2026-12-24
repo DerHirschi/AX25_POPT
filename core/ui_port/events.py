@@ -1,0 +1,226 @@
+"""
+UiEvents: the core publishes screen state, user interfaces collect it in their own thread (S1, KOORDINATION>CORE-19).
+
+    events = UiEvents()
+    sub = events.subscribe(handler, name='tk')          # handler(kind, fields); owner = the calling thread
+    events.publish('alarm', name='dx', on=True)         # any thread, never blocks, never raises
+    sub.drain()                                         # in the owner thread: delivers what other threads sent
+
+Rules (thread rule 1/4 of the sketch):
+  * The core never calls a user interface, it only publishes.
+  * A subscriber's handler runs only in its owner thread: published in that thread it is delivered at once
+    (exactly like the direct call it replaces), from any other thread it waits in the subscriber's queue
+    until the owner drains it.
+  * Fields are plain data (str, int, float, bool, None, lists/tuples/dicts of these), never core or GUI objects.
+  * Bounded queues: an overflow is counted and logged once (throttled), never dropped silently.
+  * State refreshes listed in COALESCE wait at most once per key in a queue (the refresh reads the current state).
+  * After an overflow the subscriber gets one 'resync' event (dropped=n) once its queue is empty: it should read
+    the current state again instead of trusting the events it saw (WEB>CORE-5 W2).
+  * KINDS is the catalogue of event kinds and their fields; publishing a kind not in it is logged once (W5).
+  * A collector in its own thread can block in sub.wait(timeout) instead of polling drain() (W1).
+
+Tk-free, standard library only (Python >= 3.8).
+"""
+import logging
+import threading
+import time
+from collections import deque
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+QUEUE_MAX = 2000            # events waiting per subscriber
+DRAIN_BUDGET_S = 0.05       # one drain() call: at most this long (the rest waits for the next round)
+DRAIN_MAX = 500             # ... and at most this many events
+
+# Event kinds and their fields (WEB>CORE-5 W5). Fields are plain data. Optional fields in brackets in the comment.
+KINDS = {
+    'alarm':           ('name', 'on'),                      # [ch_id, text] for name='bell'
+    'sysmsg':          ('text', 'target'),                  # target 'monitor'|'qso', [ch_id] for qso
+    'channel_changed': ('what',),                           # 'status'|'buttons'|'channel'
+    'livepath':        ('ch_id',),                          # node, port_id, path | reset=True
+    'port_block_hit':  ('port_id',),
+    'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4);
+                                                                # the Tk window shows none on purpose
+    'resync':          ('dropped',),                        # only from the bus itself, after an overflow
+    'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
+    # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);
+    # rx_time: datetime, becomes epoch seconds with U8 (DEV-APRS + DEV-GUI)
+    'aprs_monitor':    ('pack',),                           # one APRS packet for the monitor
+    'aprs_tree':       ('tree', 'pack'),                    # tree 'igate'|'digi'
+    'aprs_tab':        ('tab',),                            # tab 'node': node, obj (flat copies, obj may be None)
+                                                            # | tab 'igate': call
+    'aprs_msg':        ('pack',),                           # message / ack for the message window
+    'aprs_ais_changed': (),                                 # the APRS-IS object was built anew
+    'save_all':        (),                                  # autosave: the window stores its own state (U3)
+}
+
+# kind -> field that makes up the coalesce key (None: one per kind)
+COALESCE = {
+    'channel_changed': 'what',
+    'port_block_hit': None,
+}
+
+
+def coalesce_key(kind: str, fields: dict):
+    if kind not in COALESCE:
+        return None
+    field = COALESCE[kind]
+    return kind, (fields.get(field) if field else None)
+
+
+class Subscription:
+    """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
+
+    def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX):
+        self.handler = handler
+        self.name = str(name)
+        self.owner = owner
+        self.maxlen = int(maxlen)
+        self.delivered = 0
+        self.dropped = 0
+        self.failed = 0
+        self._q = deque()
+        self._pending = set()           # coalesce keys waiting in _q
+        self._lock = threading.Lock()
+        self._ready = threading.Event()  # set while events wait (wait())
+        self._resync = 0                # events dropped since the last 'resync' event
+        self.active = True
+
+    def __repr__(self):
+        return f"Subscription({self.name!r}, waiting={len(self._q)})"
+
+    # ------------------------------------------------------------ publisher side
+    def _offer(self, kind: str, fields: dict) -> bool:
+        key = coalesce_key(kind, fields)
+        with self._lock:
+            # owner thread: at once, but only if nothing older waits; else it queues behind the older events,
+            # so the order of states stays (alarm on from a worker, then off from Tk: off must win; GUI-2>CORE-1)
+            inline = threading.current_thread() is self.owner and not self._q and not self._resync
+        if inline:
+            self._deliver(kind, fields)
+            return True
+        with self._lock:
+            if key is not None and key in self._pending:
+                return True
+            if len(self._q) >= self.maxlen:
+                self.dropped += 1
+                self._resync += 1
+                dropped = self.dropped
+                self._ready.set()           # the resync waits for its collector, too
+            else:
+                self._q.append((kind, fields, key))
+                if key is not None:
+                    self._pending.add(key)
+                self._ready.set()
+                return True
+        log_throttled(logger, logging.WARNING, ('ui_events_full', self.name),
+                      f"UI events: queue of '{self.name}' full ({self.maxlen}), '{kind}' dropped "
+                      f"({dropped} dropped so far) - is its collector still running?")
+        return False
+
+    # ------------------------------------------------------------ owner side
+    def waiting(self) -> int:
+        return len(self._q)
+
+    def has_work(self) -> bool:
+        """ events queued or a resync still to deliver (GUI-2>CORE-1: a resync must not wait for the next event) """
+        return bool(self._q or self._resync)
+
+    def wait(self, timeout: float = None) -> bool:
+        """ A collector in its own thread: blocks until events wait (True) or timeout (False). Then drain() """
+        return self._ready.wait(timeout)
+
+    def drain(self, budget_s: float = DRAIN_BUDGET_S, max_n: int = DRAIN_MAX) -> int:
+        """ Owner thread: delivers queued events in order; stops after budget_s / max_n (at least one event) """
+        if threading.current_thread() is not self.owner:
+            log_throttled(logger, logging.ERROR, ('ui_events_foreign_drain', self.name),
+                          f"UI events: drain of '{self.name}' from thread "
+                          f"'{threading.current_thread().name}', owner is '{self.owner.name}': not drained")
+            return 0
+        deadline = time.monotonic() + budget_s
+        n = 0
+        while n < max_n:
+            with self._lock:
+                if not self._q:
+                    self._ready.clear()     # under the lock: an _offer after this sets it again
+                    resync, self._resync = self._resync, 0
+                    if not resync:
+                        break
+                    kind, fields = 'resync', {'dropped': resync}
+                else:
+                    kind, fields, key = self._q.popleft()
+                    if key is not None:
+                        self._pending.discard(key)
+            self._deliver(kind, fields)
+            n += 1
+            if time.monotonic() >= deadline:
+                break
+        return n
+
+    def _deliver(self, kind: str, fields: dict):
+        if not self.active:
+            return
+        try:
+            self.handler(kind, fields)
+            self.delivered += 1
+        except Exception as ex:
+            self.failed += 1
+            log_throttled(logger, logging.ERROR, ('ui_events_handler', self.name, kind),
+                          f"UI events: '{self.name}' failed on '{kind}': {ex!r}", exc_info=True)
+
+    def stats(self) -> dict:
+        return {'name': self.name, 'owner': self.owner.name, 'waiting': len(self._q),
+                'delivered': self.delivered, 'dropped': self.dropped, 'failed': self.failed}
+
+
+class UiEvents:
+    """ The bus. publish() from any thread; subscribers collect in their own thread. """
+
+    def __init__(self, maxlen: int = QUEUE_MAX):
+        self._maxlen = int(maxlen)
+        self._subs = ()                 # copy on write: publish() reads it without a lock
+        self._lock = threading.Lock()
+        self.published = 0
+
+    def subscribe(self, handler, name: str = 'ui', owner: threading.Thread = None) -> Subscription:
+        sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen)
+        with self._lock:
+            self._subs = self._subs + (sub,)
+        logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")
+        return sub
+
+    def unsubscribe(self, sub: Subscription):
+        sub.active = False
+        with self._lock:
+            self._subs = tuple(s for s in self._subs if s is not sub)
+
+    def subscribers(self) -> tuple:
+        return self._subs
+
+    def publish(self, kind: str, /, **fields) -> int:
+        # kind is positional only: an event may have a field named 'kind' (prp, aprs_tree; PRP>CORE-3)
+        """ Any thread, never blocks on a user interface, never raises. Returns the number of subscribers reached.
+        Field values are handed over as they are (no copy): a list or dict must not be changed after publish. """
+        self.published += 1
+        if kind not in KINDS:
+            log_throttled(logger, logging.WARNING, ('ui_events_kind', kind),
+                          f"UI events: kind '{kind}' is not in core/ui_port/events.KINDS")
+        n = 0
+        for sub in self._subs:
+            try:
+                n += sub._offer(kind, fields)
+            except Exception as ex:     # pragma: no cover - _offer handles its own errors
+                log_throttled(logger, logging.ERROR, ('ui_events_publish', kind),
+                              f"UI events: publish '{kind}' failed: {ex!r}", exc_info=True)
+        return n
+
+    def drain_owned(self, budget_s: float = DRAIN_BUDGET_S, skip=()) -> int:
+        """ Drains every subscriber owned by the calling thread (the core tasker in the Tk thread), except those
+        in skip (drained by their own collector, U8b) """
+        me = threading.current_thread()
+        return sum(sub.drain(budget_s) for sub in self._subs
+                   if sub.owner is me and not any(sub is s for s in skip) and sub.has_work())
+
+    def stats(self) -> list:
+        return [sub.stats() for sub in self._subs]

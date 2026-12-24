@@ -21,6 +21,7 @@ import time
 from collections import deque
 
 from cfg.logger_config import logger
+from core.routing import lock_log
 from core.routing.config import getNew_flap_damp_cfg, normalize_flap_damp_cfg
 from core.routing.constants import LOCAL, LOCAL_M
 from core.routing.history import FLAP_WINDOW
@@ -85,6 +86,8 @@ class FlapDamp:
             state['step_since'] = now
             state['flaps'] += 1
             self._log(f'{key[0]} port {key[1]}: flap while damped, x{old} -> x{state["factor"]}')
+            if state['factor'] != old:              # R50-LL-2: at factor_max no entry without a change
+                self._lock(key, f'x{old}', f'x{state["factor"]}', 'flap_more')
             return
         if len(flaps) >= self.cfg['flaps']:
             self.damped[key] = dict(factor=self.cfg['factor'], since=now, step_since=now, flaps=len(flaps))
@@ -92,6 +95,7 @@ class FlapDamp:
                    f'ways over it count x{self.cfg["factor"]} worse')
             logger.info(f'Routing flap damping: {msg}')
             self._log(msg)
+            self._lock(key, 'ok', f'x{self.cfg["factor"]}', 'flaps', n=len(flaps), w=self.cfg['window'])
 
     def _prune_flaps(self, key, now: float):
         flaps = self._flaps.get(key)
@@ -123,11 +127,18 @@ class FlapDamp:
             self._prune_flaps(key, now)
 
     def _end(self, key, why: str):
-        if self.damped.pop(key, None) is None:
+        state = self.damped.pop(key, None)
+        if state is None:
             return
+        self._lock(key, f"x{state['factor']}" if state['factor'] > 1 else 'damped', 'ok',
+                   'flap_off' if why == 'switched off' else 'flap_calm')
         msg = f'{key[0]} port {key[1]}: damping ended ({why})'
         logger.info(f'Routing flap damping: {msg}')
         self._log(msg)
+
+    def _lock(self, key, old: str, new: str, why: str, **args):
+        """NETROM-119 lock log"""
+        lock_log.record(getattr(self.e, 'db', None), lock_log.SRC_FLAP, '', key[0], old, new, why, port=key[1], **args)
 
     def _log(self, text: str):
         db = getattr(self.e, 'db', None)

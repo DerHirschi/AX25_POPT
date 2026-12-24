@@ -43,7 +43,7 @@ def _conn(port, state=5):
     conn._await_disco = False
     conn.is_RNR = False
     conn.LINK_Connection = None
-    for name in ('set_T1', 'change_l3_state', 'conn_disco', 'del_link', 'set_RNR', 'unset_RNR'):
+    for name in ('set_T1', 'change_l3_state', 'conn_disco', 'del_link', 'set_RNR', 'unset_RNR', 'set_busy'):
         setattr(conn, name, mock.Mock(name=name))
     conn.cli = mock.Mock()
     return conn
@@ -158,13 +158,12 @@ class TestConnJobs(unittest.TestCase):
         conn.request_rnr(True)
         conn.request_rnr(False)
         port._conn_task_drain()
-        conn.set_RNR.assert_not_called()
-        conn.unset_RNR.assert_called_once_with()
+        conn.set_busy.assert_called_once_with('app', False)     # busy reason 'app' (R43 AX25_RNR_HOEFLICHKEIT 3.1)
 
     def test_stand_in_port_without_queue(self):
         conn = _conn(SimpleNamespace(port_id=1))
         conn.request_rnr(True)
-        conn.set_RNR.assert_called_once_with()
+        conn.set_busy.assert_called_once_with('app', True)
 
 
 class TestLinkDisco(unittest.TestCase):

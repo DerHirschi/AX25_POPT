@@ -402,16 +402,24 @@ class BeaconSettings(ttk.Frame):
         self.win_width     = 1060
         self.schedule_win  = None
         ####################################
+        # R50 (user live, KOORDINATION>GUI-159): head row and notebook by grid, not place(). With place() only the
+        # page asked for 1x1 px; shown in the settings window at its usual size the grid of the page area did not
+        # lay it out again (the area kept its size), so the page stayed 1x1 - empty, no 'new beacon' - until the
+        # window was resized (full screen).
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        head = ttk.Frame(self)
+        head.grid(row=0, column=0, sticky='ew', padx=20, pady=(10, 8))
+        head.columnconfigure(1, weight=1)
         # New Station, Del Station Buttons
-        new_btn = ttk.Button(self,
+        new_btn = ttk.Button(head,
                   text=self._getTabStr('new_beacon'),
                   # font=("TkFixedFont", 15),
                   # bg="green",
-                  #height=1,
-                  width=10,
+                  # no fixed width: 10 characters cut 'New Beacon' to 'New Beaco' (screenshot R50)
                   command=self._new_beacon_btn_cmd)
-        new_btn.place(x=20, y=self.win_height - 530)
-        del_btn = tk.Button(self,
+        new_btn.grid(row=0, column=0, sticky='w')
+        del_btn = tk.Button(head,
                   text=self._getTabStr('delete'),
                   # font=("TkFixedFont", 15),
                   bg="red3",
@@ -422,7 +430,7 @@ class BeaconSettings(ttk.Frame):
                   highlightthickness=0,
                   )
         # right-aligned: a wider text or font must not push it past the page (fit test, all languages, R40)
-        del_btn.place(relx=1.0, x=-20, y=self.win_height - 530, anchor='ne')
+        del_btn.grid(row=0, column=2, sticky='e')
         if self.is_remote:
             new_btn.configure(state='disabled')
             del_btn.configure(state='disabled')
@@ -431,7 +439,7 @@ class BeaconSettings(ttk.Frame):
         # GUI-2>GUI-26: the per-beacon file row sat 5 px below the notebook in classic (+10 % fonts); 20 px more
         # room inside (the page is 610 px high in the small room, the notebook ends well above)
         self.tabControl = ttk.Notebook(self, height=self.win_height - 120, width=self.win_width - 40)
-        self.tabControl.place(x=20, y=50)
+        self.tabControl.grid(row=1, column=0, sticky='nw', padx=20)
         self.tab_list = []
         self._tasks = self._load_tasks()
         # Tab Frames

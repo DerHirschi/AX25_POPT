@@ -22,6 +22,7 @@ Code: core/notify/status_block.py (build_block, parse_block).
     up_complete=1
     state=2/3,1,1
     port.1=KISSSER,1200,12345,7.2
+    tx.1=3.1
     conn=230,85
     heard=57
     bbs.sum=311,3,4
@@ -29,7 +30,7 @@ Code: core/notify/status_block.py (build_block, parse_block).
     nr.nodes=42
     nr.nb.1=MD2NOD,192
     nr.rt.1=MD4NOD,NODE4,MD2NOD,210
-    lines=18
+    lines=19
     crc=3A5F09C2
     -----END POPT-STATUS-----
 
@@ -59,6 +60,8 @@ Code: core/notify/status_block.py (build_block, parse_block).
   state        radio ports running/configured, BBS on (1/0), NET/ROM on (1/0) - at the time of 'gen'
   port.<n>     radio port n: type, baud, frames in the month, load percent. IP ports (AXIP, Telnet, ...)
                never appear, not even as a count.
+  tx.<n>       radio port n: own transmit share of the channel in the month, percent; missing when the
+               station has no full TX data for the month (added in 2.127.x; old readers ignore it)
   conn         connects on radio ports in the month: incoming, outgoing
   heard        number of distinct calls (with SSID) heard on radio ports in the month; missing when the
                station cannot tell (count only, never the calls)
@@ -71,7 +74,7 @@ Code: core/notify/status_block.py (build_block, parse_block).
   lines        number of lines from 'fmt' up to the line before 'lines'
   crc          CRC-32 (zlib, 8 hex digits, upper case) over the normalized lines from 'fmt' to 'lines'
 
-Not more than 16 port, 16 bbs.fwd, 16 nr.nb and 20 nr.rt lines.
+Not more than 16 port (and 16 tx), 16 bbs.fwd, 16 nr.nb and 20 nr.rt lines.
 
 
 3. Checksum

@@ -24,6 +24,24 @@ def mask_ips(text: str) -> str:
     return _IPV6_RE.sub(lambda m: mask_host(m.group(0)), text)
 
 
+class TargetBusy(Exception):
+    """ send() raises it when the service cannot take the message now (rate limit, outage, refused token):
+    the hub keeps the message and tries again after `wait` seconds. Not counted as an attempt, so an outage
+    does not use up the attempts; a long one is bounded by the outbox (the oldest goes, logged). """
+    def __init__(self, reason: str, wait: float):
+        super().__init__(reason)
+        self.reason = str(reason)
+        self.wait = float(wait)
+
+
+class TargetRejected(Exception):
+    """ send() raises it when the service refuses this message for good (e.g. Telegram 400 for the text):
+    the hub drops it at once instead of trying three more times. """
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = str(reason)
+
+
 class NotifyTarget:
     """ Base class. cfg: the target's section of the 'notify' config """
     min_gap_s = 1.0         # least time between two messages of this target
@@ -39,7 +57,13 @@ class NotifyTarget:
         return ''
 
     def send(self, text: str) -> bool:
+        """ True = delivered, False = failed (the hub retries up to MAX_TRIES). May raise TargetBusy or
+        TargetRejected; any other exception counts as a failed attempt. """
         raise NotImplementedError
+
+    def dropped(self, text: str):
+        """ The hub gave this message up (last attempt failed, or pushed out of a full outbox): forget any
+        per-message state kept for retries. Never raises. """
 
     def close(self):
         pass

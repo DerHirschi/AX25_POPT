@@ -21,7 +21,8 @@ Binär-Forward nur, wenn global und beim Partner eingeschaltet; S&F-Passwort und
 BIDs haben eine feste Form: Zähler in Basis 36 (erstes Zeichen ein Buchstabe) plus Rufzeichen, zusammen
 12 Zeichen. Der passive Forward (ab Werk aus) hört FBB-Forward zwischen zwei eingetragenen Stationen mit und
 übernimmt nur lückenlos gehörte Mails für die eigene Box; er sendet nie. `FWDINFO STATUS` zeigt den
-Forward-Zustand je Partner. Die MAIL-Bake schreibt Datum und Uhrzeit in UTC. Getestet gegen eine echte
+Forward-Zustand je Partner. Ein Connect-Skript (auch über den eigenen Node) bricht bei einer
+Fehlerantwort des Nodes sofort ab und wartet je Schritt höchstens `t_o_script` Minuten (ab Werk 5). Die MAIL-Bake schreibt Datum und Uhrzeit in UTC. Getestet gegen eine echte
 Gegenstelle sind LinFBB 7.0.15 (Text-Forward, W0RLI, Ablehnung, MAIL-Bake) und der passive Forward zwischen
 LinFBB und OpenBCM; die neue BID-Form und vieles andere nur per Unit-Test.
 
@@ -366,7 +367,8 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
 
 - **What it is:** node and box run in one PoPT. A partner with `fwd_via_node` (default off) is called the TNN way:
   the box connects its own node over a local link (no frame, no port) and sends the connect script, by default
-  `C <dest_call>`. The node finds the way (radio, AXIP, NET/ROM L4). The box needs neither the neighbour nor an
+  `C <dest_call>` (the partner's port only with `fwd_node_port`, see below). The node finds the way (radio, AXIP,
+  NET/ROM L4). The box needs neither the neighbour nor an
   AXIP address; `via_calls` and `axip_add` are not used and not checked for the partner.
 - **Flow:**
   1. `core/routing/local_link.connect_outgoing(engine, box, channel, port_id)`: a pair of local link sessions.
@@ -392,8 +394,95 @@ MD2BBS -> MD1BBS   *** pw failure                           ; only if the answer
   link to its way at the node (R47, `bbs_fwd_partner.local_origin`).
 - **Not:** the user's own local link (node CLI `BBS`) never moves its call by text (`onward_detect` only on the
   uplink of `connect_outgoing`).
+- **Connect script step: failure and timeout (R49, KOORDINATION>BBS-84):** each script step (also the default
+  `C <dest_call>` over the own node, and a script over a neighbour) watches the node's answers from the moment its
+  command goes out until the step is done. Only whole lines count; monitor lines never count (`fwd_connect`).
+  - Failure answers end the step at once: the TNN/BPQ forms of WEITER_CONNECT 2.2 (`Busy from`, `Failure with`,
+    `Link failure`, `No route`, `Node not available`, `Node busy`, table full, `Port not in use`) and the answers
+    of a PoPT node: `*** Failed to connect to <call> …` (L2 retries used up), `*** Link Busy: …` (connect
+    refused), `Disconnected fm <call>` (L4), plus TNN's bare `*** DISCONNECTED`. Each may carry `***` or a node
+    prefix `ALIAS:CALL}`. Not a failure: `Link Setup to …`, `LOOP DETECTED`, any other text.
+  - Reaction: disconnect at once, `connect_fail` counted for the partner, error noted (status, `FWDINFO`), one
+    line `Connect Script failed: <call>, step <n>: <answer>` in the BBS log. The task then ends, so a new start
+    (scheduler or the sysop) is free again.
+  - Timeout: a step that gets neither its `connected to` nor a failure answer ends the same way after
+    `fwd_bbs_cfg.<call>.t_o_script` minutes (default 5, 1 to 60; missing or 0 means 5). Before R49 the step waited
+    `t_o_dead_conn` (a live partner had 30 min); `t_o_dead_conn` is now only the silence limit of the forward
+    session itself. With the failure answers the timeout is only the fallback for a node that does not answer at
+    all; a long L2 retry time of the node's port (live: failure after 10 min) needs a higher `t_o_script`.
+- **Port of the partner (R49, KOORDINATION>BBS-84), switch `fwd_bbs_cfg.<call>.fwd_node_port`, default off (also
+  for entries without the key):**
+  - Off: the default script is `C <dest_call>` as before. The node finds the way itself (MH, route) and may take
+    NET/ROM L4, as under TNN; several partners run that way.
+  - On: `C <dest_call> [<via_calls>] <port_id>` (only when `port_id` >= 0). The PoPT node reads a last word that is
+    a number or a port name as the port (TNN form) and connects there directly, it no longer picks the port by MH
+    or route (live: AXIP instead of the radio port the partner is heard on). Consequence: no NET/ROM L4 connect for
+    this command (the node's routed connect takes only `C <call>`).
+  - The switch has an effect only together with `fwd_via_node`; a script of its own (`conn_script`) is sent as it
+    is. The onward expectation
+  is announced by the script step itself with the exact call, SSID included (step key `expect`,
+  `expect_onward_connect`): `fwd_connect.command_target` does not read a trailing port.
 - Code: `core/routing/local_link.py`, `ax25/ax25_netrom/local_link.py`, `schedule/tasks/AutoConnTask.py`; tests
-  `tests/test_bbs_fwd_via_node.py`.
+  `tests/test_bbs_fwd_via_node.py`, `tests/test_bbs_autoconn_script_fail_r49.py`.
+
+### 3.8 Route explanation and one-time reroute (R50, PRIO 86 stage B)
+
+Message center facade, `bbs/bbs_route_why.py`, `BBS.route_why` / `BBS.reroute`. No protocol change: both act only
+on the local forward queue.
+
+`route_why(bid, partner='')` runs the real forward lookup (`_get_fwd_bbs_pn` / `_get_fwd_bbs_bl`) on the stored mail
+(`pms_out_msg`: address, R: lines of the header) with a trace list. With a trace:
+
+* every partner of the partner list gets one entry `{partner, reason, arg}` in the order of the list;
+* the log lines of the lookup go to DEBUG, the sysop gets no NO ROUTE PN, nothing is written;
+* the auto path reads the path table (`fwdPaths`) only.
+
+Result keys: `partner` (default: the first queue entry of the BID, else the lookup's pick), `reason` (`direct`,
+`rule`, `auto_path`, `balance`, `manual`), `rule` (the trace reason of the partner), `arg`, `via` / `hops` (auto path),
+`learned_at` (always None: the path table is not read with its time), `hold_rule` (index of the matching hold rule
+of the reject table or None), `queued` (all queue rows of the BID), `picks` (the partners of the lookup now) and
+`candidates` (every other partner with its reason). `{}` if the mail is unknown.
+
+`manual`: the mail waits for a partner the lookup of today's config does not pick (rerouted by hand, moved by
+the 58d balance, or the rules changed since it was queued). Partners after the first hit of a PN were not looked at
+(`after_pick`): the lookup stops at the first hit, as in the forward.
+
+Trace reasons (text keys `bbs_rw_<reason>`):
+
+| Reason | Meaning |
+|---|---|
+| direct | the partner is the target BBS |
+| rule_call, rule_bbs, rule_h | PN rule: call, BBS, H address (arg: the value) |
+| rule_dist, rule_topic, rule_all | BL rule: distributor, topic; rule_all: no partner has distributor/topic rules |
+| auto_path | learned route (arg: most current / low hops, via, hops) |
+| balance | 58d balance, the fastest partner that is up (arg: the candidates) |
+| not_balanced | balance: another partner was faster (arg: the winner) |
+| skipped, pn_off, bl_off, on_path | left out, forward type off, already on the R: path / heard passively |
+| call_block, bbs_block, h_block, topic_block, dist_block | block rule of the partner |
+| global_block | global block list (all partners) |
+| no_rule, no_auto_path, auto_off | no rule; route known but auto path off for the partner; auto path off |
+| after_pick | not looked at, an earlier partner matched |
+| bl_group | BL partner group: another member gets it |
+
+`reroute(fwd_id, partner) -> (ok, key)`: one waiting entry to another partner, once. No fixed route (stage C).
+Checks in this order:
+
+1. the partner is entered (`bbs_reroute_no_partner`);
+2. the entry exists (`bbs_reroute_no_entry`) and waits, flag F or $ (`bbs_reroute_not_waiting`);
+3. the partner is another one (`bbs_reroute_same`);
+4. the partner takes the mail: global blocks, not on the R: path, forward type on, its block rules for call / BBS /
+   H address (PN) or topic / distributor (BL). Else the trace reason's key, e.g. `bbs_rw_on_path`. The route rules
+   do not matter: the sysop chose the partner;
+5. no forward session to the old partner runs (`bbs_reroute_running`): it may be sending the entry.
+
+The move is the one of the 58d balance. An entry loaded into memory leaves the old queue first, then one DB
+transaction (`bbs_fwd_q_move`, reserved) hands the row over, else it goes back unchanged. Two results are possible:
+
+* the move worked: `bbs_reroute_ok`;
+* the DB did not move it, mostly because the partner has the BID already: `bbs_reroute_not_moved`; a DB error gives
+  `bbs_reroute_failed`.
+
+The BBS log gets one INFO line `Reroute (sysop): <bid> moved from <old> to <new>`.
 
 ## 4. States
 
@@ -422,6 +511,9 @@ not part of this specification; they change.
 |---|---|---|---|
 | peer silent | no data on the forward connection | disconnect | `fwd_bbs_cfg.<call>.t_o_dead_conn`, 5 min |
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
+| connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |
+| node failure answer in a script step | `AutoConnTask.is_script_fail` (3.7) | disconnect at once, `connect_fail` | – |
+| over the own node, partner port | `fwd_node_port` (3.7) | on: `C <call> <port>`, no NET/ROM L4; off: the node routes | off |
 | error of the peer | line starting with `***` | abort, disconnect | – |
 | invalid proposal | proposal line cannot be parsed | abort, disconnect | – |
 | no `$` in the peer SID | `_check_feature_flags` | no forward | – |

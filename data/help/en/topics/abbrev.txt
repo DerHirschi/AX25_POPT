@@ -12,6 +12,7 @@ Fixed short forms at the node (like TNN):
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+TNN's longer names work too: SYSOP = SYS, MHEARD = MH, AXIPR = AXIP.
 In the mail box: L list, R read, S send, K kill, A ALTER, B BYE as in FBB
 and OpenBCM (there is no CONNECT there).
 The help shows the short form: ? <command> or HELP <command>.

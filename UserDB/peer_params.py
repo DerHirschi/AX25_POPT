@@ -426,12 +426,6 @@ class PeerParamsStore:
         """ station info 'delete' (spec 5): one port or all ports of call """
         return self._call('peer_params_delete', str(call or '').upper(), port)
 
-    def courtesy_t3(self, call: str, port, now=None):
-        """ peer T3 for the RNR courtesy (AX25_RNR_HOEFLICHKEIT.md 3.4a): median, only with confidence usable or
-            better, else None. The caller keeps 'never below our own T3'. """
-        val = value(self.get(call, port), 't3', now)
-        return val['value'] if val['value'] is not None and level_at_least(val['level'], LEVEL_USABLE) else None
-
 
 # ---------------------------------------------------------------- runtime (KOORDINATION, R43)
 def max_rows_from_cfg():

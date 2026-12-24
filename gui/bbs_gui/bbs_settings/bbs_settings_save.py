@@ -9,11 +9,11 @@ field; tab_of() tells which tab shows the field, so the window can bring it to t
 from bbs import bbs_cfg_check as chk
 from fnc.str_fnc import get_strTab
 
-GENERAL_FIELDS = ('user', 'sysop', 'regio', 'enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
+GENERAL_FIELDS = ('user', 'sysop', 'regio', 'sysop_msg_to', 'enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
                   'pn_auto_path', 'local_dist', 'local_theme', 'block_bbs', 'block_call', 'fwd_balance_fail_h')
 # label keys of fields; a field without one is shown by its name
 LABEL_KEY = {
-    'user': 'bbs_lbl_user', 'sysop': 'bbs_lbl_sysop', 'regio': 'bbs_lbl_regio',
+    'user': 'bbs_lbl_user', 'sysop': 'bbs_lbl_sysop', 'regio': 'bbs_lbl_regio', 'sysop_msg_to': 'bbs_lbl_sysop_msg_to',
     'enable_fwd': 'bbs_lbl_enable_fwd', 'auto_conn': 'bbs_lbl_auto_conn', 'bin_mode': 'bbs_lbl_bin_mode',
     'pn_auto_path': 'bbs_lbl_pn_auto_path', 'fwd_balance_fail_h': 'bbs_lbl_fwd_balance_fail_h',
     'local_dist': 'bbs_sett_local_dist', 'local_theme': 'bbs_sett_local_theme',

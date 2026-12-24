@@ -107,3 +107,10 @@ def ft_log_file() -> str:
     except Exception:
         pass
     return ''
+
+
+def det_key(entry: dict) -> str:
+    """ string key for how the peer's call is known: direct (checked), telnet guest (claimed) or via a node """
+    if entry.get('guest'):
+        return 'ft_det_guest'
+    return 'ft_det_direct' if entry.get('direct') else 'ft_det_node'

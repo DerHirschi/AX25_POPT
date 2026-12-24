@@ -18,6 +18,7 @@ METHOD = {
     fm.A_STAR: 'set_flag', fm.A_ARCHIVE: 'set_flag', fm.A_UNREAD: 'set_new',
     fm.A_DELETE: 'delete', fm.A_RESTORE: 'restore',
     fm.A_HOLD: 'hold', fm.A_RELEASE: 'release', fm.A_DEQUEUE: 'dequeue', fm.A_SEND_NOW: 'send_now',
+    fm.A_REROUTE: 'reroute',        # R50 stage B: through its dialog (gui/msgcenter/reroute_win), no plan here
 }
 # deleting and taking out of the queue cannot be undone from the center: always ask (N5); a hold mail deleted is
 # discarded (the hold facade's 'discard')

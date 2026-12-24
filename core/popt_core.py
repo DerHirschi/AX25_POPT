@@ -27,6 +27,7 @@ from core.conn_hist_worker import start_conn_hist_worker
 from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_params_writer,
                                      stop_writer as stop_peer_params_writer)
 from UserDB.peer_params import close_peer_params
+from core.ui_port import JobRunner, UiEvents
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -110,12 +111,24 @@ def db_lost_text(state, lang_index=1) -> str:
     return text.format(reason)
 
 
+def db_fallback_text(lang_index=1) -> str:
+    """ L13: MySQL is set, its driver is missing, SQLite runs (DEV-DB string key db_fallback_msg) """
+    from fnc.str_fnc import get_strTab
+    text = get_strTab('db_fallback_msg', lang_index, warning=False)
+    if not text or text == 'db_fallback_msg':
+        text = 'MySQL is set but its driver is missing: PoPT uses the local SQLite database.'
+    return text
+
+
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
     _autosave_thread = None     # thread 'Autosave' of the last background autosave (KOORDINATION>CORE-25)
     _start_block = False        # R44: started with --start-blocked without GUI and not released yet
     _start_wall = float('inf')  # time.time() of this start (release requests written before it are refused)
+    ui_events = None        # S1: core -> user interface events (core/ui_port); class default for tests (__new__)
+    ui_jobs = None          # S1: commands that run off the user interface's thread
+    _ui_tk_sub = None
 
     def __init__(self, gui_app=True, start_blocked=False):
         """
@@ -148,6 +161,9 @@ class PoPTCore(object):
 
     def _init_parts(self, gui_app, start_blocked):
         self._gui_app       = bool(gui_app)
+        # S1: the core never calls a user interface, it publishes (first: every part may publish from its init on)
+        self.ui_events      = UiEvents()
+        self.ui_jobs        = JobRunner(self.ui_events)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
         prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
@@ -166,6 +182,8 @@ class PoPTCore(object):
         add_listener = getattr(self._db, 'add_state_listener', None)
         if callable(add_listener):
             add_listener(self._db_lost_q.put)
+        # L13 (DB>CORE-18, R43): MySQL set but its driver missing -> SQLite runs; say so once after the start
+        self._db_fallback_shown = False
         # Statistics hub (core/statistics): providers load lazily, thread starts on first use
         self._statistics = StatisticsHub(self)
         ###########################
@@ -481,6 +499,10 @@ class PoPTCore(object):
         # before save_popt_data: its save_conn_hist does the last forced write itself
         if self._conn_hist_worker is not None:
             step('connection history', self._conn_hist_worker.stop, timeout=2.0)
+        if self.ui_jobs is not None:
+            step('ui jobs', self.ui_jobs.stop, timeout=2.0)
+        # nobody collects for the Tk window any more: events of other threads must not fill its queue
+        step('ui unsubscribe', self._unsubscribe_tk)
         if self._routing_engine is not None:
             step('routing', self._routing_engine.stop)
         if self._statistics is not None:
@@ -617,18 +639,16 @@ class PoPTCore(object):
             self._mh.save_conn_hist()
             self._mh.save_pacman_data()
             self._mh.save_netplan_data()
-        # True: the GUI task requests the config save after its state (no second pickle, CONFIG-24)
-        gui_saves_cfg = False
-        if hasattr(self._gui, 'add_save_all_data_task'):
-            gui_saves_cfg = self._gui.add_save_all_data_task() is True
-
         slow.append(('User-DB', USER_DB.save_data))
         if background:
             PoPTCore._start_autosave(self, slow)
         else:
             PoPTCore._run_autosave(slow)
         self._mcast_server.mcast_save_cfgs()
-        if not gui_saves_cfg:
+        # one config save per autosave (CONFIG-24). S1 U3: with a window collecting events it hears 'save_all';
+        # its save task requests the config after the GUI state, or the Tk adapter requests it when the window
+        # declines (quitting). close_popt unsubscribes the window before its own save: then it is requested here
+        if not PoPTCore._ui_save_all(self):
             POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
         # Planner history file (PRIO 69 S1b, planner_cfg history_file, off by default)
         sched = getattr(self, '_scheduled_tasker', None)     # absent in core stand-ins (tests)
@@ -769,11 +789,9 @@ class PoPTCore(object):
         if not self._thread_manager.add_thread(th):
             logger.error("PH: APRS-AIS Init Error! Can't start AIS Thread")
             return False
-        gui = self.get_gui()
-        if hasattr(gui, 'get_ais_mon_gui'):
-            ais_mon_gui = gui.get_ais_mon_gui()
-            if hasattr(ais_mon_gui, 'set_ais_obj'):
-                ais_mon_gui.set_ais_obj()
+        # S1 U7: the APRS monitor window takes the new object in the Tk thread (Tk adapter: set_ais_obj)
+        if self.ui_events is not None:
+            self.ui_events.publish('aprs_ais_changed')
         logger.info("PH: APRS-AIS Init complete.")
         return True
 
@@ -932,6 +950,16 @@ class PoPTCore(object):
     def db_state_task(self):
         """ Core tasker (1 s), L2: a database lost in operation -> system line in the monitor, notification
             'database'/'db_lost' (category of DEV-Plan-Headless; a hub without it drops it) and one ERROR line """
+        if not getattr(self, '_db_fallback_shown', True):
+            self._db_fallback_shown = True
+            fallback = (self.get_db_state() or {}).get('fallback')
+            if fallback:
+                text = db_fallback_text(POPT_CFG.get_guiCFG_language())
+                logger.warning(f"PH: {text} ({fallback})")
+                try:
+                    self.api.sysmsg_to_gui(text)
+                except Exception as ex:
+                    logger.debug(f"PH: db fallback sysmsg: {ex!r}")
         q = getattr(self, '_db_lost_q', None)
         while q is not None:
             try:
@@ -984,15 +1012,13 @@ class PoPTCore(object):
 
     def handle_remote_monitor_rx(self, ax25pack: dict, remote_uid: str):
         """ Called fm prp._remote_mon_rx_process """
-        gui = self._gui_target('remote_monitor_update_gui', 'remote monitor frame')
-        if gui is not None:
-            gui.remote_monitor_update_gui(ax25pack, remote_uid)
+        if self._gui_target('remote_monitor_update_gui', 'remote monitor frame') is not None:
+            self._ui_prp('remote_mon', remote_uid, ax25pack)        # S1 U3: as UI event
 
     def handle_prp_response(self, resp: str, remote_uid: str):
         """ Called fm prp """
-        gui = self._gui_target('prp_response_update', 'PRP response')
-        if gui is not None:
-            gui.prp_response_update(resp, remote_uid)
+        if self._gui_target('prp_response_update', 'PRP response') is not None:
+            self._ui_prp('response', remote_uid, resp)              # S1 U3: as UI event
 
     def _gui_target(self, method: str, what: str):
         """ GUI for a PRP display call, or None. Headless (no GUI) the data has no reader: dropped
@@ -1116,10 +1142,13 @@ class PoPTCore(object):
         logger.info('PH: GUI set')
         if gui is not None:
             self._gui = gui
+            self._keep_tk_sub(getattr(gui, 'ui_event_sub', None))
             self._security_load_to_monitor()
             # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
             # go to the monitor as system messages
             cfg_notices.set_sink(self._show_cfg_notice)
+        else:
+            self._unsubscribe_tk()
 
     def _security_load_to_monitor(self):
         """ L29 (gap audit r42 part 2): stored bans / call bans / notices that could not be read at the start
@@ -1137,3 +1166,47 @@ class PoPTCore(object):
     def _show_cfg_notice(self, key: str, args: tuple):
         from fnc.str_fnc import get_strTab
         self.api.sysmsg_to_gui(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
+
+    def _keep_tk_sub(self, own):
+        """ S1 U8/U8b: the Tk window subscribed itself in the Tk thread (gui/guiMain/ui_events_tk.TkUiCollector) and
+        drains it in its tasker. The core only keeps it: save_all goes there while it is active, close_popt
+        unsubscribes it. A window without its own subscription gets no UI events (no Tk adapter since U8b) """
+        if own is not None and not callable(getattr(own, 'drain', None)):
+            own = None
+        old = self._ui_tk_sub
+        if old is not None and old is not own and self.ui_events is not None:
+            self.ui_events.unsubscribe(old)
+        self._ui_tk_sub = own
+        if own is None:
+            logger.info('PH: the window has no UI event subscription: no alarms, channel or LivePath updates')
+
+    def _unsubscribe_tk(self):
+        sub, self._ui_tk_sub = self._ui_tk_sub, None
+        if sub is not None and self.ui_events is not None:
+            self.ui_events.unsubscribe(sub)
+
+    def get_ui_events(self):
+        return self.ui_events
+
+    def _ui_prp(self, kind: str, uid: str, data):
+        events = getattr(self, 'ui_events', None)
+        if events is not None:
+            events.publish('prp', kind=kind, uid=str(uid), data=data)
+
+    def _ui_save_all(self) -> bool:
+        """ S1 U3: autosave tells the window ('save_all'). True = the Tk window collects events: the config save
+        is requested there (by its save task after the GUI state, or by the Tk adapter if the window declines).
+        False = no window: the caller requests it """
+        events, sub = getattr(self, 'ui_events', None), getattr(self, '_ui_tk_sub', None)
+        if events is None or sub is None or not getattr(sub, 'active', False):
+            return False
+        events.publish('save_all')
+        return True
+
+    def ui_task(self):
+        """ Core tasker, every round: UI events from other threads to the subscribers of this thread, then the
+        short UI jobs. The Tk window's own subscription is drained by the window itself (U8b: one drain a round) """
+        if self.ui_events is not None:
+            self.ui_events.drain_owned(skip=(self._ui_tk_sub,))
+        if self.ui_jobs is not None:
+            self.ui_jobs.run_fast()

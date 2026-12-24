@@ -20,6 +20,8 @@ AXIP_PORT_TYPES = ('AXIP',)
 
 
 DEAD_CONN_DEFAULT = 5          # min, t_o_dead_conn
+SCRIPT_STEP_DEFAULT = 5        # min, t_o_script: wait of one connect script step (KOORDINATION>BBS-84)
+SCRIPT_STEP_RANGE = (1, 60)
 
 
 def dead_conn_minutes(value) -> int:
@@ -30,6 +32,18 @@ def dead_conn_minutes(value) -> int:
     except (TypeError, ValueError):
         return DEAD_CONN_DEFAULT
     return minutes if minutes >= 1 else DEAD_CONN_DEFAULT
+
+
+def script_step_minutes(value) -> int:
+    """ t_o_script in minutes as the connect script uses it: missing, 0 or no number -> 5 min, at most 60
+        (KOORDINATION>BBS-84: a step no longer waits the t_o_dead_conn minutes, live 28 min) """
+    try:
+        minutes = int(value)
+    except (TypeError, ValueError):
+        return SCRIPT_STEP_DEFAULT
+    if minutes < SCRIPT_STEP_RANGE[0]:
+        return SCRIPT_STEP_DEFAULT
+    return min(minutes, SCRIPT_STEP_RANGE[1])
 
 
 def _part_ok(part: str) -> bool:
@@ -222,8 +236,22 @@ def check_partner(key: str, cfg: dict, ports: dict, own_calls=(), has_bbs_pw=Non
         value, err = check_int(cfg.get(field, 5), *MINUTES)
         if err:
             errors.append((field, err, cfg.get(field)))
+    value, err = check_int(cfg.get('t_o_script', SCRIPT_STEP_DEFAULT), *SCRIPT_STEP_RANGE)
+    if err:
+        errors.append(('t_o_script', err, cfg.get('t_o_script')))
     warnings += self_loop_warnings(cfg, own_calls, own_ports)
     return errors, warnings
+
+
+def check_sysop_msg_to(value) -> tuple:
+    """ PRIO 54: 'CALL@BBS[.HIER]' of a sysop elsewhere, '' = off -> (normalized, error key) """
+    text = str(value or '').strip().upper()
+    if not text:
+        return '', ''
+    call, sep, bbs = text.partition('@')
+    if not sep or '@' in bbs or check_call(call, ssid=False)[1] or check_call(bbs.split('.')[0], ssid=False)[1]:
+        return text, 'bbs_err_sysop_msg_to'
+    return text, ''
 
 
 def check_general(pms_cfg: dict) -> tuple:
@@ -242,6 +270,11 @@ def check_general(pms_cfg: dict) -> tuple:
     regio, rerr = check_regio(pms.get('regio', ''))
     if rerr:
         errors.append(('regio', rerr, regio))
+    copy_to, cerr = check_sysop_msg_to(pms.get('sysop_msg_to', ''))
+    if cerr:
+        errors.append(('sysop_msg_to', cerr, copy_to))
+    elif copy_to and not err and copy_to.split('@')[1].split('.')[0] == user.split('-')[0]:
+        warnings.append(('sysop_msg_to', 'bbs_warn_sysop_msg_to_local', copy_to))
     for field, fnc in (('local_dist', check_word_list), ('local_theme', check_word_list),
                        ('web_bl_dist', check_word_list),
                        ('block_bbs', check_call_list), ('block_call', check_call_list)):

@@ -56,6 +56,19 @@ def value_crc(value) -> str:
     return format(zlib.crc32(str(value if value is not None else '').encode('utf-8', 'replace')) & 0xFFFFFFFF, '08x')
 
 
+EMPTY_CRC = value_crc('')
+TOMBSTONE_AGE = 180 * 86400     # rule 5a: a clearing (meta with an empty value) is kept and passed on this long
+
+
+def is_tombstone(item) -> bool:
+    """ Meta item of a cleared field (rule 5a): source, time and origin of the clearing, value ''. """
+    return item is not None and item[4] == EMPTY_CRC
+
+
+def tombstone_expired(item, now_ts=None) -> bool:
+    return is_tombstone(item) and item[0] + TOMBSTONE_AGE <= (now() if now_ts is None else now_ts)
+
+
 def clean_meta(raw) -> dict:
     """ Stored meta -> valid dict (broken items dropped: their values are recorded again as I). """
     out = {}
@@ -104,11 +117,17 @@ def check_value(key: str, value):
 
 def wins(cur, src: str, ts: int, origin: str, empty: bool) -> bool:
     """ May a value of (src, ts, origin) replace the field with the meta item cur? """
+    if cur is not None and is_tombstone(cur):
+        # rule 5a: the field is empty here; the clearing only beats a value of its origin that is not newer
+        if empty:
+            return False
+        return src == 'M' or tombstone_expired(cur) or origin != cur[2] or ts > cur[0]
     if cur is None:
         return not empty
     cur_ts, cur_src, cur_origin = cur[0], cur[1], cur[2]
     if empty:
-        return src == 'M' or (cur_src != 'M' and cur_origin == origin)
+        # rule 5 (same origin) and rule 3 (time): a delayed older clearing must not empty a newer value
+        return src == 'M' or (cur_src != 'M' and cur_origin == origin and ts >= cur_ts)
     if src == 'M':
         return True
     if cur_src == 'M':
@@ -121,6 +140,19 @@ def wins(cur, src: str, ts: int, origin: str, empty: bool) -> bool:
     if ts != cur_ts:
         return ts > cur_ts
     return origin < cur_origin
+
+
+def keeps_tombstone(cur, src: str, ts: int, origin: str) -> bool:
+    """ Rule 5a (doc/protokolle/userdb_sync.md 2.2, decided 2026-12-22): the field is already empty here and a
+        clearing comes in. Keep it as our tombstone (so it travels on) when nothing better is known: no meta, an
+        expired tombstone, or an older tombstone of no higher rank. A sysop clearing (M) stays. """
+    if cur is None or tombstone_expired(cur):
+        return True
+    if not is_tombstone(cur):
+        return wins(cur, src, ts, origin, True)     # stale meta of an empty field: the normal clearing rule
+    if cur[1] == 'M' and src != 'M':
+        return False
+    return ts > cur[0]
 
 
 def migrated_source(entry, key: str) -> str:

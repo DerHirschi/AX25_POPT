@@ -50,7 +50,7 @@ def aprs_symbol_key(frame: dict):
 
 def format_batch(frames, mon_conf: dict, colors=None, starts=None) -> tuple:
     """ (text, [(tag, start, end)]): the monitor lines of frames (already cleaned for Tk) and their tags as
-    character offsets into the text. colors: active MonitorColors or None (G6b category colours).
+    character offsets into the text. colors: active MonitorColors or None (G6b category colours, RX frames only).
     starts: a list that gets the start offset of every frame (APRS symbols in the text monitor) """
     parts = []
     spans = []
@@ -64,7 +64,8 @@ def format_batch(frames, mon_conf: dict, colors=None, starts=None) -> tuple:
         spans.append((frame_tag(frame), pos, end))
         if starts is not None:
             starts.append(pos)
-        if colors is not None:
+        # GUI-2-45 b (R49): a category colours received frames only; own TX keeps the TX colour of its port
+        if colors is not None and not frame.get('tx', False):
             cat = colors.category(frame)
             if cat:
                 spans.append((tag_name(cat), pos, end))

@@ -1,7 +1,9 @@
 """Dialog 'Start forward now ...' (menu PMS/BBS, action bbs_auto_fwd, R34).
 
-Preselected: all partners, the former 'Start AutoFWD'. Pressing only Start changes nothing for the user.
-Or single partners from the forward config. The start logic is free of Tk (start_selected) for the tests.
+Preselected: all partners, the former 'Start AutoFWD'. Or single partners from the forward config.
+R50 (GUI part of BBS-83): the BBS tells per partner whether the forward started and why not (fwd_start /
+fwd_start_all -> (ok, string key)); the dialog and the forward queue window show it in one line per reason,
+no message box per partner. Start logic and text are free of Tk (start_selected, result_text) for the tests.
 """
 import tkinter as tk
 from tkinter import ttk
@@ -17,16 +19,24 @@ def partner_calls(bbs) -> list:
         return []
 
 
-def start_selected(bbs, all_partners: bool, calls=()):
-    """ all_partners (or nothing picked): like before, every partner (with the 10 s guard of the BBS).
-        Else start_autoFwd for each picked call. Returns 'all' or the list of started calls. """
+def start_selected(bbs, all_partners: bool, calls=()) -> dict:
+    """ all_partners (or nothing picked): every partner with outgoing connect (fwd_start_all). Else fwd_start for
+        each picked call. -> {call: (ok, reason key)} """
     calls = [c for c in calls if c]
     if all_partners or not calls:
-        bbs.start_man_autoFwd()
-        return 'all'
-    for call in calls:
-        bbs.start_autoFwd(call)
-    return calls
+        return dict(bbs.fwd_start_all() or {})
+    return {call: bbs.fwd_start(call) for call in calls}
+
+
+def result_text(results: dict, s) -> str:
+    """ {call: (ok, key)} -> one line per reason, started ones first: 'forward started: MD2BBS, MD3BBS'.
+        s: key -> text in the GUI language. No partner: the 'no partner BBS' text. """
+    if not results:
+        return s('bbs_fwd_now_none')
+    groups = {}
+    for call, (ok, key) in sorted(results.items()):
+        groups.setdefault((not ok, str(key)), []).append(call)
+    return '\n'.join(f"{s(key)}: {', '.join(calls)}" for (_bad, key), calls in sorted(groups.items()))
 
 
 class FwdStartDialog(tk.Toplevel):
@@ -53,10 +63,15 @@ class FwdStartDialog(tk.Toplevel):
         else:
             self._list = None
             ttk.Label(frm, text=s('bbs_fwd_now_none')).pack(anchor='w', pady=(8, 2))
+        self._s = s
+        # the answer of the BBS stays in the dialog (one line per reason), the sysop closes it
+        self.result_label = ttk.Label(frm, text='', justify=tk.LEFT, wraplength=320)
+        self.result_label.pack(anchor='w', fill=tk.X, pady=(8, 0))
         btn = ttk.Frame(frm)
         btn.pack(anchor='e', pady=(10, 0))
         ttk.Button(btn, text=s('bbs_fwd_now_start'), command=self._start).pack(side=tk.LEFT, padx=2)
-        ttk.Button(btn, text=s('bbs_fwd_now_cancel'), command=self.destroy).pack(side=tk.LEFT, padx=2)
+        self._close_btn = ttk.Button(btn, text=s('bbs_fwd_now_cancel'), command=self.destroy)
+        self._close_btn.pack(side=tk.LEFT, padx=2)
         self.bind('<Return>', lambda _e: self._start())
         self.bind('<Escape>', lambda _e: self.destroy())
         self.transient(master)
@@ -76,5 +91,6 @@ class FwdStartDialog(tk.Toplevel):
         return [self._calls[i] for i in self._list.curselection()]
 
     def _start(self):
-        start_selected(self._bbs, self._all.get(), self.picked_calls())
-        self.destroy()
+        results = start_selected(self._bbs, self._all.get(), self.picked_calls())
+        self.result_label.configure(text=result_text(results, self._s))
+        self._close_btn.configure(text=self._s('close'))

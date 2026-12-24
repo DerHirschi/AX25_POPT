@@ -11,10 +11,14 @@ einem Port mit Portfilter (z. B. Telnet) nimmt PoPT den besten erlaubten
 Weg; gibt es keinen: 'No route to <CALL> over an allowed port'.
 Eine eigene Station dieses Hosts (Rufzeichen oder Alias, siehe ALIAS) wird
 im Host verbunden, nichts geht über Funk; C! nimmt immer AX.25.
+C -12 ist C <Call dieses Knotens>-12 (TNN, wie bei Flexnet).
+Eine Zeile während des Aufbaus bricht ihn ab und läuft als Befehl
+(TI, MH, neues C; B meldet ab); eine Leerzeile bricht nur ab.
 Beispiele:
   C MD1ABC
   C MD1ABC 1
   C MD1ABC MD2DIG 1
+  C -12
 @sub VIA
 Digipeater in der Reihenfolge des Weges, durch Leerzeichen oder Kommas
 getrennt; das Wort VIA (oder V, VI) davor ist freiwillig. Höchstens 8 Digis,

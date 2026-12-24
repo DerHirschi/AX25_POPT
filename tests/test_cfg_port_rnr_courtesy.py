@@ -10,7 +10,7 @@ from cfg import cfg_transfer as T
 from cfg.default_config import getNew_port_cfg
 
 FACTORY = {'parm_rnr_courtesy': False, 'parm_rnr_courtesy_hold_s': 10, 'parm_rnr_courtesy_max_s': 120,
-           'parm_rnr_courtesy_rr_min_s': 10, 'parm_rnr_courtesy_active_s': 30, 'parm_rnr_courtesy_ui': True,
+           'parm_rnr_courtesy_rr_min_s': 10, 'parm_rnr_courtesy_active_s': 30, 'parm_rnr_courtesy_ui': False,
            'parm_rnr_courtesy_own': False}
 
 

@@ -29,6 +29,7 @@ GROUPS = {
     'ax25.dama_slave': ('DAMA-Slave', 'DAMA slave'),
     'ax25.dama_master': ('DAMA-Master', 'DAMA master'),
     'ax25.group': ('Portgruppe', 'Port group'),
+    'ax25.courtesy': ('RNR-Höflichkeit', 'RNR courtesy'),
 }
 
 _OWNER = 'DEV-AX25'
@@ -195,9 +196,46 @@ ENTRIES = [
                'since the peer was heard last. Then T1 runs again and the link gives up after N2 tries. Factory '
                '300 s. 0 = no total limit (at most 150 s per T1 start): with a permanent carrier the link then gives '
                'up only after up to N2 x 150 s (N2 20: about 50 min). 0 to 3600.'), 's'),
+    # RNR channel courtesy (R43, doc/protokolle/AX25_RNR_HOEFLICHKEIT.md 5.7): port values = defaults of its links
+    _port_bool('parm_rnr_courtesy', 'ax25.courtesy', ('RNR-Höflichkeit', 'RNR courtesy'),
+               ('Hört PoPT fremden Verkehr auf dem Kanal, bittet es die Gegenstation mit RNR, eine Weile nicht zu '
+                'senden; danach RR. Eigenes Senden bleibt unberührt. Nicht bei DAMA, AXIP oder Vollduplex. Ab Werk '
+                'aus. Mit TNN, TheNet, BPQ oder einem alten TNC als Gegenstation nicht getestet: bricht die '
+                'Verbindung ab, die Obergrenze senken.',
+                'When PoPT hears foreign traffic on the channel, it asks the peer with RNR not to send for a while; '
+                'then RR. Our own sending is untouched. Not with DAMA, AXIP or full duplex. Off by default. Not '
+                'tested with TNN, TheNet, BPQ or an old TNC as peer: if links drop, lower the upper limit.')),
+    _port_int('parm_rnr_courtesy_hold_s', 'ax25.courtesy', ('Haltezeit', 'Hold time'),
+              ('So lange nach dem letzten fremden Frame bleibt die Gegenstation angehalten. 2 bis 120 s.',
+               'The peer stays held this long after the last foreign frame. 2 to 120 s.'), 's'),
+    _port_int('parm_rnr_courtesy_max_s', 'ax25.courtesy', ('Obergrenze', 'Upper limit'),
+              ('Höchstens so lange am Stück RNR, auch wenn fremder Verkehr weitergeht. 0 = Höflichkeit aus. '
+               '0 bis 600 s.',
+               'At most this long RNR in a row, also while foreign traffic goes on. 0 = courtesy off. 0 to 600 s.'),
+              's'),
+    _port_int('parm_rnr_courtesy_rr_min_s', 'ax25.courtesy', ('RR-Pause', 'RR pause'),
+              ('Nach der Obergrenze so lange keine Höflichkeit, damit die Gegenstation nicht auflegt. 5 bis 120 s.',
+               'After the upper limit no courtesy for this long, so the peer does not drop the link. 5 to 120 s.'),
+              's'),
+    _port_int('parm_rnr_courtesy_active_s', 'ax25.courtesy', ('Gegenstation aktiv', 'Peer active'),
+              ('Nur wenn die Gegenstation in dieser Zeit ein I-Frame gesendet hat. 5 bis 300 s.',
+               'Only when the peer sent an I frame within this time. 5 to 300 s.'), 's'),
+    _port_bool('parm_rnr_courtesy_ui', 'ax25.courtesy', ('UI-Frames zählen', 'UI frames count'),
+               ('Baken, APRS und andere UI-Frames gelten als fremder Verkehr. Ab Werk aus: Messungen zeigten, dass die '
+                'Höflichkeit dann mehr Sendezeit kostet, als sie spart.',
+                'Beacons, APRS and other UI frames count as foreign traffic. Off by default: measurements showed that '
+                'the courtesy then costs more air time than it saves.')),
+    _port_bool('parm_rnr_courtesy_own', 'ax25.courtesy', ('Eigene Verbindungen zählen', 'Own links count'),
+               ('Frames anderer eigener Verbindungen gelten als fremder Verkehr. Ab Werk aus: zwei höfliche '
+                'Verbindungen bremsen sich sonst abwechselnd.',
+                'Frames of our own other links count as foreign traffic. Off by default: two courteous links '
+                'would pause each other in turn.')),
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
-               ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
+               ('T2 aus Baudrate, PacLen, TXD, Tail und Slot berechnen (Funk: Luftzeit eines vollen Frames plus Reserve '
+                'für die Tastung der Gegenstelle; steigt je Verbindung, wenn ein Frame desselben Bursts zu spät kommt).',
+                'Compute T2 from baud rate, PacLen, TXD, tail and slot (radio: air time of one full frame plus a reserve '
+                'for the keying of the peer; rises per link when a frame of the same burst comes late).')),
     _port_bool('parm_T2_learn', 'ax25.timer', ('T2 lernen', 'Learn T2'),
                ('Ab Werk aus. An: Wiederholt die Gegenstelle ein I-Frame, bevor unser T2 abgelaufen ist (ihr T1 ist '
                 'kürzer als unser T2), senkt PoPT T2 dieser Verbindung auf den halben Wiederholabstand (mindestens '

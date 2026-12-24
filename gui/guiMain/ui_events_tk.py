@@ -1,0 +1,195 @@
+"""
+S1 U8 (R51, KOORDINATION; proposal CORE>KOORDINATION-218): the Tk main window collects the UI events of the core
+itself. It subscribes in the Tk thread (name 'tk') and drains in every round of its tasker, before the core task -
+the Tk adapter bridge of core/ui_port goes away (DEV-Core, U8b).
+
+    collector = TkUiCollector(gui, events)      # in the Tk thread, before popt_core.set_gui(gui)
+    collector.drain()                           # every tasker round (guiMain_Tasker._tasker_prio)
+    collector.close()                           # when the window closes
+
+Rules:
+  * The handler runs only in the Tk thread (Subscription: owner = the subscribing thread; a drain from another
+    thread is refused there).
+  * Order: the bus keeps the order of one subscriber; nothing is reordered or merged here.
+  * No window jerks: one drain takes at most DRAIN_BUDGET_S (the rest waits for the next round, the bus keeps it).
+  * resync (events were lost): the window reads again what the core can tell - channel state, connect buttons, the
+    DX alarm. Lost mail alarms and APRS packets cannot be read back: they show again with the next event.
+  * APRS packs: rx_time may come as epoch seconds (plain data, U8d with DEV-APRS) or as datetime (today); the APRS
+    windows get a datetime either way.
+The mapping is the one of the former core/ui_port/tk_adapter.py (U0-U7), moved here (U8b removed it).
+"""
+import datetime
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+DRAIN_BUDGET_S = 0.02       # one round of the Tk tasker: at most this long in the handlers
+DRAIN_MAX = 200
+
+# alarm name -> (method when on, method when off)
+ALARM_METHODS = {
+    'dx':        ('dx_alarm', 'reset_dx_alarm'),
+    'aprs_mail': ('set_aprsMail_alarm', 'reset_aprsMail_alarm'),
+    'pms_mail':  ('pmsMail_alarm', 'reset_pmsMail_alarm'),
+    'pms_fwd':   ('pmsFwd_alarm', 'reset_pmsFwd_alarm'),
+    'tracer':    ('tracer_alarm', 'reset_tracer_alarm'),
+    'diesel':    ('set_diesel', 'reset_diesel'),
+    'bell':      ('set_noty_bell', 'reset_noty_bell_alarm'),
+}
+# aprs_tree 'tree' -> method of the APRS monitor window
+APRS_TREE_METHODS = {'igate': 'igate_tree_update', 'digi': 'digi_tree_update'}
+# channel_changed 'what' -> method
+CHANNEL_METHODS = {'status': 'ch_status_update', 'buttons': 'conn_btn_update', 'channel': 'on_channel_status_change'}
+# every method of the main window the collector may call (test: they all exist on the window class)
+WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pair} | set(CHANNEL_METHODS.values()) | {
+    'sysMsg_to_qso', 'sysMsg_to_monitor', 'resetHome_LivePath_plot', 'add_LivePath_plot', 'set_port_block_warning',
+    'get_ais_mon_gui', 'update_aprs_msg_win', 'add_save_all_data_task', 'init_popt_remote',
+    'remote_monitor_update_gui', 'prp_response_update'}))
+
+
+def aprs_pack(pack) -> dict:
+    """ a copy of an APRS pack for the windows: rx_time as datetime (epoch seconds since U8d, datetime before) """
+    pack = dict(pack or {})
+    rx_time = pack.get('rx_time')
+    if isinstance(rx_time, (int, float)) and not isinstance(rx_time, bool):
+        try:
+            pack['rx_time'] = datetime.datetime.fromtimestamp(rx_time)
+        except (OverflowError, OSError, ValueError):
+            pack.pop('rx_time')             # the windows show no time instead of failing on the packet
+    return pack
+
+
+class TkUiCollector:
+
+    def __init__(self, gui, events, name: str = 'tk'):
+        self._gui = gui
+        self._events = events
+        self._unknown = set()
+        self.resyncs = 0
+        self.sub = events.subscribe(self.handle, name=name)
+
+    # ------------------------------------------------------------ Tk thread
+    def drain(self) -> int:
+        sub = self.sub
+        if sub is None or not sub.has_work():
+            return 0
+        return sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+
+    def close(self):
+        sub, self.sub = self.sub, None
+        if sub is not None:
+            self._events.unsubscribe(sub)
+
+    def handle(self, kind: str, fields: dict):
+        fnc = getattr(self, '_ev_' + kind, None)
+        if fnc is None:
+            if kind not in self._unknown:
+                self._unknown.add(kind)
+                logger.warning(f"UI events: the Tk window has no handler for '{kind}', skipped")
+            return
+        fnc(fields)
+
+    def _call(self, method: str, *args, **kwargs):
+        fnc = getattr(self._gui, method, None)
+        if callable(fnc):
+            return fnc(*args, **kwargs)
+        return None
+
+    # ------------------------------------------------------------ kinds
+    def _ev_alarm(self, f: dict):
+        on_off = ALARM_METHODS.get(f.get('name'))
+        if on_off is None:
+            raise ValueError(f"unknown alarm {f.get('name')!r}")
+        if not f.get('on'):
+            self._call(on_off[1])
+        elif f.get('name') == 'bell':
+            self._call(on_off[0], f.get('ch_id'), f.get('text', ''))
+        else:
+            self._call(on_off[0])
+
+    def _ev_sysmsg(self, f: dict):
+        if f.get('target', 'monitor') == 'qso':
+            self._call('sysMsg_to_qso', data=f.get('text', ''), ch_index=f.get('ch_id'))
+        else:
+            self._call('sysMsg_to_monitor', f.get('text', ''))
+
+    def _ev_channel_changed(self, f: dict):
+        method = CHANNEL_METHODS.get(f.get('what'))
+        if method is None:
+            raise ValueError(f"unknown channel change {f.get('what')!r}")
+        self._call(method)
+
+    def _ev_livepath(self, f: dict):
+        if f.get('reset'):
+            self._call('resetHome_LivePath_plot', ch_id=f.get('ch_id'))
+        else:
+            self._call('add_LivePath_plot', node=f.get('node'), ch_id=f.get('ch_id'),
+                       port_id=f.get('port_id'), path=list(f.get('path') or ()))
+
+    def _ev_port_block_hit(self, f: dict):
+        self._call('set_port_block_warning')
+
+    def _aprs_mon(self, method: str, *args):
+        """ the APRS monitor window; not open -> nothing to do """
+        mon = self._call('get_ais_mon_gui')
+        fnc = getattr(mon, method, None)
+        if callable(fnc):
+            fnc(*args)
+
+    def _ev_aprs_monitor(self, f: dict):
+        self._aprs_mon('pack_to_mon', aprs_pack(f.get('pack')))
+
+    def _ev_aprs_tree(self, f: dict):
+        method = APRS_TREE_METHODS.get(f.get('tree'))
+        if method is None:
+            raise ValueError(f"unknown APRS tree {f.get('tree')!r}")
+        self._aprs_mon(method, aprs_pack(f.get('pack')))
+
+    def _ev_aprs_tab(self, f: dict):
+        if f.get('tab') == 'node':
+            self._aprs_mon('update_node_tab', f.get('node'), f.get('obj'))
+        elif f.get('tab') == 'igate':
+            self._aprs_mon('update_igate_tab', f.get('call', ''))
+        else:
+            raise ValueError(f"unknown APRS tab {f.get('tab')!r}")
+
+    def _ev_aprs_ais_changed(self, f: dict):
+        self._aprs_mon('set_ais_obj')
+
+    def _ev_aprs_msg(self, f: dict):
+        self._call('update_aprs_msg_win', aprs_pack(f.get('pack')))
+
+    def _ev_save_all(self, f: dict):
+        """ U3: True from the window: its save task requests the config save after the GUI state. Else the save is
+        requested here, exactly once """
+        if self._call('add_save_all_data_task') is not True:
+            from cfg.popt_config import POPT_CFG
+            POPT_CFG.request_save()
+
+    def _ev_job_done(self, f: dict):
+        """ the Tk window shows no job result (the caller of submit() learns it from its own code) """
+        return None
+
+    def _ev_resync(self, f: dict):
+        """ events were lost: read again what the core can tell """
+        self.resyncs += 1
+        log_throttled(logger, logging.WARNING, 'tk_ui_resync',
+                      f"UI events: {f.get('dropped', 0)} lost, the window reads the state again")
+        self._call('ch_status_update')
+        self._call('conn_btn_update')
+        api = getattr(getattr(self._gui, '_popt_handler', None), 'api', None)
+        get_dx = getattr(api, 'get_dxAlarm', None)
+        if callable(get_dx):
+            self._ev_alarm({'name': 'dx', 'on': bool(get_dx())})
+
+    def _ev_prp(self, f: dict):
+        kind, uid = f.get('kind'), f.get('uid')
+        if kind == 'init':
+            self._call('init_popt_remote', uid)
+        elif kind == 'remote_mon':
+            self._call('remote_monitor_update_gui', f.get('data'), uid)
+        elif kind == 'response':
+            self._call('prp_response_update', f.get('data'), uid)
+        else:
+            raise ValueError(f"unknown prp kind {kind!r}")

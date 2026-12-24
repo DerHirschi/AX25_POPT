@@ -222,6 +222,8 @@ class TestStatWindow(unittest.TestCase):
         # PRIO 28: an exception in model.refresh() must not end the refresh loop; logged once per error
         from unittest.mock import patch
         from gui.plots.statistic import window as wmod
+        # the first load must be done: a tick while loading skips model.refresh() on purpose (R51 Last-Wackler)
+        self.assertTrue(self.pump(lambda: not self.win._loading(), 10))
         for after_id in list(self.win._after_ids):
             self.win.after_cancel(after_id)
         self.win._after_ids = []

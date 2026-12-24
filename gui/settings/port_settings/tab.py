@@ -75,6 +75,7 @@ def _platform() -> str:
 
 
 EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
+EXPERT_RIGHT = 8            # px right of a widget in the expert groups (16 elsewhere)
 TN_WRAP = 360             # px: hints on the Telnet pages wrap here (two columns at 1280x720, themes +10 %, GUI-2>TELNET-1)
 TN_LABEL_WRAP = 300       # px: labels of the Telnet limits wrap here (RU; less: too high in clam)
 # room the protocol box takes around its expert groups (padding and border of the LabelFrame)
@@ -686,17 +687,17 @@ class PortSetTab:
             form['expert_open'] = protocol_model.expert_changed(self.port_setting)
         return form
 
-    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0):
+    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0, right=16):
         """ label + widget of one protocol field at (row, col); tooltip from the schema help.
             stacked: a choice under its label (row + 1), so the group stays narrow; pady: space above and below;
-            wrap: the label wraps at this many px (0: never) """
+            wrap: the label wraps at this many px (0: never); right: space right of the widget """
         form = self._protocol_form()
         typ = protocol_model.type_of(field)
         tip = self._get(f't2e_{field}_tip')
         if typ == 'bool':
             widget = ttk.Checkbutton(parent, text=self._get(f't2e_{field}'), command=self._on_protocol,
                                      variable=self._var(f'p_{field}', tk.BooleanVar, form[field]))
-            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=pady)
+            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, right), pady=pady)
         else:
             ttk.Label(parent, text=self._label(f't2e_{field}'), wraplength=wrap, justify=tk.LEFT).grid(
                 row=row, column=col, sticky='w', pady=pady)
@@ -711,9 +712,9 @@ class PortSetTab:
                                    textvariable=self._var(f'p_{field}', tk.StringVar, form[field]))
                 widget.bind('<KeyRelease>', self.set_need_reinit)
             if stacked and typ == 'choice':
-                widget.grid(row=row + 1, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=(0, pady))
+                widget.grid(row=row + 1, column=col, columnspan=2, sticky='w', padx=(0, right), pady=(0, pady))
             else:
-                widget.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=pady)
+                widget.grid(row=row, column=col + 1, sticky='w', padx=(6, right), pady=pady)
         Tooltip(widget, tip)
         return widget
 
@@ -751,8 +752,10 @@ class PortSetTab:
             stacked = title == 't2e_grp_ack'
             row = 0
             for field, _key in fields:
+                # R51: 8 px right instead of 16 - with DejaVu (vps) RU was 6 px short of three columns in
+                # clam/classic (two were 93 px too high); a narrower label wrap cost Noto a line instead
                 self._proto_widgets[field] = self._proto_widget(sub, field, row, 0, stacked=stacked, pady=1,
-                                                                wrap=EXPERT_LABEL_WRAP)
+                                                                wrap=EXPERT_LABEL_WRAP, right=EXPERT_RIGHT)
                 row += 2 if stacked and protocol_model.type_of(field) == 'choice' else 1
         self._proto_flow.reflow(10 ** 6)     # all side by side until the first _reflow() knows the width
         self._show_proto_expert()

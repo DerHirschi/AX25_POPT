@@ -1,12 +1,38 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routing, Reiter Prüfung: Ein Filter über der Liste der Wege (Alle / ohne ok / nur gesperrt, ab Werk ohne ok, wird
+  gemerkt) und ein Sperr-Log. Es zeigt jede automatische und manuelle Sperre und Aufhebung (Routenprüfung, Sysop,
+  Flap-Dämpfung, AXIP-Adresssperre) mit Zeit, Ziel, Link, alt→neu und Grund. Umschalter im Rahmentitel „Verlauf und
+  Hinweise“. Dauerhaft in data/routing/locks_JJJJ-MM.jsonl, im CLI ROUTING CHECK LOCKLOG [n].
+- Routenprüfung: Automatische Prüfungen, die nacheinander ohne ok scheitern, machen den Weg nach „Fehler bis tot“
+  auch dann tot, wenn die Nachprüfungen nicht ins Fehler-Zeitfenster passen. Vorher blieb der Weg dann ewig verdächtig.
+  Der Reiter Prüfung weist auf so eine Einstellung hin. Eine offene Routenverfolgung von Hand hält die automatischen
+  Prüfungen nicht mehr an, außer sie gilt demselben Weg.
+- Routenprüfung: Routenverfolgungen von Hand zählen nicht mehr ins Byte-Budget der automatischen Prüfungen und
+  blockieren sie damit nicht mehr. Der Reiter Prüfung zeigt sie getrennt. Ein offener L4-Circuit über einen Nachbarn
+  hält Prüfungen nicht mehr an, nur noch einer mit Rückstand (Choke) oder eine volle Sendewarteschlange.
+- Routenprüfung: Ein verdächtiger Weg blieb für immer verdächtig und wurde nach dem Fehler-Zeitfenster nie mehr
+  nachgeprüft. Jetzt verfällt der Verdacht ohne neuen Fehler im Fenster (gezählt ab dem letzten Fehler), mit dem
+  Eintrag „Verdacht verfallen“ im Verlauf. Die Nachprüfungen laufen bis dahin weiter.
 - Routenprüfung: Eine Routenverfolgung von Hand sperrt keinen Weg mehr allein. Wäre sie der entscheidende Fehler,
   oder ist unter den Fehlern keine automatische NRR-Prüfung, bleibt der Weg verdächtig. Eine automatische
   Gegenprobe entscheidet dann, wie schon bei „kein Weg“ und „Schleife“. Mit „Gegenprobe“ aus wie bisher.
 - Routenprüfung: Die zyklische Prüfung hat einen eigenen Abstand („Abstand zyklisch (s)“ im Reiter Prüfung,
   ROUTING CHECK CYCLICGAP <s>). So prüft PoPT zyklisch seltener, und die Nachprüfungen verdächtiger Wege bleiben
   beim Mindestabstand. Ab Werk 0: wie bisher, also der Mindestabstand nach jeder Prüfung.
+- Weiter-Connect: PoPT erkennt jetzt auch die Fehlermeldungen eines PoPT-Nodes („*** Failed to connect to …“,
+  „*** Link Busy: …“, „Busy fm …“, „Disconnected fm …“) und das „*** DISCONNECTED“ von TNN als Ende des
+  Connects. Ein Connect mit Portnummer am Ende („C <call> 2“, TNN- und PoPT-Node-Form) wird als Connect erkannt.
+- ACHTUNG Funkports: T2 automatisch rechnet jetzt mit Reserve für die Tastung der Gegenstelle (TXD, Tail, ein
+  Slot, höchstens 1 s) und mit Bit-Stuffing. Bei 1200 Bd ab Werk sind das 2,2 s statt 1,6 s (TNN: 2,4 s), bei
+  9600 Bd mit TXD 10 und PacLen 256 0,5 s statt 0,35 s. Kommt ein Frame der Gegenstelle desselben Bursts erst
+  nach unserem RR an, verlängert PoPT T2 dieser Verbindung auf die gemessene Lücke (mit Obergrenze). PoPT sendet
+  damit seltener ein Teil-RR in einen laufenden Burst der Gegenstelle. Die gemessene Verlängerung bleibt so
+  begrenzt, dass unsere Antwort vor 3 s auf Luft ist (1200 Bd ab Werk: höchstens 2,3 s). T1 im Datenbetrieb wird
+  etwas länger. Bei 9600 Bd mit den Werks-Kiss-Werten (TXD 30) wird T2 fast doppelt so lang (1,07 s statt 0,6 s);
+  wer schnellen Funk fährt, stellt TXD passend ein. AXIP, Vollduplex, manuell eingestelltes T2 und Ports ohne Funk
+  (INTERN, TELNET, TNC2-Emulator, Port-Art „IP“) bleiben unverändert.
 - QSO-Speicher: Daten von Sitzungen auf Kanal 0 (Node-Nutzer, Brücken) landen jetzt auch mit GUI im begrenzten
   QSO-Speicher, wie schon ohne GUI. Vorher wurden sie mit GUI verworfen.
 - Routing, Reiter Prüfung: passt bei 1280x720 und 1536x810 in allen 11 Sprachen und Themes, auch mit +10 % Schrift,
@@ -753,6 +779,9 @@ Neu:
   als „nicht gesendet“ (⚠) im Nachrichtenfenster und im Seitenreiter statt als gesendet bzw. „ohne Ack“. Sie lässt
   sich dort neu senden. Wann und wie oft PoPT sendet, bleibt unverändert. Das Fenster „Neue Nachricht“ bleibt bei
   ungültigem Empfänger/Pfad oder wenn nichts gesendet wurde offen und sagt warum, statt den Text zu verwerfen.
+- APRS-IS: Ist APRS-IS eingeschaltet, fehlen aber Rufzeichen, Passcode, Server oder Port, steht das jetzt im
+  Monitor (höchstens einmal je Stunde) und in der Statistik-Zeitleiste; bisher verband PoPT einfach nie und nur
+  das Log wusste warum. Beim Speichern im Reiter APRS-IS kommt dazu ein Hinweis. Gespeichert wird wie bisher.
 - APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
   Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
   Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.
@@ -783,6 +812,11 @@ Neu:
 - Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
   MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
   ersten ganzen Tag nach dem Update.
+- Monatsbericht: Neue Zeile „Stationen gehört“ (Funkports, nur die Zahl) im Abschnitt Connects und Schlüssel
+  heard= im Maschinenblock. Kann die Statistik den Monat nicht abdecken, steht dort „keine Daten“ (nie 0), und
+  der Schlüssel fehlt.
+- Monatsbericht: Neue Spalte „TX %“ bei den Funkports (eigener Sendeanteil am Kanal im Monat) und Schlüssel
+  tx.<Port> im Maschinenblock. Ohne vollständige TX-Daten für den Monat steht „-“ (nie 0), und der Schlüssel fehlt.
 - Sicherheit: Automatische Sperren erreichen jetzt die Benachrichtigungen (vorher kam keine an). Fällt die
   DNS-Auflösung eines DynDNS-Partners kurz aus, bleibt seine letzte bekannte Adresse auf der Schutzliste.
 - Sicherheit: Neuer Kern für den Schalter „Remote zu“ (Hauptfenster, Reiter Global, Gruppe Betrieb; sperrt die
@@ -821,6 +855,11 @@ Neu:
 - Baken, ACHTUNG, geändertes Verhalten: Der Schalter „Bake“ im Hauptfenster schaltet jetzt auch die APRS-Baken
   (ein Schalter für alle eigenen Baken). Ist er aus, sendet auch keine APRS-Bake mehr; im Planer steht dann
   „Bakenschalter aus“. Ab Werk ist der Schalter an.
+- Kern (S1, Schritt U0): neue toolkit-freie Schnittstelle core/ui_port zwischen Kern und Oberfläche. Der Kern meldet
+  Bildschirmzustand künftig als Ereignis (Alarme, Systemmeldungen, Kanalzustand, LivePath, Port-Sperre), statt das
+  Tk-Fenster direkt aufzurufen; das Fenster holt die Ereignisse in seinem eigenen Thread ab. Lange Befehle einer
+  Oberfläche laufen über core_api.submit in einem Arbeiter-Thread. Noch keine sichtbare Änderung: die bisherigen
+  Aufrufe ziehen in den nächsten Schritten nach (Grundlage auch für Web und eine spätere App).
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine
@@ -894,6 +933,27 @@ Neu:
   innerhalb von 3 Minuten kommt. Fremder Text mit „*** connected to …“ (z. B. der Monitor eines Knotens) ändert
   Rufzeichen, User-DB, Rechte und Logbuch nicht mehr. Neu erkannt wird das Format von TheNet, NET/ROM und BPQ
   („ALIAS:CALL} Connected to …“). „Busy from“, „Failure with“ und „no route“ beenden das Warten ohne Wechsel.
+- AX.25-Verbindung, neu: RNR-Höflichkeit (je Port „RNR-Höflichkeit“, ab Werk aus). Hört PoPT fremden Verkehr
+  auf dem Kanal, bittet es die Gegenstation mit RNR, eine Weile nicht zu senden (Haltezeit 10 s, jeder weitere
+  fremde Frame verlängert sie, höchstens 120 s am Stück, danach mindestens 10 s Pause). Eigenes Senden bleibt
+  unberührt. Nicht bei DAMA, AXIP oder Vollduplex, NET/ROM-Interlinks nur mit eigener Einstellung. Mit TNN,
+  TheNet, BPQ oder einem alten TNC als Gegenstation noch nicht getestet: bricht die Verbindung ab, die Obergrenze
+  senken. UI-Frames (Baken, APRS) starten die RNR-Höflichkeit ab Werk nicht (Einstellung „UI-Frames zählen“,
+  Messung: sonst kostet sie mehr Sendezeit, als sie spart); gespeicherte Werte bleiben.
+- AX.25-Verbindung, ACHTUNG, Funkverhalten geändert: Ist PoPT selbst nicht empfangsbereit (RNR, z. B. bei vollem
+  Puffer der Pipe, des Digis oder des Dateitransfers), läuft T1 für eigene noch nicht quittierte I-Frames weiter;
+  bisher wurde T1 angehalten und erst T3 fragte nach. Mehrere Gründe für RNR (Pipe, Digi, Dateitransfer,
+  RNR-Knopf, Höflichkeit) heben sich nicht mehr gegenseitig auf: RR geht erst, wenn keiner mehr besteht.
+- Dateitransfer, RNR: Die Empfangspause (Pause-Knopf, DX-Modus, Sendepause W) hält die Gegenstation jetzt mit
+  einem eigenen Grund. Endet die RNR-Kanalhöflichkeit, geht während der Pause kein RR mehr hinaus. Das Ende des
+  Transfers nimmt nur noch das eigene RNR zurück; ein RNR vom Knopf oder vom Digi bleibt stehen. Über NET/ROM-
+  Verbindungen versucht der Dateitransfer kein RNR mehr, denn diese Verbindungen kennen keins.
+- RNR-Höflichkeit, Nachbesserung: Frames, die PoPT selbst als Digipeater wiederholt (auch über eine eigene
+  Digi-SSID oder einen Digi-Alias), zählen nicht mehr als fremder Verkehr. Fällt ein Poll der Gegenstation mit
+  Beginn oder Ende der Höflichkeit zusammen, trägt das RNR bzw. RR jetzt das Final-Bit; bisher blieb der Poll
+  unbeantwortet. Endet die Verbindung (DISC, DM, N2), fallen alle Gründe für RNR weg.
+- Weiter-Connect: Nach dem Rufzeichen zählt höchstens eine Portangabe. „C <call> 2 3“ oder eine Chatzeile wie
+  „c <call> 73 88“ gelten nicht mehr als Connect-Befehl.
 - APRS: Rechtsklick in den Tabellen IGate-Status, IGate-Monitor, DIGI-Monitor und im Nachrichtenfenster
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
@@ -2850,6 +2910,10 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Sicherheit, Dateiempfang: Ein Telnet-Gast, der sich nur mit einem Rufzeichen ohne Passwort anmeldet, galt beim
+  Dateiempfang (AutoBIN/YAPP/DIDADIT) als diese Station. Stand das Rufzeichen in der Liste bekannter Stationen,
+  wurde seine Datei ohne Rückfrage angenommen. Jetzt gilt ein Telnet-Gast nie als bekannt. Die Rückfrage zeigt
+  „Telnet-Gast – Rufzeichen unbestätigt“, und „immer annehmen/ablehnen“ lässt sich für ihn nicht merken.
 - Dienst mit GUI (popt-xvfb.service): Ist das Display schon belegt, steht im Journal jetzt immer die Meldung
   "Xvfb :42 ended (display taken?)", nie mehr ein Traceback. Die Prüfung liegt in doc/Scripts/popt_xvfb_ready.py;
   wer die Unit schon installiert hat, übernimmt die neue ExecStartPost-Zeile.
@@ -2939,6 +3003,18 @@ Fixes:
   Start mit einem Traceback ab. Jetzt nennt eine Zeile auf der Konsole (Deutsch und Englisch) den Ordner und den
   Grund, und PoPT läuft ohne diese Logdateien weiter. Sobald der Ordner wieder beschreibbar ist, wird geschrieben.
   Gehört der Ordner dem Nutzer, stellt PoPT die Rechte wie bisher selbst richtig.
+- Benachrichtigungen/Telegram: Fehler werden nach Art behandelt. Hat ein Chat den Bot gesperrt oder gibt es ihn
+  nicht mehr, wird nur dieser Chat für 1 h ausgelassen; die anderen Chats bekommen ihre Meldungen weiter (bisher
+  hielt jede Meldung alle Chats 3,5 min auf, bis die Warteschlange überlief). Bei Drosselung durch Telegram (429),
+  einem Ausfall von Telegram oder einem abgelehnten Token warten die Meldungen und verbrauchen keine Versuche mehr.
+  Einen Text, den Telegram ablehnt, verwirft PoPT sofort. Mit Gruppenchat 3 s Abstand zwischen zwei Meldungen. Läuft
+  die Warteschlange eines Ziels über, steht das jetzt als Warnung im Log.
+- Benachrichtigungen/Telegram: Gab der Hub eine Meldung nach 4 Versuchen auf, ließ eine spätere gleiche Meldung
+  (z. B. derselbe Port fällt wieder aus) die Chats aus, die die aufgegebene schon hatten. Jetzt erreicht sie wieder
+  alle Chats.
+- Benachrichtigungen: Texte, die von außen kommen (z. B. der Text einer Sysop-Glocke), gehen ohne Steuerzeichen,
+  ohne BiDi-Umkehrzeichen und ohne ungültige Zeichen an Telegram, PR-Mail und Popup. Vorher konnten etwa
+  ESC-Folgen in der PR-Mail landen, und Telegram lehnte Texte mit ungültigen Zeichen ab.
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie „Datenbank“) hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.
@@ -3043,6 +3119,9 @@ Fixes:
 - COMP (TOP): Wird die Verbindung getrennt, während unser #HUF:ON# noch auf Antwort wartet, geht jetzt wie bei
   COMP OFF zuerst ein gepacktes #HUF:NO# hinaus. Eine Gegenstation, die schon eingeschaltet hatte, bekommt den
   zurückgehaltenen Text danach nicht mehr als falsch entpackten Huffman-Text.
+- Box-Mail-Liste: Ein beschädigtes index.json einer Box wird nicht mehr still durch eine leere Liste überschrieben.
+  Es wird als index.json.bad-<Zeit> beiseitegelegt (WARNING), die Liste beginnt neu, gespeicherte Mails bleiben in
+  msg/. Lässt es sich nicht verschieben, wird die Box gar nicht geschrieben (CLEANUP>CORE-11).
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
@@ -3193,6 +3272,10 @@ Fixes:
   stellt PoPT beim Start um. Symlinks folgt es dabei nicht, und eine Logdatei, die ein Symlink ist, öffnet es nicht.
   Ist eine Logdatei ein Symlink, startet PoPT nicht und nennt auf der Konsole die Datei und was zu tun ist.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
+- Wege-Audit: Der CSV-Export meldet jetzt in der Statuszeile, ob und wohin gespeichert wurde, oder warum
+  nicht (z. B. keine Schreibrechte, Platte voll); bisher stand ein Fehler nur im Log.
+- Routing-Fenster: Gelingt nach einem NET/ROM-Connect (L4) der Wechsel auf den neuen Kanal nicht, steht das
+  jetzt als Warnung im Log; die Verbindung selbst bleibt bestehen.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
 - Connect-Dialog: Steht derselbe Digi zweimal im Pfad (z. B. „MD9DIG,MD9DIG“), sagt der Dialog das jetzt klar und

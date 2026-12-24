@@ -285,6 +285,8 @@ class BBSPartnerSettings(SettingsTab):
                            # 11 px too high (RU/UA, +10 % fonts), this group has room since the way hint is a tooltip
                            ('axip_no_addr_strict', 'bbs_axip_no_addr_strict'),
                            ('fwd_via_node', 'bbs_fwd_via_node'),
+                           # R50 (BBS-84): only with fwd_via_node; 'C <partner> <port>' instead of 'C <partner>'
+                           ('fwd_node_port', 'bbs_fwd_node_port'),
                            ('fwd_on_beacon', 'bbs_fwd_on_beacon'),
                            ('pn_fwd_alter_path', 'bbs_lbl_pn_fwd_alter_path')):
             # R48b (coordinator, Security condition + user decision): the way hint (AXIP/L4 prove nothing) is no
@@ -297,7 +299,10 @@ class BBSPartnerSettings(SettingsTab):
         self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
         self._btn_sched.grid(row=0, column=0, sticky='w', pady=(0, 4))
         self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
-        self._btn_script.grid(row=1, column=0, sticky='w')
+        self._btn_script.grid(row=1, column=0, columnspan=2, sticky='w')
+        # R50 (BBS-84): the wait of one script step, under the script button - in the times group the left column
+        # was 19 px too high (RU, error line shown, +10 % fonts, 1280x720); this group has room
+        self._spin(dialogs, 2, 't_o_script', 'bbs_lbl_t_o_script', *chk.SCRIPT_STEP_RANGE)
 
         # R48b: only with text - empty it still took a line (the tab is tight: RU/UA, +10 % fonts, 1280x720)
         self._err_label = ShownWithText(ed, justify='left', wraplength=700)
@@ -327,6 +332,19 @@ class BBSPartnerSettings(SettingsTab):
         self._vars[key], self._widgets[key] = var, entry
         if tip is not False:
             self._tip(entry, tip or key)
+        return row + 1
+
+    def _spin(self, frame, row, key, label_key, low: int, high: int) -> int:
+        """ a number in [low, high] (R50: t_o_script, minutes a connect script step waits); the text goes through
+            the partner model like an entry, so a typed wrong value shows its error as before """
+        label = ttk.Label(frame, text=self._label(label_key), wraplength=200, justify='left')
+        label.grid(row=row, column=0, sticky='w', pady=2)
+        self._labels[key] = (label, self._label(label_key))
+        var = tk.StringVar(self)
+        spin = ttk.Spinbox(frame, textvariable=var, from_=low, to=high, increment=1, width=4, wrap=False)
+        spin.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        self._vars[key], self._widgets[key] = var, spin
+        self._tip(spin, key)
         return row + 1
 
     def _check(self, frame, row, key, label_key, more_tip='') -> int:

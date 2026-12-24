@@ -41,7 +41,7 @@ MAX_LIMIT = 100
 DEFAULT_LIMIT = 50
 QUERY_MAX = 40
 COUNT_CACHE_S = 5.0
-SCAN_MAX = 2000             # trash / queue / hold: whole-table sources, at most this many rows looked at
+SCAN_MAX = 2000             # queue / hold: whole-table sources, at most this many rows looked at (trash: all, R50)
 
 PMS, BBS = 'pms', 'bbs'
 FOLDERS = (
@@ -232,7 +232,7 @@ class BbsCenterRead:
         if folder == 'hold':
             return self._page_memory(self._hold_rows(), None, None, MAX_LIMIT, query)     # one page (LIST_MAX)
         if folder == 'trash':
-            return self._page_memory(self._trash_rows(), 'mid', before, limit, query)
+            return self._page_memory(self._trash_rows(), 'seq', before, limit, query)
         return None
 
     @staticmethod
@@ -384,18 +384,23 @@ class BbsCenterRead:
         return out
 
     def _trash_rows(self) -> list:
+        """ both trash tables, newest first. R50 (MC-2): the whole tables - the DB gives them in ascending id order,
+            the cut to SCAN_MAX before sorting kept the OLDEST 2000 and hid the newest without a hint. 'seq' is the
+            paging key: in and out mails count their ids apart, mid * 2 (+1 for IN) is unique and keeps the order
+            (a page ending on a shared mid lost the other mail with 'mid < before') """
         tab_in, tab_out = self._bbs().get_trash_tab_bbs() or ((), ())
         out = []
         for tag, tab in (('IN', tab_in), ('OUT', tab_out)):
-            for raw in list(tab or [])[:SCAN_MAX]:
+            for raw in list(tab or []):
                 raw = tuple(raw)
                 if not raw or isinstance(raw[0], bool) or not isinstance(raw[0], int):
                     continue
                 out.append({'mid': raw[0], 'bid': _copy(raw[1]) if len(raw) > 1 else None,
                             'from_call': _copy(raw[2]) if len(raw) > 2 else None,
                             'to_call': _copy(raw[4]) if len(raw) > 4 else None,
-                            'tag': tag, 'raw': [_copy(v) for v in raw], 'folder': 'trash'})
-        out.sort(key=lambda r: r['mid'], reverse=True)
+                            'tag': tag, 'raw': [_copy(v) for v in raw], 'folder': 'trash',
+                            'seq': raw[0] * 2 + (1 if tag == 'IN' else 0)})
+        out.sort(key=lambda r: r['seq'], reverse=True)
         return out
 
     # ------------------------------------------------------------------ read
@@ -470,6 +475,17 @@ class BbsCenterRead:
             name = _text(row.get('partner')).upper()
             counts[name] = counts.get(name, 0) + 1
         return [{'partner': name, 'count': counts[name]} for name in sorted(counts)]
+
+    def route_why(self, bid, partner=''):
+        """ PRIO 86 stage B (KOORDINATION>BBS-86/87): why this mail goes to this partner - BBS.route_why, see
+            bbs/bbs_route_why.py. {} if the mail is unknown, None if not available. Text keys: 'bbs_rw_' + rule /
+            + candidate reason. """
+        return self._section('route_why', self._route_why, _text(bid).strip(), _text(partner).strip().upper())
+
+    def _route_why(self, bid, partner) -> dict:
+        if not bid:
+            return {}
+        return self._bbs().route_why(bid, partner) or {}
 
     def status(self):
         return self._section('status', self._status)

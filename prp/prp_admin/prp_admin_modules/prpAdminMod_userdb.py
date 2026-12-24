@@ -1,4 +1,7 @@
 import json
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from UserDB.UserDBmain import USER_DB
 from .prpAdminMod_Base import PRPAdminModuleBase
@@ -134,5 +137,14 @@ class AdminUserDBModule(PRPAdminModuleBase):
             else:
                 setattr(entry, key, val)
 
+        # DEV-UserDB A3 S0 (USERDB>PRP-4): a PRP admin is the sysop - his fields count as kept (source M),
+        # a later sync never overwrites them. Without it they would be taken as imported (I) on saving.
+        note = getattr(USER_DB, 'note_local_edit', None)
+        if callable(note):
+            try:
+                note(call, 'M')
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, ('prp_userdb_note', type(ex).__name__),
+                              f"AdminUserDB: source of {call} not noted ({type(ex).__name__}), saved anyway")
         USER_DB.save_data()
         return json.dumps({"status": "ok", "updated": call}).encode('utf-8')

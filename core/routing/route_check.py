@@ -6,10 +6,12 @@ Per (destination, neighbour) pair a state  ok -> suspect -> dead -> ok  is kept 
     circuit connected, NRR results (manual or automatic);
   - active NRR checks of the planner (on demand after a suspicion, cyclic), both off by
     default and limited: one check at a time, minimum gap, once per destination and
-    interval, byte budget per hour, pause while circuits run or the first hop is busy.
+    interval, byte budget per hour (automatic checks only), pause while a circuit over the first hop has a
+    backlog (choke / busy), its TX queue is congested or it is down; manual NRR never hold them back.
 
 'dead' needs fail_count failures within fail_window, at least one of them from an NRR
-check (a single timeout or L4 failure never locks). Every NRR result counts, a manual one
+check (a single timeout or L4 failure never locks), or fail_count automatic NRR checks failed in a row
+without an ok in between, whatever their spacing (R50-RC-1: rechecks that do not fit into the window). Every NRR result counts, a manual one
 too with the passive signals off ('passive' only switches the L4 signals); a timeout ('no
 answer') is such a normal failure and makes the pair suspect. An NRR answer that came back with
 'no route' or 'loop' is a definite failure of that way: it makes the pair 'dead' at once and
@@ -20,6 +22,9 @@ Gaps (NETROM-113): min_gap spaces the on-demand checks, verifications and probes
 check); cyclic checks have their own gap cyclic_gap after the last cyclic check, so they can run far less
 often than the rechecks. cyclic_gap 0 (factory, old configs) keeps the former rule: a cyclic check waits
 min_gap after every automatic check.
+
+A suspect pair without a failure within fail_window (counted from its last failure) goes back to ok,
+'suspicion expired' (NETROM-115), unless a verification or a check of it is still open.
 
 On demand a suspect pair is checked again over the same neighbour every
 max(min_gap, fail_window / fail_count) while it is suspect and inside fail_window, so that
@@ -50,6 +55,7 @@ from __future__ import annotations
 import time
 from collections import OrderedDict, deque
 
+from core.routing import lock_log
 from core.routing.constants import DG, LEARN, is_netrom_class
 
 OK, SUSPECT, DEAD, PROBATION = 'ok', 'suspect', 'dead', 'probation'
@@ -87,7 +93,8 @@ class _ManualFail(_Fail):
 
 class PairState:
     __slots__ = ('dest', 'nbr', 'state', 'fails', 'oks', 'last_ok_count', 'since', 'last', 'events',
-                 'blocked', 'last_check', 'reported', 'level', 'factor', 'step_since', 'probes', 'lock')
+                 'blocked', 'last_check', 'reported', 'level', 'factor', 'step_since', 'probes', 'lock',
+                 'streak')
 
     def __init__(self, dest: str, nbr: str):
         self.dest, self.nbr = dest, nbr
@@ -105,6 +112,7 @@ class PairState:
         self.factor = 0               # probation: current penalty factor (0 = none)
         self.step_since = 0.0         # probation: start of the current step
         self.probes = 0               # verification NRRs sent in the current lock
+        self.streak = 0               # automatic NRR failures in a row without an ok (R50-RC-1, no window)
         self.lock = 0.0               # s, length of the current lock (dead)
 
     def snapshot(self) -> dict:
@@ -124,7 +132,8 @@ class RouteCheck:
         self.pairs: OrderedDict[tuple[str, str], PairState] = OrderedDict()
         self.paths: dict[str, list[str]] = {}       # dest -> calls of the last good NRR path
         self.pending: dict[int, dict] = {}          # NRR uid -> dict(dest, via, auto, cost)
-        self.budget = deque()                       # (time, bytes) of the last hour
+        self.budget = deque()                       # (time, bytes) of the automatic checks in the last hour
+        self.manual_budget = deque()                # (time, bytes) of manual NRR (NETROM-116: not in the budget)
         self.next_auto = 0.0                        # min_gap: next on-demand check / verification / probe
         self.next_cyclic = 0.0                      # cyclic_gap (NETROM-113): next cyclic check, 0 = next_auto
         self.pause = ''                             # reason the planner waits (GUI/CLI)
@@ -132,6 +141,7 @@ class RouteCheck:
         self._cycle = deque()                       # cyclic: destinations still to check
         self._demand = deque()                      # on demand: (dest, nbr) to check
         self._manual: set[tuple[str, str]] = set()
+        self._configured = False                    # NETROM-119: first configure() (start) logs no sysop locks
         self._verify: OrderedDict[tuple[str, str], float] = OrderedDict()   # suspicion -> due time
         self._next_kind = ''                        # kind of the next own request (on_request)
 
@@ -140,10 +150,17 @@ class RouteCheck:
         self.cfg = dict(cfg)
         self.e.nrr.timeout = int(cfg.get('timeout', 120))
         manual = {tuple(pair) for pair in cfg.get('blocked', [])}
-        for dest, nbr in self._manual - manual:
+        for dest, nbr in sorted(self._manual - manual):            # sorted: a stable order in the lock log
             state = self.pairs.get((dest, nbr))
-            if state is None or not state.blocked or state.state != DEAD:
+            auto = state is not None and state.blocked and state.state == DEAD
+            if not auto:
                 self.db.unblock_route(dest, nbr)
+            # NETROM-119: an automatic lock of the route check stays: the log says so, not 'free'
+            lock_log.record(self.db, lock_log.SRC_MANUAL, dest, nbr, 'locked', 'locked' if auto else 'free', 'sysop')
+        if self._configured:                # not the locks of the config at start
+            for dest, nbr in sorted(manual - self._manual):
+                lock_log.record(self.db, lock_log.SRC_MANUAL, dest, nbr, 'free', 'locked', 'sysop')
+        self._configured = True
         self._manual = manual
         for dest, nbr in manual:
             self._apply_block(dest, nbr)
@@ -153,13 +170,18 @@ class RouteCheck:
                 if state.blocked and (state.dest, state.nbr) not in manual:
                     self.db.unblock_route(state.dest, state.nbr)
                     state.blocked = False
+                    if state.state == DEAD:     # R50-LL-1: the lock ends, the way stays dead (display only)
+                        lock_log.record(self.db, lock_log.SRC_CHECK, state.dest, state.nbr, 'locked', DEAD,
+                                        'effect_off', 'effect off')
                 if state.state == PROBATION:
-                    self._set(state, OK, 'effect off')
+                    self._set(state, OK, 'effect off', 'effect_off')
         else:
             for state in self.pairs.values():
                 if state.state == DEAD and not state.blocked:
                     self._apply_block(state.dest, state.nbr)
                     state.blocked = True
+                    lock_log.record(self.db, lock_log.SRC_CHECK, state.dest, state.nbr, DEAD, 'locked',
+                                    'effect_on', 'effect on')       # R50-LL-1
         if not cfg.get('cyclic'):
             self._cycle.clear()
         if not cfg.get('on_demand'):
@@ -231,7 +253,7 @@ class RouteCheck:
             if ok:
                 self._set(state, OK, 'verify: ok')
             elif hard:
-                self._set_dead(state, f"verify: {hard.replace('_', ' ')}")
+                self._set_dead(state, f"verify: {hard.replace('_', ' ')}", why='verify')
             else:
                 self.observe(dest, via, False, 'verify', detail, active=True)
             return
@@ -245,7 +267,7 @@ class RouteCheck:
         cost = nrr_cost(hops)
         kind, self._next_kind = (self._next_kind if auto else ''), ''
         self.pending[uid] = dict(dest=dest, via=via, auto=auto, cost=cost, kind=kind)
-        self.budget.append((time.time(), cost))
+        (self.budget if auto else self.manual_budget).append((time.time(), cost))   # NETROM-116
         self.sent['auto' if auto else 'manual'] += 1
         state = self.pairs.get((dest, via))
         if state is not None:
@@ -282,6 +304,7 @@ class RouteCheck:
         while state.fails and now - state.fails[0][0] > window:
             state.fails.popleft()
         if ok:
+            state.streak = 0
             if state.state in (OK, PROBATION):
                 state.fails.clear()
                 return
@@ -293,17 +316,19 @@ class RouteCheck:
                 state.last_ok_count = now
             if state.oks >= self.cfg.get('ok_count', 2):
                 if state.state == DEAD:
-                    self._release(state, f'{state.oks} ok')
+                    self._release(state, f'{state.oks} ok', 'ok_count', n=state.oks)
                 else:
                     self._set(state, OK, f'{state.oks} ok')
             return
         state.oks = 0
         manual = source == 'nrr-manual'
         state.fails.append(_Fail(now, active, manual))
+        if active and not manual:
+            state.streak += 1
         if state.state == DEAD:
             return
         if state.state == PROBATION:
-            self._set_dead(state, f'{source}: failed in probation', backoff=True)
+            self._set_dead(state, f'{source}: failed in probation', backoff=True, why='probation_failed')
             return
         if hard and source == 'nrr-manual' and self.cfg.get('verify', True):
             # a manual 'no route' / 'loop' is only a suspicion: one automatic NRR decides
@@ -312,12 +337,17 @@ class RouteCheck:
             self._verify[(dest, nbr)] = now + self.recheck_gap()
             return
         if hard:
-            self._set_dead(state, f"{source}: {hard.replace('_', ' ')}")
+            self._set_dead(state, f"{source}: {hard.replace('_', ' ')}", why='hard')
             return
         if state.state == OK:
             self._set(state, SUSPECT, source)
             if self.cfg.get('on_demand') and (dest, nbr) not in self._demand:
                 self._demand.append((dest, nbr))
+        if state.state == SUSPECT and state.streak >= self.cfg.get('fail_count', 3):
+            # R50-RC-1 (KOORDINATION): automatic checks failed in a row count without the window
+            self._set_dead(state, f'{state.streak} automatic checks failed in a row', why='fails_row',
+                           n=state.streak)
+            return
         if state.state == SUSPECT and len(state.fails) >= self.cfg.get('fail_count', 3) \
                 and any(act for _t, act in state.fails):
             automatic = any(fail[1] and not getattr(fail, 'manual', False) for fail in state.fails)
@@ -330,11 +360,13 @@ class RouteCheck:
                                                 f'{"last one manual" if manual else "NRR only manual"}, '
                                                 f'verification pending')
                 return
-            self._set_dead(state, f'{len(state.fails)} fails')
+            self._set_dead(state, f'{len(state.fails)} fails', why='fails_window', n=len(state.fails))
 
-    def _set(self, state: PairState, new: str, reason: str):
+    def _set(self, state: PairState, new: str, reason: str, why: str = '', **args):
         old, state.state = state.state, new
         state.since = time.time()
+        if new != SUSPECT:
+            state.streak = 0
         key = (state.dest, state.nbr)
         if new != SUSPECT:
             self._verify.pop(key, None)
@@ -365,11 +397,16 @@ class RouteCheck:
                 state.blocked = True
             reason = f'{reason}, lock {state.lock / 60:.0f} min'
         self.db.log_change('check', f'{state.dest} via {state.nbr}: {old} -> {new} ({reason})')
+        if why or DEAD in (old, new) or PROBATION in (old, new):
+            # NETROM-119 lock log: dead / locked, released, probation, suspicion expired
+            shown = 'locked' if new == DEAD and state.blocked else new
+            lock_log.record(self.db, lock_log.SRC_CHECK, state.dest, state.nbr, old, shown, why or 'other', reason,
+                            **args)
 
-    def _set_dead(self, state: PairState, reason: str, backoff: bool = False):
+    def _set_dead(self, state: PairState, reason: str, backoff: bool = False, why: str = '', **args):
         if backoff and self.cfg.get('backoff', True):
             state.level += 1
-        self._set(state, DEAD, reason)
+        self._set(state, DEAD, reason, why, **args)
 
     def lock_time(self, level: int) -> float:
         """s of a lock: max_block, doubled per backoff level, at most backoff_max."""
@@ -391,13 +428,13 @@ class RouteCheck:
             return True
         return False
 
-    def _release(self, state: PairState, reason: str):
+    def _release(self, state: PairState, reason: str, why: str = '', **args):
         """End of a lock: probation if it acts (effect) and another way exists, else ok."""
         if self.cfg.get('effect') and int(self.cfg.get('probation_factor', 4)) > 1 \
                 and self.has_alternative(state.dest, state.nbr):
-            self._set(state, PROBATION, reason)
+            self._set(state, PROBATION, reason, why, **args)
         else:
-            self._set(state, OK, reason)
+            self._set(state, OK, reason, why, **args)
 
     def _probe_result(self, dest: str, nbr: str, ok: bool, hard: str, detail: str):
         """Verification NRR shortly before the end of a lock."""
@@ -409,58 +446,86 @@ class RouteCheck:
         state.events.append((now, ok, 'probe', detail))
         state.last_check = state.last = now
         if ok:
-            self._release(state, 'probe: ok')
+            self._release(state, 'probe: ok', 'probe_ok')
         elif hard or state.probes >= 2:
             self._set_dead(state, f"probe: {hard.replace('_', ' ') if hard else 'no answer'}, locked again",
-                           backoff=True)
+                           backoff=True, why='probe_failed')
         # first timeout: tick() sends the second probe before the lock ends
 
     # ------------------------------------------------------------------ timers (worker, 1 s)
     def tick(self):
         now = time.time()
-        while self.budget and now - self.budget[0][0] > 3600:
-            self.budget.popleft()
+        for ring in (self.budget, self.manual_budget):
+            while ring and now - ring[0][0] > 3600:
+                ring.popleft()
         step = self.cfg.get('probation_step', 10) * 60
         for state in list(self.pairs.values()):
             if state.state == PROBATION:
                 if now - state.step_since >= step:
                     factor = state.factor // 2
                     if factor <= 1:
-                        self._set(state, OK, 'probation passed')
+                        self._set(state, OK, 'probation passed', 'probation_passed')
                     else:
                         state.factor, state.step_since = factor, now
                         self.db.penalize_route(state.dest, state.nbr, factor)
                         self.db.log_change('check', f'{state.dest} via {state.nbr}: probation x{factor}')
+                continue
+            if state.state == SUSPECT:
+                self._expire_suspect(state, now)
                 continue
             if state.state != DEAD:
                 continue
             if now - state.since > (state.lock or self.lock_time(state.level)):
                 if self._probe_running(state):
                     continue                                    # wait for the verification answer
-                self._release(state, 'lock time over')
+                self._release(state, 'lock time over', 'lock_over')
                 continue
             if state.blocked:
                 reported = self.db.route_blocks.get((state.dest, state.nbr))
                 if state.reported == 0 and reported:
-                    self._release(state, 'announced again')    # withdrawn, then announced again
+                    self._release(state, 'announced again', 'announced')    # withdrawn, then announced again
                     continue
                 state.reported = reported
         self._planner(now)
+
+    def _suspect_since(self, state: PairState) -> float:
+        """start of the current suspicion window: the last failure, at least the time it became suspect"""
+        return max(state.since, state.fails[-1][0] if state.fails else 0.0)
+
+    def _expire_suspect(self, state: PairState, now: float):
+        """NETROM-115 (live 2.127.65): a suspect way without a failure within fail_window goes back to ok
+        ('suspicion expired'); before, it stayed suspect for ever and was never checked again. A pending
+        verification or a running check of this pair waits."""
+        window = self.cfg.get('fail_window', 30) * 60
+        while state.fails and now - state.fails[0][0] > window:
+            state.fails.popleft()
+        if state.fails or now - state.since <= window:
+            return
+        key = (state.dest, state.nbr)
+        if key in self._verify or any(i['dest'] == state.dest and i['via'] == state.nbr for i in self.pending.values()):
+            return
+        self._set(state, OK, f'suspicion expired (no failure in {window // 60:.0f} min)', 'expired',
+                  w=round(window / 60))
 
     def _probe_running(self, state: PairState) -> bool:
         return any(i.get('kind') == 'probe' and i['dest'] == state.dest and i['via'] == state.nbr
                    for i in self.pending.values())
 
     def used_bytes(self) -> int:
+        """bytes of the automatic checks in the last hour (the budget bytes_hour)"""
         return sum(cost for _t, cost in self.budget)
+
+    def manual_bytes(self) -> int:
+        """bytes of manual NRR in the last hour: shown apart, they never hold back automatic checks (NETROM-116)"""
+        return sum(cost for _t, cost in self.manual_budget)
 
     def _planner(self, now: float):
         cfg = self.cfg
         if not (cfg.get('on_demand') or cfg.get('cyclic') or cfg.get('verify', True)):
             self.pause = 'off'
             return
-        if self.pending or self.e.nrr.pending:
-            self.pause = 'running'
+        if self._auto_open():
+            self.pause = 'running'      # one automatic check at a time; manual ones never hold it (R50-RC-2)
             return
         gap_ok = now >= self.next_auto              # min_gap: on demand, verification, probe
         cyclic_ok = bool(cfg.get('cyclic')) and self._cyclic_ready(now)
@@ -489,6 +554,9 @@ class RouteCheck:
         if reason:
             self.pause = reason
             return
+        if self._manual_open(dest, peer.call):
+            self.pause = 'running'      # R50-RC-2: a manual trace of the same pair is open, the automatic waits
+            return
         self._next_kind = kind
         uid, err = self.e.nrr.request(dest, 'AUTO', via=peer.call, probe=kind == 'probe')   # -> on_request()
         self._next_kind = ''
@@ -500,16 +568,30 @@ class RouteCheck:
             if kind == 'cyclic':
                 self.next_cyclic = now + (self.cyclic_gap() or cfg.get('min_gap', 60))
 
+    def _auto_open(self) -> bool:
+        if any(info.get('auto') for info in self.pending.values()):
+            return True
+        return any(isinstance(req, dict) and req.get('requester') == 'AUTO' for req in self.e.nrr.pending.values())
+
+    def _manual_open(self, dest: str, via: str) -> bool:
+        return any(not info.get('auto') and info.get('dest') == dest and info.get('via') == via
+                   for info in self.pending.values())
+
     def _busy(self, peer) -> str:
-        """Pause reasons for an automatic check over this first hop."""
+        """Pause reasons for an automatic check over this first hop: link down, TX queue congested, a circuit
+        over it with a backlog (choke / busy)."""
         if not peer.is_up:
             return 'link_down'      # a check never sets up a link (N- on demand)
         if self.e.l3.congested(peer, 0):
             return 'tx_queue'
         for cir in self.e.l4.active():
+            # NETROM-117 (live 2.127.65): only a circuit with a backlog (choke / busy) holds the check back; an
+            # open circuit alone does not (on a busy node a main neighbour almost always carries one)
+            if not (getattr(cir, 'busy', False) or getattr(cir, 'peer_busy', False)):
+                continue
             _n, best, _q = self.db.iscall(cir.l3node, DG)
             if best is peer:
-                return 'circuits' if not (cir.busy or cir.peer_busy) else 'choke'
+                return 'choke'
         return ''
 
     def _allowed_peer(self, peer) -> bool:
@@ -572,8 +654,8 @@ class RouteCheck:
         recheck = self.recheck_gap()
         for key in list(self._demand):
             state = self.pairs.get(key)
-            if state is None or state.state != SUSPECT or now - state.since > window:
-                self._demand.remove(key)
+            if state is None or state.state != SUSPECT or now - self._suspect_since(state) > window:
+                self._demand.remove(key)     # NETROM-115: window from the last failure; the pair expires in tick()
                 continue
             dest, nbr = key
             ways = self._ways(dest, with_alternatives=self.cfg.get('alternatives', True), first=nbr)
@@ -633,13 +715,26 @@ class RouteCheck:
         return [dict(a=a, b=b, dests=sorted(d)) for (a, b), d in sorted(failing.items())
                 if len(d) >= 2 and (a, b) not in good]
 
+    LOCKLOG_SNAP = 200      # NETROM-119: newest lock log entries in the snapshot (GUI)
+
+    def _locklog(self) -> list:
+        ring = getattr(self.db, 'lock_log', None)
+        return ring.entries(self.LOCKLOG_SNAP) if ring is not None else []
+
     def hints(self) -> dict:
         learn_only = []
         for call in self.db.nodes:
             routes = [p.routes[call].quality for p in self.db.peers if call in p.routes and p.routes[call].quality]
             if routes and all(q == LEARN for q in routes):
                 learn_only.append(call)
-        return dict(learn_only=sorted(learn_only), unstable=self._unstable())
+        return dict(learn_only=sorted(learn_only), unstable=self._unstable(), recheck_window=self.recheck_window())
+
+    def recheck_window(self) -> dict:
+        """R50-RC-1: the (fail_count - 1) rechecks do not fit into fail_window -> {'need': s, 'window': s}, else {}.
+        Not an error: automatic failures in a row still count without the window, only scattered ones do not."""
+        need = self.recheck_gap() * max(0, int(self.cfg.get('fail_count', 3)) - 1)
+        window = self.cfg.get('fail_window', 30) * 60
+        return dict(need=need, window=window) if need > window else {}
 
     def _unstable(self) -> list:
         """Destinations with more than 4 route changes in the last 30 min (change log)."""
@@ -656,6 +751,7 @@ class RouteCheck:
         next_cyclic = self.next_cyclic if self.cyclic_gap() else self.next_auto
         return dict(
             cfg=dict(self.cfg), pause=self.pause, used=self.used_bytes(), budget=self.cfg.get('bytes_hour', 0),
+            used_manual=self.manual_bytes(),
             next_auto=self.next_auto if self.next_auto > now else 0.0, sent=dict(self.sent),
             next_cyclic=next_cyclic if self.cfg.get('cyclic') and next_cyclic > now else 0.0,   # NETROM-113
             pending=len(self.pending), manual=sorted(list(p) for p in self._manual),
@@ -664,6 +760,7 @@ class RouteCheck:
                    for s in self.pairs.values() if s.state != OK or s.events],
             verify=[dict(dest=d, nbr=n, due=t) for (d, n), t in self._verify.items()],
             segments=self.segments(), hints=self.hints(), recheck_gap=self.recheck_gap(),
+            locklog=self._locklog(),
         )
 
     def counts(self) -> dict:

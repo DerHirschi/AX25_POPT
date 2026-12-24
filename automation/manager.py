@@ -212,9 +212,6 @@ class AutomationManager:
                 return None
         return os.path.join(base, name)
 
-    def _time_path(self):
-        return self._state_path(TIME_STATE_FILE)
-
     def _read_json(self, name, what) -> dict:
         path = self._state_path(name)
         if path is None or not os.path.exists(path):

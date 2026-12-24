@@ -5,6 +5,8 @@ AX.25 2.2: N1 (PacLen) at most 256; k (MaxFrame) 7 with modulo 8, 63 with modulo
 AX25Conn.k_max clamps to what the link uses). KISS parameters are one byte (KISS spec).
 """
 
+from ax25.ax25_l3.rnr_courtesy import COURTESY_INT
+
 # PRIO 50: which answers may go before the wait after RX (parm_TXD) ran out; 'off' = factory default
 RX_WAIT_BYPASS_MODES = ('off', 'poll', 'ack')
 
@@ -43,3 +45,5 @@ PORT_LIMITS = dict(
     parm_dev_backoff_max=(1, 30),     # s, longest wait between two device restarts (X3b, AX25Port._backoff_max;
                                       # the backoff steps end at 30 s, more changes nothing)
 )
+# RNR channel courtesy (R43, AX25_RNR_HOEFLICHKEIT 5.7): one source in ax25/ax25_l3/rnr_courtesy.py (s)
+PORT_LIMITS.update({'parm_' + _name: (_low, _high) for _name, (_default, _low, _high) in COURTESY_INT.items()})

@@ -19,6 +19,7 @@ from gui.routing.common import SortableTree, param_tip, fmt_age, fmt_clock, fmt_
 from gui.routing.param_tips import check_key
 from gui.gui_classes.row_menu_model import call_from_shown
 from gui.gui_classes.guiCL_info import info_icon
+from gui.routing.check_model import FILTERS, FILTER_DEFAULT, FILTER_CFG_KEY, norm_filter, pair_shown, lock_line
 from gui.routing.check_model import SWITCHES, LIMITS, LOCK_SWITCHES, LOCK_LIMITS, state_text, state_tag, recheck_text, \
     until_of, verify_due, fmt_until, collect_limits
 
@@ -35,6 +36,9 @@ PAIR_COLUMNS = [('dest', 'rt_col_dest', 90), ('nbr', 'rt_col_link', 90), ('state
                 ('until', 'rt_col_until', 90, tk.CENTER),
                 ('fails', 'rt_col_fails', 60, tk.CENTER), ('since', 'rt_col_since', 80, tk.CENTER),
                 ('check', 'rt_col_last_check', 90, tk.CENTER), ('last', 'rt_col_last_event', 330)]
+
+
+FILTER_BOX_CHARS = 13     # NETROM-119: the filter box never pushes the buttons out (ru/uk at 1280 +10 %)
 
 
 class CheckTab(ttk.Frame):
@@ -88,7 +92,16 @@ class CheckTab(ttk.Frame):
         right = ttk.Frame(pane)
         bar = ttk.Frame(right)
         bar.pack(fill=tk.X)
-        ttk.Label(bar, text=s('rt_check_ways')).pack(side=tk.LEFT)
+        self._ways_label = ttk.Label(bar, text=s('rt_check_ways'))
+        self._ways_label.pack(side=tk.LEFT)
+        # NETROM-119: filter all / without ok / locked only, kept over restarts (gui_main_parm)
+        self._filter = norm_filter(POPT_CFG.get_guiPARM_main_param_by_key(FILTER_CFG_KEY))
+        self._filter_names = [s(f'rt_check_filter_{key}') for key in FILTERS]
+        self._filter_box = ttk.Combobox(bar, state='readonly', values=self._filter_names,
+                                        width=min(FILTER_BOX_CHARS, max(len(n) for n in self._filter_names) + 1))
+        self._filter_box.current(FILTERS.index(self._filter))
+        self._filter_box.bind('<<ComboboxSelected>>', lambda _e: self._filter_changed())
+        self._filter_box.pack(side=tk.LEFT, padx=(8, 0))
         self._btn_unblock = ttk.Button(bar, text=s('rt_btn_unblock'), command=lambda: self._block(False))
         self._btn_unblock.pack(side=tk.RIGHT, padx=2)
         self._btn_block = ttk.Button(bar, text=s('rt_btn_block'), command=lambda: self._block(True))
@@ -106,7 +119,13 @@ class CheckTab(ttk.Frame):
         self._budget = ttk.Label(bud, text='', justify=tk.LEFT)
         self._budget.pack(anchor='nw')
         self._build_flap(bottom)
-        detail = ttk.LabelFrame(bottom, text=s('rt_check_detail'), padding=4)
+        # NETROM-119: the frame title switches history / lock log (no extra height, no sub tab)
+        self._view = tk.StringVar(self, value='history')
+        head = ttk.Frame(bottom)
+        for value, key in (('history', 'rt_check_view_history'), ('locks', 'rt_check_view_locks')):
+            ttk.Radiobutton(head, text=s(key), value=value, variable=self._view,
+                            command=lambda: self._show_detail(self._selected())).pack(side=tk.LEFT, padx=(0, 6))
+        detail = ttk.LabelFrame(bottom, labelwidget=head, padding=4)
         detail.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._detail = tk.Text(detail, height=4, wrap=tk.WORD, font='TkFixedFont', borderwidth=0,
                                highlightthickness=0)
@@ -262,8 +281,9 @@ class CheckTab(ttk.Frame):
             used=fmt_bytes(check.get('used', 0)), budget=fmt_bytes(check.get('budget', 0)),
             auto=check.get('sent', {}).get('auto', 0), manual=check.get('sent', {}).get('manual', 0),
             wait=s(f"rt_check_pause_{check.get('pause') or 'none'}"),
-            next=fmt_clock(nxt) if nxt else '-'))
-        rows = []
+            next=fmt_clock(nxt) if nxt else '-')
+            + '\n' + s('rt_check_budget_manual').format(used=fmt_bytes(check.get('used_manual', 0))))   # NETROM-116
+        rows, total = [], 0
         manual = {tuple(p) for p in check.get('manual', [])}
         due = verify_due(check)
         seen = set()
@@ -276,14 +296,19 @@ class CheckTab(ttk.Frame):
             if last:
                 last_text = f"{fmt_clock(last['time'])} {'ok' if last['ok'] else s('rt_check_fail')} " \
                             f"{last['source']} {last['detail']}"
+            total += 1
+            if not pair_shown(pair, self._filter):
+                continue
             rows.append((f'{key[0]}|{key[1]}', (
                 pair['dest'], pair['nbr'], state_text(s, pair, check), fmt_until(until_of(pair, check, due)),
                 pair['fails'] or '',
                 fmt_age(pair['since']) if pair['state'] != 'ok' else '',
                 fmt_age(pair['last_check']) if pair['last_check'] else '-', last_text), (state_tag(pair),)))
         for dest, nbr in sorted(manual - seen):
+            total += 1
             rows.append((f'{dest}|{nbr}', (dest, nbr, s('rt_check_manual'), '', '', '', '-', ''), ('static',)))
         self.pairs.set_rows(rows)
+        self._ways_label.configure(text=f"{s('rt_check_ways')} {len(rows)}/{total}")
         self._selected_changed()
 
     def _selected(self):
@@ -299,7 +324,29 @@ class CheckTab(ttk.Frame):
             button.state(['!disabled'] if wanted else ['disabled'])
         self._show_detail(sel)
 
+    def _filter_changed(self):
+        index = self._filter_box.current()
+        self._filter = FILTERS[index] if 0 <= index < len(FILTERS) else FILTER_DEFAULT
+        POPT_CFG.set_guiPARM_main({FILTER_CFG_KEY: self._filter})
+        if self._snap:
+            self.update_snapshot(dict(check=self._snap))
+
+    def _show_lock_log(self, sel):
+        s = self._getTabStr
+        entries = self._snap.get('locklog', [])
+        if sel:
+            entries = [e for e in entries if (e.get('d'), e.get('l')) == sel]
+        lines = [lock_line(s, e) for e in entries] or [s('rt_check_locklog_empty')]
+        text = self._detail
+        text.configure(state=tk.NORMAL)
+        text.delete('1.0', tk.END)
+        text.insert(tk.END, '\n'.join(lines))
+        text.configure(state=tk.DISABLED)
+
     def _show_detail(self, sel):
+        if self._view.get() == 'locks':
+            self._show_lock_log(sel)
+            return
         s = self._getTabStr
         lines = []
         pair = next((p for p in self._snap.get('pairs', []) if sel and (p['dest'], p['nbr']) == sel), None)
@@ -318,6 +365,9 @@ class CheckTab(ttk.Frame):
             lines.append(s('rt_check_learn_only').format(calls=' '.join(hints['learn_only'][:20])))
         if hints.get('unstable'):
             lines.append(s('rt_check_unstable').format(calls=' '.join(hints['unstable'][:20])))
+        if hints.get('recheck_window'):          # R50-RC-1
+            rw = hints['recheck_window']
+            lines.append(s('rt_check_recheck_window').format(need=round(rw['need'] / 60), window=round(rw['window'] / 60)))
         if not lines:
             lines.append(s('rt_check_no_detail'))
         if pair is None:

@@ -21,6 +21,8 @@ Back in the BBS you are told once if new personal mail came in meanwhile.
 @sysop
 ALIAS + <alias> <command line>   set an alias of this CLI type
 ALIAS - <alias>                  remove it
+ALIAS <alias> <command line> and ALIAS <alias> (without + and -) do the
+same, like TNN. A user gets the list for ALIAS <word>.
 '# <alias>: command X wins': the name already belongs to command X.
 '# Warning: M no longer abbreviates ...': the alias replaces that
 abbreviation; the commands still work with a longer input.

@@ -511,10 +511,11 @@ class TestNodeCliCommands(unittest.TestCase):
     def test_parms_help(self):
         """'PA ? <nr|name>': help text from param_doc, at most 79 columns, DE/EN, for everyone."""
         from core.routing import param_doc
+        from core.routing.param_doc_tr import TR
         eng = tnn_like_engine()
         eng.admin = MagicMock()
         cli = make_node_cli(sysop=False, engine=eng)
-        for lang, word in ((0, 'Herkunft'), (1, 'Origin'), (2, 'Origin')):
+        for lang, word in ((0, 'Herkunft'), (1, 'Origin'), (2, TR['Origin'][0])):     # R50: NL translated
             self._set_lang(cli, lang)
             for args in ('? 17', '?17', '? min', '? Min-Quality'):
                 out = self._run(cli, 'PARMS', args)

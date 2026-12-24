@@ -11,6 +11,7 @@ import unittest
 from tkinter import ttk
 from unittest import mock
 
+from bbs.bbs_main import BBS
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 
@@ -68,6 +69,10 @@ class TestFwdQueueFits(unittest.TestCase):
                     for width, height in SIZES:
                         win = self.build(width, height)
                         win._tabctl.select(0)
+                        # R50: the longest answer of "start forward" (every reason, five partners) in the hint
+                        win._show_fwd_result({f'MD{i}BBS': (i == 1, key) for i, key in enumerate(
+                            [BBS.FWD_START_OK, BBS.FWD_START_OK, BBS.FWD_START_RUNNING, BBS.FWD_START_NO_CONNECT,
+                             BBS.FWD_START_FAILED, BBS.FWD_START_CONNECTED], 1)})
                         win.update()
                         rows += [(theme, lang, width, r) for r in guiCL_fit.overflow(win)]
                         rows += [(theme, lang, width, 'columns', r) for r in self.tree_cuts(win._tree)]

@@ -91,6 +91,13 @@ class FakeHandler:
         self.api = FakeAPI(stat_calls)
         self.init_aprs_calls = 0
         self.beacon_reinit = 0
+        # S1: the APRS core publishes UI events; a fake window gets them through the Tk window's collector
+        self.ui_events = None
+        if gui is not None:
+            from core.ui_port.events import UiEvents
+            from ui_tk_fakes import tk_subscribe
+            self.ui_events = UiEvents()
+            tk_subscribe(self.ui_events, gui, name='test')
 
     def get_all_ports(self):
         return self.ports

@@ -12,6 +12,7 @@ Formas cortas fijas en el nodo (como TNN):
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Nombres TNN más largos también: SYSOP = SYS, MHEARD = MH, AXIPR = AXIP.
 En el buzón: L listar, R leer, S enviar, K borrar, A ALTER, B BYE como en
 FBB y OpenBCM (allí no hay CONNECT).
 La ayuda muestra la forma corta: ? <comando> o HELP <comando>.

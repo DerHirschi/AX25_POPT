@@ -119,6 +119,21 @@ class TestNotExpected(_Base):
             self.assertFalse(self.rx(b'NOD:MD6NOD} Connected to MD4XXX\r'), end)
         self.assertEqual(self.remote(), ('MD6NOD', ''))
 
+    def test_own_popt_node_answers_end_without_change(self):
+        """ R50 BBS-84: the failure texts of a PoPT node and TNN's bare '*** DISCONNECTED' end the wait """
+        for end in (b'*** Failed to connect to MD4XXX > Port 0\r', b'*** Failed to connect to MD4XXX - (Hans) > Port 1\r',
+                    b'*** Link Busy: MD4XXX\r', b'*** Busy fm MD4XXX (NOD:MD6NOD)\r',
+                    b'*** Disconnected fm MD4XXX (NOD:MD6NOD)\r', b'*** DISCONNECTED\r'):
+            self.send(b'C MD4XXX\r')
+            self.assertFalse(self.rx(end))
+            self.assertFalse(self.rx(b'*** connected to MD4XXX\r'), end)
+        self.assertEqual(self.remote(), ('MD6NOD', ''))
+
+    def test_port_at_the_end_sets_the_expectation(self):
+        self.send(b'C MD4XXX 2\r')
+        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+        self.assertEqual(self.remote(), ('MD4XXX', ''))
+
     def test_other_text_is_no_command(self):
         for text in (b'cq de MD2DIG\r', b'conv\r', b'C\r', b'hello C MD4XXX\r', b'convers MD4XXX\r'):
             self.send(text)
@@ -234,8 +249,11 @@ class TestSendData(unittest.TestCase):
         self.assertEqual(command_target(b'  CO NOD:MD4XXX'), 'NOD:MD4XXX')
         self.assertEqual(command_target(b'C MD4XXX v MD2DIG,MD3DIG'), 'MD4XXX')
         self.assertEqual(command_target(b'C BOX'), 'BOX')
+        self.assertEqual(command_target(b'C MD4XXX 0'), 'MD4XXX')                 # R50: port at the end
+        self.assertEqual(command_target(b'C MD4XXX via MD2DIG 12'), 'MD4XXX')
         for line in (b'C', b'C 2', b'cq MD4XXX', b'conv MD4XXX', b'', b'73', b'c u later', b'C MD4XXX!',
-                     b'C MD4XXX hello', b'con MD4XXX', b'C MD4XXX via', b'C TOOLONGALIAS'):
+                     b'C MD4XXX hello', b'con MD4XXX', b'C MD4XXX via', b'C TOOLONGALIAS', b'C MD4XXX 123',
+                     b'C MD4XXX via 2'):
             self.assertIsNone(command_target(line), line)
 
 

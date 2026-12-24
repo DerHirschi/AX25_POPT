@@ -59,7 +59,7 @@ class Box:
         bbs.get_db.return_value.bbs_insert_msg_fm_fwd.side_effect = lambda m: self.stored.append(m) or True
         self.bbs = bbs
 
-    def _next_hdr(self, call, bin_mode=False):
+    def _next_hdr(self, call, bin_mode=False, conn=None):
         bids = self.next_q[:5]
         return b''.join(b'FB ' + f"{self.queue[b]['typ']} x y z {b} 10".encode() + b'\r' for b in bids), bids
 

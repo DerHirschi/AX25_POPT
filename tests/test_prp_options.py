@@ -66,7 +66,7 @@ class _FakePRPRoot:
         self.prp_rights = _FakeRights(handshake_always, cli_esc_always, timeout)
         self.prp_state_manager = PRPStateManager(self)
         self.cli = _FakeCLI()
-        self.gui = SimpleNamespace()
+        self.ui_events = None
         self.auto_login = Mock(return_value=True)
         self.tx = []
 

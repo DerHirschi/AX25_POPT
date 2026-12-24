@@ -128,7 +128,8 @@ class TestActions(unittest.TestCase):
         self.assertNotIn(fm.A_REPLY, fm.actions_for('pms_in', 2))       # reply: exactly one mail
         self.assertIn(fm.A_DELETE, fm.actions_for('pms_in', 2))
         self.assertIn(fm.A_REPLY, fm.actions_for('rubric:TECHNIK', 1))
-        self.assertEqual(fm.actions_for('partner:MD2BBS', 1), {fm.A_NEW, fm.A_HOLD, fm.A_DEQUEUE, fm.A_SEND_NOW})
+        self.assertEqual(fm.actions_for('partner:MD2BBS', 1),            # R50 stage B: reroute, one mail
+                         {fm.A_NEW, fm.A_HOLD, fm.A_REROUTE, fm.A_DEQUEUE, fm.A_SEND_NOW})
         self.assertIn(fm.A_FROM_TEMPLATE, fm.actions_for('templates', 1))
         self.assertEqual(fm.actions_for('trash', 3), {fm.A_NEW, fm.A_RESTORE})
         self.assertTrue(fm.is_bbs_folder('partner:MD2BBS'))

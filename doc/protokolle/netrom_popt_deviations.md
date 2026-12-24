@@ -108,7 +108,11 @@ Only where PoPT differs from TNN.
 - Limits:
   - without an answer the check ends after `check.timeout` (default 120 s);
   - a budget limits bytes per hour: `check.bytes_hour` 4000, cost by `nrr_cost()`
-    (`core/routing/route_check.py`);
+    (`core/routing/route_check.py`); only automatic checks count, manual NRR are shown apart and never hold
+    back the automatic ones (NETROM-116, live 2.127.65: 14 manual traces blocked the rechecks for 15 min);
+  - pauses over a neighbour: link down, its L3 TX queue congested, or a circuit over it with a backlog (choke /
+    busy). An open circuit alone no longer holds a check back (NETROM-117: on a busy node a main neighbour
+    almost always carries one, so it was hardly checked);
   - at least `check.min_gap` (60 s) between two checks, at most `check.per_dest` (6) per destination;
   - own gap of the cyclic checks (NETROM-113, user 24.12.): `check.cyclic_gap` (s, 0–86400, default 0). With a
     value > 0 a cyclic check waits that long after the last cyclic check, and `check.min_gap` only spaces the
@@ -137,6 +141,17 @@ Only where PoPT differs from TNN.
   - a released route counts worse by `check.probation_factor` (4) during probation, also in the reports
     (`routing_db.py`).
 - Automatic locks only with `check.effect` on (default off); states in `route_check.py`.
+- Suspect: an NRR failure, or with `check.passive` (default on) an L4 failure (circuit set-up or data timeout;
+  watching only, no radio traffic), makes a way 'suspect'. L4 alone never locks. A suspect way without a failure
+  within `check.fail_window`, counted from its last failure, goes back to 'ok' with the history entry 'suspicion
+  expired' (NETROM-115, live 2.127.65: before it stayed suspect for ever and was never checked again); an open
+  verification or a running check of it waits. Rechecks on demand run inside that window.
+- Failures in a row (R50-RC-1, KOORDINATION): fail_count automatic NRR checks of a pair that failed one after the
+  other without an ok in between make it dead, whatever their spacing; the window applies only to passive
+  failures (L4, watching), to manual ones and to the expiry of a suspicion. If recheck_gap × (fail_count − 1) is
+  larger than fail_window, the tab Check shows a note (snapshot hints.recheck_window).
+- One check at a time means one automatic check: an open manual trace does not pause the planner; only a
+  manual trace of the same pair makes the automatic one wait (R50-RC-2).
 - No lock on manual checks alone (NETROM-113, KOORDINATION 24.12., live case 'suspect -> dead (3 fails, lock
   120 min)' after a manual NRR): with `check.verify` on (default), when `check.fail_count` is reached by a manual
   NRR failure (timeout, not reached) or no automatic NRR is among the failures, the way stays 'suspect' and one
@@ -531,6 +546,30 @@ scroll, 11 languages; CLI `ROUTING FLAP DAMP [ON|OFF]` (switch: sysop); config k
 doubles to the cap; only way unchanged, with an alternative the other way wins; no damping for L/L+ and
 route_quality links; lock stays 0; probation × damping capped; broadcasts carry the damped quality; off: no effect
 and running dampings end; outside the window no trigger.
+
+### 3.16 Lock log (NETROM-119, R50; local only, nothing on the air)
+
+Every automatic and manual start and end of a lock is one entry (`core/routing/lock_log.py`):
+
+| Source | Entries (reason key) |
+|---|---|
+| check | suspect/probation -> dead or locked (fails_row, fails_window, hard, verify, probation_failed, probe_failed), dead -> ok/probation (lock_over, announced, probe_ok, ok_count, effect_off), probation -> ok (probation_passed), suspect -> ok (expired); switch effect: locked -> dead (effect_off), dead -> locked (effect_on) |
+| manual | sysop lock and release of a way (sysop), releases sorted; the config locks at start are not logged; a release while the check keeps its own lock says 'locked' |
+| flap | damping start (flaps), factor doubled (flap_more, only when it changes: not at factor_max), end (flap_calm, flap_off); the halving steps are no entries |
+| axip | address lock start (axip_lock) and end (axip_free, sysop), both with the locked calls only; port, never the address |
+
+suspect from one failure and ok by ok_count are no lock events (they stay in the history). An entry holds time,
+source, destination, link, port, old and new state, the reason key with its arguments and the English text of the
+original reason; the GUI shows the reason in its language, an unknown key (newer core) the English text.
+- Memory: the last 500 entries (`RoutingDB.lock_log`), newest 200 in the check snapshot (`locklog`).
+- File: `data/routing/locks_YYYY-MM.jsonl` over the routing history (same switch `check.history`, same keep_days
+  and clean-up), at most 5000 entries per month (more only in memory, one warning). At start the last 500 of this
+  and the last month are loaded, before the worker starts; a line that is no JSON or has no numeric time is skipped
+  and counted (`RoutingHistory.locks_bad`).
+- CLI: `ROUTING CHECK LOCKLOG [1..500]` (default 20, newest first, also for non-sysops: read only).
+- GUI tab Check: the frame title switches 'History and hints' / 'Lock log'; a selected way shows only its entries.
+  Above the list of ways a filter all / without ok / locked only (manual, dead, blocked, probation); default
+  without ok, kept in `gui_main_parm['gui_rt_check_filter']`; the title shows shown/all.
 
 ## 4. States
 

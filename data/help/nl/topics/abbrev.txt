@@ -12,6 +12,7 @@ Vaste korte vormen op de node (zoals TNN):
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+De langere TNN-namen werken ook: SYSOP = SYS, MHEARD = MH, AXIPR = AXIP.
 In de mailbox: L lijst, R lezen, S sturen, K wissen, A ALTER, B BYE zoals
 bij FBB en OpenBCM (CONNECT bestaat daar niet).
 De hulp toont de korte vorm: ? <commando> of HELP <commando>.

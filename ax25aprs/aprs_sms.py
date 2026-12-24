@@ -375,11 +375,13 @@ class APRSsms:
     """
     # ============================================
     def _update_gui_aprs_msg_win(self, aprs_pack):
-        if self._port_handler is None:
-            return
-        gui = self._port_handler.get_gui()
-        if hasattr(gui, 'update_aprs_msg_win'):
-            gui.update_aprs_msg_win(aprs_pack)
+        self._ui_publish('aprs_msg', pack=aprs_pack)
+
+    def _ui_publish(self, kind: str, **fields):
+        """ S1 U7: UI event instead of a window call (core/ui_port) """
+        ev = getattr(self._port_handler, 'ui_events', None)
+        if ev is not None:
+            ev.publish(kind, **fields)
 
     def _update_msg_gui(self, aprs_pack: dict):
         if self._port_handler is None:
@@ -694,9 +696,7 @@ class APRSsms:
             self._bln_realarm_at = 0.0
             return
         self._bln_realarm_at = now + interval
-        gui = self._port_handler.get_gui() if self._port_handler is not None else None
-        if hasattr(gui, 'set_aprsMail_alarm'):
-            gui.set_aprsMail_alarm()
+        self._ui_publish('alarm', name='aprs_mail', on=True)
 
     def bulletin_unread_count(self, alarmed: bool = False) -> int:
         """ unread lines; alarmed: only those that raised the alarm """

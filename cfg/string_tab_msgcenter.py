@@ -254,6 +254,112 @@ _MC = {
                     '{} est dans le carnet', '{} je v adresáři', '{} jest w książce adresowej',
                     '{} está no livro de endereços', '{} è in rubrica', '{} в адресной книге',
                     '{} в адресній книзі', '{} está en la libreta'),
+    # R50 sketch 2.3a stage A: the line 'way of this mail' in the BBS folders
+    'mc_w_title': ('Weg:', 'Way:', 'Route:', 'Trajet :', 'Cesta:', 'Droga:', 'Percurso:', 'Percorso:', 'Путь:',
+                   'Шлях:', 'Ruta:'),
+    'mc_w_to_partner': ('geht an {}', 'goes to {}', 'gaat naar {}', 'part vers {}', 'jde k {}', 'idzie do {}',
+                        'vai para {}', 'va a {}', 'идёт к {}', 'іде до {}', 'va a {}'),
+    'mc_w_for': ('für {}', 'for {}', 'voor {}', 'pour {}', 'pro {}', 'dla {}', 'para {}', 'per {}', 'для {}',
+                 'для {}', 'para {}'),
+    'mc_w_since': ('wartet seit {}', 'waiting since {}', 'wacht sinds {}', 'attend depuis {}', 'čeká od {}',
+                   'czeka od {}', 'aguarda desde {}', 'in attesa da {}', 'ждёт с {}', 'чекає з {}',
+                   'espera desde {}'),
+    'mc_w_waiting': ('wartet auf den Forward', 'waiting for the forward', 'wacht op de forward',
+                     'attend le forward', 'čeká na forward', 'czeka na forward', 'aguarda o forward',
+                     'attende il forward', 'ждёт форварда', 'чекає на форвард', 'espera el forward'),
+    'mc_w_loaded': ('in der Sendeliste', 'in the send list', 'in de verzendlijst', 'dans la liste d\'envoi',
+                    'v seznamu k odeslání', 'na liście do wysłania', 'na lista de envio', 'nella lista di invio',
+                    'в списке отправки', 'у списку відправлення', 'en la lista de envío'),
+    'mc_w_later': ('Partner: später', 'partner: later', 'partner: later', 'partenaire : plus tard',
+                   'partner: později', 'partner: później', 'parceiro: mais tarde', 'partner: più tardi',
+                   'партнёр: позже', 'партнер: пізніше', 'socio: más tarde'),
+    'mc_w_held': ('angehalten: {}', 'held: {}', 'vastgehouden: {}', 'retenu : {}', 'zadrženo: {}',
+                  'wstrzymano: {}', 'retido: {}', 'trattenuto: {}', 'задержано: {}', 'затримано: {}',
+                  'retenido: {}'),
+    'mc_tip_way': ('Was die BBS über diese Mail weiß: Partner, Ziel, Wartezeit, Stand bzw. Grund des Anhaltens. '
+                   'Anhalten, Freigeben, Aus der Warteschlange und Jetzt senden: Werkzeugleiste.',
+                   'What the BBS knows about this mail: partner, destination, waiting time, state or reason for '
+                   'holding. Hold, release, remove from the queue and send now: toolbar.',
+                   'Wat de BBS van deze mail weet: partner, bestemming, wachttijd, stand of reden van '
+                   'vasthouden. Vasthouden, vrijgeven, uit de wachtrij en nu verzenden: werkbalk.',
+                   'Ce que la BBS sait de ce message : partenaire, destination, attente, état ou motif de la '
+                   'retenue. Retenir, libérer, retirer de la file et envoyer maintenant : barre d\'outils.',
+                   'Co BBS o této zprávě ví: partner, cíl, doba čekání, stav nebo důvod zadržení. Zadržet, '
+                   'uvolnit, odebrat z fronty a odeslat hned: panel nástrojů.',
+                   'Co BBS wie o tej wiadomości: partner, cel, czas oczekiwania, stan lub powód wstrzymania. '
+                   'Wstrzymaj, zwolnij, usuń z kolejki i wyślij teraz: pasek narzędzi.',
+                   'O que a BBS sabe desta mensagem: parceiro, destino, espera, estado ou motivo da retenção. '
+                   'Reter, liberar, retirar da fila e enviar agora: barra de ferramentas.',
+                   'Cosa sa la BBS di questo messaggio: partner, destinazione, attesa, stato o motivo del '
+                   'trattenimento. Trattieni, rilascia, togli dalla coda e invia ora: barra degli strumenti.',
+                   'Что BBS знает об этом письме: партнёр, цель, ожидание, состояние или причина задержки. '
+                   'Задержать, освободить, убрать из очереди и отправить сейчас: панель инструментов.',
+                   'Що BBS знає про цей лист: партнер, ціль, очікування, стан або причина затримки. '
+                   'Затримати, звільнити, прибрати з черги та надіслати зараз: панель інструментів.',
+                   'Lo que la BBS sabe de este mensaje: socio, destino, espera, estado o motivo de la retención. '
+                   'Retener, liberar, quitar de la cola y enviar ahora: barra de herramientas.'),
+    # R50 stage B (KOORDINATION>GUI-158): why this partner, reroute dialog
+    'mc_w_via': ('über {}', 'via {}', 'via {}', 'via {}', 'přes {}', 'przez {}', 'via {}', 'via {}', 'через {}',
+                 'через {}', 'vía {}'),
+    'mc_w_hops': ('{} Sprünge', '{} hops', '{} hops', '{} sauts', '{} skoků', '{} skoków', '{} saltos',
+                  '{} salti', '{} прыжков', '{} стрибків', '{} saltos'),
+    'mc_w_learned': ('gelernt {}', 'learned {}', 'geleerd {}', 'appris {}', 'naučeno {}', 'nauczono {}',
+                     'aprendido {}', 'appreso {}', 'изучено {}', 'вивчено {}', 'aprendido {}'),
+    'mc_w_hold_rule': ('Hold-Regel {} passt', 'hold rule {} matches', 'hold-regel {} past',
+                       'règle de retenue {} s\'applique', 'pravidlo zadržení {} platí', 'reguła wstrzymania {} pasuje',
+                       'regra de retenção {} aplica-se', 'regola di trattenimento {} vale',
+                       'правило задержки {} подходит', 'правило затримки {} підходить',
+                       'regla de retención {} coincide'),
+    'mc_a_reroute': ('Umleiten…', 'Reroute…', 'Omleiden…', 'Rediriger…', 'Přesměrovat…', 'Przekieruj…',
+                     'Redirecionar…', 'Reindirizza…', 'Перенаправить…', 'Перенаправити…', 'Redirigir…'),
+    'mc_tip_reroute': ('Diese eine wartende Mail einmalig über einen anderen Partner schicken. Eine feste Route '
+                       'ist das nicht.',
+                       'Send this one waiting mail once over another partner. This is no fixed route.',
+                       'Deze ene wachtende mail eenmalig via een andere partner sturen. Dit is geen vaste route.',
+                       'Envoyer ce message en attente une seule fois par un autre partenaire. Ce n\'est pas une '
+                       'route fixe.',
+                       'Poslat tuto jednu čekající zprávu jednou přes jiného partnera. Není to pevná trasa.',
+                       'Wyślij tę jedną czekającą wiadomość jednorazowo przez innego partnera. To nie jest stała '
+                       'trasa.',
+                       'Enviar esta mensagem em espera uma vez por outro parceiro. Não é uma rota fixa.',
+                       'Invia questo messaggio in attesa una volta tramite un altro partner. Non è una rotta fissa.',
+                       'Отправить это одно ожидающее письмо один раз через другого партнёра. Это не постоянный '
+                       'маршрут.',
+                       'Надіслати цей один лист, що чекає, один раз через іншого партнера. Це не постійний '
+                       'маршрут.',
+                       'Enviar este mensaje en espera una vez por otro socio. No es una ruta fija.'),
+    'mc_rr_title': ('Mail umleiten', 'Reroute mail', 'Mail omleiden', 'Rediriger le message', 'Přesměrovat zprávu',
+                    'Przekieruj wiadomość', 'Redirecionar mensagem', 'Reindirizza messaggio',
+                    'Перенаправить письмо', 'Перенаправити лист', 'Redirigir mensaje'),
+    'mc_rr_mail': ('{}, bisher an {}', '{}, so far to {}', '{}, tot nu toe naar {}', '{}, jusqu\'ici vers {}',
+                   '{}, dosud k {}', '{}, dotąd do {}', '{}, até agora para {}', '{}, finora verso {}',
+                   '{}, до сих пор к {}', '{}, досі до {}', '{}, hasta ahora a {}'),
+    'mc_rr_partner': ('Neuer Partner:', 'New partner:', 'Nieuwe partner:', 'Nouveau partenaire :', 'Nový partner:',
+                      'Nowy partner:', 'Novo parceiro:', 'Nuovo partner:', 'Новый партнёр:', 'Новий партнер:',
+                      'Nuevo socio:'),
+    'mc_rr_do': ('Umleiten', 'Reroute', 'Omleiden', 'Rediriger', 'Přesměrovat', 'Przekieruj', 'Redirecionar',
+                 'Reindirizza', 'Перенаправить', 'Перенаправити', 'Redirigir'),
+    'mc_rr_once': ('Nur diese Mail, einmalig. Die BBS prüft den Partner noch einmal.',
+                   'Only this mail, once. The BBS checks the partner again.',
+                   'Alleen deze mail, eenmalig. De BBS controleert de partner nog eens.',
+                   'Seulement ce message, une fois. La BBS vérifie encore le partenaire.',
+                   'Jen tato zpráva, jednou. BBS partnera ještě jednou zkontroluje.',
+                   'Tylko ta wiadomość, jednorazowo. BBS jeszcze raz sprawdza partnera.',
+                   'Só esta mensagem, uma vez. A BBS verifica o parceiro de novo.',
+                   'Solo questo messaggio, una volta. La BBS controlla ancora il partner.',
+                   'Только это письмо, один раз. BBS ещё раз проверит партнёра.',
+                   'Лише цей лист, один раз. BBS ще раз перевірить партнера.',
+                   'Solo este mensaje, una vez. La BBS vuelve a comprobar el socio.'),
+    'mc_w_why_title': ('Warum:', 'Why:', 'Waarom:', 'Pourquoi :', 'Proč:', 'Dlaczego:', 'Por quê:', 'Perché:',
+                       'Почему:', 'Чому:', 'Por qué:'),
+    'mc_rr_refused': ('Nicht umgeleitet: {}', 'Not rerouted: {}', 'Niet omgeleid: {}', 'Non redirigé : {}',
+                      'Nepřesměrováno: {}', 'Nie przekierowano: {}', 'Não redirecionado: {}',
+                      'Non reindirizzato: {}', 'Не перенаправлено: {}', 'Не перенаправлено: {}',
+                      'No redirigido: {}'),
+    'mc_rr_none': ('Kein anderer Partner eingetragen.', 'No other partner entered.', 'Geen andere partner ingevoerd.',
+                   'Aucun autre partenaire saisi.', 'Žádný jiný partner není zadán.', 'Brak innego partnera.',
+                   'Nenhum outro parceiro cadastrado.', 'Nessun altro partner inserito.',
+                   'Других партнёров нет.', 'Інших партнерів немає.', 'Ningún otro socio introducido.'),
 }
 
 STR_TABLE_MC = dict(_MC)

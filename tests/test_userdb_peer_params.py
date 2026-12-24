@@ -227,13 +227,6 @@ class TestStore(unittest.TestCase):
             store.put_link(link_rec(now=NOW + i, t3=[(180, 0)]))
         rec = store.get('MD2XYZ', 0)
         self.assertEqual((3, 3), (rec['links'], len(rec['samples']['t3'])))
-        self.assertEqual(180.0, store.courtesy_t3('md2xyz', 0, NOW))
-        self.assertIsNone(store.courtesy_t3('MD2XYZ', 1, NOW))
-
-    def test_courtesy_needs_usable(self):
-        store = pp.PeerParamsStore(FakeDB())
-        store.put_link(link_rec(t3=[(180, 0), (180, 0)]))
-        self.assertIsNone(store.courtesy_t3('MD2XYZ', 0, NOW))
 
     def test_ports_and_delete(self):
         db = FakeDB()
@@ -257,7 +250,6 @@ class TestStore(unittest.TestCase):
         self.assertFalse(store.available())
         self.assertIsNone(store.get('MD2XYZ', 0))
         self.assertIsNone(store.put_link(link_rec()))
-        self.assertIsNone(store.courtesy_t3('MD2XYZ', 0))
 
         class Broken(FakeDB):
             def peer_params_get(self, call, port=None):

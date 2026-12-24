@@ -47,6 +47,7 @@ _DE_EN = {
     'ft_det_peer': ('Gegenstelle {} ({}, Port {}, CH {})   Protokoll {}', 'Station {} ({}, port {}, CH {})   protocol {}'),
     'ft_det_direct': ('direkt', 'direct'),
     'ft_det_node': ('über Node – Rufzeichen nicht geprüft', 'via a node – call not checked'),
+    'ft_det_guest': ('Telnet-Gast – Rufzeichen unbestätigt', 'telnet guest – call unconfirmed'),
     'ft_det_bytes': ('{} / {} Byte · {} Bd effektiv · seit {} · Rest {}', '{} / {} bytes · {} Bd effective · for {} · {} left'),
     'ft_det_target': ('Ziel: {} (wird erst am Ende umbenannt)', 'Target: {} (renamed only at the end)'),
     'ft_det_wait': ('Sendepause', 'Send pause'),

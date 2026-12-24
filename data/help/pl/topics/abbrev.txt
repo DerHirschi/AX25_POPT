@@ -12,6 +12,7 @@ Stałe krótkie formy w węźle (jak w TNN):
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Dłuższe nazwy z TNN też działają: SYSOP = SYS, MHEARD = MH, AXIPR = AXIP.
 W skrzynce: L lista, R czytaj, S wyślij, K usuń, A ALTER, B BYE jak
 w FBB i OpenBCM (nie ma tam CONNECT).
 Pomoc pokazuje krótką formę: ? <polecenie> lub HELP <polecenie>.

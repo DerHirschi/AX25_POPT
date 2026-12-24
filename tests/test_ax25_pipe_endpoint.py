@@ -70,7 +70,8 @@ class TestConnPipe(unittest.TestCase):
         return sim, ch, ep, ends
 
     def test_back_pressure_rnr_and_no_byte_lost(self):
-        """ the backend takes 200 bytes a second, the peer sends 12 kB into a 4 KiB queue """
+        """ the backend takes 100 bytes a second, the peer sends 12 kB into a 4 KiB queue (200 B/s until R49: the
+            longer T2 of R50 brings the link below that, the queue never filled) """
         sim, ch, ep, ends = self._sim()
         sent = _data(12000)
         sim.b.tx_raw += sent
@@ -79,7 +80,7 @@ class TestConnPipe(unittest.TestCase):
         next_read = sim.clock.now
         while len(got) < len(sent) and sim.clock.now < 1000 + 900:
             if sim.clock.now >= next_read:
-                got += ch.to_backend.get(200)
+                got += ch.to_backend.get(100)
                 next_read += 1.0
             rnr_seen.append(ep.status()['rnr'])
             sim.step()

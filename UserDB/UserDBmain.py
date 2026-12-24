@@ -1291,7 +1291,8 @@ class UserDB:
                 ent = self.db[key]
                 if key == 'ALL' or getattr(ent, 'call_str', '') == 'ALL':
                     continue
-                ent.meta = udb_meta.clean_meta(getattr(ent, 'meta', None))
+                ent.meta = {k: v for k, v in udb_meta.clean_meta(getattr(ent, 'meta', None)).items()
+                            if not udb_meta.tombstone_expired(v, ts)}
                 if not isinstance(getattr(ent, 'rev', 0), int) or isinstance(ent.rev, bool) or ent.rev < 0:
                     ent.rev = 0
                 self._record_drift(ent, ts, migrate=True)
@@ -1305,13 +1306,17 @@ class UserDB:
         changed = []
         for key, (att, _max) in udb_meta.FIELDS.items():
             value = getattr(ent, att, '')
-            value = '' if value is None else value
+            value = '' if value is None or (isinstance(value, str) and not value.strip()) else value
             cur = ent.meta.get(key)
             crc = udb_meta.value_crc(value)
             if cur is not None and cur[4] == crc:
                 continue
-            if value == '' or (isinstance(value, str) and not value.strip()):
-                if ent.meta.pop(key, None) is not None:
+            if value == '':
+                if cur is not None and not migrate and source in ('M', 'U'):
+                    # rule 5a: cleared here by the sysop or the station itself - the clearing travels
+                    ent.meta[key] = [ts, source, '', 0, udb_meta.EMPTY_CRC]
+                    changed.append(key)
+                elif ent.meta.pop(key, None) is not None:
                     changed.append(key)
                 continue
             src = udb_meta.migrated_source(ent, key) if migrate else source
@@ -1339,11 +1344,13 @@ class UserDB:
 
     @_locked
     def update(self, call, changes: dict, source: str, ts=None, origin: str = '', hops: int = 0, cap=None,
-               create: bool = False) -> list:
+               create: bool = False, keep_tombstone: bool = False) -> list:
         """ The one write path for public fields with source (model v2). changes: {key: value} with keys of
             userdb_meta.FIELDS; '' deletes. source: rank letter, capped by cap (sync: the partner's cap).
             Returns the keys actually changed; values that do not pass the check or lose by rank are left.
-            create: a missing base call entry may be made (AX.25-valid calls only). """
+            create: a missing base call entry may be made (AX.25-valid calls only).
+            keep_tombstone (sync, merge.TOMB): a '' for a field that is already empty is kept as tombstone when it
+            wins (userdb_meta.keeps_tombstone), so the clearing travels on; it is not counted in the result. """
         if source not in udb_meta.RANKS or not isinstance(changes, dict):
             return []
         src = udb_meta.capped(source, cap)
@@ -1363,6 +1370,15 @@ class UserDB:
             self._record_drift(ent, udb_meta.now())
             att = udb_meta.FIELDS[key][0]
             cur = ent.meta.get(key)
+            if udb_meta.tombstone_expired(cur):
+                ent.meta.pop(key, None)
+                cur = None
+            if value == '' and not getattr(ent, att, '') and keep_tombstone:
+                if udb_meta.keeps_tombstone(cur, src, ts, origin):
+                    ent.meta[key] = [ts, src, origin, hops, udb_meta.EMPTY_CRC]
+                    self._rev += 1
+                    ent.rev = self._rev
+                continue
             if value == getattr(ent, att, ''):
                 # same value from a better source: only the source gets better (never for '')
                 if value == '' or cur is None or udb_meta.rank(src) >= udb_meta.rank(cur[1]) \
@@ -1371,10 +1387,11 @@ class UserDB:
             elif not udb_meta.wins(cur, src, ts, origin, value == ''):
                 continue
             setattr(ent, att, value)
-            if value == '':
-                ent.meta.pop(key, None)
-            else:
-                ent.meta[key] = [ts, src, origin, hops, udb_meta.value_crc(value)]
+            # the drift snapshot was taken before this value: drop it, else an editor clearing that brings the
+            # field back to the old snapshot is never seen (note_local_edit -> [])
+            ent.__dict__.pop('_meta__seen', None)
+            # '': rule 5a, the clearing is kept as a tombstone (meta with empty value) and passed on
+            ent.meta[key] = [ts, src, origin, hops, udb_meta.value_crc(value)]
             self._rev += 1
             ent.rev = self._rev
             if src in ('M', 'U'):           # learned values are no edit of the entry (SECURITY>USERDB-1 NIT)
@@ -1402,7 +1419,7 @@ class UserDB:
         if ent is None:
             return {}
         return {k: {'ts': v[0], 'src': v[1], 'origin': v[2], 'hops': v[3]}
-                for k, v in udb_meta.clean_meta(getattr(ent, 'meta', None)).items()}
+                for k, v in udb_meta.clean_meta(getattr(ent, 'meta', None)).items() if not udb_meta.is_tombstone(v)}
 
     @_locked
     def changed_since(self, rev: int) -> list:
@@ -1428,8 +1445,8 @@ class UserDB:
     def export_changes(self, since_rev: int, limit: int) -> tuple:
         """ A3 S1 delta: ([(call, rev, {key: (value, ts, src, origin, hops)})], more, rev_to) for the entries
             changed after since_rev, oldest change first, at most limit entries; rev_to = rev of the last entry
-            looked at (the receiver's next cursor). Only public fields with source (userdb_meta.FIELDS) and a
-            value; nothing of LOCAL_ONLY_FIELDS. """
+            looked at (the receiver's next cursor). Only public fields with source (userdb_meta.FIELDS): with a
+            value, or cleared (rule 5a, value '', until the tombstone expires); nothing of LOCAL_ONLY_FIELDS. """
         rows = []
         keys = self.changed_since(since_rev)[:max(int(limit), 0) + 1]
         more = len(keys) > limit
@@ -1440,10 +1457,13 @@ class UserDB:
             if ent is None or not validate_ax25Call(key):
                 continue
             fields = {}
+            now = udb_meta.now()
             for fkey, item in udb_meta.clean_meta(getattr(ent, 'meta', None)).items():
                 value = getattr(ent, udb_meta.FIELDS[fkey][0], '')
                 if isinstance(value, str) and value.strip():
                     fields[fkey] = (value, item[0], item[1], item[2], item[3])
+                elif udb_meta.is_tombstone(item) and not udb_meta.tombstone_expired(item, now):
+                    fields[fkey] = ('', item[0], item[1], item[2], item[3])
             rows.append((key, ent.rev, fields))
         return rows, more, rev_to
 

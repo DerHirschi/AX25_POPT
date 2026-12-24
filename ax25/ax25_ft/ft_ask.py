@@ -39,10 +39,13 @@ def _now() -> float:
 
 class AskRequest:
     def __init__(self, call: str, direct: bool, name: str, size, proto: str, ch_index: int, port_id: int,
-                 timeout_s: int):
+                 timeout_s: int, guest: bool = False):
         self.ask_id = next(_ids)
         self.call = call                # peer as shown (to_call_str), may be text of a node connect
         self.direct = bool(direct)      # True: call checked (L2), 'always' / 'never' may remember it
+        self.guest = bool(guest)        # telnet guest: call only claimed (shown as such, never direct)
+        if self.guest:
+            self.direct = False
         self.name = name
         self.size = size
         self.proto = proto
@@ -61,7 +64,8 @@ class AskRequest:
         return max(0, int(round(self._deadline - _now())))
 
     def snapshot(self) -> dict:
-        return dict(ask_id=self.ask_id, call=self.call, direct=self.direct, name=self.name, size=self.size,
+        return dict(ask_id=self.ask_id, call=self.call, direct=self.direct, guest=self.guest, name=self.name,
+                    size=self.size,
                     proto=self.proto, ch_index=self.ch_index, port_id=self.port_id, created=self.created,
                     remaining=self.remaining(), timeout_s=self.timeout_s)
 
@@ -76,7 +80,7 @@ def available() -> bool:
     return _available > 0
 
 
-def request(call, direct, name, size, proto, ch_index=0, port_id=-1, timeout_s=DEFAULT_TIMEOUT_S):
+def request(call, direct, name, size, proto, ch_index=0, port_id=-1, timeout_s=DEFAULT_TIMEOUT_S, guest=False):
     """ new question, or None (no front end, or too many open): the caller uses the headless policy """
     if not _available:
         return None
@@ -85,9 +89,9 @@ def request(call, direct, name, size, proto, ch_index=0, port_id=-1, timeout_s=D
             logger.warning("FT: too many open accept questions, the headless policy decides")
             return None
         req = AskRequest(str(call or ''), direct, str(name or ''), size, str(proto or ''), ch_index, port_id,
-                         timeout_s)
+                         timeout_s, guest)
         _pending[req.ask_id] = req
-    logger.info(f"FT: asking the operator: {safe_text(req.call)!r} wants to send {safe_text(req.name)!r} "
+    logger.info(f"FT: asking the operator: {safe_text(req.call)!r}{' (telnet guest, unconfirmed)' if req.guest else ''} wants to send {safe_text(req.name)!r} "
                 f"({size} bytes, {proto}), {req.timeout_s} s")
     return req
 

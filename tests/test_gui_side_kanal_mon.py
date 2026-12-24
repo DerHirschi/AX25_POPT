@@ -18,7 +18,9 @@ MAX_W, MAX_H = 425, 130           # Global tab: inside the group 'Einstellungen'
 # Kanal: the look of the branch dev (user decision N149, KOORDINATION>GUI-2-41) even where it does not fit the side
 # frame; dev asked ~600 x 275 px. The bound only keeps the page from growing beyond that look.
 DEV_W, DEV_H = 800, 340         # measured R48: at most 758 x 320 px (ES, classic, +10 %, vps)
-MAX_H_MON = 150                   # Monitor: a page of the main row, one tab row less above it (~170 px; audit R42)
+# Monitor (R50, user KOORDINATION>GUI-2-49): fits the LOWER notebook at its factory divider position (page 993 x 399 px
+# at 1280x720, measured on ws); in the upper notebook (178 px) the user moves the divider, nothing scrolls there
+MAX_H_MON = 399
 
 
 class _Base(unittest.TestCase):
@@ -94,9 +96,10 @@ class TestContent(_Base):
 
     def test_monitor_keeps_every_option(self):
         nb = self.build_monitor(tk.Frame(self.root))
-        self.assertEqual([nb.tab(t, 'text') for t in nb.tabs()], ['TX (UI)', 'mon_sub_display', 'mon_sub_filter'])
+        self.assertEqual([nb.tab(t, 'text') for t in nb.tabs()], ['mon_sub_display + mon_sub_filter', 'TX (UI)'])
         self.assertEqual(self.main.mon_pid_var.get(), '0XF0>NO L3')
-        filt = nb.nametowidget(nb.tabs()[2])
+        filt = nb.nametowidget(nb.tabs()[0]).grid_slaves(row=1, column=0)[0]       # R50: frame 'Filter'
+        self.assertEqual(str(filt.cget('text')), 'mon_sub_filter')
         ports = [w for w in filt.grid_slaves() if isinstance(w, ttk.Checkbutton) and w.cget('text').startswith('Port')]
         self.assertEqual(len(ports), 8)
         self.assertLessEqual(max(int(w.grid_info()['row']) for w in ports), sm.PORTS_A_COLUMN - 1)
@@ -121,8 +124,11 @@ class TestMovedSwitches(_Base):
     def test_monitor_pause_in_display(self):
         nb = self.build_monitor(tk.Frame(self.root))
         box = self.side.mon_pause_box
-        display = nb.nametowidget(nb.tabs()[1])
-        self.assertTrue(str(box).startswith(str(display)))
+        # R50: in the frame 'Display' of the first inner tab (a path prefix alone: '.!frame2' starts with '.!frame')
+        display = nb.nametowidget(nb.tabs()[0]).grid_slaves(row=0, column=0)[0]
+        self.assertIsInstance(display, ttk.LabelFrame)
+        self.assertEqual(str(display.cget('text')), 'mon_sub_display')
+        self.assertTrue(str(box).startswith(str(display) + '.'))
         self.assertEqual(str(box.cget('variable')), str(self.main.setting_mon_freeze))
         box.invoke()
         self.assertEqual(self.frozen, [True])
@@ -141,7 +147,7 @@ class TestMovedSwitches(_Base):
 
 class TestFits(_Base):
     def test_both_fit_in_every_language_theme_and_font_size(self):
-        """ Kanal <= the dev look (DEV_W x DEV_H), Monitor <= 425 x 150 px (notebook with its tab row); 11 languages,
+        """ Kanal <= the dev look (DEV_W x DEV_H), Monitor <= DEV_W x MAX_H_MON px (notebook with its tab row; R50: never wider than Set > CH); 11 languages,
         all themes, +10 % """
         from tkinter import font
         self.root.deiconify()
@@ -162,7 +168,7 @@ class TestFits(_Base):
                                 nb = build(frame)
                                 self.root.update()
                                 w, h = nb.winfo_reqwidth(), nb.winfo_reqheight()
-                                if (w > DEV_W or h > DEV_H) if name == 'kanal' else (w > MAX_W or h > MAX_H_MON):
+                                if (w > DEV_W or h > DEV_H) if name == 'kanal' else (w > DEV_W or h > MAX_H_MON):
                                     bad[f'{name} {theme} x{scale} lang {lang}'] = (w, h)
                                 frame.destroy()
         finally:

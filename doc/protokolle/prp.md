@@ -575,6 +575,19 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
     path of a BBS forward partner); in the UserDB only released fields (no passwords/secret fields, not
     call/SSID, not rights, not TYP). An inadmissible field refuses the whole request; the answer is
     `{"status":"error","reason":"… not writable remotely …"}`.
+  - **Station texts (B3, R43, not built yet):** the one exception in `stat_cfgs`. SET_CONFIG `op` `set` may write
+    `stat_cfgs.<CALL>.stat_parm_{ctext,btext,itext,litext,atext}`, one field per key, `<CALL>` exactly a set-up own
+    station (else refused, no file). Value `str`, at most 4096 characters and 8 KiB UTF-8, after normalising line
+    ends as the local form does no control characters except CR, LF, TAB; empty = text off. Stored in the same
+    file and encoding as a local edit (`CFG_usertxt_path`), atomically; the previous text stays as `.prev` (one
+    step). `op` `reset` on these keys is refused. Limits: 5 writes per connection and minute and 20 per sender call
+    and hour, every attempt counts; above: `{"status":"error","reason":"rate"}`, no security block. Audit per field
+    without content (`stat_text_set` / `stat_text_refused`); error texts name no file path. The text works from the
+    next connect and runs through the same variable replacement as a local text (sensor values can go out; no new
+    kind of replacement). All other `stat_cfgs` fields (calls, CLI type, passwords, `stat_parm_utext`, variants)
+    and a whole block stay local. A server before R43 refuses the key as "not writable remotely"; the client offers
+    the fields for editing only to a server from the R43 version (threshold `PRP_VER_STAT_TEXT`, set at release)
+    and marks a too long text before sending. Draft and security review: DEV-PRP B3, SECURITY>PRP-42.
   - **Allow list**: in the areas of `cfg/schema` `REMOTE_ALLOWLIST_AREAS` (today only `mh_cfg`, pilot) only
     schema entries released for remote may change (`cfg_schema.check_remote_set`); a list is set as a whole
     only. If the check is missing or fails, the request is refused.

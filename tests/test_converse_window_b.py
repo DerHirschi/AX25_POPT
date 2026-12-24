@@ -7,6 +7,7 @@ import os
 import sys
 import re
 import tempfile
+import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -253,6 +254,12 @@ class TestWindowB(_Stations, unittest.TestCase):
         win._bans.tree.selection_set(win._bans.tree.get_children()[0])
         win._ban_lift()
         self.assertTrue(self.pump(lambda: not self.store['cfg']['guard']['bans']))
+        # the store changes before the action thread sets its answer: wait until every action ran (one thread, in
+        # order: a marker behind them) and its answer is shown, else a late 'Done.' lands in the cleared status line
+        # below (R51 Last-Wackler, Testwache)
+        ran = threading.Event()
+        win._actions.put(ran.set)
+        self.assertTrue(self.pump(lambda: ran.is_set() and win._result is None, 5.0))
         # an invalid filter is refused with its reason
         win._f_kind.current(1)
         win._f_value.insert(0, '(a+)+')

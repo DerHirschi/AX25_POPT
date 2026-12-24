@@ -33,6 +33,7 @@ from gui.route_audit.model import (OVERVIEW, PERIODS, ROUTES_TAB, SUGGESTIONS, R
 from gui.routing.common import SortableTree, palette
 
 POLL_MS = 100
+EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
 REFRESH_MS = 60000
 ROWS_SHOWN = 2000                   # most rows a Tk table of this window gets (newest first; bug hunt many stations)
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
@@ -69,7 +70,8 @@ class RouteAuditWindow(PoPTToplevel):
         self.title(self._getTabStr('ra_win_title'))
         self._gen = 0
         self._pending = 0
-        self._inbox = queue.SimpleQueue()
+        self._inbox = queue.SimpleQueue()   # (gen, req, result) of the hub; (EXPORT, path, error) of the CSV thread
+        self._export_note = ''              # result of the last CSV export, kept in the status line
         self._after_ids = []
         self._poll_id = None
         self._traces = []                   # (variable, trace id), removed in destroy_win
@@ -336,6 +338,9 @@ class RouteAuditWindow(PoPTToplevel):
                 gen, req, result = self._inbox.get_nowait()
             except queue.Empty:
                 break
+            if gen is EXPORT:
+                self._on_export(req, result)
+                continue
             self._on_result(gen, req, result)
         self._poll_id = self.after(POLL_MS, self._poll)
 
@@ -370,7 +375,19 @@ class RouteAuditWindow(PoPTToplevel):
         else:
             text = (s('ra_status_cut').format(ROWS_SHOWN, len(self._rows)) if len(self._rows) > ROWS_SHOWN
                     else s('ra_status').format(len(self._rows)))
+        if self._export_note:
+            text = f'{text}  –  {self._export_note}'
         self._status.configure(text=text)
+
+    def _on_export(self, path: str, error: str):
+        """ Tk thread: result of the CSV thread into the status line (stays until the next export) """
+        s = self._getTabStr
+        self._export_note = (s('ra_csv_failed').format(path=path, error=error) if error
+                             else s('ra_csv_saved').format(path=path))
+        try:
+            self._update_status()
+        except tk.TclError:                 # window closed meanwhile
+            pass
 
     # ================================================================ drawing
     def _show(self, req, result):
@@ -622,13 +639,17 @@ class RouteAuditWindow(PoPTToplevel):
         if not path:
             return
         labels = {'__columns__': [s(c) for c in heads]}
+        inbox = self._inbox
 
         def job():
+            error = ''
             try:
                 with open(path, 'w', newline='', encoding='utf-8') as file:
                     csv_export.write(file, data, labels=labels)
             except Exception as ex:   # noqa: BLE001 - report, the window stays usable
                 logger.error(f'Route audit: CSV export failed: {ex!r}')
+                error = getattr(ex, 'strerror', None) or str(ex) or type(ex).__name__
+            inbox.put((EXPORT, path, error))  # thread-safe; _poll shows it in the Tk thread
         threading.Thread(target=job, name='RouteAuditCSV', daemon=True).start()
 
     # ================================================================ close

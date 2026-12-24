@@ -267,7 +267,8 @@ class TestWindow(_Base):
                                     fm.A_ARCHIVE])
         win._tree.selection_set('partner:MD2BBS')
         self.pump(win)
-        self.assertEqual(packed(), [fm.A_NEW, fm.A_HOLD, fm.A_DEQUEUE, fm.A_SEND_NOW])
+        # R50 stage B: 'reroute...' with DEV-BBS' BbsCenterWrite.reroute
+        self.assertEqual(packed(), [fm.A_NEW, fm.A_HOLD, fm.A_REROUTE, fm.A_DEQUEUE, fm.A_SEND_NOW])
 
     def test_reply_opens_compose_with_trimmed_quote(self):
         from gui.msgcenter import folder_model as fm

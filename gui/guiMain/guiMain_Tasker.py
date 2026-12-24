@@ -161,6 +161,9 @@ class GuiTasker:
                 self._gui_root.splash_line(
                     get_strTab('splash_threads', POPT_CFG.get_guiCFG_language()).format(len(th_name)))
             return False
+        collector = getattr(self._gui_root, 'ui_collector', None)
+        if collector is not None:
+            collector.close()                       # S1 U8: no handler on a destroyed window
         self._gui_main_win.quit()
         try:
             self._gui_main_win.destroy()
@@ -211,6 +214,11 @@ class GuiTasker:
     def _tasker_prio(self):
         """ Prio Tasks every Irritation """
         tasker_ret = False
+        # S1 U8 (R51): the UI events of the core first (published by other threads since the last round), in order,
+        # within a small time budget (the rest waits for the next round: no window jerk)
+        collector = getattr(self._gui_root, 'ui_collector', None)
+        if collector is not None:
+            tasker_ret = bool(self._guarded('ui_events', collector.drain))
         """ PoPT-Core Tasker """
         if hasattr(self._popt_handler, 'popt_core_task'):
             timer = time.time()

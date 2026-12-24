@@ -56,6 +56,7 @@ import cli  # noqa: E402,F401  (import order: avoids circular imports)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame                     # noqa: E402
 from ax25.ax25_ports import ax25Port as port_mod                   # noqa: E402
 from ax25.ax25_ports.ax25Port_KISS import KissTCP                  # noqa: E402
+from cfg.default_config import getNew_port_cfg, port_type_defaults  # noqa: E402
 from core.ext_process import direwolf as dw_profile                # noqa: E402
 from core.ext_process.manager import ExtProcessManager                 # noqa: E402
 from core.ext_process.port_relink import PortRelinker             # noqa: E402
@@ -212,6 +213,13 @@ class Soak:
 
     # -- port
     def port_cfg(self, instance: str, txd: int = 30) -> dict:
+        """ a new KISSTCP port as the GUI makes it (factory values of the type: no TNC init text, LOGS>TNC-7) """
+        cfg = getNew_port_cfg()
+        cfg.update(port_type_defaults('KISSTCP'))
+        cfg.update(self._soak_cfg(instance, txd))
+        return cfg
+
+    def _soak_cfg(self, instance: str, txd: int) -> dict:
         return dict(parm_PortNr=1, parm_PortName='SOAK', parm_PortTyp='KISSTCP',
                     parm_PortParm=(HOST, self.kiss[instance]), parm_kiss_is_on=True, parm_set_kiss_param=True,
                     parm_kiss_TXD=txd, parm_kiss_Pers=255, parm_kiss_Slot=0, parm_kiss_Tail=3,

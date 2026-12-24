@@ -49,6 +49,7 @@ from collections import deque
 from cfg.logger_config import logger
 
 FLUSH_SEC = 60
+LOCK_MONTH_MAX = 5000       # lock log entries per month file (NETROM-119, lock_log.MONTH_MAX)
 QUEUE_MAX = 20000           # items for the writer; beyond this new items are dropped and counted
 FLAP_WINDOW = 600           # s: node lost and learned again within this time = one flap
 FLAP_TOP = 20               # nodes per hour with their own flap count (the rest as one sum)
@@ -278,6 +279,9 @@ class RoutingHistory:
         self.recent = deque(maxlen=RECENT_HOURS)    # closed hour records (also with history off)
         self._lost = {}                             # node -> time of node- (flap detection)
         self._link_down_at = {}                     # link -> time of its last down (link flap, B14)
+        self._locks_month = {}                      # month -> lock log entries written (NETROM-119, MONTH_MAX)
+        self.locks_over = 0                         # lock log entries not written: month full
+        self.locks_bad = 0                          # lock log lines skipped at load (broken, R50-LL-4)
 
     # ------------------------------------------------------------------ worker side
     def on_change(self, kind: str, text: str):
@@ -291,6 +295,53 @@ class RoutingHistory:
 
     def count(self, kind: str, link: str = ''):
         self.hour.count(kind, link)
+
+    # ------------------------------------------------------------------ lock log (NETROM-119)
+    def on_lock(self, entry: dict):
+        """RoutingDB.lock_hook: one lock log entry to locks_YYYY-MM.jsonl, at most MONTH_MAX per month."""
+        if not self.enabled:
+            return
+        month = month_key(entry.get('t', time.time()))
+        written = self._locks_month.get(month, 0)
+        if written >= LOCK_MONTH_MAX:
+            self.locks_over += 1
+            if self.locks_over == 1:
+                logger.warning(f'Routing history: lock log of {month} is full ({LOCK_MONTH_MAX} entries), '
+                               f'further entries are only kept in memory')
+            return
+        self._locks_month[month] = written + 1
+        self._put('locks', entry)
+
+    def load_locks(self, num: int, now: float | None = None) -> list:
+        """At start: the last num lock log entries of this and the last month (oldest first); also counts the
+        entries of this month for the MONTH_MAX limit."""
+        now = time.time() if now is None else now
+        this = month_key(now)
+        day = time.localtime(now).tm_mday
+        months = [month_key(now - day * 86400), this]          # a day of the last month, this month
+        found = []
+        for month in dict.fromkeys(months):
+            name = os.path.join(self.path, f'locks_{month}.jsonl')
+            try:
+                with open(name, encoding='utf-8') as file:
+                    lines = file.read().splitlines()
+            except OSError:
+                continue
+            if month == this:
+                self._locks_month[month] = max(self._locks_month.get(month, 0), len(lines))
+            for line in lines:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    self.locks_bad += 1
+                    continue
+                t = entry.get('t') if isinstance(entry, dict) else None
+                if isinstance(t, (int, float)) and not isinstance(t, bool):
+                    found.append(entry)
+                else:
+                    self.locks_bad += 1                 # R50-LL-4: one bad line costs only itself
+        found.sort(key=lambda e: e.get('t', 0))
+        return found[-max(0, int(num)):] if num else []
 
     # neighbour audit (B14): worker side, counted in the hour record per link
     def link_try(self, link: str):

@@ -13,8 +13,13 @@ class TestPrpGuiCallsHeadless(unittest.TestCase):
 
     def _core(self, gui):
         from core.popt_core import PoPTCore
+        from core.ui_port import UiEvents
         core = PoPTCore.__new__(PoPTCore)       # no init: only the PRP display path is tested
         core._gui = gui
+        core.ui_events = UiEvents()             # S1 U3: the window gets the data as UI event 'prp'
+        if gui is not None:
+            from ui_tk_fakes import attach_window
+            attach_window(core, gui)
         return core
 
     def _run(self, core, n=20):

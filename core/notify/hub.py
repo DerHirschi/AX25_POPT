@@ -17,6 +17,7 @@ The worker thread (or process() in tests) does the rest:
 Tk-free, standard library only (Python >= 3.8).
 """
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -24,7 +25,7 @@ from collections import deque
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from cfg.notify_cfg import normalize_notify_cfg, target_wants, target_details
-from core.notify.targets import make_target, mask_ips  # noqa: F401  (mask_ips: public here as well)
+from core.notify.targets import TargetBusy, TargetRejected, make_target, mask_ips  # noqa: F401  (mask_ips: public)
 from core.notify.texts import text as _text
 
 OWN_CALL_EVENTS = ('own_call_suspect', 'own_call_check')     # O2 (core/security), CATEGORIES
@@ -34,10 +35,25 @@ INBOX_MAX     = 500         # events waiting for the worker
 OUTBOX_MAX    = 50          # messages waiting per target
 MAX_TRIES     = 4           # delivery attempts per message
 RETRY_BASE_S  = 30.0        # backoff: 30, 60, 120 s
+BUSY_WAIT_S   = (1.0, 3600.0)   # bounds of a wait a target asks for (TargetBusy)
 PORT_PROBE_S  = 10.0        # port watch interval
 PORT_GRACE_S  = 120.0       # a port that never ran: port_down after this time
 TICK_S        = 1.0
 MAX_TEXT      = 1000        # characters per message
+
+# Texts can come from the air or the network (e.g. the text of a sysop bell: any byte a remote station sends,
+# decoded with the user's encoding). Before a target gets them: no control characters (ESC sequences in a PR
+# mail read on a terminal, BEL, NUL), no BiDi overrides (a text that reads differently than it is), no lone
+# surrogates (Telegram refuses the JSON, Tk may fail). CR/CRLF become LF, a tab a blank (bug hunt N3).
+_CTRL_RE = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]')
+_SURROGATE_RE = re.compile('[\ud800-\udfff]')
+
+
+def clean_text(value) -> str:
+    text = str(value if value is not None else '')
+    text = text.replace('\r\n', '\n').replace('\r', '\n').replace('\t', ' ')
+    return _SURROGATE_RE.sub('\ufffd', _CTRL_RE.sub('', text))
+
 
 # External targets (Telegram, later BBS mail) never get a plain IP address (review R25 SOLL-1):
 # callers give an external detail with mask_host(), and as a second line of defence every IPv4/IPv6
@@ -159,8 +175,8 @@ class NotifyHub:
                 self._inbox.popleft()
                 self.dropped += 1
             ext = detail if detail_ext is None else detail_ext
-            self._inbox.append((category, str(text)[:MAX_TEXT], str(detail or '')[:MAX_TEXT], str(key),
-                                str(ext or '')[:MAX_TEXT]))
+            self._inbox.append((category, clean_text(text)[:MAX_TEXT], clean_text(detail or '')[:MAX_TEXT],
+                                str(key), clean_text(ext or '')[:MAX_TEXT]))
         self._wake.set()
         return True
 
@@ -407,8 +423,11 @@ class NotifyHub:
     def _queue_out(self, name, body):
         box = self._outbox.setdefault(name, deque())
         if len(box) >= OUTBOX_MAX:
-            box.popleft()
+            self._given_up(name, box.popleft())
             self.dropped += 1
+            log_throttled(logger, logging.WARNING, ('notify', 'outbox_full', name),
+                          f"Notify: target {name}: {OUTBOX_MAX} messages waiting, the oldest dropped "
+                          f"({self.dropped} in all)")
         box.append(_Out(body[:MAX_TEXT]))
 
     def _sync_targets(self, cfg):
@@ -466,6 +485,21 @@ class NotifyHub:
         out = box[0]
         try:
             ok = bool(target.send(out.text))
+        except TargetBusy as ex:
+            # the service can't take it now (rate limit, outage): keep it, no attempt used up
+            wait = min(max(ex.wait, BUSY_WAIT_S[0]), BUSY_WAIT_S[1])
+            self._next_send[name] = now + wait
+            log_throttled(logger, logging.INFO, ('notify', 'busy', name),
+                          f"Notify: target {name}: {ex.reason}, {len(box)} waiting, next try in {int(wait)} s")
+            return False
+        except TargetRejected as ex:
+            # refused for good: retrying the same text gives the same answer
+            self._given_up(name, box.popleft(), target)
+            self.failed += 1
+            self._next_send[name] = now + target.min_gap_s
+            log_throttled(logger, logging.WARNING, ('notify', 'rejected', name),
+                          f"Notify: target {name}: message refused ({ex.reason}), dropped ({self.failed} in all)")
+            return False
         except Exception as ex:
             logger.debug(f"Notify: {name}: {ex!r}")
             ok = False
@@ -476,12 +510,25 @@ class NotifyHub:
             return True
         out.tries += 1
         if out.tries >= MAX_TRIES:
-            box.popleft()
+            self._given_up(name, box.popleft(), target)
             self.failed += 1
             log_throttled(logger, logging.WARNING, ('notify', 'dropped', name),      # audit N2
                           f"Notify: target {name}: message dropped after {MAX_TRIES} attempts ({self.failed} in all)")
         self._next_send[name] = now + RETRY_BASE_S * (2 ** max(0, out.tries - 1))
         return False
+
+    def _given_up(self, name, out, target=None):
+        """ tell the target a message is dropped, so retry state (Telegram: chats that have it) does not
+        suppress a later message with the same text (spec finding S15) """
+        if target is None:
+            entry = self._targets.get(name)          # (cfg, target)
+            target = entry[1] if entry else None
+        if target is None:
+            return
+        try:
+            target.dropped(out.text)
+        except Exception as ex:     # a target hook never stops the hub; the drop itself is logged by the caller
+            logger.debug(f"Notify: {name}: dropped(): {ex!r}")
 
     def _probe_ports(self, now):
         try:

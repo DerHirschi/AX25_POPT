@@ -7,7 +7,7 @@ fixed per station and month, so a second run (restart, retry) never makes a seco
 
 What goes in is a fixed positive list of public numbers:
     station call, BBS address, PoPT version, report month;
-    radio ports only (port number, type, baud, frames, load) - IP ports (AXIP, Telnet, ...) never,
+    radio ports only (port number, type, baud, frames, load, own TX share) - IP ports (AXIP, Telnet, ...) never,
     not even as a count; connects in/out on radio ports; number of stations heard on radio ports (count only);
     BBS: number of mails, forward partners and queued mails (sums only);
     NET/ROM: number of nodes and the neighbours with quality (both are sent on the air anyway);
@@ -72,7 +72,7 @@ _TXT = {
         'title': 'PoPT status report', 'month': 'Month', 'station': 'Station', 'version': 'PoPT',
         'sec_station': 'STATION', 'call': 'Call', 'bbs': 'BBS',
         'sec_ports': 'RADIO PORTS', 'port': 'Port', 'type': 'Type', 'baud': 'Baud', 'frames': 'Frames',
-        'load': 'Load %',
+        'load': 'Load %', 'tx': 'TX %',
         'sec_conn': 'CONNECTS (radio ports)', 'conn_in': 'incoming', 'conn_out': 'outgoing',
         'heard': 'Stations heard',
         'sec_bbs': 'BBS', 'mails': 'Mails', 'partners': 'Forward partners', 'queued': 'Queued (now)',
@@ -92,7 +92,7 @@ _TXT = {
         'title': 'PoPT Statusbericht', 'month': 'Monat', 'station': 'Station', 'version': 'PoPT',
         'sec_station': 'STATION', 'call': 'Rufzeichen', 'bbs': 'BBS',
         'sec_ports': 'FUNKPORTS', 'port': 'Port', 'type': 'Art', 'baud': 'Baud', 'frames': 'Frames',
-        'load': 'Last %',
+        'load': 'Last %', 'tx': 'TX %',
         'sec_conn': 'CONNECTS (Funkports)', 'conn_in': 'ein', 'conn_out': 'aus',
         'heard': 'Stationen gehoert',
         'sec_bbs': 'BBS', 'mails': 'Mails', 'partners': 'Forward-Partner', 'queued': 'Wartend (jetzt)',
@@ -113,7 +113,7 @@ _TXT = {
         'title': 'PoPT statusrapport', 'month': 'Maand', 'station': 'Station', 'version': 'PoPT',
         'sec_station': 'STATION', 'call': 'Roepnaam', 'bbs': 'BBS',
         'sec_ports': 'RADIOPOORTEN', 'port': 'Poort', 'type': 'Soort', 'baud': 'Baud', 'frames': 'Frames',
-        'load': 'Last %',
+        'load': 'Last %', 'tx': 'TX %',
         'sec_conn': 'CONNECTS (radiopoorten)', 'conn_in': 'in', 'conn_out': 'uit',
         'heard': 'Stations gehoord',
         'sec_bbs': 'BBS', 'mails': 'Mails', 'partners': 'Forward-partners', 'queued': 'Wachtend (nu)',
@@ -242,8 +242,23 @@ def collect_ports(core, start: float, end: float):
             row = tab.rows[0]
             frames, load = row[1], row[-1]
         rows.append({'port': port_id, 'type': str(pcfg.get('parm_PortTyp', '')),
-                     'baud': pcfg.get('parm_baud'), 'frames': frames or 0, 'load': load or 0.0})
+                     'baud': pcfg.get('parm_baud'), 'frames': frames or 0, 'load': load or 0.0,
+                     'tx': _tx_pct(hub, port_id, start, end)})
     return rows
+
+
+def _tx_pct(hub, port_id: int, start: float, end: float):
+    """ own TX share of the channel in % (table ports/port_tx, DEV-Statistik 04de781f, S2c); None when the
+    statistics have no full TX data for the month (no PortStatTx yet, recording began later) - never 0 then """
+    try:
+        tab = hub.table('ports', 'port_tx', start, end, entity_ids=[port_id])
+    except Exception as ex:     # older statistics without the table: the column says '-'
+        logger.debug(f"Status report: port_tx: {ex!r}")
+        return None
+    rows = getattr(tab, 'rows', None) or ()
+    if not rows or len(rows[0]) < 4 or rows[0][3] is None:
+        return None
+    return float(rows[0][3])
 
 
 def collect_conn(core, start: float, end: float):
@@ -432,11 +447,14 @@ def _render(data: dict, t: dict, top: int) -> list:
     if not ports:
         lines.append(f"  {t['no_data']}")
     else:
-        lines.append(f"  {t['port']:>4}  {t['type']:<12}{t['baud']:>7}{t['frames']:>12}{t['load']:>9}")
+        lines.append(f"  {t['port']:>4}  {t['type']:<12}{t['baud']:>7}{t['frames']:>12}{t['load']:>9}"
+                     f"{t['tx']:>7}")
         for row in ports[:top]:
             baud = str(row['baud']) if isinstance(row['baud'], int) else '-'
+            tx = row.get('tx')
+            tx_txt = '-' if tx is None else f'{float(tx):.1f}'      # '-' = no data, never 0
             lines.append(f"  {row['port']:>4}  {to_ascii(row['type'])[:11]:<12}{baud[:7]:>7}"
-                         f"{_num(row['frames']):>12}{float(row['load'] or 0):>9.1f}")
+                         f"{_num(row['frames']):>12}{float(row['load'] or 0):>9.1f}{tx_txt:>7}")
         if len(ports) > top:
             lines.append('  ' + t['more'].format(n=len(ports) - top))
 

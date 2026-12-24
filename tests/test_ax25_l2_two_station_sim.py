@@ -42,7 +42,7 @@ class SimConn(AX25Conn):
     def __init__(self, my_call, to_call, incoming, paclen=128, maxframe=3, n2=20, baud=1200):
         self.own_port = SimpleNamespace(port_id=0)
         self.port_id = 0
-        self._port_cfg = {'parm_T2_auto': True}
+        self._port_cfg = {'parm_T2_auto': True, 'parm_PortTyp': 'KISSSER'}   # a radio port (R50-T2-2)
         self.port_name = 'SIM'
         self.parm_PacLen = paclen
         self.parm_MaxFrame = maxframe
@@ -397,12 +397,13 @@ class TestDataTransfer(unittest.TestCase):
 
     # frames on the channel and virtual time of each scenario: ai-dev 2.127.24; lost_rr and loss7 since R41
     # (T1 expiry polls with RR P instead of sending the window again): lost_rr from (7, 3, 196), loss7 from
-    # (40, 37, 966) - one poll more per loss, the I frames only once
+    # (40, 37, 966) - one poll more per loss, the I frames only once. R50 (T2 with reserve for the peer's keying,
+    # 1200 Bd 1.5 -> 2.0 s): the same frames, longer turn-arounds - clean 120 -> 156, lost_i 101 -> 131, loss7 627 -> 693
     EXPECTED = {
-        'clean':   (19, 13, 120),     # R41c: first data right after the UA (R41b: 203)
-        'lost_i':  (11, 6, 101),      # R41b: REJ go back N (R41: 11, 8, 222); R41c 184 -> 101
+        'clean':   (19, 13, 156),     # R41c: first data right after the UA (R41b: 203); R50 T2: 120 -> 156
+        'lost_i':  (11, 6, 131),      # R41b: REJ go back N (R41: 11, 8, 222); R41c 184 -> 101; R50 T2: 131
         'lost_rr': (5, 3, 108),       # R41c (R41b: 181); R42 T1 random part (factory 30 %): 98 -> 108
-        'loss7':   (44, 32, 627),     # R41b (R41: 44, 41, 967); R41c 758 -> 583; R42 T1 random part: 627
+        'loss7':   (44, 32, 693),     # R41b (R41: 44, 41, 967); R41c 758 -> 583; R42 T1 random part: 627; R50 T2: 693
     }
 
     def characterize(self, sim, name):

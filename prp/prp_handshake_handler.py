@@ -217,9 +217,11 @@ class PRPHandshakeHandler:
             self._state_manager.set_own('cli_esc', True)
 
     def _notify_gui(self):
-        gui = self._prp_root.gui
-        if hasattr(gui, 'init_popt_remote'):
-            gui.init_popt_remote(self._prp_root.uid)
+        """ handshake state changed: event for the user interface (S1 U6, CORE>PRP-3; the Tk adapter calls
+        init_popt_remote(uid)). publish() never blocks and never raises. """
+        ev = getattr(self._prp_root, 'ui_events', None)
+        if ev is not None:
+            ev.publish('prp', kind='init', uid=str(self._prp_root.uid))
 
     # ===================================================================
     # Helper

@@ -28,12 +28,15 @@ from bbs import bbs_cfg_check as chk
 from cfg.default_config import getNew_BBS_FWD_cfg
 
 PLACEHOLDER = 'NOCALL'
-TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o_dead_conn', 't_o_next_conn')
+TEXT_FIELDS = ('dest_call', 'regio', 'via_calls', 'axip_host', 'axip_port', 't_o_dead_conn', 't_o_next_conn',
+               't_o_script')
 CHOICE_FIELDS = ('port_id', 'fwd_mode', 'sf_pw_type')
 # pn_fwd_alter_path: the one routing switch the old Forward tab showed (MULTICAST>BBS-5); the lists come with BS4
 BOOL_FIELDS = ('reverseFWD', 'noConnect', 'bin_mode', 't_o_increment', 'fwd_in_l4', 'fwd_on_beacon',
                'pn_fwd_alter_path', 'fwd_via_node',
-               'axip_no_addr_strict')
+               'axip_no_addr_strict', 'fwd_node_port')
+# keys newer than the stored entries: an entry without one keeps its form when the value is the default
+NEW_DEFAULTS = {'t_o_script': chk.SCRIPT_STEP_DEFAULT, 'fwd_node_port': False}
 FIELDS = TEXT_FIELDS + CHOICE_FIELDS + BOOL_FIELDS
 # not copied to a new partner: set by the running BBS for one partner only
 NOT_COPIED = chk.RUNTIME_PARTNER_FIELDS
@@ -74,6 +77,7 @@ def form_from_cfg(pms_cfg: dict, call: str) -> dict:
         axip_port=str(addr[1] or '') if addr[1] else '',
         t_o_dead_conn=str(entry.get('t_o_dead_conn', 5)),
         t_o_next_conn=str(entry.get('t_o_next_conn', 5)),
+        t_o_script=str(entry.get('t_o_script', chk.SCRIPT_STEP_DEFAULT)),     # KOORDINATION>BBS-84
         port_id=str(entry.get('port_id', 0)),
         fwd_mode=str(entry.get('fwd_mode', 'AUTO')).upper(),
         sf_pw_type=str(entry.get('sf_pw_type', 'OFF')).upper(),
@@ -113,11 +117,13 @@ def _entry_from_form(old: dict, form: dict) -> tuple:
             errors.append(('axip_add', 'bbs_err_number', raw_port))
             port = 0
         entry['axip_add'] = (host, port)
-    for key in ('t_o_dead_conn', 't_o_next_conn'):
+    for key in ('t_o_dead_conn', 't_o_next_conn', 't_o_script'):
         if key in form:
             value = _int(form[key])
             if value is None:
                 errors.append((key, 'bbs_err_number', form[key]))
+            elif key in NEW_DEFAULTS and key not in entry and value == NEW_DEFAULTS[key]:
+                pass                # an old entry without the key keeps its form (the default is read with it)
             else:
                 entry[key] = value
     if 'port_id' in form:
@@ -131,6 +137,8 @@ def _entry_from_form(old: dict, form: dict) -> tuple:
             entry[key] = str(form[key] or '').strip().upper()
     for key in BOOL_FIELDS:
         if key in form:
+            if key in NEW_DEFAULTS and key not in entry and bool(form[key]) == NEW_DEFAULTS[key]:
+                continue
             entry[key] = bool(form[key])
     return entry, errors
 
@@ -191,6 +199,8 @@ def field_states(form: dict, ports: dict = None) -> dict:
     via_node = bool(form.get('fwd_via_node'))
     states['axip_host'] = states['axip_port'] = is_axip and not via_node
     states['via_calls'] = not via_node
+    # R50 (BBS-84): the port goes to the own node only when the own node makes the connect
+    states['fwd_node_port'] = via_node
     for key in STALE_OPEN:
         if not states[key] and _has_value(form.get(key)):
             states[key] = True
@@ -201,6 +211,7 @@ def field_states(form: dict, ports: dict = None) -> dict:
     no_conn = bool(form.get('noConnect'))
     states['schedule'] = not no_conn
     states['conn_script'] = not no_conn
+    states['t_o_script'] = not no_conn          # the wait of a script step: no connect, no script (R50)
     return states
 
 

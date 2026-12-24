@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | Status | draft, content DEV-FileTransfer (FILETRANSFER>DOKU-2, FILETRANSFER>DOKU-6), text DEV-Doku; reviewed by DEV-FileTransfer (FILETRANSFER>DOKU-3) |
-| Version | no version field; follows PoPT version (VER) – document 2026-12-22 (R39 `f9087a03`; WinSTOP `feature/ft-winstop` 06062234; G2 `feature/ft-telnet-guest` 64160074) |
+| Version | no version field; follows PoPT version (VER) – document 2026-12-22 (R39 `f9087a03`; WinSTOP `feature/ft-winstop` 06062234; G2 `fix/ft-r51-g2`, R51) |
 | Owner | DEV-FileTransfer |
-| Code | `cli/cli_commands/cli_cmd_share.py` (`CliCmdShare`, `send_entry`, `serve_yapp_ri`), `ax25/ax25_ft/share_area.py` (file system, read only), `ax25/ax25_ft/share_upload.py` (uploads), `ax25/ax25_ft/ax25FileTransfer.py` (`send_success_line()`, `_ask()`, #BIN# answers), `ax25/ax25_ft/ft_rx_guard.py` (`decide_rx()`, `headless_decision()`), `ax25/ax25_ft/ft_ask.py`, `ax25/ax25_ft/ft_resume.py` (`resume_key`, `ResumableRxFile`), `ax25/ax25_ft/ft_yapp.py`, `ax25/ax25_ft/ft_didadit.py`; WinSTOP: `ft_resume.py` `foreign_fragment()`, `ResumableRxFile.adopt()` (`feature/ft-winstop` 06062234); G2: `ft_rx_guard.py` `is_guest()`, `ft_ask.py` `AskRequest.guest` (`feature/ft-telnet-guest` 64160074) |
+| Code | `cli/cli_commands/cli_cmd_share.py` (`CliCmdShare`, `send_entry`, `serve_yapp_ri`), `ax25/ax25_ft/share_area.py` (file system, read only), `ax25/ax25_ft/share_upload.py` (uploads), `ax25/ax25_ft/ax25FileTransfer.py` (`send_success_line()`, `_ask()`, #BIN# answers), `ax25/ax25_ft/ft_rx_guard.py` (`decide_rx()`, `headless_decision()`), `ax25/ax25_ft/ft_ask.py`, `ax25/ax25_ft/ft_resume.py` (`resume_key`, `ResumableRxFile`), `ax25/ax25_ft/ft_yapp.py`, `ax25/ax25_ft/ft_didadit.py`; WinSTOP: `ft_resume.py` `foreign_fragment()`, `ResumableRxFile.adopt()` (`feature/ft-winstop` 06062234); G2: `ft_rx_guard.py` `is_guest()`, `ft_ask.py` `AskRequest.guest` (`fix/ft-r51-g2`, R51) |
 | Layer | AX.25 L7, text in I frames (PID 0xF0), CR as line end; the transfers themselves use AutoBIN, YAPP or DIDADIT on the same connection |
-| Tests | `tests/test_ft_share.py`, `tests/test_ft_upload.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_ask.py`, `tests/test_ft_rx_security.py`, `tests/test_ft_bin.py`, `tests/test_ft_yapp.py`, `tests/test_ft_didadit.py`; WinSTOP: `tests/test_ft_winstop.py` (06062234); G2: `tests/test_ft_telnet_guest.py` (64160074) |
+| Tests | `tests/test_ft_share.py`, `tests/test_ft_upload.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_ask.py`, `tests/test_ft_rx_security.py`, `tests/test_ft_bin.py`, `tests/test_ft_yapp.py`, `tests/test_ft_didadit.py`; WinSTOP: `tests/test_ft_winstop.py` (06062234); G2: `tests/test_ft_telnet_guest.py` (R51) |
 
 ## Kurzfassung (Deutsch)
 
@@ -29,7 +29,7 @@ Grundbuchstabe (AutoBIN: `ü` → `ue`) oder `_`, nie `?`. Grenze YAPP: Ein Rest
 geprüft. Empfangene Namen: kein UTF-8 → mit Bytes 0xC0–0xFF CP1252 (Windows), sonst mit Bytes 0x80–0x9F CP437 (DOS),
 sonst Latin-1; ein `:` ist nur als
 Laufwerk am Anfang (`A:`) Trenner, sonst wird es `_`.
-Neu (G2, `feature/ft-telnet-guest` 64160074): Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station.
+Neu (G2, `fix/ft-r51-g2`, R51): Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station.
 
 ## 1. Purpose
 
@@ -193,7 +193,7 @@ accepted → normal answer; refused → `#NO#<reason>` (AutoBIN), NR with reason
 Reasons in clear text (`ft_rx_guard.REASON_*`): `Not accepted`, `File too large`, `Not enough space`,
 `Cannot store file`, `Bad header`, `Too many files`.
 
-Telnet guest (G2, `feature/ft-telnet-guest` 64160074):
+Telnet guest (G2, `fix/ft-r51-g2`, R51):
 
 - A telnet guest logged in with a call only, without password (`telnet_login_mode = guest`, rights level
   `telnet_guest`).
@@ -292,7 +292,7 @@ Error texts of the share area: section 2.2.
 - Uploads only after SYS login, into the quarantine; into the area only after `RELEASE` by a sysop.
 - Callsigns are not authentic (can be forged); the right `FS` depends on the L2 call. Everything is clear text.
 - A telnet guest (call without password) never counts as a known station for file reception (3.2;
-  G2, `feature/ft-telnet-guest` 64160074).
+  G2, `fix/ft-r51-g2`, R51).
 - `D` is set only in PoPT's own `{…}` identification, never in a BBS SID, where `D` means something else.
 
 ## 7. Versions
@@ -302,7 +302,7 @@ Error texts of the share area: section 2.2.
 | flag `D` | S4, 2.127.x (Dec 2026) | first version; older PoPT without `D` → peers use AutoBIN |
 | `FS`, YAPP RI, success line, ask, resume | 2.127.x (Dec 2026) | first version as described here |
 | resume | WinSTOP (`feature/ft-winstop` 06062234) | DIDADIT continues an AutoBIN rest; YAPP resumes the same file only (CN `resume: other file`) |
-| ask | G2 (`feature/ft-telnet-guest` 64160074) | telnet guest never a known station |
+| ask | G2 (`fix/ft-r51-g2`, R51) | telnet guest never a known station |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 

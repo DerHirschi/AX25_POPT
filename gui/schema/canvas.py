@@ -29,6 +29,10 @@ MIN_W, MIN_H = 900, 520     # requested size of the canvas
 COMPACT_W, COMPACT_H = 640, 400     # below: compact boxes (title and state only)
 TEXT_Y = 21                          # first text line below the box title
 BOX_SCALE = 0.90                     # GUI-49: boxes ~10 % narrower than their column, wider gaps for the lines
+# R50 (user): these stages are as high as their text and sit at the top of their row - the router above the
+# host left a 12 px stub of the HOST-ROUTER line, now the line is long and easy to see
+TOP_STAGES = ('router',)
+TABLE_TOGGLE = 'tbl_toggle'          # canvas tag of the header switch for the connection table
 
 
 def smaller_size(size: int) -> int:
@@ -270,6 +274,44 @@ def edge_routes(view: m.SchemaView, boxes: Dict[str, tuple]) -> list:
     return [it['route'] for it in items]
 
 
+LIFT_GAP = 10           # px between a lifted box and the lowest foreign line above it
+LIFT_MAX = 0.6          # at most this part of a row height up: 'a bit up', the box stays at its row
+
+
+def _foreign_segments(view: m.SchemaView, boxes: Dict[str, tuple], nid: str) -> list:
+    out = []
+    for e, pts, _mid, _side, _k in edge_routes(view, boxes):
+        if nid not in (e.a, e.b):
+            out += segments(pts)
+    return out
+
+
+def _hits(box, segs) -> bool:
+    bx, by, bw, bh = box
+    return any(max(x1, x2) > bx - 1 and min(x1, x2) < bx + bw + 1 and max(y1, y2) > by - 1 and min(y1, y2) < by + bh + 1
+               for (x1, y1), (x2, y2) in segs)
+
+
+def lift_box(view: m.SchemaView, boxes: Dict[str, tuple], nid: str, row_h: float = 0.0) -> tuple:
+    """ R50 (user): the box moves up into the free room above its row - the column of the router has no box
+        in the digi row, only the lines DIGI <-> right ports run there - but stays LIFT_GAP below the lowest of
+        the lines over it; it never moves onto a line. -> the new (x, y, w, h), else the old one. """
+    bx, by, bw, bh = boxes[nid]
+    segs = _foreign_segments(view, boxes, nid)
+    above = [max(y1, y2) for (x1, y1), (x2, y2) in segs
+             if max(x1, x2) > bx - 1 and min(x1, x2) < bx + bw + 1 and min(y1, y2) < by]
+    others = [b for k, b in boxes.items() if k != nid and b[0] < bx + bw and b[0] + b[2] > bx and b[1] < by]
+    top = max([HEADER_H + 4.0, by - LIFT_MAX * row_h] + [y + LIFT_GAP for y in above]
+              + [b[1] + b[3] + LIFT_GAP for b in others])
+    if top >= by:
+        return boxes[nid]
+    moved = (bx, top, bw, bh)
+    lifted = dict(boxes, **{nid: moved})
+    if _hits(moved, _foreign_segments(view, lifted, nid)):
+        return boxes[nid]
+    return moved
+
+
 def segments(pts) -> list:
     """Axis-parallel pieces of a polyline: [((x1, y1), (x2, y2))]."""
     return [((pts[i], pts[i + 1]), (pts[i + 2], pts[i + 3])) for i in range(0, len(pts) - 2, 2)]
@@ -332,7 +374,8 @@ class SchemaCanvas(tk.Canvas):
     def __init__(self, master, tr: Callable[[str], str], style: str = 'dark',
                  on_pick: Optional[Callable[[str, str], None]] = None, demo: bool = False,
                  on_open: Optional[Callable[[str], None]] = None,
-                 on_menu: Optional[Callable[[str, int, int], None]] = None):
+                 on_menu: Optional[Callable[[str, int, int], None]] = None,
+                 on_toggle: Optional[Callable[[], None]] = None):
         super().__init__(master, highlightthickness=0, width=MIN_W, height=MIN_H)
         self._demo = demo
         self._tr = tr
@@ -340,6 +383,8 @@ class SchemaCanvas(tk.Canvas):
         self._on_pick = on_pick
         self._on_open = on_open         # double-click on a box: node id (PRIO 10: router -> routing window)
         self._on_menu = on_menu         # right-click on a box: node id, x_root, y_root (PRIO 49: detail schema)
+        self._on_toggle = on_toggle     # R50: header switch, connection table off/on (None: no switch)
+        self.table_shown = True
         self._view: Optional[m.SchemaView] = None
         self._path: List[str] = []
         self._sig = None
@@ -367,9 +412,12 @@ class SchemaCanvas(tk.Canvas):
         for seq in mouse_buttons(self):            # PRIO 67: macOS Button-2 / Ctrl+click as well
             self.tag_bind('pick', seq, self._right_click)
         self._box_tip = BoxTip(self, self.full_text)
+        self.tag_bind(TABLE_TOGGLE, '<Button-1>', lambda _e: self._on_toggle and self._on_toggle())
 
     def full_text(self, node_id: str) -> str:
         """ R48: all lines of a box whose drawing had to cut them, else '' (no tooltip) """
+        if node_id == TABLE_TOGGLE:
+            return self._tr('sy_tip_table')
         node = self._view.nodes.get(node_id) if self._view is not None else None
         if node is None or not self._cut.get(node_id):
             return ''
@@ -378,6 +426,11 @@ class SchemaCanvas(tk.Canvas):
     # ---------------------------------------------------------------- public
     def set_style(self, style: str):
         self._style = style
+        self.redraw(force=True)
+
+    def set_table_shown(self, shown: bool):
+        """ R50: only the glyph of the header switch changes; the new width redraws by <Configure> """
+        self.table_shown = bool(shown)
         self.redraw(force=True)
 
     def show(self, view: m.SchemaView, path: Optional[List[str]] = None):
@@ -414,7 +467,15 @@ class SchemaCanvas(tk.Canvas):
             col, row = node.slot
             x = starts[COL_INDEX[col]] + (unit - box_w) / 2
             y = HEADER_H + row * row_h + (row_h - box_h) / 2
-            boxes[node.id] = (x, y, box_w, box_h)
+            h = box_h
+            if node.id in TOP_STAGES and not compact:
+                h = min(box_h, TEXT_Y + max(1, len(node.lines)) * line_h + 6)
+                y = HEADER_H + row * row_h + (row_h - box_h) / 2     # top edge as its row neighbours
+            boxes[node.id] = (x, y, box_w, h)
+        if not compact:
+            for nid in TOP_STAGES:
+                if nid in boxes:
+                    boxes[nid] = lift_box(view, boxes, nid, row_h)
         return boxes
 
     # ---------------------------------------------------------------- draw
@@ -535,7 +596,13 @@ class SchemaCanvas(tk.Canvas):
 
     def _draw_header(self, view: m.SchemaView, width: int, c: dict):
         self.create_text(12, 8, text=self._tr('sy_title'), anchor='nw', fill=c['fg'], font=self._f_title)
-        self._header_item = self.create_text(width - 12, 8, text=self._header_text(view), anchor='ne',
+        right = width - 12
+        if self._on_toggle is not None:     # R50: switch for the table, at the right end of the header
+            item = self.create_text(right, 6, text='⇥' if self.table_shown else '⇤', anchor='ne', fill=c['fg'],
+                                    font=self._f_title, tags=(TABLE_TOGGLE, f'n:{TABLE_TOGGLE}'))
+            bbox = self.bbox(item)
+            right = (bbox[0] if bbox else right - 16) - 14
+        self._header_item = self.create_text(right, 8, text=self._header_text(view), anchor='ne',
                                              fill=c['fg'], font=self._f_text)
 
     def _draw_legend(self, height: int, c: dict):
