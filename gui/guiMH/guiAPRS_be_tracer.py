@@ -2,6 +2,7 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import ttk
 
+from cfg.logger_config import logger
 from cfg.constant import CFG_TR_DX_ALARM_BG_CLR
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import get_list_fm_viaStr
@@ -264,7 +265,9 @@ class BeaconTracer(ttk.Frame):
         self._save_vars()
         #self._save_to_cfg()
 
-    def _save_vars(self):
+    def _save_vars(self, then=None):
+        """ the tracer settings over cfg.set; then() only when the core took them (a stale copy is refused:
+        nothing is sent or switched with the old settings) """
         ais_cfg = dict(aprs_ui.cfg(self).get_CFG_aprs_ais())        # the mirror's copy is shared: never in place
         ais_cfg['be_tracer_port']           = int(self._be_port_var.get())
         ais_cfg['be_tracer_station']        = self._be_stat_var.get()
@@ -276,11 +279,19 @@ class BeaconTracer(ttk.Frame):
         ais_cfg['be_tracer_alarm_active']   = bool(self._alarm_active_var.get())
         ais_cfg['be_tracer_alarm_range']    = int(self._alarm_distance_var.get())
 
-        aprs_ui.cfg_set(self, 'aprs_ais', ais_cfg)
+        if then is None:
+            aprs_ui.cfg_set(self, 'aprs_ais', ais_cfg)
+            return
+
+        def done(ok, error=''):
+            if ok:
+                then()
+            else:
+                logger.warning(f"APRS tracer: settings not taken ({error}), nothing sent - please try again")
+        aprs_ui.cfg_set_then(self, 'aprs_ais', ais_cfg, done)
 
     def _send_btn(self):
-        self._save_vars()
-        aprs_ui.call(self, 'aprs.tracer_send')        # after cfg.set: the core runs the jobs in order
+        self._save_vars(then=lambda: aprs_ui.call(self, 'aprs.tracer_send'))
 
     def _chk_alarm_active(self, event=None):
         self._save_vars()
@@ -301,8 +312,8 @@ class BeaconTracer(ttk.Frame):
             self._save_vars()
 
     def _chk_active(self, event=None):
-        self._save_vars()
-        aprs_ui.call(self, 'aprs.tracer_active', on=bool(self._be_active_var.get()))
+        on = bool(self._be_active_var.get())
+        self._save_vars(then=lambda: aprs_ui.call(self, 'aprs.tracer_active', on=on))
         # self._root_win.set_tracer_icon()
 
     def delete_all_data(self):

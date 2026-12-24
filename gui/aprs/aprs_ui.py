@@ -90,6 +90,18 @@ def cfg_set(win, area: str, value) -> int:
         return 0
 
 
+def cfg_set_then(win, area: str, value, done) -> int:
+    """ cfg_set, and done(ok, error) in the Tk thread when its job_done arrives (a stale copy - the core changed
+    the area meanwhile - answers ok False); the job id, 0 if not sent (done is not called then) """
+    job = cfg_set(win, area, value)
+    waiters = getattr(getattr(main_gui(win), 'ui_collector', None), 'job_waiters', None)
+    if job and isinstance(waiters, dict):
+        while len(waiters) >= ui_access.JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))
+        waiters[job] = done
+    return job
+
+
 def radio_port_ids(win) -> list:
     """ ids of the running radio ports (snapshot 'ports', order kept); [] without answer """
     rows = snapshot(win, 'ports') or {}

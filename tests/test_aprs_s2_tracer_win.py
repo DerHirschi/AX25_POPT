@@ -9,8 +9,7 @@ from collections import deque
 from datetime import datetime
 from types import SimpleNamespace
 
-from aprs_ui_client import AprsUiClient, aprs_core
-from cfg.cfg_mirror import CfgMirror
+from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
 
 
 class TracerAis:
@@ -50,8 +49,8 @@ class TestTracerWindow(unittest.TestCase):
         self.ais = TracerAis()
         self.ais.traces = {'MD1AAA': [trace('MD1AAA', 1, alarm=True)], 'MD2BBB': [trace('MD2BBB', 2)]}
         self.client = AprsUiClient(aprs_core(self.ais, calls={1: ['MD9OWN', 'MD9OWN-1']}))
-        main = SimpleNamespace(ui_client=self.client, cfg_mirror=CfgMirror(client=self.client))
-        self.mh_win = SimpleNamespace(_root_win=main)
+        self.main = aprs_gui(self.client)
+        self.mh_win = SimpleNamespace(_root_win=self.main)
 
     def make(self):
         from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
@@ -90,14 +89,31 @@ class TestTracerWindow(unittest.TestCase):
         tr = self.make()
         tr._be_via_var.set('MD3DIG WIDE1-1')
         tr._send_btn()
-        self.assertEqual([c[0] for c in self.client.calls], ['cfg.set', 'aprs.tracer_send'])
+        self.assertEqual([c[0] for c in self.client.calls], ['cfg.set'])      # sent when the core took it
         self.assertEqual(self.client.calls[0][1]['value']['be_tracer_via'], ['MD3DIG', 'WIDE1-1'])
+        self.client.deliver(self.main)
+        self.assertEqual([c[0] for c in self.client.calls], ['cfg.set', 'aprs.tracer_send'])
         self.assertEqual(self.ais.sent, 1)
+
+    def test_stale_settings_send_nothing(self):
+        """ the core changed aprs_ais meanwhile (cfg.set refused as stale): no trace with the old settings """
+        tr = self.make()
+        tr._send_btn()
+        tr._be_active_var.set(True)
+        tr._chk_active()
+        for job in list(self.client.results):
+            self.client.results[job] = (False, 'StaleVersion: aprs_ais')
+        with self.assertLogs(level='WARNING') as logs:
+            self.client.deliver(self.main)
+        self.assertEqual(len(logs.records), 2)
+        self.assertEqual([c[0] for c in self.client.calls], ['cfg.set', 'cfg.set'])
+        self.assertEqual((self.ais.sent, self.ais.active), (0, []))
 
     def test_activate_and_delete(self):
         tr = self.make()
         tr._be_active_var.set(True)
         tr._chk_active()
+        self.client.deliver(self.main)
         self.assertEqual([c[0] for c in self.client.calls], ['cfg.set', 'aprs.tracer_active'])
         self.assertEqual(self.ais.active, [True])
         tr.delete_all_data()
