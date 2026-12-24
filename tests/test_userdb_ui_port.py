@@ -86,7 +86,8 @@ class TestUserDbQueries(TmpDataDirMixin, unittest.TestCase):
         from core.ui_port import QUERIES
         want_q = {'userdb.calls': 'operator', 'userdb.entry': 'admin', 'userdb.sysop_stations': 'operator',
                   'userdb.access': 'admin', 'userdb.overview': 'operator', 'userdb.map_points': 'operator',
-                  'userdb.location': 'operator'}
+                  'userdb.location': 'operator', 'userdb.axip': 'admin', 'userdb.bbs_pw_set': 'admin',
+                  'userdb.locations': 'operator'}
         want_c = {'userdb.entry_set': 'admin', 'userdb.entry_new': 'operator', 'userdb.entry_delete': 'admin',
                   'userdb.copy_from_sysop': 'operator', 'userdb.save': 'operator',
                   'userdb.prp_password_set': 'admin', 'userdb.telnet_access_set': 'admin',
@@ -95,6 +96,25 @@ class TestUserDbQueries(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual({n: QUERIES[n].role for n in want_q}, want_q)
         self.assertEqual({n: COMMANDS[n].role for n in want_c}, want_c)
         self.assertTrue(all(QUERIES[n].local_only for n in want_q) and all(COMMANDS[n].local_only for n in want_c))
+
+    def test_bbs_windows(self):
+        """ BBS>USERDB-8: AXIP proposal, BBS password yes/no (never the password), places of the path plot """
+        admin = LocalClient(self.core)
+        ent = self.db.get_entry('MD1ABC', add_new=False)
+        ent.AXIP, ent.bbs_pw, ent.LOC = ('192.0.2.7', 10093), 'GEHEIMbbs1', 'JO31AB'
+        self.assertEqual(admin.query('userdb.axip', call='MD1ABC-7'), {'host': '192.0.2.7', 'port': 10093})
+        self.assertEqual(admin.query('userdb.axip', call='MD9ZZZ'), {})
+        got = admin.query('userdb.bbs_pw_set', calls=['MD1ABC-2', 'MD3OPS', 'MD9ZZZ'])
+        self.assertEqual(got, {'MD1ABC-2': True, 'MD3OPS': False, 'MD9ZZZ': False})
+        self.assertNotIn('GEHEIM', repr(got))
+        places = self.client.query('userdb.locations', calls=['MD1ABC', 'MD9ZZZ'])
+        self.assertEqual(list(places), ['MD1ABC'])
+        self.assertEqual(places['MD1ABC'][2], 'JO31AB')
+        self.assertNotIn('MD9ZZZ', self.db.db)                          # reading never makes an entry
+        with self.assertRaises(QueryRefused):
+            self.client.query('userdb.bbs_pw_set', calls=['MD1ABC'])
+        with self.assertRaises(Exception):
+            self.client.query('userdb.locations', calls=['MD1ABC'] * 201)
 
     def test_listed_in_areas(self):
         from core.ui_port import areas

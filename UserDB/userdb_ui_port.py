@@ -9,6 +9,9 @@ the User-DB, without touching USER_DB itself. The commands userdb.set_axip/set_t
                                    until the next start (startup notice of the main window, L5)
     query userdb.prmail(call)      the home BBS address (PRmail) of a call, of its base call for an SSID; '' if none
     query userdb.prmail_all()      the home BBS addresses of all SYSOP entries (new message: address list)
+    query userdb.axip(call)        {host, port} proposal for a forward partner, {} without (admin)
+    query userdb.bbs_pw_set(calls) {call: bool} a BBS password is stored - never the password (admin)
+    query userdb.locations(calls)  {call: [lat, lon, locator]} of known places (forward path plot)
 
 The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop before deleting):
     query userdb.calls(typ='')                sorted calls, all or of one station type
@@ -552,3 +555,42 @@ def _location(core, call):
     call = _call(call)
     lat, lon, loc = udb.get_location(call)
     return [float(lat or 0), float(lon or 0), str(loc or ''), str(udb.get_typ(call) or ''), _symbol(core, call)]
+
+
+# -- for the BBS windows (DEV-BBS, BBS>USERDB-8): partner settings and the forward path plot
+@query('userdb.axip', role='admin', args={'call': str}, local_only=True)
+def _axip(core, call):
+    """ the AXIP address of call (entry of the call, else of its base call) as a proposal for a forward partner:
+        {host, port}, {} without one (admin: an address) """
+    udb, call = core.get_userDB(), _call(call)
+    for key in dict.fromkeys((call, call.split('-')[0])):      # an SSID entry without an address: its base call
+        host, port = udb.get_AXIP(key) or ('', 0)
+        if host:
+            return {'host': str(host), 'port': int(port or 0)}
+    return {}
+
+
+@query('userdb.bbs_pw_set', role='admin', args={'calls': list}, local_only=True)
+def _bbs_pw_set(core, calls):
+    """ {call: bool}: the User-DB holds a BBS password for the partner (its base call) - yes/no, never the
+        password (bbs.bbs_fwd_pw.has_bbs_pw) """
+    if len(calls) > STATIONS_MAX:
+        raise ValueError(f'at most {STATIONS_MAX} calls')
+    from bbs.bbs_fwd_pw import has_bbs_pw
+    udb = core.get_userDB()
+    return {call: bool(has_bbs_pw(udb, call)) for call in (_call(c) for c in calls)}
+
+
+@query('userdb.locations', role='operator', args={'calls': list}, local_only=True)
+def _locations(core, calls):
+    """ {call: [lat, lon, locator]} of the known places of calls (as get_location; unknown calls left out) -
+        the forward path plot asks for its nodes at once """
+    if len(calls) > STATIONS_MAX:
+        raise ValueError(f'at most {STATIONS_MAX} calls')
+    udb = core.get_userDB()
+    out = {}
+    for call in (_call(c) for c in calls):
+        lat, lon, loc = udb.get_location(call)
+        if lat or lon or loc:
+            out[call] = [float(lat or 0), float(lon or 0), str(loc or '')]
+    return out
