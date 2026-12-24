@@ -47,6 +47,21 @@ class FakeAis:
     def get_update_count(self):
         return self.wx
 
+    # message windows (Fern-GUI S2 order 5)
+    def get_aprs_msg_pool(self):
+        return {'message': [{'from': 'MD2ABC', 'addresse': 'MD9OWN', 'message_text': 'hallo', 'msgNo': '3',
+                             'rx_time': datetime(2026, 12, 24, 12, 0), 'path': ['MD3DIG*']}], 'bulletin': []}
+
+    def get_spooler_buffer(self):
+        return {3: {'msgNo': '3', 'N': 1, 'send_timer': 0.0}}
+
+    def get_pn_msg_for_call(self, call):
+        return [m for m in self.get_aprs_msg_pool()['message'] if m['addresse'] == call]
+
+    @staticmethod
+    def node_position(call):
+        return (50.0, 8.0) if call == 'MD2ABC' else None
+
 
 def _core(ais):
     core = fake_core()
@@ -57,6 +72,7 @@ def _core(ais):
 class TestAprsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'ax25aprs.aprs_ui_port'
     AREA = 'aprs'
+    SAMPLE_ARGS = {'call': 'MD2ABC'}
 
     def make_core(self):
         ais = FakeAis()

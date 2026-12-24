@@ -191,7 +191,7 @@ class AISmonitor(tk.Toplevel):
                                       get_telemetry=lambda: getattr(self._ais_obj, 'telemetry', None))
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
-        sms_tab_f = APRSChatFrame(tab2, self._popt_handler)
+        sms_tab_f = APRSChatFrame(tab2, self)
 
         mon_tab_f.pack(fill='both', expand=True)
         map_tab_f.pack(fill='both', expand=True)

@@ -30,10 +30,11 @@ class TestMessageWindowRefresh(unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         self.root.geometry('1280x720')
         self.ais = FakeAIS()
-        self.mgr = SimpleNamespace(aprs_pn_msg_win=None)
-        self.win_root = SimpleNamespace(main_win=self.root, style=None, style_name='default',
-                                        get_PH_mainGUI=lambda: None, get_AIS_mainGUI=lambda: self.ais,
-                                        toplevel_manager=self.mgr)
+        # Fern-GUI S2 order 5: the window reaches the fake core over the facade (tests/aprs_ui_client.py)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.client = AprsUiClient(aprs_core(self.ais))
+        self.win_root = aprs_gui(self.client, main_win=self.root, style=None, style_name='default')
+        self.mgr = self.win_root.toplevel_manager
         patch = mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_stat_CFG_keys',
                            return_value=['MD9OWN', 'MD9DIG'])
         patch.start()

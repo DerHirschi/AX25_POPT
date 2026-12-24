@@ -148,3 +148,128 @@ def _tracer_active(core, on):
 def _tracer_traces_delete(core):
     """ deletes the traces of the beacon tracer """
     _ais_or_fail(core).tracer_traces_delete()
+
+
+# ------------------------------------------------------------------ message windows (Fern-GUI S2 order 5)
+MSG_TEXT_MAX = 2000         # characters of one send (the core splits it into 67-character messages)
+MSG_PATH_MAX = 8            # calls in a path (AX.25 digipeater limit)
+
+
+def _packed(value):
+    from core.ui_port.streams import pack
+    return pack(value)
+
+
+def _check_text(text: str):
+    if len(text) > MSG_TEXT_MAX:
+        raise ValueError(f'text longer than {MSG_TEXT_MAX} characters')
+
+
+def _check_path(path: list) -> list:
+    if len(path) > MSG_PATH_MAX:
+        raise ValueError(f'path: up to {MSG_PATH_MAX} calls')
+    return [str(p) for p in path]
+
+
+# The packets carry 'addresse' / 'address' / 'address_str' (the APRS recipient, a call): the leak rule of
+# core/ui_port/leaks.py (no address keys below admin) is key based, so the three queries with packets are admin
+# (the local GUI is admin; all of them stay local only, S6).
+@query('aprs.msg_pool', role='admin', local_only=True)
+def _msg_pool(core):
+    """ the message pool {'message': [...], 'bulletin': [...]}, times and bytes packed
+    (core.ui_port.streams.pack; the window unpacks it) """
+    ais = _ais(core)
+    if ais is None:
+        return {'message': [], 'bulletin': []}
+    pool = ais.get_aprs_msg_pool()
+    return _packed({'message': list(pool.get('message', [])), 'bulletin': list(pool.get('bulletin', []))})
+
+
+@query('aprs.spooler', role='admin', local_only=True)
+def _spooler(core):
+    """ the outbox (messages with ack still being sent) {msg_no: packet}, packed like aprs.msg_pool """
+    ais = _ais(core)
+    if ais is None:
+        return {}
+    return _packed({str(k): v for k, v in dict(ais.get_spooler_buffer()).items()})
+
+
+@query('aprs.msg_for_call', role='admin', args={'call': str}, local_only=True)
+def _msg_for_call(core, call):
+    """ the messages sent to call (the chat frame's path choice), packed like aprs.msg_pool """
+    ais = _ais(core)
+    return _packed(list(ais.get_pn_msg_for_call(call))) if ais is not None else []
+
+
+@query('aprs.node_position', role='viewer', args={'call': str}, local_only=True)
+def _node_position(core, call):
+    """ [lat, lon] of a station of the node table (route view), None if unknown """
+    ais = _ais(core)
+    pos = ais.node_position(call) if ais is not None else None
+    return [float(pos[0]), float(pos[1])] if pos else None
+
+
+@command('aprs.bulletins_mark_read', role='operator', local_only=True)
+def _bulletins_mark_read(core):
+    """ the bulletin board is shown: its lines are read, the re-sound stops (E6) """
+    ais = _ais(core)
+    fnc = getattr(ais, 'bulletins_mark_read', None)
+    if callable(fnc):
+        fnc()
+
+
+@command('aprs.msg_reply', role='operator', local_only=True,
+         args={'from_call': str, 'to_call': str, 'path': list, 'port_id': str, 'text': str, 'ack': (bool, True)})
+def _msg_reply(core, from_call, to_call, path, port_id, text, ack):
+    """ sends a message in a conversation (the core's send_aprs_text_msg: spooler, retries and limits as before) """
+    _check_text(text)
+    pack = {'from': from_call, 'addresse': to_call, 'path': _check_path(path), 'port_id': port_id}
+    if not _ais_or_fail(core).send_aprs_text_msg(pack, text, bool(ack)):
+        raise JobFailed('message not sent')
+
+
+@command('aprs.msg_send', role='operator', local_only=True, args={'pack': dict, 'text': str, 'ack': (bool, True)})
+def _msg_send(core, pack, text, ack):
+    """ sends a message from a prepared packet (new message window, chat frame; the core's send_pn_msg as
+    before). pack: from, addresse, path, port_id ... packed like aprs.msg_pool """
+    from core.ui_port.streams import unpack
+    _check_text(text)
+    pack = unpack(pack)
+    if not isinstance(pack, dict) or not pack.get('from') or not pack.get('addresse'):
+        raise ValueError('pack needs from and addresse')
+    pack['path'] = _check_path(list(pack.get('path') or []))
+    if _ais_or_fail(core).send_pn_msg(pack, text, bool(ack)) is False:
+        raise JobFailed('message not sent')
+
+
+@command('aprs.msg_resend', role='operator', local_only=True, args={'own': str, 'dest': str, 'msg_no': str})
+def _msg_resend(core, own, dest, msg_no):
+    """ sends an own message again (M2, button 'send again') """
+    if not _ais_or_fail(core).resend_aprs_msg(own, dest, msg_no):
+        raise JobFailed(f'message {msg_no} could not be sent again')
+
+
+@command('aprs.spooler_delete', role='operator', local_only=True)
+def _spooler_delete(core):
+    """ empties the outbox """
+    _ais_or_fail(core).del_spooler()
+
+
+@command('aprs.spooler_reset', role='operator', local_only=True)
+def _spooler_reset(core):
+    """ starts the retries of the outbox again """
+    _ais_or_fail(core).reset_spooler()
+
+
+@query('aprs.userdb_position', role='operator', args={'call': str}, local_only=True)
+def _userdb_position(core, call):
+    """ [lat, lon] of a station from the user DB (row menu 'show on the map'), None if unknown """
+    getter = getattr(core, 'get_userDB', None)
+    db = getter() if callable(getter) else None
+    if db is None or not hasattr(db, 'get_location'):
+        return None
+    try:
+        lat, lon, _loc = db.get_location(call)
+    except Exception:       # noqa: BLE001 - an unknown call is no position
+        return None
+    return [float(lat or 0), float(lon or 0)] if (lat or lon) else None

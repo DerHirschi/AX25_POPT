@@ -4,6 +4,8 @@ Fern-GUI S2 order 5 (SKIZZE_FERN_GUI §6): how the APRS windows reach the core -
 
     query(win, 'aprs.tracer_rows')          a copy of plain data, None without client or answer
     call(win, 'aprs.tracer_send')           a command (job id, 0 if refused or no client)
+    call_then(win, 'aprs.msg_send', done)   the same, done(ok, error) when the core has run it
+    unpacked(query(win, 'aprs.msg_pool'))   times and bytes back from the packed answer
     snapshot(win, 'ports')                  a snapshot, read again only after a new version
     cfg(win)                                the CfgMirror (reading as POPT_CFG; writing cfg_set)
     cfg_set(win, 'aprs_ais', value)         the command cfg.set for a core area (never POPT_CFG.set_*)
@@ -12,6 +14,8 @@ Fern-GUI S2 order 5 (SKIZZE_FERN_GUI §6): how the APRS windows reach the core -
 win is any APRS window or frame: the main window is found over the usual attributes (_root_cl, _root_win,
 root_win ...). Tk-free.
 """
+import inspect
+
 from gui.guiMain import ui_access
 
 _PARENTS = ('_root_cl', '_root_win', '_root_class', '_gui_root', '_root', 'root_win', '_aprs_root', '_main_win',
@@ -19,21 +23,25 @@ _PARENTS = ('_root_cl', '_root_win', '_root_class', '_gui_root', '_root', 'root_
 
 
 def main_gui(win, depth: int = 6):
-    """ the object with the UiClient (main window), or win itself if none is found """
-    obj = win
+    """ the object with the UiClient (main window); without one the last parent reached (the main window
+    without a core connection), win itself if it has none """
+    obj = last = win
     for _ in range(depth):
         if obj is None:
             break
+        last = obj
         if ui_access.client_of(obj) is not None:
             return obj
         nxt = None
         for name in _PARENTS:
             cand = getattr(obj, name, None)
+            if inspect.ismethod(cand) or inspect.isfunction(cand):
+                continue            # Tk's Misc._root() is a method, not the main window
             if cand is not None and cand is not obj:
                 nxt = cand
                 break
         obj = nxt
-    return win
+    return last
 
 
 def query(win, name: str, /, **args):
@@ -42,6 +50,22 @@ def query(win, name: str, /, **args):
 
 def call(win, name: str, /, **args) -> int:
     return ui_access.core_call(main_gui(win), name, **args)
+
+
+def call_then(win, name: str, done, /, **args) -> int:
+    """ a command; done(ok, error) in the Tk thread when its job_done arrives (not called if refused at once) """
+    return ui_access.core_call_then(main_gui(win), name, done, **args)
+
+
+def unpacked(value):
+    """ the answer of a query that packs times and bytes (aprs.msg_pool, aprs.spooler ...) """
+    from core.ui_port.streams import unpack
+    return unpack(value) if value is not None else None
+
+
+def packed(value):
+    from core.ui_port.streams import pack
+    return pack(value)
 
 
 def snapshot(win, name: str):

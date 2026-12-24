@@ -1,11 +1,15 @@
 """
 PRIO 32 M5: the new window 'APRS messages' (gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py) with a fake core.
 Sending goes through the same core call as before (send_aprs_text_msg); the map is not built unless switched on.
+Fern-GUI S2 order 5: the window reaches the fake core only over the facade (tests/aprs_ui_client.py).
 """
+import cli  # noqa: F401  (test convention: import cli first)
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
+
+from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
 
 
 def _m(frm, to, text, ts, **kw):
@@ -41,6 +45,12 @@ class FakeAIS:
         self.resent.append((own, dest, no))
         return True
 
+    def del_spooler(self):
+        self.resent.append('del')
+
+    def reset_spooler(self):
+        self.resent.append('reset')
+
     @staticmethod
     def node_position(call):
         return {'MD1AAA': (50.0, 8.0), 'MD2DIG': (50.2, 8.2)}.get(call)
@@ -55,10 +65,9 @@ class TestMessageWindow(unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         self.root.geometry('1280x720')
         self.ais = FakeAIS()
-        self.mgr = SimpleNamespace(aprs_pn_msg_win=None)
-        self.win_root = SimpleNamespace(main_win=self.root, style=None, style_name='default',
-                                        get_PH_mainGUI=lambda: None, get_AIS_mainGUI=lambda: self.ais,
-                                        toplevel_manager=self.mgr)
+        self.client = AprsUiClient(aprs_core(self.ais))
+        self.win_root = aprs_gui(self.client, main_win=self.root, style=None, style_name='default')
+        self.mgr = self.win_root.toplevel_manager
         p = mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_stat_CFG_keys',
                        return_value=['MD9OWN', 'MD9DIG'])
         p.start()
@@ -87,12 +96,16 @@ class TestMessageWindow(unittest.TestCase):
         self.assertEqual(str(win._resend_btn.cget('state')), 'normal')
         win._resend()
         self.assertEqual(self.ais.resent, [('MD9OWN', 'MD1AAA', '4')])
+        self.assertIn(('aprs.msg_resend', {'own': 'MD9OWN', 'dest': 'MD1AAA', 'msg_no': '4'}), self.client.calls)
         win._path_var.set('WIDE1-1,WIDE2-1')
         win._out_var.set('neu')
         win._send()
         self.assertEqual(self.ais.sent, [({'from': 'MD9OWN', 'addresse': 'MD1AAA', 'path': ['WIDE1-1', 'WIDE2-1'],
                                            'port_id': '1'}, 'neu', True)])
+        self.assertEqual(win._out_var.get(), 'neu')                  # cleared when the core has sent it
+        self.client.deliver(self.win_root)
         self.assertEqual(win._out_var.get(), '')
+        self.assertIn(('alarm.reset', {'name': 'aprs_mail'}), self.client.calls)
         self.assertIsNone(win._map)                                  # no tiles before the map is switched on
         self.assertEqual(len(win._out_tree.get_children()), 1)
         self.assertEqual(len(win._bln_tree.get_children()), 2)
@@ -246,7 +259,9 @@ class TestMessageWindow(unittest.TestCase):
             self.assertEqual(APRSMessageWindow.map_home(), (0.0, 0.0))
 
     def _win(self):
+        from cfg.cfg_mirror import CfgMirror
         from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
+        self.win_root.cfg_mirror = CfgMirror(client=self.client)     # read the (patched) config afresh
         win = APRSMessageWindow(self.win_root)
         self.root.update()
         return win
@@ -301,10 +316,10 @@ class TestMessageWindow(unittest.TestCase):
 
     def test_map_folded_and_layout_kept(self):
         saved = {}
+        self.client.on_cfg_set = lambda area, cfg: saved.update(cfg) if area == 'aprs_ais' else None
         with mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_CFG_aprs_ais',
                         side_effect=lambda: dict(saved)), \
-                mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.set_CFG_aprs_ais',
-                           side_effect=lambda cfg: saved.update(cfg)):
+                mock.patch('cfg.popt_config.POPT_CFG.set_CFG_aprs_ais', side_effect=AssertionError('direct write')):
             win = self._win()
             self.assertEqual(len(win._side_pw.panes()), 1)           # map folded: schema has all the room
             width = win._pw.winfo_width()

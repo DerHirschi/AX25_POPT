@@ -12,10 +12,6 @@
   "get_PH_mainGUI": 3,
   "popt_handler": 3
  },
- "gui/aprs/aprs_row_actions.py": {
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1
- },
  "gui/aprs/guiAPRS_Monitor/guiAPRSmon.py": {
   "buffers": 4,
   "get_PH_mainGUI": 2,
@@ -29,17 +25,6 @@
  },
  "gui/aprs/guiAPRS_Monitor/mon_tabs.py": {
   "POPT_CFG_write": 1
- },
- "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
-  "POPT_CFG_write": 1,
-  "get_PH_mainGUI": 2,
-  "popt_handler": 1
- },
- "gui/aprs/guiAPRS_SMS/guiAPRSnewMSG.py": {
-  "popt_handler": 1
- },
- "gui/aprs/guiAPRS_SMS_frame.py": {
-  "popt_handler": 3
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Digi.py": {
   "POPT_CFG_write": 1

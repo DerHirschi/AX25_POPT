@@ -7,7 +7,8 @@ PRIO 32 M5: new window 'APRS messages' (BESTAND_APRS_MSG §2.1/§2.2), replaces 
 
 The data come from the Tk-free view model ax25aprs/aprs_msg_view.py; the route from aprs_msg_route
 (schema: route_schema.RouteSchema). Sending uses the same core call as the old window
-(APRSmain.send_aprs_text_msg) - the send behaviour is unchanged. The map is built only when switched on
+(APRSmain.send_aprs_text_msg) - the send behaviour is unchanged. Fern-GUI S2 order 5: the window reaches the
+core only over core/ui_port (aprs.msg_pool, aprs.spooler, aprs.msg_reply ..., ax25aprs/aprs_ui_port.py). The map is built only when switched on
 (no tiles are loaded before).
 Review DEV-GUI (GUI>APRS-16): measured columns, theme colours (is_dark), map folded away without taking room,
 sash positions and map state kept in the APRS config ('aprs_msgwin_layout', as ratios), status tooltips,
@@ -26,6 +27,7 @@ from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import convert_umlaute_to_ascii, get_strTab, tk_filter_bad_chars
+from gui.aprs import aprs_ui
 from gui.aprs.guiAPRS_SMS.guiAPRSnewMSG import NewMessageWindow
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema, to_map
 from gui.gui_classes.guiCL_info import info_icon
@@ -75,10 +77,7 @@ class APRSMessageWindow(tk.Toplevel):
         self.geometry(f"1200x640+{root_win.main_win.winfo_x()}+{root_win.main_win.winfo_y()}")
         self.minsize(900, 480)
         self.protocol("WM_DELETE_WINDOW", self._destroy_win)
-        ph = root_win.get_PH_mainGUI()
-        if hasattr(ph, 'api'):
-            ph.api.set_aprsMailAlarm_PH(False)
-        self._aprs_ais = root_win.get_AIS_mainGUI()
+        aprs_ui.call(self, 'alarm.reset', name='aprs_mail')
         self._mark_bulletins_read()
         self.new_msg_win = None
         self._own_calls = list(POPT_CFG.get_stat_CFG_keys())
@@ -132,15 +131,15 @@ class APRSMessageWindow(tk.Toplevel):
     def _save_layout(self):
         try:
             layout = self._layout()
-            cfg = POPT_CFG.get_CFG_aprs_ais()
+            cfg = dict(aprs_ui.cfg(self).get_CFG_aprs_ais())     # a copy: the mirror's dict stays untouched
             if cfg.get(LAYOUT_KEY) != layout:
                 cfg[LAYOUT_KEY] = layout
-                POPT_CFG.set_CFG_aprs_ais(cfg)
+                aprs_ui.cfg_set(self, 'aprs_ais', cfg)
         except Exception as ex:         # the layout is a nicety, closing must go on
             logger.warning(f'APRS messages: layout not saved: {ex!r}')
 
     def _restore_layout(self):
-        layout = POPT_CFG.get_CFG_aprs_ais().get(LAYOUT_KEY) or {}
+        layout = aprs_ui.cfg(self).get_CFG_aprs_ais().get(LAYOUT_KEY) or {}
         if not isinstance(layout, dict):
             return
         if layout.get('map'):
@@ -365,21 +364,20 @@ class APRSMessageWindow(tk.Toplevel):
 
     # ------------------------------------------------------------------ data
     def _pool(self):
-        try:
-            return self._aprs_ais.get_aprs_msg_pool()
-        except Exception as ex:      # core gone (closing)
-            logger.debug(f'APRS messages: no pool: {ex!r}')
-            return {'message': [], 'bulletin': []}
+        """ query aprs.msg_pool (no answer - core gone, closing: empty) """
+        pool = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.msg_pool')) or {}
+        return {'message': list(pool.get('message') or []), 'bulletin': list(pool.get('bulletin') or [])}
+
+    def _spool(self) -> dict:
+        """ query aprs.spooler: the outbox {msg_no: packet} (no answer: empty) """
+        return aprs_ui.unpacked(aprs_ui.query(self, 'aprs.spooler')) or {}
 
     def _spooled(self):
-        try:
-            return set(self._aprs_ais.get_spooler_buffer().keys())
-        except Exception:           # core gone (closing): no status from the spooler
-            return set()
+        return set(self._spool().keys())
 
     def _positions(self, call):
-        fnc = getattr(self._aprs_ais, 'node_position', None)
-        return fnc(call) if fnc else None
+        pos = aprs_ui.query(self, 'aprs.node_position', call=str(call))
+        return tuple(pos) if pos else None
 
     def update_aprs_msg(self, aprs_pack=None):
         """ toplevel manager: a message came in or went out - refresh once at the next idle moment """
@@ -388,12 +386,7 @@ class APRSMessageWindow(tk.Toplevel):
 
     def _mark_bulletins_read(self):
         """ E6: the open window shows the board - its lines are read, the re-sound stops """
-        fnc = getattr(self._aprs_ais, 'bulletins_mark_read', None)
-        if callable(fnc):
-            try:
-                fnc()
-            except Exception as ex:     # core gone (closing)
-                logger.debug(f'APRS messages: bulletins not marked read: {ex!r}')
+        aprs_ui.call(self, 'aprs.bulletins_mark_read')
 
     def _refresh(self):
         self._refresh_job = None
@@ -591,10 +584,7 @@ class APRSMessageWindow(tk.Toplevel):
     def update_spooler_tree(self):
         tree = self._out_tree
         tree.delete(*tree.get_children())
-        try:
-            spool = self._aprs_ais.get_spooler_buffer()
-        except Exception:           # core gone (closing): empty outbox
-            spool = {}
+        spool = self._spool()
         now = time.time()
         for msg_no, pack in spool.items():
             timer = pack.get('send_timer', 0)
@@ -617,7 +607,12 @@ class APRSMessageWindow(tk.Toplevel):
             return
         path = [p.strip() for p in self._path_var.get().split(',') if p.strip()]
         pack = {'from': own, 'addresse': peer, 'path': path, 'port_id': port}
-        if self._aprs_ais.send_aprs_text_msg(pack, msg, bool(self._ack_var.get())):
+        aprs_ui.call_then(self, 'aprs.msg_reply', self._sent, from_call=own, to_call=peer, path=path,
+                          port_id=str(port), text=msg, ack=bool(self._ack_var.get()))
+
+    def _sent(self, ok: bool, _error: str = ''):
+        """ job_done of aprs.msg_reply: the input is cleared only when the message went to the core """
+        if ok and not self.is_destroyed:
             self._out_var.set('')
 
     def _resend(self):
@@ -625,19 +620,27 @@ class APRSMessageWindow(tk.Toplevel):
         if bubble is None or not can_resend(bubble['msg']):
             return
         msg = bubble['msg']
-        if not self._aprs_ais.resend_aprs_msg(msg.get('from', ''), msg.get('addresse', ''), msg.get('msgNo', '')):
-            logger.warning(f"APRS messages: message {msg.get('msgNo', '')} could not be sent again")
-        self.update_spooler_tree()
+        msg_no = str(msg.get('msgNo', ''))
+
+        def done(ok, _error=''):
+            if not ok:
+                logger.warning(f"APRS messages: message {msg_no} could not be sent again")
+            if not self.is_destroyed:
+                self.update_spooler_tree()
+        aprs_ui.call_then(self, 'aprs.msg_resend', done, own=str(msg.get('from', '')),
+                          dest=str(msg.get('addresse', '')), msg_no=msg_no)
 
     def _btn_del_spooler(self):
         if messagebox.askokcancel(title=_tr('msg_box_delete_data'), message=_tr('msg_box_delete_data_msg'),
                                   parent=self):
-            self._aprs_ais.del_spooler()
-            self.update_spooler_tree()
+            aprs_ui.call_then(self, 'aprs.spooler_delete', self._spooler_done)
 
     def _btn_reset_spooler(self):
-        self._aprs_ais.reset_spooler()
-        self.update_spooler_tree()
+        aprs_ui.call_then(self, 'aprs.spooler_reset', self._spooler_done)
+
+    def _spooler_done(self, _ok=True, _error=''):
+        if not self.is_destroyed:
+            self.update_spooler_tree()
 
     def _btn_new_msg(self):
         if self.new_msg_win is None:
@@ -656,13 +659,6 @@ class APRSMessageWindow(tk.Toplevel):
             return False
         win.set_recipient(call)
         return True
-
-    # NewMessageWindow uses these
-    def get_aprs_ais(self):
-        return self._aprs_ais
-
-    def get_PH_guiAPRS_msg_sys(self):
-        return self._root_cl.get_PH_mainGUI()
 
     def set_new_chat(self, packet: dict):
         own, peer = str(packet.get('from', '')), str(packet.get('addresse', ''))

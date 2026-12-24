@@ -7,6 +7,8 @@ handlers (core/ui_port, ax25aprs/aprs_ui_port) over a fake core - no job runner,
     client.calls      -> [(command, args)]  (cfg.set is recorded, not applied; commands run at once unless
                          run_commands=False)
     client.queries    -> [(query, args)]
+    gui = aprs_gui(client)                      main window stand-in (ui_client, cfg_mirror, job waiters, manager)
+    client.deliver(gui)                         job_done of the commands run so far -> core_call_then's done()
 """
 from types import SimpleNamespace
 
@@ -30,15 +32,28 @@ def aprs_core(ais, calls=None):
     return core
 
 
+def aprs_gui(client, **extra):
+    """ the main window as the APRS windows see it: UiClient, CfgMirror, job waiters, toplevel manager """
+    from cfg.cfg_mirror import CfgMirror
+    manager = SimpleNamespace(aprs_pn_msg_frame=[], aprs_pn_msg_win=None, aprs_mon_win=None)
+    gui = SimpleNamespace(ui_client=client, cfg_mirror=CfgMirror(client=client),
+                          ui_collector=SimpleNamespace(job_waiters={}), toplevel_manager=manager)
+    for key, value in extra.items():
+        setattr(gui, key, value)
+    return gui
+
+
 class AprsUiClient(UiClient):
     origin = 'local'
     role = 'admin'
     client_id = 'local1'
 
-    def __init__(self, core, run_commands=True):
+    def __init__(self, core, run_commands=True, on_cfg_set=None):
         self.core = core
+        self.on_cfg_set = on_cfg_set    # (area, value) of every cfg.set, e.g. to keep it in a fake config
         self.run_commands = run_commands
         self.calls, self.queries = [], []
+        self.results = {}               # job id -> (ok, error) until deliver()
         self.version = 0
         self.closed = False
 
@@ -60,9 +75,28 @@ class AprsUiClient(UiClient):
         c = COMMANDS.get(name)
         if c is None:
             raise CommandRefused(f'unknown command {name!r}')
+        args = c.check_args(args)       # types and names as the real dispatch checks them
+        job = len(self.calls)
         if self.run_commands and name not in ('cfg.set', 'cfg.set_many'):
-            c.fnc(self.core, **args)
-        return len(self.calls)
+            try:
+                c.fnc(self.core, **args)
+                self.results[job] = (True, '')
+            except Exception as ex:     # noqa: BLE001 - as the job runner: a failed job is a job_done with ok False
+                self.results[job] = (False, str(ex))
+        else:
+            if name == 'cfg.set' and self.on_cfg_set is not None:
+                self.on_cfg_set(args['area'], args['value'])
+            self.results[job] = (True, '')
+        return job
+
+    def deliver(self, gui):
+        """ the job_done frames: done(ok, error) of core_call_then, oldest first """
+        waiters = gui.ui_collector.job_waiters
+        results, self.results = self.results, {}
+        for job, (ok, error) in sorted(results.items()):
+            done = waiters.pop(job, None)
+            if done is not None:
+                done(ok, error)
 
     def close(self):
         self.closed = True

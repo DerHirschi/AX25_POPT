@@ -422,13 +422,15 @@ class TestChatPathChoice(unittest.TestCase):
         self.root.withdraw()
         msgs = [{'from': 'MD1AAA', 'addresse': 'MD9OWN', 'path': ['MD3CCC*', 'qAR', 'MD7IG'], 'message_text': 'x'}]
         self.ais = SimpleNamespace(get_aprs_msg_pool=lambda: {'message': msgs, 'bulletin': []},
-                                   get_pn_msg_for_call=lambda call: msgs, sent=[])
+                                   get_pn_msg_for_call=lambda call: msgs, get_spooler_buffer=lambda: {}, sent=[])
         self.ais.send_pn_msg = lambda pack, msg, ack: self.ais.sent.append(dict(pack))
-        manager = SimpleNamespace(aprs_pn_msg_frame=[])
-        handler = SimpleNamespace(get_aprs_ais=lambda: self.ais, get_all_ports=lambda: {},
-                                  get_gui=lambda: SimpleNamespace(toplevel_manager=manager))
+        # Fern-GUI S2 order 5: the chat tab reaches the core over the facade (tests/aprs_ui_client.py)
+        from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+        self.client = AprsUiClient(aprs_core(self.ais))
+        self.gui = aprs_gui(self.client)
+        mon = SimpleNamespace(_root_cl=self.gui)
         from gui.aprs.guiAPRS_SMS_frame import APRSChatFrame
-        self.frame = APRSChatFrame(self.root, handler)
+        self.frame = APRSChatFrame(self.root, mon)
 
     def tearDown(self):
         import gc
@@ -449,6 +451,20 @@ class TestChatPathChoice(unittest.TestCase):
         self.frame.path_var.set('MD3CCC')                       # user choice is kept
         self.frame._update_paths()
         self.assertEqual(self.frame.path_var.get(), 'MD3CCC')
+        self.assertIn(('aprs.msg_for_call', {'call': 'MD1AAA'}), self.client.queries)
+
+    def test_send_over_the_facade(self):
+        """ Fern-GUI S2 order 5: the chat tab sends with the command aprs.msg_send (the core's send_pn_msg) """
+        self.frame._current_call = 'MD1AAA'
+        self.frame.mycall_var.set('MD9OWN')
+        self.frame.port_var.set('1')
+        self.frame.path_var.set('WIDE1-1>WIDE2-1')
+        self.frame.entry.insert(0, 'hallo')
+        self.frame._send()
+        self.assertEqual(self.ais.sent, [{'from': 'MD9OWN', 'addresse': 'MD1AAA', 'port_id': '1',
+                                          'path': ['WIDE1-1', 'WIDE2-1']}])
+        self.assertEqual([c[0] for c in self.client.calls], ['aprs.msg_send'])
+        self.assertEqual(self.frame.entry.get(), '')
 
 
 if __name__ == '__main__':
