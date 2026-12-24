@@ -100,6 +100,30 @@ def check_address(typ: str, call: str, bbs_addr: str = '', own_call: str = '', u
     return _result(True, call, '', ROUTE_LOCAL, 'box_cmd_sp_local', (call,))
 
 
+def full_address(at: str, own_call: str = '', own_regio: str = '', partner_regio: str = '',
+                 learned: str = '') -> str:
+    """ KOORDINATION>BBS-113: the whole hierarchical address of a BBS for a PN to it, or ''. An address with a
+        dot stays as it is; for a bare call: the own box with its region, else the forward partner's region
+        (fwd_bbs_cfg 'regio', as home_bbs builds it), else the address learned in the user DB (PR mail, only
+        when it is the same BBS). Every result is checked like a typed address (fail closed). """
+    at = str(at or '').strip().upper()
+    if not at or not ADDRESS_RE.fullmatch(at):
+        return ''
+    if '.' in at:
+        return at
+    base = at.split('-')[0]
+    if not is_call(base):
+        return ''
+    learned = str(learned or '').strip().upper()
+    learned = learned.split('@', 1)[1] if '@' in learned else learned
+    for regio, addr in ((own_regio if base == _own(own_call) else '', ''), (partner_regio, ''), ('', learned)):
+        regio = str(regio or '').strip().upper().strip('.')
+        full = f'{base}.{regio}' if regio else addr
+        if full and full.split('.')[0] == base and '.' in full and ADDRESS_RE.fullmatch(full):
+            return full
+    return ''
+
+
 def _own(own_call: str) -> str:
     return str(own_call or '').upper().split('-')[0]
 

@@ -1621,10 +1621,11 @@ class BBS:
                                     user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
 
     def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
-                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False) -> dict:
+                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False, origin: str = '') -> dict:
         """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).
             sender = the logged-in call; callers must never take it from user input (SECURITY>BBS-10, the BBS
             trusts the caller and checks only the form: full call incl. SSID).
+            origin: who sends, for the log only ('' = web; e.g. 'route_audit', KOORDINATION>BBS-113).
             -> dict(ok, mid, bid, fwd_bbs, queued, text_key, args); nothing is stored when ok is False before
             the store. """
         if not submit.is_call(str(sender or '').upper()):
@@ -1647,8 +1648,9 @@ class BBS:
         if res.get('ok'):
             # LOGS>BBS-4 W1: where a mail came from (never subject or text)
             to_txt = safe_text(str(to).upper(), 40)
+            src = safe_text(str(origin), 20) if origin else 'Web'
             BBS_LOG.info(getattr(self, '_logTag', '') +
-                         f"Web mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
+                         f"{src} mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
         return res
 
     def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False) -> dict:
@@ -3448,6 +3450,64 @@ class BBS:
                     hold_rule=hold_rule, queued=queued, picks=picks,
                     candidates=[dict(partner=e['partner'], reason=e['reason'], arg=e.get('arg', ''))
                                 for e in trace if e.get('partner') and e.get('partner') != partner])
+
+    def sysop_call(self) -> str:
+        """ KOORDINATION>BBS-113: the call a mail of the station's sysop goes out with (a reply reaches him):
+            the sysop call of the BBS settings (pms 'sysop') when it is a valid call, else the box call """
+        cfg = self._pms_cfg or {}
+        sysop = str(cfg.get('sysop', '') or '').strip().upper()
+        return sysop if submit.is_call(sysop) else str(cfg.get('user', '') or '').strip().upper()
+
+    def pn_route(self, to_call: str, at: str) -> dict:
+        """ KOORDINATION>BBS-113 (route audit sysop report, any thread): where a PN to_call@at would go, read
+            only: nothing stored, quiet log, no sysop PN. The same address check as submit_user_msg (with at made
+            whole by submit.full_address) and the same lookup as the forward (route_why's trace).
+            -> {ok, partner, reason, at_full}: reason 'direct'|'rule'|'auto_path'|'balance' with a partner,
+            'local' (stays here, ok, no partner), 'no_route', or the text key of a refused address. """
+        cfg = self._pms_cfg or {}
+        own = str(cfg.get('user', '') or '')
+        base = str(at or '').strip().upper().split('.')[0].split('-')[0]
+        partner_regio = ''
+        for key, p_cfg in list(self._fwd_cfg.items()):
+            if str(key).upper().split('-')[0] == base:
+                partner_regio = str((p_cfg or {}).get('regio', '') or '')
+                break
+        learned = ''
+        if base and '.' not in str(at or ''):
+            try:
+                learned = self.get_userDB().get_PRmail(base) or ''
+            except Exception:       # noqa: BLE001  no user DB: no learned address
+                learned = ''
+        at_full = submit.full_address(at, own, str(cfg.get('regio', '') or ''), partner_regio, learned)
+        out = dict(ok=False, partner='', reason='', at_full=at_full)
+        addr = self.check_address('P', to_call, at_full or at)
+        if not addr['ok']:
+            out['reason'] = addr['text_key']
+            return out
+        to_bbs = str(addr['recipient_bbs'] or '').upper()
+        to_bbs_call = to_bbs.split('.')[0]
+        # as _is_fwd_local decides for a PN: own box or a local distributor, or a sysop call of this station
+        local_dist = [str(c).upper() for c in [own] + list(cfg.get('local_dist', []) or [])]
+        local_user = [str(c).upper() for c in POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_SYSOP)]
+        if addr['route'] == submit.ROUTE_LOCAL or not to_bbs_call or to_bbs_call in local_dist \
+                or addr['receiver'] in local_user:
+            out.update(ok=True, reason='local')
+            return out
+        msg = dict(mid=0, bid_mid='', message_type='P', receiver=addr['receiver'], recipient_bbs=to_bbs,
+                   recipient_bbs_call=to_bbs_call, path=[])
+        trace = []
+        try:
+            partner = self._get_fwd_bbs_pn(msg, trace=trace) or ''
+        except RuntimeError as ex:  # the partner settings changed while reading them: ask again
+            BBS_LOG.debug(self._logTag + f'pn_route {to_call}@{to_bbs}: {ex!r}')
+            out['reason'] = 'retry'
+            return out
+        if not partner:
+            out['reason'] = 'no_route'
+            return out
+        hit = next((e for e in trace if e.get('ok') and e.get('partner') == partner), None)
+        out.update(ok=True, partner=partner, reason=rw.why_of(hit))
+        return out
 
     def reroute(self, fwd_id: str, partner: str) -> tuple:
         """ One waiting entry to another partner, once (no fixed route). (ok, key): key one of rw.REROUTE_*, or
