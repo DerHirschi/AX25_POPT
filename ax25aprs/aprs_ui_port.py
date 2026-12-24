@@ -156,8 +156,10 @@ MSG_PATH_MAX = 8            # calls in a path (AX.25 digipeater limit)
 
 
 def _packed(value):
+    """ times and bytes packed (core.ui_port.streams), the recipient keys renamed (ax25aprs/aprs_wire.py) """
+    from ax25aprs.aprs_wire import to_wire
     from core.ui_port.streams import pack
-    return pack(value)
+    return pack(to_wire(value))
 
 
 def _check_text(text: str):
@@ -171,10 +173,10 @@ def _check_path(path: list) -> list:
     return [str(p) for p in path]
 
 
-# The packets carry 'addresse' / 'address' / 'address_str' (the APRS recipient, a call): the leak rule of
-# core/ui_port/leaks.py (no address keys below admin) is key based, so the three queries with packets are admin
-# (the local GUI is admin; all of them stay local only, S6).
-@query('aprs.msg_pool', role='admin', local_only=True)
+# The packets carry the APRS recipient (a call) under 'addresse' / 'address' / 'address_str': on the wire they
+# are 'dest' / 'dest_call' / 'dest_str' (ax25aprs/aprs_wire.py), so the leak rule of core/ui_port/leaks.py stays
+# as strict as for every area (CORE>APRS-10).
+@query('aprs.msg_pool', role='operator', local_only=True)
 def _msg_pool(core):
     """ the message pool {'message': [...], 'bulletin': [...]}, times and bytes packed
     (core.ui_port.streams.pack; the window unpacks it) """
@@ -185,7 +187,7 @@ def _msg_pool(core):
     return _packed({'message': list(pool.get('message', [])), 'bulletin': list(pool.get('bulletin', []))})
 
 
-@query('aprs.spooler', role='admin', local_only=True)
+@query('aprs.spooler', role='operator', local_only=True)
 def _spooler(core):
     """ the outbox (messages with ack still being sent) {msg_no: packet}, packed like aprs.msg_pool """
     ais = _ais(core)
@@ -194,7 +196,7 @@ def _spooler(core):
     return _packed({str(k): v for k, v in dict(ais.get_spooler_buffer()).items()})
 
 
-@query('aprs.msg_for_call', role='admin', args={'call': str}, local_only=True)
+@query('aprs.msg_for_call', role='operator', args={'call': str}, local_only=True)
 def _msg_for_call(core, call):
     """ the messages sent to call (the chat frame's path choice), packed like aprs.msg_pool """
     ais = _ais(core)
@@ -231,12 +233,13 @@ def _msg_reply(core, from_call, to_call, path, port_id, text, ack):
 @command('aprs.msg_send', role='operator', local_only=True, args={'pack': dict, 'text': str, 'ack': (bool, True)})
 def _msg_send(core, pack, text, ack):
     """ sends a message from a prepared packet (new message window, chat frame; the core's send_pn_msg as
-    before). pack: from, addresse, path, port_id ... packed like aprs.msg_pool """
+    before). pack: from, dest, path, port_id ... packed like aprs.msg_pool """
+    from ax25aprs.aprs_wire import from_wire
     from core.ui_port.streams import unpack
     _check_text(text)
-    pack = unpack(pack)
+    pack = from_wire(unpack(pack))
     if not isinstance(pack, dict) or not pack.get('from') or not pack.get('addresse'):
-        raise ValueError('pack needs from and addresse')
+        raise ValueError('pack needs from and dest')
     pack['path'] = _check_path(list(pack.get('path') or []))
     if _ais_or_fail(core).send_pn_msg(pack, text, bool(ack)) is False:
         raise JobFailed('message not sent')

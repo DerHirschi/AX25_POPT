@@ -58,14 +58,18 @@ def call_then(win, name: str, done, /, **args) -> int:
 
 
 def unpacked(value):
-    """ the answer of a query that packs times and bytes (aprs.msg_pool, aprs.spooler ...) """
+    """ the answer of a query with packets (aprs.msg_pool, aprs.spooler ...): times and bytes back, the
+    recipient keys back to the core's names (ax25aprs/aprs_wire.py) """
+    from ax25aprs.aprs_wire import from_wire
     from core.ui_port.streams import unpack
-    return unpack(value) if value is not None else None
+    return from_wire(unpack(value)) if value is not None else None
 
 
 def packed(value):
+    """ a packet for a command (aprs.msg_send): the way of unpacked() backwards """
+    from ax25aprs.aprs_wire import to_wire
     from core.ui_port.streams import pack
-    return pack(value)
+    return pack(to_wire(value))
 
 
 def snapshot(win, name: str):

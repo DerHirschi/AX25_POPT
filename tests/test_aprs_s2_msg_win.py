@@ -73,10 +73,8 @@ class TestMsgFacade(unittest.TestCase):
 
     def test_roles_and_local_only(self):
         from core.ui_port import COMMANDS, QUERIES
-        for name in ('aprs.msg_pool', 'aprs.spooler', 'aprs.msg_for_call'):         # packets: address keys
-            self.assertEqual((QUERIES[name].role, QUERIES[name].local_only), ('admin', True), name)
-        self.assertEqual((QUERIES['aprs.userdb_position'].role, QUERIES['aprs.userdb_position'].local_only),
-                         ('operator', True))
+        for name in ('aprs.msg_pool', 'aprs.spooler', 'aprs.msg_for_call', 'aprs.userdb_position'):
+            self.assertEqual((QUERIES[name].role, QUERIES[name].local_only), ('operator', True), name)
         self.assertEqual((QUERIES['aprs.node_position'].role, QUERIES['aprs.node_position'].local_only),
                          ('viewer', True))
         for name in ('aprs.msg_reply', 'aprs.msg_send', 'aprs.msg_resend', 'aprs.spooler_delete',
@@ -107,7 +105,7 @@ class TestMsgFacade(unittest.TestCase):
         handler('aprs.bulletins_mark_read')(self.core)                # nothing to mark: no error
         for name, args in (('aprs.msg_resend', {'own': 'MD9OWN', 'dest': 'MD1AAA', 'msg_no': '4'}),
                            ('aprs.spooler_delete', {}), ('aprs.spooler_reset', {}),
-                           ('aprs.msg_send', {'pack': {'from': 'MD9OWN', 'addresse': 'MD1AAA'}, 'text': 'x',
+                           ('aprs.msg_send', {'pack': {'from': 'MD9OWN', 'dest': 'MD1AAA'}, 'text': 'x',
                                               'ack': True})):
             with self.subTest(name), self.assertRaises(JobFailed):
                 handler(name)(self.core, **args)
@@ -118,11 +116,12 @@ class TestMsgFacade(unittest.TestCase):
                                   text='hallo', ack=True)
         self.assertEqual(self.ais.calls[-1], ('reply', {'from': 'MD9OWN', 'addresse': 'MD1AAA', 'path': ['WIDE1-1'],
                                                         'port_id': '1'}, 'hallo', True))
-        pack = {'from': 'MD9OWN', 'addresse': 'MD1AAA', 'path': ['WIDE1-1'], 'port_id': '1',
+        pack = {'from': 'MD9OWN', 'dest': 'MD1AAA', 'path': ['WIDE1-1'], 'port_id': '1',
                 'rx_time': {'__time__': 0.0}}
         handler('aprs.msg_send')(self.core, pack=pack, text='hallo', ack=False)
         self.assertEqual(self.ais.calls[-1][0], 'send')
         self.assertIs(type(self.ais.calls[-1][1]['rx_time']), datetime)       # unpacked for the core
+        self.assertEqual(self.ais.calls[-1][1]['addresse'], 'MD1AAA')         # the core's key again
         handler('aprs.msg_resend')(self.core, own='MD9OWN', dest='MD1AAA', msg_no='4')
         handler('aprs.spooler_delete')(self.core)
         handler('aprs.spooler_reset')(self.core)
@@ -139,12 +138,31 @@ class TestMsgFacade(unittest.TestCase):
     def test_send_limits(self):
         calls = len(self.ais.calls)
         for args in ({'pack': {'from': 'MD9OWN'}, 'text': 'x', 'ack': True},                  # no addressee
-                     {'pack': {'from': 'MD9OWN', 'addresse': 'MD1AAA'}, 'text': 'x' * 2001, 'ack': True},
-                     {'pack': {'from': 'MD9OWN', 'addresse': 'MD1AAA', 'path': ['WIDE1-1'] * 9}, 'text': 'x',
+                     {'pack': {'from': 'MD9OWN', 'dest': 'MD1AAA'}, 'text': 'x' * 2001, 'ack': True},
+                     {'pack': {'from': 'MD9OWN', 'dest': 'MD1AAA', 'path': ['WIDE1-1'] * 9}, 'text': 'x',
                       'ack': True}):
             with self.assertRaises(ValueError):
                 handler('aprs.msg_send')(self.core, **args)
         self.assertEqual(len(self.ais.calls), calls)                  # nothing reached the core
+
+    def test_recipient_keys_renamed_on_the_wire(self):
+        """ CORE>APRS-10: no address key on the wire (leaks.ADDR_KEY stays strict), the core's keys inside """
+        from ax25aprs.aprs_wire import from_wire, to_wire
+        from core.ui_port import leaks
+        from core.ui_port.streams import unpack
+        self.ais.pool['message'][0].update(address='MD9OWN', address_str='MD1AAA:MD2ABC')
+        self.ais.pool['message'][0]['copies'] = [{'addresse': 'MD2ABC', 'via': 'MD3IG'}]
+        pool = handler('aprs.msg_pool')(self.core)
+        spool = handler('aprs.spooler')(self.core)
+        for value in (pool, spool, handler('aprs.msg_for_call')(self.core, call='MD9OWN')):
+            self.assertEqual(leaks.find_secrets(value), [])
+        row = pool['message'][0]
+        self.assertEqual((row['dest'], row['dest_call'], row['dest_str'], row['copies'][0]['dest']),
+                         ('MD9OWN', 'MD9OWN', 'MD1AAA:MD2ABC', 'MD2ABC'))
+        self.assertNotIn('addresse', row)
+        self.assertEqual(from_wire(unpack(pool))['message'][0], self.ais.pool['message'][0])     # the way back
+        self.assertEqual(leaks.find_secrets(to_wire({'addresse': 'MD2ABC', 'message_text': 'hallo'})), [])
+        self.assertTrue(self.ais.pool['message'][0]['addresse'])                 # the core's packet untouched
 
     def test_userdb_position(self):
         class DB:
