@@ -259,7 +259,10 @@ def sender_call(bbs) -> str:
         cfg = bbs.get_pms_cfg() or {}
     except Exception:       # noqa: BLE001  BBS of another owner: no sender, nothing is sent
         return ''
-    return _call(cfg.get('sysop', '')) or _call(cfg.get('user', ''))
+    # older BBS without sysop_call: the same rule - the sysop call only when it is a valid call
+    from bbs.bbs_submit import is_call
+    sysop = str(cfg.get('sysop', '') or '').strip().upper()
+    return sysop if is_call(sysop) else _call(cfg.get('user', ''))
 
 
 def route(bbs, box: str) -> dict:
