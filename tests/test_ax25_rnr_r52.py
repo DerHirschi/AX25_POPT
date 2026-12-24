@@ -123,6 +123,17 @@ class TestLeaveInformationTransfer(_Base):
         link.c._rnr_now('digi')
         self.assertEqual(link.c.busy_reasons(), ())
 
+    def test_own_reset_given_up(self):
+        """ R52-RNR-4: the own reset in state 2 is given up (state 1/0): all reasons go """
+        link = self.link()
+        link.run(1.0, [self.peer_i(link, 0, t=0.5)])
+        link.c.set_busy('app', True)
+        link.c.link_reset_own(why='test')
+        link.c.change_l3_state(2)
+        link.c.change_l3_state(1)
+        self.assertEqual(link.c.busy_reasons(), ())
+        self.assertFalse(link.c.is_RNR)
+
     def test_reset_by_the_peer_keeps_ft(self):
         """ unchanged: the link stays in information transfer (spec 3.5 second point) """
         link = self.link()

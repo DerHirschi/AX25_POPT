@@ -417,7 +417,9 @@ class AX25Conn:
                             reason=str(getattr(self, 'l2_end_reason', '') or ''))
         # kept with or without an app binding: an app bound to a link that is already up gets no
         # 'connected' from a later state change (review R20a)
-        if old >= 5 > new and (self.__dict__.get('_busy_reasons') or getattr(self, 'is_RNR', False)):
+        if new < 2 <= old and (self.__dict__.get('_busy_reasons') or getattr(self, 'is_RNR', False)):
+            self.clear_busy()               # R52-RNR-4: given up in state 2 (own reset unanswered, N2) - all go
+        elif old >= 5 > new and (self.__dict__.get('_busy_reasons') or getattr(self, 'is_RNR', False)):
             if new == 2 and self.__dict__.get('_own_link_reset'):
                 # our link reset (FRMR, N2 polls without final): the session goes on after the UA, as a reset by
                 # the peer (spec 3.5): only 'courtesy' goes; pipe and file transfer keep their own busy flag

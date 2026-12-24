@@ -189,7 +189,9 @@ t=15   MD2XYZ>MD1ABC I ...          normal transfer
   session goes on after the UA): like a reset by the peer, only `courtesy` goes. Pipe and file transfer keep
   their own busy flag and ask only on a change; dropping their reason here would leave the peer sending into a
   full buffer for the rest of the link. After the UA the link goes back to the busy state while a reason is set
-  (S2: state 8). (R52: deviation from decision 2 "also after an own N2 reset", accepted by KOORDINATION 2026-12-24.)
+  (S2: state 8). Is the own reset given up in state 2 (no UA after N2 tries, or a DM/DISC), the link goes
+  to state 1 or 0 and all busy reasons go (R52-RNR-4).
+  (R52: deviation from decision 2 "also after an own N2 reset", accepted by KOORDINATION 2026-12-24.)
 - After a link reset by the peer (the link stays in information transfer), a busy reason that is still set (`ft`, `app`, `digi`, `user`) sends RNR right
   after the UA, as today (foreign_protocols_ax25.md L3). `courtesy` does not: it starts again with the next
   foreign frame.
