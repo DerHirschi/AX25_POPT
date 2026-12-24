@@ -357,6 +357,21 @@ class TestGui(unittest.TestCase):
             top.destroy()
 
     def _misfits(self):
+        """every theme (GUI-2: classic / alt draw radio buttons in a frame title higher), language and size"""
+        from tkinter import ttk
+        from tests.settings_fit_base import THEMES
+        style = ttk.Style(self.root)
+        old = style.theme_use()
+        out = []
+        try:
+            for theme in [t for t in THEMES + ('awdark', 'awlight') if t in style.theme_names()]:
+                style.theme_use(theme)
+                out += [(theme,) + row for row in self._misfits_theme()]
+        finally:
+            style.theme_use(old)
+        return out
+
+    def _misfits_theme(self):
         out = []
         for lang in range(11):
             for width, height in ((1280, 720), (1536, 810)):
