@@ -160,5 +160,55 @@ class TestStation(Base):
         self.assertIn('call', self.run_job(self.admin, 'station.debug', call='', on=False)['error'])
 
 
+class TestSchema(Base):
+    """ o: schema.state - collect() of core/schema_sources.py as plain data """
+
+    def test_name_role_local(self):
+        self.assertEqual(QUERIES['schema.state'].role, 'operator')
+        self.assertTrue(QUERIES['schema.state'].local_only)
+
+    def test_plain_and_one_sources_per_core(self):
+        from core import schema_sources
+        made = []
+        real_init = schema_sources.SchemaSources.__init__
+
+        def init(src, *a, **k):
+            made.append(src)
+            real_init(src, *a, **k)
+        got = {'ts': 1.0, 'rx_echo': {'on': True, 'rules': [(1, 2, ('MD2ABC',))]}, 'digi': {'ports': {1: {}}},
+               'web': {'areas': {'bbs': {'since': object()}}}, 'security': None}
+        with mock.patch.object(schema_sources.SchemaSources, '__init__', init), \
+                mock.patch.object(schema_sources.SchemaSources, 'collect', return_value=got):
+            first = thaw(self.client.query('schema.state'))
+            self.client.query('schema.state')
+        self.assertEqual(len(made), 1)
+        self.assertEqual(first['rx_echo']['rules'], [[1, 2, ['MD2ABC']]])
+        self.assertEqual(first['digi']['ports'], {1: {}})
+        self.assertIsInstance(first['web']['areas']['bbs']['since'], str)     # never a live object
+
+    def test_collect_on_a_bare_core(self):
+        """ every source behind getattr/try: a core without the parts gives None for them, no exception, and
+        no security lines without a security model (the core imports nothing of the GUI) """
+        from core.schema_sources import SchemaSources
+        core = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={}), get_routing_engine=lambda: None,
+                               get_statistics=lambda: None)
+        with mock.patch('core.schema_sources._log_source_error'):
+            got = SchemaSources(core, start=lambda target: None).collect()
+        self.assertIsNone(got['security'])
+        self.assertEqual(got['ports'], [])
+        self.assertIsNone(got['router'])
+
+    def test_no_gui_import(self):
+        import ast
+        import inspect
+        from core import schema_sources
+        from core.ui_port import schema_port
+        for mod in (schema_sources, schema_port):
+            for node in ast.walk(ast.parse(inspect.getsource(mod))):
+                names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or ''] if isinstance(node, ast.ImportFrom) else []
+                self.assertFalse([n for n in names if n == 'gui' or n.startswith('gui.')], mod.__name__)
+
+
 if __name__ == '__main__':
     unittest.main()
