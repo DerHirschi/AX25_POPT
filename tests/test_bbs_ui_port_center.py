@@ -35,10 +35,12 @@ class TestBbsUiPortCenterContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port_center'
     AREA = 'bbs'
     SAMPLE_ARGS = {'bid': '12_MD2BBS', 'mark': 'I', 'on': True, 'folder': 'pms_in', 'keys': [12], 'bids': ['x'],
-                   'fwd_ids': ['x'], 'fwd_id': 'x', 'partner': 'MD3BBS'}
+                   'fwd_ids': ['x'], 'fwd_id': 'x', 'partner': 'MD3BBS', 'key': 12}
 
     def make_core(self):
-        return FacadeWorld(self, bbs_mock(), role='admin').core
+        core = FacadeWorld(self, bbs_mock(), role='admin').core
+        del core.ui_jobs._ensure_worker         # the real worker: slow queries (R54) end instead of piling up
+        return core
 
 
 class TestRegistered(unittest.TestCase):
