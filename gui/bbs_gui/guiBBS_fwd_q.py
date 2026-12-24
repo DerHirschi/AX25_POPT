@@ -8,6 +8,7 @@ from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
+from gui.bbs_gui.guiBBS_fwd_start import result_text, start_selected
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
 # was open (days in live operation), and every sort moved all rows
@@ -74,6 +75,11 @@ class BBS_fwd_Q(tk.Toplevel):
         # Tab-ctl
         root_frame   = ttk.Frame(self, borderwidth=10)
         root_frame.pack(side='top', fill='both', expand=True)
+        # R50 (BBS-83): status line under all tabs - why a forward did (not) start; the partner buttons sit on
+        # the FWD-Ports tab, the 'start' button on the list tab, both write here
+        self.fwd_info = ttk.Label(root_frame, text='', anchor='w', justify='left')
+        self.fwd_info.pack(side='bottom', fill='x', pady=(4, 0))
+        self.fwd_info.bind('<Configure>', lambda e: self.fwd_info.configure(wraplength=max(200, e.width - 4)))
         self._tabctl = ttk.Notebook(root_frame)
         self._tabctl.bind("<<NotebookTabChanged>>", self._on_mainTab_change)
         self._tabctl.pack(side='top', fill='both', expand=True)
@@ -1065,17 +1071,19 @@ class BBS_fwd_Q(tk.Toplevel):
         bbs_call = self._get_bbs_tab()
         if bbs_call not in self._bbs_vars:
             return
-        self._bbs_obj.start_autoFwd(bbs_call)
+        self._show_fwd_result(start_selected(self._bbs_obj, False, [bbs_call]))
 
     def _do_fwd(self):
         if not self._selected_bbs:
             self._do_fwd_all()
             return
-        for bbs_call in self._selected_bbs:
-            self._bbs_obj.start_autoFwd(bbs_call)
+        self._show_fwd_result(start_selected(self._bbs_obj, False, list(self._selected_bbs)))
 
     def _do_fwd_all(self):
-        self._bbs_obj.start_man_autoFwd()
+        self._show_fwd_result(start_selected(self._bbs_obj, True))
+
+    def _show_fwd_result(self, results: dict):
+        self.fwd_info.configure(text=result_text(results, self._getTabStr).replace('\n', '   ·   '))
 
     def _do_timeout_reset(self):
         try:

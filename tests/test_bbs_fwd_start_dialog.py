@@ -14,26 +14,29 @@ from gui.guiMain import menubar_model
 def make_bbs(calls=('MD3BBS', 'MD2BBS')):
     bbs = mock.Mock()
     bbs.get_fwd_partner_calls.return_value = sorted(calls)
+    # R50 (BBS-83): the BBS answers per partner (ok, reason key)
+    bbs.fwd_start_all.return_value = {c: (True, BBS.FWD_START_OK) for c in calls}
+    bbs.fwd_start.side_effect = lambda call: (True, BBS.FWD_START_OK)
     return bbs
 
 
 class TestStartLogic(unittest.TestCase):
     def test_all_partners_is_the_old_behaviour(self):
         bbs = make_bbs()
-        self.assertEqual(fs.start_selected(bbs, True, ['MD2BBS']), 'all')
-        bbs.start_man_autoFwd.assert_called_once_with()
-        bbs.start_autoFwd.assert_not_called()
+        self.assertEqual(set(fs.start_selected(bbs, True, ['MD2BBS'])), {'MD2BBS', 'MD3BBS'})
+        bbs.fwd_start_all.assert_called_once_with()
+        bbs.fwd_start.assert_not_called()
 
     def test_single_partners(self):
         bbs = make_bbs()
-        self.assertEqual(fs.start_selected(bbs, False, ['MD2BBS', 'MD3BBS']), ['MD2BBS', 'MD3BBS'])
-        self.assertEqual(bbs.start_autoFwd.call_args_list, [mock.call('MD2BBS'), mock.call('MD3BBS')])
-        bbs.start_man_autoFwd.assert_not_called()
+        self.assertEqual(sorted(fs.start_selected(bbs, False, ['MD2BBS', 'MD3BBS'])), ['MD2BBS', 'MD3BBS'])
+        self.assertEqual(bbs.fwd_start.call_args_list, [mock.call('MD2BBS'), mock.call('MD3BBS')])
+        bbs.fwd_start_all.assert_not_called()
 
     def test_nothing_picked_means_all(self):
         bbs = make_bbs()
-        self.assertEqual(fs.start_selected(bbs, False, []), 'all')
-        bbs.start_man_autoFwd.assert_called_once_with()
+        fs.start_selected(bbs, False, [])
+        bbs.fwd_start_all.assert_called_once_with()
 
     def test_partner_list_of_the_bbs(self):
         bbs = BBS.__new__(BBS)
@@ -73,8 +76,8 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(dlg._all.get(), 'all partners preselected')
         self.assertEqual(list(dlg._list.get(0, tk.END)), ['MD2BBS', 'MD3BBS'])
         dlg._start()
-        bbs.start_man_autoFwd.assert_called_once_with()
-        bbs.start_autoFwd.assert_not_called()
+        bbs.fwd_start_all.assert_called_once_with()
+        bbs.fwd_start.assert_not_called()
 
     def test_pick_one_partner(self):
         bbs = make_bbs()
@@ -83,8 +86,8 @@ class TestDialog(unittest.TestCase):
         dlg._picked()
         self.assertFalse(dlg._all.get(), 'picking a partner clears "all"')
         dlg._start()
-        bbs.start_autoFwd.assert_called_once_with('MD3BBS')
-        bbs.start_man_autoFwd.assert_not_called()
+        bbs.fwd_start.assert_called_once_with('MD3BBS')
+        bbs.fwd_start_all.assert_not_called()
 
     def test_all_again_clears_the_pick(self):
         dlg = self.dialog(make_bbs())
@@ -98,15 +101,15 @@ class TestDialog(unittest.TestCase):
         bbs = make_bbs()
         dlg = self.dialog(bbs)
         dlg.destroy()
-        bbs.start_man_autoFwd.assert_not_called()
-        bbs.start_autoFwd.assert_not_called()
+        bbs.fwd_start_all.assert_not_called()
+        bbs.fwd_start.assert_not_called()
 
     def test_no_partners(self):
         bbs = make_bbs(calls=())
         dlg = self.dialog(bbs)
         self.assertIsNone(dlg._list)
         dlg._start()
-        bbs.start_man_autoFwd.assert_called_once_with()
+        bbs.fwd_start_all.assert_called_once_with()
 
 
 if __name__ == '__main__':
