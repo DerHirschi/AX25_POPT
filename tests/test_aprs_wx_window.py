@@ -80,7 +80,8 @@ class TestWXWindow(unittest.TestCase):
         # the window settings stay in this test (no POPT_CFG state between tests)
         self.saved = []
         patches = [mock.patch('gui.aprs.guiAPRS_wx_win.load_wx_gui_cfg', return_value={}),
-                   mock.patch('gui.aprs.guiAPRS_wx_win.save_wx_gui_cfg', side_effect=self.saved.append)]
+                   mock.patch('gui.aprs.guiAPRS_wx_win.save_wx_gui_cfg',
+                              side_effect=lambda cfg, owner=None: self.saved.append(cfg))]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)

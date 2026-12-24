@@ -469,3 +469,33 @@ def _rx_buffer_delete(core):
     """ empty the monitor's RX buffer (button 'delete' of the monitor; nothing is sent) """
     station = _ais_or_fail(core)
     station.del_ais_rx_buff()
+
+
+# ------------------------------------------------------------------ WX window (Fern-GUI S2 order 5)
+# Table and graphs come from the statistics hub (stats.cached of DEV-Statistik); deleting the stored WX packets is
+# APRS's own (KOORDINATION>APRS-47).
+WX_CALL_MAX = 16
+
+
+def _wx_db(core, method: str):
+    getter = getattr(core, 'get_database', None)
+    db = getter() if callable(getter) else None
+    fnc = getattr(db, method, None)
+    if not callable(fnc):
+        raise JobFailed('no database')
+    return fnc
+
+
+@command('aprs.wx_delete_call', role='admin', local_only=True, slow=True, args={'call': str})
+def _wx_delete_call(core, call):
+    """ delete the stored WX packets of one station (WX window, row menu); runs in the worker thread """
+    call = str(call or '').strip()
+    if not call or len(call) > WX_CALL_MAX:
+        raise ValueError(f'call 1..{WX_CALL_MAX} characters')
+    _wx_db(core, 'aprsWX_delete_call')(call)
+
+
+@command('aprs.wx_delete_all', role='admin', local_only=True, slow=True, key='')
+def _wx_delete_all(core):
+    """ delete all stored WX packets (WX window, 'delete all'); runs in the worker thread """
+    _wx_db(core, 'aprsWX_delete_data')()

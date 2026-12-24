@@ -24,6 +24,8 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
+from gui.aprs import aprs_ui
+from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_ask import ask_integer
 from gui.aprs.wx_view_model import GRAPHS, LIST_COLUMNS, LIST_PERIODS, LIVE_PLOT_S, PLOT_PERIODS, SOURCES, \
     WXViewModel, normalize_wx_gui_cfg
@@ -50,19 +52,22 @@ def _tr(key):
     return get_strTab(key, POPT_CFG.get_guiCFG_language())
 
 
-def set_wx_keep_days(days: int):
-    """ read-modify-write of aprs_ais (other parts write their keys the same way) """
-    ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+def set_wx_keep_days(owner, days: int) -> int:
+    """ read-modify-write of aprs_ais over the command cfg.set (Fern-GUI S2: a copy of the mirror, never changed
+    in place); the job id, 0 if not sent """
+    ais_cfg = dict(aprs_ui.cfg(owner).get_CFG_aprs_ais() or {})
     ais_cfg['aprs_wx_keep_days'] = max(0, int(days))
-    POPT_CFG.set_CFG_aprs_ais(ais_cfg)
+    return aprs_ui.cfg_set(owner, 'aprs_ais', ais_cfg)
 
 
-def load_wx_gui_cfg() -> dict:
-    return normalize_wx_gui_cfg(POPT_CFG.get_guiPARM_main_param_by_key(CFG_KEY))
+def load_wx_gui_cfg(owner=None) -> dict:
+    """ the window's own settings (gui_main_parm, the GUI's own config over the mirror) """
+    return normalize_wx_gui_cfg(aprs_ui.cfg(owner).get_guiPARM_main_param_by_key(CFG_KEY))
 
 
-def save_wx_gui_cfg(cfg: dict):
-    POPT_CFG.set_guiPARM_main({CFG_KEY: dict(cfg)})
+def save_wx_gui_cfg(cfg: dict, owner=None):
+    """ the GUI's own config, never sent to the core (ui_access.gui_cfg_merge: only a key the area has) """
+    ui_access.gui_cfg_merge(aprs_ui.main_gui(owner), 'gui_main_parm', {CFG_KEY: dict(cfg)})
 
 
 def _make_done(inbox, token):
@@ -505,7 +510,7 @@ class WXWin(tk.Toplevel):
         if hub is None and hasattr(self._core, 'get_statistics'):
             hub = self._core.get_statistics()
         self._hub = hub
-        self.model = WXViewModel(load_wx_gui_cfg())
+        self.model = WXViewModel(load_wx_gui_cfg(self))
         self.client = HubClient(self, hub)
         self.table = None
         self._last_of_station = None
@@ -695,40 +700,27 @@ class WXWin(tk.Toplevel):
         wait.after_id = self.after(POLL_MS, wait)
         self._wait_ids.add(wait.after_id)
 
-    def _db(self):
-        return self._core.get_database() if hasattr(self._core, 'get_database') else None
-
-    def _run_db(self, name, func):
-        """ delete jobs in a thread of their own; the list is reloaded when they are done """
-        done = queue.SimpleQueue()
-
-        def job():
+    def _run_delete(self, name, **args):
+        """ Fern-GUI S2: a delete command of ax25aprs/aprs_ui_port.py (admin, the core's worker thread); the list is
+        reloaded when it is done """
+        def done(ok, error):
+            if not ok:
+                logger.error(f'APRS-WX: {name} failed: {error}')
             try:
-                func()
-            except Exception as ex:   # noqa: BLE001
-                logger.error(f'APRS-WX: {name} failed: {ex}')
-            done.put(True)
-
-        def wait():
-            # R47: only this job's id; clear() lost the id of a running CSV export, so _close missed it
-            self._wait_ids.discard(getattr(wait, 'after_id', None))
-            try:
-                done.get_nowait()
-            except queue.Empty:
-                wait.after_id = self.after(POLL_MS, wait)
-                self._wait_ids.add(wait.after_id)
-                return
-            self.refresh_list(force=True)
-        threading.Thread(target=job, name=f'APRS-WX-{name}', daemon=True).start()
-        wait.after_id = self.after(POLL_MS, wait)
-        self._wait_ids.add(wait.after_id)
+                if self.winfo_exists():
+                    self.refresh_list(force=True)
+            except tk.TclError:
+                pass                        # window closed meanwhile
+        if not aprs_ui.call_then(self, name, done, **args):
+            logger.error(f'APRS-WX: {name} not sent (no core connection or refused)')
 
     def _ask_keep_days(self):
         """ F2: retention of the WX packets (aprs_ais 'aprs_wx_keep_days'); deleting runs in the nightly job """
         days = ask_integer(_tr('aprs_wx_title'), _tr('aprs_wx_keep_days'), parent=self,
-                           initialvalue=wx_keep_days(), minvalue=0, maxvalue=36500)
+                           initialvalue=wx_keep_days(aprs_ui.cfg(self).get_CFG_aprs_ais() or {}),
+                           minvalue=0, maxvalue=36500)
         if days is not None:
-            set_wx_keep_days(days)
+            set_wx_keep_days(self, days)
 
     def _delete_selected_station(self):
         sel = self.tree.tree.selection()
@@ -736,9 +728,6 @@ class WXWin(tk.Toplevel):
             self._delete_station(sel[0])
 
     def _delete_station(self, iid):
-        db = self._db()
-        if not hasattr(db, 'aprsWX_delete_call'):
-            return
         if not messagebox.askokcancel(title=_tr('msg_box_delete_data'),
                                       message=_tr('aprs_wx_del_station').format(iid), parent=self):
             return
@@ -747,15 +736,12 @@ class WXWin(tk.Toplevel):
             self.graph.set_info({})
             self.graph.result, self.graph.lines = None, {}
             self.graph.draw()
-        self._run_db('delete', lambda: db.aprsWX_delete_call(iid))
+        self._run_delete('aprs.wx_delete_call', call=iid)
 
     def _delete_all(self):
-        db = self._db()
-        if not hasattr(db, 'aprsWX_delete_data'):
-            return
         if messagebox.askokcancel(title=_tr('msg_box_delete_data'), message=_tr('msg_box_delete_data_msg'),
                                   parent=self):
-            self._run_db('delete_all', db.aprsWX_delete_data)
+            self._run_delete('aprs.wx_delete_all')
 
     # ---------------------------------------------------------------- close
     def _save_cfg(self):
@@ -768,7 +754,7 @@ class WXWin(tk.Toplevel):
                 self.model.sash = pos / total
         except tk.TclError:
             pass
-        save_wx_gui_cfg(self.model.to_cfg())
+        save_wx_gui_cfg(self.model.to_cfg(), self)
 
     def destroy_win(self):
         self._close()
