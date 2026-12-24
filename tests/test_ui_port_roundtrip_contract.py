@@ -8,6 +8,7 @@ Fake core from tests/test_ui_port_s2_facade (no Tk). Calls MD<n>xxx, addresses R
 """
 import hashlib
 import threading
+import time
 import unittest
 from types import MappingProxyType
 from unittest import mock
@@ -211,6 +212,29 @@ class TestAreaModulesOverTheWire(unittest.TestCase):
             with self.subTest(mod):
                 self.assertIn(mod, contracts, f'{mod}: no AreaContract test (core/ui_port/REGISTRIEREN.md 3)')
 
+    def _answer(self, client, name, q, args, timeout: float = 10.0):
+        """ the answer of a query. A slow query (slow=True, KOORDINATION>CORE-94) returns only its job id; its
+            answer is job_done.result - over the round-trip client that event crossed the JSON wire too. Waits for
+            it, so no slow job stays open (M3 'too many open queries') and two calls compare answers, not ids """
+        if not getattr(q, 'slow', False):
+            return client.query(name, **args)
+        got = []
+        sub = client.subscribe(lambda kind, fields: got.append(fields), kinds={'job_done'})
+        try:
+            job_id = client.query(name, **args)
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                if hasattr(sub, 'drain'):
+                    sub.drain()
+                done = [f for f in got if f.get('id') == job_id]
+                if done:
+                    self.assertTrue(done[0]['ok'], f"{name}: {done[0].get('error')}")
+                    return done[0].get('result')
+                time.sleep(0.01)
+            self.fail(f'{name}: no job_done within {timeout} s')
+        finally:
+            client.unsubscribe(sub)
+
     def test_area_queries_over_the_wire(self):
         import importlib
         contracts = _area_contracts()
@@ -224,6 +248,9 @@ class TestAreaModulesOverTheWire(unittest.TestCase):
             self.addCleanup(inst.doCleanups)
             self.addCleanup(inst.tearDown)
             core = inst.make_core()
+            jobs = getattr(core, 'ui_jobs', None)
+            if jobs is not None and hasattr(jobs, 'stop'):
+                self.addCleanup(jobs.stop, 2.0)
             if hasattr(core, 'ui_tasker_thread'):
                 core.ui_tasker_thread = threading.current_thread()
             tasker_round(core)
@@ -236,9 +263,9 @@ class TestAreaModulesOverTheWire(unittest.TestCase):
                     missing = [a for a in q.args if a not in sample and not _has_default(q, a)]
                     self.assertEqual(missing, [], f'{name}: SAMPLE_ARGS of {test_mod}.{cls_name} lacks them')
                     args = {a: sample[a] for a in q.args if a in sample}
-                    d = direct.query(name, **args)
+                    d = self._answer(direct, name, q, args)
                     self.assertEqual(foreign(d), [], f'{name}: direct answer')
-                    r = rt.query(name, **args)
+                    r = self._answer(rt, name, q, args)
                     self.assertEqual(foreign(r, frozen_ok=False), [], f'{name}: after the wire')
                     self.assertEqual(thaw(r), thaw(d), f'{name}: changed on the wire')
             self.assertEqual(rt.event_errors, [])
