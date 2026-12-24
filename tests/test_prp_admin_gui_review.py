@@ -77,7 +77,7 @@ def test_stale_prp_after_fast_reconnect(setup):
     a2.ch_index = 1
     s.core.conns = {1: a2}                  # R56: the window sees the core's connections in prp.station_states
     s.pump(1)
-    assert win._prp is not old and win._prp.inst == id(a2.prp)     # neue Instanz übernommen, nicht die tote
+    assert win._prp is not old and win._prp.inst == a2.prp._facade_inst     # neue Instanz, nicht die tote
     assert win._client is not None and win._client.station is win._prp     # R56 2a: its ClientProxy
 
 

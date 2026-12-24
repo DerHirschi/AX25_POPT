@@ -292,6 +292,71 @@ class TestCommands(_Step1):
         self.assertFalse(self.run_cmd('prp.rem_mon_wish', wish={'cli_esc': True})['ok'])
 
 
+class TestSecurityR56Step1(_Step1):
+    """ SECURITY>KOORDINATION-266 (hunt DEV-Security/jagd_r53/test_sec_hunt_prp_r56.py): S1 only listed stations,
+    S2 values by range, S3 values of the remote logged clean, K1 no memory address """
+
+    def b_cmd(self, name, **args):
+        return self.run_cmd(name, ch_id=2, uid=str(self.b.prp.uid), **args)
+
+    def test_s1_commands_only_to_listed_stations(self):
+        self.assertNotIn(str(self.b.prp.uid), self.rows())            # the node side controls nothing
+        for name, args in (('prp.handshake', {}), ('prp.disco', {}), ('prp.login', {}), ('prp.logout', {}),
+                           ('prp.state_update', {'updates': {'cli_esc': True}}),
+                           ('prp.rem_mon_wish', {'wish': {'rem_mon_port': 1}}),
+                           ('prp.admin_request', {'token': 'h1', 'sub_op': 'PING'})):
+            with self.subTest(name):
+                done = self.b_cmd(name, **args)
+                self.assertFalse(done['ok'], f'{name} accepted for a link outside the station list')
+                self.assertEqual(done['error'], 'not a station of the list')
+        self.assertFalse(self.b.prp.is_handshake_pending or self.b.prp.is_handshake)
+
+    def test_s1_unreadable_station_is_refused(self):
+        from unittest import mock
+        from core.ui_port.jobs import JobFailed
+        with mock.patch.object(prp.prp_ui_port, 'is_station', side_effect=AttributeError('x')), \
+                self.assertLogs(level='WARNING'), self.assertRaises(JobFailed) as ctx:
+            prp.prp_ui_port._target(self.core, 1, str(self.a.prp.uid))      # not via a core round: the snapshot
+        self.assertEqual(str(ctx.exception), 'not a station of the list')   # would throttle its own warning
+
+    def test_s2_values_by_range(self):
+        self.handshake()
+        bad = [{'rem_mon_port': -10 ** 12}, {'rem_mon_port': 20}, {'log_src': 'x' * 100000}, {'log_src': 256},
+               {'log_level': 25}, {'log_wait': 601}, {'batch_wait': -1}, {'batch_mode': 'turbo'},
+               {'cli_esc': 1}, {'rem_mon_incl': ['A' * 100000]}, {'rem_mon_incl': ['MD1AAA\r//ECHO x']},
+               {'rem_mon_excl': ['md1aaa']}, {'rem_mon_incl': [3]}]
+        for updates in bad:
+            with self.subTest(updates=repr(updates)[:40]):
+                self.assertFalse(self.run_cmd('prp.state_update', updates=updates)['ok'])
+        self.assertNotIn(PRP_OPT_STATE_UPDATE_KEY, self.a.prp.prp_state_manager.pending_states)
+        done = self.run_cmd('prp.state_update', updates={'rem_mon_incl': ['MD1AAA\r//ECHO x']})
+        self.assertNotIn('\r', done['error'])
+        good = {'rem_mon_port': 19, 'log_level': 40, 'log_src': 255, 'log_wait': 600, 'batch_wait': 45,
+                'batch_mode': 'on', 'rem_mon_incl': ['MD1AAA', 'MD2BBB-15']}
+        self.assertTrue(self.run_cmd('prp.state_update', updates=good)['ok'])
+        self.assertFalse(self.run_cmd('prp.rem_mon_wish', wish={'rem_mon_port': -1})['ok'])
+
+    def test_s3_values_of_the_remote_logged_clean(self):
+        sm = self.a.prp.prp_state_manager
+        with self.assertLogs(level='ERROR') as logs:
+            sm.update_own({'batch_mode': 'x\r\n2026-12-24 ERROR fake line' + 'y' * 500})
+        line = '\n'.join(logs.output)
+        self.assertNotIn('\r', line)
+        self.assertEqual(line.count('\n'), 0, 'one line, no injected one')
+        self.assertLess(len(line), 300)
+        from tests.log_assert import assert_no_logs
+        with assert_no_logs(self, level='ERROR'):                 # the same link and key again: throttled
+            sm.update_own({'batch_mode': 'again'})
+
+    def test_k1_inst_is_a_running_number(self):
+        row = self.rows()[str(self.a.prp.uid)]
+        self.assertNotEqual(row['inst'], id(self.a.prp))
+        self.assertEqual(row['inst'], self.rows()[str(self.a.prp.uid)]['inst'], 'stable for the same link')
+
+
+PRP_OPT_STATE_UPDATE_KEY = 26       # prp_const.PRP_OPT_STATE_UPDATE
+
+
 class TestStationProxy(_Step1):
     """ gui/prp/admin/station_proxy.py: the tabs' reads from the row, their writes as commands """
 

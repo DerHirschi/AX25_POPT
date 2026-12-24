@@ -27,6 +27,7 @@ state: 'none' (no handshake), 'handshake' (PRP up, not logged in at the remote),
 A query here, not a field in channel_states: the PRP state is PRP's, channel_states stays the core's.
 No secrets, no addresses: calls and states only. local_only (S3: DEV-Security). Tk-free, Python >= 3.8.
 """
+import itertools
 import logging
 
 from cfg.log_helpers import log_throttled
@@ -106,6 +107,18 @@ READ_KEYS = STATE_KEYS + ('login_ok',)
 WISH_KEYS = ('rem_mon_port', 'rem_mon_incl', 'rem_mon_excl', 'batch_mode', 'batch_wait')
 LIST_MAX = 64               # calls in a monitor filter list
 
+_INST = itertools.count(1)
+
+
+def _inst_of(prp) -> int:
+    """ a running number per PRP instance (a quick reconnect on the same uid gets a new one); not id(), no memory
+    address leaves the core (SECURITY>KOORDINATION-266 K1) """
+    inst = getattr(prp, '_facade_inst', None)
+    if inst is None:
+        inst = prp._facade_inst = next(_INST)
+    return inst
+
+
 def _plain(value):
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
@@ -155,7 +168,7 @@ def _station_row(ch_id, conn, prp) -> dict:
     pending = dict(prp.prp_state_manager.pending_states)
     meta = getattr(getattr(prp, 'prp_rx_processor', None), 'last_pack_meta', None)
     row.update({
-        'inst': id(prp), 'handshake': bool(prp.is_handshake), 'hs_pending': bool(prp.is_handshake_pending),
+        'inst': _inst_of(prp), 'handshake': bool(prp.is_handshake), 'hs_pending': bool(prp.is_handshake_pending),
         'rem': {k: _plain(rem.get(k)) for k in READ_KEYS}, 'own': {k: _plain(own.get(k)) for k in READ_KEYS},
         'rem_ident': _ident_text(rem.get('stat_identy')),
         'pending': sorted(str(k) for k in (pending.get(PRP_OPT_STATE_UPDATE) or {})),
@@ -192,7 +205,8 @@ def _station_states(core):
 
 
 def _target(core, ch_id, uid):
-    """ the PRPremote of the channel if it still has this PRP uid and is a station of the list; JobFailed else """
+    """ the PRPremote of the channel if it still has this PRP uid and is a station of the list; JobFailed else
+    (SECURITY>KOORDINATION-266 S1: no handshake, login or state to a link the window does not list) """
     if not 0 <= ch_id <= MAX_CH:
         raise ValueError('ch_id out of range')
     conn = _conns(core).get(ch_id)
@@ -201,21 +215,65 @@ def _target(core, ch_id, uid):
         raise JobFailed('no PRP on this channel')
     if str(prp.uid) != uid:
         raise JobFailed('station changed')
+    try:
+        listed = is_station(conn, prp)
+    except (AttributeError, TypeError, KeyError, ValueError) as ex:
+        log_throttled(logger, logging.WARNING, 'prp_ui_port_target',
+                      f'PRP facade: station on channel {ch_id} not readable ({type(ex).__name__})')
+        listed = False                  # fail closed: unknown is not a station of the list
+    if not listed:
+        raise JobFailed('not a station of the list')
     return prp
+
+
+# SECURITY>KOORDINATION-266 S2: the values the remote takes (prp_state_manager.set_own), checked before sending
+BOOL_KEYS = ('cli_rem_mon', 'gui_rem_mon', 'cli_esc', 'log_stream')
+INT_RANGE = {'rem_mon_port': (0, 19), 'log_src': (0, 0xFF), 'log_wait': (0, 600), 'batch_wait': (0, 600)}
+LOG_LEVELS = (10, 20, 30, 40, 50)
+BATCH_MODES = ('auto', 'on', 'off')
+CALL_LIST_KEYS = ('rem_mon_incl', 'rem_mon_excl')
+
+
+def _short(value, n: int = 24) -> str:
+    """ a value for an error text: repr without control characters, cut """
+    text = ''.join(c for c in repr(value) if c.isprintable())
+    return text if len(text) <= n else text[:n] + '...'
+
+
+def _checked_value(k, v):
+    if k in BOOL_KEYS:
+        if type(v) is not bool:
+            raise ValueError(f'state {k!r}: true or false')
+        return v
+    if k in INT_RANGE or k == 'log_level':
+        if type(v) is not int:
+            raise ValueError(f'state {k!r}: a number')
+        if k == 'log_level' and v not in LOG_LEVELS:
+            raise ValueError(f"state 'log_level': one of {', '.join(map(str, LOG_LEVELS))}")
+        if k in INT_RANGE and not INT_RANGE[k][0] <= v <= INT_RANGE[k][1]:
+            raise ValueError(f'state {k!r}: {INT_RANGE[k][0]}..{INT_RANGE[k][1]}')
+        return v
+    if k == 'batch_mode':
+        if v not in BATCH_MODES:
+            raise ValueError(f"state 'batch_mode': one of {', '.join(BATCH_MODES)}")
+        return v
+    if k in CALL_LIST_KEYS:
+        if not isinstance(v, (list, tuple)) or len(v) > LIST_MAX:
+            raise ValueError(f'state {k!r}: at most {LIST_MAX} calls')
+        from cli.cli_call_ok import call_ok
+        bad = [x for x in v if not isinstance(x, str) or not call_ok(x)]
+        if bad:
+            raise JobFailed(f'not a call: {_short(bad[0])}')        # typed by the sysop: said, not logged
+        return list(v)
+    raise ValueError(f'state {k!r} not allowed')
 
 
 def _checked_updates(updates) -> dict:
     out = {}
     for k, v in updates.items():
         if k not in STATE_KEYS:
-            raise ValueError(f'state {k!r} not allowed')
-        if isinstance(v, (list, tuple)):
-            if len(v) > LIST_MAX or not all(isinstance(x, str) for x in v):
-                raise ValueError(f'state {k!r}: at most {LIST_MAX} calls')
-            v = list(v)
-        elif not (v is None or isinstance(v, (bool, int, str))):
-            raise ValueError(f'state {k!r}: plain value expected')
-        out[k] = v
+            raise ValueError(f'state {_short(k)} not allowed')
+        out[k] = _checked_value(k, v)
     return out
 
 

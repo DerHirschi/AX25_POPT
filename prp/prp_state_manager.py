@@ -8,6 +8,14 @@ from cfg.logger_config import logger
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_ACK, PRP_NACK, PRP_IS_ACK
 
 RIGHTS_RECHECK_S = 2.0     # s: running subscriptions are checked against lock and rights again (P3/P4)
+LOG_VALUE_MAX = 40          # characters of a state value in a log line
+
+
+def safe_value(value, n: int = LOG_VALUE_MAX) -> str:
+    """ a state value for the log (the remote may send anything, SECURITY>KOORDINATION-266 S3): repr without
+    control characters, cut - no CR/LF into the log, no flood of one line """
+    text = ''.join(c for c in repr(value) if c.isprintable())
+    return text if len(text) <= n else text[:n] + '...'
 
 
 class PRPStateManager:
@@ -96,7 +104,7 @@ class PRPStateManager:
                 return False
         elif key == 'batch_mode':
             if value not in ('auto', 'on', 'off'):
-                logger.error(f"PRPStateManager: invalid batch_mode '{value}'")
+                logger.error(f"PRPStateManager: invalid batch_mode {safe_value(value)}")
                 return False
         elif current is not None and not isinstance(value, current_type):
             logger.error(f"PRPStateManager: key '{key}' expects {current_type.__name__}, got {type(value).__name__}")
@@ -104,10 +112,10 @@ class PRPStateManager:
 
         # Plausibilität
         if key == 'rem_mon_port' and not (0 <= value <= 19):
-            logger.error(f"PRPStateManager: rem_mon_port outside 0-19: {value}")
+            logger.error(f"PRPStateManager: rem_mon_port outside 0-19: {safe_value(value)}")
             return False
         if not self._plausible(key, value):
-            logger.error(f"PRPStateManager: {key} unplausibel: {value}")
+            logger.error(f"PRPStateManager: {key} unplausibel: {safe_value(value)}")
             return False
 
         if key in self._private_states:
@@ -115,8 +123,15 @@ class PRPStateManager:
             logger.debug(f"PRPStateManager: private state '{key}' set locally")
 
         self._own_states[key] = value
-        logger.debug(f"PRP State updated: {key} = {value}")
+        logger.debug(f"PRP State updated: {key} = {safe_value(value)}")
         return True
+
+    def _refused(self, key, text):
+        """ a state the remote asked for and this station refuses: ERROR, throttled per link and key (a partner
+        could flood the log), the value already safe_value'd """
+        uid = getattr(self._prp_root, 'uid', '-')
+        log_throttled(logger, logging.ERROR, ('prp_state_refused', str(uid), safe_value(key)),
+                      f"PRPStateManager: {text} ({uid})")
 
     def update_own(self, cfg: dict):
         """Validiert und setzt mehrere States atomar"""
@@ -129,24 +144,24 @@ class PRPStateManager:
         validated = {}
         for key, value in cfg.items():
             if key not in self._own_states:
-                logger.error(f"PRPStateManager: unknown key '{key}'")
+                self._refused(key, f"unknown key {safe_value(key)}")
                 return False
 
             current_type = type(self._own_states[key])
             if current_type is list and not isinstance(value, (list, tuple)):
-                logger.error(f"PRPStateManager: key '{key}' expects list/tuple")
+                self._refused(key, f"key '{key}' expects list/tuple")
                 return False
             if key == 'batch_mode' and value not in ('auto', 'on', 'off'):
-                logger.error(f"PRPStateManager: invalid batch_mode '{value}'")
+                self._refused(key, f"invalid batch_mode {safe_value(value)}")
                 return False
             if not isinstance(value, current_type):
-                logger.error(f"PRPStateManager: key '{key}' expects {current_type.__name__}")
+                self._refused(key, f"key '{key}' expects {current_type.__name__}")
                 return False
             if key == 'rem_mon_port' and not (0 <= value <= 19):
-                logger.error("PRPStateManager: rem_mon_port outside 0-19")
+                self._refused(key, f"rem_mon_port outside 0-19: {safe_value(value)}")
                 return False
             if not self._plausible(key, value):
-                logger.error(f"PRPStateManager: {key} unplausibel: {value}")
+                self._refused(key, f"{key} unplausibel: {safe_value(value)}")
                 return False
 
             validated[key] = value
@@ -155,7 +170,7 @@ class PRPStateManager:
             if not self.is_key_allowed(key, value):
                 continue
             self._own_states[key] = value
-            logger.debug(f"PRP State updated: {key} = {value}")
+            logger.debug(f"PRP State updated: {key} = {safe_value(value)}")
 
         logger.info(f"PRPStateManager: {len(validated)} States aktualisiert")
         return True
@@ -394,7 +409,7 @@ class PRPStateManager:
 
         # Vollständige Response: Parse die bestätigten States
         confirmed_states = self.decode_payload(payload)
-        logger.debug(f"PRP: state update confirmed: {confirmed_states}")
+        logger.debug(f"PRP: state update confirmed: {safe_value(confirmed_states, 200)}")
 
         # Immer remote_states mit bestätigten Werten aktualisieren
         self.update_remote(confirmed_states)
@@ -408,7 +423,10 @@ class PRPStateManager:
         for key, sent_val in pending.items():
             recv_val = confirmed_states.get(key)
             if recv_val != sent_val:
-                logger.warning(f"PRP: state {key} not taken over (sent {sent_val}, confirmed {recv_val}) ({getattr(self._prp_root, 'uid', '-')})")
+                uid = getattr(self._prp_root, 'uid', '-')
+                log_throttled(logger, logging.WARNING, ('prp_state_not_taken', str(uid), key),
+                              f"PRP: state {key} not taken over (sent {safe_value(sent_val)}, "
+                              f"confirmed {safe_value(recv_val)}) ({uid})")
                 all_confirmed = False
             else:
                 logger.debug(f"PRP: state {key} taken over")
