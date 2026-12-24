@@ -60,7 +60,11 @@ class TestUnits(unittest.TestCase):
         with mock.patch('sys.stderr', err), self.assertRaises(SystemExit) as cm:
             parse_args(['--set-password', 'MD2XYZ', '--for', 'web', '--role', 'root'])
         self.assertEqual(cm.exception.code, 2)
-        self.assertIn("'admin', 'operator', 'viewer'", err.getvalue())
+        # Python 3.13 dropped the quotes around argparse choices: check the words only
+        msg = err.getvalue()
+        self.assertIn('root', msg)
+        for role in ('admin', 'operator', 'viewer'):
+            self.assertIn(role, msg)
 
     def test_goes_through_set_gui_access_and_audits(self):
         with mock.patch('UserDB.rights_manager.get_gui_access', return_value=None), \
