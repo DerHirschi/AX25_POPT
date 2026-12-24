@@ -12,6 +12,7 @@ from unittest import mock
 from core.ui_port import COMMANDS, QUERIES, CommandRefused, LocalClient, NetSession, QueryRefused
 from core.ui_port import dualport
 from core.ui_port.dualport import SeqRing, compact_side, decode_side
+from core.ui_port.plain import thaw
 from device_fakes import ui_frame_bytes
 from test_ui_port_s2_facade import Conn, Rec, fake_core
 
@@ -901,6 +902,48 @@ class TestSettingsCommands(Base):
         self.cfg.set_dx_mode_cfg.assert_called_once_with({'a': 1, 'b': 2})
 
 
+class TestMhQueries(Base):
+    """ GUI>KOORDINATION-294 Q5/Q6 """
+
+    def setUp(self):
+        super().setUp()
+        ent = SimpleNamespace(own_call='MD2ABC', last_seen=datetime.datetime(2026, 12, 24, 15, 0), distance=12.5,
+                              port='P1', port_id=1, pac_n=7, route=['MD3DIG'])
+        self.mh = mock.Mock()
+        self.mh.output_sort_entr.return_value = [ent]
+        self.mh.is_dx_alarm_f_call.side_effect = lambda call: call == 'MD2ABC'
+        self.mh.get_bandwidth_all.return_value = (4, {1: [0.0, 12.5]})
+        self.core.get_mh = lambda: self.mh
+
+    def test_mh_recent(self):
+        self.core.ui_snapshots.refresh()
+        self.assertEqual(thaw(self.client.query('mh_recent')),
+                         [{'call': 'MD2ABC', 'last_seen': datetime.datetime(2026, 12, 24, 15, 0).timestamp(),
+                           'distance': 12.5, 'port': 'P1', 'port_id': 1, 'pac_n': 7, 'route': ['MD3DIG'],
+                           'dx_alarm': True}])
+        self.mh.output_sort_entr.assert_called_with(20)
+
+    def test_mh_bandwidth_radio_ports_only(self):
+        from core.ui_port import mh_port
+        with mock.patch('cfg.popt_config.POPT_CFG') as cfg:
+            cfg.get_port_CFG_fm_id.side_effect = lambda pid: {1: {'parm_PortTyp': 'KISSSER', 'parm_baud': 9600},
+                                                              2: {'parm_PortTyp': 'AXIP'}}.get(pid, {})
+            self.core.port_manager.ax25_ports = {1: object(), 2: object()}
+            self.assertEqual(mh_port.radio_bauds(self.core), {1: 9600})
+            self.assertEqual(self.client.query('mh_bandwidth'), {'generation': 4, 'ports': {1: [0.0, 12.5]}})
+        self.mh.get_bandwidth_all.assert_called_with({1: 9600})
+        self.assertTrue(QUERIES['mh_bandwidth'].local_only and QUERIES['mh_recent'].local_only)
+
+    def test_ports_radio_baud_calls(self):
+        port = SimpleNamespace(portname='P1', port_typ='KISSSER', device_is_running=True,
+                               _port_cfg={'parm_PortTyp': 'KISSSER', 'parm_baud': 9600})
+        self.core.port_manager = SimpleNamespace(ax25_ports={1: port})
+        self.core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ']
+        self.core.ui_snapshots.refresh()
+        row = thaw(self.client.query('ports'))[1]
+        self.assertEqual((row['radio'], row['baud'], row['calls']), (True, 9600, ['MD1XYZ']))
+
+
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
 except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged
@@ -924,7 +967,7 @@ class TestOverTheWire(TestDualPort):
                            ('port_groups', {}), ('chan_priv', {'ch_id': 3}), ('ports', {})):
             with self.subTest(name):
                 self.core.ui_snapshots.refresh()
-                self.assertEqual(self.rt.query(name, **args), self.admin.query(name, **args))
+                self.assertEqual(self.rt.query(name, **args), thaw(self.admin.query(name, **args)))
         got = self.rt.query('dualport_monitor', port_id=5, since=0)
         self.assertEqual((got['seq'], len(got['entries'])), (2, 2))
         self.assertEqual(self.rt.query('port_groups'), {5: {'primary': 5, 'secondary': 6, 'members': [5, 6]}})

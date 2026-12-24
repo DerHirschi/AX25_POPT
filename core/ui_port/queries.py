@@ -294,7 +294,8 @@ def _channels(core):
 def _ports(core):
     """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
         internal; connections: number (a restart disconnects them), multi_ch_master: the master port of a Multi-CH
-        slave else None, dual_primary, mcast: the port of the MCast server) """
+        slave else None, dual_primary, mcast: the port of the MCast server; radio: a radio channel (not AXIP/
+        Telnet), baud, calls: the own station calls on the port) """
     out = {}
     get_mcast = getattr(core, 'get_mcast_server', None)
     mcast = get_mcast() if callable(get_mcast) else None
@@ -315,8 +316,25 @@ def _ports(core):
                              'multi_ch_master': (int(cfg.get('parm_kiss_multi_master', -1))
                                                  if cfg.get('parm_kiss_multi_ch', False) is True else None),
                              'dual_primary': callable(is_primary) and is_primary() is True,
-                             'mcast': mcast_id is not None and mcast_id == port_id}
+                             'mcast': mcast_id is not None and mcast_id == port_id,
+                             'radio': str(cfg.get('parm_PortTyp', getattr(port, 'port_typ', '')) or '').upper()
+                             not in ('AXIP', 'TELNET'),
+                             'baud': _baud(cfg.get('parm_baud', 1200)),
+                             'calls': _port_calls(core, port_id)}
     return out
+
+
+def _baud(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 1200
+
+
+def _port_calls(core, port_id) -> list:
+    """ the own station calls on a port (monitor port filter, UI send targets) """
+    try:
+        calls = core.api.get_stat_calls_fm_port(port_id)
+        return [str(c) for c in calls] if isinstance(calls, (list, tuple)) else []
+    except Exception:       # noqa: a snapshot row never fails on one port
+        return []
 
 
 @query('channel', args={'ch_id': int})
