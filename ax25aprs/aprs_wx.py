@@ -54,6 +54,7 @@ class APRSwx:
         self._port_handler  = port_handler
 
         self._wx_update_tr = False
+        self._wx_update_n = 0           # S2 facade (aprs.state wx_version): goes up with every new WX packet
 
     # =========================
     def aprs_wx_msg_rx(self, aprs_pack):
@@ -72,6 +73,7 @@ class APRSwx:
             user_db.set_typ(aprs_pack.get('from', ''), 'APRS-WX')
 
             self._wx_update_tr = True
+            self._wx_update_n += 1
             return True
         return False
 
@@ -109,6 +111,10 @@ class APRSwx:
         db = self._get_db()
         if db:
             db.aprsWX_delete_data()
+
+    def get_update_count(self) -> int:
+        """ number of new WX packets so far; unlike get_update_tr reading it changes nothing """
+        return self._wx_update_n
 
     def get_update_tr(self):
         if not self._wx_update_tr:

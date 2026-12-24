@@ -14,6 +14,7 @@ from cfg.logger_config import logger
 
 AREA_MODULES = (
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
+    'ax25aprs.aprs_ui_port',            # APRS state (DEV-APRS, GUI-294 Q7)
 )
 
 _loaded = {}
