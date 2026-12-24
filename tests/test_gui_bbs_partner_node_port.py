@@ -57,7 +57,9 @@ class TestSwitch(_bs3._Base):
         self.assertFalse(tab._vars['fwd_node_port'].get())
         tab._vars['via_calls'].set('MD5DIG')            # some other change
         tab.save_config()
-        self.assertNotIn('fwd_node_port', self.cfg['fwd_bbs_cfg']['MD2BBS'])
+        # since CONFIG-70 (R50) the factory partner carries fwd_node_port=False: an old partner without the key
+        # either stays without it or gets the factory value - never the port to the node switched on
+        self.assertIs(self.cfg['fwd_bbs_cfg']['MD2BBS'].get('fwd_node_port', False), False)
 
     def test_script_wait_greyed_with_no_connect(self):
         tab = self._tab(noConnect=True)
