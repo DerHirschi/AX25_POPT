@@ -1,0 +1,68 @@
+"""
+Fern-GUI S2 order 5 (SKIZZE_FERN_GUI §6): how the APRS windows reach the core - only over the facade
+(core/ui_port, area module ax25aprs/aprs_ui_port.py) and the config mirror, through gui/guiMain/ui_access.
+
+    query(win, 'aprs.tracer_rows')          a copy of plain data, None without client or answer
+    call(win, 'aprs.tracer_send')           a command (job id, 0 if refused or no client)
+    snapshot(win, 'ports')                  a snapshot, read again only after a new version
+    cfg(win)                                the CfgMirror (reading as POPT_CFG; writing cfg_set)
+    cfg_set(win, 'aprs_ais', value)         the command cfg.set for a core area (never POPT_CFG.set_*)
+    radio_port_ids(win)                     the running radio ports (no Telnet/TNC2 emulation/internal)
+
+win is any APRS window or frame: the main window is found over the usual attributes (_root_cl, _root_win,
+root_win ...). Tk-free.
+"""
+from gui.guiMain import ui_access
+
+_PARENTS = ('_root_cl', '_root_win', '_root_class', '_gui_root', '_root', 'root_win', '_aprs_root', '_main_win',
+            '_gui')
+
+
+def main_gui(win, depth: int = 6):
+    """ the object with the UiClient (main window), or win itself if none is found """
+    obj = win
+    for _ in range(depth):
+        if obj is None:
+            break
+        if ui_access.client_of(obj) is not None:
+            return obj
+        nxt = None
+        for name in _PARENTS:
+            cand = getattr(obj, name, None)
+            if cand is not None and cand is not obj:
+                nxt = cand
+                break
+        obj = nxt
+    return win
+
+
+def query(win, name: str, /, **args):
+    return ui_access.core_query(main_gui(win), name, **args)
+
+
+def call(win, name: str, /, **args) -> int:
+    return ui_access.core_call(main_gui(win), name, **args)
+
+
+def snapshot(win, name: str):
+    return ui_access.snapshot(main_gui(win), name)
+
+
+def cfg(win):
+    return ui_access.mirror_of(main_gui(win))
+
+
+def cfg_set(win, area: str, value) -> int:
+    """ a core config area over the command cfg.set; 0 when there is no client (logged by the mirror's caller) """
+    try:
+        return int(cfg(win).set(area, value) or 0)
+    except Exception as ex:      # noqa: BLE001 - MirrorWriteError without client, refused command
+        from cfg.logger_config import logger
+        logger.warning(f"APRS: config area {area!r} not written: {ex}")
+        return 0
+
+
+def radio_port_ids(win) -> list:
+    """ ids of the running radio ports (snapshot 'ports', order kept); [] without answer """
+    rows = snapshot(win, 'ports') or {}
+    return [int(port_id) for port_id, row in rows.items() if not (row or {}).get('virtual')]

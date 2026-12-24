@@ -1,11 +1,12 @@
 import tkinter as tk
+from datetime import datetime
 from tkinter import ttk
 
 from cfg.constant import CFG_TR_DX_ALARM_BG_CLR
 from cfg.popt_config import POPT_CFG
-from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.str_fnc import get_strTab
+from gui.aprs import aprs_ui
 
 
 class BeaconTracer(ttk.Frame):
@@ -13,10 +14,9 @@ class BeaconTracer(ttk.Frame):
         ttk.Frame.__init__(self, root_frame)
         self.pack(fill='both', expand=True)
         self._root_win     = root_win
-        self._port_handler = self._root_win.get_port_handler()
+        # Fern-GUI S2 order 5: the core only over the facade (gui/aprs/aprs_ui, ax25aprs/aprs_ui_port)
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        self._aprs_main    = self._port_handler.get_aprs_ais()
-        ais_cfg            = POPT_CFG.get_CFG_aprs_ais()
+        ais_cfg            = aprs_ui.cfg(self).get_CFG_aprs_ais()
         ##############################################
         main_f = ttk.Frame(self)
         main_f.pack(fill=tk.BOTH, expand=True)
@@ -43,7 +43,7 @@ class BeaconTracer(ttk.Frame):
 
         # Port
         self._be_port_var = tk.StringVar(self)
-        options = radio_port_ids(self._port_handler.get_all_ports())
+        options = aprs_ui.radio_port_ids(self)
         if ais_cfg.get('be_tracer_port', 0) in options:
             self._be_port_var.set(ais_cfg.get('be_tracer_port', 0))
         if not options:
@@ -57,7 +57,7 @@ class BeaconTracer(ttk.Frame):
         frame_2_stat.pack(side=tk.LEFT, fill=tk.BOTH, padx=4)
         self._be_stat_var = tk.StringVar(self)
         # options = list(PORT_HANDLER.ge)
-        options = self._port_handler.api.get_stat_calls_fm_port(ais_cfg.get('be_tracer_port', 0))
+        options = self._port_calls(ais_cfg.get('be_tracer_port', 0))
 
         self._be_stat_var.set(ais_cfg.get('be_tracer_station', 'NOCALL'))
         ttk.Label(frame_2_stat, text='Station ').pack(side=tk.LEFT, )
@@ -237,41 +237,35 @@ class BeaconTracer(ttk.Frame):
                 self._tree.insert('', tk.END, values=ret_ent[0], )
 
     def _format_tree_data(self):
-        traces: dict = self._aprs_main.tracer_traces_get()
+        """ query aprs.tracer_rows (last traced first; an alarm is shown once) """
         self._tree_data = []
-        tr_keys = list(traces.keys())
-        tr_keys.reverse()
-        for k in tr_keys:
-            pack = traces[k][-1]
-            rx_time = pack.get('rx_time', '')
+        for row in aprs_ui.query(self, 'aprs.tracer_rows') or []:
+            rx_time = row.get('rx_time') or ''
             if rx_time:
-                rx_time = rx_time.strftime('%d.%m.%y %H:%M:%S')
-            path = pack.get('path', [])
-            call = pack.get('call', '')
-            if call:
-                path = ', '.join(path)
-                port_id = pack.get('port_id', -1)
-                rtt = pack.get('rtt', 0)
-                loc = pack.get('locator', '')
-                dist = pack.get('distance', 0)
+                rx_time = datetime.fromtimestamp(rx_time).strftime('%d.%m.%y %H:%M:%S')
+            self._tree_data.append(((
+                rx_time,
+                row.get('call', ''),
+                row.get('port_id', -1),
+                ', '.join(row.get('path', [])),
+                f"{row.get('rtt', 0):.2f}",
+                row.get('locator', ''),
+                row.get('distance', 0),
+            ), bool(row.get('alarm', False))))
 
-                self._tree_data.append(((
-                    rx_time,
-                    call,
-                    port_id,
-                    path,
-                    f'{rtt:.2f}',
-                    loc,
-                    dist,
-                ), pack.get('tr_alarm', False)))
-                pack['tr_alarm'] = False
+    def _port_calls(self, port_id) -> list:
+        """ the own station calls on a port (query port_calls) """
+        try:
+            return list(aprs_ui.query(self, 'port_calls', port_id=int(port_id)) or [])
+        except (TypeError, ValueError):
+            return []
 
     def _save_btn(self):
         self._save_vars()
         #self._save_to_cfg()
 
     def _save_vars(self):
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+        ais_cfg = dict(aprs_ui.cfg(self).get_CFG_aprs_ais())        # the mirror's copy is shared: never in place
         ais_cfg['be_tracer_port']           = int(self._be_port_var.get())
         ais_cfg['be_tracer_station']        = self._be_stat_var.get()
         ais_cfg['be_tracer_wide']           = self._be_wide_var.get()
@@ -282,11 +276,11 @@ class BeaconTracer(ttk.Frame):
         ais_cfg['be_tracer_alarm_active']   = bool(self._alarm_active_var.get())
         ais_cfg['be_tracer_alarm_range']    = int(self._alarm_distance_var.get())
 
-        POPT_CFG.set_CFG_aprs_ais(ais_cfg)
+        aprs_ui.cfg_set(self, 'aprs_ais', ais_cfg)
 
     def _send_btn(self):
         self._save_vars()
-        self._aprs_main.tracer_sendit()
+        aprs_ui.call(self, 'aprs.tracer_send')        # after cfg.set: the core runs the jobs in order
 
     def _chk_alarm_active(self, event=None):
         self._save_vars()
@@ -300,7 +294,7 @@ class BeaconTracer(ttk.Frame):
         except ValueError:
             pass
         else:
-            vals = self._port_handler.api.get_stat_calls_fm_port(port_id)
+            vals = self._port_calls(port_id)
             if vals:
                 self._be_stat_var.set(vals[0])
             self._be_stat_opt.configure(values=vals)
@@ -308,12 +302,13 @@ class BeaconTracer(ttk.Frame):
 
     def _chk_active(self, event=None):
         self._save_vars()
-        self._aprs_main.set_be_tracer_active(self._be_active_var.get())
+        aprs_ui.call(self, 'aprs.tracer_active', on=bool(self._be_active_var.get()))
         # self._root_win.set_tracer_icon()
 
     def delete_all_data(self):
-        self._aprs_main.tracer_traces_delete()
-        self._update_tree_data()
+        aprs_ui.call(self, 'aprs.tracer_traces_delete')
+        self._tree_data = []                # the command runs in the next core round: the table is empty now
+        self._update_tree()
 
     def get_tracer_tree(self):
         return self._tree

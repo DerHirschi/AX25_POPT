@@ -6,7 +6,9 @@ All local only until DEV-Security releases names for the network (S3). Tk-free (
 """
 import time
 
-from core.ui_port.queries import snapshot
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query, snapshot
 
 
 def _ais(core):
@@ -81,3 +83,68 @@ def _traces(core):
                      'rx_time': _epoch(pack.get('rx_time'))})
     rows.sort(key=lambda row: row['rx_time'], reverse=True)
     return rows
+
+
+
+# ------------------------------------------------------------------ beacon tracer window (Fern-GUI S2 order 5)
+def _ais_or_fail(core):
+    ais = _ais(core)
+    if ais is None:
+        raise JobFailed('APRS is not running')
+    return ais
+
+
+def _float(value) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+@query('aprs.tracer_rows', role='operator', local_only=True)
+def _tracer_rows(core):
+    """ the beacon tracer table (MH window, tab 'Tracer'): the newest trace per station, last traced first:
+    [{rx_time (epoch, 0 = none), call, port_id, path [str], rtt, locator, distance, alarm}]. Reading takes the
+    alarm marks: alarm is True once, as the window showed them before """
+    ais = _ais(core)
+    if ais is None:
+        return []
+    traces = dict(ais.tracer_traces_get())
+    rows = []
+    for key in reversed(list(traces.keys())):
+        packs = traces[key]
+        if not packs:
+            continue
+        pack = packs[-1]
+        call = pack.get('call', '')
+        if not call:
+            continue
+        alarm = bool(pack.get('tr_alarm', False))
+        pack['tr_alarm'] = False            # the packet of the tracer itself (shallow copies): seen
+        port_id = pack.get('port_id', -1)
+        distance = pack.get('distance', 0)
+        rows.append({'rx_time': _epoch(pack.get('rx_time')), 'call': str(call),
+                     'port_id': port_id if isinstance(port_id, int) else str(port_id),
+                     'path': [str(p) for p in pack.get('path', []) or []], 'rtt': _float(pack.get('rtt', 0)),
+                     'locator': str(pack.get('locator', '') or ''),
+                     'distance': distance if isinstance(distance, (int, float)) else _float(distance),
+                     'alarm': alarm})
+    return rows
+
+
+@command('aprs.tracer_send', role='operator', local_only=True)
+def _tracer_send(core):
+    """ sends the tracer beacon now (button SEND; the tracer's own checks apply as before) """
+    _ais_or_fail(core).tracer_sendit()
+
+
+@command('aprs.tracer_active', role='operator', args={'on': bool}, local_only=True)
+def _tracer_active(core, on):
+    """ beacon tracer on or off (the periodic tracer beacon; interval from the config) """
+    _ais_or_fail(core).set_be_tracer_active(bool(on))
+
+
+@command('aprs.tracer_traces_delete', role='operator', local_only=True)
+def _tracer_traces_delete(core):
+    """ deletes the traces of the beacon tracer """
+    _ais_or_fail(core).tracer_traces_delete()
