@@ -34,6 +34,7 @@ AREA_MODULES = (
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
+    'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
 )
 
 _loaded = {}
