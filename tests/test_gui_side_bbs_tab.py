@@ -8,6 +8,7 @@ the routing tab) is checked in the GUI smoke.
 import cli  # noqa: F401  (import order: avoids circular imports)
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import MagicMock
 
 from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
@@ -23,6 +24,14 @@ def frame(bbs):
 
 
 class TestSideBBSTab(unittest.TestCase):
+    """ the direct path (no bbs.state); the S2 path: test_gui_s2_area_facade """
+    def setUp(self):
+        # R54: an earlier test may have imported DEV-BBS' area module - has_query('bbs.state') would be true
+        from core.ui_port.queries import QUERIES
+        hide = mock.patch.dict(QUERIES, {n: q for n, q in QUERIES.items() if not n.startswith('bbs.')}, clear=True)
+        hide.start()
+        self.addCleanup(hide.stop)
+
     def test_tasker_reads_snapshot_only(self):
         bbs = MagicMock(spec=['get_status_snapshot', 'fwd_now', 'fwd_block', 'fwd_unblock'])
         bbs.get_status_snapshot.return_value = {'state': 'idle'}

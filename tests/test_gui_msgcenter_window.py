@@ -76,11 +76,22 @@ class FakeFacade:
         return None
 
 
+def old_bbs_path():
+    """ R54: once a test imported DEV-BBS' area modules (core/ui_port/areas.py), has_query('bbs.msg_list') is true
+    and the center takes the S2 path - the old path tests hide the bbs.* names (restored when the patch stops;
+    the S2 path: test_gui_msgcenter_port) """
+    from core.ui_port.queries import QUERIES
+    return mock.patch.dict(QUERIES, {n: q for n, q in QUERIES.items() if not n.startswith('bbs.')}, clear=True)
+
+
 class _Base(unittest.TestCase):
     def setUp(self):
         self.root = _bs3._tk_root()
         self.addCleanup(self.root.destroy)
         FakeFacade.calls = []
+        old_path = old_bbs_path()            # the old facade path, whatever an earlier test imported
+        old_path.start()
+        self.addCleanup(old_path.stop)
         patch = mock.patch('bbs.bbs_center_facade.BbsCenterRead', FakeFacade)
         patch.start()
         self.addCleanup(patch.stop)
