@@ -11,6 +11,7 @@ import unittest
 from types import SimpleNamespace
 
 from core.route_audit import rules as rl
+from bbs.bbs_submit import is_call
 from core.route_audit import sysop_report as sr
 from core.route_audit import ui_port as _ra_port  # noqa: F401  registers routeaudit.*
 from core.statistics.hub import StatisticsHub
@@ -52,10 +53,16 @@ class FakeBBS:
         self.sent = []
         self.origins = []
         self.ok = ok
+        self.pms = {'user': OWN, 'sysop': SYSOP_CALL}
         self.routes = {}            # box -> pn_route answer; default: routable over MD2BBB with a full address
 
     def get_pms_cfg(self):
-        return {'user': OWN, 'sysop': SYSOP_CALL}
+        return dict(self.pms)
+
+    def sysop_call(self):
+        """ as BBS.sysop_call (c199dd0d0): pms 'sysop' if a valid call, else the box call """
+        sysop = str(self.pms.get('sysop', '') or '').strip().upper()
+        return sysop if is_call(sysop) else str(self.pms.get('user', '') or '').strip().upper()
 
     def pn_route(self, to, at):
         return self.routes.get(at, {'ok': True, 'partner': 'MD2BBB', 'reason': '', 'at_full': full(at)})
@@ -192,10 +199,15 @@ class TestSendAndLog(TmpStore):
     def test_sender_is_the_sysop_call(self):
         bbs = FakeBBS()
         self.assertEqual(sr.sender_call(bbs), SYSOP_CALL)
-        bbs.get_pms_cfg = lambda: {'user': OWN, 'sysop': ''}
-        self.assertEqual(sr.sender_call(bbs), OWN)                 # no sysop call set: the box
-        bbs.sysop_call = lambda: 'md7sys'                          # DEV-BBS BBS.sysop_call() first
+        for bad in ('', 'NOT A CALL', 'MD6SYS-99', 'ÄÖ1X'):            # invalid sysop call: the box call
+            bbs.pms['sysop'] = bad
+            self.assertEqual(sr.sender_call(bbs), OWN, bad)
+        bbs.pms['sysop'] = 'md7sys'
         self.assertEqual(sr.sender_call(bbs), 'MD7SYS')
+        old = SimpleNamespace(get_pms_cfg=lambda: {'user': OWN, 'sysop': 'NOT A CALL'})   # BBS without sysop_call
+        self.assertEqual(sr.sender_call(old), OWN)
+        old = SimpleNamespace(get_pms_cfg=lambda: {'user': OWN, 'sysop': 'MD7SYS'})
+        self.assertEqual(sr.sender_call(old), 'MD7SYS')
 
     def test_failed_send_is_logged_not_state(self):
         reports = sr.build(suggestions(), OWN)[:1]
