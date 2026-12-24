@@ -252,14 +252,13 @@
   "runtime_import": 1
  },
  "gui/guiMH/station_alarm_fields.py": {
-  "live_handed": 6
+  "live_handed": 4
  },
  "gui/guiMain/dw_monitor_model.py": {
   "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
   "get_PH_mainGUI": 1,
-  "live_derived": 2,
   "live_handed": 3,
   "runtime_import": 2
  },
@@ -288,8 +287,8 @@
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "POPT_CFG_read": 1,
   "get_PH_mainGUI": 1,
-  "live_derived": 14,
-  "live_handed": 6,
+  "live_derived": 1,
+  "live_handed": 3,
   "live_singletons": 3,
   "popt_handler": 2,
   "runtime_import": 2
@@ -313,8 +312,7 @@
   "runtime_import": 4
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
-  "live_derived": 5,
-  "live_handed": 2,
+  "live_derived": 2,
   "live_singletons": 4,
   "popt_handler": 1,
   "runtime_import": 1
@@ -377,8 +375,6 @@
  "gui/msgcenter/center_win.py": {
   "POPT_CFG_read": 2,
   "get_PH_mainGUI": 1,
-  "live_derived": 1,
-  "live_handed": 1,
   "popt_handler": 1,
   "runtime_import": 4
  },
