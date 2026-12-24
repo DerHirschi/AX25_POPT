@@ -6,8 +6,11 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), KOORDINATION>BBS-104: the m
 Read (operator; database queries, so they belong in the core's worker - registered as soon as the facade has
 slow queries with a result (DEV-Core); until then READS holds them and the tests call them as a stand-in):
     bbs.folders         [{folder, new, total}]
-    bbs.msg_list        {items, next, total} - keyset pages, newest first
-    bbs.msg_read        one mail or None; header / msg as streams.pack bytes ({'__bytes__': hex})
+    bbs.msg_list        {items, next, total} - keyset pages, newest first; query {} / {subject, from, to} /
+                        {text, fields}
+    bbs.msg_read        one mail or None
+Every answer is packed as streams.pack does: bytes (also subject in list rows) {'__bytes__': hex}, the time fields
+time / rx_time / tx_time {'__time__': epoch} or None (BBS-107).
     bbs.rubrics         the bulletin rubrics
     bbs.queue_partners  the partners with waiting mail
     bbs.route_why       why this mail goes to this partner ({} unknown)
@@ -63,9 +66,36 @@ def _writer(core):
     return BbsCenterWrite(lambda: bbs)
 
 
+TIME_KEYS = ('time', 'rx_time', 'tx_time')     # SQL time fields of the reader's rows and mails
+
+
+def sql_time(value):
+    """ KOORDINATION>BBS-107: a time field as {'__time__': epoch} like streams.pack, also when the DB gave text
+        ('YYYY-MM-DD HH:MM:SS[.ffffff]', SQLite; the reader turns MySQL datetimes into that text too). Naive local
+        time, as stored: streams.unpack gives the same wall time back. Empty or unreadable -> None. """
+    if isinstance(value, datetime.datetime):
+        dt = value
+    else:
+        text = value.decode('latin-1', 'ignore') if isinstance(value, (bytes, bytearray)) else str(value or '')
+        text = text.strip()
+        try:
+            dt = datetime.datetime.strptime(text[:19], '%Y-%m-%d %H:%M:%S')
+            if text[19:] and not (text[19] == '.' and text[20:].isdigit() and len(text) <= 26):
+                return None
+            if text[19:]:
+                dt = dt.replace(microsecond=int(text[20:].ljust(6, '0')))
+        except ValueError:
+            return None
+    try:
+        return {'__time__': dt.timestamp()}
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def plain_out(value, _depth: int = 0):
     """ a reader's answer as plain data: bytes -> {'__bytes__': hex}, datetime -> {'__time__': epoch} (as
-        streams.pack, so the window unpacks with streams.unpack), tuples -> lists, any other object -> str """
+        streams.pack, so the window unpacks with streams.unpack), tuples -> lists, any other object -> str.
+        The fields of TIME_KEYS always as {'__time__': epoch} or None (BBS-107). """
     if _depth > 12:
         return None
     if value is None or isinstance(value, (bool, int, float, str)):
@@ -78,7 +108,7 @@ def plain_out(value, _depth: int = 0):
         except (OverflowError, OSError, ValueError):
             return None
     if hasattr(value, 'items'):
-        return {str(k): plain_out(v, _depth + 1) for k, v in value.items()}
+        return {str(k): sql_time(v) if k in TIME_KEYS else plain_out(v, _depth + 1) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         return [plain_out(v, _depth + 1) for v in value]
     return str(value)

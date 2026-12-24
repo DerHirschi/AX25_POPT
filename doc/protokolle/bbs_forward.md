@@ -663,8 +663,10 @@ stay as they are (own calls, fail closed, N5). Everything is local only.
   a short job in the core round.
 * A key is a mid (int), a bid or fwd_id (text, in `fwd_q` / `hold`), or `[mid, 'IN'/'OUT']` in the trash. query is
   `{subject, from, to}` or `{text, fields}`, as `BbsCenterRead.list` takes it.
-* Bytes (subject, header, msg) and times go out as `streams.pack` writes them (`{'__bytes__': hex}`,
-  `{'__time__': epoch}`); the window unpacks them with `streams.unpack` and decodes as before.
+* The whole answer, list rows included, is packed as `streams.pack` writes it: bytes (subject, header, msg) as
+  `{'__bytes__': hex}`. The time fields `time`, `rx_time` and `tx_time` are always `{'__time__': epoch}` or `None`
+  (BBS-107). Text from the DB (`YYYY-MM-DD HH:MM:SS[.ffffff]`, naive local time as stored) is converted too;
+  empty or unreadable text gives `None`, never text. The window unpacks with `streams.unpack`.
 * The writes are slow. Each one publishes `bbs_changed(what='mail')`. The writer's `(False, text)` becomes
   `JobFailed(text)`.
 * The own PMS call is `bbs.compose_cfg`'s `user`, send now is `bbs.fwd_start`, a draft is `bbs.msg_save`, a

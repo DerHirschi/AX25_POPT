@@ -111,6 +111,35 @@ class TestRead(unittest.TestCase):
         self.assertEqual(back['time'], MAIL['time'])
         self.assertEqual(back['path'], ['MD2BBS', 'MD1BBS'])
 
+    def test_list_rows_packed_with_times(self):
+        """ KOORDINATION>BBS-107 (DEV-GUI): search as dict, the whole answer packed, times as __time__ """
+        rows = [dict(MAIL, time='2026-12-24 17:30:00', rx_time='2026-12-24 17:31:02.250000', tx_time=''),
+                dict(MAIL, mid=11, time=datetime.datetime(2026, 12, 24, 17, 0), rx_time='261224/1700z',
+                     tx_time=None)]
+        self.reader.list.return_value = {'items': rows, 'next': 11, 'total': None}
+        got = self.read('bbs.msg_list', folder='bbs_bl', query={'subject': 'gr', 'from': 'md2', 'to': 'ALLE'})
+        self.assertEqual(self.reader.list.call_args[1]['query'], {'subject': 'gr', 'from': 'md2', 'to': 'ALLE'})
+        self.assertEqual(wire.loads(wire.dumps(got)), got)
+        first, second = got['items']
+        self.assertEqual(first['subject'], {'__bytes__': MAIL['subject'].hex()})
+        self.assertEqual(first['time'], {'__time__': datetime.datetime(2026, 12, 24, 17, 30).timestamp()})
+        self.assertIsNone(first['tx_time'])
+        self.assertIsNone(second['rx_time'])                                   # unreadable: None, never text
+        back = unpack(got)['items']
+        self.assertEqual(back[0]['rx_time'], datetime.datetime(2026, 12, 24, 17, 31, 2, 250000))
+        self.assertEqual(back[1]['time'], datetime.datetime(2026, 12, 24, 17, 0))
+        self.assertEqual(back[0]['subject'], MAIL['subject'])
+
+    def test_sql_time_forms(self):
+        from bbs.bbs_ui_port_center import sql_time
+        for bad in ('', None, '2026-12-24', '2026-12-24 25:00:00', '2026-12-24 17:30:00x', b'261224/1700z',
+                    '2026-12-24 17:30:00.1234567'):
+            with self.subTest(bad):
+                self.assertIsNone(sql_time(bad))
+        self.assertEqual(sql_time(b'2026-12-24 17:30:00'), sql_time(datetime.datetime(2026, 12, 24, 17, 30)))
+        self.assertEqual(sql_time(' 2026-12-24 17:30:00.5 '),
+                         {'__time__': datetime.datetime(2026, 12, 24, 17, 30, 0, 500000).timestamp()})
+
     def test_read_keys(self):
         self.reader.read.return_value = None
         self.assertIsNone(self.read('bbs.msg_read', folder='trash', key=[12, 'IN']))
