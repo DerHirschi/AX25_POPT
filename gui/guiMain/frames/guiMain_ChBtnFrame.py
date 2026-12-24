@@ -4,7 +4,8 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from fnc.gui_fnc import generate_random_hex_color
-from gui.guiMain.frames.ax25_details import comp_mark, comp_snapshot
+from gui.guiMain.frames.ax25_details import comp_mark
+from gui.guiMain.ui_access import snapshot
 from gui.gui_classes.guiCL_tooltip import Tooltip
 
 
@@ -14,7 +15,6 @@ class ChBtnFrame(ttk.Frame):
         #self.pack(side='bottom', fill='both', expand=True)
         # ================================
         self._gui_root     = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
         # ================================
         self._parm_btn_blink_time = 1  # s
         self._ch_btn_blink_timer  = time.time()
@@ -72,18 +72,20 @@ class ChBtnFrame(ttk.Frame):
         # self.main_class.on_channel_status_change()
         ch_alarm = False
         # if self._port_handler.get_all_connections().keys():
+        # S2: the snapshots channels (calls, link, pipe) and channel_states (compression), int or str keys
+        rows = {int(k): v for k, v in (snapshot(self._gui_root, 'channels') or {}).items()}
+        states = {int(k): v for k, v in (snapshot(self._gui_root, 'channel_states') or {}).items()}
         for i in list(self._con_btn_dict.keys()):
-            all_conn = self._popt_handler.get_all_connections()
-            if i in list(all_conn.keys()):
-                btn_txt = all_conn[i].to_call_str
-                is_link = all_conn[i].is_link
-                is_pipe = all_conn[i].pipe
+            if i in rows:
+                btn_txt = rows[i].get('to_call', '')
+                is_link = rows[i].get('is_link', False)
+                is_pipe = rows[i].get('pipe', False)
                 if is_link:
                     btn_txt = 'L>' + btn_txt
                 elif is_pipe:
                     btn_txt = 'P>' + btn_txt
                 self._show_text(i, btn_txt)
-                self._set_comp_mark(i, comp_mark(comp_snapshot(all_conn[i])))
+                self._set_comp_mark(i, comp_mark((states.get(i) or {}).get('comp')))
                 if i == self._gui_root.channel_index:
                     if is_link:
                         if self._con_btn_dict[i][0].cget('bg') != 'SteelBlue2':

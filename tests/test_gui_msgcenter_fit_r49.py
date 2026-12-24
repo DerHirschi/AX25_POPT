@@ -1,8 +1,9 @@
 """R49 fit acceptance of the message center (KOORDINATION, VERGABE): the center at its minimum size and at
 1280x720 / 1536x810 with every kind of folder (inbox with a mail, way of the mail on and off, drafts, templates,
 rubric, forward queue and its partner, hold), the address book at its minimum size and the two screen sizes, the
-compose window at its own size and the two screen sizes; 11 languages, every theme (built-in and awthemes when
-present), +10 % fonts, no scroll inside a window. Fakes of the BBS and UserDB sides from the existing tests.
+compose window at its own size and the two screen sizes, the signatures dialog (PRIO 86 M5); 11 languages,
+every theme (built-in and awthemes when present), +10 % fonts, no scroll inside a window. Fakes of the BBS and
+UserDB sides from the existing tests.
 Calls MD<n>xxx only. Needs a display (xvfb)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import os
@@ -97,6 +98,32 @@ class TestMessageCenterFit(_ab._Base):
         def check(theme, lang):
             win = self.open_book()
             bad.extend(dict(r, win='book', theme=theme, lang=lang)
+                       for r in guiCL_fit.fit_report(win, sizes=self.sizes(win)))
+            win.destroy_win()
+        self.each(check)
+        self.report(bad)
+
+    def test_signatures(self):
+        """ PRIO 86 M5 (GUI-170): the dialog 'Signatures...' with 20 signatures and long names, the defaults line on
+        a long call with SSID """
+        from gui.gui_classes import guiCL_fit
+        from gui.msgcenter.signature_win import SignatureWin
+        from cfg import pms_compose_cfg as pcc
+        from cfg.popt_config import POPT_CFG
+        sigs = {'sigs': [{'name': f'Signatur {i:02d} ' + 'W' * 18, 'text': 'W' * 90 + '\nOP'}
+                         for i in range(pcc.SIG_MAX)], 'default': {'MD1HST-15': {'PN': 'Signatur 00 ' + 'W' * 18}}}
+        self.manager.signature_win = None
+        bad = []
+
+        def check(theme, lang):
+            with mock.patch.object(POPT_CFG, 'get_CFG_by_key', side_effect=lambda k: sigs if k == pcc.SIG_KEY else
+                                   {'on': True, 'max_lines': 200, 'cut_old': True}), \
+                    mock.patch('gui.msgcenter.signature_win.own_station_calls', return_value=['MD1HST-15']):
+                win = SignatureWin(self.root_win)
+            win._call_var.set('MD1HST-15')
+            win._show_defaults()
+            win.update()
+            bad.extend(dict(r, win='signatures', theme=theme, lang=lang)
                        for r in guiCL_fit.fit_report(win, sizes=self.sizes(win)))
             win.destroy_win()
         self.each(check)

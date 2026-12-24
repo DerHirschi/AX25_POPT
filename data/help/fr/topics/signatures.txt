@@ -1,0 +1,18 @@
+# PoPT help (signatures, fr) - lines <= 79 chars, see data/help/README.txt
+@short Signatures et citation dans le centre de messages
+Fenêtre "Signatures ...": menu PMS/BBS, ou dans la fenêtre de rédaction
+le menu "Signature : <nom>".
+Liste : jusqu'à 20 signatures avec nom et texte. Nouveau ajoute nom et
+texte comme nouvelle signature, Modifier les met dans celle choisie,
+Supprimer l'enlève. Un nom n'existe qu'une fois (majuscules = minuscules).
+Par défaut par indicatif : la signature ajoutée d'elle-même sous un
+nouveau message, par indicatif propre et type (PN personnel, BL
+bulletin). "* (tous les autres)" vaut pour tout indicatif propre sans
+entrée propre. "(aucune)" signifie pas de signature, pas même celle de
+"*".
+Citation en réponse : insérer la citation oui/non, omettre les anciennes
+citations oui/non, lignes au plus (bande passante radio).
+Enregistrer écrit les deux ensemble. Si quelqu'un a modifié les réglages
+ailleurs entre-temps, rien n'est écrasé : rouvrez la fenêtre.
+Dans la fenêtre de rédaction, le menu "Signature : <nom>" remplace la
+signature sous "-- " ; il n'y en a jamais une deuxième.

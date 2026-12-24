@@ -1,0 +1,17 @@
+# PoPT help (signatures, en) - lines <= 79 chars, see data/help/README.txt
+@short Signatures and quote in the message center
+Window "Signatures ...": menu PMS/BBS, or in the compose window the menu
+"Signature: <name>".
+List: up to 20 signatures with name and text. New adds name and text as a
+new signature, Change puts them into the chosen one, Delete removes it. A
+name is there only once (upper/lower case alike).
+Default per call: which signature goes below a new mail by itself, per own
+call and type (PN personal, BL bulletin). "* (all others)" is for every own
+call without its own entry. "(none)" means no signature, not even the one
+of "*".
+Quote when replying: insert quote on/off, leave out older quotes on/off,
+lines at most (bandwidth on air).
+Save writes both together. If someone changed the settings elsewhere
+meanwhile, nothing is overwritten: open the window again.
+In the compose window the menu "Signature: <name>" swaps the signature
+below "-- "; there is never a second one.

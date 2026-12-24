@@ -1,0 +1,17 @@
+# PoPT help (signatures, pl) - lines <= 79 chars, see data/help/README.txt
+@short Podpisy i cytat w centrum wiadomości
+Okno "Podpisy ...": menu PMS/BBS albo w oknie pisania menu
+"Podpis: <nazwa>".
+Lista: do 20 podpisów z nazwą i tekstem. Nowy dodaje nazwę i tekst jako
+nowy podpis, Zmień wstawia je do wybranego, Usuń go usuwa. Nazwa jest
+tylko raz (wielkość liter bez znaczenia).
+Domyślna dla znaku: który podpis sam trafia pod nową wiadomość, dla
+własnego znaku i typu (PN osobista, BL biuletyn). "* (wszystkie
+pozostałe)" dotyczy każdego własnego znaku bez własnego wpisu. "(brak)"
+oznacza bez podpisu, także bez tego z "*".
+Cytat przy odpowiedzi: wstaw cytat wł/wył, pomiń starsze cytaty wł/wył,
+najwyżej tyle wierszy (pasmo w eterze).
+Zapisz zapisuje oba razem. Jeśli ktoś w międzyczasie zmienił ustawienia
+gdzie indziej, nic nie zostaje nadpisane: otwórz okno ponownie.
+W oknie pisania menu "Podpis: <nazwa>" wymienia podpis pod "-- "; nigdy
+nie powstaje drugi.

@@ -1,0 +1,17 @@
+# PoPT help (signatures, nl) - lines <= 79 chars, see data/help/README.txt
+@short Handtekeningen en citaat in het berichtencentrum
+Venster "Handtekeningen ...": menu PMS/BBS, of in het schrijfvenster het
+menu "Handtekening: <naam>".
+Lijst: tot 20 handtekeningen met naam en tekst. Nieuw voegt naam en tekst
+toe als nieuwe handtekening, Wijzigen zet ze in de gekozen, Verwijderen
+haalt die weg. Een naam komt maar één keer voor (hoofd/klein gelijk).
+Standaard per roepnaam: welke handtekening vanzelf onder een nieuwe mail
+komt, per eigen roepnaam en type (PN persoonlijk, BL bulletin).
+"* (alle overige)" geldt voor elke eigen roepnaam zonder eigen regel.
+"(geen)" betekent geen handtekening, ook niet die van "*".
+Citaat bij antwoorden: citaat invoegen aan/uit, oudere citaten weglaten
+aan/uit, hoogstens zoveel regels (bandbreedte in de lucht).
+Opslaan schrijft beide samen. Heeft iemand de instellingen intussen
+elders gewijzigd, dan wordt niets overschreven: open het venster opnieuw.
+In het schrijfvenster wisselt het menu "Handtekening: <naam>" de
+handtekening onder "-- "; er komt nooit een tweede.

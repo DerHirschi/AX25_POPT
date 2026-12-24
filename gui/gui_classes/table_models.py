@@ -30,3 +30,22 @@ def traces_change_key(traces: dict) -> tuple:
             last = None
         key.append((call, len(packs) if hasattr(packs, '__len__') else 0, id(last)))
     return tuple(key)
+
+
+TRACE_MAX_AGE_S = 24 * 3600         # the side bar shows the traces of the last day
+
+
+def trace_rows(rows, now=None) -> list:
+    """Rows of the side bar tracer table from the S2 snapshot aprs.traces ([{call, port_id, distance, path,
+    rx_time (epoch)}], newest first): (HH:MM:SS, call, port_id, distance, 'path, path'), traces of the last day."""
+    import time
+    now = time.time() if now is None else now
+    out = []
+    for row in rows or ():
+        rx = float(row.get('rx_time') or 0)
+        call = str(row.get('call', '') or '')
+        if not call or not rx or now - rx >= TRACE_MAX_AGE_S:
+            continue
+        out.append((time.strftime('%H:%M:%S', time.localtime(rx)), call, row.get('port_id', -1),
+                    row.get('distance', 0), ', '.join(row.get('path') or ())))
+    return out

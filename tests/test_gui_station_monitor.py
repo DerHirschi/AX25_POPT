@@ -254,7 +254,8 @@ class TestManager(TkCase):
                               monitor_tree_update=lambda b: queued.append(('tree', list(b))),
                               monFrame=SimpleNamespace(monitor_q_task='q'))
         frames = [dict(_frame()), dict(_frame(frm='MD1OTH', to='MD1ABC'))]
-        fake = SimpleNamespace(_popt_handler=SimpleNamespace(get_monitor_data=lambda: frames), _gui_root=gui,
+        gui.ui_streams = SimpleNamespace(monitor_confs=lambda: frames)        # Fern-GUI S2: the monitor stream
+        fake = SimpleNamespace(_gui_root=gui,
                                _logTag='T: ', add_tasker_q=lambda fn, batch, prio: queued.append((fn, batch)))
         fake._guarded = lambda name, fn, *a: GuiTasker._guarded(fake, name, fn, *a)
         fake._report_exc = mock.Mock()
@@ -271,7 +272,8 @@ class TestManager(TkCase):
         gui = SimpleNamespace(mon_tree_frame=SimpleNamespace(mon_pack_buff=[]), mon_port_on_vars={1: on},
                               mon_filter=None, toplevel_manager=self.tm,
                               monitor_tree_update=lambda b: None, monFrame=SimpleNamespace(monitor_q_task='q'))
-        fake = SimpleNamespace(_popt_handler=SimpleNamespace(get_monitor_data=lambda: [_frame()]), _gui_root=gui,
+        gui.ui_streams = SimpleNamespace(monitor_confs=lambda: [_frame()])    # Fern-GUI S2: the monitor stream
+        fake = SimpleNamespace(_gui_root=gui,
                                _logTag='T: ', add_tasker_q=lambda fn, batch, prio: queued.append(batch))
         fake._guarded = lambda name, fn, *a: GuiTasker._guarded(fake, name, fn, *a)
         fake._report_exc = mock.Mock()

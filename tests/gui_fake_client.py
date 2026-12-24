@@ -4,6 +4,8 @@
     win = SimpleNamespace(ui_client=client, ...)
     client.calls      -> [(command, args)]
     client.queries    -> [(query, args)]
+    FakeUiClient(ports={0: {'name': 'MD-P0'}})      the 'ports' snapshot
+    channel_detail: the channel row plus 'userdb' (a row field 'userdb' of the test, else None)
 """
 from core.ui_port.client import UiClient
 from core.ui_port.commands import CommandRefused
@@ -22,8 +24,9 @@ class FakeUiClient(UiClient):
     role = 'admin'
     client_id = 'local1'
 
-    def __init__(self, channels=None, refuse=()):
+    def __init__(self, channels=None, refuse=(), ports=None):
         self.channels = {int(k): (v if 'ch_id' in v else row(int(k), **v)) for k, v in (channels or {}).items()}
+        self.ports = {int(k): dict(v, port_id=int(k)) for k, v in (ports or {}).items()}
         self.refuse = set(refuse)
         self.calls, self.queries = [], []
         self.version = 1
@@ -43,6 +46,11 @@ class FakeUiClient(UiClient):
         if name == 'channel':
             r = self.channels.get(args.get('ch_id'))
             return dict(r) if r is not None else None
+        if name == 'channel_detail':
+            r = self.channels.get(args.get('ch_id'))
+            return dict(r, userdb=r.get('userdb')) if r is not None else None
+        if name == 'ports':
+            return {port_id: dict(r) for port_id, r in self.ports.items()}
         raise CommandRefused(f'unknown query {name!r}')
 
     def call(self, name, /, **args):
@@ -53,3 +61,56 @@ class FakeUiClient(UiClient):
 
     def close(self):
         self.closed = True
+
+
+class CoreRowsClient(UiClient):
+    """ a UiClient whose channel queries run the core's own row builders (core.ui_port) over fake connections, so a
+    window test reads exactly the rows the core would give - no core, no job runner:
+
+        client = CoreRowsClient(lambda: {1: conn})       # {ch_id: connection-like object}
+        client = CoreRowsClient(dict, port_manager=pm, get_mh=lambda: mh)   # more of the core, by attribute
+        client = CoreRowsClient(get, run_commands=True)  # commands run the core's code too (at once, no job)
+    Snapshots are built again on every read (version goes up each time); commands are recorded in client.calls.
+    The core stand-in stays the same object, so the streams (qso, monitor) keep their state between reads.
+    """
+    origin = 'local'
+    role = 'admin'
+    client_id = 'local1'
+
+    def __init__(self, get_conns, run_commands=False, **core_attrs):
+        import core.ui_port  # noqa: F401  (registers every query)
+        self._get_conns = get_conns
+        self.run_commands = run_commands
+        self.calls, self.queries = [], []
+        self.version = 0
+        self.core = type('_CoreStub', (), {'get_all_connections': lambda _self: dict(self._get_conns() or {})})()
+        for name, value in core_attrs.items():
+            setattr(self.core, name, value)
+
+    def _core(self):
+        return self.core
+
+    def snapshot_version(self, name):
+        self.version += 1
+        return self.version
+
+    def query(self, name, /, **args):
+        from core.ui_port.queries import QUERIES
+        self.queries.append((name, args))
+        q = QUERIES.get(name)
+        if q is None:
+            raise CommandRefused(f'unknown query {name!r}')
+        return q.fnc(self._core(), **args)
+
+    def call(self, name, /, **args):
+        self.calls.append((name, args))
+        if self.run_commands:
+            from core.ui_port.commands import COMMANDS
+            cmd = COMMANDS.get(name)
+            if cmd is None:
+                raise CommandRefused(f'unknown command {name!r}')
+            cmd.fnc(self._core(), **cmd.check_args(args, 'local'))
+        return len(self.calls)
+
+    def close(self):
+        pass

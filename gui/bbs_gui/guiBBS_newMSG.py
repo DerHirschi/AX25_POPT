@@ -211,6 +211,7 @@ class BBS_newMSG(tk.Toplevel):
             self.bind(seq, self._insert_ftext)
         #####################
         self._init_RClick_menu()
+        self._show_sig_name()                   # PRIO 86 M5: the signature the draft came with
 
     def _init_RClick_menu(self):
         if self._text:
@@ -265,6 +266,56 @@ class BBS_newMSG(tk.Toplevel):
                               command=self._save_to_file,
                               underline=0)
         menubar.add_cascade(label=self._getTabStr('edit'), menu=MenuEdit, underline=0)
+        # PRIO 86 M5 (KOORDINATION>GUI-170): 'Signature: <name> ▾' - a switch replaces the old signature below
+        # '-- ' (compose_model.insert_signature), never a second one; filled when it opens (the list may change)
+        self._menubar = menubar
+        self._sig_var = tk.StringVar(self, '')
+        self._sig_menu = tk.Menu(menubar, tearoff=False, postcommand=self._fill_sig_menu)
+        menubar.add_cascade(label=self._sig_label(''), menu=self._sig_menu)
+        self._sig_index = menubar.index('end')
+
+    # ------------------------------------------------------------------ signature (PRIO 86 M5)
+    def _sig_label(self, name: str) -> str:
+        return self._getTabStr('mc_sig_menu').format(name or self._getTabStr('mc_sig_none')) + ' ▾'
+
+    def _body(self) -> str:
+        return self._text.get('1.0', 'end-1c') if self._text else ''
+
+    def _show_sig_name(self):
+        """ the menu head names the signature at the end of the text (none if it is not one of the list) """
+        from gui.msgcenter import signature_model as sm
+        from gui.msgcenter.center_win import signature_cfg
+        name = sm.name_in_body(signature_cfg(), self._body())
+        self._sig_var.set(name)
+        self._menubar.entryconfigure(self._sig_index, label=self._sig_label(name))
+
+    def _fill_sig_menu(self):
+        from gui.msgcenter import signature_model as sm
+        from gui.msgcenter.center_win import signature_cfg
+        cfg = signature_cfg()
+        self._sig_var.set(sm.name_in_body(cfg, self._body()))
+        menu = self._sig_menu
+        menu.delete(0, tk.END)
+        for name, shown in [('', self._getTabStr('mc_sig_none'))] + [(n, n) for n in sm.names(cfg)]:
+            menu.add_radiobutton(label=shown, value=name, variable=self._sig_var,
+                                 command=lambda n=name: self.choose_signature(n))
+        manager = getattr(self._root_win, 'toplevel_manager', None)
+        if callable(getattr(manager, 'open_window', None)):
+            menu.add_separator()
+            menu.add_command(label=self._getTabStr('mc_sig_open'),
+                             command=lambda: manager.open_window('pms_signatures'))
+
+    def choose_signature(self, name: str):
+        """ this signature instead of the one at the end of the text ('' = none) """
+        from gui.msgcenter import signature_model as sm
+        from gui.msgcenter.center_win import signature_cfg
+        if not self._text:
+            return
+        body = sm.switch(self._body(), signature_cfg(), name)
+        self._text.delete('1.0', tk.END)
+        self._text.insert('1.0', body)
+        self._show_sig_name()
+        self._update_msg_size()
 
     def _init_upper_btn_frame(self, root_frame):
         ttk.Button(root_frame,

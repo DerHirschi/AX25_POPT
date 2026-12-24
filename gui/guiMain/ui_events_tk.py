@@ -20,6 +20,7 @@ The mapping is the one of the former core/ui_port/tk_adapter.py (U0-U7), moved h
 """
 import datetime
 import logging
+import tkinter as tk
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -48,6 +49,22 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
     'remote_monitor_update_gui', 'prp_response_update'}))
 
 
+STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
+
+
+def open_toplevels(root) -> list:
+    """ every Toplevel below root, also one opened by another window (a graph of the WX window); only Toplevels
+    are walked into, never the widgets of a window """
+    found, todo = [], [root]
+    while todo:
+        children = getattr(todo.pop(), 'children', None)
+        for child in list(children.values()) if isinstance(children, dict) else ():
+            if isinstance(child, tk.Toplevel):
+                found.append(child)
+                todo.append(child)
+    return found
+
+
 def aprs_pack(pack) -> dict:
     """ a copy of an APRS pack for the windows: rx_time as datetime (epoch seconds since U8d, datetime before) """
     pack = dict(pack or {})
@@ -67,16 +84,66 @@ class TkUiCollector:
         self._events = events
         self._unknown = set()
         self.resyncs = 0
+        # S2 streams (order 3): what is new to read - the QSO and monitor windows take it (ui_streams_tk)
+        self.qso_pending = set()            # channel ids with new QSO entries
+        self.mon_pending = False
+        self.streams_lost = False           # resync: read every stream again
+        # job id -> done(ok, error): a window that must react to the result of its command (ui_access.core_call_then)
+        self.job_waiters = {}
+        # job id -> done(ok, error, result): slow queries (ui_access.core_query_then). Their result reaches only a
+        # subscription of the asking client (KOORDINATION>CORE-94), so the collector keeps one of the client too
+        self.result_waiters = {}
+        self.result_sub, self._result_client = None, None
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
     def drain(self) -> int:
+        n = 0
+        rsub = self.result_sub
+        if rsub is not None and rsub.has_work():
+            n += rsub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
         sub = self.sub
         if sub is None or not sub.has_work():
-            return 0
-        return sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+            return n
+        return n + sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+
+    def results_of(self, client) -> bool:
+        """ Tk thread: the subscription of this client for the results of its slow queries (job_done only, its own
+        jobs only); made once per client, again for a new one. False if the client offers none """
+        if self.result_sub is not None and self._result_client is client:
+            return True
+        self._drop_results()
+        subscribe = getattr(client, 'subscribe', None)
+        if not callable(subscribe):
+            return False
+        try:
+            self.result_sub = subscribe(self._result, kinds=('job_done',), name='tk-results')
+        except RuntimeError as ex:          # no event bus / client closed: no result can come
+            log_throttled(logger, logging.WARNING, 'ui_events_tk_results', f'UI events: no result subscription ({ex})')
+            self.result_sub = None
+            return False
+        self._result_client = client
+        return True
+
+    def _drop_results(self):
+        sub, client = self.result_sub, self._result_client
+        self.result_sub, self._result_client = None, None
+        if sub is not None and client is not None:
+            try:
+                client.unsubscribe(sub)
+            except (RuntimeError, AttributeError):
+                pass                        # closed meanwhile: nothing left to stop
+
+    def _result(self, kind: str, fields: dict):
+        """ the asking client's job_done: the waiting slow query gets ok, error and its result """
+        if kind != 'job_done':
+            return                          # resync: a lost result stays lost, its waiter is dropped by age
+        done = self.result_waiters.pop(fields.get('id'), None)
+        if done is not None:
+            done(bool(fields.get('ok')), str(fields.get('error') or ''), fields.get('result'))
 
     def close(self):
+        self._drop_results()
         sub, self.sub = self.sub, None
         if sub is not None:
             self._events.unsubscribe(sub)
@@ -164,14 +231,21 @@ class TkUiCollector:
         """ U3: True from the window: its save task requests the config save after the GUI state. Else the save is
         requested here, exactly once """
         if self._call('add_save_all_data_task') is not True:
-            # the core's own fallback (it asked the window, the window declined): stays direct until the core
-            # decides it itself (S2 list for DEV-Core) - not over the window's client, which may be gone at quit
-            from cfg.popt_config import POPT_CFG
-            POPT_CFG.request_save()
+            # the window declined (quitting): the core decides whether the config is written now (CORE-64 b;
+            # while close_popt runs its own save writes it, nothing twice)
+            from gui.guiMain.ui_access import client_of, core_call
+            if client_of(self._gui) is not None:
+                core_call(self._gui, 'core.save_declined')
+            else:
+                # a window without UI client (its making failed): the save must not get lost
+                from cfg.popt_config import POPT_CFG
+                POPT_CFG.request_save()
 
     def _ev_job_done(self, f: dict):
-        """ the Tk window shows no job result (the caller of submit() learns it from its own code) """
-        return None
+        """ the result of a command the window waits for (core_call_then); the others it does not show """
+        done = self.job_waiters.pop(f.get('id'), None)
+        if done is not None:
+            done(bool(f.get('ok')), str(f.get('error') or ''))
 
     def _ev_snapshot_changed(self, f: dict):
         """ S2: the Tk window still reads the core directly; it uses the snapshots once its windows move (S2 3) """
@@ -182,14 +256,15 @@ class TkUiCollector:
         return None
 
     def _ev_qso_new(self, f: dict):
-        """ S2 (DEV-Core, order 3 part 4): the QSO stream has new entries; the Tk QSO window still reads the
-        connection's buffer until it moves to the stream (qso(ch_id, since)) """
-        return None
+        """ S2 (order 3): the QSO stream of a channel has new entries - the QSO window reads them in its round """
+        try:
+            self.qso_pending.add(int(f.get('ch_id')))
+        except (TypeError, ValueError):
+            self.streams_lost = True        # no usable channel: read all of them again
 
     def _ev_mon_new(self, f: dict):
-        """ S2 (DEV-Core, order 3 part 4): the monitor stream has new frames; the Tk monitor still reads
-        get_monitor_data until it moves to the stream (monitor(since)) """
-        return None
+        """ S2 (order 3): the monitor stream has new frames - the monitor reads them in its round """
+        self.mon_pending = True
 
     def _ev_port_cfg_applied(self, f: dict):
         """ S2 (DEV-Core, CORE-65): result of port.apply_cfg/reinit/delete; the settings window reads it itself """
@@ -212,12 +287,23 @@ class TkUiCollector:
         return None
 
     def _ev_stats_ready(self, f: dict):
-        """ S2 (DEV-Statistik): a stats.cached refresh is done; the statistics windows ask again themselves """
-        return None
+        """ S2 (DEV-Statistik): a stats.cached refresh is done - every open window with stats_ready(kind, provider)
+        hears it and asks again (first the WX window of DEV-APRS, KOORDINATION>GUI-171); the others ignore it """
+        root = getattr(self._gui, 'main_win', None)
+        for win in open_toplevels(root) if root is not None else ():
+            fnc = getattr(win, STATS_READY_METHOD, None)
+            if not callable(fnc):
+                continue
+            try:
+                fnc(str(f.get('kind') or ''), str(f.get('provider') or ''))
+            except tk.TclError:
+                pass                        # closed while the event was on its way: nothing to show
 
     def _ev_resync(self, f: dict):
         """ events were lost: read again what the core can tell """
         self.resyncs += 1
+        self.streams_lost = True
+        self.mon_pending = True
         log_throttled(logger, logging.WARNING, 'tk_ui_resync',
                       f"UI events: {f.get('dropped', 0)} lost, the window reads the state again")
         self._call('ch_status_update')

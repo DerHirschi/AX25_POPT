@@ -1,6 +1,7 @@
 import importlib.util
 import time
 import tkinter as tk
+from types import SimpleNamespace
 
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
@@ -10,6 +11,7 @@ from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
     security_level, web_problems
 from gui.guiMain.incoming_mode import tip_key
+from gui.guiMain.ui_access import core_call, has_query, snapshot
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -241,10 +243,21 @@ STATUS_FRM_CFG = {
             }
         }
 
+def dx_status_of(state):
+    """ S2: the snapshot dx_state as the DX mode's status() the alarm bar texts read (automation.dx_mode_view):
+    since/end are epoch; None when there is no DX mode """
+    if not state or not state.get('available'):
+        return None
+    st = {'ports': list(state.get('ports') or ()), 'by': state.get('by', ''), 'since': state.get('since') or 0,
+          'until': state.get('end') or 0, 'tail_until': 0}
+    return SimpleNamespace(status=lambda: dict(st))
+
+
 class AlarmIconFrame(tk.Frame):
     def __init__(self, root, main_gui):
         tk.Frame.__init__(self, root, bg='#313336')
         self.pack(fill='x', expand=False)
+        self._main_gui         = main_gui
         self._popt_handler     = main_gui.get_PH_mainGUI()
         self._toplevel_manager = main_gui.toplevel_manager
         # =============================
@@ -344,7 +357,10 @@ class AlarmIconFrame(tk.Frame):
         """ every second: show or hide the DX line; Tk only gets a new text when it changed """
         if self._dx_view is None:
             return
-        self._dx = self._dx_view.get_dx(self._popt_handler)
+        state = snapshot(getattr(self, '_main_gui', None), 'dx_state')
+        if state is None:               # no answer (no client, refused): the line stays as it is
+            return
+        self._dx = dx_status_of(state)
         line = self._dx_view.status_line(self._dx) if self._dx is not None else ''
         if line == self._dx_shown:
             return
@@ -362,8 +378,11 @@ class AlarmIconFrame(tk.Frame):
         tick or right now """
         if self._dx_view is None or self._dx is None:
             return
-        self._dx_view.stop_from_gui(self._dx)
-        self.dx_tasker()
+        # S2: command dx.stop (runs in the next core round; the line goes with the next tick)
+        if core_call(getattr(self, '_main_gui', None), 'dx.stop', reason='gui'):
+            # the line goes at once; if the stop fails, the next tick shows it again (snapshot dx_state)
+            self._dx, self._dx_shown = None, ''
+            self._dx_frame.pack_forget()
 
     def statusbar_tasker(self):
         self._status_frame.tasker()
@@ -589,13 +608,23 @@ class AlarmIconFrame(tk.Frame):
             self._autoTracer_state     = not set_val
 
     def _TracerIcon_tasker(self):
-        """  """
-        tracer  = self._popt_handler.get_aprs_ais()
-        if not tracer:
-            self.set_Tracer(False)
-            return
-        at_active = tracer.tracer_auto_tracer_get_active()
-        t_active  = tracer.tracer_tracer_get_active()
+        """ tracer icon: beacon tracer / auto tracer on """
+        if has_query('aprs.state'):
+            # S2 (area module of DEV-APRS): snapshot aprs.state
+            state = snapshot(getattr(self, '_main_gui', None), 'aprs.state')
+            if state is None:           # no answer (no client, refused): the icon stays as it is
+                return
+            if not state.get('available'):
+                self.set_Tracer(False)
+                return
+            at_active, t_active = bool(state.get('auto_tracer')), bool(state.get('tracer'))
+        else:
+            tracer  = self._popt_handler.get_aprs_ais()
+            if not tracer:
+                self.set_Tracer(False)
+                return
+            at_active = tracer.tracer_auto_tracer_get_active()
+            t_active  = tracer.tracer_tracer_get_active()
         if not t_active and not at_active:
             self.set_Tracer(False)
             self.set_autoTracer(False)

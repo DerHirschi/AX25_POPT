@@ -1,0 +1,17 @@
+# PoPT help (signatures, it) - lines <= 79 chars, see data/help/README.txt
+@short Firme e citazione nel centro messaggi
+Finestra "Firme ...": menu PMS/BBS, oppure nella finestra di scrittura il
+menu "Firma: <nome>".
+Elenco: fino a 20 firme con nome e testo. Nuovo aggiunge nome e testo
+come nuova firma, Modifica li mette in quella scelta, Elimina la toglie.
+Un nome c'è una volta sola (maiuscole = minuscole).
+Predefinita per nominativo: quale firma va da sola sotto un nuovo
+messaggio, per nominativo proprio e tipo (PN personale, BL bollettino).
+"* (tutti gli altri)" vale per ogni nominativo proprio senza voce
+propria. "(nessuna)" significa nessuna firma, nemmeno quella di "*".
+Citazione nella risposta: inserisci citazione sì/no, ometti citazioni
+precedenti sì/no, al massimo tante righe (banda in aria).
+Salva scrive entrambe insieme. Se nel frattempo qualcuno ha modificato le
+impostazioni altrove, nulla viene sovrascritto: riapri la finestra.
+Nella finestra di scrittura il menu "Firma: <nome>" sostituisce la firma
+sotto "-- "; non ce n'è mai una seconda.

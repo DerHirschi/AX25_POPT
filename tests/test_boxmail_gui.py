@@ -67,8 +67,10 @@ class _Base(unittest.TestCase):
         self._stores = {}
         self.conn = FakeConn()
         self.conns = {}
-        self.client = ConnClient(self.conns)
-        self.root_ns = NS(_boxmail_hub=self.hub, channel_index=1, ui_client=self.client)
+        # Fern-GUI S2: the page reads the snapshots and sends with chan.send - the core's own code over self.conns
+        from gui_fake_client import CoreRowsClient
+        self.root_ns = NS(_boxmail_hub=self.hub, channel_index=1,
+                          ui_client=CoreRowsClient(lambda: self.conns, run_commands=True))
 
     def _store(self, own):
         if own not in self._stores:
@@ -112,9 +114,10 @@ class TestHook(_Base):
         calls = []
         frame._update_qso_rx = lambda conn, data: calls.append(('rx', data))
         frame._update_qso_tx = lambda conn, data: calls.append(('tx', data))
-        self.conn.rx_tx_buf_guiData = NS(buffer_read_all=lambda: [('TX', b'R 12\r'),
-                                                                  ('RX', popt_read(12).encode())])
-        frame._update_qso_spooler(self.conn)
+        # Fern-GUI S2: entries of the QSO stream (core/ui_port/streams.py) for the channel of the connection
+        frame.conn_view = lambda ch_id, uid: self.conn
+        frame.spool_entries(self.conn.ch_index, [{'dir': 'TX', 'uid': 'u1', 'raw': b'R 12\r'.hex()},
+                                                 {'dir': 'RX', 'uid': 'u1', 'raw': popt_read(12).encode().hex()}])
         self.hub.observer.close(1)                    # connection gone: the read with its end marker is kept
         self.assertEqual([c[0] for c in calls], ['tx', 'rx'])
         self.assertTrue(self._store('MD1USR').rows('MD1BBS')[12]['complete'])
@@ -236,6 +239,17 @@ class TestView(_Base):
         self.assertTrue(win.winfo_exists())
         self.assertIn('second line', win._text.get('1.0', 'end'))
         self.assertIn('12', win.title())
+
+    def test_unknown_station_encoding_sends_utf8(self):
+        self.conns[1] = self.conn
+        self.conn.user_db_ent = NS(Encoding='EBCDIC-NONE')
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode())
+        self._tick()
+        self.view._tree.selection_set('12')
+        self.view._update_buttons()
+        self.view._read()
+        self.assertEqual(self.conn.sent, [b'R 12\r'])
+        self.assertEqual(self.root_ns.ui_client.calls[-1][1]['encoding'], 'UTF-8')
 
     def test_other_box_does_not_send(self):
         self.conns[1] = self.conn

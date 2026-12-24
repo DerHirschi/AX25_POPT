@@ -86,10 +86,12 @@ class _Base(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.bbs = mock.Mock(spec=['get_pms_cfg', 'set_in_msg_notNew'])
         self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST'}
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs, api=SimpleNamespace(set_pmsMailAlarm=lambda _x: None))
+        handler = SimpleNamespace(get_bbs=lambda: self.bbs)
         self.manager = SimpleNamespace(MSG_Center_win=None, newPMS_MSG_win=None)
+        from gui_fake_client import CoreRowsClient
         self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10)
+                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10,
+                                        ui_client=CoreRowsClient(dict))
 
     def open(self):
         from gui.msgcenter.center_win import MessageCenter
@@ -110,6 +112,20 @@ class _Base(unittest.TestCase):
 
 
 class TestWindow(_Base):
+    def test_open_resets_the_mail_alarm(self):
+        """ Fern-GUI S2: the mail alarm goes off with the command alarm.reset, not with core.api """
+        self.open()
+        self.assertIn(('alarm.reset', {'name': 'pms_mail'}), self.root_win.ui_client.calls)
+
+    def test_old_path_knows_the_own_bbs_for_times(self):
+        """ KOORDINATION>GUI-172: the list page and the head get the own BBS call (an own local mail: local time) """
+        win = self.open()
+        self.assertEqual(win._page.own, 'MD1HST')
+        mail = {'from_call': 'MD1HST', 'from_bbs': 'MD1HST', 'to_call': 'MD2ABC', 'time': '2026-12-24 17:30:00'}
+        with mock.patch('gui.msgcenter.data_model.time_is_local', return_value=True) as rule:
+            win._show_head(mail)
+        self.assertEqual(rule.call_args[0][2:], ('pms_in', 'MD1HST'))
+
     def test_tree_list_preview(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             win = self.open()
@@ -137,7 +153,8 @@ class TestWindow(_Base):
         win._toggle_route()
         win.update()
         self.assertTrue(win._route.winfo_ismapped())
-        self.bbs.set_in_msg_notNew.assert_called_once_with('2_MD2BBS')   # read: no longer new
+        # GUI-163: 'read' only after the delay (default 1.5 s), see test_gui_msgcenter_read_delay
+        self.bbs.set_in_msg_notNew.assert_not_called()
 
     def test_folder_change_and_partner(self):
         win = self.open()

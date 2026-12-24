@@ -56,6 +56,77 @@ def core_call(owner, name: str, /, **args) -> int:
         return 0
 
 
+def has_query(name: str) -> bool:
+    """ the core of this process registered the query / snapshot (an area module of a specialist, e.g. aprs.state):
+    until R54 brings them in, the window keeps its direct path (removed after the integration) """
+    from core.ui_port.queries import QUERIES
+    return name in QUERIES
+
+
+JOB_WAITERS_MAX = 64          # results waited for at once; an older one is dropped (its job_done got lost)
+
+
+def core_call_then(owner, name: str, done, /, **args) -> int:
+    """ core_call, and done(ok, error) in the Tk thread when its job_done arrives (the command runs in the next
+    core round); the job id, 0 if refused at once (done is not called then) """
+    job = core_call(owner, name, **args)
+    waiters = None
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+        waiters = getattr(getattr(obj, 'ui_collector', None), 'job_waiters', None) if obj is not None else None
+        if isinstance(waiters, dict):
+            break
+    if job and isinstance(waiters, dict):
+        while len(waiters) >= JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))
+        waiters[job] = done
+    return job
+
+
+def _collector_of(owner):
+    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
+                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None), getattr(owner, '_root_win', None)):
+        col = getattr(obj, 'ui_collector', None) if obj is not None else None
+        if col is not None:
+            return col
+    return None
+
+
+def core_query_then(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: a slow query (query(..., slow=True), KOORDINATION>CORE-94) - done(ok, error, result) in the Tk
+    thread when its job_done arrives; the result reaches only a subscription of the asking client, the collector
+    keeps one (TkUiCollector.results_of). A query that is not slow answers at once: done(True, '', answer) now.
+    The job id; -1 for a query that answered at once; 0 if refused or without client / collector (done is not
+    called then) """
+    client, col = client_of(owner), _collector_of(owner)
+    if client is None or col is None or not hasattr(col, 'result_waiters'):
+        log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
+                      f"GUI: query {name!r} not sent, no connection to the core (UiClient)")
+        return 0
+    from core.ui_port.queries import QUERIES
+    slow = bool(getattr(QUERIES.get(name), 'slow', False))
+    if slow and not col.results_of(client):
+        return 0
+    from core.ui_port.commands import CommandRefused
+    from core.ui_port.jobs import JobFailed
+    from core.ui_port.queries import QueryTimeout
+    try:
+        answer = client.query(name, **args)
+    except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
+        return 0
+    if not slow:
+        done(True, '', answer)
+        return -1
+    job = int(answer or 0)
+    if job:
+        waiters = col.result_waiters
+        while len(waiters) >= JOB_WAITERS_MAX:
+            waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
+        waiters[job] = done
+    return job
+
+
 def core_query(owner, name: str, /, **args):
     """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered """
     client = client_of(owner)
@@ -69,6 +140,28 @@ def core_query(owner, name: str, /, **args):
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
         return None
+
+
+def cfg_area_version(owner, area: str) -> int:
+    """ the version of a core config area now: a settings window keeps it when it reads, as base for saving """
+    return int(mirror_of(owner).version(area) or 0)
+
+
+def cfg_areas_set(owner, values: dict, done, bases: dict = None) -> int:
+    """ Tk thread: core config areas {area: value} of one settings window, all or nothing - the command
+    cfg.set_many with bases {area: version the window read} (cfg_area_version; missing: the current one),
+    done(ok, error) when its job_done arrives; the job id. The core
+    normalizes each area (cfg_mirror.set_area) and saves soon; a stale area gives ok=False 'StaleVersion: ...'.
+    Refused or without client: done(False, '') at once and 0 - the GUI never writes the core config itself """
+    if not values:
+        return 0
+    bases = dict(bases or {})
+    items = [{'area': area, 'value': value, 'base_version': int(bases.get(area, cfg_area_version(owner, area)))}
+             for area, value in values.items()]
+    job = core_call_then(owner, 'cfg.set_many', done, items=items)
+    if not job:
+        done(False, '')
+    return job
 
 
 def gui_cfg_set(owner, area: str, value):
@@ -120,3 +213,24 @@ def channel_row(owner, ch_id: int):
     if not ch_id:
         return None
     return core_query(owner, 'channel', ch_id=int(ch_id))
+
+
+def _row_of(rows, ch_id):
+    rows = rows or {}
+    return rows.get(int(ch_id), rows.get(str(int(ch_id))))      # int keys here, str keys after JSON
+
+
+def channel_state(owner, ch_id: int):
+    """ the state row of a channel (snapshot 'channel_states': L3 state, PacLen, MaxFrame, T2, RTT, buffers, RNR,
+    link holder ...) for reads in every round; None without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channel_states'), ch_id)
+
+
+def channel_snap(owner, ch_id: int):
+    """ the row of the snapshot 'channels' (calls, port, start time, link, pipe) for reads in every round; None
+    without connection or for channel 0 """
+    if not ch_id:
+        return None
+    return _row_of(snapshot(owner, 'channels'), ch_id)

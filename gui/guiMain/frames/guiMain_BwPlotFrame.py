@@ -1,8 +1,9 @@
 """
     PoPT - main window side frame: live load of the radio ports, last 10 minutes (PRIO 30, DEV-Statistik).
 
-    Data: MH.get_bandwidth_all(bauds) -> (generation, {port_id: load % per 10 s, oldest first}) from
-    PortStatistic (memory, 10 s buckets). Ports without a radio channel (AXIP, Telnet) are left out.
+    Data (Fern-GUI S2): the query mh_bandwidth -> {generation, ports: {port_id: load % per 10 s, oldest first}}
+    (MH.get_bandwidth_all in the core: PortStatistic, memory, 10 s buckets) and the snapshot ports (name, radio).
+    Ports without a radio channel (AXIP, Telnet) are left out.
 
     Look like the statistics window (gui/plots/statistic/panels.ChartPanel): theme colours, grid, palette,
     "now" on the right, y axis in steps 10/25/50/100 %. The legend names each port with its mean over the
@@ -17,10 +18,10 @@ from tkinter import ttk
 
 from matplotlib.figure import Figure
 
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
+from gui.guiMain.ui_access import core_query, snapshot
 from gui.plots.statistic.panels import _Themed
 
 BW_BUCKET_SEC = 10
@@ -39,15 +40,13 @@ def y_top(values) -> float:
     return Y_STEPS[-1]
 
 
-def radio_ports(ports: dict) -> dict:
-    """ {port_id: (name, baud)} of the running ports with a radio channel """
+def radio_ports(rows: dict) -> dict:
+    """ {port_id: (name, baud)} of the ports with a radio channel, from the rows of the snapshot ports """
     out = {}
-    for port_id in sorted(ports):
-        cfg = POPT_CFG.get_port_CFG_fm_id(port_id) or {}
-        if str(cfg.get('parm_PortTyp', '')).upper() in NO_RADIO_TYPES:
+    for port_id, row in sorted((int(k), v) for k, v in (rows or {}).items()):
+        if not row.get('radio'):
             continue
-        baud = cfg.get('parm_baud', 1200) or 1200
-        out[port_id] = (str(cfg.get('parm_PortName', '') or f'Port {port_id}'), baud)
+        out[port_id] = (str(row.get('name', '') or f'Port {port_id}'), int(row.get('baud', 1200) or 1200))
     return out
 
 
@@ -55,7 +54,6 @@ class BwPlotFrame(ttk.Frame, _Themed):
     def __init__(self, gui_root_cl, parent):
         super().__init__(parent)
         self._gui_root = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
         self._tr = lambda key: get_strTab(key, POPT_CFG.get_guiCFG_language())
         self._ports = {}            # port_id -> (name, baud) of the last drawing
         self._lines = {}            # port_id -> Line2D
@@ -140,7 +138,7 @@ class BwPlotFrame(ttk.Frame, _Themed):
         """ GUI tasker (5 s, Tk thread): redraw when on screen and the data changed """
         if not self.is_on_screen():
             return
-        ports = radio_ports(getattr(self._popt_handler.port_manager, 'ax25_ports', {}) or {})
+        ports = radio_ports(snapshot(self._gui_root, 'ports'))
         if ports != self._ports:
             self._ports = ports
             self._hidden &= set(ports)
@@ -149,23 +147,21 @@ class BwPlotFrame(ttk.Frame, _Themed):
         self._fill()
 
     def _read(self):
-        mh = self._popt_handler.get_MH
-        bauds = {port_id: baud for port_id, (_name, baud) in self._ports.items()}
-        if hasattr(mh, 'get_bandwidth_all'):
-            return mh.get_bandwidth_all(bauds)
-        # older core: newest first per port, no generation
-        return None, {pid: list(reversed(mh.get_bandwidth(pid, baud))) for pid, baud in bauds.items()}
+        """ (generation, {port_id: loads}) or None (refused, no answer: keep the old picture) """
+        got = core_query(self._gui_root, 'mh_bandwidth')
+        if not isinstance(got, dict):
+            return None
+        return got.get('generation'), {int(k): list(v) for k, v in (got.get('ports') or {}).items()}
 
     def _fill(self, force=False):
         if not self._ports:
             self._data = {}
             self.canvas.draw_idle()
             return
-        try:
-            gen, data = self._read()
-        except Exception as ex:          # core going down: keep the old picture
-            logger.debug(f"BW-Plot: {ex!r}")
+        got = self._read()
+        if got is None:
             return
+        gen, data = got
         if not force and gen is not None and gen == self._gen:
             return
         self._gen, self._data = gen, data

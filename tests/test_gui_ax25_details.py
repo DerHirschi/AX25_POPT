@@ -52,6 +52,23 @@ class TestRows(unittest.TestCase):
         self.assertEqual(got['digis'], 'direct')
         self.assertEqual(got['t1'], '- s')
 
+    def test_snapshot_rows_show_the_same(self):
+        """ Fern-GUI S2: the pane reads the snapshots channel_states / channels (the core's own row builders); the
+        values must be those of the connection itself """
+        from core.ui_port.chan_port import state_row
+        from gui_fake_client import CoreRowsClient
+        now = 1000.0
+        for kw in ({'via_calls': ['MD2DIG', 'MD3DIG'], 'get_port_cfg': {'parm_T2_auto': False}, 'parm_MaxFrame': 3,
+                    'parm_PacLen': 128, '_parm_T3': 180, 'get_param_T2': 1.5, 't1': now + 4.6, 't3': now + 120,
+                    'tx_byte_count': 300, 'rx_byte_count': 4096, 'get_tx_buff_len': 0, 'n2': 1, 'parm_N2': 20,
+                    'comp_link': SimpleNamespace(snapshot=lambda: {'state': 'on', 'saved_pct': 38})},
+                   {'via_calls': [], 'parm_MaxFrameAuto': True, 'parm_MaxFrame': 7, 'modulo': 128, 't1': 0,
+                    'parm_N2': 10, 'parm_PacLen': 256, 'get_tx_buff_len': 2048}):
+            st = _station(vs=2, vr=5, port_id=2, port_name='KISS', **kw)
+            chan = CoreRowsClient(lambda: {1: st}).query('channels')[1]
+            self.assertEqual(pairs(det.station_of(state_row(st), chan), now), pairs(st, now), kw)
+        self.assertIsNone(det.station_of(None))
+
     def test_three_rows_of_five(self):
         table = det.rows(_station(), tr)
         self.assertEqual([len(r) for r in table], [det.PAIRS] * det.ROWS)
@@ -202,8 +219,11 @@ class _ChGui:
         self.switched = []
         self.vars = {}
 
-    def get_PH_mainGUI(self):
-        return SimpleNamespace(get_all_connections=lambda: self.conns)
+    @property
+    def ui_client(self):
+        # Fern-GUI S2: the channel buttons read the snapshots channels/channel_states, built by the core's code
+        from gui_fake_client import CoreRowsClient
+        return CoreRowsClient(lambda: self.conns)
 
     def get_ch_var(self, ch_index=0):
         return self.vars.setdefault(ch_index, SimpleNamespace(new_data_tr=False))

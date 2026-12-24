@@ -18,6 +18,7 @@ from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.UserDB.userdb_notice import save_blocked
 from gui.UserDB import overview_model as ovm
+from gui.guiMain.ui_access import channel_snap
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
@@ -591,10 +592,11 @@ class UserDB(tk.Toplevel):
         self._clean_ent()
 
     def _select_entry_fm_ch_id(self):
-        conn = self._root_win.get_conn()
-        if conn is not None:
-            self.current_ent = conn.user_db_ent
-            self._set_var_to_ent()
+        # S2: the station of the channel from the snapshot channels; the core takes its entry the same way
+        # (get_entry(to_call): the call, else its base call)
+        row = channel_snap(self._root_win, getattr(self._root_win, 'channel_index', 0))
+        if row and row.get('to_call'):
+            self._select_entry_fm_key(row['to_call'])
 
     def _select_entry_fm_key(self, key: str):
         if key not in self._user_db.db.keys() and '-' in str(key):   # RM1: call with SSID, entry without

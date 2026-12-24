@@ -11,6 +11,7 @@ from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
 from gui.guiMain import incoming_mode
 from gui.guiMain import tasker_profile
+from gui.guiMain.ui_access import snapshot
 from gui.guiMain.tk_gc import MainThreadGC
 from gui import guiNotifyPopup
 from sound.popt_sound import SOUND
@@ -384,10 +385,10 @@ class GuiTasker:
     def _check_port_blocking_task(self):
         """ the icon follows the stored incoming mode of the security center (R43) and a moment's hold of the
             ports without one (start until the release, --start-blocked, closing) """
-        port_manager = getattr(self._popt_handler, 'port_manager', None)
+        # S2: snapshot core_state (glb_port_blocking: 0 off, 1 ignore, 2 reject, 3 reject with text)
         try:
-            port_state = int(port_manager.get_glb_port_blocking()) if port_manager is not None else 0
-        except (AttributeError, TypeError, ValueError):
+            port_state = int((snapshot(self._gui_root, 'core_state') or {}).get('glb_port_blocking', 0) or 0)
+        except (TypeError, ValueError):
             port_state = 0
         mode = incoming_mode.current_mode()
         self._Alarm_Frame.set_PortBlocking(set_on=incoming_mode.icon_on(mode, port_state), mode=mode)
@@ -398,7 +399,9 @@ class GuiTasker:
 
     ######################################################################
     def _monitor_task(self):
-        mon_buff = self._popt_handler.get_monitor_data()
+        # S2: the monitor stream of the UI client (ui_streams_tk), read when the core said mon_new
+        reader = getattr(self._gui_root, 'ui_streams', None)
+        mon_buff = reader.monitor_confs() if reader is not None else []
         if not mon_buff:
             return False
         # PRIO 65 D4: station monitor windows get the raw frames (before port switches and main filter)

@@ -1,4 +1,5 @@
 import time
+import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
@@ -47,7 +48,7 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
-from gui.guiMain.ui_access import busy_channels, channel_row, core_call, gui_cfg_set
+from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_query, gui_cfg_set
 
 
 
@@ -146,6 +147,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ######################################
         ######################################
         self._popt_handler = popt_handler
+        # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
+        # the window's build already sends commands (RX echo)
+        self.ui_client, self.cfg_mirror = self._make_ui_client()
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._get_colorMap = lambda : COLOR_MAP.get(self.style_name, ('#000000',  '#d9d9d9'))
         ######################################
@@ -394,16 +398,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
         self.ui_collector = self._make_ui_collector()
         self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
-        # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror
-        self.ui_client, self.cfg_mirror = self._make_ui_client()
+        # S2 (order 3): QSO and monitor as streams of the UI client, read on the collector's qso_new / mon_new
+        from gui.guiMain.ui_streams_tk import StreamReader
+        self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
         self._popt_handler.set_gui(self)
+        # S2: set_gui builds the snapshots (prime); the monitor's port colours come from the snapshot ports
+        self.monFrame.set_tags()
         #######################
         # LOOP LOOP LOOP
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)
         logger.info(self._logTag + 'Init Done')
         logger.info(self._logTag + "Unblocking Ports")
-        self._popt_handler.port_manager.unblock_all_ports()
+        core_call(self, 'port.unblock_all')                 # S2: runs in the first core round
         logger.info(self._logTag + 'Start Tasker')
         self.main_win.mainloop()
 
@@ -567,7 +574,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_bake.set(guiCfg.get('gui_cfg_beacon', False))
         self.setting_rx_echo.set(guiCfg.get('gui_cfg_rx_echo', False))
         self.set_rxEcho_icon(self.setting_rx_echo.get())
-        self._popt_handler.port_manager.rx_echo_on = bool(self.setting_rx_echo.get())
+        core_call(self, 'monitor.rx_echo', on=bool(self.setting_rx_echo.get()))
         """
         if is_linux() and not is_macos():
             self.setting_sprech.set(guiCfg.get('gui_cfg_sprech', False))
@@ -1104,15 +1111,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     #######################################################################
     # DISCO
     def disco_conn(self):
-        conn = self.get_conn(self.channel_index)
-        if conn is not None:
-            conn.conn_disco()
+        if channel_row(self, self.channel_index) is not None:          # no connection: nothing, as before
+            core_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
         if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
                                   message=self._getTabStr('disconnect_all_ask'),
                                   parent=self.main_win):
-            self._popt_handler.connection_manager.disco_all_Conn()
+            core_call(self, 'chan.disconnect_all')
 
     # DISCO ENDE
     def kaffee(self):
@@ -1121,13 +1127,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #self.open_RoutingTab_win()
 
     def do_priv(self, event=None):
-        conn = self.get_conn()
-        if conn is not None:
-            if conn.user_db_ent:
-                if conn.user_db_ent.sys_pw:
-                    conn.cli.start_baycom_login()
-                else:
-                    self.toplevel_manager.open_settings_window('priv_win')
+        # S2: query chan_priv (None without connection or UserDB entry); with a password the command
+        # chan.priv_login (the stored values again) starts the login, without one the Priv window opens
+        ch_id = int(self.channel_index or 0)
+        priv = core_query(self, 'chan_priv', ch_id=ch_id) if ch_id else None
+        if priv:
+            if priv['sys_pw']:
+                core_call(self, 'chan.priv_login', ch_id=ch_id, sys_pw=priv['sys_pw'], attempts=priv['attempts'],
+                          fill=priv['fill'], login_cmd=priv['login_cmd'])
+            else:
+                self.toplevel_manager.open_settings_window('priv_win')
 
     #######################################################################
     #######################################################################
@@ -1264,23 +1273,21 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         dur_var = 'Time: --:--:-- / --:--:--'
         bps_var = 'BPS: ---.---'
         next_tx = 'TX in: --- s'
-        conn = self.get_conn()
-        if conn:
-            if conn.ft_obj:
-                ft_obj = conn.ft_obj
-                percentage_completion, data_len, data_sendet, time_spend, time_remaining, baud_rate = ft_obj.get_ft_infos()
-                prog_val = percentage_completion
-                prog_var = f"{percentage_completion} %"
-                data_len = get_kb_str_fm_bytes(data_len)
-                data_sendet = get_kb_str_fm_bytes(data_sendet)
-                size_var = f'Size: {data_sendet} / {data_len}'
-                t_spend = conv_timestamp_delta(time_spend)
-                t_remaining = conv_timestamp_delta(time_remaining)
-                dur_var = f'Time: {t_spend} / {t_remaining}'
-                bps_var = f"BPS: {format_number(baud_rate)}"
-                if ft_obj.param_wait:
-                    n_tx = ft_obj.last_tx - time.time()
-                    next_tx = f'TX in: {max(round(n_tx), 0)} s'
+        # S2: the running transfer of the channel - channel_states says whether one runs (snapshot), only then
+        # the query channel_detail (its ft rows: the running one first)
+        ft = self._ft_running_row()
+        if ft is not None:
+            prog_val = ft.get('pct', 0.0)
+            prog_var = f"{prog_val} %"
+            size_var = f"Size: {get_kb_str_fm_bytes(ft.get('done', 0))} / {get_kb_str_fm_bytes(ft.get('size', 0))}"
+            left = ft.get('left')
+            t_spend = conv_timestamp_delta(datetime.timedelta(seconds=ft.get('spent', 0) or 0))
+            t_remaining = conv_timestamp_delta(datetime.timedelta(seconds=left) if left is not None else None)
+            dur_var = f'Time: {t_spend} / {t_remaining}'
+            bps_var = f"BPS: {format_number(ft.get('baud', 0))}"
+            if ft.get('wait'):
+                n_tx = (ft.get('last_tx') or time.time()) - time.time()
+                next_tx = f'TX in: {max(round(n_tx), 0)} s'
 
         if self.ft_duration_var.get() != dur_var:
             self.tabbed_sideFrame.ft_progress['value'] = prog_val
@@ -1290,6 +1297,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.ft_duration_var.set(dur_var)
             self.ft_bps_var.set(bps_var)
             self.ft_next_tx_var.set(next_tx)
+
+    def _ft_running_row(self):
+        """ the ft row (ft_status.active_rows + last_tx) of the transfer running on this channel, or None """
+        ch = int(self.channel_index or 0)
+        state = channel_state(self, ch)
+        if not state or not state.get('ft_dir'):
+            return None
+        detail = core_query(self, 'channel_detail', ch_id=ch) or {}
+        rows = [row for row in detail.get('ft') or () if int(row.get('ch', ch)) == ch]
+        return rows[0] if rows else None
 
     #########################################
     # Alarms, bell, DX alarm, tracer: gui/guiMain/guiMain_AlarmMixin.py (G7)

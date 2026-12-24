@@ -21,9 +21,11 @@ from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
+from gui.guiMain.ui_access import core_call, has_query
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
+from gui.msgcenter import port_model as pm
 from gui.msgcenter import folder_model as fm
 from gui.msgcenter import route_model as rm
 from gui.msgcenter import way_model as wy
@@ -39,7 +41,32 @@ SEARCH_W = 16                   # chars of the search field at the minimum size,
 QUICK_W = 14                    # chars of the quick filter
 ROUTE_H = 64                    # E8: the way of the mail under its head (APRS route drawing)
 SEARCH_WINDOWS = 20            # word search: at most so many windows by itself, then the 'more' button
+AUTO_MORE_AT = 0.9              # GUI-168: the lower end of the list's view from here on loads the next page
 REFRESH_MS = 5000               # tree counts and status line; the facade caches its counts 5 s
+# KOORDINATION>GUI-163 (user): an unread mail selected alone this long is marked read, as in Thunderbird.
+# Seconds; 0 = at once, READ_NEVER = never. GUI config area (gui_main_parm), no core command.
+READ_DELAY_KEY = 'guiMsgC_parm_read_delay'
+READ_NEVER = -1.0
+READ_DELAY_DEF = 1.5
+READ_DELAYS = (READ_NEVER, 0.0, 1.0, READ_DELAY_DEF, 2.0, 3.0, 5.0)
+READ_FOLDERS = ('pms_in', 'pms_bl')
+
+
+def read_delay_cfg() -> float:
+    """ the stored delay (seconds), READ_NEVER for 'never'; anything unknown -> the default """
+    try:
+        value = float(POPT_CFG.load_guiPARM_main().get(READ_DELAY_KEY, READ_DELAY_DEF))
+    except (TypeError, ValueError):
+        return READ_DELAY_DEF
+    return READ_NEVER if value < 0 else value
+
+
+def read_delay_text(value: float, tr) -> str:
+    if value < 0:
+        return tr('mc_read_never')
+    if value == 0:
+        return tr('mc_read_now')
+    return f"{value:g} s".replace('.', tr('mc_dec_sep'))
 TIME_FMT = '%d.%m.%y %H:%M'
 STAR, NEW_MARK = '★', '●'
 # toolbar: action -> string key; the order is the order of the buttons
@@ -152,17 +179,21 @@ class MessageCenter(PoPTToplevel):
                                                                getattr(root_win, 'text_size', 10)))
         self.toplevel_manager = root_win.toplevel_manager
         self._ph = root_win.get_PH_mainGUI()
-        try:
-            self._ph.api.set_pmsMailAlarm(False)
-        except AttributeError:
-            pass                            # no api (tests): no mail alarm to reset
-        from bbs.bbs_center_facade import BbsCenterRead
-        self._facade = BbsCenterRead(self._get_bbs)
-        from bbs import bbs_center_facade
-        write_cls = getattr(bbs_center_facade, 'BbsCenterWrite', None)       # DEV-BBS delivers it (BBS>GUI-63)
-        self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
+        core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
+        # S2 (order 8): DEV-BBS' names over the facade; until R54 brings them in, the old facades on the BBS object
+        self._port = has_query('bbs.msg_list')
+        if self._port:
+            self._facade = pm.PortRead(root_win)
+            self._write_facade = pm.PortWriter(root_win, self.after)
+        else:
+            from bbs.bbs_center_facade import BbsCenterRead
+            self._facade = BbsCenterRead(self._get_bbs)
+            from bbs import bbs_center_facade
+            write_cls = getattr(bbs_center_facade, 'BbsCenterWrite', None)   # DEV-BBS delivers it (BBS>GUI-63)
+            self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
         self._runner = HoldRunner(name='MsgCenterGui')
         self._poll_id = self._refresh_id = None
+        self._read_timer = None             # GUI-163: the pending 'mark read' of the selected mail
         self._closing = False
         self._item = folder if folder in fm.FOLDER_IDS else 'pms_in'
         self._page = dm.ListPage()
@@ -174,6 +205,7 @@ class MessageCenter(PoPTToplevel):
         self._tips = []
         self._write_error = ''
         self._windows = 0
+        self._loading = None                # GUI-168: token of the list query on its way
         self._build()
         self._bind_keys()
         self._refresh_tree()
@@ -206,6 +238,14 @@ class MessageCenter(PoPTToplevel):
     def _writer(self):
         """ the write facade of DEV-BBS, None until it is there """
         return self._write_facade
+
+    def _run_write(self, plan, on_done):
+        """ a write plan; on_done((all ok, first error text), error) in the Tk thread. Over the facade the commands
+        go out from here (Tk thread), else the old facade runs in the helper thread """
+        if self._port:
+            self._write_facade.run(plan, on_done)
+        else:
+            self._submit(wm.run_plan, self._writer(), plan, on_done=on_done)
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -268,7 +308,7 @@ class MessageCenter(PoPTToplevel):
                                command=lambda c=col: self._sort_by(c))
             self._list.column(col, width=width, anchor=anchor, stretch=col == 'subject', minwidth=20)
         list_sb = ttk.Scrollbar(top, orient=tk.VERTICAL, command=self._list.yview)
-        self._list.configure(yscrollcommand=list_sb.set)
+        self._list.configure(yscrollcommand=lambda first, last: self._list_scrolled(list_sb, first, last))
         list_sb.pack(side=tk.RIGHT, fill=tk.Y)
         self._list.pack(fill=tk.BOTH, expand=True)
         self._list.bind('<<TreeviewSelect>>', self._list_selected)
@@ -291,6 +331,20 @@ class MessageCenter(PoPTToplevel):
                                     command=self._toggle_route)
         route_chk.grid(row=0, column=1, sticky='ne', padx=(8, 0))
         self._tips.append(Tooltip(route_chk, self._getTabStr('mc_tip_route')))
+        # GUI-163: 'mark read after' beside the subject (no row of its own: no scroll at 1280x720)
+        read_f = ttk.Frame(head)
+        read_f.grid(row=1, column=1, sticky='ne', padx=(8, 0))
+        ttk.Label(read_f, text=self._getTabStr('mc_read_after')).pack(side=tk.LEFT)
+        self._read_names = {d: read_delay_text(d, self._getTabStr) for d in READ_DELAYS}
+        delay = read_delay_cfg()
+        if delay not in self._read_names:
+            self._read_names[delay] = read_delay_text(delay, self._getTabStr)
+        self._read_delay_var = tk.StringVar(self, self._read_names[delay])
+        read_box = ttk.Combobox(read_f, textvariable=self._read_delay_var, state='readonly', width=7,
+                                values=list(self._read_names.values()))
+        read_box.pack(side=tk.LEFT, padx=(4, 0))
+        read_box.bind('<<ComboboxSelected>>', lambda _e: self._read_delay_chosen())
+        self._tips.append(Tooltip(read_f, self._getTabStr('mc_tip_read_after')))
         self._route = MailRouteSchema(head, width=1, height=ROUTE_H)
         self._route.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(2, 0))
         # R50 sketch 2.3a stage A: 'way of this mail' in the BBS folders, one line (the full text as tooltip);
@@ -456,9 +510,11 @@ class MessageCenter(PoPTToplevel):
         item, query = self._item, self._query()
         args = self._page.first_args(item, query)
         self._windows = 0
+        token = self._loading_now()
         self._show_rows()
         self._count_label.configure(text=self._getTabStr('mc_loading'))
-        self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
+        self._submit(lambda: self._facade.list(**args),
+                     on_done=lambda a, e: self._list_done(a, e, item, query, token))
 
     def _set_columns(self):
         """ the folder decides the columns (sketch 2.3: the forward queue shows BID, type, waiting since) """
@@ -486,18 +542,58 @@ class MessageCenter(PoPTToplevel):
             return self._getTabStr('mc_tip_rerouted')
         return ''
 
+    def _loading_now(self) -> object:
+        """ GUI-168: a list query is on its way - no second one (scrolling, the button); its token, so that a late
+        answer of an older list does not end the wait of the new one """
+        self._loading = object()
+        self._more.configure(text=self._getTabStr('mc_loading'))
+        self._more.state(['disabled'])
+        return self._loading
+
     def _load_more(self):
+        if self._loading is not None:
+            return                  # one list query at a time (GUI-168)
         args = self._page.more_args()
         if args is None:
             return
         item, query = self._page.item_id, self._page.query
-        self._submit(lambda: self._facade.list(**args), on_done=lambda a, e: self._list_done(a, e, item, query))
+        token = self._loading_now()
+        self._submit(lambda: self._facade.list(**args),
+                     on_done=lambda a, e: self._list_done(a, e, item, query, token, more=True))
 
-    def _list_done(self, answer, error, item, query):
+    def _update_more(self):
+        """ the button 'load more' (the fallback for keys and screen readers): 'loading …' while a query is on its
+        way, else usable when there is more """
+        if self._loading is not None:
+            return
+        self._more.configure(text=self._getTabStr('mc_more'))
+        self._more.state(['!disabled'] if self._page.more_args() is not None else ['disabled'])
+
+    def _list_scrolled(self, bar, first, last):
+        """ yscrollcommand of the list: the scrollbar, and near the end the next page by itself (GUI-168) - the
+        wheel, the scrollbar and the keys all move the view. A list that fits (no scrolling) loads nothing """
+        bar.set(first, last)
+        try:
+            first, last = float(first), float(last)
+        except (TypeError, ValueError):
+            return
+        if first <= 0.0 and last >= 1.0:
+            return                  # it all fits: the button loads more
+        if last >= AUTO_MORE_AT and self._loading is None and self._page.more_args() is not None:
+            self.after_idle(self._load_more)
+
+    def _list_done(self, answer, error, item, query, token=None, more=False):
         if self._closing or not self.winfo_exists():
             return
+        if token is not None and token is self._loading:
+            self._loading = None
+            self._update_more()
+        self._page.own = self._own_for_times()
         if self._page.take(None if error is not None else answer, item, query):
+            top = self._list.yview()[0] * len(self._rows) if more else 0
             self._show_rows()
+            if more and self._rows:
+                self._list.yview_moveto(top / len(self._rows))     # the view stays where it was
             # a word search reads bounded windows (DEV-DB): go on by itself until a page is full, then by 'more'
             if self._page.searching and len(self._page.rows) < dm.PAGE and self._windows < SEARCH_WINDOWS:
                 self._windows += 1
@@ -521,7 +617,7 @@ class MessageCenter(PoPTToplevel):
             self._count_label.configure(text=self._getTabStr('mc_no_data'))
         else:
             self._count_label.configure(text=self._getTabStr('mc_count').format(len(rows), total))
-        self._more.state(['!disabled'] if self._page.more_args() is not None else ['disabled'])
+        self._update_more()
         self._set_preview('')
         self._mail = None
         self._show_head(None)
@@ -537,22 +633,86 @@ class MessageCenter(PoPTToplevel):
 
     def _list_selected(self, _event=None):
         self._update_buttons()
+        self._cancel_read_timer()               # GUI-163: the selection moved on before the delay ran out
         rows = self.selected_rows()
         if len(rows) != 1:
-            return
+            return                              # several selected: nothing is marked
         folder, key = fm.folder_of(self._item), dm.key_of(self._item, rows[0])
         self._submit(lambda: self._facade.read(folder, key),
                      on_done=lambda mail, err: self._read_done(mail, err, key))
-        if rows[0].get('new') and folder in ('pms_in', 'pms_bl'):
-            self._submit(self._mark_read, folder, rows[0])
+        if rows[0].get('new') and folder in READ_FOLDERS:
+            self._arm_read(key)
 
-    def _mark_read(self, folder: str, row: dict):
-        """ helper thread: a read mail is no longer new (as the old center did) """
+    # ------------------------------------------------------------------ GUI-163: mark read after a delay
+    def read_delay(self) -> float:
+        """ the chosen delay in seconds, READ_NEVER for never """
+        name = self._read_delay_var.get()
+        return next((d for d, n in self._read_names.items() if n == name), READ_DELAY_DEF)
+
+    def _read_delay_chosen(self):
+        """ stored in the GUI config area at once (gui_main_parm), never through the core """
+        from gui.guiMain.ui_access import gui_cfg_set
+        cfg = dict(POPT_CFG.load_guiPARM_main())        # the whole area: the key may be new to the stored one
+        cfg[READ_DELAY_KEY] = float(self.read_delay())
+        gui_cfg_set(self._root_win, 'gui_main_parm', cfg)
+
+    def _cancel_read_timer(self):
+        if self._read_timer is not None:
+            try:
+                self.after_cancel(self._read_timer)
+            except tk.TclError:
+                pass                            # window closing: the timer is gone with it
+            self._read_timer = None
+
+    def _arm_read(self, key):
+        delay = self.read_delay()
+        if delay < 0:
+            return                              # never
+        if delay == 0:
+            self._read_due(key)
+            return
+        self._read_timer = self.after(int(delay * 1000), lambda: self._read_due(key))
+
+    def _read_due(self, key):
+        """ Tk thread: the delay ran out - still the same unread mail alone selected? Then mark it read """
+        self._read_timer = None
+        if self._closing or not self.winfo_exists():
+            return
+        rows = self.selected_rows()
+        if len(rows) != 1 or dm.key_of(self._item, rows[0]) != key or not rows[0].get('new'):
+            return
+        if fm.folder_of(self._item) not in READ_FOLDERS:
+            return
+        row = rows[0]
+        writer = self._writer()
+        if wm.can(writer, fm.A_UNREAD):
+            # the way of the button 'read/unread' (write facade set_new); the counts follow in _marked_read
+            self._run_write([('set_new', (row['bid'], False))],
+                            on_done=lambda res, err: self._marked_read(row, res, err))
+        else:
+            self._submit(self._mark_read, row, on_done=lambda res, err: self._marked_read(row, res, err))
+
+    def _mark_read(self, row: dict):
+        """ helper thread, without the write facade: a read mail is no longer new (as the old center did) """
         bbs = self._get_bbs()
         setter = getattr(bbs, 'set_in_msg_notNew', None)
         if callable(setter) and row.get('bid'):
             setter(row['bid'])
-            row['new'] = False
+            return True, ''
+        return False, ''
+
+    def _marked_read(self, row: dict, result, error):
+        """ Tk thread: the dot of the row goes, the counts of the tree and the status line follow """
+        if self._closing or not self.winfo_exists():
+            return
+        ok = error is None and bool(result) and bool(result[0] if isinstance(result, tuple) else result)
+        if not ok:
+            return
+        row['new'] = False
+        for iid in self._list.get_children():
+            if iid.isdigit() and int(iid) < len(self._rows) and self._rows[int(iid)] is row:
+                self._list.set(iid, 'new', '')
+        self._refresh_tree()
 
     def _read_done(self, mail, error, key):
         if self._closing or not self.winfo_exists():
@@ -572,10 +732,14 @@ class MessageCenter(PoPTToplevel):
         self._show_head(self._mail, rows[0])
         self._update_buttons()
 
+    def _own_for_times(self) -> str:
+        """ the own BBS call for the time texts of the old path; the S2 facade gives epochs, nothing to ask """
+        return '' if self._port else self._own_call()
+
     @staticmethod
-    def head_texts(mail: dict) -> tuple:
+    def head_texts(mail: dict, folder: str = '', own: str = '') -> tuple:
         """ (from -> to    date, subject    BID) of the head above the preview """
-        row = dm.row_of(mail)
+        row = dm.row_of(mail, folder, own)
         subject = row['subject'] + (f"    BID: {row['bid']}" if row.get('bid') else '')
         return f"{row['from']}  →  {row['to']}    {fmt_time(row)}", subject
 
@@ -584,7 +748,7 @@ class MessageCenter(PoPTToplevel):
         return decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
 
     def _show_head(self, mail, row=None):
-        first, second = self.head_texts(mail) if mail else ('', '')
+        first, second = self.head_texts(mail, self._item, self._own_for_times()) if mail else ('', '')
         self._head_from.configure(text=first)
         self._head_subj.configure(text=second)
         self.routes = rm.mail_route(mail, self._own_call(), (row or {}).get('partner', '')) if mail else []
@@ -690,6 +854,8 @@ class MessageCenter(PoPTToplevel):
         return self.reroute_win
 
     def _own_call(self) -> str:
+        if self._port:
+            return self._facade.own_call()      # bbs.compose_cfg (user), asked again every few seconds
         bbs = self._get_bbs()
         try:
             return str((bbs.get_pms_cfg() or {}).get('user', '')) if bbs is not None else ''
@@ -717,7 +883,7 @@ class MessageCenter(PoPTToplevel):
                 self._getTabStr('mc_title'),
                 f"{self._getTabStr(dict(TOOLBAR)[action])}: {len(self.selected_rows())}?", parent=self):
             return
-        self._submit(wm.run_plan, writer, plan, on_done=self._write_done)
+        self._run_write(plan, on_done=self._write_done)
 
     def _write_done(self, result, error):
         if self._closing or not self.winfo_exists():
@@ -767,7 +933,7 @@ class MessageCenter(PoPTToplevel):
 
     def _stop(self):
         self._closing = True
-        for attr in ('_poll_id', '_refresh_id'):
+        for attr in ('_poll_id', '_refresh_id', '_read_timer'):
             after_id = getattr(self, attr, None)
             if after_id is not None:
                 try:

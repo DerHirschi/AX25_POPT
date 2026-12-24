@@ -4,7 +4,6 @@ from tkinter import messagebox
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from cli.StringVARS import replace_StringVARS
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import get_strTab, zeilenumbruch_lines, zeilenumbruch
 from gui.guiMsgBoxes import save_file_dialog, open_file_dialog
@@ -12,6 +11,7 @@ from gui.guiMain.incoming_mode import MENU_MODES
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 from gui.guiMain.frames import text_font
+from gui.guiMain.ui_access import core_call, core_query, snapshot
 
 
 class GuiUtilities:
@@ -153,11 +153,9 @@ class GuiUtilities:
 
     # ------------------------------------------------------------------ R43 (CORE>GUI-19): restart PoPT
     def _core_can_restart(self) -> bool:
-        try:
-            return bool(getattr(self._root_cl.get_PH_mainGUI(), 'can_restart', False))
-        except Exception as ex:         # a core without the API or ending: no restart from here
-            logger.debug(f"GUI: can_restart: {ex!r}")
-            return False
+        """ S2: snapshot core_state (no snapshot yet or refused: no restart from here) """
+        state = snapshot(self._root_cl, 'core_state') or {}
+        return bool(state.get('can_restart', False))
 
     def _restart_entry_state(self, menu, index):
         """ checked when the menu opens, not when it is built """
@@ -174,7 +172,8 @@ class GuiUtilities:
         if not messagebox.askyesno(self._getTabStr('restart_popt').strip(' …'), self._getTabStr('restart_ask'),
                                    default='no', parent=self._main_win):
             return
-        if not self._root_cl.get_PH_mainGUI().request_restart(by='gui', call=''):
+        # S2: command core.restart (admin; the core writes the audit entry). Refused at once: the error as before
+        if not core_call(self._root_cl, 'core.restart'):
             messagebox.showerror(self._getTabStr('restart_popt').strip(' …'), self._getTabStr('restart_failed'),
                                  parent=self._main_win)
 
@@ -231,6 +230,7 @@ class GuiUtilities:
             'aprs_settings':         lambda: sett('aprs_sett'),
             'bbs_new_msg':           lambda: win('pms_new_msg'),
             'bbs_msg_center':        lambda: win('pms_msg_center'),
+            'bbs_signatures':        lambda: win('pms_signatures'),             # PRIO 86 M5 (GUI-170)
             'bbs_fwd_queue':         lambda: win('pms_fwq_q'),
             'bbs_fwd_routes':        lambda: win('fwdPath'),
             'bbs_auto_fwd':          self._do_pms_autoFWD,
@@ -512,12 +512,16 @@ class GuiUtilities:
             text = text.decode(enc, 'ignore')
         else:
             text = text.decode(ch_enc, 'ignore')
-        conn = self._root_cl.get_conn()
-        text = replace_StringVARS(input_string=text, port_handler=self._popt_handler, connection=conn)
+        text = self._expand_vars(text)
         text = zeilenumbruch_lines(text)
         self._root_cl.inp_txt.insert(tk.INSERT, text)
         self._see_end_inp_win()
         return
+
+    def _expand_vars(self, text: str) -> str:
+        """ S2: the $ variables of a macro text for the window's channel (query text.expand); refused: as typed """
+        got = core_query(self._root_cl, 'text.expand', text=text, ch_id=int(self._root_cl.channel_index or 0))
+        return got if isinstance(got, str) else text
 
     def _insert_ftext(self, event=None):
         fi = f_key_number(event, linux=is_linux())     # keysym, on every platform (P10)
@@ -534,8 +538,7 @@ class GuiUtilities:
             text = text.decode(enc, 'ignore')
         else:
             text = text.decode(ch_enc, 'ignore')
-        conn = self._root_cl.get_conn()
-        text = replace_StringVARS(input_string=text, port_handler=self._popt_handler, connection=conn)
+        text = self._expand_vars(text)
         text = zeilenumbruch_lines(text)
         self._inp_txt.insert(tk.INSERT, text)
         self._see_end_inp_win()

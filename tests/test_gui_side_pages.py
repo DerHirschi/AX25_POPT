@@ -9,6 +9,8 @@ from tkinter import ttk
 import unittest
 from types import SimpleNamespace
 from unittest import mock
+from core.ui_port.client import UiClient
+from core.ui_port.commands import CommandRefused
 
 from gui.guiMain.frames import side_global as sg
 from gui.guiMain.frames import side_pages as sp
@@ -237,16 +239,45 @@ class TestCoreAccess(unittest.TestCase):
         self.assertFalse(sg.set_fwd(SimpleNamespace(), False))
 
     def test_dx(self):
-        calls = []
-        dx = SimpleNamespace(start=lambda by: calls.append(('start', by)) or True,
-                             stop=lambda by: calls.append(('stop', by)) or True,
-                             status=lambda: {'ports': [1]})
-        self.assertTrue(sg.set_dx(dx, True))
-        self.assertTrue(sg.set_dx(dx, False))
-        self.assertEqual(calls, [('start', 'hand'), ('stop', 'hand')])
-        self.assertTrue(sg.dx_active(dx))
+        """ Fern-GUI S2: the snapshot dx_state, the commands dx.start / dx.stop; the result comes as job_done """
+        client = _DxClient({'available': True, 'active': True, 'ports': [1]})
+        root = SimpleNamespace(ui_client=client, ui_collector=SimpleNamespace(job_waiters={}))
+        got = []
+        self.assertEqual(sg.set_dx(root, True, lambda ok, err: got.append((ok, err))), 1)
+        self.assertEqual(sg.set_dx(root, False, lambda ok, err: got.append((ok, err))), 2)
+        self.assertEqual(client.calls, [('dx.start', {}), ('dx.stop', {})])
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        TkUiCollector._ev_job_done(root.ui_collector, {'id': 1, 'ok': False, 'error': 'JobFailed: no radio port'})
+        self.assertEqual(got, [(False, 'JobFailed: no radio port')])
+        self.assertEqual(list(root.ui_collector.job_waiters), [2])
+        self.assertTrue(sg.dx_active(sg.dx_of(root)))
         self.assertFalse(sg.dx_active(None))
-        self.assertFalse(sg.set_dx(None, True))
+        client.state = {'available': False, 'active': False}
+        self.assertIsNone(sg.dx_of(root))                              # no DX mode: switch disabled
+        self.assertIsNone(sg.dx_of(SimpleNamespace()))                 # no client
+        client.refuse = True
+        self.assertEqual(sg.set_dx(root, True, lambda ok, err: got.append('never')), 0)
+
+
+class _DxClient(UiClient):
+    origin, role, client_id = 'local', 'admin', 'local1'
+
+    def __init__(self, state):
+        self.state, self.calls, self.refuse, self.version = state, [], False, 0
+
+    def snapshot_version(self, name):
+        self.version += 1
+        return self.version
+
+    def query(self, name, /, **args):
+        assert name == 'dx_state', name
+        return dict(self.state)
+
+    def call(self, name, /, **args):
+        if self.refuse:
+            raise CommandRefused(f'{name}: refused')
+        self.calls.append((name, args))
+        return len(self.calls)
 
 
 class TestGlobalTab(unittest.TestCase):
@@ -413,13 +444,35 @@ class TestGlobalTab(unittest.TestCase):
         self.assertEqual(self.blocked[-1], 'allow')
 
     def test_dx_start_failure_opens_the_window(self):
+        from gui.guiMain.ui_events_tk import TkUiCollector
         opened = []
         self.main.toplevel_manager = SimpleNamespace(open_window=opened.append)
-        dx = SimpleNamespace(start=lambda by: False, stop=lambda by: False, status=lambda: {'ports': []})
+        self.main.ui_client = _DxClient({'available': True, 'active': False, 'ports': []})
+        self.main.ui_collector = SimpleNamespace(job_waiters={})
         self.tab.dx_var.set(True)
-        with mock.patch.object(sg, 'dx_of', return_value=dx):
-            self.tab._on_dx()
+        self.tab._on_dx()
+        self.tab.sync()                                                 # tasker before the core ran it
+        self.assertTrue(self.tab.dx_var.get())                          # the switch waits for the answer
+        self.assertEqual(opened, [])
+        TkUiCollector._ev_job_done(self.main.ui_collector, {'id': 1, 'ok': False, 'error': 'JobFailed: x'})
         self.assertEqual(opened, ['dx_mode'])
+        self.assertFalse(self.tab.dx_var.get())
+
+    def test_dx_start_done_switch_follows_the_core(self):
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        client = self.main.ui_client = _DxClient({'available': True, 'active': False, 'ports': []})
+        self.main.ui_collector = SimpleNamespace(job_waiters={})
+        self.tab.dx_var.set(True)
+        self.tab._on_dx()
+        TkUiCollector._ev_job_done(self.main.ui_collector, {'id': 1, 'ok': True, 'error': ''})
+        self.tab.sync()                                                 # snapshot not built again yet: stays
+        self.assertTrue(self.tab.dx_var.get())
+        client.state = {'available': True, 'active': True, 'ports': [1]}
+        self.tab._dx_wait = 0.0
+        self.tab.sync()
+        self.assertTrue(self.tab.dx_var.get())
+        client.state = {'available': True, 'active': False, 'ports': []}       # stopped elsewhere (CLI, rule)
+        self.tab.sync()
         self.assertFalse(self.tab.dx_var.get())
 
     def test_fits_in_every_language(self):
