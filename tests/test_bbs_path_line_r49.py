@@ -28,6 +28,22 @@ class TestShortLines(unittest.TestCase):
         self.assertTrue(got['time_stamp'].endswith('-10-04 17:39:00'))
 
 
+class TestBpqHostBid(unittest.TestCase):
+    """ KOORDINATION>BBS-81: the BPQ form carries the BID in the host part and has no '$:' - an empty '$:' BID
+        never replaces it """
+    def test_host_bid_kept(self):
+        for line in (b'R:231004/1112Z 2620@MD5BBS.#KEH.BAY.DEU.EU BPQK6.0.23',
+                     b'R:231004/1112Z 2620@MD5BBS.#KEH.BAY.DEU.EU',
+                     b'R:231004/1112Z   2620@MD5BBS.#KEH.BAY.DEU.EU   BPQK6.0.23  '):
+            with self.subTest(line=line), assert_no_logs(self, 'PoPT', 'ERROR'):
+                got = parse_path_line(line)
+                self.assertEqual((got['bid'], got['bbs_call']), ('2620_MD5BBS', 'MD5BBS'))
+
+    def test_flagged_bid_still_wins(self):
+        got = parse_path_line(b'R:231004/1112Z 2620@MD5BBS.#KEH.BAY.DEU.EU $:777_MD7BBS')
+        self.assertEqual(got['bid'], '777_MD7BBS')
+
+
 class TestUnchanged(unittest.TestCase):
     def test_full_line(self):
         got = parse_path_line(FULL)

@@ -447,7 +447,8 @@ def parse_path_line(path_line: bytes):
     if not bid and flagged_bid:
         bid = flagged_bid
 
-    if bid != flagged_bid:
+    if flagged_bid and bid != flagged_bid:
+        # an empty '$:' never replaces the BID of the host part ('2620@MD5BBS...', BPQ form, KOORDINATION>BBS-81)
         logger.debug(f"parse_path_line found two BIDs in Stamp. {path_line}")
         logger.debug(f"flagged_bid != bid. {flagged_bid} != {bid}")
         logger.debug(f"Using $:flagged_bid as bid: {flagged_bid}")
