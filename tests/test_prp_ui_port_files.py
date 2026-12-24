@@ -206,5 +206,91 @@ class TestTarget(_Files):
         self.assertEqual((cmd.role, cmd.local_only, cmd.slow, cmd.result), ('admin', True, True, True))
 
 
+class TestSizeLimitSecurity267(_Files):
+    """ SECURITY>KOORDINATION-267 M1: a wrong or hostile remote never writes more than meta.size; K2 and the
+    DEV-Core hints: the part only through no link, no file replaced that came up after open """
+    def assert_size(self, token):
+        with self.assertRaises(JobFailed) as ctx:
+            self.save('write', token=token)
+        self.assertTrue(str(ctx.exception).startswith('file_save_size'), ctx.exception)
+        self.assertEqual(os.listdir(self.tmp), [], 'the part is dropped')
+
+    def test_v2_range_past_the_size(self):
+        self.save('open', meta=META)
+        raw = DATA * 2                                              # 10240 bytes for size 5120
+        self.assert_size(self.part({RAW_KEY: raw, 'off': 0, 'crc32': _crc(raw), 'size': META['size'],
+                                    'mtime': META['mtime'], 'eof': False}))
+        with self.assertRaises(JobFailed):
+            self.save('write', token=self.range_part(0, 100))       # the save ended
+
+    def test_v1_chunks_past_the_size(self):
+        self.save('open', meta=META)
+        for idx in range(2):
+            raw = DATA[:2000]
+            self.save('write', token=self.part({'chunk': idx, 'data': base64.b64encode(raw).decode(),
+                                                'crc32': _crc(raw), 'last': False}))
+        raw = DATA[:2000]                                           # 6000 > 5120, 'last' never came
+        self.assert_size(self.part({'chunk': 2, 'data': base64.b64encode(raw).decode(), 'crc32': _crc(raw),
+                                    'last': False}))
+
+    def test_end_before_the_size(self):
+        self.save('open', meta=META)
+        self.assert_size(self.range_part(0, 1000, eof=True))
+        self.save('open', meta=META)
+        raw = DATA[:1000]
+        self.assert_size(self.part({'chunk': 0, 'data': base64.b64encode(raw).decode(), 'crc32': _crc(raw),
+                                    'last': True}))
+
+    def test_exactly_the_size_ends_it(self):
+        self.save('open', meta=META)
+        got = self.save('write', token=self.range_part(0, len(DATA), eof=False))
+        self.assertEqual(got, {'have': len(DATA), 'eof': True}, 'all of meta.size is the end')
+
+    def test_commit_only_complete(self):
+        self.save('open', meta=META)
+        self.save('write', token=self.range_part(0, 1000))
+        with self.assertRaises(JobFailed) as ctx:
+            self.save('commit')
+        self.assertTrue(str(ctx.exception).startswith('file_save_size'), ctx.exception)
+        self.assertFalse(os.path.exists(self.target))
+
+    def test_too_big_or_no_room(self):
+        from unittest import mock
+        with self.assertRaises(JobFailed) as ctx:
+            self.save('open', meta=dict(META, size=F.FILE_MAX + 1))
+        self.assertTrue(str(ctx.exception).startswith('file_save_size'), ctx.exception)
+        usage = shutil.disk_usage(self.tmp)
+        with mock.patch.object(F.shutil, 'disk_usage', return_value=usage._replace(free=F.SPACE_RESERVE + 100)), \
+                self.assertRaises(JobFailed) as ctx:
+            self.save('open', meta=META)
+        self.assertTrue(str(ctx.exception).startswith('file_save_space'), ctx.exception)
+        self.assertEqual(os.listdir(self.tmp), [], 'nothing written without room')
+
+    def test_part_swapped_for_a_link(self):
+        self.save('open', meta=META)
+        other = os.path.join(self.tmp, 'other')
+        with open(other, 'wb') as fh:
+            fh.write(b'keep')
+        os.remove(self.target + F.PART_SUFFIX)
+        os.symlink(other, self.target + F.PART_SUFFIX)
+        with self.assertRaises(JobFailed) as ctx:
+            self.save('write', token=self.range_part(0, 100))
+        self.assertTrue(str(ctx.exception).startswith('file_save_write'), ctx.exception)
+        with open(other, 'rb') as fh:
+            self.assertEqual(fh.read(), b'keep')
+
+    def test_no_replace_of_a_file_that_came_up(self):
+        self.save('open', meta=META)
+        self.save('write', token=self.range_part(0, len(DATA)))
+        with open(self.target, 'wb') as fh:
+            fh.write(b'came up')
+        with self.assertRaises(JobFailed) as ctx:
+            self.save('commit')
+        self.assertTrue(str(ctx.exception).startswith('file_save_exists'), ctx.exception)
+        with open(self.target, 'rb') as fh:
+            self.assertEqual(fh.read(), b'came up')
+        self.assertTrue(os.path.exists(self.target + F.PART_SUFFIX), 'the part is kept')
+
+
 if __name__ == '__main__':
     unittest.main()

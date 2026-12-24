@@ -87,6 +87,60 @@ class TestMasking(unittest.TestCase):
         self.assertFalse(A._has_masked({'stat_pw': A.MASK}), 'the remote keeps a secret on the mask')
         self.assertFalse(A._has_masked({'op': 'set', 'key': 'x.port', 'value': 10093}))
 
+    # SECURITY>KOORDINATION-267
+    def test_s1_the_key_is_inherited(self):
+        cases = [{'secret': {'value': 'x1'}}, {'passwords': ['x2']}, {'sys_pw_parm': [5, 80, 'SYS3']},
+                 {'api_keys': ['x1', 'x2']}, {'Private_Keys': {'a': 'x4'}},
+                 {'hosts': ['myrouter']}, {'axip': {'peers': [['myrouter', 10093]]}},
+                 {'stat_pw': {'__t__': 't', 'v': ['x4', 7]}}]
+        for value in cases:
+            with self.subTest(value=value):
+                masked = A.mask_remote(value)
+                for text in ('x1', 'x2', 'SYS3', 'myrouter', '10093', 'x4', "80"):
+                    self.assertNotIn(text, repr(masked))
+        self.assertEqual(A.mask_remote({'sys_pw_parm': [5, 80, 'SYS']}), {'sys_pw_parm': [A.MASK] * 3},
+                         'the structure stays')
+        self.assertEqual(A.mask_remote({'stat_pw': {'__t__': 't', 'v': ['x', 7]}}),
+                         {'stat_pw': {'__t__': 't', 'v': [A.MASK, A.MASK]}}, 'the type tag stays readable')
+        self.assertEqual(A.mask_remote({'stat_pw': {'__t__': 'nope', 'v': 1}})['stat_pw']['__t__'], A.MASK)
+        self.assertEqual(A.mask_remote({'list': [{'port': 10093}], 'name': 'MD3ABC'}),
+                         {'list': [{'port': 10093}], 'name': 'MD3ABC'}, 'nothing more than below the keys')
+
+    def test_s1_nested_mask_is_never_written_back(self):
+        """ the remote's unmask_secrets is flat: a MASK in the list of sys_pw_parm would be stored as text """
+        self.assertTrue(A._has_masked({'op': 'set', 'call': 'MD3ABC', 'data': {'sys_pw_parm': [A.MASK, 80, 'x']}}))
+        self.assertFalse(A._has_masked({'op': 'set', 'call': 'MD3ABC', 'data': {'name': 'Otto'}, 'merge': True}),
+                         'the other fields of an entry stay writable')
+
+    def test_k1_bytes_are_scanned(self):
+        masked = A.mask_remote({'raw': b'192.0.2.9', 'other': b'\x00\x01'})
+        self.assertEqual(masked, {'raw': A.MASK, 'other': b'\x00\x01'})
+
+    def test_s2_free_text_masked(self):
+        text = ('2026-12-24 10:00:01 WARNING ban 192.0.2.9 after 3 tries, peer bbs.example.org, v6 2001:db8::7, '
+                'login password=geheim77, time 12:30:45 port 10093 MD1ABC-2 file popt.log.1\n')
+        out = A.mask_text(text)
+        for secret in ('192.0.2.9', 'example.org', '2001:db8::7', 'geheim77'):
+            self.assertNotIn(secret, out)
+        for kept in ('12:30:45', '10093', 'MD1ABC-2', 'popt.log.1', '2026-12-24 10:00:01', '999.1.1.1'):
+            self.assertIn(kept, out + ' 999.1.1.1')
+        self.assertEqual(A.mask_text('300.1.2.3'), '300.1.2.3', 'no address')
+        for op in ('GET_LOGS', 'GET_STATS', 'RUN_COMMAND'):
+            with self.subTest(op=op):
+                value = {'status': 'ok', 'lines': [text], 'out': text.encode(), '192.0.2.1': 3, 'ip': '1'}
+                masked = A._masked_for(op, value)
+                self.assertNotIn('192.0.2', repr(masked))
+                self.assertNotIn('geheim77', repr(masked))
+                self.assertEqual(masked['ip'], A.MASK)
+                self.assertEqual(masked['status'], 'ok')
+        self.assertEqual(A._masked_for('PING', {'x': '192.0.2.1'}), {'x': '192.0.2.1'}, 'other answers as before')
+
+    def test_s2_log_range_stays_a_file(self):
+        """ a range of 'Logs holen' keeps its bytes (CRC): the remote scrubbed the secrets, the window writes it """
+        from prp.prp_admin.prpAdmin_v2 import RAW_KEY
+        value = {'status': 'ok', 'f': 'popt.log', RAW_KEY: b'ban 192.0.2.9\n', 'crc32': '1'}
+        self.assertEqual(A._masked_for('GET_LOGS', value)[RAW_KEY], b'ban 192.0.2.9\n')
+
 
 class _Admin(_Step1):
     def setUp(self):
@@ -208,6 +262,16 @@ class TestLogLines(_Admin):
         recs = unpack(rest['records'])
         self.assertEqual([r['text'] for r in recs], [f'line {i}' for i in range(A.LOG_LINES_MAX, A.LOG_LINES_MAX + 5)])
         self.assertIsInstance(recs[0]['time'], datetime.datetime)
+
+    def test_s2_records_masked(self):
+        stream = self.a.prp.prp_log_stream
+        with stream._rx_lock:
+            stream._rx_seq += 1
+            stream._rx.append((stream._rx_seq, {'time': 1.0, 'level': 30, 'src': 1,
+                                                'text': 'ban 192.0.2.9 from bbs.example.org'}))
+        recs = unpack(thaw(A._log_lines(self.core, 1, self.uid, stream._rx_seq - 1))['records'])
+        self.assertEqual(recs[0]['text'], f'ban {A.MASK} from {A.MASK}')
+        self.assertEqual(recs[0]['level'], 30)
 
 
 class TestClientProxy(_Admin):

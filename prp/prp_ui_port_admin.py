@@ -18,7 +18,10 @@ Masking (KOORDINATION>PRP-58 point 1, fail closed): the config, user database an
 the core only masked - secrets (cfg_transfer.SECRET_KEY plus *_pw/hash/salt/keys), address keys (host, addr, ip,
 axip*, telnet* ...) and any value or key that looks like an IP address or host name become MASK. A request that
 would write a masked value (other than a secret, which the remote keeps on MASK) is refused: nothing masked is ever
-written back. The client of a link polls in the PRP tasker (PRPremote._tasker), not in the Tk thread any more.
+written back. Below a secret or address key every leaf is masked (S1); logs, statistics and command output of the
+remote (GET_LOGS, GET_STATS, RUN_COMMAND, prp.log_lines) leave the core with addresses and secrets masked in the
+text (S2, SECURITY>KOORDINATION-267). The client of a link polls in the PRP tasker (PRPremote._tasker), not in
+the Tk thread any more.
 
 All local_only (S3: DEV-Security). Tk-free, Python >= 3.8.
 """
@@ -43,6 +46,11 @@ MASKED_OPS = frozenset(('GET_CONFIG', 'SET_CONFIG', 'GET_USERDB', 'SET_USERDB', 
 WRITE_OPS = frozenset(('SET_CONFIG', 'SET_USERDB'))
 ARGS_MAX = 64 * 1024                    # bytes of request arguments (packed JSON), more is refused
 DEPTH_MAX = 24
+# a list of secrets (SECURITY>KOORDINATION-267 S1: api_keys) - the singular forms are in leaks.SECRET_KEY
+PLURAL_SECRET = re.compile(r'(?i)(^|[_\-.])(api_?keys|pins|pws|pwds|hashes|salts|(tls|priv\w*)_?keys)($|[_\-.])')
+TYPE_TAG = '__t__'                      # the remote's JSON type encoding (prpAdminMod_config._cfg_encode)
+TYPE_CODES = frozenset(('t', 's', 'dt', 'td', 'b', 'od'))
+TEXT_OPS = frozenset(('GET_LOGS', 'GET_STATS', 'RUN_COMMAND'))     # free text of the remote (S2)
 
 
 # ------------------------------------------------------------------------------------------------ masking
@@ -50,7 +58,7 @@ def _secret_key(key) -> bool:
     if not isinstance(key, str):
         return False
     from prp.prp_admin.prp_admin_modules.prpAdminMod_config import is_secret_key
-    return bool(is_secret_key(key) or leaks.SECRET_KEY.search(key))
+    return bool(is_secret_key(key) or leaks.SECRET_KEY.search(key) or PLURAL_SECRET.search(key))
 
 
 def _addr_key(key) -> bool:
@@ -61,31 +69,42 @@ def _looks_addr(text: str, file_ctx=False) -> bool:
     return bool(leaks._scan_str('', text, file_name=file_ctx and leaks._is_file_name(text)))
 
 
-def mask_remote(value, key=None, file_ctx=False, _depth=0):
-    """ copy of value: secrets, addresses and what looks like one -> MASK (fail closed: too deep -> MASK) """
+def mask_remote(value, key=None, file_ctx=False, _depth=0, _hide=False):
+    """ copy of value: secrets, addresses and what looks like one -> MASK (fail closed: too deep -> MASK).
+    SECURITY>KOORDINATION-267 S1: below a secret or address key every leaf is MASK, in nested dicts and lists too
+    (the structure stays; the type tags of the remote's encoding stay readable) """
     if _depth > DEPTH_MAX:
         return MASK
+    hide = _hide or _secret_key(key) or _addr_key(key)
     if isinstance(value, dict):
         out = {}
         for i, (k, v) in enumerate(value.items()):
             name = k
             if isinstance(k, str) and _looks_addr(k):
                 name = f'{MASK}{i}'             # a key that is an address (a peer table keyed by host)
-            out[name] = mask_remote(v, k, isinstance(k, str) and bool(leaks.FILE_KEY.search(k)), _depth + 1)
+            if hide and k == TYPE_TAG and v in TYPE_CODES:
+                out[name] = v                   # {'__t__': 't', 'v': [...]}: the tag says tuple, nothing secret
+                continue
+            out[name] = mask_remote(v, k, isinstance(k, str) and bool(leaks.FILE_KEY.search(k)), _depth + 1, hide)
         return out
     if isinstance(value, (list, tuple)):
-        return [mask_remote(v, None, file_ctx, _depth + 1) for v in value]
+        return [mask_remote(v, None, file_ctx, _depth + 1, hide) for v in value]
     if value in (None, '', b'') or isinstance(value, bool):
         return value
-    if _secret_key(key) or _addr_key(key):
+    if hide:
         return MASK
     if isinstance(value, str) and _looks_addr(value, file_ctx):
         return MASK
+    if isinstance(value, (bytes, bytearray)) and _looks_addr(bytes(value).decode('latin-1'), file_ctx):
+        return MASK                             # K1: bytes are scanned as text too
     return value
 
 
 def _has_masked(value, key=None, _depth=0) -> bool:
-    """ a MASK anywhere a secret key does not explain it (the remote keeps a secret on MASK, nothing else) """
+    """ a MASK anywhere a secret key does not explain it (the remote keeps a secret on MASK, nothing else).
+    Only the value right under a secret key is explained: the remote's unmask_secrets (prpAdminMod_config) is flat,
+    a MASK deeper in a list or dict (S1: {'sys_pw_parm': [MASK, MASK]}) would be stored as text over there - so it
+    is refused; the editor sends only the fields that changed, the others of the entry stay writable """
     if _depth > DEPTH_MAX:
         return True
     if isinstance(value, dict):
@@ -230,8 +249,48 @@ def _cache_put(core, ch_id, uid, cache_key, value, wire_bytes):
     client.store_cache(cache_key, value, wire_bytes=wire_bytes)
 
 
+def mask_text(text: str) -> str:
+    """ S2: free text of the remote (logs, statistics, command output) with every IP address, host name and
+    'password=...' value replaced """
+    from prp.prp_admin.prp_admin_modules.prpAdminMod_log import scrub_secrets
+    text = leaks.IPV4.sub(lambda m: MASK if all(int(p) <= 255 for p in m.groups()) else m.group(0), text)
+    text = leaks.IPV6.sub(MASK, text)
+    text = leaks.HOSTNAME.sub(MASK, text)
+    return scrub_secrets(text.encode('utf-8', 'surrogateescape'))[0].decode('utf-8', 'surrogateescape')
+
+
+def mask_texts(value, key=None, _depth=0):
+    """ copy of value: secret and address keys as mask_remote, every text (and bytes) through mask_text """
+    if _depth > DEPTH_MAX:
+        return MASK
+    if isinstance(value, dict):
+        return {(mask_text(k) if isinstance(k, str) else k): mask_texts(v, k, _depth + 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [mask_texts(v, None, _depth + 1) for v in value]
+    if value in (None, '', b'') or isinstance(value, bool):
+        return value
+    if _secret_key(key) or _addr_key(key):
+        return mask_remote(value, key)
+    if isinstance(value, str):
+        return mask_text(value)
+    if isinstance(value, (bytes, bytearray)):
+        return mask_text(bytes(value).decode('utf-8', 'surrogateescape')).encode('utf-8', 'surrogateescape')
+    return value
+
+
 def _masked_for(op, value):
-    return mask_remote(value) if op is None or op in MASKED_OPS else value
+    if op is None or op in MASKED_OPS:
+        return mask_remote(value)
+    if op in TEXT_OPS:
+        from prp.prp_admin.prpAdmin_v2 import RAW_KEY
+        if op == 'GET_LOGS' and isinstance(value, dict) and RAW_KEY in value:
+            # a range of 'Logs holen' (op fetch): a file download with its CRC, the remote scrubbed the secrets;
+            # R56 2b fetches in the core, then the range does not leave it at all
+            out = mask_texts({k: v for k, v in value.items() if k != RAW_KEY})
+            out[RAW_KEY] = value[RAW_KEY]
+            return out
+        return mask_texts(value)
+    return value
 
 
 @query('prp.admin_result', role='admin', slow=True, local_only=True, args=dict(ARGS, token=str))
@@ -286,5 +345,6 @@ def _log_lines(core, ch_id, uid, seq):
     newest, recs = stream.rx_after(seq, LOG_LINES_MAX)
     more = len(recs) > LOG_LINES_MAX
     recs = recs[:LOG_LINES_MAX]
-    return {'seq': recs[-1][0] if more else newest, 'records': pack([rec for _s, rec in recs]), 'more': more,
+    return {'seq': recs[-1][0] if more else newest, 'records': pack([mask_texts(rec) for _s, rec in recs]),
+            'more': more,
             'rx_bytes': int(stream.rx_bytes), 'supported': bool(stream.remote_supports())}
