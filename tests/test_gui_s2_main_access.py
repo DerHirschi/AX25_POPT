@@ -541,6 +541,41 @@ class TestStateRows(unittest.TestCase):
                                'n2': 'N2: 3', 't1': 'T1: 30', 't2': 'T2: 700', 'rtt': 'RTT: 0.0/0.0',
                                't3': 'T3: 100'})
 
+    def test_priv_click(self):
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+
+        class _Priv(FakeUiClient):
+            priv = None
+
+            def query(self, name, /, **args):
+                if name == 'chan_priv':
+                    self.queries.append((name, args))
+                    return self.priv
+                return super().query(name, **args)
+
+        client = _Priv({2: {}})
+        win = SimpleNamespace(ui_client=client, channel_index=2, toplevel_manager=mock.Mock())
+        PoPT_GUI_Main.do_priv(win)                                      # no UserDB entry: nothing
+        client.priv = {'to_call': 'MD2ABC', 'sys_pw': '', 'attempts': 1, 'fill': 80, 'login_cmd': 'SYS'}
+        PoPT_GUI_Main.do_priv(win)                                      # no password: the Priv window
+        win.toplevel_manager.open_settings_window.assert_called_once_with('priv_win')
+        client.priv = dict(client.priv, sys_pw='geheim-test')
+        PoPT_GUI_Main.do_priv(win)
+        self.assertEqual(client.calls, [('chan.priv_login', {'ch_id': 2, 'sys_pw': 'geheim-test', 'attempts': 1,
+                                                             'fill': 80, 'login_cmd': 'SYS'})])
+        win.channel_index = 0
+        PoPT_GUI_Main.do_priv(win)
+        self.assertEqual(len(client.queries), 3)
+
+    def test_dw_monitor_port_of_the_channel(self):
+        from gui.guiMain.frames.guiMain_DwMonitor import DwMonitorHost
+        conns = {2: self.conn(port_id=4)}
+        from gui_fake_client import CoreRowsClient
+        pane = SimpleNamespace(_gui=SimpleNamespace(ui_client=CoreRowsClient(lambda: conns), channel_index=2))
+        self.assertEqual(DwMonitorHost._current_port(pane), 4)
+        pane._gui.channel_index = 3
+        self.assertIsNone(DwMonitorHost._current_port(pane))
+
 class TestGuard(unittest.TestCase):
     def test_no_config_write_left_in_the_main_window(self):
         import tests.test_ui_port_arch_s2 as guard

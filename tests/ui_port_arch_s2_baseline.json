@@ -137,9 +137,6 @@
   "get_PH_mainGUI": 1,
   "get_conn": 2
  },
- "gui/guiMain/frames/guiMain_DwMonitor.py": {
-  "get_conn": 1
- },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
   "get_PH_mainGUI": 1,
   "popt_handler": 2
@@ -165,7 +162,7 @@
   "popt_handler": 1
  },
  "gui/guiMain/guiMain.py": {
-  "get_conn": 2,
+  "get_conn": 1,
   "popt_handler": 13
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {

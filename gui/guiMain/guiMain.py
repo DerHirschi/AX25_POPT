@@ -47,7 +47,7 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
-from gui.guiMain.ui_access import busy_channels, channel_row, core_call, gui_cfg_set
+from gui.guiMain.ui_access import busy_channels, channel_row, core_call, core_query, gui_cfg_set
 
 
 
@@ -1121,13 +1121,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #self.open_RoutingTab_win()
 
     def do_priv(self, event=None):
-        conn = self.get_conn()
-        if conn is not None:
-            if conn.user_db_ent:
-                if conn.user_db_ent.sys_pw:
-                    conn.cli.start_baycom_login()
-                else:
-                    self.toplevel_manager.open_settings_window('priv_win')
+        # S2: query chan_priv (None without connection or UserDB entry); with a password the command
+        # chan.priv_login (the stored values again) starts the login, without one the Priv window opens
+        ch_id = int(self.channel_index or 0)
+        priv = core_query(self, 'chan_priv', ch_id=ch_id) if ch_id else None
+        if priv:
+            if priv['sys_pw']:
+                core_call(self, 'chan.priv_login', ch_id=ch_id, sys_pw=priv['sys_pw'], attempts=priv['attempts'],
+                          fill=priv['fill'], login_cmd=priv['login_cmd'])
+            else:
+                self.toplevel_manager.open_settings_window('priv_win')
 
     #######################################################################
     #######################################################################
