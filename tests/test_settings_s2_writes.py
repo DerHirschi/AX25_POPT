@@ -33,6 +33,7 @@ WINDOWS = (
     'gui/settings/guiBeaconSettings.py',
     'gui/settings/guiConverseSettings.py',
     'gui/settings/guiMCastSettings.py',
+    'gui/settings/guiStationSettings.py',
 )
 # writes that remove a record: cfg.set never does that, the core command is still missing (list no. 2 and 23)
 LEFT = {
