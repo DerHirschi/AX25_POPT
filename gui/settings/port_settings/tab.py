@@ -83,6 +83,10 @@ TN_LABEL_WRAP = 300       # px: labels of the Telnet limits wrap here (RU; less:
 _PROTO_PAD = 30
 
 
+
+# gap audit r53: (row, column) of the RNR courtesy fields in their expert group (protocol_model.EXPERT_RNR order)
+RNR_GRID = ((0, 0), (1, 0), (1, 2), (2, 0), (2, 2), (3, 0), (3, 2))
+
 class PortSetTab:
     def __init__(self, main_stt_win, new_settings, tabclt: ttk.Notebook, port_id: int, source=None):
         """ source: config source (gui/settings/cfg_source.py); None = this PoPT (POPT_CFG, running ports).
@@ -733,6 +737,11 @@ class PortSetTab:
         self._proto_widgets['dama_master'] = self._proto_widget(frame, 'dama_master', 2, 0)
         self._dama_master_hint = ttk.Label(frame, wraplength=520, justify='left')
         self._dama_master_hint.grid(row=3, column=0, columnspan=4, sticky='w')
+        # gap audit r53 (KOORDINATION>GUI-2-66 point 4): RNR courtesy on the main page (the expert page is full)
+        rnr = ttk.LabelFrame(frame, text=self._get('t2e_grp_rnr'), padding=(6, 2))
+        rnr.grid(row=6, column=0, columnspan=4, sticky='w', pady=(8, 0))
+        for field, (row, col) in zip((f for f, _k in protocol_model.EXPERT_RNR), RNR_GRID):
+            self._proto_widgets[field] = self._proto_widget(rnr, field, row, col, pady=1)
         expert_var = self._var('p_expert', tk.BooleanVar, form['expert_open'])
         ttk.Checkbutton(frame, text=self._get('t2e_proto_expert'), variable=expert_var,
                         command=self._show_proto_expert).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
