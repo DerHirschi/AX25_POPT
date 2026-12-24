@@ -86,10 +86,12 @@ class _Base(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.bbs = mock.Mock(spec=['get_pms_cfg', 'set_in_msg_notNew'])
         self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST'}
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs, api=SimpleNamespace(set_pmsMailAlarm=lambda _x: None))
+        handler = SimpleNamespace(get_bbs=lambda: self.bbs)
         self.manager = SimpleNamespace(MSG_Center_win=None, newPMS_MSG_win=None)
+        from gui_fake_client import CoreRowsClient
         self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10)
+                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10,
+                                        ui_client=CoreRowsClient(dict))
 
     def open(self):
         from gui.msgcenter.center_win import MessageCenter
@@ -110,6 +112,11 @@ class _Base(unittest.TestCase):
 
 
 class TestWindow(_Base):
+    def test_open_resets_the_mail_alarm(self):
+        """ Fern-GUI S2: the mail alarm goes off with the command alarm.reset, not with core.api """
+        self.open()
+        self.assertIn(('alarm.reset', {'name': 'pms_mail'}), self.root_win.ui_client.calls)
+
     def test_tree_list_preview(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             win = self.open()

@@ -21,6 +21,7 @@ from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
+from gui.guiMain.ui_access import core_call
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
@@ -176,10 +177,7 @@ class MessageCenter(PoPTToplevel):
                                                                getattr(root_win, 'text_size', 10)))
         self.toplevel_manager = root_win.toplevel_manager
         self._ph = root_win.get_PH_mainGUI()
-        try:
-            self._ph.api.set_pmsMailAlarm(False)
-        except AttributeError:
-            pass                            # no api (tests): no mail alarm to reset
+        core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
         from bbs.bbs_center_facade import BbsCenterRead
         self._facade = BbsCenterRead(self._get_bbs)
         from bbs import bbs_center_facade
