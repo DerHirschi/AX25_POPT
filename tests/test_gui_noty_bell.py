@@ -6,6 +6,7 @@ from unittest import mock
 
 from gui.guiMain import guiMain
 from gui.guiMain.guiMain import PoPT_GUI_Main
+from gui_fake_client import FakeUiClient
 
 
 class _Var:
@@ -22,7 +23,7 @@ class TestNotyBell(unittest.TestCase):
     def _fake_gui(self, bell_on=True, conn=True):
         after_calls = []
         fake = SimpleNamespace(
-            get_conn=lambda ch_id: SimpleNamespace(to_call_str='TEST-1') if conn else None,
+            ui_client=FakeUiClient({3: {'to_call': 'MD2ABC'}, 1: {}} if conn else {}),    # S2: the channel row
             Alarm_Frame=mock.Mock(),
             setting_noty_bell=_Var(bell_on),
             setting_sound=_Var(False),
@@ -50,16 +51,16 @@ class TestNotyBell(unittest.TestCase):
         self.assertEqual(after_calls, [])
 
     def test_no_dialog_after_quit(self):
-        fake = SimpleNamespace(_quit=True, get_conn=mock.Mock())
+        fake = SimpleNamespace(_quit=True, ui_client=FakeUiClient({1: {}}))
         with mock.patch.object(guiMain.messagebox, 'askokcancel') as ask:
             PoPT_GUI_Main._noty_bell(fake, 1, 'x')
         ask.assert_not_called()
-        fake.get_conn.assert_not_called()
+        self.assertEqual(fake.ui_client.queries, [])
 
     def test_dialog_switches_channel_on_ok(self):
         fake = SimpleNamespace(
             _quit=False,
-            get_conn=lambda ch_id: SimpleNamespace(to_call_str='TEST-1'),
+            ui_client=FakeUiClient({2: {'to_call': 'MD2ABC'}}),
             main_win=object(),
             switch_channel=mock.Mock(),
             _getTabStr=lambda k: k,
@@ -67,6 +68,20 @@ class TestNotyBell(unittest.TestCase):
         with mock.patch.object(guiMain.messagebox, 'askokcancel', return_value=True):
             PoPT_GUI_Main._noty_bell(fake, 2, 'x')
         fake.switch_channel.assert_called_once_with(2)
+
+    def test_dialog_names_the_station_without_text(self):
+        fake = SimpleNamespace(_quit=False, ui_client=FakeUiClient({2: {'to_call': 'MD2ABC'}}), main_win=object(),
+                               switch_channel=mock.Mock(), _getTabStr=lambda k: k)
+        with mock.patch.object(guiMain.messagebox, 'askokcancel', return_value=False) as ask:
+            PoPT_GUI_Main._noty_bell(fake, 2, '')
+        self.assertEqual(ask.call_args[0][1], 'MD2ABC cmd_bell_gui_msg')
+        fake.switch_channel.assert_not_called()
+
+    def test_no_connection_no_bell(self):
+        fake, after_calls = self._fake_gui(conn=False)
+        PoPT_GUI_Main.set_noty_bell_task(fake, (3, 'hello'))
+        self.assertEqual(after_calls, [])
+        fake.Alarm_Frame.set_Bell_alarm.assert_not_called()
 
 
 if __name__ == '__main__':
