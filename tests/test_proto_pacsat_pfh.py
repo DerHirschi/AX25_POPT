@@ -234,7 +234,7 @@ class OracleCrossTest(unittest.TestCase):
                      for _ in range(rnd.randrange(0, 4))]
             extra = [(i, d if i != 0x8050 else b'\x00' * 32) for i, d in extra]
             file_bytes = ref.build_file(body, extra, file_number=rnd.getrandbits(32), file_type=rnd.randrange(256))
-            self.assertEqual(ref.check_file(file_bytes), (True, None))
+            self.assertEqual(ref.check_pacsat_file(file_bytes), (True, None))
 
 
 if __name__ == '__main__':

@@ -58,7 +58,7 @@ def oracle_files(frames, order):
                 buf.extend(b'\0' * (off + len(data) - len(buf)))
             buf[off:off + len(data)] = data
         info = ref.parse_pfh(bytes(buf))
-        if info is not None and ref.check_file(bytes(buf)) == (True, None):
+        if info is not None and ref.check_pacsat_file(bytes(buf)) == (True, None):
             out[fid] = bytes(buf)
     return out
 

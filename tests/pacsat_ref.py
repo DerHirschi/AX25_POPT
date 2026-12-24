@@ -356,7 +356,7 @@ def parse_pfh(data, pfh_max=PFH_MAX_DEFAULT, max_size=MAX_OFFSET):
     }
 
 
-def check_file(file_bytes, pfh_max=PFH_MAX_DEFAULT, max_size=MAX_OFFSET):
+def check_pacsat_file(file_bytes, pfh_max=PFH_MAX_DEFAULT, max_size=MAX_OFFSET):
     """PB-19/PB-15 on a complete file: (ok, reason)."""
     info = parse_pfh(file_bytes, pfh_max, max_size)
     if info is None:

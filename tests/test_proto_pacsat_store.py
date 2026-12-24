@@ -160,7 +160,7 @@ class StoreTest(adapter.RxBase):
         while broken[i] == broken[i + 1]:
             i += 1
         broken[i], broken[i + 1] = broken[i + 1], broken[i]                         # sum stays, SHA-256 not
-        self.assertEqual(ref.check_file(bytes(broken)), (False, 'sha256'))
+        self.assertEqual(ref.check_pacsat_file(bytes(broken)), (False, 'sha256'))
         self.feed_file(bytes(broken), FID, 200)
         self.assertEqual(self.state(FID), 'active', 'PB-15/PB-19')
         self.assertEqual(self.quarantine(), {})

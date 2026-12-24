@@ -104,7 +104,7 @@ class ServerTest(unittest.TestCase):
         files = self.assemble()
         self.assertEqual(len(files), 1)
         fid, file_bytes = files.popitem()
-        self.assertEqual(ref.check_file(file_bytes), (True, None))
+        self.assertEqual(ref.check_pacsat_file(file_bytes), (True, None))
         info = ref.parse_pfh(file_bytes)
         self.assertEqual(info['file_number'], fid)
         self.assertEqual([bytes(v) for v in info['items'][0x26]], [b'hello.txt'])
