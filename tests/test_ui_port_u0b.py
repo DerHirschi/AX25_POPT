@@ -148,7 +148,7 @@ class TestOrderAndCleanup(unittest.TestCase):
         import inspect
         from core.popt_core import PoPTCore
         src = inspect.getsource(PoPTCore.close_popt)
-        self.assertLess(src.index('self.ui_jobs.stop('), src.index('self._unsubscribe_tk()'))
+        self.assertLess(src.index('self.ui_jobs.stop,'), src.index('self._unsubscribe_tk)'))
 
 
 class TestAisChanged(unittest.TestCase):

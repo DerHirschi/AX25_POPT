@@ -335,13 +335,13 @@ class TestWiring(unittest.TestCase):
     def test_init_builds_bus_before_the_parts(self):
         import inspect
         from core.popt_core import PoPTCore
-        src = inspect.getsource(PoPTCore.__init__)
+        src = inspect.getsource(PoPTCore._init_parts)       # __init__ runs _init_parts (abort on error, R44)
         self.assertLess(src.index('self.ui_events'), src.index('SQL_Database('))
 
     def test_close_stops_the_jobs(self):
         import inspect
         from core.popt_core import PoPTCore
-        self.assertIn('self.ui_jobs.stop(', inspect.getsource(PoPTCore.close_popt))
+        self.assertIn("step('ui jobs', self.ui_jobs.stop,", inspect.getsource(PoPTCore.close_popt))
 
 
 if __name__ == '__main__':
