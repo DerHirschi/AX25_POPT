@@ -446,6 +446,8 @@ class TestQueueWindow(unittest.TestCase):
                                                        'Test', 100, 'F', None)]
         self.cmd('bbs.fwd_queue_load', active_only=False)
         self.bbs.get_active_fwd_q_tab.assert_called_once_with(active_only=False)
+        self.assertEqual(thaw(self.admin.query('bbs.fwd_queue'))['ts'], 0)        # taken over in the core round
+        tasker_round(self.core)
         tasker_round(self.core)
         table = thaw(self.admin.query('bbs.fwd_queue'))
         self.assertEqual((table['active_only'], bool(table['ts'])), (False, True))
@@ -455,17 +457,53 @@ class TestQueueWindow(unittest.TestCase):
             self.bbs.get_active_fwd_q_tab.return_value = [(n,) for n in range(5)]
             self.cmd('bbs.fwd_queue_load')
         tasker_round(self.core)
+        tasker_round(self.core)
         self.assertEqual(thaw(self.admin.query('bbs.fwd_queue'))['rows'], [['3'], ['4']])     # the newest
 
     def test_delete(self):
         self.cmd('bbs.fwd_q_delete', fwd_ids=['B1-MD4BBS'], calls=['md4bbs', 'MD4BBS'])
         self.bbs.del_fwd_q_by_FWD_ID.assert_called_once_with(['B1-MD4BBS'])
+        self.bbs.del_bbs_fwdQ.assert_not_called()                      # memory: in the core round
+        tasker_round(self.core)
         self.bbs.del_bbs_fwdQ.assert_called_once_with('MD4BBS')
         for args in ({'fwd_ids': []}, {'fwd_ids': ['x'] * (port.FWD_IDS_MAX + 1)}, {'fwd_ids': [7]},
-                     {'fwd_ids': ['x' * 65]}, {'fwd_ids': ['x'], 'calls': ['']}):
+                     {'fwd_ids': ['x' * 65]}, {'fwd_ids': ['x'], 'calls': ['']},
+                     {'fwd_ids': ['x'], 'calls': ['MD2BBS'] * 51}):
             with self.subTest(args), self.assertRaises(ValueError):
                 self.cmd('bbs.fwd_q_delete', **args)
         self.assertEqual(self.bbs.del_fwd_q_by_FWD_ID.call_count, 1)
+
+    def test_delete_memory_only_in_the_tasker_thread(self):
+        """ KOORDINATION>BBS-102: the slow job deletes in the DB (worker); the partners' memory queue, which the
+            BBS tasker reads in the core round, is cleared only there - never from the worker thread """
+        import time
+        threads = {}
+        self.bbs.del_fwd_q_by_FWD_ID.side_effect = lambda ids: threads.setdefault('db', threading.current_thread())
+        self.bbs.del_bbs_fwdQ.side_effect = lambda call: threads.setdefault('mem', threading.current_thread())
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.assertTrue(self.admin.call('bbs.fwd_q_delete', fwd_ids=['B1-MD4BBS'], calls=['MD4BBS']))
+        deadline = time.monotonic() + 5
+        while 'db' not in threads and time.monotonic() < deadline:     # the worker runs meanwhile
+            tasker_round(self.core)                                      # ... and so does the core round
+            time.sleep(0.01)
+        for _ in range(3):
+            tasker_round(self.core)
+        self.assertIsNot(threads['db'], threading.current_thread())
+        self.assertIs(threads['mem'], threading.current_thread())
+
+    def test_queue_snapshot_not_rebuilt_by_status_events(self):
+        """ SOLL 2: the big table is frozen again only when a load arrived, not on every bbs_changed """
+        built = []
+        fnc = QUERIES['bbs.fwd_queue'].fnc
+        with mock.patch.object(QUERIES['bbs.fwd_queue'], 'fnc', lambda core: built.append(1) or fnc(core)):
+            self.core.ui_events.publish('bbs_changed', what='status')
+            tasker_round(self.core)
+            self.assertEqual(built, [])
+            self.cmd('bbs.fwd_queue_load')
+            tasker_round(self.core)
+            tasker_round(self.core)
+            self.assertEqual(built, [1])
+        self.assertIsNotNone(getattr(self.core, port.QUEUE_ATTR))
 
     def test_resets(self):
         self.cmd('bbs.timeout_reset', call='md4bbs')

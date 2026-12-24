@@ -223,7 +223,14 @@ def _fwd_start(core, call):
 
 QUEUE_ROWS_MAX = 10000          # rows of bbs.fwd_queue (newest kept)
 FWD_IDS_MAX = 500               # entries of one bbs.fwd_q_delete
-_queue_cache = {}               # id(core) -> {'active_only', 'rows', 'ts'}; filled by bbs.fwd_queue_load
+QUEUE_ATTR = '_bbs_fwd_queue'   # on the core: {'active_only', 'rows', 'ts'} of the last bbs.fwd_queue_load
+QUEUE_NEXT_ATTR = '_bbs_fwd_queue_next'     # loaded by the worker, taken over in the core round
+
+
+def _in_core_round(core, name: str, fnc) -> bool:
+    """ fnc() as a fast job: in the core tasker round, where the BBS tasker reads its memory too (no race with
+        a slow job in the worker thread; KOORDINATION>BBS-102) """
+    return bool(core.ui_jobs.submit(name, fnc, slow=False, notify=False))
 
 
 def _num(value, default=0):
@@ -266,12 +273,12 @@ def _fwd_q_state(core):
     return {'ports': ports, 'partners': partners}
 
 
-@snapshot('bbs.fwd_queue', role='admin', dirty_on=('bbs_changed',), local_only=True, refresh_s=30)
+@snapshot('bbs.fwd_queue', role='admin', local_only=True, refresh_s=3600)
 def _fwd_queue(core):
     """ the forward queue table of the last bbs.fwd_queue_load: {active_only, ts (epoch, 0 = never loaded),
         rows [[FWDID, BID, from_call, from_bbs, to_call, to_bbs, fwd_bbs, typ, subject, size, flag, tx_time]]
-        as text, newest last, at most 10000 }"""
-    hit = _queue_cache.get(id(core)) or {}
+        as text, newest last, at most 10000 }. Built again only when a load arrived (marked dirty then) """
+    hit = getattr(core, QUEUE_ATTR, None) or {}
     return {'active_only': bool(hit.get('active_only', True)), 'ts': hit.get('ts', 0), 'rows': hit.get('rows', [])}
 
 
@@ -285,7 +292,18 @@ def _fwd_queue_load(core, active_only):
     import time
     rows = [['' if v is None else str(v) for v in row]
             for row in list(bbs.get_active_fwd_q_tab(active_only=active_only) or [])[-QUEUE_ROWS_MAX:]]
-    _queue_cache[id(core)] = {'active_only': active_only, 'rows': rows, 'ts': time.time()}
+    setattr(core, QUEUE_NEXT_ATTR, {'active_only': active_only, 'rows': rows, 'ts': time.time()})
+    _in_core_round(core, 'bbs.fwd_queue_load:store', lambda: _store_queue(core))
+
+
+def _store_queue(core):
+    """ core round: the newest load becomes the table of bbs.fwd_queue (only this snapshot is built again) """
+    entry = getattr(core, QUEUE_NEXT_ATTR, None)
+    if entry is None:
+        return
+    setattr(core, QUEUE_ATTR, entry)
+    setattr(core, QUEUE_NEXT_ATTR, None)
+    core.ui_snapshots.mark_dirty('bbs.fwd_queue')
     core.ui_events.publish('bbs_changed', what='fwd_queue')
 
 
@@ -303,18 +321,25 @@ def _changed(core, what='status'):
 @command('bbs.fwd_q_delete', role='admin', slow=True, local_only=True, key='',
          args={'fwd_ids': list, 'calls': (list, [])})
 def _fwd_q_delete(core, fwd_ids, calls):
-    """ deletes forward entries (FWDID) from the queue table and clears the memory queue of the partners (calls),
-        which the BBS then builds again - as the queue window's 'delete' did """
+    """ deletes forward entries (FWDID) from the queue table (worker thread) and then, in the core round, clears
+        the memory queue of the partners (calls), which the BBS builds again - as the queue window's 'delete' did """
     if not 0 < len(fwd_ids) <= FWD_IDS_MAX or not all(isinstance(f, str) and 0 < len(f) <= 64 for f in fwd_ids):
         raise ValueError(f'fwd_ids: 1..{FWD_IDS_MAX} texts')
+    if len(calls) > 50:
+        raise ValueError('calls: at most 50')
     calls = sorted({_call_arg(c) for c in calls if isinstance(c, str)})
     bbs = _bbs(core)
     if bbs is None:
         raise JobFailed(OFF)
     bbs.del_fwd_q_by_FWD_ID(list(fwd_ids))
-    for call in calls:
-        bbs.del_bbs_fwdQ(call)
-    _changed(core, 'fwd_queue')
+
+    def clear_memory():
+        mem = _bbs(core)
+        for call in calls:
+            if mem is not None:
+                mem.del_bbs_fwdQ(call)
+        _changed(core)
+    _in_core_round(core, 'bbs.fwd_q_delete:' + ','.join(calls), clear_memory)
 
 
 @command('bbs.timeout_reset', role='admin', local_only=True, args={'call': str})
