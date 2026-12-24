@@ -8,7 +8,8 @@ import unittest
 
 from cfg import cfg_schema as S
 from cfg import cfg_transfer as T
-from cfg.route_audit_cfg import DEFAULTS, LIMITS, getNew_route_audit_cfg, normalize_route_audit_cfg
+from cfg.route_audit_cfg import (DEFAULTS, LIMITS, REPORT_DEFAULTS, REPORT_LIMITS, getNew_route_audit_cfg,
+                                 normalize_route_audit_cfg)
 from cfg.schema import RUNTIME_SUBKEYS
 
 
@@ -32,7 +33,7 @@ class RouteAuditCfg(unittest.TestCase):
 
     def test_defaults_and_normalize(self):
         cfg = getNew_route_audit_cfg()
-        self.assertEqual(cfg, dict(DEFAULTS, hidden={}))
+        self.assertEqual(cfg, dict(DEFAULTS, hidden={}, **REPORT_DEFAULTS))
         self.assertIsNot(cfg['hidden'], getNew_route_audit_cfg()['hidden'])
         got = normalize_route_audit_cfg({'window_days': 9999, 'a2_bad_pct': -5, 'n1_changes': '7',
                                          'a2_min_tries': True, 'hidden': {'A1:MD1ABC': [1, 'ab']}, 'x': 1})
@@ -43,6 +44,19 @@ class RouteAuditCfg(unittest.TestCase):
         self.assertEqual(got['hidden'], {'A1:MD1ABC': [1, 'ab']})
         self.assertNotIn('x', got)
         self.assertEqual(normalize_route_audit_cfg(None), getNew_route_audit_cfg())
+
+    def test_report_settings(self):
+        """ PRIO 89: automatic sysop report off by default, interval clamped, wrong types: default """
+        self.assertEqual(REPORT_DEFAULTS, {'report_auto': False, 'report_days': 30})
+        got = normalize_route_audit_cfg({'report_auto': True, 'report_days': 9999})
+        self.assertEqual((got['report_auto'], got['report_days']), (True, REPORT_LIMITS['report_days'][1]))
+        got = normalize_route_audit_cfg({'report_auto': 1, 'report_days': True})
+        self.assertEqual((got['report_auto'], got['report_days']), (False, 30))
+        self.assertEqual(S.find('route_audit_cfg.report_auto')['type'], 'bool')
+        self.assertEqual(S.find('route_audit_cfg.report_days')['range'], REPORT_LIMITS['report_days'])
+        self.assertFalse(S.remote_writable('route_audit_cfg.report_auto'))
+        self.assertTrue(S.validate('route_audit_cfg.report_days', 30)[0])
+        self.assertFalse(S.validate('route_audit_cfg.report_days', 0)[0])
 
     def test_schema(self):
         for key, limit in LIMITS.items():

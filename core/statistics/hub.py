@@ -77,6 +77,7 @@ class StatisticsHub:
         # audit export without GUI (U8, core/statistics/audit_export.py): only with a core and if configured
         self._export = audit_export.maybe_start(self, popt_core) if popt_core is not None else None
         self.route_audit = None             # core/route_audit/engine.RouteAuditEngine, created on first use
+        self._auto_report = None            # core/route_audit/sysop_report.AutoReporter (PRIO 89), with a core only
         if popt_core is not None:
             # L18 (KOORDINATION>STATISTIK-49): headless nobody asks the hub, so its thread (idle: one wake-up per
             # POLL_S) runs from the core's start on - the database provider reports to Notify without a window
@@ -424,15 +425,36 @@ class StatisticsHub:
         for prov in provs:
             self._call(prov, 'poll')
 
+    def _report_tick(self):
+        """ PRIO 89: automatic reports to the sysops of other BBS (off by default; checked at most hourly) """
+        if self._popt is None:
+            return
+        try:
+            if self._auto_report is None:
+                from core.route_audit.sysop_report import AutoReporter
+                self._auto_report = AutoReporter()
+            popt = self._popt
+
+            def cfg_get():
+                from cfg.popt_config import POPT_CFG
+                return POPT_CFG.get_CFG_by_key('route_audit_cfg')
+            self._auto_report.tick(self, cfg_get, lambda: popt.get_bbs(),
+                                   lambda: getattr(popt, 'get_userDB', lambda: None)())
+        except Exception:
+            log_throttled(logger, logging.WARNING, ('stat', 'sysop_report'),
+                          'Statistics: automatic sysop report failed', exc_info=True)
+
     def _worker(self):
         while self._running:
             try:
                 job = self._jobs.get(timeout=POLL_S)
             except queue.Empty:
                 self._poll()
+                self._report_tick()
                 continue
             if job is None:
                 break
+            self._report_tick()
             key, kind, provider_id, args = job
             try:
                 result = self.run_job(kind, provider_id, args)

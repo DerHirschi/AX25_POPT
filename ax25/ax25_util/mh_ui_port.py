@@ -1,0 +1,349 @@
+"""
+S2 facade of the MH list (core/ui_port/REGISTRIEREN.md; Fern-S2 order 8 a-f/h, KOORDINATION>STATISTIK-63,
+GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read from the living MH object.
+
+    query   mh.list(sort, reverse, port_id, offset, limit)   operator  one page of the MH list, plain rows with the
+                                                                       UserDB and APRS fields of the window
+    query   mh.axip(port_id)                                 admin     AXIP address and fail counter per station
+                                                                       (the leak scan counts axip* as address)
+    query   mh.conn_hist(since)                              operator  connection history as a stream (sequence)
+    query   mh.dx_alarm_history                              operator  the DX alarm list (CLI DX list)
+    query   mh.station(call, port_id)                        operator  one MH entry, None if not heard
+    query   mh.alarm_cfg                                     operator  the DX alarm settings
+    command mh.set_alarm_cfg(cfg)                            admin     sets them (MHList.set_alarm_cfg rules)
+    command mh.reset(what)                                   admin     main | dx_history | dx_alarm | conn_hist
+    query   mh.by_port(port_id, offset, limit)               operator  the stations of one port (plot), as mh.list
+                                                                       plus last_dest, to_calls {to: {route: epoch}}
+    query   mh.paths(port_id, search, offset, limit)         operator  last route per station (path plot)
+    query   mh.netplan(port_id)                              operator  netplan paths {port_id: {node: [[hops]]}}
+    query   mh.dama_masters                                  operator  {port_id: [calls]} heard DAMA masters
+
+Big answers come in pages: {'total', 'offset', 'rows'} with at most LIST_MAX rows. Times are epoch seconds;
+the connection history entries are streams.pack()ed (datetimes as {'__time__': epoch},
+duration in s). AXIP addresses only in
+mh.axip (admin). Everything local_only (S3: DEV-Security). The logic stays in ax25/ax25_util (MHList, MH).
+Tk-free, Python >= 3.8.
+"""
+import datetime
+
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
+from core.ui_port.streams import pack as _pack
+
+
+def pack(value, _depth: int = 0):
+    """ streams.pack after turning timedeltas (conn history: duration) into seconds (float) """
+    if _depth > 16:
+        raise TypeError('nested too deep')
+    if isinstance(value, datetime.timedelta):
+        return value.total_seconds()
+    if isinstance(value, dict):
+        return _pack({k: pack(v, _depth + 1) if isinstance(v, (dict, list, tuple, datetime.timedelta)) else v
+                      for k, v in value.items()})
+    if isinstance(value, (list, tuple)):
+        return _pack([pack(v, _depth + 1) if isinstance(v, (dict, list, tuple, datetime.timedelta)) else v
+                      for v in value])
+    return _pack(value)
+
+SORTS = ('last', 'first', 'port', 'call', 'loc', 'dist', 'pack', 'rej', 'proto', 'route', 'axip', 'axipfail')
+LIST_MAX = 1000                 # rows per page
+LIST_DEFAULT = 500
+HIST_MAX = 500                  # connection history entries per read
+DEST_MAX = 50                   # mh.by_port: destinations per station (newest)
+DEST_ROUTES_MAX = 20            # ... and routes per destination (newest)
+RESETS = ('main', 'dx_history', 'dx_alarm', 'conn_hist')
+ANY_PORT = -1
+
+
+def _mh(core):
+    get = getattr(core, 'get_mh', None)
+    mh = get() if callable(get) else None
+    if mh is None:
+        raise JobFailed('no MH list')
+    return mh
+
+
+def _opt(core, getter):
+    get = getattr(core, getter, None)
+    try:
+        return get() if callable(get) else None
+    except Exception:       # noqa: BLE001  a missing UserDB/APRS only empties its columns
+        return None
+
+
+def _epoch(value):
+    if isinstance(value, datetime.datetime):
+        try:
+            return value.timestamp()
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
+def _num(value, default=0):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return value
+
+
+def _text(value) -> str:
+    return '' if value is None else str(value)
+
+
+def _page(offset, limit):
+    if offset < 0:
+        raise ValueError('offset must be >= 0')
+    if not 1 <= limit <= LIST_MAX:
+        raise ValueError(f'limit 1..{LIST_MAX}')
+    return offset, limit
+
+
+def _port_ok(port_id):
+    if port_id < ANY_PORT:
+        raise ValueError('port_id -1 (all) or >= 0')
+
+
+def _call_of(core, getter, method, call, default):
+    obj = _opt(core, getter)
+    fnc = getattr(obj, method, None)
+    if not callable(fnc):
+        return default
+    try:
+        return fnc(call)
+    except Exception:       # noqa: BLE001  one unreadable entry: empty cell, as in the window
+        return default
+
+
+def _lat_lon(core, call):
+    """ (lat, lon) of the UserDB or (None, None); 0/0 is UserDB's 'unknown' """
+    loc = _call_of(core, 'get_userDB', 'get_location', call, None)
+    if not isinstance(loc, (list, tuple)) or len(loc) < 2:
+        return None, None
+    lat, lon = _num(loc[0], None), _num(loc[1], None)
+    if lat is None or lon is None or (lat == 0 and lon == 0):
+        return None, None
+    return float(lat), float(lon)
+
+
+def dest_routes(ent) -> dict:
+    """ to_calls of an entry as {to_call: {route_text: epoch}}: the newest DEST_MAX destinations with their newest
+        DEST_ROUTES_MAX routes each """
+    raw = getattr(ent, 'to_calls', None)
+    if not isinstance(raw, dict):
+        return {}
+    dests = []
+    for to_call, routes in raw.items():
+        if not isinstance(routes, dict):
+            continue
+        rts = sorted(((_text(r), _epoch(ts) or 0.0) for r, ts in routes.items()), key=lambda x: x[1])
+        rts = rts[-DEST_ROUTES_MAX:]
+        dests.append((max((ts for _, ts in rts), default=0.0), _text(to_call), dict(rts)))
+    dests.sort(key=lambda x: x[0])
+    return {to_call: rts for _, to_call, rts in dests[-DEST_MAX:]}
+
+
+def row(core, mh, ent) -> dict:
+    """ one MH entry as the window shows it (without AXIP address) """
+    call = _text(getattr(ent, 'own_call', ''))
+    proto = ''
+    if callable(getattr(mh, 'proto_label', None)):
+        try:
+            proto = _text(mh.proto_label(ent))
+        except Exception:   # noqa: BLE001  label of an odd entry: empty, as in the window
+            proto = ''
+    symbol = _call_of(core, 'get_aprs_ais', 'get_symbol_fm_node_tab', call, None)
+    dx = mh.is_dx_alarm_f_call(call) if callable(getattr(mh, 'is_dx_alarm_f_call', None)) else False
+    lat, lon = _lat_lon(core, call)
+    return {'call': call,
+            'port_id': int(_num(getattr(ent, 'port_id', 0))),
+            'port': _text(getattr(ent, 'port', '')),
+            'locator': _text(_call_of(core, 'get_userDB', 'get_locator', call, '')),
+            'distance': _num(_call_of(core, 'get_userDB', 'get_distance', call, -1), -1),
+            'qth': _text(_call_of(core, 'get_userDB', 'get_qth', call, '')),
+            'lat': lat,
+            'lon': lon,
+            'typ': _text(_call_of(core, 'get_userDB', 'get_typ', call, '')),
+            'aprs_symbol': [_text(s) for s in symbol] if isinstance(symbol, (list, tuple)) else [],
+            'pac_n': int(_num(getattr(ent, 'pac_n', 0))),
+            'rej_n': int(_num(getattr(ent, 'rej_n', 0))),
+            'proto': proto,
+            'route': [_text(d) for d in (getattr(ent, 'route', None) or [])],
+            'first_seen': _epoch(getattr(ent, 'first_seen', None)),
+            'last_seen': _epoch(getattr(ent, 'last_seen', None)),
+            'dx_alarm': bool(dx)}
+
+
+def _entries(mh, sort, reverse, port_id):
+    ents = list(mh.get_sort_mh_entry(flag_str=sort, reverse=reverse).values())
+    return ents if port_id == ANY_PORT else [e for e in ents if getattr(e, 'port_id', None) == port_id]
+
+
+def _paged(core, mh, ents, offset, limit) -> dict:
+    return {'total': len(ents), 'offset': offset, 'rows': [row(core, mh, e) for e in ents[offset:offset + limit]]}
+
+
+@query('mh.list', role='operator', local_only=True,
+       args={'sort': (str, 'last'), 'reverse': (bool, False), 'port_id': (int, ANY_PORT), 'offset': (int, 0),
+             'limit': (int, LIST_DEFAULT)})
+def _list(core, sort, reverse, port_id, offset, limit):
+    """ one page of the MH list sorted like the window (reverse False: descending), port_id -1 = all ports:
+        {total, offset, rows: [{call, port_id, port, locator, distance, qth, lat, lon, typ, aprs_symbol, pac_n, rej_n,
+        proto, route, first_seen, last_seen, dx_alarm}]}; AXIP in mh.axip """
+    if sort not in SORTS:
+        raise ValueError(f'sort one of {", ".join(SORTS)}')
+    _port_ok(port_id)
+    offset, limit = _page(offset, limit)
+    mh = _mh(core)
+    return _paged(core, mh, _entries(mh, sort, reverse, port_id), offset, limit)
+
+
+@query('mh.axip', role='admin', local_only=True, args={'port_id': (int, ANY_PORT)})
+def _axip(core, port_id):
+    """ AXIP address and fail counter of the stations heard over AXIP: [{call, port_id, addr, fail}] """
+    _port_ok(port_id)
+    mh = _mh(core)
+    out = []
+    for ent in _entries(mh, 'call', True, port_id):
+        addr = getattr(ent, 'axip_add', None) or ('', 0)
+        if not addr or not addr[0]:
+            continue
+        out.append({'call': _text(getattr(ent, 'own_call', '')), 'port_id': int(_num(getattr(ent, 'port_id', 0))),
+                    'addr': [_text(addr[0]), int(_num(addr[1]))], 'fail': int(_num(getattr(ent, 'axip_fail', 0)))})
+        if len(out) >= LIST_MAX:
+            break
+    return out
+
+
+@query('mh.conn_hist', role='operator', local_only=True, args={'since': (int, 0)})
+def _conn_hist(core, since):
+    """ the connection history as a stream: {gen, seq, entries, more, store}. Pass seq as since at the next
+        read; a new gen (reset) means: read again from 0. Entries pack()ed, at most 500 per read """
+    if since < 0:
+        raise ValueError('since must be >= 0')
+    mh = _mh(core)
+    gen, nxt, entries = mh.get_conn_hist_seq(since)
+    more = len(entries) > HIST_MAX
+    if more:
+        nxt -= len(entries) - HIST_MAX
+        entries = entries[:HIST_MAX]
+    store = mh.conn_hist_store_state() if callable(getattr(mh, 'conn_hist_store_state', None)) else {}
+    return {'gen': int(gen), 'seq': int(nxt), 'entries': [pack(dict(e)) for e in entries], 'more': more,
+            'store': pack(dict(store))}
+
+
+@query('mh.dx_alarm_history', role='operator', local_only=True, args={})
+def _dx_alarm_history(core):
+    """ the DX alarm list of the CLI (newest last), entries pack()ed """
+    hist = _mh(core).get_dx_alarm_perma_his() or {}
+    return [pack(dict(ent)) for _k, ent in sorted(hist.items())][-LIST_MAX:]
+
+
+@query('mh.station', role='operator', local_only=True, args={'call': str, 'port_id': (int, ANY_PORT)})
+def _station(core, call, port_id):
+    """ one heard station as a mh.list row plus all_routes, to_calls and the DX alarm flag; None if not heard """
+    _port_ok(port_id)
+    if not call or len(call) > 12:
+        raise ValueError('call 1..12 characters')
+    mh = _mh(core)
+    ent = mh.mh_get_data_fm_call(call.upper(), port_id)
+    if not ent:
+        return None
+    out = row(core, mh, ent)
+    out['all_routes'] = [[_text(h) for h in r] for r in (getattr(ent, 'all_routes', None) or [])][:50]
+    out['to_calls'] = sorted(_text(c) for c in (getattr(ent, 'to_calls', None) or {}))[:100]
+    return out
+
+
+@query('mh.alarm_cfg', role='operator', local_only=True, args={})
+def _alarm_cfg(core):
+    """ the DX alarm settings (MHList.get_alarm_cfg): distance, last seen, auto reset, new call, ports ... """
+    return pack(dict(_mh(core).get_alarm_cfg()))
+
+
+@command('mh.set_alarm_cfg', role='admin', local_only=True, args={'cfg': dict}, key='')
+def _set_alarm_cfg(core, cfg):
+    """ sets the given keys of mh.alarm_cfg; invalid values change nothing """
+    if len(cfg) > 32:
+        raise ValueError('at most 32 keys')
+    if not _mh(core).set_alarm_cfg(dict(cfg)):
+        raise JobFailed('invalid alarm settings')
+
+
+@command('mh.reset', role='admin', local_only=True, args={'what': str}, key='what')
+def _reset(core, what):
+    """ clears a list of the MH: main (MH list), dx_history, dx_alarm (the alarm marks) or conn_hist """
+    if what not in RESETS:
+        raise ValueError(f'what one of {", ".join(RESETS)}')
+    mh = _mh(core)
+    {'main': mh.reset_mainMH, 'dx_history': mh.reset_dxHistory, 'dx_alarm': mh.reset_dx_alarm_his,
+     'conn_hist': mh.reset_conn_hist}[what]()
+
+
+@query('mh.by_port', role='operator', local_only=True,
+       args={'port_id': int, 'offset': (int, 0), 'limit': (int, LIST_DEFAULT)})
+def _by_port(core, port_id, offset, limit):
+    """ the stations of one port (plot), newest first, as mh.list rows: {total, offset, rows} """
+    if port_id < 0:
+        raise ValueError('port_id must be >= 0')
+    offset, limit = _page(offset, limit)
+    mh = _mh(core)
+    ents = sorted(list(mh.get_mh_db_by_port(port_id).values()),
+                  key=lambda e: _epoch(getattr(e, 'last_seen', None)) or 0.0, reverse=True)
+    page = _paged(core, mh, ents, offset, limit)
+    for out, ent in zip(page['rows'], ents[offset:offset + limit]):
+        out['last_dest'] = _text(getattr(ent, 'last_dest', ''))
+        out['to_calls'] = dest_routes(ent)
+    return page
+
+
+@query('mh.paths', role='operator', local_only=True,
+       args={'port_id': (int, ANY_PORT), 'search': (str, ''), 'offset': (int, 0), 'limit': (int, LIST_DEFAULT)})
+def _paths(core, port_id, search, offset, limit):
+    """ the last route of every station with one (path plot): {total, offset, rows: [{call, port_id, route}]} """
+    _port_ok(port_id)
+    offset, limit = _page(offset, limit)
+    if len(search) > 12:
+        raise ValueError('search at most 12 characters')
+    search = search.upper()
+    mh = _mh(core)
+    rows = []
+    for ent in _entries(mh, 'call', True, port_id):
+        call = _text(getattr(ent, 'own_call', ''))
+        route = [_text(d) for d in (getattr(ent, 'route', None) or [])]
+        if route and (not search or search in call.upper()):
+            rows.append({'call': call, 'port_id': int(_num(getattr(ent, 'port_id', 0))), 'route': route})
+    return {'total': len(rows), 'offset': offset, 'rows': rows[offset:offset + limit]}
+
+
+@query('mh.netplan', role='operator', local_only=True, args={'port_id': (int, ANY_PORT)})
+def _netplan(core, port_id):
+    """ the netplan paths of the PacMan data: {port_id: {node: [[hop, ...], ...]}} """
+    _port_ok(port_id)
+    mh = _mh(core)
+    data = mh.get_netplan_data() if callable(getattr(mh, 'get_netplan_data', None)) else {}
+    out, n = {}, 0
+    for pid, nodes in sorted((data or {}).items()):
+        if port_id != ANY_PORT and pid != port_id:
+            continue
+        for node, paths in sorted((nodes or {}).items()):
+            if n >= LIST_MAX:
+                return out
+            out.setdefault(int(pid), {})[_text(node)] = [[_text(h) for h in p] for p in (paths or [])
+                                                         if isinstance(p, (list, tuple))][:20]
+            n += 1
+    return out
+
+
+@query('mh.dama_masters', role='operator', local_only=True, args={})
+def _dama_masters(core):
+    """ the DAMA masters the MH list heard: {port_id: [calls]} """
+    from ax25.ax25_ports.dama_diag import mh_masters_by_port
+    mh = _mh(core)
+    flags = getattr(mh, 'proto_flags', None)
+    if not callable(flags):
+        return {}
+    return {int(k): v for k, v in mh_masters_by_port(getattr(mh, 'MH_db', {}),
+                                                    lambda ent: flags(ent)['dama_master']).items()}

@@ -63,6 +63,12 @@ def path_id(path) -> str:
     return '>'.join(path)
 
 
+def flow_text(path) -> str:
+    """ a path as the mail ran: from the origin to our neighbour ('MD1AAA > MD2BBB > ...'). Stored paths follow
+        the R: lines (newest first): neighbour first, origin last; reasons and reports name them in mail flow. """
+    return ' > '.join(reversed([str(c) for c in path]))
+
+
 def is_loop(path, own: str = '') -> bool:
     """ B3: a call twice in the same path, or the own call in it """
     calls = [clean(c) for c in path]
