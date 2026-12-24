@@ -569,6 +569,9 @@ def show_check(snap: dict) -> str:
         f"Recheck:     every {_fmt_gap(snap.get('recheck_gap'))} while suspect "
         f"({'set' if cfg.get('recheck_min') else 'automatic'}: "
         f"{cfg.get('fail_count', 3)} checks in {cfg.get('fail_window', 30)} min, at least {cfg.get('min_gap', 60)} s)",
+        f"Cyclic:      " + (f"every {cfg['cyclic_gap']} s (own gap)" if cfg.get('cyclic_gap') else
+                            f"{cfg.get('min_gap', 60)} s after every check (minimum gap)")
+        + f", each destination every {cfg.get('per_dest', 6)} h",
         f"Budget:      {snap.get('used', 0)}/{snap.get('budget', 0)} bytes/h, sent auto {snap['sent']['auto']} "
         f"manual {snap['sent']['manual']}, waiting: {snap.get('pause') or '-'}",
     ]

@@ -642,9 +642,11 @@ class CliCmdRouting(CliModulBase):
                 admin.check_set(**{self.CHECK_SWITCH[words[0]]: words[1] == 'ON'})
             elif words[0] == 'RECHECK' and len(words) == 2 and words[1].isdigit() and int(words[1]) <= 240:
                 admin.check_set(recheck_min=int(words[1]))
+            elif words[0] == 'CYCLICGAP' and len(words) == 2 and words[1].isdigit() and int(words[1]) <= 86400:
+                admin.check_set(cyclic_gap=int(words[1]))     # NETROM-113: own gap of the cyclic checks
             else:
                 return ('Syntax: ROUTING CHECK [ON|OFF | CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF '
-                        'ON|OFF | RECHECK <0..240 min, 0 = automatic>]\r')
+                        'ON|OFF | RECHECK <0..240 min, 0 = automatic> | CYCLICGAP <0..86400 s, 0 = minimum gap>]\r')
             logger.info(f'{self._logTag}ROUTING CHECK {" ".join(words)} by {self._to_call_str}')
         with read_lock(engine.db, 'cli', CLI_WAIT):
             snap = engine.check.snapshot()

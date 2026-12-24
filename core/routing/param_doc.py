@@ -987,8 +987,11 @@ DOC = {
         gui=_CHECK),
     'check.min_gap': Doc('check', ('Mindestabstand', 'Minimum gap'), ('Zwischen zwei NRR-Prüfungen liegt mindestens so viel Zeit.',
                                                                     'At least this much time lies between two NRR checks.'),
-                         ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung.', 'Applies to all '
-                          'destinations together; only one check runs at a time.'),
+                         ('Gilt für alle Ziele zusammen; es läuft immer nur eine Prüfung. Mit eigenem Abstand der '
+                          'zyklischen Prüfung gilt er nur noch für Nachprüfungen, Gegenproben und Prüfungen bei '
+                          'Bedarf.', 'Applies to all destinations together; only one check runs at a time. With an '
+                          'own gap of the cyclic check it only applies to rechecks, verifications and on-demand '
+                          'checks.'),
         advice=(
             'Vorgabe 60 s; auf langsamen Funkwegen eher größer.',
             'Default 60 s; on slow radio ways rather larger.'),
@@ -1136,6 +1139,24 @@ DOC = {
             'Auf 0 (automatisch) lassen.',
             'Leave it at 0 (automatic).'),
         unit='min', cli='ROUTING CHECK RECHECK', gui=_CHECK),
+    'check.cyclic_gap': Doc('check', ('Abstand zyklische Prüfung', 'Gap of the cyclic check'),
+                            ('Abstand zwischen zwei zyklischen Prüfungen; 0 = wie bisher (Mindestabstand).',
+                             'Gap between two cyclic checks; 0 = as before (minimum gap).'),
+                            ('Eigener Abstand der zyklischen Prüfung, getrennt vom Mindestabstand. So laufen die '
+                             'zyklischen Prüfungen seltener, und die Nachprüfungen verdächtiger Wege bleiben schnell. '
+                             'Bei 0 wartet eine zyklische Prüfung wie bisher den Mindestabstand nach jeder Prüfung. '
+                             'Jedes Ziel wird weiterhin höchstens einmal je Abstand „Jedes Ziel alle“ geprüft.',
+                             'Own gap of the cyclic check, separate from the minimum gap. The cyclic checks run less '
+                             'often while the rechecks of suspect ways stay fast. At 0 a cyclic check waits the '
+                             'minimum gap after every check, as before. Each destination is still checked at most '
+                             'once per "each destination every".'),
+        effect=(
+            'Größer: weniger zyklischer Prüfverkehr; Nachprüfungen bleiben beim Mindestabstand.',
+            'Larger: less cyclic check traffic; rechecks keep the minimum gap.'),
+        advice=(
+            'Auf 0 lassen oder größer als den Mindestabstand wählen, z. B. 600 s.',
+            'Leave it at 0 or choose more than the minimum gap, e.g. 600 s.'),
+        unit='s', cli='ROUTING CHECK CYCLICGAP', gui=_CHECK),
     'check.links': Doc('check', ('Geprüfte Links', 'Checked links'), ('Nur Wege über diese Links prüfen; leer = alle.',
                                                                       'Check only ways over these links; empty = all.'),
                        ('Schützt langsame Links vor NRR-Verkehr.', 'Keeps NRR traffic off slow links.'),

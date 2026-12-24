@@ -109,7 +109,14 @@ Only where PoPT differs from TNN.
   - without an answer the check ends after `check.timeout` (default 120 s);
   - a budget limits bytes per hour: `check.bytes_hour` 4000, cost by `nrr_cost()`
     (`core/routing/route_check.py`);
-  - at least `check.min_gap` (60 s) between two checks, at most `check.per_dest` (6) per destination.
+  - at least `check.min_gap` (60 s) between two checks, at most `check.per_dest` (6) per destination;
+  - own gap of the cyclic checks (NETROM-113, user 24.12.): `check.cyclic_gap` (s, 0–86400, default 0). With a
+    value > 0 a cyclic check waits that long after the last cyclic check, and `check.min_gap` only spaces the
+    on-demand checks, verifications and probes (after every automatic check) and stays the floor of the recheck
+    gap. 0 (default, old configs without the key) keeps the former rule: a cyclic check waits `check.min_gap`
+    after every automatic check. Still one check at a time, byte budget and `check.per_dest` as before. Setup:
+    tab "Prüfung", field "Abstand zyklisch (s)"; CLI `ROUTING CHECK CYCLICGAP <s>` (sysop); `ROUTING CHECK`
+    shows the line "Cyclic:"; the snapshot carries `next_cyclic`.
 - Further rules: `no_transit_with` also applies to forwarded NRR (`nrr.py`); Telnet users stay on their
   allowed ports (`port_ok`, `nrr.py`).
 - Default: active checks off (`check.on_demand` / `check.cyclic` off); only passive observation is on
@@ -533,7 +540,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | L3RTT fast phase | 12 measurements every 10 s, then 180 s | `L3_RTT_FAST_TIME`, `L3_RTT_FAST_COUNT` (fixed) |
 | link flapping | at most 3 fast phases per 3600 s, then 180 s | `L3_RTT_FAST_MAX`, `L3_RTT_FAST_WINDOW` (fixed) |
 | NRR without answer | check ends | `check.timeout` 120 s |
-| NRR volume | budget per hour | `check.bytes_hour` 4000, `check.min_gap` 60 s, `check.per_dest` 6 |
+| NRR volume | budget per hour | `check.bytes_hour` 4000, `check.min_gap` 60 s, `check.cyclic_gap` 0 s (= min_gap), `check.per_dest` 6 |
 | too many destinations | no new destinations | `params.max_nodes` 500 (10–5000) |
 | N- link being set up | at most 50 L3 frames wait | `DEMAND_QUEUE_MAX` (fixed) |
 | N- link idle | teardown | `params.l4_timeout` 900 s |

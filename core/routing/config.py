@@ -260,7 +260,10 @@ CHECK_LIMITS = dict(min_gap=(60, 30, 3600), per_dest=(6, 1, 168), bytes_hour=(40
                     probation_factor=(4, 1, 16), probation_step=(10, 1, 240), backoff_max=(1440, 10, 10080),
                     # recheck_min: minutes between rechecks of a suspect way (0 = automatic:
                     # fail_window / fail_count, at least min_gap)
-                    recheck_min=(0, 0, 240))
+                    recheck_min=(0, 0, 240),
+                    # cyclic_gap: seconds between two cyclic checks (NETROM-113, user 24.12.); 0 = as before:
+                    # a cyclic check waits min_gap after every automatic check
+                    cyclic_gap=(0, 0, 86400))
 # verify: manual 'no route'/'loop' -> suspect + one automatic recheck; one NRR over the locked
 # neighbour before a lock ends. backoff: a failed probation / verification doubles the lock.
 CHECK_SWITCHES = dict(passive=True, effect=False, on_demand=False, cyclic=False, alternatives=True,

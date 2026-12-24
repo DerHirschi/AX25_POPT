@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routenprüfung: Die zyklische Prüfung hat einen eigenen Abstand („Abstand zyklisch (s)“ im Reiter Prüfung,
+  ROUTING CHECK CYCLICGAP <s>). So prüft PoPT zyklisch seltener, und die Nachprüfungen verdächtiger Wege bleiben
+  beim Mindestabstand. Ab Werk 0: wie bisher, also der Mindestabstand nach jeder Prüfung.
 - QSO-Speicher: Daten von Sitzungen auf Kanal 0 (Node-Nutzer, Brücken) landen jetzt auch mit GUI im begrenzten
   QSO-Speicher, wie schon ohne GUI. Vorher wurden sie mit GUI verworfen.
 - Routing, Reiter Prüfung: passt bei 1280x720 und 1536x810 in allen 11 Sprachen und Themes, auch mit +10 % Schrift,

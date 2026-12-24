@@ -13,7 +13,7 @@ from core.routing.config import CHECK_LIMITS
 
 SWITCHES = ('passive', 'on_demand', 'cyclic', 'alternatives', 'effect', 'history')
 # recheck_min comes with the DEV-NetRom core aed52a32: only shown where the core knows the key
-LIMITS = tuple(k for k in ('min_gap', 'per_dest', 'bytes_hour', 'timeout', 'fail_count', 'fail_window',
+LIMITS = tuple(k for k in ('min_gap', 'cyclic_gap', 'per_dest', 'bytes_hour', 'timeout', 'fail_count', 'fail_window',
                            'recheck_min', 'ok_count', 'max_block', 'keep_days') if k in CHECK_LIMITS)
 # lock and probation (only with effect): switches and limits of their own frame
 LOCK_SWITCHES = ('verify', 'backoff')
