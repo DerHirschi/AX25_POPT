@@ -845,6 +845,62 @@ class TestPortSettingsCommands(Base):
                          {'connections': 2, 'multi_ch_master': 0, 'dual_primary': True, 'mcast': False})
 
 
+class TestSettingsCommands(Base):
+    """ KOORDINATION>CORE-66 part 3 (CONFIG>KOORDINATION-140 H17/K23, -141 25/26) """
+
+    def setUp(self):
+        super().setUp()
+        from core.ui_port import settings_port
+        self.cfg = mock.Mock()
+        p = mock.patch.object(settings_port, '_cfg', return_value=self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_all_admin_local(self):
+        for name in ('core.autosave_reinit', 'stat.delete', 'web.apply', 'dx.set_cfg'):
+            self.assertTrue(COMMANDS[name].local_only and COMMANDS[name].role == 'admin', name)
+
+    def test_autosave(self):
+        self.assertTrue(self.run_job(self.admin, 'core.autosave_reinit')['ok'])
+        self.core.api.set_autosave_param.assert_called_once_with()
+
+    def test_stat_delete(self):
+        import time
+        self.cfg.del_stat_CFG_fm_call.side_effect = lambda call: call == 'MD1XYZ'
+        for call, ok in (('MD1XYZ', True), ('MD9XYZ', False)):
+            self.rec.got.clear()
+            self.admin.call('stat.delete', call=call)
+            end = time.monotonic() + 5.0
+            while not [1 for k, _ in self.rec.got if k == 'job_done'] and time.monotonic() < end:
+                self.core.ui_events.drain_owned()
+                time.sleep(0.01)
+            self.assertEqual([f['ok'] for k, f in self.rec.got if k == 'job_done'], [ok])
+
+    def test_web_apply(self):
+        import time
+        for status, ok in (({'http': {}}, True), (None, False)):
+            self.rec.got.clear()
+            with mock.patch('web.service.apply_web', return_value=status) as apply:
+                self.admin.call('web.apply')
+                end = time.monotonic() + 5.0
+                while not [1 for k, _ in self.rec.got if k == 'job_done'] and time.monotonic() < end:
+                    self.core.ui_events.drain_owned()
+                    time.sleep(0.01)
+            apply.assert_called_once_with('ui')
+            self.assertEqual([f['ok'] for k, f in self.rec.got if k == 'job_done'], [ok])
+
+    def test_dx_set_cfg(self):
+        dx = mock.Mock()
+        with mock.patch('automation.dx_mode_view.get_dx', return_value=dx):
+            self.assertTrue(self.run_job(self.admin, 'dx.set_cfg', changes={'auto_on_dx_alarm': True})['ok'])
+        dx.set_cfg.assert_called_once_with({'auto_on_dx_alarm': True}, by='ui', save=False)
+        self.cfg.request_save.assert_called_once_with()
+        with mock.patch('automation.dx_mode_view.get_dx', return_value=None):
+            self.cfg.get_dx_mode_cfg.return_value = {'a': 1}
+            self.assertTrue(self.run_job(self.admin, 'dx.set_cfg', changes={'b': 2})['ok'])
+        self.cfg.set_dx_mode_cfg.assert_called_once_with({'a': 1, 'b': 2})
+
+
 try:
     from ui_port_roundtrip import RoundTripClient       # DEV-Testwache's JSON round-trip client (S2 §7)
 except ImportError:                                     # until test/testwache-r53-fern-s2-net is merged
