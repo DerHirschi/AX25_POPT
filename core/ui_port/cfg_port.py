@@ -99,6 +99,14 @@ def _cfg_set_many(core, items):
             raise JobFailed(f"ValueError: config area {item['area']!r} belongs to the user interface")
         seen.add(item['area'])
     cfg = _cfg()
+    set_areas = getattr(cfg, 'set_areas', None)
+    if callable(set_areas):             # DEV-Config (CONFIG>CORE-32): checks every area first, then writes
+        try:
+            set_areas([dict(item) for item in items])
+        except ValueError as ex:        # StaleVersion: 'area1, area2' (every stale one)
+            raise JobFailed(f'{type(ex).__name__}: {ex}') from None
+        cfg.request_save()
+        return
     with cfg._cfg_lock:                 # RLock: set_area takes it again; nobody else writes in between
         stale = []
         old = []

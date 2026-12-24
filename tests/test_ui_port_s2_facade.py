@@ -289,11 +289,13 @@ class TestSnapshots(unittest.TestCase):
         self.assertEqual(thaw(rows), {3: {'ch_id': 3, 'my_call': 'MD1XYZ', 'to_call': 'MD2ABC', 'port_id': 1,
                                           'is_link': False, 'digi_call': '', 'cli_type': 'PoPT', 'bell': False,
                                           'rnr': False, 'time_start': None, 'link_ch': None, 'pipe': False,
-                                          'user_name': '', 'port_name': ''}})
+                                          'port_name': ''}})
         with self.assertRaises(TypeError):
             rows[3]['rnr'] = True
         self.assertEqual(thaw(rq(self.core, 'viewer', 'ports')),
-                         {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True, 'virtual': False}})
+                         {1: {'port_id': 1, 'name': 'AXIP', 'type': 'AXIP', 'running': True, 'virtual': False,
+                              'connections': 0, 'multi_ch_master': None, 'dual_primary': False, 'mcast': False,
+                              'radio': False, 'baud': 1200, 'calls': []}})
         self.assertIn(('snapshot_changed', {'name': 'channels', 'version': 1}), self.rec.got)
 
     def test_only_a_change_makes_a_new_version(self):
@@ -696,6 +698,25 @@ class TestCfgPort(unittest.TestCase):
         self.assertIn('invalid value', self.done()['error'])
         self.assertEqual(self.cfg.data['web_cfg'], {'port': 10093, 'hosts': ['192.0.2.1']})     # set back
         self.assertEqual(self.cfg.versions['web_cfg'], 5)          # changed and set back: two new versions
+
+    def test_set_many_uses_set_areas(self):
+        """ CONFIG>CORE-32: the config's own all-or-nothing check when it has one """
+        from cfg.cfg_mirror import StaleVersion
+        calls = []
+
+        def set_areas(items):
+            calls.append(items)
+            if len(calls) > 1:
+                raise StaleVersion('web_cfg, bbs_main')
+        self.cfg.set_areas = set_areas
+        items = [{'area': 'web_cfg', 'value': {}, 'base_version': 3}]
+        self.client.call('cfg.set_many', items=items)
+        self.core.ui_jobs.run_fast()
+        self.assertTrue(self.done()['ok'])
+        self.assertEqual((calls, self.cfg.saves), ([items], 1))
+        self.client.call('cfg.set_many', items=items)
+        self.core.ui_jobs.run_fast()
+        self.assertEqual(self.done()['error'], 'StaleVersion: web_cfg, bbs_main')
 
     def test_set_many_bad_items(self):
         for items in ([], [{'area': 'web_cfg'}], [{'area': 'web_cfg', 'value': 1, 'base_version': 3}] * 2,
