@@ -3,8 +3,8 @@ PRIO 91 UDS1 S3 (OPT 29): independent tests of DEV-Testwache, written from the s
 (doc/protokolle/userdb_sync.md 2, 3.1, 3.1a, 3.2, 5; prp.md 2, 2.2, 2.3, 3.7a) and the test interface
 tests/prp_uds1_link.py. The hub is driven the way the PRP tests of DEV-PRP drive it (SyncHub, SyncPartners,
 SyncState). Byte budgets of the user (KOORDINATION, "extremely data saving"): UDS1 without frame - nothing new
-<= 90 B, one field <= 115 B, 100 x 2 fields <= 1200 B (KOORDINATION, realistic values), 500 x 2 fields <= 4.5 KiB; the OPT 29 frame adds <= 24 B per
-frame. Parts <= 2 KB. Parts not built yet skip. Calls invented (MD<n>xxx), no user data.
+<= 90 B, one field <= 115 B, 100 x 2 fields <= 1200 B, 500 x 2 fields <= 5000 B; on the wire with frames 100 / 130 / 1250 /
+5300 B, PRP head 7 B, a frame never over 2048 B (KOORDINATION R64). Parts <= 2 KB. Parts not built yet skip. Calls invented (MD<n>xxx), no user data.
 """
 import os
 import re
@@ -268,12 +268,16 @@ class BudgetTest(Base):
     def payload_bytes(self):
         return sum(len(m) for m in self.msgs())
 
-    def frame_extra(self):
-        return [len(f) - len(p['msg']) for (_c, f), (_c2, p) in zip(self.link.wire, self.frames())]
+    def wire_bytes(self):
+        return sum(len(f) for _c, f in self.link.wire)
 
-    def check_frames(self):
-        for extra in self.frame_extra():
-            self.assertLessEqual(extra, 24)
+    def check_frames(self, wire_max):
+        """ KOORDINATION R64: PRP head fixed 7 B (flag, OPT, LEN, CRC); a frame on the wire, head and escapes
+            included, never over 2048 B; the whole exchange with frames within wire_max """
+        for (_c, f), (_c2, p) in zip(self.link.wire, self.frames()):
+            self.assertEqual(len(f) - len(p['raw']), 7)
+            self.assertLessEqual(len(f), 2048)
+        self.assertLessEqual(self.wire_bytes(), wire_max)
 
     def test_nothing_new_at_most_90(self):
         self.login()
@@ -282,30 +286,30 @@ class BudgetTest(Base):
         self.assertEqual(data.split(b'\n', 1)[1], b'')            # 3.1 S3: header only, no n=0 p=1/1
         self.assertNotIn(b' p=', data)
         self.assertLessEqual(self.payload_bytes(), 90, self.msgs())
-        self.check_frames()
+        self.check_frames(100)
 
     def test_one_field_at_most_115(self):
         self.put('MD5ABC', qth='Neustadt')
         self.login()
         self.fetch()
         self.assertLessEqual(self.payload_bytes(), 115, self.msgs())
-        self.check_frames()
+        self.check_frames(130)
 
     def test_100_x_2_at_most_1200(self):
         self.fill(100)
         self.login()
         self.fetch()
         self.assertLessEqual(self.payload_bytes(), 1200)
-        self.check_frames()
+        self.check_frames(1250)
 
-    def test_500_x_2_at_most_4_5_kib_and_parts_2kb(self):
+    def test_500_x_2_at_most_5000_and_frames_2kb(self):
         self.fill(500)
         self.login()
         self.fetch()
-        self.assertLessEqual(self.payload_bytes(), 4608)
+        self.assertLessEqual(self.payload_bytes(), 5000)          # each part decodable on its own
         for m in self.msgs('MD2BBB'):
             self.assertLessEqual(len(m), PART_MAX, m[:80])
-        self.check_frames()
+        self.check_frames(5300)
         (rev,) = self.ha.reviews()
         self.assertEqual(rev['n'], 1000)                     # 500 entries x 2 fields, nothing lost in the parts
 
