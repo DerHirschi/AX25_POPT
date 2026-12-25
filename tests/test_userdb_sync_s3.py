@@ -465,6 +465,26 @@ class TestSyncFiles356(Base):
         self.assertFalse(ok.load_failed)
         self.assertTrue(ok.get('MD2BBB')['key_set'])
 
+    def test_files_written_by_r64_r65_load_clean(self):
+        """ SECURITY>USERDB-35 KANN: what keys.SyncPartners wrote since R64 (and the literal form of the spec)
+            loads with the strict check """
+        p = self.a.partners
+        p.set_partner('MD3CCC', cap='C', enabled=False)
+        p.set_key('MD2BBB', KEY)
+        p.set_partner('MD4DDD')
+        p.set_key('MD4DDD', KEY)
+        p.clear_key('MD4DDD')
+        again = keys.SyncPartners(p.path)
+        self.assertFalse(again.load_failed)
+        self.assertEqual(again.list(), p.list())
+        literal = ('{"partners": {"MD2BBB": {"cap": "W", "enabled": true, "key": "%s", "key_expected": true}, '
+                   '"MD3CCC": {"cap": "C", "enabled": false, "key": "", "key_expected": false}}, "v": 1}' % KEY)
+        with open(p.path, 'w', encoding='utf-8') as f:
+            f.write(literal)
+        lit = keys.SyncPartners(p.path)
+        self.assertFalse(lit.load_failed)
+        self.assertEqual([x['call'] for x in lit.list()], ['MD2BBB', 'MD3CCC'])
+
     @unittest.skipUnless(os.name == 'posix', 'file modes')
     def test_key_file_mode_set_on_load(self):
         path = self.a.partners.path
