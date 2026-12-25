@@ -32,6 +32,7 @@ from core.ui_port.queries import QUERIES
 from gui.security.core_link import NO_CORE, NO_ANSWER, SecurityLink
 from tests import test_security_gui as base
 from tests.test_ui_port_s2_facade import fake_core, tasker_round
+from ui_port_area_check import AreaContract  # noqa: E402 (tests/ on the path, as discover -s tests)
 
 NAMES = ('security.window', 'security.cfg', 'security.archive', 'security.stats', 'security.port_allow')
 CFG_FIELDS = {'version', 'enabled', 'tx_block', 'ban_base_min', 'ban_factor', 'ban_max_min', 'ban_forget_days',
@@ -93,6 +94,25 @@ class EngineCase(unittest.TestCase):
         self.eng.tick()
         self.eng.publish_snapshot()
         self.w = World(self, self.sec)
+
+
+class TestSecurityWindowContract(AreaContract, unittest.TestCase):
+    """ core/ui_port/REGISTRIEREN.md 3: names, docs, roles, local_only, plain data over the JSON wire """
+    MODULE = 'core.security.security_ui_window'
+    AREA = 'security'
+    SAMPLE_ARGS = {'parts': list(W.WINDOW_PARTS), 'kind': 'events', 'since': 0.0, 'range_key': '24h'}
+
+    def make_core(self):
+        path = tempfile.mkdtemp(prefix='popt_sec_r63_c_')
+        self.addCleanup(shutil.rmtree, path, True)
+        eng, sec = base.make_engine(path, base.Clock(base.window_now()))
+        eng.report('axip', '203.0.113.9', 'crc_error', 1)
+        eng.pump()
+        eng.tick()
+        eng.publish_snapshot()
+        core = fake_core()
+        core.get_security = lambda: sec
+        return core
 
 
 class TestRegistered(unittest.TestCase):

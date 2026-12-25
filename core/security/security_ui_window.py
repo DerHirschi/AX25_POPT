@@ -82,6 +82,8 @@ def _fit(out: dict, parts) -> list:
 
 @query('security.window', role='admin', local_only=True, slow=True, args={'parts': list, 'known': (list, None)})
 def _window(core, parts, known):
+    """ the window's snapshot parts (WINDOW_PARTS) -> {active, t, seq, parts} or {same: True} when known = [t, seq]
+    is unchanged; fitted to the result budget, cut parts named in truncated. A failing getter: active False (B-0318) """
     if not parts or len(parts) > len(WINDOW_PARTS) or any(p not in WINDOW_PARTS for p in parts):
         raise ValueError(f'parts: some of {", ".join(WINDOW_PARTS)}')
     security = _security(core)
@@ -116,6 +118,7 @@ def _window(core, parts, known):
 
 @query('security.cfg', role='admin', local_only=True, slow=True)
 def _cfg(core):
+    """ the security config for the rules tab -> {cfg} (None without a running system); no secret field in it """
     security = _security(core)
     admin = getattr(security, 'admin', None)
     if admin is None:
@@ -126,6 +129,8 @@ def _cfg(core):
 @query('security.archive', role='admin', local_only=True, slow=True,
        args={'kind': str, 'since': float, 'until': (float, None), 'skip': (int, 0)})
 def _archive(core, kind, since, until, skip):
+    """ one page of the events or audit archive (newest first read, answered oldest first) since .. until, skip rows
+    of the second of until already shown; bounded by rows, budget, SKIP_MAX and ARCHIVE_SPAN_MAX """
     if kind not in ARCHIVE_KINDS:
         raise ValueError(f'kind: one of {", ".join(ARCHIVE_KINDS)}')
     if not 0 <= skip <= SKIP_MAX:
@@ -164,6 +169,7 @@ def _archive(core, kind, since, until, skip):
 
 @query('security.stats', role='admin', local_only=True, slow=True, args={'range_key': str})
 def _stats(core, range_key):
+    """ the statistics tab's data of one range (24h, 7d, 30d, 180d): hour buckets and top counts """
     from core.security.stats import RANGES, load_stats
     if range_key not in RANGES:
         raise ValueError(f'range_key: one of {", ".join(RANGES)}')
@@ -188,6 +194,8 @@ def _ports() -> list:
 
 @query('security.port_allow', role='admin', local_only=True, slow=True)
 def _port_allow(core):
+    """ the port allow page -> {active, ports: [{port_id, name, typ, entry, state}]}; state None while the system
+    does not run (unknown, never open) """
     security = _security(core)
     admin = getattr(security, 'admin', None)
     active = _active(security)
