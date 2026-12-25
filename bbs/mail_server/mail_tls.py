@@ -1,7 +1,7 @@
 """
 TLS of the mail servers (STLS, doc/protokolle/bbs_pop3.md 6.11, 273 S4): the certificate and key files of the
-config, TLS 1.2 at least. A key readable by others (not 0600) means no STLS (fail closed). File contents never go
-into a log or an error text. Tk-free, standard library only.
+config, TLS 1.2 at least. A key readable by others (not 0600) or of another owner means no STLS (fail closed).
+File contents never go into a log or an error text. Tk-free, standard library only.
 """
 import os
 import ssl
@@ -18,10 +18,13 @@ def tls_problem(cert: str, key: str) -> str:
             return 'tls_missing'
     if os.name == 'posix':
         try:
-            if os.stat(key).st_mode & 0o077:
-                return 'tls_key_mode'
+            st = os.stat(key)               # the file itself (a key link of a certificate tool is fine)
         except OSError:
             return 'tls_missing'
+        if hasattr(os, 'getuid') and st.st_uid != os.getuid():
+            return 'tls_key_owner'          # another user's key: it could change it (SECURITY-278 K6, setup_check)
+        if st.st_mode & 0o077:
+            return 'tls_key_mode'
     return ''
 
 

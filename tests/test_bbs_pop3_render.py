@@ -109,6 +109,28 @@ class TestRender(unittest.TestCase):
             data = md.render(row(1, '1_X', msg=text), 'MD1BOX', 'MD1BOX', attachments=files, boundary_key='b' * 24)
         self.assertIn(b'boundary="=_popt_' + b'c' * 24 + b'_1"', data)
 
+    @unittest.skipUnless(hasattr(__import__('os'), 'getuid'), 'file owners')
+    def test_tls_key_owner(self):
+        """ SECURITY-278 K6: a key of another owner (also 0600) gives no STLS, as setup_check """
+        import os
+        import tempfile
+        from unittest import mock
+        from bbs.mail_server import mail_tls
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, folder, True)
+        cert, key = os.path.join(folder, 'c.pem'), os.path.join(folder, 'k.pem')
+        for path in (cert, key):
+            with open(path, 'w') as file:
+                file.write('x')
+        os.chmod(key, 0o600)
+        self.assertEqual(mail_tls.tls_problem(cert, key), '')
+        with mock.patch.object(mail_tls.os, 'getuid', return_value=os.stat(key).st_uid + 1):
+            self.assertEqual(mail_tls.tls_problem(cert, key), 'tls_key_owner')
+            self.assertEqual(mail_tls.tls_context(cert, key), (None, 'tls_key_owner'))
+        link = os.path.join(folder, 'link.pem')
+        os.symlink(key, link)
+        self.assertEqual(mail_tls.tls_problem(cert, link), '')     # a key link of a certificate tool
+
     def test_mime_types_fixed_list(self):
         self.assertEqual(md.mime_type('a.JPG'), 'image/jpeg')
         self.assertEqual(md.mime_type('a.html'), 'application/octet-stream')
