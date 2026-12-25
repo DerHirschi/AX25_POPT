@@ -28,13 +28,15 @@ _busy = {'job': 0, 'ticks': 0}      # the notify.popup_take in flight: one at a 
 
 
 def tasker(master):
-    """ GUI tasker (1 s): ask the core for new notifications (notify.popup_take, R62b). Never raises. """
+    """ GUI tasker (1 s): ask the core for new notifications (notify.popup_take, R62b). Never raises.
+        master: the main window object (it carries the core's client); the popup opens on its Tk root main_win """
     if _busy['job']:
         _busy['ticks'] += 1
         if _busy['ticks'] < BUSY_TICKS:
             return
     _busy['ticks'] = 0
-    job, _reason = core_link.call_result(master, 'notify.popup_take', lambda ok, err, res: _taken(master, ok, res))
+    win = getattr(master, 'main_win', None) or master
+    job, _reason = core_link.call_result(master, 'notify.popup_take', lambda ok, err, res: _taken(win, ok, res))
     _busy['job'] = job if job and not _busy.get('done') else 0
     _busy.pop('done', None)
 

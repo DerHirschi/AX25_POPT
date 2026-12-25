@@ -284,7 +284,8 @@ class GuiTasker:
             # APRS - MSG Spooler
             self.add_tasker_q(self._gui_root.toplevel_manager.update_aprs_spooler_task)
             # Notification popups (core/notify target 'popup' -> gui/guiNotifyPopup.py)
-            self.add_tasker_q(guiNotifyPopup.tasker, self._gui_root.main_win)
+            # R62b: the main window object - its client asks notify.popup_take, the popup opens on main_win
+            self.add_tasker_q(guiNotifyPopup.tasker, self._gui_root)
 
             if SOUND.master_sound_on:
                 # TODO Sound Task
