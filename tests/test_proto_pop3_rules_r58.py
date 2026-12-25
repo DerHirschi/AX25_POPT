@@ -233,9 +233,16 @@ class BeforeHandshakeTest(_TlsCase):
         self.assertLessEqual(float(_tls_wait_max()), float(getattr(_conn_mod(), 'SESSION_MAX', 7200.0)))
 
     def test_handshake_never_done(self):
-        h = self._stls()
-        h.tick(float(_tls_wait_max()) + 60)         # the handshake never ends (server never calls tls_ready)
-        self.assertTrue(h.closed, 'a connection waiting for TLS outlives its limit')
+        # TESTWACHE-76: only TLS_WAIT_MAX may end it - idle_auth and AUTH_MAX lie far beyond (before, idle_auth
+        # 60 s closed the connection first and the test stayed green without TLS_WAIT_MAX)
+        wait = float(_tls_wait_max())
+        self.w.cfg['idle_auth'] = wait * 10 + 3600
+        with mock.patch.object(_conn_mod(), 'AUTH_MAX', wait * 10 + 7200):
+            h = self._stls()
+            h.tick(wait - 1)
+            self.assertFalse(h.closed, 'closed before TLS_WAIT_MAX')
+            h.tick(2)                               # the handshake never ends (server never calls tls_ready)
+            self.assertTrue(h.closed, 'a connection waiting for TLS outlives TLS_WAIT_MAX')
 
     def test_handshake_done_in_time(self):
         # counter-case: a handshake within the limit - AUTHORIZATION again, open
