@@ -1,7 +1,7 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """ KOORDINATION>USERDB-68: User-DB fields mail_access / mail_pw for the POP3 server (doc/protokolle/bbs_pop3.md
 6.8, 6.9, 6.16). Only a PBKDF2 hash, never plain; local only (no export, sync, WP, copy); revocation saved at once
-with event; audit without value; old DB: no mail access. Calls invented (MD<n>xxx), temp data dir. """
+with listeners; audit without value; old DB: no mail access. Calls invented (MD<n>xxx), temp data dir. """
 import json
 import threading
 import time
@@ -176,6 +176,18 @@ class TestRevocation(TmpDataDirMixin, unittest.TestCase):
         set_mail_access(self.db, 'MD1ABC', False)
         self.assertEqual(self.revoked(), ['MD1ABC'])                       # removed: not called again
 
+    def test_notify_blocked(self):
+        """ SECURITY>KOORDINATION-278 K2: a block reaches the listeners with the base call; saves nothing """
+        from UserDB.mail_access import notify_blocked, on_revoked, remove_revoked
+        broken = mock.Mock(side_effect=RuntimeError('server gone'))
+        on_revoked(broken)
+        self.addCleanup(remove_revoked, broken)
+        with mock.patch('UserDB.mail_access.log_throttled') as warn:       # throttled: patched, not assertLogs
+            notify_blocked('md1abc-7')
+            notify_blocked('')
+        self.assertEqual((self.save.call_count, self.revoked(), broken.call_count, warn.call_count),
+                         (0, ['MD1ABC'], 1, 1))
+
     def test_audit_without_value(self):
         from UserDB.mail_access import set_mail_pw, set_mail_access, clear_mail_pw
         sec = mock.Mock()
@@ -224,10 +236,12 @@ class TestFacade(TmpDataDirMixin, unittest.TestCase):
         from core.ui_port.commands import COMMANDS
         for name in ('userdb.mail_access_set', 'userdb.mail_pw_set', 'userdb.mail_pw_clear'):
             self.assertEqual((COMMANDS[name].role, COMMANDS[name].local_only), ('admin', True), name)
-        for name in ('userdb.mail_state', 'userdb.mail_check'):
-            self.assertEqual((QUERIES[name].role, QUERIES[name].local_only), ('admin', True), name)
+        self.assertEqual((QUERIES['userdb.mail_state'].role, QUERIES['userdb.mail_state'].local_only),
+                         ('admin', True))
         self.assertTrue(COMMANDS['userdb.mail_pw_set'].slow)
-        self.assertTrue(QUERIES['userdb.mail_check'].slow)
+        # SECURITY>KOORDINATION-278 K3: no password oracle in the facade (the mail servers check in the core)
+        self.assertNotIn('userdb.mail_check', QUERIES)
+        self.assertNotIn('userdb.mail_check', COMMANDS)
         with self.assertRaises(QueryRefused):
             self.op.query('userdb.mail_state', call='MD1ABC')
         with self.assertRaises(CommandRefused):
@@ -240,8 +254,9 @@ class TestFacade(TmpDataDirMixin, unittest.TestCase):
         state = self.admin.query('userdb.mail_state', call='md1abc')
         self.assertEqual((state['access'], state['pw_set']), (True, True))
         self.assertNotIn('pbkdf2', repr(state).lower())
-        self.assertTrue(self.run_job('query', 'userdb.mail_check', call='MD1ABC', password=PW)['result'])
-        self.assertFalse(self.run_job('query', 'userdb.mail_check', call='MD1ABC', password=PW2)['result'])
+        from UserDB.mail_access import check_mail_login
+        self.assertTrue(check_mail_login(self.db, 'MD1ABC', PW))
+        self.assertFalse(check_mail_login(self.db, 'MD1ABC', PW2))
         short = self.run_job('call', 'userdb.mail_pw_set', call='MD1ABC', password='kurz')
         self.assertEqual((short['ok'], short['error']), (False, 'mail_pw_short'))
         with mock.patch.object(self.db, 'save_data') as save:
@@ -253,6 +268,18 @@ class TestFacade(TmpDataDirMixin, unittest.TestCase):
                          {'access': False, 'pw_set': False, 'pw_date': ''})
         for _kind, fields in self.got:
             self.assertNotIn(PW, repr(fields))
+
+    def test_block_in_the_rights_tab_ends_the_sessions(self):
+        """ K2: userdb.entry_set with blocked (the rights tab) saves, then calls the listeners once """
+        order = []
+        self.server.calls = order
+        with mock.patch.object(self.db, 'save_data', side_effect=lambda *a, **k: order.append('save')):
+            self.assertTrue(self.run_job('call', 'userdb.entry_set', call='MD1ABC', fields={'blocked': True})['ok'])
+            self.assertEqual(order, ['save', 'MD1ABC'])
+            self.assertTrue(self.run_job('call', 'userdb.entry_set', call='MD1ABC', fields={'blocked': True})['ok'])
+            self.assertTrue(self.run_job('call', 'userdb.entry_set', call='MD1ABC', fields={'blocked': False})['ok'])
+            self.assertTrue(self.run_job('call', 'userdb.entry_set', call='MD1ABC', fields={'Name': 'Bo'})['ok'])
+        self.assertEqual(order, ['save', 'MD1ABC'])          # already blocked, unblocked, other field: none
 
 
 if __name__ == '__main__':

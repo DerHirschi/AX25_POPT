@@ -9,7 +9,8 @@ User-DB fields of the base call (local only: never in export, sync or WP; UserDB
 
 A revocation (access off, password replaced or removed) is saved at once (rights_manager._save_change revoke)
 and then reported to every listener of on_revoked(fn) - fn(call) - so the mail servers (in the core) end the
-running sessions of that call. Not a UI event: no window needs it. Every change is audited (service 'pop3', 6.8) without any value.
+running sessions of that call. A block (User-DB flag or global block list) is no change of the mail fields: whoever
+sets it calls notify_blocked(call) after saving it, which reports it to the same listeners. Not a UI event: no window needs it. Every change is audited (service 'pop3', 6.8) without any value.
 """
 import logging
 import threading
@@ -71,6 +72,10 @@ def _revoked(user_db, call: str):
     """ saved at once (a crash must not bring the access back), then the servers end the sessions """
     from UserDB.rights_manager import _save_change
     _save_change(user_db, revoke=True)
+    _notify(call)
+
+
+def _notify(call: str):
     with _listeners_lock:
         listeners = list(_listeners)
     for fn in listeners:
@@ -79,6 +84,15 @@ def _revoked(user_db, call: str):
         except Exception as ex:     # the save stands; the servers check access per command as well
             log_throttled(logger, logging.WARNING, ('mail_revoked_listener',),
                           f"User-DB: mail revocation listener failed ({type(ex).__name__})")
+
+
+def notify_blocked(call):
+    """ SECURITY>KOORDINATION-278 K2: call was blocked (User-DB flag, global block list) - the mail servers end
+        the sessions of its base call. Saves nothing (the caller saved the block); a listener's error is logged.
+        The mail login refuses a blocked call by itself (check_mail_login) """
+    base = _base(call)
+    if base:
+        _notify(base)
 
 
 def _granted(user_db):

@@ -26,7 +26,6 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
-    query userdb.mail_check(call, password)   the mail login check, True/False (admin, slow)
 
 The queries above the window part only read and never make an entry. Tk-free.
 """
@@ -392,6 +391,7 @@ def _entry_set(core, call, fields):
             checked.pop('bbs_pw_type', None)
             refused = 'userdb_bbs_pw_short'
     revoke = _revoking(ent, checked)
+    blocking = bool(checked.get('blocked')) and not bool(getattr(ent, 'blocked', False))
     for name, value in checked.items():
         setattr(ent, name, value)
     if profile is not None and hasattr(udb, 'set_sys_profile'):
@@ -405,6 +405,11 @@ def _entry_set(core, call, fields):
     if revoke:
         from UserDB.rights_manager import _save_change
         _save_change(udb, revoke=True)
+    if blocking:
+        # SECURITY>KOORDINATION-278 K2: the rights tab blocked the station - after the save the mail servers end
+        # its sessions
+        from UserDB.mail_access import notify_blocked
+        notify_blocked(ent.call_str)
     if refused:
         raise JobFailed(refused)        # the other fields are stored; the window shows the warning
 
@@ -676,9 +681,3 @@ def _mail_pw_clear(core, call):
     from UserDB.mail_access import clear_mail_pw
     clear_mail_pw(core.get_userDB(), _call(call), by='gui')
 
-
-@query('userdb.mail_check', role='admin', args={'call': str, 'password': str}, local_only=True, slow=True)
-def _mail_check(core, call, password):
-    """ True if call may log in to the mail servers with password (access on, not blocked, hash matches) """
-    from UserDB.mail_access import check_mail_login
-    return bool(check_mail_login(core.get_userDB(), _call(call), password))
