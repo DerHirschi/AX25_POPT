@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
 from gui.settings.prp_ui_section import PRPUISection
@@ -36,7 +36,7 @@ class PRPSettings(ttk.Frame):
         main_frame.pack(fill="x", padx=10, pady=10)
         # PRIO 76: PRP over UI (switch, mode, pair keys)
         try:
-            own_calls = POPT_CFG.get_stat_CFG_keys()
+            own_calls = mirror_of(self).get_stat_CFG_keys()
         except Exception as ex:
             logger.warning(f"PRP settings: own stations not readable ({type(ex).__name__})")
             own_calls = []
@@ -137,7 +137,7 @@ class PRPSettings(ttk.Frame):
         self._run_cmd_warn.grid()
 
     def _load_cfg(self):
-        cfg = POPT_CFG.prp_cfg
+        cfg = mirror_of(self).prp_cfg
         try:
             timeout = int(cfg.get('handshake_timeout', 90))
         except (TypeError, ValueError, tk.TclError):
@@ -161,7 +161,7 @@ class PRPSettings(ttk.Frame):
 
         if self.ui_section.check() is not None:     # gap audit r53: bad broadcast senders, nothing saved
             return False
-        cfg = dict(POPT_CFG.prp_cfg)
+        cfg = dict(mirror_of(self).prp_cfg)
         cfg['handshake_always'] = bool(self._handshake_always_var.get())
         cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
         cfg['handshake_timeout'] = timeout

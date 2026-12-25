@@ -15,6 +15,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.settings.cfg_write import mirror_of
 from gui.settings.port_settings.model import SIXPACK_TYPE
 
 
@@ -262,7 +263,7 @@ class GuiKissSettings(tk.Toplevel):
 
     def _master_cfg(self, port_id) -> dict:
         src = self._src
-        return src.port_cfg(port_id) if src is not None else POPT_CFG.get_port_CFG_fm_id(port_id)
+        return src.port_cfg(port_id) if src is not None else mirror_of(self).get_port_CFG_fm_id(port_id)
 
     def _taken_channels(self) -> dict:
         """ L10: TNC channel -> port id of the multi channel TNC this port belongs to (master and its slaves),
@@ -270,7 +271,7 @@ class GuiKissSettings(tk.Toplevel):
         own_id = self.port_setting.get('parm_PortNr', -1)
         master_id = own_id if self._is_multiport_master() else self._get_multiport_master()
         src = self._src
-        cfgs = src.port_cfgs() if src is not None else POPT_CFG.get_port_CFGs()
+        cfgs = src.port_cfgs() if src is not None else mirror_of(self).get_port_CFGs()
         return used_channels(cfgs, master_id, exclude_port=own_id)
     def _init_kiss_cmd_frame(self, parent_f: ttk.LabelFrame, cmd_lines: list):
         entry_vars = []

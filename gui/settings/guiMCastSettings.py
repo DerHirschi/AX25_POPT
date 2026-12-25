@@ -6,7 +6,7 @@ from cfg.bundled import bundled
 from cfg.constant import MAX_MCAST_CH
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN, WELCOME_COOLDOWN_MAX, clamp_cooldown, \
     WELCOME_MAX_PER_MIN, MEMBER_MAX_PPS, MEMBER_MAX_PPS_MAX
 from cfg.logger_config import logger
@@ -35,7 +35,8 @@ def mcast_port_cfg(mcast):
     port_id = mcast.get_mcast_port_id() if hasattr(mcast, 'get_mcast_port_id') else None
     if port_id is None:
         return None, {}
-    return port_id, POPT_CFG.get_port_CFG_fm_id(port_id) or {}
+    # R58: the config mirror of the window the link belongs to (a stand-in without one: this module's POPT_CFG)
+    return port_id, mirror_of(getattr(mcast, '_win', None), module_globals=globals()).get_port_CFG_fm_id(port_id) or {}
 # fields without a way before the candidate (gap audit 22.12.): key -> default when missing in older configs
 _LIMIT_DEFAULTS = (('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN), ('mcast_member_max_pps', MEMBER_MAX_PPS),
                    ('mcast_welcome_text', ''))
@@ -781,7 +782,7 @@ class MulticastSettings(ttk.Frame):
         old_cd = clamp_cooldown(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
         conf['mcast_welcome_cooldown'] = clamp_cooldown(notice_cd.get() if notice_cd else old_cd, default=old_cd)
         MulticastSettings._build_limits(self, conf, errors)     # also on stand-ins of the tests
-        conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
+        conf['mcast_server_call'] = str(mirror_of(self, module_globals=globals()).get_MCast_server_call())
         self.errors = errors
         return conf
 

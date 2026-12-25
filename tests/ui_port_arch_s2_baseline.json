@@ -417,11 +417,7 @@
   "runtime_import": 1
  },
  "gui/settings/guiBeaconSettings.py": {
-  "POPT_CFG_read": 2,
   "runtime_import": 3
- },
- "gui/settings/guiDigiSettings.py": {
-  "POPT_CFG_read": 2
  },
  "gui/settings/guiDxModeSettings.py": {
   "runtime_import": 2
@@ -430,24 +426,16 @@
   "runtime_import": 2
  },
  "gui/settings/guiKISS_Settings.py": {
-  "POPT_CFG_read": 2,
   "runtime_import": 3
- },
- "gui/settings/guiMCastSettings.py": {
-  "POPT_CFG_read": 2
  },
  "gui/settings/guiNotifySettings.py": {
   "runtime_import": 1
  },
  "gui/settings/guiPRPSettings.py": {
-  "POPT_CFG_read": 1,
   "runtime_import": 2
  },
  "gui/settings/guiPipeToolSettings.py": {
   "runtime_import": 3
- },
- "gui/settings/guiPortSettings.py": {
-  "POPT_CFG_read": 3
  },
  "gui/settings/guiSettingsMain.py": {
   "runtime_import": 1

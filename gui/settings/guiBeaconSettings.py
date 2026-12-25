@@ -461,12 +461,12 @@ class BeaconSettings(ttk.Frame):
         if self.is_remote:
             tasks = self._src.section(self.SECTION)
             return [dict(t) for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
-        return POPT_CFG.get_Beacon_tasks()
+        return copy.deepcopy(mirror_of(self).get_Beacon_tasks())    # the tabs edit them in place (R58)
 
     def call_options(self) -> list:
         if self.is_remote:      # station configs are local only (L17): the calls the beacons already use
             return sorted({str(t.get('own_call')) for t in self._tasks if t.get('own_call')})
-        return list(POPT_CFG.get_stat_CFG_keys())
+        return list(mirror_of(self).get_stat_CFG_keys())
 
     def port_options(self) -> list:
         if self.is_remote:

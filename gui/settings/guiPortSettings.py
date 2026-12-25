@@ -5,13 +5,14 @@ telnet_views.py sessions/access log); import path and class names stay the same.
 R56: the running ports only over the facade (gui/settings/core_link.py) - the 'ports' snapshot for the tab marks,
 port.apply_cfg after saving (one port after the other: each answer carries its result), port.delete.
 """
+import copy
 import tkinter as tk
 from tkinter import ttk as ttk, messagebox
 
 from cfg.default_config import getNew_port_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from fnc.str_fnc import get_strTab
 from gui.guiMsgBoxes import AskMsg
 from gui.gui_classes.guiCL_tooltip import TabTip
@@ -102,7 +103,8 @@ class PortSettingsWin(ttk.Frame):
         # Tab Vars
         self._tab_list: {int: ttk.Frame} = {}
         # Tab Frames ( Port Settings )
-        all_port_cfgs = POPT_CFG.get_port_CFGs()
+        # the tabs edit their port config in place: a copy of their own (the mirror's copy is shared, R58)
+        all_port_cfgs = copy.deepcopy(mirror_of(self).get_port_CFGs())
         for port_id, port_cfg in all_port_cfgs.items():
             # new_settings = POPT_CFG.get_port_CFG_fm_id(port_id=port_id)
             tab = PortSetTab(self, port_cfg, self._tabControl, port_id)
@@ -217,7 +219,7 @@ class PortSettingsWin(ttk.Frame):
                 ind = next((port_id for port_id, tab in self._tab_list.items() if str(tab.tab) == current), None)
                 if ind is None:
                     return
-                if ind not in POPT_CFG.get_port_CFGs():
+                if ind not in mirror_of(self).get_port_CFGs():
                     # user report: a new port that was never saved has no config and no running port yet -
                     # only its tab goes (this ended in "could not be deleted" and the tab stayed)
                     del self._tab_list[ind]
@@ -250,9 +252,6 @@ class PortSettingsWin(ttk.Frame):
             pass                            # settings window closed meanwhile: the port is gone all the same
         self._need_GUI_reinit = True        # Reinit SettingsGUI Tabs
 
-    @staticmethod
-    def _get_config():
-        return dict(POPT_CFG.get_port_CFGs())
 
     def save_config(self):
         """ every port tab writes into the settings window's transaction; the ports take the new config once the
