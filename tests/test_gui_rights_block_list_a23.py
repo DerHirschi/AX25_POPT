@@ -86,6 +86,12 @@ class _EditorCase(_Case):
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+        # R63: an error dialog is modal - in a test nobody closes it and the run hangs; here it is recorded
+        self.errors = []
+        p = mock.patch('gui.guiRightLevelEditor.messagebox.showerror',
+                       side_effect=lambda _title, text, **_k: self.errors.append(text))
+        p.start()
+        self.addCleanup(p.stop)
 
     @property
     def glb(self):
@@ -98,6 +104,7 @@ class _EditorCase(_Case):
     def tearDown(self):
         self.tm.destroy_win()
         super().tearDown()
+        self.assertEqual(self.errors, [], 'error dialog shown')
 
     def open(self):
         self.tm.open_window('right_level_editor')
@@ -205,6 +212,51 @@ class TestEditorBlockListCommand(_EditorCase):
         self.assertEqual(self.glb['block_list'], ['MD2ABC'])
         self.assertEqual(win._writer._overlay.get('glb_rights') or {}, {})
         shown.assert_called_once()
+
+
+class TestEditorCloseWithAListAndOtherRights(_EditorCase):
+    """ R63 (hang in the gui group, KOORDINATION): closing saves the typed list (rights.block_list_set) and the other
+    global rights (cfg.set glb_rights) - the second went with the version from before the command and was stale:
+    an error dialog on every close. The put of glb_rights waits for the command's answer now """
+
+    def test_close_saves_both_without_an_error(self):
+        import threading
+        import time
+        import UserDB.rights_ui_port as rup
+        gate = threading.Event()
+
+        def store(cfg, glb):            # the command (job thread) saves only after close() sent everything
+            gate.wait(5)
+            cfg.put('glb_rights', glb)
+            return ''
+        win = self.open()
+        win.block_list_var.set('MD2ABC, MD4GHI')
+        win._remote_allowed_var.set(False)
+        writer = win._writer
+        with mock.patch.object(rup, '_store_glb', side_effect=store):
+            win.close()
+            gate.set()
+            end = time.monotonic() + 5      # the command first, then the window's cfg.set (the order of the hang)
+            while self.glb['block_list'] != ['MD2ABC', 'MD4GHI'] and time.monotonic() < end:
+                time.sleep(0.01)
+            self.pump(writer)
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.glb['block_list'], ['MD2ABC', 'MD4GHI'])
+        self.assertIs(self.glb['remote_access_allowed'], False)
+        self.assertEqual(self.glb['other'], 1)
+
+    def test_the_held_put_carries_the_list_of_the_answer(self):
+        win = self.open()
+        win.block_list_var.set('MD4GHI')
+        win._save_block_list()
+        self.assertTrue(win._writer._holds)                     # the command is open
+        win._remote_allowed_var.set(False)
+        win._save_glb_rights()                                  # built with the list before (MD2ABC)
+        self.assertIn('glb_rights', win._writer._pending)
+        self.pump(win)
+        self.assertEqual(self.glb['block_list'], ['MD4GHI'])
+        self.assertIs(self.glb['remote_access_allowed'], False)
+        self.assertEqual(win._writer._holds, {})
 
 
 class TestEditorFitsInEveryTheme(_EditorCase):
