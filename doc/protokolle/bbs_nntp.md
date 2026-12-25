@@ -314,7 +314,8 @@ expect='text')` once on the first line, `count`, `allow`/`allow_tx` before every
 (a ban during a session ends it). **The first line given to `check_data`** (280 S4): if it starts with
 `AUTHINFO PASS` (a client that pipelines wrongly), only the keywords `AUTHINFO PASS` go to `check_data`,
 never the password (`check_data` may write samples into the event). The same must hold for POP3 (`PASS` as
-the first line; today POP3 gives the whole line – a POP3 finding, reported with BBS-140). Events: `tcp_connect`, `protocol_probe`, `flood`, `not_whitelisted`,
+the first line; today POP3 gives the whole line – a POP3 finding, reported with BBS-140).
+Events: `tcp_connect`, `protocol_probe`, `flood`, `not_whitelisted`,
 `login_fail`, `login_ok`, `decode_error` – no new kinds.
 
 ### 6.3 What NNTP adds
