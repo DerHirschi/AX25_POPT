@@ -183,6 +183,7 @@ IMPORT_PURE_DEPS = frozenset((
     # USERDB-77: the User-DB of the process is made at its first use (get_user_db), the import makes nothing;
     # its functions read and write data/UserDB.json. Uses of USER_DB stay counted by the USER_DB category
     'UserDB.UserDBmain', 'UserDB.userdb_meta',
+    'UserDB.rights_manager',            # R59: nothing at import; its checks read POPT_CFG and the User-DB when called
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas

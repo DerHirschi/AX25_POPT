@@ -1,6 +1,5 @@
 # UserDB/rights_manager.py
 import copy
-import importlib
 import logging
 
 from cfg.log_helpers import log_throttled
@@ -19,16 +18,31 @@ from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_s
 # they are imported at their first use. The old module names stay reachable through __getattr__ (readers,
 # mock.patch('UserDB.rights_manager.POPT_CFG') of the tests); code of this module never reads them bare - a bare
 # name does not reach __getattr__ (tests/test_rights_rm_pure_r59.py checks it).
+def _popt_cfg():
+    from cfg.popt_config import POPT_CFG
+    return POPT_CFG
+
+
+def _remote_lock(name: str):
+    from core.security import remote_lock
+    return getattr(remote_lock, name)
+
+
+def _cli_const(name: str):
+    from cli import cli_const
+    return getattr(cli_const, name)
+
+
 _LATE = {
-    'POPT_CFG': ('cfg.popt_config', 'POPT_CFG'),
-    'is_remote_locked': ('core.security.remote_lock', 'is_remote_locked'),
-    'remote_lock_refused': ('core.security.remote_lock', 'refused'),
-    'CLI_DEF_CMD_SYSOP': ('cli.cli_const', 'CLI_DEF_CMD_SYSOP'),
-    'CLI_DEF_CMD_NODE': ('cli.cli_const', 'CLI_DEF_CMD_NODE'),
-    'CLI_DEF_CMD_BOX': ('cli.cli_const', 'CLI_DEF_CMD_BOX'),
-    'CLI_DEF_CMD_MCAST': ('cli.cli_const', 'CLI_DEF_CMD_MCAST'),
-    'CLI_DEF_CMD_CONV': ('cli.cli_const', 'CLI_DEF_CMD_CONV'),
-    'CLI_DEF_CMD_BASIC': ('cli.cli_const', 'CLI_DEF_CMD_BASIC'),
+    'POPT_CFG': _popt_cfg,
+    'is_remote_locked': lambda: _remote_lock('is_remote_locked'),
+    'remote_lock_refused': lambda: _remote_lock('refused'),
+    'CLI_DEF_CMD_SYSOP': lambda: _cli_const('CLI_DEF_CMD_SYSOP'),
+    'CLI_DEF_CMD_NODE': lambda: _cli_const('CLI_DEF_CMD_NODE'),
+    'CLI_DEF_CMD_BOX': lambda: _cli_const('CLI_DEF_CMD_BOX'),
+    'CLI_DEF_CMD_MCAST': lambda: _cli_const('CLI_DEF_CMD_MCAST'),
+    'CLI_DEF_CMD_CONV': lambda: _cli_const('CLI_DEF_CMD_CONV'),
+    'CLI_DEF_CMD_BASIC': lambda: _cli_const('CLI_DEF_CMD_BASIC'),
 }
 _UNSET = object()
 
@@ -38,8 +52,7 @@ def _late(name: str):
     value = globals().get(name, _UNSET)
     if value is not _UNSET:
         return value
-    module, attr = _LATE[name]
-    return getattr(importlib.import_module(module), attr)
+    return _LATE[name]()
 
 
 def _cfg():
