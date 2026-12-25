@@ -154,9 +154,9 @@ class NoDeviceModelTest(unittest.TestCase):
 
     def test_settings_window_uses_it(self):
         src = open('gui/settings/guiSettingsMain.py', encoding='utf-8').read()
-        # R56: the device from the core's gpio.state
-        self.assertIn("gpio_model.show_tab(True if self.gpio_state().get('device') else None, POPT_CFG.get_gpio_cfg())",
-                      src)
+        # R56: the device from the core's gpio.state; R58: the pins from the config mirror
+        self.assertIn("gpio_model.show_tab(True if self.gpio_state().get('device') else None, "
+                      "mirror_of(self).get_gpio_cfg())", src)
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')

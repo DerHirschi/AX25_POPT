@@ -59,6 +59,8 @@ PAGES = (
     ('gui.settings.guiConverseSettings', 'ConverseSettings', ('converse', 'port_cfgs', 'stat_cfgs')),
     ('gui.settings.guiWebSettings', 'WebSettings', ('web',)),
     ('gui.settings.guiPrinterSettings', 'PrinterSettings', ('printer_cfg',)),
+    ('gui.settings.guiNotifySettings', 'NotifySettings', ('notify',)),
+    ('gui.settings.guiMonColorSettings', 'MonColorSettings', ('bbs_main',)),
 )
 
 

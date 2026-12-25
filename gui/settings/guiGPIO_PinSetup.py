@@ -12,7 +12,7 @@ from cfg.default_config import getNew_gpio_pin_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from fnc.str_fnc import get_strTab
 from poptGPIO.pin_check import warning_text
 
@@ -44,7 +44,7 @@ class GPIO_pinSetup(tk.Toplevel):
         self._root_win = root_win
         self._gpio = root_win.get_gpio()        # the GPIO tab's gpio.state (None without a device)
         ###############
-        self._gpio_cfg = POPT_CFG.get_gpio_cfg()
+        self._gpio_cfg = mirror_of(self).get_gpio_cfg()
         self._pin_cfg = '', {}
         self._is_pin_init = False
         self._pin_fnc_opt = dict(
@@ -293,7 +293,7 @@ class GPIO_pinSetup(tk.Toplevel):
 
     def _del_pin(self):
         pin_name, pin_cfg = self._pin_cfg
-        gpio_cfg: dict = POPT_CFG.get_gpio_cfg()
+        gpio_cfg: dict = dict(mirror_of(self).get_gpio_cfg())       # changed below: the mirror's copy is shared
         if pin_name in gpio_cfg:
             del gpio_cfg[pin_name]
             root = getattr(self, '_root_win', None)
@@ -407,7 +407,7 @@ class GPIO_pinSetup(tk.Toplevel):
         pin_cfg['blink'] = blink_timer
         pin_cfg['hold_timer'] = hold_timer
         pin_cfg['polarity_high'] = int(pol_high)
-        gpio_cfg: dict = POPT_CFG.get_gpio_cfg()
+        gpio_cfg: dict = dict(mirror_of(self).get_gpio_cfg())       # changed below: the mirror's copy is shared
         gpio_cfg[pin_name] = dict(pin_cfg)
         root = getattr(self, '_root_win', None)
         with cfg_tx(self) as tx:

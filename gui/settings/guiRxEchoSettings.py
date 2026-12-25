@@ -11,7 +11,7 @@ Class name and import path stay (gui/settings/guiSettingsMain.py).
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import rx_echo_model as model
@@ -52,7 +52,7 @@ class RxEchoSettings(SettingsTab):
         self._fill_list()
 
     def _port_text(self, port_id) -> str:
-        name = POPT_CFG.get_port_CFG_fm_id(port_id).get('parm_PortName', '')
+        name = self.cfg_view().get_port_CFG_fm_id(port_id).get('parm_PortName', '')
         return 'Port {}: {}'.format(port_id, name) if name else 'Port {}'.format(port_id)
 
     # ------------------------------------------------------------------ widgets
@@ -155,7 +155,7 @@ class RxEchoSettings(SettingsTab):
         # saved (question 22); rules with a port that is not running now stay in the config. The running ports
         # take the saved rules once the core stored them
         with cfg_tx(self) as tx:
-            tx.set_rx_echo_links(model.merge_links(POPT_CFG.get_rx_echo_links(), self._links, self._port_ids))
+            tx.set_rx_echo_links(model.merge_links(self.cfg_view().get_rx_echo_links(), self._links, self._port_ids))
             tx.on_done(lambda failed: None if failed else core_link.call(self._settings_win, 'settings.rx_echo_apply'))
         self._start_links = list(self._links)
         return True

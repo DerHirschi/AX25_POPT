@@ -14,7 +14,7 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings import core_link
 from gui.settings import gpio_model as model
 from gui.settings.guiGPIO_PinSetup import GPIO_pinSetup
@@ -65,7 +65,7 @@ class GPIOSettings(SettingsTab):
             # L22: pins set up, but no GPIO device (or not Linux): say why everything is off; pins only shown
             self._setup_btn.state(['disabled'])
             text = self._get(model.no_device_hint(sys.platform)).format(
-                n=len(model.configured_pins(POPT_CFG.get_gpio_cfg())))
+                n=len(model.configured_pins(self.cfg_view().get_gpio_cfg())))
             hint = ttk.Label(self, text=text, wraplength=1000, justify='left', foreground=state_color(self, 'down'))
         else:
             hint = ttk.Label(self, text=self._get('cfg_gpio_hint'), wraplength=1000, justify='left',
@@ -96,7 +96,7 @@ class GPIOSettings(SettingsTab):
         errors = dict(self._state.get('errors') or {})
         err_text = {kind: self._get('gpio_err_read' if kind == 'read' else 'gpio_err_write') for kind in set(errors.values())}
         read = self._read_value if self._gpio is not None else None      # L22: no device, nothing to read
-        for pin, direction, pol, init, value, blink, hold, fnc in model.rows(POPT_CFG.get_gpio_cfg(), read):
+        for pin, direction, pol, init, value, blink, hold, fnc in model.rows(self.cfg_view().get_gpio_cfg(), read):
             err = err_text.get(errors.get(pin), '')
             self._tree.insert('', tk.END, values=(pin, texts[direction], texts[pol], init, value or '–', blink, hold,
                                                   fnc, err), tags=('gpio_err',) if err else ())

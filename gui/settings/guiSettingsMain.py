@@ -9,7 +9,7 @@ from tkinter import ttk, messagebox
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from fnc.one_wire_fnc import is_1wire_device
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
@@ -101,7 +101,7 @@ class SettingsMain(tk.Toplevel):
                 '1-Wire'        : OneWireSettings
             })
         # GPIO (L22: also without a device when pins are set up: the tab then says why GPIO is off)
-        if gpio_model.show_tab(True if self.gpio_state().get('device') else None, POPT_CFG.get_gpio_cfg()):
+        if gpio_model.show_tab(True if self.gpio_state().get('device') else None, mirror_of(self).get_gpio_cfg()):
             self._win_tab.update({
                 'GPIO'          : GPIOSettings
             })

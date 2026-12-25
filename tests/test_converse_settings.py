@@ -599,6 +599,9 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.root.geometry('1200x660')
         self.root.deiconify()
         tab = self._tab()
+        # the 2 s state refresh runs mid-test only under load (CONFIG-81 wobble): the form alone counts here
+        if tab._after_id is not None:
+            tab.after_cancel(tab._after_id)
         for i in range(6):
             tab.clear_editor()
             tab._e_call.set(f'md{i}nod')
@@ -606,8 +609,17 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
             tab._e_active.set(True)
             tab.set_from_editor()
         tab._inner.select(1)            # user 22.12.: the partner list is on the inner tab 'Partner'
-        self.root.update()
-        self.assertTrue(tab._master_warn.cget('text'))
+        # wait for the finished layout, not for time: until the geometry settles (at most 50 rounds)
+        last = None
+        for _ in range(50):
+            self.root.update_idletasks()
+            self.root.update()
+            now = (tab._tree.winfo_height(), tuple(bool(tab._tree.bbox(i)) for i in tab._tree.get_children()))
+            if now == last and now[0] > 1:
+                break
+            last = now
+        self.assertTrue(tab._master_warn.cget('text'),
+                        f'no warning: host {tab._host_enabled.get()}, links {[(k["name"], k.get("enabled")) for k in tab._links]}')
         visible = [iid for iid in tab._tree.get_children() if tab._tree.bbox(iid)]
         self.assertGreaterEqual(len(visible), 4, f'only {len(visible)} partner rows visible')
         tab.destroy_win()
