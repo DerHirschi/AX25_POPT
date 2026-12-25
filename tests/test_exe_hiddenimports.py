@@ -24,6 +24,7 @@ import exe_hiddenimports as exe  # noqa: E402
 
 # files with a dynamic import -> where its module names come from (checked in test_targets_covered)
 DYNAMIC_SITES = {
+    'ax25/ax25_ports/__init__.py': '_PORT_TYPES, _IMPORT_ORDER (lazy port drivers, R59)',
     'cfg/cfg_schema.py': 'cfg.schema areas (pkgutil)',
     'cfg/cfg_transfer.py': 'IMPORT_WEAKER_MODES normalizers',
     'cli/__init__.py': '_FRONTENDS',
@@ -87,6 +88,11 @@ class TestDynamicImportsCovered(unittest.TestCase):
         missing = sorted(set(names) - hidden())
         self.assertEqual(missing, [], where)
         self.assertTrue(names, where)
+
+    def test_port_drivers(self):
+        import ax25.ax25_ports as ports
+        mods = [m for _typ, m, _cls in ports._PORT_TYPES] + list(ports._IMPORT_ORDER)
+        self._assert_in(mods, 'ax25/ax25_ports/__init__.py drivers')
 
     def test_cli_frontends(self):
         import cli
