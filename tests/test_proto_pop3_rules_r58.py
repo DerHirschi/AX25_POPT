@@ -87,6 +87,18 @@ class OneReportPerConnectionTest(_ScannerCase):
             h.lost()
         self.assertEqual(self.scanner_reports(), [('decode_error', 'bad_user')] * 3)
 
+    def test_login_fail_never_limited(self):
+        # Security (a): the one-report limit is for scanner reports only - every wrong password is a login_fail
+        h = self.w.session()
+        h.cmd('USER MD1/XYZ')                               # a scanner report first
+        for _ in range(2):
+            h.cmd('USER ' + F.USER)
+            h.cmd('PASS falsch-beispiel')
+            h.tick(F.PASS_DELAY + 0.05)
+        h.lost()
+        self.assertEqual(len(self.w.sec.reports_of('login_fail', 'pop3')), 2, self.w.sec.reports)
+        self.assertEqual(len(self.scanner_reports()), 1, self.scanner_reports())
+
     def test_login_is_no_scanner(self):
         self.mails(1)
         h = self.login()
@@ -147,6 +159,29 @@ class AuthorizationDeadlineTest(_ScannerCase):
         self.assertTrue(h.closed)
         self.assertLessEqual(t, self.auth_max + self.step + 1)
         self.assertEqual(self.scanner_reports(), [('tcp_connect', 'no_login')])
+
+    def test_stls_does_not_restart_deadline(self):
+        # Security (b): the deadline runs from the connect; STLS + handshake late in it do not restart it
+        files = F.make_tls_files(self.w.tmpdir()) if F.tls_tool_available() else None
+        if files is None:
+            self.skipTest('no test certificate')
+        self.w.cfg['tls_cert'], self.w.cfg['tls_key'] = files
+        h = self.w.session(ip=F.FOREIGN_IP)
+        t = 0.0
+        while t < self.auth_max - 2 * self.step:            # busy until shortly before the deadline
+            h.cmd('CAPA')
+            h.tick(self.step)
+            t += self.step
+        self.assertFalse(h.closed)
+        self.assertTrue(h.cmd('STLS')[0].startswith(b'+OK'))
+        h.tls_done()
+        while not h.closed and t <= self.auth_max + 3 * self.step:
+            h.cmd('CAPA')
+            h.tick(self.step)
+            t += self.step
+        self.assertTrue(h.closed, 'STLS restarted the AUTHORIZATION deadline')
+        self.assertLessEqual(t, self.auth_max + self.step + 1)
+        self.assertEqual(self.scanner_reports(), [('tcp_connect', 'no_login')])     # (c) exactly one
 
     def test_transaction_not_cut(self):
         # counter-case: the deadline is for AUTHORIZATION only; a logged-in session lives on (idle_trans)
