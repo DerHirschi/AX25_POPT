@@ -41,7 +41,7 @@ def form_from_cfg(cfg) -> dict:
 
 def limit_default(key: str) -> int:
     """ built-in value of a host link limit (converse/hostcmds.py HOST_LIMITS) """
-    from converse.hostcmds import HOST_LIMITS
+    from cfg.converse_const import HOST_LIMITS     # pure (R61)
     return HOST_LIMITS[key]
 
 
