@@ -41,11 +41,11 @@ class TestTaskerSurvives(unittest.TestCase):
         tasker, root = make_tasker()
         tasker.tasker()
         self.assertEqual(root.main_win.after.call_count, 1)
-        self.assertEqual(root.get_PH_mainGUI.return_value.popt_core_task.call_count, 1)
+        self.assertEqual(root.core_boot.core_round.call_count, 1)
 
     def test_window_task_raises_loop_and_core_go_on(self):
         tasker, root = make_tasker(toplevel_prio=RuntimeError('broken window'))
-        core = root.get_PH_mainGUI.return_value.popt_core_task
+        core = root.core_boot.core_round
         with self.assertLogs('PoPT', level='ERROR') as logs:
             for _ in range(3):
                 tasker.tasker()
@@ -62,7 +62,7 @@ class TestTaskerSurvives(unittest.TestCase):
 
     def test_core_task_raises_loop_goes_on(self):
         tasker, root = make_tasker()
-        root.get_PH_mainGUI.return_value.popt_core_task.side_effect = ValueError('core')
+        root.core_boot.core_round.side_effect = ValueError('core')
         with self.assertLogs('PoPT', level='ERROR'):
             tasker.tasker()
             tasker.tasker()

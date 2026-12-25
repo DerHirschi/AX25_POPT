@@ -247,7 +247,8 @@ class TestTasker(unittest.TestCase):
         from gui.guiMain.guiMain_Tasker import GuiTasker
         order = []
         t = GuiTasker.__new__(GuiTasker)
-        t._popt_handler = SimpleNamespace(popt_core_task=lambda: order.append('core'))
+        from gui.guiMain.core_boot import CoreBoot
+        t._core_boot = CoreBoot(SimpleNamespace(popt_core_task=lambda: order.append('core')))
         t._gui_root = SimpleNamespace(ui_collector=SimpleNamespace(drain=lambda: order.append('events') or 1),
                                       toplevel_manager=SimpleNamespace(tasker_prio=lambda: False))
         t._monitor_task = lambda: False
@@ -260,7 +261,7 @@ class TestTasker(unittest.TestCase):
         """ architecture probe (U8f): gui/ subscribes itself, before the core gets the window """
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain.PoPT_GUI_Main)
-        self.assertLess(src.index('self.ui_event_sub ='), src.index('self._popt_handler.set_gui(self)'))
+        self.assertLess(src.index('self.ui_event_sub ='), src.index('self.core_boot.attach(self)'))
         self.assertIn('TkUiCollector', inspect.getsource(guiMain))
 
 

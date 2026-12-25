@@ -142,7 +142,8 @@ class TestMainWindow(unittest.TestCase):
 
     def test_local_client_from_the_core(self):
         win = self.win()
-        win._popt_handler = SimpleNamespace()
+        from gui.guiMain.core_boot import CoreBoot
+        win.core_boot = CoreBoot(SimpleNamespace())          # GUI-177 B6: the client from core_boot
         client, mirror = win._make_ui_client()
         self.assertEqual(client.origin, 'local')
         self.assertTrue(client.client_id)
@@ -641,7 +642,7 @@ class TestMonitorPortTags(unittest.TestCase):
         import inspect
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain.PoPT_GUI_Main)
-        self.assertLess(src.index('self._popt_handler.set_gui(self)'), src.index('self.monFrame.set_tags()'))
+        self.assertLess(src.index('self.core_boot.attach(self)'), src.index('self.monFrame.set_tags()'))
 
 
 class TestFtInfo(unittest.TestCase):

@@ -18,7 +18,7 @@ SLOW = GUI_TASKER_TIME_D_UNTIL_BURN + 0.05
 def make_tasker(core_s=0.0, window_s=0.0):
     root = mock.MagicMock()
     root.ui_streams.monitor_confs.return_value = []         # Fern-GUI S2: the monitor stream
-    root.get_PH_mainGUI.return_value.popt_core_task.side_effect = lambda: time.sleep(core_s)
+    root.core_boot.core_round.side_effect = lambda: time.sleep(core_s)
 
     def window():
         time.sleep(window_s)

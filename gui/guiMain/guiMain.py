@@ -48,17 +48,10 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
-from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_query, gui_cfg_set
+from gui.guiMain.core_boot import CoreBoot
+from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_call_then, core_query, \
+    gui_cfg_set
 
-
-
-def _has_shutdown_disconnect() -> bool:
-    """ True when the core ends connections itself at exit (ShutdownStep 'disconnect_all', PRIO 34). """
-    try:
-        import importlib.util
-        return importlib.util.find_spec('core.shutdown_disconnect') is not None
-    except (ImportError, ValueError):
-        return False
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
@@ -148,6 +141,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.protocol("WM_DELETE_WINDOW", self._destroy_win)
         ######################################
         ######################################
+        # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
+        self.core_boot = CoreBoot(popt_handler)
         self._popt_handler = popt_handler
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
@@ -352,8 +347,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         # ===============================
         # GUI-71: splash at exit and port reinit (listener on the core's shutdown coordinator)
-        get_coord = getattr(self._popt_handler, 'get_shutdown_coordinator', None)
-        self.splash = SplashController(self.main_win, get_coord() if get_coord else None)
+        self.splash = SplashController(self.main_win, self.core_boot.shutdown_coordinator())
         # ===============================
         # GUI Tasker
         self._GuiTasker = GuiTasker(self, )
@@ -404,7 +398,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         from gui.guiMain.ui_streams_tk import StreamReader
         self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
-        self._popt_handler.set_gui(self)
+        self.core_boot.attach(self)
         # S2: set_gui builds the snapshots (prime); the monitor's port colours come from the snapshot ports
         self.monFrame.set_tags()
         #######################
@@ -436,8 +430,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         has no UI port (the mirror still writes the GUI's own areas) """
         from cfg.cfg_mirror import CfgMirror
         try:
-            from core.ui_port.client import LocalClient
-            client = LocalClient(self._popt_handler)
+            client = self.core_boot.make_client()
         except (ImportError, AttributeError, TypeError, ValueError) as ex:
             logger.warning(self._logTag + f"no UI client for the core ({ex!r}), commands are not sent")
             client = None
@@ -456,8 +449,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             client.close()
 
     def _make_ui_collector(self):
-        get_events = getattr(self._popt_handler, 'get_ui_events', None)
-        events = get_events() if callable(get_events) else None
+        events = self.core_boot.ui_events()
         if events is None:
             return None
         from gui.guiMain.ui_events_tk import TkUiCollector
@@ -466,25 +458,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def _destroy_win(self):
         if self._quit:
             return
-        # closing: hold the ports closed for the rest of the run - on the port manager directly, NOT through the
+        # closing: hold the ports closed for the rest of the run - port.block_all on the port manager, NOT the
         # security center (a closing state must not become the stored incoming mode, R43)
         self._block_ports_for_closing()
         # PRIO 34: no disconnect here - close_popt() runs the shutdown step 'disconnect_all'
-        # (soft disconnect within the time limit, then hard); the exit splash shows its progress.
-        # Only a core without that step (before DEV-Core 43fbbbb2) still gets the old hard disconnect.
-        legacy_disco = not _has_shutdown_disconnect()
-        if legacy_disco:
-            self._popt_handler.connection_manager.disco_all_Conn()
+        # (soft disconnect within the time limit, then hard); the exit splash shows its progress
         self._quit = True
         self._GuiTasker.quit = True
         self._splash_exit_start()               # GUI-71, never raises
-        self._popt_handler.close_sound_PH()
+        self.core_boot.close_sound()
         self.add_thread_gc(SOUND.get_sound_thread())
         if getattr(self, 'dw_monitor', None) is not None:
             self.dw_monitor.stop()          # R40: no more polls of the program manager
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
-        if legacy_disco:
-            self._popt_handler.connection_manager.disco_all_Conn()
         """"""
         self.toplevel_manager.destroy_win()
         """"""
@@ -492,7 +478,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.save_all_data(save_cfg=False)      # close_popt() saves the config once
         logger.info('GUI: Closing GUI: Closing Ports.')
         self.monFrame.sysMsg_to_monitor_task('Closing Ports.')
-        threading.Thread(target=self._popt_handler.close_popt).start()
+        self.core_boot.close_core()             # close_popt() in its own thread
 
     def _save_GUIvars(self):
         #########################
@@ -1337,10 +1323,22 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._GuiTasker.add_tasker_q(self._GuiTasker.check_port_blocking)
         return not errors
 
-    def _block_ports_for_closing(self):
-        port_manager = getattr(self._popt_handler, 'port_manager', None)
-        if port_manager is not None and hasattr(port_manager, 'block_all_ports'):
-            port_manager.block_all_ports(1)
+    def _block_ports_for_closing(self) -> bool:
+        """ the ports held closed at once (command port.block_all): the tasker drives no core round while closing,
+            so the last core rounds run here until its job_done came (capped, then on in any case). True = held """
+        state = {'done': False}
+
+        def done(_ok, _error):
+            state['done'] = True
+
+        if not core_call_then(self, 'port.block_all', done, state=1):
+            return False
+        collector = getattr(self, 'ui_collector', None)
+        if collector is None:
+            self.core_boot.last_rounds(lambda: False, rounds=1)     # no job_done without the collector: one round
+        else:
+            self.core_boot.last_rounds(lambda: state['done'], drain=collector.drain)
+        return state['done']
 
     # =====================================
     def get_conn(self, con_ind: int = 0):

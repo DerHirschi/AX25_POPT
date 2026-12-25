@@ -94,10 +94,13 @@ class TestMainWindow(unittest.TestCase):
         gui.sysMsg_to_monitor.assert_called_once_with('incoming_mode_failed not saved')
 
     def test_closing_holds_the_ports_without_a_stored_mode(self):
+        """ S2: command port.block_all (on the port manager) in the last core rounds, tests/test_gui_core_boot """
         gui, sec = self._gui(), FakeSec()
-        with mock.patch.object(im, 'get_security', return_value=sec):
+        with mock.patch.object(im, 'get_security', return_value=sec), \
+                mock.patch('gui.guiMain.guiMain.core_call_then', return_value=0) as call:
             gui._block_ports_for_closing()
-        gui._popt_handler.port_manager.block_all_ports.assert_called_once_with(1)
+        self.assertEqual(call.call_args[0][1], 'port.block_all')
+        self.assertEqual(call.call_args[1], {'state': 1})
         self.assertEqual(sec.calls, [])
 
     def test_menu_actions_use_it(self):
