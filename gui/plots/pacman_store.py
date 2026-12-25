@@ -81,6 +81,28 @@ class PacmanStore:
     def set(self, ch_id: int, paths: dict, last_hop: str, seed: int):
         self._ch[int(ch_id)] = (_paths(paths), str(last_hop), int(seed))
 
+    def step(self, ch_id: int, node: str) -> bool:
+        """ the connection of the channel went on to node: the edge last_hop -> node is learnt and node is the new
+        last hop. In place, without the copies of get/set (review P6: get + set per digi of every event). False
+        if node is the last hop already (nothing changed). """
+        ch_id, node = int(ch_id), str(node)
+        if ch_id in self._ch:
+            paths, last_hop, seed = self._ch[ch_id]
+        else:
+            paths, last_hop, seed = {}, HOME, self._seeds.pop(ch_id, None) or _seed()
+        if node == last_hop:
+            return False
+        hops = paths.get(last_hop)
+        if hops is None:
+            hops = paths[last_hop] = []
+            if len(paths) > CHANNEL_NODES_MAX:
+                del paths[next(n for n in paths if n != HOME)]      # the oldest other node
+        if node not in hops:
+            hops.append(node)
+            del hops[:-NODE_HOPS_MAX]
+        self._ch[ch_id] = (paths, node, seed)
+        return True
+
     def reset(self, ch_id: int):
         """ button 'delete': the channel starts again at HOME with a new layout """
         self._ch.pop(int(ch_id), None)

@@ -250,9 +250,6 @@
   "live_handed": 3,
   "runtime_import": 2
  },
- "gui/plots/guiLiveConnPath.py": {
-  "POPT_CFG_read": 1
- },
  "gui/plots/statistic/fmt.py": {
   "runtime_import": 1
  },

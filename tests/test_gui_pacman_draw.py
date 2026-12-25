@@ -1,0 +1,119 @@
+"""Pacman review P6-P9 (R58, KOORDINATION>GUI-186): the drawing and the live path events of the Pacman tab.
+
+P6: a config read per edge (POPT_CFG.get_stat_CFG_keys in _add_edge), a list of drawn edges searched per edge,
+get + set (two copies of the table) per digi of every event. Measured on ws (200 events with 5 digis each, a 200
+edge table): 112-178 ms before, 25-33 ms after; config reads per drawing 200 before, 0 after (one mirror read)."""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import tkinter as tk
+import unittest
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest import mock
+
+from gui.plots import pacman_store as ps
+
+OWN = ['MD1XYZ', 'MD1XYZ-2']
+
+
+class _Tab(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        from gui.plots import guiLiveConnPath as lcp
+        self.lcp = lcp
+        self.mirror = mock.Mock(get_pacman_data=mock.Mock(return_value={}),
+                                get_stat_CFG_keys=mock.Mock(return_value=list(OWN)))
+        for p in (mock.patch.object(lcp, 'mirror_of', return_value=self.mirror),
+                  mock.patch.object(lcp, 'core_call_then', return_value=1)):
+            p.start()
+            self.addCleanup(p.stop)
+        nb = ttk.Notebook(self.root)
+        nb.pack()
+        self.tab = lcp.LiveConnPath(SimpleNamespace(channel_index=1), nb)
+        nb.add(self.tab, text='x')
+        p = mock.patch.object(self.tab, '_visible', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def event(self, node, path=(), ch_id=1, port_id=2):
+        self.tab.add_LivePath_plot_task((node, ch_id, port_id, list(path)))
+
+
+class TestP6(_Tab):
+    def test_own_calls_read_once_per_drawing(self):
+        from cfg.popt_config import POPT_CFG
+        for n in range(10):
+            self.event(f'MD{n}AAA', path=['MD9DIG'])
+        self.mirror.get_stat_CFG_keys.reset_mock()
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys') as raw:
+            self.tab._update_Node_pos(1)
+        raw.assert_not_called()                                         # S2: through the mirror only
+        self.mirror.get_stat_CFG_keys.assert_called_once_with()
+
+    def test_own_calls_read_once_per_event(self):
+        self.mirror.get_stat_CFG_keys.reset_mock()
+        with mock.patch.object(self.tab, 'update_plot_f_ch'):
+            self.event('MD4CCC', path=['MD2AAA', 'MD3BBB', 'MD5DIG', 'MD6DIG'])
+        self.mirror.get_stat_CFG_keys.assert_called_once_with()
+
+    def test_each_edge_drawn_once(self):
+        self.tab._store.set(1, {'HOME': ['MD2AAA'], 'MD2AAA': ['HOME', 'MD3BBB'], 'MD3BBB': ['MD2AAA']}, 'HOME', 7)
+        with mock.patch.object(self.tab, '_add_edge', wraps=self.tab._add_edge) as add:
+            self.tab._update_Node_pos(1)
+        self.assertEqual(add.call_count, 2)
+        self.assertEqual(sorted(map(sorted, self.tab._g.edges())), [['HOME', 'MD2AAA'], ['MD2AAA', 'MD3BBB']])
+
+    def test_unreadable_own_calls_draw_raw_names(self):
+        self.mirror.get_stat_CFG_keys.side_effect = OSError('gone')
+        self.tab._store.set(1, {'HOME': ['MD2AAA']}, 'HOME', 7)
+        with self.assertLogs('', 'WARNING'):
+            self.tab._update_Node_pos(1)
+        self.assertEqual(sorted(self.tab._g.nodes()), ['HOME', 'MD2AAA'])
+
+    def test_path_walk_as_before(self):
+        """ the connected path is cut back to the last visit of a node (the old reverse/index/reverse) """
+        with mock.patch.object(self.tab, 'update_plot_f_ch'):
+            self.event('MD4CCC', path=['MD2AAA', 'MD3BBB'])
+            self.assertEqual(self.tab._connected_path[1], ['HOME', 'MD2AAA', 'MD3BBB', 'MD4CCC'])
+            self.event('MD2AAA')                                        # back over MD2AAA
+            self.assertEqual(self.tab._connected_path[1], ['HOME', 'MD2AAA'])
+            self.event('MD5DDD')
+        paths, last_hop, _seed = self.tab._get_ch_data(1)
+        self.assertEqual(paths, {'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB', 'MD5DDD'], 'MD3BBB': ['MD4CCC'],
+                                 'MD4CCC': ['MD2AAA']})
+        self.assertEqual(last_hop, 'MD5DDD')
+        self.assertEqual(self.tab._connected_path[1], ['HOME', 'MD2AAA', 'MD5DDD'])
+
+
+class TestStoreStep(unittest.TestCase):
+    def test_step_in_place(self):
+        store = ps.PacmanStore()
+        seed = store.get(4)[2]
+        self.assertTrue(store.step(4, 'MD2AAA'))
+        self.assertFalse(store.step(4, 'MD2AAA'))                       # the last hop already
+        self.assertTrue(store.step(4, 'MD3BBB'))
+        self.assertEqual(store.get(4), ({'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']}, 'MD3BBB', seed))
+
+    def test_step_keeps_the_limits(self):
+        store = ps.PacmanStore()
+        for n in range(ps.NODE_HOPS_MAX + 5):
+            store.step(1, f'MD{n}HOP')
+            store.step(1, 'HOME')
+        hops = store.get(1)[0]['HOME']
+        self.assertEqual(len(hops), ps.NODE_HOPS_MAX)
+        self.assertEqual(hops[-1], f'MD{ps.NODE_HOPS_MAX + 4}HOP')
+        store = ps.PacmanStore()
+        for n in range(ps.CHANNEL_NODES_MAX + 5):
+            store.step(2, f'MD{n}NOD')
+        paths = store.get(2)[0]
+        self.assertEqual(len(paths), ps.CHANNEL_NODES_MAX)
+        self.assertIn('HOME', paths)
+        self.assertNotIn('MD0NOD', paths)
+
+
+if __name__ == '__main__':
+    unittest.main()

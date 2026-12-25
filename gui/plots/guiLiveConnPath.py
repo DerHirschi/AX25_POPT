@@ -95,6 +95,7 @@ class LiveConnPath(ttk.Frame):
         self._redraw_job   = None
         self._drawn_key    = None
         self._closed       = False
+        self._own          = set()  # the own calls, read once per event / drawing (_own_calls)
 
     @staticmethod
     def _stored_paths(gui_root):
@@ -116,6 +117,7 @@ class LiveConnPath(ttk.Frame):
         if path is None:
             path = []
         # print(f"CH: {ch_id} self.CH_ID: {self.channel_index} - Node: {node} - Path: {path}")
+        self._own = self._own_calls()       # once per event (review P6: once per edge and node before)
         changed = [self.change_node(node=digi, ch_id=ch_id, port_id=port_id) for digi in path]
         changed.append(self.change_node(node=node, ch_id=ch_id, port_id=port_id))
         if any(changed) and port_id is not None:
@@ -221,20 +223,18 @@ class LiveConnPath(ttk.Frame):
         path_data, last_hop, seed = self._get_ch_data(ch_id)
         if not path_data:
             return
-        # self._pos = None
-        filter_dbl = []
+        self._own = self._own_calls()       # once per drawing (review P6: a config read per edge before)
+        drawn = set()                       # review P6: a set of edge sets, not a list searched per edge
         for node1, dest_nodes in path_data.items():
             for node2 in dest_nodes:
-                if any((
-                        (node1, node2) in filter_dbl,
-                        (node2, node1) in filter_dbl,
-                )):
+                edge = frozenset((node1, node2))
+                if edge in drawn:
                     continue
                 if self._is_conn_path(ch_id, (node1, node2)):
                     self._add_edge(node1, node2, 'red', weight=1.7)
                 else:
                     self._add_edge(node1, node2, 'white', weight=1.1)
-                filter_dbl.append((node1, node2))
+                drawn.add(edge)
 
         self._pos = nx.spring_layout(self._g, seed=seed)
 
@@ -254,12 +254,19 @@ class LiveConnPath(ttk.Frame):
     def _add_edge(self, e1: str, e2: str, col='white', weight=1.2):
         if not all((e1, e2)):
             return
-        own_calls = POPT_CFG.get_stat_CFG_keys()
-        if e1 in own_calls:
+        if e1 in self._own:
             e1 = 'HOME'
-        if e2 in own_calls:
+        if e2 in self._own:
             e2 = 'HOME'
         self._g.add_edge(e1, e2, color=col, weight=weight)
+
+    def _own_calls(self) -> set:
+        """ the own calls (they are HOME in the graph), through the mirror (S2: no POPT_CFG read in the tab) """
+        try:
+            return set(mirror_of(self._gui_root).get_stat_CFG_keys())
+        except Exception as ex:     # noqa: BLE001 - not readable: drawn with the raw names
+            log_throttled(logger, logging.WARNING, 'pacman_own_calls', f"Pacman: own calls not read: {ex!r}")
+            return set()
 
     def _get_ch_data(self, ch_id: int):
         # return self._path_data.get(ch_id, ({}, 'HOME', int(random.randint(1, 10000))))
@@ -281,27 +288,13 @@ class LiveConnPath(ttk.Frame):
     #
     def change_node(self, ch_id: int, node: str, port_id: int) -> bool:
         """ True if the path table of the channel changed (port_id: the netplan, add_LivePath_plot_task) """
-        path_data, last_hop, seed = self._get_ch_data(ch_id)
-        if node == last_hop:
+        if not self._store.step(ch_id, node):
             return False
-        node_path = list(path_data.get(last_hop, []))
-        conn_path = list(self._connected_path.get(ch_id, ['HOME']))
-        if node not in node_path:
-            node_path.append(node)
-        if node not in conn_path:
-            conn_path.append(node)
+        conn_path = self._connected_path.setdefault(ch_id, ['HOME'])
+        if node in conn_path:
+            del conn_path[len(conn_path) - conn_path[::-1].index(node):]   # back to its last visit
         else:
-            conn_path.reverse()
-            i = conn_path.index(node)
-            if i != -1:
-                conn_path = conn_path[i:]
-            conn_path.reverse()
-
-        path_data[last_hop] = list(node_path)
-        last_hop = str(node)
-
-        self._store.set(ch_id, path_data, last_hop, seed)
-        self._connected_path[ch_id] = list(conn_path)
+            conn_path.append(node)
         return True
 
     def _send_netplan(self):
