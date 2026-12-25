@@ -967,6 +967,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "converse.console"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "converse.converse_ui_port"
     },
     {
