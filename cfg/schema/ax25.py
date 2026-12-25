@@ -7,7 +7,7 @@ remote admin's own link (protect 'access_port'). Not described: port type/device
 parm_PortParm), monitor colours (GUI), parm_telnet (DEV-Telnet), parm_ext_instance (DEV-Direwolf),
 multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group (no schema type yet).
 """
-from ax25.ax25_l2.ax25Kiss import SMACK_MODES
+from ax25.ax25_l2.kiss_const import SMACK_MODES
 from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES     # no fcntl: Windows (AX25-49)
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
 from ax25.ax25_ports import dama_master, dama_slave

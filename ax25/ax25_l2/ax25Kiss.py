@@ -16,7 +16,7 @@ from ax25 import crc_x25, crc16_arc
 # over the command byte and the data, appended low byte first (= CRC-16/ARC, check 0xBB3D)
 # K10: PoPT used CRC-CCITT (0x1021, init 0xFFFF) before, which no SMACK TNC computes.
 crc16_smack = crc16_arc
-SMACK_MODES = ('auto', 'on', 'off')     # parm_kiss_smack
+from ax25.ax25_l2.kiss_const import SMACK_MODES  # noqa: F401,E402 (old name kept)
 
 
 ##############################################

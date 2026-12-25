@@ -9,7 +9,7 @@ ip.ports, route_quality. Internal: version, cli_rights, migrated_from, params_re
 """
 from cfg.schema import P
 from core.routing import param_doc as D
-from core.routing.debug_log import CATEGORIES
+from core.routing.debug_const import CATEGORIES
 
 _OWNER = 'DEV-NetRom'
 
