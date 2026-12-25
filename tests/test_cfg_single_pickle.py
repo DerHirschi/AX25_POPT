@@ -51,7 +51,7 @@ def fake_gui(quitting=False, queue=None):
         _quit=quitting,
         _GuiTasker=SimpleNamespace(add_tasker_q=lambda fnc, *_a: queue.append(fnc) if queue is not None else None),
         monFrame=SimpleNamespace(sysMsg_to_monitor_task=lambda _t: None),
-        _save_GUIvars=lambda: None, _save_pw_pos=lambda: None,
+        _save_pacman=lambda: None, _save_GUIvars=lambda: None, _save_pw_pos=lambda: None,
         guiChannels=SimpleNamespace(save_Channel_Vars=lambda: None),
     )
     gui.add_save_all_data_task = lambda: guiMain.PoPT_GUI_Main.add_save_all_data_task(gui)

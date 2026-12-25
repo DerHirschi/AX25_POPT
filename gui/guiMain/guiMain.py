@@ -536,11 +536,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         gui_cfg_set(self, 'gui_main_parm', guiCfg)
 
+    def _save_pacman(self):
+        """ the live paths of the Pacman tab: the GUI's own area gui_pacman (the core no longer writes it, CORE-104;
+        the tab took over what the core stored before, gui/plots/pacman_store) """
+        pacman = getattr(self, 'Pacman', None)
+        paths = pacman.path_config() if callable(getattr(pacman, 'path_config', None)) else None
+        if paths is not None:
+            gui_cfg_set(self, 'gui_pacman', paths)
+
     def save_all_data(self, save_cfg=True):
         """ GUI state into the config; save_cfg: then hand the main config to the background
         writer. False at shutdown: close_popt() saves it once (CONFIG-24, no double pickling). """
         self.monFrame.sysMsg_to_monitor_task('Autosave')
-        #self.Pacman.save_path_data()
+        self._save_pacman()
         self._save_GUIvars()
         self._save_pw_pos()
         self.guiChannels.save_Channel_Vars()

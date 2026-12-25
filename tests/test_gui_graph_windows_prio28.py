@@ -106,12 +106,13 @@ class TestBbsFwdPathPlot(unittest.TestCase):
 
 class TestPacmanTab(_Tk):
     def _tab(self):
-        from gui.plots.guiLiveConnPath import LiveConnPath
-        mh = mock.Mock()
-        mh.get_pacman_ch_data.return_value = ({'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']}, 'MD3BBB', 7)
+        from gui.plots import guiLiveConnPath as lcp
+        # R57 (KOORDINATION>GUI-183): the paths come from the GUI's own area gui_pacman, not from the MH list
+        stored = {1: ({'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']}, 'MD3BBB', 7)}
         nb = ttk.Notebook(self.root)
         nb.pack()
-        tab = LiveConnPath(SimpleNamespace(get_MH=lambda: mh, channel_index=1), nb)
+        with mock.patch.object(lcp, 'mirror_of', return_value=SimpleNamespace(get_pacman_data=lambda: stored)):
+            tab = lcp.LiveConnPath(SimpleNamespace(channel_index=1), nb)
         nb.add(tab, text='x')
         return tab
 

@@ -1,14 +1,26 @@
 """
+Side frame tab Pacman: the live connect paths of the channel. The paths are the GUI's own (gui/plots/pacman_store:
+area gui_pacman, read once at the start, written with save_all); the core's netplan gets the changed nodes over
+mh.netplan_add (KOORDINATION>GUI-183, R57).
+
 TODO:
     - Port 0 (Monitor) MH-Plot
 """
+import logging
+import time
 from tkinter import ttk
 
 from gui import FigureCanvasTkAgg as FIGc
 import networkx as nx
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiMain.ui_access import core_call_then, mirror_of
+from gui.plots.pacman_store import NETPLAN_NODES_MAX, PacmanStore, netplan_paths
+
+NETPLAN_WAIT_S = 5.0        # a sent mh.netplan_add whose job_done got lost blocks the next one at most this long
 
 from matplotlib.figure import Figure
 
@@ -19,7 +31,11 @@ class LiveConnPath(ttk.Frame):
         # self._root_win = root_win
         self._gui_root     = gui_root_cl
         self._lang         = POPT_CFG.get_guiCFG_language()
-        self._mh           = gui_root_cl.get_MH()
+        stored             = self._stored_paths(gui_root_cl)
+        self._stored_read  = stored is not None     # not read: save_all must not overwrite the stored paths
+        self._store        = PacmanStore(stored)
+        self._netplan      = {}     # port_id -> {node: hops} not sent yet (merged; one mh.netplan_add at a time)
+        self._netplan_wait = 0.0    # monotonic time until which the sent mh.netplan_add is waited for
         # ================================
         self._pos            = None
         self._connected_path = {}
@@ -70,15 +86,34 @@ class LiveConnPath(ttk.Frame):
         self._pending_ch = None
         self.bind('<Map>', self._on_map, add='+')
 
+    @staticmethod
+    def _stored_paths(gui_root):
+        """ the area gui_pacman: written by the core's autosave until R57, so the stored paths are taken over """
+        try:
+            return mirror_of(gui_root).get_pacman_data()
+        except Exception as ex:     # noqa: BLE001 - config not readable: the tab starts empty, saves nothing
+            logger.warning(f"Pacman: stored paths not read: {ex!r}")
+            return None
+
+    def path_config(self):
+        """ for save_all: the area gui_pacman; None if the stored paths could not be read (keep them) """
+        self._send_netplan()        # what a refused command left, a chance more
+        return self._store.to_config() if self._stored_read else None
+
     # ======================================
     def add_LivePath_plot_task(self, arg: tuple):
         node, ch_id, port_id, path = arg
         if path is None:
             path = []
         # print(f"CH: {ch_id} self.CH_ID: {self.channel_index} - Node: {node} - Path: {path}")
-        for digi in path:
-            self.change_node(node=digi, ch_id=ch_id, port_id=port_id)
-        self.change_node(node=node, ch_id=ch_id, port_id=port_id)
+        changed = [self.change_node(node=digi, ch_id=ch_id, port_id=port_id) for digi in path]
+        changed.append(self.change_node(node=node, ch_id=ch_id, port_id=port_id))
+        if any(changed) and port_id is not None:
+            # as set_pacman_ch_data(..., port_id) did after each change: the netplan of the port learns the whole
+            # path table of the channel (a channel that goes on over another port brings its known edges along)
+            for hop_node, hops in self._get_ch_data(ch_id)[0].items():
+                self._netplan_merge(int(port_id), hop_node, hops)
+        self._send_netplan()
         if ch_id == self._gui_root.channel_index:
             self.update_plot_f_ch(ch_id=ch_id)
 
@@ -92,7 +127,7 @@ class LiveConnPath(ttk.Frame):
     # ======================================
     def _reset_btn(self, event=None):
         #self._path_data[self._gui_root.channel_index] = ({}, 'HOME', int(random.randint(1, 10000)))
-        self._mh.reset_pacman_ch_data(self._gui_root.channel_index)
+        self._store.reset(self._gui_root.channel_index)
         self._update_Graph(self._gui_root.channel_index)
 
     def _refresh_btn(self, event=None):
@@ -103,7 +138,7 @@ class LiveConnPath(ttk.Frame):
         #path_data, last_hop, seed = self._get_ch_data(self._gui_root.channel_index)
         #seed = random.randint(1, 10000)
         #self._path_data[self._gui_root.channel_index] = dict(path_data), str(last_hop), int(seed)
-        self._mh.pacman_new_ch_seed_(self._gui_root.channel_index)
+        self._store.new_seed(self._gui_root.channel_index)
 
     def _visible(self) -> bool:
         try:
@@ -202,7 +237,7 @@ class LiveConnPath(ttk.Frame):
 
     def _get_ch_data(self, ch_id: int):
         # return self._path_data.get(ch_id, ({}, 'HOME', int(random.randint(1, 10000))))
-        return self._mh.get_pacman_ch_data(ch_id)
+        return self._store.get(ch_id)
 
     def _is_conn_path(self, ch_id: int, nodes: tuple):
         conn_path = list(self._connected_path.get(ch_id, ['HOME']))
@@ -218,10 +253,11 @@ class LiveConnPath(ttk.Frame):
 
     ###############################################
     #
-    def change_node(self, ch_id: int, node: str, port_id: int):
+    def change_node(self, ch_id: int, node: str, port_id: int) -> bool:
+        """ True if the path table of the channel changed (port_id: the netplan, add_LivePath_plot_task) """
         path_data, last_hop, seed = self._get_ch_data(ch_id)
         if node == last_hop:
-            return
+            return False
         node_path = list(path_data.get(last_hop, []))
         conn_path = list(self._connected_path.get(ch_id, ['HOME']))
         if node not in node_path:
@@ -238,22 +274,43 @@ class LiveConnPath(ttk.Frame):
         path_data[last_hop] = list(node_path)
         last_hop = str(node)
 
-        #self._path_data[ch_id] = dict(path_data), str(last_hop), int(seed)
-        self._mh.set_pacman_ch_data(
-            ch_id=ch_id,
-            data=(dict(path_data), str(last_hop), int(seed)),
-            port_id=port_id
-        )
+        self._store.set(ch_id, path_data, last_hop, seed)
         self._connected_path[ch_id] = list(conn_path)
+        return True
+
+    def _send_netplan(self):
+        """ the changed nodes to the core's netplan (mh.netplan_add, DEV-Statistik). One command at a time: the
+        core keeps one waiting job per command name and refuses a second one; the next goes after its job_done """
+        if not self._netplan or time.monotonic() < self._netplan_wait:
+            return
+        port_id = next(iter(self._netplan))
+        nodes = self._netplan[port_id]
+        paths = {node: nodes.pop(node) for node in list(nodes)[:NETPLAN_NODES_MAX]}
+        if not nodes:
+            del self._netplan[port_id]
+        if core_call_then(self._gui_root, 'mh.netplan_add', self._netplan_done, port_id=port_id, paths=paths):
+            self._netplan_wait = time.monotonic() + NETPLAN_WAIT_S
+            return
+        # refused at once (no core, a job still waiting): kept for the next live path event or save_all
+        for node, hops in paths.items():
+            self._netplan_merge(port_id, node, hops)
+
+    def _netplan_merge(self, port_id: int, node: str, hops):
+        """ a waiting change of a node takes the union of the hop lists (newest last): no edge gets lost """
+        waiting = self._netplan.setdefault(port_id, {})
+        old = waiting.get(node, [])
+        waiting.update(netplan_paths(node, old + [hop for hop in hops if hop not in old]))
+
+    def _netplan_done(self, ok: bool, error: str):
+        self._netplan_wait = 0.0
+        if not ok:
+            log_throttled(logger, logging.WARNING, 'pacman_netplan', f"Pacman: netplan not extended: {error}")
+        self._send_netplan()
 
     def _reset_last_hop(self, ch_id: int):
         path_data, last_hop, seed = self._get_ch_data(ch_id)
         last_hop = 'HOME'
-        #self._path_data[ch_id] = dict(path_data), str(last_hop), int(seed)
-        self._mh.set_pacman_ch_data(
-            ch_id=ch_id,
-            data=(dict(path_data), str(last_hop), int(seed))
-        )
+        self._store.set(ch_id, path_data, last_hop, seed)
         self._connected_path[ch_id] = ['HOME']
 
     def update_plot_f_ch(self, ch_id: int or None = None):

@@ -1,0 +1,86 @@
+"""
+The live connect paths of the side frame tab (Pacman, gui/plots/guiLiveConnPath.py) per channel, held by the GUI
+(KOORDINATION>GUI-183, R57).
+
+Until R57 the paths lived in the core's MH list (get/set/reset_pacman_ch_data, ax25Statistics) and the core's
+autosave wrote them to the config area gui_pacman. They are the GUI's own state: the window keeps them here, reads
+gui_pacman once at the start (the data the core stored before is taken over that way, nothing gets lost) and
+writes it back with its save_all (to_config, ui_access.gui_cfg_set). DEV-Core no longer writes gui_pacman
+(CORE-104).
+
+The netplan of the core (mh.netplan, the enhanced path plot of the MH window) was fed by set_pacman_ch_data as a
+side effect; it is fed by netplan_paths() + command mh.netplan_add now (DEV-Statistik, STATISTIK>GUI-31): after a
+live path event that changed the channel its whole path table for the port of the event, as before, at most
+NETPLAN_NODES_MAX nodes per command and NETPLAN_HOPS_MAX hops per node. Changes that wait for
+the command are merged per node (union of the hop lists, newest last): the netplan may miss an in-between list of
+a node, no edge (beyond NETPLAN_HOPS_MAX hops of one node the oldest ones).
+
+One channel: (paths, last_hop, seed) - paths {node: [next hop, ...]} as the window draws them, last_hop the node
+the connection is at ('HOME' at the start), seed of the spring layout. Tk-free, Python >= 3.8.
+"""
+import random
+
+from cfg.logger_config import logger
+
+HOME = 'HOME'
+NETPLAN_HOPS_MAX = 32       # mh.netplan_add takes at most 32 hops per node (ax25/ax25_util/mh_ui_port.py)
+NETPLAN_NODES_MAX = 64      # ... and at most 64 nodes per call
+SEED_MAX = 10000
+
+
+def _seed() -> int:
+    return random.randint(1, SEED_MAX)
+
+
+def _paths(value) -> dict:
+    """ {node: [hop, ...]} with str names; anything else of a stored record is dropped """
+    if not isinstance(value, dict):
+        return {}
+    return {str(node): [str(h) for h in hops if h] for node, hops in value.items()
+            if node and isinstance(hops, (list, tuple))}
+
+
+class PacmanStore:
+    def __init__(self, stored=None):
+        self._ch = {}
+        self._load(stored)
+
+    def _load(self, stored):
+        """ the area gui_pacman as the core's MH list loaded it (_load_path_data): last_hop back to HOME """
+        if not isinstance(stored, dict):
+            return
+        for ch_id, record in stored.items():
+            try:
+                paths, _last_hop, seed = record
+                self._ch[int(ch_id)] = (_paths(paths), HOME, int(seed))
+            except (TypeError, ValueError) as ex:
+                logger.warning(f"Pacman: stored paths of channel {ch_id!r} skipped: {ex!r}")
+
+    def get(self, ch_id: int) -> tuple:
+        """ (paths copy, last_hop, seed); a new channel gets its seed once (the layout must not jump) """
+        ch_id = int(ch_id)
+        if ch_id not in self._ch:
+            self._ch[ch_id] = ({}, HOME, _seed())
+        paths, last_hop, seed = self._ch[ch_id]
+        return {k: list(v) for k, v in paths.items()}, last_hop, seed
+
+    def set(self, ch_id: int, paths: dict, last_hop: str, seed: int):
+        self._ch[int(ch_id)] = (_paths(paths), str(last_hop), int(seed))
+
+    def reset(self, ch_id: int):
+        """ button 'delete': the channel starts again at HOME with a new layout """
+        self._ch[int(ch_id)] = ({}, HOME, _seed())
+
+    def new_seed(self, ch_id: int):
+        paths, last_hop, _seed_old = self.get(ch_id)
+        self.set(ch_id, paths, last_hop, _seed())
+
+    def to_config(self) -> dict:
+        """ the area gui_pacman: {ch_id: (paths, last_hop, seed)}, as the core wrote it """
+        return {ch_id: ({k: list(v) for k, v in paths.items()}, last_hop, seed)
+                for ch_id, (paths, last_hop, seed) in self._ch.items()}
+
+
+def netplan_paths(node: str, hops) -> dict:
+    """ the paths argument of mh.netplan_add for one changed node: its newest NETPLAN_HOPS_MAX hops """
+    return {str(node): [str(h) for h in list(hops)[-NETPLAN_HOPS_MAX:]]}

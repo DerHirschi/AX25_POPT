@@ -316,8 +316,7 @@
   "runtime_import": 2
  },
  "gui/plots/guiLiveConnPath.py": {
-  "POPT_CFG_read": 1,
-  "live_derived": 5
+  "POPT_CFG_read": 1
  },
  "gui/plots/statistic/facade_hub.py": {
   "runtime_import": 1
