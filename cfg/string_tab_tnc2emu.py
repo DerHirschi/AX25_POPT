@@ -68,6 +68,10 @@ _DE_EN = {
     't2e_err_range': ('erlaubt {} bis {}', 'allowed {} to {}'),
     't2e_err_bind': ('andere Adresse als 127.0.0.1 nur mit aktiver Security-Whitelist „tnc_emu“',
                      'other address than 127.0.0.1 only with the active security whitelist "tnc_emu"'),
+    't2e_err_bind_nocore': ('andere Adresse als 127.0.0.1 nicht prüfbar: Kern nicht erreichbar (Security-Whitelist '
+                            '„tnc_emu“ unbekannt)',
+                            'other address than 127.0.0.1 cannot be checked: core not reachable (security whitelist '
+                            '"tnc_emu" unknown)'),
     't2e_err_pty_link': ('Pfad muss mit / beginnen', 'path must start with /'),
     't2e_err_ser_dev': ('kein Gerät angegeben', 'no device given'),
     't2e_err_baud': ('Baudrate nicht unterstützt', 'baud rate not supported'),
