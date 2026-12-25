@@ -1187,6 +1187,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "schedule.planner_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "schedule.popt_sched"
     },
     {
@@ -1196,6 +1200,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "schedule.rule_view"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.sched_defaults"
     },
     {
       "optionDest": "hiddenimports",
