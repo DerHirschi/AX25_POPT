@@ -8,7 +8,8 @@ L2 (DEV-BBS builds): at most ONE scanner report per connection - decode_error ba
    tcp_connect no_login, whatever the client does (USER garbage, a valid USER, again garbage, no PASS, timeout).
 L3 (DEV-BBS builds): a fixed overall deadline for AUTHORIZATION, counted from the connect, whatever the client
    sends (proposal 5 min): bbs.mail_server.pop3_conn.AUTH_MAX in seconds. At the deadline the session closes
-   with one report: decode_error no_pass after a PASS, tcp_connect no_login if no PASS came (spec 3.2 6).
+   with one report (KOORDINATION>TESTWACHE-75, for every end: deadline, idle timeout, client gone): tcp_connect
+   no_login if no USER came, decode_error no_pass if a USER came but no login succeeded (with or without PASS).
    L2 and L3 come together; until then (pop3_conn has no AUTH_MAX) both classes are skipped.
 L4: the TLS handshake after STLS: a client that never starts it is closed (pop3_server TLS_HANDSHAKE_MAX), and
    the time after '+OK Begin TLS' is limited too (pop3_conn.TLS_WAIT_MAX; skipped until DEV-BBS names it).
@@ -131,12 +132,12 @@ class AuthorizationDeadlineTest(_ScannerCase):
         return h, t
 
     def test_user_every_minute_closed_at_deadline(self):
-        # spec 3.2 6 / table 5 (BBS-130): at the deadline no_login if no PASS ever came - a USER alone is no PASS
+        # TESTWACHE-75: a USER came, no login - no_pass at the deadline too (as test_end_before_pass_reported)
         h, t = self._busy('USER ' + F.USER, self.auth_max + 3 * self.step)
         self.assertTrue(h.closed, 'still in AUTHORIZATION after AUTH_MAX')
         self.assertGreater(t, self.auth_max - self.step - 1)     # not much before the deadline either
         self.assertLessEqual(t, self.auth_max + self.step + 1)
-        self.assertEqual(self.scanner_reports(), [('tcp_connect', 'no_login')])
+        self.assertEqual(self.scanner_reports(), [('decode_error', 'no_pass')])
 
     def test_after_a_pass_deadline_is_no_pass(self):
         # ... and no_pass after a PASS (one wrong password, then the client keeps sending CAPA)
