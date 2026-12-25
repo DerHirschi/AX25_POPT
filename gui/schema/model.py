@@ -242,12 +242,15 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     radio, ip = [], []
     for p in ports or []:
         (ip if port_side(str(p.get('typ', ''))) == 'ip' else radio).append(p)
+    # R63: a MAIL box takes one port row of the IP side, so the rows stay as without it (host-router line)
+    side_max = {'radio': MAX_SIDE_PORTS, 'ip': MAX_SIDE_PORTS - (1 if mail_running(inputs.get('mail')) else 0)}
     for side, plist, col in (('radio', radio, 0), ('ip', ip, 4)):
-        shown = plist if len(plist) <= MAX_SIDE_PORTS else plist[:MAX_SIDE_PORTS - 1]
+        most = side_max[side]
+        shown = plist if len(plist) <= most else plist[:most - 1]
         for row, p in enumerate(shown):
             _port(view, p, (col, row), side, prev, tr)
         if len(shown) < len(plist):
-            more = SchemaNode(f'more:{side}', 'more', f'+{len(plist) - len(shown)}', (col, MAX_SIDE_PORTS - 1), side)
+            more = SchemaNode(f'more:{side}', 'more', f'+{len(plist) - len(shown)}', (col, most - 1), side)
             more.lines = [', '.join(str(p.get('id')) for p in plist[len(shown):])]
             view.nodes[more.id] = more
     if ports is None:
@@ -261,7 +264,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         view.nodes[node.id] = node
     # services on the IP side without an own port box
     # R48: without port data the 'no data' box holds row 0 of the IP side (web lay on top of it)
-    ip_row = 1 if ports is None else min(len(ip), MAX_SIDE_PORTS)
+    ip_row = 1 if ports is None else min(len(ip), side_max['ip'])
     _web(view, inputs.get('web'), (4, ip_row), tr, inputs.get('converse'))
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
     _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
@@ -619,6 +622,13 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr, conv: Optional[dict] = N
             break
 
 
+def mail_running(mail) -> list:
+    """ the names of the running mail servers in bbs.mailsrv_state (no data: none) """
+    if not isinstance(mail, Mapping):
+        return []
+    return [name for name in MAIL_SERVERS if isinstance(mail.get(name), Mapping) and mail[name].get('running')]
+
+
 def mail_local(bind) -> bool:
     """ a mail server that listens only on this computer """
     host = str(bind or '').strip('[]').lower()
@@ -638,9 +648,7 @@ def _mail(view: SchemaView, mail: Optional[dict], slot, tr):
     """R63: one service box for the mail servers of the BBS (POP3, NNTP; bbs.mailsrv_state of DEV-BBS), like the
     web box: per running server its state and protection, addresses only in the detail panel. No box while no
     server runs (nor without the data: the query is admin only)."""
-    if not isinstance(mail, Mapping):
-        return
-    running = [name for name in MAIL_SERVERS if isinstance(mail.get(name), Mapping) and mail[name].get('running')]
+    running = mail_running(mail)
     if not running:
         return
     node = SchemaNode('mail', 'service', 'MAIL', slot, 'ip')

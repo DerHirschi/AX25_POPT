@@ -59,6 +59,19 @@ class TestMailBox(unittest.TestCase):
         self.assertEqual((edge.sec_level, edge.sec_service), ('full', 'pop3'))     # nntp is off: not counted
 
 
+class TestMailRows(unittest.TestCase):
+    def test_many_ip_ports_fold_one_earlier(self):
+        """ the MAIL box takes a port row: as many rows as without it (host-router line, R50) """
+        ports = [dict(id=i, typ='AXIP', name='AXIP', running=True) for i in range(8)]
+        rows = lambda v: max(n.slot[1] for n in v.nodes.values())
+        plain_view = m.build_view({'ts': 1.0, 'ports': ports})
+        mail_view = m.build_view({'ts': 1.0, 'ports': ports, 'mail': {'pop3': server(tls=True)}})
+        self.assertEqual(rows(mail_view), rows(plain_view))
+        self.assertEqual((mail_view.nodes['more:ip'].title, mail_view.nodes['more:ip'].slot), ('+4', (4, 4)))
+        few = [dict(id=i, typ='AXIP', name='AXIP', running=True) for i in range(5)]
+        self.assertNotIn('more:ip', m.build_view({'ts': 1.0, 'ports': few, 'mail': {'pop3': server()}}).nodes)
+
+
 class StubMgr:
     def __init__(self, state):
         self._state = state
