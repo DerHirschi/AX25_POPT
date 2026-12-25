@@ -26,8 +26,8 @@ SPEED_MIN_BYTES = 2048      # a session with less (SID, FF, FQ only) says nothin
 SPEED_MIN_S = 1.0
 
 # overview states (agreement DEV-CLI / sketch §3) -> CLI symbol key (cli_status_fmt.SYM)
-ST_IDLE, ST_WAIT, ST_OFF, ST_CONN, ST_NEGO, ST_SEND, ST_RECV, ST_DONE, ST_ERROR, ST_BLOCKED = (
-    'idle', 'wait', 'off', 'conn', 'nego', 'send', 'recv', 'done', 'error', 'blocked')
+from bbs.bbs_status_const import (ST_IDLE, ST_WAIT, ST_OFF, ST_CONN, ST_NEGO, ST_SEND, ST_RECV,  # noqa: E402
+                                  ST_DONE, ST_ERROR, ST_BLOCKED)
 STATE_SYM = {ST_IDLE: 'idle', ST_WAIT: 'idle', ST_OFF: 'disabled', ST_CONN: 'setup', ST_NEGO: 'nego',
              ST_SEND: 'send', ST_RECV: 'recv', ST_DONE: 'idle', ST_ERROR: 'error', ST_BLOCKED: 'disabled'}
 ACTIVE_STATES = (ST_CONN, ST_NEGO, ST_SEND, ST_RECV, ST_DONE)

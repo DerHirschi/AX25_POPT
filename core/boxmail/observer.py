@@ -14,6 +14,7 @@ import time
 
 from cfg.logger_config import logger
 from core.boxmail.formats import FORMATS, is_prompt, loose_block_ok, parse_loose
+from core.boxmail.box_const import box_key
 from core.boxmail.store import MAX_MSG_BYTES
 
 MIN_INCOMPLETE_LINES = 3     # an answer without end marker shorter than this ('not found' ...) is no mail
@@ -23,11 +24,6 @@ MAX_LIST_ROWS = 2000          # rows of one list block
 MAX_REST = 2048               # text without line end kept: more is no list line (security hunt r42, DEV-Security)
 _READ_CMD = re.compile(r'^\s*[Rr]\s+(\d{1,9})\s*$')
 _WAITING = re.compile(r'(?:-->|=>|>|:|\?)\s*$')          # end of a prompt / question that waits for input
-
-
-def box_key(call: str) -> str:
-    call = str(call or '').strip().upper()
-    return call[:-2] if call.endswith('-0') else call
 
 
 class _Chan:

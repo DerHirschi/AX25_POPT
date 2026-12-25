@@ -24,7 +24,7 @@ from cfg.logger_config import logger
 from cli.cli_main import login_pw as lp
 
 SF_PW_FIELD = 'sf_pw_type'
-SF_PW_TYPES = (lp.PW_TYPE_OFF, lp.PW_TYPE_BAYCOM, lp.PW_TYPE_MD5)
+from bbs.bbs_constant import SF_PW_TYPES      # noqa: E402 (R62: lp.PW_TYPE_OFF, BAYCOM, MD5; test pins it)
 ERR_NO_PW = 'NO_PW'                 # method set, but no usable password: fail closed
 BAYCOM_BLOCKS = 6                   # OpenBCM: 6 blocks of 5 characters, one holds the answer
 SID_LINE_MAX = 118                  # OpenBCM fwdget(sid, 118)
