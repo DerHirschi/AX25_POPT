@@ -105,14 +105,11 @@ CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', '
 IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
     'cfg.settings_page',
-    'cfg.units', 'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config',                                  # uses counted by POPT_CFG_*
     'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
-    'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
-    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',   # limit tables of the settings dialogs
     'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
-    'ax25.ax25_ports.mcast.limits',
+    'ax25.ax25_ports.mcast.limits',                     # limit tables of the settings dialogs
 ))
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
 # no Tk, no core state, transitively over what they load
@@ -152,7 +149,6 @@ IMPORT_PURE = frozenset((
     'ax25.ax25_util.mh_retention',                          # MH limits (pure part of ax25MHList, STATISTIK-77)
     'core.statistics.scrub',                                # cleaning of log/audit texts (route audit CSV)
     'ax25.ax25_ft.ft_fmt', 'ax25.ax25_ft.ft_zip',           # FT formats, ZIP name/check (FT windows, R58)
-    'cfg.port_kind',            # was legacy; proven pure (R60: cfg.schema.ft loads it through cfg.ft_cfg)
     # CONFIG-86 (R58): pure since cfg.logger_config sets nothing up at import (proof: test_import_allowed_pure)
     'ax25aprs.aprs_symbol', 'ax25.ax25_l2.ax25_path', 'bbs.bbs_charset', 'bbs.bbs_hold', 'cli.cli_help.help_store',
     'cli.cli_help.registry', 'cli.cli_main.login_pw', 'core.call_pattern', 'core.console_files',
@@ -179,7 +175,7 @@ IMPORT_PURE = frozenset((
     'ax25.ax25_ports.tnc_emu.setup',    # checks and plans of a port; add/apply work on the given store (POPT_CFG or
                                         # a test store), nothing at import
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
-    'ax25.ax25_l3.eax_config', 'ax25.ax25_l3.rnr_courtesy',
+    'ax25.ax25_l3.rnr_courtesy',
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
