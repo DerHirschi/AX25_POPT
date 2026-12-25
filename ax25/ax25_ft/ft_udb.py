@@ -174,11 +174,17 @@ def _spawn(fnc):
     threading.Thread(target=fnc, name='FT-UDB-build', daemon=True).start()
 
 
-def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float) -> str:
+BUILD_FAILED = 'UDB GET: the file could not be built, try again later'
+NO_ENTRIES = 'UDB GET: no entries'
+
+
+def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float, tell=None) -> str:
     """ UDB GET of call on conn (the CLI checked switch, right and proven call): the reply line. One fetch per call
         and UTC day, 2 at once (udb_file.GATE). The file is built in a worker, never in the port thread (Security
         SOLL 4: build_file may compress several times), and sent when it is ready (DIDADIT if announced, else
-        AutoBIN); the gate stays taken until the transfer ends (on_end) or the build fails. Every fetch is logged """
+        AutoBIN); the gate stays taken until the transfer ends (on_end) or the build fails. Every fetch is logged.
+        tell(line): a thread-safe way to give the fetching user a line when the worker cannot send (KOORDINATION
+        SOLL: never a silent wait); the port thread sends it, never the worker """
     from UserDB.sync import udb_file
     since_ts, wp, error = parse_since(args)
     if error:
@@ -193,7 +199,7 @@ def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float) -> 
     if refused:
         return 'Busy, try again later'
     try:
-        _spawn(lambda: _build_and_send(conn, db, sender, call, since_ts, didadit, now))
+        _spawn(lambda: _build_and_send(conn, db, sender, call, since_ts, didadit, now, tell))
     except Exception as ex:             # noqa: no worker -> the gate is freed, the kind is logged
         udb_file.GATE.end(call)
         logger.warning(f"FT-UDB: no worker for {safe_text(call, 12)}: {type(ex).__name__}")
@@ -201,25 +207,37 @@ def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float) -> 
     return 'Building the user DB file, it is sent when it is ready'
 
 
-def _build_and_send(conn, db, sender, call, since_ts, didadit, now):
-    """ the worker: build the file, then queue it on the connection; any end without a transfer frees the gate.
-        The user sees no line from here (the port thread owns the TX buffer): the outcome is logged """
+def _tell(tell, line: str):
+    if tell is None:
+        return
+    try:
+        tell(line)
+    except Exception as ex:             # noqa: no line for the user; the outcome is logged by the caller
+        logger.warning(f"FT-UDB: line for the user not queued: {type(ex).__name__}")
+
+
+def _build_and_send(conn, db, sender, call, since_ts, didadit, now, tell=None):
+    """ the worker: build the file, then queue it on the connection; any end without a transfer frees the gate
+        at once and gives the user a line through tell (queued, sent by the port thread) """
     from UserDB.sync import udb_file
     try:
         data, records, cut = udb_file.build_file(db, sender, now, since_ts)
     except Exception as ex:             # noqa: any error frees the gate; the kind is logged
         udb_file.GATE.end(call)
         logger.warning(f"FT-UDB: file for {safe_text(call, 12)} not built: {type(ex).__name__}")
+        _tell(tell, BUILD_FAILED)
         return
     if not records:
         udb_file.GATE.end(call)
         logger.info(f"FT-UDB: {safe_text(call, 12)} fetches nothing (no entries)")
+        _tell(tell, NO_ENTRIES)
         return
     name = udb_file.file_name(sender, now)
     proto = PROTO_DIDADIT if didadit else PROTO_AUTOBIN
     ft, reason = send_file(conn, data, name, proto, on_end=lambda: udb_file.GATE.end(call))
     if ft is None:
         logger.warning(f"FT-UDB: {name} for {safe_text(call, 12)} not sent: {reason}")
+        _tell(tell, f'UDB GET: not sent: {reason}')
         return
     logger.info(f"FT-UDB: {safe_text(call, 12)} fetches {name} ({records} records, {len(data)} bytes, {proto}"
                 f"{', cut' if cut else ''}{', since ' + time_text(since_ts) if since_ts else ''})")

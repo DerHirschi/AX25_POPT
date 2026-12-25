@@ -7,7 +7,9 @@ PRIO 91 S3f: UDB GET / UDB PRIVAT (BBS CLI) and the file transfer side (ax25/ax2
 - receiving: a complete *.uds file from the trusted call goes into the User-DB preview, never applied; a file
   from another call, a guest, an aborted transfer, a too large file: no preview
 """
+import collections
 import os
+import threading
 import tempfile
 import types
 import unittest
@@ -322,6 +324,8 @@ class FakeCli:
         self.parameter = []
         self.stat_identifier = types.SimpleNamespace(didadit=True)
         self.rights = []
+        self._notices = collections.deque()
+        self._notice_lock = threading.Lock()
         self._right = right
         self._unproven = unproven
         self._user_login_passed = False
@@ -469,6 +473,27 @@ class TestCli(Base):
         self.assertEqual(audits, [(('userdb', 'udb_privat'),
                                    dict(call='MD5ABC', on=False, result='ok', checked=False))])
         self.assertIn('without a password check', '\n'.join(logs.output))
+
+    def test_worker_failure_tells_the_user_through_the_port_thread(self):
+        """ KOORDINATION SOLL: build_file raises -> gate free at once, one line queued for cli_cron, nothing sent
+            by the worker; counter-check: a good build queues no line and sends the file """
+        jobs = []
+        with mock.patch.object(ft_udb, 'udb_get_enabled', lambda: True), mock.patch.object(ft_udb, '_spawn', jobs.append):
+            reply, cli, conn = self.cmd(['GET'])
+            self.assertEqual(reply, '# Building the user DB file, it is sent when it is ready')
+            sent_before = list(conn.sent) if hasattr(conn, 'sent') else None
+            with mock.patch.object(udb_file, 'build_file', side_effect=RuntimeError('x')):
+                jobs.pop()()                                    # the worker
+            self.assertFalse(udb_file.GATE._running)
+            self.assertEqual(list(cli._notices), [ft_udb.BUILD_FAILED])
+            self.assertEqual(conn.ft_queue, [])
+            if sent_before is not None:
+                self.assertEqual(list(conn.sent), sent_before)  # the worker wrote nothing itself
+            udb_file.GATE = udb_file.FetchGate()
+            reply, cli, conn = self.cmd(['GET'])
+            jobs.pop()()
+            self.assertEqual(list(cli._notices), [])
+            self.assertEqual(len(conn.ft_queue), 1)
 
     def test_udb_lookup_unchanged(self):
         self.assertIn('MD5ABC', self.cmd(['MD5*'])[0])

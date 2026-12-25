@@ -188,7 +188,18 @@ class CliCmdUserDB(CliModulBase):
         if not call or not self._udb_get_right(call):
             return 'UDB GET: no right'
         return ft_udb.fetch(self._connection, self._user_db, self._my_call_str, call, args,
-                            bool(getattr(self._stat_identifier, 'didadit', False)), time.time())
+                            bool(getattr(self._stat_identifier, 'didadit', False)), time.time(), self._udb_tell)
+
+    def _udb_tell(self, line: str):
+        """ a line of the UDB GET worker for this user: only queued into the notice queue of the CLI (PRIO 79 C1,
+            under its lock); cli_cron sends it from the port thread before the next prompt - the worker never
+            writes into the TX buffer (KOORDINATION SOLL) """
+        from cli.cli_main.cliMain import clean_notice
+        cli = self._cliMain
+        text = clean_notice(line)
+        if text:
+            with cli._notice_lock:
+                cli._notices.append(text)
 
     # ============================================
     # Telnet guest (call not proven): may read, never change the user database of the claimed call
