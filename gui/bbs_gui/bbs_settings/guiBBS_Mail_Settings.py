@@ -116,10 +116,20 @@ class BBSMailSrvSettings(ttk.Frame):
         # the answer line under the list (the list gives way): never below the form, which has no room left
         self._user_msg = ttk.Label(right, text='', wraplength=520, justify=tk.LEFT)
         self._user_msg.pack(side=tk.BOTTOM, fill=tk.X)
-        self._list = tk.Listbox(right, height=4, exportselection=False)
-        self._list.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        self._list.bind('<<ListboxSelect>>', self._pick_user)
+        # GUI-340 items 3/4: a Treeview with columns as the other BBS tabs, and a scroll bar (lists may scroll)
+        box = ttk.Frame(right)
+        box.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        self._list = ttk.Treeview(box, columns=USER_COLS, show='headings', height=4, selectmode='browse')
+        for col, width in zip(USER_COLS, (110, 90, 90)):
+            self._list.heading(col, text=t('mailsrv_col_' + col), anchor=tk.W)
+            self._list.column(col, width=width, minwidth=60, stretch=True, anchor=tk.W)
+        bar = ttk.Scrollbar(box, orient=tk.VERTICAL, command=self._list.yview)
+        self._list.configure(yscrollcommand=bar.set)
+        bar.pack(side=tk.RIGHT, fill=tk.Y)
+        self._list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self._list.bind('<<TreeviewSelect>>', self._pick_user)
         self._rows = []
+
 
     # ------------------------------------------------------------------ form
     def _fill(self, cfg: dict):
@@ -224,15 +234,18 @@ class BBSMailSrvSettings(ttk.Frame):
             return
         yes, no = self._getTabStr('mailsrv_yes'), self._getTabStr('mailsrv_no')
         self._rows = [r for r in res[1] if isinstance(r, dict)]
-        self._list.delete(0, tk.END)
-        for r in self._rows:
-            self._list.insert(tk.END, self._getTabStr('mailsrv_user_row').format(
-                call=r.get('call', ''), access=yes if r.get('access') else no, pw=yes if r.get('pw') else no))
+        try:
+            self._list.delete(*self._list.get_children())
+            for n, r in enumerate(self._rows):
+                self._list.insert('', tk.END, iid=str(n), values=(
+                    r.get('call', ''), yes if r.get('access') else no, yes if r.get('pw') else no))
+        except tk.TclError:
+            pass    # window closed meanwhile
 
     def _pick_user(self, _event=None):
-        sel = self._list.curselection()
-        if sel and sel[0] < len(self._rows):
-            self._call_var.set(self._rows[sel[0]].get('call', ''))
+        sel = self._list.selection()
+        if sel and sel[0].isdigit() and int(sel[0]) < len(self._rows):
+            self._call_var.set(self._rows[int(sel[0])].get('call', ''))
 
     # ------------------------------------------------------------------ users
     def _user_answer(self, res):
@@ -279,3 +292,4 @@ class BBSMailSrvSettings(ttk.Frame):
 
 
 PROBLEMS = ('off', 'no_port', 'bind_failed', 'bbs_off', 'error')
+USER_COLS = ('call', 'access', 'pw')
