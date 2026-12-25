@@ -6,8 +6,10 @@ status. A double click opens the message window on that conversation; nothing he
 message (the send behaviour stays in the message window).
 
     ReadMarks                 -> which incoming messages are read: per conversation (own, peer) the time
-                                 up to which the message window showed it; shared by the window and the
-                                 tab (READ_MARKS). Messages from before the start of PoPT count as read.
+                                 up to which the message window showed it. The core keeps the one shared
+                                 by the window and the tab (aprs_read_marks.READ_MARKS; the GUI reaches it
+                                 over aprs.read_marks / aprs.read_mark, R58). Messages from before the
+                                 start of PoPT count as read.
     side_rows(messages, ...)  -> rows of the tab, newest first, at most SIDE_MAX rows
     rows_key(rows)            -> cheap change key: the tab redraws only when it changes
 """
@@ -61,8 +63,25 @@ class ReadMarks:
     def is_new(self, key, ts: float) -> bool:
         return ts > self.until(key)
 
+    def to_plain(self) -> dict:
+        """ {'since': ts, 'until': [[own, peer, ts], ...]} (answer of aprs.read_marks) """
+        return {'since': self.since, 'until': [[k[0], k[1], ts] for k, ts in list(self._until.items())]}
 
-READ_MARKS = ReadMarks()
+    @classmethod
+    def from_plain(cls, value):
+        """ the way of to_plain() back; unreadable entries are left out """
+        value = value if isinstance(value, dict) else {}
+        try:
+            marks = cls(since=float(value.get('since') or 0.0))
+        except (TypeError, ValueError):
+            marks = cls(since=0.0)
+        for entry in value.get('until') or ():
+            try:
+                own, peer, ts = entry
+                marks.mark((str(own), str(peer)), float(ts))
+            except (TypeError, ValueError):
+                continue
+        return marks
 
 
 def cut_text(text, limit: int = TEXT_MAX) -> str:
@@ -85,7 +104,7 @@ def side_rows(messages, own_calls, marks: ReadMarks = None, limit: int = SIDE_MA
     """ one row per message (acks left out), newest first:
         {'iid', 'own', 'peer', 'dir', 'ts', 'time', 'from', 'to', 'text', 'full_text', 'status'} """
     own_calls = set(own_calls or ())
-    marks = READ_MARKS if marks is None else marks
+    marks = ReadMarks() if marks is None else marks       # none given: read is what came before now
     rows = []
     for msg in list(messages or []):
         if not isinstance(msg, dict) or msg.get('is_ack'):

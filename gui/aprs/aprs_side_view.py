@@ -10,9 +10,10 @@ DEV-GUI puts the frame into the flat side tab row and couples the alarm sign (ne
 import tkinter as tk
 from tkinter import ttk
 
-from ax25aprs.aprs_msg_side import READ_MARKS, conv_of, new_count, rows_key, side_rows, status_cell
+from ax25aprs.aprs_msg_side import conv_of, new_count, rows_key, side_rows, status_cell
 from cfg.logger_config import logger
 from gui.aprs import aprs_ui
+from gui.aprs.aprs_read_marks import CoreReadMarks
 from gui.aprs.aprs_row_actions import call_entries
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -31,7 +32,7 @@ class APRSMsgSideView(ttk.Frame):
         super().__init__(parent)
         self._gui_root = gui_root
         self._tr = tr
-        self._marks = READ_MARKS if marks is None else marks
+        self._marks = CoreReadMarks(self) if marks is None else marks     # the core's (aprs.read_marks)
         self._rows = {}
         self._key = None
         self._new = 0
@@ -93,6 +94,8 @@ class APRSMsgSideView(ttk.Frame):
     # ------------------------------------------------------------------ tasker
     def tasker(self) -> bool:
         """ called while the tab is shown; redraws only on a change """
+        if isinstance(self._marks, CoreReadMarks):
+            self._marks.refresh()
         rows = side_rows(self._messages(), self._own_calls(), self._marks)
         key = rows_key(rows)
         if key != self._key:

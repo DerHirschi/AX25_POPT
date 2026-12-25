@@ -461,6 +461,22 @@ def _mon_text(core, packs, loc):
     return out
 
 
+@query('aprs.read_marks', role='operator', local_only=True)
+def _read_marks(core):
+    """ the read marks of the messages (aprs_read_marks.READ_MARKS): {'since': ts, 'until': [[own, peer, ts]]} """
+    from ax25aprs.aprs_read_marks import READ_MARKS
+    return READ_MARKS.to_plain()
+
+
+@command('aprs.read_mark', role='operator', local_only=True, args={'own': str, 'peer': str, 'ts': (float, 0.0)})
+def _read_mark(core, own, peer, ts):
+    """ conversation (own, peer) is read up to ts (0: now) - the message window showed it """
+    from ax25aprs.aprs_read_marks import READ_MARKS
+    if not own or not peer:
+        raise ValueError('own and peer needed')
+    READ_MARKS.mark((own, peer), ts or None)
+
+
 @query('aprs.mon_stats', role='operator', local_only=True)
 def _mon_stats(core):
     """ the analysis tab: {'10m' / '1h' / 'start': the counters of that window, 'errors': the parse errors},

@@ -179,11 +179,8 @@ class TestMsgFacade(unittest.TestCase):
         self.core.get_userDB = lambda: None
         self.assertIsNone(fnc(self.core, call='MD1AAA'))
 
-    # R56 (772ca65fe) counts more categories; since R58 (APRS-56 a, b) only READ_MARKS is left (step c)
-    LEFT = {
-        'aprs_side_view.py': {'live_singletons': 1, 'runtime_import': 1},   # READ_MARKS from aprs_msg_side
-        'guiAPRS_msg_win.py': {'live_singletons': 1, 'runtime_import': 1},  # READ_MARKS from aprs_msg_side
-    }
+    # R56 (772ca65fe) counts more categories; since R58 (APRS-56 a-c) nothing of them is left here
+    LEFT = {}
 
     def test_no_core_objects_in_the_windows(self):
         import os

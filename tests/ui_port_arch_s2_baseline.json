@@ -38,14 +38,6 @@
  "gui/UserDB/userdb_access.py": {
   "runtime_import": 1
  },
- "gui/aprs/aprs_side_view.py": {
-  "live_singletons": 1,
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
-  "live_singletons": 1,
-  "runtime_import": 1
- },
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2,
   "runtime_import": 1
