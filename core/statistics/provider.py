@@ -96,9 +96,7 @@ def log_source_error(provider_id: str, source: str):
 
 
 # ================================================================ route audit (PRIO 73, planung/ROUTEN_AUDIT/PLAN.md)
-ROUTE_COLUMNS = ('id', 'target', 'path', 'port', 'last', 'heard', 'connects', 'ok', 'quality', 'hops',
-                 'hops_assumed')
-ROUTE_KINDS = ('ax25', 'aprs', 'netrom', 'bbs')
+from core.statistics.route_const import ROUTE_COLUMNS, ROUTE_KINDS  # noqa: E402,F401 (pure part, R58)
 
 
 class RouteProvider(StatProvider):
