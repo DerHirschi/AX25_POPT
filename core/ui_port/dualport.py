@@ -103,6 +103,41 @@ def _epoch(value):
     return None
 
 
+MON_DIST_MAX = 12          # calls of a frame with a distance (from, to, up to 8 digis; more are cut)
+
+
+def mon_distances(conf) -> dict:
+    """ core side: {call: km} from USER_DB for the calls of a frame conf (from, to, digis; 0 left out). The window
+    shows them (monitor_frame_inp reads 'mon_dist'); it never gets the database. {} on any error """
+    try:
+        from UserDB.UserDBmain import USER_DB
+        calls = [conf.get('from_call_str', ''), conf.get('to_call_str', '')]
+        calls += [c for c, _bit in conf.get('via_calls_str_c_bit', [])]
+        out = {}
+        for call in calls[:MON_DIST_MAX]:
+            if call and call not in out:
+                dist = float(USER_DB.get_distance(call) or 0)
+                if dist:
+                    out[str(call)] = dist
+        return out
+    except Exception as ex:     # noqa: BLE001 - display data only: without it the window shows no distance
+        import logging
+        from cfg.log_helpers import log_throttled
+        from cfg.logger_config import logger
+        log_throttled(logger, logging.WARNING, ('ui_port_mon_dist', type(ex).__name__),
+                      f'monitor: no distances ({type(ex).__name__})')
+        return {}
+
+
+def mon_pacsat(conf) -> str:
+    """ core side: the PACSAT monitor line of a frame conf ('' for other frames), for the window ('mon_pacsat') """
+    if str(conf.get('pid_hex', '')) not in ('0xbb', '0xbd') and not conf.get('eax'):
+        return ''
+    from ax25.ax25_util.ax25monitor import eax_mon_view, _pacsat_of
+    from ax25.ax25_ft.pacsat.pb_rx import monitor_text
+    return _pacsat_of(eax_mon_view(conf)[0], monitor_text)
+
+
 def compact_side(data):
     """ a side of the port's buffer ({tx, ax25frame: conf, frame_rawData}) -> the compact frame; None if empty """
     if not data:
@@ -110,7 +145,8 @@ def compact_side(data):
     conf = data.get('ax25frame') or {}
     raw = data.get('frame_rawData') or conf.get('ax25_raw') or b''
     return {'tx': bool(data.get('tx', False)), 'raw': bytes(raw).hex(), 'time': _epoch(conf.get('rx_time')),
-            'mod': 128 if conf.get('modulo') == 128 else 8}
+            'mod': 128 if conf.get('modulo') == 128 else 8, 'dist': mon_distances(conf),
+            'pb': mon_pacsat(conf)}
 
 
 def decode_side(side) -> dict:
@@ -125,7 +161,12 @@ def decode_side(side) -> dict:
         return {}
     if side.get('time') is not None:
         frame.rx_time = datetime.datetime.fromtimestamp(side['time'])
-    return frame.get_frame_conf()
+    conf = frame.get_frame_conf()
+    dist = side.get('dist')
+    if isinstance(dist, dict) and dist:
+        conf['mon_dist'] = dict(dist)
+    conf['mon_pacsat'] = str(side.get('pb') or '')
+    return conf
 
 
 def _primary(core, port_id: int):

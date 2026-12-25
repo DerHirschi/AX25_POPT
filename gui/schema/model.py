@@ -30,11 +30,15 @@ inputs = {
   'bbs': {'active', 'queued', 'held', 'last_error'},
   'web': {'areas': {area: web.service status() entry: running, address, sessions, problem, tls, loopback,
                     proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
+  'mail': bbs.mailsrv_state {'pop3'|'nntp': {running, problem, bind, port, clients, logged_in, tls}}, optional
+                                                                                      # DEV-BBS (R63)
+  'aprs_srv': aprs.srv_status {running, clients, exposure 'local'|'private'|'public'}, optional  # R63
   'converse': LocalConverse.host_status() + 'participants': n,                        # DEV-Converse (SC1)
               + optional 'users', 'remote', 'channels': n, 'partners': [{'name', 'call', 'state', 'locked',
               'reason', 'remote'}]                                     # PRIO 47 (sources.converse_details)
 }
 """
+from collections.abc import Mapping
 from typing import Callable, Dict, List, Optional, Tuple
 
 # states of boxes and lines; each one has a mark, so colour is never the only signal
@@ -48,9 +52,12 @@ IP_TYPES    = ('AXIP', 'TELNET')
 SECURED_TYPES = {'AXIP': ('axip', 'UDP'), 'TELNET': ('telnet', 'TCP'), 'TNC-EMU-TCP-SRV': ('tnc_emu', 'TCP')}
 OUTGOING_TYPES = ('KISSTCP', 'TNC-EMU-TCP-CL', 'AGWPE-TCP')    # TCP clients: no security line, 'outgoing'
 RADIO_SERVICE = 'ax25'
-OWN_BOX_SERVICES = ('ax25', 'mcast')                             # lines that are not a port's transport line
+APRS_SRV_SERVICE = 'aprs_srv'        # the built-in APRS server for clients (ax25aprs/aprs_server.py)
+OWN_BOX_SERVICES = ('ax25', 'mcast', APRS_SRV_SERVICE)                             # lines that are not a port's transport line
 WEB_LINE = 'web'                    # the one web -> security line; its level is the weaker of these services
 WEB_SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys'}             # web/security_hook.py SERVICES (DEV-Web)
+MAIL_LINE = 'mail'                  # the one mail -> security line; its level is the weaker of the running servers
+MAIL_SERVERS = ('pop3', 'nntp')     # bbs.mailsrv_state (DEV-BBS); the security services have the same names
 SEC_ORDER = ('empty', 'half', 'full')
 CONV_CONNECTING_WARN_S = 60     # a host link that dials longer than this turns the converse box yellow
 # fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
@@ -134,6 +141,7 @@ class SchemaView:
         self.counters: Dict[str, Tuple[int, int]] = {}  # node id: (rx_bytes, tx_bytes) for the next rates
         self.rates: Dict[str, Tuple[float, float]] = {}
         self.web_services: List[str] = []           # security services of the running web areas (SW1)
+        self.mail_services: List[str] = []          # security services of the running mail servers (R63)
         self.conn_rates: Dict[str, float] = {}      # conn uid: B/s rx + tx in the last period (R49)
         self.pkts: Dict[str, Tuple[int, int]] = {}  # node id: (rx_pkts, tx_pkts), MCast (R49)
         self.pkt_rates: Dict[str, float] = {}       # node id: packets/s rx + tx in the last period
@@ -236,12 +244,15 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     radio, ip = [], []
     for p in ports or []:
         (ip if port_side(str(p.get('typ', ''))) == 'ip' else radio).append(p)
+    # R63: a MAIL box takes one port row of the IP side, so the rows stay as without it (host-router line)
+    side_max = {'radio': MAX_SIDE_PORTS, 'ip': MAX_SIDE_PORTS - (1 if mail_running(inputs.get('mail')) else 0)}
     for side, plist, col in (('radio', radio, 0), ('ip', ip, 4)):
-        shown = plist if len(plist) <= MAX_SIDE_PORTS else plist[:MAX_SIDE_PORTS - 1]
+        most = side_max[side]
+        shown = plist if len(plist) <= most else plist[:most - 1]
         for row, p in enumerate(shown):
             _port(view, p, (col, row), side, prev, tr)
         if len(shown) < len(plist):
-            more = SchemaNode(f'more:{side}', 'more', f'+{len(plist) - len(shown)}', (col, MAX_SIDE_PORTS - 1), side)
+            more = SchemaNode(f'more:{side}', 'more', f'+{len(plist) - len(shown)}', (col, most - 1), side)
             more.lines = [', '.join(str(p.get('id')) for p in plist[len(shown):])]
             view.nodes[more.id] = more
     if ports is None:
@@ -255,10 +266,11 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         view.nodes[node.id] = node
     # services on the IP side without an own port box
     # R48: without port data the 'no data' box holds row 0 of the IP side (web lay on top of it)
-    ip_row = 1 if ports is None else min(len(ip), MAX_SIDE_PORTS)
+    ip_row = 1 if ports is None else min(len(ip), side_max['ip'])
     _web(view, inputs.get('web'), (4, ip_row), tr, inputs.get('converse'))
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
-    _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
+    _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr, inputs.get('aprs_srv'))
+    _mail(view, inputs.get('mail'), (4, ip_row + 3), tr)
 
     # ---- lines
     port_of = {f"port:{p.get('id')}": p for p in ports or []}
@@ -281,6 +293,10 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
             edge = SchemaEdge('web', 'security', 'TCP')
             edge.sec_service = WEB_LINE
             view.edges.append(edge)
+        elif node.id == 'mail':
+            edge = SchemaEdge('mail', 'security', 'TCP')
+            edge.sec_service = MAIL_LINE
+            view.edges.append(edge)
         elif node.id == 'mcast':
             edge = SchemaEdge('mcast', 'security', 'UDP')
             edge.sec_service = 'mcast'
@@ -289,6 +305,10 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
             edge = SchemaEdge('aprsis', 'aprs', 'TCP')
             edge.arrow = igate_arrow(inputs.get('aprs'))
             view.edges.append(edge)
+            if aprs_srv_running(inputs.get('aprs_srv')):     # R63: the APRS server's line to security
+                edge = SchemaEdge('aprsis', 'security', 'TCP')
+                edge.sec_service = APRS_SRV_SERVICE
+                view.edges.append(edge)
     digi_on = not digi_off(inputs.get('digi'))
     for p in ports or []:           # a digi connects ports only: no line to the host, none while it is off
         if digi_on and p.get('digi') and f"port:{p.get('id')}" in view.nodes:
@@ -608,6 +628,58 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr, conv: Optional[dict] = N
             break
 
 
+def mail_running(mail) -> list:
+    """ the names of the running mail servers in bbs.mailsrv_state (no data: none) """
+    if not isinstance(mail, Mapping):
+        return []
+    return [name for name in MAIL_SERVERS if isinstance(mail.get(name), Mapping) and mail[name].get('running')]
+
+
+def mail_local(bind) -> bool:
+    """ a mail server that listens only on this computer """
+    host = str(bind or '').strip('[]').lower()
+    return host == 'localhost' or host == '::1' or host.startswith('127.')
+
+
+def mail_protection(st: dict, tr) -> str:
+    """ R63: how a running mail server is reached: TLS | local (only this computer) | '' (plain on the network) """
+    if st.get('tls'):
+        return 'TLS'
+    if mail_local(st.get('bind')):
+        return tr('sy_web_local')
+    return ''
+
+
+def _mail(view: SchemaView, mail: Optional[dict], slot, tr):
+    """R63: one service box for the mail servers of the BBS (POP3, NNTP; bbs.mailsrv_state of DEV-BBS), like the
+    web box: per running server its state and protection, addresses only in the detail panel. No box while no
+    server runs (nor without the data: the query is admin only)."""
+    running = mail_running(mail)
+    if not running:
+        return
+    node = SchemaNode('mail', 'service', 'MAIL', slot, 'ip')
+    view.nodes['mail'] = node
+    states, lines = [], []
+    for name in running:
+        st = mail[name]
+        label = name.upper()
+        view.mail_services.append(name)
+        n = _as_int(st.get('clients'))
+        how = mail_protection(st, tr)
+        lines.append(f"{label} ●{NBSP + str(n) if n else ''}" + (f" · {how}" if how else ''))
+        states.append(ACTIVE if n else OK)
+        if not how:                         # plain on the network: its own line, as the web box (PRIO 48)
+            lines.append(f"⚠ {label} {tr('sy_web_plain')}")
+            states.append(WARN)
+        node.notes.append(f"{label}: {st.get('bind') or '*'}:{st.get('port')}, {tr('sy_web_sessions')} {n} "
+                          f"({_as_int(st.get('logged_in'))}), TLS {_onoff(bool(st.get('tls')), tr)}")
+    node.lines = lines
+    for state in (WARN, ACTIVE, OK):
+        if state in states:
+            node.state = state
+            break
+
+
 CONV_MARK = {'up': '●', 'connecting': '◐', 'idle': '✕', 'off': '○', 'held': '■'}   # readable without colour
 CONV_BOX_PARTNERS = 3           # partner lines in the box; all of them in the detail panel
 
@@ -690,10 +762,27 @@ def _converse_host(node: SchemaNode, c: dict, ts: float, tr):
             node.state = WARN
 
 
-def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
+def aprs_srv_running(srv) -> bool:
+    return isinstance(srv, Mapping) and bool(srv.get('running'))
+
+
+def aprs_srv_line(srv, tr) -> str:
+    """ R63: the built-in APRS server in the APRS-IS box: state, clients and reach (local / private / Internet;
+        Internet with a warning mark, the box turns yellow) """
+    n = _as_int(srv.get('clients'))
+    how = {'local': tr('sy_web_local'), 'private': tr('sy_d_mc_private'), 'public': 'Internet'}.get(
+        str(srv.get('exposure') or ''), '')
+    line = f"Server ●{NBSP + str(n) if n else ''}" + (f" · {how}" if how else '')
+    return ('⚠ ' + line) if srv.get('exposure') == 'public' else line
+
+
+def _aprsis(view: SchemaView, a: Optional[dict], slot, tr, srv=None):
     node = SchemaNode('aprsis', 'service', 'APRS-IS', slot, 'ip')
     view.nodes['aprsis'] = node
+    server = [aprs_srv_line(srv, tr)] if aprs_srv_running(srv) else []
     if _nodata(node, a, tr):
+        if server:
+            node.lines = server + node.lines
         return
     igate = a.get('igate', 'off')
     node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
@@ -701,6 +790,12 @@ def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
         if a.get(key) is not None:
             node.lines.append(f"{label} {a.get(key)}/min")
     node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)
+    if server:
+        node.lines += server
+        if srv.get('exposure') == 'public':
+            node.state = WARN
+        elif node.state == OFF:
+            node.state = ACTIVE if _as_int(srv.get('clients')) else OK
 
 
 IGATE_DIRS = (('rf_to_is', 'RF→IS'), ('is_to_rf', 'IS→RF'))
@@ -762,8 +857,9 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=No
     for e in view.edges:
         if not e.sec_service:
             continue
-        if e.sec_service == WEB_LINE:               # web: the weaker protection of the running areas (W2)
-            found = [by_service[x] for x in view.web_services if x in by_service]
+        if e.sec_service in (WEB_LINE, MAIL_LINE):  # web/mail: the weaker protection of the running ones (W2)
+            names = view.web_services if e.sec_service == WEB_LINE else view.mail_services
+            found = [by_service[x] for x in names if x in by_service]
             entry = min(found, key=lambda x: SEC_ORDER.index(x.get('level')) if x.get('level') in SEC_ORDER
                         else 0) if found else None
         elif e.sec_service in OWN_BOX_SERVICES:     # one line_states entry for all radio ports / MCast

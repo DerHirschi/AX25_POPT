@@ -84,8 +84,8 @@ class TestPure(unittest.TestCase):
                 self.assertEqual(P.violations(mod), [])
 
     def test_counter_check_old_modules_refused(self):
-        for mod in ('prp.prp_admin.prpAdmin_client', 'prp.prp_log_stream', 'prp.prp_mon_decoder',
-                    'prp.prp_admin.prp_admin_modules.prpAdminMod_config'):
+        # R63: prp_mon_decoder (and prp_log_stream through it) are proven pure now (IMPORT_PURE_DEPS for ax25monitor)
+        for mod in ('prp.prp_admin.prpAdmin_client', 'prp.prp_admin.prp_admin_modules.prpAdminMod_config'):
             with self.subTest(mod):
                 self.assertTrue(P.violations(mod))
 

@@ -101,6 +101,7 @@ class FacadeWriter:
         self._jobs = {}             # job id -> area or command name
         self._on_ok = {}            # job id -> on_ok(result) of a command
         self._overlay = {}          # area -> {key: value} a command changed, until the mirror has it (R62b)
+        self._holds = {}            # job id -> area a running command writes in the core: puts of it wait (R63)
         self._sub = client.subscribe(self._on_event, kinds={'job_done'})
 
     def known(self, area: str, value):
@@ -108,10 +109,13 @@ class FacadeWriter:
 
     def put(self, area: str, value):
         """ the area gets this value (now, or after the job running for it) """
-        if area in self._jobs.values():
+        if area in self._jobs.values() or area in self._holds.values():
             self._pending[area] = copy.deepcopy(value)
             return
         self._pending.pop(area, None)
+        over = self._overlay.get(area)
+        if over and isinstance(value, dict):
+            value = dict(value, **copy.deepcopy(over))      # built before the command's answer: its keys win
         if self._known.get(area) == value:
             return
         self._read(area)            # the mirror learns the current version (base_version of cfg.set)
@@ -133,9 +137,13 @@ class FacadeWriter:
             value = dict(value, **copy.deepcopy(over))
         return value
 
-    def command(self, name: str, on_ok=None, **args):
-        """ a rights.* command; on_ok(result) when its job_done is ok (R62b) """
-        self._send(name, lambda: self._client.call(name, **args), on_ok)
+    def command(self, name: str, on_ok=None, hold_area=None, **args):
+        """ a rights.* command; on_ok(result) when its job_done is ok (R62b). hold_area: the area the command
+            writes in the core (rights.block_list_set: glb_rights) - a put of it waits for the command's answer
+            and goes then with the version read again: else it was stale (R63, closing the editor) """
+        job_id = self._send(name, lambda: self._client.call(name, **args), on_ok)
+        if job_id and hold_area is not None:
+            self._holds[job_id] = hold_area
 
     def overlay(self, area: str, key: str, value):
         """ the core changed area[key] by a command (rights.block_list_set): latest() and the next put() of the area
@@ -182,15 +190,17 @@ class FacadeWriter:
             job_id = send()
         except (CommandRefused, RuntimeError) as ex:        # MirrorWriteError is a RuntimeError
             self._on_error(f'{what}: {ex}')
-            return
+            return 0
         if job_id:
             self._jobs[job_id] = what
             if on_ok is not None:
                 self._on_ok[job_id] = on_ok
+        return job_id
 
     def _on_event(self, kind, fields):
         what = self._jobs.pop(fields.get('id'), None)
         on_ok = self._on_ok.pop(fields.get('id'), None)
+        held = self._holds.pop(fields.get('id'), None)
         if what is None:
             return
         if not fields.get('ok'):
@@ -201,8 +211,9 @@ class FacadeWriter:
                 on_ok(fields.get('result'))
             except Exception as ex:     # noqa: BLE001 - a broken callback must not stop the other answers
                 logger.warning(f'RightLevelEditor: {what} answer not taken: {ex!r}')
-        if what in self._pending:
-            self.put(what, self._pending.pop(what))
+        for area in (what, held):
+            if area in self._pending:
+                self.put(area, self._pending.pop(area))
 
 
 def facade_of(root):
@@ -382,7 +393,7 @@ class RightLevelEditor(PoPTToplevel):
         # R62b: the core checks, saves (before the answer) and audits it - rights.block_list_set; its answer is the
         # list in force: the window's glb_rights carry it, so a following save of glb_rights does not write back
         # the list before (the mirror may still have it)
-        self._command('rights.block_list_set', on_ok=self._block_list_saved, calls=calls)
+        self._command('rights.block_list_set', on_ok=self._block_list_saved, hold_area=AREA_GLB, calls=calls)
 
     def _block_list_saved(self, result):
         calls = (result or {}).get('calls') if hasattr(result, 'get') else None
@@ -539,11 +550,11 @@ class RightLevelEditor(PoPTToplevel):
         self._watch()
         return True
 
-    def _command(self, name: str, on_ok=None, **args) -> bool:
+    def _command(self, name: str, on_ok=None, hold_area=None, **args) -> bool:
         if self._writer is None:
             self._no_core(name)
             return False
-        self._writer.command(name, on_ok=on_ok, **args)
+        self._writer.command(name, on_ok=on_ok, hold_area=hold_area, **args)
         self._watch()
         return True
 

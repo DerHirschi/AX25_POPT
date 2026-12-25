@@ -179,6 +179,12 @@ class ConfigTransferTab(ttk.Frame):
         self._buttons.append(self._open_btn)
         self._file_label = ttk.Label(head, anchor='w', wraplength=760, justify='left')
         self._file_label.grid(row=0, column=1, sticky='we', padx=(10, 0))
+        # R63 (SECURITY-312): off = the file's rights block list only adds blocks; on = it may lift them too.
+        # In the head row: a row of its own made the page too tall for the smallest room
+        self._bl_remove_var = tk.BooleanVar(self, value=False)
+        self._bl_remove_check = ttk.Checkbutton(head, text=self._get('cfg_import_block_list_remove'),
+                                                variable=self._bl_remove_var, command=self._on_bl_remove)
+        self._bl_remove_check.grid(row=0, column=2, sticky='e', padx=(10, 0))
 
         body = ttk.Frame(frame)
         body.grid(row=3, column=0, sticky='nsew', pady=(4, 0))
@@ -284,6 +290,7 @@ class ConfigTransferTab(ttk.Frame):
             self._doc = result.get('file') or {}
             self._ui_sections = list(result.get('ui_sections') or ())
             self._import_form = model.import_form(self._doc)
+            self._bl_remove_var.set(False)
             self._show_file_info()
         self._rows = model.import_rows(result.get('preview'), self._import_form)
         self._build_rows(select)
@@ -374,6 +381,14 @@ class ConfigTransferTab(ttk.Frame):
         self._tree.set(row['name'], 'sel', '☑' if self._sel_var.get() else '☐')
         self._update_import_btn()
 
+    def _on_bl_remove(self):
+        if self._import_form is None:
+            self._bl_remove_var.set(False)
+            return
+        self._import_form['block_list_remove'] = bool(self._bl_remove_var.get())
+        row = self._selected_row()
+        self._refresh_rows(select=row['name'] if row else None)
+
     def _on_mode_change(self):
         row = self._selected_row()
         if row is None:
@@ -403,6 +418,8 @@ class ConfigTransferTab(ttk.Frame):
         if row.get('refused'):
             # automation rules not taken (GPIO, unknown port, schema): R41
             kept_line.append(self._get('cfg_import_refused').format(model.kept_local_text(row['refused'])))
+        if row.get('block_list') and any(row['block_list']):
+            kept_line.append(self._get('cfg_import_block_list').format(*row['block_list']))
         if not row['changes']:
             self._set_details([self._get(row['label_key']) + ': ' + self._get('cfg_no_changes')] + kept_line)
             return
@@ -427,6 +444,11 @@ class ConfigTransferTab(ttk.Frame):
                                               self._mode_text(self._import_form['modes'][n])) for n in names)
         if not messagebox.askyesno(self._get('cfg_import_confirm_title'),
                                    self._get('cfg_import_confirm').format(summary), parent=self):
+            return
+        lifts = model.block_list_lifts(self._rows, self._import_form)
+        if lifts and not messagebox.askyesno(self._get('cfg_import_confirm_title'),
+                                             self._get('cfg_import_block_list_lift').format(lifts), parent=self,
+                                             icon='warning', default='no'):
             return
         seq = self._start(self._import_state)
         job, reason = call_result(self._owner(), 'cfg.import',
@@ -459,6 +481,9 @@ class ConfigTransferTab(ttk.Frame):
         if result.get('refused'):
             # automation rules not taken (R41)
             text += '\n' + self._get('cfg_import_refused').format(model.kept_local_text(result['refused']))
+        counts = model.block_list_counts(result.get('block_list'))
+        if counts and any(counts):
+            text += '\n' + self._get('cfg_import_block_list').format(*counts)
         if self._ui_sections:
             text += '\n' + self._ui_sections_text()
         self._sys_msg(text)

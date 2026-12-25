@@ -66,6 +66,13 @@ _DE_EN = {
                           'Weaker than set so far (taken), please check locally: {}'),
     'cfg_import_refused': ('Automations-Regeln nicht übernommen: {}',
                            'Automation rules not taken: {}'),
+    # R63 (SECURITY-312): the rights block list of a file only adds blocks unless the sysop chooses otherwise
+    'cfg_import_block_list': ('Rechte-Sperrliste: {} hinzu, {} entfernt.',
+                              'Rights block list: {} added, {} removed.'),
+    'cfg_import_block_list_remove': ('Sperrliste der Datei darf Sperren aufheben',
+                                     'File block list may lift blocks'),
+    'cfg_import_block_list_lift': ('Der Import hebt {} Sperre(n) der Rechte-Sperrliste auf. Wirklich fortfahren?',
+                                   'The import lifts {} block(s) of the rights block list. Really continue?'),
     # ------------------------------------------------------------ errors
     'cfg_err_no_section': ('Kein Bereich gewählt.', 'No section chosen.'),
     'cfg_err_no_file': ('Keine Datei gewählt.', 'No file chosen.'),

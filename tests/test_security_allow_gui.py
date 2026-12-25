@@ -18,13 +18,15 @@ class TestAllowPage(base.TestWindow):
         typ = patch('core.security.port_allow.port_type', return_value='KISSTCP')   # configured radio ports
         typ.start()
         self.addCleanup(typ.stop)
+        ports = patch('core.security.security_ui_window._ports', return_value=PORTS)  # R63: the core's ports
+        ports.start()
+        self.addCleanup(ports.stop)
         super().setUp()
 
     def _page(self):
         self.win.show('calls', section='allow')
         tab = self.win.tabs['calls']
         page = tab.allow
-        page._ports_fn = lambda: PORTS
         self.assertTrue(self.wait(lambda: page._tree.tree.exists('2')))
         self.assertEqual(tab._sub.select(), str(page))
         return page
@@ -46,7 +48,17 @@ class TestAllowPage(base.TestWindow):
         ent = self.eng.cfg['port_allow']['2']
         self.assertEqual((ent['action'], ent['stations']), ('ignore', ['MD5BOX-8']))
         self.assertTrue(self.wait(lambda: model.tr('sec_allow_state_on') in page._tree.tree.item('2', 'values')[3]))
-        self.assertEqual(page._note.cget('text'), model.tr('sec_allow_empty_warn'))
+        # R63: the stored values come back over the facade (async): the form shows them a moment later
+        self.assertTrue(self.wait(lambda: page._note.cget('text') == model.tr('sec_allow_empty_warn')))
+
+    def test_not_active_never_open(self):
+        """ R63: without a running security system the core gives no state - the page says 'not readable',
+            never 'open' """
+        page = self._page()
+        self.eng._cfg['enabled'] = False
+        unknown = model.tr('sec_allow_state_unknown')
+        self.assertTrue(self.wait(lambda: unknown in page._tree.tree.item('2', 'values')[3]))
+        self.assertNotIn(model.tr('sec_allow_state_off'), page._tree.tree.item('2', 'values')[3])
 
     def test_entries_add_remove(self):
         page = self._page()

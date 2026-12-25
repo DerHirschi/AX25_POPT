@@ -11,7 +11,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 import core.wizard.beacon_wizard as beacon_wizard
 from core.wizard.model import WizardRun
-from gui.wizard.core_link import link, ui_client
+from gui.wizard.core_link import build_args, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -59,8 +59,10 @@ def open_beacon_wizard(main_gui):
         logger.error('Beacon wizard: no UI client of the core, the wizard can not save')
         return None
     lang = POPT_CFG.get_guiCFG_language()
-    wizard = beacon_wizard.build(POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFG_keys(),
-                                 POPT_CFG.get_Beacon_tasks(), beacon_switch(main_gui),
+    parts = build_args(client, 'beacon')
+    if parts is None:
+        return None
+    wizard = beacon_wizard.build(parts['ports'], parts['station_keys'], parts['beacon_tasks'], beacon_switch(main_gui),
                                  settings_open=_settings_open_fnc(main_gui))
     run = WizardRun(wizard, ctx=link(wizard, 'beacon', client, lang))      # the save runs in the core
 

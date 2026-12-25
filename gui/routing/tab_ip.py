@@ -12,6 +12,7 @@ from core.routing.ip.ip_codec import ip2int
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, LogText, fmt_clock, fmt_bytes
 from gui.gui_classes.row_menu_model import call_from_shown
+from gui.guiMain.ui_access import mirror_of
 
 ROUTE_COLUMNS = [('dest', 'rt_col_dest', 130), ('iface', 'rt_col_iface', 80, tk.CENTER),
                  ('gw', 'Gateway', 110), ('metric', 'Metric', 55, tk.CENTER),
@@ -164,7 +165,7 @@ class KernelPage(_IpPage):
         s = self._getTabStr
         ip = snap.get('ip', {})
         kernel = ip.get('kernel', {})
-        cfg = POPT_CFG.get_routing_cfg().get('ip', {})
+        cfg = (mirror_of(self._win).get_routing_cfg() or {}).get('ip', {})
         k_cfg = cfg.get('kernel', {})
         dev = kernel.get('dev') or k_cfg.get('dev', 'popt0')
         if kernel.get('active'):

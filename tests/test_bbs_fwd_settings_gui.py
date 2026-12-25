@@ -73,6 +73,9 @@ class TestMailBeaconSettings(unittest.TestCase):
         self.addCleanup(p.stop)
         cfg.get_port_CFGs.return_value = {0: {}, 1: {}}
         cfg.get_guiCFG_language.return_value = 1
+        p = patch('gui.guiMain.ui_access.mirror_of', lambda _owner: cfg)     # R63 c: ports over the mirror
+        p.start()
+        self.addCleanup(p.stop)
         self.root = _tk_root()
         self.addCleanup(self.root.destroy)
         self.pms_cfg = dict(getNew_BBS_cfg(), mail_beacon={1: {'enabled': True, 'text': '%20\nMail for:$Q\n',

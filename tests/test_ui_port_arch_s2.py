@@ -107,7 +107,7 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config',                                  # uses counted by POPT_CFG_*
-    'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
+    'fnc.gui_fnc',                                                      # pure helpers
     'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.mcast.limits',                     # limit tables of the settings dialogs
 ))
@@ -117,7 +117,11 @@ IMPORT_PURE = frozenset((
     'cfg.logger_config', 'cfg.log_helpers', 'cfg.cfg_notices',      # no state at import since CONFIG-86
     'cfg.units', 'cfg.port_kind',       # from the legacy list, proven pure (R60 CONFIG-99 1.): unit and port kind tables
     'ax25.ax25_l3.eax_config',          # from the legacy list, proven pure (R60): EAX limits of the settings dialogs
+    'sound.sound_const',                # R63: sound file names, speech engines (constants only)
     'core.security_modes',              # R62b KOORDINATION>SECURITY-146: incoming modes without core.security
+    'core.security', 'core.security.rules', 'core.security.stats', 'core.security.cli_view',      # R63: the package
+    'core.security.lines', 'core.security.port_allow', 'core.security.config', 'core.security.calls',  # is lazy,
+    'core.security.own_calls', 'core.security.incoming',     # its value modules are pure (call_pattern: above)
     'cli.station_text_rules', 'core.pipe_model',    # R61 CONFIG-100: station text rules, pipe checks (settings pages)
     'cfg.obj_attr',                     # R62b CONFIG-103: object <-> dict of its data (guiMain_ChVars)
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
@@ -192,6 +196,9 @@ IMPORT_PURE = frozenset((
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
     # R62 (KOORDINATION>PRP-64): what the remote config editor shows for a path (schema texts, lock prediction)
     'prp.prp_admin.prpAdmin_fields',
+    # R63 (KOORDINATION>PRP): the monitor text; distances, own locator and PACSAT line come from the caller
+    'ax25.ax25_util.ax25monitor', 'ax25aprs.aprs_dec',
+    'fnc.mon_decode',                   # from the legacy list, proven pure (R63): payload text of the monitor
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
@@ -200,6 +207,8 @@ IMPORT_PURE_DEPS = frozenset((
     'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
     'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
     'cfg.cfg_schema',                   # R62 CONFIG-102: the schema over all areas (probe: pure; no direct GUI import)
+    'ax25.ax25_l2.ax25_xid', 'ax25aprs.aprs_is_override', 'fnc.crc_fnc', 'fnc.lzhuf',   # R63: loaded by
+    'prp.prp_dec_fnc', 'prp.prp_mon_decoder', 'prp.prp_rx_budget',                      # ax25monitor (probe)
     'ax25.ax25Error', 'ax25.ax25_netrom.ax25NetRom', 'ax25.ax25_netrom.monitor',   # loaded by ax25dec_enc
     'core.ext_process.direwolf',        # read_conf reads a file
     'core.ext_process.direwolf_conf',   # write_conf, is_generated_file, list_audio_devices (files, arecord)
@@ -1045,7 +1054,7 @@ class TestScanPatterns(unittest.TestCase):
             "from fnc.os_fnc import is_linux",                          # allowed (IMPORT_PURE, proven)
             "from fnc.one_wire_fnc import get_sensors",                 # import 1
             "from bbs import BBS",                                      # import 2
-            "import core.security.incoming, cfg.constant",              # import 3 (only the security module)
+            "import core.security.engine, cfg.constant",                # import 3 (only the security module)
             "from . import sibling",                                    # relative: not counted
             "def f():",
             "    POPT_CFG.get_guiCFG_language()",                       # allowed (GUI area)

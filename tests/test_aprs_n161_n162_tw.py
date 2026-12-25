@@ -247,11 +247,10 @@ class TestMonitorDoesNotWrite(_Base):
     def _monitor(self, packs, loc='JO30AA'):
         import datetime
         from ax25aprs import aprs_dec
-        with mock.patch.object(aprs_dec, 'USER_DB', self.db):
-            for pack in packs:
-                pack = dict(pack)
-                pack.setdefault('rx_time', datetime.datetime.now())
-                aprs_dec.format_aprs_f_aprs_mon(pack, loc)
+        for pack in packs:          # R63: the caller hands in the distances (aprs.mon_text: USER_DB)
+            pack = dict(pack)
+            pack.setdefault('rx_time', datetime.datetime.now())
+            aprs_dec.format_aprs_f_aprs_mon(pack, loc, dist_fn=self.db.get_distance)
 
     def test_monitor_open_only_feed_writes(self):
         self.rx('MD1AAA', 'APDR16', [], POS)                            # the feed: 51.5 / 7.5

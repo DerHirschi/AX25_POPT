@@ -5,34 +5,8 @@
  "gui/MapView/tkMapView_override.py": {
   "runtime_import": 1
  },
- "gui/UserDB/guiUserDB.py": {
-  "POPT_CFG_read": 4
- },
- "gui/UserDB/guiUserDB_connHistory.py": {
-  "live_derived": 2,
-  "live_handed": 2
- },
- "gui/UserDB/guiUserDBoverview.py": {
-  "POPT_CFG_read": 3,
-  "live_derived": 1
- },
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2
- },
- "gui/bbs_gui/bbs_settings/guiBBS_AutoMail_Settings.py": {
-  "POPT_CFG_read": 1
- },
- "gui/bbs_gui/bbs_settings/guiBBS_MailBeacon_Settings.py": {
-  "POPT_CFG_read": 1
- },
- "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
-  "POPT_CFG_read": 1
- },
- "gui/bbs_gui/guiBBS_fwd_q.py": {
-  "POPT_CFG_read": 3
- },
- "gui/bbs_gui/guiBBS_newMSG.py": {
-  "POPT_CFG_read": 3
  },
  "gui/converse_win/model.py": {
   "live_derived": 2
@@ -41,16 +15,10 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1
  },
- "gui/guiDualPortMon.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/core_boot.py": {
   "POPT_CFG_write": 1,
   "live_handed": 3,
   "popt_handler": 7
- },
- "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
-  "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "live_singletons": 3,
@@ -79,35 +47,23 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1
  },
- "gui/guiMain/mon_format.py": {
-  "runtime_import": 2
- },
  "gui/guiNewConnWin.py": {
   "POPT_CFG_read": 1
  },
  "gui/guiSplash.py": {
   "POPT_CFG_read": 1
  },
- "gui/mesh/guiMeshChat.py": {
-  "get_PH_mainGUI": 1,
-  "live_handed": 1,
-  "runtime_import": 1
- },
  "gui/msgcenter/center_win.py": {
   "POPT_CFG_read": 2,
-  "get_PH_mainGUI": 1,
   "live_derived": 1,
-  "live_handed": 1,
-  "popt_handler": 1
+  "live_handed": 1
  },
  "gui/msgcenter/signature_win.py": {
   "POPT_CFG_read": 1
  },
  "gui/planner/window.py": {
-  "POPT_CFG_read": 2,
-  "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1,
-  "live_handed": 3
+  "live_handed": 1
  },
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1
@@ -115,45 +71,16 @@
  "gui/portgroup/window.py": {
   "POPT_CFG_read": 2
  },
- "gui/rights_block_list.py": {
-  "runtime_import": 1
- },
- "gui/routing/tab_config.py": {
-  "POPT_CFG_read": 5
- },
- "gui/routing/tab_ip.py": {
-  "POPT_CFG_read": 1
- },
- "gui/routing/tab_network.py": {
-  "POPT_CFG_read": 2
- },
  "gui/security/incoming_bar.py": {
-  "live_derived": 1,
-  "runtime_import": 1
- },
- "gui/security/model.py": {
-  "runtime_import": 7
- },
- "gui/security/row_menus.py": {
-  "runtime_import": 1
- },
- "gui/security/security_window.py": {
-  "runtime_import": 1
+  "live_derived": 1
  },
  "gui/security/tab_allow.py": {
-  "POPT_CFG_read": 1,
   "live_derived": 6,
-  "live_handed": 3,
-  "runtime_import": 2
- },
- "gui/security/tab_analysis.py": {
-  "live_derived": 1,
-  "runtime_import": 1
+  "live_handed": 3
  },
  "gui/security/tab_lists.py": {
-  "live_derived": 25,
-  "live_handed": 8,
-  "runtime_import": 1
+  "live_derived": 23,
+  "live_handed": 8
  },
  "gui/security/tab_overview.py": {
   "live_derived": 2,
@@ -164,8 +91,7 @@
   "live_handed": 2
  },
  "gui/security/tab_rules.py": {
-  "live_derived": 4,
-  "runtime_import": 3
+  "live_derived": 3
  },
  "gui/station_monitor/model.py": {
   "live_handed": 2
@@ -176,29 +102,5 @@
  "gui/tnc_term/targets.py": {
   "live_handed": 2,
   "runtime_import": 1
- },
- "gui/wizard/access_app.py": {
-  "POPT_CFG_read": 1
- },
- "gui/wizard/aprs_app.py": {
-  "POPT_CFG_read": 4
- },
- "gui/wizard/beacon_app.py": {
-  "POPT_CFG_read": 3
- },
- "gui/wizard/converse_app.py": {
-  "POPT_CFG_read": 4
- },
- "gui/wizard/netrom_app.py": {
-  "POPT_CFG_read": 3
- },
- "gui/wizard/node_app.py": {
-  "POPT_CFG_read": 3
- },
- "gui/wizard/port_app.py": {
-  "POPT_CFG_read": 2
- },
- "gui/wizard/tnn_app.py": {
-  "POPT_CFG_read": 4
  }
 }

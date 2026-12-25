@@ -5,7 +5,8 @@ from tkinter import messagebox
 from cfg.bundled import bundled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
-from cfg.constant import ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
+from cfg.constant import ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP, CLI_TYP_BOX
+import cfg.pms_compose_cfg as compose_cfg     # pure (IMPORT_PURE): sender choice, R63
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
@@ -362,11 +363,10 @@ class BBS_newMSG(tk.Toplevel):
 
         ttk.Label(from_frame, text=f"{self._getTabStr('from')}: ").pack(side=tk.LEFT, expand=False)
 
-        stat_cfg = POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_SYSOP)
-        opt      = list(stat_cfg.keys())
+        opt, chosen = self._sender_choice()
         if opt:
-            self._from_call_var.set(opt[0])
-            opt = [opt[0]] + opt
+            self._from_call_var.set(chosen)
+            opt = [chosen] + opt
         else:
             opt = ['', '']
         ttk.OptionMenu(from_frame,
@@ -554,6 +554,7 @@ class BBS_newMSG(tk.Toplevel):
             else:
                 self._show_not_saved(error)
             return
+        self._remember_sender(self._msg_data.get('sender', ''))
         if not self._msg_data.get('cc_add', ''):
             self._close()
             return
@@ -644,6 +645,25 @@ class BBS_newMSG(tk.Toplevel):
             self._to_cc_call_var.set('')
             self._to_call_var.set('')
         # self.lift()
+
+    def _sender_choice(self) -> tuple:
+        """ R63: (sender calls in menu order, the one chosen) - the remembered sender if it is still an own station,
+            else the first station that is not a BBS call of this station (cfg/pms_compose_cfg.sender_choice) """
+        mirror = ui_access.mirror_of(self._owner)
+        calls = list((mirror.get_stat_CFGs_by_typ(CLI_TYP_SYSOP) or {}).keys())
+        boxes = [self._pms_cfg.get('user', '')] + list((mirror.get_stat_CFGs_by_typ(CLI_TYP_BOX) or {}).keys())
+        last = mirror.get_guiPARM_main_param_by_key(compose_cfg.LAST_FROM_KEY) or ''
+        return compose_cfg.sender_choice(calls, boxes, last)
+
+    def _remember_sender(self, sender: str):
+        """ R63: the sender of a sent mail is chosen next time (gui_main_parm, the GUI's own area) """
+        sender = str(sender or '').strip().upper()
+        mirror = ui_access.mirror_of(self._owner)
+        parm = dict(mirror.load_guiPARM_main() or {})
+        if not sender or parm.get(compose_cfg.LAST_FROM_KEY) == sender:
+            return
+        parm[compose_cfg.LAST_FROM_KEY] = sender
+        ui_access.gui_cfg_set(self._owner, 'gui_main_parm', parm)
 
     def _save_msg(self):
         """ the fields of the message into self._msg_data (bbs.msg_save's msg); False with a log line if one is
@@ -798,7 +818,7 @@ class BBS_newMSG(tk.Toplevel):
 
     def _insert_ftext_fm_menu(self, f_nr: int):
         try:
-            text, enc = POPT_CFG.get_f_text_fm_id(f_id=f_nr)
+            text, enc = ui_access.mirror_of(self._root_win).get_f_text_fm_id(f_id=f_nr)
         except ValueError:
             return
         if not text:
@@ -819,7 +839,7 @@ class BBS_newMSG(tk.Toplevel):
         if fi is None:
             return
         try:
-            text, enc = POPT_CFG.get_f_text_fm_id(f_id=fi)
+            text, enc = ui_access.mirror_of(self._root_win).get_f_text_fm_id(f_id=fi)
         except ValueError:
             return
         if not text:

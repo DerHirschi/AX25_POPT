@@ -25,6 +25,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   ft_port.py         S2: ft_offer, ft.send (the send dialog of a file transfer)
   cfg_transfer_port.py S2: cfg.export, cfg.import (settings tab Export/Import; slow commands with a result)
   settings_port.py S2: core.autosave_reinit, stat.delete, web.apply, dx.set_cfg (settings windows)
+  sound_port.py  S2: sound.state, sound.set, sound.cue, sound.speak (sound switches, alarm cues, speech; R63)
   state_port.py  S2: core_state (ending, can_restart, rx_echo), port_calls
   chan_port.py   S2: channel_states (status bar, polled by version), channel_detail (side frame)
   connections_port.py S2: connections (side tab Connects: every connection, also all on channel 0)
@@ -68,3 +69,4 @@ from core.ui_port import station_port  # noqa: F401  (station.*: Fern-S2 order 8
 from core.ui_port import schema_port  # noqa: F401  (schema.state: Fern-S2 order 8 o)
 from core.ui_port import ft_port  # noqa: F401  (ft_offer, ft.send: KOORDINATION>CORE-93 b)
 from core.ui_port import cfg_transfer_port  # noqa: F401  (cfg.export, cfg.import: KOORDINATION>CORE-96 3)
+from core.ui_port import sound_port  # noqa: F401  (sound.*: R63, PLAN_R63_GUIMAIN_S2 2.)

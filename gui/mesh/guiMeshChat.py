@@ -1,14 +1,15 @@
 """
 Mesh chat console window ('mesh_chat'): history of the mesh text bridge, send to the channel or to a node of
-the port's table bridge_nodes. All logic is in the Tk free MeshChatModel (ax25/ax25_ports/mesh/chat_model.py);
-this window only polls it from the Tk main loop (thread rule of gui/guiToplevelBase.py).
+the port's table bridge_nodes. All logic is in the Tk free MeshChatModel (gui/mesh/chat_model.py, R63), which
+reaches the core only through the facade meshchat.*; this window only polls it from the Tk main loop (thread rule
+of gui/guiToplevelBase.py). No callback from another thread reaches it.
 """
 import tkinter as tk
 from tkinter import ttk
 from tkinter import scrolledtext
 
 from cfg.logger_config import logger
-from ax25.ax25_ports.mesh.chat_model import MeshChatModel, SEND_OK
+from gui.mesh.chat_model import GAP, MeshChatModel, SEND_OK
 from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
 from gui.settings.port_settings.common import show_state, state_color, text_colors
 from gui import fonts
@@ -29,8 +30,8 @@ class MeshChatWin(PoPTToplevel):
         super().__init__(root_win, size=(720, 480), manager_attr='mesh_chat_win')
         self.title(self._getTabStr('mesh_chat'))
         self.minsize(420, 260)
-        port_handler = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
-        self._model = model or MeshChatModel(port_handler)
+        get_ui = getattr(root_win, 'get_ui_client', None)          # R63: the core only through meshchat.*
+        self._model = model or MeshChatModel(get_ui() if callable(get_ui) else None)
         self._after_id = None
         self._closed = False
         self._port_ids = []
@@ -63,6 +64,7 @@ class MeshChatWin(PoPTToplevel):
         self._text.configure(foreground=fg, background=bg)
         self._text.tag_configure('tx', foreground=state_color(self, 'off'))
         self._text.tag_configure('direct', foreground=state_color(self, 'wait'))
+        self._text.tag_configure(GAP, foreground=state_color(self, 'down'))
         self._text.pack(fill='both', expand=True, padx=6)
 
         dest = ttk.Frame(self)
@@ -168,7 +170,8 @@ class MeshChatWin(PoPTToplevel):
         self._text.configure(state='normal')
         for entry in entries:
             _stamp, _who, _marker, _text, tag = self._model.format_entry(entry)
-            self._text.insert('end', self._model.format_line(entry) + '\n', (tag,))
+            line = self._model.format_line(entry, gap_text=self._getTabStr('mesh_chat_gap'))
+            self._text.insert('end', line + '\n', (tag,))
         excess = int(self._text.index('end-1c').split('.')[0]) - 1000
         if excess > 0:
             self._text.delete('1.0', f'{excess + 1}.0')
@@ -189,10 +192,15 @@ class MeshChatWin(PoPTToplevel):
         port_id = self._send_port()
         dest = self._dest_var.get() if self._dest_mode.get() == 'node' else ''
         result = self._model.send(port_id, self._entry_var.get(), dest)
+        if not result:                                  # queued: the core's answer comes with the poll
+            show_state(self._result_label, 'wait', self._getTabStr('mesh_chat_send_queued'))
+            self._entry_var.set('')
+            return
+        self._show_result(result)
+
+    def _show_result(self, result: str):
         show_state(self._result_label, 'up' if result == SEND_OK else 'down',
                    self._getTabStr(f'mesh_chat_send_{result}'))
-        if result == SEND_OK:
-            self._entry_var.set('')
 
     def _poll(self):
         self._after_id = None
@@ -200,6 +208,8 @@ class MeshChatWin(PoPTToplevel):
             return
         try:
             self._show(self._model.take_new())
+            for result in self._model.take_results():
+                self._show_result(result)
             self._update_state()
         except tk.TclError:
             return

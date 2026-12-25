@@ -7,6 +7,7 @@ from cfg.constant import ENCODINGS, COLOR_MAP, CLI_TYP_SYSOP
 from cfg.default_config import getNew_AUTOMAIL_task
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain import ui_access
 from fnc.str_fnc import get_strTab, format_number, zeilenumbruch
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.sched_defaults import getNew_schedule_config   # pure (IMPORT_PURE), the same object
@@ -129,7 +130,7 @@ class BBSAutoMailSettings(ttk.Frame):
 
         ttk.Label(from_frame, text=f"{self._getTabStr('from')}: ").pack(side=tk.LEFT, expand=False)
 
-        stat_cfg = POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_SYSOP)
+        stat_cfg = ui_access.mirror_of(self._root_win).get_stat_CFGs_by_typ(CLI_TYP_SYSOP)
         opt      = [self._pms_cfg.get('user', '')] + list(stat_cfg.keys())
         if not opt:
             opt = ['']

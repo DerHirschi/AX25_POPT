@@ -963,6 +963,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.mesh_chat_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.mesh_ui_port"
     },
     {
@@ -1024,6 +1028,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.security.security_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.security.security_ui_window"
     },
     {
       "optionDest": "hiddenimports",
@@ -1332,6 +1340,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "schedule.tnb_beacons"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "sound"
     },
     {
       "optionDest": "hiddenimports",

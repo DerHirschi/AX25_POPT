@@ -45,7 +45,7 @@ class RefreshWindowTest(unittest.TestCase):
         stored = [{}]
         tasker = SimpleNamespace(get_planner=lambda: self.planner,
                                  apply_planner_cfg=lambda: self.planner.set_cfg(stored[0]))
-        self.win._ph = SimpleNamespace(get_scheduled_tasker=lambda: tasker)
+        self.tasker = tasker                    # the core's tasker (sched.set_options, R63)
         with mock.patch.object(POPT_CFG, 'get_planner_cfg', lambda: dict(stored[0])), \
                 mock.patch.object(POPT_CFG, 'set_planner_cfg', lambda cfg: stored.__setitem__(0, cfg)), \
                 mock.patch.object(POPT_CFG, 'request_save', lambda: True):
@@ -53,6 +53,7 @@ class RefreshWindowTest(unittest.TestCase):
             self.assertEqual(dlg._refresh.get(), '1')
             dlg._refresh.set('4')
             self.win.save_options(dlg.values())
+            self.client.deliver(self.root_win)
             dlg.destroy()
             self.assertEqual(stored[0]['gui_refresh_s'], 4)
             self.assertEqual(self.planner.cfg()['gui_refresh_s'], 4)

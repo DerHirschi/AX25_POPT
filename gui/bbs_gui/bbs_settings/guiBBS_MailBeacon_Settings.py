@@ -8,6 +8,7 @@ from tkinter import ttk
 
 import bbs.bbs_mail_beacon_const as mb     # constants only (S2, R62)
 from cfg.popt_config import POPT_CFG
+from gui.guiMain import ui_access
 from fnc.str_fnc import get_strTab
 
 
@@ -46,7 +47,7 @@ class BBSMailBeaconSettings(ttk.Frame):
         self._tabctl = ttk.Notebook(self)
         self._tabctl.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10)
         ports = (cfg.get('mail_beacon', {}) or {})
-        for port_id in sorted(POPT_CFG.get_port_CFGs().keys()):
+        for port_id in sorted(ui_access.mirror_of(self._root_win).get_port_CFGs().keys()):
             pcfg = ports.get(port_id) or ports.get(str(port_id)) or {}
             self._port_vars[port_id] = self._add_port_tab(port_id, pcfg)
         ###########################################

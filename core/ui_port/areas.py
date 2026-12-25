@@ -26,6 +26,7 @@ AREA_MODULES = (
     'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
     'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
     'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
+    'core.security.security_ui_window',     # DEV-Security (R63): the security window (window, cfg, archive ...)
     'ax25.ax25_util.mh_ui_port',             # DEV-Statistik, Fern-S2 order 8: mh.* (MH list, plots, DX alarm)
     'core.statistics.stats_ui_port',         # DEV-Statistik, Fern-S2 order 8: stats.* (statistics hub)
     'core.route_audit.ui_port',              # DEV-Statistik, PRIO 89: routeaudit.report_* (sysop reports)
@@ -47,6 +48,7 @@ AREA_MODULES = (
     'core.notify.notify_ui_port',            # DEV-Config (R59, CONFIG-95 F4): notify.report_preview; R61 status, test; R62b popup_take
     'core.map.map_ui_port',                  # DEV-Config (R59, CONFIG-95 F5): map.tile_source
     'core.mesh_ui_port',                     # DEV-Config (R59, CONFIG-93): mesh.library
+    'core.mesh_chat_ui_port',                # DEV-TNC (R63): meshchat.* (mesh chat window)
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)

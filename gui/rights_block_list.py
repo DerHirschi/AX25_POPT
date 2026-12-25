@@ -5,15 +5,12 @@ The list blocks remote access, PRP, telnet and web/GUI login (UserDB/rights_mana
 bridge and the CLI): an entry without SSID blocks every SSID. It is NOT the AX.25 call block list of
 Security > Calls (POPT_CFG['block_list'], connects per port) - both name the other one in their texts.
 Rules (SECURITY>GUI-2-9): set locally only (this field), never the own calls (the sysop would lock himself out of
-PRP and web), every change into the security audit (calls only).
+PRP and web), every change into the security audit (calls only) - since R62b/R63 the core command
+rights.block_list_set (UserDB/rights_ui_port.py) checks, saves and audits it; here only the field's model.
 """
-import logging
 import re
 
-from cfg.log_helpers import log_throttled
 from core.wizard.checks import is_valid_call
-
-logger = logging.getLogger(__name__)
 
 _SPLIT = re.compile(r'[\s,;]+')
 
@@ -49,17 +46,3 @@ def diff(old, new) -> tuple:
     old = [str(c).upper() for c in (old or ())]
     new = [str(c).upper() for c in (new or ())]
     return [c for c in new if c not in old], [c for c in old if c not in new]
-
-
-def audit_change(added, removed, security=None):
-    """ one audit entry per change (SECURITY>GUI-2-9); never raises """
-    if not added and not removed:
-        return
-    try:
-        if security is None:
-            from core.security import get_security
-            security = get_security()
-        security.audit('rights', 'block_list_set', added=list(added), removed=list(removed))
-    except Exception as ex:     # noqa: BLE001 - the audit must never stop the editor; its loss goes to the log
-        log_throttled(logger, logging.WARNING, ('rights_block_list', 'audit', type(ex).__name__),
-                      f'Rights block list: change saved, security audit failed: {ex!r}')

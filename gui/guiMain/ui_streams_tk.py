@@ -11,13 +11,16 @@ channel and round (KOORDINATION>CORE-62 point 1). The first read of a stream swi
 on the core drains the buffers itself), so the reader reads every stream once at its first call. Without a
 collector (no event bus) it asks every call. 'more' is read on at once (up to MAX_PAGES a call); 'dropped' (ring
 overflow) is logged throttled. A refused or failed query keeps the position: the next call tries again.
+The monitor entries carry the port id only: the reader puts the port configuration back as 'port_conf' (config
+mirror), as the core's frame conf had it - the port colour tags tx<n> / rx<n> and the port name of every monitor
+line hang on it (2.127.80: without it every frame was tagged tx-1 / rx-1 and drawn in the monitor's red).
 Tk-free logic, Python >= 3.8.
 """
 import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from gui.guiMain.ui_access import busy_channels, core_query
+from gui.guiMain.ui_access import busy_channels, core_query, mirror_of
 
 MAX_PAGES = 20
 
@@ -64,11 +67,28 @@ class StreamReader:
         self._mon_started = True
         from core.ui_port.streams import decode_mon
         out = []
+        port_confs = {}
         for entry in entries:
             conf = decode_mon(entry)
             if conf:
+                port_id = conf.get('port', -1)
+                if port_id not in port_confs:
+                    port_confs[port_id] = self._port_conf(port_id)
+                conf['port_conf'] = dict(port_confs[port_id])
                 out.append(conf)
         return out
+
+    def _port_conf(self, port_id) -> dict:
+        """ the configuration of a port from the config mirror, parm_PortNr always the port of the frame """
+        try:
+            got = mirror_of(self._gui).get_port_CFG_fm_id(port_id)
+        except Exception as ex:     # noqa: BLE001 - a frame is shown without its port's colours rather than lost
+            log_throttled(logger, logging.WARNING, ('ui_stream_port_conf', type(ex).__name__),
+                          f"GUI: monitor: configuration of port {port_id} not read: {ex!r}")
+            got = None
+        conf = dict(got) if hasattr(got, 'keys') else {}
+        conf['parm_PortNr'] = port_id
+        return conf
 
     # ------------------------------------------------------------------ QSO
     def qso_entries(self, hold=()) -> dict:

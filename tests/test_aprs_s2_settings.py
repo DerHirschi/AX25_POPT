@@ -45,7 +45,7 @@ class Station:
         self.calls.append(('srv', self.store['aprs_srv'].get('on')))
 
     def srv_status(self):
-        return {'running': True, 'problem': '', 'clients': 2, 'public': False, 'rx': 5}
+        return {'running': True, 'problem': '', 'clients': 2, 'public': False, 'loopback': True, 'rx': 5}
 
     def reinit(self):
         self.calls.append(('reinit', dict(self.store['aprs_ais'])))
@@ -115,11 +115,12 @@ class TestSettingsSave(unittest.TestCase):
         self.cmd.fnc(self.core, ais={}, areas={'aprs_srv': dict(self.store['aprs_srv'], on=True)}, reinit=False)
         self.assertEqual(self.station.calls[-1], ('srv', True))           # srv_apply read the new area
         from core.ui_port import QUERIES
-        self.assertEqual(QUERIES['aprs.srv_status'].fnc(self.core), {'running': True, 'problem': '', 'clients': 2})
+        self.assertEqual(QUERIES['aprs.srv_status'].fnc(self.core), {'running': True, 'problem': '', 'clients': 2,
+                                                                     'exposure': 'local'})   # R63: server on loopback
         self.station.srv_status = lambda: {'running': False, 'problem': 'aprs.example.org:14580 failed',
                                            'host': 'aprs.example.org', 'passcode': '12345'}
         self.assertEqual(QUERIES['aprs.srv_status'].fnc(self.core), {'running': False, 'problem': 'error',
-                                                                     'clients': 0})   # no host, no passcode
+                                                                     'clients': 0, 'exposure': ''})   # no host
 
     def test_refused(self):
         from core.ui_port.jobs import JobFailed

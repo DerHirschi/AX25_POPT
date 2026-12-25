@@ -10,19 +10,37 @@ from cfg.logger_config import logger
 # from ax25.ax25NetRom import NetRom_decode_I
 from ax25aprs.aprs_dec import format_aprs_f_monitor
 from cfg.constant import ENCODINGS, PARAM_MAX_MON_WIDTH
-from UserDB.UserDBmain import USER_DB
-from cfg.popt_config import POPT_CFG
 from fnc.mon_decode import payload_text, CTRL_RATIO
 
 
-def _pacsat_text(ax25_frame_conf: dict) -> str:
-    """ PACSAT monitor line (pb_monitor on), '' otherwise or on any error: the frame is shown as before """
+def _pacsat_of(ax25_frame_conf: dict, pacsat_fn) -> str:
+    """ the PACSAT line (pb_monitor on), '' otherwise or on any error: the frame is shown as before. Handed in with
+    the frame ('mon_pacsat', from the core), else pacsat_fn(conf) of the caller (core: pb_rx.monitor_text, it reads
+    the FT config), else ''. This module loads nothing itself """
+    if 'mon_pacsat' in ax25_frame_conf:
+        return str(ax25_frame_conf.get('mon_pacsat') or '')
+    if pacsat_fn is None:
+        return ''
     try:
-        from ax25.ax25_ft.pacsat.pb_rx import monitor_text
-        return monitor_text(ax25_frame_conf)
+        return str(pacsat_fn(ax25_frame_conf) or '')
     except Exception as ex:
         log_throttled(logger, logging.WARNING, ('mon_pacsat',), f'PACSAT monitor text failed: {ex!r}')
         return ''
+
+
+def frame_dist_fn(ax25_frame_conf: dict):
+    """ distance lookup of the calls of a frame: the core puts USER_DB distances into the frame as 'mon_dist'
+    {call: km} (streams, dual port); a call without an entry -> 0 (no distance shown). Tk-free, no data source """
+    table = ax25_frame_conf.get('mon_dist') if isinstance(ax25_frame_conf, dict) else None
+    if not isinstance(table, dict):
+        table = {}
+
+    def dist(call_str):
+        try:
+            return float(table.get(call_str, 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+    return dist
 
 
 def eax_mon_view(ax25_frame_conf: dict):
@@ -61,8 +79,11 @@ def eax_mon_view(ax25_frame_conf: dict):
     return ax25_frame_conf, marker
 
 
-def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
+def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict, dist_fn=None, pacsat_fn=None):
     """
+    dist_fn(call) -> km (0: none), handed in by the core (its USER_DB distance); None: frame_dist_fn(frame).
+    pacsat_fn(conf) -> PACSAT line, handed in by the core (pb_rx.monitor_text); None: 'mon_pacsat' of the frame.
+    mon_cfg['own_loc']: the own locator (APRS distances), from the caller's config.
     mon_cfg     = {
         "port_name": '',
         "distance" : False,
@@ -81,8 +102,10 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     decoding     = mon_cfg.get('decoding' , 'Auto')
 
     # port_name   = port_cfg.get('parm_PortName', '')
-    own_loc     = POPT_CFG.get_guiCFG_locator()
+    own_loc     = str(mon_cfg.get('own_loc', '') or '')
 
+    if dist_fn is None:
+        dist_fn = frame_dist_fn(ax25_frame_conf)
     ax25_frame_conf, eax_marker = eax_mon_view(ax25_frame_conf)
     hex_str     = ''
     aprs_data   = ''
@@ -100,17 +123,17 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     netrom_cfg  = ax25_frame_conf.get('netrom_cfg', {})
     # Distance
     if dec_distance:
-        from_call_d = round(USER_DB.get_distance(from_call))
+        from_call_d = round(dist_fn(from_call))
         if from_call_d > 0:
             from_call += f"({from_call_d} km)"
-        to_call_d = round(USER_DB.get_distance(to_call))
+        to_call_d = round(dist_fn(to_call))
         if to_call_d > 0:
             to_call += f"({to_call_d} km)"
 
     via_calls = []
     for call_str, c_bit in ax25_frame_conf.get('via_calls_str_c_bit', []):
         if dec_distance:
-            dist = round(USER_DB.get_distance(call_str))
+            dist = round(dist_fn(call_str))
             dist = f"({dist} km)" if dist > 0 else ''
         else:
             dist = ''
@@ -227,7 +250,7 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     # APRS, s
     # ==============================
     if ctl_flag == 'UI' and dec_aprs:
-        aprs_data = format_aprs_f_monitor(ax25_frame_conf, own_locator=own_loc)
+        aprs_data = format_aprs_f_monitor(ax25_frame_conf, own_locator=own_loc, dist_fn=dist_fn)
 
     # ==============================
     # Payload, load
@@ -240,9 +263,9 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
             # XID parameters readable (PLAN_PROTOKOLL P4), not as text/<BIN>
             payload = describe_xid(bytes(payload))
             decoding = ''
-        elif pid_hex in ('0xbb', '0xbd') and _pacsat_text(ax25_frame_conf):
+        elif pid_hex in ('0xbb', '0xbd') and _pacsat_of(ax25_frame_conf, pacsat_fn):
             # PACSAT broadcast (B-0558, ft_cfg.pb_monitor; '' falls through to the branches below)
-            payload = _pacsat_text(ax25_frame_conf)
+            payload = _pacsat_of(ax25_frame_conf, pacsat_fn)
             decoding = ''
         elif pid_hex in ('0xcc', '0xcd') and isinstance(payload, (bytes, bytearray)):
             # IP / ARP (TNN IPROUTE)
@@ -292,8 +315,9 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
             out_str += '\n'
     return out_str
 
-def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
+def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict, dist_fn=None, pacsat_fn=None):
     """
+    dist_fn, pacsat_fn as monitor_frame_inp.
     mon_cfg     = {
         "port_name": '',
         "distance" : False,
@@ -306,6 +330,8 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
 
     decoding     = mon_cfg.get('decoding' , 'Auto')
 
+    if dist_fn is None:
+        dist_fn = frame_dist_fn(ax25_frame_conf)
     ax25_frame_conf, eax_marker = eax_mon_view(ax25_frame_conf)
     #ctl_flag    = ax25_frame_conf.get('ctl_flag', '')
     ctl_cmd     = ax25_frame_conf.get('ctl_cmd', '')
@@ -321,17 +347,17 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
     netrom_cfg  = ax25_frame_conf.get('netrom_cfg', {})
     # Distance
     if dec_distance:
-        from_call_d = round(USER_DB.get_distance(from_call))
+        from_call_d = round(dist_fn(from_call))
         if from_call_d > 0:
             from_call += f"({from_call_d} km)"
-        to_call_d = round(USER_DB.get_distance(to_call))
+        to_call_d = round(dist_fn(to_call))
         if to_call_d > 0:
             to_call += f"({to_call_d} km)"
 
     via_calls = []
     for call_str, c_bit in ax25_frame_conf.get('via_calls_str_c_bit', []):
         if dec_distance:
-            dist = round(USER_DB.get_distance(call_str))
+            dist = round(dist_fn(call_str))
             dist = f"({dist} km)" if dist > 0 else ''
         else:
             dist = ''
@@ -404,9 +430,9 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
             # XID parameters readable (PLAN_PROTOKOLL P4), not as text/<BIN>
             payload = describe_xid(bytes(payload))
             decoding = ''
-        elif pid_hex in ('0xbb', '0xbd') and _pacsat_text(ax25_frame_conf):
+        elif pid_hex in ('0xbb', '0xbd') and _pacsat_of(ax25_frame_conf, pacsat_fn):
             # PACSAT broadcast (B-0558, ft_cfg.pb_monitor; '' falls through to the branches below)
-            payload = _pacsat_text(ax25_frame_conf)
+            payload = _pacsat_of(ax25_frame_conf, pacsat_fn)
             decoding = ''
         elif pid_hex in ('0xcc', '0xcd') and isinstance(payload, (bytes, bytearray)):
             # IP / ARP (TNN IPROUTE)

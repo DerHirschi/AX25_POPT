@@ -287,7 +287,8 @@ class TestDualPort(Base):
         self.assertEqual((got['seq'], got['dropped'], got['more'], len(got['entries'])), (2, 0, False, 2))
         prim_side, sec_side = got['entries'][0]
         self.assertEqual(prim_side, {'tx': False, 'raw': self.raw.hex(),
-                                     'time': datetime.datetime(2026, 12, 24, 15, 30, 5).timestamp(), 'mod': 8})
+                                     'time': datetime.datetime(2026, 12, 24, 15, 30, 5).timestamp(), 'mod': 8,
+                                     'dist': {}, 'pb': ''})      # R63: distances and PACSAT line of the core
         self.assertIsNone(got['entries'][1][0])
         self.assertTrue(got['entries'][1][1]['tx'])
         conf = decode_side(prim_side)
@@ -330,7 +331,7 @@ class TestDualPort(Base):
     def test_compact_side_edge_cases(self):
         self.assertIsNone(compact_side({}))
         self.assertEqual(compact_side({'tx': True, 'ax25frame': {'modulo': 128}, 'frame_rawData': b'\x01'}),
-                         {'tx': True, 'raw': '01', 'time': None, 'mod': 128})
+                         {'tx': True, 'raw': '01', 'time': None, 'mod': 128, 'dist': {}, 'pb': ''})
         self.assertEqual(decode_side(None), {})
         self.assertEqual(decode_side({'raw': '01', 'mod': 8}), {})               # too short: nothing, no error
 

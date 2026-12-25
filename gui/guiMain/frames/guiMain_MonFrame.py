@@ -23,7 +23,8 @@ def _mon_conf_of(frame) -> dict:
                          nr_dec=frame._mon_dec_nr_var.get(),
                          prp_dec=frame._mon_prp_dec_var.get(),
                          hex_out=frame._mon_dec_hex_var.get(),
-                         decoding=frame._setting_mon_encoding.get())
+                         decoding=frame._setting_mon_encoding.get(),
+                         own_loc=mirror_of(frame._gui_root).get_guiCFG_locator())
 
 
 def insert_aprs_symbols(mon, mon_batch, starts, end_idx):
@@ -52,6 +53,26 @@ def cut_to_limit(mon, keep_lines: int = 0):
     cut_len = int(mon.mon_txt.index('end-1c').split('.')[0]) - max(PARAM_MAX_MON_LEN, keep_lines + 1) + 1
     if cut_len > 1:
         mon._scroller.cut_top(cut_len - 1)     # lines 1 .. cut_len-1, view kept for a reader
+
+
+def set_port_tags(mon, port_id: int):
+    """ the colours of a port's frames (tags tx<n> / rx<n>) from the port's configuration in the mirror """
+    tx_opts, rx_opts = port_tag_options(mirror_of(mon._gui_root).get_port_CFG_fm_id(port_id))
+    mon.mon_txt.tag_config(f"tx{port_id}", **tx_opts)
+    mon.mon_txt.tag_config(f"rx{port_id}", **rx_opts)
+
+
+def new_port_tag(mon, tag: str) -> bool:
+    """ a frame of a port without its tags yet (the snapshot 'ports' was empty or had not the port when set_tags
+        ran - a port the core opened later): its colours now, before the frame is drawn. Category tags and others
+        are not made here (R63, 2.127.80 user report) """
+    if tag[:2] not in ('tx', 'rx') or not tag[2:].isdigit():
+        return False
+    set_port_tags(mon, int(tag[2:]))
+    set_category = getattr(mon, 'set_category_tags', None)
+    if callable(set_category):
+        set_category()                  # the categories stay on top of the new port colours
+    return True
 
 
 class MonitorFrame(ttk.Frame):
@@ -118,11 +139,7 @@ class MonitorFrame(ttk.Frame):
         # Monitor Tags
         # S2: the port ids from the snapshot ports (int or str keys)
         for port_id in sorted(int(k) for k in (snapshot(self._gui_root, 'ports') or {})):
-            tag_tx = f"tx{port_id}"
-            tag_rx = f"rx{port_id}"
-            tx_opts, rx_opts = port_tag_options(mirror_of(self._gui_root).get_port_CFG_fm_id(port_id))
-            self.mon_txt.tag_config(tag_tx, **tx_opts)
-            self.mon_txt.tag_config(tag_rx, **rx_opts)
+            set_port_tags(self, port_id)
         self.mon_txt.tag_config("sys-msg", foreground=MON_SYS_MSG_CLR_FG,
                                 background=MON_SYS_MSG_CLR_BG)
         self.set_category_tags()
@@ -229,6 +246,9 @@ class MonitorFrame(ttk.Frame):
 
         # Batch-Tags
         for tag, start, end in tags_to_add:
+            if tag not in mon_txt_tags and new_port_tag(self, tag):
+                mon_txt_tags.add(f"tx{tag[2:]}")
+                mon_txt_tags.add(f"rx{tag[2:]}")
             if tag in mon_txt_tags:
                 self.mon_txt.tag_add(tag, start, end)
         insert_aprs_symbols(self, mon_batch, starts, end_idx)

@@ -72,7 +72,11 @@ class TestInsertFText(unittest.TestCase):
         def get_f_text(f_id):
             asked.append(f_id)
             return b'', 'UTF-8'         # empty: nothing is inserted, only the lookup is checked
+        from gui.guiMain import ui_access
+        # R63: both windows read over the config mirror; a mock owner has none, so they share the local one -
+        # a fresh one per run, else the second window gets the first one's cached F-text and asks nothing
         with mock.patch(f'{module}.is_linux', return_value=False), \
+                mock.patch.object(ui_access, '_LOCAL_MIRROR', []), \
                 mock.patch(f'{module}.POPT_CFG.get_f_text_fm_id', side_effect=get_f_text):
             fnc(mock.MagicMock(), _event(keysym, keycode))
         return asked

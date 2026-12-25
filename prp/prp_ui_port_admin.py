@@ -481,8 +481,13 @@ def _mon_cfg(mon_cfg) -> dict:
 def _mon_render(conf, cfg) -> str:
     """ the monitor text of one (safe) frame as the main monitor shows it, cut at MON_TEXT_MAX; '' if it fails """
     from ax25.ax25_util.ax25monitor import monitor_frame_inp
+    from ax25.ax25_ft.pacsat.pb_rx import monitor_text
+    from UserDB.UserDBmain import USER_DB
+    from cfg.popt_config import POPT_CFG
     try:
-        text = monitor_frame_inp(dict(conf), dict(cfg, port_name=f"P:{conf.get('port', 0)}"))
+        text = monitor_frame_inp(dict(conf), dict(cfg, port_name=f"P:{conf.get('port', 0)}",
+                                                  own_loc=POPT_CFG.get_guiCFG_locator()),
+                                 dist_fn=USER_DB.get_distance, pacsat_fn=monitor_text)
     except Exception as ex:         # foreign data: a broken frame must not stop the others
         log_throttled(logger, logging.WARNING, ('prp_ui_port_mon_text', type(ex).__name__),
                       f'PRP facade: monitor frame not rendered ({type(ex).__name__})')

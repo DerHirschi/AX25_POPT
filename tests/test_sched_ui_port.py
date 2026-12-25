@@ -45,6 +45,37 @@ class FakePlanner:
     def upcoming(self, n=20, **_kw):
         return list(self.entries[:n])
 
+    # the planner window (R63): sched.plan, sched.history, sched.trigger/suspend/resume
+    gen = 7
+    hist = ()
+    calls = None
+    answer = (True, '')
+
+    def cfg(self):
+        return {'gui_refresh_s': 2, 'history_max': 500}
+
+    def generation(self):
+        return self.gen
+
+    def history(self, limit=100):
+        return list(self.hist)[:limit]
+
+    def entry(self, eid):
+        return next((dict(e) for e in self.entries if e['eid'] == eid), None)
+
+    def _did(self, *call):
+        self.calls = (self.calls or []) + [call]
+        return self.answer
+
+    def trigger_now(self, eid, by='gui', origin=None):
+        return self._did('trigger', eid, by)
+
+    def suspend(self, eid, until=None, by='gui'):
+        return self._did('suspend', eid, until, by)
+
+    def resume(self, eid, by='gui'):
+        return self._did('resume', eid, by)
+
 
 def _core(planner):
     core = fake_core()
@@ -55,6 +86,7 @@ def _core(planner):
 class TestSchedUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'schedule.sched_ui_port'
     AREA = 'sched'
+    SAMPLE_ARGS = {'on': True, 'limit': 10, 'eid': 'b1', 'until': 0.0, 'options': {'log_skips': True}}
 
     def make_core(self):
         return _core(FakePlanner([_entry('b1')]))

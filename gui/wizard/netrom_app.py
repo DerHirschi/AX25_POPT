@@ -10,7 +10,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 import core.wizard.netrom_wizard as netrom_wizard
 from core.wizard.model import WizardRun
-from gui.wizard.core_link import link, ui_client
+from gui.wizard.core_link import build_args, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -31,7 +31,10 @@ def open_netrom_wizard(main_gui):
     if client is None:
         logger.error('NET/ROM link wizard: no UI client of the core, the wizard can not save')
         return None
-    wizard = netrom_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs())
+    parts = build_args(client, 'netrom')
+    if parts is None:
+        return None
+    wizard = netrom_wizard.build(parts['routing'], parts['ports'], parts['stations'])
     run = WizardRun(wizard, ctx=link(wizard, 'netrom', client, lang))      # the save runs in the core
 
     def on_close(_run):

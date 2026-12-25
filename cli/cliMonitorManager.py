@@ -1,8 +1,10 @@
 from ax25.ax25_util.ax25monitor import cli_monitor_frame_inp
+from ax25.ax25_ft.pacsat.pb_rx import monitor_text as pacsat_text
 from cfg.logger_config import logger
 from classes.CLbuffers import LockedDict, ListBuffer
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import zeilenumbruch_lines
+from UserDB.UserDBmain import USER_DB
 
 
 class CliMonitorManager:
@@ -72,7 +74,7 @@ class CliMonitorManager:
                         port_name=flag,
                         distance=True,
                         decoding=encoding[0],
-                    ))
+                    ), dist_fn=USER_DB.get_distance, pacsat_fn=pacsat_text)
 
                     connection.cli.send_output(zeilenumbruch_lines(mon_str), env_vars=False)
                 except AttributeError:

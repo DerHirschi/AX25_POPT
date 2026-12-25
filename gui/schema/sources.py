@@ -8,7 +8,12 @@ CORE>GUI-2-8): this module keeps the names for the windows and the detail views,
   security.lines, KOORDINATION>CORE-96 2, GUI-2-67), the sentences in the window's language (line_sentence,
   state_sentence); only without them from a security snapshot the security window already holds (sec_snap, SY4
   tab) - no core access. Refused or failed: None, the frame keeps its last picture.
+  The mail servers (R63): query bbs.mailsrv_state (admin, DEV-BBS), only the fields the MAIL box shows
+  (MAIL_FIELDS); refused or failed: no 'mail', so no box. The APRS server (R63): aprs.srv_status (operator,
+  DEV-APRS), a line in the APRS-IS box and a line to security while it runs.
 """
+from collections.abc import Mapping
+
 import core.schema_sources as _core_sources  # noqa: F401  (tests patch _log_warning there)
 from core.schema_sources import *  # noqa: F401,F403
 from core.schema_sources import (Background, SchemaSources as _CoreSources, SEC_FIELDS, _as_count,  # noqa: F401
@@ -65,6 +70,35 @@ def _facts_state(facts: dict, now=None) -> tuple:
     return sec_model.state_sentence(snap, now)
 
 
+MAIL_FIELDS = ('running', 'problem', 'bind', 'port', 'clients', 'logged_in', 'tls')
+
+
+def facade_mail(ui):
+    """ {'pop3'|'nntp': {MAIL_FIELDS}} of bbs.mailsrv_state, None when refused (operator) or failed """
+    try:
+        state = ui.query('bbs.mailsrv_state')
+    except Exception:       # noqa: BLE001 - not admin / BBS module gone: no mail box
+        return None
+    if not isinstance(state, Mapping):         # the client hands it out frozen (MappingProxyType)
+        return None
+    return {name: {key: row[key] for key in MAIL_FIELDS if key in row}
+            for name, row in state.items() if isinstance(row, Mapping)}
+
+
+APRS_SRV_FIELDS = ('running', 'clients', 'exposure')
+
+
+def facade_aprs_srv(ui):
+    """ {APRS_SRV_FIELDS} of aprs.srv_status (operator, DEV-APRS; R63), None when refused or failed """
+    try:
+        state = ui.query('aprs.srv_status')
+    except Exception:       # noqa: BLE001 - APRS area gone: no server line
+        return None
+    if not isinstance(state, Mapping):
+        return None
+    return {key: state[key] for key in APRS_SRV_FIELDS if key in state}
+
+
 class FacadeSource:
     """ source(sec_snap=None) -> inputs dict of gui/schema/model.py, over the S2 facade """
 
@@ -87,6 +121,10 @@ class FacadeSource:
         if state.get('security') is None and isinstance(state.get('security_lines'), list):
             state['security'], state['security_state'] = (_safe(facade_security, state['security_lines'],
                                                                 state.get('security_system')) or (None, None))
+        if 'mail' not in state:
+            state['mail'] = facade_mail(self._ui)
+        if 'aprs_srv' not in state:
+            state['aprs_srv'] = facade_aprs_srv(self._ui)
         if state.get('security') is None and isinstance(sec_snap, dict):
             state['security'], state['security_state'] = _safe(security_lines, sec_snap, self._cfg) or (None, None)
         return state

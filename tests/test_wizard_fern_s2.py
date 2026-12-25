@@ -120,6 +120,28 @@ class TestFacade(unittest.TestCase):
             wizard_ui_port.APPLY['port'](mock.Mock(port_manager='PM'), {}, 0)
         self.assertEqual(app.call_args[1]['ctx'], {'port_manager': 'PM'})
 
+    def test_build_args_from_the_core(self):
+        cfg = mock.Mock()
+        cfg.get_routing_cfg.return_value = {'node': {'alias': 'NODE'}}
+        cfg.get_port_CFGs.return_value = {1: {'parm_kiss_init_cmd': b'\x00', 'parm_PortName': 'P1'}}
+        cfg.get_stat_CFGs.return_value = {'MD1ABC': {'stat_parm_cli': 'NODE'}}
+        cfg.get_converse_cfg.return_value = {'enabled': True}
+        with mock.patch('cfg.popt_config.POPT_CFG', cfg), \
+                mock.patch('core.routing.config.resolve_node_call', return_value='MD1NOD'):
+            got = wizard_ui_port._wizard_build_args(None, 'tnn')
+            self.assertEqual(got, {'routing': {'node': {'alias': 'NODE'}}, 'ports': {1: {'parm_PortName': 'P1'}},
+                                   'stations': {'MD1ABC': {'stat_parm_cli': 'NODE'}}, 'converse': {'enabled': True}})
+            self.assertEqual(wizard_ui_port._wizard_build_args(None, 'converse')['node_call'], 'MD1NOD')
+        with self.assertRaises(ValueError):
+            wizard_ui_port._wizard_build_args(None, 'nope')
+        windows = {os.path.basename(f)[:-len('_app.py')] for f in WINDOWS} - {'bbs', 'fwd'}
+        self.assertEqual(set(wizard_ui_port.BUILD_ARGS), windows)
+
+    def test_window_does_not_open_without_config(self):
+        from gui.wizard import core_link
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertIsNone(core_link.build_args(None, 'port'))
+
     def test_access_info_from_the_core(self):
         with mock.patch('core.wizard.access_wizard.access_info', return_value={'level': 'admin'}) as info:
             self.assertEqual(wizard_ui_port._wizard_access_info(None, 'MD1ABC'), {'level': 'admin'})
@@ -252,6 +274,9 @@ class TestNoCoreAccessInWindows(unittest.TestCase):
                     return {}
                 if name == 'wizard.converse_l4':
                     return True
+                if name == 'wizard.build_args':
+                    parts = wizard_ui_port.BUILD_ARGS[args['wizard']]
+                    return {p: ('' if p == 'node_call' else [] if p == 'station_keys' else {}) for p in parts}
                 return {'area': args['area'], 'version': 1, 'value': {'bbs_main': {}, 'stat_cfgs': {}}[args['area']]}
 
         made = []

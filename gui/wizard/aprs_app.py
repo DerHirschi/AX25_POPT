@@ -11,7 +11,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 import core.wizard.aprs_wizard as aprs_wizard
 from core.wizard.model import WizardRun
-from gui.wizard.core_link import link, ui_client
+from gui.wizard.core_link import build_args, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -45,8 +45,10 @@ def open_aprs_wizard(main_gui):
     if client is None:
         logger.error('APRS wizard: no UI client of the core, the wizard can not save')
         return None
-    wizard = aprs_wizard.build(POPT_CFG.get_CFG_aprs_ais(), POPT_CFG.get_CFG_aprs_igate(),
-                               POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFG_keys(),
+    parts = build_args(client, 'aprs')
+    if parts is None:
+        return None
+    wizard = aprs_wizard.build(parts['aprs_ais'], parts['aprs_igate'], parts['ports'], parts['station_keys'],
                                POPT_CFG.get_guiCFG_locator(), settings_open=_aprs_settings_open_fnc(main_gui))
     run = WizardRun(wizard, ctx=link(wizard, 'aprs', client, lang))      # the save runs in the core
 

@@ -12,6 +12,7 @@ Tk-free (the window gives itself as owner; gui/guiMain/ui_access finds the UiCli
 import copy
 
 from gui.guiMain.ui_access import core_call, core_call_then, core_query
+from UserDB.userdb_fields import SYMBOLS_MAX
 
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
 _PW_FIELDS = ('sys_pw', 'bbs_pw')
@@ -96,6 +97,23 @@ class UserDbAccess:
         """ [lat, lon, locator, typ, symbol] """
         got = core_query(self._owner, 'userdb.location', call=str(call)) if call else None
         return list(got) if got else [0.0, 0.0, '', '', ['', '']]
+
+    def own_position(self) -> tuple:
+        """ (lat, lon) of the own station; (0.0, 0.0) when not set or not answered """
+        got = core_query(self._owner, 'userdb.own_position') or {}
+        return float(got.get('lat') or 0.0), float(got.get('lon') or 0.0)
+
+    def peer_params_learning(self) -> bool:
+        """ peer parameters are learned (db_maint_cfg peer_params; on when not answered, as the default) """
+        got = core_query(self._owner, 'userdb.state') or {}
+        return bool(got.get('peer_params_learning', True))
+
+    def symbols(self, calls) -> dict:
+        """ {call: APRS symbol} of the overview rows """
+        calls, out = [str(c) for c in calls if c], {}
+        for i in range(0, len(calls), SYMBOLS_MAX):
+            out.update(core_query(self._owner, 'userdb.symbols', calls=calls[i:i + SYMBOLS_MAX]) or {})
+        return out
 
     # ---------------------------------------------------------------- writing (commands, in order)
     def flush(self, entry, done=None) -> int:

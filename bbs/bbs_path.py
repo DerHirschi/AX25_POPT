@@ -102,7 +102,7 @@ def parse_path_bid(path_line: bytes):
     if STAMP_BID not in path_line:
         return ''
     bid = path_line.split(STAMP_BID)[-1].decode('ASCII', 'ignore')
-    return bid
+    return ''.join(c for c in bid if c.isprintable()).strip()    # R63: no control character in a BID
 
 
 def parse_path_mid(path_line: bytes):

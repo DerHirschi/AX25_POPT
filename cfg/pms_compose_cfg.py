@@ -105,3 +105,27 @@ def default_signature(cfg, own_call: str, typ: str) -> str:
                     return sig['text']
             return ''
     return ''
+
+
+# R63 (user wish): the sender of a new mail ('From' of the compose window). The last one sent from is kept in the GUI
+# area gui_main_parm (the message center's own config, never sent to the core); without it, or when that station is
+# gone, the stations whose call (without SSID) is a BBS call of this station go to the back - the factory choice was
+# the first SYSOP station, at a user that was the box's call. A reply keeps the original's to_call (the window).
+LAST_FROM_KEY = 'guiMsgC_parm_last_from'
+
+
+def base_call(call) -> str:
+    return str(call or '').strip().upper().split('-')[0]
+
+
+def sender_choice(calls, bbs_calls=(), last: str = '') -> tuple:
+    """ (calls in menu order, the one chosen). calls: the own SYSOP stations (config order), bbs_calls: the BBS calls
+        of this station (with or without SSID), last: the remembered sender. ('', ) choices: ([], '') """
+    calls = [str(c).strip().upper() for c in (calls or ()) if str(c or '').strip()]
+    calls = list(dict.fromkeys(calls))
+    boxes = {base_call(c) for c in (bbs_calls or ()) if base_call(c)}
+    ordered = [c for c in calls if base_call(c) not in boxes] + [c for c in calls if base_call(c) in boxes]
+    last = str(last or '').strip().upper()
+    if last in ordered:
+        return ordered, last
+    return ordered, (ordered[0] if ordered else '')

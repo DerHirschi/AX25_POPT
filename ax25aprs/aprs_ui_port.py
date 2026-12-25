@@ -364,15 +364,28 @@ def _settings_save(core, ais, areas, reinit):
 
 @query('aprs.srv_status', role='operator', local_only=True)
 def _srv_status(core):
-    """ the built-in APRS server: {running, problem (a code such as 'bind'), clients}; without APRS not running.
-    Only these fields (CORE>APRS-11): no host, port or passcode ever in an operator answer """
+    """ the built-in APRS server: {running, problem (a code such as 'bind'), clients, exposure}; without APRS not
+    running. exposure (R63, system schema): 'local' (only this computer), 'private' (private networks only),
+    'public', '' while it does not run - as the running server set it at its start (aprs_server status():
+    public, loopback). Only these fields (CORE>APRS-11): no host, port or passcode ever in an
+    operator answer """
     ais = _ais(core)
     fnc = getattr(ais, 'srv_status', None)
     state = dict(fnc() if callable(fnc) else {})
     problem = str(state.get('problem') or '')
-    return {'running': bool(state.get('running')),
+    running = bool(state.get('running'))
+    return {'running': running,
             'problem': problem if re.fullmatch(r'[a-z_]{1,32}', problem) else ('error' if problem else ''),
-            'clients': int(state.get('clients') or 0)}
+            'clients': int(state.get('clients') or 0),
+            'exposure': _srv_exposure(state) if running else ''}
+
+
+def _srv_exposure(state) -> str:
+    """ from what the running server set at its start (public, loopback), never from the config: a config change
+    without restart must not show 'local' while it listens on the LAN; without 'loopback': 'private' """
+    if state.get('public'):
+        return 'public'
+    return 'local' if state.get('loopback') is True else 'private'
 
 
 # ------------------------------------------------------------------ monitor window (Fern-GUI S2 order 5)
@@ -443,6 +456,7 @@ def _mon_text(core, packs, loc):
     shown. aprs_dec.format_aprs_f_aprs_mon as the monitor window did before R58: a position also updates the
     sender's USER_DB entry (locator, lat/lon, distance, type) """
     from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
+    from UserDB.UserDBmain import USER_DB
     from ax25aprs.aprs_wire import from_wire
     from core.ui_port.streams import unpack
     if len(packs) > MON_TEXT_MAX:
@@ -450,7 +464,8 @@ def _mon_text(core, packs, loc):
     out = []
     for pack in from_wire(unpack(packs)):
         try:
-            out.append(format_aprs_f_aprs_mon(pack, loc) if isinstance(pack, dict) else '')
+            out.append(format_aprs_f_aprs_mon(pack, loc, dist_fn=USER_DB.get_distance)
+                       if isinstance(pack, dict) else '')
         except Exception as ex:     # noqa: BLE001 - one odd packet must not cost the batch
             import logging
             from cfg.log_helpers import log_throttled

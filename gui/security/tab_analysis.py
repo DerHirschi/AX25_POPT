@@ -82,7 +82,7 @@ class StatsTab(ttk.Frame):
             elif result and result['range'] != self._range:
                 self._loaded_at = 0.0
 
-        self._win.submit(model.load_stats, self._win.sec, range_key, snap.get('hours', []), on_done=done)
+        self._win.query_then('security.stats', on_done=done, range_key=range_key)      # R63: built in the core
 
     def _show(self, data: dict):
         self._data = data

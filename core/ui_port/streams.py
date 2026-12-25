@@ -12,7 +12,9 @@ QSO entry: {'dir': 'RX'|'TX'|'SYS'|'PRP_TX'|'PRP_RX', 'uid': the connection, 'ti
            'raw': hex of the bytes (RX, TX: the window decodes them in the station's encoding, as before) or
            'text': str (SYS, PRP)}
 Monitor entry: {'port': id, 'tx': bool, 'raw': hex of the AX.25 frame, 'time': epoch, 'mod': 8|128,
-                'axip': [host, port] or None, 'prp': the PRP monitor description (pack()ed) or None}
+                'axip': [host, port] or None, 'prp': the PRP monitor description (pack()ed) or None,
+                'dist': {call: km} from USER_DB (mon_distances; the window gets no database),
+                'pb': the PACSAT monitor line or '' (mon_pacsat; the window reads no FT config)}
 decode_mon(entry) gives the window the frame conf of monitor_frame_inp() again (same codec).
 
 Both streams switch on with their first read: until then the core leaves the buffers to the Tk window as before
@@ -26,7 +28,7 @@ import threading
 import time
 
 from core.ui_port.commands import command
-from core.ui_port.dualport import SeqRing
+from core.ui_port.dualport import SeqRing, mon_distances, mon_pacsat
 from core.ui_port.queries import query
 
 QSO_RING_MAX = 2000         # entries per channel
@@ -107,6 +109,7 @@ class Streams:
                 'mod': 128 if conf.get('modulo') == 128 else 8,
                 'axip': [str(axip[0]), int(axip[1])] if axip and axip[0] else None,
                 'prp': pack(prp) if prp is not None else None,
+                'dist': mon_distances(conf), 'pb': mon_pacsat(conf),
             }])
         except Exception:
             return

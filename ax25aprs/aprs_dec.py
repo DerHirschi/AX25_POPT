@@ -1,5 +1,4 @@
 import aprslib
-from UserDB.UserDBmain import USER_DB
 from ax25aprs.aprs_constant import APRS_SW_ID_TAP, APRS_FALLBACK_FORMATS
 from ax25aprs import aprs_is_override
 from ax25aprs.aprs_checks import is_cq_call, parse_aprs_fm_aprsframe  # noqa: F401  (moved there, re-exported)
@@ -61,19 +60,20 @@ def _tell(on_error, raw, error):
         pass
 
 
-def format_aprs_f_aprs_mon(aprs_frame, own_locator):
+def format_aprs_f_aprs_mon(aprs_frame, own_locator, dist_fn=None):
     # aprs_frame = "12:12:21", aprs_frame
     ret = f"{aprs_frame['rx_time'].strftime('%d.%m.%y %H:%M:%S')}: {aprs_frame['from']} to {aprs_frame['to']}"
     if aprs_frame['path']:
         ret += " via " + ' '.join(aprs_frame['path'])
     ret += ":\n"
 
-    msg = format_aprs_f_monitor(aprs_pack=aprs_frame, own_locator=own_locator)
+    msg = format_aprs_f_monitor(aprs_pack=aprs_frame, own_locator=own_locator, dist_fn=dist_fn)
 
     return ret + msg + '\n'
 
 
-def format_aprs_f_monitor(ax25frame_conf=None, own_locator='', aprs_pack=None):
+def format_aprs_f_monitor(ax25frame_conf=None, own_locator='', aprs_pack=None, dist_fn=None):
+    """ dist_fn(call) -> km of the digi heard last (handed in by the caller; None: no via distance) """
     if ax25frame_conf:
         if ax25frame_conf.get('ctl_flag', '') != 'UI':
             return ''
@@ -138,7 +138,7 @@ def format_aprs_f_monitor(ax25frame_conf=None, own_locator='', aprs_pack=None):
         last_via = ''
         for el in aprs_msg['path']:
             if '*' in el:
-                via_dis = USER_DB.get_distance(el[:-1])
+                via_dis = dist_fn(el[:-1]) if dist_fn is not None else 0
                 if via_dis:
                     last_via += f"{el[:-1]}({via_dis} km)"
                 else:

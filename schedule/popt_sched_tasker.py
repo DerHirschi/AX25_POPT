@@ -382,6 +382,13 @@ class PoPTSchedule_Tasker:
         if sched_conf:
             if not sched_conf.is_schedule():
                 return None
+            # R63 b: a partner whose connect script kept failing is tried further apart (bbs/bbs_fwd_backoff.py);
+            # a start by hand (no sched_conf) always goes
+            from bbs.bbs_fwd_backoff import BACKOFF
+            if not BACKOFF.may_start(str(k).split('-')[0]):
+                logger.debug(f"Sched-Tasker: {k}: connect script failed {BACKOFF.fails(str(k).split('-')[0])} "
+                             f"times in a row, this slot skipped")
+                return None
         autoConn = AutoConnTask(self._port_handler, conf)
         if autoConn.state_id and not autoConn.e:
             self.auto_connections[k] = autoConn

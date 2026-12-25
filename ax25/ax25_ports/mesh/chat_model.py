@@ -18,19 +18,18 @@ from cfg.logger_config import logger
 from ax25.ax25_ports.mesh.config import BROADCAST_ID
 from ax25.ax25_ports.mesh.codec import split_utf8
 from ax25.ax25_ports.mesh.text_bridge import get_chat_log
-
-INBOX_MAX = 500                 # entries waiting for the view (a closed or frozen view cannot grow memory)
-CLI_LINES = 20
-
-# send results (string keys of the view: 'mesh_chat_send_<result>')
-SEND_OK = 'ok'
-SEND_EMPTY = 'empty'
-SEND_NO_PORT = 'no_port'
-SEND_BRIDGE_OFF = 'bridge_off'
-SEND_OFFLINE = 'offline'
-SEND_UNKNOWN_DEST = 'unknown_dest'
-SEND_LIMIT = 'limit'
-SEND_FAILED = 'failed'
+from ax25.ax25_ports.mesh.mesh_chat_const import (    # noqa: F401  R63: the old names stay
+    CLI_LINES,
+    INBOX_MAX,
+    SEND_BRIDGE_OFF,
+    SEND_EMPTY,
+    SEND_FAILED,
+    SEND_LIMIT,
+    SEND_NO_PORT,
+    SEND_OFFLINE,
+    SEND_OK,
+    SEND_UNKNOWN_DEST,
+)
 
 
 def mesh_ports(port_handler) -> dict:

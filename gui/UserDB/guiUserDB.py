@@ -96,8 +96,7 @@ class UserDB(tk.Toplevel):
         # VARS
         # self.user_db = root.ax25_port_handler.user_db
         #
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-        self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
+        self._own_lat, self._own_lon = UserDbAccess(root).own_position()
         self._markers       = {}  # {call: {'marker': MarkerObj, 'lat': float, 'lon': float}}
         self._paths         = []  # Liste von Path-Objekten für Verbindungslinien
         self._current_path  = None
@@ -290,9 +289,7 @@ class UserDB(tk.Toplevel):
         map_frame.pack_propagate(False)
         self._map_widget = SafeTkinterMapView(root_win=self, master=map_frame, corner_radius=0)
         self._map_widget.pack(fill="both", expand=True)
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-        lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
-        self._map_widget.set_position(lat, lon)
+        self._map_widget.set_position(self._own_lat, self._own_lon)
         self._map_widget.set_zoom(2)
         ##################################
         # bottom: CLI language and the read-only numbers in one framed block (as the info blocks elsewhere)
@@ -504,8 +501,7 @@ class UserDB(tk.Toplevel):
         target_lat, target_lon, _target_loc, target_typ, target_symbol = self._user_db.location(call)
         if not target_lat or not target_lon:
             if had_path:                        # position unknown: the view of the last station goes
-                ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-                self._map_widget.set_position(ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0))
+                self._map_widget.set_position(self._own_lat, self._own_lon)
                 self._map_widget.set_zoom(2)
             return  # Position unbekannt
 
@@ -757,9 +753,8 @@ class UserDB(tk.Toplevel):
         from gui.guiMain.ui_access import core_query_then
         return core_query_then(self._root_win, 'userdb.peer_params', done, call=call)
 
-    @staticmethod
-    def _peer_params_learning_on() -> bool:
-        return bool(POPT_CFG.get_db_maint_cfg().get('peer_params', True))
+    def _peer_params_learning_on(self) -> bool:
+        return self._user_db.peer_params_learning()
 
     def _save_all(self, after=None, distances: bool = False):
         """ the one save path of 'Save' and 'OK': rights tab (blocked, auth password, level), PRP tab, the

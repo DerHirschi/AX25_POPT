@@ -42,7 +42,8 @@ class TestFacadeSource(unittest.TestCase):
         direct = _collect()
         direct['security'] = direct['security_state'] = None
         self.assertEqual(_picture(inp), _picture(direct))
-        self.assertEqual(self.ui.asked, [('schema.state', {})])
+        self.assertEqual(self.ui.asked, [('schema.state', {}), ('bbs.mailsrv_state', {}),
+                                        ('aprs.srv_status', {})])   # R63: MAIL box, APRS server
 
     def test_security_lines_from_the_window_snapshot(self):
         inp = self.source(sec_snap={})

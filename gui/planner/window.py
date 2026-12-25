@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import core_call_then, core_query, core_query_then, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_tab import RulesTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -199,6 +200,31 @@ class _OptionsDialog(tk.Toplevel):
         return self.result
 
 
+NO_PLAN = {'available': False, 'running': False, 'generation': None, 'gui_refresh_s': 1, 'history_max': 0,
+           'entries': []}
+
+
+def command_reason(error: str) -> str:
+    """ the planner's reason in the error of a refused sched.* command ('sched_trigger_refused: <reason>') """
+    error = str(error or '')
+    head, sep, rest = error.partition(': ')
+    return rest if sep and head.endswith('_refused') else error
+
+
+def typed_options(options: dict) -> dict:
+    """ the dialog's values for sched.set_options: numbers of the entry fields as int; a text that is no number
+    stays text, the core refuses it (nothing changes) """
+    out = {}
+    for key, value in dict(options).items():
+        if isinstance(value, str):
+            try:
+                value = int(value.strip())
+            except ValueError:
+                pass
+        out[key] = value
+    return out
+
+
 class PlannerWin(PoPTToplevel):
 
     def __init__(self, root_win):
@@ -207,7 +233,12 @@ class PlannerWin(PoPTToplevel):
         tr = self.tr
         self.title(tr('pl_win_title'))
         self.minsize(760, 440)
-        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
+        self._gui_root = root_win                                   # ui_access: the main window's UiClient
+        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None   # rules tab (R64)
+        self._plan = dict(NO_PLAN)                                  # the last sched.plan answer
+        self._hist_recs = []                                        # the last sched.history answer
+        self._hist_job = 0                                          # its open slow question
+        self._hist_again = False                                    # asked again while it was open
         self._gen = None
         self._next = 0.0
         self._entries = {}          # eid -> planner entry of the last refresh
@@ -281,10 +312,34 @@ class PlannerWin(PoPTToplevel):
         self.refresh()
 
     # ------------------------------------------------------------ data
-    def planner(self):
-        tasker = getattr(self._ph, 'get_scheduled_tasker', lambda: None)() if self._ph is not None else None
-        get = getattr(tasker, 'get_planner', None)
-        return get() if callable(get) else None
+    def plan(self) -> dict:
+        """ the planner's table through the core (sched.plan, R63); NO_PLAN without an answer """
+        got = core_query(self, 'sched.plan')
+        return got if isinstance(got, dict) else dict(NO_PLAN)
+
+    def ask_history(self, limit: int):
+        """ sched.history is slow (up to 5000 rows): asked in the background, the table follows its answer """
+        if not self._plan.get('available') or limit < 1:
+            self._hist_recs = []
+            self._fill_history()
+            return
+        if self._hist_job:
+            self._hist_again = True                             # one question at a time, the newest after it
+            return
+
+        def done(ok, _error, result):
+            self._hist_job = 0
+            if ok and isinstance(result, list):
+                self._hist_recs = result
+            try:
+                self._fill_history()
+                if self._hist_again:
+                    self._hist_again = False
+                    self.ask_history(int(self._plan.get('history_max') or 0))
+            except tk.TclError:                                 # the window was closed meanwhile
+                pass
+        job = core_query_then(self, 'sched.history', done, limit=int(limit))
+        self._hist_job = job if job > 0 else 0
 
     def _tags(self):
         colors = palette(self)
@@ -293,25 +348,30 @@ class PlannerWin(PoPTToplevel):
                 tree.tag_configure(tag, foreground=colors[state])
 
     # ------------------------------------------------------------ view
-    def refresh(self):
-        pl = self.planner()
+    def refresh(self, plan=None):
+        self._plan = plan = plan if plan is not None else self.plan()
+        available = bool(plan.get('available'))
         now = time.time()
-        entries = pl.upcoming(200, include_disabled=True, now=now) if pl is not None else []
+        entries = list(plan.get('entries') or [])
         entries = m.filter_entries(entries, self.kind(), self._show_system.get())
         self._entries = {e['eid']: e for e in entries}
         rows = m.upcoming_rows(entries, now, self.tr, POPT_CFG.get_guiCFG_language())
         fill_keyed(self.up_tree, rows)
         self._show_empty(self.up_empty, self._up_frame, not rows)
-        self._ticking = bool(pl.is_ticking()) if pl is not None and hasattr(pl, 'is_ticking') else pl is not None
-        self._show_empty(self.not_running, self._up_frame, pl is not None and not self._ticking)
-        self._refresh_history(pl, now)
+        self._ticking = bool(plan.get('running')) if available else False
+        self._show_empty(self.not_running, self._up_frame, available and not self._ticking)
+        self._refresh_history(now)
         self._update_buttons()
-        self._gen = pl.generation() if pl is not None else None
+        self._gen = plan.get('generation') if available else None
 
-    def _refresh_history(self, pl=None, now=None):
-        pl = pl if pl is not None else self.planner()
+    def _refresh_history(self, now=None):
+        """ the history table: its rows from the last answer at once, then a new answer from the core """
+        self._fill_history(now)
+        self.ask_history(int(self._plan.get('history_max') or 0))
+
+    def _fill_history(self, now=None):
         now = time.time() if now is None else now
-        recs = pl.history(pl.cfg()['history_max']) if pl is not None else []
+        recs = self._hist_recs
         rows = m.history_rows(recs, now, self.tr, self._filter.get(), self.kind(), self._show_system.get(),
                               self._cleared)
         fill_keyed(self.hist_tree, rows)
@@ -325,7 +385,7 @@ class PlannerWin(PoPTToplevel):
 
     def _on_clear_history(self):
         """ §9.4: only the view; the planner keeps its history (file, CLI) """
-        recs = self.planner().history(1) if self.planner() is not None else []
+        recs = self._hist_recs[:1]                                  # the newest record of the last answer
         self._cleared = recs[0]['ts'] if recs else time.time()
         self._refresh_history()
 
@@ -384,50 +444,48 @@ class PlannerWin(PoPTToplevel):
                 win.show_tab(tab_key)
                 break
 
-    # ------------------------------------------------------------ commands (through the planner queue)
-    def _command(self, fnc, *args):
-        try:
-            accepted, reason = fnc(*args)
-        except Exception as ex:     # noqa: BLE001 - shown, the window stays
-            accepted, reason = False, f'exception: {ex!r}'
-        self._note.set(m.command_note(accepted, reason, self.tr))
-        self.refresh()
+    # ------------------------------------------------------------ commands (core/ui_port sched.*, R63)
+    def _command(self, name: str, **args):
+        """ a sched.* command; its job_done sets the status line and refreshes the tables """
+        def done(ok, error):
+            self._note.set(m.command_note(bool(ok), command_reason(error), self.tr))
+            self.refresh()
+        if not core_call_then(self, name, done, **args):
+            self._note.set(m.command_note(False, 'no connection to the core', self.tr))
 
     def _on_options(self):
         """ B11 / A25 / U11: local planner options; saved into planner_cfg and applied at once """
-        options = _OptionsDialog(self, self.tr, m.options_from_cfg(POPT_CFG.get_planner_cfg())).ask()
+        cfg = mirror_of(self).get_planner_cfg()
+        options = _OptionsDialog(self, self.tr, m.options_from_cfg(cfg)).ask()
         if options is None:
             return
         self.save_options(options)
 
     def save_options(self, options: dict):
-        POPT_CFG.set_planner_cfg(m.cfg_with_options(POPT_CFG.get_planner_cfg(), options))
-        POPT_CFG.request_save()
-        tasker = getattr(self._ph, 'get_scheduled_tasker', lambda: None)() if self._ph is not None else None
-        if hasattr(tasker, 'apply_planner_cfg'):
-            tasker.apply_planner_cfg()          # planner, history file (loaded once per start) at once
-        self.refresh()
+        """ sched.set_options: set, saved and applied in the core in one step (nothing changes on a bad value) """
+        self._command('sched.set_options', options=typed_options(options))
 
     def _on_trigger(self):
-        entry, pl = self.selected(), self.planner()
-        if not m.can_trigger(entry) or pl is None:
+        entry = self.selected()
+        if not m.can_trigger(entry) or not self._plan.get('available'):
             return
         if messagebox.askokcancel(self.tr('pl_conf_trigger_title'), m.trigger_question(entry, self.tr),
                                   parent=self, icon=messagebox.WARNING):
-            self._command(pl.trigger_now, entry['eid'], 'gui')
+            self._command('sched.trigger', eid=str(entry['eid']))
 
     def _on_suspend(self):
-        entry, pl = self.selected(), self.planner()
-        if not m.can_suspend(entry) or pl is None:
+        entry = self.selected()
+        if not m.can_suspend(entry) or not self._plan.get('available'):
             return
         choice = _SuspendDialog(self, self.tr, entry.get('title') or entry['eid']).ask()
         if choice:
-            self._command(pl.suspend, entry['eid'], m.suspend_until(choice), 'gui')
+            until = m.suspend_until(choice)
+            self._command('sched.suspend', eid=str(entry['eid']), until=float(until or 0.0))
 
     def _on_resume(self):
-        entry, pl = self.selected(), self.planner()
-        if m.can_resume(entry) and pl is not None:
-            self._command(pl.resume, entry['eid'], 'gui')
+        entry = self.selected()
+        if m.can_resume(entry) and self._plan.get('available'):
+            self._command('sched.resume', eid=str(entry['eid']))
 
     # ------------------------------------------------------------ tasker (1 s, ToplevelManager)
     def tasker(self) -> bool:
@@ -436,13 +494,12 @@ class PlannerWin(PoPTToplevel):
                 return False
         except tk.TclError:
             return False
-        pl = self.planner()
-        if pl is None:
+        plan = self.plan()
+        if not plan.get('available'):
             return False
         now = time.time()
-        gen = pl.generation()
-        if gen == self._gen and now < self._next:
+        if plan.get('generation') == self._gen and now < self._next:
             return False
-        self._next = now + pl.cfg()['gui_refresh_s']
-        self.refresh()
+        self._next = now + float(plan.get('gui_refresh_s') or 1)
+        self.refresh(plan)
         return True

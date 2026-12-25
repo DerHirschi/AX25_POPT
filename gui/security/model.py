@@ -18,6 +18,8 @@ from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as no
 from core.security.lines import BUSY_EVENTS_HOUR, WHITELIST_SERVICES  # one source: the core (SECURITY-117)
 from core.security.rules import RULE_DEFS
 from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)
+# R63: the statistics of the tab are built in the core (query security.stats); the names stay here for the tabs
+from core.security.stats import RANGES, hour_buckets, load_stats, top_counts  # noqa: F401,E402
 from fnc.str_fnc import get_strTab
 
 # Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
@@ -44,8 +46,6 @@ RULE_GROUP = {'axip_garbage': 'garbage', 'flood': 'flood', 'protocol_probe': 'pr
               'login_fail': 'login', 'login_fail_series': 'login', 'cmd_probe': 'probe', 'not_whitelisted': 'probe',
               'mcast_new_member': 'other'}
 MAX_EVENT_ROWS = 2000           # events table (live + archive)
-RANGES = {'24h': (86400, 3600), '7d': (7 * 86400, 6 * 3600), '30d': (30 * 86400, 86400),
-          '180d': (180 * 86400, 86400)}           # range -> (span, bucket) in seconds
 PROXY_SERVICES = ('web_bbs', 'web_sys')     # services that can run behind a reverse proxy (A4)
 
 
@@ -135,7 +135,9 @@ def _state_parts(snap: dict, st: dict, now: float, s) -> tuple:
     busy = alerts_1h > 0 or st.get('events_1h', 0) > BUSY_EVENTS_HOUR
     parts = [s('sec_state_busy' if busy else 'sec_state_calm').format(st.get('events_1h', 0))]
     parts.append(s('sec_state_bans').format(st.get('bans', 0)))
-    last_ban = max((b.get('start', 0) for b in snap.get('bans', [])), default=0)
+    last_ban = st.get('last_ban')       # R63: security.window gives it for the whole list (bans may be cut)
+    if last_ban is None:
+        last_ban = max((b.get('start', 0) for b in snap.get('bans', [])), default=0)
     if last_ban:
         parts.append(s('sec_state_last_ban').format(fmt_ago(last_ban, now, s)))
     if alerts_1h:
@@ -625,48 +627,6 @@ def event_services(events: list) -> list:
 
 
 # ---------------------------------------------------------------------- statistics
-def hour_buckets(hours: list, since: float, until: float, bucket: int) -> list:
-    """ Hour records (snapshot 'hours' + archive 'hours') -> buckets for the statistics graph:
-        [{'t', 'groups': {group: n}, 'bans', 'alerts', 'connects'}] oldest first, no gaps. """
-    start = since - since % bucket
-    if bucket >= 86400:                       # local midnight for day buckets
-        lt = time.localtime(since)
-        start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
-    count = int((until - start) // bucket) + 1
-    buckets = [{'t': start + i * bucket, 'groups': dict.fromkeys(GROUP_IDS, 0), 'bans': 0, 'alerts': 0,
-                'connects': 0} for i in range(count)]
-    seen = set()
-    for hour in hours:
-        ts = hour.get('t', 0)
-        if ts in seen or not since - 3600 < ts <= until:
-            continue
-        seen.add(ts)
-        idx = int((ts - start) // bucket)
-        if not 0 <= idx < count:
-            continue
-        b = buckets[idx]
-        for key, num in (hour.get('events') or {}).items():
-            kind = key.split(':', 1)[-1]
-            if kind == 'tcp_connect':
-                b['connects'] += num
-            group = KIND_GROUP.get(kind)
-            if group:
-                b['groups'][group] += num
-        b['bans'] += hour.get('bans', 0)
-        b['alerts'] += hour.get('alerts', 0)
-    return buckets
-
-
-def top_counts(records: list, key: str, top: int = 10) -> list:
-    """ Archive events (minute records with 'n') -> [(value, count)] """
-    counts = {}
-    for rec in records:
-        val = rec.get(key)
-        if val:
-            counts[val] = counts.get(val, 0) + int(rec.get('n', 1))
-    return sorted(counts.items(), key=lambda kv: kv[1], reverse=True)[:top]
-
-
 def bucket_label(ts: float, bucket: int) -> str:
     if bucket < 86400:
         lt = time.localtime(ts)
@@ -836,28 +796,6 @@ def bucket_tooltip(bucket: dict, size: int, s=tr) -> str:
     return head + '\n' + strip_tooltip(bucket, s).split('\n', 1)[1]
 
 
-def load_stats(sec, range_key: str, snap_hours: list, now=None) -> dict:
-    """ Runner thread: archive hours + events for a range -> everything the statistics tab shows. """
-    now = now or time.time()
-    span, size = RANGES[range_key]
-    since = now - span
-    hours = list(snap_hours or [])
-    if span > 86400:
-        hours = sec.load_archive('hours', since, now + 1, None) + hours
-    buckets = hour_buckets(hours, since, now, size)
-    for bucket in buckets:
-        bucket['total'] = sum(bucket['groups'].values())
-    events = sec.load_archive('events', since, now + 1, None)
-    actions = sec.load_archive('actions', since, now + 1, None)
-    return {
-        'range': range_key, 'size': size, 'buckets': buckets,
-        'top_ips': top_counts([e for e in events if e.get('kind') not in ('tcp_connect', 'login_ok')], 'ip'),
-        'top_kinds': top_counts(events, 'kind'),
-        'bans': sum(1 for a in actions if a.get('action') == 'ban'),
-        'alerts': sum(1 for a in actions if a.get('action') == 'alert'),
-        'connects': sum(b['connects'] for b in buckets),
-        'events': sum(b['total'] for b in buckets),
-    }
 
 
 # ---------------------------------------------------------------------- system schema (DEV-GUI frame)

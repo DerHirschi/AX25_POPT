@@ -13,7 +13,7 @@ from cfg.popt_config import POPT_CFG
 import core.wizard.tnn_wizard as tnn_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.beacon_app import _settings_open_fnc
-from gui.wizard.core_link import link, ui_client
+from gui.wizard.core_link import build_args, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -35,8 +35,11 @@ def open_tnn_wizard(main_gui):
     if client is None:
         logger.error('TNN wizard: no UI client of the core, the wizard can not save')
         return None
-    wizard = tnn_wizard.build(POPT_CFG.get_routing_cfg(), POPT_CFG.get_port_CFGs(), POPT_CFG.get_stat_CFGs(),
-                              POPT_CFG.get_converse_cfg(), settings_open=_settings_open_fnc(main_gui))
+    parts = build_args(client, 'tnn')
+    if parts is None:
+        return None
+    wizard = tnn_wizard.build(parts['routing'], parts['ports'], parts['stations'], parts['converse'],
+                              settings_open=_settings_open_fnc(main_gui))
     run = WizardRun(wizard, ctx=link(wizard, 'tnn', client, lang))      # the save runs in the core
 
     def on_close(_run):

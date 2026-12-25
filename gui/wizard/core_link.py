@@ -25,6 +25,16 @@ def ask(client, name: str, default, **args):
     return got['value'] if name == 'cfg.get' else got
 
 
+def build_args(client, wizard_id: str):
+    """ the config parts the window builds its wizard from (wizard.build_args, R63); None if the core does not
+    answer (the window then does not open) """
+    got = ask(client, 'wizard.build_args', None, wizard=wizard_id)
+    if not isinstance(got, dict):
+        logger.error(f'Wizard {wizard_id}: no config from the core, the wizard does not open')
+        return None
+    return got
+
+
 def link(wizard, wizard_id: str, client, lang: int) -> dict:
     """ the save of the run goes through the core: returns the run's ctx """
     wizard.apply = remote_apply(wizard_id)

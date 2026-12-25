@@ -5,8 +5,10 @@ Tabs: overview (watch strip), bans, calls (AX.25 call block list), own calls (C7
 traffic, rules. Design: DEV-Security berichte/DESIGN_SECURITY_GUI.md.
 
 Threading (AGENTS/wissen/GUI_LEITFADEN.md):
-    reading  – the engine publishes a finished snapshot once a second (engine.snapshot_data);
-               the window looks at it every DATA_INTERVAL and only updates the visible tab;
+    reading  – the engine publishes a finished snapshot once a second (engine.snapshot_data); the window asks
+               the query security.window for the parts of the visible tab every DATA_INTERVAL (R63, Fern-GUI
+               S2: over the main window's UiClient, gui/security/core_link.py) and only updates that tab;
+               config, archive pages, statistics and allow lists come the same way (security.cfg ...);
     changing – ban/unban/block_call/config/archive loads run in the window's AdminRunner thread;
                results come back in tasker() (Tk thread) and show in the status line.
 Life cycle like the routing window: guiMain's ToplevelManager calls tasker() while the window
@@ -19,9 +21,11 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from core.security import get_security
+from gui.guiMain.ui_access import client_of
 from gui.routing.admin_runner import AdminRunner
 from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import theme_background
+from gui.security.core_link import SecurityLink
 from gui.security.model import tr
 from gui.security.widgets import sec_palette
 from gui.security.tab_overview import OverviewTab
@@ -30,7 +34,24 @@ from gui.security.tab_analysis import StatsTab, TrafficTab
 from gui.security.tab_rules import RulesTab
 from gui.security.tab_owncalls import OwnCallsTab
 
-DATA_INTERVAL = 0.5         # s: check for a new published snapshot
+DATA_INTERVAL = 0.5         # s: ask for a new published snapshot (one question at a time)
+# R63: the snapshot parts each tab reads (security.window); a tab not listed gets every part
+TAB_PARTS = {
+    'overview': ('status', 'audit', 'events', 'notices', 'hours', 'services', 'alerts', 'bans'),
+    'schema': ('status', 'events', 'alerts', 'bans', 'services'),
+    'notices': ('status', 'notices'),
+    'bans': ('status', 'bans', 'calls'),
+    'calls': ('status', 'calls', 'bans', 'login_waits'),
+    'owncalls': ('status', 'own_call', 'notices'),
+    'events': ('status', 'events'),
+    'stats': ('status', 'bans', 'hours'),
+    'traffic': ('status', 'traffic', 'services', 'bans'),
+    'audit': ('status', 'audit'),
+    'rules': ('status', 'protect'),
+}
+ALL_PARTS = ('status', 'bans', 'calls', 'events', 'alerts', 'actions', 'audit', 'login_waits', 'notices',
+             'own_call', 'hours', 'traffic', 'services', 'protect')
+ARCHIVE_PAGES_MAX = 20      # pages of one archive load (each at most 2000 rows)
 PENDING_SELECT_SEC = 5.0     # s: how long a row to select (after a ban) may take to appear
 
 
@@ -49,9 +70,13 @@ TAB_ORDER = ('overview', 'schema', 'notices', 'bans', 'calls', 'owncalls', 'even
 
 
 class SecurityWindow:
-    def __init__(self, gui_root, tab: str = '', security=None):
+    def __init__(self, gui_root, tab: str = '', security=None, client=None):
         self._gui_root = gui_root
         self.sec = security if security is not None else get_security()
+        self.link = SecurityLink(client if client is not None else client_of(gui_root))
+        self.active = None              # from the last answer of security.window: None = not known yet
+        self._known = None              # (parts, t, seq) of the snapshot the window has
+        self._down_shown = False
         self.runner = AdminRunner('PoPT-SecurityGUI')
         main_win = gui_root.main_win
         self._window = tk.Toplevel(main_win)
@@ -87,8 +112,8 @@ class SecurityWindow:
             self.tabs[key] = frame
         self._book.bind('<<NotebookTabChanged>>', lambda _e: self.refresh())
         gui_root.toplevel_manager.security_win = self
-        if not getattr(self.sec, 'active', False):
-            self.set_status(tr('sec_state_down'), 'down')
+        if not self.link.connected:
+            self.set_status(tr('sec_read_failed').format(tr('sec_state_down')), 'down')
         if tab:
             self.show(tab)
 
@@ -170,25 +195,101 @@ class SecurityWindow:
                     pass
             return False
         ret = self.runner.poll()
+        try:
+            ret = self.link.poll() or ret
+        except tk.TclError:
+            return False
         now = time.monotonic()
         if now < self._next_data:
             return ret
         self._next_data = now + DATA_INTERVAL
         try:
-            snap = self.sec.snapshot() or {}
             tab = self.visible_tab()
-            seq = (snap.get('t'), snap.get('seq'))
-            if tab is not None and hasattr(tab, 'update_snapshot') and self._tab_seen.get(tab) != seq:
-                self._tab_seen[tab] = seq
-                self.snap = snap
-                tab.update_snapshot(snap)
-                ret = True
+            if tab is not None and hasattr(tab, 'update_snapshot'):
+                self._ask_snapshot(tab)
             self._try_select(tab, now)
         except tk.TclError:
             return False
         except Exception as ex:
             logger.exception(f'Security window: {ex}')
         return ret
+
+    def _tab_key(self, tab) -> str:
+        return next((key for key, frame in self.tabs.items() if frame is tab), '')
+
+    def _ask_snapshot(self, tab):
+        parts = TAB_PARTS.get(self._tab_key(tab), ALL_PARTS)
+        known = self._known if self._known is not None and self._known[0] == parts else None
+        if self._tab_seen.get(tab) is None:
+            known = None                # refresh(): the tab is drawn again from a full answer
+        def done(ok, error, result):
+            self._got_snapshot(tab, parts, ok, error, result)
+        self.link.query_then('security.window', done, once=True, parts=list(parts),
+                             known=[known[1], known[2]] if known else None)      # not twice while one waits
+
+    def _got_snapshot(self, tab, parts, ok, error, result):
+        if self._quit:
+            return
+        if not ok or not isinstance(result, dict):
+            self.set_status(tr('sec_read_failed').format(error or '?'), 'login')
+            return
+        self.active = bool(result.get('active'))
+        if not self.active:
+            if not self._down_shown:
+                self.set_status(tr('sec_state_down'), 'down')
+                self._down_shown = True
+        elif self._down_shown:
+            self.set_status('')
+            self._down_shown = False
+        if result.get('same'):
+            seq = (result.get('t'), result.get('seq'))
+            if tab is self.visible_tab() and self.snap and self._tab_seen.get(tab) != seq:
+                self._tab_seen[tab] = seq       # the same snapshot, but this tab has not drawn it yet
+                tab.update_snapshot(self.snap)
+            return
+        self._known = (parts, result.get('t'), result.get('seq'))
+        snap = dict(self.snap)
+        snap.update({key: result[key] for key in parts if key in result})
+        snap['t'], snap['seq'] = result.get('t'), result.get('seq')
+        self.snap = snap
+        if result.get('truncated'):
+            self.set_status(tr('sec_list_cut').format(', '.join(result['truncated'])), 'login')
+        if tab is not self.visible_tab():
+            return
+        self._tab_seen[tab] = (snap['t'], snap['seq'])
+        tab.update_snapshot(snap)
+
+    # ---- reading over the facade (answers in the Tk thread)
+    def query_then(self, name: str, on_done=None, once: bool = False, **args):
+        """ a security.* query; on_done(result, error) in the Tk thread - error None when it worked, a failure
+            goes to the status line """
+        def done(ok, error, result):
+            if self._quit:
+                return
+            if not ok:
+                logger.warning(f'Security window: {name}: {error}')
+                self.set_status(tr('sec_read_failed').format(error), 'login')
+            if on_done is not None:
+                on_done(result if ok else None, None if ok else (error or name))
+        self.link.query_then(name, done, once=once, **args)
+
+    def ask_archive(self, kind: str, since: float, limit: int, on_done):
+        """ archive rows of kind since since, oldest first, at most limit of the newest: page by page
+            (security.archive); on_done(rows, error) """
+        rows = []
+
+        def page(result, error, pages=1):
+            if error is not None:
+                on_done(None, error)
+                return
+            rows[:0] = result.get('rows') or []
+            if result.get('more') and len(rows) < limit and pages < ARCHIVE_PAGES_MAX:
+                self.query_then('security.archive', lambda r, e: page(r, e, pages + 1), kind=kind, since=float(since),
+                         until=result.get('until'), skip=int(result.get('skip') or 0))
+                return
+            on_done(rows[-limit:], None)
+
+        self.query_then('security.archive', page, kind=kind, since=float(since))
 
     # ---- actions (runner thread)
     def submit(self, fnc, *args, done_text: str = '', on_done=None, **kwargs):
@@ -227,6 +328,7 @@ class SecurityWindow:
         except tk.TclError:
             pass
         self.runner.stop()
+        self.link.close()
         for tab in self.tabs.values():
             if hasattr(tab, 'close'):
                 tab.close()

@@ -103,6 +103,7 @@ class APRSServer:
         self._clients = {}
         self._nets = parse_allow(self._cfg.get('allow'))
         self._public = False
+        self._loopback = False          # R63: the bind the server really listens on is loopback (set at start)
         self.counts = {'accepted': 0, 'rx': 0, 'tx': 0, 'drop': 0, 'refused': 0, 'login_fail': 0, 'busy': 0}
         self._pbkdf2_times = deque()
         self.problem = ''
@@ -145,6 +146,7 @@ class APRSServer:
         self._sel.register(lsock, selectors.EVENT_READ, None)
         self._sel.register(self._wake_r, selectors.EVENT_READ, 'wake')
         self._stop.clear()
+        self._loopback = is_loopback_bind(bind)
         self._public = not is_loopback_bind(bind) and (not self._nets or any(not network_is_private(n) for n in self._nets))
         self.sec.register((bind, port))
         if self._public:
@@ -165,6 +167,7 @@ class APRSServer:
         if self._public:
             self.sec.public_notice(False)
             self._public = False
+        self._loopback = False
         self.sec.unregister()
         logger.info('APRS server: stopped')
 
@@ -183,7 +186,7 @@ class APRSServer:
 
     def status(self) -> dict:
         return dict(self.counts, running=self.running, problem=self.problem, public=self._public,
-                    clients=len(self._clients))
+                    loopback=self._loopback, clients=len(self._clients))
 
     # ------------------------------------------------------------------ thread
     def _wake(self):

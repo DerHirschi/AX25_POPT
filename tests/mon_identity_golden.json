@@ -1,0 +1,36 @@
+{
+ "aprs_mon": {
+  "aprs_msg": "24.12.26 12:00:05: MD1AAA to APRS via MD3DIG*:\n┌──┴─▶ APRS▽  ＠: MD1AAA via MD3DIG(0.4 km)\n├►PATH         : MD3DIG*\n├►ADDRESSE     : MD4BBB\n├►FORMAT       : message\n├►MESSAGE_TEXT : Hallo\n├►MSGNO        : 12\n├►RX_TIME      : 2026-12-24 12:00:05\n\n",
+  "aprs_pos": "24.12.26 12:00:05: MD1AAA to APRS via MD2DIG* MD3DIG:\n┌──┴─▶ APRS▽   : MD1AAA (43.5 km) via MD2DIG(33.0 km)\n├►PATH         : MD2DIG* MD3DIG\n├►FORMAT       : uncompressed\n├►LATITUDE     : 51.5\n├►LONGITUDE    : 7.5\n├►LOCATOR      : JO31sm\n├►DISTANCE     : 43.5 km\n├►RX_TIME      : 2026-12-24 12:00:05\n└┬►COMMENT\n ▽\nPoPT test\n\n"
+ },
+ "cli": {
+  "aprs_msg": "RX:1 12:00:05:\nMD1AAA(152 km) > APRS via MD3DIG* rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=19\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►:MD4BBB   :Hallo{12\n",
+  "aprs_pos": "RX:1 12:00:05:\nMD1AAA(152 km) > APRS via MD2DIG*(33 km) MD3DIG rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=29\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►!5130.00N/00730.00E-PoPT test\n",
+  "i_text": "RX:1 12:00:05:\nMD1AAA(152 km) > MD4BBB(12 km) cmd I00-\n   ├─▶ ctl=0x0 pid=0xf0(Text (NO L3)) len=11\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►Hallo Welt\n",
+  "no_dist": "RX:1 12:00:05:\nMD9ZZZ > MD8YYY rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=6\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►beacon\n",
+  "pacsat": "RX:1 12:00:05:\nMD1SRV > QST-1 rpt UI+\n   ├─▶ ctl=0x13 pid=0xbb(Unknown PID) len=43\n┌──┴─▶ Payload▽\n└►PACSAT file frame dropped: crc_bad (43 B)\n",
+  "sabm_via": "RX:1 12:00:05:\nMD4BBB(12 km) > MD1AAA(152 km) via MD2DIG*(33 km) cmd SABM+\n"
+ },
+ "mon": {
+  "aprs_msg/bare": "P1 12:00:05: MD1AAA to APRS via MD3DIG* rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=19\n┌──┴─▶ HEX▽\n├►82a0a4a64040609a8862828282e09a886688928ee113f03a4d44344242422020203a48616c6c6f7b3132\n└──┐\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►:MD4BBB   :Hallo{12\n",
+  "aprs_msg/full": "P1 12:00:05: MD1AAA(152 km) to APRS via MD3DIG* rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=19\n┌──┴─▶ Payload▽ (Auto: ASCII)\n├►:MD4BBB   :Hallo{12\n└──┐\n┌──┴─▶ APRS▽  ＠: MD1AAA via MD3DIG(0.4 km)\n├►PATH         : MD3DIG*\n├►ADDRESSE     : MD4BBB\n├►FORMAT       : message\n├►MESSAGE_TEXT : Hallo\n├►MSGNO        : 12\n",
+  "aprs_pos/bare": "P1 12:00:05: MD1AAA to APRS via MD2DIG* MD3DIG rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=29\n┌──┴─▶ HEX▽\n├►82a0a4a64040609a8862828282e09a886488928ee09a886688928e6113f021353133302e30304e2f30303733302e3030452d\n├►506f50542074657374\n└──┐\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►!5130.00N/00730.00E-PoPT test\n",
+  "aprs_pos/full": "P1 12:00:05: MD1AAA(152 km) to APRS via MD2DIG*(33 km) MD3DIG rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=29\n┌──┴─▶ Payload▽ (Auto: ASCII)\n├►!5130.00N/00730.00E-PoPT test\n└──┐\n┌──┴─▶ APRS▽   : MD1AAA (43.5 km) via MD2DIG(33.0 km)\n├►PATH         : MD2DIG* MD3DIG\n├►FORMAT       : uncompressed\n├►LATITUDE     : 51.5\n├►LONGITUDE    : 7.5\n├►LOCATOR      : JO31sm\n├►DISTANCE     : 43.5 km\n└┬►COMMENT\n ▽\nPoPT test\n",
+  "i_text/bare": "P1 12:00:05: MD1AAA to MD4BBB cmd I00-\n   ├─▶ ctl=0x0 pid=0xf0(Text (NO L3)) len=11\n┌──┴─▶ HEX▽\n├►9a8868848484e09a88628282826100f048616c6c6f2057656c740d\n└──┐\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►Hallo Welt\n",
+  "i_text/full": "P1 12:00:05: MD1AAA(152 km) to MD4BBB(12 km) cmd I00-\n   ├─▶ ctl=0x0 pid=0xf0(Text (NO L3)) len=11\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►Hallo Welt\n",
+  "no_dist/bare": "P1 12:00:05: MD9ZZZ to MD8YYY rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=6\n┌──┴─▶ HEX▽\n├►9a8870b2b2b2609a8872b4b4b4e113f0626561636f6e\n└──┐\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►beacon\n",
+  "no_dist/full": "P1 12:00:05: MD9ZZZ to MD8YYY rpt UI+\n   ├─▶ ctl=0x13 pid=0xf0(Text (NO L3)) len=6\n┌──┴─▶ Payload▽ (Auto: ASCII)\n└►beacon\n",
+  "pacsat/bare": "P1 12:00:05: MD1SRV to QST-1 rpt UI+\n   ├─▶ ctl=0x13 pid=0xbb(Unknown PID) len=43\n┌──┴─▶ HEX▽\n├►a2a6a8404040629a8862a6a4ace113bb022301000000000000aa550100042301000002000854455354202020200300035458\n├►540400046200000005\n└──┐\n┌──┴─▶ Payload▽\n└►PACSAT file frame dropped: crc_bad (43 B)\n",
+  "pacsat/full": "P1 12:00:05: MD1SRV to QST-1 rpt UI+\n   ├─▶ ctl=0x13 pid=0xbb(Unknown PID) len=43\n┌──┴─▶ Payload▽\n└►PACSAT file frame dropped: crc_bad (43 B)\n",
+  "sabm_via/bare": "P1 12:00:05: MD4BBB to MD1AAA via MD2DIG* cmd SABM+\n┌──┴─▶ HEX▽\n└►9a8862828282e09a8868848484609a886488928ee13f\n",
+  "sabm_via/full": "P1 12:00:05: MD4BBB(12 km) to MD1AAA(152 km) via MD2DIG*(33 km) cmd SABM+\n"
+ },
+ "raw": {
+  "aprs_msg": "82a0a4a64040609a8862828282e09a886688928ee113f03a4d44344242422020203a48616c6c6f7b3132",
+  "aprs_pos": "82a0a4a64040609a8862828282e09a886488928ee09a886688928e6113f021353133302e30304e2f30303733302e3030452d506f50542074657374",
+  "i_text": "9a8868848484e09a88628282826100f048616c6c6f2057656c740d",
+  "no_dist": "9a8870b2b2b2609a8872b4b4b4e113f0626561636f6e",
+  "pacsat": "a2a6a8404040629a8862a6a4ace113bb022301000000000000aa550100042301000002000854455354202020200300035458540400046200000005",
+  "sabm_via": "9a8862828282e09a8868848484609a886488928ee13f"
+ }
+}

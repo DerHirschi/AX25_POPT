@@ -1538,7 +1538,79 @@ def _check_modes(modes):
     return modes
 
 
-def preview_import(cfg, doc, modes=None, sections=None, local=False, remote_cmds=False) -> OrderedDict:
+# Rights block list (R63, SECURITY-312 / KOORDINATION): the section 'rights' keeps glb_rights.block_list local
+# (IMPORT_LOCAL_PATHS); the file's list is applied after the write over the core function behind
+# rights.block_list_set (checked, at most 1000, own calls refused, saved before it returns, audited with numbers
+# only): as the union with the list here - an import only adds blocks. block_list_remove=True (an explicit option
+# of cfg.import, admin like the whole import) takes the file's list as it is, so it may also lift blocks.
+# The console (--local) is unchanged: it takes the section as a whole after its own questions.
+BLOCK_LIST_SECTION = 'rights'
+
+
+def _file_block_list(doc):
+    """ the block list in the file's section 'rights' (None: the file has none) """
+    payload = doc.get('sections', {}).get(BLOCK_LIST_SECTION)
+    glb = payload.get('glb_rights') if isinstance(payload, dict) else None
+    calls = glb.get('block_list') if isinstance(glb, dict) else None
+    return list(calls) if isinstance(calls, (list, tuple)) else None
+
+
+def block_list_plan(old, file_calls, remove: bool = False) -> tuple:
+    """ (new list, added, removed): the union old + file (order kept, upper case, no doubles), or with remove the
+        file's list. Pure; the core function checks the entries """
+    def norm(calls):
+        out = []
+        for call in calls or ():
+            text = call.strip().upper() if isinstance(call, str) else call
+            if text not in out:
+                out.append(text)
+        return out
+    old, file_calls = norm(old), norm(file_calls)
+    new = file_calls if remove else old + [c for c in file_calls if c not in old]
+    return new, [c for c in new if c not in old], [c for c in old if c not in new]
+
+
+def _block_list_core():
+    """ the core function behind rights.block_list_set (DEV-Rechte): apply_block_list(calls, *, origin,
+        audit_calls) -> {calls, added, removed}; ValueError/JobFailed for a refused list """
+    from UserDB.rights_ui_port import apply_block_list
+    return apply_block_list
+
+
+def _apply_block_list(cfg, doc, remove: bool, who: str, refused: list):
+    """ the file's block list over the core function; {'added': n, 'removed': n} or None (nothing to do / refused:
+        the reason goes into refused, never a call) """
+    calls = _file_block_list(doc)
+    if calls is None:
+        return None
+    old = list((cfg.global_rights or {}).get('block_list') or [])
+    new, added, removed = block_list_plan(old, calls, remove)
+    file_calls = block_list_plan([], calls)[0]
+    lifts = bool(block_list_plan(old, calls, True)[2]) and not remove   # the file would lift blocks, not taken
+    if not added and not removed:
+        return {'added': 0, 'removed': 0, 'lifts_kept': lifts}
+    try:
+        apply = _block_list_core()
+    except (ImportError, AttributeError):
+        refused.append('glb_rights.block_list: not applied, the core function is missing')
+        return None
+    try:
+        # without the option the core builds the union itself under the config lock (mode 'add', SECURITY-316): a block
+        # set meanwhile (console) stays; the plan above only decides whether there is anything to do
+        res = (apply(new, origin='cfg_import', audit_calls=False, mode='replace') if remove else
+               apply(file_calls, origin='cfg_import', audit_calls=False, mode='add'))   # who: in the import's audit
+    except Exception as ex:      # noqa: BLE001 - any refusal leaves the list as it is
+        # JobFailed / ValueError of the core name a position, never a call; anything else only by its type, so no
+        # value from the file reaches the answer (SECURITY>CONFIG-48 KANN 1)
+        known = type(ex).__name__ in ('JobFailed', 'ValueError')
+        refused.append('glb_rights.block_list: ' + (str(ex)[:120] if known else type(ex).__name__))
+        return None
+    res = res if isinstance(res, dict) else {}
+    return {'added': len(res.get('added') or ()), 'removed': len(res.get('removed') or ()), 'lifts_kept': lifts}
+
+
+def preview_import(cfg, doc, modes=None, sections=None, local=False, remote_cmds=False,
+                   block_list_remove: bool = False) -> OrderedDict:
     """ Per section: mode, list of (kind, path) changes, whether a restart is needed and kept_local:
     paths of local fields (LOCAL_FIELDS, IMPORT_LOCAL_PATHS) the import does not take from the file, to
     check locally; weaker: rule modes the file weakens (taken, to check locally).
@@ -1566,6 +1638,12 @@ def preview_import(cfg, doc, modes=None, sections=None, local=False, remote_cmds
             weaker=weaker,
             refused=refused,
         )
+        if name == BLOCK_LIST_SECTION and not local and _file_block_list(doc) is not None:
+            _new, added, removed = block_list_plan(cfg.global_rights.get('block_list'), _file_block_list(doc),
+                                                   block_list_remove)
+            result[name]['block_list'] = {'added': len(added), 'removed': len(removed)}   # numbers only
+            if not removed or block_list_remove:   # the note stays when the file would lift blocks (not taken)
+                result[name]['kept_local'] = [k for k in kept if k != 'glb_rights.block_list']
         if local:
             _o, plain = _new_section(cfg, name, payload, mode, stripped, port_ids=port_ids)
             _o, no_cmds = _new_section(cfg, name, payload, mode, stripped, port_ids=port_ids, local=True)
@@ -1725,7 +1803,7 @@ def _report_import(who: str, done: list, restart: bool, kept: list, weaker: list
 
 
 def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None, who: str = '',
-                 local=False, remote_cmds=False, pipes_refused=()) -> dict:
+                 local=False, remote_cmds=False, pipes_refused=(), block_list_remove: bool = False) -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
@@ -1770,6 +1848,11 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
         if any(name == 'ports' for name, _, _ in planned):
             cfg.save_PORT_CFG_to_file()
     done = [n for n, _, _ in planned]
+    block_list = None
+    if BLOCK_LIST_SECTION in done and not local:     # after the section: the core function saves on its own
+        block_list = _apply_block_list(cfg, doc, block_list_remove, who, refused)
+        if block_list is not None and not block_list.pop('lifts_kept', False):
+            kept[:] = [k for k in kept if k != 'glb_rights.block_list']     # taken: no 'kept local' note
     if done:
         _report_import(who, done, restart, kept, weaker, backup_dir, refused=refused, taken=taken)
         _reload_security(who, planned)
@@ -1777,4 +1860,4 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
         for name in done:
             on_written(name)
     return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done),
-                kept_local=kept, weaker=weaker, refused=refused, automation_taken=taken)
+                kept_local=kept, weaker=weaker, refused=refused, automation_taken=taken, block_list=block_list)

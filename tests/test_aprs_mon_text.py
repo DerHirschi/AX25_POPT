@@ -144,17 +144,17 @@ class TestQuery(unittest.TestCase):
     def test_same_text_as_before(self):
         from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
         packs = [pk('MD1AAA'), pk('MD2AAA', format='message', addresse='MD3ABC', message_text='Hallo')]
-        with mock.patch('ax25aprs.aprs_dec.USER_DB') as db:
+        with mock.patch('UserDB.UserDBmain.USER_DB') as db:
             db.get_distance.return_value = 0
             db.get_entry.return_value = None
             texts = self._run(packs)
-            self.assertEqual(texts, [format_aprs_f_aprs_mon(dict(p), 'JO31AA') for p in packs])
+            self.assertEqual(texts, [format_aprs_f_aprs_mon(dict(p), 'JO31AA', dist_fn=db.get_distance) for p in packs])
         self.assertIn('MD3ABC', texts[1])
 
     def test_monitor_text_writes_nothing_into_the_userdb(self):
         """ A1 (R57): the feed in the RX path is the only User-DB writer (N161: throttled, no objects) """
         entry = mock.Mock(TYP='', Lat=1.0, Lon=2.0)
-        with mock.patch('ax25aprs.aprs_dec.USER_DB') as db:
+        with mock.patch('UserDB.UserDBmain.USER_DB') as db:
             db.get_distance.return_value = 0
             db.get_entry.return_value = entry
             self._run([pk('MD1AAA'), pk('MD1AAA', latitude=53.0), pk('MD1AAA', format='object', latitude=10.0)])
@@ -162,7 +162,7 @@ class TestQuery(unittest.TestCase):
         self.assertEqual((entry.Lat, entry.Lon), (1.0, 2.0))
 
     def test_odd_packet_costs_only_itself(self):
-        with mock.patch('ax25aprs.aprs_dec.USER_DB') as db, self.assertLogs('PoPT', 'WARNING'):
+        with mock.patch('UserDB.UserDBmain.USER_DB') as db, self.assertLogs('PoPT', 'WARNING'):
             db.get_distance.return_value = 0
             db.get_entry.return_value = None
             texts = self._run([{'from': 'MD1BAD'}, pk('MD2AAA')])

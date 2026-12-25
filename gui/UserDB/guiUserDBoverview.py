@@ -54,8 +54,7 @@ class UserDBtreeview(tk.Toplevel):
             POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))))
         self._map_shown_var     = tk.StringVar(self, value='')
         #
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
-        self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
+        self._own_lat, self._own_lon = self._user_db.own_position()
         self._markers       = {}  # {call: {'marker': MarkerObj, 'lat': float, 'lon': float}}
         self._paths         = []  # Liste von Path-Objekten für Verbindungslinien
         self._current_path  = None
@@ -136,8 +135,7 @@ class UserDBtreeview(tk.Toplevel):
         # MAP
         self._map_widget = SafeTkinterMapView(root_win=self, master=map_f, corner_radius=0)
         self._map_widget.pack(fill="both", expand=True)
-        ais_cfg  = POPT_CFG.get_CFG_aprs_ais()
-        lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
+        lat, lon = self._own_lat, self._own_lon
 
         # Setze die anfängliche Position und Zoom-Level (z. B. Europa)
         self._map_widget.set_position(lat, lon)
@@ -238,8 +236,7 @@ class UserDBtreeview(tk.Toplevel):
         if self._current_path:
             self._current_path.delete()
             self._current_path = None
-            ais_cfg  = POPT_CFG.get_CFG_aprs_ais()
-            lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
+            lat, lon = self._own_lat, self._own_lon
             self._map_widget.set_position(lat, lon)
             self._map_widget.set_zoom(6)
 
@@ -283,11 +280,12 @@ class UserDBtreeview(tk.Toplevel):
         if children:
             self._tree.delete(*children)
 
-        ais = self._root_win.get_AIS_mainGUI()
+        symbols = self._user_db.symbols([ent[0] for ent in self._tree_data])
 
         for ret_ent in self._tree_data:
             call   = ret_ent[0]
-            symbol = ais.get_symbol_fm_node_tab(call)
+            symbol = symbols.get(str(call).upper(), '')
+            symbol = tuple(symbol) if isinstance(symbol, list) else symbol
             image  = self._aprs_icon_tab_16.get(symbol, None)
             if image:
                 self._tree.insert('', 'end', values=ret_ent, image=image)

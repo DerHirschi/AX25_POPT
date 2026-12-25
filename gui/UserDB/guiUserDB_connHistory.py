@@ -4,7 +4,7 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
-from fnc.str_fnc import format_number, conv_time_DE_str, conv_timestamp_delta, get_strTab
+from fnc.str_fnc import format_number, get_strTab
 from gui.gui_classes.guiCL_row_menu import RowMenu
 
 
@@ -27,6 +27,7 @@ class GuiUserDbConnHistory(ttk.Frame):
 
         # ===============================
         self._rev_conn_his = False
+        self._asked_call   = ''
         # ===============================
         columns = (
             'channel',
@@ -78,43 +79,47 @@ class GuiUserDbConnHistory(ttk.Frame):
     def update_conn_his(self):
         delete_tree(self._conn_his_tab)
 
-        mh = self._popt_root.get_MH()
-        if not hasattr(mh, 'get_conn_hist'):
-            return
         curr_ent     = self._guiUserDB_root.current_ent
         if not hasattr(curr_ent, 'call_str'):
             return
-        curr_ent_call = curr_ent.call_str
-        # Autosave V2: memory holds only the newest entries, older ones come from the database
-        if hasattr(mh, 'get_conn_hist_by_call'):
-            conn_history = mh.get_conn_hist_by_call(curr_ent_call)
-        else:
-            conn_history = mh.get_conn_hist()
+        self._asked_call = curr_ent.call_str
+        self._ask_page(curr_ent.call_str, 0)
 
-        n = 0
-        for ent in conn_history:
-            ent: dict
-            # ent_incomming_conn = ent.get('conn_incoming', True)
-            ent_call     = ent.get('from_call', '').split('-')[0]
-            #ent_own_call = ent.get('own_call', '').split('-')[0]
+    def _ask_page(self, call: str, skip: int):
+        """ one page of userdb.conn_history (CONN_HIST_ROWS_MAX rows); the next older one follows when it is
+            answered, until the last - all entries end up in the table (Tk thread) """
+        from gui.guiMain.ui_access import core_query_then
+        core_query_then(self._popt_root, 'userdb.conn_history',
+                        lambda ok, error, page, c=call, s=skip: self._fill_conn_his(c, s, page if ok else None),
+                        call=call, skip=skip)
 
-            if ent_call not in curr_ent_call:
-                continue
+    def _fill_conn_his(self, call: str, skip: int, page):
+        """ Tk thread: a page {rows (oldest first), more} - the first replaces the table (newest on top), older
+            pages go below; then the next page is asked """
+        try:
+            if not self.winfo_exists() or call != self._asked_call:
+                return
+        except tk.TclError:
+            return
+        if not skip:
+            delete_tree(self._conn_his_tab)
+        page = page if isinstance(page, dict) else {}
+        rows = [ent for ent in page.get('rows') or () if isinstance(ent, dict)]
+        self._insert_rows(rows)
+        if page.get('more') and rows:
+            self._ask_page(call, skip + len(rows))
 
+    def _insert_rows(self, conn_history):
+        """ rows oldest first, older than all in the table: newest of them on top of them, below the rest """
+        for ent in reversed(conn_history):
             port        = ent.get('port_id', -1)
             typ         = ent.get('typ', '')
             image_typ   = str(ent.get('image_typ', ''))
             image       = self._conn_typ_icon_tab.get(image_typ, None)
             tags = ()  # Optional: tags = ('disco',) if ent.disco else ()
 
-            # Formatiere Dauer (dauer: Time)
-            if ent.get('disco', False):
-                duration_str = conv_timestamp_delta(ent.get('duration'))
-            else:
-                duration_str = "--:--:--"
-
-            # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
+            duration_str = ent.get('duration', '') or "--:--:--"
+            time_str     = ent.get('time', '')
 
             ent_values = (
                 ent.get('ch_id', 0),       # channel
@@ -130,11 +135,9 @@ class GuiUserDbConnHistory(ttk.Frame):
                 time_str,  # time (Duration)
             )
             if image:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
+                self._conn_his_tab.insert('', 'end', values=ent_values, tags=tags, image=image)
             else:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
-
-            n += 1
+                self._conn_his_tab.insert('', 'end', values=ent_values, tags=tags)
 
     #######################################
     def _sort_conn_his(self, flag: str):
