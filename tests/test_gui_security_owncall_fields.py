@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 by a config import. The Rules tab, sub tab System, shows both in one row: loaded from the config, stored by Save,
 a grace outside 0..3600 is refused with a status line and stores nothing. The fit of the row is checked by
 test_gui_security_rules_fit (all sub tabs, languages, themes, +10 % fonts)."""
+import copy
 import os
 import tkinter as tk
 import unittest
@@ -40,7 +41,9 @@ class TestOwnCallFields(unittest.TestCase):
         win = MagicMock()
         cfg = getNew_security_cfg()
         cfg['own_call_guard'] = guard
-        win.admin.get_cfg.return_value = cfg
+        # R63: the tab reads the config over the facade (win.ask('security.cfg')); the answer comes at once here
+        win.link.pending.return_value = False
+        win.ask.side_effect = lambda name, on_done=None, **_a: on_done({'cfg': copy.deepcopy(cfg)}, None)
         tab = RulesTab(book, win)
         book.add(tab, text='Rules')
         tab._load()

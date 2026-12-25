@@ -15,6 +15,7 @@ from core.security.api import SecurityAPI
 from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
 from gui.security import model
+import core.security.security_ui_window  # noqa: F401,E402  (registers security.window, security.cfg ...)
 
 S = (lambda key: key)                   # string table stand-in: key stays visible
 NOW = 1_800_000_000.0                   # fixed clock (full hour + some minutes below)
@@ -270,11 +271,23 @@ class TestWindow(unittest.TestCase):
             security_win = None
 
         test = self
+        # R63: the window reads over the facade - a real LocalClient of a fake core whose security system is the
+        # test's (frozen snapshots, slow jobs in the job thread, job_done to the window's subscription)
+        from core.ui_port import LocalClient
+        from tests.test_ui_port_s2_facade import fake_core, tasker_round
+        self.core = fake_core()
+        self.core.get_security = lambda: self.sec
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self._tasker_round = tasker_round
+        tasker_round(self.core)
+        client = LocalClient(self.core)
+        self.addCleanup(client.close)
 
         class Root:
             main_win = self.root
             toplevel_manager = TM()
             gc = []
+            ui_client = client
 
             def add_win_gc(self, win):
                 self.gc.append(win)
@@ -303,6 +316,7 @@ class TestWindow(unittest.TestCase):
             self.eng.pump()
             self.eng.tick()
             self.eng.publish_snapshot()
+            self._tasker_round(self.core)
             self.win.refresh()
             self.win.tasker()
             self.root.update()

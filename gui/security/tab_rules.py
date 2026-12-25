@@ -59,6 +59,7 @@ class RulesTab(ttk.Frame):
         self.pending_select = ''
         self._base = None           # config as loaded
         self._edit = None           # edited copy
+        self._cfg_gen = 0           # +1 after each save (R63): an older security.cfg answer is not loaded
         self._snap = {}
         top = ttk.Frame(body)
         top.pack(fill=tk.X)
@@ -298,11 +299,20 @@ class RulesTab(ttk.Frame):
             self._show_protect_edit()
 
     def _load(self):
-        admin = self._win.admin
-        if admin is None:
+        """ R63: the config comes from the core (query security.cfg), the form fills when it is there """
+        if self._win.link.pending('security.cfg'):
+            return
+        gen = self._cfg_gen
+        self._win.ask('security.cfg', on_done=lambda result, error: self._got_cfg(result, error, gen))
+
+    def _got_cfg(self, result, error, gen=None):
+        if error is not None or self._loaded or (gen is not None and gen != self._cfg_gen):
+            return                      # an answer asked before the last save: the next one comes
+        cfg = (result or {}).get('cfg')
+        if not isinstance(cfg, dict):
             self._state.configure(text=tr('sec_state_down'))
             return
-        self._base = admin.get_cfg()
+        self._base = cfg
         self._edit = copy.deepcopy(self._base)
         self._loaded = True
         cfg = self._edit
@@ -572,6 +582,7 @@ class RulesTab(ttk.Frame):
                 self._win.set_status(tr('sec_err_cfg').format('; '.join(f'{p}: {m}' for p, m in errors)), 'login')
                 return
             self._loaded = False            # reload on the next snapshot
+            self._cfg_gen += 1              # R63: from an answer asked after the save
             text = tr('sec_done_save')
             if overwritten:
                 text += ' ' + tr('sec_overwritten').format(', '.join(overwritten))

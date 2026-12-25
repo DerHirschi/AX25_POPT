@@ -499,8 +499,7 @@ class EventsTab(ttk.Frame):
                 self._archive = result or []
                 self._redraw()
 
-        self._win.submit(self._win.sec.load_archive, 'events', since, None, None, model.MAX_EVENT_ROWS * 5,
-                         on_done=done)
+        self._win.ask_archive('events', since, model.MAX_EVENT_ROWS * 5, on_done=done)
 
     def _redraw(self):
         records = self._archive if self._archive is not None else self._snap.get('events', [])
@@ -594,8 +593,7 @@ class AuditTab(ttk.Frame):
                 self.update_snapshot(self._snap)
                 self._redraw()
 
-        self._win.submit(self._win.sec.load_archive, 'audit', since, None, None, model.MAX_EVENT_ROWS * 5,
-                         on_done=done)
+        self._win.ask_archive('audit', since, model.MAX_EVENT_ROWS * 5, on_done=done)
 
     def _redraw(self):
         records = self._archive if self._archive is not None else self._snap.get('audit', [])

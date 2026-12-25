@@ -17,30 +17,13 @@ from core.security.incoming import MODE_ALLOW, norm_mode
 ON_TAG = 'calls'                    # colour of a port that takes only its list (the text says it too)
 
 
-def _ports_from_cfg() -> list:
-    """ [(port_id, name, type)] of the configured ports """
-    try:
-        from cfg.popt_config import POPT_CFG
-        cfgs = POPT_CFG.get_port_CFGs() or {}
-    except Exception:       # no config (tests, start): no ports to show
-        return []
-    out = []
-    for port_id, cfg in cfgs.items():
-        try:
-            out.append((int(port_id), str(cfg.get('parm_PortName', '') or ''),
-                        str(cfg.get('parm_PortTyp', '') or '')))
-        except (TypeError, ValueError, AttributeError):
-            continue
-    return sorted(out)
-
-
 class PortAllowPage(ttk.Frame):
-    def __init__(self, master, win, ports=None):
+    def __init__(self, master, win):
         super().__init__(master, padding=6)
         self._win = win
-        self._ports_fn = ports or _ports_from_cfg
         self._cfg = {}                  # cfg['port_allow'] as last read
-        self._states = {}               # port_id -> port_allow_state
+        self._states = {}               # port_id -> port_allow_state (None: not readable)
+        self._gen = 0                   # +1 after each change: an answer asked before it does not fill the form
         self._form_for = None
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -109,22 +92,37 @@ class PortAllowPage(ttk.Frame):
 
     # ------------------------------------------------------------------ data
     def update_snapshot(self, _snap=None):
-        admin, sec = self._win.admin, self._win.sec
-        self._cfg = dict(admin.get_cfg().get('port_allow', {})) if admin is not None else {}
-        ports = self._ports_fn()
-        self._states = {pid: sec.port_allow_state(pid) for pid, _n, _t in ports} if sec is not None else {}
+        """ R63: ports, allow lists and their states come from the core (query security.port_allow) """
+        if not self._win.link.pending('security.port_allow'):
+            gen = self._gen
+            self._win.ask('security.port_allow', on_done=lambda result, error: self._got(result, error, gen))
+
+    def _got(self, result, error, gen=None):
+        if error is not None or not isinstance(result, dict):
+            return
+        fresh = gen is None or gen == self._gen
+        ports, self._cfg, self._states = [], {}, {}
+        for row in result.get('ports') or []:
+            pid = int(row.get('port_id'))
+            ports.append((pid, str(row.get('name') or ''), str(row.get('typ') or '')))
+            if row.get('entry') is not None:
+                self._cfg[str(pid)] = row['entry']
+            self._states[pid] = row.get('state') if result.get('active') else None
         rows = []
         for pid, name, typ in ports:
-            ent = self._cfg.get(str(pid)) or getNew_port_allow_entry()
-            st = self._states.get(pid, {})
-            on = bool(st.get('on'))
-            state = ('● ' + tr('sec_allow_state_on')) if on else ('○ ' + tr('sec_allow_state_off'))
-            glb = norm_mode(st.get('global'))
-            if glb != MODE_ALLOW:
-                # R43: the global mode comes first - a port that takes nobody is never shown as 'open'
-                state = '■ ' + tr('sec_allow_state_global_' + glb)
+            ent = dict(getNew_port_allow_entry(), **(self._cfg.get(str(pid)) or {}))
+            st = self._states.get(pid)
+            on = bool((st or {}).get('on'))
+            if st is None:
+                state = '? ' + tr('sec_allow_state_unknown')    # never 'open' when the core did not say so
+            else:
+                state = ('● ' + tr('sec_allow_state_on')) if on else ('○ ' + tr('sec_allow_state_off'))
+                glb = norm_mode(st.get('global'))
+                if glb != MODE_ALLOW:
+                    # R43: the global mode comes first - a port that takes nobody is never shown as 'open'
+                    state = '■ ' + tr('sec_allow_state_global_' + glb)
             action = tr('sec_allow_reject_short') if ent['action'] == 'reject' else tr('sec_allow_ignore_short')
-            rows.append((str(pid), (pid, name, typ, state, action, len(ent['calls']), st.get('refused', 0)),
+            rows.append((str(pid), (pid, name, typ, state, action, len(ent['calls']), (st or {}).get('refused', 0)),
                          (ON_TAG,) if on else ()))
         self._tree.set_rows(rows)
         if ports:
@@ -133,7 +131,7 @@ class PortAllowPage(ttk.Frame):
             self._no_ports.grid(row=1, column=0, sticky='w', pady=4)
         self._typ = {pid: typ for pid, _n, typ in ports}
         self._fill_entries()
-        if self._form_for != self._tree.selected():
+        if fresh and self._form_for != self._tree.selected():
             self._fill_form()
 
     def _port(self):
@@ -186,6 +184,8 @@ class PortAllowPage(ttk.Frame):
             else:
                 self._win.set_status(tr('sec_allow_done').format(port_id), 'ok')
                 self._form_for = None           # read the stored values into the form again
+                self._gen += 1                  # R63: from an answer asked after this change
+                self.update_snapshot()
         return done
 
     def _save(self):
