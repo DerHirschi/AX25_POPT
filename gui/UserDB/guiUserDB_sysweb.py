@@ -50,7 +50,9 @@ def state_sentence(get, state, selected_role, locked: bool) -> tuple:
 def remote_locked(state) -> bool:
     """ the remote lock as the core told it with the state (userdb.access sysweb.remote_locked); not told: locked
         (fail closed) - only the hint, the lock itself is checked in web/api_sys """
-    return bool(state) and state.get('remote_locked') is not False
+    if not isinstance(state, dict):
+        return True                 # SECURITY-294 KANN 2: nothing told (no state) counts as locked, too
+    return state.get('remote_locked') is not False
 
 
 class SysWebAccessFrame(ttk.LabelFrame):
