@@ -66,13 +66,13 @@ class TestAutosaveThread(unittest.TestCase):
         self.core._autosave_thread.join(5)
         me = threading.current_thread().name
         self.assertEqual(sorted(self.rec.names('Autosave')), ['mh', 'userdb'])
-        self.assertEqual(sorted(self.rec.names(me)), ['cfg', 'conn_hist', 'mcast', 'netplan', 'pacman', 'portstat'])
+        self.assertEqual(sorted(self.rec.names(me)), ['cfg', 'conn_hist', 'mcast', 'netplan', 'portstat'])  # no 'pacman' (CORE-104)
 
     def test_end_of_popt_all_in_the_caller(self):
         # counter-check: background=False is the old way, everything in the calling thread
         self.save(background=False)
         self.assertEqual(self.rec.names('Autosave'), [])
-        self.assertEqual(len(self.rec.names(threading.current_thread().name)), 8)
+        self.assertEqual(len(self.rec.names(threading.current_thread().name)), 7)
 
     def test_caller_not_held_by_slow_parts(self):
         self.rec.gate = threading.Event()
@@ -115,6 +115,27 @@ class TestAutosaveThread(unittest.TestCase):
             self.core._autosave_thread.join(5)
         self.assertIn('userdb', self.rec.names('Autosave'))
         self.assertIn('autosave of MH failed', cm.output[0])
+
+
+class TestPacmanNotInCoreAutosave(unittest.TestCase):
+    """ CORE-104: gui_pacman belongs to the GUI; the core's autosave never writes it, the stored paths stay """
+
+    def test_stored_paths_stay_in_the_config(self):
+        from cfg.popt_config import POPT_CFG
+        before = POPT_CFG.get_pacman_data()
+        self.addCleanup(lambda: POPT_CFG._config.__setitem__('gui_pacman', before))
+        with POPT_CFG._cfg_lock:
+            POPT_CFG._config['gui_pacman'] = {1: {'path': ['MD2ABC']}}
+        mh = SimpleNamespace(save_mh_data=lambda: None, save_PortStat=lambda: None, save_conn_hist=lambda: None,
+                             save_netplan_data=lambda: None,
+                             save_pacman_data=lambda: POPT_CFG._config.__setitem__('gui_pacman', {}))
+        core = SimpleNamespace(_mh=mh, _gui=None, _mcast_server=SimpleNamespace(mcast_save_cfgs=lambda: None))
+        with mock.patch.object(popt_core, 'USER_DB', SimpleNamespace(save_data=lambda: None)), \
+                mock.patch.object(popt_core.POPT_CFG, 'request_save'), \
+                mock.patch.object(popt_core.PoPTCore, 'data_dir_ok', return_value=True), \
+                mock.patch.object(popt_core.PoPTCore, '_ui_save_all', return_value=False):
+            popt_core.PoPTCore.save_popt_data(core, background=False)
+        self.assertEqual(POPT_CFG.get_pacman_data(), {1: {'path': ['MD2ABC']}})
 
 
 class TestTaskerUsesBackground(unittest.TestCase):

@@ -656,7 +656,8 @@ class PoPTCore(object):
             logger.info("PH: Save Port Statistic-Data")
             self._mh.save_PortStat()
             self._mh.save_conn_hist()
-            self._mh.save_pacman_data()
+            # gui_pacman is the GUI's area (cfg_mirror.GUI_AREAS): the window saves its paths itself, the core
+            # writing them here would overwrite it (KOORDINATION>CORE-104, GUI>KOORDINATION-334)
             self._mh.save_netplan_data()
         slow.append(('User-DB', USER_DB.save_data))
         if background:
