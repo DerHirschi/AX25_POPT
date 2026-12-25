@@ -659,12 +659,12 @@ class NetRomL4Session:
         return self._in_core('_set_cli_state', int(state), text, prompt, unlink)
 
     def _set_cli_state(self, state: int, text: str, prompt: bool, unlink: bool):
+        if (text or prompt) and not (self._disconnected or getattr(self, 'end_pending', False)):
+            self._flush_tx_raw()            # before unlink: an L4 partner's LINK_rx_buff is still reachable
         if unlink:
             self.del_link()
         if self._disconnected or getattr(self, 'end_pending', False) or self.cli is None:
             return
-        if text or prompt:
-            self._flush_tx_raw()
         self.cli.change_cli_state(state)
         if text:
             self.cli.send_output(text, env_vars=False)
@@ -677,6 +677,12 @@ class NetRomL4Session:
             ('*** Reconnected', prompt): before, it went out in the next cron, behind the prompt. Same condition
             as cron(): only into a connected circuit. """
         buf = getattr(self, 'tx_buf_rawData', None)     # sessions built without __init__ (tests) have none
+        link = getattr(self, 'LINK_Connection', None)
+        if buf is not None and getattr(self, 'is_link', False) and isinstance(link, NetRomL4Session):
+            # K1 (NETROM>BBS-15): as cron(), L4 <-> L4 - the linked session's text first into our buffer
+            data = link.LINK_rx_buff.buffer_flush()
+            if data:
+                buf.buffer_write(data)
         if buf is None or buf.is_empty or not (self.circuit is None or self.circuit.state == 2):
             return
         data = buf.buffer_flush()

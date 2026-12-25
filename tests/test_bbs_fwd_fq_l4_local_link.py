@@ -65,6 +65,30 @@ class TestFqBeforeReconnected(unittest.TestCase):
         self.run_core(1)
         self.assertEqual(self.wire_out(), b'first\r\r*** Reconnected to X\rMD1NOD>')
 
+    def _l4_link(self):
+        """ the partner (L4) linked on with another L4 session (node 'C <call>' over NET/ROM) """
+        other = NetRomL4Session(self.popt, dest_call='MD7BOX', own_call='MD1NOD')
+        other.circuit = circuit()
+        self.user.LINK_Connection, self.user.is_link = other, True
+        other.LINK_Connection, other.is_link = self.user, True
+        return other
+
+    def test_l4_link_text_before_cli_text(self):
+        # K1 (NETROM>BBS-15): the linked L4 session's last text, not yet pulled by cron(), goes first
+        other = self._l4_link()
+        other.LINK_rx_buff.buffer_write(b'last\r')
+        self.user._set_cli_state(1, '\r*** Reconnected to X\r', True, False)
+        self.run_core(1)
+        self.assertEqual(self.wire_out(), b'last\r\r*** Reconnected to X\rMD1NOD>')
+
+    def test_l4_link_text_before_cli_text_with_unlink(self):
+        other = self._l4_link()
+        other.LINK_rx_buff.buffer_write(b'last\r')
+        self.user._set_cli_state(1, '\r*** Reconnected to X\r', True, True)
+        self.run_core(1)
+        self.assertTrue(self.wire_out().startswith(b'last\r\r*** Reconnected'), self.wire_out())
+        self.assertFalse(self.user.is_link)
+
     def test_circuit_down_buffer_stays(self):
         self.user.circuit = circuit(state=1)
         self.user.tx_buf_rawData.buffer_write(b'first\r')
