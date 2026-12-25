@@ -362,7 +362,7 @@ class BBS_newMSG(tk.Toplevel):
 
         ttk.Label(from_frame, text=f"{self._getTabStr('from')}: ").pack(side=tk.LEFT, expand=False)
 
-        stat_cfg = POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_SYSOP)
+        stat_cfg = ui_access.mirror_of(self._root_win).get_stat_CFGs_by_typ(CLI_TYP_SYSOP)
         opt      = list(stat_cfg.keys())
         if opt:
             self._from_call_var.set(opt[0])
@@ -798,7 +798,7 @@ class BBS_newMSG(tk.Toplevel):
 
     def _insert_ftext_fm_menu(self, f_nr: int):
         try:
-            text, enc = POPT_CFG.get_f_text_fm_id(f_id=f_nr)
+            text, enc = ui_access.mirror_of(self._root_win).get_f_text_fm_id(f_id=f_nr)
         except ValueError:
             return
         if not text:
@@ -819,7 +819,7 @@ class BBS_newMSG(tk.Toplevel):
         if fi is None:
             return
         try:
-            text, enc = POPT_CFG.get_f_text_fm_id(f_id=fi)
+            text, enc = ui_access.mirror_of(self._root_win).get_f_text_fm_id(f_id=fi)
         except ValueError:
             return
         if not text:

@@ -478,7 +478,7 @@ class BBS_fwd_Q(tk.Toplevel):
         # f1
         ttk.Label(f1, text='Filter: ').pack(side='left', anchor='w', padx=10)
         ttk.Label(f1, text='Port: '  ).pack(side='left', anchor='w', padx=0)
-        opt = ['', ''] + list(POPT_CFG.get_port_CFGs().keys())
+        opt = ['', ''] + list(ui_access.mirror_of(self._root_win).get_port_CFGs().keys())
         ttk.OptionMenu(f1,
                        self._port_filter_var,
                        *opt,
@@ -639,7 +639,7 @@ class BBS_fwd_Q(tk.Toplevel):
 
     ###########################################
     def _update_port_tab(self):
-        fwd_port_cfgs = POPT_CFG.get_BBS_cfg().get('fwd_port_cfg', {})
+        fwd_port_cfgs = ui_access.mirror_of(self._root_win).get_BBS_cfg().get('fwd_port_cfg', {})
         for port_id, fwd_port_var in self._state().get('ports', {}).items():
             gui_vars     = self._port_vars.get(port_id, {})
             fwd_port_cfg = fwd_port_cfgs.get(port_id, {})
@@ -668,7 +668,7 @@ class BBS_fwd_Q(tk.Toplevel):
         self._update_bbs_vars()
 
     def _update_port_vars(self):
-        fwd_port_cfgs = POPT_CFG.get_BBS_cfg().get('fwd_port_cfg', {})
+        fwd_port_cfgs = ui_access.mirror_of(self._root_win).get_BBS_cfg().get('fwd_port_cfg', {})
         for port_id, fwd_port_var in self._state().get('ports', {}).items():
             gui_vars     = self._port_vars.get(port_id, {})
             fwd_port_cfg = fwd_port_cfgs.get(port_id, {})
@@ -695,7 +695,7 @@ class BBS_fwd_Q(tk.Toplevel):
             gui_vars['block_fwd_tasks_var'].set(block_fwd_tasks_var)
 
     def _update_bbs_vars(self, event=None):
-        # bbs_fwd_cfg     = POPT_CFG.get_BBS_cfg().get('fwd_bbs_cfg', {})
+        # bbs_fwd_cfg     = ui_access.mirror_of(self._root_win).get_BBS_cfg().get('fwd_bbs_cfg', {})
         bbs_Qvars = self._state().get('partners', {})
 
         for bbs_call, gui_vars in self._bbs_vars.items():

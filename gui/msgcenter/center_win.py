@@ -215,6 +215,8 @@ class NoClientRead:
 class MessageCenter(PoPTToplevel):
     FALLBACK_READ = NoClientRead        # without bbs.msg_list (no client); tests set the old read facade here
     FALLBACK_WRITE = None               # ... and its write facade (None: the write buttons stay grey)
+    FALLBACK_BBS = None                 # ... and f(root_win) -> getter of the BBS object they read (R63 c: the window
+                                        # itself holds no core handler any more; None: no BBS)
 
     def __init__(self, root_win, folder: str = 'pms_in'):
         super().__init__(root_win, size=WIN_SIZE, offset=(20, 20), manager_attr='MSG_Center_win')
@@ -226,7 +228,8 @@ class MessageCenter(PoPTToplevel):
         self.style_name = getattr(root_win, 'style_name', '')
         self.text_size = text_size_cfg(getattr(root_win, 'text_size', DEF_TEXTSIZE))
         self.toplevel_manager = root_win.toplevel_manager
-        self._ph = root_win.get_PH_mainGUI()
+        find_bbs = type(self).FALLBACK_BBS
+        self._bbs_getter = find_bbs(root_win) if callable(find_bbs) else None
         core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
         # S2 (order 8): DEV-BBS' names over the facade; without the module the old facades on the BBS object
         self._port = has_query('bbs.msg_list')
@@ -261,9 +264,6 @@ class MessageCenter(PoPTToplevel):
         self.bind('<Destroy>', self._on_destroy, add='+')
 
     # ------------------------------------------------------------------ BBS_newMSG parent API
-    def get_popt_handler(self):
-        return self._ph
-
     @property
     def newPMS_MSG_win(self):
         return getattr(self.toplevel_manager, 'newPMS_MSG_win', None)
@@ -279,7 +279,7 @@ class MessageCenter(PoPTToplevel):
             self._refresh_tree()
 
     def _get_bbs(self):
-        getter = getattr(self._ph, 'get_bbs', None)
+        getter = self._bbs_getter
         return getter() if callable(getter) else None
 
     def _writer(self):

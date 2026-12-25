@@ -96,7 +96,8 @@ class _Base(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         patch = mock.patch.multiple(cw.MessageCenter, FALLBACK_READ=FakeFacade,      # R62b: the old path's seam
-                                    FALLBACK_WRITE=__import__('bbs.bbs_center_write', fromlist=['x']).BbsCenterWrite)
+                                    FALLBACK_WRITE=__import__('bbs.bbs_center_write', fromlist=['x']).BbsCenterWrite,
+                                    FALLBACK_BBS=lambda root: root.get_PH_mainGUI().get_bbs)    # R63 c
         patch.start()
         self.addCleanup(patch.stop)
         self.bbs = mock.Mock(spec=['get_pms_cfg', 'set_in_msg_notNew'])

@@ -17,6 +17,7 @@ from tkinter import messagebox, ttk
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain import ui_access
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.settings_nav import NavNotebook
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
@@ -67,7 +68,7 @@ class BBSSettingsMain(tk.Toplevel):
         self._root_win.toplevel_manager.settings_win = self
         self.title("PMS/BBS-" + self._getTabStr('settings'))
         ###############################################################
-        self._pms_cfg   = POPT_CFG.get_BBS_cfg()
+        self._pms_cfg   = ui_access.mirror_of(self._root_win).get_BBS_cfg()
         self._pms_cfg0  = copy.deepcopy(self._pms_cfg)      # 'no change' for Cancel
         self._visited   = set()                             # old tabs without has_changes(): opened = maybe changed
         self._busy      = False
