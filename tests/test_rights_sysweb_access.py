@@ -290,7 +290,7 @@ class RightsTabTest(unittest.TestCase):
             tab._load_current()
             # the state comes with the tab's one userdb.access read
             tab._sysweb_frame.load.assert_called_with(gui.current_ent, {'call': 'MD1ABC', 'role': '', 'pw_set': False,
-                                                                        'pw_date': ''})
+                                                                        'pw_date': '', 'remote_locked': mock.ANY})
             tab.save()
         tab._sysweb_frame.save.assert_called_once_with()
 

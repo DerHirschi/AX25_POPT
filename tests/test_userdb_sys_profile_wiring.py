@@ -90,6 +90,8 @@ class WindowFieldTest(TmpDataDirMixin, unittest.TestCase):
         win = self._win()
         win._show_sys_profile()
         self.assertEqual(('automatic', ''), (win._sys_profile_var.get(), win._sys_profile_seen_var.get()))
+        self.assertEqual(win._sys_profile_choices(''), ['automatic'])        # not asked yet
+        win._ask_sys_profiles()                                             # the field shown (<Map>)
         self.assertIn('tnn', win._sys_profile_choices(''))
         self.assertEqual('automatic', win._sys_profile_choices('')[0])
         win._sys_profile_var.set('tnn')
@@ -111,7 +113,8 @@ class WindowFieldTest(TmpDataDirMixin, unittest.TestCase):
         query = QUERIES['userdb.sys_profiles']
         self.assertEqual((query.role, query.local_only, query.slow), ('admin', True, True))
         win = self._win()
-        win._sys_profile_choices('')
+        win._ask_sys_profiles()
+        win._ask_sys_profiles()
         win._sys_profile_choices('')
         self.assertEqual(self.asked, ['userdb.sys_profiles'])
         ids = query.fnc(None)
@@ -135,15 +138,18 @@ class WindowFieldTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_failed_answer_leaves_the_list_empty(self):
         win = self._win(ok=False)
+        win._ask_sys_profiles()
         self.assertEqual(win._sys_profile_choices('tnn'), ['automatic', 'tnn'])
-        self.assertEqual(win._sys_profile_choices('tnn'), ['automatic', 'tnn'])
-        self.assertEqual(self.asked, ['userdb.sys_profiles'])            # not asked again
+        win._ask_sys_profiles()                                             # not answered: asked at the next show
+        self.assertEqual(self.asked, ['userdb.sys_profiles'] * 2)
 
     def test_field_is_built_in_the_window(self):
         import inspect
         from gui.UserDB import guiUserDB
         src = inspect.getsource(guiUserDB.UserDB._build)     # R47 U4: the body of __init__ is _build
         self.assertIn('_sys_profile_cb', src)
+        # R58 USERDB-72: asked when the field is shown, not at the start (two unread results per client at most)
+        self.assertIn("_sys_profile_cb.bind('<Map>', self._ask_sys_profiles", src)
         self.assertIn('_save_sys_profile', inspect.getsource(guiUserDB.UserDB))
 
 

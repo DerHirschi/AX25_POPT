@@ -357,6 +357,7 @@ class UserDB(tk.Toplevel):
         self._sys_profile_cb = ttk.Combobox(sys_f, textvariable=self._sys_profile_var, state='readonly', width=14,
                                             values=self._sys_profile_choices(''))
         self._sys_profile_cb.grid(row=3, column=3, sticky='w', padx=(4, 0))
+        self._sys_profile_cb.bind('<Map>', self._ask_sys_profiles, add='+')
         ttk.Label(sys_f, textvariable=self._sys_profile_seen_var).grid(row=3, column=4, sticky='w', padx=(6, 0))
         ttk.Checkbutton(sys_f, text='Auto Login', variable=self._autoLogin_var).grid(row=4, column=0, columnspan=2,
                                                                                      sticky='w', pady=2)
@@ -797,20 +798,24 @@ class UserDB(tk.Toplevel):
     # -- B6: system profile (UserDB.sys_profile; '' = detect)
     def _sys_profile_choices(self, current: str) -> list:
         """ 'automatic' first, then the profile ids (a chosen id that is gone stays in the list, not lost); the
-            ids: slow query userdb.sys_profiles, asked once per window (R58 USERDB-72), until then none """
+            ids: slow query userdb.sys_profiles (R58 USERDB-72), until it answered none """
         ids = list(getattr(self, '_sys_profile_ids', None) or [])
-        if getattr(self, '_sys_profile_ids', None) is None:
-            self._ask_sys_profiles()
         if current and current not in ids:
             ids.append(current)
         return [self._getTabStr('userdb_sys_profile_auto')] + ids
 
-    def _ask_sys_profiles(self):
+    def _ask_sys_profiles(self, _event=None):
+        """ once, when the field is first shown (<Map> of the combobox, its tab): not at the window's start, where
+            net_seen and peer_params are asked already - the core delivers at most two unread results per client
+            (core/ui_port/events.RESULTS_WAITING_MAX); not answered: asked again at the next show """
+        if getattr(self, '_sys_profile_ids', None) is not None:
+            return
         from gui.guiMain.ui_access import core_query_then
-        self._sys_profile_ids = []          # asked: not again until it answers (an error leaves the list empty)
+        self._sys_profile_ids = []          # asked: not again until it answers
 
         def done(ok, _error, ids):
             if not ok or not isinstance(ids, list):
+                self._sys_profile_ids = None
                 return
             self._sys_profile_ids = [str(i) for i in ids]
             if hasattr(self, '_sys_profile_cb') and self.winfo_exists():

@@ -210,11 +210,14 @@ class TelnetPasswordDialog(tk.Toplevel):
 
     def _save(self):
         password = self._pw1.get()
+        if not password:                # an empty field is no password (the core takes '' as "no new password")
+            self._answer('tn_pw_empty')
+            return
         if password != self._pw2.get():
             self._pw2.set('')
             self._answer('tn_pw_mismatch')
             return
-        # the core checks the rules (telnet_auth.check_password_rules): its error key comes back by job_done
+        # the core checks the other rules (telnet_auth.check_password_rules): the error key comes back by job_done
         self._on_save(password, self._answer)        # Fern-S2 order 7: the core answers (job_done)
         password = None
 

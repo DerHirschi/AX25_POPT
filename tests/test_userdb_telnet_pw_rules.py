@@ -1,7 +1,8 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """ KOORDINATION>USERDB-72/73 (R58): the telnet password dialog of the User-DB window no longer checks the rules
 itself - the core does (userdb.telnet_access_set -> rights_manager -> telnet_auth.apply_password). Each rule
-violated on its own gives its error key through job_done; the dialog shows its text and keeps the input. """
+violated on its own gives its error key through job_done; the dialog shows its text and keeps the input. Only an
+empty field the dialog refuses itself: the core takes '' as "no new password". """
 import gc
 import os
 import unittest
@@ -60,6 +61,8 @@ class TestDialogShowsTheCoreError(unittest.TestCase):
     def test_facade_command_refuses_each_rule(self):
         access = self.frame._user_db_gui.user_db
         for key, password in BROKEN.items():
+            if key == 'tn_pw_empty':
+                continue                    # '' = no new password for the core; the dialog refuses it
             with self.subTest(key):
                 got = []
                 access.call('telnet_access_set', lambda ok, error: got.append((ok, error)), call='MD2SAW',
