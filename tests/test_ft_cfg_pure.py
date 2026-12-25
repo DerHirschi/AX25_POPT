@@ -6,7 +6,29 @@ reentrant, one lock for all threads, blocks another thread.
 import threading
 import unittest
 
+try:
+    from tests.test_import_allowed_pure import violations
+except ImportError:             # run from tests/
+    from test_import_allowed_pure import violations
+
 from cfg import ft_cfg
+
+
+class TestPureImport(unittest.TestCase):
+
+    def test_schema_and_cfg_pure(self):
+        for module in ('cfg.schema.ft', 'cfg.ft_cfg'):
+            with self.subTest(module):
+                self.assertEqual(violations(module), [])
+
+    def test_port_kind_alone_would_count(self):
+        """ counter-check: without cfg.port_kind in the pure sets the schema is not pure """
+        try:
+            import tests.test_ui_port_arch_s2 as S2
+        except ImportError:
+            import test_ui_port_arch_s2 as S2
+        pure = (S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS) - {'cfg.port_kind'}
+        self.assertIn('loads core runtime cfg.port_kind', violations('cfg.schema.ft', pure=pure))
 
 
 class TestLock(unittest.TestCase):

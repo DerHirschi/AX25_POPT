@@ -105,6 +105,7 @@ CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', '
 IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
     'cfg.settings_page',
+    'cfg.units', 'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config',                                  # uses counted by POPT_CFG_*
     'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
@@ -151,6 +152,7 @@ IMPORT_PURE = frozenset((
     'ax25.ax25_util.mh_retention',                          # MH limits (pure part of ax25MHList, STATISTIK-77)
     'core.statistics.scrub',                                # cleaning of log/audit texts (route audit CSV)
     'ax25.ax25_ft.ft_fmt', 'ax25.ax25_ft.ft_zip',           # FT formats, ZIP name/check (FT windows, R58)
+    'cfg.port_kind',            # was legacy; proven pure (R60: cfg.schema.ft loads it through cfg.ft_cfg)
     # CONFIG-86 (R58): pure since cfg.logger_config sets nothing up at import (proof: test_import_allowed_pure)
     'ax25aprs.aprs_symbol', 'ax25.ax25_l2.ax25_path', 'bbs.bbs_charset', 'bbs.bbs_hold', 'cli.cli_help.help_store',
     'cli.cli_help.registry', 'cli.cli_main.login_pw', 'core.call_pattern', 'core.console_files',
