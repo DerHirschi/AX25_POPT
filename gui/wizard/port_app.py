@@ -10,16 +10,16 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 import core.wizard.port_wizard as port_wizard
 from core.wizard.model import WizardRun
-from gui.wizard.core_link import link, ui_client
+from gui.wizard.core_link import build_args, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
 
 
-def station_types() -> dict:
+def station_types(stations: dict) -> dict:
     """ {call: cli type} of the own stations (multicast pseudo stations left out). """
     ret = {}
-    for call, cfg in POPT_CFG.get_stat_CFGs().items():
+    for call, cfg in (stations or {}).items():
         typ = (cfg or {}).get('stat_parm_cli', '')
         if typ == 'MCAST':
             continue
@@ -42,7 +42,10 @@ def open_port_wizard(main_gui):
     if client is None:
         logger.error('Port wizard: no UI client of the core, the wizard can not save')
         return None
-    wizard = port_wizard.build(POPT_CFG.get_port_CFGs(), station_types())
+    parts = build_args(client, 'port')
+    if parts is None:
+        return None
+    wizard = port_wizard.build(parts['ports'], station_types(parts['stations']))
     # the save and the 'port runs' answer run in the core (wizard.apply, wizard.apply_poll)
     run = WizardRun(wizard, ctx=link(wizard, 'port', client, lang))
 

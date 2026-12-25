@@ -155,6 +155,55 @@ def _wizard_port_cfgs(core):
     return _plain_only(POPT_CFG.get_port_CFGs())
 
 
+def _node_call(cfg) -> str:
+    try:
+        from core.routing.config import resolve_node_call
+        return resolve_node_call(cfg, cfg.get_routing_cfg())
+    except Exception as ex:     # noqa: only the converse hint needs it ('?' for the automatic host name)
+        from cfg.logger_config import logger
+        logger.warning(f'Converse wizard: node call not resolved: {ex!r}')
+        return ''
+
+
+# the config parts build() of a wizard window takes (R63: the windows read no POPT_CFG)
+BUILD_PARTS = {
+    'routing': lambda cfg: cfg.get_routing_cfg(),
+    'ports': lambda cfg: cfg.get_port_CFGs(),
+    'stations': lambda cfg: cfg.get_stat_CFGs(),
+    'station_keys': lambda cfg: list(cfg.get_stat_CFG_keys()),
+    'converse': lambda cfg: cfg.get_converse_cfg(),
+    'aprs_ais': lambda cfg: cfg.get_CFG_aprs_ais(),
+    'aprs_igate': lambda cfg: cfg.get_CFG_aprs_igate(),
+    'beacon_tasks': lambda cfg: cfg.get_Beacon_tasks(),
+    'node_call': _node_call,
+}
+BUILD_ARGS = {
+    'access': ('stations',),
+    'aprs': ('aprs_ais', 'aprs_igate', 'ports', 'station_keys'),
+    'beacon': ('ports', 'station_keys', 'beacon_tasks'),
+    'converse': ('converse', 'ports', 'node_call', 'stations'),
+    'netrom': ('routing', 'ports', 'stations'),
+    'node': ('routing', 'ports', 'stations'),
+    'port': ('ports', 'stations'),
+    'tnn': ('routing', 'ports', 'stations', 'converse'),
+}
+
+
+@query('wizard.build_args', role='admin', local_only=True, args={'wizard': str})
+def _wizard_build_args(core, wizard):
+    """ the config parts a wizard window builds its wizard from {part: value} (routing, ports, stations, ...),
+    plain data only (no bytes), read only """
+    from cfg.popt_config import POPT_CFG
+    parts = BUILD_ARGS.get(wizard)
+    if parts is None:
+        raise ValueError(f'unknown wizard {wizard!r} (known: {", ".join(sorted(BUILD_ARGS))})')
+    out = {}
+    for part in parts:
+        value = _plain_only(BUILD_PARTS[part](POPT_CFG))
+        out[part] = None if value is _DROP else value
+    return out
+
+
 @query('wizard.access_info', role='admin', local_only=True, args={'call': str})
 def _wizard_access_info(core, call):
     """ the access state of a call for the access wizard (prp_set, tn_mode, tn_pw_set, level), read only """

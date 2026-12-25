@@ -13,21 +13,10 @@ from cfg.popt_config import POPT_CFG
 import core.wizard.converse_wizard as converse_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.beacon_app import _settings_open_fnc
-from gui.wizard.core_link import ask, link, ui_client
+from gui.wizard.core_link import ask, build_args, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
-
-
-def node_call() -> str:
-    """ The node call (automatic converse host name), '' when there is none. """
-    try:
-        from core.routing.config import resolve_node_call
-        return resolve_node_call(POPT_CFG, POPT_CFG.get_routing_cfg())
-    except Exception as ex:
-        # only the hint text needs it: '?' is shown for the automatic host name
-        logger.warning(f'Converse wizard: node call not resolved: {ex!r}')
-        return ''
 
 
 def open_converse_wizard(main_gui):
@@ -51,9 +40,12 @@ def open_converse_wizard(main_gui):
         # the running converse decides (wizard.converse_l4); no answer = 'NET/ROM not available': the wizard
         # shows the hint, the link waits for routing
         return bool(ask(client, 'wizard.converse_l4', False))
-    wizard = converse_wizard.build(POPT_CFG.get_converse_cfg(), POPT_CFG.get_port_CFGs(), node_call(),
+    parts = build_args(client, 'converse')
+    if parts is None:
+        return None
+    wizard = converse_wizard.build(parts['converse'], parts['ports'], parts['node_call'],
                                    l4_available, settings_open=_settings_open_fnc(main_gui),
-                                   stations=POPT_CFG.get_stat_CFGs())
+                                   stations=parts['stations'])
     run = WizardRun(wizard, ctx=link(wizard, 'converse', client, lang))      # the save runs in the core
 
     def on_close(_run):

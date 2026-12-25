@@ -8,7 +8,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 import core.wizard.access_wizard as access_wizard
 from core.wizard.model import WizardRun
-from gui.wizard.core_link import ask, link, ui_client
+from gui.wizard.core_link import ask, build_args, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -35,7 +35,10 @@ def open_access_wizard(main_gui):
     def info_of(call):
         # the current access state of the call, from the core's UserDB (wizard.access_info)
         return ask(client, 'wizard.access_info', empty, call=str(call or '')) if call else dict(empty)
-    wizard = access_wizard.build(POPT_CFG.get_stat_CFGs(), info_of=info_of)
+    parts = build_args(client, 'access')
+    if parts is None:
+        return None
+    wizard = access_wizard.build(parts['stations'], info_of=info_of)
     run = WizardRun(wizard, ctx=link(wizard, 'access', client, lang))      # the save runs in the core
 
     def on_close(_run):
