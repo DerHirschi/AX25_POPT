@@ -41,5 +41,20 @@ class TestDamaModel(unittest.TestCase):
         self.assertEqual(sorted(got[0]), sorted(self.PURE))
 
 
+class TestStationMonitorModel(unittest.TestCase):
+    def test_no_core_import(self):
+        self.assertEqual([m for m, _n in _imports('gui/station_monitor/model.py') if m.startswith('core.diag')], [])
+
+    def test_without_a_snapshot_function_an_error(self):
+        """ no hidden way into the core: the poller counts an error, the dump names it """
+        from gui.station_monitor import model as M
+        poller = M.SnapshotPoller(object(), 'MD1XYZ')
+        poller._run()
+        self.assertEqual((poller.latest, poller.errors, poller.busy), (None, 1, False))
+        got = []
+        M.save_station_dump(object(), 'MD1XYZ', done=lambda p, e: got.append((p, e))).join(5)
+        self.assertEqual(got, [('', 'LookupError: ' + M.NO_SOURCE)])
+
+
 if __name__ == '__main__':
     unittest.main()
