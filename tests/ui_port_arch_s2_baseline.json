@@ -42,10 +42,6 @@
  "gui/msgcenter/signature_win.py": {
   "POPT_CFG_read": 1
  },
- "gui/planner/window.py": {
-  "get_PH_mainGUI": 1,
-  "live_handed": 1
- },
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1
  },

@@ -14,9 +14,9 @@ from tkinter import messagebox, ttk
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.ui_access import core_call_then, core_query, core_query_then, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
+from gui.planner.rules_remote import RemoteRules
 from gui.planner.rules_tab import RulesTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
-import schedule.rule_view as rv
 import schedule.plan_view as m
 from gui.routing.common import palette
 
@@ -234,7 +234,6 @@ class PlannerWin(PoPTToplevel):
         self.title(tr('pl_win_title'))
         self.minsize(760, 440)
         self._gui_root = root_win                                   # ui_access: the main window's UiClient
-        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None   # rules tab (R64)
         self._plan = dict(NO_PLAN)                                  # the last sched.plan answer
         self._hist_recs = []                                        # the last sched.history answer
         self._hist_job = 0                                          # its open slow question
@@ -254,8 +253,8 @@ class PlannerWin(PoPTToplevel):
         self.tabs.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
         panes = ttk.Panedwindow(self.tabs, orient=tk.VERTICAL)
         self.tabs.add(panes, text=tr('pl_tab_plan'))
-        get_auto = getattr(self._ph, 'get_automation', None)          # PLAN-AUTOMATION>SCHEDULER-17
-        self.rules_tab = RulesTab(self.tabs, tr, api_getter=lambda: rv.api(get_auto))
+        lang = lambda: 'de' if POPT_CFG.get_guiCFG_language() == 0 else 'en'
+        self.rules_tab = RulesTab(self.tabs, tr, api_getter=lambda: RemoteRules(self, lang))   # automation.rules.* (R64)
         self.tabs.add(self.rules_tab, text=tr('pl_tab_rules'))
         top = ttk.Frame(panes)
         bottom = ttk.Frame(panes)
