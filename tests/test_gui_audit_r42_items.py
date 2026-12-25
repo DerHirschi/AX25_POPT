@@ -15,6 +15,7 @@ from gui.guiMain.frames import guiMain_TabbedSideFrame as side_mod
 from sound import popt_sound
 from sound.null_sound import NullSound
 from gui.guiMain.sound_access import STATE_OFF
+from tests.gui_sound_fake import CoreSound
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -90,18 +91,20 @@ class TestSilentHint(unittest.TestCase):
                                guiChannels=mock.Mock(), hint_silent=mock.Mock(), _getTabStr=lambda k: k)
 
     def test_speech_switch_on_without_voice_says_it(self):
-        snd = SimpleNamespace(master_sprech_on=False, speech_available=lambda: False)
-        with mock.patch.object(gm, 'SOUND', snd):
-            g = self.gui(True)
-            gm.PoPT_GUI_Main.chk_master_sprech_on(g)
-        self.assertTrue(snd.master_sprech_on)
+        sound = CoreSound(speech_on=False, speech_ok=False).patch(self)        # R63 S2: sound.set of the core
+        g = self.gui(True)
+        gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+        self.assertEqual(sound.sets, [{'speech_on': True}])
         g.hint_silent.assert_called_once_with('gtab_glb_speech', 'sprech_no_voice')
 
-    def test_speech_with_voice_quiet(self):
-        snd = SimpleNamespace(master_sprech_on=False, speech_available=lambda: True)
-        with mock.patch.object(gm, 'SOUND', snd):
-            g = self.gui(True)
-            gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+    def test_speech_with_voice_or_off_quiet(self):
+        sound = CoreSound(speech_on=False, speech_ok=True).patch(self)
+        g = self.gui(True)
+        gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+        sound.st['speech_ok'] = False
+        g.setting_sprech.set(False)
+        gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+        self.assertEqual(sound.sets, [{'speech_on': True}, {'speech_on': False}])
         g.hint_silent.assert_not_called()
 
     def test_hint_shows_the_text(self):
