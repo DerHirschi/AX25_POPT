@@ -881,7 +881,8 @@ class BoxCLI(DefaultCLI):
                 return
             self._out_msg.pop('guest_unverified', None)
             # one way for prompt and web (webmail N1): text check, store, forward
-            res = self._bbs.submit_prepared(self._out_msg, sync=True)
+            # PRIO 90: the charset the user typed in - the mail footer's cs digit (KOORDINATION R64)
+            res = self._bbs.submit_prepared(self._out_msg, sync=True, enc=str(self._encoding[0] or ''))
             if not res['ok']:
                 logger.error(self._logTag + f"_s8: {res['text_key']} mid {res['mid']}")
                 BBS_LOG.error(self._logTag + f"_s8: {res['text_key']} mid {res['mid']}")
