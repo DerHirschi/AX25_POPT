@@ -34,17 +34,14 @@ TK_MODULES = ('tkinter', '_tkinter')
 STATE_NAMES = frozenset(S2.SINGLETONS | S2.HANDLER_NAMES | {'POPT_CFG', 'USER_DB'})
 
 
-# R60 (KOORDINATION>CONFIG-99, step 0): the prefix cfg.schema is free in the ratchet (IMPORT_ALLOWED_PREFIXES), so every
+# R60 (KOORDINATION>CONFIG-99, step 0; general, port_stat, printer pure since step 1): the prefix cfg.schema is free in the ratchet (IMPORT_ALLOWED_PREFIXES), so every
 # schema module must be pure. These were not when the check came: the list only shrinks (a module that became pure
 # must leave it, a new impure one fails). Owners: KOORDINATION>CONFIG-99 2./3.
 KNOWN_IMPURE_SCHEMA_R60 = frozenset((
-    'cfg.schema.ax25',              # ax25_l3.eax_config, rnr_courtesy, ax25_ports.dama_*, port_group, port_limits
+    'cfg.schema.ax25',              # ax25_l3.rnr_courtesy, ax25_ports.dama_*, port_group (a lock), port_limits
     'cfg.schema.bbs',               # bbs.bbs_mail_beacon
-    'cfg.schema.ft',                # cfg.port_kind, cfg.ft_cfg (FT_CFG_LOCK)
-    'cfg.schema.general',           # cfg.units, cfg.value_check
+    'cfg.schema.ft',                # cfg.ft_cfg holds FT_CFG_LOCK (DEV-FileTransfer)
     'cfg.schema.net_inventory',     # core.net_inventory.*
-    'cfg.schema.port_stat',         # cfg.port_kind
-    'cfg.schema.printer',           # cfg.value_check
     'cfg.schema.routing',           # core.routing.debug_log (a logging handler)
 ))
 KNOWN_IMPURE_SCHEMA = KNOWN_IMPURE_SCHEMA_R60

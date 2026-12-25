@@ -104,18 +104,19 @@ CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', '
                            'cli', 'fnc', 'converse', 'sound', 'mesh', 'netrom'))
 IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
-    'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
+    'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config',                                  # uses counted by POPT_CFG_*
     'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
-    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',
-    'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
+    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',   # limit tables of the settings dialogs
 ))
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
 # no Tk, no core state, transitively over what they load
 IMPORT_PURE = frozenset((
     'cfg.logger_config', 'cfg.log_helpers', 'cfg.cfg_notices',      # no state at import since CONFIG-86
+    'cfg.units', 'cfg.port_kind',       # from the legacy list, proven pure (R60 CONFIG-99 1.): unit and port kind tables
+    'ax25.ax25_l3.eax_config',          # from the legacy list, proven pure (R60): EAX limits of the settings dialogs
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
     'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',
     'ax25aprs.aprs_tracer_model',
@@ -172,6 +173,7 @@ IMPORT_PURE = frozenset((
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
 IMPORT_PURE_DEPS = frozenset((
+    'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
     'ax25.ax25Error', 'ax25.ax25_netrom.ax25NetRom', 'ax25.ax25_netrom.monitor',   # loaded by ax25dec_enc
     'core.ext_process.direwolf',        # read_conf reads a file
     'core.ext_process.direwolf_conf',   # write_conf, is_generated_file, list_audio_devices (files, arecord)
