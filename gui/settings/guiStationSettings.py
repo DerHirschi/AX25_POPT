@@ -8,7 +8,7 @@ from tkinter.colorchooser import askcolor
 # Automatische Port-Erkennung
 import serial.tools.list_ports
 
-from cfg.constant import COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
+from cfg.constant import COLOR_MAP, CLI_NAMES, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, keep_stored, stored_name
@@ -17,7 +17,6 @@ from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
-from cli import CLI_OPT
 import cli.cli_prompt as cli_prompt
 import cli.cli_winstop as cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
@@ -156,7 +155,7 @@ class StatSetTab:
         #########################################################################
         # CLI
         ttk.Label(cli_f, text='Station-Typ:').pack(side='left', padx=5)
-        opt = list(CLI_OPT.keys())
+        opt = list(CLI_NAMES)                   # = cli.CLI_OPT keys (R61, test)
         opt = [self._cli_select_var.get()] + opt
         cli = ttk.OptionMenu(cli_f, self._cli_select_var, *opt, command=self.chk_CLI)
         cli.pack(side='left')

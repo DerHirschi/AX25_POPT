@@ -501,3 +501,5 @@ CLI_TYP_MCAST    = 'MCAST'
 CLI_TYP_NO_CLI   = 'NO-CLI'
 CLI_TYP_TASK_FWD = 'Task: FWD'
 CLI_TYP_TNC      = 'TNC'      # station served by a TNC2-EMU port (DEV-TNC): no CLI, app binding
+# the station types of cli.CLI_OPT in its order, without loading the CLI frontends (R61: the station settings)
+CLI_NAMES = (CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_NO_CLI, CLI_TYP_PIPE, CLI_TYP_MCAST, CLI_TYP_BOX, CLI_TYP_CONVERSE)
