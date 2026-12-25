@@ -50,7 +50,7 @@ class TestP6(_Tab):
             self.event(f'MD{n}AAA', path=['MD9DIG'])
         self.mirror.get_stat_CFG_keys.reset_mock()
         with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys') as raw:
-            self.tab._update_Node_pos(1)
+            self.tab._update_node_pos(1)
         raw.assert_not_called()                                         # S2: through the mirror only
         self.mirror.get_stat_CFG_keys.assert_called_once_with()
 
@@ -63,7 +63,7 @@ class TestP6(_Tab):
     def test_each_edge_drawn_once(self):
         self.tab._store.set(1, {'HOME': ['MD2AAA'], 'MD2AAA': ['HOME', 'MD3BBB'], 'MD3BBB': ['MD2AAA']}, 'HOME', 7)
         with mock.patch.object(self.tab, '_add_edge', wraps=self.tab._add_edge) as add:
-            self.tab._update_Node_pos(1)
+            self.tab._update_node_pos(1)
         self.assertEqual(add.call_count, 2)
         self.assertEqual(sorted(map(sorted, self.tab._g.edges())), [['HOME', 'MD2AAA'], ['MD2AAA', 'MD3BBB']])
 
@@ -71,7 +71,7 @@ class TestP6(_Tab):
         self.mirror.get_stat_CFG_keys.side_effect = OSError('gone')
         self.tab._store.set(1, {'HOME': ['MD2AAA']}, 'HOME', 7)
         with self.assertLogs('', 'WARNING'):
-            self.tab._update_Node_pos(1)
+            self.tab._update_node_pos(1)
         self.assertEqual(sorted(self.tab._g.nodes()), ['HOME', 'MD2AAA'])
 
     def test_path_walk_as_before(self):
@@ -100,7 +100,7 @@ class TestP7(_Tab):
         self.assertEqual(last_hop, 'HOME')
         self.assertEqual(paths, {'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB'], 'MD3BBB': ['HOME']})
         self.assertEqual(self.tab._connected_path[1], ['HOME'])
-        self.tab._update_Node_pos(1)
+        self.tab._update_node_pos(1)
         with mock.patch.object(self.tab._plot1, 'text') as text:
             self.tab._update_node_label(1)
         red = [c.kwargs['s'] for c in text.call_args_list if c.kwargs['bbox']['facecolor'] == '#f70505']
@@ -115,12 +115,12 @@ class TestP7(_Tab):
         with mock.patch.object(self.tab, 'update_plot_f_ch'):
             self.event('MD2AAA')
         self.tab._store.set(1, {'MD1XYZ': ['MD2AAA']}, 'MD2AAA', 7)    # stored before R58 with the raw call
-        self.tab._update_Node_pos(1)
+        self.tab._update_node_pos(1)
         self.assertEqual(self.tab._g.edges['HOME', 'MD2AAA']['color'], 'red')
 
     def test_stored_own_call_next_to_home_no_loop(self):
         self.tab._store.set(1, {'HOME': ['MD1XYZ', 'MD2AAA']}, 'HOME', 7)
-        self.tab._update_Node_pos(1)
+        self.tab._update_node_pos(1)
         self.assertEqual(sorted(map(sorted, self.tab._g.edges())), [['HOME', 'MD2AAA']])
 
 
@@ -131,7 +131,7 @@ class TestP8(_Tab):
             self.event('MD2AAA', ch_id=1)
             self.event('MD3BBB', ch_id=2)
         with mock.patch.object(self.tab._plot1, 'text') as text:
-            self.tab._update_Graph(2)
+            self.tab._update_graph(2)
         red = [c.kwargs['s'] for c in text.call_args_list if c.kwargs['bbox']['facecolor'] == '#f70505']
         self.assertEqual(red, ['MD3BBB'])
 
@@ -158,12 +158,12 @@ class TestP9(_Tab):
 
     def test_last_positions_are_the_start(self):
         self.event('MD3BBB', path=['MD2AAA'])
-        self.tab._update_Node_pos(1)
+        self.tab._update_node_pos(1)
         first = dict(self.tab._pos)
         self.assertEqual(self.calls[0][1], {})                          # nothing drawn yet: no start
         self.tab.resetHome_LivePath_plot_task(1)
         self.event('MD4CCC')
-        self.tab._update_Node_pos(1)
+        self.tab._update_node_pos(1)
         nodes, start, seed = self.calls[1]
         self.assertEqual(set(start), set(first))                        # the old nodes, the new one at random
         self.assertIn('MD4CCC', nodes)
@@ -173,16 +173,51 @@ class TestP9(_Tab):
 
     def test_new_seed_new_layout(self):
         self.event('MD2AAA')
-        self.tab._update_Node_pos(1)
+        self.tab._update_node_pos(1)
         self.tab._refresh_btn()                                         # button: a new layout
         self.assertEqual(self.calls[-1][1], {})
 
     def test_channels_apart(self):
         self.event('MD2AAA', ch_id=1)
         self.event('MD2AAA', ch_id=2)
-        self.tab._update_Node_pos(1)
-        self.tab._update_Node_pos(2)
+        self.tab._update_node_pos(1)
+        self.tab._update_node_pos(2)
         self.assertEqual(self.calls[-1][1], {})                         # channel 2 does not start from 1
+
+
+def _old_is_conn_path(conn_path, nodes):
+    """ _is_conn_path until R58 (review P11: a dead branch, a list compare per step) """
+    if not conn_path:
+        return False
+    if conn_path == list(nodes):
+        return True
+    for node1, node2 in zip(nodes, nodes[1:]):
+        for i in range(len(conn_path) - 1):
+            if [node1, node2] == conn_path[i:i + 2] or [node2, node1] == conn_path[i:i + 2]:
+                return True
+    return False
+
+
+class TestP11(_Tab):
+    def test_conn_path_as_before(self):
+        import itertools
+        names = ['HOME', 'MD2AAA', 'MD3BBB', 'MD4CCC']
+        for length in range(1, 5):
+            for conn_path in itertools.permutations(names, length):
+                self.tab._connected_path[1] = list(conn_path)
+                for edge in itertools.permutations(names, 2):
+                    with self.subTest(conn_path=conn_path, edge=edge):
+                        self.assertEqual(self.tab._is_conn_path(1, edge), _old_is_conn_path(list(conn_path), edge))
+
+    def test_no_dead_code_in_init(self):
+        import ast
+        import inspect
+        import textwrap
+        tree = ast.parse(textwrap.dedent(inspect.getsource(self.lcp.LiveConnPath.__init__)))
+        strings = [n for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
+                   and isinstance(n.value.value, str)]
+        self.assertEqual(strings, [])                                   # the test data string is gone
+        self.assertNotIn('#self.', inspect.getsource(self.lcp))         # commented-out code
 
 
 class TestStoreStep(unittest.TestCase):

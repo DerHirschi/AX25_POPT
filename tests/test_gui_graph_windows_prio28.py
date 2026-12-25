@@ -118,7 +118,7 @@ class TestPacmanTab(_Tk):
 
     def test_hidden_tab_does_not_draw_and_catches_up(self):
         tab = self._tab()                                       # root withdrawn: not viewable
-        with mock.patch.object(tab, '_update_Node_pos') as layout:
+        with mock.patch.object(tab, '_update_node_pos') as layout:
             tab.update_plot_f_ch(1)
             tab._redraw()                                       # R58 P2: drawn after REDRAW_MS - here at once
             layout.assert_not_called()                          # G6

@@ -241,7 +241,7 @@ class TestTab(_Tk):
         from gui.plots import guiLiveConnPath as lcp
         tab = self.tab()
         with mock.patch.object(lcp, 'core_call_then') as call, mock.patch.object(tab, 'update_plot_f_ch'), \
-                mock.patch.object(tab, '_update_Graph'):
+                mock.patch.object(tab, '_update_graph'):
             tab.add_LivePath_plot_task(('MD4CCC', 1, None, []))         # no port: nothing for the netplan
             self.assertEqual(tab._get_ch_data(1)[1], 'MD4CCC')
             tab.resetHome_LivePath_plot_task(1)

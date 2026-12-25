@@ -10,9 +10,12 @@ import logging
 import time
 import tkinter as tk
 from tkinter import ttk
+from typing import Optional
+
+import networkx as nx
+from matplotlib.figure import Figure
 
 from gui import FigureCanvasTkAgg as FIGc
-import networkx as nx
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -25,13 +28,11 @@ NETPLAN_WAIT_S = 5.0        # a sent mh.netplan_add whose job_done got lost bloc
 SENT_NODES_MAX = 1000       # nodes per port whose sent hops are remembered (the core keeps 1000 per port too)
 REDRAW_MS = 150             # Pacman review P2: a burst of live path events is drawn once, at most every REDRAW_MS
 
-from matplotlib.figure import Figure
 
 class LiveConnPath(ttk.Frame):
     def __init__(self, gui_root_cl, tabctl):
         ttk.Frame.__init__(self, tabctl)
         self.pack(fill='both', expand=True)
-        # self._root_win = root_win
         self._gui_root     = gui_root_cl
         self._lang         = POPT_CFG.get_guiCFG_language()
         stored             = self._stored_paths(gui_root_cl)
@@ -40,43 +41,19 @@ class LiveConnPath(ttk.Frame):
         self._netplan      = {}     # port_id -> {node: hops} not sent yet (merged; one mh.netplan_add at a time)
         self._netplan_wait = 0.0    # monotonic time until which the sent mh.netplan_add is waited for
         self._netplan_sent = {}     # port_id -> {node: set of hops sent} (Pacman review P4: only new hops go)
-        # ================================
-        self._pos            = None
-        self._connected_path = {}
-        # ================================
-        #self._path_data      = {}
-        #path_data       = POPT_CFG.get_pacman_data()
-        #for ch_id, ch_data in path_data.items():
-        #    path_data, last_hop, seed = ch_data
-        #    self._path_data[ch_id] = path_data, 'HOME', seed
-        # self._path_data = POPT_CFG.get_pacman_data()
-        """
-        test_data = {
-            1: ({
-                'Home': ['test1', 'test3'],
-                'test3': ['AAAA', 'BBBB'],
-                'BBBB': ['CCCC'],
-            }, 'LAST_HOPP'),
-        }
-        """
-        ##########################
-        # Plot Frame
+        self._pos            = None     # {node: position} drawn
+        self._connected_path = {}       # ch_id -> [HOME, ..., last hop]: the red edges
+        # plot frame
         g_frame = ttk.Frame(self)
         g_frame.pack(fill='both', expand=True)
 
         # PRIO 28 G2: a plain Figure, not registered in pyplot
         self._fig = Figure(dpi=50)
         self._plot1 = self._fig.add_subplot(111)
-        # self._plot2 = self._plot1.twinx()
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FIGc(self._fig, master=g_frame)
         self._canvas.get_tk_widget().pack(expand=True, fill='both')
-        # Werkzeugleisten für die plots erstellen
-        # toolbar1 = NavigationToolbar2Tk(self._canvas, g_frame)
-        # toolbar1.update()
-        # toolbar1.pack(side=tk.TOP, fill=tk.X)
-        ####################################
-        # BTN Fram
+        # buttons
         btn_frame = ttk.Frame(self)
         btn_frame.pack()
         ttk.Button(btn_frame, text='Refresh', command=self._refresh_btn).pack(side="left", padx=20)
@@ -112,12 +89,12 @@ class LiveConnPath(ttk.Frame):
         self._send_netplan()        # what a refused command left, a chance more
         return self._store.to_config() if self._stored_read else None
 
-    # ======================================
+    # ====================================== from the main window (guiMain add_LivePath_plot / resetHome_...)
     def add_LivePath_plot_task(self, arg: tuple):
+        """ a live path event (node, ch_id, port_id, digi path): the connection of the channel went on to node """
         node, ch_id, port_id, path = arg
         if path is None:
             path = []
-        # print(f"CH: {ch_id} self.CH_ID: {self.channel_index} - Node: {node} - Path: {path}")
         self._own = self._own_calls()       # once per event (review P6: once per edge and node before)
         changed = [self.change_node(node=digi, ch_id=ch_id, port_id=port_id) for digi in path]
         changed.append(self.change_node(node=node, ch_id=ch_id, port_id=port_id))
@@ -143,26 +120,21 @@ class LiveConnPath(ttk.Frame):
                 self._netplan_merge(port_id, node, new)
 
     def resetHome_LivePath_plot_task(self, ch_id: int):
-        # print(f"CH: {ch_id} self.CH_ID: {self.channel_index} - RESET")
+        """ the connection of the channel ended: back at HOME """
         self._reset_last_hop(ch_id=ch_id)
         if ch_id == self._gui_root.channel_index:
-            #if not POPT_CFG.get_pacman_fix():
             self.update_plot_f_ch(ch_id=ch_id)
 
-    # ======================================
+    # ====================================== buttons
     def _reset_btn(self, event=None):
-        #self._path_data[self._gui_root.channel_index] = ({}, 'HOME', int(random.randint(1, 10000)))
         self._store.reset(self._gui_root.channel_index)
-        self._update_Graph(self._gui_root.channel_index)
+        self._update_graph(self._gui_root.channel_index)
 
     def _refresh_btn(self, event=None):
         self._new_seed()
-        self._update_Graph(self._gui_root.channel_index)
+        self._update_graph(self._gui_root.channel_index)
 
     def _new_seed(self):
-        #path_data, last_hop, seed = self._get_ch_data(self._gui_root.channel_index)
-        #seed = random.randint(1, 10000)
-        #self._path_data[self._gui_root.channel_index] = dict(path_data), str(last_hop), int(seed)
         self._store.new_seed(self._gui_root.channel_index)
 
     def _visible(self) -> bool:
@@ -174,9 +146,9 @@ class LiveConnPath(ttk.Frame):
     def _on_map(self, event=None):
         if self._pending_ch is not None:
             ch_id, self._pending_ch = self._pending_ch, None
-            self._update_Graph(ch_id)
+            self._update_graph(ch_id)
 
-    def _update_Graph(self, ch_id: int):
+    def _update_graph(self, ch_id: int):
         # PRIO 28 G6: the spring layout costs CPU in the Tk thread on every channel switch; skip it while the
         # tab is hidden and draw once when it is shown
         if not self._visible():
@@ -187,7 +159,7 @@ class LiveConnPath(ttk.Frame):
         if key == self._drawn_key:
             return                  # P2: the same graph is drawn already (a live path event changed nothing seen)
         self._drawn_key = key
-        self._update_Node_pos(ch_id)
+        self._update_node_pos(ch_id)
         self._update_node_label(ch_id)
         self._plot1.axis('off')
         # PRIO 28 G1: draw_idle, no flush_events (it ran Tk events in the middle of a channel switch)
@@ -198,33 +170,26 @@ class LiveConnPath(ttk.Frame):
         channel, the graph the given one) """
         if not self._pos:
             return
-        last_hop = self._get_ch_data(ch_id)[1]
-        last_hop = self._home(last_hop)
-        tmp = []
+        last_hop = self._home(self._get_ch_data(ch_id)[1])
         for node_name, l_pos in self._pos.items():
-            if node_name not in tmp:
-                tmp.append(node_name)
-                if node_name == last_hop:
-                    node_color = '#f70505'
-                else:
-                    node_color = 'black'
-                self._plot1.text(l_pos[0], l_pos[1] + 0.06,
-                                 s=node_name,
-                                 color='#ffffff',
-                                 bbox=dict(
-                                     facecolor=node_color,
-                                     edgecolor='#ffffff',
-                                     boxstyle='round',
-                                     alpha=0.5,),
-                                 horizontalalignment='center',
-                                 fontsize=15
-                                 )
+            node_color = '#f70505' if node_name == last_hop else 'black'
+            self._plot1.text(l_pos[0], l_pos[1] + 0.06,
+                             s=node_name,
+                             color='#ffffff',
+                             bbox=dict(
+                                 facecolor=node_color,
+                                 edgecolor='#ffffff',
+                                 boxstyle='round',
+                                 alpha=0.5,),
+                             horizontalalignment='center',
+                             fontsize=15
+                             )
 
-    def _update_Node_pos(self, ch_id: int):
+    def _update_node_pos(self, ch_id: int):
         self._plot1.clear()
         self._g.clear()
         self._pos = None
-        path_data, last_hop, seed = self._get_ch_data(ch_id)
+        path_data, _last_hop, seed = self._get_ch_data(ch_id)
         if not path_data:
             return
         self._own = self._own_calls()       # once per drawing (review P6: a config read per edge before)
@@ -259,7 +224,6 @@ class LiveConnPath(ttk.Frame):
                              node_color='#386de0',
                              edge_color=colors,
                              width=list(weights),
-                             # alpha=0.7
                              )
 
     def _add_edge(self, e1: str, e2: str, col='white', weight=1.2):
@@ -280,24 +244,18 @@ class LiveConnPath(ttk.Frame):
             log_throttled(logger, logging.WARNING, 'pacman_own_calls', f"Pacman: own calls not read: {ex!r}")
             return set()
 
-    def _get_ch_data(self, ch_id: int):
-        # return self._path_data.get(ch_id, ({}, 'HOME', int(random.randint(1, 10000))))
+    def _get_ch_data(self, ch_id: int) -> tuple:
+        """ (paths copy, last_hop, seed) of the channel """
         return self._store.get(ch_id)
 
-    def _is_conn_path(self, ch_id: int, nodes: tuple):
-        conn_path = list(self._connected_path.get(ch_id, ['HOME']))
-        if not conn_path:
-            return False
-        if conn_path == list(nodes):
-            return True
-        for node1, node2 in zip(nodes, nodes[1:]):
-            for i in range(len(conn_path) - 1):
-                if [node1, node2] == conn_path[i:i + 2] or [node2, node1] == conn_path[i:i + 2]:
-                    return True
-        return False
+    def _is_conn_path(self, ch_id: int, edge: tuple) -> bool:
+        """ True if the edge (node1, node2) is a step of the connected path of the channel, either way """
+        conn_path = self._connected_path.get(ch_id, ['HOME'])
+        steps = set(zip(conn_path, conn_path[1:]))
+        node1, node2 = edge
+        return (node1, node2) in steps or (node2, node1) in steps
 
-    ###############################################
-    #
+    # ====================================== the path table and the netplan
     def change_node(self, ch_id: int, node: str, port_id: int) -> bool:
         """ True if the path table of the channel changed (port_id: the netplan, add_LivePath_plot_task) """
         node = self._home(node)
@@ -340,12 +298,12 @@ class LiveConnPath(ttk.Frame):
         self._send_netplan()
 
     def _reset_last_hop(self, ch_id: int):
-        path_data, last_hop, seed = self._get_ch_data(ch_id)
-        last_hop = 'HOME'
-        self._store.set(ch_id, path_data, last_hop, seed)
+        path_data, _last_hop, seed = self._get_ch_data(ch_id)
+        self._store.set(ch_id, path_data, 'HOME', seed)
         self._connected_path[ch_id] = ['HOME']
 
-    def update_plot_f_ch(self, ch_id: int or None = None):
+    # ====================================== drawing
+    def update_plot_f_ch(self, ch_id: Optional[int] = None):
         """ the graph of ch_id (None: the current channel) is drawn once after REDRAW_MS, however many live path
         events asked for it meanwhile (Pacman review P2: each was a full spring layout in the Tk thread) """
         if self._closed:
@@ -362,7 +320,7 @@ class LiveConnPath(ttk.Frame):
         self._redraw_job = None
         ch_id, self._redraw_ch = self._redraw_ch, None
         if ch_id is not None:
-            self._update_Graph(ch_id)
+            self._update_graph(ch_id)
 
     def _graph_key(self, ch_id: int) -> tuple:
         """ what the drawing shows: the edges with their colour, the marked last hop and the layout seed """
