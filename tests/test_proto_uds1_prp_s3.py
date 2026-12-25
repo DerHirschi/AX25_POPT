@@ -3,10 +3,11 @@ PRIO 91 UDS1 S3 (OPT 29): independent tests of DEV-Testwache, written from the s
 (doc/protokolle/userdb_sync.md 2, 3.1, 3.1a, 3.2, 5; prp.md 2, 2.2, 2.3, 3.7a) and the test interface
 tests/prp_uds1_link.py. The hub is driven the way the PRP tests of DEV-PRP drive it (SyncHub, SyncPartners,
 SyncState). Byte budgets of the user (KOORDINATION, "extremely data saving"): UDS1 without frame - nothing new
-<= 90 B, one field <= 115 B, 100 x 2 fields <= 1000 B, 500 x 2 fields <= 4.5 KiB; the OPT 29 frame adds <= 24 B per
+<= 90 B, one field <= 115 B, 100 x 2 fields <= 1200 B (KOORDINATION, realistic values), 500 x 2 fields <= 4.5 KiB; the OPT 29 frame adds <= 24 B per
 frame. Parts <= 2 KB. Parts not built yet skip. Calls invented (MD<n>xxx), no user data.
 """
 import os
+import re
 import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
@@ -281,7 +282,9 @@ class BudgetTest(Base):
     def test_nothing_new_at_most_90(self):
         self.login()
         self.fetch(full=False)
-        self.assertTrue(any(b' n=0' in m for m in self.msgs('MD2BBB')))
+        (data,) = [m for m in self.msgs('MD2BBB') if m.startswith(b'UDS1 DATA')]
+        self.assertEqual(data.split(b'\n', 1)[1], b'')            # 3.1 S3: header only, no n=0 p=1/1
+        self.assertNotIn(b' p=', data)
         self.assertLessEqual(self.payload_bytes(), 90, self.msgs())
         self.check_frames()
 
@@ -292,11 +295,11 @@ class BudgetTest(Base):
         self.assertLessEqual(self.payload_bytes(), 115, self.msgs())
         self.check_frames()
 
-    def test_100_x_2_at_most_1000(self):
+    def test_100_x_2_at_most_1200(self):
         self.fill(100)
         self.login()
         self.fetch()
-        self.assertLessEqual(self.payload_bytes(), 1000)
+        self.assertLessEqual(self.payload_bytes(), 1200)
         self.check_frames()
 
     def test_500_x_2_at_most_4_5_kib_and_parts_2kb(self):
@@ -315,9 +318,102 @@ class BudgetTest(Base):
         self.login()
         self.fetch()
         heads = [m.split(b'\n', 1)[0].split(b' ') for m in self.msgs('MD2BBB')]
-        parts = [next(x for x in h if x.startswith(b'p=')) for h in heads]
+        parts = [next((x for x in h if x.startswith(b'p=')), None) for h in heads]
         total = len(parts)
-        self.assertEqual(parts, [b'p=%d/%d' % (i + 1, total) for i in range(total)])
+        if total == 1:
+            self.assertEqual(parts, [None])                      # 2.1 S3: p= left out for one part
+        else:
+            self.assertEqual(parts, [b'p=%d/%d' % (i + 1, total) for i in range(total)])
+        self.assertTrue(all(h[1] == b'DATA' and h[2] == b'MD2BBB' for h in heads))
+        self.assertTrue(all(re.fullmatch(rb'[0-9a-z]{1,8}', h[3]) for h in heads))     # base-ts base 36
+        for h in heads:
+            sig = [x for x in h if x.startswith(b's=')]
+            if sig:
+                self.assertEqual(h[-1], sig[0])                  # s= last
+                self.assertRegex(sig[0].decode(), r'^s=[A-Za-z0-9_-]{11}$')
+
+
+def _spec_has(word):
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'doc', 'protokolle',
+                        'userdb_sync.md')
+    try:
+        return word in open(path, encoding='utf-8').read()
+    except OSError:
+        return False
+
+
+# ===================================================================== 5.3/6 (KOORDINATION R64): stale and replay
+@unittest.skipUnless(_spec_has('why=stale') and _spec_has('why=replay'),
+                     'userdb_sync.md has no stale/replay rule yet (KOORDINATION: DEV-UserDB adds 5.3/6)')
+class FreshTest(Base):
+    """ REQ and offers: base-ts within +-86400 s of now, else NAK why=stale; the same signed message again within
+        the window: NAK why=replay """
+    KEY = '5eed1234' * 8                     # made up for the test
+
+    def setUp(self):
+        super().setUp()
+        self.ha.partners.set_key('MD2BBB', self.KEY)
+        self.hb.partners.set_key('MD1AAA', self.KEY)
+        self.fill(3)
+        self.login()
+
+    def first_req(self):
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        req = [f for c, f in self.link.wire if c == 'MD1AAA'][0]
+        self.assertTrue(parse_frame(req)['msg'].startswith(b'UDS1 REQ'))
+        return req
+
+    def answers_to(self, frame):
+        n = len(self.link.wire)
+        self.b.rx(frame)
+        self.link.pump()
+        return [parse_frame(f)['msg'] for c, f in self.link.wire[n:] if c == 'MD2BBB']
+
+    def test_same_signed_req_again_is_replay(self):
+        req = self.first_req()
+        out = self.answers_to(req)
+        self.assertTrue(out, 'no answer to the replay')
+        self.assertTrue(all(not m.startswith(b'UDS1 DATA') for m in out), out)
+        self.assertTrue(any(m.startswith(b'UDS1 NAK') and b'why=replay' in m for m in out), out)
+
+    def test_req_older_than_a_day_is_stale(self):
+        req = self.first_req()
+        self.clock.t += 86401
+        out = self.answers_to(req)
+        self.assertTrue(any(m.startswith(b'UDS1 NAK') and b'why=stale' in m for m in out), out)
+        self.assertTrue(all(not m.startswith(b'UDS1 DATA') for m in out))
+
+    def test_req_from_more_than_a_day_ahead_is_stale(self):
+        self.clock.t += 86401                # a's clock one day ahead when it asks ...
+        req = self.first_req()
+        self.clock.t -= 86401                # ... b checks against its now
+        out = self.answers_to(req)
+        self.assertTrue(any(m.startswith(b'UDS1 NAK') and b'why=stale' in m for m in out), out)
+
+    def test_counter_a_new_req_within_the_window_is_answered(self):
+        self.first_req()
+        self.clock.t += 600
+        self.ha.fetch('MD2BBB', full=False)          # a delta: 5.1 allows one full sync per hour
+        n = len(self.link.wire)
+        self.link.pump()
+        out = [parse_frame(f)['msg'] for c, f in self.link.wire[n:] if c == 'MD2BBB']
+        self.assertTrue(any(m.startswith(b'UDS1 DATA') for m in out), out)
+
+    def test_offer_replay_and_stale(self):
+        self.dbs['MD1AAA'].update('MD5OFR', {'qth': 'Neustadt'}, 'U', ts=int(T0) - 100, create=True)
+        self.ha.offer('MD2BBB')
+        n = len(self.link.wire)
+        self.link.pump()
+        offer = [f for c, f in self.link.wire[n:] if c == 'MD1AAA'][0]
+        reviews = len(self.hb.reviews())
+        out = self.answers_to(offer)
+        self.assertTrue(any(b'why=replay' in m for m in out), out)
+        self.assertEqual(len(self.hb.reviews()), reviews)    # no second preview
+        self.clock.t += 86401
+        out = self.answers_to(offer)
+        self.assertTrue(any(b'why=stale' in m or b'why=replay' in m for m in out), out)
+        self.assertEqual(len(self.hb.reviews()), reviews)
 
 
 if __name__ == '__main__':
