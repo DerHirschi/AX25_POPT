@@ -46,15 +46,16 @@ from collections import OrderedDict
 logger = logging.getLogger('PoPT')
 # LOGS-3 F4/F5: a provider fails at every refresh (60 s), a broken frame type at every frame -
 # one line per key and hour, the suppressed ones are counted in the next line
-_ERR_THROTTLE = None
+# (a holder, built at the first error: no `global`, so the module stays pure for the GUI - R63)
+_ERR_THROTTLE = {}
 
 
 def _log_err(level: int, key, msg: str):
-    global _ERR_THROTTLE
     from cfg.log_helpers import Throttle, log_throttled
-    if _ERR_THROTTLE is None:
-        _ERR_THROTTLE = Throttle(3600)
-    log_throttled(logger, level, key, msg, throttle=_ERR_THROTTLE)
+    throttle = _ERR_THROTTLE.get('t')
+    if throttle is None:
+        throttle = _ERR_THROTTLE.setdefault('t', Throttle(3600))
+    log_throttled(logger, level, key, msg, throttle=throttle)
 
 LOCAL_PORT_TYPES = frozenset(('TELNET', 'INTERN', 'TNC2-EMU', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL'))
 MESH_PORT_TYPES = frozenset(('MESHTASTIC', 'MESHCORE'))
