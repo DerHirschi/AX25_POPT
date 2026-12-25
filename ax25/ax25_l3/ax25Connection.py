@@ -675,8 +675,10 @@ class AX25Conn:
             return False
         self._link_holder_reset()
         if not file_trans and not self.is_incoming_conn:
-            if from_cli:
-                fwd_state(self).note_tx_gap()               # our CLI's text: no command, its line is none either
+            if from_cli or self.__dict__.get('app_bind') is not None:
+                # our CLI's text, or data of an app binding (pipe backend, TNC emulator): no command, and its line
+                # is none either (fwd_connect 6.: a pipe line never opens the short command window)
+                fwd_state(self).note_tx_gap()
             else:
                 fwd_state(self).note_tx(data, time.time())  # a connect command to the node (fwd_connect)
         # Send via PRP CLI-ESC
@@ -3865,6 +3867,8 @@ class AX25Conn:
         # user DB entry and the SYS auto login of any other call (finding R17b).
         if self.is_incoming_conn:
             return False
+        if getattr(self, 'pipe', None) is not None or self.__dict__.get('app_bind') is not None:
+            return False        # data of a pipe / an app is never the node's answer to our operator
         # the link's own line buffer (fwd_connect.rx_lines): a line split over frames is looked at once (R34), only
         # from a real line start, no monitor output or its payload (Security SOLL 2, 3)
         now = time.time()
