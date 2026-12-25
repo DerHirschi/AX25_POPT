@@ -193,9 +193,33 @@ class FacadeR63(TmpDataDirMixin, unittest.TestCase):
         got = self.op.query('userdb.symbols', calls=['md1abc', 'MD2XYZ', '', 'MD1ÄB', 7, 'MD1ABC'])
         self.assertEqual(got, {'MD1ABC': ['/', '-'], 'MD2XYZ': ['', ''], '7': ['', '']})
         self.assertNotIn('MD2XYZ', self.db.db)                            # reading never makes an entry
-        from UserDB.userdb_fields import CALLS_MAX
+        from UserDB.userdb_fields import SYMBOLS_MAX
+        self.assertEqual(SYMBOLS_MAX, 1000)
+        self.op.query('userdb.symbols', calls=['MD1ABC'] * SYMBOLS_MAX)
         with self.assertRaises(Exception):
-            self.op.query('userdb.symbols', calls=['MD1ABC'] * (CALLS_MAX + 1))
+            self.op.query('userdb.symbols', calls=['MD1ABC'] * (SYMBOLS_MAX + 1))
+
+    def test_symbol_text_from_radio_bounded(self):
+        """ Security KANN 2: a symbol part from radio data has at most 2 characters, no control characters -
+            in userdb.symbols, map_points and location alike (one helper) """
+        ais = mock.Mock(spec=['get_symbol_fm_node_tab'])
+        table = {'MD1ABC': ('/\x1b[2J', '-' * 300, 'extra'), 'MD2XYZ': 'L\x00\x07ong-text\x85'}
+        ais.get_symbol_fm_node_tab.side_effect = table.get
+        self.core.get_aprs_ais = lambda: ais
+        got = self.op.query('userdb.symbols', calls=['MD1ABC', 'MD2XYZ'])
+        self.assertEqual(got, {'MD1ABC': ['/[', '--'], 'MD2XYZ': 'Lo'})
+        self.db.get_entry('MD1ABC', add_new=True).LOC = 'JO31AB'
+        self.assertEqual(self.op.query('userdb.location', call='MD1ABC')[4], ['/[', '--'])
+
+    def test_gui_asks_symbols_in_parts(self):
+        from gui.UserDB.userdb_access import UserDbAccess
+        from UserDB.userdb_fields import SYMBOLS_MAX
+        asked = []
+        with mock.patch('gui.UserDB.userdb_access.core_query',
+                        side_effect=lambda o, n, calls: asked.append(len(calls)) or {c: ['/', '-'] for c in calls}):
+            got = UserDbAccess(object()).symbols([f'MD{i % 10}A{i}' for i in range(2345)] + [''])
+        self.assertEqual(asked, [SYMBOLS_MAX, SYMBOLS_MAX, 345])
+        self.assertEqual(len(got), 2345)
 
 
 class GuiFilesClean(unittest.TestCase):

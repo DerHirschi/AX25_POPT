@@ -12,6 +12,7 @@ Tk-free (the window gives itself as owner; gui/guiMain/ui_access finds the UiCli
 import copy
 
 from gui.guiMain.ui_access import core_call, core_call_then, core_query
+from UserDB.userdb_fields import SYMBOLS_MAX
 
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
 _PW_FIELDS = ('sys_pw', 'bbs_pw')
@@ -109,8 +110,10 @@ class UserDbAccess:
 
     def symbols(self, calls) -> dict:
         """ {call: APRS symbol} of the overview rows """
-        calls = [str(c) for c in calls if c]
-        return dict(core_query(self._owner, 'userdb.symbols', calls=calls) or {}) if calls else {}
+        calls, out = [str(c) for c in calls if c], {}
+        for i in range(0, len(calls), SYMBOLS_MAX):
+            out.update(core_query(self._owner, 'userdb.symbols', calls=calls[i:i + SYMBOLS_MAX]) or {})
+        return out
 
     # ---------------------------------------------------------------- writing (commands, in order)
     def flush(self, entry, done=None) -> int:

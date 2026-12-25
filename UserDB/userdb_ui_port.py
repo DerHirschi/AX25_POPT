@@ -42,7 +42,7 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
     SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, \
-    CONN_HIST_ROWS_MAX, CONN_HIST_SKIP_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
+    CONN_HIST_ROWS_MAX, CONN_HIST_SKIP_MAX, SYMBOLS_MAX, SYMBOL_TEXT_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
 
 STATIONS_MAX = 200          # calls per question (a monitor batch asks for a few dozen)
 NAME_MAX = 20               # as PUBLIC_PERSONAL_FIELDS 'name'
@@ -550,7 +550,14 @@ def _symbol(core, call: str):
     if not hasattr(ais, 'get_symbol_fm_node_tab'):
         return ['', '']
     symbol = ais.get_symbol_fm_node_tab(call) or ('', '')
-    return [str(x) for x in symbol] if isinstance(symbol, (tuple, list)) else str(symbol)
+    if isinstance(symbol, (tuple, list)):
+        return [_symbol_text(x) for x in symbol[:2]]
+    return _symbol_text(symbol)
+
+
+def _symbol_text(value) -> str:
+    """ a symbol part from radio data: at most SYMBOL_TEXT_MAX characters, no control characters """
+    return _one_line(str(value if value is not None else ''))[:SYMBOL_TEXT_MAX]
 
 
 @query('userdb.map_points', role='operator', args={'limit': int}, local_only=True)
@@ -774,10 +781,10 @@ def _conn_history(core, call, skip):
 
 @query('userdb.symbols', role='operator', args={'calls': list}, local_only=True)
 def _symbols(core, calls):
-    """ {call: APRS symbol} ([table, symbol] or text, the key of the window's icon tables) of up to CALLS_MAX calls;
-        a value that is no call is left out """
-    if len(calls) > CALLS_MAX:
-        raise ValueError(f'at most {CALLS_MAX} calls')
+    """ {call: APRS symbol} ([table, symbol] or text, the key of the window's icon tables) of up to SYMBOLS_MAX calls
+        (the overview asks in parts); a value that is no call is left out """
+    if len(calls) > SYMBOLS_MAX:
+        raise ValueError(f'at most {SYMBOLS_MAX} calls')
     out = {}
     for value in calls:
         try:
