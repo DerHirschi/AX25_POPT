@@ -163,10 +163,11 @@ S: +OK 3 messages
 4. Success: maildrop lock (3.6), then the TRANSACTION state with a snapshot of the maildrop.
 5. Failure: `sec.report('pop3', ip, 'login_fail', …)` (6.3); after **3** failures in one session the server
    closes it. The waits rise per (service, call) and per (service, address).
-6. `USER` with a line that is no valid call (too long, wrong characters, empty) and a session that ends
-   before `PASS` count as `protocol_garbage` for the address; a connection that does not log in within the
-   AUTHORIZATION timeout is reported as `tcp_connect` with `reason='no_login'` (scanner pattern, like Telnet;
-   Security 273 S5).
+6. `USER` with a line that is no valid call (too long, wrong characters, empty) is reported as
+   `decode_error` with `reason='bad_user'`, a session that ends after `USER` before `PASS` as `decode_error`
+   with `reason='no_pass'` (once per session, not both), for the address; a connection that does not log in
+   within the AUTHORIZATION timeout is reported as `tcp_connect` with `reason='no_login'` (scanner pattern,
+   like Telnet; Security 273 S5, event kinds SECURITY>BBS-56).
 7. The own station calls (sysop) log in like everybody else: POP3 has no trusted path, also not from
    localhost (unlike the BBS login at the terminal).
 
@@ -602,8 +603,8 @@ Findings of the security review (273, 275):
     at the local console after a password login; needs two equal inputs; never in a log (N160).
 41. Local-only: PRP SET_CONFIG and remote cfg.set of `allow_plain` refused; import without `--local` keeps it.
 42. Revocation: `mail_access` off and `mail_pw` change end a running session without UPDATE.
-43. `USER` with a 255-byte line and a session that ends before PASS → `protocol_garbage`; no login within the
-    timeout → `tcp_connect` with `reason='no_login'`.
+43. `USER` with a 255-byte line → `decode_error` `reason='bad_user'`, a session that ends before PASS →
+    `decode_error` `reason='no_pass'`; no login within the timeout → `tcp_connect` with `reason='no_login'`.
 44. Audit `allow_plain` on/off, `mail_access_set/clear`, `mail_pw_set/clear` with `by`, never a value.
 
 Integration (real socket on 127.0.0.1, port 10093+n, in a test copy):
