@@ -1,31 +1,9 @@
 """ Box mail list, Tk-free part of the side tab: what the table shows and what the buttons may do. """
-import os
-
-from cfg.cfg_fnc import is_safe_call_dirname
-from cfg.constant import CFG_data_path, CFG_usertxt_path
 from core.boxmail.box_const import box_key   # constants only (S2, R62)
 
 SYM_STORED = '✓'      # complete local copy
 SYM_PART = '…'        # incomplete local copy
 SYM_NONE = ''
-
-
-def known_boxes(base: str = '') -> list:
-    """ [(own, box)] of every stored list, own calls from data/userdata/<CALL>/boxmail """
-    base = base or os.path.join(CFG_data_path, CFG_usertxt_path)
-    out = []
-    try:
-        owns = sorted(os.listdir(base))
-    except OSError:
-        return out
-    for own in owns:
-        root = os.path.join(base, own, 'boxmail')
-        if not is_safe_call_dirname(own) or not os.path.isdir(root):
-            continue
-        for box in sorted(os.listdir(root)):
-            if is_safe_call_dirname(box) and os.path.isfile(os.path.join(root, box, 'index.json')):
-                out.append((own, box))
-    return out
 
 
 def box_label(own: str, box: str) -> str:

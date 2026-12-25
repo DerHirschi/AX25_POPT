@@ -34,12 +34,6 @@
  "gui/bbs_gui/guiBBS_newMSG.py": {
   "POPT_CFG_read": 3
  },
- "gui/boxmail/hook.py": {
-  "runtime_import": 2
- },
- "gui/boxmail/model.py": {
-  "runtime_import": 1
- },
  "gui/converse_win/model.py": {
   "live_derived": 2
  },

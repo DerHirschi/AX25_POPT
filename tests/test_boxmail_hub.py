@@ -103,9 +103,9 @@ class TestTap(_Base):
 
     def test_error_never_reaches_the_path(self):
         with mock.patch.object(self.hub, 'feed', side_effect=RuntimeError('boom')), \
-                self.assertLogs('PoPT', 'WARNING') as logs:
+                mock.patch.object(hub_mod, 'log_throttled') as log:      # throttled: patched, order-free
             hub_mod.boxmail_tap(FakeConn(), 'RX', b'x\r')
-        self.assertIn('Box mail: observer failed', logs.output[0])
+        self.assertIn('Box mail: observer failed', log.call_args[0][3])
         hub_mod.boxmail_tap(NS(user_db_ent=None), 'RX', b'x\r')     # no calls at all: caught too
 
     def test_incoming_is_no_box(self):
@@ -144,29 +144,25 @@ class TestQueue(_Base):
         self.assertEqual([t for d, k, t in seen if k == 2], [f'b{i}' for i in range(5)])
 
     def test_full_queue_counts_and_logs(self):
-        with mock.patch.object(hub_mod, 'Q_MAX', 3), self.assertLogs('PoPT', 'WARNING') as logs:
+        with mock.patch.object(hub_mod, 'Q_MAX', 3), mock.patch.object(hub_mod, 'log_throttled') as log:
             for _ in range(5):
                 hub_mod.boxmail_tap(FakeConn(), 'RX', b'x\r')
         self.assertEqual((len(self.hub._q), self.hub.dropped), (3, 2))
-        self.assertIn('queue full', logs.output[0])
+        self.assertIn('queue full', log.call_args[0][3])
 
     def test_each_message_once_in_the_box(self):
         from gui.boxmail import hook
-        gui_hub = hook.BoxMailHub(enabled=lambda: True)
-        gui_hub.store_for = self._store
-        gui_hub.observer._store_for = self._store
         calls = []
         orig = BoxMailStore.save_msg
         with mock.patch.object(BoxMailStore, 'save_msg', autospec=True,
                                side_effect=lambda st, *a, **k: calls.append(a[:2]) or orig(st, *a, **k)):
-            root = NS(_boxmail_hub=gui_hub)
             for kind, data in (('TX', b'R 12\r'), ('RX', popt_read(12).encode())):
-                hook.feed(root, FakeConn(), kind, data)         # the QSO window: steps back
+                hook.feed(NS(), FakeConn(), kind, data)         # the QSO window: feeds nothing
                 hub_mod.boxmail_tap(FakeConn(), kind, data)     # the core
             hub_mod.tick()                                  # parsed in the core tasker
-            self.hub.observer._clock = gui_hub.observer._clock = lambda: 1e12
+            self.hub.observer._clock = lambda: 1e12
             hub_mod.tick()                                  # settled in the core
-            hook.tick(root)                                 # ... and the GUI hub would settle too
+            hook.tick(NS())
         self.assertEqual([c for c in calls if c == ('MD1BBS', 12)], [('MD1BBS', 12)])
 
 
@@ -193,27 +189,14 @@ class TestChanged(_Base):
 
 
 class TestNoDoubleFeed(_Base):
-    def test_gui_hook_feeds_nothing_while_the_core_hub_is_there(self):
+    def test_gui_hook_feeds_nothing(self):
         from gui.boxmail import hook
-        gui_hub = hook.BoxMailHub(enabled=lambda: True)
-        gui_hub.store_for = self._store
-        gui_hub.observer._store_for = self._store
-        root = NS(_boxmail_hub=gui_hub)
         data = popt_list(ROWS).encode('CP437')
-        with mock.patch.object(gui_hub.observer, 'feed_rx', wraps=gui_hub.observer.feed_rx) as gui_feed, \
-                mock.patch.object(self.hub.observer, 'feed_rx', wraps=self.hub.observer.feed_rx) as core_feed:
-            hook.feed(root, FakeConn(), 'RX', data)         # the QSO window's path
+        with mock.patch.object(self.hub.observer, 'feed_rx', wraps=self.hub.observer.feed_rx) as core_feed:
+            hook.feed(NS(), FakeConn(), 'RX', data)         # the QSO window's path: nothing
             hub_mod.boxmail_tap(FakeConn(), 'RX', data)     # the core's path
             self.hub._drain()
-        self.assertTrue(hook.core_hub_active())
-        self.assertEqual((gui_feed.call_count, core_feed.call_count), (0, 1))
-
-    def test_gui_hook_feeds_without_the_core_hub(self):
-        from gui.boxmail import hook
-        with mock.patch.object(hook, 'core_hub_active', return_value=False), \
-                mock.patch.object(hook, 'get_hub') as get_hub:
-            hook.feed(NS(), FakeConn(), 'RX', b'x\r')
-        get_hub.assert_called_once()
+        self.assertEqual(core_feed.call_count, 1)
 
 
 class TestUpgrade(_Base):

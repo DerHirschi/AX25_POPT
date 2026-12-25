@@ -1,4 +1,6 @@
-""" Box mail list (DEV-GUI): hook in the QSO spooler, side tab and reading window. """
+""" Box mail list (DEV-GUI): side tab and reading window. R62b (BBS-146): the lists come from the core's hub
+(core/boxmail/hub.py) over the facade; here the seam BoxMailView.SOURCE asks a real hub directly (HubSource), the
+hub is fed as the RX/TX path does it (boxmail_tap, then the core tick). The QSO window feeds nothing. """
 import os
 import shutil
 import tempfile
@@ -8,6 +10,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 from cfg.string_tab import STR_TABLE
+from core.boxmail import hub as hub_mod
 from core.boxmail.store import BoxMailStore
 from gui.boxmail import hook, model
 from gui.gui_classes import guiCL_fit
@@ -57,49 +60,84 @@ class ConnClient(FakeUiClient):
         return job
 
 
+class HubSource:
+    """ BoxMailView.SOURCE for the tests: the facade's answers from a real hub, at once """
+    known = ()
+
+    def __init__(self, hub):
+        self._hub = hub
+
+    def __call__(self, _gui_root):
+        return self
+
+    def ask(self, name, done, **args):
+        own, box = args.get('own', ''), args.get('box', '')
+        if name == 'boxmail.boxes':
+            answer = [[o, b] for o, b in self.known]
+        elif name == 'boxmail.list':
+            rows, unstored = self._hub.rows(own, box)
+            answer = {'rows': {str(n): r for n, r in rows.items()}, 'unstored': unstored}
+        else:
+            answer = self._hub.read(own, box, args['nr'])
+        done(True, '', answer)
+
+    def delete(self, own, box, nr, done):
+        done(True, '', self._hub.delete(own, box, nr))
+
+
 class _Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.hub = hook.BoxMailHub(enabled=lambda: True)
-        self.hub.store_for = lambda own: BoxMailStore(os.path.join(self.dir, own, 'boxmail')) \
-            if own == 'MD1USR' else None
-        self.hub.observer._store_for = self._store
         self._stores = {}
+        self.hub = hub_mod.BoxMailHub(enabled=lambda: True, store_for=self._store)
+        hub_mod.attach(None, self.hub)
+        self.addCleanup(hub_mod.detach)
+        self.source = HubSource(self.hub)
         self.conn = FakeConn()
         self.conns = {}
         # Fern-GUI S2: the page reads the snapshots and sends with chan.send - the core's own code over self.conns
         from gui_fake_client import CoreRowsClient
-        self.root_ns = NS(_boxmail_hub=self.hub, channel_index=1,
-                          ui_client=CoreRowsClient(lambda: self.conns, run_commands=True))
+        self.root_ns = NS(channel_index=1, ui_client=CoreRowsClient(lambda: self.conns, run_commands=True))
 
     def _store(self, own):
         if own not in self._stores:
-            self._stores[own] = self.hub.store_for(own)
+            self._stores[own] = BoxMailStore(os.path.join(self.dir, own, 'boxmail')) if own == 'MD1USR' else None
         return self._stores[own]
+
+    def feed(self, conn, kind, data):
+        """ the core: the connection's RX/TX path, then the core tick """
+        hub_mod.boxmail_tap(conn, kind, data)
+        hub_mod.tick()
 
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
 class TestHook(_Base):
-    def test_feed_decodes_with_station_encoding(self):
-        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+    def test_core_decodes_with_station_encoding(self):
+        self.feed(self.conn, 'RX', popt_list(ROWS).encode('CP437'))
         self.assertEqual(sorted(self._store('MD1USR').rows('MD1BBS')), [11, 12, 123456])
 
-    def test_feed_never_raises(self):
+    def test_tap_never_raises(self):
         bad = NS(user_db_ent=None)               # no calls, no channel: logged, QSO output goes on
-        hook.feed(self.root_ns, bad, 'RX', b'x\r')
+        hub_mod.boxmail_tap(bad, 'RX', b'x\r')
 
-    def test_tick_settles_with_tab_hidden(self):
-        hook.feed(self.root_ns, self.conn, 'TX', b'R 12\r')
-        hook.feed(self.root_ns, self.conn, 'RX', popt_read(12).encode())
+    def test_core_tick_settles_with_tab_hidden(self):
+        self.feed(self.conn, 'TX', b'R 12\r')
+        self.feed(self.conn, 'RX', popt_read(12).encode())
         self.hub.observer._clock = lambda: 1e12
-        hook.tick(self.root_ns)
-        hook.tick(NS())                                  # no hub yet: nothing happens
+        hub_mod.tick()
         self.assertTrue(self._store('MD1USR').rows('MD1BBS')[12]['complete'])
 
     def test_not_bytes_ignored(self):
-        hook.feed(self.root_ns, self.conn, 'RX', 'text')
+        self.feed(self.conn, 'RX', 'text')
+        self.assertEqual(self._store('MD1USR').rows('MD1BBS'), {})
+
+    def test_gui_feed_and_tick_do_nothing(self):
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        hook.tick(self.root_ns)
+        hub_mod.tick()
+        self.assertEqual(self._store('MD1USR').rows('MD1BBS'), {})
 
     def test_switch_missing_means_on(self):
         with mock.patch.object(hook.POPT_CFG, 'get_guiPARM_main_param_by_key', return_value=None):
@@ -107,7 +145,8 @@ class TestHook(_Base):
         with mock.patch.object(hook.POPT_CFG, 'get_guiPARM_main_param_by_key', return_value=False):
             self.assertFalse(hook.is_enabled())
 
-    def test_spooler_calls_hook(self):
+    def test_spooler_feeds_nothing(self):
+        """ R62b: the QSO window passes RX/TX on as before, the box mail list is the core's (one writer) """
         from gui.guiMain.frames import guiMain_QsoFrame as qf
         frame = qf.QsoFrame.__new__(qf.QsoFrame)
         frame._gui_root = self.root_ns
@@ -117,10 +156,10 @@ class TestHook(_Base):
         # Fern-GUI S2: entries of the QSO stream (core/ui_port/streams.py) for the channel of the connection
         frame.conn_view = lambda ch_id, uid: self.conn
         frame.spool_entries(self.conn.ch_index, [{'dir': 'TX', 'uid': 'u1', 'raw': b'R 12\r'.hex()},
-                                                 {'dir': 'RX', 'uid': 'u1', 'raw': popt_read(12).encode().hex()}])
-        self.hub.observer.close(1)                    # connection gone: the read with its end marker is kept
+                                                 {'dir': 'RX', 'uid': 'u1', 'raw': popt_list(ROWS).encode().hex()}])
+        hub_mod.tick()
         self.assertEqual([c[0] for c in calls], ['tx', 'rx'])
-        self.assertTrue(self._store('MD1USR').rows('MD1BBS')[12]['complete'])
+        self.assertEqual(self._store('MD1USR').rows('MD1BBS'), {})
 
 
 class TestModel(unittest.TestCase):
@@ -149,7 +188,7 @@ class TestModel(unittest.TestCase):
             open(os.path.join(d, 'MD1USR', 'boxmail', 'MD1BBS', 'index.json'), 'w').close()
             os.makedirs(os.path.join(d, 'MD2USR'))
             os.makedirs(os.path.join(d, '.x', 'boxmail', 'MD1BBS'))
-            self.assertEqual(model.known_boxes(d), [('MD1USR', 'MD1BBS')])
+            self.assertEqual(hub_mod.known_boxes(d), [('MD1USR', 'MD1BBS')])
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -175,7 +214,7 @@ class TestView(_Base):
             self.skipTest(f'no display: {e}')
         self.tk.withdraw()
         from gui.boxmail.view import BoxMailView
-        self.kb = mock.patch.object(model, 'known_boxes', lambda base='': [])
+        self.kb = mock.patch.object(BoxMailView, 'SOURCE', self.source)
         self.kb.start()
         self.view = BoxMailView(self.tk, self.root_ns, TR)
         self.view.pack(fill='both', expand=True)
@@ -198,6 +237,7 @@ class TestView(_Base):
         self.assertEqual(self.view._on_box.cget('text'), TR('bxm_switch'))
 
     def _tick(self):
+        self.view._next_list = 0.0                  # the test does not wait POLL_S
         self.view.tasker()
         self.tk.update_idletasks()
 
@@ -205,18 +245,18 @@ class TestView(_Base):
         """ gap audit R42 L30: no room for the box folder - the page says it, not only the log """
         from core.boxmail.store import MAX_BOXES
         self.conns[1] = self.conn
-        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        self.feed(self.conn, 'RX', popt_list(ROWS).encode('CP437'))
         self._tick()
         self.assertNotIn(TR('bxm_unstored').format(MAX_BOXES), self.view._state.cget('text'))
         with mock.patch.object(BoxMailStore, 'is_unstored', lambda _s, box: box == 'MD1BBS'):
-            self.view._refresh()
+            self._tick()
         text = self.view._state.cget('text')
         self.assertIn(TR('bxm_count').format(3), text)
         self.assertIn(TR('bxm_unstored').format(MAX_BOXES), text)
 
     def test_list_and_read(self):
         self.conns[1] = self.conn
-        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        self.feed(self.conn, 'RX', popt_list(ROWS).encode('CP437'))
         self._tick()
         self.assertEqual(self.view._tree.get_children(), ('123456', '12', '11'))
         self.assertEqual(self.view._box_var.get(), model.box_label('MD1USR', 'MD1BBS'))
@@ -227,9 +267,10 @@ class TestView(_Base):
         self.assertIn('disabled', self.view._btn_open.state())
         self.view._on_double()                                   # not local: sends R 12 at once
         self.assertEqual(self.conn.sent, [b'R 12\r'])
-        hook.feed(self.root_ns, self.conn, 'TX', self.conn.sent[0])  # TX echo, as the spooler gives it
-        hook.feed(self.root_ns, self.conn, 'RX', popt_read(12).encode('CP437'))
+        self.feed(self.conn, 'TX', self.conn.sent[0])  # TX echo, as the spooler gives it
+        self.feed(self.conn, 'RX', popt_read(12).encode('CP437'))
         self.hub.observer._clock = lambda: 1e12        # end marker settled
+        hub_mod.tick()
         self._tick()
         self.assertEqual(self.view._tree.selection(), ('12',))
         self.assertIn('✓', self.view._tree.item('12', 'values')[1])
@@ -243,7 +284,7 @@ class TestView(_Base):
     def test_unknown_station_encoding_sends_utf8(self):
         self.conns[1] = self.conn
         self.conn.user_db_ent = NS(Encoding='EBCDIC-NONE')
-        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode())
+        self.feed(self.conn, 'RX', popt_list(ROWS).encode())
         self._tick()
         self.view._tree.selection_set('12')
         self.view._update_buttons()
@@ -253,7 +294,7 @@ class TestView(_Base):
 
     def test_other_box_does_not_send(self):
         self.conns[1] = self.conn
-        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode())
+        self.feed(self.conn, 'RX', popt_list(ROWS).encode())
         self._tick()
         self.conns[1] = FakeConn(box='MD2BBS')
         self.view._box = ('MD1USR', 'MD1BBS')                    # user keeps the old box chosen
@@ -281,7 +322,7 @@ class TestView(_Base):
         self._tick()
         self.assertIn('MD1BBS', self.view._state.cget('text'))
         self.assertIn('L, LM', self.view._state.cget('text'))
-        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        self.feed(self.conn, 'RX', popt_list(ROWS).encode('CP437'))
         self._tick()
         self.assertEqual(self.view._state.cget('text'), TR('bxm_count').format(3))
 
@@ -290,7 +331,7 @@ class TestView(_Base):
         self.tk.deiconify()
         self.tk.geometry('300x420')
         self.conns[1] = self.conn
-        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode())
+        self.feed(self.conn, 'RX', popt_list(ROWS).encode())
         self._tick()
         self.tk.update()
         self.assertEqual(guiCL_fit.overflow(self.tk), [], guiCL_fit.overflow(self.tk))
