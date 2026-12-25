@@ -63,9 +63,9 @@ class TestHandlerOnlyInCoreBoot(unittest.TestCase):
                 with open(path, encoding='utf-8') as fh:
                     if 'get_PH_mainGUI' in fh.read():
                         users.add(os.path.relpath(path, ROOT).replace(os.sep, '/'))
-        # RoutingWindow (NETROM-121) and the planner's rules tab (automation.rules_*) no longer take it (R64)
-        self.assertEqual(users, {'gui/guiMain/guiMain.py', 'gui/guiMain/core_boot.py',
-                                 'gui/converse_win/window.py'})
+        # RoutingWindow (NETROM-121), the planner's rules tab (automation.rules_*) and the converse window
+        # (converse.*) no longer take it (R64)
+        self.assertEqual(users, {'gui/guiMain/guiMain.py', 'gui/guiMain/core_boot.py'})
 
     def test_no_handler_attribute(self):
         with open(os.path.join(ROOT, 'gui', 'guiMain', 'guiMain.py'), encoding='utf-8') as fh:
