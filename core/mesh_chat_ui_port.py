@@ -19,8 +19,8 @@ Rules (KOORDINATION>TNC R63 conditions):
     the GUI: the window reads with meshchat.since from its Tk loop.
   * meshchat.send: at most TEXT_MAX bytes and SEND_RATE_N sends of one client in SEND_RATE_S (with_client: the id
     the dispatcher passes). Refused sends answer SEND_TOO_LONG / SEND_RATE, they never reach the port. One audit
-    line per send (security audit channel, service 'mesh_chat'): port, channel or direct, bytes, result - never
-    the text or the call.
+    line per send (security audit channel, service 'mesh_chat'): port, channel or direct, bytes, result ('error'
+    if it raised) - never the text or the call. Entries go out without control characters, peer at most PEER_MAX.
 
 Thread rule: queries and the command run in the core tasker. Plain data only. Tk-free (Python >= 3.8).
 """
@@ -47,6 +47,9 @@ ENTRY_COST = 96                 # bytes counted for the fields of an entry besid
 SINCE_MAX = 200                 # entries of one answer
 RATE_CLIENTS_MAX = 64           # clients whose sends are counted (the oldest go first)
 SERVICE = 'mesh_chat'
+PEER_MAX = 16                   # characters of a peer (call or node id) in an answer
+ENTRY_TEXT_MAX = 1000           # characters of a text in an answer
+SEND_ERROR = 'error'            # audit result of a send that raised
 
 _clock = time.monotonic         # tests set their own
 
@@ -125,6 +128,13 @@ def _model(core):
     return MeshChatModel(core, chat_log=_chat_log())
 
 
+def _clean(value, limit: int) -> str:
+    """ text of a mesh entry for the window: no control characters (tab and line breaks become a space), bounded """
+    out = ''.join(' ' if ch in '\t\r\n' else ch for ch in str(value or '')
+                  if ch in '\t\r\n' or (ord(ch) >= 32 and not 0x7f <= ord(ch) < 0xa0))
+    return out[:limit]
+
+
 def _plain_entry(entry: dict, ports: dict) -> dict:
     """ an entry of the log for the window: plain fields, the peer's call resolved by the port's table """
     from ax25.ax25_ports.mesh.chat_model import call_of
@@ -136,7 +146,8 @@ def _plain_entry(entry: dict, ports: dict) -> dict:
     else:
         peer = str(entry.get('call', '') or '') or call_of(port, node) or node
     return {'time': float(entry.get('time', 0.0) or 0.0), 'port_id': entry.get('port_id'),
-            'dir': 'tx' if entry.get('dir') == 'tx' else 'rx', 'peer': peer, 'text': str(entry.get('text', '')),
+            'dir': 'tx' if entry.get('dir') == 'tx' else 'rx', 'peer': _clean(peer, PEER_MAX),
+            'text': _clean(entry.get('text', ''), ENTRY_TEXT_MAX),
             'direct': bool(entry.get('direct'))}
 
 
@@ -209,13 +220,16 @@ def _send(core, client, port_id, text, dest_call=''):
     text = str(text or '').strip()
     size = len(text.encode('utf-8', 'replace'))
     direct = bool(str(dest_call or '').strip())
-    if not text:
-        result = SEND_EMPTY
-    elif size > TEXT_MAX:
-        result = SEND_TOO_LONG
-    elif not _rate.take(str(client), _clock()):
-        result = SEND_RATE
-    else:
-        result = _model(core).send(port_id, text, str(dest_call or '')[:16])
-    _audit(port_id, direct, size, result)
+    result = SEND_ERROR
+    try:
+        if not text:
+            result = SEND_EMPTY
+        elif size > TEXT_MAX:
+            result = SEND_TOO_LONG
+        elif not _rate.take(str(client), _clock()):
+            result = SEND_RATE
+        else:
+            result = _model(core).send(port_id, text, str(dest_call or '')[:16])
+    finally:
+        _audit(port_id, direct, size, result)       # also when the send raised: result 'error'
     return result

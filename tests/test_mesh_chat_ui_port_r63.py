@@ -6,6 +6,7 @@ local only; the old names of ax25/ax25_ports/mesh/chat_model.py stay the same ob
 """
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_ports.mesh import chat_model as core_model, mesh_chat_const as const
@@ -124,6 +125,14 @@ class TestQueries(FacadeCase):
         self.assertEqual([(e['dir'], e['peer'], e['text']) for e in answer['entries']][-2:],
                          [('rx', CALL, 'hi'), ('tx', CALL, 'du')])
 
+    def test_since_strips_control_and_bounds_peer(self):
+        self.log.add(3, 'rx', 'n', 'MD1\x1b[2JLANGERNAME' + 'X' * 30, 'a\x07b\nc\x9bd' + 'z' * 2000, False)
+        entry = self.ui.query('meshchat.since', cursor=0)['entries'][-1]
+        self.assertEqual(len(entry['peer']), mp.PEER_MAX)
+        self.assertNotIn('\x1b', entry['peer'])
+        self.assertTrue(entry['text'].startswith('ab cd'))
+        self.assertEqual(len(entry['text']), mp.ENTRY_TEXT_MAX)
+
     def test_local_only(self):
         self.assertIn('meshchat.', LOCAL_ONLY_PREFIXES)
         with self.assertRaises(QueryRefused):
@@ -137,6 +146,14 @@ class TestSend(FacadeCase):
         self.assertEqual(self.audits(), [dict(port=3, to='direct', size=5, result='ok')])
         self.assertNotIn('hallo', repr(self.sec.audit.call_args_list))
         self.assertNotIn(CALL, repr(self.sec.audit.call_args_list))
+
+    def test_send_error_still_audited(self):
+        def boom(*_a):
+            raise RuntimeError('kaputt')
+        with mock.patch.object(mp, '_model', lambda core: SimpleNamespace(send=boom)):
+            self.ui.call('meshchat.send', port_id=3, text='hallo')
+            self.core.ui_jobs.run_fast()
+        self.assertEqual(self.audits(), [dict(port=3, to='channel', size=5, result='error')])
 
     def test_too_long_never_reaches_port(self):
         self.assertEqual(self.send(port_id=3, text='ä' * (const.TEXT_MAX // 2 + 1)), const.SEND_TOO_LONG)
