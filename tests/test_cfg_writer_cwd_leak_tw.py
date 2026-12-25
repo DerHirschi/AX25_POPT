@@ -60,5 +60,45 @@ class WriterFollowsCwdTest(unittest.TestCase):
         self.assertFalse(self._held_save(flush_before_chdir=True))
 
 
+class MixinTearDownTest(unittest.TestCase):
+    """ the central fix: TmpDataDirMixin.tearDown waits for the saves of a Main_CFG of the test - a held write never
+    lands in the next test's dir """
+
+    def test_mixin_waits_for_pending_save(self):
+        from cfg_tmpdir import TmpDataDirMixin
+
+        class Inner(TmpDataDirMixin, unittest.TestCase):
+            def runTest(self):
+                pass
+        gate, entered = threading.Event(), threading.Event()
+        real = cfg_fnc.write_file_atomic
+
+        def held(path, write, **kw):
+            entered.set()
+            gate.wait(5)
+            return real(path, write, **kw)
+        old = os.getcwd()
+        self.addCleanup(os.chdir, old)
+        nxt = tempfile.TemporaryDirectory()
+        self.addCleanup(nxt.cleanup)
+        os.makedirs(os.path.join(nxt.name, 'data', 'userdata'))
+        inner = Inner()
+        inner.setUp()
+        cfg = Main_CFG()
+        web = cfg.get_web_cfg()
+        web.setdefault('bbs', {})['enabled'] = True
+        cfg.set_web_cfg(web)
+        with mock.patch('cfg.popt_config.write_file_atomic', side_effect=held):
+            self.assertTrue(cfg.request_save())
+            self.assertTrue(entered.wait(5))
+            threading.Timer(0.3, gate.set).start()      # the held write ends while tearDown runs
+            inner.tearDown()
+            os.chdir(nxt.name)                  # the next test
+            gate.set()
+            cfg.flush_saves(5)
+        self.assertFalse(os.path.exists(os.path.join(nxt.name, 'data', 'popt_cfg.popt')),
+                         'a save of the test reached the next test dir')
+
+
 if __name__ == '__main__':
     unittest.main()
