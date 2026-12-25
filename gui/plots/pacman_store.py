@@ -25,6 +25,7 @@ from cfg.logger_config import logger
 HOME = 'HOME'
 NETPLAN_HOPS_MAX = 32       # mh.netplan_add takes at most 32 hops per node (ax25/ax25_util/mh_ui_port.py)
 NETPLAN_NODES_MAX = 64      # ... and at most 64 nodes per call
+NETPLAN_NAME_MAX = 16       # ... and names of 1..16 printable ASCII characters without a space (_netplan_name)
 SEED_MAX = 10000
 # Pacman review P5 (R58): the paths of a channel grew without a limit (kept in gui_pacman). Beyond these the oldest
 # nodes / hops go; HOME stays.
@@ -119,6 +120,19 @@ class PacmanStore:
                 for ch_id, (paths, last_hop, seed) in self._ch.items() if paths}
 
 
+def netplan_name_ok(value) -> bool:
+    """ the rule of mh.netplan_add for a node or hop name (core: ax25/ax25_util/mh_ui_port._netplan_name; the
+    contract test compares both). Review P3: the GUI sends no name the core would drop. """
+    if not isinstance(value, str):
+        return False
+    name = value.strip()
+    return 0 < len(name) <= NETPLAN_NAME_MAX and name.isprintable() and name.isascii() and ' ' not in name
+
+
 def netplan_paths(node: str, hops) -> dict:
-    """ the paths argument of mh.netplan_add for one changed node: its newest NETPLAN_HOPS_MAX hops """
-    return {str(node): [str(h) for h in list(hops)[-NETPLAN_HOPS_MAX:]]}
+    """ the paths argument of mh.netplan_add for one changed node: its newest NETPLAN_HOPS_MAX hops with a valid
+    name; {} if the node name is not valid or no hop is (the drawing keeps them, the netplan does not take them) """
+    if not netplan_name_ok(node):
+        return {}
+    good = [h for h in hops if netplan_name_ok(h)][-NETPLAN_HOPS_MAX:]
+    return {node: good} if good else {}

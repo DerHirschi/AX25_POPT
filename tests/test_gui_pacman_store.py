@@ -259,6 +259,36 @@ class TestTab(_Tk):
         self.assertEqual(names & doors, set())
 
 
+class TestNetplanNames(unittest.TestCase):
+    """ review P3 (R58): a name the core drops (_netplan_name) is not sent; the GUI keeps the rule of the core """
+    SAMPLES = ['MD2AAA', 'MD2AAA-15', 'HOME', 'md2aaa', ' MD2AAA ', '', ' ', 'MD2 AAA', 'MD2\tAAA', 'MD\u00c4AA',
+               'A' * 16, 'A' * 17, ' ' + 'A' * 16, 'ALIAS:MD2AAA', 'MD2AAA\n', 'X', None, 7, b'MD2AAA']
+
+    def test_same_rule_as_the_core(self):
+        try:
+            from ax25.ax25_util.mh_ui_port import NETPLAN_NAME_MAX, _netplan_name
+        except ImportError:
+            self.skipTest('core rule _netplan_name (DEV-Statistik d4cb1819f) not in this tree')
+        self.assertEqual(ps.NETPLAN_NAME_MAX, NETPLAN_NAME_MAX)
+        for value in self.SAMPLES:
+            with self.subTest(value=value):
+                self.assertEqual(ps.netplan_name_ok(value), _netplan_name(value) is not None)
+
+    def test_invalid_names_not_sent(self):
+        self.assertEqual(ps.netplan_paths('MD2AAA', ['MD3 BBB', 'MD4CCC', 'A' * 17]), {'MD2AAA': ['MD4CCC']})
+        self.assertEqual(ps.netplan_paths('MD2 AAA', ['MD4CCC']), {})
+        self.assertEqual(ps.netplan_paths('MD2AAA', ['MD\u00c4AA']), {})
+
+    def test_tab_sends_the_rest(self):
+        """ one odd name cost the whole batch of 64 nodes before (ValueError in the core) """
+        from gui.plots import guiLiveConnPath as lcp
+        tab = lcp.LiveConnPath.__new__(lcp.LiveConnPath)
+        tab._netplan = {}
+        tab._netplan_merge(2, 'MD2AAA', ['MD3 BBB', 'MD4CCC'])
+        tab._netplan_merge(2, 'NO NAME', ['MD4CCC'])
+        self.assertEqual(tab._netplan, {2: {'MD2AAA': ['MD4CCC']}})
+
+
 class TestNetplanContract(_Tk):
     """ the same live path events give the same netplan as before R57 (set_pacman_ch_data with port_id in every
         change_node), now over the real command mh.netplan_add (DEV-Statistik d688d5faf) """
