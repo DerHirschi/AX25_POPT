@@ -62,13 +62,21 @@ class QsoCompMenu:
         return (comp_entries(self._state(ch_id), self._tr, lambda on: self.switch(ch_id, on))
                 + uds_entries(self._tr, self._sync(ch_id)))
 
+    def _is_admin(self) -> bool:
+        return getattr(getattr(self._root, 'ui_client', None), 'role', '') == 'admin'
+
     def _sync(self, ch_id):
-        """ R65: open the UserDB sync window for the call on the channel; None (greyed) without a call """
+        """ R65: open the UserDB sync window for the call on the channel; None (greyed) without a call and
+            without the role admin of the UI client (as the Tools menu entry, KOORDINATION 25.12.) """
+        if not self._is_admin():
+            return None
         call = str((channel_snap(self._root, ch_id) or {}).get('to_call', '') or '') if ch_id else ''
         if not call:
             return None
 
         def open_window():
+            if not self._is_admin():
+                return
             from gui.UserDB.guiUserDBsync import open_sync_window
             open_sync_window(self._root, call)
         return open_window

@@ -69,8 +69,8 @@ class TestUdsSync(unittest.TestCase):
     """ R65: the entry opens the UserDB sync window (open_sync_window(root, call)) of the call on the channel,
         read from the snapshot 'channels'; without a call (no connection) it stays greyed """
 
-    def entries(self, row, ch_id=2):
-        root = SimpleNamespace()
+    def entries(self, row, ch_id=2, role='admin'):
+        root = SimpleNamespace(ui_client=SimpleNamespace(role=role))
         with mock.patch.object(qm, 'core_query_then', side_effect=lambda o, n, done, **a: done(True, '', None)), \
                 mock.patch.object(qm, 'channel_snap', return_value=row) as snap:
             ents = qm.QsoCompMenu(root, tr).entries(ch_id)
@@ -92,6 +92,12 @@ class TestUdsSync(unittest.TestCase):
         _root, ents, snap = self.entries({'to_call': 'MD2ABC'}, ch_id=0)       # channel 0: no connection
         self.assertFalse(object_lines([ents[-1]], lambda x: x)[0][2])
         snap.assert_not_called()
+
+    def test_counter_check_not_admin(self):
+        """ R65: without the role admin greyed, even with a call (as the Tools menu entry) """
+        for role in ('operator', 'viewer', ''):
+            _root, ents, _snap = self.entries({'to_call': 'MD2ABC'}, role=role)
+            self.assertFalse(object_lines([ents[-1]], lambda x: x)[0][2], role)
 
     def test_texts_all_languages(self):
         for key, row in STR_TABLE_QSOMENU.items():
