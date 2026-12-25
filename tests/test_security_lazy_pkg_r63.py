@@ -7,6 +7,8 @@
   uninstall the NullSecurity again (fail closed as before);
 - the core start installs the security system at the same point and in the same order as before.
 """
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+
 import os
 import subprocess
 import sys
@@ -77,6 +79,54 @@ class TestOldNamesAndNull(unittest.TestCase):
         sec.install(marker)
         sec.uninstall()
         self.assertIs(sec.get_security(), null)
+
+
+class TestOldInstanceAttribute(unittest.TestCase):
+    """ KOORDINATION>SECURITY-149: tests (test_routing_l4_allowlist) patch core.security._instance """
+
+    def test_patch_object_instance(self):
+        from unittest import mock
+        import core.security as security
+        self.assertIs(security._instance, security.get_security())
+        marker = mock.Mock()
+        with mock.patch.object(security, '_instance', marker):
+            self.assertIs(security.get_security(), marker)
+            security.report_conn(mock.Mock(axip_add=('192.0.2.1', 10093), via_calls=[], port_id=1,
+                                           to_call_str='MD1XYZ'), 'axip', 'login_fail')
+        marker.report.assert_called_once()
+        self.assertNotIn('_instance', vars(security))          # the patch's end takes it away again
+        self.assertIsNot(security.get_security(), marker)
+
+
+class TestCreateSecurityReal(unittest.TestCase):
+    """ the core start's path (popt_core: create_security + install) with a real Main_CFG - the R63 revert:
+        create_security named SecurityAPI, which the lazy package no longer had """
+
+    def test_create_install_uninstall(self):
+        from cfg_tmpdir import TmpDataDirMixin
+
+        class Case(TmpDataDirMixin, unittest.TestCase):
+            def runTest(self):
+                from cfg.popt_config import Main_CFG
+                import core.security as security
+                from core.security.api import SecurityAPI
+                cfg = Main_CFG()
+                cfg.request_save = lambda *a, **k: None
+                cfg.save_MAIN_CFG_to_file = lambda *a, **k: None
+                os.makedirs('data/security', exist_ok=True)
+                api = security.create_security(cfg, 'data/security', user_db=None, port_ids=lambda: [])
+                self.assertIsInstance(api, SecurityAPI)
+                security.install(api)
+                try:
+                    self.assertIs(security.get_security(), api)
+                    self.assertIs(security._instance, api)
+                finally:
+                    security.uninstall()
+                self.assertIsInstance(security.get_security(), security.NullSecurity)
+
+        result = unittest.TestResult()
+        Case().run(result)
+        self.assertEqual((result.errors, result.failures), ([], []))
 
 
 class TestCoreStartOrder(unittest.TestCase):
