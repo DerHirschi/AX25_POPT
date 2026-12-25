@@ -1,7 +1,4 @@
 {
- "gui/MapView/tile_disk_cache.py": {
-  "runtime_import": 1
- },
  "gui/MapView/tkMapView_override.py": {
   "runtime_import": 1
  },
