@@ -150,7 +150,7 @@ def _partner_remove(core, call):
     if not hub.partners.remove(call):
         raise JobFailed('uds_not_partner')
     hub.state.reset(call)
-    dropped = hub.drop_reviews(call)                 # USERDB-34 SOLL 1: no preview of a removed partner stays
+    dropped = hub.forget_partner(call)               # previews (USERDB-34 SOLL 1) and link state (rate brake) go
     _audit('partner_remove', call, reviews=dropped)
 
 

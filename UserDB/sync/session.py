@@ -511,6 +511,23 @@ class SyncHub:
                          f"show the same data again")
             return False
 
+    def forget_partner(self, partner) -> int:
+        """ partner removed by the sysop (udbsync.partner_remove, admin, local only): its link state starts anew -
+            rate brake (last_full, last_served_full), a running fetch, collectors, last error - and its open
+            previews go; an open PRP link stays. The replay guard stays (KOORDINATION 26.12., Testwache). How many
+            previews went """
+        partner = self._norm(partner)
+        if not partner:
+            return 0
+        with self._lock:
+            old = self._links.pop(partner, None)
+            if old is not None and old.send is not None:
+                fresh = self._link(partner)
+                fresh.send, fresh.own_call = old.send, old.own_call
+            for key in [k for k in self._reject_seen if k[0] == partner]:
+                del self._reject_seen[key]
+        return self.drop_reviews(partner)
+
     def drop_reviews(self, partner) -> int:
         """ partner removed: its open fetch/offer previews go (file previews have no partner bond). How many """
         partner = self._norm(partner)

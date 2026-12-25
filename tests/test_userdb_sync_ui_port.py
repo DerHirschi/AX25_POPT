@@ -188,6 +188,22 @@ class TestFacade(Base):
         self.assertEqual(self.run_cmd('udbsync.apply', id=rev['id'])['error'], 'uds_no_review')
         self.assertFalse(self.a.db.get_entry('MD5ABC', add_new=False))
 
+    def test_remove_and_register_again_fetches_at_once(self):
+        """ Testwache: removed and registered again, the first fetch is not braked by the old full-fetch time;
+            the open link stays, the replay guard too """
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        self.b.partners.set_partner('MD1AAA')
+        wire(self.a, self.b)
+        self.assertTrue(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['ok'])
+        self.assertEqual(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['error'], 'uds_rate')
+        seen = dict(self.a.hub._seen)
+        self.assertTrue(self.run_cmd('udbsync.partner_remove', call='MD2BBB')['ok'])
+        self.assertTrue(self.run_cmd('udbsync.partner_set', call='MD2BBB')['ok'])
+        self.assertTrue(self.admin.query('udbsync.link', call='MD2BBB')['link'])
+        self.assertTrue(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['ok'])
+        self.assertTrue(set(seen) <= set(self.a.hub._seen))
+        self.assertEqual(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['error'], 'uds_rate')  # brake again
+
     def test_apply_refused_when_partner_gone_behind_the_facade(self):
         self.run_cmd('udbsync.partner_set', call='MD2BBB')
         self.b.partners.set_partner('MD1AAA')
