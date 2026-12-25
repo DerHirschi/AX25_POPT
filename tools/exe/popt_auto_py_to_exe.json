@@ -951,6 +951,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.boxmail.boxmail_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.ext_process.ext_ui_port"
     },
     {
