@@ -154,10 +154,35 @@ class TestFetchOffer(Base):
         self.assertTrue(sync.send(fit))
         self.assertEqual(len(self.a.out.pop()), PRP_USERDB_SYNC_WIRE_MAX)
         over = fit[:-1] + b'\x8d'                               # same length, one escape: 2049 on the wire
-        with self.assertLogs(level='WARNING') as cm:
+        with self.assertLogs(level='ERROR') as cm:
             self.assertFalse(sync.send(over))
         self.assertIn('2049 on the wire', ''.join(cm.output))
         self.assertEqual(self.a.out, [])
+
+    def test_oversize_part_never_silent_hub_gets_the_error(self):
+        """ TESTWACHE r64 (1c223df4d): a part over 2048 B on the wire went nowhere without a word. Now send()
+        says False, the serving hub ends its answer with 'send', and an ERROR line is written """
+        self.put('MD2BBB', 'MD5ABC', name='Erika')
+        self.login_a_at_b()
+        self.b.uid = f'MD2BBB:{self.id()}'                      # own throttle key for the ERROR line
+        real = self.b.prp_userdb_sync.send
+        self.b.prp_userdb_sync.send = lambda data: real(data + b'\x8d' * PRP_USERDB_SYNC_WIRE_MAX)  # too large
+        self.hb.set_link('MD1AAA', self.b.prp_userdb_sync.send, 'MD2BBB')
+        with self.assertLogs(level='ERROR') as cm:
+            self.ha.fetch('MD2BBB', full=True)
+            self.link.pump()
+        self.assertIn('not sent', ''.join(cm.output))
+        self.assertEqual(self.link.frames_from('MD2BBB'), 0)
+        self.assertEqual(self.hb.link_state('MD1AAA')['error'], 'send')
+
+    def test_oversize_counter_check_normal_part_no_error(self):
+        self.put('MD2BBB', 'MD5ABC', name='Erika')
+        self.login_a_at_b()
+        with assert_no_logs(self, level='ERROR'):
+            self.ha.fetch('MD2BBB', full=True)
+            self.link.pump()
+        self.assertEqual(self.link.frames_from('MD2BBB'), 1)
+        self.assertEqual(self.hb.link_state('MD1AAA')['error'], '')
 
     def test_large_delta_never_over_2048_on_the_wire(self):
         """ 400 entries: whatever the hub cuts, no frame over 2048 bytes leaves (DEV-UserDB cuts by prp_wire_len) """

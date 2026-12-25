@@ -157,12 +157,16 @@ class PRPUserDBSync:
             return None
 
     def send(self, data: bytes) -> bool:
-        """ the hub's sender for this link: one UDS1 message = one OPT 29 frame, stream queue """
+        """ the hub's sender for this link: one UDS1 message = one OPT 29 frame, stream queue. Never silent: a
+        message not sent returns False to the hub (it ends its answer with the reason 'send') and logs. """
         if not self._linked or not self.link_ok():
+            log_throttled(logger, logging.WARNING, ('prp_uds_tx_nolink', self._uid()),
+                          f"PRP [{self._uid()}]: user DB sync message not sent: no OPT 29 link (login, version)")
             return False
         data = bytes(data or b'')
         if not data or len(data) > PRP_USERDB_SYNC_MAX or prp_wire_len(data) > PRP_USERDB_SYNC_WIRE_MAX:
-            log_throttled(logger, logging.WARNING, ('prp_uds_tx_size', self._uid()),
+            # TESTWACHE r64: a part cut too large was dropped without a word; it is a bug of the cutting side
+            log_throttled(logger, logging.ERROR, ('prp_uds_tx_size', self._uid()),
                           f"PRP [{self._uid()}]: user DB sync message of {len(data)} bytes "
                           f"({prp_wire_len(data)} on the wire, max {PRP_USERDB_SYNC_WIRE_MAX}) not sent")
             return False
