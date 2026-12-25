@@ -1,19 +1,22 @@
 # PoPT CLI-Hilfe (mailsrv, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
-@short POP3-Server der Box anzeigen und schalten (Sysop)
+@short POP3- und NNTP-Server der Box anzeigen und schalten (Sysop)
 @syntax MAILSRV
-@syntax MAILSRV POP3 ON|OFF
-@syntax MAILSRV POP3 PORT <n>
-@syntax MAILSRV POP3 BIND <Adresse>
+@syntax MAILSRV POP3|NNTP ON|OFF
+@syntax MAILSRV POP3|NNTP PORT <n>
+@syntax MAILSRV POP3|NNTP BIND <Adresse>
 @see MAILACC, MAILPW
 Mit POP3 holt ein Mailprogramm (Thunderbird, fetchmail) die persoenlichen
-Mails (PN) eines Rufzeichens ab. MAILSRV ohne Argument zeigt, ob der Server
-laeuft, auf welcher Adresse und mit wie vielen Sitzungen.
+Mails (PN) eines Rufzeichens ab. Mit NNTP liest ein Newsreader die
+Bulletins, jede Rubrik ist eine Gruppe (z. B. bbs.amsat); nur lesen.
+MAILSRV ohne Argument zeigt fuer beide, ob der Server laeuft, auf welcher
+Adresse und mit wie vielen Sitzungen.
 Standard ist aus und nur 127.0.0.1. Eine andere Adresse oeffnet den Server
-fuer das Netz; Passwoerter gehen dann nur mit TLS (STLS) verschluesselt.
-TLS-Dateien und Grenzen stellt der Sysop in den BBS-Einstellungen,
-Reiter "Mail-Server", ein. Laufende Sitzungen bleiben bei einer Aenderung
-bis zu ihrem Ende; AUS beendet sie.
+fuer das Netz; Passwoerter gehen dann nur mit TLS (STLS bzw. STARTTLS)
+verschluesselt. Beide Server brauchen verschiedene Ports.
+TLS-Dateien, Grenzen und ausgeblendete Rubriken stellt der Sysop in den
+BBS-Einstellungen, Reiter "Mail-Server", ein. Laufende Sitzungen bleiben
+bei einer Aenderung bis zu ihrem Ende; AUS beendet sie.
 Nur mit SYS-Login.
 Beispiel:
-  MAILSRV POP3 PORT 10094
-  MAILSRV POP3 ON
+  MAILSRV NNTP PORT 10095
+  MAILSRV NNTP ON

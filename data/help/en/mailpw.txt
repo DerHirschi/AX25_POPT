@@ -1,9 +1,10 @@
 # PoPT CLI help (mailpw, en) - lines <= 79 characters, see data/help/README.txt
-@short Set the mail password for POP3
+@short Set the mail password for POP3 and NNTP
 @syntax MAILPW [<call>]
 @see MAILSRV, MAILACC
-Sets the password a mail program uses to fetch the PN. It is not the login
-password of the box. The box asks for it twice, 8 to 64 characters.
+Sets the password a mail program uses to fetch the PN and a newsreader uses
+to read the bulletins. It is not the login password of the box. The box asks
+for it twice, 8 to 64 characters.
 Only on a protected way: Telnet with TLS, or ask the sysop (BBS
 settings). Over radio, AXIP, NET/ROM and Telnet without TLS the box refuses:
 every listener would get the password.

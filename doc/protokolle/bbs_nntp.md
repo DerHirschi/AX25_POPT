@@ -414,8 +414,10 @@ nntp = {
 
 - Checks in `cfg/mail_srv_cfg.py` (`check_nntp`, as `check_pop3`): ports 1024–65535 and not the POP3 port when
   both bind the same address, prefix `[a-z0-9]{1,16}`, rubric list words of the rubric pattern.
-- **GUI:** the tab "Mail-Server" gets a second section "NNTP (Bulletins)" with the same layout as POP3 (the user
-  list stays one, it is the mail access of both); fit test in the real window (BBS-134 test).
+- **GUI:** the tab "Mail-Server" gets a second section "NNTP (Bulletins)" under POP3 (the user list stays one, it
+  is the mail access of both, titled "Mail-Zugang (POP3 und NNTP)"); no sub-tab, no scroll bar; fit test in the
+  real window (BBS-134 test). `max_size` and `render_budget` are not in the form (config file only). OK / Save
+  send one `bbs.mailsrv_apply` per changed server.
 - **Console:** `MAILSRV NNTP ON|OFF`, `MAILSRV NNTP PORT <n>`, `MAILSRV NNTP BIND <addr>` – only on the ways
   `local` and `gui` (M1); `MAILSRV` shows both servers.
 - Changes take effect without a restart, as POP3.

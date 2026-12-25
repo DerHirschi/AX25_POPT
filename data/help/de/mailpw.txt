@@ -1,10 +1,10 @@
 # PoPT CLI-Hilfe (mailpw, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
-@short Mail-Passwort fuer POP3 setzen
+@short Mail-Passwort fuer POP3 und NNTP setzen
 @syntax MAILPW [<Rufzeichen>]
 @see MAILSRV, MAILACC
-Setzt das Passwort, mit dem ein Mailprogramm die PN abholt. Es ist nicht
-das Login-Passwort der Box. Die Box fragt es zweimal ab, mindestens 8 und
-hoechstens 64 Zeichen.
+Setzt das Passwort, mit dem ein Mailprogramm die PN abholt und ein
+Newsreader die Bulletins liest. Es ist nicht das Login-Passwort der Box. Die
+Box fragt es zweimal ab, mindestens 8 und hoechstens 64 Zeichen.
 Nur ueber einen geschuetzten Weg: Telnet mit TLS oder beim Sysop
 (BBS-Einstellungen). Ueber Funk, AXIP, NET/ROM und Telnet ohne TLS lehnt
 die Box ab, denn jeder Mithoerer haette sonst das Passwort.
