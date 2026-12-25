@@ -19,6 +19,7 @@ admin and local_only: the report names ports, stations and numbers of this PoPT 
 Tk-free, Python >= 3.8.
 """
 import logging
+import re
 import threading
 import time
 
@@ -31,6 +32,9 @@ TEXT_MAX_BYTES = RESULT_MAX_BYTES - 8192        # room for the subject and the f
 SUBJECT_MAX = 200
 TARGETS_MAX = 32            # target names in notify.status
 NAME_MAX = 40               # characters of one target name
+# target names are config keys (free text): only plain names go out, never e.g. a chat id used as a name
+# (SECURITY>CONFIG-44 KANN)
+NAME_RE = re.compile(r'^[a-z][a-z0-9_]{0,%d}$' % (NAME_MAX - 1))
 TEST_GAP_S = 30.0           # notify.test: at most one test message in this time, for every front together
 # the problems the targets name (core/notify/telegram.py, bbs_mail.py, hub.py): fixed texts, never a value of the
 # config; anything else goes out as 'other' (the page shows a general text, the core's log the reason)
@@ -87,6 +91,10 @@ def _int(value) -> int:
         return 0
 
 
+def _plain(name) -> bool:
+    return isinstance(name, str) and bool(NAME_RE.match(name))
+
+
 def _test_wait(now: float) -> int:
     """ seconds until the next test message is let through (0 = now) """
     last = _test_last['at']
@@ -109,11 +117,11 @@ def _status(core):
                       f"Notify: status failed: {type(ex).__name__}")
         return {'hub': False}
     state = state if isinstance(state, dict) else {}
-    names = [str(n)[:NAME_MAX] for n in list(state.get('targets') or ())[:TARGETS_MAX]]
+    names = [n for n in list(state.get('targets') or ()) if _plain(n)][:TARGETS_MAX]
     problems = {}
-    for name, problem in list((state.get('problems') or {}).items())[:TARGETS_MAX]:
-        if problem:
-            problems[str(name)[:NAME_MAX]] = problem if problem in PROBLEMS else 'other'
+    for name, problem in list((state.get('problems') or {}).items()):
+        if problem and _plain(name) and len(problems) < TARGETS_MAX:
+            problems[name] = problem if problem in PROBLEMS else 'other'
     with _test_lock:
         wait = _test_wait(_clock())
     return {'hub': True, 'enabled': bool(state.get('enabled')), 'targets': names,

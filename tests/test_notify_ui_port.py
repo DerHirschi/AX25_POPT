@@ -177,13 +177,25 @@ class TestStatus(FacadeCase):
         self.assertIn(TOKEN, repr(leaky))
 
     def test_bounded(self):
-        many = {'enabled': True, 'targets': ['t' * 100] * 100, 'problems': {f'n{i}': 'no chat id' for i in range(99)}}
+        many = {'enabled': True, 'targets': ['t' * nup.NAME_MAX] * 100 + ['t' * (nup.NAME_MAX + 1)],
+                'problems': {f'n{i}': 'no chat id' for i in range(99)}}
         self.with_hub(FakeHub(status=many))
         ans = nup._status(None)
         self.assertEqual(len(ans['targets']), nup.TARGETS_MAX)
         self.assertEqual(len(ans['targets'][0]), nup.NAME_MAX)
+        self.assertNotIn('t' * (nup.NAME_MAX + 1), ans['targets'])
         self.assertEqual(len(ans['problems']), nup.TARGETS_MAX)
         self.assertEqual((ans['sent'], ans['queued']), (0, 0))          # missing counters: 0
+
+    def test_only_plain_target_names(self):
+        """ SECURITY>CONFIG-44 KANN: a chat id (or anything else) as a target name never goes out """
+        odd = {'enabled': True, 'targets': ['telegram', CHAT, 'Log Ziel', 'pr_mail'],
+               'problems': {CHAT: 'no chat id', 'telegram': 'no chat id'}}
+        self.with_hub(FakeHub(status=odd))
+        ans = nup._status(None)
+        self.assertEqual(ans['targets'], ['telegram', 'pr_mail'])
+        self.assertEqual(ans['problems'], {'telegram': 'no chat id'})
+        self.assertNotIn(CHAT, repr(ans))
 
 
 class TestTest(FacadeCase):

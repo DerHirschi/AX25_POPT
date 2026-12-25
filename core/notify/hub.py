@@ -282,7 +282,9 @@ class NotifyHub:
                      key=f'ban/{rule}/{service}', detail_ext=f"{mask_host(host)}: {reason}")
 
     def send_test(self) -> bool:
-        """ Test message to every enabled target (settings window / console), ignores categories """
+        """ Test message to every enabled target, ignores categories. Only through the facade notify.test
+            (core/notify/notify_ui_port.py), which holds the gap between two tests: a second way here (CLI, web)
+            moves that gap into this method (SECURITY>CONFIG-44 KANN 1) """
         cfg = self.cfg()
         msg = _text('test', self._lang(), call=self._station_call())
         with self._lock:
