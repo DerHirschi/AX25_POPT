@@ -162,8 +162,7 @@ class TestMonitor(unittest.TestCase):
     def test_both_entries_shown_repeated(self):
         conf = _frame([NODE, NODE], h=(0, 1), flag='UA').get_frame_conf()
         conf['rx_time'] = datetime(2026, 12, 22, 10, 0)
-        with mock.patch.object(ax25monitor.POPT_CFG, 'get_guiCFG_locator', return_value=''):
-            out = ax25monitor.monitor_frame_inp(conf, dict(port_name='P0', distance=False))
+        out = ax25monitor.monitor_frame_inp(conf, dict(port_name='P0', distance=False))
         text = out if isinstance(out, str) else str(out)
         self.assertIn('via MD1NOD* MD1NOD*', text)
 

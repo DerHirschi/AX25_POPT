@@ -15,16 +15,10 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1
  },
- "gui/guiDualPortMon.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/core_boot.py": {
   "POPT_CFG_write": 1,
   "live_handed": 3,
   "popt_handler": 7
- },
- "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
-  "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "live_singletons": 3,
@@ -52,9 +46,6 @@
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
   "live_handed": 1
- },
- "gui/guiMain/mon_format.py": {
-  "runtime_import": 2
  },
  "gui/guiNewConnWin.py": {
   "POPT_CFG_read": 1

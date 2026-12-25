@@ -20,9 +20,11 @@ from gui.guiMain.mon_color_model import tag_name
 
 
 def mon_conf_from(distance=False, aprs_dec=False, nr_dec=False, prp_dec='', hex_out=False,
-                  decoding='Auto') -> dict:
-    """ the decoder switches of the monitor as monitor_frame_inp() takes them ('port_name' is set per frame) """
+                  decoding='Auto', own_loc='') -> dict:
+    """ the decoder switches of the monitor as monitor_frame_inp() takes them ('port_name' is set per frame).
+    Distances come with the frames ('mon_dist', computed by the core); own_loc from the config mirror """
     return {
+        "own_loc": str(own_loc or ''),
         "distance": bool(distance),
         "aprs_dec": bool(aprs_dec),
         "nr_dec": bool(nr_dec),

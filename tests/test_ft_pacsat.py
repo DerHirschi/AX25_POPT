@@ -495,7 +495,9 @@ class TestHooks(unittest.TestCase):
         mon = dict(port_name='AXIP', distance=False, aprs_dec=False, nr_dec=False, hex_out=False, decoding='Auto')
         full = dict(ft_cfg.getNew_ft_cfg(), **cfg)
         with mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value=full):
-            return monitor_frame_inp(dict(conf), mon), cli_monitor_frame_inp(dict(conf), mon)
+            from ax25.ax25_ft.pacsat.pb_rx import monitor_text     # R63: the core hands in the PACSAT line
+            return (monitor_frame_inp(dict(conf), mon, pacsat_fn=monitor_text),
+                    cli_monitor_frame_inp(dict(conf), mon, pacsat_fn=monitor_text))
 
     def _conf(self, payload):
         from ax25.ax25_l2.ax25dec_enc import AX25Frame

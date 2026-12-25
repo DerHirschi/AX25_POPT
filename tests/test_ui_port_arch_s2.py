@@ -107,7 +107,7 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config',                                  # uses counted by POPT_CFG_*
-    'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
+    'fnc.gui_fnc',                                                      # pure helpers
     'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.mcast.limits',                     # limit tables of the settings dialogs
 ))
@@ -196,6 +196,9 @@ IMPORT_PURE = frozenset((
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
     # R62 (KOORDINATION>PRP-64): what the remote config editor shows for a path (schema texts, lock prediction)
     'prp.prp_admin.prpAdmin_fields',
+    # R63 (KOORDINATION>PRP): the monitor text; distances, own locator and PACSAT line come from the caller
+    'ax25.ax25_util.ax25monitor', 'ax25aprs.aprs_dec',
+    'fnc.mon_decode',                   # from the legacy list, proven pure (R63): payload text of the monitor
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
@@ -204,6 +207,8 @@ IMPORT_PURE_DEPS = frozenset((
     'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
     'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
     'cfg.cfg_schema',                   # R62 CONFIG-102: the schema over all areas (probe: pure; no direct GUI import)
+    'ax25.ax25_l2.ax25_xid', 'ax25aprs.aprs_is_override', 'fnc.crc_fnc', 'fnc.lzhuf',   # R63: loaded by
+    'prp.prp_dec_fnc', 'prp.prp_mon_decoder', 'prp.prp_rx_budget',                      # ax25monitor (probe)
     'ax25.ax25Error', 'ax25.ax25_netrom.ax25NetRom', 'ax25.ax25_netrom.monitor',   # loaded by ax25dec_enc
     'core.ext_process.direwolf',        # read_conf reads a file
     'core.ext_process.direwolf_conf',   # write_conf, is_generated_file, list_audio_devices (files, arecord)

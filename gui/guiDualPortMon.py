@@ -190,6 +190,7 @@ class DP_MonitorTab(ttk.Frame):
             "nr_dec"   : False, # TODO
             "hex_out"  : False, # TODO
             "decoding" : 'Auto',# TODO
+            "own_loc"  : cfg.get_guiCFG_locator(),
         }
         was_at_end = self._scroller.at_end()        # G5: before the insert
         new_lines = 0

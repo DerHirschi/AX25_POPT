@@ -58,7 +58,7 @@ class TestMonFormat(unittest.TestCase):
         conf = mon_format.mon_conf_from(distance=1, aprs_dec=0, nr_dec='', prp_dec=2, hex_out=None,
                                         decoding='UTF-8')
         self.assertEqual(conf, {'distance': True, 'aprs_dec': False, 'nr_dec': False, 'prp_dec': '2',
-                                'hex_out': False, 'decoding': 'UTF-8'})
+                                'hex_out': False, 'decoding': 'UTF-8', 'own_loc': ''})     # R63: locator of the mirror
 
     def test_port_tag_options_like_the_main_monitor(self):
         tx, rx = mon_format.port_tag_options({'parm_mon_clr_tx': '#111111', 'parm_mon_clr_rx': '#222222',

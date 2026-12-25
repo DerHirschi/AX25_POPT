@@ -23,7 +23,8 @@ def _mon_conf_of(frame) -> dict:
                          nr_dec=frame._mon_dec_nr_var.get(),
                          prp_dec=frame._mon_prp_dec_var.get(),
                          hex_out=frame._mon_dec_hex_var.get(),
-                         decoding=frame._setting_mon_encoding.get())
+                         decoding=frame._setting_mon_encoding.get(),
+                         own_loc=mirror_of(frame._gui_root).get_guiCFG_locator())
 
 
 def insert_aprs_symbols(mon, mon_batch, starts, end_idx):
