@@ -148,7 +148,8 @@ def _no_addr(row):
 
 def redact(pic: dict) -> dict:
     """ the picture for operator (SECURITY>GUI-2-16 SOLL 1): no value of a host ban, and no key the leak rule counts
-        as an address (link host/addr, own hostname, remote users' host: stricter than SOLL 1, one rule) """
+        as an address (link host/addr, own hostname, remote users' host: stricter than SOLL 1, one rule); addresses
+        in free texts (reason, error) masked (KANN 2) """
     if not isinstance(pic, dict):
         return pic
     pic = dict(pic)
@@ -169,7 +170,32 @@ def _strip_addr_keys(value):
         return {k: _strip_addr_keys(v) for k, v in value.items() if not (isinstance(k, str) and ADDR_KEY.search(k))}
     if isinstance(value, list):
         return [_strip_addr_keys(v) for v in value]
+    if isinstance(value, str):
+        return mask_addresses(value)
     return value
+
+
+# an IPv4 address (with net or port), an IPv6 address ([..]:port too): free texts of errors (reason, error)
+_ADDR_TEXT = re.compile(r'\[?(?<![\w:.])(?:(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?'
+                        r'|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?![\w.])\]?(?::\d{1,5})?')
+
+
+def mask_addresses(text: str) -> str:
+    """ KANN 2 (SECURITY>GUI-2-17): addresses in a free text (an error 'host:port' in a link's reason) become the
+        installation's host mask (cfg.log_helpers.mask_host) - also a later error text never leaks one to operator """
+    if not text or not any(c.isdigit() for c in text):
+        return text
+    from cfg.log_helpers import mask_host
+
+    def one(m):
+        found = m.group(0)
+        core_ = found.strip('[]').rsplit(']', 1)[0]
+        if '.' in found:
+            return mask_host(found)                     # IPv4 (net, port)
+        if '::' in core_ or any(c in 'abcdefABCDEF' for c in core_):
+            return mask_host(found)                     # IPv6; a time of day 12:30:45 stays
+        return found
+    return _ADDR_TEXT.sub(one, text)
 
 
 @query('converse.win_state', role='admin', local_only=True, slow=True)
@@ -192,10 +218,12 @@ class _Trace:
     """ the protocol trace of the window: subscribed with the first read, unsubscribed and emptied after
         TRACE_IDLE_S without a read, on trace_off and when the converse changes. Memory only """
 
-    def __init__(self):
+    def __init__(self, start_watch=None):
         self.ring = SeqRing(TRACE_MAX)
         self.engine = None
         self.last_read = 0.0
+        self.watch = None               # the idle watch thread; set and cleared only under _lock
+        self._start_watch = start_watch     # start_watch(trace) -> a started thread
         self._lock = threading.Lock()
 
     def add(self, when, direction, link, line):
@@ -209,6 +237,10 @@ class _Trace:
                 if engine is not None:
                     engine.trace_subscribe(self.add)
                     self.engine = engine
+            if self.engine is not None and self.watch is None and self._start_watch is not None:
+                # KANN 1 (SECURITY>GUI-2-17): a subscription never stays without its watch - the watch ends only
+                # under this lock (watch_ends), so it cannot end between this check and the subscribe
+                self.watch = self._start_watch(self)
             self.last_read = now
         return self.ring.read(since)
 
@@ -224,6 +256,14 @@ class _Trace:
         with self._lock:
             self._off()
 
+    def watch_ends(self, now=None) -> bool:
+        """ the watch asks whether it may end: nothing subscribed; then it is gone (under the lock) """
+        with self._lock:
+            if self.engine is None:
+                self.watch = None
+                return True
+            return False
+
     def idle_check(self, now=None):
         now = time.monotonic() if now is None else now
         with self._lock:
@@ -234,21 +274,23 @@ class _Trace:
 def trace_of(core) -> _Trace:
     tr = getattr(core, '_converse_win_trace', None)
     if tr is None:
-        tr = _Trace()
+        tr = _Trace(lambda t: _start_idle_watch(core, t))
         core._converse_win_trace = tr
-        _start_idle_watch(core, tr)
     return tr
 
 
 def _start_idle_watch(core, tr):
+    """ called by _Trace.read under its lock when it subscribes without a watch """
     def watch():
         while getattr(core, '_converse_win_trace', None) is tr:
             time.sleep(TRACE_IDLE_S / 3)
             tr.idle_check()
-            if tr.engine is None and time.monotonic() - tr.last_read > TRACE_IDLE_S:
-                return              # nothing subscribed: the next read starts a new watch
-    tr.watch = threading.Thread(target=watch, name='PoPT-ConverseTrace-Idle', daemon=True)
-    tr.watch.start()
+            if tr.watch_ends():
+                return              # nothing subscribed: the next subscribe starts a new watch
+        tr.watch_ends()
+    thread = threading.Thread(target=watch, name='PoPT-ConverseTrace-Idle', daemon=True)
+    thread.start()
+    return thread
 
 
 @query('converse.trace', role='admin', local_only=True, args={'since': (int, 0)})
@@ -257,10 +299,7 @@ def _trace(core, since):
         Holds user texts: memory only, never a log or a file """
     tr = trace_of(core)
     conv = _conv(core)
-    engine = getattr(conv, 'engine', None)
-    if tr.engine is None and getattr(tr, 'watch', None) is not None and not tr.watch.is_alive():
-        _start_idle_watch(core, tr)
-    return tr.read(engine, since)
+    return tr.read(getattr(conv, 'engine', None), since)
 
 
 @command('converse.trace_off', role='admin', local_only=True, key='')

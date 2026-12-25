@@ -49,7 +49,8 @@ class FakeConv:
         self.calls = []
 
     def link_rows(self):
-        return [{'name': 'md2nod', 'host': ADDR, 'addr': ADDR, 'tcp_port': 10093, 'state': 'up'}]
+        return [{'name': 'md2nod', 'host': ADDR, 'addr': ADDR, 'tcp_port': 10093, 'state': 'up',
+                 'reason': f'connect to {ADDR}:10093 failed at 12:30:45'}]
 
     def host_status(self):
         return {'links': 1}
@@ -166,6 +167,57 @@ class TestTrace(_Base):
         self.conv = None
         QUERIES['converse.trace'].fnc(self.core, since=0)
         self.assertEqual(old.subs, [])
+
+
+class TestTraceWatch(unittest.TestCase):
+    """ KANN 1 (SECURITY>GUI-2-17): a subscription never stays without its idle watch """
+
+    def test_watch_with_every_subscribe(self):
+        started = []
+        tr = CP._Trace(lambda t: started.append(object()) or started[-1])
+        engine = FakeEngine()
+        tr.read(engine, 0, now=1.0)
+        self.assertEqual(len(started), 1)
+        tr.read(engine, 0, now=2.0)
+        self.assertEqual(len(started), 1)                   # one watch per subscription
+        self.assertFalse(tr.watch_ends())                   # subscribed: the watch stays
+        tr.off()
+        self.assertTrue(tr.watch_ends())                    # the watch decides to end ...
+        self.assertIsNone(tr.watch)
+        tr.read(engine, 0, now=3.0)                         # ... and the next subscribe has a new one
+        self.assertEqual(len(started), 2)
+        self.assertIs(tr.watch, started[-1])
+
+    def test_counter_check_old_order(self):
+        """ the old way (watch checked outside the lock, before the subscribe) left the subscription alone:
+            here the watch ends between the check and the subscribe - with the new read it gets a watch """
+        started = []
+        tr = CP._Trace(lambda t: started.append(1) or 1)
+        engine = FakeEngine()
+        tr.read(engine, 0, now=1.0)
+        tr.off()
+        tr.watch_ends()
+        tr.read(engine, 0, now=2.0)
+        self.assertEqual((len(engine.subs), tr.watch is not None), (1, True))
+
+
+class TestMaskAddresses(_Base):
+    """ KANN 2: addresses in free texts (reason, error) masked for operator """
+
+    def test_reason_masked_for_operator(self):
+        view = QUERIES['converse.win_view'].fnc(self.core)
+        reason = view['rows'][0]['reason']
+        self.assertNotIn(ADDR, reason)
+        self.assertIn('host-', reason)
+        self.assertIn('12:30:45', reason)                   # a time of day stays
+        full = QUERIES['converse.win_state'].fnc(self.core)
+        self.assertIn(ADDR, full['rows'][0]['reason'])      # admin sees it
+
+    def test_forms(self):
+        for text in (f'{ADDR}:10093 down', NET, '[2001:db8::1]:10093 refused', '2001:db8::5 down'):
+            self.assertNotRegex(CP.mask_addresses(text), r'192\.0\.2|198\.51|2001:db8', text)
+        for text in ('time 12:30:45', 'v1.2.3', 'no route', 'port 10093'):
+            self.assertEqual(CP.mask_addresses(text), text)
 
 
 class TestCommands(_Base):
