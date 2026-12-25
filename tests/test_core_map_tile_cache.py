@@ -205,15 +205,11 @@ class TestShared(unittest.TestCase):
 
 
 class TestMovedModule(unittest.TestCase):
-    """ PRIO 66: the old name gui.MapView.tile_disk_cache is the same module object as core.map.tile_disk_cache,
-    so the one shared cache stays one (GUI map and web map). """
-    def test_old_name_same_module(self):
-        import importlib
-        old = importlib.import_module('gui.MapView.tile_disk_cache')
-        self.assertIs(old, tdc)
-        self.assertIs(old.shared_cache, tdc.shared_cache)
-        from gui.MapView.tile_disk_cache import shared_cache
-        self.assertIs(shared_cache, tdc.shared_cache)
+    """ PRIO 66 moved the cache to core/map; the old name gui.MapView.tile_disk_cache (an alias in sys.modules)
+    is gone since R65 S2 rest C - nothing imports it, the map widget takes core.map.tile_disk_cache """
+    def test_old_name_gone(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('gui.MapView.tile_disk_cache'))
 
 
 if __name__ == '__main__':
