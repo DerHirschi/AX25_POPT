@@ -11,7 +11,7 @@ from cfg.constant import LANG_IND
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg_tmpdir import TmpDataDirMixin
 from fnc.str_fnc import get_strTab
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from UserDB import sysprofile_detect as sd
 
 

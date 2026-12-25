@@ -11,7 +11,7 @@ from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from gui.UserDB import overview_model as ovm
 from tests.test_gui_userdb_mh_fit import _NoTiles, fill_userdb, make_mh, root_win
 

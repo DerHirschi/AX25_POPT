@@ -3,7 +3,7 @@ import json
 import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 FIELDS = ('bbs_pw', 'bbs_pw_type', 'sys_pw_type')
 

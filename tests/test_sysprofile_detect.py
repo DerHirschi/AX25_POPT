@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from UserDB import sysprofile_detect as sd
 
 

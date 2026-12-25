@@ -75,6 +75,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "UserDB.UserDBmain"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "UserDB.rights_ui_port"
     },
     {

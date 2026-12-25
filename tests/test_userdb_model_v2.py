@@ -7,7 +7,7 @@ import os
 import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from UserDB import userdb_meta as um
 
 DB_FILE = 'data/UserDB.json'
