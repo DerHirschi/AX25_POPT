@@ -110,7 +110,30 @@ _CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars
 # default. The settings tab and cfg/schema/ft.py (DEV-Config) read the limits from here.
 # read-modify-write of ft_cfg from more than one place (accept bar 'always'/'never' in any thread, settings tab):
 # hold this lock around get_ft_cfg() ... set_ft_cfg() so neither loses the other's change (R22c SOLL-1)
-FT_CFG_LOCK = threading.RLock()
+class _LazyRLock:
+    """ an RLock built on first use, so importing this module holds no lock (pure import, R60; like
+        cfg.log_helpers). dict.setdefault is atomic: two threads at the first use get the same lock """
+
+    __slots__ = ('__dict__',)
+
+    def _get(self):
+        lock = self.__dict__.get('lock')
+        return lock if lock is not None else self.__dict__.setdefault('lock', threading.RLock())
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        return self._get().acquire(blocking, timeout)
+
+    def release(self):
+        self._get().release()
+
+    def __enter__(self):
+        return self._get().__enter__()
+
+    def __exit__(self, *exc):
+        return self._get().__exit__(*exc)
+
+
+FT_CFG_LOCK = _LazyRLock()
 
 RANGES = {
     'rx_ask_timeout_s': (10, 600),
