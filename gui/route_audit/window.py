@@ -19,8 +19,8 @@ from tkinter import filedialog, ttk
 
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
-from core.statistics import csv_export
-from core.statistics import route_findings as rf
+import core.statistics.csv_export as csv_export
+import core.statistics.route_findings as rf
 from core.statistics.provider import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
 from gui.guiToplevelBase import PoPTToplevel

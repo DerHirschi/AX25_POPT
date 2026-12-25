@@ -13,7 +13,7 @@ from typing import Callable, List
 
 from core.statistics.log_ring import scrub
 from core.statistics.periods import period
-from core.statistics import route_findings as rf
+import core.statistics.route_findings as rf
 from core.statistics.provider import ROUTE_COLUMNS
 
 OVERVIEW = 'overview'
