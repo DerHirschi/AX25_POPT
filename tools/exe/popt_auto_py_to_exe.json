@@ -979,6 +979,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.security.remote_lock"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.security.security_ui_port"
     },
     {
