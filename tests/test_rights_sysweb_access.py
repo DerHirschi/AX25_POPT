@@ -253,13 +253,19 @@ class FrameTest(unittest.TestCase):
 
 class RemoteLockHintTest(unittest.TestCase):
     def test_hint_from_lock_state(self):
+        """ R58 USERDB-72: the core tells the lock with the System-Web state (userdb.access); fail closed """
+        from UserDB.userdb_ui_port import _sysweb_state
         from gui.UserDB.guiUserDB_sysweb import remote_locked
+        state = {'call': 'MD1ABC', 'role': 'admin', 'pw_set': True, 'pw_date': ''}
         with mock.patch('core.security.remote_lock.lock_state', return_value={'locked': True}):
-            self.assertTrue(remote_locked())
+            self.assertTrue(remote_locked(_sysweb_state(state)))
         with mock.patch('core.security.remote_lock.lock_state', return_value={'locked': False}):
-            self.assertFalse(remote_locked())
+            self.assertFalse(remote_locked(_sysweb_state(state)))
         with mock.patch('core.security.remote_lock.lock_state', side_effect=RuntimeError('x')):
-            self.assertFalse(remote_locked())           # only the hint; the lock itself: web/api_sys
+            self.assertTrue(remote_locked(_sysweb_state(state)))    # only the hint; the lock itself: web/api_sys
+        self.assertIsNone(_sysweb_state(None))
+        self.assertTrue(remote_locked(state))                       # not told by the core: locked
+        self.assertFalse(remote_locked(None))                       # no entry: nothing to hint
 
 
 class RightsTabTest(unittest.TestCase):

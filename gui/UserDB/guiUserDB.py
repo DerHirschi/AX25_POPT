@@ -796,16 +796,27 @@ class UserDB(tk.Toplevel):
 
     # -- B6: system profile (UserDB.sys_profile; '' = detect)
     def _sys_profile_choices(self, current: str) -> list:
-        """ 'automatic' first, then the profile ids (a chosen id that is gone stays in the list, not lost) """
-        try:
-            from core.sysprofile import load_profiles
-            ids = sorted({p.id for p in load_profiles()})
-        except Exception as ex:
-            logger.warning(f"User-DB window: system profiles not loaded: {ex!r}")
-            ids = []
+        """ 'automatic' first, then the profile ids (a chosen id that is gone stays in the list, not lost); the
+            ids: slow query userdb.sys_profiles, asked once per window (R58 USERDB-72), until then none """
+        ids = list(getattr(self, '_sys_profile_ids', None) or [])
+        if getattr(self, '_sys_profile_ids', None) is None:
+            self._ask_sys_profiles()
         if current and current not in ids:
             ids.append(current)
         return [self._getTabStr('userdb_sys_profile_auto')] + ids
+
+    def _ask_sys_profiles(self):
+        from gui.guiMain.ui_access import core_query_then
+        self._sys_profile_ids = []          # asked: not again until it answers (an error leaves the list empty)
+
+        def done(ok, _error, ids):
+            if not ok or not isinstance(ids, list):
+                return
+            self._sys_profile_ids = [str(i) for i in ids]
+            if hasattr(self, '_sys_profile_cb') and self.winfo_exists():
+                current = str(getattr(self.current_ent, 'sys_profile', '') or '')
+                self._sys_profile_cb.configure(values=self._sys_profile_choices(current))
+        core_query_then(self._root_win, 'userdb.sys_profiles', done)
 
     def _show_sys_profile(self):
         current = str(getattr(self.current_ent, 'sys_profile', '') or '')

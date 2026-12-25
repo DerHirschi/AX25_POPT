@@ -19,11 +19,12 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
                                               only sys_pw_set / bbs_pw_set)
     query userdb.sysop_stations(call)         {typ: [calls]} of a sysop
     query userdb.access(call)                 rights tab: inherited rights, SYS/PRP password (shown to the sysop
-                                              as before), telnet and System-Web state (admin)
+                                              as before), telnet and System-Web state (with remote_locked) (admin)
     command userdb.entry_set(call, fields)    the changed fields of SET_FIELDS (admin)
     command userdb.entry_new(call) / entry_delete(calls) / copy_from_sysop(call, sysop) / save(distances)
     command userdb.prp_password_set, telnet_access_set, telnet_password_clear, sysweb_access_set,
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
+    query userdb.sys_profiles()               the system profile ids for the window's choice (admin, slow)
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
 
@@ -429,7 +430,7 @@ def _rights_manager(core):
 def _access(core, call):
     """ what the rights tab shows for call: inherited (level, custom or None, from_base: the base call has own
         rights), auth_password (the SYS/PRP login password, shown to the sysop as before), telnet state,
-        System-Web state, mail state {access, pw_set, pw_date} (never a hash) """
+        System-Web state (with remote_locked), mail state {access, pw_set, pw_date} (never a hash) """
     from UserDB.mail_access import mail_state
     from UserDB.rights_manager import inherited_rights, get_gui_access
     udb = core.get_userDB()
@@ -442,8 +443,26 @@ def _access(core, call):
     return dict(inherited=dict(level=level, custom=_plain_value(custom), from_base=bool(getattr(base_entry, 'rights',
                                                                                              None))),
                 auth_password=str(rights.get_auth_password(call) or ''),
-                telnet=_plain_value(telnet), sysweb=_plain_value(get_gui_access(call, udb)),
+                telnet=_plain_value(telnet), sysweb=_sysweb_state(get_gui_access(call, udb)),
                 mail=mail_state(udb, call))
+
+
+def _remote_locked() -> bool:
+    """ R58 USERDB-72: the remote lock for the System-Web hint of the rights tab; any error counts as locked
+        (fail closed; only the hint - web/api_sys checks the lock itself) """
+    try:
+        from core.security.remote_lock import lock_state
+        return lock_state().get('locked') is not False
+    except Exception as ex:
+        logger.debug(f'User-DB facade: remote lock state not readable: {ex!r}')
+        return True
+
+
+def _sysweb_state(state):
+    """ get_gui_access() plus remote_locked; None stays None (no entry) """
+    if not state:
+        return None
+    return dict(_plain_value(state), remote_locked=_remote_locked())
 
 
 @command('userdb.prp_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
@@ -619,6 +638,22 @@ def _net_seen(core, call):
     from core.net_inventory.seen import net_seen_line
     return net_seen_line(core, _call(call), sysop=True)
 
+
+SYS_PROFILES_MAX = 200          # profile ids per answer (the combobox of the window)
+
+
+@query('userdb.sys_profiles', role='admin', local_only=True, slow=True)
+def _sys_profiles(core):
+    """ R58 USERDB-72: the system profile ids for the window's choice (core/sysprofile: shipped and overrides,
+        read through the store's cache), sorted, at most SYS_PROFILES_MAX, ids of at most 64 characters (as
+        SET_FIELDS sys_profile); [] when not loadable """
+    try:
+        from core.sysprofile import load_profiles
+        ids = {str(p.id) for p in load_profiles() if isinstance(getattr(p, 'id', None), str)}
+    except Exception as ex:
+        logger.warning(f"User-DB facade: system profiles not loaded ({type(ex).__name__})")
+        return []
+    return sorted(i for i in ids if i and len(i) <= SET_FIELDS['sys_profile'][1])[:SYS_PROFILES_MAX]
 
 # -- mail servers (POP3; doc/protokolle/bbs_pop3.md 6.8, 6.9, 6.16; KOORDINATION>USERDB-68): UserDB/mail_access
 @query('userdb.mail_state', role='admin', args={'call': str}, local_only=True)
