@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-119, user decision N158). Review by DEV-Security and DEV-Koordination; code only after release. Security chapter after KOORDINATION>BBS-120 (user), answers BBS-121, review SECURITY>KOORDINATION-273 / SECURITY>BBS-54 and N160 (BBS-123, BBS-125) worked in |
+| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-119, user decision N158). Review by DEV-Security and DEV-Koordination; code only after release. Security chapter after KOORDINATION>BBS-120 (user), answers BBS-121, review SECURITY>KOORDINATION-273 / SECURITY>BBS-54 / BBS-55 (OK) and N160 (BBS-123, BBS-125) worked in |
 | Version | 1 – document 2026-12-25, code base `integration/2026-12-24-r56` (2d0dbd467, VER 2.127.74) |
 | Owner | DEV-BBS |
 | Code (planned) | `bbs/mail_server/pop3_server.py` (`Pop3Server`, socket and session), `bbs/mail_server/pop3_session.py` (`Pop3Session`, state machine without sockets), `bbs/mail_server/maildrop.py` (`Maildrop`, PN mailbox → RFC 5322 text), `bbs/mail_server/mail_auth.py` (mail password, shared by POP3/NNTP/SMTP later), facade `bbs/bbs_ui_port_mailsrv.py` |
@@ -330,8 +330,11 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 - Failure: `sec.report('pop3', ip, 'login_fail', call=call, attempt=n, reason=r)` with `r` one of `password`,
   `no_access`, `no_password`, `unknown` – the reason only goes to the security system, never to the client.
   Success: `report(…, 'login_ok', call=call)` (resets login_fail of this IP for `pop3`).
-- The failure counts per call go to the shared key: the server also reports the failure with the group key so
-  that `login_wait('mail', call)` rises (DEV-Security sets the login guard up for `mail` as one counter, 6.13).
+- The failure counts per call go to the shared key **without a second report**: the server reports only
+  `report('pop3', ip, 'login_fail', call=…)`; the login guard maps `pop3`, `nntp` and `smtp` to the group `mail`
+  for its counter per call itself (6.13 point 4), so `login_wait('mail', call)` rises. Never a
+  `report('mail', …)`: that would be an event of its own and count twice in rules, statistics and bans
+  (SECURITY>BBS-55).
   The brake per call holds for addresses of the protection list too (a local TLS proxy, 6.11).
 - The BBS call lock (`bbs_user_login.locked_calls`) and the security waits are both checked; the call lock
   stays a BBS matter (lock provider `bbs_call`, already in the security window).
@@ -464,7 +467,8 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 2. Own line group **`mail`** in `core/security/lines.py` `GROUPS` and the system schema (filter "Mail-Server"),
    not under `login` – DEV-Security.
 3. `login_fail` `per_service` default ban 3 / 3600 s for `pop3`, `nntp`, `smtp` – DEV-Security.
-4. The login guard counts the key `mail` as one counter per call (6.3) – DEV-Security.
+4. The login guard maps `pop3`, `nntp`, `smtp` to the group `mail` for one counter per call; the servers report
+   only under their own key (6.3, SECURITY>BBS-55) – DEV-Security.
 5. Hint texts `sec_hint_mail_plain`, `_mail_open`, `_mail_key_mode`, `_mail_no_rule` in the security table and
    the one-click fix `mail_key_mode` – DEV-Security. The fix gets the path from the hint and checks in the core
    that it is exactly the configured `tls_key` (no chmod of any other file). The check function
