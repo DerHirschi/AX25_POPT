@@ -7,13 +7,13 @@ Callsigns and sensor ids are made up (MD<n>xxx).
 """
 import ast
 import os
-import time
 import unittest
 from unittest.mock import patch
 
 from cfg.default_config import getNew_digi_cfg, getNew_1wire_device_cfg, getNew_gpio_pin_cfg
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
+from log_assert import assert_no_logs
 import tk_main_thread_gc  # noqa: F401  (Tk freed in the main thread also when run alone or by pattern, r42 *digi*)
 from gui.settings import digi_model as digi
 from gui.settings import gpio_model as gpio
@@ -180,17 +180,18 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse(tab.has_changes())
         self.assertFalse(tab.save_config())
 
-    def _onewire(self, readings, max_sensors=10, read=None):
+    def _onewire(self, readings, max_sensors=10, read=None, owner=None, ok=True, error=''):
+        """ R58: the page asks the core (onewire.sensors); the core's bus read is replaced """
+        from core import onewire_ui_port as owp
         from gui.settings.gui1WireSettings import OneWireSettings
+        from settings_fake import answer_jobs, settings_owner
         read = read or (lambda: (dict(readings), max_sensors))
-        with patch.object(OneWireSettings, 'read_bus', staticmethod(read)):
-            tab = self._add(OneWireSettings(self.notebook, None))
-            end = time.time() + 5
-            while tab._result is None or tab._after_id is not None:
-                self.root.update()
-                if time.time() > end:
-                    self.fail('1-Wire read did not finish')
-                time.sleep(0.01)
+        self.owner = settings_owner() if owner is None else owner
+        with patch.object(owp, 'read_bus', read):
+            tab = self._add(OneWireSettings(self.notebook, self.owner))
+            if owner is None:
+                answer_jobs(self.owner, ok, error)
+        self.root.update()
         return tab
 
     def test_onewire(self):
@@ -213,18 +214,38 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_onewire_read_error_shows_the_reason(self):
         """AP-10 B9: no rights on the bus is an error with its reason, not "no sensor found"."""
-        from gui.settings import gui1WireSettings as gw
+        from core import onewire_ui_port as owp
 
         def denied():
             raise PermissionError('/sys/bus/w1 denied')
-        with self.assertLogs(gw.logger, level='WARNING') as logs:
+        with self.assertLogs(owp.logger, level='WARNING') as logs:
             tab = self._onewire({}, read=denied)
         self.assertIn('PermissionError: /sys/bus/w1 denied', logs.output[0])
         text = tab._state.cget('text')
         self.assertIn('PermissionError', text)
         self.assertNotIn(tab._get('cfg_ow_no_sensor'), text)
         self.assertFalse(tab.has_changes())              # nothing read: the assignment stays
-        self.assertEqual(gw.read_result(lambda: ({'x': '1'}, 3)), ({'x': '1'}, 3, ''))
+        self.assertEqual(owp.read_result(lambda: ({'x': '1'}, 3)), {'readings': {'x': '1'}, 'max': 3, 'error': ''})
+
+    def test_onewire_asks_the_core_not_this_computer(self):
+        """ R58: the readings are the core's (onewire.sensors); counter-check: without a core nothing is read
+        and the tab says why, a failed job too - the assignment stays """
+        from types import SimpleNamespace
+        self.cfg.set_1wire_sensor_cfg(sensor_cfg(**{'$1wire-1': SENS_A}))
+        tab = self._onewire({SENS_A: '21.0'})
+        self.assertIn(('onewire.sensors', {}), self.owner.ui_client.queries)
+        self.assertEqual(tab._readings, {SENS_A: '21.0'})
+        self.assertIn(tab._get('cfg_ow_found').format(1, '10'), tab._state.cget('text'))
+        no_core = SimpleNamespace(ui_client=None, ui_collector=None)
+        with assert_no_logs(self, 'gui.settings', level='ERROR'):
+            tab = self._onewire({SENS_B: '1.0'}, owner=no_core)
+        self.assertEqual(tab._readings, {})
+        self.assertIn(tab._get('cfg_ow_read_error').format('no connection to the core'), tab._state.cget('text'))
+        self.assertFalse(tab.has_changes())
+        tab = self._onewire({SENS_B: '1.0'}, ok=False, error='refused: role')
+        self.assertEqual(tab._readings, {})
+        self.assertIn('refused: role', tab._state.cget('text'))
+        self.assertFalse(tab.has_changes())
 
     def test_onewire_without_bus_changes_nothing(self):
         self.cfg.set_1wire_sensor_cfg(sensor_cfg(**{'$1wire-1': SENS_A}))

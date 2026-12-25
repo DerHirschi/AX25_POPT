@@ -891,6 +891,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.onewire_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.pipe_ui_port"
     },
     {

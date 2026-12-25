@@ -214,7 +214,7 @@ def settings_window(root, lang=0):
     main.get_PH_mainGUI.return_value = ph
     main.main_win.winfo_x = lambda: 0
     with patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang), \
-            patch('gui.settings.guiSettingsMain.is_1wire_device', return_value=False):
+            patch.object(gsm.SettingsMain, 'onewire_available', return_value=False):
         return gsm.SettingsMain(main)
 
 
