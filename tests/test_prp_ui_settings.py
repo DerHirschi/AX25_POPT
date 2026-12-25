@@ -103,7 +103,7 @@ class SectionTest(unittest.TestCase):
                                return_value={'ui_enabled': False, 'ui_mode': 'normal'}), \
                 mock.patch.object(POPT_CFG, 'set_prp_cfg', side_effect=saved.update), \
                 mock.patch.object(guiPRPSettings, 'PRPUISection',
-                                  lambda parent, get, own_calls=(): PRPUISection(parent, get, own_calls,
+                                  lambda parent, get, own_calls=(), store=None: PRPUISection(parent, get, own_calls,
                                                                                  store=self.store)):
             tab = guiPRPSettings.PRPSettings(self.root)
             tab.ui_section.enabled_var.set(True)
@@ -114,7 +114,7 @@ class SectionTest(unittest.TestCase):
         """ GUI rule 1280x720: the settings notebook gives a page 580 px (guiSettingsMain), no scrolling """
         from gui.settings import guiPRPSettings
         with mock.patch.object(guiPRPSettings, 'PRPUISection',
-                               lambda parent, get, own_calls=(): PRPUISection(parent, get, own_calls,
+                               lambda parent, get, own_calls=(), store=None: PRPUISection(parent, get, own_calls,
                                                                               store=self.store)):
             tab = guiPRPSettings.PRPSettings(self.root)
         tab.pack()

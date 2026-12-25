@@ -5,8 +5,10 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
+from gui.prp.ui_key_proxy import UiKeyProxy
 from gui.settings.prp_ui_section import PRPUISection
-from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
+from prp.prp_admin.prp_admin_modules.run_cmd_const import (RUN_CMD_ALL, parse_whitelist_text, format_whitelist_text,
+                                                          risky_entries)
 
 
 WRAP = 760          # px: the hints of the options group (one width; 600 made the page too tall at +10 %, all languages)
@@ -42,7 +44,8 @@ class PRPSettings(ttk.Frame):
             own_calls = []
         ui_page = ttk.Frame(self.pages)
         self.pages.add(ui_page, text=self._getTabStr('prp_ui_tab'))
-        self.ui_section = PRPUISection(ui_page, self._getTabStr, own_calls=own_calls)
+        self.ui_section = PRPUISection(ui_page, self._getTabStr, own_calls=own_calls,
+                                       store=UiKeyProxy(self))
         self.ui_section.pack(fill="x", padx=10, pady=10)
 
         ttk.Checkbutton(
@@ -126,7 +129,7 @@ class PRPSettings(ttk.Frame):
     def _update_run_cmd_warn(self):
         try:
             enabled = bool(self._run_cmd_var.get())
-            words   = AdminSystemModule.parse_whitelist_text(self._run_cmd_whitelist_var.get())
+            words   = parse_whitelist_text(self._run_cmd_whitelist_var.get())
         except tk.TclError:
             enabled, words = False, []
         text, color = run_cmd_warning(enabled, words, self._getTabStr)
@@ -147,7 +150,7 @@ class PRPSettings(ttk.Frame):
         self._handshake_timeout_var.set(max(60, min(timeout, 3600)))
         self._run_cmd_var.set(bool(cfg.get('admin_run_cmd', False)))
         wl = cfg.get('admin_run_cmd_whitelist', [])
-        self._run_cmd_whitelist_var.set(AdminSystemModule.format_whitelist_text(wl if isinstance(wl, (list, tuple)) else []))
+        self._run_cmd_whitelist_var.set(format_whitelist_text(wl if isinstance(wl, (list, tuple)) else []))
         self._update_run_cmd_warn()
         self.ui_section.load(cfg)
 
@@ -166,7 +169,7 @@ class PRPSettings(ttk.Frame):
         cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
         cfg['handshake_timeout'] = timeout
         cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
-        cfg['admin_run_cmd_whitelist'] = AdminSystemModule.parse_whitelist_text(self._run_cmd_whitelist_var.get())
+        cfg['admin_run_cmd_whitelist'] = parse_whitelist_text(self._run_cmd_whitelist_var.get())
         self.ui_section.save_into(cfg)
         with cfg_tx(self) as tx:
             tx.set_prp_cfg(cfg)
@@ -175,14 +178,13 @@ class PRPSettings(ttk.Frame):
 
 def run_cmd_warning(enabled: bool, words, get_str):
     """ (Text, Farbe) der Warnung unter der RUN_COMMAND-Whitelist, ('', None) = keine (N41) """
-    from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
     if not enabled:
         return '', None
     if not words:
         return get_str('prp_admin_run_cmd_empty_info'), ''
-    if AdminSystemModule.RUN_CMD_ALL in words:
+    if RUN_CMD_ALL in words:
         return get_str('prp_admin_run_cmd_all_warn'), '#b00020'
-    risky = AdminSystemModule.risky_entries(words)
+    risky = risky_entries(words)
     if risky:
         return get_str('prp_admin_run_cmd_risky_warn').format(', '.join(risky)), '#b00020'
     return '', None
