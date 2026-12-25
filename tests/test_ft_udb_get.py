@@ -121,7 +121,11 @@ class TestFetch(Base):
         self.assertEqual(self.fetch(Conn('MD5ABC')), 'Already fetched today, try again tomorrow')
         self.fetch(second, call='MD7ABC')
         self.assertEqual(self.fetch(Conn('MD8ABC'), call='MD8ABC'), 'Busy, try again later')
-        self.assertEqual(self.fetch(Conn('MD5ABC'), now=NOW + 86400), 'Busy, try again later')    # both still run
+        self.assertEqual(self.fetch(Conn('MD9ABC'), call='MD9ABC', now=NOW + 60), 'Busy, try again later')
+        # a fetch that never ends frees itself after RUN_MAX_S (gate timeout, 43654d4fb)
+        self.assertNotEqual(self.fetch(Conn('MD9ABC'), call='MD9ABC', now=NOW + udb_file.RUN_MAX_S + 1),
+                            'Busy, try again later')
+        udb_file.GATE.end('MD9ABC')
         for conn in (first, second):
             conn.ft_queue[0]._udb_end('ABORT')
         self.assertEqual(self.fetch(Conn('MD5ABC'), now=NOW + 86400), 'Building the user DB file, it is sent when it is ready')       # next UTC day
@@ -130,18 +134,18 @@ class TestFetch(Base):
         conn = Conn('MD5ABC')
         conn.ft_queue.append(object())          # a transfer waits
         self.assertEqual(self.fetch(conn), 'A transfer is running, try again later')
-        self.assertEqual(udb_file.GATE._running, set())
+        self.assertFalse(udb_file.GATE._running)
         with mock.patch.object(udb_file, 'build_file', side_effect=RuntimeError('x')):
             self.assertEqual(self.fetch(Conn('MD7ABC'), call='MD7ABC'), 'Building the user DB file, it is sent when it is ready')
-        self.assertEqual(udb_file.GATE._running, set())
+        self.assertFalse(udb_file.GATE._running)
         with mock.patch.object(ft_udb, 'send_file', lambda conn, data, name, proto, on_end: (on_end(), (None, 'x'))[1]):
             self.assertEqual(self.fetch(Conn('MD8ABC'), call='MD8ABC'), 'Building the user DB file, it is sent when it is ready')
-        self.assertEqual(udb_file.GATE._running, set())
+        self.assertFalse(udb_file.GATE._running)
 
     def test_syntax_and_wp(self):
         self.assertEqual(self.fetch(Conn(), args=['since', 'gestern']), 'Syntax: UDB GET [SINCE YYMMDD]')
         self.assertEqual(self.fetch(Conn(), args=['WP']), 'UDB GET WP: not available yet')
-        self.assertEqual(udb_file.GATE._running, set())
+        self.assertFalse(udb_file.GATE._running)
 
     def test_since_drops_older(self):
         self.db.update('MD5OLD', {'name': 'Alt'}, 'U', ts=int(NOW) - 10 * 86400, create=True)
@@ -418,9 +422,20 @@ class TestCli(Base):
                 self.assertEqual(ft_udb.set_private(self.db, 'MD6PRI', True, NOW + 2),
                                  'Error: not saved, please try again later')
             ft_udb._privat.clear()
-        self.db._save_blocked = True
-        self.addCleanup(setattr, self.db, '_save_blocked', False)
-        self.assertEqual(ft_udb.set_private(self.db, 'MD5ABC', True, NOW + 3), 'Error: not saved, please try again later')
+        # the REAL udb_file.set_private (no stub): '' -> kept, 'none' -> no entry, 'save' -> error line
+        self.assertEqual(udb_file.set_private(self.db, 'MD9NON', True), 'none')
+        self.assertEqual(ft_udb.set_private(self.db, 'MD9NON', True, NOW + 4), 'No entry for your call')
+        with mock.patch.object(self.db, 'save_data', return_value=True):
+            self.assertEqual(udb_file.set_private(self.db, 'MD5ABC', True), '')
+        with mock.patch.object(self.db, 'save_data', return_value=False):
+            self.assertEqual(udb_file.set_private(self.db, 'MD5ABC', True), 'save')
+        with mock.patch.object(self.db, 'save_data', return_value=False), self.assertLogs('PoPT', 'WARNING') as logs:
+            self.assertEqual(ft_udb.set_private(self.db, 'MD6PRI', True, NOW + 6),
+                             'Error: not saved, please try again later')
+        self.assertIn('not kept (save)', '\n'.join(logs.output))
+        with mock.patch.object(udb_file, 'set_private', return_value='later'):          # unknown: never kept
+            self.assertEqual(ft_udb.set_private(self.db, 'MD5ABC', True, NOW + 5),
+                             'Error: not saved, please try again later')
 
     def test_privat_off_needs_the_box_login_where_a_password_is_stored(self):
         """ Security SOLL 3: OFF of a call with a BBS password only after the password login """

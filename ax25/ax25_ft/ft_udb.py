@@ -262,20 +262,10 @@ def _audit(base: str, on: bool, result: str, checked: bool):
         logger.debug(f"FT-UDB: no audit: {type(ex).__name__}")
 
 
-def _save_now(db) -> bool:
-    """ PRIO 67: a withdrawal is saved at once; False if the save is refused or fails """
-    if getattr(db, '_save_blocked', False) is True:
-        return False
-    try:
-        return db.save_data() is not False
-    except Exception as ex:             # noqa: the kind is logged, the user gets an error line
-        logger.error(f"FT-UDB: User-DB not saved: {type(ex).__name__}")
-        return False
-
-
 def set_private(db, call: str, on: bool, now: float = None, checked: bool = True) -> str:
     """ UDB PRIVAT [ON|OFF]: the reply line; braked (PRIVAT_PER_HOUR), every change audited; the entry is never
-        made by this. ON takes the entry out of every file and is saved at once (Security SOLL 2, PRIO 67).
+        made by this. ON takes the entry out of every file and is saved at once by udb_file.set_private (Security
+        SOLL 2, PRIO 67).
         checked=False: OFF without a password stored for the call (the CLI asks a login where one is) - allowed,
         the audit says so, so the sysop sees an unwanted OFF (Security SOLL 3) """
     import time
@@ -284,10 +274,12 @@ def set_private(db, call: str, on: bool, now: float = None, checked: bool = True
     if not _privat_brake(base, time.time() if now is None else now):
         logger.warning(f"UI audit: UDB PRIVAT {safe_text(base, 12)} braked ({PRIVAT_PER_HOUR} per hour)")
         return 'Too many changes, try again later'
-    if not udb_file.set_private(db, base, on):
+    result = udb_file.set_private(db, base, on)    # '' done, 'none' no entry, 'save' ON not written (43654d4fb)
+    if result == 'none':
         return 'No entry for your call'
-    if on and not _save_now(db):
+    if result != '':                    # 'save' and anything unknown: never reported as kept (fail closed)
         _audit(base, on, 'not saved', checked)
+        logger.warning(f"FT-UDB: UDB PRIVAT {safe_text(base, 12)} not kept ({safe_text(result, 8)})")
         return 'Error: not saved, please try again later'
     _audit(base, on, 'ok', checked)
     if not checked:
