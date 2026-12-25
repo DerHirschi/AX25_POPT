@@ -8,6 +8,7 @@ TODO:
 """
 import logging
 import time
+import tkinter as tk
 from tkinter import ttk
 
 from gui import FigureCanvasTkAgg as FIGc
@@ -21,6 +22,7 @@ from gui.guiMain.ui_access import core_call_then, mirror_of
 from gui.plots.pacman_store import NETPLAN_NODES_MAX, PacmanStore, netplan_paths
 
 NETPLAN_WAIT_S = 5.0        # a sent mh.netplan_add whose job_done got lost blocks the next one at most this long
+REDRAW_MS = 150             # Pacman review P2: a burst of live path events is drawn once, at most every REDRAW_MS
 
 from matplotlib.figure import Figure
 
@@ -85,6 +87,12 @@ class LiveConnPath(ttk.Frame):
         # PRIO 28 G6: a hidden tab does not draw; catch up when it is shown again
         self._pending_ch = None
         self.bind('<Map>', self._on_map, add='+')
+        # Pacman review P2: update_plot_f_ch only marks the channel; one redraw after REDRAW_MS, and the layout is
+        # computed again only when the drawn graph changed (_drawn_key)
+        self._redraw_ch    = None
+        self._redraw_job   = None
+        self._drawn_key    = None
+        self._closed       = False
 
     @staticmethod
     def _stored_paths(gui_root):
@@ -158,6 +166,10 @@ class LiveConnPath(ttk.Frame):
             self._pending_ch = ch_id
             return
         self._pending_ch = None
+        key = self._graph_key(ch_id)
+        if key == self._drawn_key:
+            return                  # P2: the same graph is drawn already (a live path event changed nothing seen)
+        self._drawn_key = key
         self._update_Node_pos(ch_id)
         self._update_node_label()
         self._plot1.axis('off')
@@ -314,8 +326,38 @@ class LiveConnPath(ttk.Frame):
         self._connected_path[ch_id] = ['HOME']
 
     def update_plot_f_ch(self, ch_id: int or None = None):
-        if ch_id is None:
-            self._update_Graph(self._gui_root.channel_index)
+        """ the graph of ch_id (None: the current channel) is drawn once after REDRAW_MS, however many live path
+        events asked for it meanwhile (Pacman review P2: each was a full spring layout in the Tk thread) """
+        if self._closed:
+            return                  # destroyed (closing): a late event draws nothing
+        self._redraw_ch = self._gui_root.channel_index if ch_id is None else ch_id
+        if self._redraw_job is not None:
             return
-        self._update_Graph(ch_id)
+        try:
+            self._redraw_job = self.after(REDRAW_MS, self._redraw)
+        except tk.TclError:         # the interpreter is gone
+            self._redraw_job = None
+
+    def _redraw(self):
+        self._redraw_job = None
+        ch_id, self._redraw_ch = self._redraw_ch, None
+        if ch_id is not None:
+            self._update_Graph(ch_id)
+
+    def _graph_key(self, ch_id: int) -> tuple:
+        """ what the drawing shows: the edges with their colour, the marked last hop and the layout seed """
+        path_data, last_hop, seed = self._get_ch_data(ch_id)
+        edges = tuple(sorted((n1, n2, self._is_conn_path(ch_id, (n1, n2)))
+                             for n1, hops in path_data.items() for n2 in hops))
+        return edges, last_hop, seed, tuple(self._connected_path.get(ch_id, ['HOME']))
+
+    def destroy(self):
+        self._closed = True
+        if self._redraw_job is not None:
+            try:
+                self.after_cancel(self._redraw_job)
+            except tk.TclError:
+                pass                # already gone with the interpreter
+            self._redraw_job = None
+        super().destroy()
 

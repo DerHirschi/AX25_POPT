@@ -120,6 +120,7 @@ class TestPacmanTab(_Tk):
         tab = self._tab()                                       # root withdrawn: not viewable
         with mock.patch.object(tab, '_update_Node_pos') as layout:
             tab.update_plot_f_ch(1)
+            tab._redraw()                                       # R58 P2: drawn after REDRAW_MS - here at once
             layout.assert_not_called()                          # G6
             self.assertEqual(tab._pending_ch, 1)
             with mock.patch.object(tab, '_visible', return_value=True):
@@ -133,6 +134,7 @@ class TestPacmanTab(_Tk):
                 mock.patch.object(tab._canvas, 'flush_events') as flush, \
                 mock.patch.object(tab._canvas, 'draw_idle') as draw_idle:
             tab.update_plot_f_ch(1)
+            tab._redraw()                                       # R58 P2: drawn after REDRAW_MS - here at once
         draw_idle.assert_called_once_with()                     # G1
         flush.assert_not_called()
         self.assertEqual(plt.get_fignums(), [])                 # G2
