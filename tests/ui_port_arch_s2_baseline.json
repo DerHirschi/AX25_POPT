@@ -141,45 +141,6 @@
  "gui/portgroup/window.py": {
   "POPT_CFG_read": 2
  },
- "gui/prp/admin/admin_window.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/channel_strip.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/client_proxy.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/port_mask.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/section_mask.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/stat_text_dialog.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/tab_console.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/tab_editor.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/tab_files.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/tab_logs.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/tab_monitor.py": {
-  "runtime_import": 1
- },
- "gui/prp/guiPRP_control.py": {
-  "runtime_import": 1
- },
- "gui/prp/prp_mon_option.py": {
-  "runtime_import": 1
- },
  "gui/rights_block_list.py": {
   "runtime_import": 1
  },

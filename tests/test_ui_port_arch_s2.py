@@ -188,6 +188,9 @@ IMPORT_PURE = frozenset((
     'bbs.bbs_fwd_window',               # forward windows: norm, text, state of the given config (automation.rules)
     'bbs.bbs_path',                     # R: line parser (moved from bbs.bbs_fnc, the old names stay there)
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
+    'ax25.ax25_l3.rnr_courtesy',
+    # R62 (KOORDINATION>PRP-64): what the remote config editor shows for a path (schema texts, lock prediction)
+    'prp.prp_admin.prpAdmin_fields',
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
