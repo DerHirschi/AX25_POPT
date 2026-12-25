@@ -282,6 +282,7 @@ class SyncHub:
         for part in parts:
             if not self._send(partner, link, part):
                 link.last_error = 'send'
+                self._nak(partner, link, 'size')    # PRP>USERDB-8: the fetcher ends at once, not after TIMEOUT_S
                 return
         self._audit('served', partner, n=len(records), parts=len(parts), since=since)
 

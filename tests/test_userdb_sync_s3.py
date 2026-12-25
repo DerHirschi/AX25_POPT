@@ -205,6 +205,17 @@ class TestHub(Base):
         self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), session.E_RATE)
         self.assertEqual(self.a.hub.fetch('MD9ZZZ'), session.E_NOT_PARTNER)
 
+    def test_refused_part_ends_the_fetch_with_nak_size(self):
+        """ PRP>USERDB-8: a part the transport refuses -> NAK why=size, the fetcher stops at once """
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b, drop=lambda src, i, data: False)
+        real = self.b.hub._links['MD1AAA'].send
+        self.b.hub._links['MD1AAA'].send = lambda data: False if data.split(b' ', 2)[1] == b'DATA' else real(data)
+        self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), '')
+        self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'size')
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)
+        self.assertEqual(self.a.hub.reviews(), [])
+
     def test_reviews_per_partner_bounded(self):
         wire(self.a, self.b)
         for _ in range(4):
