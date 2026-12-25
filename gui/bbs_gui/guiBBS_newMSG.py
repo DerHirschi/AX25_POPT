@@ -175,8 +175,7 @@ class BBS_newMSG(tk.Toplevel):
         self._var_msg_size      = tk.StringVar(self, ' Size: 0 Bytes')
 
         # PRIO 86 E7: the address book first (favourites in front), then the BBS sysops as before
-        from UserDB import addressbook
-        prmail_list = list(dict.fromkeys([r['prmail'] for r in addressbook.address_book(limit=500) if r['prmail']]
+        prmail_list = list(dict.fromkeys([r['prmail'] for r in self._address_book() if r.get('prmail')]
                                          + list(self._prmail_all())))
         if DEV_PRMAIL_ADD not in prmail_list:
             prmail_list.append(DEV_PRMAIL_ADD)
@@ -719,6 +718,10 @@ class BBS_newMSG(tk.Toplevel):
         if not self._dest_call_check(cc_msg):
             return None
         return cc_msg
+
+    def _address_book(self) -> list:
+        """ the address book rows (addressbook.list, R62b USERDB-80); [] without an answer of the core """
+        return list(ui_access.core_query(self._owner, 'addressbook.list', limit=500) or ())
 
     def _prmail_all(self) -> list:
         """ the home BBS addresses of the sysop entries (userdb.prmail_all); [] without an answer of the core """

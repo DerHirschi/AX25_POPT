@@ -1100,13 +1100,20 @@ class MessageCenter(PoPTToplevel):
         AddressBookWin(self._root_win, on_mail_to=self.mail_to)
 
     def _add_sender(self, shown_from: str):
-        """ row menu: the sender into the address book (DEV-UserDB, in memory: fine in the Tk thread) """
-        from UserDB import addressbook as ab
-        if shown_from and ab.add_sender(None, shown_from):
-            self._status.configure(text=self._getTabStr('mc_ab_added').format(ab.split_address(shown_from)[0]))
+        """ row menu: the sender into the address book (facade addressbook.add_sender, R62b USERDB-80); the
+            status line and an open address book window follow its job_done """
+        from UserDB.addressbook_fields import split_address
+        if not shown_from:
+            return
+
+        def done(ok, _error):
+            if not ok or not self.winfo_exists():
+                return
+            self._status.configure(text=self._getTabStr('mc_ab_added').format(split_address(shown_from)[0]))
             win = getattr(self.toplevel_manager, 'addressbook_win', None)
             if win is not None and hasattr(win, 'refresh'):
                 win.refresh()
+        core_call_then(self._root_win, 'addressbook.add_sender', done, from_address=shown_from)
 
     def mail_to(self, address: str):
         """ address book 'mail to ...': a new mail with the To field filled in """
