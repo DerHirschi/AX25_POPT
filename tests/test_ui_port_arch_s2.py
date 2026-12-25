@@ -104,10 +104,10 @@ CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', '
                            'cli', 'fnc', 'converse', 'sound', 'mesh', 'netrom'))
 IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
-    'cfg.default_config', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
+    'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
-    'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
+    'fnc.loc_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',                     # pure helpers
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',
     'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
@@ -158,6 +158,27 @@ IMPORT_PURE = frozenset((
     'core.rights_notes',                                    # notes of the rights editors, F-RM1 sets (USERDB-72)
     'core.rights', 'core.rights.roles', 'core.rights.identity', 'core.rights.caps',   # the rights model; shared
     'core.rights.policy', 'core.rights.registry', 'core.rights.legacy',               # registry in a holder (R59)
+    # CONFIG-94 (R59), used by gui/ for constants and pure functions only:
+    'fnc.str_fnc',                      # from the legacy list, proven pure (loaded by ax25dec_enc)
+    'cfg.default_config',               # from the legacy list, proven pure: default dicts (CONFIG-96)
+    'ax25.ax25_l2.ax25Kiss',            # SMACK_MODES of the KISS page (the Kiss class only codes bytes)
+    'ax25.ax25_l2.ax25dec_enc',         # PIDByte, bytearray2hexstr of the pipe tool (frame coding, no I/O)
+    'automation.dx_mode_view',          # texts of the DX mode line; the language is a parameter now
+    'core.ext_process.direwolf_setup',  # default_name/port_mycall/port_tcp; instance_in_use and
+                                        # release_port_instance work on the given config (cfg_tx), manager=None
+))
+# modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
+# read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
+IMPORT_PURE_DEPS = frozenset((
+    'ax25.ax25Error', 'ax25.ax25_netrom.ax25NetRom', 'ax25.ax25_netrom.monitor',   # loaded by ax25dec_enc
+    'core.ext_process.direwolf',        # read_conf reads a file
+    'core.ext_process.direwolf_conf',   # write_conf, is_generated_file, list_audio_devices (files, arecord)
+    'core.ext_process.manager',         # starts and stops programs
+    'core.statistics.hourly',           # counters of the manager
+    # CONFIG-96: for UserDB.UserDBmain (lazy, DEV-UserDB) and the rights modules (DEV-Rechte)
+    'cfg.cfg_fnc',                      # makes folders, reads and writes config files
+    'automation.rules', 'automation.gpio_actions', 'automation.rules_store',   # rule engine and its store
+    'schedule.popt_sched',              # the scheduler (getNew_schedule_config: schedule.sched_defaults)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas

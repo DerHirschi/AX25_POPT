@@ -47,7 +47,7 @@ def probe(module: str, root: str = ROOT) -> dict:
 
 def transitive_ok(module: str, pure=None) -> bool:
     """ may a module of the core packages be loaded by a pure module """
-    pure = S2.IMPORT_PURE if pure is None else pure
+    pure = S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS if pure is None else pure
     if module.split('.')[0] not in S2.CORE_PACKAGES or module in pure:
         return True
     if module in S2.IMPORT_ALLOWED_LEGACY:
@@ -89,7 +89,7 @@ def static_state(module: str, root: str = ROOT) -> list:
 
 def violations(module: str, root: str = ROOT, pure=None) -> list:
     """ why module is not pure; [] = it is """
-    pure = S2.IMPORT_PURE if pure is None else pure
+    pure = S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS if pure is None else pure
     r = probe(module, root)
     out = []
     if r.get('error'):
@@ -119,6 +119,16 @@ class TestImportAllowedPure(unittest.TestCase):
     def test_allowed_is_legacy_and_pure(self):
         self.assertEqual(S2.IMPORT_ALLOWED, S2.IMPORT_ALLOWED_LEGACY | S2.IMPORT_PURE)
         self.assertFalse(S2.IMPORT_ALLOWED_LEGACY & S2.IMPORT_PURE)
+        self.assertFalse(S2.IMPORT_PURE_DEPS & (S2.IMPORT_PURE | S2.IMPORT_ALLOWED_LEGACY))
+
+    def test_deps_free_no_gui_import(self):
+        """ CONFIG-94 A: a module of IMPORT_PURE_DEPS may be loaded by a pure module, a GUI import of it counts """
+        for module in sorted(S2.IMPORT_PURE_DEPS):
+            with self.subTest(module):
+                self.assertFalse(S2.import_allowed(module))
+                self.assertEqual(S2.scan_source(f'from {module} import x\n', 'gui/x.py'), {'runtime_import': 1})
+        # counter-check: the same import of an IMPORT_PURE module does not count
+        self.assertEqual(S2.scan_source('from cfg.log_helpers import x\n', 'gui/x.py'), {})
 
     def test_legacy_only_shrinks(self):
         # the reasoned exceptions of R56 (772ca65fe): new entries go to IMPORT_PURE and need the proof below
@@ -131,7 +141,7 @@ class TestImportAllowedPure(unittest.TestCase):
         self.assertEqual(sorted(S2.IMPORT_ALLOWED_LEGACY - r56), [])
 
     def test_pure_modules_are_pure(self):
-        for module in sorted(S2.IMPORT_PURE):
+        for module in sorted(S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS):
             with self.subTest(module):
                 self.assertEqual(violations(module), [])
 

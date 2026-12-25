@@ -253,7 +253,8 @@ class PoPTToplevel(tk.Toplevel):
         super().__init__(master=root_win.main_win)
         self._root_win      = root_win
         self._manager_attr  = manager_attr
-        self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
+        self._gui_lang      = lambda: POPT_CFG.get_guiCFG_language()
+        self._getTabStr     = lambda str_k: get_strTab(str_k, self._gui_lang())
         self.style          = getattr(root_win, 'style', None)
         if title:
             self.title(title)

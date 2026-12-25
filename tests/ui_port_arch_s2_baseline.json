@@ -17,8 +17,7 @@
   "live_derived": 1
  },
  "gui/automation/guiDxMode.py": {
-  "POPT_CFG_read": 2,
-  "runtime_import": 1
+  "POPT_CFG_read": 2
  },
  "gui/bbs_gui/bbs_settings/general_model.py": {
   "runtime_import": 1
@@ -93,14 +92,14 @@
   "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
   "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "live_singletons": 3,
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/guiMain/frames/side_global.py": {
   "live_singletons": 1,
@@ -290,14 +289,11 @@
  "gui/settings/guiBeaconSettings.py": {
   "runtime_import": 1
  },
- "gui/settings/guiDxModeSettings.py": {
-  "runtime_import": 2
- },
  "gui/settings/guiGeneralSettings.py": {
   "runtime_import": 1
  },
  "gui/settings/guiKISS_Settings.py": {
-  "runtime_import": 3
+  "runtime_import": 1
  },
  "gui/settings/guiNotifySettings.py": {
   "runtime_import": 1
@@ -306,7 +302,7 @@
   "runtime_import": 2
  },
  "gui/settings/guiPipeToolSettings.py": {
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/settings/guiStationSettings.py": {
   "runtime_import": 1
@@ -316,7 +312,7 @@
  },
  "gui/settings/port_settings/direwolf_model.py": {
   "POPT_CFG_read": 1,
-  "runtime_import": 4
+  "runtime_import": 3
  },
  "gui/settings/port_settings/direwolf_views.py": {
   "runtime_import": 1
@@ -337,7 +333,7 @@
   "runtime_import": 2
  },
  "gui/settings/port_settings/tab.py": {
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/settings/port_settings/telnet_views.py": {
   "runtime_import": 2

@@ -6,8 +6,8 @@ The core is core/dx_mode.DxMode (DEV-Core), reached with getattr through the por
 Everything here is cheap and never raises: the status line is asked in the GUI tick.
 
     dx = get_dx(port_handler)
-    status_line(dx)              ''  or  'DX bis 23:45'  (alarm bar of the main window, <= 20 chars)
-    status_tip(dx)               tooltip: ports, since, by whom, time left
+    status_line(dx, lang)        ''  or  'DX bis 23:45'  (alarm bar of the main window, <= 20 chars)
+    status_tip(dx, lang)         tooltip: ports, since, by whom, time left
     stop_from_gui(dx)            stop(by='hand'), never raises
     status_long(dx, lang)        ''  or  'DX aktiv bis 23:45 (Port 1)'  (the DX mode window)
     hint_line(dx, lang)          ''  or  the hint after a restart (X8: never switched on again)
@@ -54,15 +54,6 @@ TXT = {
 
 MAX_MIN_DEFAULT = 120       # X7
 MAX_MIN_LIMIT   = 24 * 60
-
-
-def gui_lang() -> int:
-    try:
-        from cfg.popt_config import POPT_CFG
-        return int(POPT_CFG.get_guiCFG_language())
-    except Exception as ex:
-        logger.debug(f"DX mode view: GUI language: {ex!r}")
-        return 1
 
 
 def _col(lang) -> int:
@@ -120,23 +111,21 @@ def _end(st):
     return min(ends) if ends else 0
 
 
-def status_line(dx, lang=None) -> str:
+def status_line(dx, lang) -> str:
     """ alarm bar of the main window: '' = off (or no core), else 'DX bis 23:45' (<= 20 chars) """
     st = _status(dx)
     if not st.get('ports'):
         return ''
-    lang = gui_lang() if lang is None else lang
     end = _end(st)
     return t('short_until', lang, _hhmm(end)) if end else t('short_open', lang)
 
 
-def status_tip(dx, lang=None, clock=time.time) -> str:
+def status_tip(dx, lang, clock=time.time) -> str:
     """ tooltip of the alarm bar: ports, since, by whom, time left """
     st = _status(dx)
     ports = st.get('ports') or []
     if not ports:
         return ''
-    lang = gui_lang() if lang is None else lang
     since = _hhmm(st['since']) if st.get('since') else '-'
     end = _end(st)
     if end:
