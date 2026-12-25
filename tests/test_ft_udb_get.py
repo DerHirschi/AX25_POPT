@@ -241,7 +241,12 @@ class TestLinkCall(unittest.TestCase):
 
     def test_against_the_real_property(self):
         """ SECURITY>KOORDINATION-340 MUSS 1: ax25Connection.call_unproven is a property """
-        self.assertIsInstance(_RealProperty.__dict__['call_unproven'], property)
+        from ax25.ax25_l3.ax25Connection import AX25Conn
+        # anchored at the real class (SECURITY>KOORDINATION-342 KANN): should AX25Conn ever make it a method again,
+        # this fails, and link_call must be changed with it
+        self.assertIsInstance(AX25Conn.__dict__['call_unproven'], property)
+        self.assertIs(_RealProperty.__dict__['call_unproven'], AX25Conn.__dict__['call_unproven'])
+        self.assertIsInstance(type(_RealProperty()).call_unproven, property)
         with mock.patch('ax25.ax25_ft.ft_rx_guard.peer_calls', lambda conn: ('', [])), \
                 mock.patch('ax25.ax25_ft.ft_rx_guard.is_guest', lambda conn: False):
             self.assertEqual(ft_udb.link_call(_RealProperty()), 'MD1BBS')                # a real C MD1BBS
