@@ -6,6 +6,7 @@ OFF without a trace - except bbs.partner_states ({}) and bbs.cfg_apply (apply_of
 wire form. Over the real facade too (LocalClient, job_done). Fake core, BBS mocked, no DB, no Tk. MD<n>xxx only.
 """
 import datetime
+import logging
 import unittest
 from unittest import mock
 
@@ -174,6 +175,48 @@ class TestOverTheFacade(unittest.TestCase):
         with self.assertRaises(Exception):
             world.client.call('bbs.cfg_apply', cfg={})
 
+
+
+class _Records(logging.Handler):
+    """ every record of every logger (also those that do not propagate), at DEBUG """
+    def __init__(self, test):
+        logging.Handler.__init__(self, logging.DEBUG)
+        self.records = []
+        loggers = [logging.getLogger()] + [x for x in logging.Logger.manager.loggerDict.values()
+                                           if isinstance(x, logging.Logger)]
+        for log in loggers:
+            old = log.level
+            log.addHandler(self)
+            log.setLevel(logging.DEBUG)
+            test.addCleanup(log.setLevel, old)
+            test.addCleanup(log.removeHandler, self)
+
+    def emit(self, record):
+        self.records.append(record.getMessage() + ' ' + repr(record.args))
+
+
+class TestCodeNeverLogged(unittest.TestCase):
+    """ SOLL of DEV-Security (review of 162d95426, KOORDINATION>BBS-123): the one-time FWDNEG code goes only into
+        the answer to the asking window - never into a log, also not at DEBUG (facade, jobs, BBS) """
+
+    def test_code_only_in_the_answer(self):
+        from bbs.bbs_main import BBS
+        real = BBS.__new__(BBS)
+        real._logTag = 't: '
+        box = bbs_mock()                                    # the other BBS snapshots read a mock
+        box.fwdneg_issue_code = real.fwdneg_issue_code      # the real code path
+        world = FacadeWorld(self, box, role='admin')
+        seen = []
+        sub = world.client.subscribe(lambda kind, f: seen.append(dict(f)), kinds={'job_done'})
+        records = _Records(self)
+        job = world.client.call('bbs.fwdneg_code', call='MD4BBS')
+        world.pump()
+        sub.drain()
+        [got] = [f for f in seen if f['id'] == job]
+        code = got['result']
+        self.assertTrue(got['ok'] and isinstance(code, str) and len(code) == 8, got)
+        self.assertTrue(any('MD4BBS' in r for r in records.records), records.records)    # the release is logged
+        self.assertEqual([r for r in records.records if code in r], [])
 
 if __name__ == '__main__':
     unittest.main()
