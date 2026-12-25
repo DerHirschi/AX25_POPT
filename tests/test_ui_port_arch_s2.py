@@ -118,6 +118,9 @@ IMPORT_PURE = frozenset((
     'cfg.units', 'cfg.port_kind',       # from the legacy list, proven pure (R60 CONFIG-99 1.): unit and port kind tables
     'ax25.ax25_l3.eax_config',          # from the legacy list, proven pure (R60): EAX limits of the settings dialogs
     'core.security_modes',              # R62b KOORDINATION>SECURITY-146: incoming modes without core.security
+    'core.security', 'core.security.rules', 'core.security.stats', 'core.security.cli_view',      # R63: the package
+    'core.security.lines', 'core.security.port_allow', 'core.security.config', 'core.security.calls',  # is lazy,
+    'core.security.own_calls', 'core.security.incoming', 'core.call_pattern',     # its value modules are pure
     'cli.station_text_rules', 'core.pipe_model',    # R61 CONFIG-100: station text rules, pipe checks (settings pages)
     'cfg.obj_attr',                     # R62b CONFIG-103: object <-> dict of its data (guiMain_ChVars)
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
@@ -1045,7 +1048,7 @@ class TestScanPatterns(unittest.TestCase):
             "from fnc.os_fnc import is_linux",                          # allowed (IMPORT_PURE, proven)
             "from fnc.one_wire_fnc import get_sensors",                 # import 1
             "from bbs import BBS",                                      # import 2
-            "import core.security.incoming, cfg.constant",              # import 3 (only the security module)
+            "import core.security.engine, cfg.constant",                # import 3 (only the security module)
             "from . import sibling",                                    # relative: not counted
             "def f():",
             "    POPT_CFG.get_guiCFG_language()",                       # allowed (GUI area)
