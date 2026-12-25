@@ -57,6 +57,7 @@ FUNCTION_RIGHTS = {
     'sched_admin': 'sched.admin',
     # CLI beacons (PRIO 9 E3, DEV-CLI): set beacons without SYS, proven call like sched_admin
     'beacon_sysop': 'beacon.sysop',
+    'udb_get': 'userdb.get',            # UDB GET, the public user DB as a file (PRIO 91 S3f, DEV-FileTransfer)
 }
 
 
@@ -171,6 +172,8 @@ def default_registry() -> RightsRegistry:
     reg.register(Right('sched.view', 'sched', 'admin', needs_login=True))
     reg.register(Right('sched.admin', 'sched', 'admin', needs_login=True))
     reg.register(Right('beacon.sysop', 'beacon', 'admin', needs_login=True))     # PRIO 9 E3, in no level
+    # PRIO 91 S3f UDB GET: ex works levels extended and admin (operator), not guests (userdb_sync.md 6)
+    reg.register(Right('userdb.get', 'userdb', 'operator'))
     # Automation A5: GPIO only for a call with this right given explicitly, never through 'admin'
     reg.register(Right('gpio.set', 'gpio', 'admin', needs_login=True, explicit_only=True))
     # N51: never remotely, whatever the role

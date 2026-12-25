@@ -1,3 +1,4 @@
+import time
 from datetime import datetime
 
 from cfg.logger_config import logger
@@ -11,6 +12,7 @@ from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 from UserDB.UserDBmain import clean_user_field, plausible_locator
 
+RIGHT_UDB_GET = 'udb_get'          # function right of UDB GET (core/rights: userdb.get, min role operator)
 GUEST_NO_USERDB_TEXT = '\r # Guest: login first, the user database stays unchanged\r'
 
 
@@ -103,6 +105,8 @@ class CliCmdUserDB(CliModulBase):
 
     def cmd_udb(self):
         args = self._args()
+        if args and args[0].upper() in ('GET', 'PRIVAT'):
+            return '\r # ' + self._udb_file_cmd(args[0].upper(), args[1:]) + '\r'
         if not args:
             return f"\r # User-DB: {len(self._user_db.db)} calls (UDB <call|prefix*>)\r"
         arg = args[0].upper()
@@ -122,6 +126,52 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_no_user_db_ent')}" \
                    "\r"
         return '\r' + cli_user_list.to_text(lines) + '\r'
+
+    # ============================================
+    # UDB GET / UDB PRIVAT (PRIO 91 S3f, userdb_sync.md 3.3 case b; ax25/ax25_ft/ft_udb.py, DEV-FileTransfer)
+    def _udb_proven_call(self) -> str:
+        """ the base call of this connection if it is proven (no telnet guest), else '' (fail closed) """
+        try:
+            if self._cliMain.call_unproven():
+                return ''
+        except Exception as ex:             # unknown: not proven
+            logger.error(f"User-DB: proven call check failed: {ex!r}")
+            return ''
+        return str(self._to_call or '').strip().upper()
+
+    def _udb_get_enabled(self) -> bool:
+        """ the UDB GET switch (decision E8: off ex works) """
+        from ax25.ax25_ft.ft_udb import udb_get_enabled
+        return udb_get_enabled()
+
+    def _udb_get_right(self, call: str) -> bool:
+        """ the right udb_get (levels extended and admin ex works, not guests); any error: no (B-0318) """
+        check = getattr(getattr(self._cliMain, 'rights_manager', None), 'is_cli_right', None)
+        if not callable(check):
+            return False
+        try:
+            auth = getattr(getattr(self._cliMain, '_BaycomAuth_srv', None), 'is_auth', False)
+            return bool(check(self._to_call_str, RIGHT_UDB_GET, bool(auth)))
+        except Exception as ex:
+            logger.warning(f"User-DB: UDB GET rights check failed: {ex!r}")
+            return False
+
+    def _udb_file_cmd(self, cmd: str, args) -> str:
+        from ax25.ax25_ft import ft_udb
+        call = self._udb_proven_call()
+        if cmd == 'PRIVAT':
+            if not call:
+                return 'Login first: only a proven call may change its entry'
+            word = args[0].upper() if args else 'ON'
+            if word not in ('ON', 'OFF'):
+                return 'Syntax: UDB PRIVAT [ON|OFF]'
+            return ft_udb.set_private(self._user_db, call, word == 'ON')
+        if self._cliMain.cli_name != CLI_TYP_BOX or not self._udb_get_enabled():
+            return 'UDB GET is not enabled here'
+        if not call or not self._udb_get_right(call):
+            return 'UDB GET: no right'
+        return ft_udb.fetch(self._connection, self._user_db, self._my_call_str, call, args,
+                            bool(getattr(self._stat_identifier, 'didadit', False)), time.time())
 
     # ============================================
     # Telnet guest (call not proven): may read, never change the user database of the claimed call

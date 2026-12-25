@@ -36,7 +36,7 @@ NO_LOGIN_WARN_RIGHTS = frozenset({
     'bbs_hold_release', 'bbs_hold_discard', 'sched_admin', 'prp_admin', 'beacon_sysop', 'userdb_sync',
 })
 NO_LOGIN_READ_RIGHTS = frozenset({
-    'bbs_hold_view', 'sched_view', 'gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'prp_log_dl',
+    'bbs_hold_view', 'sched_view', 'gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'prp_log_dl', 'udb_get',
 })
 
 

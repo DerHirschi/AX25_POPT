@@ -67,6 +67,7 @@ CLI_FUNCTION_RIGHTS = {
     'sched_view':             'Zeitplaner: Aufgaben ansehen ohne SYS (sched_view)',
     'sched_admin':            'Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
     'beacon_sysop':           'Baken setzen und ändern ohne SYS (beacon_sysop)',
+    'udb_get':                'User-DB als Datei holen: UDB GET (udb_get)',     # PRIO 91 S3f
 }
 
 CLI_DEF_CMD_CONV  = []     # the converse engine reads every line itself (TNN names, R42 gap audit)
@@ -466,4 +467,5 @@ CLI_RIGHTS_MIGRATION = (
     # telnet guest: read only (KOORDINATION>CLI-74; TALK/CQ/BEACON stay blocked by tag), PARAMETER like PARMS
     (17, 'no_login', ['TIME', 'STAT', 'PARAMETER'], ('telnet_guest',)),
     (18, 'no_login', ['PARAMETER'], ('guest',)),
+    (19, 'no_login', ['udb_get'], ('extended',)),     # UDB GET (PRIO 91 S3f): extended; admin after the login
 )

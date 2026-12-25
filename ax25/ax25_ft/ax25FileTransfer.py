@@ -1,6 +1,7 @@
 import collections
 import logging
 import hashlib
+import io
 import os
 import re
 import tempfile
@@ -14,6 +15,7 @@ from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
 from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr, ET as YAPP_ET
 from ax25.ax25_ft.ft_didadit import DidaditEngine
 from ax25.ax25_ft import ft_compress
+from ax25.ax25_ft import ft_udb
 from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, pack_all
 from ax25.ax25_ft.ft_bin import tx_name, autobin_name
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
@@ -449,7 +451,10 @@ class FileTransport(object):
         crc = 0
         try:
             with opener.open() as fh:
-                mtime = os.fstat(fh.fileno()).st_mtime
+                try:
+                    mtime = os.fstat(fh.fileno()).st_mtime
+                except io.UnsupportedOperation:
+                    mtime = time.time()             # bytes in memory (ft_udb.BytesOpener): made now
                 while True:
                     want = 64 * 1024
                     if limit:
@@ -766,7 +771,18 @@ class FileTransport(object):
                 FT_STATS.count_end(self, result)
             if self.history:
                 ft_history.record(self)
+            self._udb_end(result)
         self.done = True
+
+    def _udb_end(self, result: str):
+        """ UDB GET (S3f, ft_udb): the sender's gate is freed, a received user DB file goes into a preview """
+        hook, self.end_hook = getattr(self, 'end_hook', None), None
+        try:
+            if callable(hook):
+                hook()
+            ft_udb.review_received(self, result)
+        except Exception:               # noqa: the user DB side must never cost the end of a transfer
+            logger.warning(f"{self.log_prefix()} UDB: end of the transfer not handled", exc_info=True)
 
     def _trace_result(self) -> str:
         """ result for the FT protocol log: DONE / ABORT / ERROR (+ reason of a refusal) """
