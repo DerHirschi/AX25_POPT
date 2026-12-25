@@ -3623,6 +3623,15 @@ class BBS:
             return ''
 
         path_list = self._path_and_heard(msg)
+        on_path = []        # partners left out because the mail came over them (R63: the normal case, not an error)
+
+        def no_way(text: str):
+            """ no partner left: an error only if partners were left out for being on the path """
+            if on_path:
+                log.error(log_tag + text + f" Partners on the mail's path left out: {', '.join(on_path)}")
+            else:
+                log.warning(log_tag + text)
+
         # FWD Config Lookup
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
@@ -3646,7 +3655,8 @@ class BBS:
             # PL Loop Check
             if fwd_bbs in path_list:
                 # TODO set Hold
-                log.error(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}. BBS already on Path !!??!!")
+                log.info(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}: the mail came over it (on its path).")
+                on_path.append(fwd_bbs)
                 note.out(fwd_bbs, rw.ON_PATH)
                 continue
             # Call Block
@@ -3703,30 +3713,29 @@ class BBS:
         #
         if self._pms_cfg.get('pn_auto_path', 0) == 0:
             # Disabled
-            log.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
-                                  f"AutoPath disabled")
+            no_way(f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath disabled.")
             note.no_auto()
             return ''
         if self._pms_cfg.get('pn_auto_path', 0) == 1:
             # most current
             fwd_bbs = self._find_most_current_PN_route(recv_bbs_call, list(path_list) + list(skip), note)
             if not fwd_bbs:
-                log.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
-                                      f"AutoPath most current")
+                no_way(f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
+                       f"AutoPath most current.")
                 return fwd_bbs
             return fwd_bbs
         if self._pms_cfg.get('pn_auto_path', 0) == 2:
             # best (low hops)
             fwd_bbs = self._find_lowHop_PN_route(recv_bbs_call, list(path_list) + list(skip), note)
             if not fwd_bbs:
-                log.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
-                                      f"AutoPath best (low hops)")
+                no_way(f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. "
+                       f"AutoPath best (low hops).")
                 return fwd_bbs
             return fwd_bbs
 
         # TODO Regio Lookup to send Msg to Regional BBS (optional)
 
-        log.warning(log_tag + f"Msg: {mid} - No FWD-Path found: {recv_call}@{recv_bbs}")
+        no_way(f"Msg: {mid} - No FWD-Path found: {recv_call}@{recv_bbs}.")
         return ''
 
     # PN-Auto Routing ##########################################
