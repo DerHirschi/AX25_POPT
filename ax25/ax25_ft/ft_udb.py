@@ -78,12 +78,12 @@ def link_call(conn) -> str:
         return trusted
     if conn is None or is_guest(conn):
         return ''
+    # ax25Connection.call_unproven is a property (bool): read, never called (SECURITY>KOORDINATION-340 MUSS 1)
     try:
-        unproven = conn.call_unproven() is not False
-    except AttributeError:
-        unproven = False                # a connection without node lines (no fwd_connect): nothing taken over
+        unproven = getattr(conn, 'call_unproven', False)
     except Exception:                   # noqa: unknown -> unproven (fail closed, B-0318)
         unproven = True
+    unproven = unproven is not False
     if unproven:
         return ''
     text = str(getattr(conn, 'to_call_str', '') or '')
@@ -178,19 +178,21 @@ BUILD_FAILED = 'UDB GET: the file could not be built, try again later'
 NO_ENTRIES = 'UDB GET: no entries'
 
 
-def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float, tell=None) -> str:
+def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float, tell=None, deliver=None) -> str:
     """ UDB GET of call on conn (the CLI checked switch, right and proven call): the reply line. One fetch per call
         and UTC day, 2 at once (udb_file.GATE). The file is built in a worker, never in the port thread (Security
-        SOLL 4: build_file may compress several times), and sent when it is ready (DIDADIT if announced, else
-        AutoBIN); the gate stays taken until the transfer ends (on_end) or the build fails. Every fetch is logged.
-        tell(line): a thread-safe way to give the fetching user a line when the worker cannot send (KOORDINATION
-        SOLL: never a silent wait); the port thread sends it, never the worker """
+        SOLL 4); the worker hands the ready bytes to deliver(job) - a thread-safe queue the port thread empties and
+        then calls start_send(job) (SECURITY>KOORDINATION-340 SOLL 1: the transfer is queued in the port thread).
+        The gate stays taken until the transfer ends (on_end) or the build / start fails. tell(line): a queued line
+        for the user when no file goes out (never a silent wait). Every fetch is logged """
     from UserDB.sync import udb_file
     since_ts, wp, error = parse_since(args)
     if error:
         return 'Syntax: UDB GET [SINCE YYMMDD]'
     if wp:
         return 'UDB GET WP: not available yet'
+    if not callable(deliver):
+        return 'User DB file not available'            # no way back into the port thread: nothing starts
     if getattr(conn, 'ft_obj', None) is not None or getattr(conn, 'ft_queue', None):
         return 'A transfer is running, try again later'
     refused = udb_file.GATE.begin(call, now)
@@ -199,7 +201,7 @@ def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float, tel
     if refused:
         return 'Busy, try again later'
     try:
-        _spawn(lambda: _build_and_send(conn, db, sender, call, since_ts, didadit, now, tell))
+        _spawn(lambda: _build(db, sender, call, since_ts, didadit, now, tell, deliver))
     except Exception as ex:             # noqa: no worker -> the gate is freed, the kind is logged
         udb_file.GATE.end(call)
         logger.warning(f"FT-UDB: no worker for {safe_text(call, 12)}: {type(ex).__name__}")
@@ -216,9 +218,9 @@ def _tell(tell, line: str):
         logger.warning(f"FT-UDB: line for the user not queued: {type(ex).__name__}")
 
 
-def _build_and_send(conn, db, sender, call, since_ts, didadit, now, tell=None):
-    """ the worker: build the file, then queue it on the connection; any end without a transfer frees the gate
-        at once and gives the user a line through tell (queued, sent by the port thread) """
+def _build(db, sender, call, since_ts, didadit, now, tell, deliver):
+    """ the worker: only builds the bytes and hands them over (deliver); it never touches the connection. Any end
+        without a file frees the gate at once and queues a line for the user """
     from UserDB.sync import udb_file
     try:
         data, records, cut = udb_file.build_file(db, sender, now, since_ts)
@@ -232,15 +234,30 @@ def _build_and_send(conn, db, sender, call, since_ts, didadit, now, tell=None):
         logger.info(f"FT-UDB: {safe_text(call, 12)} fetches nothing (no entries)")
         _tell(tell, NO_ENTRIES)
         return
-    name = udb_file.file_name(sender, now)
-    proto = PROTO_DIDADIT if didadit else PROTO_AUTOBIN
-    ft, reason = send_file(conn, data, name, proto, on_end=lambda: udb_file.GATE.end(call))
+    job = dict(call=call, data=data, records=records, cut=cut, since_ts=since_ts,
+               name=udb_file.file_name(sender, now), proto=PROTO_DIDADIT if didadit else PROTO_AUTOBIN)
+    try:
+        deliver(job)
+    except Exception as ex:             # noqa: not handed over -> the gate is freed, the user told
+        udb_file.GATE.end(call)
+        logger.warning(f"FT-UDB: file for {safe_text(call, 12)} not handed over: {type(ex).__name__}")
+        _tell(tell, BUILD_FAILED)
+
+
+def start_send(conn, job: dict, tell=None) -> bool:
+    """ the port thread (cli_cron): queue the built file on the connection; the gate is freed when it ends """
+    from UserDB.sync import udb_file
+    call = job['call']
+    ft, reason = send_file(conn, job['data'], job['name'], job['proto'], on_end=lambda: udb_file.GATE.end(call))
     if ft is None:
-        logger.warning(f"FT-UDB: {name} for {safe_text(call, 12)} not sent: {reason}")
+        logger.warning(f"FT-UDB: {job['name']} for {safe_text(call, 12)} not sent: {reason}")
         _tell(tell, f'UDB GET: not sent: {reason}')
-        return
-    logger.info(f"FT-UDB: {safe_text(call, 12)} fetches {name} ({records} records, {len(data)} bytes, {proto}"
-                f"{', cut' if cut else ''}{', since ' + time_text(since_ts) if since_ts else ''})")
+        return False
+    since_ts = job.get('since_ts')
+    logger.info(f"FT-UDB: {safe_text(call, 12)} fetches {job['name']} ({job['records']} records, "
+                f"{len(job['data'])} bytes, {job['proto']}{', cut' if job['cut'] else ''}"
+                f"{', since ' + time_text(since_ts) if since_ts else ''})")
+    return True
 
 
 def time_text(ts) -> str:

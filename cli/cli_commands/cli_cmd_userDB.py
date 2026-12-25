@@ -1,3 +1,4 @@
+import threading
 import time
 from datetime import datetime
 
@@ -48,6 +49,8 @@ class CliCmdUserDB(CliModulBase):
 
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
+        self._udb_jobs = []                 # UDB GET: built files waiting for the port thread (cron)
+        self._udb_lock = threading.Lock()
 
     # ============================================
     # USER (TNN): connection list, user decision N20
@@ -188,7 +191,31 @@ class CliCmdUserDB(CliModulBase):
         if not call or not self._udb_get_right(call):
             return 'UDB GET: no right'
         return ft_udb.fetch(self._connection, self._user_db, self._my_call_str, call, args,
-                            bool(getattr(self._stat_identifier, 'didadit', False)), time.time(), self._udb_tell)
+                            bool(getattr(self._stat_identifier, 'didadit', False)), time.time(), self._udb_tell,
+                            self._udb_deliver)
+
+    def _udb_deliver(self, job: dict):
+        """ the UDB GET worker hands over the built file (any thread): only queued, under the lock """
+        with self._udb_lock:
+            self._udb_jobs.append(job)
+
+    def cron(self):
+        """ from cliMain.cli_cron (the port thread of the connection): start the transfer of a built UDB GET file
+            (SECURITY>KOORDINATION-340 SOLL 1: the worker never queues the transfer itself) """
+        if not self._udb_jobs:
+            return
+        from ax25.ax25_ft import ft_udb
+        with self._udb_lock:
+            jobs = list(self._udb_jobs)
+            self._udb_jobs.clear()
+        for job in jobs:
+            try:
+                ft_udb.start_send(self._connection, job, self._udb_tell)
+            except Exception as ex:
+                from UserDB.sync import udb_file
+                udb_file.GATE.end(job.get('call', ''))
+                logger.warning(f"User-DB: UDB GET not started: {ex!r}")
+                self._udb_tell(ft_udb.BUILD_FAILED)
 
     def _udb_tell(self, line: str):
         """ a line of the UDB GET worker for this user: only queued into the notice queue of the CLI (PRIO 79 C1,

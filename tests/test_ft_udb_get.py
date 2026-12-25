@@ -85,7 +85,9 @@ class TestParse(unittest.TestCase):
 class TestFetch(Base):
 
     def fetch(self, conn, call='MD5ABC', args=(), didadit=False, now=NOW):
-        return ft_udb.fetch(conn, self.db, BBS, call, list(args), didadit, now)
+        # deliver: the port thread at once (TestPortThread checks the hand-over itself)
+        return ft_udb.fetch(conn, self.db, BBS, call, list(args), didadit, now,
+                            deliver=lambda job: ft_udb.start_send(conn, job))
 
     def test_sends_public_file_and_frees_gate_at_the_end(self):
         conn = Conn('MD5ABC', incoming=True)
@@ -149,6 +151,36 @@ class TestFetch(Base):
         self.assertEqual(self.fetch(Conn(), args=['WP']), 'UDB GET WP: not available yet')
         self.assertFalse(udb_file.GATE._running)
 
+    def test_without_a_way_back_nothing_starts(self):
+        self.assertEqual(ft_udb.fetch(Conn('MD5ABC'), self.db, BBS, 'MD5ABC', [], False, NOW),
+                         'User DB file not available')
+        self.assertFalse(udb_file.GATE._running)
+
+    def test_worker_only_hands_the_bytes_over(self):
+        """ SECURITY>KOORDINATION-340 SOLL 1: the worker never touches the connection; the port thread starts
+            the transfer from the handed-over job """
+        jobs, ready = [], []
+        conn = Conn('MD5ABC')
+        with mock.patch.object(ft_udb, '_spawn', jobs.append), \
+                mock.patch.object(ft_udb, 'send_file', side_effect=AssertionError('queued by the worker')):
+            ft_udb.fetch(conn, self.db, BBS, 'MD5ABC', [], True, NOW, deliver=ready.append)
+            jobs.pop()()                        # the worker
+        self.assertEqual((len(ready), conn.ft_queue), (1, []))
+        self.assertEqual((ready[0]['name'], ready[0]['proto']), ('MD2BBB_udb_261223.uds', 'DIDADIT'))
+        self.assertIn('MD5ABC', udb_file.GATE._running)
+        self.assertTrue(ft_udb.start_send(conn, ready[0]))      # the port thread
+        ft, data = self.sent(conn)
+        self.assertEqual(data, ready[0]['data'])
+        ft._udb_end('DONE')
+        self.assertFalse(udb_file.GATE._running)
+        told = []
+        with mock.patch.object(ft_udb, '_spawn', jobs.append):
+            ft_udb.fetch(Conn('MD7ABC'), self.db, BBS, 'MD7ABC', [], False, NOW, tell=told.append,
+                         deliver=mock.Mock(side_effect=RuntimeError('full')))
+            jobs.pop()()
+        self.assertFalse(udb_file.GATE._running)
+        self.assertEqual(told, [ft_udb.BUILD_FAILED])
+
     def test_since_drops_older(self):
         self.db.update('MD5OLD', {'name': 'Alt'}, 'U', ts=int(NOW) - 10 * 86400, create=True)
         conn = Conn('MD5ABC')
@@ -186,6 +218,17 @@ class TestSpawn(unittest.TestCase):
         thread.return_value.start.assert_called_once_with()
 
 
+class _RealProperty:
+    """ call_unproven exactly as ax25Connection defines it: the class property, not a stub """
+    call_unproven = __import__('ax25.ax25_l3.ax25Connection', fromlist=['AX25Conn']).AX25Conn.call_unproven
+
+    def __init__(self, alias=False, reconnect=False):
+        self.to_call_str = 'MD1BBS'
+        self.is_incoming_conn = False
+        self.call_by_alias = alias
+        self.call_by_reconnect = reconnect
+
+
 class TestLinkCall(unittest.TestCase):
     """ Security SOLL 1: a call taken from an alias or a 'reconnected to' line is no origin """
 
@@ -196,15 +239,24 @@ class TestLinkCall(unittest.TestCase):
             setattr(conn, key, value)
         return conn
 
+    def test_against_the_real_property(self):
+        """ SECURITY>KOORDINATION-340 MUSS 1: ax25Connection.call_unproven is a property """
+        self.assertIsInstance(_RealProperty.__dict__['call_unproven'], property)
+        with mock.patch('ax25.ax25_ft.ft_rx_guard.peer_calls', lambda conn: ('', [])), \
+                mock.patch('ax25.ax25_ft.ft_rx_guard.is_guest', lambda conn: False):
+            self.assertEqual(ft_udb.link_call(_RealProperty()), 'MD1BBS')                # a real C MD1BBS
+            self.assertEqual(ft_udb.link_call(_RealProperty(alias=True)), '')
+            self.assertEqual(ft_udb.link_call(_RealProperty(reconnect=True)), '')
+
     def test_unproven_call_gives_nothing(self):
         with mock.patch('ax25.ax25_ft.ft_rx_guard.peer_calls', lambda conn: ('', [])), \
                 mock.patch('ax25.ax25_ft.ft_rx_guard.is_guest', lambda conn: False):
-            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: False)), 'MD1BBS')   # C MD1BBS
+            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=False)), 'MD1BBS')   # C MD1BBS
             for why in ('alias', 'reconnect'):
                 with self.subTest(why):
-                    self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: True)), '')
-            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: 1 / 0)), '')      # unknown: no
-            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: None)), '')
+                    self.assertEqual(ft_udb.link_call(self.conn(call_unproven=True)), '')
+            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=None)), '')        # unknown: no
+            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: False)), '')   # not a bool: no
 
 
 class TestReceive(Base):
@@ -285,7 +337,8 @@ class TestEndToEnd(Base):
         lb.rx.to_call_str = lb.rx.to_call_str_add = rx_l2
         lb.rx.is_incoming_conn = False          # the user connected to the BBS
         with ft_env(dl):
-            reply = ft_udb.fetch(lb.tx, self.db, 'MD1TX', 'MD2RX', [], proto_didadit, NOW)
+            reply = ft_udb.fetch(lb.tx, self.db, 'MD1TX', 'MD2RX', [], proto_didadit, NOW,
+                                 deliver=lambda job: ft_udb.start_send(lb.tx, job))
             self.assertEqual(reply, 'Building the user DB file, it is sent when it is ready')
             self.assertTrue(lb.run())
         files = [f.lower() for f in os.listdir(dl)]       # AutoBIN writes the name in capitals
@@ -349,7 +402,10 @@ class TestCli(Base):
         cli.userDB = self.db
         cli.parameter = [w.encode() for w in words]
         mod = CliCmdUserDB(cli)
-        return mod.cmd_udb().strip(), cli, conn
+        reply = mod.cmd_udb().strip()
+        self.mod = mod
+        mod.cron()                              # the port thread: cliMain.cli_cron
+        return reply, cli, conn
 
     def test_switch_off(self):
         with mock.patch.object(ft_udb, 'udb_get_enabled', lambda: False):
@@ -484,6 +540,7 @@ class TestCli(Base):
             sent_before = list(conn.sent) if hasattr(conn, 'sent') else None
             with mock.patch.object(udb_file, 'build_file', side_effect=RuntimeError('x')):
                 jobs.pop()()                                    # the worker
+            self.mod.cron()
             self.assertFalse(udb_file.GATE._running)
             self.assertEqual(list(cli._notices), [ft_udb.BUILD_FAILED])
             self.assertEqual(conn.ft_queue, [])
@@ -492,6 +549,8 @@ class TestCli(Base):
             udb_file.GATE = udb_file.FetchGate()
             reply, cli, conn = self.cmd(['GET'])
             jobs.pop()()
+            self.assertEqual(conn.ft_queue, [])                 # the worker queued no transfer
+            self.mod.cron()                                     # the port thread starts it
             self.assertEqual(list(cli._notices), [])
             self.assertEqual(len(conn.ft_queue), 1)
 
