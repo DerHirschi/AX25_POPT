@@ -14,7 +14,7 @@ PN_AUTO_PATH = (0, 1, 2)                    # off / most current / best (fewest 
 LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call', 'web_bl_dist', 'fwdneg_block')
 # Lücken-Audit R42 B1/A12, A16, A18: FWDNEG switches and the guest SP had no setter (import only)
 BOOL_FIELDS = ('enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
-               'fwdneg_accept', 'fwdneg_send_path', 'guest_sp_sysop')
+               'fwdneg_accept', 'fwdneg_send_path', 'guest_sp_sysop', 'udb_get_enabled')
 BOOL_DEFAULTS = dict(fwdneg_send_path=True)         # default of a key an old config does not have (default_config)
 TEXT_FIELDS = ('user', 'sysop', 'regio', 'sysop_msg_to')      # PRIO 54: copy of the sysop notes
 BALANCE_HOURS = (1, 168)                    # fwd_balance_fail_h (58d stage 2), default 6

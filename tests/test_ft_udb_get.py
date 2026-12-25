@@ -378,3 +378,26 @@ class TestRightUdbGet(unittest.TestCase):
         texts = STR_TABLE['func_right_udb_get']
         self.assertEqual(len(texts), 11)
         self.assertTrue(all('udb_get' in t for t in texts))
+
+
+class TestBbsSwitch(unittest.TestCase):
+    """ E8: bbs_main.udb_get_enabled, off ex works, a check box on the general tab of the BBS settings """
+
+    def test_default_and_model(self):
+        from cfg.default_config import getNew_BBS_cfg
+        from gui.bbs_gui.bbs_settings import general_model as gm
+        pms = dict(getNew_BBS_cfg(), user='MD1BBS')
+        self.assertIs(getNew_BBS_cfg()['udb_get_enabled'], False)
+        form = gm.form_from_cfg(pms)
+        self.assertIs(form['udb_get_enabled'], False)
+        new, errors = gm.collect(pms, dict(form, udb_get_enabled=True))
+        self.assertEqual(errors, [])
+        self.assertIs(new['udb_get_enabled'], True)
+        self.assertIs(gm.form_from_cfg({})['udb_get_enabled'], False)       # an old config without the key
+
+    def test_texts_and_schema(self):
+        from cfg.string_tab import STR_TABLE
+        from cfg.schema import bbs
+        for key in ('bbs_lbl_udb_get_enabled', 'bbs_tip_udb_get_enabled'):
+            self.assertEqual(len(STR_TABLE[key]), 11, key)
+        self.assertIn('bbs_main.udb_get_enabled', repr(bbs._ALL))
