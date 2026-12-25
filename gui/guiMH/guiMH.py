@@ -8,6 +8,7 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CL
     CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import mirror_of
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
@@ -45,6 +46,11 @@ def _dama_own(root_win) -> dict:
 JITTER_MAX = 2000
 
 
+def _cfg(win):
+    """ S2: the config mirror of the main window (the MH window's root) """
+    return mirror_of(getattr(win, '_root_win', None))
+
+
 class MHWin(PoPTToplevel):
     def __init__(self, root_win):
         # no manager_attr: registers itself once built (mh_window); closing only hides it
@@ -79,7 +85,7 @@ class MHWin(PoPTToplevel):
         ###################################
         ###################################
         # Vars
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+        ais_cfg = _cfg(self).get_CFG_aprs_ais()
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
         self._conn_hist_feed         = ConnHistFeed(MH_MAX_ROWS)   # G3: display limit, reset detection
         get_ui = getattr(root_win, 'get_ui_client', None)
@@ -114,7 +120,7 @@ class MHWin(PoPTToplevel):
         self._tracer_duration_var       = tk.StringVar(self)
         self._alarm_autoReset_var       = tk.StringVar(self, value='0')   # GUI-27/STATISTIK-9 (A5)
         self._alarm_directOnly_var      = tk.BooleanVar(self, value=True)  # (A6)
-        ports = list(POPT_CFG.get_port_CFGs().keys())
+        ports = list(_cfg(self).get_port_CFGs().keys())
         for _por_id in ports:
             self._alarm_ports[_por_id] = tk.BooleanVar(self)
         self._get_vars()
@@ -131,7 +137,7 @@ class MHWin(PoPTToplevel):
         port_f = ttk.Frame(filter_f)
         port_f.pack(side='left', anchor='w', padx=20)
         ttk.Label(port_f, text='Port: ').pack(side='left', anchor='w', padx=5)
-        opt = ['', ''] + list(POPT_CFG.get_port_CFGs().keys())
+        opt = ['', ''] + list(_cfg(self).get_port_CFGs().keys())
         ttk.OptionMenu(port_f,
                        self._port_filter_var,
                        *opt,
@@ -563,7 +569,7 @@ class MHWin(PoPTToplevel):
         # Erstelle das Map-Widget
         self._map_widget = SafeTkinterMapView(root_win=self, master=f1, corner_radius=0)
         self._map_widget.pack(fill="both", expand=True)
-        ais_cfg  = POPT_CFG.get_CFG_aprs_ais()
+        ais_cfg  = _cfg(self).get_CFG_aprs_ais()
         lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
 
         # Setze die anfängliche Position und Zoom-Level (z. B. Europa)
@@ -645,7 +651,7 @@ class MHWin(PoPTToplevel):
         self._alarm_newCall_var.set(bool(mh.parm_new_call_alarm))
         self._alarm_seenSince_var.set(str(mh.parm_lastseen_alarm))
         self._alarm_distance_var.set(str(round(to_display_distance(mh.parm_distance_alarm))))
-        ais_cfg = POPT_CFG.get_CFG_aprs_ais()
+        ais_cfg = _cfg(self).get_CFG_aprs_ais()
         tracer_duration = ais_cfg.get('be_auto_tracer_duration', 60)
         self._tracer_duration_var.set(str(tracer_duration))
         for port_id, var in self._alarm_ports.items():
@@ -1129,7 +1135,7 @@ class MHWin(PoPTToplevel):
         if self._current_path:
             self._current_path.delete()
             self._current_path = None
-            ais_cfg  = POPT_CFG.get_CFG_aprs_ais()
+            ais_cfg  = _cfg(self).get_CFG_aprs_ais()
             lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
             self._map_widget.set_position(lat, lon)
             self._map_widget.set_zoom(6)

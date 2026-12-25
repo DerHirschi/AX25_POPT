@@ -124,9 +124,11 @@ class TestStartLines(unittest.TestCase):
         lines = []
         mon = SimpleNamespace(_gui_root=world.root, sysMsg_to_monitor_task=lines.append, _getTabStr=lambda k: k)
         cfg = {'parm_PortName': 'P', 'parm_PortTyp': 'T', 'parm_PortParm': ('x', 1)}
-        with mock.patch('gui.guiMain.frames.guiMain_MonFrame.POPT_CFG') as pcfg:
-            pcfg.get_stat_CFG_keys.return_value = []
-            pcfg.get_port_CFG_fm_id.return_value = cfg
+        pcfg = mock.Mock()                  # S2 rest (R57): the config of the core over the window's mirror
+        pcfg.get_stat_CFG_keys.return_value = []
+        pcfg.get_port_CFG_fm_id.return_value = cfg
+        with mock.patch('gui.guiMain.frames.guiMain_MonFrame.mirror_of',
+                        lambda owner: pcfg if owner is world.root else None):
             MonitorFrame.monitor_start_msg(mon)
         ports = [line for line in lines if line.startswith('Info: Port') and 'Parameter' not in line]
         self.assertEqual(ports, ['Info: Port 1: P - T mon_start_msg3',

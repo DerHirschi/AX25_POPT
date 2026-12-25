@@ -50,7 +50,7 @@ from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
 from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_call_then, core_query, \
-    gui_cfg_set
+    gui_cfg_set, mirror_of
 
 
 
@@ -210,7 +210,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # the configured ports, also those that did not open at the start (device unplugged): their stored
         # 'monitor off' was dropped on load and lost on the next save (bug hunt 22.12.). S2 (GUI-177): a port opened
         # later gets its variable on first use (mon_port_on_var); the core's ports are not asked during the build
-        for port_id in sorted(set(POPT_CFG.get_port_CFGs())):
+        for port_id in sorted(set(mirror_of(self).get_port_CFGs())):
             self.mon_port_on_var(port_id)
         self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_freeze             = MonitorFreeze()   # GUI-103: monitor pause without loss (not saved)
@@ -1101,8 +1101,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if gui_cfg is None:
             gui_cfg = POPT_CFG.load_guiPARM_main()
         self.mon_colors = MonitorColors(gui_cfg.get(MON_COLORS_CFG_KEY, {}),
-                                        pms_calls=(POPT_CFG.get_BBS_cfg().get('user', ''),),
-                                        own_calls=POPT_CFG.get_stat_CFG_keys())
+                                        pms_calls=(mirror_of(self).get_BBS_cfg().get('user', ''),),
+                                        own_calls=mirror_of(self).get_stat_CFG_keys())
         if hasattr(self, 'monFrame'):
             self.monFrame.set_category_tags()
 

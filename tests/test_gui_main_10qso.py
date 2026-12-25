@@ -170,7 +170,8 @@ class TestMonitorPortVars(TkCase):
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain)
         # S2 (GUI-177): the configured ports only, the core's ports are not asked during the build
-        self.assertIn('for port_id in sorted(set(POPT_CFG.get_port_CFGs())):', src)
+        # S2 rest (R57): read over the window's config mirror
+        self.assertIn('for port_id in sorted(set(mirror_of(self).get_port_CFGs())):', src)
         # the method name is no attribute of the window too (first try was 'mon_port_var', a StringVar of the
         # monitor: with ports configured the start would have failed - the smoke has none)
         self.assertNotRegex(src, r'self\.mon_port_on_var\s*=')

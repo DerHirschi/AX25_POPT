@@ -7,6 +7,7 @@ from cfg.constant import PARAM_MAX_MON_LEN
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import mirror_of
 from core.ui_port.dualport import decode_side
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
@@ -34,12 +35,14 @@ def _side(side) -> dict:
 
 
 class DP_MonitorTab(ttk.Frame):
-    def __init__(self, root_win, ui_client, group: dict):
-        """ group: a row of the query 'port_groups' {'primary': port id, 'secondary': port id} """
+    def __init__(self, root_win, ui_client, group: dict, cfg_owner=None):
+        """ group: a row of the query 'port_groups' {'primary': port id, 'secondary': port id}; cfg_owner: the main
+        window (its config mirror, S2) """
         ttk.Frame.__init__(self, root_win)
         self.pack(fill=tk.BOTH, expand=True)
         self._text_size     = POPT_CFG.get_guiCFG_text_size()
         self._ui            = ui_client
+        self._cfg_owner     = cfg_owner
         self.port_id        = int(group.get('primary'))
         self._sec_port_id   = group.get('secondary')
         self._since         = 0         # sequence number read up to (ring of the core)
@@ -176,8 +179,9 @@ class DP_MonitorTab(ttk.Frame):
         mon_buf = (self._pending + self._get_mon_buf())[-DP_MAX_LINES:]
         self._pending = mon_buf[DP_CHUNK:]
         mon_buf = mon_buf[:DP_CHUNK]
-        prim_port_cfg = POPT_CFG.get_port_CFG_fm_id(self.port_id) or {}
-        sec_port_cfg = (POPT_CFG.get_port_CFG_fm_id(self._sec_port_id) if self._sec_port_id is not None else {}) or {}
+        cfg = mirror_of(self._cfg_owner)
+        prim_port_cfg = cfg.get_port_CFG_fm_id(self.port_id) or {}
+        sec_port_cfg = (cfg.get_port_CFG_fm_id(self._sec_port_id) if self._sec_port_id is not None else {}) or {}
         scroll = False
         mon_conf = {
             "port_name": '',
@@ -300,7 +304,7 @@ class DualPort_Monitor(PoPTToplevel):
         for port_id in sorted(groups):
             group = groups.get(port_id)
             if group:
-                tab = DP_MonitorTab(self._tabControl_prim_ports, self._ui, group)
+                tab = DP_MonitorTab(self._tabControl_prim_ports, self._ui, group, cfg_owner=self._root_win)
                 self.tab_list[i] = tab
                 port_lable_text = 'Port {}'.format(tab.port_id)
                 self._tabControl_prim_ports.add(tab, text=port_lable_text)

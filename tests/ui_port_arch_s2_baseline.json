@@ -150,14 +150,7 @@
   "runtime_import": 2
  },
  "gui/guiDualPortMon.py": {
-  "POPT_CFG_read": 2,
   "runtime_import": 1
- },
- "gui/guiMH/guiMH.py": {
-  "POPT_CFG_read": 6
- },
- "gui/guiMH/gui_ConnPath_plot.py": {
-  "POPT_CFG_read": 1
  },
  "gui/guiMH/mh_limits_dlg.py": {
   "runtime_import": 1
@@ -173,18 +166,8 @@
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
   "runtime_import": 2
  },
- "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
-  "POPT_CFG_read": 1
- },
- "gui/guiMain/frames/guiMain_MonFrame.py": {
-  "POPT_CFG_read": 3
- },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
-  "POPT_CFG_read": 4,
   "runtime_import": 1
- },
- "gui/guiMain/frames/guiMain_QsoFrame.py": {
-  "POPT_CFG_read": 1
  },
  "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
   "live_singletons": 3,
@@ -198,7 +181,6 @@
   "runtime_import": 1
  },
  "gui/guiMain/guiMain.py": {
-  "POPT_CFG_read": 3,
   "live_derived": 1,
   "live_handed": 3,
   "live_singletons": 20,
@@ -221,7 +203,6 @@
   "live_handed": 1
  },
  "gui/guiMain/guiMain_Utilities.py": {
-  "POPT_CFG_read": 2,
   "runtime_import": 1
  },
  "gui/guiMain/incoming_mode.py": {

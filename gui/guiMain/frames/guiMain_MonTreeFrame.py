@@ -11,7 +11,7 @@ from fnc.mon_decode import payload_text
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMain.mon_filter_model import only_call_config
-from gui.guiMain.ui_access import core_query, snapshot
+from gui.guiMain.ui_access import core_query, mirror_of, snapshot
 
 DIST_CALLS_MAX = 200        # userdb.distance takes at most so many calls a query (DEV-UserDB, USERDB-67)
 
@@ -147,7 +147,7 @@ class MonitorTreeFrame(ttk.Frame):
         btn_pack_f.pack(fill='x', expand=False, pady=5)
         # Port
         ttk.Label(port_f, text='Port').pack(side='left', anchor='w', padx=5)
-        opt = ['', ''] + [str(x) for x in list(POPT_CFG.get_port_CFGs().keys())]
+        opt = ['', ''] + [str(x) for x in list(mirror_of(self._gui_root).get_port_CFGs().keys())]
         ttk.OptionMenu(port_f,
                        self._mon_tree_port_filter_var,
                        *opt,
@@ -262,12 +262,13 @@ class MonitorTreeFrame(ttk.Frame):
                     icon_k_k = '-dx'
 
             # Is to own Station ?
-            block_list = POPT_CFG.get_block_list().get(port, {})
+            cfg = mirror_of(self._gui_root)
+            block_list = cfg.get_block_list().get(port, {})
             if is_tx:
-                own_station = POPT_CFG.get_stat_CFG_fm_call(raw_from_call.split('-')[0])
+                own_station = cfg.get_stat_CFG_fm_call(raw_from_call.split('-')[0])
                 block_state = block_list.get(raw_to_call.split('-')[0], 0)
             else:
-                own_station = POPT_CFG.get_stat_CFG_fm_call(raw_to_call.split('-')[0])
+                own_station = cfg.get_stat_CFG_fm_call(raw_to_call.split('-')[0])
                 block_state = block_list.get(raw_from_call.split('-')[0], 0)
 
             if own_station:

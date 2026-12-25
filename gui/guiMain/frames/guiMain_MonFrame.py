@@ -12,7 +12,7 @@ from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
 from fnc.str_fnc import get_strTab
 from gui.guiMain.frames import text_font
-from gui.guiMain.ui_access import snapshot
+from gui.guiMain.ui_access import mirror_of, snapshot
 
 
 
@@ -120,7 +120,7 @@ class MonitorFrame(ttk.Frame):
         for port_id in sorted(int(k) for k in (snapshot(self._gui_root, 'ports') or {})):
             tag_tx = f"tx{port_id}"
             tag_rx = f"rx{port_id}"
-            tx_opts, rx_opts = port_tag_options(POPT_CFG.get_port_CFG_fm_id(port_id))
+            tx_opts, rx_opts = port_tag_options(mirror_of(self._gui_root).get_port_CFG_fm_id(port_id))
             self.mon_txt.tag_config(tag_tx, **tx_opts)
             self.mon_txt.tag_config(tag_rx, **rx_opts)
         self.mon_txt.tag_config("sys-msg", foreground=MON_SYS_MSG_CLR_FG,
@@ -147,7 +147,7 @@ class MonitorFrame(ttk.Frame):
         for el in tmp:
             self.sysMsg_to_monitor_task(el)
         self.sysMsg_to_monitor_task('Python Other Packet Terminal ' + VER)
-        for stat in POPT_CFG.get_stat_CFG_keys():
+        for stat in mirror_of(self._gui_root).get_stat_CFG_keys():
             self.sysMsg_to_monitor_task(self._getTabStr('mon_start_msg1').format(stat))
         # S2 (GUI-177): the ports from the snapshot 'ports' (built by set_gui: called after it)
         ports = snapshot(self._gui_root, 'ports') or {}
@@ -159,7 +159,7 @@ class MonitorFrame(ttk.Frame):
             elif row.get('device_state') == 'reconnecting':
                 # U2c (DEV-TNC, review CORE>TNC-5 K2): device not there yet, the port keeps connecting
                 msg = self._getTabStr('t2e_dev_state_reconnecting').format(int(row.get('device_retries') or 0) + 1)
-            port_cfg = POPT_CFG.get_port_CFG_fm_id(port_k)
+            port_cfg = mirror_of(self._gui_root).get_port_CFG_fm_id(port_k)
             self.sysMsg_to_monitor_task('Info: Port {}: {} - {} {}'
                                    .format(port_k,
                                            port_cfg.get('parm_PortName', ''),
