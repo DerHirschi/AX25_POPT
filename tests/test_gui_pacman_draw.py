@@ -89,6 +89,41 @@ class TestP6(_Tab):
         self.assertEqual(self.tab._connected_path[1], ['HOME', 'MD2AAA', 'MD5DDD'])
 
 
+class TestP7(_Tab):
+    """ review P7: own calls are HOME everywhere, not only in the edges """
+
+    def test_own_last_hop_is_home_and_marked(self):
+        with mock.patch.object(self.tab, 'update_plot_f_ch'):
+            self.event('MD3BBB', path=['MD2AAA'])
+            self.event('MD1XYZ-2')                                      # back to an own call
+        paths, last_hop, _seed = self.tab._get_ch_data(1)
+        self.assertEqual(last_hop, 'HOME')
+        self.assertEqual(paths, {'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB'], 'MD3BBB': ['HOME']})
+        self.assertEqual(self.tab._connected_path[1], ['HOME'])
+        self.tab._update_Node_pos(1)
+        with mock.patch.object(self.tab._plot1, 'text') as text:
+            self.tab._update_node_label()
+        red = [c.kwargs['s'] for c in text.call_args_list if c.kwargs['bbox']['facecolor'] == '#f70505']
+        self.assertEqual(red, ['HOME'])
+
+    def test_own_call_as_digi_no_self_edge(self):
+        with mock.patch.object(self.tab, 'update_plot_f_ch'):
+            self.event('MD2AAA', path=['MD1XYZ'])                       # over the own digi: HOME already
+        self.assertEqual(self.tab._get_ch_data(1)[0], {'HOME': ['MD2AAA']})
+
+    def test_red_edge_with_own_call_found(self):
+        with mock.patch.object(self.tab, 'update_plot_f_ch'):
+            self.event('MD2AAA')
+        self.tab._store.set(1, {'MD1XYZ': ['MD2AAA']}, 'MD2AAA', 7)    # stored before R58 with the raw call
+        self.tab._update_Node_pos(1)
+        self.assertEqual(self.tab._g.edges['HOME', 'MD2AAA']['color'], 'red')
+
+    def test_stored_own_call_next_to_home_no_loop(self):
+        self.tab._store.set(1, {'HOME': ['MD1XYZ', 'MD2AAA']}, 'HOME', 7)
+        self.tab._update_Node_pos(1)
+        self.assertEqual(sorted(map(sorted, self.tab._g.edges())), [['HOME', 'MD2AAA']])
+
+
 class TestStoreStep(unittest.TestCase):
     def test_step_in_place(self):
         store = ps.PacmanStore()

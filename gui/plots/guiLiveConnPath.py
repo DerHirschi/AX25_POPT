@@ -196,6 +196,7 @@ class LiveConnPath(ttk.Frame):
         if not self._pos:
             return
         path_data, last_hop, seed = self._get_ch_data(self._gui_root.channel_index)
+        last_hop = self._home(last_hop)
         tmp = []
         for node_name, l_pos in self._pos.items():
             if node_name not in tmp:
@@ -226,10 +227,12 @@ class LiveConnPath(ttk.Frame):
         self._own = self._own_calls()       # once per drawing (review P6: a config read per edge before)
         drawn = set()                       # review P6: a set of edge sets, not a list searched per edge
         for node1, dest_nodes in path_data.items():
+            node1 = self._home(node1)
             for node2 in dest_nodes:
+                node2 = self._home(node2)
                 edge = frozenset((node1, node2))
-                if edge in drawn:
-                    continue
+                if edge in drawn or node1 == node2:
+                    continue                # drawn already; an own call next to HOME (stored before R58)
                 if self._is_conn_path(ch_id, (node1, node2)):
                     self._add_edge(node1, node2, 'red', weight=1.7)
                 else:
@@ -254,11 +257,12 @@ class LiveConnPath(ttk.Frame):
     def _add_edge(self, e1: str, e2: str, col='white', weight=1.2):
         if not all((e1, e2)):
             return
-        if e1 in self._own:
-            e1 = 'HOME'
-        if e2 in self._own:
-            e2 = 'HOME'
         self._g.add_edge(e1, e2, color=col, weight=weight)
+
+    def _home(self, name: str) -> str:
+        """ an own call is HOME in the graph, the paths, the last hop and the connected path (review P7: only the
+        edges were mapped, so an own last hop was never marked red and red edges with an own call not found) """
+        return 'HOME' if name in self._own else name
 
     def _own_calls(self) -> set:
         """ the own calls (they are HOME in the graph), through the mirror (S2: no POPT_CFG read in the tab) """
@@ -288,6 +292,7 @@ class LiveConnPath(ttk.Frame):
     #
     def change_node(self, ch_id: int, node: str, port_id: int) -> bool:
         """ True if the path table of the channel changed (port_id: the netplan, add_LivePath_plot_task) """
+        node = self._home(node)
         if not self._store.step(ch_id, node):
             return False
         conn_path = self._connected_path.setdefault(ch_id, ['HOME'])
