@@ -6,7 +6,7 @@ Statistics window, menu Data -> Retention … . Small dialog, no scrolling.
 import tkinter as tk
 from tkinter import ttk
 
-from core.statistics.compaction import CFG_KEY, KEEP_RANGE, compaction_cfg
+from core.statistics.retention_rules import CFG_KEY, KEEP_RANGE, compaction_cfg
 
 FIELDS = (('minute_keep_days', 'stat_ret_minutes'), ('hour_keep_days', 'stat_ret_hours'))
 

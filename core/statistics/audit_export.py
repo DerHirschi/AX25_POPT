@@ -19,44 +19,16 @@ from datetime import datetime
 
 from cfg.log_files import open_private
 from core.statistics import audit
+from core.statistics.audit_export_rules import DEFAULTS, FILE_NAME, LIMITS, export_cfg  # noqa: F401
 from core.statistics.log_ring import get_ring, scrub
 
 LINE_MAX = 79                   # CLI output width (tests/test_cli_output_width.py)
 LINES_MAX = 200                 # most lines one CLI call returns
-FILE_NAME = 'audit_export.log'
 LOG_AREA = 'logs'               # provider id of core/statistics/log_provider.py: area filter for the ring lines
-DEFAULTS = {
-    'enabled': False,           # file export on/off
-    'max_kb': 1024,             # size of the file before it rotates
-    'backups': 3,               # rotated files kept (.1 .. .n)
-    'period_s': 60,             # write every n seconds
-    'severities': ['alarm', 'warn'],    # events written ('info' only on request: many lines)
-    'log': True,                # also write the log ring (WARNING and worse)
-}
 ROTATE_RETRY_S = 60.0           # rotation failed (Windows: file held open by an editor/scanner): append, retry then
-LIMITS = {'max_kb': (16, 65536), 'backups': (1, 9), 'period_s': (10, 3600)}
 SEV_CHAR = {'alarm': 'A', 'warn': 'W', 'info': 'I'}
 _FOLD = {'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ß': 'ss', '–': '-', '—': '-',
          '…': '...', '→': '->', '≥': '>=', '≤': '<=', '∞': 'inf'}
-
-
-def export_cfg(raw) -> dict:
-    """ settings from the config value (None or a dict), unknown keys ignored, numbers clamped """
-    cfg = dict(DEFAULTS)
-    if isinstance(raw, dict):
-        for key in DEFAULTS:
-            if key in raw:
-                cfg[key] = raw[key]
-    for key, (low, high) in LIMITS.items():
-        try:
-            cfg[key] = min(high, max(low, int(cfg[key])))
-        except (TypeError, ValueError):
-            cfg[key] = DEFAULTS[key]
-    sev = cfg['severities'] if isinstance(cfg['severities'], (list, tuple)) else DEFAULTS['severities']
-    cfg['severities'] = [s for s in audit.AUDIT_SEVERITIES if s in sev] or list(DEFAULTS['severities'])
-    cfg['enabled'] = bool(cfg['enabled'])
-    cfg['log'] = bool(cfg['log'])
-    return cfg
 
 
 def ascii_text(text) -> str:

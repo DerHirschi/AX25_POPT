@@ -231,9 +231,6 @@
   "get_PH_mainGUI": 1,
   "live_handed": 3
  },
- "gui/plots/statistic/fmt.py": {
-  "runtime_import": 1
- },
  "gui/plots/statistic/model.py": {
   "runtime_import": 1
  },

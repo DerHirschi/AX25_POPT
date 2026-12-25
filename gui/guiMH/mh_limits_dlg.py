@@ -7,7 +7,7 @@ had a schema entry but no field - reachable only by a remote PRP admin, not loca
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_util.ax25MHList import MH_LIMITS, mh_limits
+from ax25.ax25_util.mh_retention import MH_LIMITS, mh_limits
 
 TEXT_KEYS = {'parm_mh_max_entries': 'mh_lim_entries', 'parm_mh_max_routes': 'mh_lim_routes',
              'parm_mh_max_to_calls': 'mh_lim_to_calls'}
