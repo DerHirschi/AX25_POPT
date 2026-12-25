@@ -392,7 +392,7 @@ class GuiTasker:
             port_state = int((snapshot(self._gui_root, 'core_state') or {}).get('glb_port_blocking', 0) or 0)
         except (TypeError, ValueError):
             port_state = 0
-        mode = incoming_mode.current_mode()
+        mode = incoming_mode.current_mode(self._gui_root)
         self._Alarm_Frame.set_PortBlocking(set_on=incoming_mode.icon_on(mode, port_state), mode=mode)
 
     def check_port_blocking(self):

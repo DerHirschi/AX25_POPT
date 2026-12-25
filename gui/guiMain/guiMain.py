@@ -1332,11 +1332,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def set_incoming_mode(self, mode: str):
         """ menu 'Connections' and the Set > GL switch: the global incoming mode of the security center (stored,
             audited, put on the ports by the port manager; R43, SKIZZE_R43_EINGANGSMODUS 2.4) """
-        errors = incoming_mode.set_mode(mode)
-        if errors:
-            self.sysMsg_to_monitor(self._getTabStr('incoming_mode_failed').format(errors[0][1]))
-        self._GuiTasker.add_tasker_q(self._GuiTasker.check_port_blocking)
-        return not errors
+        def done(errors):
+            if errors:
+                self.sysMsg_to_monitor(self._getTabStr('incoming_mode_failed').format(errors[0][1]))
+            self._GuiTasker.add_tasker_q(self._GuiTasker.check_port_blocking)
+        sent = incoming_mode.set_mode(self, mode, done)
+        if not sent:
+            self.sysMsg_to_monitor(self._getTabStr('incoming_mode_failed').format('no core'))
+        return sent
 
     def _block_ports_for_closing(self) -> bool:
         """ the ports held closed at once (command port.block_all): the tasker drives no core round while closing,

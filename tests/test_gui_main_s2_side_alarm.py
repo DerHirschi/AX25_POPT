@@ -456,21 +456,25 @@ class TestAlarmFrame(unittest.TestCase):
         world.core.ui_snapshots.mark_dirty()
         world.pump()
         frame = alarm_frame(world.root())
-        self.assertEqual(frame._security_read(), (True, ('warn', 2)))
+        security, level, lock = frame._security_read()
+        self.assertEqual((security, level), (True, ('warn', 2)))
+        self.assertIn('locked', lock)                       # R62b: the remote lock from security.icon too
         self.assertEqual(frame._router_read(), {'level': 'warn', 'links_up': 1, 'links_total': 3,
                                                 'problem': 'neighbour_lost'})
 
     def test_no_security_no_router(self):
         world = World(self)
         frame = alarm_frame(world.root())
-        self.assertEqual(frame._security_read(), (False, ('off', 0)))
+        self.assertEqual(frame._security_read()[:2], (False, ('off', 0)))
         self.assertEqual(frame._router_read()['level'], 'off')
 
     def test_no_answer_keeps_what_is_shown(self):
         frame = alarm_frame(None)                           # no client: no answer
         frame._service_state['security'], frame._sec_level = True, ('alarm', 1)
         frame._router_health = ('ok', 2, 2, None)
-        self.assertEqual(frame._security_read(), (True, ('alarm', 1)))
+        self.assertEqual(frame._security_read(), (True, ('alarm', 1), {'locked': True, 'error': 'no answer'}))
+        frame._remote_lock = (False, 'gui', 5.0, '')        # shown once: stays as shown
+        self.assertEqual(frame._security_read()[2], {'locked': False, 'by': 'gui', 'since': 5.0, 'error': ''})
         self.assertEqual(frame._router_read(), {'level': 'ok', 'links_up': 2, 'links_total': 2, 'problem': None})
         frame._router_health = None
         self.assertEqual(frame._router_read(), {'level': 'off'})
