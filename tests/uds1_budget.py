@@ -13,6 +13,12 @@ NOTHING_AIM = 80
 ONE_FIELD_MAX = 115         # 1 field of 1 entry; measured 106
 HUNDRED_MAX = 1200          # 100 entries x 2 fields, one part; measured 1157
 HUNDRED_AIM = 1160
-FIVE_HUNDRED_MAX = 4608     # 500 entries x 2 fields - NOT reached yet (2 KB parts, each compressed alone)
-FIVE_HUNDRED_NOW = 5000     # measured 4974 in 3 parts
-PRP_FRAME_MAX = 24          # OPT 29 overhead per frame, DEV-PRP's (measured 15-19 B at 2 KB parts)
+FIVE_HUNDRED_MAX = 5000     # 500 entries x 2 fields (KOORDINATION 25.12.: every part compressed on its own,
+FIVE_HUNDRED_AIM = 4974     # decodable alone - robust on loss or abort, about 10 % more accepted); measured 4979
+                            # since the parts are cut by line length (4974 before)
+
+# on the line, PRP frame of OPT 29 with escapes counted (uds1.prp_wire_len), REQ plus answer (KOORDINATION 25.12.)
+WIRE_NOTHING_MAX = 100
+WIRE_ONE_FIELD_MAX = 130
+WIRE_HUNDRED_MAX = 1250
+WIRE_PART_MAX = 2048        # one frame on the line (uds1.MAX_PART, DEV-PRP PRP_USERDB_SYNC_WIRE_MAX)

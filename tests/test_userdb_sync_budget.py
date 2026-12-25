@@ -40,28 +40,42 @@ class Budget(TmpDataDirMixin, unittest.TestCase):
         parts = uds1.encode_parts('DATA', 'MD2BBB', T, {'r': str(to)}, records, key=KEY)
         for p in parts:                                   # what is counted must also decode
             uds1.decode(p, KEY)
+        self.wire_total = uds1.prp_wire_len(req) + sum(uds1.prp_wire_len(p) for p in parts)
+        for p in parts:
+            self.assertLessEqual(uds1.prp_wire_len(p), B.WIRE_PART_MAX)
         return len(req) + sum(len(p) for p in parts), parts
 
     def test_nothing_new(self):
         total, parts = self.wire(lambda db: None)
         self.assertLessEqual(total, B.NOTHING_MAX)
         self.assertLessEqual(total, B.NOTHING_AIM + 5)
+        self.assertLessEqual(self.wire_total, B.WIRE_NOTHING_MAX)
         self.assertEqual(len(parts), 1)
 
     def test_one_field(self):
         total, _ = self.wire(lambda db: db.update('MD5ABC', {'qth': 'Neustadt'}, 'U', ts=T - 3600, create=True))
         self.assertLessEqual(total, B.ONE_FIELD_MAX)
+        self.assertLessEqual(self.wire_total, B.WIRE_ONE_FIELD_MAX)
 
     def test_hundred_by_two_one_part(self):
         total, parts = self.wire(lambda db: fixture(db, 100))
         self.assertEqual(len(parts), 1)
         self.assertLessEqual(total, B.HUNDRED_MAX)
         self.assertLess(total, B.HUNDRED_AIM)
+        self.assertLessEqual(self.wire_total, B.WIRE_HUNDRED_MAX)
 
     def test_five_hundred_by_two(self):
         total, parts = self.wire(lambda db: fixture(db, 500))
-        self.assertLessEqual(total, B.FIVE_HUNDRED_NOW)
-        self.assertLessEqual(max(len(p) for p in parts), uds1.MAX_PART)
+        self.assertLessEqual(total, B.FIVE_HUNDRED_MAX)         # FIVE_HUNDRED_AIM is a target, not checked
+
+    def test_parts_cut_by_line_length(self):
+        """ every part fits one frame on the line although its bytes need escapes (0x8D/0x8F) """
+        rec = uds1.Record('MD5ABC', (uds1.Field('name', 'x', T, 'U'),))
+        records = [rec._replace(call='MD5%s' % uds1.to36(i).upper().rjust(3, 'A')) for i in range(400)]
+        parts = uds1.encode_parts('DATA', 'MD2BBB', T, {'r': '1'}, records, key=KEY)
+        for p in parts:
+            self.assertLessEqual(uds1.prp_wire_len(p), B.WIRE_PART_MAX)
+        self.assertEqual(uds1.prp_wire_len(b'a\x8db\x8f'), 7 + 4 + 2)
 
 
 if __name__ == '__main__':

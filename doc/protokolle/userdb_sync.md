@@ -67,7 +67,9 @@ per part the shortest of raw and the compression methods; one signature per part
 - A parameter twice, or `s=` not last: the header is broken.
 - Unknown parameters are ignored.
 - `NAK` carries `why=` with one fixed word: `version`, `header`, `signature`, `size`, `inflate`, `dictionary`,
-  `count`, `records`, `part`, `body`, `not-partner`. A NAK never carries text from the refused message.
+  `count`, `records`, `part`, `body`, `not-partner`, `range`, `stale` (base-ts out of the window, 5.3a),
+  `replay` (the same message again, 5.3a). `header` stays for a broken header only. A NAK never carries text
+  from the refused message.
 
 ### 2.2 Body: one line per record
 
@@ -137,10 +139,10 @@ there is no shared key.
 
 ```
 A (fetches)                                B (delivers)
-PRP login (3.1a), both have OPT 29
+PRP login as sysop, both have OPT 29
 UDS1 REQ MD1AAA <ts36> c=<cursor> s=…     →
                                            ← UDS1 DATA MD2BBB <ts36> r=<to> p=1/3 z=1 s=…
-                                           ← UDS1 DATA … p=2/3 …   (each part ≤ 2 KB)
+                                           ← UDS1 DATA … p=2/3 …   (each part ≤ 2048 B on the line)
                                            ← UDS1 DATA … p=3/3 …   (answer complete)
 A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 ```
@@ -160,25 +162,6 @@ A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
   could otherwise move it far ahead, and every later change of that partner below the new cursor would never be
   fetched. A partner whose counter really went back (new installation) is caught by `last_full`: the sysop starts a
   full sync (`c=0`).
-
-### 3.1a Case (a), the PRP transport (OPT 29)
-
-Built in S3e (`prp/prp_userdb_sync.py`; PRP side in `prp.md` 2.2, 2.3 and 3.7a).
-
-- One OPT 29 frame carries exactly one UDS1 message, F1 = 1, no LZHUF (`compress=False`). No ACK, no answer
-  frame: REQ, the DATA parts and NAK are the whole dialogue.
-- Size (decision KOORDINATION 25.12.): a frame is at most 2048 bytes **on the wire** (head 7 bytes + message +
-  escaping). Parts are cut with `prp.prp_userdb_sync.prp_wire_len(part) <= 2048`.
-- Budgets on the wire with frames: nothing new ≤ 100 bytes (measured 69), one field ≤ 130 (92), 100 entries with
-  2 fields ≤ 1250 (1098).
-- The link to the hub exists only between PoPT stations from `PRP_VER_USERDB_SYNC` with a PRP login in either
-  direction; logout or disconnect calls `link_down` (nothing applied). Linking sends nothing; a sync only runs
-  when the sysop starts it.
-- `sysop_ok` given to the hub: a REQ needs the peer's PRP login **here** and the PRP right `userdb_sync` (level
-  admin; refused while remote control is locked). Our own login at the peer never counts alone: with it only
-  DATA/NAK answering our running fetch count, and an unasked offer only from a partner with a key; without a key
-  an offer needs the peer's login here and the right (SECURITY>PRP-56). Errors count as no.
-- Test interface: `tests/prp_uds1_link.py` (two PRP ends, real frames, byte counter).
 
 ### 3.2 Case (a), offer
 
@@ -239,7 +222,9 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 - `DATA`: at most 500 records, also over all parts of one answer; at most 64 parts per answer; at most 64 KB decompressed over all parts together;
   decompression with `decompressobj(max_length)` against decompression bombs;
 - `FILE` (case b): at most 5000 records, 256 KB decompressed, 64 KB on the wire;
-- every message except `FILE` at most 4 KB on the wire; parts aim at 2 KB;
+- every message except `FILE` at most 4 KB on the wire; a part of an answer is at most **2048 B on the line**
+  with the PRP frame of OPT 29 counted (head 7 B plus one byte for each 0x8D and 0x8F, `uds1.prp_wire_len` =
+  DEV-PRP's `prp_wire_len`; KOORDINATION 2026-12-25). There is no fixed limit for escapes;
 - per record each field code counts once, a second one is skipped; a line with more than 32 TAB parts is broken;
 - per partner at most one full sync per hour;
 - case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
@@ -258,6 +243,10 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
    origins within the same minute are a tie, and the smaller origin call wins; the own station counts with its
    own call (not as empty), so both stations decide the same whatever seconds each one knows. Values of the same
    origin (edits at one station) keep comparing by the second. Also for rule 2 (`U` against a newer `U`).
+   **Accepted on purpose (SECURITY>USERDB-29):** the origin travels as `/origin` and a partner can set it freely,
+   so a partner can win every tie by naming a small call. A registered partner is trusted that far anyway: the
+   rank cap still holds, `M` and the own values (rule 5) stay out of reach, and the sysop sees every value in the
+   preview before it is applied.
 4. Foreign sources are lowered to the partner's **rank cap** (default `W`; file `C`; a file without known origin
    `I`). A foreign `M` never becomes a local `M`.
 5. An empty value clears only a value of the same origin. A clearing whose origin is the own station is never
@@ -324,7 +313,11 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
   A broken or missing file means cursor 0 (the next sync is a full one; harmless). The keys are not there (E1).
 - **Rights:**
   - case (a): PRP login as sysop, PRP right `userdb_sync` (level admin), partner registered;
-  - case (b): CLI right `UDB` (levels extended and admin, not guests); switch off by default.
+  - case (b), `UDB GET`: function right `udb_get`, like every function right admin with `needs_login`, **no
+    level by default** – the sysop gives it to whom he wants (KOORDINATION 2026-12-25; before: "extended by
+    default", no longer valid). The switch in the BBS settings is off by default (E8). `UDB PRIVAT` may be used
+    by anyone whose call is proven; an objection (ON) is written to the user DB at once – if that fails the
+    user gets an error line and the objection is not reported as kept (SECURITY-334 SOLL 2).
 - **Never sent:** passwords and hashes, rights, lock, Telnet/GUI/web access, PRP options, AXIP, system profile, station type `SYSOP`;
   private notes, own C text, statistics, source and time as fields of their own (they only travel as `@…`).
   The receiver checks the field list itself and does not trust the sender.
@@ -381,18 +374,19 @@ UDS1 NAK MD2BBB tqhdog why=not-partner      (refusal)
 **Byte budgets** (S3, KOORDINATION>USERDB-82; REQ plus answer, signed, without the PRP frame; constants in
 `tests/uds1_budget.py`, checked by `tests/test_userdb_sync_budget.py` with invented values of realistic size:
 first names, town names, 2–3 letter suffixes, times over 30 days). Seconds at about 50 bytes/s effective on
-1200 Bd. The PRP frame of OPT 29 adds 7 bytes plus escaping; a frame is at most 2048 bytes on the wire (3.1a).
+1200 Bd. "On the line": with the PRP frame of OPT 29 (`uds1.prp_wire_len`).
 
-| Case | Budget | Measured S3 | Time | S1 format |
-|---|---|---|---|---|
-| nothing new | ≤ 90 B (aim 80) | 83 B | about 1.7 s | 111 B |
-| 1 field of 1 entry | ≤ 115 B | 106 B | about 2.1 s | 135 B |
-| 100 entries × 2 fields, one part | ≤ 1200 B (aim < 1160) | 1157 B | about 23 s | 1365 B |
-| 500 entries × 2 fields | ≤ 4.5 KB | 4974 B in 3 parts, **over** (not final) | about 100 s | 5942 B |
+| Case | Budget | Measured S3 | On the line: budget / measured | Time | S1 format |
+|---|---|---|---|---|---|
+| nothing new | ≤ 90 B (aim 80) | 83 B | ≤ 100 B / 97 B | about 2 s | 111 B |
+| 1 field of 1 entry | ≤ 115 B | 106 B | ≤ 130 B / 120 B | about 2.4 s | 135 B |
+| 100 entries × 2 fields, one part | ≤ 1200 B (aim < 1160) | 1157 B | ≤ 1250 B / 1183 B | about 24 s | 1365 B |
+| 500 entries × 2 fields | ≤ 5000 B (aim < 4974) | 4979 B in 3 parts | – / 5044 B | about 100 s | 5942 B |
 
-"S1 format": the same data in the S1 header and seconds (5bb5e1352). 500 × 2 is not reached because every part of
-at most 2 KB (DEV-PRP: OPT 29 keeps its 24 B frame budget only up to 2 KB) is compressed on its own; as one piece
-it would be about 4.3 KB. Open with the coordination.
+"S1 format": the same data in the S1 header and seconds (5bb5e1352). Time from the bytes on the line.
+500 × 2 (KOORDINATION 2026-12-25): **every part is compressed on its own** and can be decoded alone. That is
+more robust on loss or abort than a dictionary over several parts; the about 10 % more (as one piece it would
+be about 4.3 KB) are accepted. 4979 B instead of 4974 B since the parts are cut by line length.
 
 ## 10. References
 

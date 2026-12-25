@@ -406,6 +406,14 @@ class TestSecurity27(Base):
         self.assertEqual(b.offer('MD1AAA'), '')
         self.assertEqual(len(a.previews()), 1)
 
+class _nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
 class TestUdbFile(Base):
     """ S3d: the UDB GET file (case b) - privacy, limits, gate, reading back into a file preview """
 
@@ -419,8 +427,8 @@ class TestUdbFile(Base):
         self.b.db.update('MD5ABC', {'name': 'Erika', 'qth': 'Musterstadt'}, 'U', ts=t, create=True)
         self.b.db.update('MD5ABC', {'loc': 'JO50AB'}, 'A', ts=t)                   # APRS: not in the file
         self.b.db.update('MD6PRI', {'name': 'Privat'}, 'U', ts=t, create=True)
-        self.assertTrue(self.f.set_private(self.b.db, 'md6pri-3', True))
-        self.assertFalse(self.f.set_private(self.b.db, 'MD9ZZZ', True))
+        self.assertEqual(self.f.set_private(self.b.db, 'md6pri-3', True), '')
+        self.assertEqual(self.f.set_private(self.b.db, 'MD9ZZZ', True), 'none')
         self.assertIsNone(self.b.db.get_entry('MD9ZZZ', add_new=False))
         data, n, cut = self.f.build_file(self.b.db, 'MD2BBB', self.clock())
         self.assertFalse(cut)
@@ -472,6 +480,36 @@ class TestUdbFile(Base):
         g.end('MD6ABC')
         g.end('MD7ABC')
         self.assertEqual(g.begin('MD5ABC', day + 86400), '')
+
+    def test_private_saved_at_once(self):
+        """ SECURITY-334 SOLL 2: UDB PRIVAT ON is written at once; a failed save is reported, not hidden """
+        from unittest import mock
+        self.b.db.update('MD6PRI', {'name': 'Privat'}, 'U', ts=int(self.clock()) - 100, create=True)
+        with mock.patch.object(self.b.db, 'save_data', return_value=True) as save:
+            self.assertEqual(self.f.set_private(self.b.db, 'MD6PRI', True), '')
+        self.assertEqual(save.call_count, 1)
+        for failing in (mock.Mock(return_value=False), mock.Mock(side_effect=OSError('full'))):
+            with mock.patch.object(self.b.db, 'save_data', failing), self.assertLogs('PoPT', 'ERROR') \
+                    if isinstance(failing.side_effect, OSError) else _nothing():
+                self.assertEqual(self.f.set_private(self.b.db, 'MD6PRI', True), 'save')
+        with mock.patch.object(self.b.db, 'save_data') as save:              # OFF: no rush
+            self.assertEqual(self.f.set_private(self.b.db, 'MD6PRI', False), '')
+        save.assert_not_called()
+        # the real save: the file holds the objection
+        self.assertEqual(self.f.set_private(self.b.db, 'MD6PRI', True), '')
+        import json
+        with open(os.path.join('data', 'UserDB.json'), encoding='utf-8') as fh:
+            self.assertIs(json.load(fh)['MD6PRI'].get('udb_private'), True)
+
+    def test_gate_frees_a_fetch_that_never_ended(self):
+        """ FILETRANSFER>KOORDINATION-131: end_connection can drop a transfer without end() """
+        g = self.f.FetchGate()
+        t = 1798000000
+        self.assertEqual(g.begin('MD5ABC', t), '')
+        self.assertEqual(g.begin('MD6ABC', t), '')
+        self.assertEqual(g.begin('MD7ABC', t + self.f.RUN_MAX_S - 1), self.f.E_BUSY)
+        self.assertEqual(g.begin('MD7ABC', t + self.f.RUN_MAX_S), '')        # both slots free again
+        self.assertEqual(g.begin('MD5ABC', t + self.f.RUN_MAX_S), self.f.E_DAY)    # the day still counts
 
     def test_file_review_cap_c(self):
         self.b.db.update('MD5ABC', {'name': 'Erika'}, 'M', ts=int(self.clock()) - 100, create=True)

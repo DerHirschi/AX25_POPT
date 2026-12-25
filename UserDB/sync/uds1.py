@@ -214,10 +214,21 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
     return header.encode('ascii') + b'\n' + body
 
 
+PRP_FRAME_HEAD = 7                  # OPT 29 frame head (DEV-PRP, prp.prp_userdb_sync.prp_wire_len)
+PRP_ESCAPED = (0x8D, 0x8F)          # bytes PRP escapes with one byte more each
+
+
+def prp_wire_len(payload: bytes) -> int:
+    """ bytes of the OPT 29 frame on the line for this message: head + payload + one per escaped byte (the
+        same count as DEV-PRP's prp_wire_len; kept here so UserDB/sync needs nothing of prp/) """
+    return PRP_FRAME_HEAD + len(payload) + sum(payload.count(b) for b in PRP_ESCAPED)
+
+
 def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], records,
                  key: Optional[bytes] = None, max_part: int = MAX_PART) -> List[bytes]:
-    """ DATA in parts of at most max_part bytes, each with p=<i>/<total>. A single record that does not fit
-        alone still goes in a part of its own. """
+    """ DATA in parts with p=<i>/<total>, each at most max_part bytes ON THE LINE: prp_wire_len, PRP frame
+        and escapes counted (KOORDINATION 25.12.). A single record that does not fit alone still goes in a
+        part of its own. """
     # newest first: the minute steps between the lines stay small (S3, extremely data saving)
     records = sorted(records, key=lambda r: -max((int(f.ts) for f in r.fields), default=0))
     done: List[list] = []
@@ -228,7 +239,7 @@ def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], r
         while low < high:
             mid = (low + high + 1) // 2
             wire = encode(kind, sender, base_ts, dict(params, p='9999/9999'), records[start:start + mid], key)
-            if len(wire) <= max_part:
+            if prp_wire_len(wire) <= max_part:
                 low = mid
             else:
                 high = mid - 1

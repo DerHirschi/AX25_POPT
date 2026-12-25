@@ -1589,7 +1589,7 @@ class UserDB:
                 self._soon_pending = False  # this write covers every change requested so far
         if self._save_blocked:
             logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
-            return
+            return False
         try:
             with self._save_lock:
                 # U5: snapshot under the lock; json.dumps and the write outside of it (KOORDINATION>USERDB-30:
@@ -1626,8 +1626,11 @@ class UserDB:
         except FileNotFoundError as e:
             # print("ERROR SAVE ClientDB: " + str(e))
             logger.error("User-DB: Save User-DB > " + str(e))
+            return False
         except Exception as e:
             logger.error(f"User-DB: Save User-DB > {e}")
+            return False
+        return True                         # written (callers that must know: UDB PRIVAT, Security-334 SOLL 2)
 
 
 # the User-DB of the process, made at its first use (R59 USERDB-77): 'db', the 'lock' of the first build, 'building'

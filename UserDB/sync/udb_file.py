@@ -5,7 +5,7 @@ transfer (DIDADIT / AutoBIN) are DEV-CLI's and DEV-FileTransfer's; they call:
     build_file(db, sender, now, since_ts=0) -> (data, records, truncated)   the file (UDS1 FILE, unsigned)
     file_name(sender, now)                                                 '<BBS>_udb_<YYMMDD>.uds'
     GATE.begin(call, now) -> '' | error key  /  GATE.end(call)              one fetch per call and day, 2 at once
-    set_private(db, call, on)                                              UDB PRIVAT: never in a file again
+    set_private(db, call, on) -> '' | 'none' | 'save'                      UDB PRIVAT: never in a file again
     read_file(data, link_call) -> uds1.Message                             receiving PoPT: checks it, UDSError
     hub.file_review(msg, link_call)                                        -> preview, rank cap C
 
@@ -15,10 +15,12 @@ code here), never the station type SYSOP, never an entry that objected (udb_priv
 import threading
 import time
 
+from cfg.logger_config import logger
 from UserDB.sync import merge, uds1
 
 FILE_SOURCES = frozenset('UMW')
 FETCHES_AT_ONCE = 2
+RUN_MAX_S = 1800                # a fetch that never ended frees its slot after 30 min
 E_DAY = 'udb_day'               # this call fetched today already
 E_BUSY = 'udb_busy'             # FETCHES_AT_ONCE running
 _EXPORT_ALL = 10 ** 6
@@ -32,13 +34,23 @@ def file_name(sender, now) -> str:
     return f"{_base(sender)}_udb_{time.strftime('%y%m%d', time.gmtime(int(now)))}.uds"
 
 
-def set_private(db, call, on: bool) -> bool:
-    """ UDB PRIVAT on the base call's entry (never makes one); False without an entry """
+def set_private(db, call, on: bool) -> str:
+    """ UDB PRIVAT on the base call's entry (never makes one). '' = done; 'none' = no entry; 'save' = ON is in
+        effect in this run but the user DB could not be written: the caller tells the user it is NOT kept
+        (SECURITY-334 SOLL 2: an objection is a withdrawal and is saved at once, not with the next autosave) """
     ent = db.get_entry(_base(call), add_new=False)
     if ent is None:
-        return False
+        return 'none'
     ent.udb_private = bool(on)
-    return True
+    if on:
+        try:
+            ok = db.save_data() is not False
+        except Exception as ex:                 # a save that raises is a failed save
+            logger.error(f"User-DB: UDB PRIVAT not saved ({type(ex).__name__})")
+            ok = False
+        if not ok:
+            return 'save'
+    return ''
 
 
 def _records(db, since_ts: int) -> list:
@@ -103,23 +115,25 @@ class FetchGate:
     def __init__(self):
         self._lock = threading.Lock()
         self._day = {}
-        self._running = set()
+        self._running = {}                  # base call -> start; a fetch without end() frees itself (RUN_MAX_S)
 
     def begin(self, call, now) -> str:
         base, day = _base(call), int(now) // 86400
         with self._lock:
+            # FILETRANSFER>KOORDINATION-131: end_connection can drop the transfer without ft_end -> no end()
+            self._running = {k: t for k, t in self._running.items() if 0 <= now - t < RUN_MAX_S}
             if self._day.get(base) == day:
                 return E_DAY
             if len(self._running) >= FETCHES_AT_ONCE:
                 return E_BUSY
-            self._running.add(base)
+            self._running[base] = now
             self._day = {k: v for k, v in self._day.items() if v == day}
             self._day[base] = day
         return ''
 
     def end(self, call):
         with self._lock:
-            self._running.discard(_base(call))
+            self._running.pop(_base(call), None)
 
 
 GATE = FetchGate()
