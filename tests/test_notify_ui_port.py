@@ -309,15 +309,17 @@ class TestPopupTake(FacadeCase):
         self.popup.put('bell\x07 ok')
         self.assertEqual(nup._popup_take(None)['items'][0][1], 'bell ok')       # control characters go
 
-    def test_operator_local_only(self):
+    def test_admin_local_only(self):
         from core.ui_port import COMMANDS, CommandRefused
         c = COMMANDS['notify.popup_take']
-        self.assertEqual((c.role, c.local_only, c.result), ('operator', True, True))
+        self.assertEqual((c.role, c.local_only, c.result), ('admin', True, True))   # full IPs: admin only
         core = fake_core()
         self.addCleanup(core.ui_jobs.stop, 2.0)
         core.ui_tasker_thread = threading.current_thread()
-        with self.assertRaises(CommandRefused):
-            LocalClient(core, role='viewer').call('notify.popup_take')
+        for role in ('viewer', 'operator'):                       # SECURITY>CONFIG-45 SOLL 1
+            with self.subTest(role), self.assertRaises(CommandRefused):
+                LocalClient(core, role=role).call('notify.popup_take')
+        self.assertTrue(LocalClient(core, role='admin').call('notify.popup_take'))   # counter-check
         for role in ('operator', 'admin'):
             with self.subTest(role), self.assertRaises(CommandRefused):      # never from the network (IPs, S4)
                 NetSession(core, role).call('notify.popup_take')

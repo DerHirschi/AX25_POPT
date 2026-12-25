@@ -14,13 +14,17 @@ S2 facade of the notifications for the settings page (gui/settings/guiNotifySett
                             before). The core lets one through every TEST_GAP_S for every front together; an audit
                             line without content. Result {ok, error, wait_s}; error 'no_hub', 'wait' or 'failed'
                             (the reason is in the core's log), never an exception to the GUI.
-    notify.popup_take       command, operator, result: the messages waiting for the popup window
+    notify.popup_take       command, admin, result: the messages waiting for the popup window
                             (core/notify/popup.py take(): it empties the queue, so a command, not a query).
                             {items: [[time, text]], dropped, cut}; at most POPUP_MAX items of POPUP_TEXT_MAX
                             characters; secrets of the notify config (token, chat ids, api_url) are replaced.
                             IP addresses stay as they are, as today for the local target popup (the sysop
                             decides on bans with them) - that holds only because it is local_only: a release for
                             remote fronts (S4) must mask them (targets.mask_ips), KOORDINATION>CONFIG-103.
+                            admin, not operator: the texts carry full IP addresses (leak rule: addresses for
+                            admin only, SECURITY>CONFIG-45 SOLL 1); the local GUI is an admin LocalClient.
+                            take() empties the queue for every front: with two local fronts only one sees a
+                            message (KANN 1: a read pointer per client when a second front comes).
                             No audit: the GUI tasker reads its own display every second.
 
 admin and local_only: the report names ports, stations and numbers of this PoPT (DEV-Security, S3).
@@ -54,7 +58,8 @@ PROBLEMS = frozenset((
 
 POPUP_MAX = 100             # = popup.QUEUE_MAX
 POPUP_TEXT_MAX = 2000       # characters of one popup text
-SECRET_MIN = 5              # shorter config values are not searched for (would cut ordinary words and numbers)
+SECRET_MIN = 5              # shorter config values are not searched for (would cut ordinary words and numbers);
+                            # a secret this short stays in the text (SECURITY>CONFIG-45 KANN 2; tokens are long)
 SECRET_MARK = '***'
 
 _test_lock = threading.Lock()
@@ -207,7 +212,7 @@ def _popup_text(text, secrets) -> tuple:
     return text, False
 
 
-@command('notify.popup_take', role='operator', local_only=True, result=True, key='')
+@command('notify.popup_take', role='admin', local_only=True, result=True, key='')
 def _popup_take(core):
     """ the messages for the popup window, oldest first; the queue is empty afterwards """
     from core.notify import popup
