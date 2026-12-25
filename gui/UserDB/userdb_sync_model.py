@@ -190,10 +190,14 @@ class SyncModel:
 
     def error_text(self, code: str) -> str:
         """ the hub's link error (timeout, signature, nak:<why>, ...) as a sentence; unknown ones as they are """
+        unsigned = code.endswith(':unsigned')       # a NAK without a signature (SECURITY>USERDB-37 KANN)
+        if unsigned:
+            code = code[:-len(':unsigned')]
         key = 'sync_win_err_' + code.split(':', 1)[-1].replace('-', '_') if code.startswith('nak:') \
             else 'sync_win_err_' + code
         text = self._tr(key)
-        return text if text != key else self._tr('sync_win_error').format(code)
+        text = text if text != key else self._tr('sync_win_error').format(code)
+        return f"{text} {self._tr('sync_win_unsigned')}" if unsigned else text
 
     def summary_text(self) -> str:
         rev = next((r for r in self.reviews if r.get('id') == self.review_id), None)

@@ -158,6 +158,13 @@ class TestModel(unittest.TestCase):
         m.refresh()
         self.assertNotIn(tr('sync_win_next_full').split('{')[0], m.header())
 
+    def test_unsigned_nak_marked(self):
+        port = FakePort()
+        port.link['error'] = 'nak:not-partner:unsigned'
+        m = SyncModel(port, 'MD2BBB', tr)
+        m.refresh()
+        self.assertIn(f"{tr('sync_win_err_not_partner')} {tr('sync_win_unsigned')}", m.header())
+
     def test_jumps_to_newest_review(self):
         """ interop B1: a new preview of the partner is shown at once, also when an older one is still open """
         port = FakePort(rows=2)

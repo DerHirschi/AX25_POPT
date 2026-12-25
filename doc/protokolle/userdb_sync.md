@@ -71,10 +71,10 @@ per part the shortest of raw and the compression methods; one signature per part
   `replay` (the same message again, 5.3a), `rate` (a full sync asked again within the hour, 5.1; before R65 the
   deliverer said `size` here). `header` stays for a broken header only. A NAK never carries text from the refused
   message. A NAK is signed with the partner's key when the sender has one (Nachtest R65 N1: an unsigned NAK was
-  dropped as `signature`). A receiver that has a key takes an **unsigned** NAK only for one of `not-partner`,
-  `size`, `rate`, `header`, `stale`, `replay`, `range`, `busy` (the sender may not know us and so have no key): it
-  sets the link error and ends a running fetch, nothing else (as a timeout would); every other unsigned message is
-  still dropped as `signature`. A wrong signature still gets no NAK (no oracle).
+  dropped as `signature`). A receiver that has a key takes an **unsigned** NAK only with `why=not-partner` or `header` and
+  only while its own fetch runs (the sender may not know us and so have no key; SECURITY>USERDB-37): it ends that
+  fetch and sets the link error, shown as "(unsigned)", nothing else (as a timeout would); at most one audit line
+  per partner a minute. Every other unsigned message is still dropped as `signature`. A wrong signature still gets no NAK (no oracle).
 
 ### 2.2 Body: one line per record
 

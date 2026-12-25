@@ -37,7 +37,7 @@ REVIEW_RECORDS_MAX = 5000       # records collected into one review over m=1 fol
 FOLLOW_UPS_MAX = 20             # m=1 answers fetched on per fetch
 FULL_EVERY_S = 3600.0           # a full sync (since=0) per partner at most once an hour (5.1)
 SERVE_FULL_EVERY_S = 3600.0     # the same as deliverer
-NAK_WHYS = ('not-partner', 'size', 'rate', 'header', 'stale', 'replay', 'range', 'busy')   # taken unsigned too (N1)
+NAK_UNSIGNED_WHYS = ('not-partner', 'header')   # taken unsigned during a running fetch only (N1, SECURITY>USERDB-37)
 REJECT_AUDIT_S = 60.0           # sync_reject audit lines per (partner, why)
 REJECT_KEYS_MAX = 1000
 SEEN_MAX = 4096                 # replay guard: REQ / offers remembered (session-wide)
@@ -276,17 +276,29 @@ class SyncHub:
         why = ''.join(ch for ch in msg.params.get('why', '')[:16] if ch.isalnum() or ch == '-')
         if link.state != IDLE:
             self._abort(link, 'nak')
-        link.last_error = 'nak:' + why
-        self._audit('nak', partner, why=why, signed=bool(signed))
+        link.last_error = 'nak:' + why + ('' if signed else ':unsigned')
+        if signed:
+            self._audit('nak', partner, why=why, signed=True)
+            return
+        now = self._clock()                         # unsigned: one audit line per partner a minute at most
+        last, count = self._reject_seen.get((partner, 'nak-unsigned'), (None, 0))
+        if last is None or now - last >= REJECT_AUDIT_S or now < last:
+            self._audit('nak', partner, why=why, signed=False, n=count + 1)
+            self._reject_seen[(partner, 'nak-unsigned')] = (now, 0)
+        else:
+            self._reject_seen[(partner, 'nak-unsigned')] = (last, count + 1)
 
     def _unsigned_nak(self, partner: str, link: _Link, payload) -> bool:
         """ N1: a NAK the partner could not sign (it has no key for us: not-partner) still tells the reason. Only a
-            NAK, only one of NAK_WHYS, never data; it ends a running fetch at most (as a timeout would) """
+            NAK, only why not-partner / header, only while our fetch runs (SECURITY>USERDB-37), never data; it ends
+            that fetch (as a timeout would) """
+        if link.state == IDLE:
+            return False
         try:
             msg = uds1.decode(payload)
         except uds1.UDSError:
             return False
-        if msg.kind != 'NAK' or msg.params.get('why', '') not in NAK_WHYS \
+        if msg.kind != 'NAK' or msg.params.get('why', '') not in NAK_UNSIGNED_WHYS \
                 or self._norm(msg.sender).split('-')[0] != partner.split('-')[0]:
             return False
         self._on_nak(partner, link, msg, signed=False)

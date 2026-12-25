@@ -572,13 +572,20 @@ class TestNachtest123(Base):
         self.b.partners.remove('MD1AAA')                      # B does not know A: it has no key to sign with
         wire(self.a, self.b)
         self.a.fetch('MD2BBB')
-        self.assertEqual(self.err(), 'nak:not-partner')
+        self.assertEqual(self.err(), 'nak:not-partner:unsigned')
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)
+        for _ in range(3):                                      # audit throttled per partner (USERDB-37)
+            self.clock.t += 1
+            self.a.fetch('MD2BBB')
+        self.assertEqual(len([k for a, k in self.a.audit if a == ('userdb', 'sync_nak') and not k['signed']]), 1)
 
     def test_n1_unsigned_only_a_known_nak_no_oracle(self):
         self.a.partners.set_key('MD2BBB', KEY)
         wire(self.a, self.b)
-        for why in ('whatever', 'signature'):
+        nak = uds1.encode('NAK', 'MD2BBB', int(self.clock()), {'why': 'not-partner'})
+        self.a.hub.on_payload('MD2BBB', nak, True)
+        self.assertEqual(self.err(), 'signature')                # no fetch running: not taken (USERDB-37)
+        for why in ('whatever', 'signature', 'rate', 'size', 'replay'):
             with self.subTest(why=why):
                 data = uds1.encode('NAK', 'MD2BBB', int(self.clock()), {'why': why})
                 self.a.hub.on_payload('MD2BBB', data, True)
@@ -606,7 +613,7 @@ class TestNachtest123(Base):
         self.b.partners.remove('MD1AAA')
         wire(self.a, self.b)
         self.a.fetch('MD2BBB')
-        self.assertEqual(self.err(), 'nak:not-partner')
+        self.assertEqual(self.err(), 'nak:not-partner')                # no key at A: a plain NAK, not 'unsigned'
         self.b.partners.set_partner('MD1AAA')
         self.put(self.b, 'MD5ABC', name='Erika')
         self.assertEqual(self.a.fetch('MD2BBB', full=True), '')

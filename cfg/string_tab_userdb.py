@@ -2334,4 +2334,17 @@ STR_TABLE_USERDB = {
         'Вилучити партнера {0}? Ключ і курсор видаляються, відкриті перегляди відкидаються. Після цього PoPT відхиляє всі дані синхронізації від {0} («не партнер»), доки ви не зареєструєте його знову.',
         '¿Quitar el socio {0}? Se borran clave y cursor, se descartan las vistas previas abiertas. Después PoPT rechaza todos los datos de sincronización de {0} («no es socio») hasta que lo registres de nuevo.',
     ),
+    'sync_win_unsigned': (
+        '(unsigniert)',
+        '(unsigned)',
+        '(niet ondertekend)',
+        '(non signé)',
+        '(nepodepsáno)',
+        '(niepodpisane)',
+        '(sem assinatura)',
+        '(non firmato)',
+        '(без подписи)',
+        '(без підпису)',
+        '(sin firmar)',
+    ),
 }
