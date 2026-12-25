@@ -14,6 +14,14 @@ S2 facade of the notifications for the settings page (gui/settings/guiNotifySett
                             before). The core lets one through every TEST_GAP_S for every front together; an audit
                             line without content. Result {ok, error, wait_s}; error 'no_hub', 'wait' or 'failed'
                             (the reason is in the core's log), never an exception to the GUI.
+    notify.popup_take       command, operator, result: the messages waiting for the popup window
+                            (core/notify/popup.py take(): it empties the queue, so a command, not a query).
+                            {items: [[time, text]], dropped, cut}; at most POPUP_MAX items of POPUP_TEXT_MAX
+                            characters; secrets of the notify config (token, chat ids, api_url) are replaced.
+                            IP addresses stay as they are, as today for the local target popup (the sysop
+                            decides on bans with them) - that holds only because it is local_only: a release for
+                            remote fronts (S4) must mask them (targets.mask_ips), KOORDINATION>CONFIG-103.
+                            No audit: the GUI tasker reads its own display every second.
 
 admin and local_only: the report names ports, stations and numbers of this PoPT (DEV-Security, S3).
 Tk-free, Python >= 3.8.
@@ -43,6 +51,11 @@ PROBLEMS = frozenset((
     'receiver call not valid', 'BBS not running', 'BBS cannot take system mail',
     'bot token refused by Telegram (check it in the settings)',
     'every chat refused the bot (blocked, removed or unknown chat id)'))
+
+POPUP_MAX = 100             # = popup.QUEUE_MAX
+POPUP_TEXT_MAX = 2000       # characters of one popup text
+SECRET_MIN = 5              # shorter config values are not searched for (would cut ordinary words and numbers)
+SECRET_MARK = '***'
 
 _test_lock = threading.Lock()
 _test_last = {'at': None}       # monotonic time of the last test message let through
@@ -162,3 +175,51 @@ def _test(core):
                       f"Notify: test message failed: {type(ex).__name__}")
         return {'ok': False, 'error': 'failed', 'wait_s': 0}
     return {'ok': True, 'error': '', 'wait_s': 0}
+
+
+def _secrets(hub) -> list:
+    """ the secret values of the notify config: tokens, chat ids, api urls (longest first) """
+    out = set()
+    try:
+        cfg = hub.cfg() if hub is not None else {}
+    except Exception:            # noqa: no config, nothing to look for
+        cfg = {}
+    for tcfg in ((cfg or {}).get('targets') or {}).values():
+        if not isinstance(tcfg, dict):
+            continue
+        chats = tcfg.get('chat_ids')
+        chats = chats if isinstance(chats, (list, tuple)) else str(chats or '').replace(';', ',').split(',')
+        for value in [tcfg.get('token'), tcfg.get('api_url')] + list(chats):
+            value = str(value or '').strip()
+            if len(value) >= SECRET_MIN:
+                out.add(value)
+    return sorted(out, key=len, reverse=True)
+
+
+def _popup_text(text, secrets) -> tuple:
+    """ (clean text, cut) """
+    from core.notify.hub import clean_text
+    text = clean_text(text)
+    for secret in secrets:
+        text = text.replace(secret, SECRET_MARK)
+    if len(text) > POPUP_TEXT_MAX:
+        return text[:POPUP_TEXT_MAX], True
+    return text, False
+
+
+@command('notify.popup_take', role='operator', local_only=True, result=True, key='')
+def _popup_take(core):
+    """ the messages for the popup window, oldest first; the queue is empty afterwards """
+    from core.notify import popup
+    items = popup.take()
+    secrets = _secrets(_hub()) if items else []
+    out, cut = [], False
+    for when, text in items[-POPUP_MAX:]:
+        text, was_cut = _popup_text(text, secrets)
+        cut = cut or was_cut
+        try:
+            when = float(when)
+        except (TypeError, ValueError):
+            when = 0.0
+        out.append([when, text])
+    return {'items': out, 'dropped': popup.dropped(), 'cut': cut or len(items) > POPUP_MAX}

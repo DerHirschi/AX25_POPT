@@ -48,6 +48,12 @@ def take() -> list:
     return items
 
 
+def dropped() -> int:
+    """ messages the full queue pushed out since the start """
+    with _lock:
+        return _dropped
+
+
 def reset():
     """ tests """
     global _dropped, _gui_app
