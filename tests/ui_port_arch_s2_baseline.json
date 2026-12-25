@@ -84,9 +84,6 @@
   "live_singletons": 4,
   "runtime_import": 1
  },
- "gui/guiMain/guiMain_ChVars.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/guiMain_Tasker.py": {
   "live_singletons": 2,
   "runtime_import": 1
@@ -103,9 +100,6 @@
  },
  "gui/guiNewConnWin.py": {
   "POPT_CFG_read": 1
- },
- "gui/guiNotifyPopup.py": {
-  "runtime_import": 1
  },
  "gui/guiSplash.py": {
   "POPT_CFG_read": 1
