@@ -17,26 +17,40 @@ import time
 THROTTLE_S = 600.0
 PENDING_MAX = 32
 
-_lock = threading.Lock()
-_pending = []           # [(key, args)] until a sink is set
-_sink = None
-_last = {}              # throttle key -> monotonic time of the last notice
+
+
+class _Notices:
+    """ the state behind add/set_sink: made at the first use (importing this module holds nothing, CONFIG-86) """
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.pending = []       # [(key, args)] until a sink is set
+        self.sink = None
+        self.last = {}          # throttle key -> monotonic time of the last notice
+
+
+_STATE = {}
+
+
+def _notices() -> _Notices:
+    # dict.setdefault is atomic: every thread gets the same object, also at the very first call
+    return _STATE.get('n') or _STATE.setdefault('n', _Notices())
 
 
 def add(key: str, *args, throttle=None) -> bool:
     """ One notice (string table key, format arguments). False if it was throttled or dropped. """
     now = time.monotonic()
-    with _lock:
+    st = _notices()
+    with st.lock:
         if throttle is not None:
-            last = _last.get(throttle)
+            last = st.last.get(throttle)
             if last is not None and now - last < THROTTLE_S:
                 return False
-            _last[throttle] = now
-        sink = _sink
+            st.last[throttle] = now
+        sink = st.sink
         if sink is None:
-            if len(_pending) >= PENDING_MAX:
+            if len(st.pending) >= PENDING_MAX:
                 return False
-            _pending.append((key, tuple(args)))
+            st.pending.append((key, tuple(args)))
             return True
     try:
         sink(key, tuple(args))
@@ -47,12 +61,12 @@ def add(key: str, *args, throttle=None) -> bool:
 
 def set_sink(sink):
     """ sink(key, args) shows a notice; the notices kept so far are handed over first. None: keep them again. """
-    global _sink
-    with _lock:
-        _sink = sink
-        pending = list(_pending) if sink is not None else []
+    st = _notices()
+    with st.lock:
+        st.sink = sink
+        pending = list(st.pending) if sink is not None else []
         if sink is not None:
-            _pending.clear()
+            st.pending.clear()
     for key, args in pending:
         try:
             sink(key, args)
@@ -61,14 +75,15 @@ def set_sink(sink):
 
 
 def pending() -> list:
-    with _lock:
-        return list(_pending)
+    st = _notices()
+    with st.lock:
+        return list(st.pending)
 
 
 def reset():
     """ Tests: no sink, nothing kept, no throttle. """
-    global _sink
-    with _lock:
-        _sink = None
-        _pending.clear()
-        _last.clear()
+    st = _notices()
+    with st.lock:
+        st.sink = None
+        st.pending.clear()
+        st.last.clear()

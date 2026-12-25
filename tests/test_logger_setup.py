@@ -207,7 +207,7 @@ class SafetyNetTest(TempFolder):
 
     def test_counter_check_without_the_flag_it_would_double(self):
         code = ('import tests, logging\nimport cfg.logger_config as lc\nn = len(lc.LOG_BOOK.handlers)\n'
-                'lc.SETUP_APP = ""\nlc.setup_logging("x")\nassert len(lc.LOG_BOOK.handlers) == 2 * n, n')
+                'lc._st().setup_app = ""\nlc.setup_logging("x")\nassert len(lc.LOG_BOOK.handlers) == 2 * n, n')
         out = run_probe(code, self.tmp, again=False)
         self.assertEqual(out['setup_app'], 'x')                            # the probe ran through: doubled
 

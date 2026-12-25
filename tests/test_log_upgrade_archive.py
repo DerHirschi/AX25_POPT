@@ -28,7 +28,7 @@ class UpgradeArchiveTest(unittest.TestCase):
         self.logs = os.path.join(self.data, 'logs')
         os.makedirs(self.logs)
         self.now = time.time()
-        p = mock.patch.object(lc, 'UPGRADE_ARCHIVE', None)
+        p = mock.patch.object(lc._st(), 'upgrade_archive', None)
         p.start()
         self.addCleanup(p.stop)
 
@@ -81,7 +81,7 @@ class UpgradeArchiveTest(unittest.TestCase):
         self.put('bbs261001.log', 60)
         self.start()
         self.put('bbs261002.log', 60)
-        with mock.patch.object(lc, 'UPGRADE_ARCHIVE', None):
+        with mock.patch.object(lc._st(), 'upgrade_archive', None):
             deleted, _out = self.start()
             self.assertIsNone(lc.UPGRADE_ARCHIVE)
         self.assertEqual(deleted, ['bbs261002.log'])

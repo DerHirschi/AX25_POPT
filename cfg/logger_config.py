@@ -52,15 +52,43 @@ else:
     log_format = LOG_FORMAT
 
 
-SETUP_APP = ''             # who called setup_logging() first ('' = not set up yet)
-lg_msg = []                # folders setup_logging() created
-LOG_MODES_FIXED = 0        # log files/folders setup_logging() set to owner-only
-f_name = ''                # the main log file of this start (setup_logging)
 f_mode = 'a'
-main_log_handler = None    # set by setup_logging(), as the other file handlers below
-fileHandler = fileHandler_bbs = fileHandler_prp_admin = fileHandler_cmd = None
-fileHandler_ft = fileHandler_aprs_bln = fileHandler_netrom = None
-_main_limits = {}          # apply_logging_cfg() before setup_logging(): used when the handler is built
+
+
+class _LogState:
+    """ what setup_logging() and the start prune set (made at the first use: importing this module holds nothing) """
+    def __init__(self):
+        self.setup_app = ''             # who called setup_logging() first ('' = not set up yet)
+        self.lg_msg = []                # folders setup_logging() created
+        self.log_modes_fixed = 0        # log files/folders setup_logging() set to owner-only
+        self.f_name = ''                # the main log file of this start
+        self.main_log_handler = None
+        self.handlers = {}              # name of the side file handler -> handler (log book, BBS ...)
+        self.main_limits = {}           # apply_logging_cfg() before setup_logging(): used for the main handler
+        self.upgrade_archive = None     # prune_logs_at_start packed: (count, archive file name), guiMain note
+
+
+_STATE = {}
+
+
+def _st() -> _LogState:
+    # dict.setdefault is atomic: every thread gets the same object
+    return _STATE.get('s') or _STATE.setdefault('s', _LogState())
+
+
+# the module names of before CONFIG-86 (read only): lc.main_log_handler, from cfg.logger_config import f_name ...
+_COMPAT = dict(SETUP_APP='setup_app', lg_msg='lg_msg', LOG_MODES_FIXED='log_modes_fixed', f_name='f_name',
+               main_log_handler='main_log_handler', UPGRADE_ARCHIVE='upgrade_archive')
+SIDE_HANDLERS = ('fileHandler', 'fileHandler_bbs', 'fileHandler_prp_admin', 'fileHandler_cmd', 'fileHandler_ft',
+                 'fileHandler_aprs_bln', 'fileHandler_netrom')
+
+
+def __getattr__(name):
+    if name in _COMPAT:
+        return getattr(_st(), _COMPAT[name])
+    if name in SIDE_HANDLERS:
+        return _st().handlers.get(name)
+    raise AttributeError(f"module 'cfg.logger_config' has no attribute {name!r}")
 
 # Loggers: names as above, the handlers come with setup_logging()
 logger = logging.getLogger('PoPT')
@@ -129,7 +157,7 @@ def write_log_banner(handler=None):
         Written to the file stream directly, not as a log record: no timestamp prefix (stays readable),
         not on the console (PoPT.py prints it there) and not in the PRP log stream (would go out over RF). """
     from cfg.constant import POPT_BANNER_LINES, VER
-    handler = handler or main_log_handler
+    handler = handler or _st().main_log_handler
     if handler is None:                 # setup_logging() not called: no log file
         return
     text = '\n'.join(POPT_BANNER_LINES + (f'Version: {VER}', '')) + '\n'
@@ -180,10 +208,11 @@ def _install_exception_hooks():
 def apply_logging_cfg(cfg) -> dict:
     """ Size limits of the main log from the config (key 'logging'); returns the normalized cfg. """
     cfg = normalize_logging_cfg(cfg)
-    _main_limits.update(maxBytes=cfg['max_mb'] * 1024 * 1024, backupCount=cfg['files'] - 1)
-    if main_log_handler is not None:
-        main_log_handler.maxBytes = _main_limits['maxBytes']
-        main_log_handler.backupCount = _main_limits['backupCount']
+    st = _st()
+    st.main_limits.update(maxBytes=cfg['max_mb'] * 1024 * 1024, backupCount=cfg['files'] - 1)
+    if st.main_log_handler is not None:
+        st.main_log_handler.maxBytes = st.main_limits['maxBytes']
+        st.main_log_handler.backupCount = st.main_limits['backupCount']
     return cfg
 
 
@@ -259,16 +288,16 @@ def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> li
 
 # ------------------------------------------------------------------ first start after a version change (audit U-4)
 VERSION_MARK = '.popt_version'      # in the log folder: the PoPT version that pruned last
-# set by prune_logs_at_start when it packed files: (count, archive file name) for the monitor note (guiMain)
-UPGRADE_ARCHIVE = None
+# prune_logs_at_start keeps (count, archive file name) in _st().upgrade_archive for the monitor note (guiMain)
 
 
 def upgrade_archive_note(lang: int = 0) -> str:
     """ monitor line after start ('' if this start packed nothing) """
-    if not UPGRADE_ARCHIVE:
+    archive = _st().upgrade_archive
+    if not archive:
         return ''
     from fnc.str_fnc import get_strTab
-    return get_strTab('cfg_log_upgrade_archived', lang).format(*UPGRADE_ARCHIVE)
+    return get_strTab('cfg_log_upgrade_archived', lang).format(*archive)
 
 
 def _archive_name(path: str, version: str) -> str:
@@ -321,7 +350,6 @@ def prune_logs_at_start(retention_days=None, version: str = '', path: str = '', 
     files the retention would delete are packed into archiv_<version>.tar.gz first - an upgrade from an old PoPT
     never deletes the log book, BBS or admin log without a copy (audit R42 U-4, decision KOORDINATION>LOGS-27).
     If packing fails nothing is deleted and the next start tries again. Returns the deleted names. """
-    global UPGRADE_ARCHIVE
     path = path or CFG_logging_path
     if not version:
         from cfg.constant import VER
@@ -345,7 +373,7 @@ def prune_logs_at_start(retention_days=None, version: str = '', path: str = '', 
             except Exception as ex:     # disk full, no rights: keep the files, try again at the next start
                 logger.warning(f'Logs: old log files not packed before pruning ({ex!r}), none deleted')
                 return []
-            UPGRADE_ARCHIVE = (len(names), archive)
+            _st().upgrade_archive = (len(names), archive)
             logger.info(f'Logs: first start of {version} (before: {last or "unknown"}): {len(names)} old log files '
                         f'packed into {archive} before pruning')
         try:
@@ -366,31 +394,31 @@ def setup_logging(app: str = 'popt') -> bool:
     this module did before CONFIG-86). The first call does it, every later one returns False and changes nothing
     (no second handler after a restart of the core in the same GUI). Called in the main thread before the first
     thread, so it needs no lock; app ('gui', 'core', 'wizard', 'test' ...) is kept in SETUP_APP. """
-    global SETUP_APP, LOG_MODES_FIXED, f_name, main_log_handler
-    if SETUP_APP:
+    st = _st()
+    if st.setup_app:
         return False
-    SETUP_APP = app or 'popt'
+    st.setup_app = app or 'popt'
     # Data
     if not os.path.exists(CFG_data_path):
         os.makedirs(CFG_data_path)
-        lg_msg.append(CFG_data_path)
+        st.lg_msg.append(CFG_data_path)
     # Logging: logs hold calls and hosts - the folder 0700, every log file 0600, also those of older versions and
     # after a rotation (B-0481). Runs before the first handler opens a file; links are not followed
     # (cfg/log_files.py).
     log_dir_new = not os.path.lexists(CFG_logging_path)
-    LOG_MODES_FIXED = secure_log_dir(CFG_logging_path)
+    st.log_modes_fixed = secure_log_dir(CFG_logging_path)
     if log_dir_new:
-        lg_msg.append(CFG_logging_path)
-    f_name = f"{CFG_logging_path}popt{datetime.now().strftime('%y%m%d-%H%M')}.log"
+        st.lg_msg.append(CFG_logging_path)
+    st.f_name = f"{CFG_logging_path}popt{datetime.now().strftime('%y%m%d-%H%M')}.log"
 
     for name in ('matplotlib', 'chardet', 'aprslib', 'playsound', 'playsound3', 'gtts', 'urllib3', 'PIL'):
         logging.getLogger(name).setLevel(logging.WARNING)
 
     # a log file that cannot be opened is named once on stderr and the start goes on (CORE>LOGS-16 E3)
-    main_log_handler = handler_at_start(
-        PrivateRotatingFileHandler, f_name, mode=f_mode,
-        maxBytes=_main_limits.get('maxBytes', LOG_LIMITS['max_mb'][0] * 1024 * 1024),
-        backupCount=_main_limits.get('backupCount', LOG_LIMITS['files'][0] - 1), encoding='utf-8')
+    main_log_handler = st.main_log_handler = handler_at_start(
+        PrivateRotatingFileHandler, st.f_name, mode=f_mode,
+        maxBytes=st.main_limits.get('maxBytes', LOG_LIMITS['max_mb'][0] * 1024 * 1024),
+        backupCount=st.main_limits.get('backupCount', LOG_LIMITS['files'][0] - 1), encoding='utf-8')
     main_log_handler.setFormatter(_formatter())
     main_log_handler.addFilter(_MainLogFilter())
     logging.basicConfig(handlers=[main_log_handler], level=log_level)
@@ -408,11 +436,12 @@ def setup_logging(app: str = 'popt') -> bool:
         stream_handler.setFormatter(_formatter())
         logger.addHandler(stream_handler)
 
-    for el in lg_msg:
+    for el in st.lg_msg:
         # expected on the first start (as cfg_fnc, LOGS>CONFIG-9)
         logger.info(f'Directory {el} created (was missing)')
-    if LOG_MODES_FIXED and not log_dir_new:
-        logger.info(f'Logs: {LOG_MODES_FIXED} file(s)/folder(s) in {CFG_logging_path} set to owner-only (B-0481)')
+    if st.log_modes_fixed and not log_dir_new:
+        logger.info(f'Logs: {st.log_modes_fixed} file(s)/folder(s) in {CFG_logging_path} set to owner-only '
+                    f'(B-0481)')
 
     write_log_banner()
     _log_system_info()
@@ -423,14 +452,14 @@ def setup_logging(app: str = 'popt') -> bool:
 
 def _setup_side_logs(dt_str: str):
     """ The files beside the main log (part of setup_logging, same handlers as before CONFIG-86) """
-    global fileHandler, fileHandler_bbs, fileHandler_prp_admin, fileHandler_cmd, fileHandler_ft, \
-        fileHandler_aprs_bln, fileHandler_netrom
+    keep = _st().handlers
     ###########################################
     # Log Book
     formatter = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
     fileHandler = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}log_book{dt_str}.log', mode='a',
                                    encoding='utf-8')
     fileHandler.setFormatter(formatter)
+    keep['fileHandler'] = fileHandler
     LOG_BOOK.setLevel(logging.INFO)
     LOG_BOOK.addHandler(fileHandler)
     if CONSOLE_LOG:
@@ -450,10 +479,7 @@ def _setup_side_logs(dt_str: str):
             stream_handler = logging.StreamHandler()
             stream_handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s"))
             log.addHandler(stream_handler)
-        if log is BBS_LOG:
-            fileHandler_bbs = handler
-        else:
-            fileHandler_prp_admin = handler
+        keep['fileHandler_bbs' if log is BBS_LOG else 'fileHandler_prp_admin'] = handler
 
     ###########################################
     # CLI Command Log # one line per CLI command, written by cli/ (switch log_cfg['cmd_log'])
@@ -461,6 +487,7 @@ def _setup_side_logs(dt_str: str):
     if not CMD_LOG.handlers:
         fileHandler_cmd = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}cmd{dt_str}.log', mode='a',
                                            encoding='utf-8')
+        keep['fileHandler_cmd'] = fileHandler_cmd
         fileHandler_cmd.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
                                                        datefmt=LOG_DATEFMT))
         CMD_LOG.setLevel(logging.INFO)
@@ -474,6 +501,7 @@ def _setup_side_logs(dt_str: str):
         fileHandler_ft = PrivateRotatingFileHandler(
             f'{CFG_logging_path}ft{dt_str}.log', mode='a', maxBytes=5 * 1024 * 1024, backupCount=3,
             encoding='utf-8', delay=True)
+        keep['fileHandler_ft'] = fileHandler_ft
         fileHandler_ft.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
                                                       datefmt=LOG_DATEFMT))
         FT_LOG.setLevel(logging.INFO)
@@ -488,6 +516,7 @@ def _setup_side_logs(dt_str: str):
         fileHandler_aprs_bln = PrivateRotatingFileHandler(
             f'{CFG_logging_path}aprs_bulletins{dt_str}.log', mode='a', maxBytes=1024 * 1024, backupCount=3,
             encoding='utf-8', delay=True)
+        keep['fileHandler_aprs_bln'] = fileHandler_aprs_bln
         fileHandler_aprs_bln.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
                                                             datefmt=LOG_DATEFMT))
         APRS_BLN_LOG.setLevel(logging.INFO)
@@ -500,6 +529,7 @@ def _setup_side_logs(dt_str: str):
         # phase 2 nothing writes here - DEV-NetRom may add a raw traffic log again)
         fileHandler_netrom = PrivateFileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
                                                 delay=True, encoding='utf-8')
+        keep['fileHandler_netrom'] = fileHandler_netrom
         fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
         NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)
         NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)
