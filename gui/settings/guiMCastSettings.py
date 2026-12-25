@@ -13,6 +13,7 @@ from cfg.logger_config import logger
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_timedelta_str_fm_sec, get_strTab
 from gui.guiError import PoPTModulError
+from gui.settings import core_link
 from gui.settings.mcast_link import McastLink
 
 def ch_id_from_tab_text(text: str):
@@ -463,12 +464,18 @@ class MulticastSettings(ttk.Frame):
         ttk.Frame.__init__(self, tabctl)
         # R56: the running server only over the facade (mcast.state / mcast.*, gui/settings/mcast_link.py)
         self._mcast = McastLink(root_win)
-        if not self._mcast.available():
-            raise PoPTModulError            # no MCast server (or no core): the tab is not offered
         self._lang = POPT_CFG.get_guiCFG_language()
         self._root_win = root_win
         self.value_win = None
         self.errors = []            # input errors of the last save (settings_base contract)
+        self._no_server = not self._mcast.available()
+        if self._no_server:
+            # no MCast server (or no answer of the core): a page that says so instead of an exception the
+            # settings navigation does not catch (KOORDINATION>CONFIG-78); nothing to edit, nothing saved
+            key = 'stat_mcast_inactive' if core_link.connected(root_win) else 'stat_mcast_no_server'
+            self._hint = ttk.Label(self, text=get_strTab(key, self._lang), wraplength=700, justify='left')
+            self._hint.pack(anchor=tk.NW, padx=14, pady=14)
+            return
         # win_width = 800
         # win_height = 580
         # self.style = root_win.style
@@ -614,6 +621,8 @@ class MulticastSettings(ttk.Frame):
             self._tabControl.add(tab, text=port_lable_text)
 
     def reinit_MCastGui(self):
+        if getattr(self, '_no_server', False):
+            return
         """ Members changed on the server (tab change, add/move/del member): refresh the member lists.
             The fields keep what the sysop typed: before, every change of the channel tab reset them to the server
             state, unsaved input was lost (gap audit 22.12.). """
@@ -899,6 +908,8 @@ class MulticastSettings(ttk.Frame):
     def save_config(self):
         """ OK/Apply: write and reload the server only if something changed (B5: compared server with server
             before, so changes were never applied and got overwritten on shutdown) """
+        if getattr(self, '_no_server', False):       # (the tab tests call it on a namespace double)
+            return False
         new_cfg = self._build_cfg()
         port_change = MulticastSettings._dup_window(self, self.errors)
         if self.errors:
