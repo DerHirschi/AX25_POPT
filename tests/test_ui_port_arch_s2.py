@@ -182,13 +182,13 @@ IMPORT_PURE = frozenset((
     # R62 (DEV-TNC): the host trace of the TNC terminal window; codes and IN/OUT in tnc_emu.host_const
     'ax25.ax25_ports.tnc_emu.hostmode', # host mode block codec, no I/O: decoder classes, no port/thread/POPT_CFG
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
-    'ax25.ax25_l3.rnr_courtesy',    # R62 (DEV-BBS, BBS-146): checks and pure helpers of the BBS settings and the message center
+    'ax25.ax25_l3.rnr_courtesy',
+    # R62 (DEV-BBS, BBS-146): checks and pure helpers of the BBS settings and the message center
     'bbs.bbs_cfg_check',                # value checks of the BBS settings; FWD_MODES/SF_PW_TYPES from bbs_constant
     'bbs.bbs_bl_group',                 # BL group names and overview of the given config
     'bbs.bbs_fwd_window',               # forward windows: norm, text, state of the given config (automation.rules)
     'bbs.bbs_path',                     # R: line parser (moved from bbs.bbs_fnc, the old names stay there)
     'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
-    'ax25.ax25_l3.rnr_courtesy',
     # R62 (KOORDINATION>PRP-64): what the remote config editor shows for a path (schema texts, lock prediction)
     'prp.prp_admin.prpAdmin_fields',
 ))
