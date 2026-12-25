@@ -1,3 +1,4 @@
+import copy
 import os
 import tkinter as tk
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReini
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
 from cli import cli_prompt
@@ -69,7 +70,7 @@ class StatSetTab:
         stat_paclen     = self._new_station_setting.get('stat_parm_PacLen', 0)
         stat_maxframe   = self._new_station_setting.get('stat_parm_MaxFrame', 0)
         # Pipe
-        pipe_cfg        = POPT_CFG.get_pipe_CFG_fm_UID(stat_call, -1) or {}
+        pipe_cfg        = mirror_of(self).get_pipe_CFG_fm_UID(stat_call, -1) or {}
         self._stored_pipe_cfg = dict(pipe_cfg)      # U7: values without a field on this page stay on save
         #########################################################################
         # Vars
@@ -492,7 +493,7 @@ class StatSetTab:
         self._textTab.add(tab_unknown,      text=self._getTabStr('stx_unknown_tab'))
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
-            self._textTab, self._stat_call, POPT_CFG.get_station_text_cfg(self._stat_call),
+            self._textTab, self._stat_call, mirror_of(self).get_station_text_cfg(self._stat_call),
             self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts)
         self._textTab.add(self.text_variant_tab, text=self._getTabStr('stx_tab'))
         self._textTab.add(tab_pipe,         text='Pipe')
@@ -574,10 +575,9 @@ class StatSetTab:
         tx_widget.see(tk.INSERT)
 
     #=============================================
-    @staticmethod
-    def _station_ports() -> list:
+    def _station_ports(self) -> list:
         return [(port_id, str(cfg.get('parm_PortName', '') or ''))
-                for port_id, cfg in sorted(POPT_CFG.get_port_CFGs().items()) if isinstance(port_id, int)]
+                for port_id, cfg in sorted(mirror_of(self).get_port_CFGs().items()) if isinstance(port_id, int)]
 
     def _normal_texts(self) -> dict:
         widgets = {'ctx': self._c_text_ent, 'btx': self._bye_text_ent, 'itx': self._info_text_ent,
@@ -973,7 +973,8 @@ class StationSettingsWin(ttk.Frame):
         # self.tab_index = 0
         self._tab_list = []
         # Tab Frames ( Station Setting )
-        new_stat_settings = POPT_CFG.get_stat_CFGs()
+        # the tabs edit their station config in place: a copy of their own (the mirror's copy is shared, R58)
+        new_stat_settings = copy.deepcopy(mirror_of(self).get_stat_CFGs())
         for k, cfg in new_stat_settings.items():
             tab = StatSetTab(cfg, self._tabControl, self)
             self._tab_list.append(tab)
@@ -1092,9 +1093,8 @@ class StationSettingsWin(ttk.Frame):
             logger.warning("guiStationSettings: TclError Clipboard no STR")
             return ''
 
-    @staticmethod
-    def _get_config():
-        return dict(POPT_CFG.get_stat_CFGs())
+    def _get_config(self):
+        return dict(mirror_of(self, module_globals=globals()).get_stat_CFGs())
 
     def save_config(self):
         """ errors: the settings window keeps OK from closing (K7); nothing is taken then (Cleanup hunt r42) """
