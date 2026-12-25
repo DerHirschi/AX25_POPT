@@ -528,7 +528,7 @@ class SchemaCanvas(tk.Canvas):
                 anchor, py = 'sw', mid[1] - 12
                 px = mid[0] + 6 + getattr(e, 'label_dx', 0) * self._f_text.measure('0')
             self.create_text(px, py, text=e.proto, anchor=anchor, fill=c['fg'], font=self._f_text, tags=tag)
-        if e.a.startswith(('port:', 'web', 'mail', 'mcast')) and (e.sec_level or e.sec_text):
+        if (e.a.startswith(('port:', 'web', 'mail', 'mcast')) or e.b == 'security') and (e.sec_level or e.sec_text):
             self._circle(mid[0], mid[1], e, col, c, tag)
 
     def _circle(self, x, y, e: m.SchemaEdge, col: str, c: dict, tag):

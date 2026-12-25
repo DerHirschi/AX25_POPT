@@ -1,4 +1,4 @@
-"""R63: the schema window with the MAIL box (POP3 + NNTP, bbs.mailsrv_state over the S2 facade) fits without
+"""R63: the schema window with the MAIL box and the APRS server line in APRS-IS (POP3 + NNTP, bbs.mailsrv_state over the S2 facade) fits without
 scrolling at 1280x720 and 1536x810: 11 languages, +10 % fonts, the themes default/clam/alt/classic (two parts:
 this module default + clam, test_gui_schema_mail_fit_2 alt + classic). Calls MD<n>xxx, RFC 5737 addresses."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
@@ -20,6 +20,7 @@ MAIL = {'pop3': {'running': True, 'problem': '', 'bind': '192.0.2.5', 'port': 10
                  'tls': True, 'tls_reason': '', 'on': True, 'allow_plain': False, 'security': True},
         'nntp': {'running': True, 'problem': '', 'bind': '192.0.2.5', 'port': 10095, 'clients': 0, 'logged_in': 0,
                  'tls': False, 'tls_reason': 'tls_off', 'on': True, 'allow_plain': True, 'security': True}}
+APRS_SRV = {'running': True, 'problem': '', 'clients': 3, 'exposure': 'public'}   # R63: line in APRS-IS
 THEMES = (('default', 'clam'), ('alt', 'classic'))
 
 
@@ -48,7 +49,8 @@ class TestMailBoxFits(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.mail = MAIL
         self.ui = FakeUiClient(queries={'schema.state': lambda: dict(cases()['many_ip']),
-                                        'bbs.mailsrv_state': lambda: freeze(plain(self.mail))})
+                                        'bbs.mailsrv_state': lambda: freeze(plain(self.mail)),
+                                        'aprs.srv_status': lambda: freeze(plain(APRS_SRV))})
 
     def window(self, geo):
         from gui.schema.frame import SystemSchemaFrame

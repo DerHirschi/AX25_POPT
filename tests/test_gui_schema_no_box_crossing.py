@@ -57,6 +57,9 @@ def cases() -> dict:
     out['mail'] = dict(base, mail=mail)                                         # R63: MAIL box under APRS-IS
     out['mail_many_ip'] = dict(out['many_ip'], mail=mail)
     out['mail_all_types'] = dict(out['all_types_digi'], mail=mail)
+    aprs_srv = {'running': True, 'clients': 2, 'exposure': 'public'}
+    out['aprs_srv'] = dict(out['mail'], aprs_srv=aprs_srv)                       # R63: line APRS-IS -> security
+    out['aprs_srv_many_ip'] = dict(out['mail_many_ip'], aprs_srv=aprs_srv)
     out['no_data'] = {'ts': 1000.0}
     return out
 
@@ -75,7 +78,7 @@ class TestNoLineThroughABox(unittest.TestCase):
             very many ports and the compact drawing may still share pieces (not crossing a box) """
         bad = []
         for name in ('demo', 'digi_axip', 'digi_all', 'all_types', 'all_types_digi', 'many_radio', 'echo',
-                     'mail', 'mail_all_types', 'no_data'):
+                     'mail', 'mail_all_types', 'aprs_srv', 'no_data'):
             view = m.build_view(cases()[name], None, lambda k: k)
             for width, height in SIZES[:4]:
                 boxes = SchemaCanvas._layout(None, view, width, height)

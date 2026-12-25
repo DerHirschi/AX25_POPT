@@ -32,6 +32,7 @@ inputs = {
                     proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
   'mail': bbs.mailsrv_state {'pop3'|'nntp': {running, problem, bind, port, clients, logged_in, tls}}, optional
                                                                                       # DEV-BBS (R63)
+  'aprs_srv': aprs.srv_status {running, clients, exposure 'local'|'private'|'public'}, optional  # R63
   'converse': LocalConverse.host_status() + 'participants': n,                        # DEV-Converse (SC1)
               + optional 'users', 'remote', 'channels': n, 'partners': [{'name', 'call', 'state', 'locked',
               'reason', 'remote'}]                                     # PRIO 47 (sources.converse_details)
@@ -51,7 +52,8 @@ IP_TYPES    = ('AXIP', 'TELNET')
 SECURED_TYPES = {'AXIP': ('axip', 'UDP'), 'TELNET': ('telnet', 'TCP'), 'TNC-EMU-TCP-SRV': ('tnc_emu', 'TCP')}
 OUTGOING_TYPES = ('KISSTCP', 'TNC-EMU-TCP-CL', 'AGWPE-TCP')    # TCP clients: no security line, 'outgoing'
 RADIO_SERVICE = 'ax25'
-OWN_BOX_SERVICES = ('ax25', 'mcast')                             # lines that are not a port's transport line
+APRS_SRV_SERVICE = 'aprs_srv'        # the built-in APRS server for clients (ax25aprs/aprs_server.py)
+OWN_BOX_SERVICES = ('ax25', 'mcast', APRS_SRV_SERVICE)                             # lines that are not a port's transport line
 WEB_LINE = 'web'                    # the one web -> security line; its level is the weaker of these services
 WEB_SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys'}             # web/security_hook.py SERVICES (DEV-Web)
 MAIL_LINE = 'mail'                  # the one mail -> security line; its level is the weaker of the running servers
@@ -267,7 +269,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     ip_row = 1 if ports is None else min(len(ip), side_max['ip'])
     _web(view, inputs.get('web'), (4, ip_row), tr, inputs.get('converse'))
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
-    _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
+    _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr, inputs.get('aprs_srv'))
     _mail(view, inputs.get('mail'), (4, ip_row + 3), tr)
 
     # ---- lines
@@ -303,6 +305,10 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
             edge = SchemaEdge('aprsis', 'aprs', 'TCP')
             edge.arrow = igate_arrow(inputs.get('aprs'))
             view.edges.append(edge)
+            if aprs_srv_running(inputs.get('aprs_srv')):     # R63: the APRS server's line to security
+                edge = SchemaEdge('aprsis', 'security', 'TCP')
+                edge.sec_service = APRS_SRV_SERVICE
+                view.edges.append(edge)
     digi_on = not digi_off(inputs.get('digi'))
     for p in ports or []:           # a digi connects ports only: no line to the host, none while it is off
         if digi_on and p.get('digi') and f"port:{p.get('id')}" in view.nodes:
@@ -756,10 +762,27 @@ def _converse_host(node: SchemaNode, c: dict, ts: float, tr):
             node.state = WARN
 
 
-def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
+def aprs_srv_running(srv) -> bool:
+    return isinstance(srv, Mapping) and bool(srv.get('running'))
+
+
+def aprs_srv_line(srv, tr) -> str:
+    """ R63: the built-in APRS server in the APRS-IS box: state, clients and reach (local / private / Internet;
+        Internet with a warning mark, the box turns yellow) """
+    n = _as_int(srv.get('clients'))
+    how = {'local': tr('sy_web_local'), 'private': tr('sy_d_mc_private'), 'public': 'Internet'}.get(
+        str(srv.get('exposure') or ''), '')
+    line = f"Server ●{NBSP + str(n) if n else ''}" + (f" · {how}" if how else '')
+    return ('⚠ ' + line) if srv.get('exposure') == 'public' else line
+
+
+def _aprsis(view: SchemaView, a: Optional[dict], slot, tr, srv=None):
     node = SchemaNode('aprsis', 'service', 'APRS-IS', slot, 'ip')
     view.nodes['aprsis'] = node
+    server = [aprs_srv_line(srv, tr)] if aprs_srv_running(srv) else []
     if _nodata(node, a, tr):
+        if server:
+            node.lines = server + node.lines
         return
     igate = a.get('igate', 'off')
     node.lines = [f"I-Gate {tr('sy_igate_' + igate) if igate in ('off', 'connecting', 'up') else igate}"]
@@ -767,6 +790,12 @@ def _aprsis(view: SchemaView, a: Optional[dict], slot, tr):
         if a.get(key) is not None:
             node.lines.append(f"{label} {a.get(key)}/min")
     node.state = {'up': ACTIVE, 'connecting': WARN}.get(igate, OFF)
+    if server:
+        node.lines += server
+        if srv.get('exposure') == 'public':
+            node.state = WARN
+        elif node.state == OFF:
+            node.state = ACTIVE if _as_int(srv.get('clients')) else OK
 
 
 IGATE_DIRS = (('rf_to_is', 'RF→IS'), ('is_to_rf', 'IS→RF'))

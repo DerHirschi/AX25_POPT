@@ -9,7 +9,8 @@ CORE>GUI-2-8): this module keeps the names for the windows and the detail views,
   state_sentence); only without them from a security snapshot the security window already holds (sec_snap, SY4
   tab) - no core access. Refused or failed: None, the frame keeps its last picture.
   The mail servers (R63): query bbs.mailsrv_state (admin, DEV-BBS), only the fields the MAIL box shows
-  (MAIL_FIELDS); refused or failed: no 'mail', so no box.
+  (MAIL_FIELDS); refused or failed: no 'mail', so no box. The APRS server (R63): aprs.srv_status (operator,
+  DEV-APRS), a line in the APRS-IS box and a line to security while it runs.
 """
 from collections.abc import Mapping
 
@@ -84,6 +85,20 @@ def facade_mail(ui):
             for name, row in state.items() if isinstance(row, Mapping)}
 
 
+APRS_SRV_FIELDS = ('running', 'clients', 'exposure')
+
+
+def facade_aprs_srv(ui):
+    """ {APRS_SRV_FIELDS} of aprs.srv_status (operator, DEV-APRS; R63), None when refused or failed """
+    try:
+        state = ui.query('aprs.srv_status')
+    except Exception:       # noqa: BLE001 - APRS area gone: no server line
+        return None
+    if not isinstance(state, Mapping):
+        return None
+    return {key: state[key] for key in APRS_SRV_FIELDS if key in state}
+
+
 class FacadeSource:
     """ source(sec_snap=None) -> inputs dict of gui/schema/model.py, over the S2 facade """
 
@@ -108,6 +123,8 @@ class FacadeSource:
                                                                 state.get('security_system')) or (None, None))
         if 'mail' not in state:
             state['mail'] = facade_mail(self._ui)
+        if 'aprs_srv' not in state:
+            state['aprs_srv'] = facade_aprs_srv(self._ui)
         if state.get('security') is None and isinstance(sec_snap, dict):
             state['security'], state['security_state'] = _safe(security_lines, sec_snap, self._cfg) or (None, None)
         return state
