@@ -9,6 +9,7 @@ import time
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from core.route_audit import rules as rl
 from bbs.bbs_submit import is_call
@@ -405,6 +406,54 @@ class TestFacadeR58(unittest.TestCase):
         from core.ui_port.commands import COMMANDS
         self.assertEqual({COMMANDS[n].role for n in ('routeaudit.hide', 'routeaudit.unhide')}, {'admin'})
         self.assertTrue(all(COMMANDS[n].local_only for n in ('routeaudit.hide', 'routeaudit.unhide')))
+
+
+class TestKann(unittest.TestCase):
+    """ SECURITY>NETROM-21: K1 hold period per box for reports by hand, K2 one lock for route_audit_cfg """
+
+    def setUp(self):
+        self.core = facade_core(self)
+        end = time.monotonic() + 5.0
+        while _ra_port._preview(self.core, 'all', None)['value'] is None and time.monotonic() < end:
+            time.sleep(0.02)
+        self.ids = [s.id for s in suggestions() if s.id.endswith('MD5BBE')]
+
+    def test_k1_box_hold_period(self):
+        from core.ui_port.jobs import JobFailed
+        _ra_port._send(self.core, ['MD5BBE'], 'all')
+        self.assertEqual(len(self.core.bbs.sent), 1)
+        for args in ((['MD5BBE'], 'all'), (['MD5BBE'], 'all', self.ids[:1])):     # again, or split by only_ids
+            with self.subTest(args=args), self.assertRaisesRegex(JobFailed, 'recently sent'):
+                _ra_port._send(self.core, *args)
+        self.assertEqual(len(self.core.bbs.sent), 1)
+        later = time.time() + _ra_port.MANUAL_GAP_S + 1
+        with mock.patch('core.route_audit.ui_port.time.time', return_value=later):
+            _ra_port._send(self.core, ['MD5BBE'], 'all')
+        self.assertEqual(len(self.core.bbs.sent), 2)
+        self.assertEqual(_ra_port.MANUAL_GAP_S, 3600.0)
+
+    def test_k2_one_lock_for_both_ways(self):
+        from core.route_audit import engine as ra_engine
+        from core.routing import admin
+        store = {'route_audit_cfg': {}}
+        cfg = SimpleNamespace(get_CFG_by_key=lambda key: store[key],
+                              set_CFG_by_key=lambda key, value: store.__setitem__(key, value),
+                              save_MAIN_CFG_to_file=lambda: None)
+        hub = SimpleNamespace(route_audit=None)
+        with mock.patch('cfg.popt_config.POPT_CFG', cfg):
+            engine = ra_engine.get_engine(hub)
+            for name, work in (('audit_store', lambda: admin.audit_store({'window_days': 11})),
+                               ('hidden save', lambda: engine._save({'s1': [9e9, 'sig']}))):
+                with self.subTest(name):
+                    done = threading.Event()
+                    with ra_engine.CFG_LOCK:
+                        th = threading.Thread(target=lambda: (work(), done.set()), daemon=True)
+                        th.start()
+                        self.assertFalse(done.wait(0.3), f'{name} wrote while the lock was held')
+                    self.assertTrue(done.wait(5.0))
+                    th.join(5.0)
+        self.assertEqual(store['route_audit_cfg']['window_days'], 11)       # neither lost the other's change
+        self.assertIn('s1', store['route_audit_cfg']['hidden'])
 
 
 class TestDialog(TmpStore):

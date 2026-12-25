@@ -192,7 +192,8 @@ class RoutingAdmin:
     def audit_set(self, values: dict) -> dict:
         """Route audit thresholds (NETROM-92, config 'route_audit_cfg'): stored with the hidden suggestions kept,
         written to the file; the caller hands them to a running audit engine."""
-        with self._lock:
+        from core.route_audit.engine import CFG_LOCK
+        with self._lock, CFG_LOCK:
             popt_cfg = self._cfg()
             value = _audit_merge(popt_cfg, values)
             self._save(popt_cfg)
@@ -636,9 +637,11 @@ def _audit_merge(popt_cfg, values: dict) -> dict:
 def audit_store(values: dict) -> dict:
     """ route audit thresholds without a routing engine (no RoutingAdmin): merged and written at once """
     from cfg.popt_config import POPT_CFG
-    value = _audit_merge(POPT_CFG, values)
-    try:
-        POPT_CFG.save_MAIN_CFG_to_file()
-    except Exception as ex:
-        raise AdminError(f'config not saved: {ex}')
+    from core.route_audit.engine import CFG_LOCK
+    with CFG_LOCK:
+        value = _audit_merge(POPT_CFG, values)
+        try:
+            POPT_CFG.save_MAIN_CFG_to_file()
+        except Exception as ex:
+            raise AdminError(f'config not saved: {ex}')
     return dict(value)

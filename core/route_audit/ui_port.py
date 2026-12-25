@@ -9,6 +9,8 @@ core/route_audit/sysop_report.py). For the button 'Report to sysop …' of the r
     command routeaudit.report_send(boxes, scope='all')  admin, slow  sends the reports of these boxes (after the
             confirmation in the GUI) as PN to SYSOP@box; JobFailed if the suggestions are not ready, there is no
             BBS, or a report was not taken.
+    report_send refuses (the whole call) while a box got a report less than MANUAL_GAP_S ago - also when only_ids
+    splits one report into several (SECURITY>NETROM-21 K1).
     Both take only_ids (optional, R58): at most ONLY_IDS_MAX ids of open suggestions, the report is built of
     these only; one unknown id refuses the whole call. Without only_ids as before.
     command routeaudit.hide(id, days=HIDE_DAYS) / routeaudit.unhide(id)   admin  hide an open suggestion for days
@@ -19,6 +21,7 @@ Only the open suggestions (hidden ones are never reported). Everything local_onl
 Tk-free, Python >= 3.8.
 """
 import logging
+import time
 
 from core.route_audit import sysop_report as sr
 from core.statistics.stats_ui_port import lookup
@@ -30,6 +33,8 @@ logger = logging.getLogger('PoPT')
 
 KIND = 'suggestions'
 ONLY_IDS_MAX = 50
+MANUAL_GAP_S = sr.AUTO_CHECK_S      # 1 h: a box gets at most one report by hand in this time (the automatic run
+                                    # checks as often and sends at most every report_days days)
 HIDE_DAYS_MAX = 365
 SCOPE_MAX = 200
 BOXES_MAX = 200
@@ -118,7 +123,15 @@ def _send(core, boxes, scope, only_ids=None):
     chosen = [r for r in reports if r['box'] in want]
     if not chosen:
         raise JobFailed('no report for these boxes')
-    done = sr.send_all(bbs, chosen, _store(core), 'remote')
+    store, now = _store(core), time.time()
+    recent = []
+    for rep in chosen:
+        last = store.last(rep['box'])
+        if last and now - float(last[0]) < MANUAL_GAP_S:
+            recent.append(rep['box'])
+    if recent:
+        raise JobFailed(f'recently sent, wait {int(MANUAL_GAP_S // 60)} min: {", ".join(sorted(recent))}')
+    done = sr.send_all(bbs, chosen, store, 'remote')
     failed = [box for box, res in done if not res.get('ok')]
     if failed:
         raise JobFailed(f'not sent: {", ".join(failed)}')
