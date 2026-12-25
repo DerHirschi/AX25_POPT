@@ -12,6 +12,7 @@ poll() (Tk thread, from the window's poll) asks for the open requests every POLL
 callback once it is no longer pending. Tk-free, Python >= 3.8.
 """
 import time
+from types import SimpleNamespace
 
 from cfg.logger_config import logger
 from core.statistics.types import (Condition, Entity, Event, Kpi, Query, Series, SeriesSet, Snapshot, Table)
@@ -58,7 +59,7 @@ def from_plain(kind: str, value):
         if sset is not None:
             sset.series = [s for s in (_obj(Series, raw) for raw in sset.series or []) if s is not None]
         return sset
-    if kind == 'table':
+    if kind in ('table', 'routes'):     # routes: a Table too (StatisticsHub.routes, route audit window R64)
         return _table(value)
     if kind == 'kpis':
         return _pairs(Kpi, value)
@@ -81,7 +82,21 @@ def from_plain(kind: str, value):
         return {'events': _pairs(Event, value.get('events')),
                 'notices': tuple(notices) if isinstance(notices, list) else notices,
                 'since': dict(value.get('since') or {})}
-    return value            # routes, route_detail, suggestions: plain as the core sends them
+    if kind == 'suggestions':
+        return _suggestions(value)
+    return value            # route_detail: plain as the core sends it
+
+
+def _suggestions(value):
+    """ {open, hidden, ...} of the route audit (core/route_audit.rules.Suggestion as plain dicts): each suggestion
+        with attribute access again (sug.id, sug.risk ...) for the route audit window; the rest as it came (R64) """
+    if not isinstance(value, dict):
+        return value
+    out = dict(value)
+    for key in ('open', 'hidden'):
+        if isinstance(out.get(key), list):
+            out[key] = [SimpleNamespace(**raw) if isinstance(raw, dict) else raw for raw in out[key]]
+    return out
 
 
 def plain_args(kind: str, args: dict) -> dict:

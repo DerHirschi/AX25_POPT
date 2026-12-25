@@ -40,6 +40,7 @@ def facade_calls(test, hub):
         patcher.start()
         test.addCleanup(patcher.stop)
 from tests.test_route_audit import FakeMH, provider
+from tests.stats_facade_fake import stats_facade
 
 
 class TestRouteAuditWindow(unittest.TestCase):
@@ -53,7 +54,7 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.hub.register(provider(FakeMH()))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_ui_client=lambda: stats_facade(core))     # R64 S2: stats.*
         from gui.route_audit.window import RouteAuditWindow
         self.win = RouteAuditWindow(self.root_win)
 
@@ -224,7 +225,7 @@ class TestRouteAuditFindings(TestRouteAuditWindow):
         self.hub.register(FakeNetRom())
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_ui_client=lambda: stats_facade(core))     # R64 S2: stats.*
         from gui.route_audit.window import RouteAuditWindow
         self.win = RouteAuditWindow(self.root_win)
 
@@ -342,7 +343,8 @@ class TestManyRoutes(unittest.TestCase):
         self.hub = StatisticsHub(None, factories=())
         self.hub.register(provider(mh))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
-        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(), get_PH_mainGUI=lambda: core)
+        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
+                                   get_ui_client=lambda: stats_facade(core))       # R64 S2: stats.*
         self.patch = mock.patch('gui.route_audit.window.ROWS_SHOWN', 10)
         self.patch.start()
         from gui.route_audit.window import RouteAuditWindow

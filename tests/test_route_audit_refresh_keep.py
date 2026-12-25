@@ -15,6 +15,7 @@ from core.route_audit.engine import RouteAuditEngine
 from core.routing import route_stat_provider as R
 from core.statistics.hub import StatisticsHub
 from tests.test_route_audit import FakeMH, provider
+from tests.stats_facade_fake import stats_facade
 
 NODES = [dict(call='MD4FAR', alias='FAR', best_peer='MD2NBR', routes=[
     dict(peer='MD2NBR', port_id=2, typ='I', route_quality=150, quality=153, lt=3, updated=99000.0)])]
@@ -95,7 +96,7 @@ class TestWindowKeepsViews(unittest.TestCase):
         self.hub.register(self.prov)
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_ui_client=lambda: stats_facade(core))     # R64 S2: stats.*
         from gui.route_audit.window import RouteAuditWindow
         self.win = RouteAuditWindow(self.root_win)
 

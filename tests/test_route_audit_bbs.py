@@ -13,6 +13,7 @@ from core.route_audit import rules as rl
 from core.statistics import bbs_routes_provider as br
 from core.statistics.provider import ROUTE_COLUMNS
 from tests.log_assert import assert_no_logs
+from tests.stats_facade_fake import stats_facade
 
 NOW = float(int(time.time()))     # the window test asks the hub for the real last 7 days
 H = 3600.0
@@ -406,7 +407,7 @@ class TestWindowTables(unittest.TestCase):
         self.hub.register(br.BbsRoutesProvider(lambda: source(), clock=time.time))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_ui_client=lambda: stats_facade(core))     # R64 S2: stats.*
         from gui.route_audit.window import RouteAuditWindow
         self.win = RouteAuditWindow(self.root_win)
 
