@@ -595,6 +595,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_qsomenu"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_rights"
     },
     {
