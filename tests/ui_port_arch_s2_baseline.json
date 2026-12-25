@@ -279,15 +279,6 @@
  "gui/rights_block_list.py": {
   "runtime_import": 1
  },
- "gui/route_audit/model.py": {
-  "runtime_import": 2
- },
- "gui/route_audit/report_dlg.py": {
-  "runtime_import": 1
- },
- "gui/route_audit/window.py": {
-  "runtime_import": 3
- },
  "gui/routing/tab_config.py": {
   "POPT_CFG_read": 5
  },
