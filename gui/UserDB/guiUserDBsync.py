@@ -73,7 +73,9 @@ class UserDBSyncWindow(PoPTToplevel):
         self._review_box = ttk.Combobox(mid, textvariable=self._review_var, state='readonly', width=24)
         self._review_box.pack(side='left', padx=6)
         self._review_box.bind('<<ComboboxSelected>>', self._on_review)
-        self._summary = ttk.Label(mid, anchor='w')
+        self._back = ttk.Button(mid, text=tr('sync_win_back'), command=self.show_list)   # navigation, no tab bar
+        self._back.pack(side='right')
+        self._summary = ttk.Label(mid, anchor='w', width=1)          # shrinks: never widens the window
         self._summary.pack(side='left', fill='x', expand=True, padx=6)
 
         cols = ('sel',) + COLUMNS
@@ -101,8 +103,7 @@ class UserDBSyncWindow(PoPTToplevel):
         self._btn['discard'] = ttk.Button(bottom, text=tr('sync_win_discard'),
                                           command=lambda: self._do(self._discard))
         self._btn['discard'].pack(side='right')
-        self._back = ttk.Button(bottom, text=tr('sync_win_back'), command=self.show_list)
-        self._back.pack(side='right', padx=(0, 12))
+
         self._btn['apply'] = ttk.Button(bottom, text=tr('sync_win_apply'), command=lambda: self._do(self._apply))
         self._btn['apply'].pack(side='right', padx=6)
         self._build_list(self._lv)
