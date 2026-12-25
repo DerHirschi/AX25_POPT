@@ -237,9 +237,7 @@
   "runtime_import": 2
  },
  "gui/guiMain/frames/guiMain_ConnStatusFrame.py": {
-  "POPT_CFG_read": 1,
-  "get_PH_mainGUI": 1,
-  "live_handed": 1
+  "POPT_CFG_read": 1
  },
  "gui/guiMain/frames/guiMain_MonFrame.py": {
   "POPT_CFG_read": 3
@@ -261,8 +259,6 @@
   "runtime_import": 2
  },
  "gui/guiMain/frames/status_next.py": {
-  "live_handed": 1,
-  "popt_handler": 1,
   "runtime_import": 1
  },
  "gui/guiMain/guiMain.py": {
@@ -286,14 +282,10 @@
  },
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
-  "live_derived": 1,
-  "live_handed": 2,
-  "popt_handler": 1
+  "live_handed": 1
  },
  "gui/guiMain/guiMain_Utilities.py": {
   "POPT_CFG_read": 2,
-  "get_PH_mainGUI": 1,
-  "popt_handler": 1,
   "runtime_import": 1
  },
  "gui/guiMain/incoming_mode.py": {

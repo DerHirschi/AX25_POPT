@@ -43,7 +43,7 @@ from gui.settings.guiSettingsMain import SettingsMain
 from gui.guiToplevelBase import close_toplevel
 from gui.mesh.guiMeshChat import MeshChatWin
 from gui.tnc_term.term_win import TncTermWin
-from gui.guiMain.ui_access import channel_row, core_call
+from gui.guiMain.ui_access import channel_row, core_call, snapshot
 
 # Windows opened through open_settings_window(); each key has its own slot.
 SETTINGS_WINDOWS = {
@@ -90,7 +90,7 @@ class ToplevelManager:
     def __init__(self, gui_root_cl):
         # ================================
         self._gui_root = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
+        self._wx_version   = None       # aprs.state wx_version shown last in the WX window (S2, GUI-177)
         # ================================
         self.new_conn_win           = None
         self._settings_wins         = {}    # win_key: window, in order of opening
@@ -132,11 +132,6 @@ class ToplevelManager:
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
         self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
-
-    # ================================
-    @property
-    def popt_handler(self):
-        return self._popt_handler
 
     # ================================
     # Settings windows
@@ -227,13 +222,14 @@ class ToplevelManager:
     # ================================
     # Called fm self.tasker
     def _aprs_wx_tree_task(self):
-        ais = self._popt_handler.get_aprs_ais()
-        if not hasattr(ais, "get_update_tr"):
+        """ new weather data: the WX window's table again - S2 (GUI-177): the counter wx_version of the snapshot
+            aprs.state (DEV-APRS) instead of the AIS object's read-once flag """
+        state = snapshot(self._gui_root, 'aprs.state') or {}
+        version = state.get('wx_version') if state.get('available') else None
+        if version is None or version == self._wx_version:
             return
-        if not hasattr(self.wx_window, 'update_tree_data'):
-            return
-        update_tr = ais.get_update_tr()
-        if update_tr:
+        self._wx_version = version
+        if hasattr(self.wx_window, 'update_tree_data'):
             self.wx_window.update_tree_data()
 
     def _prp_gui_tasker(self):
@@ -410,7 +406,7 @@ class ToplevelManager:
 
     def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = '', sort: str = ''):
         if not hasattr(self.routingTab_win, 'lift'):
-            RoutingWindow(self._gui_root, self._popt_handler)
+            RoutingWindow(self._gui_root, self._gui_root.get_PH_mainGUI())     # until DEV-NetRom has moved it
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):

@@ -1,7 +1,8 @@
 """Fern-GUI S2 (KOORDINATION>GUI-177): the main window's monitor parts and its start over the specialists' names -
 the tree's km and DX icon (userdb.distance of DEV-UserDB, snapshot mh_recent), the monitor's start lines (snapshot
-ports, after set_gui), the User-DB start notice (userdb.state in the first tasker round). Through the real area
-modules on a stand-in core. Calls MD<n>xxx only."""
+ports, after set_gui), the User-DB start notice (userdb.state in the first tasker round), the WX window's refresh
+(aprs.state wx_version), the status bar's planner field (sched.next), the manual forward (bbs.state). Through the
+real area modules on a stand-in core. Calls MD<n>xxx only."""
 import cli  # noqa: F401  (import order: avoids circular imports)
 import datetime
 import threading
@@ -153,6 +154,37 @@ class TestUserDbNotice(unittest.TestCase):
         self.assertLess(src.index('self.core_boot.attach(self)'), src.index('self.monFrame.monitor_start_msg()'))
         self.assertIn('add_tasker_q(self._userdb_start_notice', src)
         self.assertNotIn('get_userDB', src)
+
+
+class TestWxWindow(unittest.TestCase):
+    """ new weather data: the WX window's table again when aprs.state wx_version goes up (no AIS object) """
+    def test_follows_wx_version(self):
+        from gui.guiMain.guiMain_ToplevelManager import ToplevelManager
+        tm = ToplevelManager.__new__(ToplevelManager)
+        tm._gui_root = SimpleNamespace(get_PH_mainGUI=mock.Mock(side_effect=AssertionError('direct core access')))
+        tm._wx_version, tm.wx_window = None, mock.Mock()
+        answers = [None, {'available': False, 'wx_version': 0}, {'available': True, 'wx_version': 3},
+                   {'available': True, 'wx_version': 3}, {'available': True, 'wx_version': 4}]
+        with mock.patch('gui.guiMain.guiMain_ToplevelManager.snapshot', side_effect=answers) as asked:
+            for _ in answers:
+                tm._aprs_wx_tree_task()
+        self.assertEqual(tm.wx_window.update_tree_data.call_count, 2)       # 3 and 4
+        self.assertEqual({c[0][1] for c in asked.call_args_list}, {'aprs.state'})
+        tm.wx_window = None                                                 # closed: the version still counts
+        with mock.patch('gui.guiMain.guiMain_ToplevelManager.snapshot', return_value={'available': True,
+                                                                               'wx_version': 5}):
+            tm._aprs_wx_tree_task()
+        self.assertEqual(tm._wx_version, 5)
+
+
+class TestWiring(unittest.TestCase):
+    def test_status_bar_and_manager_without_core(self):
+        import inspect
+        from gui.guiMain.frames import guiMain_ConnStatusFrame as bar
+        from gui.guiMain import guiMain_ToplevelManager as tlm, guiMain_Utilities as gu
+        self.assertIn("snapshot(self._gui_root, 'sched.next')", inspect.getsource(bar.ConnStatusBar.update_next))
+        for cls in (bar.ConnStatusBar, tlm.ToplevelManager, gu.GuiUtilities):
+            self.assertNotIn('_popt_handler', inspect.getsource(cls), cls.__name__)
 
 
 if __name__ == '__main__':

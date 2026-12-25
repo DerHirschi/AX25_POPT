@@ -17,7 +17,6 @@ from gui.guiMain.ui_access import core_call, core_query, snapshot
 class GuiUtilities:
     def __init__(self, gui_root_cl):
         self._root_cl       = gui_root_cl
-        self._popt_handler  = gui_root_cl.get_PH_mainGUI()
         # ===================================
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         # ===================================
@@ -586,8 +585,8 @@ class GuiUtilities:
 
     # ===================================
     def _do_pms_autoFWD(self):
-        bbs = self._popt_handler.get_bbs()
-        if bbs is None:         # BBS init failed (DEV-Core STARTREIHENFOLGE P4)
+        # BBS init failed (DEV-Core STARTREIHENFOLGE P4): no dialog. S2 (GUI-177): snapshot bbs.state
+        if not (snapshot(self._root_cl, 'bbs.state') or {}).get('on'):
             return
         # R34 (DEV-BBS): 'Start forward now ...', all partners preselected = the former 'Start AutoFWD'
         from gui.bbs_gui.guiBBS_fwd_start import FwdStartDialog
