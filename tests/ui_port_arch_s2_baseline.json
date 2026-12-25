@@ -107,9 +107,6 @@
  "gui/guiNotifyPopup.py": {
   "runtime_import": 1
  },
- "gui/guiRightLevelEditor.py": {
-  "runtime_import": 1
- },
  "gui/guiSplash.py": {
   "POPT_CFG_read": 1
  },

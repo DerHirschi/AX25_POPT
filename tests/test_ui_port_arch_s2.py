@@ -1176,6 +1176,13 @@ class TestFacadeClasses(unittest.TestCase):
                       facade_violations(*self.facades.classes['FacadeMH']) if 'FacadeMH' in self.facades.classes
                       else 'FacadeMH gone')
 
+    # R62b (DEV-Rechte, KOORDINATION way a): general transports that pass the names on as a parameter only. They
+    # count as proven facades but ask no fixed name; a listed class that asks one is red (it must leave the list).
+    GENERIC_FACADE_TRANSPORTS = {
+        'FacadeWriter': 'gui/guiRightLevelEditor: general cfg.set writer over UiClient/CfgMirror, '
+                        'the area name comes in as a parameter',
+    }
+
     def test_proven_facades_ask_only_facade_names(self):
         import re
         import logging
@@ -1196,6 +1203,10 @@ class TestFacadeClasses(unittest.TestCase):
                      if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Constant)
                      and isinstance(n.args[0].value, str) and pattern.match(n.args[0].value)}
             with self.subTest(name):
+                if name in self.GENERIC_FACADE_TRANSPORTS:
+                    self.assertEqual(sorted(asked), [], f'{name}: listed as a generic transport, but asks fixed '
+                                                        f'names - take it off GENERIC_FACADE_TRANSPORTS')
+                    continue
                 self.assertTrue(asked, f'{name}: asks no facade name at all')
                 self.assertEqual(sorted(asked - known), [], f'{name}: asks names the facade does not know')
 

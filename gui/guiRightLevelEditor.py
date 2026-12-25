@@ -15,7 +15,7 @@ from gui.gui_classes.guiCL_ask import ask_string
 from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.guiCL_cmd_rights import CmdRights, confirm_no_login
 from gui import rights_block_list as rbl
-from UserDB.rights_manager import level_edit_error
+from UserDB.rights_values import level_edit_error
 from core.rights.legacy import level_notes, no_login_warn_rights
 
 
