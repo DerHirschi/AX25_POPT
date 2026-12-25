@@ -71,7 +71,8 @@ class TestFilterLimitedQuery(unittest.TestCase):
     def _query(self, text):
         from core.ui_port.queries import QUERIES
         from aprs_ui_client import aprs_core
-        return QUERIES['aprs.filter_limited'].fnc(aprs_core(object()), text=text)
+        core = aprs_core(object())          # first: it imports ax25aprs.aprs_ui_port, which registers aprs.*
+        return QUERIES['aprs.filter_limited'].fnc(core, text=text)
 
     def test_answers_like_the_inventory(self):
         from ax25aprs.aprs_inventory import is_filter_limited
