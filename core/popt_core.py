@@ -136,6 +136,7 @@ class PoPTCore(object):
     ui_snapshots = None     # S2: snapshot queries, built in the core tasker round (core/ui_port/queries)
     ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
     _ui_cfg_detach = None   # S2: removes the cfg_changed listener from POPT_CFG
+    _block_notify_detach = None     # CORE-105: removes the block list listener from POPT_CFG
     ui_clients = None       # S2: client ids issued by the core, limits per client (core/ui_port/clients)
     ui_dualport = None      # S2: port group monitor rings, made at the first read (core/ui_port/dualport)
     ui_streams = None       # S2: QSO and monitor streams, switched on by their first read (core/ui_port/streams)
@@ -178,6 +179,8 @@ class PoPTCore(object):
         self.ui_snapshots   = Snapshots(self, self.ui_events)
         self.ui_clients     = ClientRegistry()
         self._ui_cfg_detach = cfg_port.attach(self.ui_events, POPT_CFG)
+        from core import block_notify
+        self._block_notify_detach = block_notify.attach(POPT_CFG)     # CORE-105: blocked -> mail sessions end
         ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
@@ -522,6 +525,8 @@ class PoPTCore(object):
             step('ui snapshots', self.ui_snapshots.close)
         if self._ui_cfg_detach is not None:
             step('ui cfg listener', self._ui_cfg_detach)
+        if self._block_notify_detach is not None:
+            step('block list listener', self._block_notify_detach)
         if self._routing_engine is not None:
             step('routing', self._routing_engine.stop)
         if self._statistics is not None:
