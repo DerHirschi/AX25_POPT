@@ -12,9 +12,11 @@ from unittest import mock
 
 import core.tnc_emu_ui_port as TE
 from core.ui_port import LocalClient, NetSession, QUERIES, QueryRefused
+from cfg.log_helpers import Throttle
 from gui.settings.port_settings import tnc2emu_model as m
 from test_tnc_emu_gui import good_form
 from test_ui_port_s2_facade import fake_core
+from log_assert import assert_no_logs
 from ui_port_area_check import AreaContract
 
 OTHER = {'parm_PortTyp': 'TNC2-EMU', 'parm_PortName': 'TF2',
@@ -35,8 +37,19 @@ class TncEnvTest(unittest.TestCase):
         with mock.patch(tr + 'pty_available', return_value=True), mock.patch(tr + 'whitelist_active', return_value=True):
             self.assertEqual(QUERIES['port.tnc_env'].fnc(fake_core()), {'pty_available': True, 'whitelist_active': True})
         with mock.patch(tr + 'pty_available', side_effect=OSError('x')), \
-                mock.patch(tr + 'whitelist_active', side_effect=RuntimeError('security down')):
+                mock.patch(tr + 'whitelist_active', side_effect=RuntimeError('security down')), \
+                mock.patch('cfg.log_helpers._THROTTLE', Throttle(60)), self.assertLogs('PoPT', 'WARNING') as logs:
             self.assertEqual(TE.tnc_env(), {'pty_available': False, 'whitelist_active': False})
+            self.assertEqual(TE.tnc_env(), {'pty_available': False, 'whitelist_active': False})   # throttled
+        self.assertEqual(len(logs.output), 2)                   # one line per check, the second call adds none
+        self.assertIn('check pty_available failed, not offered: OSError', logs.output[0])
+        self.assertIn('whitelist_active failed, not offered: RuntimeError: security down', logs.output[1])
+
+    def test_working_checks_log_nothing(self):
+        tr = 'ax25.ax25_ports.tnc_emu.transport.'
+        with mock.patch(tr + 'pty_available', return_value=False), mock.patch(tr + 'whitelist_active', return_value=False):
+            with assert_no_logs(self, 'PoPT', 'WARNING'):
+                self.assertEqual(TE.tnc_env(), {'pty_available': False, 'whitelist_active': False})
 
     def test_admin_local_only(self):
         core = fake_core()
