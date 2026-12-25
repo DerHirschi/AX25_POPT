@@ -177,6 +177,8 @@ IMPORT_PURE = frozenset((
                                         # a test store), nothing at import
     # R61 (DEV-TNC): the port group window
     'ax25.ax25_ports.port_group_model', # group config defaults, normalizing, core check; no lock (stays in port_group)
+    # R62 (DEV-TNC): the host trace of the TNC terminal window; codes and IN/OUT in tnc_emu.host_const
+    'ax25.ax25_ports.tnc_emu.hostmode', # host mode block codec, no I/O: decoder classes, no port/thread/POPT_CFG
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
     'ax25.ax25_l3.rnr_courtesy',
 ))

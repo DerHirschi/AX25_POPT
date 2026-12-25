@@ -281,9 +281,6 @@
  "gui/station_monitor/window.py": {
   "POPT_CFG_read": 1
  },
- "gui/tnc_term/host_trace.py": {
-  "runtime_import": 2
- },
  "gui/tnc_term/targets.py": {
   "POPT_CFG_read": 1,
   "live_derived": 1,
