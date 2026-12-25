@@ -463,7 +463,8 @@ Unit (no socket, `NntpSession` with a fake newsfeed):
 11. `OVER`/`XOVER`/`HDR`: fields of `OVERVIEW.FMT`, no TAB/CR/LF in a value, `:bytes`/`:lines` from the row,
     `max_over` cut; `HDR` of another field → `503`. **Gegenprobe (N2):** `OVER 1-` over 1000 articles with a
     7plus attachment each calls the renderer never and reads no attachment file (mock), within a time limit.
-12. Wildmat: `bbs.*`, `!bbs.test*,bbs.*`, `[` and `\` literal, a pathological pattern within a time limit, too
+12. Wildmat: `bbs.*`, `bbs.*,!bbs.test*` (all but the test groups; RFC 3977 4.2: the right-most matching item
+    decides, so `!bbs.test*,bbs.*` gives all groups), `[` and `\` literal, a pathological pattern within a time limit, too
     long, more than 8 `*` or list items → `501`.
 12a. Render budget: `ARTICLE` until the budget is used → `403`, not an error; one minute later it works again
     (fake clock).
