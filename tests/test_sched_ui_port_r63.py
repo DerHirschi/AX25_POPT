@@ -109,8 +109,18 @@ class TestCommands(unittest.TestCase):
                          (True, 1200, 512))
         cfg.request_save.assert_called_once_with()
         self.assertEqual(applied, [1])
-        self.sec.audit.assert_called_once_with('sched', 'set_options', by='gui',
-                                               keys='history_file_max_kb,history_max,status_next')
+        self.sec.audit.assert_called_once_with(
+            'sched', 'set_options', by='gui', keys='history_file_max_kb,history_max,status_next',
+            cmd_enabled_old=False, cmd_enabled_new=False, history_file_old=False, history_file_new=False,
+            log_skips_old=True, log_skips_new=True, status_next_old=False, status_next_new=True)
+
+    def test_set_options_audits_cmd_enabled_old_and_new(self):
+        cfg = mock.Mock()
+        cfg.get_planner_cfg.return_value = {'cmd_enabled': False}
+        with mock.patch('cfg.popt_config.POPT_CFG', cfg):
+            S._set_options(self.core, {'cmd_enabled': True})
+        detail = self.sec.audit.call_args[1]
+        self.assertEqual((detail['cmd_enabled_old'], detail['cmd_enabled_new']), (False, True))
 
 
 class TestWindowHelpers(unittest.TestCase):

@@ -182,6 +182,9 @@ def _resume(core, eid):
     _refused('sched_resume_refused', planner.resume(eid, BY))
 
 
+SWITCHES_AUDIT = ('cmd_enabled', 'history_file', 'log_skips', 'status_next')     # old and new in the audit
+
+
 def check_options(options) -> list:
     """ what is wrong with the planner options of the window ([] = all right): only known keys, exact types,
     numbers within the limits of cfg/planner_cfg.py """
@@ -211,11 +214,17 @@ def _set_options(core, options):
         raise JobFailed('sched_bad_options: ' + ', '.join(bad))
     from cfg.popt_config import POPT_CFG
     from schedule.plan_view import cfg_with_options
-    new = cfg_with_options(POPT_CFG.get_planner_cfg(), options)
+    old = POPT_CFG.get_planner_cfg() or {}
+    new = cfg_with_options(old, options)
     POPT_CFG.set_planner_cfg(new)
     POPT_CFG.request_save()
     get = getattr(core, 'get_scheduled_tasker', None)
     tasker = get() if callable(get) else None
     if hasattr(tasker, 'apply_planner_cfg'):
         tasker.apply_planner_cfg()
-    _audit('set_options', keys=','.join(sorted(options)))
+    # the switches old -> new (SECURITY>PLAN-WIZARD-2: cmd_enabled frees the planner's shell commands); no secrets
+    from cfg.planner_cfg import normalize_planner_cfg
+    was = normalize_planner_cfg(old)                # a missing key: its default, as the planner sees it
+    switches = {f'{k}_old': bool(was.get(k)) for k in SWITCHES_AUDIT}
+    switches.update({f'{k}_new': bool(new.get(k)) for k in SWITCHES_AUDIT})
+    _audit('set_options', keys=','.join(sorted(options)), **switches)
