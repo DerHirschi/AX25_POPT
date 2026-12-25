@@ -5,10 +5,10 @@ APRS monitor text over the S2 facade (R58, KOORDINATION>APRS-56): the core write
 One batch is open at a time, so the texts come back in the order the packets arrived. reset() (filter change,
 buffer deleted) drops what is waiting and any answer still under way.
 
-    q = MonTextQueue(send, insert)      send(packs, done) -> (job, reason); done(ok, error, texts)
+    q = MonTextQueue(send, insert)      send(packs, done) -> job (0 = refused); done(ok, error, texts)
                                         insert(texts) in the order of the packets
     q.add(packs)                        packets that pass the monitor filter
-    q.retry()                           from the tasker: a batch the core refused as busy goes out again,
+    q.retry()                           from the tasker: a refused batch (busy, no connection yet) goes out again,
                                         a batch without answer after OPEN_MAX_S is given up
 """
 import logging
@@ -17,7 +17,6 @@ from collections import deque
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from gui.guiMain.ui_access import QUERY_BUSY
 
 BATCH_MAX = 200             # packets per query (the RX buffer on opening goes in several)
 WAIT_MAX = 5000             # packets waiting for their text; older ones are dropped (counted)
@@ -78,12 +77,10 @@ class MonTextQueue:
                               f"APRS-Monitor: no monitor text from the core: {error}")
             self._next()
 
-        job, reason = self._send(batch, done)
+        job = self._send(batch, done)          # asynchronous (aprs_ui.query_then, job_done.result)
         if job:
             return
+        # refused: the core's limit of open queries or no connection yet; ui_access logs the reason
+        # (throttled). The batch goes out again, first, on the next retry(): order kept, WAIT_MAX bounds it
         self._open = False
-        if str(reason).endswith(QUERY_BUSY):
-            self._wait.extendleft(reversed(batch))      # again on the next retry()
-            return
-        log_throttled(logger, logging.WARNING, ('aprs_mon_text_refused', str(reason)[:40]),
-                      f"APRS-Monitor: monitor text not asked: {reason}")
+        self._wait.extendleft(reversed(batch))

@@ -495,7 +495,7 @@ class AISmonitor(tk.Toplevel):
         self._mon_text.add(shown)
 
     def _ask_mon_text(self, packs, done):
-        return aprs_ui.query_try(self, 'aprs.mon_text', done, packs=aprs_ui.packed(packs), loc=self._ais_loc())
+        return aprs_ui.query_then(self, 'aprs.mon_text', done, packs=aprs_ui.packed(packs), loc=self._ais_loc())
 
     def _insert_mon_text(self, texts):
         if self._quit or not texts:

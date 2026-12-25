@@ -3,6 +3,7 @@ aprs_dec.format_aprs_f_aprs_mon as before), the window only inserts it - in pack
 time, nothing of an old filter after reset. Calls MD<n>xxx only."""
 import unittest
 from datetime import datetime
+from types import SimpleNamespace
 from unittest import mock
 
 from gui.aprs.guiAPRS_Monitor import mon_text
@@ -29,9 +30,9 @@ class _Core:
     def send(self, packs, done):
         self.sent.append(list(packs))
         if self.refuse:
-            return 0, self.refuse
+            return 0
         self.open.append((packs, done))
-        return len(self.sent), ''
+        return len(self.sent)
 
     def answer(self, ok=True):
         packs, done = self.open.pop(0)
@@ -84,6 +85,26 @@ class TestQueue(unittest.TestCase):
         self.q.retry()
         self.core.answer()
         self.assertEqual(self.shown, ['MD1AAA', 'MD2AAA'])
+
+    def test_refused_without_connection_is_asked_again_in_order(self):
+        self.core.refuse = 'no connection to the core'
+        self.q.add([pk('MD1AAA')])
+        self.q.add([pk('MD2AAA')])
+        self.q.retry()
+        self.assertEqual(self.q.pending(), 2)
+        self.core.refuse = ''
+        self.q.retry()
+        self.core.answer()
+        self.assertEqual(self.shown, ['MD1AAA', 'MD2AAA'])
+
+    def test_window_asks_asynchronously(self):
+        """ APRS-61: aprs.mon_text is slow - the window asks it with query_then (job_done.result) """
+        from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
+        win = SimpleNamespace(_ais_loc=lambda: 'JO31AA')
+        with mock.patch('gui.aprs.aprs_ui.query_then', return_value=7) as then:
+            job = AISmonitor._ask_mon_text(win, [pk('MD1AAA')], 'done')
+        self.assertEqual(job, 7)
+        self.assertEqual(then.call_args[0][1:], ('aprs.mon_text', 'done'))
 
     def test_lost_answer_is_given_up(self):
         now = [100.0]
