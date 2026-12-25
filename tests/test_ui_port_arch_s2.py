@@ -111,7 +111,6 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',   # limit tables of the settings dialogs
     'ax25.ax25_ports.mcast.limits',
-    'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
 ))
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
 # no Tk, no core state, transitively over what they load
@@ -175,6 +174,8 @@ IMPORT_PURE = frozenset((
     'ax25.ax25_ports.tnc_emu.config',   # from the legacy list, proven pure: limits, normalize/validate of the config
     'ax25.ax25_ports.tnc_emu.setup',    # checks and plans of a port; add/apply work on the given store (POPT_CFG or
                                         # a test store), nothing at import
+    # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
+    'ax25.ax25_l3.eax_config', 'ax25.ax25_l3.rnr_courtesy',
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
