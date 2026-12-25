@@ -5,7 +5,8 @@ S2 (Fern-GUI), R63 (DEV-GUI/berichte/PLAN_R63_GUIMAIN_S2.md 2.): sound switches,
                                     marked dirty by sound.set, else built again after REFRESH_S (cheap: flags and
                                     a PATH lookup of the players)
     command  sound.set(sound_on=None, speech_on=None, engine=None) -> the new sound.state (result); engine 'gtts'
-                                    without the library stays the engine that is really set ('local')
+                                    without the library stays the engine that is really set ('local');
+                                    'gtts' really set: an INFO line and a security audit 'sound engine_gtts' (no text)
     command  sound.cue(name)        name from CUES; any other name -> CommandRefused at dispatch
     command  sound.speak(text, wait=True) -> {'queued': bool} (result); at most SPEAK_MAX characters.
                                     With engine 'gtts' the text goes to Google: no network release without DEV-Security
@@ -16,7 +17,8 @@ All local only, role operator. Tk-free (Python >= 3.8).
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import snapshot
-from sound.sound_const import ENGINES
+from cfg.logger_config import logger
+from sound.sound_const import ENGINES, ENGINE_GTTS
 
 REFRESH_S   = 5.0
 SPEAK_MAX   = 4000      # characters of one sound.speak (each line is cut by the voice itself, speech.MAX_TEXT)
@@ -73,6 +75,16 @@ def _save(sound_on, speech_on, engine):
         POPT_CFG.set_guiPARM_main(data)
 
 
+def _note_gtts():
+    """ R63 (Security): choosing the Google voice is logged and audited - never a spoken text """
+    logger.info("Sound: Google voice (gTTS) chosen over the UI facade: spoken texts go to Google")
+    try:
+        from core.security import get_security
+        get_security().audit('sound', 'engine_gtts')
+    except Exception as ex:
+        logger.error(f"Sound: audit of the Google voice failed: {ex!r}")
+
+
 @command('sound.set', role='operator', local_only=True, result=True, key='',
          args={'sound_on': (bool, None), 'speech_on': (bool, None), 'engine': (str, None)},
          choices={'engine': ENGINES})
@@ -85,6 +97,8 @@ def _sound_set(core, sound_on, speech_on, engine):
         snd.master_sprech_on = speech_on
     if engine is not None:
         engine = snd.set_speech_engine(engine) or snd.get_speech_engine()
+        if engine == ENGINE_GTTS:
+            _note_gtts()
     _save(sound_on, speech_on, engine)
     snaps = getattr(core, 'ui_snapshots', None)
     if snaps is not None:

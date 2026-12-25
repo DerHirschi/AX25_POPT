@@ -157,6 +157,12 @@ class TestSoundSet(_Base):
         self.assertEqual(done['result']['engine'], 'local')
         self.save.assert_called_once_with(None, None, 'local')  # saved as really set
 
+    def test_gtts_missing_not_audited(self):
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            self._call('sound.set', engine='gtts')
+        sec.audit.assert_not_called()
+
     def test_unknown_engine_refused_before_run(self):
         with self.assertRaises(CommandRefused):
             self._client().call('sound.set', engine='espeak')
@@ -165,6 +171,25 @@ class TestSoundSet(_Base):
 
 class TestSoundSetGtts(_Base):
     SOUND = FakeSound(gtts=True)
+
+    def test_logged_and_audited_without_text(self):
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec), \
+                self.assertLogs('PoPT', 'INFO') as logs:
+            self._call('sound.set', engine='gtts')
+        sec.audit.assert_called_once_with('sound', 'engine_gtts')
+        self.assertTrue(any('gTTS' in line for line in logs.output))
+
+    def test_audit_failure_never_breaks(self):
+        with mock.patch('core.security.get_security', side_effect=RuntimeError('x')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            self.assertTrue(self._call('sound.set', engine='gtts')['ok'])
+
+    def test_local_not_audited(self):
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            self._call('sound.set', engine='local')
+        sec.audit.assert_not_called()
 
     def test_gtts_installed(self):
         done = self._call('sound.set', engine='gtts')
