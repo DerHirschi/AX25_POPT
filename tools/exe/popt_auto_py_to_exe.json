@@ -1091,6 +1091,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.tnc_term_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.wizard.access_wizard"
     },
     {

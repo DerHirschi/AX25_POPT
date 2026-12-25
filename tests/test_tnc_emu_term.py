@@ -2,12 +2,14 @@
 real TNC2-EMU port) and the window under xvfb (open, send, close)."""
 import gc
 import socket
+import threading
 import time
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
 
 import cli  # noqa: F401  import order (circular imports in PoPT)
+from gui.tnc_term.targets import LocalTargets
 from gui.tnc_term.term_model import TermDecoder, History, TermModel, refused_command, refused_line, MAX_LINES
 from tests.test_tnc_emu_port import PORT_ID, setup_port_cfg, make_handler
 
@@ -60,7 +62,7 @@ class TestModelOnPort(unittest.TestCase):
         from ax25.ax25_ports.ax25Port_TNC2EMU import TNC2EMUPort
         setup_port_cfg({'start_mode': 'terminal', 'channels': 4})
         self.port = TNC2EMUPort(PORT_ID, make_handler())
-        self.model = TermModel(PortHandler(self.port))
+        self.model = TermModel(LocalTargets(PortHandler(self.port)))
         self.sock = None
 
     def tearDown(self):
@@ -172,8 +174,16 @@ class TestWindow(unittest.TestCase):
         setup_port_cfg({'start_mode': 'terminal'})
         self.port = TNC2EMUPort(PORT_ID, make_handler())
         self.manager = SimpleNamespace(tnc_term_win=None)
+        # R62b: the window reaches the port only through the facade tncterm.* (a core of its own, jobs run in pump)
+        import core.tnc_term_ui_port  # noqa: F401 (registers tncterm.*)
+        from core.ui_port.client import LocalClient
+        from tests.test_ui_port_s2_facade import fake_core
+        self.core = fake_core()
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.core.get_all_ports = lambda: {PORT_ID: self.port}
+        ui = LocalClient(self.core)
         self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager, style=None,
-                                        get_PH_mainGUI=lambda: PortHandler(self.port))
+                                        get_ui_client=lambda: ui)
 
     def tearDown(self):
         self.port.close_device()
@@ -186,6 +196,7 @@ class TestWindow(unittest.TestCase):
     def pump(self, win, cond, limit=2.0):
         end = time.monotonic() + limit
         while time.monotonic() < end and not cond():
+            self.core.ui_jobs.run_fast()
             self.port._rx()
             win._poll()
         return cond()
@@ -218,6 +229,7 @@ class TestWindow(unittest.TestCase):
     def assert_port_free(self):
         end = time.monotonic() + 2
         while time.monotonic() < end and self.port.occupant():
+            self.core.ui_jobs.run_fast()            # R62b: detach is a command of the facade
             self.port._rx()
         self.assertEqual(self.port.occupant(), '')
 
