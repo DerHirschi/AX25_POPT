@@ -215,17 +215,9 @@ def format_aprs_msg(aprs_frame: aprslib.parse, own_locator, full_aprs_frame: apr
         if k in ['weather', 'wx']:
             typ = 'APRS-WX'
 
-    if loc:
-        db_ent = USER_DB.get_entry(full_aprs_frame.get('from', ''), add_new=False)
-        if db_ent:
-            db_ent.LOC = loc
-            db_ent.Lat = aprs_frame['latitude']
-            db_ent.Lon = aprs_frame['longitude']
-            if type(dist) is float:
-                db_ent.Distance = float(dist)
-            if not db_ent.TYP and typ:
-                db_ent.TYP = typ
-
+    # A1 (R57, N161): formatting writes nothing into the User-DB any more - unthrottled, object positions
+    # in the sender's entry, distance to the window's locator. The only writer is the feed in the APRS RX
+    # path (ax25aprs/aprs_userdb_feed.py).
     return ret, dist
 
 

@@ -498,7 +498,7 @@ Part of these is fixed on purpose by `tests/test_aprs_send_lock.py` (R1–R5) an
 | D8 | digi, IGate | empty port list = no port | intended (decided 2026-12-22); by default nothing is sent |
 | D9 | IGate | rate limit passes 31 instead of 30 per minute, counts duplicates, drops excess | code |
 | D10 | IGate | unpacked third party goes to IS with `qAO` and the outer path | against the q construct rules: (known deviation, not changed) |
-| D11 | IGate | IS → RF (locked): no third-party wrapping, format name `position` never delivered by aprslib, missing `raw_message_text` – nothing would be sent (R5) | code, locked |
+| D11 | IGate | IS → RF (locked): no third-party wrapping, format name `position` never delivered by aprslib, missing `raw_message_text` – nothing would be sent (R5) | code, locked; note (R57, Testwache A1): IS → RF also goes through `send_APRS_as_UI` with `digi=True`; since N162 (4) such a frame keeps its original destination instead of `APZPOP` – decide with D11 when the lock is lifted. |
 | D12 | APRS-IS | login with `vers aprslib …` instead of PoPT | (known deviation, not changed) |
 | D13 | APRS-IS | RF → IS also with passcode `-1` | (known deviation, not changed) |
 | D14 | messages | reply-ack form uses up to five-digit decimal numbers (`{NNNNN}MM`); the APRS 1.1 addition has two-character numbers there | (known deviation, not changed) |
