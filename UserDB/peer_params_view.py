@@ -9,10 +9,10 @@ rows later.
     info_line(rec, lang, fmt_time)      modulo, DAMA, software, links, first and last seen
     empty_text(lang, available, learning_on)
 
-Records come from PeerParamsStore.get_all_ports(call) (UserDB/peer_params.py). Lower bounds (MaxFrame, Paclen) read
+Records come from PeerParamsStore.get_all_ports(call) (UserDB/peer_params.py; semantics peer_params_model.py). Lower bounds (MaxFrame, Paclen) read
 "at least n" unless the peer told them by XID. fmt_time(epoch) -> text is the caller's (e.g. the DE date format).
 """
-from UserDB import peer_params as pp
+from UserDB import peer_params_model as pp
 
 PARAM_LABELS = {'t1': 'T1', 'resp': None, 't3': 'T3', 'n2': 'N2', 'maxframe_min': 'MaxFrame',
                 'paclen_min': 'Paclen'}     # None: from the string table (pp_<param>)
