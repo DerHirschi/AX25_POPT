@@ -79,6 +79,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "UserDB.addressbook_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "UserDB.rights_ui_port"
     },
     {
