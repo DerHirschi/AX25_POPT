@@ -130,9 +130,6 @@
  "gui/guiDualPortMon.py": {
   "runtime_import": 1
  },
- "gui/guiMH/mh_limits_dlg.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/core_boot.py": {
   "POPT_CFG_write": 1,
   "live_handed": 3,
@@ -231,18 +228,8 @@
   "get_PH_mainGUI": 1,
   "live_handed": 3
  },
- "gui/plots/statistic/model.py": {
-  "runtime_import": 1
- },
- "gui/plots/statistic/panels.py": {
-  "runtime_import": 1
- },
- "gui/plots/statistic/retention_dlg.py": {
-  "runtime_import": 1
- },
  "gui/plots/statistic/window.py": {
-  "get_PH_mainGUI": 1,
-  "runtime_import": 2
+  "get_PH_mainGUI": 1
  },
  "gui/portgroup/model.py": {
   "runtime_import": 1

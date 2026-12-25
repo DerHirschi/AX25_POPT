@@ -19,7 +19,8 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
-from core.statistics import audit, csv_export
+import core.statistics.audit as audit
+import core.statistics.csv_export as csv_export
 from gui.gui_classes.guiCL_bind import bind_class_owned
 from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.guiCL_row_menu import call_from_shown, open_station_monitor
