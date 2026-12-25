@@ -73,8 +73,9 @@ class BBSMailSrvSettings(ttk.Frame):
         self._tip(ttk.Checkbutton(srv, text=t('mailsrv_allow_plain'), variable=v['allow_plain'],
                                   command=self._plain_note), 'allow_plain') \
             .grid(row=4, column=0, columnspan=4, sticky=tk.W, padx=6, pady=2)
-        self._plain_lbl = ttk.Label(srv, text='', wraplength=520, justify=tk.LEFT)
-        self._plain_lbl.grid(row=5, column=0, columnspan=4, sticky=tk.W, padx=6)
+        self._plain_lbl = ttk.Label(srv, text='', justify=tk.LEFT)
+        self._plain_lbl.grid(row=5, column=0, columnspan=4, sticky='we', padx=6)
+        self._follow_width(srv, self._plain_lbl, 12)
         v['dele_mode'] = tk.StringVar(self, value='trash')
         dele = ttk.Frame(srv)
         dele.grid(row=6, column=0, columnspan=4, sticky=tk.W, padx=6, pady=(2, 6))
@@ -119,8 +120,9 @@ class BBSMailSrvSettings(ttk.Frame):
         right = ttk.Frame(usr)
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6, pady=4)
         # the answer line under the list (the list gives way): never below the form, which has no room left
-        self._user_msg = ttk.Label(right, text='', wraplength=520, justify=tk.LEFT)
+        self._user_msg = ttk.Label(right, text='', justify=tk.LEFT)
         self._user_msg.pack(side=tk.BOTTOM, fill=tk.X)
+        self._follow_width(right, self._user_msg, 4)
         # GUI-340 items 3/4: a Treeview with columns as the other BBS tabs, and a scroll bar (lists may scroll)
         box = ttk.Frame(right)
         box.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
@@ -134,6 +136,11 @@ class BBSMailSrvSettings(ttk.Frame):
         self._list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self._list.bind('<<TreeviewSelect>>', self._pick_user)
         self._rows = []
+
+    @staticmethod
+    def _follow_width(frame, label, pad: int):
+        """ GUI-340 item 6: the label wraps at the width of its frame, as the other tabs (no fixed wraplength) """
+        frame.bind('<Configure>', lambda e: label.configure(wraplength=max(120, e.width - pad)), add='+')
 
     def _tip(self, widget, key: str):
         """ GUI-340 item 5: the tooltip mailsrv_tip_<key> of a technical field; returns the widget """

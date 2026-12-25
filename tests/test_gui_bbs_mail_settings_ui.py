@@ -80,6 +80,18 @@ class TestMailTabUi(unittest.TestCase):
             for key in TIP_FIELDS:
                 self.assertIn(STR_TABLE_BBS['mailsrv_tip_' + key][lang], texts, key)
 
+    def test_messages_follow_width(self):
+        page = self.page()
+        page.pack(fill=tk.BOTH, expand=True)
+        for label in (page._plain_lbl, page._user_msg):
+            frame = label.master
+            frame.event_generate('<Configure>', width=700, height=100)
+            wide = int(str(label.cget('wraplength')))
+            frame.event_generate('<Configure>', width=300, height=100)
+            narrow = int(str(label.cget('wraplength')))
+            self.assertGreater(wide, narrow)
+            self.assertLess(narrow, 300)
+
 
 if __name__ == '__main__':
     unittest.main()
