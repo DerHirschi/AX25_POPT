@@ -163,6 +163,7 @@ class TestRightClickMenubar(unittest.TestCase):
         utils._root_cl.view_mode = self.vm
         utils._getTabStr = lambda key: key
         utils._menubar_check_entries = lambda: GuiUtilities._menubar_check_entries(utils)
+        utils._qso_comp_entries = lambda: []          # R64 PRIO 92: compression entries (test_gui_qso_comp_menu)
         self.builders = {name: (lambda _t, f=getattr(GuiUtilities, name): f(utils))
                          for name in ('_inp_menu_entries', '_qso_menu_entries', '_mon_menu_entries')}
         self.root.update()

@@ -28,6 +28,7 @@ from cfg.string_tab_security import STR_TABLE_SECURITY
 from cfg.string_tab_config import STR_TABLE_CONFIG
 from cfg.string_tab_mon import STR_TABLE_MON
 from cfg.string_tab_pipe import STR_TABLE_PIPE
+from cfg.string_tab_qsomenu import STR_TABLE_QSOMENU
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_msgcenter import STR_TABLE_MC
@@ -6897,6 +6898,8 @@ STR_TABLE.update(STR_TABLE_PLANNER)
 STR_TABLE.update(STR_TABLE_DB)
 # DEV-GUI-2 (gap audit U7: pipe fields, pipe folder), see cfg/string_tab_pipe.py
 STR_TABLE.update(STR_TABLE_PIPE)
+# DEV-GUI-2 (R64 PRIO 92: QSO menu compression / User-DB sync), see cfg/string_tab_qsomenu.py
+STR_TABLE.update(STR_TABLE_QSOMENU)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

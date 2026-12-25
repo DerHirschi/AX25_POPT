@@ -300,8 +300,14 @@ class GuiUtilities:
                 ('action', 'Priv', lambda: self._root_cl.do_priv()),
                 ('sep',),
                 ('action', t('user_db'), lambda: mng.open_user_db_win()),
+                ('sep',)] + self._qso_comp_entries() + [
                 ('sep',),
                 ('action', t('clean_just_qso_win'), self._clear_qsoWin)] + self._menubar_check_entries()
+
+    def _qso_comp_entries(self) -> list:
+        """R64 PRIO 92: compression of the channel's connection and User-DB sync (gui/guiMain/qso_comp_menu.py)"""
+        from gui.guiMain.qso_comp_menu import QsoCompMenu
+        return QsoCompMenu(self._root_cl, self._getTabStr).entries(self._root_cl.channel_index)
 
     def _mon_menu_entries(self, _target=None) -> list:
         t = self._getTabStr
