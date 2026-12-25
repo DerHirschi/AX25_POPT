@@ -1,4 +1,3 @@
-import random
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk
@@ -156,9 +155,6 @@ class MonitorFrame(ttk.Frame):
         self.mon_txt.tag_raise(tk.SEL)
     # ================================
     def monitor_start_msg(self):
-        # tmp_lang = int(self.language)
-        # self.language = random.choice([0, 1, 2, 3, 4, 5, 6, 7, 8])
-        # SOUND.sprech(random.choice(WELCOME_SPEECH), wait=False)
         ban = POPT_BANNER.format(VER)
         tmp = ban.split('\r')
         for el in tmp:
@@ -207,12 +203,6 @@ class MonitorFrame(ttk.Frame):
         cut_to_limit(self)
         self.mon_txt.configure(state="disabled")
         self._scroller.after_insert(was_at_end, 1)
-        """
-        if 'Lob: ' in var:
-            var = var.split('Lob: ')
-            if len(var) > 1:
-                SOUND.sprech(var[1], wait=False)
-        """
 
     def mon_conf(self) -> dict:
         """ the decoder switches of the monitor (also for the station monitor windows, PRIO 65 D4) """
