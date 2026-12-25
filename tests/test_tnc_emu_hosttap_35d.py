@@ -15,6 +15,7 @@ import cli  # noqa: F401  import order (circular imports in PoPT)
 from ax25.ax25_ports.tnc_emu.hostmode import build_block, resp_short, resp_text, resp_data, C_MSG, C_CONN_INFO
 from ax25.ax25_ports.tnc_emu.hosttap import HostTap, IN, OUT
 from gui.tnc_term.host_trace import HostTrace, show
+from gui.tnc_term.targets import LocalTargets
 from gui.tnc_term.term_model import TermModel
 from tests.test_tnc_emu_port import PORT_ID, setup_port_cfg, make_handler
 from tests.test_tnc_emu_term import PortHandler
@@ -71,7 +72,7 @@ class TestPortTap(unittest.TestCase):
         from ax25.ax25_ports.ax25Port_TNC2EMU import TNC2EMUPort
         setup_port_cfg({'start_mode': 'terminal', 'channels': 4})
         self.port = TNC2EMUPort(PORT_ID, make_handler())
-        self.model = TermModel(PortHandler(self.port))
+        self.model = TermModel(LocalTargets(PortHandler(self.port)))
         self.sock = socket.create_connection(self.port.transport.local_address, timeout=2)
         self.sock.settimeout(0.05)
         self.spin(lambda: self.port.transport.connected)
@@ -205,7 +206,7 @@ class TestWindowTap(unittest.TestCase):
         self.addCleanup(win.destroy)
         win._getTabStr = lambda key: get_strTab(key, 1)
         win._model, win._after_id, win._closed, win._port_ids, win._shown = \
-            TermModel(PortHandler(port)), None, False, [], None
+            TermModel(LocalTargets(PortHandler(port))), None, False, [], None
         win._build()
         win._refresh_ports()
         self.assertFalse(win._tap_var.get())

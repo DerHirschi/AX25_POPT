@@ -14,7 +14,7 @@ from unittest import mock
 from core.boxmail import formats as fm
 from core.boxmail import store as st
 from core.boxmail.observer import BoxMailObserver, MAX_REST
-from gui.boxmail import hook
+from core.boxmail import hub          # R62b: the hub moved from gui/boxmail/hook into the core
 
 POPT = fm.FORMATS['popt']
 RULE = "===== ==== ====== ====== ====== ====== ====/==== ======"
@@ -167,21 +167,24 @@ class TestOnlyOutgoing(unittest.TestCase):
     def test_incoming_connection_is_no_box(self):
         seen = []
         incoming = NS(my_call_str='MD1USR', to_call_str='MD1BAD', ch_index=1, user_db_ent=None, is_incoming_conn=True)
-        real = hook.BoxMailHub(enabled=lambda: True)
-        real.observer = NS(feed_rx=lambda *a: seen.append(a), feed_tx=lambda *a: seen.append(a))
+        real = hub.BoxMailHub(enabled=lambda: True)
+        real.observer = NS(feed_rx=lambda *a: seen.append(a), feed_tx=lambda *a: seen.append(a), changes=0,
+                           last_box=('', ''))
         real.feed(incoming, 'RX', b'list\r')
+        real._drain()
         self.assertEqual(seen, [])
         outgoing = NS(my_call_str='MD1USR', to_call_str='MD1BBS', ch_index=1, user_db_ent=None,
                       is_incoming_conn=False)
         real.feed(outgoing, 'RX', b'list\r')
+        real._drain()
         self.assertEqual(len(seen), 1)
 
     def test_unknown_direction_is_not_observed(self):
         """ SECURITY>GUI-21 NIT: an error reading the flag means 'not observed' (fail closed) """
         def broken():
             raise RuntimeError('gone')
-        self.assertTrue(hook._incoming(NS(is_incoming_conn=broken)))
-        self.assertFalse(hook._incoming(NS()))                  # no flag at all: an outgoing link as before
+        self.assertTrue(hub._incoming(NS(is_incoming_conn=broken)))
+        self.assertFalse(hub._incoming(NS()))                  # no flag at all: an outgoing link as before
 
 
 if __name__ == '__main__':

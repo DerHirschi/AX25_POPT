@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from bbs import bbs_status as bs
+import bbs.bbs_status_const as bs           # constants only (S2, R62)
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_popup import popup_menu

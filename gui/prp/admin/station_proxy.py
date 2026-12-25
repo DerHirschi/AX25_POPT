@@ -122,6 +122,19 @@ class StationProxy:
         frames = [unpack(f) for f in answer.get('frames') or [] if isinstance(f, dict)]
         return int(answer.get('seq', seq)), frames, bool(answer.get('more'))
 
+    def mon_text_since(self, seq: int, last: int = 0, mon_cfg=None):
+        """ the same frames with their monitor text, rendered in the core (prp.mon_text, R62)
+        -> (newest seq, [(frame dict, text)], more) """
+        answer = core_query(self._owner, 'prp.mon_text', ch_id=self.ch_id, uid=self.uid, seq=int(seq),
+                            last=int(last), mon_cfg=dict(mon_cfg or {}))
+        if not answer:
+            return seq, [], False
+        answer = thaw(answer)
+        frames, texts = answer.get('frames') or [], answer.get('texts') or []
+        pairs = [(unpack(f), t if isinstance(t, str) else '') for f, t in zip(frames, texts)
+                 if isinstance(f, dict)]
+        return int(answer.get('seq', seq)), pairs, bool(answer.get('more'))
+
     # -- what the window and the tabs do
     def _call(self, name, done=None, **args):
         def failed(ok, error):

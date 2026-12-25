@@ -657,6 +657,15 @@ class TestPopupWindow(unittest.TestCase):
         from gui import guiNotifyPopup
         self.gp = guiNotifyPopup
         guiNotifyPopup._win = None
+        guiNotifyPopup._busy.update(job=0, ticks=0)
+
+        def call_result(win, name, done, **args):           # R62b: the core's notify.popup_take, run here
+            from core.notify import notify_ui_port
+            done(True, '', getattr(notify_ui_port, '_popup_take')(None))
+            return 7, ''
+        p = patch.object(guiNotifyPopup.core_link, 'call_result', call_result)
+        p.start()
+        self.addCleanup(p.stop)
 
     def tearDown(self):
         self.popup.reset()

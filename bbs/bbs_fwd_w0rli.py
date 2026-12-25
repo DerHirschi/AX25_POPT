@@ -16,10 +16,7 @@ from bbs.bbs_charset import prop_addr_ok, prop_bid_ok
 from bbs.bbs_constant import (FWD_RESP_OK, FWD_RESP_N_OK, FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_HLD,
                               FWD_RESP_ERR, GET_MSG_STRUC)
 
-MODE_AUTO = 'AUTO'
-MODE_FBB = 'FBB'
-MODE_W0RLI = 'W0RLI'
-FWD_MODES = (MODE_AUTO, MODE_FBB, MODE_W0RLI)
+from bbs.bbs_constant import MODE_AUTO, MODE_FBB, MODE_W0RLI, FWD_MODES     # noqa: E402,F401 (R62: old names)
 FWD_MODE_FIELD = 'fwd_mode'
 
 PROMPT = b'>\r'

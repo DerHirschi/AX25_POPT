@@ -284,7 +284,8 @@ class GuiTasker:
             # APRS - MSG Spooler
             self.add_tasker_q(self._gui_root.toplevel_manager.update_aprs_spooler_task)
             # Notification popups (core/notify target 'popup' -> gui/guiNotifyPopup.py)
-            self.add_tasker_q(guiNotifyPopup.tasker, self._gui_root.main_win)
+            # R62b: the main window object - its client asks notify.popup_take, the popup opens on main_win
+            self.add_tasker_q(guiNotifyPopup.tasker, self._gui_root)
 
             if SOUND.master_sound_on:
                 # TODO Sound Task
@@ -391,7 +392,7 @@ class GuiTasker:
             port_state = int((snapshot(self._gui_root, 'core_state') or {}).get('glb_port_blocking', 0) or 0)
         except (TypeError, ValueError):
             port_state = 0
-        mode = incoming_mode.current_mode()
+        mode = incoming_mode.current_mode(self._gui_root)
         self._Alarm_Frame.set_PortBlocking(set_on=incoming_mode.icon_on(mode, port_state), mode=mode)
 
     def check_port_blocking(self):

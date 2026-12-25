@@ -39,9 +39,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from fnc.lzhuf import LZHUF_Comp, MAX_OUT_MAIL, MAX_S_MAIL
 
-CFG_ON       = 'passive_fwd'            # main switch, off by default
-CFG_CALLS    = 'passive_fwd_calls'      # listed stations (base calls), empty by default
-CFG_HOLD_P   = 'passive_fwd_hold_p'     # hold private mail until the sysop releases it, on by default
+from bbs.bbs_passive_const import CFG_ON, CFG_CALLS, CFG_HOLD_P, base_call, norm_calls   # noqa: E402,F401
 
 LISTEN_PORT_TYPES = KISSDEVICES         # shared medium only: AXIP/Telnet ports never hear other sessions
 # R37 (user): the AXIP port of PoPT's own MCast server is a shared medium too, all members' frames pass it.
@@ -67,22 +65,6 @@ DROP_HAVE      = 'have'
 DROP_PARSE     = 'parse'
 
 _B1_RE = re.compile(r'B[12]')
-
-
-def base_call(call) -> str:
-    return str(call or '').strip().upper().split('-')[0]
-
-
-def norm_calls(calls) -> list:
-    """ Settings text / list -> sorted base calls (letters and digits only) """
-    if isinstance(calls, str):
-        calls = calls.replace(',', ' ').split()
-    out = set()
-    for call in calls or []:
-        call = base_call(call)
-        if call and call.isalnum() and len(call) <= 6:
-            out.add(call)
-    return sorted(out)
 
 
 MARK_HEARD = 'PF_HEARD:'          # pms_in_mark: a station of the heard session already has the mail

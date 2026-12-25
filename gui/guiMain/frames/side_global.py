@@ -21,13 +21,13 @@ until then it is the DX alarm of before - see the marker STATION_ALARM below.
 """
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
-from core.security import remote_lock
 from gui.guiMain import incoming_mode
 from gui.guiMain.incoming_mode import MODE_ALLOW, MODE_REJECT
-from gui.guiMain.ui_access import core_call_then, snapshot
+from gui.guiMain.ui_access import core_call_result, core_call_then, snapshot
 from gui.routing.common import Tooltip
 from sound.popt_sound import SOUND
 
@@ -110,21 +110,38 @@ def _sched_set(root, on: bool, done=None):
     return '' if sent else 'refused'
 
 
-def _rlock_state(_root):
-    return remote_lock.is_remote_locked()
+def _rlock_info(root):
+    """ R62b: security.icon 'remote_lock' {'locked', 'by', 'since', 'error'}; no answer: None """
+    snap = snapshot(root, 'security.icon')
+    lock = snap.get('remote_lock') if isinstance(snap, Mapping) else None
+    return dict(lock) if isinstance(lock, Mapping) else None   # snapshots are frozen (MappingProxyType)
 
 
-def _rlock_set(_root, on: bool, _done=None):
-    if remote_lock.set_remote_locked(on, by=BY):
-        return ''
-    return remote_lock.lock_state().get('error') or 'not saved'
+def _rlock_state(root):
+    """ R62b: locked or not (fail closed in the core: an error is locked); no answer: None """
+    lock = _rlock_info(root)
+    return None if lock is None else lock.get('locked') is not False
+
+
+def _rlock_set(root, on: bool, done=None):
+    """ R62b: command security.remote_lock_set (the core switches, stores and audits it, by='gui'): '' when sent -
+        done(ok, error) when the core ran it - else the reason """
+    def answered(ok, error, result=None):
+        result = result if isinstance(result, dict) else {}
+        if ok and result.get('ok') and not result.get('stored'):
+            error, ok = result.get('error') or 'not saved', False      # it applies, but not on disk
+        elif ok and not result.get('ok'):
+            error, ok = result.get('error') or 'refused', False
+        (done or (lambda _ok, _error: None))(bool(ok), str(error or ''))
+    sent = core_call_result(root, 'security.remote_lock_set', answered, on=bool(on))
+    return '' if sent else 'refused'
 
 
 BY = 'gui'
 SVC_KEYS = {'sched': 'gtab_glb_sched', 'rlock': 'gtab_glb_rlock'}
 # name: (owner, state(root) -> bool | None (no API), set(root, on, done) -> '' or the error); the switches of
 # ASYNC_SERVICES are commands: '' = sent, done(ok, error) when the core ran it
-ASYNC_SERVICES = ('sched',)
+ASYNC_SERVICES = ('sched', 'rlock')
 SERVICES = {
     'sched':  ('DEV-Scheduler', _sched_state, _sched_set),
     'rlock':  ('DEV-Security', _rlock_state, _rlock_set),
@@ -152,9 +169,13 @@ def set_service(root, name, on: bool, done=None) -> str:
         return type(ex).__name__
 
 
-def block_state(_root=None) -> bool:
-    """ True: the stored global incoming mode takes no new connects (security center, R43) """
-    return incoming_mode.current_mode() != MODE_ALLOW
+def block_state(_root=None):
+    """ True: the stored global incoming mode takes no new connects (security center, R43); None: not readable
+        (R62b: the switch is disabled then, it shows neither open nor closed) """
+    mode = incoming_mode.current_mode(_root)
+    if mode == incoming_mode.MODE_UNKNOWN:
+        return None
+    return mode != MODE_ALLOW
 
 
 # ===================================================================== Tk
@@ -276,7 +297,7 @@ class GlobalTab:
         if service_state(self._root, name) is None:
             return f"{text}\n{self._tr('gtab_glb_svc_missing').format(SERVICES[name][0])}"
         if name == 'rlock':
-            st = remote_lock.lock_state()
+            st = _rlock_info(self._root) or {}
             if st.get('locked') and st.get('since'):
                 text += '\n' + self._tr('gtab_glb_rlock_since').format(
                     time.strftime('%d.%m. %H:%M', time.localtime(st['since'])), st.get('by', ''))
@@ -364,7 +385,9 @@ class GlobalTab:
         if time.monotonic() >= getattr(self, '_dx_wait', 0.0) and dx_active(dx) != self.dx_var.get():
             self.dx_var.set(dx_active(dx))
         blocked = block_state(self._root)
-        if blocked != self.block_var.get():
+        # R62b: not readable - disabled and half set (ttk 'alternate'): neither open nor closed
+        self.block_box.state(['disabled', 'alternate'] if blocked is None else ['!disabled', '!alternate'])
+        if blocked is not None and blocked != self.block_var.get():
             self.block_var.set(blocked)
         for name, box in self.svc_boxes.items():
             state = service_state(self._root, name)

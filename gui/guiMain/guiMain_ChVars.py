@@ -1,6 +1,6 @@
 import time
 import tkinter as tk
-from cfg.cfg_fnc import set_obj_att_fm_dict, convert_obj_to_dict
+from cfg.obj_attr import set_obj_att_fm_dict, convert_obj_to_dict     # pure (R62b)
 from cfg.constant import MAX_SYSOP_CH, SERVICE_CH_START
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG

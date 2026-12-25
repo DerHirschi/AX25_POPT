@@ -11,7 +11,8 @@ Thread rule: put() in the port thread, take()/stop() in the GUI thread; one lock
 import threading
 from collections import deque
 
-IN, OUT = 'in', 'out'
+from .host_const import IN, OUT  # noqa: F401 (R62: for the terminal window without the tap)
+
 MAX_BYTES = 64 * 1024           # pending copy at most (both directions); the window takes it every 50 ms
 
 

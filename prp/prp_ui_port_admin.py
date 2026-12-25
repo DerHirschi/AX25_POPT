@@ -13,6 +13,7 @@ jobs of the PRP admin window (remote commands with an answer) run in the core, t
     prp.cache          query (slow), admin: one cache entry {value, ts, wire_bytes} (packed, masked)
     prp.log_lines      query, admin: the live log records of the remote after a sequence number
     prp.mon_lines      query, admin: the remote monitor frames of the link after a sequence number (step 2b)
+    prp.mon_text       query, admin: the same frames with their monitor text, rendered in the core (R62)
     prp.file_save      command, admin: writes a downloaded file (prp/prp_ui_port_files.py)
 
 Masking (KOORDINATION>PRP-58 point 1, fail closed): the config, user database and system info of the remote leave
@@ -37,6 +38,8 @@ from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query, snapshot
 from core.ui_port.streams import pack, unpack
+from prp.prp_const import PRP_FLAG, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_PRP_ADMIN
+from prp.prp_dec_fnc import decode_prp_metadata
 from prp.prp_station_view import is_station, link_prp
 from prp.prp_ui_port import ARGS, STATES_REFRESH_S, _conns, _target
 
@@ -356,10 +359,81 @@ MON_LAST_MAX = 400              # frames the window shows when a station is chos
 MON_DROP = frozenset(('axip_add',))     # no address of the remote's AXIP peer leaves the core
 
 
+# R62 (KOORDINATION>PRP-64): no password or clear text of PRP login frames (23/24) nor of PRP admin frames (27: the
+# config, user data and logs of other stations, passwords included) leaves the core - neither as payload
+# (prp.mon_lines) nor in the text (prp.mon_text). The decoded lines of such items go too; the header line stays
+# (the decoder shows no nonce or hash). A frame whose PRP content cannot be read counts as one (fail closed).
+MON_MASK_OPTS = frozenset((PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_PRP_ADMIN))
+MON_TEXT_MAX = 4000             # characters of the text of one frame
+MON_CFG = {'aprs_dec': bool, 'nr_dec': bool, 'hex_out': bool, 'distance': bool, 'decoding': str, 'prp_dec': str}
+MON_PRP_DEC = ('off', 'short', 'full')
+# SECURITY>PRP-54 SOLL 1: mon_text renders in the tasker round (like mon_lines) - at most MON_LINES_MAX frames a call,
+# and the answer within MON_TEXT_BUDGET (text and payload); the newest kept, the cut reported
+MON_TEXT_BUDGET = 96 * 1024
+
+
+def _clean_prp(conf) -> bool:
+    """ the payload is PRP frames only, none of them login or admin (SECURITY>PRP-54 MUSS 1) """
+    prp_mon = conf.get('prp_mon')
+    if isinstance(prp_mon, dict):
+        items = [it for it in prp_mon.get('items') or () if isinstance(it, dict)]
+        return (bool(items) and not prp_mon.get('rest')
+                and all(it.get('opt') is not None and it.get('opt') not in MON_MASK_OPTS for it in items))
+    frames, rest = decode_prp_metadata(bytes(conf.get('payload') or b''))
+    return bool(frames) and not rest and all(f.get('opt_id') not in MON_MASK_OPTS for f in frames)
+
+
+def _masked_opts(conf) -> bool:
+    """ the frame carries a PRP login or admin frame, or its PRP content cannot be read, or (SECURITY>PRP-54 MUSS 1)
+    it is on a connection with PRP (MonRing marks prp_conn) and its payload is not clean PRP: a later fragment of a
+    long admin answer carries neither the flag nor items """
+    try:
+        prp_mon = conf.get('prp_mon')
+        if isinstance(prp_mon, dict):
+            if any(isinstance(it, dict) and it.get('opt') in MON_MASK_OPTS for it in prp_mon.get('items') or ()):
+                return True
+        payload = bytes(conf.get('payload') or b'')
+        if conf.get('prp_conn') and payload:
+            return not _clean_prp(conf)
+        if PRP_FLAG not in payload:
+            return False
+        frames, _rest = decode_prp_metadata(payload)
+        return any(f.get('opt_id') in MON_MASK_OPTS for f in frames or ())
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('prp_ui_port_mon_mask', type(ex).__name__),
+                      f'PRP facade: monitor frame not readable, payload masked ({type(ex).__name__})')
+        return True
+
+
+def _safe_frame(conf) -> dict:
+    """ a copy of a monitor frame without the AXIP address and, for a PRP login / admin frame, without its
+    payload and decoded lines (prp_masked = True) """
+    out = {k: v for k, v in conf.items() if isinstance(k, str) and k not in MON_DROP}
+    if not _masked_opts(conf):
+        return out
+    out['payload'] = b''
+    out['prp_masked'] = True
+    prp_mon = conf.get('prp_mon')
+    if isinstance(prp_mon, dict):
+        items = []
+        for it in prp_mon.get('items') or ():
+            if isinstance(it, dict):
+                it = dict(it)
+                info = it.get('info')
+                if isinstance(info, dict):
+                    it['info'] = {k: v for k, v in info.items() if k != 'lines'}
+                it.pop('data', None)
+                it.pop('text', None)
+                items.append(it)
+        out['prp_mon'] = dict(prp_mon, items=items, rest=b'')
+    return out
+
+
 def _plain_frame(conf) -> dict:
-    """ a decoded monitor frame as packed plain data; a value that is not plain is left out (logged once) """
+    """ a decoded monitor frame as packed plain data (_safe_frame); a value that is not plain is left out (logged
+    once) """
     out = {}
-    for k, v in conf.items():
+    for k, v in _safe_frame(conf).items():
         if not isinstance(k, str) or k in MON_DROP:
             continue
         try:
@@ -385,3 +459,69 @@ def _mon_lines(core, ch_id, uid, seq, last):
     more = len(items) > MON_LINES_MAX
     items = items[:MON_LINES_MAX]
     return {'seq': items[-1][0] if more else newest, 'frames': [_plain_frame(c) for _s, c in items], 'more': more}
+
+
+def _mon_cfg(mon_cfg) -> dict:
+    """ the settings of the monitor tab: known keys with their type only, else ValueError """
+    if mon_cfg is None:
+        return {}
+    out = {}
+    for k, v in mon_cfg.items():
+        typ = MON_CFG.get(k)
+        if typ is None:
+            raise ValueError(f'mon_cfg: unknown key {str(k)[:20]!r}')
+        if not isinstance(v, typ) or (typ is str and len(v) > 20):
+            raise ValueError(f'mon_cfg: {k} must be {typ.__name__}')
+        out[k] = v
+    if out.get('prp_dec', 'short') not in MON_PRP_DEC:
+        raise ValueError(f'mon_cfg: prp_dec one of {", ".join(MON_PRP_DEC)}')
+    return out
+
+
+def _mon_render(conf, cfg) -> str:
+    """ the monitor text of one (safe) frame as the main monitor shows it, cut at MON_TEXT_MAX; '' if it fails """
+    from ax25.ax25_util.ax25monitor import monitor_frame_inp
+    try:
+        text = monitor_frame_inp(dict(conf), dict(cfg, port_name=f"P:{conf.get('port', 0)}"))
+    except Exception as ex:         # foreign data: a broken frame must not stop the others
+        log_throttled(logger, logging.WARNING, ('prp_ui_port_mon_text', type(ex).__name__),
+                      f'PRP facade: monitor frame not rendered ({type(ex).__name__})')
+        return ''
+    text = str(text or '')
+    return text if len(text) <= MON_TEXT_MAX else text[:MON_TEXT_MAX - 5] + ' ...\n'
+
+
+@query('prp.mon_text', role='admin', local_only=True,
+       args=dict(ARGS, seq=(int, 0), last=(int, 0), mon_cfg=(dict, None)))
+def _mon_text(core, ch_id, uid, seq, last, mon_cfg):
+    """ the remote monitor frames after seq with their monitor text: {seq, frames (packed), texts, more} - the
+    limits of prp.mon_lines; last=n: the last n; mon_cfg: the tab's settings (MON_CFG) """
+    cfg = _mon_cfg(mon_cfg)
+    if not 0 <= last <= MON_LINES_MAX:
+        raise ValueError(f'last: 0..{MON_LINES_MAX}')
+    ring = getattr(_target(core, ch_id, uid), 'mon_ring', None)
+    if ring is None:
+        return {'seq': seq, 'frames': [], 'texts': [], 'more': False}
+    if last:
+        newest, items = ring.last(last)
+        more = False
+    else:
+        newest, items = ring.after(seq, MON_LINES_MAX)
+        more = len(items) > MON_LINES_MAX
+        items = items[:MON_LINES_MAX]
+        newest = items[-1][0] if more else newest
+    rows = [(s, _safe_frame(c)) for s, c in items]
+    rows = [(s, c, _mon_render(c, cfg)) for s, c in rows]
+    cut, used, keep = False, 0, []
+    for s, c, text in (reversed(rows) if last else rows):
+        used += len(text) + 2 * len(c.get('payload') or b'') + 256
+        if keep and used > MON_TEXT_BUDGET:
+            cut = True
+            break
+        keep.append((s, c, text))
+    if last:
+        keep.reverse()
+    elif cut:
+        more, newest = True, keep[-1][0]
+    return {'seq': newest, 'frames': [_plain_frame(c) for _s, c, _t in keep], 'texts': [t for _s, _c, t in keep],
+            'more': more, 'cut': cut}

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from ax25.ax25_ports.tnc_emu.config import PORT_TYPE
 from fnc.str_fnc import get_strTab
-from gui.tnc_term.targets import EmuTarget, TARGET_KINDS, TermTarget, find_targets
+from gui.tnc_term.targets import LocalTargets, EmuTarget, TARGET_KINDS, TermTarget, find_targets
 from gui.tnc_term.term_model import TermModel
 
 TERM_KEYS = ('t2e_term_title', 't2e_term_open', 't2e_term_port', 't2e_term_connect', 't2e_term_disconnect',
@@ -109,7 +109,7 @@ class TestFindTargets(unittest.TestCase):
 class TestModelOnTargets(unittest.TestCase):
     def setUp(self):
         self.handler = Handler({4: SimpleNamespace(port_kind='KISSSER', device_is_running=True, portname='TNC')})
-        self.model = TermModel(self.handler, kinds=(FakeTarget,))
+        self.model = TermModel(LocalTargets(self.handler, kinds=(FakeTarget,)))
 
     def test_confirm_connect_send_take(self):
         self.assertEqual(self.model.ports(), [(4, '4: TNC')])
@@ -139,7 +139,7 @@ class TestModelOnTargets(unittest.TestCase):
         self.assertEqual(self.model.message, ('t2e_term_closed', (4,)))
 
     def test_emu_target_is_not_confirmed(self):
-        model = TermModel(Handler({1: emu_port()}))
+        model = TermModel(LocalTargets(Handler({1: emu_port()})))
         self.assertEqual(model.confirm_text(1), ())
 
 
@@ -177,7 +177,7 @@ class TestWindowConfirm(unittest.TestCase):
         import tkinter as tk
         from gui.tnc_term.term_win import TncTermWin
         handler = Handler({4: SimpleNamespace(port_kind='KISSSER', device_is_running=True, portname='TNC')})
-        model = TermModel(handler, kinds=(FakeTarget,))
+        model = TermModel(LocalTargets(handler, kinds=(FakeTarget,)))
         win = TncTermWin.__new__(TncTermWin)
         tk.Toplevel.__init__(win, self.root)
         self.addCleanup(win.destroy)

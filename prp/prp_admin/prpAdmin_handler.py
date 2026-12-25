@@ -62,30 +62,8 @@ MAX_RESPONSE_BODY = 256 * 1024
 ENCODE_INLINE_MAX = 4 * 1024       # bis hier im Port-Thread kodieren (wenige ms)
 
 
-# Sub-OP-IDs (0-31)
-ADMIN_SUB_OP = {
-    'GET_CONFIG':       0,
-    'SET_CONFIG':       1,
-    'GET_USERDB':       2,
-    'SET_USERDB':       3,
-    'GET_STATS':        4,
-    'CLEAR_STATS':      5,
-    'GET_LOGS':         6,
-    'CLEAR_LOGS':       7,
-    'DISCONNECT_ALL':   8,
-    'RESTART_POPT':     9,
-    'REBOOT':           10,
-    'SHUTDOWN':         11,
-    'FILE_DOWNLOAD':    12,
-    'FILE_CHUNK_REQ':   13,
-    'SYS_INFO':         14,
-    'PING':             15,
-    'RUN_COMMAND':      16,
-    'CANCEL':           17,     # v2: laufende Antwort abbrechen, {"s": seq}; keine Antwort
-}
-SUB_OP_CANCEL = 17
-
-SUB_OP_NAME = {v: k for k, v in ADMIN_SUB_OP.items()}
+# Sub-OP-IDs (0-31): in admin_const since R62 (the admin window reads them there)
+from .admin_const import ADMIN_SUB_OP, SUB_OP_CANCEL, SUB_OP_NAME  # noqa: E402
 
 # Sub-OP-ID -> (Default-op, erlaubte ops)
 # Die Sub-OP-ID im Admin-Flag ist maßgeblich (Lese-/Schreib-/Systemaktion). Das Feld

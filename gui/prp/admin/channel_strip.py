@@ -14,7 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from prp.prp_admin.prpAdmin_client import JOB_QUEUED, JOB_SENT, JOB_RECEIVING
+from prp.prp_admin.admin_const import JOB_QUEUED, JOB_SENT, JOB_RECEIVING
 from .theme import tr, palette, theme_bg, theme_fg, fmt_duration, fmt_bytes
 
 STRIP_H   = 22      # px, Höhe der Zeitleiste

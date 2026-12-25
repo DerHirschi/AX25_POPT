@@ -27,12 +27,7 @@ PART_SUFFIX = '.part'
 
 TOTAL_MAX   = 1 << 30       # listed bytes of one fetch; more is refused (a remote names the sizes itself)
 SPACE_RESERVE = 64 << 20    # free space left in the target folder after the fetch
-ST_LISTING  = 'listing'
-ST_CONFIRM  = 'confirm'     # the list came, the user is asked (confirm returned None; answer() goes on)
-ST_FETCHING = 'fetching'
-ST_DONE     = 'done'
-ST_FAILED   = 'failed'
-ST_STOPPED  = 'stopped'
+from .admin_const import ST_LISTING, ST_CONFIRM, ST_FETCHING, ST_DONE, ST_FAILED, ST_STOPPED  # noqa: E402 (R62)
 
 
 def folder_name(call: str, now=None) -> str:

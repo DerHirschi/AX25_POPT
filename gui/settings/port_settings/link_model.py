@@ -10,7 +10,7 @@ A value the user did not change is not written back (like device_model): an unch
 byte-identical, also with an odd stored type (1 instead of True) or an unknown kernel mode (hand edit).
 parm_axip_fail is gone (R43 gap audit): no code read it (only the MH list counts AXIP failures, per station).
 """
-from ax25.ax25_ports.axip_dupe import AXIP_I_DUPE_DEFAULT_S
+from ax25.ax25_ports.axip_dupe_const import AXIP_I_DUPE_DEFAULT_S     # R62: without the filter class
 from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES, KERNEL_OUTGOING_DEFAULT
 from ax25.ax25_ports.port_limits import PORT_LIMITS
 

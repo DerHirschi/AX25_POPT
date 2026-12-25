@@ -17,20 +17,59 @@ cfg.get and cfg.set: they live on the GUI's computer (sketch §3.3, Art H).
 cfg_changed is coalesced per area: while one waits for its collector, a newer change of the same area adds nothing -
 the version in it is the one of the first change; the collector reads the area again (cfg.get) and gets the newest.
 
+Fields the core keeps (CORE_FIELDS): cfg.set / cfg.set_many on glb_rights always take block_list from the core and
+ignore the one sent - the block list changes only through rights.block_list_set (checked, saved, audited); a window
+that sent its old copy with another glb key would else free a call blocked just before (R62b, KOORDINATION>
+CONFIG-104 SOLL, RECHTE>KOORDINATION-81). Other ways (file import over cfg_transfer, console) are unchanged.
+
 cfg.get and cfg.set need the role admin for now: an area may hold passwords (web listeners, links). A finer split
 per area is for S3 (DEV-Security).
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import contextlib
+import copy
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
 
+CORE_FIELDS = {'glb_rights': ('block_list',)}     # area -> keys that cfg.set never takes from the caller
+
+
 def _cfg():
     from cfg.popt_config import POPT_CFG
     return POPT_CFG
+
+
+def _lock(cfg):
+    """ the config's RLock: reading the core's fields and writing the area happen in one step """
+    lock = getattr(cfg, '_cfg_lock', None)
+    return lock if lock is not None else contextlib.nullcontext()
+
+
+def _with_core_fields(cfg, area, value):
+    """ value with the CORE_FIELDS of area as the core has them now (call it under _lock(cfg)) """
+    keys = CORE_FIELDS.get(area)
+    if not keys or not isinstance(value, dict):
+        return value                    # not a dict: set_area refuses it with its own reason
+    _version, current = cfg.get_area(area)
+    current = current if isinstance(current, dict) else {}
+    value = dict(value)
+    for key in keys:
+        if value.get(key) != current.get(key):
+            log_throttled(logger, logging.DEBUG, ('ui_cfg_core_field', area, key),
+                          f"UI cfg.set: {area}.{key} differs from the core's, the core's stays "
+                          f"(changed only by its own command)")
+        if key in current:
+            value[key] = copy.deepcopy(current[key])
+        else:
+            value.pop(key, None)
+    return value
 
 
 def attach(events, cfg=None):
@@ -71,7 +110,8 @@ def _cfg_set(core, area, value, base_version):
     """ replaces one area of the main config if base_version is still the current one; saved soon """
     cfg = _cfg()
     try:
-        cfg.set_area(area, value, base_version)
+        with _lock(cfg):
+            cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
     except ValueError as ex:            # StaleVersion is a ValueError too: an expected answer, not an error
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
     cfg.request_save()
@@ -102,12 +142,14 @@ def _cfg_set_many(core, items):
     set_areas = getattr(cfg, 'set_areas', None)
     if callable(set_areas):             # DEV-Config (CONFIG>CORE-32): checks every area first, then writes
         try:
-            set_areas([dict(item) for item in items])
+            with _lock(cfg):
+                set_areas([dict(item, value=_with_core_fields(cfg, item['area'], item['value'])) for item in items])
         except ValueError as ex:        # StaleVersion: 'area1, area2' (every stale one)
             raise JobFailed(f'{type(ex).__name__}: {ex}') from None
         cfg.request_save()
         return
     with cfg._cfg_lock:                 # RLock: set_area takes it again; nobody else writes in between
+        items = [dict(item, value=_with_core_fields(cfg, item['area'], item['value'])) for item in items]
         stale = []
         old = []
         for item in items:

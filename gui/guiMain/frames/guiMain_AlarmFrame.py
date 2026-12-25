@@ -1,16 +1,16 @@
 import importlib.util
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from types import SimpleNamespace
 
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
-from core.security import remote_lock
 from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health_of, router_tip, security_of, \
     web_active, web_problems
-from gui.guiMain.incoming_mode import tip_key
+from gui.guiMain.incoming_mode import icon_unknown, tip_key
 from gui.guiMain.ui_access import core_call, core_query, snapshot
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
@@ -408,14 +408,14 @@ class AlarmIconFrame(tk.Frame):
         if self._service_state.get('web') != active:
             self._service_state['web'] = active
             self._status_frame.set_icon_state('web', active)
-        security, level = self._security_read()
+        security, level, lock = self._security_read()
         self._service_state['security'] = security
         health = self._router_read()
         self._service_state['router'] = health.get('level') != 'off'
         self.show_router_health(health)
         self._show_web_problems(web_problems())
         self.show_security_level(*level)
-        self.show_remote_lock(remote_lock.lock_state())
+        self.show_remote_lock(lock)
 
     @staticmethod
     def _web_read() -> bool:
@@ -430,9 +430,15 @@ class AlarmIconFrame(tk.Frame):
             snap = snapshot(getattr(self, '_main_gui', None), 'security.icon')
         except Exception:       # the icon must never break the tasker
             snap = None
+        lock = snap.get('remote_lock') if isinstance(snap, Mapping) else None
+        lock = dict(lock) if isinstance(lock, Mapping) else None     # snapshots are frozen (MappingProxyType)
+        if lock is None:                        # no answer: as shown; never shown: locked (fail closed, R62b)
+            last = getattr(self, '_remote_lock', None)
+            lock = dict(zip(('locked', 'by', 'since', 'error'), last)) if last else {'locked': True,
+                                                                                    'error': 'no answer'}
         if snap is None:
-            return self._service_state.get('security', False), (self._sec_level or ('off', 0))
-        return security_of(snap)
+            return self._service_state.get('security', False), (self._sec_level or ('off', 0)), lock
+        return (*security_of(snap), lock)
 
     def _router_read(self) -> dict:
         """ router_health() from the query routing.health; no answer: as shown """
@@ -543,6 +549,13 @@ class AlarmIconFrame(tk.Frame):
     def set_PortBlocking(self, set_on=True, mode=None):
         if mode is not None:
             self._incoming_mode = mode          # the tooltip says it (R43, SKIZZE_R43_EINGANGSMODUS)
+            unknown = icon_unknown(mode)
+            # R62b: a mode the core does not tell blinks - neither open nor closed, the tooltip says why; set again
+            # when a short warning blink (set_PortBlocking_warning) ended it meanwhile
+            if unknown != getattr(self, '_mode_unknown', False) or \
+                    (unknown and not self._status_frame.get_icon_alarm_state('conn_block')):
+                self._mode_unknown = unknown
+                self._status_frame.set_icon_alarm_state('conn_block', unknown)
         if self._glb_port_blocking == set_on:
             return
         self._status_frame.set_icon_state('conn_block', set_on)

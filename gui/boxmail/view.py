@@ -2,33 +2,68 @@
 
 The table shows the list of one box as the observer kept it (core.boxmail); a double click opens a local copy or,
 with a connection to that box on the active channel, sends exactly one 'R n' line (user decision 22.12.: at once,
-no question). The right-click menu only opens and copies (rule N5); reading and deleting are buttons. """
+no question). The right-click menu only opens and copies (rule N5); reading and deleting are buttons.
+R62b (BBS-146): the lists and copies come from the core's hub over the facade (boxmail.boxes / list / read,
+boxmail.delete), asked while the tab is shown, at most one question at a time (SOURCE: the seam of the tests). """
 import codecs
+import time
 import tkinter as tk
 from types import SimpleNamespace
 from tkinter import messagebox, ttk
 
-from core.boxmail.store import MAX_BOXES
+from core.boxmail.box_const import MAX_BOXES   # constants only (S2, R62)
 from gui.boxmail import model
 from gui.boxmail import hook
-from gui.boxmail.hook import get_hub
 from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.ui_access import channel_snap, channel_state, core_call
 
 WRAP = 280
+POLL_S = 2.0            # the list of the shown box is asked again after this (boxmail_changed: at most every 2 s)
+BOXES_S = 10.0          # the box list of the combobox
+
+
+class PortSource:
+    """ the facade: done(ok, error, answer) in the Tk thread. The reads are slow queries - asked only through
+        ui_access.core_query_then (its job_done.result, through the beat slow_takt), never synchronously """
+
+    def __init__(self, gui_root):
+        self._root = gui_root
+
+    def boxes(self, done):
+        if not ui_access.core_query_then(self._root, 'boxmail.boxes', done):
+            done(False, 'refused', None)
+
+    def rows(self, own: str, box: str, done):
+        if not ui_access.core_query_then(self._root, 'boxmail.list', done, own=own, box=box):
+            done(False, 'refused', None)
+
+    def read(self, own: str, box: str, nr: int, done):
+        if not ui_access.core_query_then(self._root, 'boxmail.read', done, own=own, box=box, nr=nr):
+            done(False, 'refused', None)
+
+    def delete(self, own: str, box: str, nr: int, done):
+        if not ui_access.core_call_then(self._root, 'boxmail.delete', lambda ok, err: done(ok, err, ok),
+                                        own=own, box=box, nr=nr):
+            done(False, 'refused', None)
 
 
 class BoxMailView(ttk.Frame):
+    SOURCE = PortSource
     def __init__(self, parent, gui_root, tr, height=12):
         super().__init__(parent)
         self._gui_root = gui_root
         self._tr = tr
-        self._hub = get_hub(gui_root)
+        self._src = self.SOURCE(gui_root)
         self._boxes = []                # [(own, box)] in the combobox
+        self._known = []                # [(own, box)] the core keeps lists of (boxmail.boxes)
         self._box = ('', '')            # shown box
-        self._seen_changes = -1
+        self._rows_now = {}             # {nr: row} of the shown box (boxmail.list)
+        self._rows_box = ('', '')       # ... of this box
+        self._unstored = False
+        self._asking = 0                # questions on their way
+        self._next_list = self._next_boxes = 0.0
         self._seen_conn = None
         self._read_win = None
         self._build(height)
@@ -95,13 +130,48 @@ class BoxMailView(ttk.Frame):
         hook.set_enabled(self._on.get(), owner=self._gui_root)
 
     # ------------------------------------------------------------------ data
-    def _store(self):
-        own, box = self._box
-        return self._hub.store_for(own) if own and box else None
-
     def _rows(self) -> dict:
-        store = self._store()
-        return store.rows(self._box[1]) if store is not None else {}
+        return self._rows_now if self._rows_box == self._box else {}
+
+    def _ask(self, ask, done, *args):
+        self._asking += 1
+
+        def back(ok, error, answer):
+            self._asking -= 1
+            if self.winfo_exists():
+                done(answer if ok else None)
+        ask(*args, back)
+
+    def _ask_boxes(self):
+        self._next_boxes = time.monotonic() + BOXES_S
+        self._ask(self._src.boxes, self._boxes_done)
+
+    def _boxes_done(self, answer):
+        if isinstance(answer, list):
+            known = [tuple(p) for p in answer if isinstance(p, (list, tuple)) and len(p) == 2]
+            if known != self._known:
+                self._known = known
+                self._fill_combo()
+
+    def _ask_list(self):
+        own, box = self._box
+        self._next_list = time.monotonic() + POLL_S
+        if own and box:
+            self._ask(self._src.rows, lambda a, k=(own, box): self._list_done(k, a), own, box)
+
+    def _list_done(self, key, answer):
+        if not isinstance(answer, dict):
+            return
+        rows = {}
+        for nr, row in (answer.get('rows') or {}).items():
+            try:
+                rows[int(nr)] = dict(row)
+            except (TypeError, ValueError):
+                continue
+        changed = (key, rows, bool(answer.get('unstored'))) != (self._rows_box, self._rows_now, self._unstored)
+        self._rows_box, self._rows_now, self._unstored = key, rows, bool(answer.get('unstored'))
+        if changed and key == self._box:
+            self._refresh()
 
     def _selected(self):
         sel = self._tree.selection()
@@ -123,24 +193,26 @@ class BoxMailView(ttk.Frame):
     # ------------------------------------------------------------------ tasker
     def tasker(self) -> bool:
         """ called while the tab is shown """
-        self._hub.observer.tick()
         conn_box = self._conn_box()
-        changed = self._hub.observer.changes != self._seen_changes
         if conn_box != self._seen_conn:
             self._seen_conn = conn_box
             if conn_box[1]:
                 self._box = conn_box            # follow the active channel
-            changed = True
-        if changed:
-            self._seen_changes = self._hub.observer.changes
             self._fill_combo()
             self._refresh()
+            self._next_list = 0.0
         else:
             self._update_buttons()
+        if not self._asking:
+            now = time.monotonic()
+            if now >= self._next_boxes:
+                self._ask_boxes()
+            if now >= self._next_list:
+                self._ask_list()
         return False
 
     def _fill_combo(self):
-        boxes = model.known_boxes()
+        boxes = list(self._known)
         if self._box[1] and self._box not in boxes:
             boxes.append(self._box)
         if not self._box[1] and boxes:
@@ -154,6 +226,7 @@ class BoxMailView(ttk.Frame):
         if 0 <= i < len(self._boxes):
             self._box = self._boxes[i]
             self._refresh()
+            self._ask_list()
 
     def _refresh(self):
         sel = self._selected()
@@ -169,8 +242,7 @@ class BoxMailView(ttk.Frame):
             self._state.configure(text=self._tr('bxm_none_yet').format(self._box[1]))
         else:
             self._state.configure(text=self._tr('bxm_count').format(len(rows)))
-        store = self._store()
-        if store is not None and self._box[1] and store.is_unstored(self._box[1]):
+        if self._box[1] and self._rows_box == self._box and self._unstored:
             # gap audit R42 L30: no room for a new box folder - say it here, not only in the log
             text = self._tr('bxm_unstored').format(MAX_BOXES)
             self._state.configure(text=f"{self._state.cget('text')}\n{text}")
@@ -220,10 +292,18 @@ class BoxMailView(ttk.Frame):
             self._open(nr)
 
     def _open(self, nr: int):
-        store = self._store()
-        if store is None:
+        own, box = self._box
+        if not box:
             return
-        text = store.read_msg(self._box[1], nr)
+        self._ask(self._src.read, lambda text, k=(own, box): self._show(k, nr, text), own, box, nr)
+
+    def _show(self, key, nr: int, answer):
+        if isinstance(answer, dict):                    # {text, cut} (boxmail.read, SECURITY>BBS-59 K1)
+            text = str(answer.get('text') or '') + ('\n…' if answer.get('cut') else '')
+        else:
+            text = answer
+        if text is None or key != self._box:
+            return
         row = self._rows().get(nr, {})
         if self._read_win is None or not self._read_win.winfo_exists():
             self._read_win = BoxMailReadWin(self, self._tr)
@@ -234,14 +314,12 @@ class BoxMailView(ttk.Frame):
 
     def _delete(self):
         nr = self._selected()
-        store = self._store()
-        if nr is None or store is None or not self._is_stored(nr):
+        if nr is None or not self._box[1] or not self._is_stored(nr):
             return
         if not messagebox.askyesno(self._tr('bxm_delete'), self._tr('bxm_delete_ask').format(nr, self._box[1]),
                                    icon='warning', parent=self.winfo_toplevel()):
             return
-        store.delete_msg(self._box[1], nr)
-        self._refresh()
+        self._src.delete(self._box[0], self._box[1], nr, lambda ok, err, _a: self._ask_list())
 
 
 class BoxMailReadWin(tk.Toplevel):

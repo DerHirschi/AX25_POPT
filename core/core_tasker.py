@@ -234,6 +234,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._dx_mode_task)
             self._add_task_to_q(self._station_debug_task)
             self._add_task_to_q(self._db_state_task)
+            self._add_task_to_q(self._boxmail_task)
             """"""
             self._task_timer_1sec = time.monotonic() + 1
             return True
@@ -290,6 +291,12 @@ class PoPTCoreTasker:
         except Exception as ex:
             log_throttled(logger, logging.WARNING, 'core_station_dump',
                           f"Core-Tasker: station dump failed ({type(ex).__name__})")
+
+    @staticmethod
+    def _boxmail_task():
+        """ R62b (DEV-BBS): the box mail hub's round - switch, settled reads, boxmail_changed (never raises) """
+        from core.boxmail import hub
+        hub.tick()
 
     def _station_debug_task(self):
         """ PRIO 65 D3 (DEV-Logs): station debug, off unless a sysop switched a call on. Returns at once when

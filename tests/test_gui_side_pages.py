@@ -314,7 +314,7 @@ class TestGlobalTab(unittest.TestCase):
         self.parent.pack()
         # R43: the block switch reads the stored incoming mode of the security center - here the last one set
         patcher = mock.patch.object(sg.incoming_mode, 'current_mode',
-                                    lambda: self.blocked[-1] if self.blocked else 'allow')
+                                    lambda _owner=None: self.blocked[-1] if self.blocked else 'allow')
         patcher.start()
         self.addCleanup(patcher.stop)
         with mock.patch.object(sg, 'dx_of', return_value=None):
@@ -426,24 +426,59 @@ class TestGlobalTab(unittest.TestCase):
         self.assertIn('enabled', param_tips.AUTO_SWITCHES)
         self.assertIn("rt_auto_enabled", inspect.getsource(tab_config))
 
-    def test_remote_lock_uses_the_security_api(self):
-        rl = mock.Mock(is_remote_locked=mock.Mock(return_value=False), set_remote_locked=mock.Mock(return_value=True),
-                       lock_state=mock.Mock(return_value={'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': ''}))
-        with mock.patch.object(sg, 'remote_lock', rl):
-            self.assertFalse(sg.service_state(self.main, 'rlock'))
-            self.assertEqual(sg.set_service(self.main, 'rlock', True), '')
-            rl.set_remote_locked.assert_called_once_with(True, by='gui')
+    def test_remote_lock_over_the_facade(self):
+        """ R62b (DEV-Security): state from the snapshot security.icon 'remote_lock', the switch sends the command
+        security.remote_lock_set (the core stores and audits it, by='gui'); applied but not stored is an error """
+        lock = {'locked': False, 'by': '', 'since': 0, 'error': ''}
+        sent, answers, got = [], [], []
+        snap0 = sg.snapshot
+
+        def snap(root, name):
+            return {'remote_lock': dict(lock)} if name == 'security.icon' else snap0(root, name)
+
+        def call(_root, name, done, **args):
+            sent.append((name, args))
+            answers.append(done)
+            return 7
+        with mock.patch.object(sg, 'snapshot', snap), mock.patch.object(sg, 'core_call_result', call):
+            self.assertIs(sg.service_state(self.main, 'rlock'), False)
+            self.assertEqual(sg.set_service(self.main, 'rlock', True, done=lambda ok, e: got.append((ok, e))), '')
+            self.assertEqual(sent, [('security.remote_lock_set', {'on': True})])
+            answers[-1](True, '', {'ok': True, 'stored': True, 'error': ''})
+            self.assertEqual(got, [(True, '')])
+            sg.set_service(self.main, 'rlock', True, done=lambda ok, e: got.append((ok, e)))
+            answers[-1](True, '', {'ok': True, 'stored': False, 'error': 'not saved (OSError)'})
+            self.assertEqual(got[-1], (False, 'not saved (OSError)'))
+            sg.set_service(self.main, 'rlock', True, done=lambda ok, e: got.append((ok, e)))
+            answers[-1](False, 'role too low')
+            self.assertEqual(got[-1], (False, 'role too low'))
+            lock.update(locked=True, by='gui', since=1.0e9)
             self.assertIn('gtab_glb_rlock_since', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
-            rl.set_remote_locked.return_value = False           # applies, but not stored: shown as an error
-            rl.lock_state.return_value = {'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': 'not saved (OSError)'}
-            self.assertEqual(sg.set_service(self.main, 'rlock', True), 'not saved (OSError)')
             reported = []
             self.main.sysMsg_to_monitor = reported.append
             self.tab.svc_vars['rlock'].set(True)
             with mock.patch.object(sg, 'dx_of', return_value=None):
                 self.tab._on_service('rlock')
+                answers[-1](True, '', {'ok': False, 'stored': False, 'error': 'refused'})
             self.assertEqual(reported, ['gtab_glb_svc_failed'])
+        with mock.patch.object(sg, 'snapshot', lambda _root, _name: None):
+            self.assertIsNone(sg.service_state(self.main, 'rlock'))        # no answer: no switch, nothing sent
+            self.assertEqual(sg.set_service(self.main, 'rlock', True), 'n/a')
+        lock.update(error='not saved (OSError)')
+        with mock.patch.object(sg, 'snapshot', snap):
             self.assertIn('gtab_glb_rlock_err', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
+
+    def test_block_switch_disabled_when_the_mode_is_unknown(self):
+        """ R62b: the core does not tell the incoming mode - the switch shows neither open nor closed """
+        with mock.patch.object(sg.incoming_mode, 'current_mode', lambda _owner=None: sg.incoming_mode.MODE_UNKNOWN):
+            self.assertIsNone(sg.block_state(self.main))
+            before = self.tab.block_var.get()
+            self.tab.sync()
+            self.assertTrue(self.tab.block_box.instate(['disabled', 'alternate']))   # neither open nor closed
+            self.assertEqual(self.tab.block_var.get(), before)
+        self.tab.sync()
+        self.assertFalse(self.tab.block_box.instate(['disabled']))
+        self.assertFalse(self.tab.block_box.instate(['alternate']))
 
     def test_fwd_switch(self):
         self.assertTrue(self.tab.fwd_var.get())

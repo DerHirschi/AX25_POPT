@@ -8,6 +8,8 @@ Read (admin: partner addresses and settings of the box):
                                                        queued_bl}} (BBS.get_partner_states, never blocks)
     query   bbs.suggestions          (slow: DB)        partner suggestions, PRIO 58c (BBS.get_partner_suggestions)
     query   bbs.fwdneg_drafts        (memory)          finished FWDNEG negotiations (BBS.get_fwdneg_drafts)
+    query   bbs.passive_stats        (memory)          {rx_*/drop_*: int} counters of the passive forward
+                                                       (PassiveForward.stats, R62b; at most STATS_MAX_KEYS)
 Write (admin, job_done; result where the window needs the answer):
     command bbs.cfg_apply(cfg)       slow, result      {ok, errors [[field, text key, value]], note}: BBS.apply_cfg,
                                                        without a running BBS bbs_cfg_check.apply_offline (saved,
@@ -35,6 +37,7 @@ SUGGEST_KINDS = ('direct', 'second', 'partner_bad')     # = partner_model.SUGGES
 SUGGEST_STATES = ('declined', 'accepted')
 FWDNEG_KINDS = ('AUTH', 'CODE')
 MID_MAX = 2 ** 31 - 1
+STATS_MAX_KEYS = 32            # counters of the passive forward (it has about 12)
 
 
 def _bbs(core):
@@ -75,6 +78,21 @@ def _partner_states(core):
     if bbs is None:
         return {}
     return plain_out(bbs.get_partner_states() or {})
+
+
+@query('bbs.passive_stats', role='admin', local_only=True)
+def _passive_stats(core):
+    """ the counters of the passive forward (rx_* taken, drop_* dropped): memory only, the counters have their own
+        lock; only int values of rx_/drop_ keys, at most STATS_MAX_KEYS (R62b BBS-146) """
+    from bbs.bbs_passive_fwd import PassiveForward
+    out = {}
+    for key, val in sorted((PassiveForward.stats() or {}).items()):
+        if len(out) >= STATS_MAX_KEYS:
+            break
+        if isinstance(key, str) and key.startswith(('rx_', 'drop_')) and len(key) <= TEXT_MAX \
+                and isinstance(val, int) and not isinstance(val, bool):
+            out[key] = val
+    return out
 
 
 @query('bbs.suggestions', role='admin', local_only=True, slow=True)

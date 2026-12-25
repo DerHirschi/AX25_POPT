@@ -1,21 +1,23 @@
 """
 PRIO 86 E7 (user wish, KOORDINATION>GUI-147): the address book of the message center.
-No second data store: the entries are User-DB entries with the marks of DEV-UserDB (UserDB/addressbook.py,
-Tk-free, any thread - in memory, no DB lock). List with search and 'favourites only', below it the editor
-(call, name, @-route, note, favourite); new / apply / remove from the book (the User-DB entry stays) / mail to.
+No second data store: the entries are User-DB entries with the marks of DEV-UserDB, reached through the facade
+addressbook.* (UserDB/addressbook_ui_port.py, R62b USERDB-80): list and 'mail to' are queries, save / remove are
+commands whose job_done refreshes the list (refused: the text, the input stays). List with search and
+'favourites only', below it the editor (call, name, @-route, note, favourite); new / apply / remove from the book
+(the User-DB entry stays) / mail to.
 Groups and distribution lists come in stage 2. No window scroll: the list scrolls in itself.
 """
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from UserDB import addressbook as ab
+from UserDB.addressbook_fields import NOTE_MAX, base_call
+from gui.guiMain import ui_access
 from gui.guiToplevelBase import PoPTToplevel
 
 WIN_SIZE = (780, 520)
 STAR = '★'
 COLUMNS = (('fav', '', 28, 'center'), ('call', 'mc_ab_call', 110, 'w'), ('name', 'mc_ab_name', 150, 'w'),
            ('route', 'mc_ab_route', 220, 'w'), ('note', 'mc_ab_note', 220, 'w'))
-NOTE_MAX = 200
 
 
 def book_values(row: dict) -> tuple:
@@ -94,7 +96,8 @@ class AddressBookWin(PoPTToplevel):
     # ------------------------------------------------------------------ data
     def refresh(self, keep: str = ''):
         keep = keep or self.selected_call()
-        rows = ab.address_book(self._query.get(), fav_only=bool(self._fav_only.get()), limit=500)
+        rows = ui_access.core_query(self._root_win, 'addressbook.list', query=self._query.get().strip()[:12],
+                                    fav_only=bool(self._fav_only.get()), limit=500) or []
         self._rows = rows
         self._tree.delete(*self._tree.get_children())
         for row in rows:
@@ -136,24 +139,37 @@ class AddressBookWin(PoPTToplevel):
     def _save(self):
         call = self._vars['call'].get().strip().upper()
         note = self._vars['note'].get().strip()[:NOTE_MAX]
-        ok = bool(call) and ab.save(None, call, name=self._vars['name'].get().strip(),
-                                    route=self._vars['route'].get().strip(), note=note, fav=bool(self._fav.get()))
-        if not ok:
+        if not call:
             self._state.configure(text=self._getTabStr('mc_ab_bad_call'))
             return
-        self._state.configure(text=self._getTabStr('mc_ab_added').format(call))
-        self.refresh(keep=ab.split_address(call)[0].split('-')[0])
+
+        def done(ok, error):
+            if not self.winfo_exists():
+                return
+            if not ok:                      # refused by the core: its text, the input stays
+                self._state.configure(text=self._getTabStr('mc_ab_bad_call' if error in ('', 'ab_err_call', None)
+                                                           else str(error)))
+                return
+            self._state.configure(text=self._getTabStr('mc_ab_added').format(call))
+            self.refresh(keep=base_call(call))
+        ui_access.core_call_then(self._root_win, 'addressbook.save', done, call=call,
+                                 name=self._vars['name'].get().strip(), route=self._vars['route'].get().strip(),
+                                 note=note, fav=bool(self._fav.get()))
 
     def _remove(self):
         call = self.selected_call()
         if not call or not messagebox.askyesno(self._getTabStr('mc_ab_title'),
                                                self._getTabStr('mc_ab_remove_ask').format(call), parent=self):
             return
-        ab.remove(None, call)
-        self._new()
-        self.refresh()
+
+        def done(ok, _error):
+            if self.winfo_exists():
+                self._new()
+                self.refresh()
+        ui_access.core_call_then(self._root_win, 'addressbook.remove', done, call=call)
 
     def _mail_to(self):
         call = self.selected_call()
         if call and self._on_mail_to is not None:
-            self._on_mail_to(ab.address_of(None, call).replace(' ', ''))
+            address = ui_access.core_query(self._root_win, 'addressbook.address_of', call=call) or call
+            self._on_mail_to(str(address).replace(' ', ''))

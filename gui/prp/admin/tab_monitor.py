@@ -5,7 +5,8 @@ Jedes mitgehörte Paket läuft ein zweites Mal über diesen Link. Deshalb stehen
 gleich neben dem Start-Knopf, und die Kopfzeile sagt, was der Monitor gerade kostet.
 
 Daten: Der Kern puffert die Remote-Monitor-Pakete je Verbindung (prp/prp_mon_ring.py); das Fenster holt sie
-über prp.mon_lines (R56 2b) und reicht die neuen per add_packet() herein.
+über prp.mon_text (R62: mit dem Monitortext, im Kern gerendert und ohne PRP-Login-/Admin-Inhalte) und reicht
+die neuen per add_packet() herein.
 Steuerung: PRP-State-Update (OPT 26) wie im alten Remote-Monitor-Fenster.
 """
 import datetime
@@ -13,7 +14,6 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_util.ax25monitor import monitor_frame_inp
 from cfg.constant import PARAM_MAX_MON_LEN, PARAM_MAX_MON_TREE_ITEMS, ENCODINGS
 from cfg.logger_config import logger
 from fnc.mon_decode import payload_text
@@ -62,6 +62,14 @@ def tree_row(pack: dict, encoding: str = 'Auto'):
            pack.get('ctl_flag', ''), pack.get('pid_flag', ''), len(payload), text[:200])
     return [tk_filter_bad_chars(v) if isinstance(v, str) else v for v in row]
 
+
+def masked_note(pack) -> str:
+    """ R62 KANN (SECURITY>PRP-55): the core masked this frame (prp_masked) - a PRP login/admin frame or, on a
+    connection that carried PRP, a payload that is not clean PRP (up to 1 h, fail closed). Said in the text, so no one
+    takes the empty frame for a fault. """
+    if not isinstance(pack, dict) or not pack.get('prp_masked'):
+        return ''
+    return f"   └─▶ [{tr('prpa_mon_masked')}]\n"
 
 class MonitorTab(TabBase):
     def __init__(self, master, win):
@@ -250,8 +258,8 @@ class MonitorTab(TabBase):
             return
         self._load_remote_settings()
         self._toggle_filter(False)
-        for pack in self.win.monitor_history(uid)[-HISTORY_ON_SWITCH:]:
-            self._add(pack, history=True)
+        for pack, text in self.win.monitor_history(uid)[-HISTORY_ON_SWITCH:]:
+            self._add(pack, text, history=True)
         self._see_end()
 
     def _load_remote_settings(self):
@@ -322,13 +330,18 @@ class MonitorTab(TabBase):
     # ==================================================================
     # Pakete
     # ==================================================================
-    def add_packet(self, pack: dict):
-        """ Neues Paket der ausgewählten Station (Tk-Thread, vom Fenster) """
-        self._add(pack)
+    def mon_cfg(self) -> dict:
+        """ die Anzeige-Einstellungen für prp.mon_text: der Kern rendert den Text (R62) """
+        return {'distance': False, 'aprs_dec': bool(self._aprs_var.get()), 'nr_dec': bool(self._nr_var.get()),
+                'hex_out': bool(self._hex_var.get()), 'decoding': str(self._enc_var.get())}
+
+    def add_packet(self, pack: dict, text: str = ''):
+        """ Neues Paket der ausgewählten Station mit seinem Monitortext aus dem Kern (Tk-Thread, vom Fenster) """
+        self._add(pack, text)
         if self._follow_var.get():
             self._see_end()
 
-    def _add(self, pack, history=False):
+    def _add(self, pack, text='', history=False):
         if not isinstance(pack, dict):
             return
         self._count += 1
@@ -337,19 +350,8 @@ class MonitorTab(TabBase):
             self._last_rx = time.time()
         is_tx = bool(pack.get('tx', False))
         tag = ('tx',) if is_tx else ()
-        conf = {
-            'distance':  False,
-            'port_name': f"P:{pack.get('port', 0)}",
-            'aprs_dec':  bool(self._aprs_var.get()),
-            'nr_dec':    bool(self._nr_var.get()),
-            'hex_out':   bool(self._hex_var.get()),
-            'decoding':  str(self._enc_var.get()),
-        }
-        try:
-            text = tk_filter_bad_chars(monitor_frame_inp(pack, conf))
-        except Exception as ex:          # fremde Daten: ein kaputtes Paket darf den Tab nicht anhalten
-            logger.warning(f'PRP-Admin Monitor: {ex}')
-            text = ''
+        text = tk_filter_bad_chars(text) if isinstance(text, str) else ''     # gerendert im Kern (prp.mon_text)
+        text += masked_note(pack)
         if text:
             txt = self._txt
             txt.configure(state='normal')

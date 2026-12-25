@@ -257,5 +257,76 @@ class TestNewRegistration(unittest.TestCase):
             NetSession(core, 'admin').call('notify.test')
 
 
+
+class CfgHub(FakeHub):
+    """ a fake hub with a notify config that holds test secrets """
+    def cfg(self):
+        return {'targets': {'telegram': {'token': TOKEN, 'chat_ids': CHAT + ', 42', 'api_url': URL},
+                            'log': {'enabled': True}}}
+
+
+class TestPopupTake(FacadeCase):
+    def setUp(self):
+        super().setUp()
+        from core.notify import popup
+        self.popup = popup
+        popup.reset()
+        self.addCleanup(popup.reset)
+
+    def test_takes_and_empties(self):
+        self.with_hub(CfgHub())
+        self.popup.put('Port 1 down', now=5.0)
+        self.popup.put('Ban 192.0.2.7: login', now=6.0)
+        with assert_no_logs(self):
+            ans = nup._popup_take(None)
+        self.assertEqual(ans, {'items': [[5.0, 'Port 1 down'], [6.0, 'Ban 192.0.2.7: login']], 'dropped': 0,
+                               'cut': False})                       # the IP stays (local target, local_only)
+        self.assertEqual(nup._popup_take(None)['items'], [])        # the queue is empty afterwards
+        self.assertEqual(self.sec.audits, [])                       # no audit
+
+    def test_secrets_replaced(self):
+        self.with_hub(CfgHub())
+        self.popup.put(f'bad {TOKEN} at {URL}/bot chat {CHAT} item 42')
+        text = nup._popup_take(None)['items'][0][1]
+        for secret in (TOKEN, URL, CHAT):
+            self.assertNotIn(secret, text)
+        self.assertIn('item 42', text)                              # short values are not searched for
+        self.with_hub(FakeHub())                                    # counter-check: without config nothing changes
+        self.popup.put(f'bad {TOKEN}')
+        self.assertIn(TOKEN, nup._popup_take(None)['items'][0][1])
+
+    def test_bounded_and_clean(self):
+        self.with_hub(None)
+        self.popup.put('x' * (nup.POPUP_TEXT_MAX + 50) + '\x07')
+        ans = nup._popup_take(None)
+        self.assertEqual(len(ans['items'][0][1]), nup.POPUP_TEXT_MAX)
+        self.assertTrue(ans['cut'])
+        for i in range(self.popup.QUEUE_MAX + 3):
+            self.popup.put(f'm{i}')
+        ans = nup._popup_take(None)
+        self.assertEqual(len(ans['items']), nup.POPUP_MAX)
+        self.assertEqual(ans['dropped'], 3)
+        self.popup.put('bell\x07 ok')
+        self.assertEqual(nup._popup_take(None)['items'][0][1], 'bell ok')       # control characters go
+
+    def test_admin_local_only(self):
+        from core.ui_port import COMMANDS, CommandRefused
+        c = COMMANDS['notify.popup_take']
+        self.assertEqual((c.role, c.local_only, c.result), ('admin', True, True))   # full IPs: admin only
+        core = fake_core()
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        core.ui_tasker_thread = threading.current_thread()
+        for role in ('viewer', 'operator'):                       # SECURITY>CONFIG-45 SOLL 1
+            with self.subTest(role), self.assertRaises(CommandRefused):
+                LocalClient(core, role=role).call('notify.popup_take')
+        self.assertTrue(LocalClient(core, role='admin').call('notify.popup_take'))   # counter-check
+        for role in ('operator', 'admin'):
+            with self.subTest(role), self.assertRaises(CommandRefused):      # never from the network (IPs, S4)
+                NetSession(core, role).call('notify.popup_take')
+        import test_ui_port_s2_security as SEC
+        self.assertNotIn('notify.popup_take', SEC.NET_COMMANDS)
+        self.assertNotIn('notify.popup_take', SEC.NET_QUERIES)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -117,7 +117,9 @@ IMPORT_PURE = frozenset((
     'cfg.logger_config', 'cfg.log_helpers', 'cfg.cfg_notices',      # no state at import since CONFIG-86
     'cfg.units', 'cfg.port_kind',       # from the legacy list, proven pure (R60 CONFIG-99 1.): unit and port kind tables
     'ax25.ax25_l3.eax_config',          # from the legacy list, proven pure (R60): EAX limits of the settings dialogs
+    'core.security_modes',              # R62b KOORDINATION>SECURITY-146: incoming modes without core.security
     'cli.station_text_rules', 'core.pipe_model',    # R61 CONFIG-100: station text rules, pipe checks (settings pages)
+    'cfg.obj_attr',                     # R62b CONFIG-103: object <-> dict of its data (guiMain_ChVars)
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
     'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',
     'ax25aprs.aprs_tracer_model',
@@ -157,6 +159,7 @@ IMPORT_PURE = frozenset((
     'UserDB.overview_rows',
     'UserDB.userdb_fields', 'UserDB.rights_values',         # window field lists, rights tab values (USERDB-72)
     'UserDB.peer_params_model', 'UserDB.peer_params_view',  # peer parameter records and their text (USERDB-72)
+    'UserDB.addressbook_fields',        # address book constants and text helpers (R62b USERDB-80)
     'core.rights_notes',                                    # notes of the rights editors, F-RM1 sets (USERDB-72)
     'core.rights', 'core.rights.roles', 'core.rights.identity', 'core.rights.caps',   # the rights model; shared
     'core.rights.policy', 'core.rights.registry', 'core.rights.legacy',               # registry in a holder (R59)
@@ -177,8 +180,18 @@ IMPORT_PURE = frozenset((
                                         # a test store), nothing at import
     # R61 (DEV-TNC): the port group window
     'ax25.ax25_ports.port_group_model', # group config defaults, normalizing, core check; no lock (stays in port_group)
+    # R62 (DEV-TNC): the host trace of the TNC terminal window; codes and IN/OUT in tnc_emu.host_const
+    'ax25.ax25_ports.tnc_emu.hostmode', # host mode block codec, no I/O: decoder classes, no port/thread/POPT_CFG
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
     'ax25.ax25_l3.rnr_courtesy',
+    # R62 (DEV-BBS, BBS-146): checks and pure helpers of the BBS settings and the message center
+    'bbs.bbs_cfg_check',                # value checks of the BBS settings; FWD_MODES/SF_PW_TYPES from bbs_constant
+    'bbs.bbs_bl_group',                 # BL group names and overview of the given config
+    'bbs.bbs_fwd_window',               # forward windows: norm, text, state of the given config (automation.rules)
+    'bbs.bbs_path',                     # R: line parser (moved from bbs.bbs_fnc, the old names stay there)
+    'cfg.pms_compose_cfg',              # defaults and normalizers of signatures and quote config (no POPT_CFG)
+    # R62 (KOORDINATION>PRP-64): what the remote config editor shows for a path (schema texts, lock prediction)
+    'prp.prp_admin.prpAdmin_fields',
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
@@ -186,6 +199,7 @@ IMPORT_PURE_DEPS = frozenset((
     'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
     'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
     'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
+    'cfg.cfg_schema',                   # R62 CONFIG-102: the schema over all areas (probe: pure; no direct GUI import)
     'ax25.ax25Error', 'ax25.ax25_netrom.ax25NetRom', 'ax25.ax25_netrom.monitor',   # loaded by ax25dec_enc
     'core.ext_process.direwolf',        # read_conf reads a file
     'core.ext_process.direwolf_conf',   # write_conf, is_generated_file, list_audio_devices (files, arecord)
@@ -206,11 +220,19 @@ IMPORT_PURE_DEPS = frozenset((
     'ax25.ax25_ports.axip_dupe',        # AXIP I-frame dupe filter (class); AXIP_I_DUPE_DEFAULT_S for the link page
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
-# packages that are pure at import but hand out more than constants (PEP 562): only the names listed here are free,
-# and only as 'from <package> import <name>'; any other name (a driver class, a submodule) and 'import <package>' count
+# packages that are pure at import but hand out more than constants (PEP 562), and modules of which the GUI may use
+# only some names: only the names listed here are free, and only as 'from <module> import <name>'; any other name
+# (a driver class, a submodule) and 'import <package>' count
 IMPORT_PURE_NAMES = {
     'ax25.ax25_ports': frozenset((
         'PORT_TYPES',       # the port type names, no driver loads (R59 lazy package; AX25DeviceTAB loads all drivers)
+    )),
+    # GUI-194 (R62): DAMA texts, rows and labels of given snapshots (gui/dama/model.py); not port_snapshots, which
+    # asks live port objects (the window reads dama.ports)
+    'ax25.ax25_ports.dama_diag': frozenset((
+        'MARK_OUR_MASTER', 'MARK_OUR_USER', 'SLAVE_REASONS', 'USER_STATES', '_text', 'diag_ports', 'event_rows',
+        'master_head', 'master_rows', 'mh_dama_label', 'mh_masters_by_port', 'norm_call', 'own_dama', 'port_label',
+        'port_summary', 'reason_text', 'secs', 'slave_head', 'slave_rows', 'state_text',
     )),
 }
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
@@ -1159,6 +1181,13 @@ class TestFacadeClasses(unittest.TestCase):
                       facade_violations(*self.facades.classes['FacadeMH']) if 'FacadeMH' in self.facades.classes
                       else 'FacadeMH gone')
 
+    # R62b (DEV-Rechte, KOORDINATION way a): general transports that pass the names on as a parameter only. They
+    # count as proven facades but ask no fixed name; a listed class that asks one is red (it must leave the list).
+    GENERIC_FACADE_TRANSPORTS = {
+        'FacadeWriter': 'gui/guiRightLevelEditor: general cfg.set writer over UiClient/CfgMirror, '
+                        'the area name comes in as a parameter',
+    }
+
     def test_proven_facades_ask_only_facade_names(self):
         import re
         import logging
@@ -1179,6 +1208,10 @@ class TestFacadeClasses(unittest.TestCase):
                      if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Constant)
                      and isinstance(n.args[0].value, str) and pattern.match(n.args[0].value)}
             with self.subTest(name):
+                if name in self.GENERIC_FACADE_TRANSPORTS:
+                    self.assertEqual(sorted(asked), [], f'{name}: listed as a generic transport, but asks fixed '
+                                                        f'names - take it off GENERIC_FACADE_TRANSPORTS')
+                    continue
                 self.assertTrue(asked, f'{name}: asks no facade name at all')
                 self.assertEqual(sorted(asked - known), [], f'{name}: asks names the facade does not know')
 

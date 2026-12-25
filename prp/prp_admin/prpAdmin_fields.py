@@ -11,7 +11,7 @@ stays the authority: this only keeps the GUI from offering a field it will refus
 """
 from cfg import cfg_schema
 from cfg.string_tab_config import STR_TABLE_CONFIG
-from prp.prp_admin.prp_admin_modules.prpAdminMod_config import (
+from prp.prp_admin.prp_admin_modules.cfg_rules_const import (
     _LOCAL_ONLY_FIELDS, _is_field, allowlist_areas, below_schema_leaf, protected_cfg_reason, stat_text_target)
 
 EXPERT_GROUP = ''           # group of the fields without a schema entry

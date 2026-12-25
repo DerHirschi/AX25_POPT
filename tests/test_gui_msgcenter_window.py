@@ -95,6 +95,10 @@ class _Base(unittest.TestCase):
         patch = mock.patch('bbs.bbs_center_facade.BbsCenterRead', FakeFacade)
         patch.start()
         self.addCleanup(patch.stop)
+        patch = mock.patch.multiple(cw.MessageCenter, FALLBACK_READ=FakeFacade,      # R62b: the old path's seam
+                                    FALLBACK_WRITE=__import__('bbs.bbs_center_write', fromlist=['x']).BbsCenterWrite)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.bbs = mock.Mock(spec=['get_pms_cfg', 'set_in_msg_notNew'])
         self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST'}
         handler = SimpleNamespace(get_bbs=lambda: self.bbs)

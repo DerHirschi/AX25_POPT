@@ -5,14 +5,30 @@ The window builds its sentences from them (gui/security/model.line_sentence).
 
     query security.lines()      {'lines': [row of core.security.lines.line_rows, without the local address],
                                  'system': core.security.lines.system_facts}
-    snapshot security.icon      {'active', 'level', 'notices_open'} for the status icon of the main window, asked
-                                every second (KOORDINATION>SECURITY-124, GUI>KOORDINATION-326 B3)
+    snapshot security.icon      {'active', 'level', 'notices_open', 'incoming' ('allow' | 'ignore' | 'reject' |
+                                'unknown'), 'remote_lock'} for the status icon
+                                of the main window, asked every second (KOORDINATION>SECURITY-124, GUI>KOORDINATION-326
+                                B3); incoming and remote_lock since R62b (KOORDINATION>SECURITY-146)
+    command security.incoming_set(mode)   admin: the global incoming mode (sec.set_incoming_mode, audited with the
+                                old and the new mode) -> {ok, errors: [[path, reason]]}; an unknown mode is refused
+                                with its reason, no exception
+    command security.remote_lock_set(on)  admin: the remote lock (remote_lock.set_remote_locked, audited with the old
+                                and the new state) -> {ok, stored, error}
+
+Both commands are local only and never in NET_COMMANDS - not even to unlock: unlocking from afar would undo the
+lock, locking from afar could shut the sysop out (tests/test_security_ui_port_r62b.py).
 
 Role operator, local only (the whole area security.* stays local, LOCAL_ONLY_PREFIXES). No address, no call, no
 rule detail beyond id and mode: the counts per line and the configured modes. Read only, from the published
 snapshot of the engine (it builds that itself, no lock taken here). Tk-free.
 """
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from core.security.lines import line_rows, system_facts
+from core.security_modes import MODES
+from core.ui_port.commands import command
 from core.ui_port.queries import query, snapshot
 
 ICON_LEVELS = ('off', 'ok', 'warn', 'alarm')
@@ -57,7 +73,8 @@ def _icon(core):
         No security system, not running or an unknown level: 'off' - never 'ok' for what cannot be read """
     security = _security(core)
     if security is None:
-        return {'active': False, 'level': 'off', 'notices_open': 0}
+        return {'active': False, 'level': 'off', 'notices_open': 0, 'incoming': _incoming(None),
+                'remote_lock': _remote_lock()}
     state = security.state() if callable(getattr(security, 'state', None)) else {}
     state = state if isinstance(state, dict) else {}
     snap = security.snapshot() if callable(getattr(security, 'snapshot', None)) else {}
@@ -67,4 +84,88 @@ def _icon(core):
     level = str(state.get('level', 'off'))
     if level not in ICON_LEVELS or not active:
         level = 'off'
-    return {'active': active, 'level': level, 'notices_open': _count(state.get('notices_open'))}
+    return {'active': active, 'level': level, 'notices_open': _count(state.get('notices_open')),
+            'incoming': _incoming(security), 'remote_lock': _remote_lock()}
+
+
+# == R62b (KOORDINATION>SECURITY-146): incoming mode and remote lock for the GUI without core.security ===========
+BY = 'gui'              # who switched, in the audit and the lock state (as the GUI did before)
+BY_TEXT_MAX = 40        # remote_lock.BY_MAX
+ERROR_TEXT_MAX = 80
+
+
+INCOMING_UNKNOWN = 'unknown'    # the facade could not read the mode (RECHTE>KOORDINATION-80 SOLL 1)
+
+
+def _incoming(security) -> str:
+    """ the incoming mode, cheap (a dict read of the engine, no lock): 'allow' | 'ignore' | 'reject' as the
+        security system tells it (it gives 'ignore' itself when its config is unreadable - the ports then take that
+        too). No security system, an error here or a value that is no mode -> INCOMING_UNKNOWN: the display must
+        never look safer than the station is (without a security system the ports are open), so neither 'ignore'
+        nor 'allow' for what this facade cannot read (RECHTE>KOORDINATION-80 SOLL 1) """
+    try:
+        if security is None:
+            return INCOMING_UNKNOWN
+        mode = security.incoming_mode()
+        return mode if isinstance(mode, str) and mode in MODES else INCOMING_UNKNOWN
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('sec_ui_incoming', type(ex).__name__),
+                      f"Security facade: incoming mode unreadable ({type(ex).__name__}) - shown as "
+                      f"'{INCOMING_UNKNOWN}'")
+        return INCOMING_UNKNOWN
+
+
+def _remote_lock() -> dict:
+    """ {locked, by, since, error} of core.security.remote_lock.lock_state(): no lock for readers (one tuple read),
+        never raises; any error -> locked (fail closed) """
+    try:
+        from core.security.remote_lock import lock_state
+        state = lock_state()
+        state = state if isinstance(state, dict) else {}
+        try:
+            since = float(state.get('since') or 0.0)
+        except (TypeError, ValueError):
+            since = 0.0
+        return {'locked': state.get('locked') is not False, 'by': str(state.get('by') or '')[:BY_TEXT_MAX],
+                'since': since, 'error': str(state.get('error') or '')[:ERROR_TEXT_MAX]}
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('sec_ui_remote_lock', type(ex).__name__),
+                      f'Security facade: remote lock state not readable ({type(ex).__name__}) - LOCKED')
+        return {'locked': True, 'by': '', 'since': 0.0, 'error': type(ex).__name__}
+
+
+@command('security.incoming_set', role='admin', slow=True, local_only=True, key='', result=True,
+         args={'mode': str})
+def _incoming_set(core, mode):
+    """ the global incoming mode for all ports: allow / ignore / reject. Closing is saved before the answer
+        (sec.set_incoming_mode); audited with old and new. {ok, errors: [[path, reason]]} - never an exception """
+    if mode not in MODES:
+        return {'ok': False, 'errors': [['incoming_mode', f"one of {', '.join(MODES)}"]]}
+    security = _security(core)
+    if security is None:
+        return {'ok': False, 'errors': [['incoming_mode', 'security system not running']]}
+    try:
+        errors = security.set_incoming_mode(mode, who=BY)
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('sec_ui_incoming_set', type(ex).__name__),
+                      f'Security facade: incoming mode {mode} not set ({type(ex).__name__})')
+        return {'ok': False, 'errors': [['incoming_mode', type(ex).__name__]]}
+    rows = [[str(p)[:80], str(r)[:200]] for p, r in list(errors or ())[:20]]
+    return {'ok': not rows, 'errors': rows}
+
+
+@command('security.remote_lock_set', role='admin', slow=True, local_only=True, key='', result=True,
+         args={'on': bool})
+def _remote_lock_set(core, on):
+    """ switches the remote lock of all connections (stored at once, audited with old and new).
+        {ok, stored, error}: ok - it applies now; stored False - not on disk (it holds until the next start) """
+    if not isinstance(on, bool):        # second floor: check_args already refuses a non-bool (1 is no bool there)
+        return {'ok': False, 'stored': False, 'error': 'on: true or false'}
+    try:
+        from core.security.remote_lock import set_remote_locked
+        stored = bool(set_remote_locked(on, by=BY))
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('sec_ui_remote_lock_set', type(ex).__name__),
+                      f'Security facade: remote lock {"on" if on else "off"} failed ({type(ex).__name__})')
+        return {'ok': False, 'stored': False, 'error': type(ex).__name__}
+    return {'ok': True, 'stored': stored, 'error': '' if stored else _remote_lock()['error'] or 'not saved'}

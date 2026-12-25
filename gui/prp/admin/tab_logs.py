@@ -15,8 +15,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_LOG_STREAM
-from prp.prp_log_stream import LOG_SOURCES, LOG_LEVELS, LOG_WAIT_RANGE, META_REPEAT, META_DROPPED, RX_HISTORY
-from prp.prp_admin.prpAdmin_v2 import RAW_KEY
+from prp.prp_log_const import LOG_SOURCES, LOG_LEVELS, LOG_WAIT_RANGE, META_REPEAT, META_DROPPED, RX_HISTORY
+from prp.prp_admin.admin_const import RAW_KEY
 
 from .common import TabBase, confirm_by_call, wrap_to_width
 from .theme import style_text, tr, palette, fmt_duration, fmt_bytes

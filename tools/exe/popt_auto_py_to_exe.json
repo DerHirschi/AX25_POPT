@@ -79,6 +79,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "UserDB.addressbook_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "UserDB.rights_ui_port"
     },
     {
@@ -332,6 +336,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.notify_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.obj_attr"
     },
     {
       "optionDest": "hiddenimports",
@@ -943,6 +951,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.boxmail.boxmail_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.ext_process.ext_ui_port"
     },
     {
@@ -1084,6 +1096,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.tnc_emu_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.tnc_term_ui_port"
     },
     {
       "optionDest": "hiddenimports",

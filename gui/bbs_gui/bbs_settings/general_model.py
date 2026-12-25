@@ -8,7 +8,7 @@ is reported instead of dropping the whole tab (bug F7 of the old tab).
 """
 import copy
 
-from bbs import bbs_cfg_check as chk
+import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 
 PN_AUTO_PATH = (0, 1, 2)                    # off / most current / best (fewest hops)
 LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call', 'web_bl_dist', 'fwdneg_block')

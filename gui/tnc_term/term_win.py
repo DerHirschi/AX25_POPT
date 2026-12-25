@@ -13,6 +13,7 @@ from cfg.logger_config import logger
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel, theme_scrolled_text
 from gui.settings.port_settings.common import show_state, text_colors
+from gui.tnc_term.remote import RemoteTargets
 from gui.tnc_term.term_model import TermModel, MAX_LINES
 
 POLL_MS = 50
@@ -44,8 +45,8 @@ class TncTermWin(PoPTToplevel):
         super().__init__(root_win, size=(760, 480), manager_attr=MANAGER_ATTR)
         self.title(self._getTabStr('t2e_term_title'))
         self.minsize(460, 260)
-        port_handler = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
-        self._model = model or TermModel(port_handler)
+        get_ui = getattr(root_win, 'get_ui_client', None)          # R62b: the core only through tncterm.*
+        self._model = model or TermModel(RemoteTargets(get_ui() if callable(get_ui) else None))
         self._after_id = None
         self._closed = False
         self._port_ids = []

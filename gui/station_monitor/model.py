@@ -10,12 +10,15 @@
         model.set_types('IS')           # frame type choice: 'all', 'IS', 'U' or a list like ['I', 'REJ']
         model.shown()                   # all kept frames that pass the choice (redraw after a change)
 
-        poller = SnapshotPoller(popt_handler, 'MD1XYZ')
+        poller = SnapshotPoller(popt_handler, 'MD1XYZ', snapshot_fn=fn)   # fn(handler, call=...) -> dict
         poller.poll()                   # 1-s tick: starts the helper thread only if the last one is done
         poller.latest                   # last snapshot (dict) or None; read by the Tk thread without a lock
         side_text(poller.latest)        # text of the side panel
 
-        save_station_dump(popt_handler, 'MD1XYZ', done=callback)   # 'Save dump': path or error to callback
+        save_station_dump(popt_handler, 'MD1XYZ', done=callback, snapshot_fn=fn)   # path or error to callback
+
+    GUI-194 (R62): the window reads the facade (station.snapshot, station.dump); these helpers take the snapshot
+    function from their caller and import nothing of the core for it (without one: an error, counted / shown).
 
     The ring keeps at most RING_MAX frames of the station. A kept frame is a shallow copy without the port
     configuration (only port number and name stay, as port_conf {'parm_PortNr', 'parm_PortName'}), so four
@@ -167,6 +170,9 @@ def side_text(snap) -> str:
 
 
 # -------------------------------------------------------------------- helper threads
+NO_SOURCE = 'no snapshot function given (the window reads station.snapshot)'
+
+
 class SnapshotPoller:
     """ snapshot_all(call=...) in a helper thread; at most one thread at a time (DEV-GUI a). The Tk thread
     calls poll() and reads .latest (a plain attribute set by the helper: no lock, no waiting). """
@@ -198,7 +204,7 @@ class SnapshotPoller:
         try:
             fn = self._snapshot_fn
             if fn is None:
-                from core.diag.station_dump import snapshot_all as fn
+                raise LookupError(NO_SOURCE)
             self.latest = fn(self._popt_handler, call=self.call)
         except Exception:           # the side panel keeps the last snapshot; snapshot_all itself never raises
             self.errors += 1
@@ -223,7 +229,7 @@ def save_station_dump(popt_handler, call: str, done=None, directory: str = '', s
         try:
             fn = snapshot_fn
             if fn is None:
-                from core.diag.station_dump import snapshot_all as fn
+                raise LookupError(NO_SOURCE)
             path = dump_file_name(call, directory=directory)
             from core.console_files import write_private
             write_private(path, json.dumps(fn(popt_handler, call=clean_call(call)), indent=1, sort_keys=True,

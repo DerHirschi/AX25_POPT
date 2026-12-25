@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from tests import test_ui_port_arch_s2 as S2
 
@@ -76,6 +77,10 @@ def transitive_ok(module: str, pure=None) -> bool:
         return True
     if module in S2.IMPORT_ALLOWED_LEGACY:
         return False
+    if module == 'cfg.schema' or module.startswith('cfg.schema.'):
+        # R62 (KOORDINATION>CONFIG-102): the schema modules are proven one by one (test_schema_prefix_pure);
+        # what they load themselves is still checked here, module by module
+        return module not in KNOWN_IMPURE_SCHEMA
     last = module.rsplit('.', 1)[-1]
     if last.endswith(S2.IMPORT_ALLOWED_SUFFIXES) or module.startswith('cfg.string_tab'):
         return True
@@ -230,6 +235,8 @@ class TestPurityCheckRefuses(unittest.TestCase):
             'ax25aprs/bad_lock.py': 'import threading\nLOCK = threading.Lock()\n',
             'ax25aprs/bad_core.py': 'from ax25aprs import other_runtime\n',
             'ax25aprs/other_runtime.py': 'X = 1\n',
+            'ax25aprs/uses_schema_ok.py': 'from cfg.schema import ok_area\n',
+            'ax25aprs/uses_schema_bad.py': 'from cfg.schema import bad_area\n',
         }
         for rel, src in files.items():
             with open(os.path.join(root, rel), 'w') as f:
@@ -249,6 +256,18 @@ class TestPurityCheckRefuses(unittest.TestCase):
         found = impure_schema(self.root, self.pure)
         self.assertEqual(sorted(found), ['cfg.schema.bad_area'])
         self.assertIn('loads core runtime ax25aprs.other_runtime', found['cfg.schema.bad_area'])
+
+    def test_schema_modules_transitive(self):
+        """ R62: a module that loads proven schema modules passes; counter-check: an impure one turns it red, and a
+            listed (known impure) schema module is not accepted as a dependency """
+        self.assertEqual(self._v('ax25aprs.uses_schema_ok'), [])
+        found = self._v('ax25aprs.uses_schema_bad')
+        self.assertIn('loads core runtime ax25aprs.other_runtime', found)
+        self.assertNotIn('loads core runtime cfg.schema.bad_area', found)      # the cause is named, not the area
+        self.assertTrue(transitive_ok('cfg.schema.ok_area', frozenset()))
+        with mock.patch(__name__ + '.KNOWN_IMPURE_SCHEMA', frozenset({'cfg.schema.ok_area'})):
+            self.assertFalse(transitive_ok('cfg.schema.ok_area', frozenset()))
+            self.assertIn('loads core runtime cfg.schema.ok_area', self._v('ax25aprs.uses_schema_ok'))
 
     def test_pure_ones_pass(self):
         self.assertEqual(self._v('ax25aprs.ok_pure'), [])

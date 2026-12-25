@@ -5,8 +5,7 @@ cfg/string_tab_bbs.py (bbs_err_*). Warnings use the same form and never block sa
 """
 import copy
 
-from bbs.bbs_fwd_pw import SF_PW_TYPES
-from bbs.bbs_fwd_w0rli import FWD_MODES
+from bbs.bbs_constant import FWD_MODES, SF_PW_TYPES     # R62: constants only, the module stays pure (S2)
 from cfg.port_kind import port_kind
 from fnc.ax25_fnc import validate_ax25Call
 

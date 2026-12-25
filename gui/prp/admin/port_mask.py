@@ -11,7 +11,7 @@ from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from gui.settings.cfg_source import RemoteCfgSource
-from prp.prp_admin import prpAdmin_fields as fields
+import prp.prp_admin.prpAdmin_fields as fields
 
 from .theme import tr
 

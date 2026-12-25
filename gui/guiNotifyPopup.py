@@ -11,10 +11,10 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
-from core.notify import popup
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
 from gui.notify_popup_model import PopupList
+from gui.settings import core_link
 from gui.routing.common import theme_background, theme_foreground
 
 DETAIL_LINES = 6            # fixed height of the detail box: the window does not jump (review DEV-GUI SOLL 2)
@@ -23,12 +23,35 @@ OFFSET = (50, 50)           # place next to the main window, like PoPTToplevel
 _win = None
 
 
+BUSY_TICKS = 10             # a notify.popup_take without answer is given up after this many ticks
+_busy = {'job': 0, 'ticks': 0}      # the notify.popup_take in flight: one at a time
+
+
 def tasker(master):
-    """ GUI tasker (1 s): show new notifications. Never raises into the tasker. """
+    """ GUI tasker (1 s): ask the core for new notifications (notify.popup_take, R62b). Never raises.
+        master: the main window object (it carries the core's client); the popup opens on its Tk root main_win """
+    if _busy['job']:
+        _busy['ticks'] += 1
+        if _busy['ticks'] < BUSY_TICKS:
+            return
+    _busy['ticks'] = 0
+    win = getattr(master, 'main_win', None) or master
+    job, _reason = core_link.call_result(master, 'notify.popup_take', lambda ok, err, res: _taken(win, ok, res))
+    _busy['job'] = job if job and not _busy.get('done') else 0
+    _busy.pop('done', None)
+
+
+def _taken(master, ok, result):
+    """ the answer of notify.popup_take (Tk thread) """
+    _busy['job'], _busy['done'] = 0, True
+    items = [tuple(i) for i in (result or {}).get('items') or ()] if ok and isinstance(result, dict) else []
+    if items:
+        show(master, items)
+
+
+def show(master, items):
+    """ add [(time, text)] to the window (opens it) """
     global _win
-    items = popup.take()
-    if not items:
-        return
     try:
         if _win is None or not _win.winfo_exists():
             _win = NotifyPopupWin(master)

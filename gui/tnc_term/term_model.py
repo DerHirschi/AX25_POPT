@@ -1,16 +1,17 @@
 """
 TNC terminal window (PRIO 35), Tk free: the window of PoPT as the client of a TNC2-EMU port in TF terminal mode.
 
-The model only talks to a target (gui/tnc_term/targets.py, PRIO 35c): today a TNC2-EMU port, whose local client
-it is (TNC2EMUPort.attach_local: first come, first served, one client per port); later a real TNC as well. The
-window polls the model from the Tk main loop (gui/tnc_term/term_win.py).
+The model only talks to a target (PRIO 35c): a TNC2-EMU port, whose local client it is (TNC2EMUPort.attach_local:
+first come, first served, one client per port), or a real TNC on a serial KISS port. It gets them from a target
+source with targets() -> {port_id: target}: since R62b the window's source is RemoteTargets (gui/tnc_term/remote.py,
+the facade tncterm.*); tests and callers in the core's process may use targets.LocalTargets. The window polls the
+model from the Tk main loop (gui/tnc_term/term_win.py).
 Messages are (string tab key, args) so the model needs no language.
 """
 import re
 from collections import deque
 
 from gui.tnc_term.host_trace import HostTrace
-from gui.tnc_term.targets import TARGET_KINDS, EmuTarget, find_targets
 
 MAX_LINES = 2000            # lines kept in the window
 HISTORY_MAX = 50            # input lines kept for up/down
@@ -98,16 +99,10 @@ class History:
         return self._items[self._pos]
 
 
-def tnc_ports(port_handler) -> dict:
-    """ {port_id: port} of the running TNC2-EMU ports. """
-    return {pid: target.port for pid, target in find_targets(port_handler, (EmuTarget,)).items()}
-
-
 class TermModel:
     """ One terminal: input/output of the chosen target (targets.py). """
-    def __init__(self, port_handler, kinds=TARGET_KINDS):
-        self._ph = port_handler
-        self._kinds = kinds
+    def __init__(self, source):
+        self._source = source           # targets() -> {port_id: target} (RemoteTargets, LocalTargets); None: none
         self.port_id = None
         self.target = None
         self.decoder = TermDecoder()
@@ -123,7 +118,7 @@ class TermModel:
 
     # ------------------------------------------------------------------ targets
     def targets(self) -> dict:
-        return find_targets(self._ph, self._kinds)
+        return self._source.targets() if self._source is not None else {}
 
     def ports(self) -> list:
         """ [(port_id, label)] for the port choice. """

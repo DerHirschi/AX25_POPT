@@ -9,7 +9,7 @@ bbs_cfg_check.port_kinds; without it the kind follows the port type).
 """
 import copy
 
-from bbs import bbs_cfg_check as chk
+import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 from cfg.default_config import getNew_BBS_Port_cfg
 from cfg.port_kind import kind_of_type
 

@@ -1,6 +1,7 @@
 """PRIO 86 E7 address book: window (list, search, editor, remove asks, mail to), 'sender into the address book'
-from the center's row menu, fit at 1280x720 / 1536x810 in 11 languages, built-in themes, +10 % fonts. The data
-side of DEV-UserDB (UserDB/addressbook.py) is replaced by a small in-memory book. Calls MD<n>xxx only.
+from the center's row menu, fit at 1280x720 / 1536x810 in 11 languages, built-in themes, +10 % fonts. The windows
+ask the facade addressbook.* (R62b USERDB-80); here its answers come from a small in-memory book (core_query /
+core_call_then of the windows, the job_done at once). Calls MD<n>xxx only.
 Needs a display (xvfb)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import tkinter as tk
@@ -17,7 +18,7 @@ THEMES = _cw.THEMES
 
 
 class FakeBook:
-    """ the functions of UserDB/addressbook the windows use """
+    """ the address book behind the facade addressbook.* (list, address_of, save, remove, add_sender) """
     def __init__(self):
         self.book = {'MD2ABC': dict(call='MD2ABC', name='Max', route='MD2BBS.#HH.DEU.EU',
                                     prmail='MD2ABC@MD2BBS.#HH.DEU.EU', note='', fav=True, in_book=True),
@@ -49,11 +50,6 @@ class FakeBook:
                                         in_book=True))
         return True
 
-    @staticmethod
-    def split_address(address):
-        call, _s, route = str(address).upper().partition('@')
-        return call, route
-
     def address_of(self, udb, call):
         route = self.book.get(call, {}).get('route', '')
         return f'{call} @ {route}' if route else call
@@ -63,9 +59,32 @@ class _Base(_cw._Base):
     def setUp(self):
         super().setUp()
         self.fake = FakeBook()
-        from UserDB import addressbook as ab
-        for name in ('address_book', 'save', 'remove', 'add_sender', 'split_address', 'address_of'):
-            patch = mock.patch.object(ab, name, getattr(self.fake, name))
+        from gui.guiMain import ui_access
+        query0, call_then0 = ui_access.core_query, ui_access.core_call_then
+        fake = self.fake
+
+        def core_query(owner, name, /, **args):
+            if name == 'addressbook.list':
+                return fake.address_book(args.get('query', ''), args.get('fav_only', False), args.get('limit', 50))
+            if name == 'addressbook.address_of':
+                return fake.address_of(None, args['call'])
+            return query0(owner, name, **args)
+
+        def core_call_then(owner, name, done, /, **args):
+            if name == 'addressbook.save':
+                ok = fake.save(None, **args)
+            elif name == 'addressbook.remove':
+                ok = fake.remove(None, args['call'])
+            elif name == 'addressbook.add_sender':
+                ok = fake.add_sender(None, args['from_address'])
+            else:
+                return call_then0(owner, name, done, **args)
+            done(ok, '' if ok else 'ab_err_call')
+            return 1
+        for target, new in (('gui.guiMain.ui_access.core_query', core_query),
+                            ('gui.guiMain.ui_access.core_call_then', core_call_then),
+                            ('gui.msgcenter.center_win.core_call_then', core_call_then)):
+            patch = mock.patch(target, new)
             patch.start()
             self.addCleanup(patch.stop)
         self.manager.addressbook_win = None

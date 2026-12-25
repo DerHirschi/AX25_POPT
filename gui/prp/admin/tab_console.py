@@ -11,7 +11,7 @@ import json
 import tkinter as tk
 from tkinter import ttk
 
-from prp.prp_admin.prpAdmin_handler import ADMIN_SUB_OP
+from prp.prp_admin.admin_const import ADMIN_SUB_OP
 from .common import TabBase
 from .theme import style_text, tr, palette, fmt_bytes, fmt_duration
 

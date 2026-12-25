@@ -141,3 +141,12 @@ flags in FWD Q Tab
 SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Still connected
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
+
+
+# R62 BBS-146: forward modes and SF password types for bbs_cfg_check and the settings GUI (S2: constants only);
+# bbs_fwd_w0rli and bbs_fwd_pw keep the old names (the same objects)
+MODE_AUTO = 'AUTO'
+MODE_FBB = 'FBB'
+MODE_W0RLI = 'W0RLI'
+FWD_MODES = (MODE_AUTO, MODE_FBB, MODE_W0RLI)
+SF_PW_TYPES = ('OFF', 'BAYCOM', 'MD5')      # cli/cli_main/login_pw PW_TYPE_OFF, PW_TYPE_BAYCOM, PW_TYPE_MD5

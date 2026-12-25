@@ -172,6 +172,19 @@ class PoPTCore(object):
         except Exception:       # noqa: close_popt guards every step; this only keeps the first error raised
             logger.error("PH: cleanup after the failed init failed", exc_info=True)
 
+    def _attach_boxmail(self):
+        """ R62b (BBS-146): core.boxmail.hub; a failing hub leaves the tap off, never stops the start """
+        try:
+            from core.boxmail import hub
+            hub.attach(self)
+        except Exception as ex:
+            logger.error(f"PH: Box mail hub not started: {ex!r}")
+
+    @staticmethod
+    def _detach_boxmail():
+        from core.boxmail import hub
+        hub.detach()
+
     def _init_parts(self, gui_app, start_blocked):
         self._gui_app       = bool(gui_app)
         # S1: the core never calls a user interface, it publishes (first: every part may publish from its init on)
@@ -183,6 +196,7 @@ class PoPTCore(object):
         from core import block_notify
         self._block_notify_detach = block_notify.attach(POPT_CFG)     # CORE-105: blocked -> mail sessions end
         ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
+        self._attach_boxmail()          # R62b (DEV-BBS): the box mail hub, before the ports carry QSO data
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
         prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
@@ -528,6 +542,7 @@ class PoPTCore(object):
             step('ui cfg listener', self._ui_cfg_detach)
         if self._block_notify_detach is not None:
             step('block list listener', self._block_notify_detach)
+        step('box mail hub', self._detach_boxmail)     # also after a half start (R62b): the tap is off then
         if self._routing_engine is not None:
             step('routing', self._routing_engine.stop)
         if self._statistics is not None:

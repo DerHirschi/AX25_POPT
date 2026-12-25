@@ -7,10 +7,10 @@ TNC terminal window, PRIO 35d (Tk free): readable lines from the host mode tap (
 Control bytes are shown as ^X, text as latin-1 (one byte per character, like the terminal). The decoder keeps
 nothing but the partial block of each direction; the lines go to the window only (never to a log or file).
 """
-from ax25.ax25_ports.tnc_emu.hostmode import (
-    HostParser, HostReader, C_OK, C_MSG, C_ERR, C_STATUS, C_MON_HEAD, C_MON_HEAD_INFO, C_MON_INFO, C_CONN_INFO,
+from ax25.ax25_ports.tnc_emu.host_const import (
+    C_OK, C_MSG, C_ERR, C_STATUS, C_MON_HEAD, C_MON_HEAD_INFO, C_MON_INFO, C_CONN_INFO, IN, OUT,
 )
-from ax25.ax25_ports.tnc_emu.hosttap import IN, OUT
+from ax25.ax25_ports.tnc_emu.hostmode import HostParser, HostReader   # block codec, no I/O (IMPORT_PURE, R62)
 
 CODE_NAMES = {C_OK: 'OK', C_MSG: 'MSG', C_ERR: 'ERR', C_STATUS: 'STAT', C_MON_HEAD: 'MONH', C_MON_HEAD_INFO: 'MONHI',
               C_MON_INFO: 'MONI', C_CONN_INFO: 'DATA'}

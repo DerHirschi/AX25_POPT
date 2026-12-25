@@ -107,7 +107,7 @@ class ClientProxy:
             self._finish(job, JOB_ERROR, 'no PRP handshake')
             return job
         if self.remote_too_old():
-            from prp.prp_admin.prpAdmin_client import REMOTE_TOO_OLD
+            from prp.prp_admin.admin_const import REMOTE_TOO_OLD
             self._finish(job, JOB_ERROR, REMOTE_TOO_OLD)
             return job
 

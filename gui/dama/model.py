@@ -2,8 +2,12 @@
 DAMA diagnosis model: moved to ax25/ax25_ports/dama_diag.py (R40) so that the node CLI can use it without the GUI.
 This name stays for the window, the MH list and the tests. Below: the GUI-only parts (PRIO 46 rest, R42).
 """
-from ax25.ax25_ports.dama_diag import *  # noqa: F401,F403
-from ax25.ax25_ports.dama_diag import _text, _snapshot_failed  # noqa: F401
+# GUI-194 (R62): the pure helpers by name (texts, rows, labels of given snapshots); port_snapshots and
+# _snapshot_failed ask live port objects and stay in the core (the window reads the facade query dama.ports)
+from ax25.ax25_ports.dama_diag import (  # noqa: F401  (re-exported, old names)
+    MARK_OUR_MASTER, MARK_OUR_USER, SLAVE_REASONS, USER_STATES, _text, diag_ports, event_rows, master_head,
+    master_rows, mh_dama_label, mh_masters_by_port, norm_call, own_dama, port_label, port_summary, reason_text,
+    secs, slave_head, slave_rows, state_text)
 
 # inner tab of the port settings with the DAMA fields (gui/settings/port_settings/tab.py, protocol_model)
 PORT_SETTINGS_PAGE = 't2e_grp_protocol'

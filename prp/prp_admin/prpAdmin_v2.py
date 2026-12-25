@@ -46,7 +46,7 @@ MAX_PARTS       = 0xFFFF
 
 ST_NAME = {ST_OK: 'ok', ST_ERROR: 'error', ST_UNCHANGED: 'unchanged'}
 
-RAW_KEY = '_raw'            # Client: Binär-/Textanteil der Antwort im Ergebnis-dict
+from .admin_const import RAW_KEY  # noqa: E402  (R62: Client: Binär-/Textanteil der Antwort im Ergebnis-dict)
 
 
 # ======================================================================

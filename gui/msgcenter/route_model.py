@@ -10,7 +10,7 @@ gui/aprs/guiAPRS_SMS/route_schema.RouteSchema draws them unchanged; the time of 
 from typing import List, Optional
 
 from bbs.bbs_constant import STAMP
-from bbs.bbs_fnc import parse_path_line
+from bbs.bbs_path import parse_path_line   # pure (IMPORT_PURE, R62)
 
 ROUTE_MAX_HOPS = 8              # a long forward chain: the origin, '…', the last hops (fits 1280 px with times)
 TIME_FMT_IN = '%Y-%m-%d %H:%M:%S'

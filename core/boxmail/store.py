@@ -19,8 +19,7 @@ from cfg.constant import CFG_data_path, CFG_usertxt_path
 
 MAX_ROWS = 2000            # list entries per box (oldest seen go first)
 MAX_MSGS = 500             # stored mails per box (oldest stored go first)
-MAX_MSG_BYTES = 64 * 1024  # one mail
-MAX_BOXES = 50             # box folders per own call; only folders without stored mails go (security hunt r42)
+from core.boxmail.box_const import MAX_MSG_BYTES, MAX_BOXES     # noqa: E402 (R62: old names)
 INDEX_VERSION = 1
 DIR_MODE = 0o700           # private mails: owner only (like B-0481)
 FILE_MODE = 0o600

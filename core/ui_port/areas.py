@@ -31,6 +31,7 @@ AREA_MODULES = (
     'core.route_audit.ui_port',              # DEV-Statistik, PRIO 89: routeaudit.report_* (sysop reports)
     'ax25aprs.aprs_ui_port',            # APRS state (DEV-APRS, GUI-294 Q7)
     'UserDB.userdb_ui_port',        # DEV-UserDB: userdb.stations, userdb.state (GUI-294 Q8)
+    'UserDB.addressbook_ui_port',            # DEV-UserDB (R62b): addressbook.* (message center address book)
     'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
     'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
@@ -41,8 +42,9 @@ AREA_MODULES = (
     'core.onewire_ui_port',                  # DEV-Config (R58): onewire.available / onewire.sensors
     'core.station_text_ui_port',             # DEV-Config (R58): stat.texts / stat.texts_save
     'core.tnc_emu_ui_port',                  # DEV-Config (R58): port.tnc_env (TNC2 emulator settings)
+    'core.tnc_term_ui_port',                 # DEV-TNC (R62b): tncterm.* (TNC terminal window)
     'core.telnet_ui_port',                   # DEV-Config (R59, CONFIG-95 F3): telnet.access_log
-    'core.notify.notify_ui_port',            # DEV-Config (R59, CONFIG-95 F4): notify.report_preview; R61 status, test
+    'core.notify.notify_ui_port',            # DEV-Config (R59, CONFIG-95 F4): notify.report_preview; R61 status, test; R62b popup_take
     'core.map.map_ui_port',                  # DEV-Config (R59, CONFIG-95 F5): map.tile_source
     'core.mesh_ui_port',                     # DEV-Config (R59, CONFIG-93): mesh.library
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
@@ -52,6 +54,7 @@ AREA_MODULES = (
     'cfg.settings_ui_port',             # settings.* what the settings pages read from running parts (DEV-Config, R56)
     'poptGPIO.gpio_ui_port',            # gpio.* GPIO settings page and pin setup window (DEV-Config, R56)
     'ax25.ax25_ft.ft_ui_port',          # ft.* FT manager and accept bar (DEV-FileTransfer, R58)
+    'core.boxmail.boxmail_ui_port',          # DEV-BBS (R62b BBS-146): box mail lists of the core's hub
 )
 
 _loaded = {}

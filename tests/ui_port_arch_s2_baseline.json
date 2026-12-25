@@ -19,56 +19,20 @@
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2
  },
- "gui/bbs_gui/bbs_settings/general_model.py": {
-  "runtime_import": 1
- },
  "gui/bbs_gui/bbs_settings/guiBBS_AutoMail_Settings.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_MailBeacon_Settings.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/guiBBS_Partner_Settings.py": {
-  "runtime_import": 2
- },
- "gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
   "POPT_CFG_read": 1
- },
- "gui/bbs_gui/bbs_settings/guiBBS_fwdPort_Settings.py": {
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/partner_model.py": {
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/ports_model.py": {
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/routing_model.py": {
-  "runtime_import": 3
- },
- "gui/bbs_gui/bbs_status_view.py": {
-  "runtime_import": 1
  },
  "gui/bbs_gui/guiBBS_fwd_q.py": {
   "POPT_CFG_read": 3
  },
  "gui/bbs_gui/guiBBS_newMSG.py": {
-  "POPT_CFG_read": 3,
-  "runtime_import": 1
- },
- "gui/boxmail/hook.py": {
-  "runtime_import": 2
- },
- "gui/boxmail/model.py": {
-  "runtime_import": 2
- },
- "gui/boxmail/view.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 3
  },
  "gui/converse_win/model.py": {
   "live_derived": 2
@@ -77,9 +41,6 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1
  },
- "gui/dama/model.py": {
-  "runtime_import": 2
- },
  "gui/guiDualPortMon.py": {
   "runtime_import": 1
  },
@@ -87,9 +48,6 @@
   "POPT_CFG_write": 1,
   "live_handed": 3,
   "popt_handler": 7
- },
- "gui/guiMain/frames/guiMain_AlarmFrame.py": {
-  "runtime_import": 1
  },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
   "runtime_import": 1
@@ -100,7 +58,7 @@
  },
  "gui/guiMain/frames/side_global.py": {
   "live_singletons": 1,
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/guiMain/guiMain.py": {
   "live_derived": 1,
@@ -113,9 +71,6 @@
   "live_singletons": 4,
   "runtime_import": 1
  },
- "gui/guiMain/guiMain_ChVars.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/guiMain_Tasker.py": {
   "live_singletons": 2,
   "runtime_import": 1
@@ -124,20 +79,11 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1
  },
- "gui/guiMain/incoming_mode.py": {
-  "runtime_import": 2
- },
  "gui/guiMain/mon_format.py": {
   "runtime_import": 2
  },
  "gui/guiNewConnWin.py": {
   "POPT_CFG_read": 1
- },
- "gui/guiNotifyPopup.py": {
-  "runtime_import": 1
- },
- "gui/guiRightLevelEditor.py": {
-  "runtime_import": 1
  },
  "gui/guiSplash.py": {
   "POPT_CFG_read": 1
@@ -147,26 +93,15 @@
   "live_handed": 1,
   "runtime_import": 1
  },
- "gui/msgcenter/addressbook_win.py": {
-  "runtime_import": 1
- },
  "gui/msgcenter/center_win.py": {
   "POPT_CFG_read": 2,
   "get_PH_mainGUI": 1,
   "live_derived": 1,
   "live_handed": 1,
-  "popt_handler": 1,
-  "runtime_import": 4
- },
- "gui/msgcenter/route_model.py": {
-  "runtime_import": 1
- },
- "gui/msgcenter/signature_model.py": {
-  "runtime_import": 1
+  "popt_handler": 1
  },
  "gui/msgcenter/signature_win.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/planner/window.py": {
   "POPT_CFG_read": 2,
@@ -179,45 +114,6 @@
  },
  "gui/portgroup/window.py": {
   "POPT_CFG_read": 2
- },
- "gui/prp/admin/admin_window.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/channel_strip.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/client_proxy.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/port_mask.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/section_mask.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/stat_text_dialog.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/tab_console.py": {
-  "runtime_import": 1
- },
- "gui/prp/admin/tab_editor.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/tab_files.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/tab_logs.py": {
-  "runtime_import": 2
- },
- "gui/prp/admin/tab_monitor.py": {
-  "runtime_import": 1
- },
- "gui/prp/guiPRP_control.py": {
-  "runtime_import": 1
- },
- "gui/prp/prp_mon_option.py": {
-  "runtime_import": 1
  },
  "gui/rights_block_list.py": {
   "runtime_import": 1
@@ -271,32 +167,15 @@
   "live_derived": 4,
   "runtime_import": 3
  },
- "gui/settings/port_settings/link_model.py": {
-  "runtime_import": 1
- },
  "gui/station_monitor/model.py": {
-  "live_handed": 2,
-  "runtime_import": 2
+  "live_handed": 2
  },
  "gui/station_monitor/window.py": {
   "POPT_CFG_read": 1
  },
- "gui/tnc_term/host_trace.py": {
-  "runtime_import": 2
- },
  "gui/tnc_term/targets.py": {
-  "POPT_CFG_read": 1,
-  "live_derived": 1,
-  "live_handed": 3,
-  "popt_handler": 2,
-  "runtime_import": 2
- },
- "gui/tnc_term/term_model.py": {
-  "live_handed": 2
- },
- "gui/tnc_term/term_win.py": {
-  "get_PH_mainGUI": 1,
-  "live_handed": 1
+  "live_handed": 2,
+  "runtime_import": 1
  },
  "gui/wizard/access_app.py": {
   "POPT_CFG_read": 1
