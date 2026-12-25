@@ -13,6 +13,12 @@ Main log line: '2026-12-19 21:08:29.839 INFO     [MainThread] PoPT popt_config:1
 (DEBUG: 'module.function:line'). The level names stay the full logging names: the PRP admin
 log module filters on them. Logger names stay 'PoPT', 'BBS', 'PRP-Admin', 'Logbook',
 'NetRomTraffic': the PRP log stream maps exactly these names.
+
+Importing this module does nothing but define (CONFIG-86, R58): no folder, no file, no handler, no hook - the
+loggers below exist without handlers. setup_logging() opens the log files, installs the handlers and the exception
+hooks and writes the banner, in this order and with the same lines as the import did before. Every start path
+calls it first, right after the working folder (PoPT.py, the setup wizard, the MQTT test client; tests/__init__.py
+for the tests); the core start and the GUI call it again as a safety net (a second call does nothing).
 """
 
 import os
@@ -27,20 +33,7 @@ from cfg.constant import DEBUG_LOG, CFG_logging_path, CFG_data_path, CONSOLE_LOG
 from cfg.log_files import (PrivateFileHandler, PrivateRotatingFileHandler, handler_at_start, open_private,
                            secure_log_dir)
 
-lg_msg = []
-# Data
-if not os.path.exists(CFG_data_path):
-    os.makedirs(CFG_data_path)
-    lg_msg.append(CFG_data_path)
-# Logging: logs hold calls and hosts - the folder 0700, every log file 0600, also those of older versions and
-# after a rotation (B-0481). Runs before the first handler opens a file; links are not followed (cfg/log_files.py).
-_log_dir_new = not os.path.lexists(CFG_logging_path)
-LOG_MODES_FIXED = secure_log_dir(CFG_logging_path)
-if _log_dir_new:
-    lg_msg.append(CFG_logging_path)
 
-
-dt_str = datetime.now().strftime('%y%m%d-%H%M')
 
 # POPT_LOG_LEVEL=DEBUG|INFO|WARNING overrides DEBUG_LOG without editing the source
 # (debugging on a foreign host). Thread names are always logged: PoPT runs many threads.
@@ -58,8 +51,27 @@ else:
     log_level = logging.WARNING if _env_level == 'WARNING' else logging.INFO
     log_format = LOG_FORMAT
 
-f_name = f'{CFG_logging_path}popt{dt_str}.log'
+
+SETUP_APP = ''             # who called setup_logging() first ('' = not set up yet)
+lg_msg = []                # folders setup_logging() created
+LOG_MODES_FIXED = 0        # log files/folders setup_logging() set to owner-only
+f_name = ''                # the main log file of this start (setup_logging)
 f_mode = 'a'
+main_log_handler = None    # set by setup_logging(), as the other file handlers below
+fileHandler = fileHandler_bbs = fileHandler_prp_admin = fileHandler_cmd = None
+fileHandler_ft = fileHandler_aprs_bln = fileHandler_netrom = None
+_main_limits = {}          # apply_logging_cfg() before setup_logging(): used when the handler is built
+
+# Loggers: names as above, the handlers come with setup_logging()
+logger = logging.getLogger('PoPT')
+LOG_BOOK = logging.getLogger('Logbook')
+BBS_LOG = logging.getLogger('BBS')
+PRP_ADMIN_LOG = logging.getLogger('PRP-Admin')
+CMD_LOG = logging.getLogger('CmdLog')
+FT_LOG = logging.getLogger('FileTransfer')
+APRS_BLN_LOG = logging.getLogger('APRSBulletins')
+NETROM_TRAFFIC_LOG = logging.getLogger('NetRomTraffic')
+NETROM_TRAFFIC_LOG.propagate = False      # an own file only, never the main log
 
 # Size limits and retention (config key 'logging', see getNew_logging_cfg / apply_logging_cfg)
 LOG_LIMITS = dict(retention_days=(30, 1, 3650), max_mb=(20, 1, 1000), files=(5, 1, 50))
@@ -110,47 +122,6 @@ class _MainLogFilter(logging.Filter):
 def _formatter(fmt=None):
     return logging.Formatter(fmt or log_format, datefmt=LOG_DATEFMT)
 
-logging.getLogger("matplotlib").setLevel(logging.WARNING)
-logging.getLogger("chardet").setLevel(logging.WARNING)
-logging.getLogger("aprslib").setLevel(logging.WARNING)
-logging.getLogger("playsound").setLevel(logging.WARNING)
-logging.getLogger("playsound3").setLevel(logging.WARNING)
-logging.getLogger("gtts").setLevel(logging.WARNING)
-logging.getLogger("urllib3").setLevel(logging.WARNING)
-logging.getLogger("PIL").setLevel(logging.WARNING)
-
-# a log file that cannot be opened is named once on stderr and the start goes on (CORE>LOGS-16 E3)
-main_log_handler = handler_at_start(
-    PrivateRotatingFileHandler, f_name, mode=f_mode, maxBytes=LOG_LIMITS['max_mb'][0] * 1024 * 1024,
-    backupCount=LOG_LIMITS['files'][0] - 1, encoding='utf-8')
-main_log_handler.setFormatter(_formatter())
-main_log_handler.addFilter(_MainLogFilter())
-logging.basicConfig(handlers=[main_log_handler], level=log_level)
-
-# PRIO 71 A2 (DEV-Statistik): cleaned ring of the newest warnings/errors for the events area of the statistics
-# window (core/statistics/log_ring.py). Level WARNING, fixed size, the text is cleaned before it is stored.
-try:
-    from core.statistics.log_ring import install as _install_log_ring
-    _install_log_ring()
-except Exception as _ring_ex:     # the statistics must never stop the logging
-    logging.getLogger('PoPT').warning(f'Log ring for the statistics not installed: {_ring_ex!r}')
-
-###########################################
-# Logger
-logger = logging.getLogger('PoPT')
-if CONSOLE_LOG:
-    formatter = _formatter()
-    streamHandler = logging.StreamHandler()
-    streamHandler.setFormatter(formatter)
-    logger.addHandler(streamHandler)
-
-###########################################
-# ############
-for el in lg_msg:
-    # expected on the first start (as cfg_fnc, LOGS>CONFIG-9)
-    logger.info(f'Directory {el} created (was missing)')
-if LOG_MODES_FIXED and not _log_dir_new:
-    logger.info(f'Logs: {LOG_MODES_FIXED} file(s)/folder(s) in {CFG_logging_path} set to owner-only (B-0481)')
 
 
 def write_log_banner(handler=None):
@@ -159,6 +130,8 @@ def write_log_banner(handler=None):
         not on the console (PoPT.py prints it there) and not in the PRP log stream (would go out over RF). """
     from cfg.constant import POPT_BANNER_LINES, VER
     handler = handler or main_log_handler
+    if handler is None:                 # setup_logging() not called: no log file
+        return
     text = '\n'.join(POPT_BANNER_LINES + (f'Version: {VER}', '')) + '\n'
     handler.acquire()
     try:
@@ -207,8 +180,10 @@ def _install_exception_hooks():
 def apply_logging_cfg(cfg) -> dict:
     """ Size limits of the main log from the config (key 'logging'); returns the normalized cfg. """
     cfg = normalize_logging_cfg(cfg)
-    main_log_handler.maxBytes = cfg['max_mb'] * 1024 * 1024
-    main_log_handler.backupCount = cfg['files'] - 1
+    _main_limits.update(maxBytes=cfg['max_mb'] * 1024 * 1024, backupCount=cfg['files'] - 1)
+    if main_log_handler is not None:
+        main_log_handler.maxBytes = _main_limits['maxBytes']
+        main_log_handler.backupCount = _main_limits['backupCount']
     return cfg
 
 
@@ -386,113 +361,146 @@ def tk_report_callback_exception(exc_type, exc, tb):
     logger.error('Tk callback exception', exc_info=(exc_type, exc, tb))
 
 
-write_log_banner()
-_log_system_info()
-_install_exception_hooks()
+def setup_logging(app: str = 'popt') -> bool:
+    """ Opens the log files, installs the handlers and the exception hooks, writes the banner (what the import of
+    this module did before CONFIG-86). The first call does it, every later one returns False and changes nothing
+    (no second handler after a restart of the core in the same GUI). Called in the main thread before the first
+    thread, so it needs no lock; app ('gui', 'core', 'wizard', 'test' ...) is kept in SETUP_APP. """
+    global SETUP_APP, LOG_MODES_FIXED, f_name, main_log_handler
+    if SETUP_APP:
+        return False
+    SETUP_APP = app or 'popt'
+    # Data
+    if not os.path.exists(CFG_data_path):
+        os.makedirs(CFG_data_path)
+        lg_msg.append(CFG_data_path)
+    # Logging: logs hold calls and hosts - the folder 0700, every log file 0600, also those of older versions and
+    # after a rotation (B-0481). Runs before the first handler opens a file; links are not followed
+    # (cfg/log_files.py).
+    log_dir_new = not os.path.lexists(CFG_logging_path)
+    LOG_MODES_FIXED = secure_log_dir(CFG_logging_path)
+    if log_dir_new:
+        lg_msg.append(CFG_logging_path)
+    f_name = f"{CFG_logging_path}popt{datetime.now().strftime('%y%m%d-%H%M')}.log"
 
-dt_str  = datetime.now().strftime('%y%m%d')
-###########################################
-# Log Book # TODO LogBook FNC
-LOG_BOOK        = logging.getLogger('Logbook')
-formatter       = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
-fileHandler     = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}log_book{dt_str}.log', mode='a',
+    for name in ('matplotlib', 'chardet', 'aprslib', 'playsound', 'playsound3', 'gtts', 'urllib3', 'PIL'):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+    # a log file that cannot be opened is named once on stderr and the start goes on (CORE>LOGS-16 E3)
+    main_log_handler = handler_at_start(
+        PrivateRotatingFileHandler, f_name, mode=f_mode,
+        maxBytes=_main_limits.get('maxBytes', LOG_LIMITS['max_mb'][0] * 1024 * 1024),
+        backupCount=_main_limits.get('backupCount', LOG_LIMITS['files'][0] - 1), encoding='utf-8')
+    main_log_handler.setFormatter(_formatter())
+    main_log_handler.addFilter(_MainLogFilter())
+    logging.basicConfig(handlers=[main_log_handler], level=log_level)
+
+    # PRIO 71 A2 (DEV-Statistik): cleaned ring of the newest warnings/errors for the events area of the statistics
+    # window (core/statistics/log_ring.py). Level WARNING, fixed size, the text is cleaned before it is stored.
+    try:
+        from core.statistics.log_ring import install as _install_log_ring
+        _install_log_ring()
+    except Exception as _ring_ex:     # the statistics must never stop the logging
+        logging.getLogger('PoPT').warning(f'Log ring for the statistics not installed: {_ring_ex!r}')
+
+    if CONSOLE_LOG:
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(_formatter())
+        logger.addHandler(stream_handler)
+
+    for el in lg_msg:
+        # expected on the first start (as cfg_fnc, LOGS>CONFIG-9)
+        logger.info(f'Directory {el} created (was missing)')
+    if LOG_MODES_FIXED and not log_dir_new:
+        logger.info(f'Logs: {LOG_MODES_FIXED} file(s)/folder(s) in {CFG_logging_path} set to owner-only (B-0481)')
+
+    write_log_banner()
+    _log_system_info()
+    _install_exception_hooks()
+    _setup_side_logs(datetime.now().strftime('%y%m%d'))
+    return True
+
+
+def _setup_side_logs(dt_str: str):
+    """ The files beside the main log (part of setup_logging, same handlers as before CONFIG-86) """
+    global fileHandler, fileHandler_bbs, fileHandler_prp_admin, fileHandler_cmd, fileHandler_ft, \
+        fileHandler_aprs_bln, fileHandler_netrom
+    ###########################################
+    # Log Book
+    formatter = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
+    fileHandler = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}log_book{dt_str}.log', mode='a',
                                    encoding='utf-8')
-fileHandler.setFormatter(formatter)
-LOG_BOOK.setLevel(logging.INFO)
-LOG_BOOK.addHandler(fileHandler)
-if CONSOLE_LOG:
-    streamHandler = logging.StreamHandler()
-    streamHandler.setFormatter(formatter)
-    LOG_BOOK.addHandler(streamHandler)
+    fileHandler.setFormatter(formatter)
+    LOG_BOOK.setLevel(logging.INFO)
+    LOG_BOOK.addHandler(fileHandler)
+    if CONSOLE_LOG:
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        LOG_BOOK.addHandler(stream_handler)
 
-###########################################
-# BBS Log #
-BBS_LOG         = logging.getLogger('BBS')
-# formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_bbs = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}bbs{dt_str}.log', mode='a',
+    ###########################################
+    # BBS Log, PRP-Admin Log
+    for log, name in ((BBS_LOG, 'bbs'), (PRP_ADMIN_LOG, 'admin')):
+        handler = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}{name}{dt_str}.log', mode='a',
                                    encoding='utf-8')
-fileHandler_bbs.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
-# BBS_LOG.setLevel(logging.INFO)
-if BBS_DEBUG_LOG:
-    BBS_LOG.setLevel(logging.DEBUG)
-else:
-    BBS_LOG.setLevel(logging.INFO)
-BBS_LOG.addHandler(fileHandler_bbs)
-if CONSOLE_LOG:
-    streamHandler = logging.StreamHandler()
-    streamHandler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s"))
-    BBS_LOG.addHandler(streamHandler)
+        handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
+        log.setLevel(logging.DEBUG if BBS_DEBUG_LOG else logging.INFO)
+        log.addHandler(handler)
+        if CONSOLE_LOG:
+            stream_handler = logging.StreamHandler()
+            stream_handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s"))
+            log.addHandler(stream_handler)
+        if log is BBS_LOG:
+            fileHandler_bbs = handler
+        else:
+            fileHandler_prp_admin = handler
 
-# log_book.disabled = True
-###########################################
-# PRP-Admin Log #
-PRP_ADMIN_LOG         = logging.getLogger('PRP-Admin')
-# formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_prp_admin = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}admin{dt_str}.log', mode='a',
-                                         encoding='utf-8')
-fileHandler_prp_admin.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
-# BBS_LOG.setLevel(logging.INFO)
-if BBS_DEBUG_LOG:
-    PRP_ADMIN_LOG.setLevel(logging.DEBUG)
-else:
-    PRP_ADMIN_LOG.setLevel(logging.INFO)
-PRP_ADMIN_LOG.addHandler(fileHandler_prp_admin)
-if CONSOLE_LOG:
-    streamHandler = logging.StreamHandler()
-    streamHandler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s"))
-    PRP_ADMIN_LOG.addHandler(streamHandler)
+    ###########################################
+    # CLI Command Log # one line per CLI command, written by cli/ (switch log_cfg['cmd_log'])
+    # Not in the main log (_MainLogFilter) and not in the PRP log stream (unknown source name there).
+    if not CMD_LOG.handlers:
+        fileHandler_cmd = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}cmd{dt_str}.log', mode='a',
+                                           encoding='utf-8')
+        fileHandler_cmd.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
+                                                       datefmt=LOG_DATEFMT))
+        CMD_LOG.setLevel(logging.INFO)
+        CMD_LOG.addHandler(fileHandler_cmd)
 
-###########################################
-# CLI Command Log # one line per CLI command, written by cli/ (switch log_cfg['cmd_log'])
-# Not in the main log (_MainLogFilter) and not in the PRP log stream (unknown source name there).
-CMD_LOG = logging.getLogger('CmdLog')
-if not CMD_LOG.handlers:
-    fileHandler_cmd = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}cmd{dt_str}.log', mode='a',
-                                       encoding='utf-8')
-    fileHandler_cmd.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
-                                                   datefmt=LOG_DATEFMT))
-    CMD_LOG.setLevel(logging.INFO)
-    CMD_LOG.addHandler(fileHandler_cmd)
+    ###########################################
+    # FT protocol log # trace of every file transfer, written by ax25/ax25_ft/ft_log.py (switch log_cfg['ft_log'],
+    # off by default; agreed with DEV-Logs, LOGS>FILETRANSFER-2). Not in the main log (_MainLogFilter), not in
+    # the PRP log stream (unknown source name there). delay=True: no file until a line is written.
+    if not FT_LOG.handlers:
+        fileHandler_ft = PrivateRotatingFileHandler(
+            f'{CFG_logging_path}ft{dt_str}.log', mode='a', maxBytes=5 * 1024 * 1024, backupCount=3,
+            encoding='utf-8', delay=True)
+        fileHandler_ft.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
+                                                      datefmt=LOG_DATEFMT))
+        FT_LOG.setLevel(logging.INFO)
+        FT_LOG.addHandler(fileHandler_ft)
 
-###########################################
-# FT protocol log # trace of every file transfer, written by ax25/ax25_ft/ft_log.py (switch log_cfg['ft_log'],
-# off by default; agreed with DEV-Logs, LOGS>FILETRANSFER-2). Not in the main log (_MainLogFilter), not in
-# the PRP log stream (unknown source name there). delay=True: no file until a line is written.
-FT_LOG = logging.getLogger('FileTransfer')
-if not FT_LOG.handlers:
-    fileHandler_ft = PrivateRotatingFileHandler(
-        f'{CFG_logging_path}ft{dt_str}.log', mode='a', maxBytes=5 * 1024 * 1024, backupCount=3,
-        encoding='utf-8', delay=True)
-    fileHandler_ft.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
-                                                  datefmt=LOG_DATEFMT))
-    FT_LOG.setLevel(logging.INFO)
-    FT_LOG.addHandler(fileHandler_ft)
+    ###########################################
+    # APRS bulletin log (PRIO 32 E9, APRS 1.0.1 ch. 14 'Logging'): replaced and expired lines of the bulletin
+    # board, written by ax25aprs/aprs_sms.py through log_helpers.safe_text (agreed with DEV-Logs, LOGS>APRS-1).
+    # Not in the main log (_MainLogFilter); delay=True: no file until a line is written. No switch: a few lines a
+    # day. Owner-only file, also after a rollover (PrivateRotatingFileHandler, B-0481).
+    if not APRS_BLN_LOG.handlers:
+        fileHandler_aprs_bln = PrivateRotatingFileHandler(
+            f'{CFG_logging_path}aprs_bulletins{dt_str}.log', mode='a', maxBytes=1024 * 1024, backupCount=3,
+            encoding='utf-8', delay=True)
+        fileHandler_aprs_bln.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
+                                                            datefmt=LOG_DATEFMT))
+        APRS_BLN_LOG.setLevel(logging.INFO)
+        APRS_BLN_LOG.addHandler(fileHandler_aprs_bln)
 
-###########################################
-# APRS bulletin log (PRIO 32 E9, APRS 1.0.1 ch. 14 'Logging'): replaced and expired lines of the bulletin board,
-# written by ax25aprs/aprs_sms.py through log_helpers.safe_text (agreed with DEV-Logs, LOGS>APRS-1). Not in the
-# main log (_MainLogFilter); delay=True: no file until a line is written. No switch: a few lines a day.
-# Owner-only file, also after a rollover (PrivateRotatingFileHandler, B-0481).
-APRS_BLN_LOG = logging.getLogger('APRSBulletins')
-if not APRS_BLN_LOG.handlers:
-    fileHandler_aprs_bln = PrivateRotatingFileHandler(
-        f'{CFG_logging_path}aprs_bulletins{dt_str}.log', mode='a', maxBytes=1024 * 1024, backupCount=3,
-        encoding='utf-8', delay=True)
-    fileHandler_aprs_bln.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
-                                                        datefmt=LOG_DATEFMT))
-    APRS_BLN_LOG.setLevel(logging.INFO)
-    APRS_BLN_LOG.addHandler(fileHandler_aprs_bln)
-
-###########################################
-# NetRom Traffic Log #
-NETROM_TRAFFIC_LOG = logging.getLogger('NetRomTraffic')
-if not NETROM_TRAFFIC_LOG.handlers:
-    # delay=True: the file is only created when a line is written (no empty file per day; since NET/ROM
-    # phase 2 nothing writes here - DEV-NetRom may add a raw traffic log again)
-    fileHandler_netrom = PrivateFileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
-                                             delay=True, encoding='utf-8')
-    fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
-    NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)
-    NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)
-NETROM_TRAFFIC_LOG.propagate = False
-
+    ###########################################
+    # NetRom Traffic Log #
+    if not NETROM_TRAFFIC_LOG.handlers:
+        # delay=True: the file is only created when a line is written (no empty file per day; since NET/ROM
+        # phase 2 nothing writes here - DEV-NetRom may add a raw traffic log again)
+        fileHandler_netrom = PrivateFileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
+                                                delay=True, encoding='utf-8')
+        fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)
+        NETROM_TRAFFIC_LOG.addHandler(fileHandler_netrom)
+    NETROM_TRAFFIC_LOG.propagate = False

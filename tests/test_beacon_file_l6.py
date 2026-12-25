@@ -141,6 +141,7 @@ class ChooserTest(_Dir):
         self.assertEqual(win.beacon['text_filename'], '')
 
     def test_admin_local_only(self):
+        import schedule.beacon_ui_port  # noqa: F401  (registers the queries; alone, nothing else did)
         from core.ui_port import LocalClient, NetSession, QUERIES, QueryRefused
         from test_ui_port_s2_facade import fake_core
         core = fake_core()

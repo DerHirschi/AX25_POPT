@@ -1,6 +1,10 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+from cfg.logger_config import setup_logging
+if __name__ == '__main__':
+    setup_logging('wizard')     # CONFIG-86: started alone - log files before the config loads (and logs)
+
 from cfg.bundled import bundled
 from cfg.cfg_fnc import exist_awthemes_path
 from cfg.constant import STYLES_AWTHEMES, STYLES_AWTHEMES_PATH, STYLES_BULD_IN_LINUX, STYLES_BULD_IN_WIN, \

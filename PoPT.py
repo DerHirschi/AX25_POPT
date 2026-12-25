@@ -8,6 +8,10 @@ _WORKDIR_ERROR = enter_exe_folder()
 if _WORKDIR_ERROR:
     show_and_exit(_WORKDIR_ERROR)
 
+# CONFIG-86: the log files, handlers and exception hooks - before every other PoPT import (they log while loading)
+from cfg.logger_config import setup_logging  # noqa: E402  (after the working folder, P4)
+setup_logging('popt')
+
 from cfg.cfg_fnc import init_dir_struct  # noqa: E402  (after the working folder, P4)
 from cfg.constant import VER, POPT_BANNER_LINES, CONSOLE_LOG
 from cfg.logger_config import logger, LOG_BOOK

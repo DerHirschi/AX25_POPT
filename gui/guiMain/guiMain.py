@@ -5,7 +5,7 @@ from tkinter import ttk, messagebox
 import threading
 from types import SimpleNamespace
 from cfg.bundled import bundled
-from cfg.logger_config import logger, tk_report_callback_exception
+from cfg.logger_config import logger, setup_logging, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
 
@@ -56,6 +56,7 @@ from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, cor
 
 class PoPT_GUI_Main(GuiAlarmMixin):
     def __init__(self, popt_handler, stop_request=None):
+        setup_logging('gui')       # CONFIG-86 safety net: nothing when the start path did it (it should)
         # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
         self._stop_request = stop_request
         try:

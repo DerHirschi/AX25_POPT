@@ -11,6 +11,9 @@ from ax25aprs.aprs_dec import extract_ack
 from ax25aprs.aprs_msg_store import (BLN_KEEP_DAYS_DEFAULT, MSG_KEEP_DAYS_DEFAULT, MSG_MAX_DEFAULT, bulletin_id,
                                      msg_default_path, parse_path, prune, retry_interval, retry_params,
                                      split_msg_no, store_limits, upsert_bulletin)
+from cfg.logger_config import setup_logging
+
+setup_logging('test')       # CONFIG-86: the bulletin log handler (nothing when tests/__init__ did it)
 
 T0 = datetime(2026, 6, 1, 12, 0, 0)
 

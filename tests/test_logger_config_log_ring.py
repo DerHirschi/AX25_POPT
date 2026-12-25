@@ -15,7 +15,8 @@ HAVE_RING = importlib.util.find_spec('core.statistics.log_ring') is not None
 class TestLoggerConfigLogRing(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import cfg.logger_config  # noqa: F401  (installs the ring)
+        import cfg.logger_config
+        cfg.logger_config.setup_logging('test')     # installs the ring (CONFIG-86; nothing when already done)
         from core.statistics import log_ring
         cls.log_ring = log_ring
         cls.ring = log_ring.get_ring()

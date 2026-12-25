@@ -1,5 +1,7 @@
 
-from cfg.logger_config import logger
+from cfg.logger_config import logger, setup_logging
+if __name__ == '__main__':
+    setup_logging('mqtt')       # CONFIG-86: the test client started alone
 
 try:
     import paho.mqtt.client as mqtt
