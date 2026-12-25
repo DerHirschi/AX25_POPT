@@ -1037,7 +1037,7 @@ class PRPRightsManager:
             return 'tn_err_call'
         old = access_state(entry)
         if password:
-            error = apply_password(entry, password, conv_time_DE_str())
+            error = apply_password(entry, password, conv_time_DE_str(), call=call_str)
             if error:
                 return error
         set_access(entry, mode)

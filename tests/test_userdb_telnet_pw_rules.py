@@ -23,13 +23,14 @@ BROKEN = {
     'tn_pw_long': 'a' * (telnet_auth.MAX_PASSWORD_LEN + 1),
     'tn_pw_ctrl': 'Probe\x01Wort9',
     'tn_pw_space': ' ProbeWort9',
+    'tn_pw_call': 'xMd2sAw-9Probe',     # the call of the entry (MD2SAW), case ignored (SECURITY-294 KANN 1)
 }
 
 
 class TestRulesOfTheCore(unittest.TestCase):
     def test_every_rule_has_a_case(self):
         for key, password in BROKEN.items():
-            self.assertEqual(telnet_auth.check_password_rules(password), key, key)
+            self.assertEqual(telnet_auth.check_password_rules(password, 'MD2SAW-3'), key, key)
 
 
 class TestDialogShowsTheCoreError(unittest.TestCase):

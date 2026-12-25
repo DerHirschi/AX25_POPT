@@ -48,6 +48,7 @@ _DE_EN = {
     'tn_pw_ctrl': ('Das Passwort enthält Steuerzeichen.', 'The password contains control characters.'),
     'tn_pw_space': ('Das Passwort beginnt oder endet mit einem Leerzeichen.',
                     'The password starts or ends with a space.'),
+    'tn_pw_call': ('Das Passwort darf das Rufzeichen nicht enthalten.', 'The password must not contain the call.'),
     'tn_err_call': ('Kein gültiges Rufzeichen.', 'Not a valid call.'),
     'tn_err_number': ('Bitte eine ganze Zahl eingeben.', 'Please enter a whole number.'),
     'tn_err_range': ('Erlaubt sind {} bis {}.', 'Allowed are {} to {}.'),
@@ -329,6 +330,12 @@ _TR_TELNET = {
         'A senha começa ou termina com um espaço.', 'La password inizia o finisce con uno spazio.',
         'Пароль начинается или заканчивается пробелом.', 'Пароль починається або закінчується пробілом.',
         'La contraseña empieza o termina con un espacio.'),
+    'tn_pw_call': (
+        'Het wachtwoord mag de call niet bevatten.', "Le mot de passe ne doit pas contenir l'indicatif.",
+        'Heslo nesmí obsahovat značku.', 'Hasło nie może zawierać znaku wywoławczego.',
+        'A senha não pode conter o indicativo.', 'La password non deve contenere il nominativo.',
+        'Пароль не должен содержать позывной.', 'Пароль не повинен містити позивний.',
+        'La contraseña no debe contener el indicativo.'),
     'tn_err_call': (
         'Geen geldige roepnaam.', 'Indicatif non valide.', 'Neplatná značka.', 'Nieprawidłowy znak.',
         'Indicativo inválido.', 'Nominativo non valido.', 'Недопустимый позывной.', 'Недійсний позивний.',

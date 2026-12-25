@@ -43,8 +43,10 @@ def _pbkdf2(password: str, salt: bytes, iterations: int) -> bytes:
     return hashlib.pbkdf2_hmac('sha256', str(password).encode('utf-8'), salt, int(iterations))
 
 
-def check_password_rules(password: str) -> str:
-    """ '' if the password may be set, else an error key (GUI translates it). """
+def check_password_rules(password: str, call: str = '') -> str:
+    """ '' if the password may be set, else an error key (GUI translates it). call: the station the password is
+    for - its base call (no SSID) must not be in the password, case ignored (SECURITY-294 KANN 1, like
+    gui_pw_call / web_pw_call). Only checked when a password is set: stored ones stay valid. """
     if not isinstance(password, str) or not password:
         return 'tn_pw_empty'
     if len(password) < MIN_PASSWORD_LEN:
@@ -55,6 +57,9 @@ def check_password_rules(password: str) -> str:
         return 'tn_pw_ctrl'
     if password != password.strip():
         return 'tn_pw_space'
+    base = str(call or '').strip().upper().split('-')[0]
+    if base and base in password.upper():
+        return 'tn_pw_call'
     return ''
 
 
@@ -115,9 +120,13 @@ def normalize_access(mode) -> str:
 
 
 # ---------------------------------------------------------------------- user DB entry helpers
-def apply_password(entry, password: str, date_str: str = '', iterations: int = DEFAULT_ITERATIONS) -> str:
-    """ Set the telnet password of a user DB entry (sysop, GUI). '' = ok, else error key. """
-    error = check_password_rules(password)
+def apply_password(entry, password: str, date_str: str = '', iterations: int = DEFAULT_ITERATIONS,
+                   call: str = None) -> str:
+    """ Set the telnet password of a user DB entry (sysop, GUI). '' = ok, else error key. call: the station
+    (default: the entry's call_str) - its base call must not be in the password """
+    if call is None:
+        call = getattr(entry, 'call_str', '')
+    error = check_password_rules(password, call)
     if error:
         return error
     entry.telnet_pw_hash = hash_password(password, iterations)
