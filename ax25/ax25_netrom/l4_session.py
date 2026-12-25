@@ -663,11 +663,25 @@ class NetRomL4Session:
             self.del_link()
         if self._disconnected or getattr(self, 'end_pending', False) or self.cli is None:
             return
+        if text or prompt:
+            self._flush_tx_raw()
         self.cli.change_cli_state(state)
         if text:
             self.cli.send_output(text, env_vars=False)
         if prompt:
             self.cli.send_prompt()
+
+    def _flush_tx_raw(self):
+        """ R63 (partner OpenBCM, live log 25.12.): what waits in tx_buf_rawData (the last text of a local link or
+            linked session, e.g. the box's FQ handed on by _other_side_ended) goes before CLI text sent at once
+            ('*** Reconnected', prompt): before, it went out in the next cron, behind the prompt. Same condition
+            as cron(): only into a connected circuit. """
+        buf = getattr(self, 'tx_buf_rawData', None)     # sessions built without __init__ (tests) have none
+        if buf is None or buf.is_empty or not (self.circuit is None or self.circuit.state == 2):
+            return
+        data = buf.buffer_flush()
+        if data:
+            self.send_data(bytes(data), gui_echo=True)
 
     def request_unlink(self) -> bool:
         """Any thread: forget the linked side (del_link in the core thread)."""
