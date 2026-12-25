@@ -158,6 +158,7 @@ IMPORT_PURE = frozenset((
     'UserDB.overview_rows',
     'UserDB.userdb_fields', 'UserDB.rights_values',         # window field lists, rights tab values (USERDB-72)
     'UserDB.peer_params_model', 'UserDB.peer_params_view',  # peer parameter records and their text (USERDB-72)
+    'UserDB.addressbook_fields',        # address book constants and text helpers (R62b USERDB-80)
     'core.rights_notes',                                    # notes of the rights editors, F-RM1 sets (USERDB-72)
     'core.rights', 'core.rights.roles', 'core.rights.identity', 'core.rights.caps',   # the rights model; shared
     'core.rights.policy', 'core.rights.registry', 'core.rights.legacy',               # registry in a holder (R59)

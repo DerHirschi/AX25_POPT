@@ -849,4 +849,18 @@ STR_TABLE_USERDB = {
                       'Indicatif non valide.', 'Neplatná značka.', 'Nieprawidłowy znak wywoławczy.',
                       'Indicativo inválido.', 'Nominativo non valido.', 'Недопустимый позывной.',
                       'Недійсний позивний.', 'Indicativo no válido.'),
+    # R62b (USERDB-80): errors of the address book facade (addressbook.save / remove / add_sender)
+    'ab_err_call': (
+        'Kein gültiges Rufzeichen.', 'Not a valid call.', 'Geen geldige call.', 'Indicatif non valide.',
+        'Neplatná značka.', 'Nieprawidłowy znak wywoławczy.', 'Indicativo inválido.', 'Nominativo non valido.',
+        'Недопустимый позывной.', 'Недійсний позивний.', 'Indicativo no válido.',
+    ),
+    'ab_err_long': (
+        'Eingabe zu lang oder mit Steuerzeichen.', 'Input too long or with control characters.',
+        'Invoer te lang of met stuurtekens.', 'Saisie trop longue ou avec des caractères de contrôle.',
+        'Vstup je příliš dlouhý nebo obsahuje řídicí znaky.', 'Dane zbyt długie lub ze znakami sterującymi.',
+        'Entrada demasiado longa ou com caracteres de controlo.', 'Input troppo lungo o con caratteri di controllo.',
+        'Ввод слишком длинный или содержит управляющие символы.', 'Введення задовге або містить керівні символи.',
+        'Entrada demasiado larga o con caracteres de control.',
+    ),
 }
