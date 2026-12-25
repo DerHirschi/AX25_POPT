@@ -398,7 +398,7 @@ class TestFacade(unittest.TestCase):
     def test_reads(self):
         self.assertEqual(self.ask('bbs.mailsrv_state')[1]['pop3']['port'], 10094)
         self.assertEqual(self.ask('bbs.mailsrv_users'), ('ok', [{'call': 'MD1XYZ', 'access': True, 'pw': True}]))
-        self.assertEqual(set(self.ask('bbs.mailsrv_cfg')[1]), {'pop3'})
+        self.assertEqual(set(self.ask('bbs.mailsrv_cfg')[1]), {'pop3', 'nntp'})
 
     def test_bbs_off(self):
         link = DirectLink(None)

@@ -1,7 +1,7 @@
 """
 Settings of the BBS mail servers (KOORDINATION>BBS-126, spec doc/protokolle/bbs_pop3.md section 9). Tk-free.
-Config key 'bbs_mail_servers', one dict per server ('pop3' now; 'nntp', 'smtp' later). Local only: the key is
-in cfg/schema LOCAL_ONLY_SECTIONS (PRP SET_CONFIG and the web never write it) and on, bind, port, tls_*,
+Config key 'bbs_mail_servers', one dict per server ('pop3'; 'nntp' since R58, bbs_nntp.md 9; 'smtp' later).
+Local only: the key is in cfg/schema LOCAL_ONLY_SECTIONS (PRP SET_CONFIG and the web never write it) and on, bind, port, tls_*,
 allow_plain are LOCAL_FIELDS (an import keeps the local values, spec 6.15, N51).
 
     POPT_CFG.get_CFG_mail_srv() -> normalized copy
@@ -12,7 +12,7 @@ edited popt_cfg.popt never makes a listening server run into an exception.
 import ipaddress
 
 CFG_KEY = 'bbs_mail_servers'
-SERVERS = ('pop3',)
+SERVERS = ('pop3', 'nntp')
 
 PORT_RANGE = (0, 65535)             # 0 = not set: the server does not start
 TEXT_MAX = 64
@@ -27,6 +27,22 @@ POP3_NUMBERS = {
     'idle_auth':   (60, 10, 600),
     'idle_trans':  (600, 60, 1800),
 }
+
+
+# NNTP (spec bbs_nntp.md 5, 9): idle before the login at least 3 min (RFC 3977 3.1)
+NNTP_NUMBERS = {
+    'max_conn':      (8, 1, 64),
+    'max_conn_ip':   (3, 1, 16),
+    'max_conn_call': (3, 1, 8),
+    'max_over':      (1000, 100, 10000),
+    'max_size':      (2 * 1024 * 1024, 64 * 1024, 16 * 1024 * 1024),
+    'render_budget': (32 * 1024 * 1024, 4 * 1024 * 1024, 256 * 1024 * 1024),
+    'idle_auth':     (180, 180, 600),
+    'idle_trans':    (600, 180, 1800),
+}
+PREFIX_MAX = 16
+RUBRIC_MAX = 8
+HIDE_MAX = 100
 
 
 def getNew_pop3_cfg() -> dict:
@@ -44,8 +60,34 @@ def getNew_pop3_cfg() -> dict:
     return cfg
 
 
+def getNew_nntp_cfg() -> dict:
+    """ off (I2), loopback only, no port yet, no TLS, plain login only from local addresses, groups bbs.<rubric> """
+    cfg = {
+        'on':           False,
+        'bind':         '127.0.0.1',
+        'port':         0,
+        'tls_cert':     '',
+        'tls_key':      '',
+        'allow_plain':  False,
+        'group_prefix': 'bbs',
+        'hide_rubrics': [],
+    }
+    cfg.update({key: value[0] for key, value in NNTP_NUMBERS.items()})
+    return cfg
+
+
 def getNew_mail_srv_cfg() -> dict:
-    return {'pop3': getNew_pop3_cfg()}
+    return {'pop3': getNew_pop3_cfg(), 'nntp': getNew_nntp_cfg()}
+
+
+def prefix_ok(value) -> bool:
+    return isinstance(value, str) and 1 <= len(value) <= PREFIX_MAX and value.isascii() and value.isalnum() \
+        and value == value.lower()
+
+
+def rubric_ok(value) -> bool:
+    return isinstance(value, str) and 1 <= len(value) <= RUBRIC_MAX and value.isascii() and value.isalnum() \
+        and value == value.upper()
 
 
 def _int(value, default, low, high) -> int:
@@ -63,6 +105,14 @@ def _text(value, default, limit):
 def normalize_pop3_cfg(raw) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     result = getNew_pop3_cfg()
+    _listener(raw, result, POP3_NUMBERS)
+    if raw.get('dele_mode') in DELE_MODES:
+        result['dele_mode'] = raw['dele_mode']
+    return result
+
+
+def _listener(raw: dict, result: dict, numbers: dict):
+    """ the keys every mail server has: on, allow_plain, bind, port, TLS paths and its numbers """
     for key in ('on', 'allow_plain'):
         if isinstance(raw.get(key), bool):
             result[key] = raw[key]
@@ -70,17 +120,26 @@ def normalize_pop3_cfg(raw) -> dict:
     result['port'] = _int(raw.get('port'), result['port'], *PORT_RANGE)
     for key in ('tls_cert', 'tls_key'):
         result[key] = _text(raw.get(key), '', PATH_MAX)
-    if raw.get('dele_mode') in DELE_MODES:
-        result['dele_mode'] = raw['dele_mode']
-    for key, (default, low, high) in POP3_NUMBERS.items():
+    for key, (default, low, high) in numbers.items():
         result[key] = _int(raw.get(key), default, low, high)
+
+
+def normalize_nntp_cfg(raw) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    result = getNew_nntp_cfg()
+    _listener(raw, result, NNTP_NUMBERS)
+    if prefix_ok(raw.get('group_prefix')):
+        result['group_prefix'] = raw['group_prefix']
+    hide = raw.get('hide_rubrics')
+    if isinstance(hide, (list, tuple)):
+        result['hide_rubrics'] = sorted({h for h in hide if rubric_ok(h)})[:HIDE_MAX]
     return result
 
 
 def normalize_mail_srv_cfg(raw) -> dict:
     """ config value -> a new, valid dict with exactly the known servers and keys """
     raw = raw if isinstance(raw, dict) else {}
-    return {'pop3': normalize_pop3_cfg(raw.get('pop3'))}
+    return {'pop3': normalize_pop3_cfg(raw.get('pop3')), 'nntp': normalize_nntp_cfg(raw.get('nntp'))}
 
 
 def bind_ok(value) -> bool:
@@ -94,10 +153,8 @@ def bind_ok(value) -> bool:
     return True
 
 
-def check_pop3(form: dict) -> list:
-    """ the form of the tab -> [[field, text key]] of the wrong values ([] = all fine) """
+def _check_listener(form: dict, defaults: dict, numbers: dict) -> list:
     errors = []
-    defaults = getNew_pop3_cfg()
     for key in form:
         if key not in defaults:
             errors.append([key, 'mailsrv_err_key'])
@@ -117,11 +174,45 @@ def check_pop3(form: dict) -> list:
             errors.append([key, 'mailsrv_err_path'])
     if bool(str(form.get('tls_cert', '')).strip()) != bool(str(form.get('tls_key', '')).strip()):
         errors.append(['tls_key', 'mailsrv_err_tls_pair'])
-    if 'dele_mode' in form and form['dele_mode'] not in DELE_MODES:
-        errors.append(['dele_mode', 'mailsrv_err_dele'])
-    for key, (_default, low, high) in POP3_NUMBERS.items():
+    for key, (_default, low, high) in numbers.items():
         if key in form:
             value = form[key]
             if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
                 errors.append([key, 'mailsrv_err_range'])
     return errors
+
+
+def check_pop3(form: dict, other: dict = None) -> list:
+    """ the form of the tab -> [[field, text key]] of the wrong values ([] = all fine); other: the NNTP
+    settings (never the same port on one address) """
+    errors = _check_listener(form, getNew_pop3_cfg(), POP3_NUMBERS)
+    if 'dele_mode' in form and form['dele_mode'] not in DELE_MODES:
+        errors.append(['dele_mode', 'mailsrv_err_dele'])
+    if other and port_clash(form, other):
+        errors.append(['port', 'mailsrv_err_port_used'])
+    return errors
+
+
+def check_nntp(form: dict, other: dict = None) -> list:
+    """ the NNTP form -> [[field, text key]]; other: the POP3 settings (never the same port on one address) """
+    errors = _check_listener(form, getNew_nntp_cfg(), NNTP_NUMBERS)
+    if 'group_prefix' in form and not prefix_ok(form['group_prefix']):
+        errors.append(['group_prefix', 'mailsrv_err_prefix'])
+    hide = form.get('hide_rubrics', [])
+    if not isinstance(hide, (list, tuple)) or len(hide) > HIDE_MAX or not all(rubric_ok(h) for h in hide):
+        errors.append(['hide_rubrics', 'mailsrv_err_rubrics'])
+    if other and port_clash(form, other):
+        errors.append(['port', 'mailsrv_err_port_used'])
+    return errors
+
+
+def port_clash(one: dict, other: dict) -> bool:
+    """ two servers on the same port of an address that overlaps (the same, or one of them on every address) """
+    port = one.get('port')
+    if not port or port != other.get('port'):
+        return False
+    a, b = str(one.get('bind') or ''), str(other.get('bind') or '')
+    return a == b or a in ('0.0.0.0', '::') or b in ('0.0.0.0', '::')
+
+
+CHECKS = {'pop3': check_pop3, 'nntp': check_nntp}
