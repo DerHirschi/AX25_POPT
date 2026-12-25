@@ -16,7 +16,7 @@ PAGE = 15                       # rows of the table (no scroll bar: paging)
 POLL_S = 1.0                    # link state is asked again every second ...
 POLL_MAX_S = 130.0              # ... only while a fetch runs (requested / receiving), at most this long
 BUSY_STATES = ('requested', 'receiving')
-APPLY_ACTIONS = ('new', 'replace', 'clear')     # merge actions that change something; the others are greyed
+APPLY_ACTIONS = ('new', 'replace', 'clear', 'tomb')  # = merge.APPLY_ACTIONS (tomb keeps a clearing); others greyed
 COLUMNS = ('call', 'field', 'value', 'old', 'src', 'action')
 ROW_TEXT_MAX = 40               # a cell as the table shows it
 
@@ -44,6 +44,7 @@ class SyncModel:
         self._poll_until = 0.0
         self._jobs = 0                  # commands still waiting for their answer
         self._page_cache = {}           # offset -> review() page (facade pages are larger than ours)
+        self._newest_seen = 0           # newest preview id seen: a newer one is shown at once
         self.on_change = None           # the window: called after a command's answer (it draws again)
 
     # ------------------------------------------------------------------ reading
@@ -55,8 +56,10 @@ class SyncModel:
         self.reviews = [dict(r) for r in revs if isinstance(r, Mapping)] \
             if isinstance(revs, Sequence) and not isinstance(revs, str) else []
         ids = [r.get('id') for r in self.reviews]
-        if self.review_id not in ids:
-            self.show_review(ids[-1] if ids else 0)
+        newest = max(ids) if ids else 0
+        if newest != self._newest_seen or self.review_id not in ids:
+            self._newest_seen = newest
+            self.show_review(newest)        # always the partner's newest preview (interop B1)
         if self.link.get('state') not in BUSY_STATES and not self._jobs:
             self._poll_until = 0.0
 
@@ -174,8 +177,15 @@ class SyncModel:
         if not link.get('enabled'):
             parts.append(self._tr('sync_win_disabled'))
         if link.get('error'):
-            parts.append(self._tr('sync_win_error').format(link['error']))
+            parts.append(self.error_text(str(link['error'])))
         return ' · '.join(parts)
+
+    def error_text(self, code: str) -> str:
+        """ the hub's link error (timeout, signature, nak:<why>, ...) as a sentence; unknown ones as they are """
+        key = 'sync_win_err_' + code.split(':', 1)[-1].replace('-', '_') if code.startswith('nak:') \
+            else 'sync_win_err_' + code
+        text = self._tr(key)
+        return text if text != key else self._tr('sync_win_error').format(code)
 
     def summary_text(self) -> str:
         rev = next((r for r in self.reviews if r.get('id') == self.review_id), None)

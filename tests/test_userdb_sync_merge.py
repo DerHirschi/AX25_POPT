@@ -103,12 +103,13 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
                      self.rec('MD4AAA', uds1.Field('name', 'Neuer', NOW, 'U', 0, 'MD4AAA'),
                               uds1.Field('qth', 'Besser', T0 - 99, 'W', 0, 'MD2BBB')))
         items = self.items(m)
-        self.assertEqual(self.act(items, 'name'), [merge.LOSE, merge.LOSE])   # M never; U only by U (cap W)
+        self.assertEqual(self.act(items, 'name'), [merge.LOSE])               # U only by U (cap W)
+        self.assertNotIn('MD1AAA', {it.call for it in items})                 # own entry: left out (F3)
         self.assertEqual(self.act(items, 'qth'), [merge.REPLACE])             # W beats A, even when older
         self.assertTrue(all(it.src != 'M' for it in items))
         trusted = self.items(m, cap='M')                                      # cap M is treated as U
-        self.assertEqual([it.src for it in trusted], ['U', 'U', 'W'])
-        self.assertEqual(self.act(trusted, 'name'), [merge.LOSE, merge.REPLACE])
+        self.assertEqual([it.src for it in trusted], ['U', 'W'])
+        self.assertEqual(self.act(trusted, 'name'), [merge.REPLACE])
 
     def test_apply_and_idempotent(self):
         m = self.msg(self.rec('MD5ABC', uds1.Field('name', 'Erika', T0, 'U', 0, 'MD5ABC'),
@@ -225,16 +226,18 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
             os.chdir(here)
             b_dir.cleanup()
         st = state.SyncState()
-        items = merge.preview(a, msg, own_calls=('MD1AAA',), now=NOW)
+        dropped = []
+        items = merge.preview(a, msg, own_calls=('MD1AAA',), now=NOW, dropped=dropped)
         summary = merge.summary(items)
-        self.assertEqual(summary.get(merge.LOSE), 1)                          # A's own sysop name stays
+        self.assertEqual(dropped, [2])                                        # A's own entry: not even offered
+        self.assertNotIn('MD1AAA', {it.call for it in items})
         self.assertEqual(merge.apply(a, items), summary[merge.NEW])
         self.assertTrue(st.set_cursor('MD2BBB', rev_to, full=True, now=NOW))
         self.assertEqual(state.SyncState().cursor('MD2BBB'), rev_to)
         self.assertEqual(a.get_entry('MD1AAA', add_new=False).Name, 'Anton')
-        self.assertEqual(a.get_entry('MD1AAA', add_new=False).QTH, 'Von B')
+        self.assertEqual(a.get_entry('MD1AAA', add_new=False).QTH, '')        # own entry: nothing from B
         self.assertEqual(merge.summary(merge.preview(a, msg, own_calls=('MD1AAA',), now=NOW)),
-                         {merge.SAME: summary[merge.NEW], merge.LOSE: 1})
+                         {merge.SAME: summary[merge.NEW]})
         # A answers a REQ from B: values that came from B go back with origin B and change nothing there
         back, _ = send(a, 0, sender='MD1AAA')
         origins = {f.origin for r in back.records for f in r.fields if r.call.startswith('MD2')}

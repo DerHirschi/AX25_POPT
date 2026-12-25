@@ -139,7 +139,7 @@ class TestFetchOffer(Base):
         self.assertEqual(self.link.frames_from('MD1AAA'), 1)    # one REQ, no per-part answer
         self.assertLessEqual(self.link.bytes_from(), 1250)
         (rev,) = self.ha.reviews()
-        self.assertGreaterEqual(rev['n'], 200)
+        self.assertEqual(rev['n'], 198)                         # MD1AAA = a itself, never from a partner (F3)
 
     def test_budget_counter_checks(self):
         """ Gegenprobe: the checks see escaping and the wire limit """
@@ -233,6 +233,7 @@ class TestFetchOffer(Base):
         self.ha.partners.clear_key('MD2BBB')
         self.hb.partners.clear_key('MD1AAA')
         self.a.peer_logged_in = True                            # b proved its password at a, right ok
+        self.hb.state.reset('MD1AAA')                           # offer the same again (only the delta goes, B3)
         self.hb.offer('MD1AAA')
         self.link.pump()
         self.assertEqual(len(self.ha.reviews()), 1)

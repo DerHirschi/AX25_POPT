@@ -109,6 +109,27 @@ class TestModel(unittest.TestCase):
         self.assertEqual(m.message, tr('sync_win_applied').format(2))
         self.assertEqual((m.review_id, m.rows), (0, []))
 
+    def test_jumps_to_newest_review(self):
+        """ interop B1: a new preview of the partner is shown at once, also when an older one is still open """
+        port = FakePort(rows=2)
+        m = SyncModel(port, 'MD2BBB', tr)
+        m.refresh()
+        self.assertEqual(m.review_id, 7)
+        port.reviews.append({'id': 9, 'partner': 'MD2BBB', 'kind': 'fetch', 'n': 2, 'summary': {'new': 2},
+                             'skipped': 0, 'ts': 0})
+        m.refresh()
+        self.assertEqual(m.review_id, 9)
+
+    def test_link_error_texts(self):
+        m = SyncModel(FakePort(), 'MD2BBB', tr)
+        m.refresh()
+        for code, key in (('timeout', 'sync_win_err_timeout'), ('signature', 'sync_win_err_signature'),
+                          ('nak:not-partner', 'sync_win_err_not_partner'), ('nak:replay', 'sync_win_err_replay')):
+            m.link['error'] = code
+            self.assertIn(tr(key), m.header(), code)
+        m.link['error'] = 'nak:range'
+        self.assertIn(tr('sync_win_error').format('nak:range'), m.header())
+
     def test_error_key_text_and_refusal(self):
         port = FakePort()
         m = SyncModel(port, 'MD2BBB', tr)

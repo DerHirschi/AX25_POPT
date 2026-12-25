@@ -102,8 +102,8 @@ class TestHub(Base):
         cur = self.a.state.cursor('MD2BBB')
         self.assertGreater(cur, 0)
         self.assertEqual(self.a.hub.fetch('MD2BBB'), '')                 # delta: nothing new
-        (rev,) = self.a.hub.reviews()
-        self.assertEqual(rev['n'], 0)
+        self.assertEqual(self.a.hub.reviews(), [])                       # an empty fetch closes itself (B1)
+        self.assertEqual(self.a.state.cursor('MD2BBB'), cur)
         self.assertEqual(self.a.hub.apply(rev['id'])[1], 0)
         self.assertEqual(self.a.state.cursor('MD2BBB'), cur)
 
@@ -217,11 +217,12 @@ class TestHub(Base):
         self.assertEqual(self.a.hub.reviews(), [])
 
     def test_reviews_per_partner_bounded(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
         wire(self.a, self.b)
         for _ in range(4):
             self.clock.t += 1                                   # not the same message again (replay)
             self.b.hub.offer('MD1AAA')
-            self.b.hub.delivered_since.clear()
+            self.b.hub.state.reset('MD1AAA')                  # offer everything again
         self.assertEqual(len(self.a.hub.reviews()), session.REVIEWS_PER_PARTNER)
 
     def test_payload_fuzz_never_raises(self):
@@ -242,8 +243,8 @@ class TestHub(Base):
             self.put(self.b, f'MD{i % 9 + 1}Y{i:02d}', name=f'N{i}')
         orig = merge.export_delta
 
-        def small(db, since, limit=uds1.MAX_RECORDS):
-            return orig(db, since, 10)
+        def small(db, since, limit=uds1.MAX_RECORDS, skip_origin=''):
+            return orig(db, since, 10, skip_origin=skip_origin)
         merge.export_delta = small
         try:
             wire(self.a, self.b)
@@ -415,7 +416,110 @@ class TestSecurity27(Base):
         self.assertEqual(a.apply(rev['id'], [0])[0], '')
         self.assertGreater(a.cursor('MD2BBB'), 0)
         self.assertEqual(b.offer('MD1AAA'), '')
+        self.assertEqual(a.previews(), [])                  # only values a has already: closes itself (B1)
+        self.put(b, 'MD5ABD', name='Neu')
+        self.clock.t += 60
+        self.assertEqual(b.offer('MD1AAA'), '')
         self.assertEqual(len(a.previews()), 1)
+
+class TestInterop(Base):
+    """ Findings of the interop run on TEST02/03 (TESTBBS>USERDB-3, KOORDINATION 25.12.) """
+
+    def audits(self, st, action):
+        return [k for a, k in st.audit if a == ('userdb', f'sync_{action}')]
+
+    def test_f3_own_entry_never_from_a_partner(self):
+        """ MUSS: the own station's entries (own base call, any SSID) are left out of the preview, audited """
+        self.a.db.update('MD1AAA', {'name': 'Anton'}, 'U', ts=int(self.clock()) - 100, create=True)
+        for call, name in (('MD1AAA', 'Fremd'), ('MD1AAA-7', 'Node'), ('MD5ABC', 'Erika')):
+            self.put(self.b, call, name=name, qth='Von B')
+        wire(self.a, self.b)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        (rev,) = self.a.previews()
+        self.assertEqual({it.call for it in self.a.preview_items(rev['id'])}, {'MD5ABC'})
+        self.assertEqual([k['n'] for k in self.audits(self.a, 'own_dropped')], [2])     # personal: base entry
+        self.a.apply(rev['id'])
+        self.assertEqual(self.name(self.a, 'MD1AAA'), 'Anton')
+        # apply() refuses it too, also for items built by hand (defence in depth)
+        forged = merge.Item('MD1AAA-7', 'name', 'X', int(self.clock()), 'W', 'MD2BBB', 1, '', '', merge.NEW, True)
+        self.assertEqual(merge.apply(self.a.db, [forged], own_calls=['MD1AAA']), 0)
+
+    def test_b2_same_value_is_no_action(self):
+        self.a.db.update('MD5ABC', {'name': 'Erika'}, 'I', ts=int(self.clock()) - 100, create=True)
+        msg = uds1.Message('DATA', 'MD2BBB', int(self.clock()), {'r': '1'},
+                           [uds1.Record('MD5ABC', (uds1.Field('name', 'Erika', int(self.clock()), 'W', 0, ''),))])
+        (item,) = merge.preview(self.a.db, msg, own_calls=['MD1AAA'])
+        self.assertEqual(item.action, merge.SAME)             # a better source alone is no change
+
+    def test_b1_empty_fetch_closes_and_moves_cursor(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.a.apply(rev['id'])
+        cur = self.a.cursor('MD2BBB')
+        self.put(self.a, 'MD6XYZ', name='Von A')              # b takes a value of a: its rev goes up, but the
+        self.a.offer('MD2BBB')                                # only change is a's own (no echo back, B3)
+        self.b.apply(self.b.previews()[0]['id'])
+        self.clock.t += 60
+        self.a.fetch('MD2BBB')
+        self.assertEqual(self.a.previews(), [])
+        self.assertGreater(self.a.cursor('MD2BBB'), cur)
+
+    def test_b3_offer_delta_per_partner_kept_no_echo(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        self.a.apply(self.a.previews()[0]['id'])              # a has b's data now (origin MD2BBB)
+        self.put(self.a, 'MD6XYZ', name='Neu')
+        self.a.out.clear()
+        self.assertEqual(self.a.offer('MD2BBB'), '')
+        sent = [uds1.decode(d) for d in self.a.out if d.startswith(b'UDS1 DATA')]
+        self.assertEqual({r.call for m in sent for r in m.records}, {'MD6XYZ'})     # no echo of MD5ABC
+        (rev,) = self.b.previews()
+        self.b.hub.discard(rev['id'])
+        # a new hub (restart) over the same cursor file: nothing new to offer
+        from UserDB.sync import state
+        self.a.hub.state = state.SyncState(self.a.state.path)
+        self.clock.t += 60
+        self.a.out.clear()
+        self.a.offer('MD2BBB')
+        sent = [uds1.decode(d) for d in self.a.out if d.startswith(b'UDS1 DATA')]
+        self.assertEqual([r for m in sent for r in m.records], [])
+        self.assertEqual(self.b.previews(), [])
+
+    def test_e1_wrong_key_silent_but_shown_on_both_sides(self):
+        """ E2: no NAK on the line (no oracle); b shows it (link error, audit), a gets 'timeout' after 120 s """
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.set_key('MD1AAA', 'f' * 64)
+        wire(self.a, self.b)
+        self.b.out.clear()
+        self.a.fetch('MD2BBB')
+        self.assertFalse([d for d in self.b.out if d.startswith(b'UDS1 NAK')])
+        self.assertEqual(self.b.hub.link_state('MD1AAA')['error'], 'signature')
+        self.assertEqual([k['why'] for k in self.rejects(self.b)], ['signature'])
+        self.clock.t += session.TIMEOUT_S + 1
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['error'], 'timeout')
+        from gui.UserDB.userdb_sync_model import SyncModel
+        from fnc.str_fnc import get_strTab
+        model = SyncModel(None, 'MD2BBB', lambda k: get_strTab(k, 0))
+        model.link = {'partner': 'MD2BBB', 'enabled': True, 'error': 'timeout'}
+        self.assertIn(get_strTab('sync_win_err_timeout', 0), model.header())
+        model.link['error'] = 'signature'
+        self.assertIn(get_strTab('sync_win_err_signature', 0), model.header())
+
+    def rejects(self, st):
+        return [k for a, k in st.audit if a == ('userdb', 'sync_reject')]
+
+    def test_opt29_info_line_once_per_link(self):
+        with self.assertLogs('PoPT', 'INFO') as cm:
+            for _ in range(3):
+                self.a.hub.set_link('MD2BBB', lambda d: True, 'MD1AAA')
+            self.a.hub.link_down('MD2BBB')
+            self.a.hub.set_link('MD2BBB', lambda d: True, 'MD1AAA')
+        lines = [r for r in cm.output if 'OPT 29 user DB sync with MD2BBB: on' in r]
+        self.assertEqual(len(lines), 2)                         # once per link, again after it went down
+
 
 class _nothing:
     def __enter__(self):

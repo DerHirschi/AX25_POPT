@@ -38,7 +38,7 @@ class SyncState:
             if not uds1.valid_call(call) or not isinstance(item, dict):
                 continue
             out[call] = {k: v for k, v in item.items()
-                         if k in ('cursor', 'last_full') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+                         if k in ('cursor', 'last_full', 'offered') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
         return out
 
     def _save(self):
@@ -72,6 +72,21 @@ class SyncState:
         if not self.set_cursor(partner, to, full, now):
             raise uds1.UDSError('range')
         return to
+
+    def offered(self, partner: str) -> int:
+        """ our rev up to which the partner has our changes (last offer that went out completely) """
+        with self._lock:
+            return self._partners.get(str(partner).upper(), {}).get('offered', 0)
+
+    def set_offered(self, partner: str, rev_to: int) -> bool:
+        partner = str(partner).upper()
+        if not uds1.valid_call(partner) or not isinstance(rev_to, int) or isinstance(rev_to, bool) or rev_to < 0:
+            return False
+        with self._lock:
+            item = self._partners.setdefault(partner, {})
+            item['offered'] = max(item.get('offered', 0), rev_to)
+            self._save()
+        return True
 
     def reset(self, partner: str):
         with self._lock:

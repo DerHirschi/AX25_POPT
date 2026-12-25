@@ -64,7 +64,7 @@ class OversizePart(TmpDataDirMixin, unittest.TestCase):
         for _c, frame in self.link.wire:
             self.assertLessEqual(len(frame), PRP_USERDB_SYNC_WIRE_MAX)
         (rev,) = self.ha.reviews()
-        self.assertEqual(rev['n'], 800)
+        self.assertEqual(rev['n'], 798)              # 400 entries x 2 - MD1AAA, a's own entry (never from a partner)
         self.assertEqual(self.ha.link_state('MD2BBB')['error'], '')
         self.assertEqual(prp_wire_len(b'\x8d'), uds1.prp_wire_len(b'\x8d'))
 

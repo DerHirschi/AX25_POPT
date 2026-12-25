@@ -189,6 +189,11 @@ A sends `UDS1 DATA …` unasked.
 - B applies nothing by itself; the data go into its preview ("offer from MD1AAA").
 - B accepts offers only from registered partners; otherwise it answers `NAK … why=not-partner`.
 - An offer never moves B's cursor.
+- A offers only what changed since its last complete offer to this partner (`offered`, per partner in
+  `data/UserDB_sync.json`, kept over a restart), and never the fields whose origin is this partner: it has them
+  already. The DATA answer to a partner's `REQ` leaves those out too (no echo; interop TEST02/03, 2026-12-25).
+- A preview that is empty or holds only values the receiver has already (all `same`) is not kept: a fetch then
+  moves the cursor at once. The window always shows the partner's newest preview.
 - "Both" means fetch and offer one after the other.
 
 ### 3.2a Partners and keys (S3, decisions E1–E5 of the coordination, 2026-12-25)
@@ -262,6 +267,9 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 `M` sysop here · `U` the station itself · `W` WP · `C` directory or file from case (b) · `F` From: · `R` R: line ·
 `B` WP bulletin · `A` APRS · `K` C text · `I` import
 
+0. **The own station is never changed by a partner** (KOORDINATION MUSS, 2026-12-25): records of the own base
+   calls, with any SSID, are left out before the preview is built and counted in one audit line
+   (`userdb sync_own_dropped`, partner and number of fields). `apply()` refuses them as well.
 1. `M` is never replaced by foreign data.
 2. `U` is only replaced by a newer `U`.
 3. Otherwise the higher rank wins, then the newer time, then the smaller origin call (deterministic: both sides
@@ -275,6 +283,7 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
    preview before it is applied.
 4. Foreign sources are lowered to the partner's **rank cap** (default `W`; file `C`; a file without known origin
    `I`). A foreign `M` never becomes a local `M`.
+4a. An incoming value equal to the one here is no action (`same`), also from a better source (interop B2).
 5. An empty value clears only a value of the same origin. A clearing whose origin is the own station is never
    applied from outside (fix f63a0aa0): only we clear our own values.
 5a. **Clearing travels (tombstone, decision DEV-Plan-Protokoll 2026-12-22):** when a field is cleared here (sysop
@@ -298,7 +307,7 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 | Case | Behaviour |
 |---|---|
 | unknown version (`UDS2…`) | drop the whole message, `NAK … why=version`, log WARNING |
-| header broken, signature wrong | drop, audit `userdb sync_reject` (`header`, `signature`) – at most one line per partner and reason a minute, with the count; a wrong signature gets **no** NAK (no oracle) |
+| header broken, signature wrong | drop, audit `userdb sync_reject` (`header`, `signature`) – at most one line per partner and reason a minute, with the count; a wrong signature gets **no** NAK (no oracle); the receiver shows it as link error in the window (`signature`), the fetching side ends after 120 s with "no answer – check the key or the partner entry on the other side" |
 | body does not decompress or is too large | drop, nothing applied (`inflate`, `dictionary`, `size`) |
 | too many records, `n=` does not match, body on REQ/SUM/NAK | drop (`records`, `count`, `body`) |
 | single line broken (call format, invalid value) | skip only this line or field, count it; the rest applies |

@@ -47,14 +47,23 @@ class Item(NamedTuple):
     new_entry: bool = False
 
 
-def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS) -> Tuple[List[uds1.Record], bool, int]:
-    """ Records of all entries changed after since (local origin '' stays '': the codec writes the sender). """
+def _base(call) -> str:
+    return str(call or '').upper().split('-', 1)[0]
+
+
+def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str = '') \
+        -> Tuple[List[uds1.Record], bool, int]:
+    """ Records of all entries changed after since (local origin '' stays '': the codec writes the sender).
+        skip_origin: fields that came from this station (its base call) are left out - it has them already, no
+        echo back to the partner (interop TEST02/03, B3) """
     rows, more, rev_to = db.export_changes(since, limit)
+    skip = _base(skip_origin)
     records = []
     for call, _rev, fields in rows:
         out = tuple(uds1.Field(key, value, ts, src, hops, origin)
                     for key, (value, ts, src, origin, hops) in sorted(fields.items())
-                    if key in uds1.KEYS and not (key == 'typ' and value in LOCAL_TYPS))
+                    if key in uds1.KEYS and not (key == 'typ' and value in LOCAL_TYPS)
+                    and not (skip and origin and _base(origin) == skip))
         if out:
             records.append(uds1.Record(call, out))
     return records, more, rev_to
@@ -74,9 +83,12 @@ def _bbs_base(address: str) -> str:
 
 
 def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[str] = DEFAULT_CAP,
-            now: Optional[int] = None) -> List[Item]:
+            now: Optional[int] = None, dropped: Optional[list] = None) -> List[Item]:
     """ What applying msg would change, field by field. own_calls: base calls of this station (values that
-        come back from us get origin '', home BBS pointing to us go to the check list). """
+        come back from us get origin '', home BBS pointing to us go to the check list). Fields of an entry of
+        the own station (own base calls with any SSID) are left out before anything else: a partner never
+        changes them, not even through the preview (KOORDINATION MUSS, interop F3); their number is appended to
+        dropped (the caller audits it). """
     now = udb_meta.now() if now is None else int(now)
     cap = effective_cap(cap)
     own: Set[str] = {str(c).upper().split('-', 1)[0] for c in own_calls if c}
@@ -84,6 +96,10 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
     items: List[Item] = []
     new_bases: Set[str] = set()
     for record in msg.records:
+        if _base(record.call) in own:
+            if dropped is not None:
+                dropped.append(len(record.fields))
+            continue
         for f in record.fields:
             ts = min(int(f.ts), now) if int(f.ts) > now + FUTURE_SLACK else max(int(f.ts), MIN_TS)
             src = udb_meta.capped(f.src if f.src in udb_meta.RANKS else 'I', cap)
@@ -140,11 +156,7 @@ def _decide(cur, old_value: str, value: str, src: str, ts: int, origin: str, me:
             return TOMB if udb_meta.keeps_tombstone(cur, src, ts, origin) else SAME
         return CLEAR if udb_meta.wins(cur, src, ts, origin, True, me) else LOSE
     if value == old_value:
-        # only the source could get better - update() does that, the user sees no change
-        if cur is not None and udb_meta.rank(src) < udb_meta.rank(cur[1]) \
-                and udb_meta.wins(cur, src, ts, origin, False, me):
-            return REPLACE
-        return SAME
+        return SAME             # the same value is no action, also from a better source (interop B2)
     if not old_value:
         # a tombstone here (rule 5a) keeps an old value of the cleared origin out
         return NEW if udb_meta.wins(cur, src, ts, origin, False, me) else LOSE
@@ -158,10 +170,11 @@ def apply(db, items: Iterable[Item], selected: Optional[Iterable[int]] = None, o
     chosen = range(len(items)) if selected is None else sorted(set(i for i in selected if 0 <= i < len(items)))
     changed = 0
     me = tie_call(own_calls)
+    own = {_base(c) for c in own_calls or () if c}
     for i in chosen:
         it = items[i]
-        if it.action not in APPLY_ACTIONS:
-            continue
+        if it.action not in APPLY_ACTIONS or _base(it.call) in own:
+            continue                # an entry of the own station never (F3; preview leaves them out already)
         done = db.update(it.call, {it.key: it.value}, it.src, ts=it.ts, origin=it.origin, hops=it.hops,
                          create=it.new_entry, keep_tombstone=it.action == TOMB, own=me)
         changed += len(done)

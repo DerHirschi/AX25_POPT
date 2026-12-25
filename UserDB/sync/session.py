@@ -92,7 +92,6 @@ class SyncHub:
         self._links: Dict[str, _Link] = {}
         self._reviews: Dict[int, Review] = {}
         self._ids = itertools.count(1)
-        self.delivered_since: Dict[str, int] = {}       # offer: what we last offered to a partner (in memory)
         self._reject_seen: Dict[tuple, tuple] = {}      # (partner, why) -> (time of the last audit line, count since)
         self._seen: Dict[tuple, float] = {}             # (partner, message hash) -> when (replay guard)
 
@@ -191,7 +190,10 @@ class SyncHub:
                 link.offer_collector.reset()
                 return
             own = self._norm(own_call)
+            was_up = link.send is not None
             link.send, link.own_call = send, own
+        if not was_up:
+            logger.info(f"OPT 29 user DB sync with {partner}: on")       # once per link (interop TEST02/03)
 
     def link_down(self, partner):
         self.set_link(partner, None)
@@ -272,7 +274,7 @@ class SyncHub:
                 self._reject(partner, link, 'size')
                 return
             link.last_served_full = now
-        records, more, rev_to = merge.export_delta(self.db, since)
+        records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)    # no echo (B3)
         rev_to = max(int(rev_to), since)
         params = {'r': str(rev_to)}
         if more:
@@ -352,8 +354,8 @@ class SyncHub:
             link = self._link(partner)
             if not link.send or not link.own_call:
                 return E_NO_LINK
-            since = self.delivered_since.get(partner, 0)
-            records, more, rev_to = merge.export_delta(self.db, since)
+            since = self.state.offered(partner)          # per partner, kept in the cursor file (interop B3)
+            records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)
             rev_to = max(int(rev_to), since)
             params = {'r': str(rev_to)}
             if more:
@@ -363,7 +365,7 @@ class SyncHub:
             for part in parts:
                 if not self._send(partner, link, part):
                     return E_SEND
-            self.delivered_since[partner] = rev_to
+            self.state.set_offered(partner, rev_to)
             self._audit('offer', partner, n=len(records), parts=len(parts))
             return ''
 
@@ -381,8 +383,17 @@ class SyncHub:
         cap = self.partners.cap(partner)
         own = [str(c).split('-')[0].upper() for c in (self._own_calls() or ())]
         items: list = []
+        dropped: list = []
         for m in msgs:
-            items.extend(merge.preview(self.db, m, own_calls=own, cap=cap))
+            items.extend(merge.preview(self.db, m, own_calls=own, cap=cap, dropped=dropped))
+        if dropped:
+            self._audit('own_dropped', partner, kind=kind, n=sum(dropped))
+        if all(it.action == merge.SAME for it in items):
+            # empty, or only values we have already: no preview of its own (interop B1); a fetch moves the cursor
+            if cursor_to is not None:
+                self.state.set_cursor(partner, cursor_to, full=full, now=int(self._clock()))
+            self._audit('review', partner, kind=kind, n=0, closed=len(items))
+            return
         rid = next(self._ids)
         self._reviews[rid] = Review(rid, partner, kind, items, cursor_to, full,
                                     sum(m.skipped for m in msgs), self._clock())
@@ -399,12 +410,15 @@ class SyncHub:
         partner = self._norm(link_call) or self._norm(msg.sender)
         cap = merge.FILE_CAP if partner else merge.UNKNOWN_FILE_CAP
         own = [str(c).split('-')[0].upper() for c in (self._own_calls() or ())]
+        dropped: list = []
         with self._lock:
-            items = merge.preview(self.db, msg, own_calls=own, cap=cap)
+            items = merge.preview(self.db, msg, own_calls=own, cap=cap, dropped=dropped)
             rid = next(self._ids)
             self._reviews[rid] = Review(rid, partner or '-', 'file', items, None, False, msg.skipped, self._clock())
             for old in sorted(self._reviews)[:-REVIEWS_MAX]:
                 self._reviews.pop(old, None)
+        if dropped:
+            self._audit('own_dropped', partner or '-', kind='file', n=sum(dropped))
         self._audit('review', partner or '-', kind='file', n=len(items))
         return rid
 
