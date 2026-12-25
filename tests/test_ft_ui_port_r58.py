@@ -1,14 +1,15 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """
-R58 (KOORDINATION>FILETRANSFER-45/46): the facade of the FT manager and the accept bar (core/ui_port/ft_port.py).
+R58 (KOORDINATION>FILETRANSFER-45/46): the facade of the FT manager and the accept bar
+(ax25/ax25_ft/ft_ui_port.py, area module), with the area contract test of core/ui_port/REGISTRIEREN.md 3.
 Conditions of the coordination tested here:
-1 everything local_only, ft_paths admin
+1 everything local_only, ft.paths admin
 2 ft.answer (operator) only accept / deny; always / never write the config: ft.answer_remember, admin
-3 ft_rows / ft_asks / ft_history / ft_uploads at most ROWS_MAX, plain copies
+3 ft.rows / ft.asks / ft.history / ft.uploads at most ROWS_MAX, plain copies
 4 ft.upload_discard only through share_upload.discard, call / name checked strictly (traversal, NUL, link), audit
 5 ft.history_clear and ft.remember_call with an audit line, the call checked
 6 ft.abort / ft.pause / ft.wait: the key must hit a running transfer, seconds 0..3600, strict types
-7 ft_history: a read error is a reason; ft_uploads slow (worker)
+7 ft.history: a read error is a reason; ft.uploads slow (worker)
 Temp folders only, calls invented (MD<n>xxx).
 """
 import os
@@ -19,16 +20,21 @@ from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_ft import ft_ask, ft_history, share_upload
-from core.ui_port import commands, ft_port, queries
+from ax25.ax25_ft import ft_ui_port
+from core.ui_port import commands, queries
 from core.ui_port.commands import CommandRefused
 
 try:
     from tests.ft_facade_fake import Facade
+    from tests.test_ui_port_s2_facade import fake_core
+    from tests.ui_port_area_check import AreaContract
 except ImportError:
     from ft_facade_fake import Facade
+    from test_ui_port_s2_facade import fake_core
+    from ui_port_area_check import AreaContract
 
-NEW_QUERIES = {'ft_rows': 'operator', 'ft_asks': 'operator', 'ft_history': 'operator', 'ft_uploads': 'operator',
-               'ft_paths': 'admin'}
+NEW_QUERIES = {'ft.rows': 'operator', 'ft.asks': 'operator', 'ft.history': 'operator', 'ft.uploads': 'operator',
+               'ft.paths': 'admin'}
 NEW_COMMANDS = {'ft.ask_available': 'operator', 'ft.answer': 'operator', 'ft.answer_remember': 'admin',
                 'ft.remember_call': 'admin', 'ft.history_clear': 'admin', 'ft.upload_discard': 'admin',
                 'ft.abort': 'operator', 'ft.pause': 'operator', 'ft.wait': 'operator'}
@@ -51,12 +57,29 @@ def connection(ch, running=None, queue=()):
                            cli=SimpleNamespace(stat_identifier=SimpleNamespace(didadit=False)))
 
 
+class TestFtUiPortContract(AreaContract, unittest.TestCase):
+    """ core/ui_port/REGISTRIEREN.md 3: names, docs, roles, local_only, plain answers over the wire """
+    MODULE = 'ax25.ax25_ft.ft_ui_port'
+    AREA = 'ft'
+    SAMPLE_ARGS = {'flag': True, 'ask_id': 1, 'choice': 'deny', 'call': 'MD1ABC', 'allow': True, 'name': 'a.bin',
+                   'key': 1, 'seconds': 0}
+
+    def make_core(self):
+        conns = {1: connection(1, TRANSFER)}          # one transfer for all cores: its key (id) stays the same
+        core = fake_core()
+        core.get_all_connections = lambda: dict(conns)
+        return core
+
+
+TRANSFER = transfer('contract_file')     # no dot: the leak scan reads 'x.bin' as a host name
+
+
 class TestRegistration(unittest.TestCase):
     def test_roles_and_local_only(self):
         for name, role in NEW_QUERIES.items():
             q = queries.QUERIES[name]
             self.assertEqual((q.role, q.local_only), (role, True), name)
-        self.assertTrue(queries.QUERIES['ft_uploads'].slow)
+        self.assertTrue(queries.QUERIES['ft.uploads'].slow)
         for name, role in NEW_COMMANDS.items():
             c = commands.COMMANDS[name]
             self.assertEqual((c.role, c.local_only), (role, True), name)
@@ -69,35 +92,35 @@ class TestRegistration(unittest.TestCase):
 
 class TestRows(unittest.TestCase):
     def test_rows_bounded_and_plain(self):
-        many = [transfer(f'f{n}.bin') for n in range(ft_port.ROWS_MAX + 100)]
+        many = [transfer(f'f{n}.bin') for n in range(ft_ui_port.ROWS_MAX + 100)]
         with Facade({1: connection(1, many[0], many[1:])}) as facade:
-            rows = facade.core_query('main', 'ft_rows')
-        self.assertEqual(len(rows), ft_port.ROWS_MAX)
+            rows = facade.core_query('main', 'ft.rows')
+        self.assertEqual(len(rows), ft_ui_port.ROWS_MAX)
         self.assertEqual(rows[0]['name'], 'f0.bin')
 
     def test_asks_bounded(self):
         ft_ask.clear()
         self.addCleanup(ft_ask.clear)
         with mock.patch.object(ft_ask, 'pending', return_value=[{'ask_id': n, 'ch_index': 1}
-                                                               for n in range(ft_port.ROWS_MAX + 5)]):
+                                                               for n in range(ft_ui_port.ROWS_MAX + 5)]):
             with Facade() as facade:
-                self.assertEqual(len(facade.core_query('main', 'ft_asks')), ft_port.ROWS_MAX)
+                self.assertEqual(len(facade.core_query('main', 'ft.asks')), ft_ui_port.ROWS_MAX)
 
     def test_history_bounded_and_read_error(self):
-        entries = [dict(time=float(n), name=f'{n}.txt') for n in range(ft_port.ROWS_MAX + 10)]
+        entries = [dict(time=float(n), name=f'{n}.txt') for n in range(ft_ui_port.ROWS_MAX + 10)]
         with Facade() as facade:
             with mock.patch.object(ft_history, 'entries', return_value=entries):
-                got = facade.core_query('main', 'ft_history')
-            self.assertEqual((got['ok'], len(got['entries'])), (True, ft_port.ROWS_MAX))
+                got = facade.core_query('main', 'ft.history')
+            self.assertEqual((got['ok'], len(got['entries'])), (True, ft_ui_port.ROWS_MAX))
             with mock.patch.object(ft_history, 'entries', side_effect=ValueError('broken json')):
-                got = facade.core_query('main', 'ft_history')
+                got = facade.core_query('main', 'ft.history')
         self.assertEqual((got['ok'], got['reason'], len(got['entries'])), (False, 'ft_hist_unreadable', 0))
 
     def test_paths_need_admin(self):
         with Facade(role='operator') as facade:
-            self.assertIsNone(facade.core_query('main', 'ft_paths'))
+            self.assertIsNone(facade.core_query('main', 'ft.paths'))
         with Facade() as facade:
-            self.assertEqual(set(facade.core_query('main', 'ft_paths')),
+            self.assertEqual(set(facade.core_query('main', 'ft.paths')),
                              {'download_dir', 'upload_root', 'share_root', 'log_file'})
 
 
@@ -206,14 +229,14 @@ class TestUploadDiscard(unittest.TestCase):
             self.write(os.path.join(self.qroot, 'MD1ABC', f'u{n}.bin'), b'x' * (n + 1))
         with Facade() as facade:
             got = []
-            facade.core_query_then('main', 'ft_uploads', lambda ok, error, answer: got.append((ok, answer)))
+            facade.core_query_then('main', 'ft.uploads', lambda ok, error, answer: got.append((ok, answer)))
         ok, answer = got[0]
         self.assertTrue(ok)
         self.assertEqual(sorted((u['call'], u['name'], u['size']) for u in answer['uploads']),
                          [('MD1ABC', 'u0.bin', 1), ('MD1ABC', 'u1.bin', 2), ('MD1ABC', 'u2.bin', 3)])
-        many = [('MD1ABC', SimpleNamespace(name=f'{n}', size=1, mtime=0)) for n in range(ft_port.ROWS_MAX + 9)]
+        many = [('MD1ABC', SimpleNamespace(name=f'{n}', size=1, mtime=0)) for n in range(ft_ui_port.ROWS_MAX + 9)]
         with Facade() as facade, mock.patch.object(share_upload, 'list_uploads', return_value=many):
-            self.assertEqual(len(facade.core_query('main', 'ft_uploads')['uploads']), ft_port.ROWS_MAX)
+            self.assertEqual(len(facade.core_query('main', 'ft.uploads')['uploads']), ft_ui_port.ROWS_MAX)
 
 
 class TestTransferCommands(unittest.TestCase):

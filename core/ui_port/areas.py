@@ -46,6 +46,7 @@ AREA_MODULES = (
     'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
     'cfg.settings_ui_port',             # settings.* what the settings pages read from running parts (DEV-Config, R56)
     'poptGPIO.gpio_ui_port',            # gpio.* GPIO settings page and pin setup window (DEV-Config, R56)
+    'ax25.ax25_ft.ft_ui_port',          # ft.* FT manager and accept bar (DEV-FileTransfer, R58)
 )
 
 _loaded = {}

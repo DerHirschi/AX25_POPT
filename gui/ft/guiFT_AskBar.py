@@ -4,7 +4,7 @@ channel shown (DEV-GUI hooks it into QsoFrame; GUI>FILETRANSFER-1). Also used in
 
     bar = AskBar(parent, owner)     creating one tells the core that questions can be answered (ft.ask_available);
                                     owner: the main window (its facade client, gui/guiMain/ui_access)
-    bar.show(ask)                   ask: one question of the query ft_asks; refreshes the countdown
+    bar.show(ask)                   ask: one question of the query ft.asks; refreshes the countdown
     bar.hide()                      both also map / unmap the bar with the geometry manager the parent used
                                     (pack or grid, the options are kept)
     bar.refresh(ch_index)           convenience for a tasker: show the open question of the channel, or hide
@@ -24,7 +24,7 @@ from gui.settings.port_settings.common import show_state
 
 
 def pending_ask(asks, ch_index):
-    """ the oldest open question of a channel from the ft_asks answer (dict), None if there is none """
+    """ the oldest open question of a channel from the ft.asks answer (dict), None if there is none """
     for ask in asks or ():
         if ask.get('ch_index') == ch_index:
             return dict(ask)
@@ -123,7 +123,7 @@ class AskBar(ttk.Frame):
 
     def refresh(self, ch_index) -> bool:
         """ True while a question of the channel is shown """
-        ask = pending_ask(ui_access.core_query(self._owner, 'ft_asks'), ch_index)
+        ask = pending_ask(ui_access.core_query(self._owner, 'ft.asks'), ch_index)
         if ask is None:
             self.hide()
             return False

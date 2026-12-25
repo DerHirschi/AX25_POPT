@@ -3,8 +3,9 @@ Tk-free view model of the file transfer windows (DEV-FileTransfer S6, SKIZZE_FT_
 FT manager, the accept bar, the send dialog. The windows only format what these functions return; tests need no
 display.
 
-Fern-GUI S2 (R58): the windows reach the core only through the facade of the main window (core/ui_port/ft_port.py:
-ft_rows, ft_asks, ft_history, ft_uploads, ft_paths, ft_offer and the ft.* commands). What stays here is pure: the
+Fern-GUI S2 (R58): the windows reach the core only through the facade of the main window (ft.rows, ft.asks,
+ft.history, ft.uploads, ft.paths and the ft.* commands of ax25/ax25_ft/ft_ui_port.py, ft_offer / ft.send of
+core/ui_port/ft_port.py). What stays here is pure: the
 formats of ax25/ax25_ft/ft_fmt.py (imported, the windows keep using ft_view), the rough duration, opening a folder
 of this computer.
 

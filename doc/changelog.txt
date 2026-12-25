@@ -20,7 +20,7 @@ Neu:
   Cascadia Mono, Menlo, Courier New. So geht es unter Windows, macOS und Linux ohne Installation. Die
   Schriftgröße (A−/A+) bleibt. Bäume, Knöpfe und Beschriftungen bleiben, wie sie waren.
 - Dateiübertragung, FT-Manager, Sendedialog und Annahmezeile: Sie sprechen mit dem Kern nur noch über die Fassade
-  (Abfragen ft_rows, ft_asks, ft_history, ft_uploads, ft_paths, ft_offer und Befehle ft.*), wie es später auch ein
+  (Abfragen ft.rows, ft.asks, ft.history, ft.uploads, ft.paths, ft_offer und Befehle ft.*), wie es später auch ein
   Fern-Fenster tut. Für den Sysop ändert sich wenig: Der Sendedialog schließt erst, wenn der Kern die Dateien
   eingereiht hat, sonst nennt er den Grund. „Immer“ und „Nie“ in der Annahmezeile schreiben die Konfiguration und
   brauchen Sysop-Rechte. Löschen eines Uploads, Leeren des Verlaufs und Merken eines Rufzeichens stehen mit einer

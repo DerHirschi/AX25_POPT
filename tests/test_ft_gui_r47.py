@@ -274,7 +274,7 @@ class TestHistorySelection(TkCase):
         return win, tree
 
     def refresh(self, win, entries):
-        """ the history as the core answers it (query ft_history) """
+        """ the history as the core answers it (query ft.history) """
         from ax25.ax25_ft import ft_history
         with Facade(), mock.patch.object(ft_history, 'entries', return_value=entries):
             FileTransferManager._refresh_history(win)
@@ -282,7 +282,7 @@ class TestHistorySelection(TkCase):
     def test_unreadable_history_is_a_reason(self):
         from ax25.ax25_ft import ft_history
         with Facade() as facade, mock.patch.object(ft_history, 'entries', side_effect=OSError('disk')):
-            got = facade.core_query('main', 'ft_history')
+            got = facade.core_query('main', 'ft.history')
         self.assertEqual((got['ok'], got['reason'], tuple(got['entries'])), (False, 'ft_hist_unreadable', ()))
 
     def test_selection_stays_when_a_transfer_ends(self):

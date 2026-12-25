@@ -1,13 +1,14 @@
 """
 Test helper (DEV-FileTransfer, R58): the facade of the main window for the FT windows without a running core.
 Facade(connections) patches gui/guiMain/ui_access so that core_query, core_call, core_call_then and core_query_then
-run the real queries and commands of core/ui_port/ft_port.py against a fake core (get_all_connections), checked as
+run the real queries and commands of ax25/ax25_ft/ft_ui_port.py and core/ui_port/ft_port.py against a fake core (get_all_connections), checked as
 the local GUI client (role admin unless given) - the windows' way to the core, end to end, in one thread.
 Commands and slow queries answer at once (as after the next core round). calls: [(name, args, ok, error)].
 """
 from unittest import mock
 
-from core.ui_port import commands, ft_port, queries  # noqa: F401 - ft_port registers the FT names
+from ax25.ax25_ft import ft_ui_port  # noqa: F401 - registers the ft.* names
+from core.ui_port import commands, ft_port, queries  # noqa: F401 - ft_port: ft_offer, ft.send
 from core.ui_port.plain import freeze, plain
 from gui.guiMain import ui_access
 

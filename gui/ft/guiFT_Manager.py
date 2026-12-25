@@ -4,12 +4,12 @@ FT manager (DEV-FileTransfer S6, SKIZZE_FT_GUI section 1; style checked by DEV-G
 Own window (PoPTToplevel), only ttk and the theme helpers. Tabs:
     Active      running and queued transfers of all channels, details below (progress, send pause, pause/abort,
                 the accept bar for an open question, protocol log)
-    History     the last transfers with result (ft_history): show file, allow a refused call, clear
+    History     the last transfers with result (ft.history): show file, allow a refused call, clear
     File area   switch state, uploads waiting in the quarantine (delete, open folder)
 
 Fern-GUI S2 (R58): reads the core only through the facade of the main window (gui/guiMain/ui_access, queries
-ft_rows, ft_asks, ft_history, ft_uploads (slow, in the worker), ft_paths) and sends commands (ft.abort, ft.pause,
-ft.wait, ft.remember_call, ft.history_clear, ft.upload_discard; core/ui_port/ft_port.py); the port thread changes
+ft.rows, ft.asks, ft.history, ft.uploads (slow, in the worker), ft.paths) and sends commands (ft.abort, ft.pause,
+ft.wait, ft.remember_call, ft.history_clear, ft.upload_discard; ax25/ax25_ft/ft_ui_port.py); the port thread changes
 the transfers (F1.6). The tasker of the main window calls tasker(); lists are rebuilt in place (rows keep their id,
 so the selection stays), a widget is only set when its value changed.
 """
@@ -29,7 +29,7 @@ from gui.settings.port_settings.common import show_state
 ACTIVE_COLS = ('dir', 'call', 'file', 'proto', 'progress', 'rest', 'state')
 HIST_COLS = ('time', 'dir', 'call', 'file', 'proto', 'size', 'result', 'reason')
 SHARE_COLS = ('call', 'file', 'size', 'time')
-WAIT_MAX = 3600                 # send pause limit of ft.wait (core/ui_port/ft_port.WAIT_MAX)
+WAIT_MAX = 3600                 # send pause limit of ft.wait (ax25/ax25_ft/ft_ui_port.WAIT_MAX)
 ACTIVE_EVERY_S = 1.0
 SLOW_EVERY_S = 5.0
 
@@ -88,8 +88,8 @@ class FileTransferManager(PoPTToplevel):
         PoPTToplevel.__init__(self, root_win, size=(1120, 640), manager_attr='settings_win')
         self.title(self._getTabStr('ft_mgr_title'))
         self._owner = root_win          # its facade client carries every query and command (S2)
-        self._paths = {}                # ft_paths: folders of this computer for 'open folder'
-        self._upl_job = 0               # ft_uploads asked, its answer not here yet
+        self._paths = {}                # ft.paths: folders of this computer for 'open folder'
+        self._upl_job = 0               # ft.uploads asked, its answer not here yet
         self._rows = {}                 # iid -> active row (ft_view.active_rows)
         self._hist = {}                 # iid -> history row
         self._shown = {}                # set_if_changed cache
@@ -253,7 +253,7 @@ class FileTransferManager(PoPTToplevel):
                 self._refresh_active()
             if force or now >= self._next_slow:
                 self._next_slow = now + SLOW_EVERY_S
-                self._paths = self._query('ft_paths') or {}
+                self._paths = self._query('ft.paths') or {}
                 current = self._tabs.select()
                 if current == str(self._page_hist):
                     self._refresh_history()
@@ -276,11 +276,11 @@ class FileTransferManager(PoPTToplevel):
 
     def _open_path(self, what: str):
         if not self._paths:
-            self._paths = self._query('ft_paths') or {}
+            self._paths = self._query('ft.paths') or {}
         ft_view.open_folder(self._paths.get(what, ''))
 
     def _refresh_active(self):
-        rows = self._query('ft_rows') or []
+        rows = self._query('ft.rows') or []
         self._rows = {str(r['key']): r for r in rows}
         sync_tree(self._tree_act, {iid: (self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in ('TX', 'RX')
                                          else r['dir'], r['call'], r['name'], r['proto'], r['bar'], r['rest'],
@@ -354,7 +354,7 @@ class FileTransferManager(PoPTToplevel):
 
     # ---------------------------------------------------------------- history / share
     def _refresh_history(self):
-        answer = self._query('ft_history') or {}
+        answer = self._query('ft.history') or {}
         entries = answer.get('entries') or []
         sig = (len(entries), entries[0].get('time') if entries else None)
         if sig == self._hist_sig:
@@ -415,11 +415,11 @@ class FileTransferManager(PoPTToplevel):
         self._call('ft.history_clear', done)
 
     def _refresh_share(self, keep_msg: bool = False):
-        """ the uploads are listed on the disk by the core: asked in its worker (ft_uploads is slow), shown when the
+        """ the uploads are listed on the disk by the core: asked in its worker (ft.uploads is slow), shown when the
             answer comes (one question at a time) """
         if self._upl_job:
             return
-        self._upl_job = ui_access.core_query_then(self._owner, 'ft_uploads',
+        self._upl_job = ui_access.core_query_then(self._owner, 'ft.uploads',
                                                   lambda ok, error, answer: self._show_share(ok, answer, keep_msg))
 
     def _show_share(self, ok: bool, answer, keep_msg: bool = False):
