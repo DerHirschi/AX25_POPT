@@ -1154,7 +1154,8 @@ class LocalConverse:
     def _ban_audit(action: str, who: str, **detail):
         """ Engine hook: /ban, /unban into the security audit (SECURITY>CONVERSE-8 SOLL-3, C5) """
         from core.security import get_security
-        detail['reason'] = str(detail.get('reason', ''))[:80]
+        # only printable characters, as kick_user: /ban may come from a converse admin over the air (SECURITY>GUI-2-16 SOLL 2)
+        detail['reason'] = ''.join(c for c in str(detail.get('reason', '') or '') if c.isprintable())[:80]
         get_security().audit('converse', action, call=str(who or ''), **detail)
 
     ##########################################

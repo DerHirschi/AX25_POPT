@@ -11,19 +11,6 @@ from unittest.mock import patch
 from tests import test_converse_window_b as wb
 
 
-class FakeEngine:
-    def __init__(self):
-        self.subs = []
-
-    def trace_subscribe(self, cb):
-        if cb not in self.subs:
-            self.subs.append(cb)
-
-    def trace_unsubscribe(self, cb):
-        if cb in self.subs:
-            self.subs.remove(cb)
-
-
 class TestWindowR47(wb.TestWindowB):
     # only the tests of this class, not those of TestWindowB again
     test_navigation_and_channel_actions = None
@@ -44,7 +31,9 @@ class TestWindowR47(wb.TestWindowB):
                         self.store['cfg']['admins'])
         win._refresh()
         tree = win._admins.tree
-        for item in list(tree.get_children()):     # two quick removes: none comes back
+        for call in ('MD1AAA', 'MD1BBB'):          # two quick removes: none comes back
+            # R64: an answer may redraw the table in between (it arrives in the Tk thread): find the row by its call
+            item = next(i for i in tree.get_children() if tree.item(i, 'values')[0] == call)
             tree.selection_set(item)
             win._admin_del()
         self.assertTrue(self.pump(lambda: self.store['cfg']['admins'] == []), self.store['cfg']['admins'])
@@ -74,35 +63,28 @@ class TestWindowR47(wb.TestWindowB):
         win._trace_pick()
         self.assertEqual(win._trace_filter(), '')
 
-    def test_c3_trace_switch_and_close_in_any_thread_order(self):
+    def test_c3_trace_switch_and_close(self):
+        """ R64: the subscription lives in the core (converse.trace / converse.trace_off): off and close
+        unsubscribe and empty the core's ring at once, whatever came before """
+        import converse.converse_ui_port as CP
         win = self.opened()
-        engine = FakeEngine()
-        win._conv = lambda: SimpleNamespace(engine=engine)
-        pending = []
-
-        class Held:                                 # the window's threads, run later in any order
-            def __init__(self, target=None, **_kw):
-                self.target = target
-
-            def start(self):
-                pending.append(self.target)
-
-        with patch('gui.converse_win.window.threading.Thread', Held):
-            for on in (True, False, True):
-                win._trace_on.set(on)
-                win._trace_switch()
-            for run in pending[-1:] + pending[:-1]:     # the last one started ran first
-                run()
-            self.assertEqual(engine.subs, [win._trace.add])     # the last switch (on) wins
-            del pending[:]
-            win._trace_on.set(False)
+        subs = self.A.lc.engine._trace_subs
+        for on in (True, False, True):
+            win._trace_on.set(on)
             win._trace_switch()
-            win._trace_on.set(True)
-            win._trace_switch()
-            win.destroy_win()                       # closed while a subscribe is still on its way
-            for run in pending[-1:] + pending[:-1]:
-                run()
-        self.assertEqual(engine.subs, [])
+        win._trace_tick()
+        ring = CP.trace_of(self.facade_core)
+        self.assertEqual(len(subs), 1)
+        win._trace_on.set(False)
+        win._trace_switch()
+        self.assertEqual(subs, [])
+        win._trace_on.set(True)
+        win._trace_switch()
+        win._trace_tick()
+        self.assertEqual(len(subs), 1)
+        win.destroy_win()
+        self.assertEqual(subs, [])
+        self.assertEqual(ring.ring.read(0)['entries'], [])
 
     def test_c4_rate_field_follows_the_config_after_apply(self):
         win = self.opened()

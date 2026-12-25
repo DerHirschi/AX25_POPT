@@ -1,7 +1,6 @@
 """ Converse window (CONVERSE>KOORDINATION-56): Tk-free model.
 
-collect() reads everything in one go (called in a background thread, never in the Tk thread: it
-takes the engine and facade locks); the *_rows() functions turn that into table rows of strings;
+the picture comes from the facade (converse.win_state, converse/converse_ui_port.collect, R64); the *_rows() functions turn that into table rows of strings;
 TraceBuffer keeps the protocol trace of the window. The trace holds user texts: memory only, never
 a log or a file, emptied when the window closes (coordinator decision).
 """
@@ -22,21 +21,6 @@ MODE_KEY    = {'l2': 'cv_mode_l2', 'l4': 'cv_mode_l4', 'accept': 'cv_mode_accept
 RESULT_KEY  = {'held': 'cw_res_held', 'reconnect': 'cw_res_reconnect', 'accepting': 'cw_res_accepting',
                'restarted': 'cw_res_restarted', 'no such partner': 'cw_res_no_partner',
                'partner off': 'cw_res_off'}
-
-
-def collect(conv) -> dict:
-    """ One picture of the converse; None while there is none (converse not running) """
-    if conv is None:
-        return None
-    rows = conv.link_rows()
-    return {'snapshot':   conv.engine.snapshot(),
-            'rows':       rows,
-            'status':     conv.host_status(),
-            'conditions': conv.conditions(),
-            'history':    {r['name']: conv.link_history(r['name']) for r in rows},
-            'guard':      conv.guard_state(),
-            'roles':      conv.roles(),
-            'now':        conv.engine._clock()}
 
 
 ##########################################################

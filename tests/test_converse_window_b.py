@@ -7,7 +7,6 @@ import os
 import sys
 import re
 import tempfile
-import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -16,6 +15,8 @@ from unittest.mock import patch, MagicMock
 from cfg.converse_cfg import normalize_converse_cfg
 from cfg.string_tab_converse import STR_TABLE_CONVERSE, _WINDOW_B
 from gui.converse_win import model
+import converse.converse_ui_port as CP
+from converse_win_facade import use_facade
 from tests import test_converse_links as tl
 from tests.test_converse_window import _tk_root
 
@@ -69,7 +70,7 @@ class TestModelB(_Stations, unittest.TestCase):
         self.connect()
         self.tick(70)
         self.users()
-        data = model.collect(self.A.lc)
+        data = CP.collect(self.A.lc)
         nodes = model.tree_nodes(data, tr)
         self.assertEqual([n[0] for n in nodes],
                          ['schema', 'links', 'link:md2nod', 'channels', 'chan:5', 'dests', 'users', 'rights', 'guard',
@@ -90,7 +91,7 @@ class TestModelB(_Stations, unittest.TestCase):
         self.A.lc.set_roles(admins=['md1sys'], chanops=[{'call': 'md1ccc', 'channel': 7}], who='MD1SYS')
         self.A.lc.set_guard_rules(rates={'rate_user': 30}, filters=[{'kind': 'word', 'value': 'spam'}])
         self.A.lc.ban_set('call', 'md9xyz', 'test', 10, who='MD1SYS')
-        data = model.collect(self.A.lc)
+        data = CP.collect(self.A.lc)
         self.assertEqual(model.admin_rows(data), [('MD1SYS',)])
         self.assertEqual(model.chanop_rows(data), [('MD1CCC', '7')])
         self.assertEqual(model.filter_rows(data, tr), [(tr('cw_fk_word'), 'spam', tr('cw_fd_both'), tr('cw_fa_drop'), '')])
@@ -131,9 +132,9 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.tk_root = _tk_root()
         self.addCleanup(self.tk_root.destroy)
         self.manager = SimpleNamespace(converse_win=None)
-        ph = SimpleNamespace(get_loConverse=lambda: self.A.lc)
-        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: ph)
+        self.conv_now = self.A.lc       # R64: the window reads it over the facade
+        use_facade(self, lambda: self.conv_now)
+        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager)
 
     def open(self):
         from gui.converse_win.window import ConverseWin
@@ -254,12 +255,9 @@ class TestWindowB(_Stations, unittest.TestCase):
         win._bans.tree.selection_set(win._bans.tree.get_children()[0])
         win._ban_lift()
         self.assertTrue(self.pump(lambda: not self.store['cfg']['guard']['bans']))
-        # the store changes before the action thread sets its answer: wait until every action ran (one thread, in
-        # order: a marker behind them) and its answer is shown, else a late 'Done.' lands in the cleared status line
-        # below (R51 Last-Wackler, Testwache)
-        ran = threading.Event()
-        win._actions.put(ran.set)
-        self.assertTrue(self.pump(lambda: ran.is_set() and win._result is None, 5.0))
+        # wait until the last answer is shown, else a late 'Done.' lands in the cleared status line below (R51
+        # Last-Wackler, Testwache); R64: the answers come over the facade in the Tk thread
+        self.assertTrue(self.pump(lambda: win._result is None, 5.0))
         # an invalid filter is refused with its reason
         win._f_kind.current(1)
         win._f_value.insert(0, '(a+)+')
@@ -368,9 +366,9 @@ class TestFitB(_Stations, unittest.TestCase):
         self.tk_root = _tk_root()
         self.addCleanup(self.tk_root.destroy)
         self.manager = SimpleNamespace(converse_win=None)
-        ph = SimpleNamespace(get_loConverse=lambda: self.A.lc)
-        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: ph)
+        self.conv_now = self.A.lc       # R64: the window reads it over the facade
+        use_facade(self, lambda: self.conv_now)
+        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager)
         self.connect()
         self.users()
 

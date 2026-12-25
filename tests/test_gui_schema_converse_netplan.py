@@ -194,8 +194,9 @@ class TestWindowPage(_Stations, unittest.TestCase):
         self.tk_root = _tk_root()
         self.addCleanup(self.tk_root.destroy)
         self.manager = NS(converse_win=None)
-        ph = NS(get_loConverse=lambda: self.A.lc)
-        self.root_win = NS(main_win=self.tk_root, toplevel_manager=self.manager, get_PH_mainGUI=lambda: ph)
+        from converse_win_facade import use_facade
+        use_facade(self, lambda: self.A.lc)        # R64: the window reads over converse.*
+        self.root_win = NS(main_win=self.tk_root, toplevel_manager=self.manager)
         self.connect()
         self.tick(70)
         self.users()

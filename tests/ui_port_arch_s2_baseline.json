@@ -8,13 +8,6 @@
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2
  },
- "gui/converse_win/model.py": {
-  "live_derived": 2
- },
- "gui/converse_win/window.py": {
-  "get_PH_mainGUI": 1,
-  "live_handed": 1
- },
  "gui/guiMain/core_boot.py": {
   "POPT_CFG_write": 1,
   "live_handed": 3,
