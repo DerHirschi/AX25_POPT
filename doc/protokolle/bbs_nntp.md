@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); read only or also posting with the user (N164); code only after release |
+| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**, posting later; built in R58 |
 | Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
 | Owner | DEV-BBS |
 | Code (planned) | `bbs/mail_server/nntp_session.py` (`NntpSession`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn`, like `pop3_conn`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), server thread and context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py` |
@@ -19,9 +19,8 @@ läuft mit demselben **Mail-Passwort** wie bei POP3 (AUTHINFO USER/PASS), Zugang
 Mail-Zugang. Der Server ist ein Dienst des Security-Systems wie POP3: IP-Sperren, Allow-Listen, Regeln,
 Ereignisse, Hinweise, Audit, Drossel je Adresse und die gemeinsame Login-Bremse je Rufzeichen über `mail`.
 Lesen ändert nichts in der BBS: kein „gelesen“-Haken, nichts wird gelöscht, der Lesestand liegt beim Newsreader.
-Verschlüsselung optional über STARTTLS. Ob man in Version 1 auch **posten** darf (ein Bulletin, das dann über
-Funk weitergeleitet wird), ist offen (Frage 1); bis zur Entscheidung beschreibt diese Spec einen reinen
-Lese-Server und in Abschnitt 10 nur, was Posten bräuchte.
+Verschlüsselung optional über STARTTLS. Version 1 ist **nur lesen** (Nutzerentscheidung N164): Posten kommt
+später mit eigenem Review; Abschnitt 10 hält fest, was es bräuchte.
 
 ## 1. Purpose
 
@@ -116,8 +115,7 @@ S: IMPLEMENTATION PoPT      (no version number)
 S: .
 ```
 
-- `201` = no posting (version 1 as long as open question 1 is open); with posting it would be `200` and the
-  capability `POST`.
+- `201` = no posting (version 1, N164); with posting later it would be `200` and the capability `POST`.
 - `MODE READER` → `201` again (the server is a reader server only; no `MODE-READER` capability needed, RFC
   3977 5.3).
 - Without a login only `CAPABILITIES`, `MODE READER`, `STARTTLS`, `AUTHINFO`, `DATE`, `HELP` and `QUIT` work;
@@ -422,9 +420,9 @@ nntp = {
   `local` and `gui` (M1); `MAILSRV` shows both servers.
 - Changes take effect without a restart, as POP3.
 
-## 10. Posting – only what it would need (open question 1)
+## 10. Posting – only what it would need (later, N164)
 
-Not part of version 1 until the coordination decides. If posting comes, it needs at least:
+Not part of version 1 (user decision N164: read only). If posting comes later, it needs at least:
 
 1. `POST` only after login, only with TLS or from a local address (the text goes on air under the call).
 2. `From` is set by the server to the logged-in call; the client's `From`, `Sender`, `Path`, `Message-ID`,
@@ -505,11 +503,8 @@ in the reader, restart PoPT, the newsrc still fits.
 
 ## 12. Questions of the review
 
-1. **Read only or also posting – open, with the user (N164):** (a) version 1 read only, posting later after its
-   own review; (b) posting in version 1 with the rules of section 10. Recommendation of DEV-BBS and of the
-   coordination: (a) – read only is a small, safe step (nothing goes on radio from TCP), posting needs the radio
-   side (charset, size, distributor, daily limit) and one more security look. Until the answer this spec
-   describes a read-only server.
+1. **Decided by the user (N164, BBS-141):** version 1 is read only; posting later after its own review
+   (section 10, 13.1).
 2. **Decided (BBS-139):** one group per rubric, `bbs.amsat`; the distributor only in the headers.
 3. **Decided (BBS-139):** one switch: `mail_access` holds for POP3 and NNTP, one mail password; no new UserDB
    field.
