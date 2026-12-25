@@ -97,6 +97,21 @@ class UserDbAccess:
         got = core_query(self._owner, 'userdb.location', call=str(call)) if call else None
         return list(got) if got else [0.0, 0.0, '', '', ['', '']]
 
+    def own_position(self) -> tuple:
+        """ (lat, lon) of the own station; (0.0, 0.0) when not set or not answered """
+        got = core_query(self._owner, 'userdb.own_position') or {}
+        return float(got.get('lat') or 0.0), float(got.get('lon') or 0.0)
+
+    def peer_params_learning(self) -> bool:
+        """ peer parameters are learned (db_maint_cfg peer_params; on when not answered, as the default) """
+        got = core_query(self._owner, 'userdb.state') or {}
+        return bool(got.get('peer_params_learning', True))
+
+    def symbols(self, calls) -> dict:
+        """ {call: APRS symbol} of the overview rows """
+        calls = [str(c) for c in calls if c]
+        return dict(core_query(self._owner, 'userdb.symbols', calls=calls) or {}) if calls else {}
+
     # ---------------------------------------------------------------- writing (commands, in order)
     def flush(self, entry, done=None) -> int:
         """ the fields of entry the window changed -> userdb.entry_set; 0 when nothing changed """

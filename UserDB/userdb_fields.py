@@ -14,6 +14,12 @@ TEXT_MAX = 4000             # Info, CText
 FIELD_MAX = 200             # one line fields
 SYS_PW_MAX = 1000           # SYS password (a string the BAYCOM / MD5 login picks from)
 CALLS_MAX = 5000            # calls per delete / list
+CONN_HIST_ROWS_MAX = 250    # userdb.conn_history: the newest rows of a call (worst case below the job result cap)
+CONN_HIST_TEXT_MAX = 40     # one text field of a row (call, port type, time)
+CONN_HIST_VIA_MAX = 8       # digipeaters of a row
+# the plain row of userdb.conn_history (the window's columns plus the icon key)
+CONN_HIST_FIELDS = ('ch_id', 'own_call', 'port_id', 'typ', 'image_typ', 'via', 'duration', 'tx_bytes_n',
+                    'rx_bytes_n', 'tx_pack_n', 'rx_pack_n', 'time')
 # the fields the window shows (read) - the plain copy of an entry; passwords are not among them
 ENTRY_FIELDS = ('call_str', 'Name', 'QTH', 'LOC', 'Distance', 'PRmail', 'Email', 'HTTP', 'Encoding', 'Software',
                 'ZIP', 'Land', 'TYP', 'pac_len', 'max_pac', 'last_edit', 'Connects', 'Language', 'Info', 'CText',

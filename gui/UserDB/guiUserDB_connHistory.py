@@ -4,7 +4,7 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
-from fnc.str_fnc import format_number, conv_time_DE_str, conv_timestamp_delta, get_strTab
+from fnc.str_fnc import format_number, get_strTab
 from gui.gui_classes.guiCL_row_menu import RowMenu
 
 
@@ -27,6 +27,7 @@ class GuiUserDbConnHistory(ttk.Frame):
 
         # ===============================
         self._rev_conn_his = False
+        self._asked_call   = ''
         # ===============================
         columns = (
             'channel',
@@ -78,43 +79,34 @@ class GuiUserDbConnHistory(ttk.Frame):
     def update_conn_his(self):
         delete_tree(self._conn_his_tab)
 
-        mh = self._popt_root.get_MH()
-        if not hasattr(mh, 'get_conn_hist'):
-            return
         curr_ent     = self._guiUserDB_root.current_ent
         if not hasattr(curr_ent, 'call_str'):
             return
-        curr_ent_call = curr_ent.call_str
-        # Autosave V2: memory holds only the newest entries, older ones come from the database
-        if hasattr(mh, 'get_conn_hist_by_call'):
-            conn_history = mh.get_conn_hist_by_call(curr_ent_call)
-        else:
-            conn_history = mh.get_conn_hist()
+        self._asked_call = curr_ent.call_str
+        from gui.guiMain.ui_access import core_query_then
+        core_query_then(self._popt_root, 'userdb.conn_history',
+                        lambda ok, error, rows, call=curr_ent.call_str: self._fill_conn_his(call, rows if ok else None),
+                        call=curr_ent.call_str)
 
-        n = 0
-        for ent in conn_history:
-            ent: dict
-            # ent_incomming_conn = ent.get('conn_incoming', True)
-            ent_call     = ent.get('from_call', '').split('-')[0]
-            #ent_own_call = ent.get('own_call', '').split('-')[0]
-
-            if ent_call not in curr_ent_call:
+    def _fill_conn_his(self, call: str, conn_history):
+        """ Tk thread: the plain rows of userdb.conn_history (oldest first) - newest on top """
+        try:
+            if not self.winfo_exists() or call != self._asked_call:
+                return
+        except tk.TclError:
+            return
+        delete_tree(self._conn_his_tab)
+        for ent in conn_history or ():
+            if not isinstance(ent, dict):
                 continue
-
             port        = ent.get('port_id', -1)
             typ         = ent.get('typ', '')
             image_typ   = str(ent.get('image_typ', ''))
             image       = self._conn_typ_icon_tab.get(image_typ, None)
             tags = ()  # Optional: tags = ('disco',) if ent.disco else ()
 
-            # Formatiere Dauer (dauer: Time)
-            if ent.get('disco', False):
-                duration_str = conv_timestamp_delta(ent.get('duration'))
-            else:
-                duration_str = "--:--:--"
-
-            # Formatiere Startzeit (time: Duration)
-            time_str = conv_time_DE_str(ent.get('time'))
+            duration_str = ent.get('duration', '') or "--:--:--"
+            time_str     = ent.get('time', '')
 
             ent_values = (
                 ent.get('ch_id', 0),       # channel
@@ -133,8 +125,6 @@ class GuiUserDbConnHistory(ttk.Frame):
                 self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
             else:
                 self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
-
-            n += 1
 
     #######################################
     def _sort_conn_his(self, flag: str):

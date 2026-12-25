@@ -67,9 +67,9 @@ class TestUserDbQueries(TmpDataDirMixin, unittest.TestCase):
             self.client.query('userdb.stations', calls=[f'MD{i % 10}A{i}' for i in range(201)])
 
     def test_state(self):
-        self.assertEqual(self.client.query('userdb.state'), {'save_blocked': False})
+        self.assertEqual(self.client.query('userdb.state')['save_blocked'], False)
         self.db._save_blocked = True
-        self.assertEqual(self.client.query('userdb.state'), {'save_blocked': True})
+        self.assertEqual(self.client.query('userdb.state')['save_blocked'], True)
 
     def test_prmail(self):
         self.assertEqual(self.client.query('userdb.prmail', call='md3ops-2'), 'MD3OPS@MD4BBS.#XX.DEU.EU')

@@ -5,17 +5,6 @@
  "gui/MapView/tkMapView_override.py": {
   "runtime_import": 1
  },
- "gui/UserDB/guiUserDB.py": {
-  "POPT_CFG_read": 4
- },
- "gui/UserDB/guiUserDB_connHistory.py": {
-  "live_derived": 2,
-  "live_handed": 2
- },
- "gui/UserDB/guiUserDBoverview.py": {
-  "POPT_CFG_read": 3,
-  "live_derived": 1
- },
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2
  },

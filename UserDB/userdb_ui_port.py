@@ -5,8 +5,9 @@ the User-DB, without touching USER_DB itself. The commands userdb.set_axip/set_t
 
     query userdb.stations(calls)   {call: {name, typ, dist}} of up to STATIONS_MAX calls (monitor tree and lists);
                                    a call without entry is left out; dist in km, None when unknown
-    query userdb.state()           {save_blocked}: the User-DB file could not be read at start, nothing is saved
-                                   until the next start (startup notice of the main window, L5)
+    query userdb.state()           {save_blocked, peer_params_learning}: the User-DB file could not be read at
+                                   start, nothing is saved until the next start (startup notice of the main
+                                   window, L5); peer parameters are learned (db_maint_cfg peer_params)
     query userdb.prmail(call)      the home BBS address (PRmail) of a call, of its base call for an SSID; '' if none
     query userdb.prmail_all()      the home BBS addresses of all SYSOP entries (new message: address list)
     query userdb.axip(call)        {host, port} proposal for a forward partner, {} without (admin)
@@ -25,6 +26,10 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
     command userdb.prp_password_set, telnet_access_set, telnet_password_clear, sysweb_access_set,
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
     query userdb.sys_profiles()               the system profile ids for the window's choice (admin, slow)
+    query userdb.own_position()               {lat, lon} of the own station (APRS config) - only these two
+    query userdb.conn_history(call)           the newest CONN_HIST_ROWS_MAX connections of a base call, plain rows
+                                              (CONN_HIST_FIELDS, texts bounded; slow: the MH database)
+    query userdb.symbols(calls)               {call: APRS symbol} for the overview list
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
 
@@ -35,7 +40,8 @@ from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
-    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES     # noqa: F401 (the window's lists)
+    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, \
+    CONN_HIST_ROWS_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
 
 STATIONS_MAX = 200          # calls per question (a monitor batch asks for a few dozen)
 NAME_MAX = 20               # as PUBLIC_PERSONAL_FIELDS 'name'
@@ -101,7 +107,10 @@ def _state(core):
     """ {save_blocked}: True when the User-DB file could not be read at start (PoPT runs with an empty User-DB and
         saves nothing until the next start) """
     udb = core.get_userDB()
-    return dict(save_blocked=getattr(udb, 'save_blocked', False) is True)
+    from cfg.popt_config import POPT_CFG
+    maint = POPT_CFG.get_db_maint_cfg() or {}
+    return dict(save_blocked=getattr(udb, 'save_blocked', False) is True,
+                peer_params_learning=bool(maint.get('peer_params', True)))
 
 
 @query('userdb.prmail', role='operator', args={'call': str}, local_only=True)
@@ -687,3 +696,87 @@ def _mail_pw_clear(core, call):
     from UserDB.mail_access import clear_mail_pw
     clear_mail_pw(core.get_userDB(), _call(call), by='gui')
 
+
+
+# -- User-DB window and overview, R63 (KOORDINATION>USERDB R63): what the windows read from the APRS config / MH
+def _float(value) -> float:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return value if -1000.0 < value < 1000.0 else 0.0
+
+
+@query('userdb.own_position', role='operator', local_only=True)
+def _own_position(core):
+    """ {lat, lon} of the own station from the APRS config - only these two, never the rest of the area (it holds
+        the APRS-IS login); 0.0 when not set """
+    from cfg.popt_config import POPT_CFG
+    ais_cfg = POPT_CFG.get_CFG_aprs_ais() or {}
+    return dict(lat=_float(ais_cfg.get('ais_lat', 0.0)), lon=_float(ais_cfg.get('ais_lon', 0.0)))
+
+
+def _int(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _hist_text(value) -> str:
+    return _one_line(str(value if value is not None else ''))[:CONN_HIST_TEXT_MAX]
+
+
+def _hist_row(ent: dict) -> dict:
+    from fnc.str_fnc import conv_time_DE_str, conv_timestamp_delta
+    when = ent.get('time')
+    via = ent.get('via') or []
+    if not isinstance(via, (list, tuple)):
+        via = [via]
+    return dict(
+        ch_id=_int(ent.get('ch_id', 0)),
+        own_call=_hist_text(ent.get('own_call', '')),
+        port_id=_int(ent.get('port_id', -1)),
+        typ=_hist_text(ent.get('typ', '')),
+        image_typ=_hist_text(ent.get('image_typ', '')),
+        via=[_hist_text(v) for v in via[:CONN_HIST_VIA_MAX]],
+        duration=_hist_text(conv_timestamp_delta(ent.get('duration'))) if ent.get('disco', False) else '',
+        tx_bytes_n=_int(ent.get('tx_bytes_n', 0)), rx_bytes_n=_int(ent.get('rx_bytes_n', 0)),
+        tx_pack_n=_int(ent.get('tx_pack_n', 0)), rx_pack_n=_int(ent.get('rx_pack_n', 0)),
+        time=_hist_text(conv_time_DE_str(when)) if when else '')
+
+
+@query('userdb.conn_history', role='operator', args={'call': str}, local_only=True, slow=True)
+def _conn_history(core, call):
+    """ the connections of a base call (every SSID), oldest first, the newest CONN_HIST_ROWS_MAX: plain rows of
+        CONN_HIST_FIELDS (texts at most CONN_HIST_TEXT_MAX, via at most CONN_HIST_VIA_MAX); duration '' while
+        connected. [] without MH. Slow: reads the MH database """
+    base = _call(call).split('-')[0]
+    get = getattr(core, 'get_mh', None)
+    mh = get() if callable(get) else None
+    if hasattr(mh, 'get_conn_hist_by_call'):
+        hist = mh.get_conn_hist_by_call(base)
+    elif hasattr(mh, 'get_conn_hist'):
+        hist = mh.get_conn_hist()
+    else:
+        return []
+    rows = [e for e in hist if isinstance(e, dict)
+            and str(e.get('from_call', '')).split('-')[0].upper() == base]
+    return [_hist_row(e) for e in rows[-CONN_HIST_ROWS_MAX:]]
+
+
+@query('userdb.symbols', role='operator', args={'calls': list}, local_only=True)
+def _symbols(core, calls):
+    """ {call: APRS symbol} ([table, symbol] or text, the key of the window's icon tables) of up to CALLS_MAX calls;
+        a value that is no call is left out """
+    if len(calls) > CALLS_MAX:
+        raise ValueError(f'at most {CALLS_MAX} calls')
+    out = {}
+    for value in calls:
+        try:
+            call = _call(value)
+        except ValueError:
+            continue                    # a row that is no call has no symbol
+        if call not in out:
+            out[call] = _symbol(core, call)
+    return out
