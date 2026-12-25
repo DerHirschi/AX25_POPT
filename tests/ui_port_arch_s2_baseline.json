@@ -49,9 +49,6 @@
   "live_handed": 3,
   "popt_handler": 7
  },
- "gui/guiMain/frames/guiMain_AlarmFrame.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/frames/guiMain_MonTreeFrame.py": {
   "runtime_import": 1
  },
@@ -61,7 +58,7 @@
  },
  "gui/guiMain/frames/side_global.py": {
   "live_singletons": 1,
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/guiMain/guiMain.py": {
   "live_derived": 1,
@@ -81,9 +78,6 @@
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
   "live_handed": 1
- },
- "gui/guiMain/incoming_mode.py": {
-  "runtime_import": 2
  },
  "gui/guiMain/mon_format.py": {
   "runtime_import": 2
