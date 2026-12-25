@@ -96,6 +96,7 @@ class LiveConnPath(ttk.Frame):
         self._drawn_key    = None
         self._closed       = False
         self._own          = set()  # the own calls, read once per event / drawing (_own_calls)
+        self._layout       = {}     # ch_id -> (seed, {node: position}) last drawn (review P9: the start)
 
     @staticmethod
     def _stored_paths(gui_root):
@@ -241,7 +242,12 @@ class LiveConnPath(ttk.Frame):
                     self._add_edge(node1, node2, 'white', weight=1.1)
                 drawn.add(edge)
 
-        self._pos = nx.spring_layout(self._g, seed=seed)
+        # review P9: the seed keeps the layout only for the same graph, a new node moved every other one; the
+        # last positions of the channel (same seed) are the start now, the new nodes start at random
+        last_seed, last_pos = self._layout.get(ch_id, (None, {}))
+        start = {node: last_pos[node] for node in self._g if node in last_pos} if last_seed == seed else {}
+        self._pos = nx.spring_layout(self._g, pos=start or None, seed=seed)
+        self._layout[ch_id] = (seed, dict(self._pos))
 
         if self._pos:
             colors = nx.get_edge_attributes(self._g, 'color').values()

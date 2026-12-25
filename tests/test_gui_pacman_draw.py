@@ -136,6 +136,55 @@ class TestP8(_Tab):
         self.assertEqual(red, ['MD3BBB'])
 
 
+class TestP9(_Tab):
+    """ review P9: spring_layout(seed=...) is stable only for the same graph; the last positions of the channel are
+        the start now. Measured on ws (30 node table, 10 times one node more): the old nodes moved 0.15 on average
+        (max 0.26, layout coordinates -1..1) before, 0.087 (max 0.21) after """
+
+    def setUp(self):
+        super().setUp()
+        self.real = self.lcp.nx.spring_layout
+        self.calls = []
+        p = mock.patch.object(self.lcp.nx, 'spring_layout', side_effect=self.layout)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(self.tab, 'update_plot_f_ch')
+        p.start()
+        self.addCleanup(p.stop)
+
+    def layout(self, g, pos=None, seed=None):
+        self.calls.append((sorted(g.nodes()), dict(pos or {}), seed))
+        return self.real(g, pos=pos, seed=seed)
+
+    def test_last_positions_are_the_start(self):
+        self.event('MD3BBB', path=['MD2AAA'])
+        self.tab._update_Node_pos(1)
+        first = dict(self.tab._pos)
+        self.assertEqual(self.calls[0][1], {})                          # nothing drawn yet: no start
+        self.tab.resetHome_LivePath_plot_task(1)
+        self.event('MD4CCC')
+        self.tab._update_Node_pos(1)
+        nodes, start, seed = self.calls[1]
+        self.assertEqual(set(start), set(first))                        # the old nodes, the new one at random
+        self.assertIn('MD4CCC', nodes)
+        for node, xy in start.items():
+            self.assertEqual(list(xy), list(first[node]))
+        self.assertEqual(seed, self.tab._get_ch_data(1)[2])
+
+    def test_new_seed_new_layout(self):
+        self.event('MD2AAA')
+        self.tab._update_Node_pos(1)
+        self.tab._refresh_btn()                                         # button: a new layout
+        self.assertEqual(self.calls[-1][1], {})
+
+    def test_channels_apart(self):
+        self.event('MD2AAA', ch_id=1)
+        self.event('MD2AAA', ch_id=2)
+        self.tab._update_Node_pos(1)
+        self.tab._update_Node_pos(2)
+        self.assertEqual(self.calls[-1][1], {})                         # channel 2 does not start from 1
+
+
 class TestStoreStep(unittest.TestCase):
     def test_step_in_place(self):
         store = ps.PacmanStore()
