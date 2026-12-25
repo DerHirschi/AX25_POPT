@@ -22,6 +22,7 @@ GPIO_CFG = {'pin_17': {'pin': 17, 'pin_dir_in': False}, 'pin_27': {'pin': 27, 'p
 class FakeGpio:
     def __init__(self):
         self.calls = []
+        self.confs = []
 
     @staticmethod
     def get_pin_level(pin):
@@ -43,6 +44,7 @@ class FakeGpio:
 
     def init_pin(self, pin_conf):
         self.calls.append(('init', pin_conf['pin']))
+        self.confs.append(pin_conf)
         return pin_conf['pin'] != 27
 
     def reinit_gpio(self):
@@ -108,6 +110,36 @@ class GpioTest(unittest.TestCase):
         self.assertEqual(self.gpio.calls, [('init', 17), ('init', 27), 'reinit'])
         with self.assertRaises(JobFailed):
             COMMANDS['gpio.reinit'].fnc(_core(None))
+
+    def test_init_pin_conf_strict(self):
+        """ SECURITY>KOORDINATION-274 S1: the five probes of DEV-Security and more are refused before the GPIO part
+        sees them (fail-closed: a wrong direction drives an output of real hardware) """
+        core = _core(self.gpio)
+        probes = [
+            {'pin': '5'}, {'pin': 5.7}, {'pin': True},                  # the type is not taken over silently
+            {'pin': 17, 'pin_dir_in': 'no'},                            # bool('no') would be an input
+            {'pin': 17, 'unknown': 1},                                  # no unknown keys stored
+            {'pin_dir_in': False}, {'pin': 65}, {'pin': -1},
+            {'pin': 17, 'pin_dir_in': 0}, {'pin': 17, 'value': 1}, {'pin': 17, 'value': 'on'},
+            {'pin': 17, 'polarity_high': 2}, {'pin': 17, 'polarity_high': True},
+            {'pin': 17, 'blink': -1}, {'pin': 17, 'hold_timer': 86401}, {'pin': 17, 'task_timer': 1.5},
+            {'pin': 17, 'task_name': 5}, {'pin': 17, 'task_name': 'x' * 65}, {'pin': 17, 'task_name': 'a\nb'},
+        ]
+        for conf in probes:
+            with self.subTest(conf=conf), self.assertRaises(ValueError):
+                COMMANDS['gpio.init_pin'].fnc(core, pin_conf=conf)
+        self.assertEqual(self.gpio.calls, [])
+        # counter-check: the config of a new pin (pin setup window) and a full valid one get through, as a copy
+        from cfg.default_config import getNew_gpio_pin_cfg
+        new = getNew_gpio_pin_cfg(17)[1]
+        COMMANDS['gpio.init_pin'].fnc(core, pin_conf=dict(new))
+        full = dict(new, pin=22, pin_dir_in=True, value=None, polarity_high=0, task_name='alarm', blink=0,
+                    hold_timer=30, task_timer=2)
+        COMMANDS['gpio.init_pin'].fnc(core, pin_conf=dict(full))
+        self.assertEqual(self.gpio.confs, [new, full])
+        COMMANDS['gpio.init_pin'].fnc(core, pin_conf={'pin': 23})            # missing keys: a new pin's defaults
+        self.assertEqual(self.gpio.confs[-1], getNew_gpio_pin_cfg(23)[1])
+        self.assertIs(type(self.gpio.confs[-1]['pin_dir_in']), bool)
 
     def test_admin_local_slow(self):
         self.assertTrue(QUERIES['gpio.check_pin'].slow)

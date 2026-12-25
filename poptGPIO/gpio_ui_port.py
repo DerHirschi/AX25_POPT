@@ -104,12 +104,57 @@ def _check_pin(core, pin):
     return [[str(kind), str(detail)] for kind, detail in (check(_pin(pin)) or ())]
 
 
+TIMER_MAX = 86400       # task timer, blink, hold timer: seconds, at most a day
+TASK_NAME_MAX = 64
+
+
+def _int(name, value, low, high) -> int:
+    if type(value) is not int or not low <= value <= high:      # a bool or '5' / 5.7 is no int here
+        raise ValueError(f'{name}: int {low}..{high}')
+    return value
+
+
+def pin_conf_checked(pin_conf: dict) -> dict:
+    """ the pin config of gpio.init_pin, strictly checked (SECURITY>KOORDINATION-274 S1, fail-closed): only the keys
+    of a new pin config, each of its own type and range; missing ones get the defaults of a new pin. A wrong
+    direction or value would drive an output of real hardware: anything else is a ValueError, nothing is set up. """
+    from cfg.default_config import getNew_gpio_pin_cfg
+    unknown = set(pin_conf) - set(getNew_gpio_pin_cfg(1)[1])
+    if unknown:
+        raise ValueError(f"pin_conf: unknown keys {sorted(map(str, unknown))}")
+    if 'pin' not in pin_conf:
+        raise ValueError('pin_conf: pin missing')
+    pin = _pin(_int('pin', pin_conf['pin'], 1, PIN_MAX))
+    conf = getNew_gpio_pin_cfg(pin)[1]
+    for key in ('pin_dir_in',):
+        if key in pin_conf:
+            if type(pin_conf[key]) is not bool:
+                raise ValueError(f'{key}: bool')
+            conf[key] = pin_conf[key]
+    if 'value' in pin_conf:
+        if pin_conf['value'] is not None and type(pin_conf['value']) is not bool:
+            raise ValueError('value: True, False or None')
+        conf['value'] = pin_conf['value']
+    if 'polarity_high' in pin_conf:
+        conf['polarity_high'] = _int('polarity_high', pin_conf['polarity_high'], 0, 1)
+    for key in ('task_timer', 'blink', 'hold_timer'):
+        if key in pin_conf:
+            conf[key] = _int(key, pin_conf[key], 0, TIMER_MAX)
+    if 'task_name' in pin_conf:
+        name = pin_conf['task_name']
+        if type(name) is not str or len(name) > TASK_NAME_MAX or not name.isprintable():
+            raise ValueError(f'task_name: text, at most {TASK_NAME_MAX} characters')
+        conf['task_name'] = name
+    return conf
+
+
 @command('gpio.init_pin', role='admin', slow=True, local_only=True, args={'pin_conf': dict})
 def _init_pin(core, pin_conf):
-    """ sets up one new pin (pin setup window); the hardware thread does it, up to 2 s """
-    _pin(int(pin_conf.get('pin', 0) or 0))
-    if not _running(core).init_pin(pin_conf=dict(pin_conf)):
-        raise JobFailed(f"pin {pin_conf.get('pin')}: not set up (see the log)")
+    """ sets up one new pin (pin setup window); the hardware thread does it, up to 2 s. Only a strictly checked
+    copy of pin_conf reaches the GPIO part (pin_conf_checked). """
+    conf = pin_conf_checked(pin_conf)
+    if not _running(core).init_pin(pin_conf=conf):
+        raise JobFailed(f"pin {conf['pin']}: not set up (see the log)")
 
 
 @command('gpio.reinit', role='admin', local_only=True, key='')
