@@ -328,8 +328,9 @@ class GeneralSettings(SettingsTab):
     def _current(self):
         if self._remote:
             return tuple(self._src.section(key) for _part, key in self.SECTIONS)
-        return (POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(), POPT_CFG.get_logging_cfg(),
-                POPT_CFG.get_CFG_by_key(model.SHUTDOWN_CFG_KEY), POPT_CFG.get_guestbook_cfg())
+        cfg = self.cfg_view()       # R58: the config mirror (its copies are shared: the model copies them)
+        return (POPT_CFG.load_guiPARM_main(), cfg.get_unit_cfg(), cfg.get_logging_cfg(),
+                cfg.get_CFG_by_key(model.SHUTDOWN_CFG_KEY), cfg.get_guestbook_cfg())
 
     def has_changes(self) -> bool:
         """ Changed by the user since the tab was built. """

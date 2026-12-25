@@ -414,7 +414,6 @@
   "runtime_import": 2
  },
  "gui/settings/gui1WireSettings.py": {
-  "POPT_CFG_read": 4,
   "runtime_import": 1
  },
  "gui/settings/guiBeaconSettings.py": {
@@ -425,11 +424,9 @@
   "POPT_CFG_read": 2
  },
  "gui/settings/guiDxModeSettings.py": {
-  "POPT_CFG_read": 5,
   "runtime_import": 2
  },
  "gui/settings/guiGeneralSettings.py": {
-  "POPT_CFG_read": 4,
   "runtime_import": 2
  },
  "gui/settings/guiKISS_Settings.py": {

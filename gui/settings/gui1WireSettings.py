@@ -13,7 +13,7 @@ from tkinter import ttk
 
 from cfg.constant import ONE_WIRE_MAP
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings.cfg_write import cfg_tx
 from cfg.units import fmt_temperature
 from fnc.one_wire_fnc import is_1wire_device, get_all_1wire_paths, get_1wire_temperature, get_max_1wire
@@ -56,13 +56,13 @@ class OneWireSettings(SettingsTab):
 
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
-        self._sensors = model.merge_sensors(POPT_CFG.get_1wire_sensor_cfg(), {})
+        self._sensors = model.merge_sensors(self.cfg_view().get_1wire_sensor_cfg(), {})
         self._readings = {}
         self._max_sensors = 0
         self._result = None
         self._thread = None
         self._after_id = None
-        self._start = (model.mapping(self._sensors), str(POPT_CFG.get_1wire_loop_timer()))
+        self._start = (model.mapping(self._sensors), str(self.cfg_view().get_1wire_loop_timer()))
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
 
@@ -174,10 +174,10 @@ class OneWireSettings(SettingsTab):
             return False
         changed = False
         with cfg_tx(self) as tx:
-            if model.mapping(self._sensors) != model.mapping(POPT_CFG.get_1wire_sensor_cfg()):
+            if model.mapping(self._sensors) != model.mapping(self.cfg_view().get_1wire_sensor_cfg()):
                 tx.set_1wire_sensor_cfg(model.merge_sensors(self._sensors, {}))
                 changed = True
-            if timer != POPT_CFG.get_1wire_loop_timer():
+            if timer != self.cfg_view().get_1wire_loop_timer():
                 tx.set_1wire_loop_timer(timer)
                 changed = True
         self._start = (model.mapping(self._sensors), str(timer))
