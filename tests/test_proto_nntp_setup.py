@@ -36,6 +36,15 @@ def facade(world, cmd, **args):
 
 
 @skip
+
+def other_port(world) -> int:
+    """ a free pool port that is NOT the port of the world's config. TESTWACHE (R59, vps): free_port may hand out
+    PORT_POOL[0] (start pid*5 % 32 == 0), the port of nntp_cfg - no change, rightly no cfg_set audit. """
+    port = F.free_port()
+    while port == world.cfg['port']:
+        port = F.free_port()
+    return port
+
 class FacadeTest(F.WorldCase):
 
     def test_apply_one_server_per_call(self):
@@ -78,7 +87,7 @@ class AuditTest(F.WorldCase):
         return [a for a in self.w.sec.audits if a['action'] == action and a['service'] == 'nntp']
 
     def test_cfg_set_and_allow_plain(self):
-        port = F.free_port()
+        port = other_port(self.w)
         facade(self.w, 'bbs.mailsrv_apply', cfg={'nntp': {'allow_plain': True, 'port': port}})
         facade(self.w, 'bbs.mailsrv_apply', cfg={'nntp': {'allow_plain': False}})
         self.assertEqual([a.get('on') for a in self.audits('allow_plain')], [True, False])
@@ -155,7 +164,7 @@ class ConsoleTest(F.WorldCase):
         self.assertEqual([a for a in self.w.sec.audits if a['action'] == 'cfg_set'], [])
 
     def test_accepted_at_the_device(self):
-        port = F.free_port()
+        port = other_port(self.w)
         c = self.box()
         with mock.patch.object(c, '_mailpw_kind', return_value='local'):
             out = self.cmd(c, f'NNTP PORT {port}')
