@@ -39,7 +39,7 @@ Tk-free (Python >= 3.8).
 import threading
 import time
 import weakref
-from collections import deque
+from collections import OrderedDict, deque
 
 from cfg.logger_config import logger
 from core.ui_port.commands import command
@@ -53,6 +53,7 @@ LEASE_S = 10.0                  # no read/tap_read/send this long: the core ends
 WATCH_S = 1.0                   # watchdog round
 TOKEN_MAX = 64
 SESSIONS_MAX = 32               # sessions of all clients (ended ones until their last read included)
+REFUSED_MAX = 16                # refused attach answers kept apart (oldest go first; SECURITY>KOORDINATION-306)
 
 ENCODING = 'latin-1'
 GONE = ['t2e_term_session_gone', []]
@@ -123,6 +124,8 @@ class _Table:
     def __init__(self):
         self.sessions = {}          # (client, token) -> _Session
         self.by_port = {}           # port_id -> (client, token) of the session that holds the port
+        self.refused = OrderedDict()    # (client, token) -> _Session of a refused attach: told once, bounded,
+        #                                 never counted against SESSIONS_MAX (R62b KANN 3)
 
 
 class _Session:
@@ -166,7 +169,7 @@ def _check_token(token: str):
 def _get(core, client, token):
     table = _table(core)
     with _lock:
-        return table.sessions.get((client, token))
+        return table.sessions.get((client, token)) or table.refused.get((client, token))
 
 
 def _targets(core) -> dict:
@@ -202,8 +205,10 @@ def _free_port(sess: _Session):
 
 def _forget(sess: _Session):
     with _lock:
-        if sess.table.sessions.get((sess.client, sess.token)) is sess:
-            del sess.table.sessions[(sess.client, sess.token)]
+        key = (sess.client, sess.token)
+        for place in (sess.table.sessions, sess.table.refused):
+            if place.get(key) is sess:
+                del place[key]
 
 
 def expire(core=None, now=None) -> int:
@@ -214,6 +219,9 @@ def expire(core=None, now=None) -> int:
     with _lock:
         tables = tables or list(_tables)
         old = [s for table in tables for s in table.sessions.values() if now - s.last > LEASE_S]
+        for table in tables:            # refused answers nobody read: forgotten, not counted
+            for key in [k for k, s in table.refused.items() if now - s.last > LEASE_S]:
+                del table.refused[key]
     for sess in old:
         _end(sess, 'lease')
         _forget(sess)
@@ -263,10 +271,21 @@ def _refused(core, client, token, port_id, msg):
     table = _table(core)
     sess = _Session(table, client, token, port_id, '')
     sess.state, sess.closed, sess.ended = 'refused', msg, True
+    _keep_refused(sess)
+
+
+def _keep_refused(sess: _Session):
+    """ a refused attach leaves table.sessions; its answer waits apart (at most REFUSED_MAX, oldest go first) """
+    key, table = (sess.client, sess.token), sess.table
     with _lock:
-        if (client, token) not in table.sessions and len(table.sessions) < SESSIONS_MAX:
-            table.sessions[(client, token)] = sess
-    _ensure_watchdog()
+        if table.sessions.get(key) is sess:
+            del table.sessions[key]
+        if key in table.sessions:           # a running session of this client and token stays as it is
+            return
+        table.refused[key] = sess
+        table.refused.move_to_end(key)
+        while len(table.refused) > REFUSED_MAX:
+            table.refused.popitem(last=False)
 
 
 # ---------------------------------------------------------------------------------------------- queries
@@ -376,6 +395,7 @@ def _c_attach(core, client, port_id, token):
             sess.state = 'open'
     if refused:
         _free_port(sess)
+        _keep_refused(sess)
         return
     _audit('attach', port_id, target.kind, 'window')
 
@@ -439,6 +459,7 @@ def _c_tap_start(core, client, port_id, token):
             sess.closed, sess.ended = ('t2e_term_stopped', (port_id,)), True
     if tap is None:
         _free_port(sess)
+        _keep_refused(sess)
         return
     _audit('attach', port_id, 'tap', 'window')
 

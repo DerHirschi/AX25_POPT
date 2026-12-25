@@ -184,6 +184,27 @@ class TestEmuSession(FacadeCase):
         self.assertEqual((answer['state'], answer['closed']), ('refused', ['t2e_term_busy', [1, 'PoPT']]))
         self.assertEqual(self.read()['state'], 'open')
 
+    def test_refused_attach_takes_no_session_place(self):
+        # R62b KANN 3 (SECURITY>KOORDINATION-306): refused answers wait apart, bounded, told once
+        self.ui.call('tncterm.attach', port_id=1, token=TOKEN)
+        others = [LocalClient(self.core) for _ in range(tp.SESSIONS_MAX + tp.REFUSED_MAX)]
+        for n, other in enumerate(others):
+            other.call('tncterm.attach', port_id=1, token=f'r{n:03d}')         # busy: refused
+        self.run_jobs()
+        table = tp._table(self.core)
+        self.assertEqual(list(table.sessions), [(self.ui.client_id, TOKEN)])
+        self.assertEqual(len(table.refused), tp.REFUSED_MAX)
+        last = f'r{tp.SESSIONS_MAX + tp.REFUSED_MAX - 1:03d}'
+        self.assertEqual(self.read(others[-1], last)['state'], 'refused')
+        self.assertEqual(self.read(others[-1], last)['state'], 'gone')         # read once, then forgotten
+        self.ui.call('tncterm.attach', port_id=2, token='s' * 8)               # sessions are not used up
+        self.run_jobs()
+        self.assertIn((self.ui.client_id, 's' * 8), table.sessions)
+        self.now[0] += tp.LEASE_S + 1
+        self.read()
+        tp.expire(self.core)
+        self.assertEqual(len(table.refused), 0)                                # unread ones expire
+
     def test_foreign_or_expired_token_gets_a_reason(self):
         self.ui.call('tncterm.attach', port_id=1, token=TOKEN)
         self.run_jobs()

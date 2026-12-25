@@ -42,7 +42,8 @@ from core.ui_port.roles import ROLES, rank  # noqa: F401  (ROLES: re-exported)
 _REQUIRED = object()
 # R62b (KOORDINATION>TNC-32): a handler registered with with_client=True gets the id of the calling client as
 # keyword 'client': the id the core issued (clients.registry, 'local1' for the LocalClient of the GUI), never a
-# value from the arguments - an argument 'client' is unknown to such a handler and refused (check_args)
+# value from the arguments - an argument 'client' is unknown to such a handler and refused (check_args).
+# The id is a binding, not a permission, and no secret: role and local_only stay the check (SECURITY>KOORDINATION-306)
 CLIENT_ARG = 'client'
 
 # S6 (security review): areas whose commands and queries stay with the local user interface unless decided

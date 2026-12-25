@@ -72,6 +72,8 @@ def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
+    if with_client and kind == 'snapshot':
+        raise ValueError(f'{name!r}: a snapshot is built once for every client - with_client is for queries only')
     q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip(),
                with_client=with_client)
     q.kind, q.dirty_on = kind, tuple(dirty_on)

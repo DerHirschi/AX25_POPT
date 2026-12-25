@@ -77,6 +77,13 @@ class TestWithClient(unittest.TestCase):
                          {'refused': 'not your session'})
         self.assertEqual(first.query('t.read', token='abc'), {'client': first.client_id})
 
+    def test_snapshot_with_client_refused(self):
+        # R62b KANN 1 (SECURITY>KOORDINATION-306): a snapshot is one value for all clients
+        from core.ui_port.queries import _register
+        with self.assertRaises(ValueError):
+            _register('t.snap', lambda core, client: None, 'snapshot', 'viewer', None, with_client=True)
+        self.assertNotIn('t.snap', QUERIES)
+
     def test_net_command_gets_its_id(self):
         net = registry(self.core).register('net', 'viewer').id
         dispatch(self.core, 'net', 'viewer', 't.open', {'token': 'n1'}, client=net)
