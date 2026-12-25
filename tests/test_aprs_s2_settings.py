@@ -203,6 +203,25 @@ class TestSettingsWindow(unittest.TestCase):
         win._save_btn()                                                     # the second save sends what changed since
         self.assertEqual(self.client.calls[-1][1]['ais'], {})
 
+    def test_ok_saves_and_closes(self):
+        """ N162 (user decision 25.12.): OK saves like 'Save' and closes the window """
+        win = self.window()
+        win._tab_list['aprs_digi_settings']._digi_active_var.set(True)
+        win._ok_btn()
+        self.assertEqual([c[0] for c in self.client.calls], ['aprs.settings_save'])
+        self.assertTrue(self.client.calls[0][1]['areas']['aprs_digi']['digi_active'])
+        self.assertEqual(self.store['aprs_digi']['digi_active'], True)
+        self.assertFalse(win.winfo_exists())
+        self.assertIsNone(self.main.toplevel_manager.settings_win)
+        self.client.deliver(self.main)                                      # job_done after the close: no error
+
+    def test_cancel_saves_nothing(self):
+        win = self.window()
+        win._tab_list['aprs_digi_settings']._digi_active_var.set(True)
+        win._abort_btn()
+        self.assertEqual(self.client.calls, [])
+        self.assertFalse(win.winfo_exists())
+
     def test_tracer_switch_waits_for_cfg_set(self):
         win = self.window()
         tab = win._tab_list['aprs_tracer_settings']

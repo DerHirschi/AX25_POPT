@@ -166,7 +166,9 @@ class APRSSettingsMain(tk.Toplevel):
 
     ################################################
     def _ok_btn(self):
-        self._root_win.sysMsg_to_monitor(self._getTabStr('hin1'))
+        """ OK = save and close (N162, user decision 25.12. via coordination); aprs.settings_save runs in the
+        core, its job_done finds the window gone and only logs an error """
+        self._save_cfg()
         self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
         self.destroy_win()
 
