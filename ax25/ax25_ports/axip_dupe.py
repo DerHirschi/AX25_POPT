@@ -8,7 +8,8 @@ from the same IP address and UDP port less than the window ago. The window runs 
 """
 from collections import OrderedDict
 
-AXIP_I_DUPE_DEFAULT_S = 0         # off until AX-DUPE1/2 are settled (KOORDINATION>AX25-54); useful: 10
+from ax25.ax25_ports.axip_dupe_const import AXIP_I_DUPE_DEFAULT_S  # noqa: F401 (R62: for the link page)
+
 AXIP_I_DUPE_MAX_KEYS = 1024
 REPEATING_OFF_WINDOWS = 6           # rule 3c: off for this many windows (a file of zero blocks takes long)
 

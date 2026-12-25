@@ -1,5 +1,5 @@
-"""R62 (DEV-TNC, KOORDINATION>TNC-32): host mode codes and tap directions in tnc_emu.host_const.
- The old modules keep every name as the same object. The TNC terminal window imports
+"""R62 (DEV-TNC, KOORDINATION>TNC-32): host mode codes and tap directions in tnc_emu.host_const, the AXIP dupe
+default in axip_dupe_const. The old modules keep every name as the same object. The TNC terminal window imports
 hostmode (block codec): importing it creates no port, no thread and no POPT_CFG.
 """
 import unittest
@@ -27,10 +27,15 @@ class TestSameObjects(unittest.TestCase):
         self.assertIs(hosttap.OUT, host_const.OUT)
         self.assertEqual((host_const.IN, host_const.OUT), ('in', 'out'))
 
+    def test_axip_dupe_default(self):
+        from ax25.ax25_ports import axip_dupe, axip_dupe_const
+        self.assertIs(axip_dupe.AXIP_I_DUPE_DEFAULT_S, axip_dupe_const.AXIP_I_DUPE_DEFAULT_S)
+
 
 class TestImportCreatesNothing(unittest.TestCase):
     def test_const_modules(self):
-        for mod, own in (('ax25.ax25_ports.tnc_emu.host_const', ['ax25.ax25_ports.tnc_emu.host_const'])):
+        for mod, own in (('ax25.ax25_ports.tnc_emu.host_const', ['ax25.ax25_ports.tnc_emu.host_const']),
+                         ('ax25.ax25_ports.axip_dupe_const', ['ax25.ax25_ports.axip_dupe_const'])):
             state = _import_state(mod)
             self.assertEqual(sorted(set(state['mods']) - set(INIT_LOADS)), own, mod)
             self.assertEqual(state['threads'], 1, mod)
