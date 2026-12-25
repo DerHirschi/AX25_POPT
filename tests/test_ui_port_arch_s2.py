@@ -174,6 +174,8 @@ IMPORT_PURE = frozenset((
     'ax25.ax25_ports.port_limits',      # from the legacy list, proven pure: port limit tables, KISS defaults
     'ax25.ax25_ports.tnc_emu.setup',    # checks and plans of a port; add/apply work on the given store (POPT_CFG or
                                         # a test store), nothing at import
+    # R61 (DEV-TNC): the port group window
+    'ax25.ax25_ports.port_group_model', # group config defaults, normalizing, core check; no lock (stays in port_group)
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
     'ax25.ax25_l3.rnr_courtesy',
 ))
