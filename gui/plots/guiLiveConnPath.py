@@ -41,6 +41,7 @@ class LiveConnPath(ttk.Frame):
         self._netplan      = {}     # port_id -> {node: hops} not sent yet (merged; one mh.netplan_add at a time)
         self._netplan_wait = 0.0    # monotonic time until which the sent mh.netplan_add is waited for
         self._netplan_sent = {}     # port_id -> {node: set of hops sent} (Pacman review P4: only new hops go)
+        self._netplan_busy = None   # (port_id, paths) of the mh.netplan_add waited for (N1: forgotten if not taken)
         self._pos            = None     # {node: position} drawn
         self._connected_path = {}       # ch_id -> [HOME, ..., last hop]: the red edges
         # plot frame
@@ -109,6 +110,7 @@ class LiveConnPath(ttk.Frame):
         after each change (a channel that goes on over another port brings its known edges along). The core
         merges the hops per node (DEV-Statistik, review P1), so only the hops not sent for this port yet go
         (review P4: the whole table went with every event) """
+        self._netplan_expire()      # before: what a lost command had counts as not sent
         sent = self._netplan_sent.setdefault(port_id, {})
         if len(sent) > SENT_NODES_MAX:
             sent.clear()            # sent again then: the core merges, nothing doubles
@@ -271,6 +273,7 @@ class LiveConnPath(ttk.Frame):
     def _send_netplan(self):
         """ the changed nodes to the core's netplan (mh.netplan_add, DEV-Statistik). One command at a time: the
         core keeps one waiting job per command name and refuses a second one; the next goes after its job_done """
+        self._netplan_expire()
         if not self._netplan or time.monotonic() < self._netplan_wait:
             return
         port_id = next(iter(self._netplan))
@@ -278,7 +281,10 @@ class LiveConnPath(ttk.Frame):
         paths = {node: nodes.pop(node) for node in list(nodes)[:NETPLAN_NODES_MAX]}
         if not nodes:
             del self._netplan[port_id]
-        if core_call_then(self._gui_root, 'mh.netplan_add', self._netplan_done, port_id=port_id, paths=paths):
+        job = (port_id, paths)
+        if core_call_then(self._gui_root, 'mh.netplan_add', lambda ok, error: self._netplan_done(ok, error, job),
+                          port_id=port_id, paths=paths):
+            self._netplan_busy = job
             self._netplan_wait = time.monotonic() + NETPLAN_WAIT_S
             return
         # refused at once (no core, a job still waiting): kept for the next live path event or save_all
@@ -291,11 +297,31 @@ class LiveConnPath(ttk.Frame):
         old = waiting.get(node, [])
         waiting.update(netplan_paths(node, old + [hop for hop in hops if hop not in old]))
 
-    def _netplan_done(self, ok: bool, error: str):
+    def _netplan_done(self, ok: bool, error: str, job=None):
+        """ job_done of mh.netplan_add for job (port_id, paths). The hops counted as sent when learnt (P4); a
+        command the core did not take (ok False) takes them off again, so a later event sends them again (N1).
+        A job_done after NETPLAN_WAIT_S finds its job forgotten already and changes nothing more. """
+        if job is not None and job is not self._netplan_busy:
+            return                  # late: forgotten at the time-out, the next command may be waited for
+        self._netplan_busy = None
         self._netplan_wait = 0.0
         if not ok:
             log_throttled(logger, logging.WARNING, 'pacman_netplan', f"Pacman: netplan not extended: {error}")
+            if job is not None:
+                self._netplan_forget(*job)
         self._send_netplan()
+
+    def _netplan_expire(self):
+        """ N1: no job_done within NETPLAN_WAIT_S - whether the core took the hops is not known, so they go again """
+        if self._netplan_busy is not None and time.monotonic() >= self._netplan_wait:
+            self._netplan_forget(*self._netplan_busy)
+            self._netplan_busy = None
+
+    def _netplan_forget(self, port_id: int, paths: dict):
+        """ the hops of paths count as not sent to the port (N1) """
+        sent = self._netplan_sent.get(port_id, {})
+        for node, hops in paths.items():
+            sent.get(node, set()).difference_update(hops)
 
     def _reset_last_hop(self, ch_id: int):
         path_data, _last_hop, seed = self._get_ch_data(ch_id)

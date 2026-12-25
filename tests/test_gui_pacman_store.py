@@ -151,7 +151,7 @@ class TestTab(_Tk):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             calls[0][2](True, '')
         with self.assertLogs('PoPT', 'WARNING'):
-            calls[0][2](False, 'mh_no_list')
+            tab._netplan_done(False, 'mh_no_list')                      # a failed one (N1: the same job only once)
 
     def _calls(self, tab, answer=1):
         from gui.plots import guiLiveConnPath as lcp
@@ -228,6 +228,38 @@ class TestTab(_Tk):
         with mock.patch.object(lcp.time, 'monotonic', return_value=lcp.time.monotonic() + lcp.NETPLAN_WAIT_S + 1):
             tab.add_LivePath_plot_task(('MD4CCC', 4, 2, []))
         self.assertEqual(calls[1][1]['paths'], {'HOME': ['MD3BBB', 'MD4CCC']})
+
+    def test_not_taken_goes_again(self):
+        """ N1 (R57 Nachpruefung): hops counted as sent when learnt; a command the core did not take (ok False)
+            lost them for good """
+        tab = self.tab(stored={})
+        calls = self._calls(tab, answer=lambda: 1)
+        tab.add_LivePath_plot_task(('MD2AAA', 1, 2, []))
+        from gui.plots import guiLiveConnPath as lcp
+        with mock.patch.object(lcp, 'log_throttled') as warn:          # throttled across tests: patched
+            calls[0][2](False, 'job failed')
+        warn.assert_called_once()
+        tab.add_LivePath_plot_task(('MD3BBB', 1, 2, []))
+        self.assertEqual(calls[1][1]['paths'], {'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']})
+        calls[1][2](True, '')
+        tab.add_LivePath_plot_task(('MD4CCC', 1, 2, []))                 # taken: not again
+        self.assertEqual(calls[2][1]['paths'], {'MD3BBB': ['MD4CCC']})
+
+    def test_lost_job_done_goes_again(self):
+        """ N1: no job_done within NETPLAN_WAIT_S - not known whether taken, sent again; its late job_done changes
+            nothing for the command waited for then """
+        from gui.plots import guiLiveConnPath as lcp
+        tab = self.tab(stored={})
+        calls = self._calls(tab, answer=lambda: 1)
+        tab.add_LivePath_plot_task(('MD2AAA', 1, 2, []))
+        later = lcp.time.monotonic() + lcp.NETPLAN_WAIT_S + 1
+        with mock.patch.object(lcp.time, 'monotonic', return_value=later):
+            tab.add_LivePath_plot_task(('MD3BBB', 1, 2, []))
+            self.assertEqual(calls[1][1]['paths'], {'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']})
+            calls[0][2](True, '')                                       # late
+            self.assertGreater(tab._netplan_wait, later)                # still waits for the second
+            tab.add_LivePath_plot_task(('MD4CCC', 1, 2, []))
+        self.assertEqual(len(calls), 2)
 
     def test_many_nodes_split(self):
         tab = self.tab(stored={})
