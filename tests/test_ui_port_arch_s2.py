@@ -117,6 +117,7 @@ IMPORT_PURE = frozenset((
     'cfg.logger_config', 'cfg.log_helpers', 'cfg.cfg_notices',      # no state at import since CONFIG-86
     'cfg.units', 'cfg.port_kind',       # from the legacy list, proven pure (R60 CONFIG-99 1.): unit and port kind tables
     'ax25.ax25_l3.eax_config',          # from the legacy list, proven pure (R60): EAX limits of the settings dialogs
+    'core.security_modes',              # R62b KOORDINATION>SECURITY-146: incoming modes without core.security
     'cli.station_text_rules', 'core.pipe_model',    # R61 CONFIG-100: station text rules, pipe checks (settings pages)
     'cfg.obj_attr',                     # R62b CONFIG-103: object <-> dict of its data (guiMain_ChVars)
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
