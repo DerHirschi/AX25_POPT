@@ -1676,7 +1676,7 @@ class BoxCLI(DefaultCLI):
             return self._getTabStr_CLI('box_mailsrv_not_here')
         from bbs.mail_server.cfg_apply import apply_form
         try:
-            res = apply_form(form, mgr)
+            res = apply_form(form, mgr, by=bbs_user_login.base_call(self._to_call))
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('box_mailsrv', type(ex).__name__),
                           self._logTag + f"MAILSRV: not saved ({ex!r})")

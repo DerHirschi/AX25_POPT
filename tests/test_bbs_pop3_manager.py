@@ -302,6 +302,9 @@ class TestCfgApply(unittest.TestCase):
         actions = [a[1] for a in sec.kinds('audit')]
         self.assertEqual(actions, ['allow_plain', 'cfg_set'])
         self.assertEqual(sec.kinds('audit')[1][3], {'keys': 'on,port'})
+        self.assertEqual([a[2] for a in sec.kinds('audit')], ['gui', 'gui'])      # K1: who - the local GUI
+        apply_form({'port': 10095}, mgr, popt_cfg=fcfg, by='MD1BOX')
+        self.assertEqual(sec.kinds('audit')[-1][1:3], ('cfg_set', 'MD1BOX'))      # the sysop at the console
 
     def test_apply_refused_saves_nothing(self):
         mgr, sec, fcfg = manager()
@@ -441,6 +444,7 @@ class TestBoxCommands(unittest.TestCase):
             self.cmd(c, 'mailsrv', 'POP3 PORT 10094')
             self.cmd(c, 'mailsrv', 'pop3 on')
         self.assertEqual([a.args[0] for a in apply.call_args_list], [{'port': 10094}, {'on': True}])
+        self.assertEqual({a.kwargs['by'] for a in apply.call_args_list}, {'MD1XYZ'})   # K1: the sysop's call
         self.assertEqual(self.cmd(c, 'mailsrv', 'POP3 LAUT'), c._getTabStr_CLI('box_mailsrv_usage'))
 
     def test_mailsrv_changes_only_at_the_device(self):

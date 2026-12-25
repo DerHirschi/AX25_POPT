@@ -81,7 +81,7 @@ def _mailsrv_apply(core, cfg):
     form = cfg.get('pop3') if isinstance(cfg.get('pop3'), dict) else None
     if form is None or len(cfg) > 4 or len(form) > CFG_MAX_KEYS:
         raise ValueError('cfg: {"pop3": {...}}')
-    return apply_form(form, _mgr(core, need=False))
+    return apply_form(form, _mgr(core, need=False), by='gui')
 
 
 @command('bbs.mailsrv_set_pw', role='admin', slow=True, local_only=True, result=True, key='call',

@@ -7,9 +7,10 @@ from cfg.mail_srv_cfg import POP3_NUMBERS, bind_ok, check_pop3, normalize_mail_s
 AUDIT_KEYS = ('on', 'bind', 'port', 'tls_cert', 'tls_key', 'dele_mode') + tuple(POP3_NUMBERS)
 
 
-def apply_form(form: dict, mgr, popt_cfg=None) -> dict:
+def apply_form(form: dict, mgr, popt_cfg=None, by: str = 'gui') -> dict:
     """ checks the changed POP3 values, saves them, audits (cfg_set keys, allow_plain) and restarts the
-    listener: {ok, errors, running, reason}. Nothing is saved when one value is wrong. """
+    listener: {ok, errors, running, reason}. Nothing is saved when one value is wrong. by: who changed it, the
+    audit's call (spec 6.8: the sysop's call at the console, 'gui' in the local GUI) """
     cfg = _cfg_obj(popt_cfg, mgr)
     errors = check_pop3(dict(cfg.get_CFG_mail_srv()['pop3'], **form))
     if errors:
@@ -22,9 +23,9 @@ def apply_form(form: dict, mgr, popt_cfg=None) -> dict:
     if mgr is None:
         return {'ok': True, 'errors': [], 'running': False, 'reason': 'bbs_off'}
     if old['pop3']['allow_plain'] != new['pop3']['allow_plain']:
-        mgr.sec.audit('allow_plain', on=new['pop3']['allow_plain'])
+        mgr.sec.audit('allow_plain', call=by, on=new['pop3']['allow_plain'])
     if changed:
-        mgr.sec.audit('cfg_set', keys=','.join(changed))
+        mgr.sec.audit('cfg_set', call=by, keys=','.join(changed))
     running, reason = mgr.apply()
     return {'ok': True, 'errors': [], 'running': bool(running), 'reason': str(reason or '')}
 
