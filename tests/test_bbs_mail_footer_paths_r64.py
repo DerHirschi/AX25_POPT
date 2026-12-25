@@ -124,6 +124,11 @@ class TestOwnPaths(unittest.TestCase):
             BBS.send_user_pn(self.bbs, 'MD3ABC', 'Hi', 'a')
         self.assertEqual(self.stored(), [b'a', b'a'])
 
+    def test_7plus_over_the_box_and_the_import_without_block(self):
+        body = b'x\r go_7+. 001 of 002 A.ZIP\rdata\r'
+        self.assertEqual(self.bbs.new_own_msg({'message_type': 'P', 'msg': body}, 'user'), 41)
+        self.assertEqual(self.stored()[-1], body)
+
     def test_bytes_kept_whatever_charset(self):
         raw = bytes(range(0x80, 0x100)) + b'\r'
         body = self.bbs.new_own_msg({'message_type': 'P', 'msg': raw}, 'user') and self.stored()[-1]
@@ -171,6 +176,32 @@ class TestMessageCenter(unittest.TestCase):
         (_n1, sent), _q, (_n2, draft) = [c for c in self.world.bbs.calls]
         self.assertEqual(one_block(self, sent['msg'], 'Grüße\r73'.encode('cp437'), auto=False)['cs'], 0)
         self.assertEqual(draft['msg'], 'Grüße\r73'.encode('cp437'))
+
+    def test_7plus_text_without_block(self):
+        """ SECURITY>BBS-60 SOLL 1: a sent mail with 7PLUS code in its text stays bit for bit; counter: the same
+            mail without go_7+. gets the block """
+        part = dict(MSG, text=' go_7+. 001 of 001 FILE.ZIP 0000123 0123 7PLUS v2.2\rabc\r stop_7+. (FILE.7PL/7F)')
+        for text in (part['text'], part['text'].replace('go_7+.', 'GO_7+.')):
+            self.world.save(msg=dict(part, text=text), send=True)
+        self.world.save(msg=dict(part, text='plain cover text'), send=True)
+        sent = [c[1]['msg'] for c in self.world.bbs.calls if c[0] == 'new']
+        self.assertEqual(sent[0], part['text'].encode('cp437'))
+        self.assertNotIn(mf.SEP.encode(), sent[1])
+        one_block(self, sent[2], b'plain cover text', auto=False)
+
+    def test_store_refused_with_the_block_stored_without(self):
+        """ SECURITY>BBS-60 KANN 1: msg_save falls back like new_own_msg """
+        bbs = self.world.bbs
+        real, answers = bbs.new_msg, [0]
+        bbs.new_msg = lambda struc: answers.pop(0) if answers else real(struc)
+        self.world.save(msg=MSG, send=True)
+        [(_new, struc)] = [c for c in bbs.calls if c[0] == 'new']
+        self.assertEqual(struc['msg'], 'Grüße\r73'.encode('cp437'))
+
+    def test_preview_bad_typ_refused(self):
+        from core.ui_port.queries import QueryRefused
+        with self.assertRaises(QueryRefused):
+            self.world.client.query('bbs.footer_preview', typ='X')
 
     def test_preview(self):
         from core.ui_port.plain import thaw

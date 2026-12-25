@@ -152,6 +152,10 @@ before the store.
 
 - Mails that pass through this station (forward), and mails received and stored here.
 - Copies of foreign mails: CC (`_cc_msg`), redirect (`_redir_msg`), mails of the passive forward.
+- The hint PN of a redirect (`_redir_msg` tells the sender where the mail went): no block either, like the
+  redirect itself (KOORDINATION R64, SECURITY>KOORDINATION-329 KANN 3).
+- A text with 7PLUS code (` go_7+.` in any case), also when sent over GUI, box CLI or import: no block, so 7PLUS
+  stays bit for bit and nothing follows `stop_7+.` (SECURITY>KOORDINATION-329 SOLL 1).
 - Drafts and templates. The block comes at sending; a stored draft stays without it.
 - 7PLUS part mails (`bbs_attach`; user decision E3). The covering text of a mail with attachments, if it is a mail of
   its own without 7PLUS code, gets the block.

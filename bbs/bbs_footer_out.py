@@ -57,11 +57,22 @@ def config() -> dict:
     return pms_footer_cfg.normalize(raw)
 
 
+SEVENPLUS_MARK = 'go_7+.'      # the start line of a 7PLUS part, any case (like bbs_mail_footer's extra check)
+
+
+def has_7plus(text: str) -> bool:
+    return SEVENPLUS_MARK in str(text or '').lower()
+
+
 def with_footer(body, *, kind: str, typ: str, enc: str = '', cfg: dict = None, ver: str = VER):
-    """ the body (bytes or str, as given) with the footer; unchanged when switched off or VER is broken """
+    """ the body (bytes or str, as given) with the footer; unchanged when switched off, VER is broken or the text
+        carries 7PLUS code (spec 3.2 / E3, SECURITY>BBS-60 SOLL 1: 7PLUS stays bit for bit, nothing behind
+        stop_7+.; only a covering text without 7PLUS code gets the block) """
     is_str = isinstance(body, str)
     raw = body.encode('utf-8') if is_str else bytes(body or b'')
     text = raw.decode('latin-1')
+    if has_7plus(text):
+        return body
     out = mf.add_footer(text, cfg=config() if cfg is None else cfg, ver=ver, cs=cs_digit(raw, enc),
                         feats=features(), kind=kind, typ=str(typ or 'P').upper())
     if out == text:

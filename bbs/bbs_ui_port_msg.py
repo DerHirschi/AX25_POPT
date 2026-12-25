@@ -100,7 +100,8 @@ def _footer_preview(core, typ, encoding):
         charset digit and built features (spec 2.2) - no address, no config value but the sysop's extra line """
     typ = str(typ or 'P').upper()
     if typ not in TYPS:
-        raise ValueError(f'typ one of {TYPS}')
+        from core.ui_port.queries import QueryRefused
+        raise QueryRefused(f'bbs.footer_preview: typ one of {TYPS}')     # SECURITY>BBS-60 KANN 2: no repr in the log
     from bbs import bbs_footer_out
     from bbs.bbs_mail_footer import CR, wanted
     cfg = bbs_footer_out.config()
@@ -142,17 +143,25 @@ def _msg_save(core, msg, mid, send, home_bbs):
     struc.update({key: fields.get(key, '') for key in ('sender', 'sender_bbs', 'receiver', 'recipient_bbs',
                                                        'subject', 'cc_add')})
     struc.update(message_type=typ, msg=fields.get('text', '').encode(enc, 'ignore'))
+    plain = struc['msg']
     if send:
         # PRIO 90: the mail footer when it is sent (a draft saved only stays without it; the window shows the
         # footer as preview, never in its text)
         from bbs import bbs_footer_out
-        struc['msg'] = bbs_footer_out.with_footer(struc['msg'], kind='user', typ=typ, enc=enc)
+        struc['msg'] = bbs_footer_out.with_footer(plain, kind='user', typ=typ, enc=enc)
     if mid and _own_draft(bbs, mid):
         struc['mid'] = mid
-        if not bbs.update_msg(struc, flags=('E',)):        # the DB checks again: a draft only (CORE>BBS-23)
+        saved = bbs.update_msg(struc, flags=('E',))        # the DB checks again: a draft only (CORE>BBS-23)
+        if not saved and struc['msg'] is not plain:
+            struc['msg'] = plain                            # as new_own_msg: never lost for its footer (5.1)
+            saved = bbs.update_msg(struc, flags=('E',))
+        if not saved:
             raise JobFailed('not saved')
     else:
         mid = bbs.new_msg(struc)
+        if not mid and struc['msg'] is not plain:
+            struc['msg'] = plain                            # SECURITY>BBS-60 KANN 1: the same fallback
+            mid = bbs.new_msg(struc)
         if not mid:
             raise JobFailed('not saved')
     mid = int(mid)
