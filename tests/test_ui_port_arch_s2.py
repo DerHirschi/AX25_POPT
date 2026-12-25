@@ -104,7 +104,6 @@ CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', '
                            'cli', 'fnc', 'converse', 'sound', 'mesh', 'netrom'))
 IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
-    'cfg.log_helpers', 'cfg.logger_config',             # logging of the GUI
     'cfg.default_config', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
@@ -116,6 +115,7 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
 # no Tk, no core state, transitively over what they load
 IMPORT_PURE = frozenset((
+    'cfg.logger_config', 'cfg.log_helpers', 'cfg.cfg_notices',      # no state at import since CONFIG-86
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
     'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',
     'ax25aprs.aprs_tracer_model',
@@ -148,6 +148,11 @@ IMPORT_PURE = frozenset((
     'ax25.ax25_util.mh_retention',                          # MH limits (pure part of ax25MHList, STATISTIK-77)
     'core.statistics.scrub',                                # cleaning of log/audit texts (route audit CSV)
     'ax25.ax25_ft.ft_fmt', 'ax25.ax25_ft.ft_zip',           # FT formats, ZIP name/check (FT windows, R58)
+    # CONFIG-86 (R58): pure since cfg.logger_config sets nothing up at import (proof: test_import_allowed_pure)
+    'ax25aprs.aprs_symbol', 'ax25.ax25_l2.ax25_path', 'bbs.bbs_charset', 'bbs.bbs_hold', 'cli.cli_help.help_store',
+    'cli.cli_help.registry', 'cli.cli_main.login_pw', 'core.call_pattern', 'core.console_files',
+    'core.ext_process.tx_confirm', 'core.schema_sources', 'core.statistics.provider', 'fnc.socket_fnc',
+    'UserDB.overview_rows',
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
@@ -952,7 +957,7 @@ class TestScanPatterns(unittest.TestCase):
             "from fnc.os_fnc import is_linux",                          # allowed (IMPORT_PURE, proven)
             "from fnc.one_wire_fnc import get_sensors",                 # import 1
             "from bbs import BBS",                                      # import 2
-            "import core.routing.engine, cfg.constant",                 # import 3 (only the engine)
+            "import core.security.incoming, cfg.constant",              # import 3 (only the security module)
             "from . import sibling",                                    # relative: not counted
             "def f():",
             "    POPT_CFG.get_guiCFG_language()",                       # allowed (GUI area)
