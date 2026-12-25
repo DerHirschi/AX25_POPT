@@ -322,10 +322,14 @@ class AutoConnTask:
         """ KOORDINATION>BBS-84: a script step did not come off (node failure answer or step timeout): disconnect
             at once, count connect_fail and note the error of the partner (BBS log, status) """
         dest = self._conf.get('dest_call')
-        BBS_LOG.error(f"Connect Script failed: {dest}, step {self._conn_script_i + 1}: {why}")
-        BBS_LOG.error(f"  Current Call: {self._get_call()}")
-        BBS_LOG.error("  Disconnecting....")
-        logger.error(f"Connect Script failed: {dest}: {why}")
+        key = getattr(self, '_fwd_key', '') or str(dest or '').split('-')[0]
+        # R63 b: one line per try, WARNING until the ERROR_AFTER-th failure in a row; the next try waits longer
+        from bbs.bbs_fwd_backoff import BACKOFF
+        fails, wait, is_error = BACKOFF.failed(key)
+        log = BBS_LOG.error if is_error else BBS_LOG.warning
+        log(f"Connect Script failed: {dest}, step {self._conn_script_i + 1}: {why} (at {self._get_call()}, "
+            f"disconnecting; failure {fails} in a row"
+            + (f", next try not before {int(wait // 60)} min)" if wait else ")"))
         stop = getattr(self._connection.cli, 'stop_watch', None)
         if callable(stop):
             stop()
@@ -346,6 +350,8 @@ class AutoConnTask:
     def _PMS_fwd_init(self):
         # 2
         if self._connection.bbsFwd_init():
+            from bbs.bbs_fwd_backoff import BACKOFF
+            BACKOFF.ok(getattr(self, '_fwd_key', ''))       # R63 b: the partner answered, tries as planned
             if self._conf.get('conn_script', []):
                 self._connection.bbs_connection.connection_rx(self._connection.rx_buf_rawData)
             self._set_state_exec(4)

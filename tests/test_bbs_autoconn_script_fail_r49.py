@@ -75,6 +75,10 @@ def _light_init(cli_self, connection):
 
 class TestScriptStep(unittest.TestCase):
     def setUp(self):
+        from bbs import bbs_fwd_backoff as bo
+        p = patch.object(bo, 'BACKOFF', bo.FwdBackoff())     # R63 b: a fresh book, no failures of other tests
+        p.start()
+        self.addCleanup(p.stop)
         for name in ('BBS_LOG', 'logger'):
             p = patch.object(act, name)
             p.start()
