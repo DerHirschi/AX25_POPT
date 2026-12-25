@@ -1,0 +1,189 @@
+"""
+R66 order 0 (fern_gui.md SOLL 5, SECURITY>CORE-40 MUSS): fail-closed defaults of the S2 facade.
+
+  * a command without a role is admin;
+  * local_only=None means local only for commands, queries and snapshots alike; only an explicit local_only=False
+    reaches the network (never in the areas of LOCAL_ONLY_PREFIXES);
+  * against the real registry (core/ui_port and every area module): a viewer is refused every command and query
+    above viewer, from 'local' and from 'net', before anything runs; the names open to the network are frozen
+    (ratchet: a new one needs DEV-Security and a change here).
+"""
+import importlib
+import pkgutil
+import unittest
+
+import core.ui_port as ui_port
+from core.ui_port import areas, commands, queries
+from core.ui_port.commands import COMMANDS, CommandRefused, check
+from core.ui_port.queries import QUERIES, SNAPSHOTS, QueryRefused, run_query
+from core.ui_port.client import LocalClient, NetSession
+from core.ui_port.roles import rank
+from test_ui_port_s2_facade import fake_core
+
+# SECURITY>CORE-40: the names a network client may reach today (8). Grows only with a release of DEV-Security.
+NET_NAMES = frozenset((
+    'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',         # commands, operator
+    'channels', 'ports',                                    # snapshots, viewer (net variants: fern_gui.md O7)
+    'channel',                                              # query, viewer
+    'onewire.available', 'onewire.sensors',                 # queries, operator (SECURITY>CONFIG-36)
+))
+
+
+def _load_registry():
+    for mod in pkgutil.iter_modules(ui_port.__path__):
+        importlib.import_module('core.ui_port.' + mod.name)
+    return {name: err for name, err in areas.load().items() if err}
+
+
+class _Temp:
+    """ registers test names and removes them again """
+
+    def __init__(self):
+        self.names = []
+
+    def command(self, name, **kw):
+        commands.command(name, **kw)(lambda core: None)
+        self.names.append(name)
+        return COMMANDS[name]
+
+    def query(self, name, **kw):
+        queries.query(name, **kw)(lambda core: None)
+        self.names.append(name)
+        return QUERIES[name]
+
+    def snapshot(self, name, **kw):
+        queries.snapshot(name, **kw)(lambda core: {})
+        self.names.append(name)
+        return QUERIES[name]
+
+    def clear(self):
+        for name in self.names:
+            COMMANDS.pop(name, None)
+            QUERIES.pop(name, None)
+            SNAPSHOTS.pop(name, None)
+
+
+class TestDefaults(unittest.TestCase):
+    def setUp(self):
+        self.tmp = _Temp()
+        self.addCleanup(self.tmp.clear)
+
+    def test_command_without_role_is_admin(self):
+        self.assertEqual(self.tmp.command('zztest.norole').role, 'admin')
+
+    def test_command_with_role_keeps_it(self):
+        self.assertEqual(self.tmp.command('zztest.oper', role='operator').role, 'operator')
+
+    def test_command_local_only_default_true(self):
+        self.assertTrue(self.tmp.command('zztest.c', role='viewer').local_only)
+
+    def test_query_local_only_default_true(self):
+        self.assertTrue(self.tmp.query('zztest.q').local_only)
+
+    def test_snapshot_local_only_default_true(self):
+        self.assertTrue(self.tmp.snapshot('zztest.s').local_only)
+
+    def test_explicit_false_opens(self):
+        self.assertFalse(self.tmp.command('zztest.open', role='viewer', local_only=False).local_only)
+        self.assertFalse(self.tmp.query('zztest.qopen', local_only=False).local_only)
+
+    def test_explicit_false_refused_in_local_areas(self):
+        for prefix in commands.LOCAL_ONLY_PREFIXES:
+            with self.subTest(prefix):
+                with self.assertRaises(ValueError):
+                    commands.local_only_for(prefix + 'zztest', False)
+
+    def test_default_is_refused_from_net(self):
+        self.tmp.command('zztest.netc', role='viewer')
+        with self.assertRaises(CommandRefused):
+            check('net', 'admin', 'zztest.netc', {})
+        check('local', 'viewer', 'zztest.netc', {})        # local stays as it was
+
+    def test_norole_refused_for_operator_locally(self):
+        self.tmp.command('zztest.adm')
+        with self.assertRaises(CommandRefused):
+            check('local', 'operator', 'zztest.adm', {})
+        check('local', 'admin', 'zztest.adm', {})
+
+
+class TestRealRegistry(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.broken = _load_registry()
+
+    def test_all_area_modules_load(self):
+        self.assertEqual(self.broken, {})
+
+    def test_registry_not_empty(self):
+        self.assertGreater(len(COMMANDS), 100)
+        self.assertGreater(len(QUERIES), 100)
+
+    def test_net_names_frozen(self):
+        net = {n for n, c in COMMANDS.items() if not c.local_only} | {n for n, q in QUERIES.items() if not q.local_only}
+        self.assertEqual(net, set(NET_NAMES), 'a name open to the network needs DEV-Security (SECURITY>CORE-40)')
+
+    def test_net_names_outside_local_areas(self):
+        for name in NET_NAMES:
+            self.assertFalse(name.startswith(commands.LOCAL_ONLY_PREFIXES), name)
+
+    def test_every_command_as_viewer(self):
+        """ every command above viewer is refused for a viewer, locally and from the net, by its role """
+        for name, cmd in sorted(COMMANDS.items()):
+            if rank(cmd.role) <= rank('viewer'):
+                continue
+            for origin in ('local', 'net'):
+                with self.subTest(name=name, origin=origin):
+                    with self.assertRaises(CommandRefused) as cm:
+                        check(origin, 'viewer', name, {})
+                    self.assertIn('needs role', str(cm.exception))
+
+    def test_every_command_from_net_as_admin(self):
+        """ from the net even an admin reaches only the frozen names """
+        for name, cmd in sorted(COMMANDS.items()):
+            if name in NET_NAMES:
+                continue
+            with self.subTest(name):
+                with self.assertRaises(CommandRefused):
+                    check('net', 'admin', name, {})
+
+    def test_every_query_as_viewer(self):
+        """ every query and snapshot above viewer is refused for a viewer (local client and network session)
+        before anything runs """
+        core = fake_core()
+        clients = [LocalClient(core, role='viewer'), NetSession(core, 'viewer')]
+        try:
+            for name, q in sorted(QUERIES.items()):
+                if rank(q.role) <= rank('viewer'):
+                    continue
+                for client in clients:
+                    with self.subTest(name=name, origin=client.origin):
+                        with self.assertRaises(QueryRefused) as cm:
+                            run_query(core, client.origin, 'viewer', name, {}, client=client.client_id)
+                        self.assertIn('needs role', str(cm.exception))
+        finally:
+            for client in clients:
+                client.close()
+
+    def test_every_query_from_net_as_admin(self):
+        core = fake_core()
+        client = NetSession(core, 'admin')
+        try:
+            for name in sorted(QUERIES):
+                if name in NET_NAMES:
+                    continue
+                with self.subTest(name):
+                    with self.assertRaises(QueryRefused):
+                        run_query(core, 'net', 'admin', name, {}, client=client.client_id)
+        finally:
+            client.close()
+
+    def test_viewer_commands_listed(self):
+        """ the commands a viewer may run at all (locally): a new one shows up here """
+        viewer = sorted(n for n, c in COMMANDS.items() if rank(c.role) <= rank('viewer'))
+        for name in viewer:
+            with self.subTest(name):
+                self.assertTrue(COMMANDS[name].local_only or name in NET_NAMES)
+
+
+if __name__ == '__main__':
+    unittest.main()

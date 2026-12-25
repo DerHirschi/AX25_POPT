@@ -75,7 +75,11 @@ def _attach_send(core, to_call, paths, zip):
   - `operator`: QSO-Inhalte, Rufzeichen, Senden.
   - `admin`: Konfiguration, Passwörter, Adressen.
   - Im Zweifel die höhere Rolle.
-- **local_only=True ist Pflicht** für alles Neue. Über das Netz gibt DEV-Security frei (S3, `NET_RELEASED` im Vertragstest).
+- **Vorgaben sind fail-closed (seit R66, SECURITY>CORE-40):**
+  - `@command` ohne `role` gilt als `admin`. Jeder Befehl nennt seine Rolle.
+  - `local_only` ohne Angabe heißt nur lokal, für `@command`, `@query` und `@snapshot`.
+  - Nur ein ausdrückliches `local_only=False` öffnet einen Namen für das Netz. In den Bereichen von `LOCAL_ONLY_PREFIXES` wird das abgelehnt.
+- **local_only=True bleibt Pflicht** für alles Neue. Über das Netz gibt DEV-Security frei (S3, `NET_RELEASED` im Vertragstest, Liste `NET_NAMES` in `tests/test_ui_port_failclosed_r66.py`).
   - Pfade auf dem PoPT-Rechner bleiben immer lokal.
 - **Ziel im Job-Namen:** Gleichartige Befehle sperren sich nur für dasselbe Ziel.
   - Das Ziel ist automatisch das erste vorhandene Argument aus `ch_id`, `port_id`, `area`, `call`.

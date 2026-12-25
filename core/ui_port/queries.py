@@ -86,12 +86,13 @@ def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh
 
 def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None):
     """ fnc(core) -> plain data; built in the core tasker round when marked dirty or after refresh_s (default
-    REFRESH_S); the version goes up only when the value changed. local_only: None = by area (S6) """
+    REFRESH_S); the version goes up only when the value changed. local_only: None = local only, False = also from
+    the network (S6, fail-closed since R66) """
     return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
 
 
 def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False):
-    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area.
+    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = local only (R66).
     slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text).
     with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b) """
     return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow,
@@ -346,7 +347,7 @@ def _incoming(conn):
     return value if isinstance(value, bool) else None
 
 
-@snapshot('channels', dirty_on=('channel_changed', 'livepath', 'alarm'))
+@snapshot('channels', local_only=False, dirty_on=('channel_changed', 'livepath', 'alarm'))
 def _channels(core):
     """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr, start time
         (epoch), channel of the linked connection, pipe, the station's name from the UserDB, port name) """
@@ -354,7 +355,7 @@ def _channels(core):
             if conn is not None}
 
 
-@snapshot('ports', dirty_on=('port_block_hit',))
+@snapshot('ports', local_only=False, dirty_on=('port_block_hit',))
 def _ports(core):
     """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
         internal; connections: number (a restart disconnects them), multi_ch_master: the master port of a Multi-CH
@@ -416,7 +417,7 @@ def _port_calls(core, port_id) -> list:
         return []
 
 
-@query('channel', args={'ch_id': int})
+@query('channel', local_only=False, args={'ch_id': int})
 def _channel(core, ch_id):
     """ one channel in more detail (PacLen, MaxFrame, incoming); None without a connection """
     conn = core.get_all_connections().get(ch_id)
