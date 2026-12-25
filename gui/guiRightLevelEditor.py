@@ -99,6 +99,8 @@ class FacadeWriter:
         self._known = {}            # area -> last value loaded or sent
         self._pending = {}          # area -> newest value waiting for the job before
         self._jobs = {}             # job id -> area or command name
+        self._on_ok = {}            # job id -> on_ok(result) of a command
+        self._overlay = {}          # area -> {key: value} a command changed, until the mirror has it (R62b)
         self._sub = client.subscribe(self._on_event, kinds={'job_done'})
 
     def known(self, area: str, value):
@@ -123,10 +125,24 @@ class FacadeWriter:
             return copy.deepcopy(self._pending[area])
         if area in self._jobs.values() and area in self._known:
             return copy.deepcopy(self._known[area])
-        return read()
+        value = read()
+        over = self._overlay.get(area) or {}
+        for key in [k for k in over if isinstance(value, dict) and value.get(k) == over[k]]:
+            del over[key]               # the mirror has it now
+        if over and isinstance(value, dict):
+            value = dict(value, **copy.deepcopy(over))
+        return value
 
-    def command(self, name: str, **args):
-        self._send(name, lambda: self._client.call(name, **args))
+    def command(self, name: str, on_ok=None, **args):
+        """ a rights.* command; on_ok(result) when its job_done is ok (R62b) """
+        self._send(name, lambda: self._client.call(name, **args), on_ok)
+
+    def overlay(self, area: str, key: str, value):
+        """ the core changed area[key] by a command (rights.block_list_set): latest() and the next put() of the area
+            carry it, also while the mirror still has the value before (R62b) """
+        self._overlay.setdefault(area, {})[key] = copy.deepcopy(value)
+        if area in self._known:
+            self._known[area][key] = copy.deepcopy(value)
 
     def query(self, name: str, **args):
         """ the answer, None if refused, failed or not answered (on_error has the reason) """
@@ -160,7 +176,7 @@ class FacadeWriter:
         except Exception as ex:     # noqa: reading only refreshes the version; cfg.set reports a stale one
             logger.debug(f'RightLevelEditor: {area} not read again: {ex!r}')
 
-    def _send(self, what: str, send):
+    def _send(self, what: str, send, on_ok=None):
         from core.ui_port.commands import CommandRefused
         try:
             job_id = send()
@@ -169,14 +185,22 @@ class FacadeWriter:
             return
         if job_id:
             self._jobs[job_id] = what
+            if on_ok is not None:
+                self._on_ok[job_id] = on_ok
 
     def _on_event(self, kind, fields):
         what = self._jobs.pop(fields.get('id'), None)
+        on_ok = self._on_ok.pop(fields.get('id'), None)
         if what is None:
             return
         if not fields.get('ok'):
             self._known.pop(what, None)         # not stored: the same value again is sent again
             self._on_error(str(fields.get('error') or what))
+        elif on_ok is not None:
+            try:
+                on_ok(fields.get('result'))
+            except Exception as ex:     # noqa: BLE001 - a broken callback must not stop the other answers
+                logger.warning(f'RightLevelEditor: {what} answer not taken: {ex!r}')
         if what in self._pending:
             self.put(what, self._pending.pop(what))
 
@@ -355,9 +379,15 @@ class RightLevelEditor(PoPTToplevel):
         added, removed = rbl.diff(old, calls)
         if not added and not removed:
             return
-        new_glb['block_list'] = calls
-        if self._put(AREA_GLB, new_glb):
-            rbl.audit_change(added, removed)
+        # R62b: the core checks, saves (before the answer) and audits it - rights.block_list_set; its answer is the
+        # list in force: the window's glb_rights carry it, so a following save of glb_rights does not write back
+        # the list before (the mirror may still have it)
+        self._command('rights.block_list_set', on_ok=self._block_list_saved, calls=calls)
+
+    def _block_list_saved(self, result):
+        calls = (result or {}).get('calls') if hasattr(result, 'get') else None
+        if self._writer is not None and calls is not None:
+            self._writer.overlay(AREA_GLB, 'block_list', [str(c) for c in calls])
 
     # --- Rest wie zuvor, nur Scroll-Logik verbessert ---
 
@@ -509,11 +539,11 @@ class RightLevelEditor(PoPTToplevel):
         self._watch()
         return True
 
-    def _command(self, name: str, **args) -> bool:
+    def _command(self, name: str, on_ok=None, **args) -> bool:
         if self._writer is None:
             self._no_core(name)
             return False
-        self._writer.command(name, **args)
+        self._writer.command(name, on_ok=on_ok, **args)
         self._watch()
         return True
 

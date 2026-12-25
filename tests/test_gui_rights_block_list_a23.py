@@ -4,6 +4,7 @@ again ("Rechte-Sperre"), apart from the AX.25 call block list of Security > Call
 (KOORDINATION>GUI-2-8, RECHTE>GUI-2-3, SECURITY>GUI-2-9). Valid calls only, never an own call, every change
 into the security audit. Calls are invented (MD<n>xxx)."""
 import unittest
+from types import SimpleNamespace
 from tkinter import ttk
 from unittest import mock
 
@@ -72,14 +73,24 @@ class _EditorCase(_Case):
         # Fern-S2: the window writes over the facade (tests/rights_rle_facade.py), glb_rights is in its config
         self.facade = RleFacade(getNew_RightLevelTab(), self.GLB, own_calls=OWN).install(self, self.gui_root)
         self.lang = 0
+        # R62b: the window sends rights.block_list_set; the core's command saves into the config double here and
+        # audits through the security system of the fake core
+        import UserDB.rights_ui_port as rup
+        self.audit = mock.Mock()
+        self.facade.core.get_security = lambda: SimpleNamespace(audit=self.audit)
+        self.facade.cfg.set_global_rights = lambda glb: self.facade.cfg.put('glb_rights', glb)   # the restore
+
+        def store(cfg, glb):
+            cfg.put('glb_rights', glb)
+            return ''
         patches = [
             mock.patch.object(POPT_CFG, 'get_guiCFG_language', side_effect=lambda: self.lang),   # texts
-            mock.patch.object(rbl, 'audit_change'),
+            mock.patch.object(rup, '_popt_cfg', return_value=self.facade.cfg),
+            mock.patch.object(rup, '_store_glb', side_effect=store),
         ]
-        mocks = [p.start() for p in patches]
         for p in patches:
+            p.start()
             self.addCleanup(p.stop)
-        self.audit = mocks[-1]
 
     @property
     def glb(self):
@@ -112,7 +123,7 @@ class TestEditorField(_EditorCase):
         hint = win._block_hint.cget('text')
         self.assertIn('NONSENSE!', hint.upper())
         self.assertIn('MD1OWN-1', hint)
-        self.audit.assert_called_once_with(['MD4GHI'], [])
+        self.audit.assert_called_once_with('rights', 'block_list_set', added=['MD4GHI'], removed=[])
 
     def test_no_change_no_save_no_audit(self):
         win = self.open()
@@ -151,6 +162,54 @@ class TestEditorField(_EditorCase):
         win._save_glb_rights()
         self.pump(win)
         self.assertEqual(self.glb['block_list'], ['MD2ABC'])
+
+
+class TestEditorBlockListCommand(_EditorCase):
+    """ R62b (KOORDINATION, RECHTE-43): the list goes over rights.block_list_set; its answer is the list in force,
+    so a following save of the other global rights does not write the list before back """
+
+    def test_the_command_carries_the_list(self):
+        win = self.open()
+        sent = []
+        call = win._writer._client.call
+        with mock.patch.object(win._writer._client, 'call',
+                               side_effect=lambda name, **a: sent.append((name, a)) or call(name, **a)):
+            win.block_list_var.set('MD2ABC, MD4GHI')
+            win._save_block_list()
+        self.pump(win)
+        self.assertEqual(sent, [('rights.block_list_set', {'calls': ['MD2ABC', 'MD4GHI']})])
+        self.assertEqual(self.glb['block_list'], ['MD2ABC', 'MD4GHI'])
+
+    def test_a_following_glb_save_keeps_the_new_list_while_the_mirror_is_behind(self):
+        win = self.open()
+        before = dict(win._cfg.global_rights)               # what the mirror read when the window opened
+        win.block_list_var.set('MD2ABC, MD4GHI')
+        win._save_block_list()
+        self.pump(win)
+        # the mirror has not learnt the change yet (another round of the core): it still answers the old list
+        class Behind:
+            def __init__(self, real):
+                self._real = real
+
+            def __getattr__(self, name):
+                return before if name == 'global_rights' else getattr(self._real, name)
+        with mock.patch.object(win, '_cfg', Behind(win._cfg)):
+            self.assertEqual(win._glb_now()['block_list'], ['MD2ABC', 'MD4GHI'])
+            win._remote_allowed_var.set(not win._remote_allowed_var.get())
+            win._save_glb_rights()
+            self.pump(win)
+        self.assertEqual(self.glb['block_list'], ['MD2ABC', 'MD4GHI'])
+
+    def test_a_refused_list_keeps_the_old_one(self):
+        win = self.open()
+        win.block_list_var.set('MD2ABC, MD4GHI')
+        with mock.patch('UserDB.rights_ui_port._store_glb', return_value='disk full'), \
+                mock.patch.object(win, '_show_error') as shown:
+            win._save_block_list()
+            self.pump(win)
+        self.assertEqual(self.glb['block_list'], ['MD2ABC'])
+        self.assertEqual(win._writer._overlay.get('glb_rights') or {}, {})
+        shown.assert_called_once()
 
 
 class TestEditorFitsInEveryTheme(_EditorCase):
