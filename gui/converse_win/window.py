@@ -1186,9 +1186,12 @@ class FacadePoller:
     def get(self):
         if not self._busy:
             self._busy = True
-            if not core_query_then(self._owner, 'converse.win_state', self._done):
+            if not self._ask('converse.win_state'):
                 self._busy = False
         return self._value
+
+    def _ask(self, name: str) -> int:
+        return core_query_then(self._owner, name, self._done)
 
     def _done(self, ok, error, result=None):
         self._busy = False

@@ -130,7 +130,7 @@ def collect(conv) -> dict:
                                   for r in rows if callable(history) and isinstance(r, dict) and 'name' in r},
                    'guard':      _read(getattr(conv, 'guard_state', None), {}),
                    'roles':      _read(getattr(conv, 'roles', None), {}),
-                   'now':        clock() if callable(clock) else time.time()})
+                   'now':        clock() if callable(clock) else 0.0})     # 0.0: no engine clock (stand-ins)
 
 
 def _redact_ban(ban):
