@@ -105,7 +105,7 @@ CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', '
 IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
     'cfg.log_helpers', 'cfg.logger_config',             # logging of the GUI
-    'cfg.constant', 'cfg.default_config', 'cfg.bundled', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
+    'cfg.default_config', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
     'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.ax25_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
@@ -122,6 +122,10 @@ IMPORT_PURE = frozenset((
     'ax25aprs.aprs_checks', 'ax25aprs.aprs_srv_config',     # checks of the APRS dialogs (APRS-56 a)
     'ax25aprs.aprs_msg_side',                               # side tab model, READ_MARKS in the core (APRS-56 c)
     'core.statistics.types', 'core.statistics.periods',     # result dataclasses, period maths (STATISTIK-75)
+    'cfg.constant', 'cfg.bundled',                          # from the legacy list, proven pure (CONFIG-85, R58)
+    'cfg.charset_codecs', 'cfg.log_files', 'fnc.path_fnc',  # what they load: codecs, log paths, path helpers
+    'fnc.os_fnc',                                           # the GUI computer's OS (settings pages, CONFIG-85 B)
+    'ax25.ax25_ft.share_area', 'core.pipe.paths',           # share roots, pipe id check (settings pages, CONFIG-85)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
@@ -923,7 +927,8 @@ class TestScanPatterns(unittest.TestCase):
             "from prp.prp_const import PRP_FLAG",                       # allowed (constants)
             "from core.ui_port.client import UiClient",                 # allowed (facade)
             "import fnc.str_fnc",                                       # allowed (pure helper)
-            "from fnc.os_fnc import is_linux",                          # import 1
+            "from fnc.os_fnc import is_linux",                          # allowed (IMPORT_PURE, proven)
+            "from fnc.one_wire_fnc import get_sensors",                 # import 1
             "from bbs import BBS",                                      # import 2
             "import core.wizard.model, cfg.constant",                   # import 3 (only the wizard)
             "from . import sibling",                                    # relative: not counted

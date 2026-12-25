@@ -88,7 +88,7 @@
  },
  "gui/bbs_gui/guiBBS_newMSG.py": {
   "POPT_CFG_read": 3,
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/boxmail/hook.py": {
   "runtime_import": 2
@@ -120,7 +120,7 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1,
   "popt_handler": 1,
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/ft/guiFileTX.py": {
   "get_conn": 1,
@@ -163,7 +163,7 @@
   "live_handed": 3,
   "live_singletons": 20,
   "popt_handler": 3,
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/guiMain/guiMain_AlarmMixin.py": {
   "live_singletons": 4,
@@ -180,17 +180,11 @@
   "get_PH_mainGUI": 1,
   "live_handed": 1
  },
- "gui/guiMain/guiMain_Utilities.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/incoming_mode.py": {
   "runtime_import": 2
  },
  "gui/guiMain/mon_format.py": {
   "runtime_import": 3
- },
- "gui/guiMain/tasker_profile.py": {
-  "runtime_import": 1
  },
  "gui/guiNewConnWin.py": {
   "POPT_CFG_read": 1,
@@ -408,7 +402,7 @@
   "runtime_import": 1
  },
  "gui/settings/ft_model.py": {
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/settings/gui1WireSettings.py": {
   "runtime_import": 1
@@ -420,7 +414,7 @@
   "runtime_import": 2
  },
  "gui/settings/guiGeneralSettings.py": {
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/settings/guiKISS_Settings.py": {
   "runtime_import": 3
@@ -442,9 +436,6 @@
  },
  "gui/settings/notify_model.py": {
   "runtime_import": 4
- },
- "gui/settings/pipe_fields.py": {
-  "runtime_import": 1
  },
  "gui/settings/port_settings/direwolf_model.py": {
   "POPT_CFG_read": 1,
@@ -469,7 +460,7 @@
   "runtime_import": 2
  },
  "gui/settings/port_settings/tab.py": {
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/settings/port_settings/telnet_views.py": {
   "runtime_import": 2
@@ -502,7 +493,7 @@
   "live_derived": 1,
   "live_handed": 3,
   "popt_handler": 2,
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/tnc_term/term_model.py": {
   "live_handed": 2
@@ -537,7 +528,7 @@
   "runtime_import": 1
  },
  "gui/wizard/first_start_app.py": {
-  "runtime_import": 4
+  "runtime_import": 3
  },
  "gui/wizard/fwd_app.py": {
   "runtime_import": 2
