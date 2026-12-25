@@ -130,6 +130,19 @@ class TestImportAllowedPure(unittest.TestCase):
         # counter-check: the same import of an IMPORT_PURE module does not count
         self.assertEqual(S2.scan_source('from cfg.log_helpers import x\n', 'gui/x.py'), {})
 
+    def test_pure_names_only(self):
+        """ CONFIG-98: of a lazy package only the listed names are free, each package proven pure """
+        self.assertFalse(set(S2.IMPORT_PURE_NAMES) & (S2.IMPORT_ALLOWED | S2.IMPORT_PURE_DEPS))
+        self.assertEqual(S2.scan_source('from ax25.ax25_ports import PORT_TYPES\n', 'gui/x.py'), {})
+        for src in ('from ax25.ax25_ports import AX25DeviceTAB\n', 'from ax25.ax25_ports import PORT_TYPES, KissTCP\n',
+                    'from ax25.ax25_ports import ax25Port_KISS\n', 'import ax25.ax25_ports\n',
+                    'import ax25.ax25_ports as p\n'):
+            with self.subTest(src):
+                self.assertEqual(S2.scan_source(src, 'gui/x.py'), {'runtime_import': 1})
+        for module in sorted(S2.IMPORT_PURE_NAMES):
+            with self.subTest(module):
+                self.assertEqual(violations(module), [])
+
     def test_legacy_only_shrinks(self):
         # the reasoned exceptions of R56 (772ca65fe): new entries go to IMPORT_PURE and need the proof below
         r56 = {'cfg.cfg_mirror', 'cfg.log_helpers', 'cfg.logger_config', 'cfg.constant', 'cfg.default_config',

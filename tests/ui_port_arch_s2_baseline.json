@@ -310,9 +310,6 @@
  "gui/settings/port_settings/protocol_model.py": {
   "runtime_import": 2
  },
- "gui/settings/port_settings/tab.py": {
-  "runtime_import": 1
- },
  "gui/settings/port_settings/tnc2emu_model.py": {
   "runtime_import": 4
  },

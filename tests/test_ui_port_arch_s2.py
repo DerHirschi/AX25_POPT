@@ -187,8 +187,22 @@ IMPORT_PURE_DEPS = frozenset((
     'UserDB.rights_manager',            # R59: nothing at import; its checks read POPT_CFG and the User-DB when called
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
+# packages that are pure at import but hand out more than constants (PEP 562): only the names listed here are free,
+# and only as 'from <package> import <name>'; any other name (a driver class, a submodule) and 'import <package>' count
+IMPORT_PURE_NAMES = {
+    'ax25.ax25_ports': frozenset((
+        'PORT_TYPES',       # the port type names, no driver loads (R59 lazy package; AX25DeviceTAB loads all drivers)
+    )),
+}
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
 IMPORT_ALLOWED_SUFFIXES = ('_const', '_constant', 'constants')                 # constant modules
+
+
+def import_from_allowed(module: str, names) -> bool:
+    """ 'from module import names' does not count as runtime_import """
+    if module in IMPORT_PURE_NAMES:
+        return all(name in IMPORT_PURE_NAMES[module] for name in names)
+    return import_allowed(module)
 
 
 def import_allowed(module: str) -> bool:
@@ -364,7 +378,7 @@ class _Scanner(ast.NodeVisitor):
                 self._add('runtime_import')
 
     def visit_ImportFrom(self, node):
-        if node.module and not node.level and not import_allowed(node.module):
+        if node.module and not node.level and not import_from_allowed(node.module, [a.name for a in node.names]):
             self._add('runtime_import')
 
     def _targets(self, targets):
@@ -415,7 +429,8 @@ def facade_violations(cls, module) -> list:
               and _getattr_name(node)[1] in forbidden):
             out.append(f'{cls.name}:{node.lineno} getattr {_getattr_name(node)[1]}')
     for node in ast.walk(module):
-        if isinstance(node, ast.ImportFrom) and node.module and not node.level and not import_allowed(node.module):
+        if (isinstance(node, ast.ImportFrom) and node.module and not node.level
+                and not import_from_allowed(node.module, [a.name for a in node.names])):
             out.append(f'import {node.module}')
         elif isinstance(node, ast.Import):
             out += [f'import {a.name}' for a in node.names if not import_allowed(a.name)]

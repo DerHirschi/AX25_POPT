@@ -14,7 +14,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from tkinter.colorchooser import askcolor
 
-from ax25.ax25_ports import AX25DeviceTAB
+from ax25.ax25_ports import PORT_TYPES     # names only: no port driver is loaded (R59)
 from ax25.ax25_ports.telnet.config import TELNET_LIMITS, FIXED_PORT_PARAMS
 from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL, MULTI_CH_TNC_DEV
 from cfg.popt_config import POPT_CFG  # noqa: F401  (cfg_tx without the main window writes this module's config)
@@ -117,7 +117,7 @@ class PortSetTab:
         # Multiport TNC: master ports to choose, slave of a master
         self._master_ids = self._src.multi_ch_master_ids()
         slave_of = self.port_setting.get('parm_kiss_multi_master', -1)
-        self._choices = model.type_choices(list(AX25DeviceTAB.keys()), self._master_ids, slave_of)
+        self._choices = model.type_choices(list(PORT_TYPES), self._master_ids, slave_of)
         # Dual port: a secondary port shows no station list (and saves none, like before)
         self._dual_primary = self._src.dual_primary_of(port_nr)
         self._all_stat_cfgs = self._src.stat_cfgs()
