@@ -1,7 +1,6 @@
 """
 PRIO 90 mail footer, R64 addendum E10-E13 (doc/protokolle/bbs_mail_fusszeile.md, 3.2, 3.4, 3.5, 9.2 T2/T12a/T12b,
-9.3): independent tests of DEV-Testwache from the spec only. They skip (skipUnless) until the functions exist.
-T12a (note_rx_footer) follows when the test interface names the form of msg. Calls MD<n>xxx only.
+9.3): independent tests of DEV-Testwache from the spec only. They skip (skipUnless) only while a module is missing. Calls MD<n>xxx only.
 """
 import importlib
 import math
@@ -31,20 +30,8 @@ def add(body, kind='user', typ='P'):
     return ADD(body, cfg=dict(CFG), ver=VER, cs=4, feats='7N', auto=False, kind=kind, typ=typ)
 
 
-def _e11_built():
-    """ the 7PLUS fix of DEV-BBS (E11) is there. Probe with one plain case only; the test class checks all the
-        others. KOORDINATION: skipUnless until DEV-BBS delivers; drop this gate when the fix is merged """
-    if ADD is None:
-        return False
-    try:
-        body = 'x' + CR + 'go_7+. 001 of 001 probe.bin' + CR
-        return add(body) == body
-    except Exception:
-        return False
-
-
 # ===================================================================== 3.2 / E11: no block on 7PLUS code (T2)
-@unittest.skipUnless(_e11_built(), 'E11 (no block on a mail with 7PLUS code) not built yet (DEV-BBS)')
+@unittest.skipUnless(ADD, 'bbs/bbs_mail_footer.py not built yet')
 class SevenPlusTextTest(unittest.TestCase):
     CODE = ['go_7+. 001 of 003 file.zip 0012345 1234 (7PLUS v2.2)',
             '  go_7+. 001 of 001 x.bin',                 # leading spaces
