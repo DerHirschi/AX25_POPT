@@ -98,7 +98,7 @@ def _partners(core):
 def _with_link(hub, p: dict) -> dict:
     link = hub.link_state(p['call'])
     return dict(p, cursor=int(hub.state.cursor(p['call'])), state=link['state'], link=link['link'],
-                error=_text(link['error'])[:ERROR_MAX])
+                error=_text(link['error'])[:ERROR_MAX], next_full=int(link.get('next_full') or 0))
 
 
 def _soft_call(value) -> str:
@@ -111,7 +111,7 @@ def _soft_call(value) -> str:
 
 
 NO_LINK = {'partner': '', 'enabled': False, 'cap': '', 'key_set': False, 'key_expected': False, 'link': False,
-           'state': 'idle', 'error': '', 'cursor': 0}
+           'state': 'idle', 'error': '', 'cursor': 0, 'next_full': 0}
 
 
 @query('udbsync.link', role='admin', local_only=True, args={'call': str})
@@ -125,7 +125,8 @@ def _link(core, call):
     row = _with_link(hub, info)
     return {'partner': row['call'], 'enabled': bool(row['enabled']), 'cap': str(row['cap']),
             'key_set': bool(row['key_set']), 'key_expected': bool(row['key_expected']), 'link': bool(row['link']),
-            'state': str(row['state']), 'error': row['error'], 'cursor': row['cursor']}
+            'state': str(row['state']), 'error': row['error'], 'cursor': row['cursor'],
+            'next_full': row['next_full']}       # unix time of the next full fetch, 0 = now (Nachtest B1)
 
 
 @command('udbsync.partner_set', role='admin', local_only=True,

@@ -169,7 +169,8 @@ class TestHub(Base):
         self.a.hub.fetch('MD2BBB', full=True)
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], 'receiving')
         self.a.hub.link_down('MD2BBB')
-        self.assertEqual(self.a.hub.link_state('MD2BBB'), {'state': 'idle', 'link': False, 'error': 'link'})
+        self.assertEqual(self.a.hub.link_state('MD2BBB'), {'state': 'idle', 'link': False, 'error': 'link',
+                                                          'next_full': 0})
         self.assertEqual(self.a.hub.reviews(), [])
 
     def test_timeout(self):
@@ -181,7 +182,8 @@ class TestHub(Base):
         self.clock.t += 2
         self.a.hub.tick()
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], 'idle')
-        self.assertEqual(self.a.hub.fetch('MD2BBB'), session.E_RATE)     # cursor 0 = full: once an hour
+        # Nachtest 123 B1: a full fetch that timed out does not count for the brake (was E_RATE)
+        self.assertEqual(self.a.hub.fetch('MD2BBB'), '')
 
     def test_range_refused(self):
         self.put(self.b, 'MD5ABC', name='Erika')
@@ -202,7 +204,9 @@ class TestHub(Base):
         self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), session.E_BUSY)
         self.a.hub.link_down('MD2BBB')
         wire(self.a, self.b)
-        self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), session.E_RATE)
+        self.clock.t += 1                                                   # a new REQ, not a replay at B
+        self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), '')         # broken by link down: not counted (B1)
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['error'], 'nak:rate')     # B served the first: its brake
         self.assertEqual(self.a.hub.fetch('MD9ZZZ'), session.E_NOT_PARTNER)
 
     def test_refused_part_ends_the_fetch_with_nak_size(self):
@@ -537,6 +541,86 @@ class TestSyncFiles356(Base):
         self.assertEqual(st.cursor('MD2BBB'), 0)
         aside = [n for n in os.listdir(os.path.dirname(path)) if os.path.basename(path) + '.broken-' in n]
         self.assertEqual(len(aside), 1)
+
+
+class TestNachtest123(Base):
+    """ TESTBBS>KOORDINATION-123 (TEST02/03, 25.12.): N1 the reason of a NAK arrives, B1 failed full fetches do not
+        count for the brake and the window learns when the next one goes, B2 an old error goes after a success """
+    KEY2 = 'beef' * 16
+
+    def keys_both(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.set_key('MD1AAA', KEY)
+
+    def err(self, st=None, call='MD2BBB'):
+        return (st or self.a).hub.link_state(call)['error']
+
+    def test_n1_rate_nak_signed_arrives(self):
+        self.keys_both()
+        wire(self.a, self.b)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.a.hub._links['MD2BBB'].last_full = -1e18       # our own brake aside: B's brake answers
+        self.clock.t += 60
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.assertEqual(self.err(), 'nak:rate')             # was 'signature' (NAK unsigned), reason 'size'
+        naks = [k for a, k in self.a.audit if a == ('userdb', 'sync_nak')]
+        self.assertEqual((naks[-1]['why'], naks[-1]['signed']), ('rate', True))
+
+    def test_n1_not_partner_nak_unsigned_arrives(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.remove('MD1AAA')                      # B does not know A: it has no key to sign with
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB')
+        self.assertEqual(self.err(), 'nak:not-partner')
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)
+
+    def test_n1_unsigned_only_a_known_nak_no_oracle(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        wire(self.a, self.b)
+        for why in ('whatever', 'signature'):
+            with self.subTest(why=why):
+                data = uds1.encode('NAK', 'MD2BBB', int(self.clock()), {'why': why})
+                self.a.hub.on_payload('MD2BBB', data, True)
+                self.assertEqual(self.err(), 'signature')        # refused as before
+        unsigned_data = uds1.encode('DATA', 'MD2BBB', int(self.clock()), {'r': '1'}, [])
+        self.a.hub.on_payload('MD2BBB', unsigned_data, True)
+        self.assertEqual(self.err(), 'signature')               # never data without a signature
+        self.b.partners.set_key('MD1AAA', self.KEY2)             # wrong key at B: silent, no NAK (5.3)
+        self.b.out.clear()
+        self.a.fetch('MD2BBB', full=True)
+        self.assertFalse([d for d in self.b.out if d.startswith(b'UDS1 NAK')])
+
+    def test_b1_failed_full_fetch_does_not_count(self):
+        self.b.partners.remove('MD1AAA')
+        wire(self.a, self.b)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')     # NAK not-partner
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')     # not braked
+        wire(self.a, self.b, drop=lambda src, i, d: True)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.clock.t += session.TIMEOUT_S + 1
+        self.assertEqual(self.err(), 'timeout')
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')     # a timeout does not count either
+
+    def test_b1_next_full_after_success_b2_error_gone(self):
+        self.b.partners.remove('MD1AAA')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB')
+        self.assertEqual(self.err(), 'nak:not-partner')
+        self.b.partners.set_partner('MD1AAA')
+        self.put(self.b, 'MD5ABC', name='Erika')
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.assertEqual(self.err(), '')                          # B2: gone after a fetch that went through
+        state = self.a.hub.link_state('MD2BBB')
+        self.assertEqual(state['next_full'], int(self.clock() + session.FULL_EVERY_S))
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), session.E_RATE)
+        self.clock.t += session.FULL_EVERY_S + 1
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['next_full'], 0)
+
+    def test_b1_served_full_not_delivered_does_not_count(self):
+        wire(self.a, self.b, drop=lambda src, i, d: src is self.b)
+        self.b.hub.set_link('MD1AAA', lambda d: False, 'MD2BBB')    # B cannot send
+        self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(self.b.hub._links['MD1AAA'].last_served_full, -1e18)
 
 
 class TestInterop(Base):

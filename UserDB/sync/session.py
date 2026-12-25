@@ -37,6 +37,7 @@ REVIEW_RECORDS_MAX = 5000       # records collected into one review over m=1 fol
 FOLLOW_UPS_MAX = 20             # m=1 answers fetched on per fetch
 FULL_EVERY_S = 3600.0           # a full sync (since=0) per partner at most once an hour (5.1)
 SERVE_FULL_EVERY_S = 3600.0     # the same as deliverer
+NAK_WHYS = ('not-partner', 'size', 'rate', 'header', 'stale', 'replay', 'range', 'busy')   # taken unsigned too (N1)
 REJECT_AUDIT_S = 60.0           # sync_reject audit lines per (partner, why)
 REJECT_KEYS_MAX = 1000
 SEEN_MAX = 4096                 # replay guard: REQ / offers remembered (session-wide)
@@ -85,6 +86,7 @@ class _Link:
         self.follow_ups = 0
         self.last_part = 0.0
         self.last_full = -1e18
+        self.prev_full = -1e18          # last_full before a full fetch started: back when it fails (Nachtest B1)
         self.last_served_full = -1e18
         self.last_error = ''
 
@@ -135,10 +137,13 @@ class SyncHub:
             return False
 
     def _nak(self, partner: str, link: _Link, why: str):
+        """ signed with the partner's key if there is one (Nachtest N1: an unsigned NAK was dropped as
+            'signature' by a partner that has a key); never for a bad signature (no oracle, 5.3) """
         if link.send is None or not link.own_call:
             return
         try:
-            data = uds1.encode('NAK', link.own_call, int(self._clock()), {'why': why})
+            key = self.partners.key_bytes(partner) if self.partners.get(partner) else None
+            data = uds1.encode('NAK', link.own_call, int(self._clock()), {'why': why}, key=key)
         except ValueError:
             return
         self._send(partner, link, data)
@@ -179,6 +184,8 @@ class SyncHub:
         return False
 
     def _abort(self, link: _Link, why: str = ''):
+        if why and link.state != IDLE and link.full:
+            link.last_full = link.prev_full          # a failed full fetch does not count for the brake (B1)
         link.state, link.collected, link.follow_ups = IDLE, [], 0
         link.collector.reset()
         if why:
@@ -238,6 +245,8 @@ class SyncHub:
             try:
                 msg = uds1.decode(payload, key=self.partners.key_bytes(partner))
             except uds1.UDSError as ex:
+                if ex.reason == 'signature' and self._unsigned_nak(partner, link, payload):
+                    return
                 self._reject(partner, link, ex.reason, nak=ex.reason not in ('signature',))
                 if link.state != IDLE:
                     self._abort(link, ex.reason)
@@ -260,12 +269,28 @@ class SyncHub:
             elif msg.kind == 'DATA':
                 self._offer_part(partner, link, msg)
             elif msg.kind == 'NAK':
-                why = msg.params.get('why', '')[:16]
-                if link.state != IDLE:
-                    self._abort(link, 'nak')
-                link.last_error = 'nak:' + ''.join(ch for ch in why if ch.isalnum() or ch == '-')
-                self._audit('nak', partner, why=link.last_error[4:])
+                self._on_nak(partner, link, msg, signed=True)
             # SUM / FILE over a link: not in S3, ignored
+
+    def _on_nak(self, partner: str, link: _Link, msg: uds1.Message, signed: bool):
+        why = ''.join(ch for ch in msg.params.get('why', '')[:16] if ch.isalnum() or ch == '-')
+        if link.state != IDLE:
+            self._abort(link, 'nak')
+        link.last_error = 'nak:' + why
+        self._audit('nak', partner, why=why, signed=bool(signed))
+
+    def _unsigned_nak(self, partner: str, link: _Link, payload) -> bool:
+        """ N1: a NAK the partner could not sign (it has no key for us: not-partner) still tells the reason. Only a
+            NAK, only one of NAK_WHYS, never data; it ends a running fetch at most (as a timeout would) """
+        try:
+            msg = uds1.decode(payload)
+        except uds1.UDSError:
+            return False
+        if msg.kind != 'NAK' or msg.params.get('why', '') not in NAK_WHYS \
+                or self._norm(msg.sender).split('-')[0] != partner.split('-')[0]:
+            return False
+        self._on_nak(partner, link, msg, signed=False)
+        return True
 
     # ------------------------------------------------------------------ deliverer
     def _serve(self, partner: str, link: _Link, msg: uds1.Message):
@@ -278,9 +303,9 @@ class SyncHub:
         now = self._clock()
         if since == 0:
             if now - link.last_served_full < SERVE_FULL_EVERY_S:
-                self._reject(partner, link, 'size')
+                self._reject(partner, link, 'rate')         # its own reason (was 'size', Nachtest N1)
                 return
-            link.last_served_full = now
+            prev_served, link.last_served_full = link.last_served_full, now
         records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)    # no echo (B3)
         rev_to = max(int(rev_to), since)
         params = {'r': str(rev_to)}
@@ -291,6 +316,8 @@ class SyncHub:
         for part in parts:
             if not self._send(partner, link, part):
                 link.last_error = 'send'
+                if since == 0:
+                    link.last_served_full = prev_served         # not delivered: does not count (B1)
                 self._nak(partner, link, 'size')    # PRP>USERDB-8: the fetcher ends at once, not after TIMEOUT_S
                 return
         self._audit('served', partner, n=len(records), parts=len(parts), since=since)
@@ -313,7 +340,7 @@ class SyncHub:
             if since == 0:
                 if now - link.last_full < FULL_EVERY_S:
                     return E_RATE
-                link.last_full = now
+                link.prev_full, link.last_full = link.last_full, now
             link.full, link.first_since, link.follow_ups, link.collected = since == 0, since, 0, []
             if not self._request(partner, link, since):
                 self._abort(link, 'send')
@@ -348,6 +375,7 @@ class SyncHub:
             if not self._request(partner, link, to):
                 self._abort(link, 'send')
             return
+        link.last_error = ''                         # a fetch went through: an old error is gone (B2)
         self._make_review(partner, 'fetch', link.collected, to, link.full)
         link.state, link.collected = IDLE, []
 
@@ -374,6 +402,7 @@ class SyncHub:
             for part in parts:
                 if not self._send(partner, link, part):
                     return E_SEND
+            link.last_error = ''                     # sent: an old error is gone (B2)
             self._audit('offer', partner, n=len(records), parts=len(parts))
             self._keep_cursor(lambda: self.state.set_offered(partner, rev_to, now=int(self._clock())))
             return ''
@@ -552,5 +581,7 @@ class SyncHub:
         with self._lock:
             link = self._links.get(partner)
             if link is None:
-                return {'state': IDLE, 'link': False, 'error': ''}
-            return {'state': link.state, 'link': bool(link.send and link.own_call), 'error': link.last_error}
+                return {'state': IDLE, 'link': False, 'error': '', 'next_full': 0}
+            wait = link.last_full + FULL_EVERY_S - self._clock()
+            return {'state': link.state, 'link': bool(link.send and link.own_call), 'error': link.last_error,
+                    'next_full': int(link.last_full + FULL_EVERY_S) if 0 < wait <= FULL_EVERY_S else 0}

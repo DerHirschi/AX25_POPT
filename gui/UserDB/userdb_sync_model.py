@@ -46,12 +46,17 @@ class SyncModel:
         self._page_cache = {}           # offset -> review() page (facade pages are larger than ours)
         self._newest_seen = 0           # newest preview id seen: a newer one is shown at once
         self.on_change = None           # the window: called after a command's answer (it draws again)
+        self._fetching = False          # a fetch was sent: its end (error) goes to the status line
 
     # ------------------------------------------------------------------ reading
     def refresh(self):
         """ link state and the previews of this partner again; keeps the shown preview if it is still there """
         link = self._port.query('udbsync.link', call=self.call)
         self.link = dict(link) if isinstance(link, Mapping) else {}
+        if self._fetching and not self._jobs and self.link.get('state') not in BUSY_STATES:
+            self._fetching = False      # the fetch ended: an error replaces "request sent" (Nachtest, cosmetic)
+            if self.link.get('error'):
+                self._say(self.error_text(str(self.link['error'])), ok=False)
         revs = self._port.query('udbsync.reviews', partner=self.call)
         self.reviews = [dict(r) for r in revs if isinstance(r, Mapping)] \
             if isinstance(revs, Sequence) and not isinstance(revs, str) else []
@@ -178,6 +183,9 @@ class SyncModel:
             parts.append(self._tr('sync_win_disabled'))
         if link.get('error'):
             parts.append(self.error_text(str(link['error'])))
+        next_full = link.get('next_full') or 0
+        if isinstance(next_full, int) and next_full > time.time():
+            parts.append(self._tr('sync_win_next_full').format(time.strftime('%H:%M', time.localtime(next_full))))
         return ' · '.join(parts)
 
     def error_text(self, code: str) -> str:
@@ -245,6 +253,7 @@ class SyncModel:
 
     def fetch(self, full: bool = False):
         self._poll_until = self._clock() + POLL_MAX_S
+        self._fetching = True
         if not self._send('udbsync.fetch', lambda _r: self._say(self._tr('sync_win_fetch_sent')),
                           call=self.call, full=bool(full)):
             self._poll_until = 0.0

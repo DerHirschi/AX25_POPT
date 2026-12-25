@@ -138,6 +138,26 @@ class TestModel(unittest.TestCase):
         port.answer(result=frozen({'changed': 1, 'warning': ''}))
         self.assertEqual((m.message, m.message_ok), (tr('sync_win_applied').format(1), True))
 
+    def test_next_full_and_timeout_in_status(self):
+        """ Nachtest 123: the brake says when the next full fetch goes; a fetch that ends with an error does not
+            stay on a green 'request sent' """
+        port = FakePort(state='idle')
+        port.link['next_full'] = int(time.time()) + 1800
+        m = SyncModel(port, 'MD2BBB', tr)
+        m.refresh()
+        self.assertIn(tr('sync_win_next_full').format(time.strftime('%H:%M', time.localtime(port.link['next_full']))),
+                      m.header())
+        port.link['next_full'] = 0
+        m.fetch()
+        port.link['state'] = 'requested'
+        port.answer()
+        self.assertEqual((m.message, m.message_ok), (tr('sync_win_fetch_sent'), True))
+        port.link.update(state='idle', error='timeout')
+        m.refresh()
+        self.assertEqual((m.message, m.message_ok), (tr('sync_win_err_timeout'), False))
+        m.refresh()
+        self.assertNotIn(tr('sync_win_next_full').split('{')[0], m.header())
+
     def test_jumps_to_newest_review(self):
         """ interop B1: a new preview of the partner is shown at once, also when an older one is still open """
         port = FakePort(rows=2)
@@ -468,12 +488,15 @@ class TestWindow(unittest.TestCase):
         win._ltree.selection_set('MD1PA')
         self.root.update()
         unsigned = win._getTabStr('sync_win_unsigned_q').format('MD1PA')
-        for btn in ('key_clear', 'remove'):
+        for btn, text in (('key_clear', unsigned),
+                          ('remove', win._getTabStr('sync_win_remove_q').format('MD1PA'))):
             with self.subTest(btn=btn), \
                     mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=False) as ask:
                 win._lbtn[btn].invoke()
-                self.assertIn(unsigned, ask.call_args.args[1])
+                self.assertIn(text, ask.call_args.args[1])
                 self.assertEqual(ask.call_args.kwargs['default'], 'no')
+                if btn == 'remove':                                   # B3: refused afterwards, not unsigned
+                    self.assertNotIn(unsigned, ask.call_args.args[1])
         self.assertFalse(port.calls)
         win._new_var.set('md5new')
         with mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=True) as ask:

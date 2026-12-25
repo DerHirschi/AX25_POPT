@@ -200,9 +200,11 @@ class TestFacade(Base):
         self.assertTrue(self.run_cmd('udbsync.partner_remove', call='MD2BBB')['ok'])
         self.assertTrue(self.run_cmd('udbsync.partner_set', call='MD2BBB')['ok'])
         self.assertTrue(self.admin.query('udbsync.link', call='MD2BBB')['link'])
+        self.clock.t += 1                               # a new REQ (the same bytes in the same second: replay at B)
         self.assertTrue(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['ok'])
         self.assertTrue(set(seen) <= set(self.a.hub._seen))
-        self.assertEqual(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['error'], 'uds_rate')  # brake again
+        # B's own brake answers NAK rate; that failure does not brake us (Nachtest 123 B1)
+        self.assertEqual(self.admin.query('udbsync.link', call='MD2BBB')['error'], 'nak:rate')
 
     def test_apply_refused_when_partner_gone_behind_the_facade(self):
         self.run_cmd('udbsync.partner_set', call='MD2BBB')
@@ -253,7 +255,7 @@ class TestFacade(Base):
         self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)
         got = self.admin.query('udbsync.link', call=' md2bbb ')
         self.assertEqual(set(got), {'partner', 'enabled', 'cap', 'key_set', 'key_expected', 'link', 'state',
-                                    'error', 'cursor'})
+                                    'error', 'cursor', 'next_full'})
         self.assertEqual((got['partner'], got['cap'], got['key_set'], got['link'], got['state']),
                          ('MD2BBB', 'C', True, False, 'idle'))
         self.assertNotIn(KEY, repr(got))

@@ -228,7 +228,7 @@ class UserDBSyncWindow(PoPTToplevel):
 
     def _ask_remove(self):
         call = self._list.chosen
-        text = self._getTabStr('sync_win_remove_q').format(call) + '\n\n' + self._unsigned_q(call)
+        text = self._getTabStr('sync_win_remove_q').format(call)      # B3: refused afterwards, no unsigned data
         if messagebox.askyesno(self._getTabStr('sync_win_remove'), text, default='no', parent=self):
             self._ldo(self._list.remove)
 

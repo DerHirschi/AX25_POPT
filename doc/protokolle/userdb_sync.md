@@ -68,8 +68,13 @@ per part the shortest of raw and the compression methods; one signature per part
 - Unknown parameters are ignored.
 - `NAK` carries `why=` with one fixed word: `version`, `header`, `signature`, `size`, `inflate`, `dictionary`,
   `count`, `records`, `part`, `body`, `not-partner`, `range`, `stale` (base-ts out of the window, 5.3a),
-  `replay` (the same message again, 5.3a). `header` stays for a broken header only. A NAK never carries text
-  from the refused message.
+  `replay` (the same message again, 5.3a), `rate` (a full sync asked again within the hour, 5.1; before R65 the
+  deliverer said `size` here). `header` stays for a broken header only. A NAK never carries text from the refused
+  message. A NAK is signed with the partner's key when the sender has one (Nachtest R65 N1: an unsigned NAK was
+  dropped as `signature`). A receiver that has a key takes an **unsigned** NAK only for one of `not-partner`,
+  `size`, `rate`, `header`, `stale`, `replay`, `range`, `busy` (the sender may not know us and so have no key): it
+  sets the link error and ends a running fetch, nothing else (as a timeout would); every other unsigned message is
+  still dropped as `signature`. A wrong signature still gets no NAK (no oracle).
 
 ### 2.2 Body: one line per record
 
@@ -269,7 +274,9 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
   with the PRP frame of OPT 29 counted (head 7 B plus one byte for each 0x8D and 0x8F, `uds1.prp_wire_len` =
   DEV-PRP's `prp_wire_len`; KOORDINATION 2026-12-25). There is no fixed limit for escapes;
 - per record each field code counts once, a second one is skipped; a line with more than 32 TAB parts is broken;
-- per partner at most one full sync per hour;
+- per partner at most one full sync per hour; a full fetch that fails (NAK, timeout, link down, send error) does
+  not count, nor a full answer that could not be sent; the window shows when the next full fetch goes
+  (`udbsync.link` `next_full`). A fetch or an offer that went through clears the old link error;
 - case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
   only);
 - new entries at most 500 per sync, only valid AX.25 calls, without rights or access.
