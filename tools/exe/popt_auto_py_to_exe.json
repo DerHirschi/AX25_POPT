@@ -335,6 +335,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.obj_attr"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.pipe_cfg"
     },
     {
