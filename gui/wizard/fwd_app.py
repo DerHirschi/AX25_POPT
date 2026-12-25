@@ -11,7 +11,7 @@ preview. The done page offers the BBS settings (schedule, routing lists). Only o
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import fwd_wizard
+import core.wizard.fwd_wizard as fwd_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.bbs_app import bbs_cfg_areas, open_bbs_settings
 from gui.wizard.core_link import link, ui_client

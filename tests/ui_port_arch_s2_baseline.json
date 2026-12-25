@@ -499,7 +499,7 @@
   "runtime_import": 1
  },
  "gui/wizard/first_start_app.py": {
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/wizard/fwd_app.py": {
   "runtime_import": 2

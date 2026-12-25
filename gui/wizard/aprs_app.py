@@ -9,7 +9,7 @@ Only one APRS wizard at a time.
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import aprs_wizard
+import core.wizard.aprs_wizard as aprs_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.core_link import link, ui_client
 from gui.wizard.tk_wizard import WizardWindow
