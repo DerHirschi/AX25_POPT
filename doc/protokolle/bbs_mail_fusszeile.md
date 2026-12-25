@@ -5,7 +5,7 @@
 | Status | **spec before code (not built yet).** User decisions E1–E9 given 2026-12-25 (E4, E5, E7, E8 "for now", keep them easy to change). Security reading: DEV-Security (pre-verdict SECURITY>KOORDINATION-317 is worked in) |
 | Version | footer format version 1 (`v=1`) – document 2026-12-25, code base R63 (`integration/2026-12-25-r63`, VER 2.127.80) |
 | Owner | DEV-BBS (mail paths, reader), DEV-GUI (quote, preview in the message center), DEV-Config (key `pms_footer`), DEV-UserDB (hint field) |
-| Code | planned: `bbs/bbs_mail_footer.py` (build, strip, parse; no Tk, no DB, no network), `cfg/pms_footer_cfg.py` (config), calls in `bbs/bbs_main.py`, `bbs/bbs_center_write.py`, `bbs/bbs_ui_port_msg.py`, `gui/msgcenter/compose_model.py` |
+| Code | planned: `bbs/bbs_mail_footer.py` (build, strip, parse; no Tk, no DB, no network), `cfg/pms_footer_cfg.py` (config), `UserDB/userdb_mail_hint.py` (hint store); test interface in 9.3; calls in `bbs/bbs_main.py`, `bbs/bbs_center_write.py`, `bbs/bbs_ui_port_msg.py`, `gui/msgcenter/compose_model.py` |
 | Layer | text at the end of the body of a BBS mail (PN or bulletin), as stored and forwarded. No own frame, no own PID |
 | Tests | planned: `tests/test_proto_bbs_mail_footer.py` (DEV-Testwache, section 9.2), `tests/test_bbs_mail_footer*.py`, `tests/test_cfg_pms_footer.py` |
 
@@ -197,6 +197,8 @@ before the store.
   - A newer valid block overwrites the field, so a forger cannot hold the real hint for a day.
   - Write brake against load: at most 1 write per BBS and hour. A block above that is dropped; the next one after
     the hour counts again.
+  - The brake counts a block only **after** it passed the checks of 2.2 and 3.4 and was written. A broken or
+    invalid block, also a forged one, never uses up the hour, so it cannot lock out the real block.
 - **No new entries.** A BBS that has no user DB entry gets none; one line in the BBS log at most (throttled). Else
   anyone could fill the user DB with invented `@BBS` values.
 - **Never overwrites** values from the SID, from `{…}` or from the sysop. It is a field of its own.
@@ -240,7 +242,8 @@ reset by a restart).
 | `human` and `machine` with different `sw` | nothing is read |
 | sender BBS not a valid call | nothing is stored |
 | sender BBS not in the user DB | nothing is stored (3.5) |
-| second block within the hour | dropped (3.5) |
+| second valid block within the hour | dropped (3.5) |
+| invalid block (2.2, 3.4) | nothing is read and the write brake is **not** counted (3.5) |
 | DB error at the store | the mail is stored as usual; the hint is lost; one throttled log line |
 
 ### 5.3 Limits
@@ -319,7 +322,7 @@ All of these must hold, case does not matter:
 - It **contains nowhere**:
   - `$]` (the SID end that `split_sid_line` looks for);
   - `{` or `}` (station ident; the mail goes over the box CLI to other PoPT stations);
-  - `go_7+.` or `stop_7+.` (7PLUS readers);
+  - `go_7+.` or `stop_7+.` (7PLUS readers), in any case (`GO_7+.`, `Stop_7+.` count as well);
   - `/EX` (some boxes take it not only at the line start);
   - `***`.
 - It is **not a line of dashes only**, also not with blanks between them.
@@ -435,16 +438,43 @@ Every rule with a counter test. Example values only RFC 5737 addresses, ports fr
 | T9 | 3.1 limits | a text exactly at the user limit is taken and gets the block; block ≤ 300 bytes | a text one byte over the limit is refused as before |
 | T10 | 8.1 forward | FBB forward of a mail with block, with and without B1: BID unchanged, binary check sum right, receiver stores byte-equal | – |
 | T11 | 3.4 reading | the last block is read; an unknown key `x=1` is skipped, the others count | block in the middle, behind `> `, line > 79, key twice, `v` missing, different `sw`, control character: nothing is read |
-| T12 | 3.5 store | an existing entry gets the hint; a valid block after the hour overwrites it (last value wins) | unknown call → no new entry; second block within the hour → dropped; SID and `{…}` values untouched |
+| T12 | 3.5 store | an existing entry gets the hint; a valid block after the hour overwrites it (last value wins) | unknown call → no new entry; second valid block within the hour → dropped; an invalid block first, then a valid one in the same hour → the valid one is written; SID and `{…}` values untouched |
 | T13 | 8.1 foreign | recording against FBB and OpenBCM (DEV-TestBBS): mail arrives, block shown as text, forward goes on | – |
 | T14 | 3.5/6.2 no effect | `peer_params` unchanged; `sysprofile_detect` never gets the block (same profile as without the mail); login, forward format and link charset unchanged | – |
 | T15 | 3.6 `cs` | a mail with `cs=0` is stored, forwarded and delivered over POP3/NNTP byte-equal; only the display offers the suggestion | – |
 | T16 | 6.2 `a=1` | an automatic function does not answer its own mail **without** `a=1` (its own brake works) | it does not answer a foreign mail with `a=1` either |
 | T17 | 6.1 switches | `on` off → no block; `machine` off → 2 lines; `bl` and `auto` off act only on their kind | – |
-| T18 | 6.4 `extra` | each rule has its own case giving `''` and a log line without the text: `[x`, `{x`, `R: x`, `PoPT: v=9`, `** x`, `*** x`, `-- x`, `/x`, `. x`, `# x`, `a $] b`, `a {b} c`, `x go_7+. y`, `x stop_7+. y`, `x /ex y`, `x *** y`, `- - - -`, ` x`, `x `, 80 characters, a control character | `73 de MD1ABC, QRV 2m` stays |
+| T18 | 6.4 `extra` | each rule has its own case giving `''` and a log line without the text: `[x`, `{x`, `R: x`, `PoPT: v=9`, `** x`, `*** x`, `-- x`, `/x`, `. x`, `# x`, `a $] b`, `a {b} c`, `x go_7+. y`, `x GO_7+. y`, `x stop_7+. y`, `x Stop_7+. y`, `x /ex y`, `x *** y`, `- - - -`, ` x`, `x `, 80 characters, a control character | `73 de MD1ABC, QRV 2m` stays |
 | T19 | 6.5 dot-stuffing | a line `.` in body, block and `extra` is delivered as `..` over POP3 and NNTP | – |
 | T20 | 6.3 leak scan | a block built with a test config full of addresses (RFC 5737 IPs, host name, port from 10093, locator, paths, time zone) contains none of these values; only the fields of 2.2 and `extra` | – |
 | T21 | 5.1 errors | VER of a wrong form → mail without block and an ERROR line; broken config → factory values | – |
+
+### 9.3 Test interface (coordination with DEV-Testwache, 2026-12-25)
+
+The protocol tests of 9.2 call only these functions. They are Tk-free and need no core; the tests give every value
+in, nothing is read from the global config or the clock.
+
+**`bbs/bbs_mail_footer.py`** (no DB, no network):
+
+| Function | Rule |
+|---|---|
+| `add_footer(body, *, cfg, ver, cs, feats, auto=False, kind, typ) -> bytes` | `body` the stored text (bytes, line end CR). `cfg` a normalized `pms_footer` (`pms_footer_cfg.normalize`). `ver` the VER string. `cs` the charset digit (2.2). `feats` the built features; only `7` and `N` are taken, any other letter is dropped. `auto` true writes `a=1`. `kind` `'user'` or `'auto'` (3.1, switch `auto`); callers pass `auto=(kind == 'auto')`. `typ` `'P'` or `'B'` (switch `bl`). Returns the body with exactly one block (3.3), or `body` unchanged when a switch, 3.2 or 5.1 says so |
+| `parse_footer(body) -> dict or None` | the last block by 3.4. `{'v', 'sw', 'cs', 'f', 'a'}` with the checked values of 2.2 (`f` `''` and `a` false when not given), or `None` |
+| `check_extra(text) -> str` | 6.4: the text if valid, else `''`. It logs nothing; `normalize` writes the throttled log line, never with the text |
+| `strip_footer(text) -> str` | for the quote (3.3): `text` as str, the last block and all after it removed, quoted blocks (`> …`) removed too; text without block unchanged |
+
+**`cfg/pms_footer_cfg.py`** (DEV-Config, pattern of `cfg/pms_compose_cfg.py`):
+
+| Function | Rule |
+|---|---|
+| `default_config() -> dict` | the factory values of 6.1: `{'on': True, 'full_version': True, 'machine': True, 'bl': True, 'auto': True, 'extra': ''}` |
+| `normalize(raw) -> dict` | a valid copy: the bools only from a real bool, else the factory value; `extra` through `check_extra`; unknown keys dropped; anything broken → `default_config()` |
+
+**`UserDB/userdb_mail_hint.py`** (DEV-UserDB):
+
+| Function | Rule |
+|---|---|
+| `store_mail_hint(userdb, bbs_call, hint, now) -> bool` | 3.5: `userdb` the user DB object (a fake in the tests), `bbs_call` the sender BBS (base call without SSID), `hint` the dict of `parse_footer`, `now` Unix seconds. True only if written. No new entry; last value wins; write brake 1 per BBS and hour, counted only when written (3.5); never touches SID, `{…}` or sysop fields |
 
 ## 10. References and open questions
 
