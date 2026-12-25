@@ -33,6 +33,26 @@ class TestRow(unittest.TestCase):
         self.assertNotIn('template_mid', use)
 
 
+class TestEditWithoutFooter(unittest.TestCase):
+    """ BBS hunt R65: a draft (a send that was not queued) or a template with a footer block opens without it -
+        the window shows the footer grey below the text, never in it; the rest of the text stays """
+    def test_draft_and_template_open_without_block(self):
+        from bbs import bbs_mail_footer as mf
+        from gui.msgcenter import center_win as cw
+        from gui.msgcenter import folder_model as fm
+        block = mf.build_block(cfg={}, ver='2.127.80', cs=4, feats='7N')
+        text = 'Hallo MD2ABC,\rbis Samstag.\r\r-- \r73 de MD1HST\r'
+        mail = {'mid': 9, 'typ': 'P', 'to_call': 'MD2ABC', 'subject': 'Treffen', 'msg': (text + '\r' + block).encode()}
+        with mock.patch.object(cw, 'signature_cfg', return_value={'sigs': [], 'default': {}}):
+            for action, folder in ((fm.A_EDIT, 'drafts'), (fm.A_EDIT, 'templates'), (fm.A_FROM_TEMPLATE, 'templates')):
+                body = cw.compose_msg(action, mail, 'MD1HST', folder)['msg']
+                self.assertNotIn(mf.HUMAN, body, (action, folder))
+                self.assertNotIn(mf.SEP, body)
+                self.assertTrue(body.startswith('Hallo MD2ABC,\nbis Samstag.\n\n-- \n73 de MD1HST'), body)
+            plain = dict(mail, msg=text.encode())
+            self.assertEqual(cw.compose_msg(fm.A_EDIT, plain, 'MD1HST', 'drafts')['msg'], text.replace('\r', '\n'))
+
+
 class TestComposeWindow(unittest.TestCase):
     def setUp(self):
         self.root = _bs3._tk_root()

@@ -159,7 +159,7 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', o
                     msg=cm.insert_signature('\n' + cm.forward_body(head), sig) if sig else '\n' + cm.forward_body(head))
     elif action in (fm.A_EDIT, fm.A_FROM_TEMPLATE):
         base.update(to_call=mail.get('to_call', '') or '', to_bbs=mail.get('to_bbs', '') or '',
-                    subject=mail.get('subject', '') or '', msg=body)
+                    subject=mail.get('subject', '') or '', msg=cm.without_footer(body))     # BBS hunt R65
         if action == fm.A_EDIT and mail.get('mid'):
             if fm.folder_of(folder) == 'templates':
                 # editing a template: 'save as template' overwrites it; 'save draft' makes a new draft and

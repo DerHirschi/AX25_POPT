@@ -106,9 +106,14 @@ def forward_body(msg: dict, labels: dict = None) -> str:
         value = str(msg.get(key) or '').strip()
         if value:
             head.append(f"{labels.get(key, default)}: {value}")
-    body = str(msg.get('body') or '').replace('\r\n', '\n').replace('\r', '\n')
-    body = strip_footer(body.replace('\n', '\r')).replace('\r', '\n')
-    return '\n'.join(head) + '\n\n' + body.rstrip() + '\n'
+    return '\n'.join(head) + '\n\n' + without_footer(msg.get('body')).rstrip() + '\n'
+
+
+def without_footer(body) -> str:
+    """ the text (LF line ends) without the mail footer block at its end (spec 3.3): forwards, and drafts or
+        templates opened to edit (BBS hunt R65: a draft whose send was not queued kept its block) """
+    body = str(body or '').replace('\r\n', '\n').replace('\r', '\n')
+    return strip_footer(body.replace('\n', '\r')).replace('\r', '\n')
 
 
 # ------------------------------------------------------------------ signatures
