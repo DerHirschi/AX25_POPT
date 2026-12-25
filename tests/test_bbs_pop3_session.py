@@ -156,18 +156,45 @@ class TestLogin(unittest.TestCase):
         self.assertEqual(len(ctx.sec.kinds('login_fail')), 2)
 
     def test_auth_deadline_reports(self):
-        """ review L3: the end after the AUTHORIZATION deadline - no PASS: no_login, after a PASS: no_pass """
-        ctx = context()
-        s = ps.Pop3Session(ctx, FAKE_IP)
-        s.handle(b'USER MD1XYZ')
-        s.end('auth_deadline')
-        self.assertEqual(ctx.sec.kinds('report')[-1][2:], ('tcp_connect', {'reason': 'no_login'}))
+        """ BBS-138: after the deadline a USER (with or without PASS) gives no_pass, no USER no_login """
+        for lines, want in (([b'USER MD1XYZ'], ('decode_error', {'reason': 'no_pass'})),
+                            ([b'CAPA', b'NOOP'], ('tcp_connect', {'reason': 'no_login'}))):
+            ctx = context()
+            s = ps.Pop3Session(ctx, FAKE_IP)
+            for line in lines:
+                s.handle(line)
+            s.end('auth_deadline')
+            self.assertEqual([r[2:] for r in ctx.sec.kinds('report')], [want], lines)
         ctx = context()
         s = ps.Pop3Session(ctx, FAKE_IP)
         s.handle(b'USER MD1XYZ')
         s.pass_seen = True                  # a PASS came (its answer waits on the delay)
         s.end('auth_deadline')
         self.assertEqual(ctx.sec.kinds('report')[-1][2:], ('decode_error', {'reason': 'no_pass'}))
+
+    def test_every_end_same_rule(self):
+        """ BBS-138: the same rule for every end the client makes; ends by the server report nothing """
+        no_pass, no_login = ('decode_error', {'reason': 'no_pass'}), ('tcp_connect', {'reason': 'no_login'})
+        for reason in ('timeout', 'auth_deadline', 'closed', 'done', 'long_lines', ''):
+            for lines, want in (([b'USER MD1XYZ'], no_pass), ([b'USER MD1XYZ', b'PASS falsch-beispiel'], no_pass),
+                                ([b'CAPA'], no_login), ([], no_login)):
+                ctx = context()
+                s = ps.Pop3Session(ctx, FAKE_IP)
+                for line in lines:
+                    s.handle(line)
+                s.end(reason)
+                self.assertEqual([r[2:] for r in ctx.sec.kinds('report')], [want], (reason, lines))
+        for reason in ps.NO_REPORT:
+            ctx = context()
+            s = ps.Pop3Session(ctx, FAKE_IP)
+            s.handle(b'USER MD1XYZ')
+            s.end(reason)
+            self.assertEqual(ctx.sec.kinds('report'), [], reason)
+        ctx = context()
+        s = ps.Pop3Session(ctx, FAKE_IP)
+        login(s)
+        s.end('closed')
+        self.assertEqual(ctx.sec.kinds('report'), [])     # a login is no scanner
 
     def test_in_use(self):
         ctx = context()
@@ -349,7 +376,7 @@ class TestAuthDeadline(unittest.TestCase):
         c.tick(self.now[0])
         self.assertTrue(self.closed)
         self.assertEqual(self.sent[-1], pop3_conn.E_TIMEOUT)
-        self.assertEqual([r[2:] for r in ctx.sec.kinds('report')], [('tcp_connect', {'reason': 'no_login'})])
+        self.assertEqual([r[2:] for r in ctx.sec.kinds('report')], [('decode_error', {'reason': 'no_pass'})])
 
     def test_never_below_idle(self):
         from bbs.mail_server import pop3_conn

@@ -115,6 +115,8 @@ class Pop3Context:
         return len(hit)
 
 
+NO_REPORT = ('shutdown', 'banned', 'revoked', 'foreign')     # ends that say nothing about the client (BBS-138)
+
 class Pop3Session:
     def __init__(self, ctx: Pop3Context, ip: str):
         self.ctx = ctx
@@ -124,6 +126,7 @@ class Pop3Session:
         self.user = ''                  # base call of USER
         self.user_garbage = False
         self.pass_seen = False
+        self.user_seen = False          # a valid USER came (BBS-138: then every end without login is no_pass)
         self.login_fails = 0
         self.errors = 0
         self.logged_in = False
@@ -228,6 +231,7 @@ class Pop3Session:
         if USER_RE.match(text):
             self.user = mail_auth.base_call(text)
             self.user_garbage = False
+            self.user_seen = True
         else:
             self.user = '?'
             self.user_garbage = True
@@ -395,21 +399,17 @@ class Pop3Session:
     # ------------------------------------------------------------------ end
     def end(self, reason: str = ''):
         """ the session is over (any way): maildrop lock free; a scanner pattern reported at most once per
-        connection (bad_user in _user counts). reason 'auth_deadline' (AUTHORIZATION longer than AUTH_MAX since
-        the connection began): no_login if no PASS ever came, else no_pass """
+        connection (bad_user in _user counts). BBS-138, the same for every end (deadline, idle timeout, the client
+        leaves): a USER came but no login (with or without PASS) -> decode_error no_pass; no USER -> tcp_connect
+        no_login. Ends by the server itself (NO_REPORT) and a foreign first line (check_first reports it) do not """
         if self.state == CLOSED:
             return
         if self.call:
             self.ctx.locks.give(self.call, self)
-        if not self.logged_in and not self.reported:
+        if not self.logged_in and not self.reported and reason not in NO_REPORT:
             self.reported = True
-            if reason == 'auth_deadline':
-                if self.pass_seen:
-                    self.ctx.sec.report(self.ip, GARBAGE_KIND, reason='no_pass')
-                else:
-                    self.ctx.sec.report(self.ip, 'tcp_connect', reason='no_login')
-            elif self.user and not self.pass_seen:
+            if self.user_seen:
                 self.ctx.sec.report(self.ip, GARBAGE_KIND, reason='no_pass')
-            elif reason == 'timeout' and not self.pass_seen:
+            else:
                 self.ctx.sec.report(self.ip, 'tcp_connect', reason='no_login')
         self.state = CLOSED
