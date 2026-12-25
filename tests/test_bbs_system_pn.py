@@ -47,7 +47,9 @@ class TestSystemPn(unittest.TestCase):
         bbs._sys_pn_task()
         msg = bbs.new_msg.call_args[0][0]
         self.assertEqual((msg['message_type'], msg['receiver'], msg['recipient_bbs']), ('P', 'MD3USR', ''))
-        self.assertEqual((msg['sender'], msg['subject'], msg['msg']), ('MD1BBS', 'PoPT: Port 1 down', b'a\rb'))
+        self.assertEqual((msg['sender'], msg['subject']), ('MD1BBS', 'PoPT: Port 1 down'))
+        from test_bbs_submit import footered
+        footered(self, msg['msg'], b'a\rb', auto=True)          # PRIO 90: a system PN, kind auto
         bbs._db.bbs_insert_msg_fm_fwd.assert_called_once_with(msg_struc={'mid': 41, 'addr': 'MD1BBS.#TEST.DEU.EU',
                                                                                    'bid_mid': '41_MD1BBS'})
         self.assertEqual(bbs._sys_pn_q, [])

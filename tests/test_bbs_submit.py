@@ -26,6 +26,17 @@ def chk(typ, to, **kw):
     return sub.check_address(typ, call, at, 'MD1BBS', user_db(), kw.get('dist', ()), kw.get('theme', ()))
 
 
+
+def footered(test, stored: bytes, text: bytes, auto=False):
+    """ PRIO 90: the stored body is the text with exactly one mail footer at its end (on by default) """
+    from bbs.bbs_mail_footer import SEP, parse_footer
+    body = stored.decode('latin-1')
+    test.assertTrue(stored.startswith(text), stored)
+    test.assertEqual(body.count(SEP), 1, body)
+    hint = parse_footer(body)
+    test.assertIsNotNone(hint, body)
+    test.assertEqual(hint.get('a'), 1 if auto else None)
+
 class TestAddress(unittest.TestCase):
     def test_split(self):
         self.assertEqual(sub.split_address('md2xyz @ md2bbs.#saw.deu.eu'), ('MD2XYZ', 'MD2BBS.#SAW.DEU.EU'))
@@ -218,8 +229,9 @@ class TestBBS(unittest.TestCase):
         r = self.bbs.submit_user_msg('md2usr', 'P', 'MD4FAR', '', 'Hello', b'line1\r\nline2\n')
         self.assertEqual((r['ok'], r['mid'], r['queued']), (True, 42, True))
         m = self.stored[0]
-        self.assertEqual((m['sender'], m['sender_bbs'], m['receiver'], m['recipient_bbs'], m['msg']),
-                         ('MD2USR', 'MD1BBS.#TST.DEU.EU', 'MD4FAR', 'MD5BBS.#ABC.DEU.EU', b'line1\rline2\r'))
+        self.assertEqual((m['sender'], m['sender_bbs'], m['receiver'], m['recipient_bbs']),
+                         ('MD2USR', 'MD1BBS.#TST.DEU.EU', 'MD4FAR', 'MD5BBS.#ABC.DEU.EU'))
+        footered(self, m['msg'], b'line1\rline2\r')                     # PRIO 90: a web mail, kind user
         self.bbs.add_cli_msg_to_fwd_by_id.assert_not_called()              # not in the web thread
         self.bbs._user_msg_task()
         self.bbs.add_cli_msg_to_fwd_by_id.assert_called_once_with(42)
@@ -281,7 +293,7 @@ class TestBBS(unittest.TestCase):
                    recipient_bbs='MD5BBS.#ABC.DEU.EU', subject='S', msg=b'a\r\n')
         r = self.bbs.submit_prepared(out, sync=True)
         self.assertEqual((r['ok'], r['bid'], r['fwd_bbs'], r['queued']), (True, '42_MD1BBS', ['MD5BBS'], False))
-        self.assertEqual(self.stored[0]['msg'], b'a\r\n')
+        footered(self, self.stored[0]['msg'], b'a\r\n')           # PRIO 90: box CLI, kind user
         self.bbs.add_cli_msg_to_fwd_by_id.return_value = None
         r = self.bbs.submit_prepared(out, sync=True)
         self.assertEqual((r['ok'], r['mid'], r['text_key']), (False, 42, 'bbs_err_fwd'))
