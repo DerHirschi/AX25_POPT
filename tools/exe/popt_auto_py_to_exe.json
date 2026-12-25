@@ -195,6 +195,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "bbs.bbs_7plus_rx"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs.bbs_fwdneg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "bbs.bbs_ui_port"
     },
     {
