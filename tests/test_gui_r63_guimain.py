@@ -29,6 +29,18 @@ class TestMainWindowWithoutGetConn(unittest.TestCase):
 
 
 
+class TestMainWindowWithoutAprsAis(unittest.TestCase):
+    """ R63 step 6: get_AIS_mainGUI() handed out the live APRS-IS object of the core; the user DB overview reads
+        the symbols over userdb.symbols (DEV-UserDB), nothing in gui/ calls it """
+
+    def test_gone(self):
+        self.assertNotIn('get_AIS_mainGUI', _functions('gui', 'guiMain', 'guiMain.py'))
+        for folder, _dirs, files in os.walk(os.path.join(ROOT, 'gui')):
+            for name in (f for f in files if f.endswith('.py')):
+                with open(os.path.join(folder, name), encoding='utf-8') as fh:
+                    self.assertNotIn('get_AIS_mainGUI', fh.read(), os.path.join(folder, name))
+
+
 class TestTaskerAsksSoundState(unittest.TestCase):
     """ R63 step 3: the 1 s tasker plans the rx beep and the speech buffer after the snapshot sound.state
         (before: SOUND.master_sound_on / master_sprech_on of the live singleton) """

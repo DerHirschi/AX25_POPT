@@ -1404,12 +1404,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def get_PH_mainGUI(self):
         return self._popt_handler
 
-    def get_AIS_mainGUI(self):
-        if hasattr(self._popt_handler, 'get_aprs_ais'):
-            return self._popt_handler.get_aprs_ais()
-        logger.error("AttributeError: hasattr(self._port_handler, 'get_aprs_ais')")
-        raise AttributeError
-
     def get_ais_mon_gui(self):
         return self.toplevel_manager.aprs_mon_win
 
