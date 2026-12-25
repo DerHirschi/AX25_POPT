@@ -806,6 +806,8 @@ _DE_EN = {
     # KOORDINATION>BBS-126: POP3 server (doc/protokolle/bbs_pop3.md); BOX texts start and end with \r
     'box_mailpw_not_here': ('\r # Mail-Passwort nur über Konsole/GUI oder Telnet mit TLS, oder beim Sysop.\r',
                             '\r # Mail password only over console/GUI or Telnet with TLS, or ask the sysop.\r'),
+    'box_mailsrv_not_here': ('\r # Mail-Server-Einstellungen nur am Gerät (GUI oder lokale Konsole).\r',
+                             '\r # Mail server settings only at the device (GUI or local console).\r'),
     'box_mailpw_login_first': ('\r # Erst mit Passwort an der Box anmelden.\r',
                                '\r # Log in to the box with your password first.\r'),
     'box_mailpw_ask': ('\r # Neues Mail-Passwort für {call} (8-64 Zeichen, leer = Abbruch):\r',

@@ -436,11 +436,24 @@ class TestBoxCommands(unittest.TestCase):
     def test_mailsrv_switch(self):
         c = self.box()
         with mock.patch('bbs.mail_server.cfg_apply.apply_form',
-                        return_value={'ok': True, 'errors': [], 'running': True, 'reason': ''}) as apply:
+                        return_value={'ok': True, 'errors': [], 'running': True, 'reason': ''}) as apply, \
+                mock.patch.object(c, '_mailpw_kind', return_value='local'):
             self.cmd(c, 'mailsrv', 'POP3 PORT 10094')
             self.cmd(c, 'mailsrv', 'pop3 on')
         self.assertEqual([a.args[0] for a in apply.call_args_list], [{'port': 10094}, {'on': True}])
         self.assertEqual(self.cmd(c, 'mailsrv', 'POP3 LAUT'), c._getTabStr_CLI('box_mailsrv_usage'))
+
+    def test_mailsrv_changes_only_at_the_device(self):
+        """ SECURITY-278 M1, spec 6.15: ON/OFF/PORT/BIND over radio, AXIP, NET/ROM and Telnet (also with TLS)
+            refused, nothing saved; the state display stays on every way """
+        for kind, tls in (('PORT', False), ('AXIP', False), ('NETROM', False), ('TELNET', False), ('TELNET', True)):
+            c = self.box(kind=kind, tls=tls)
+            with mock.patch('bbs.mail_server.cfg_apply.apply_form') as apply:
+                for args in ('POP3 ON', 'POP3 OFF', 'POP3 PORT 10094', 'POP3 BIND 0.0.0.0'):
+                    self.assertEqual(self.cmd(c, 'mailsrv', args), c._getTabStr_CLI('box_mailsrv_not_here'),
+                                     (kind, tls, args))
+            apply.assert_not_called()
+            self.assertIn('10094', self.cmd(c, 'mailsrv'))
 
     def test_mailacc(self):
         c = self.box()

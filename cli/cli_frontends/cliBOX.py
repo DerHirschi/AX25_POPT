@@ -1651,6 +1651,8 @@ class BoxCLI(DefaultCLI):
         get = getattr(self._bbs, 'mail_servers', None)
         return get() if callable(get) else None
 
+    MAILSRV_WAYS = ('local', 'gui')        # the ways that may change the mail server settings (not Telnet TLS)
+
     def _cmd_box_mailsrv(self):
         if not self.sysop_right():
             return self._getTabStr_CLI('bbs_hold_no_right')
@@ -1669,6 +1671,9 @@ class BoxCLI(DefaultCLI):
             form = {'bind': self._hold_words()[2].strip()}
         if form is None:
             return self._getTabStr_CLI('box_mailsrv_usage')
+        if self._mailpw_kind() not in self.MAILSRV_WAYS:
+            # spec 6.15 (N51, SECURITY-278 M1): on/port/bind are local fields - only at the device
+            return self._getTabStr_CLI('box_mailsrv_not_here')
         from bbs.mail_server.cfg_apply import apply_form
         try:
             res = apply_form(form, mgr)
