@@ -12,8 +12,7 @@ from cfg.constant import COLOR_MAP
 from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
-from core.pipe_manager import PipeManager, cfg_key, kind_of
-from core.pipe_ui_port import problems_of
+from core.pipe_model import cfg_key, kind_of, problems_of, warnings as pipe_warnings  # pure (R61)
 from fnc.str_fnc import get_strTab
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, stored_name
@@ -685,7 +684,7 @@ class PipeToolSettings(tk.Toplevel):
             return
         if tab.ch_id is None:
             tab.old_key = cfg_key(cfg)
-            warnings = PipeManager.warnings(cfg)
+            warnings = pipe_warnings(cfg)
             if warnings:
                 messagebox.showwarning(self._getTabStr('pipetool_settings'),
                                        pipe_problem_text(warnings, self._getTabStr), parent=self)

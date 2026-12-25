@@ -25,7 +25,7 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
 MAX_KEY = 64
-PROBLEMS_PREFIX = 'pipe problems: '
+from core.pipe_model import PROBLEMS_PREFIX, problems_of  # noqa: F401  (R61: pure, the settings page reads them)
 TUPLE_KEYS = ('pipe_be_address', 'pipe_parm_cmd_pf')     # tuples in the stored config, lists over the wire
 
 
@@ -33,16 +33,6 @@ def problems_text(problems) -> str:
     """ [(field, str_key, args)] -> the job_done error text """
     return PROBLEMS_PREFIX + json.dumps([[str(f), str(k), [a if isinstance(a, (int, float)) else str(a)
                                                           for a in (args or ())]] for f, k, args in problems])
-
-
-def problems_of(error):
-    """ the job_done error text of pipe.save / pipe.attach -> [(field, str_key, args)]; None for another text """
-    if not isinstance(error, str) or not error.startswith(PROBLEMS_PREFIX):
-        return None
-    try:
-        return [(f, k, tuple(a)) for f, k, a in json.loads(error[len(PROBLEMS_PREFIX):])]
-    except (ValueError, TypeError):
-        return None
 
 
 def _cfg_in(cfg: dict) -> dict:
