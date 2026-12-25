@@ -1,11 +1,13 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """R58 (KOORDINATION>CONFIG-87, plan C 1): facade area onewire (core/onewire_ui_port.py) - onewire.available and
 onewire.sensors, the 1-Wire bus of the core's computer for the settings window and the 1-Wire page. operator,
-read only, no argument from the client, local only (network: a decision with DEV-Security). Counter-checks: a
-viewer and a network client are refused, the readings are capped, a failing read gives its reason instead of
-"no sensor", no bus gives nothing.
+read only, no argument from the client; network clients too (SECURITY>CONFIG-36): the bus is read at most once
+per CACHE_S and never twice at a time, a failed read is logged throttled. Counter-checks: a viewer is refused, the
+readings are capped, a failing read gives its reason instead of "no sensor", no bus gives nothing, after CACHE_S
+the bus is read again.
 
 No bus, no Tk: the bus functions are replaced."""
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -26,16 +28,21 @@ class TestOneWireUiPortContract(AreaContract, unittest.TestCase):
 
 class OneWireQueriesTest(unittest.TestCase):
 
-    def test_operator_read_only_local(self):
+    def setUp(self):
+        patcher = patch.dict(OW._last, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_operator_read_only_network_allowed(self):
         for name, slow in (('onewire.available', False), ('onewire.sensors', True)):
             with self.subTest(name):
                 q = QUERIES[name]
                 self.assertEqual(q.role, 'operator')
-                self.assertTrue(q.local_only)
+                self.assertFalse(q.local_only)
                 self.assertEqual(bool(q.slow), slow)
                 self.assertEqual(dict(q.args or {}), {})       # nothing the client could point at a path with
 
-    def test_available_viewer_and_network_refused(self):
+    def test_available_viewer_refused(self):
         core = fake_core()
         self.addCleanup(core.ui_jobs.stop, 2.0)
         with patch('fnc.one_wire_fnc.is_1wire_device', return_value=True):
@@ -44,8 +51,8 @@ class OneWireQueriesTest(unittest.TestCase):
                 with self.subTest(name):
                     with self.assertRaises(QueryRefused):                       # counter-check: role too low
                         LocalClient(core, role='viewer').query(name)
-                    with self.assertRaises(QueryRefused):                       # counter-check: local only
-                        NetSession(core, 'admin').query(name)
+                    with self.assertRaises(QueryRefused):
+                        NetSession(core, 'viewer').query(name)
         with patch('fnc.one_wire_fnc.is_1wire_device', return_value=False):
             self.assertIs(QUERIES['onewire.available'].fnc(core), False)
         with patch('fnc.one_wire_fnc.is_1wire_device', side_effect=OSError('sysfs gone')):
@@ -72,10 +79,52 @@ class OneWireQueriesTest(unittest.TestCase):
 
         def denied():
             raise PermissionError('/sys/bus/w1 denied')
-        with self.assertLogs(OW.logger, level='WARNING') as logs:
+        from cfg.log_helpers import Throttle
+        with patch('cfg.log_helpers._THROTTLE', Throttle(60.0)), \
+                self.assertLogs(OW.logger, level='WARNING') as logs:
             answer = OW.read_result(denied)
+            for _ in range(5):                                  # a client asking in a loop: one line
+                OW.read_result(denied)
         self.assertEqual(answer, {'readings': {}, 'max': 0, 'error': 'PermissionError: /sys/bus/w1 denied'})
         self.assertEqual(len(logs.output), 1)
+
+    def test_one_bus_read_per_cache_time(self):
+        reads = []
+        now = [100.0]
+
+        def read():
+            reads.append(1)
+            return {'/sys/bus/w1/devices/28-00000abcdef0': str(len(reads))}, 10
+        first = OW.cached_read(read, clock=lambda: now[0])
+        first['readings'].clear()                               # a caller's change does not reach the cache
+        now[0] += OW.CACHE_S - 1
+        self.assertEqual(OW.cached_read(read, clock=lambda: now[0])['readings'],
+                         {'/sys/bus/w1/devices/28-00000abcdef0': '1'})
+        self.assertEqual(len(reads), 1)
+        now[0] += 2                                             # counter-check: after CACHE_S read again
+        self.assertEqual(OW.cached_read(read, clock=lambda: now[0])['readings'],
+                         {'/sys/bus/w1/devices/28-00000abcdef0': '2'})
+        self.assertEqual(len(reads), 2)
+
+    def test_no_two_reads_at_a_time(self):
+        OW._last.clear()
+        started, release, reads, answers = threading.Event(), threading.Event(), [], []
+
+        def slow_read():
+            reads.append(1)
+            started.set()
+            release.wait(5)
+            return {'/sys/bus/w1/devices/28-00000abcdef0': '20.0'}, 10
+        first = threading.Thread(target=lambda: answers.append(OW.cached_read(slow_read)))
+        first.start()
+        self.assertTrue(started.wait(5))
+        second = threading.Thread(target=lambda: answers.append(OW.cached_read(slow_read)))
+        second.start()
+        release.set()
+        first.join(5)
+        second.join(5)
+        self.assertEqual(len(reads), 1)                         # the second caller got the running read's answer
+        self.assertEqual([a['readings'] for a in answers], [{'/sys/bus/w1/devices/28-00000abcdef0': '20.0'}] * 2)
 
 
 if __name__ == '__main__':

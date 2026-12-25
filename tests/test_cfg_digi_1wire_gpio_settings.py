@@ -187,7 +187,9 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         from settings_fake import answer_jobs, settings_owner
         read = read or (lambda: (dict(readings), max_sensors))
         self.owner = settings_owner() if owner is None else owner
-        with patch.object(owp, 'read_bus', read):
+        from cfg.log_helpers import Throttle
+        with patch.object(owp, 'read_bus', read), patch.dict(owp._last, clear=True), \
+                patch('cfg.log_helpers._THROTTLE', Throttle()):
             tab = self._add(OneWireSettings(self.notebook, self.owner))
             if owner is None:
                 answer_jobs(self.owner, ok, error)

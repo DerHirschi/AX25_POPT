@@ -30,7 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # S6: what a network client may send / read. A new entry is a decision with DEV-Security.
 NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr'}
-NET_QUERIES = {'channels', 'ports', 'channel'}
+NET_QUERIES = {'channels', 'ports', 'channel',
+               'onewire.available', 'onewire.sensors'}     # SECURITY>CONFIG-36: read only, operator
 
 
 class Base(unittest.TestCase):

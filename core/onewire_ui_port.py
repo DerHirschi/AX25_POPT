@@ -10,14 +10,24 @@ remote GUI).
                         (no rights on the bus, module missing - AP-10 B9)}
 
 operator; read only, no argument from the client (the device paths come from the bus, never from the caller).
-Local only for now: opening them to network clients (Fern-GUI) is a decision with DEV-Security (NET_QUERIES of
-tests/test_ui_port_s2_security.py). At most MAX_SENSORS readings. Owner: DEV-Config.
+Network clients (Fern-GUI) may ask too (SECURITY>CONFIG-36): a failed read is logged throttled (one line per
+reason and minute), and onewire.sensors reads the bus at most once per CACHE_S and never twice at a time - a
+second caller gets the running or the last answer, so no client fills the slow pool. At most MAX_SENSORS
+readings. Owner: DEV-Config.
 Tk-free (Python >= 3.8).
 """
+import logging
+import threading
+import time
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port.queries import query
 
 MAX_SENSORS = 64
+CACHE_S = 10.0
+_read_lock = threading.Lock()
+_last = {}                  # 'at': monotonic time, 'answer': the last answer of onewire.sensors
 
 
 def read_bus():
@@ -41,9 +51,25 @@ def read_result(read=None) -> dict:
         readings, max_sensors = (read or read_bus)()
     except Exception as ex:
         error = f'{type(ex).__name__}: {ex}'
-        logger.warning(f'1-Wire settings: reading the bus failed: {error}')
+        log_throttled(logger, logging.WARNING, ('onewire_read', type(ex).__name__),
+                      f'1-Wire settings: reading the bus failed: {error}')
         return {'readings': {}, 'max': 0, 'error': error}
     return {'readings': dict(list(dict(readings).items())[:MAX_SENSORS]), 'max': int(max_sensors or 0), 'error': ''}
+
+
+def cached_read(read=None, clock=time.monotonic) -> dict:
+    """ read_result at most once per CACHE_S; a caller while a read runs waits for it and gets its answer """
+    with _read_lock:
+        now = clock()
+        if _last and now - _last['at'] < CACHE_S:
+            return _copy(_last['answer'])
+        answer = read_result(read)
+        _last.update(at=clock(), answer=answer)
+        return _copy(answer)
+
+
+def _copy(answer: dict) -> dict:
+    return dict(answer, readings=dict(answer.get('readings') or {}))
 
 
 def bus_available() -> bool:
@@ -54,13 +80,13 @@ def bus_available() -> bool:
         return False
 
 
-@query('onewire.available', role='operator', local_only=True, args={})
+@query('onewire.available', role='operator', local_only=False, args={})
 def _available(core):
     """ bool: the core's computer has a 1-Wire bus """
     return bus_available()
 
 
-@query('onewire.sensors', role='operator', local_only=True, slow=True, args={})
+@query('onewire.sensors', role='operator', local_only=False, slow=True, args={})
 def _sensors(core):
     """ {'readings': {device path: °C or None}, 'max': int, 'error': str} of the core's bus """
-    return read_result()
+    return cached_read()
