@@ -923,10 +923,6 @@
     },
     {
       "optionDest": "hiddenimports",
-      "value": "core.shutdown_disconnect"
-    },
-    {
-      "optionDest": "hiddenimports",
       "value": "core.statistics.aprs_provider"
     },
     {
