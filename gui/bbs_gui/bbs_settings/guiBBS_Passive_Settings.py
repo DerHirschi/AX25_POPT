@@ -8,9 +8,9 @@ import tkinter as tk
 from tkinter import ttk
 
 import bbs.bbs_passive_const as pf           # constants, norm_calls (S2, R62)
-from bbs.bbs_passive_fwd import PassiveForward   # stats(): to a ui_port query in R62b
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiMain import ui_access
 
 
 class BBSPassiveFwdSettings(ttk.Frame):
@@ -38,12 +38,17 @@ class BBSPassiveFwdSettings(ttk.Frame):
         ttk.Checkbutton(frame, variable=self._hold_var, text=self._getTabStr('bbs_pf_hold')).pack(side=tk.TOP,
                                                                                                 anchor=tk.W,
                                                                                                 pady=(6, 0))
-        stats = PassiveForward.stats()
+        stats = self.passive_stats()
         taken = sum(v for k, v in stats.items() if k.startswith('rx_'))
         dropped = sum(v for k, v in stats.items() if k.startswith('drop_'))
         ttk.Label(frame, text=self._getTabStr('bbs_pf_stats').format(taken, dropped)).pack(side=tk.TOP,
                                                                                           anchor=tk.W,
                                                                                           pady=(10, 0))
+
+    def passive_stats(self) -> dict:
+        """ counters of the passive forward over the facade (bbs.passive_stats, R62b); {} without an answer """
+        stats = ui_access.core_query(self._root_win, 'bbs.passive_stats')
+        return stats if isinstance(stats, dict) else {}
 
     def partner_calls(self) -> list:
         """ Base calls of the forward partners (suggestion only: the list is kept separately, P2) """
