@@ -214,11 +214,19 @@ class TestGeneralLine(TestDialog):
         tab.save_config()
         self.assertEqual(tab.errors, [])
         self.spin()
+        self.assertEqual(self.asked_set(), [])          # BBS-hunt R65: only after the window's apply
+        done = []
+        tab.save_own(lambda ok, text='': done.append((ok, text)))
+        self.spin()
+        self.assertEqual(done, [(True, '')])
         self.assertEqual(self.cfg.get_CFG_by_key('pms_footer'), dict(ON, on=False))
         self.assertFalse(tab._footer_changed())
 
     def test_unchanged_switch_sends_nothing(self):
         tab = self.tab()
         tab.save_config()
+        done = []
+        tab.save_own(lambda ok, text='': done.append(ok))
         self.spin()
+        self.assertEqual(done, [True])
         self.assertEqual(self.asked_set(), [])

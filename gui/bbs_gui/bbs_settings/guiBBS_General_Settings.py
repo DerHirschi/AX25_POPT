@@ -132,19 +132,22 @@ class BBSGeneralSettings(SettingsTab):
     def _footer_changed(self) -> bool:
         return self._footer_base is not None and bool(self._footer_on.get()) != self._footer_base
 
-    def _save_footer(self):
+    def save_own(self, done):
+        """ BBS-hunt R65: the window applied its config - now the footer switch (own area, own cfg.set); never in
+            save_config, a refused apply must write nothing. done(ok, text) when cfg.set answered (at once when
+            unchanged); the window shows the text and stays open """
         if not self._footer_changed():
+            done(True)
             return
         form = dict(self._footer_area.form(), on=bool(self._footer_on.get()))
-        self._footer_area.save(self, form, self._footer_saved)
 
-    def _footer_saved(self, ok: bool, error: str):
-        if ok:
-            self._footer_base = self._footer_area.form()['on']
-            return
-        msg = getattr(self._root_win, 'sysMsg_to_monitor', None)
-        if callable(msg):
-            msg(self._get('bbs_footer_not_saved').format(error))
+        def answer(ok: bool, error: str):
+            if ok:
+                self._footer_base = self._footer_area.form()['on']
+                done(True)
+                return
+            done(False, self._get('bbs_footer_not_saved').format(error))
+        self._footer_area.save(self, form, answer)
 
     def _copy_entry(self, frame, value):
         """ PRIO 54: CALL@BBS of a sysop elsewhere; the group title is the label, the tooltip explains """
@@ -314,7 +317,7 @@ class BBSGeneralSettings(SettingsTab):
         if self.errors:
             return False
         changed = self._general(new) != self._general(self._pms_cfg) or self._footer_changed()
-        self._save_footer()                 # R65 L7: its own area, its own cfg.set
+        # the footer switch is written by save_own, after the window's apply (BBS-hunt R65)
         for key in gm.FIELDS:
             if key in new:
                 self._pms_cfg[key] = new[key]
