@@ -1,7 +1,8 @@
-"""R61 (DEV-TNC, KOORDINATION>TNC-31): what the port group window needs, in pure modules.
-port_group_model holds the config defaults, normalizing and the core check of the groups (from port_group). The old modules keep every name as the same object;
+"""R61 (DEV-TNC, KOORDINATION>TNC-31): what the port group window and the mesh page need, in pure modules.
+port_group_model holds the config defaults, normalizing and the core check of the groups (from port_group),
+mesh.config holds looks_like_call (from mesh.text_bridge). The old modules keep every name as the same object;
 the pure modules load no PoPT module beyond their own constants, so the GUI imports them without the group
-lock or the logger.
+lock, the mesh bridge threads or the logger.
 """
 import unittest
 
@@ -28,12 +29,24 @@ class TestSameObjects(unittest.TestCase):
                                                          {1: 'KISSTCP', 2: 'KISSSER'})
         self.assertEqual((sorted(valid), errors), ([1], []))
 
+    def test_mesh(self):
+        from ax25.ax25_ports.mesh import config, text_bridge
+        self.assertIs(text_bridge.looks_like_call, config.looks_like_call)
+        self.assertIs(text_bridge._CALL_RE, config._CALL_RE)
+        self.assertTrue(config.looks_like_call('md1abc-7'))
+        self.assertFalse(config.looks_like_call('hello'))
+
 
 class TestPureModulesLoadNothing(unittest.TestCase):
     def test_port_group_model(self):
         self.assertEqual(_loaded('ax25.ax25_ports.port_group_model'),
                          ['ax25', 'ax25.ax25_ports', 'ax25.ax25_ports.port_group_const',
                           'ax25.ax25_ports.port_group_model', 'fnc', 'fnc.os_fnc'])  # fnc: ax25_ports/__init__
+
+    def test_mesh_config(self):
+        loaded = _loaded('ax25.ax25_ports.mesh.config')
+        self.assertNotIn('ax25.ax25_ports.mesh.text_bridge', loaded)
+        self.assertFalse([m for m in loaded if m.split('.')[0] in ('cfg', 'core', 'UserDB', 'gui')], loaded)
 
 
 if __name__ == '__main__':
