@@ -6,24 +6,7 @@ from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from classes.CLbuffers import LockedDict
 from .port_notice import port_sysmsg
-
-
-def used_channels(port_cfgs: dict, master_id, exclude_port=None) -> dict:
-    """ L10: TNC channels taken at multi channel master master_id -> port id (the master's own channel and
-        those of its slaves; exclude_port is left out, e.g. the port being edited). Tk-free, from configs """
-    used = {}
-    for pid, cfg in (port_cfgs or {}).items():
-        if pid == exclude_port or not isinstance(cfg, dict):
-            continue
-        is_master = pid == master_id
-        is_slave = (cfg.get('parm_kiss_multi_ch', False) and pid != master_id
-                    and cfg.get('parm_kiss_multi_master', -1) == master_id)
-        if is_master or is_slave:
-            try:
-                used.setdefault(int(cfg.get('parm_kiss_channel', 0) or 0), pid)
-            except (TypeError, ValueError):
-                continue
-    return used
+from .multi_ch_const import used_channels  # noqa: F401 (R60: the KISS window takes it from multi_ch_const)
 
 
 class MultiChannelTNC:

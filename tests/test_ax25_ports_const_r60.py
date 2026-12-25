@@ -33,11 +33,19 @@ class TestSameObjects(unittest.TestCase):
         self.assertEqual(dama_const.DAMA_SLAVE_MODES, ('off', 'fixed', 'auto'))
         self.assertEqual(dama_const.DAMA_MASTER_RANGES['dama_tout_s'], (0.0, 10.0))
 
+    def test_multi_ch(self):
+        from ax25.ax25_ports import ax25Port_MultiCH_TNC, multi_ch_const
+        self.assertIs(ax25Port_MultiCH_TNC.used_channels, multi_ch_const.used_channels)
+        cfgs = {1: {'parm_kiss_channel': 0}, 4: {'parm_kiss_multi_ch': True, 'parm_kiss_multi_master': 1,
+                                                 'parm_kiss_channel': 2}}
+        self.assertEqual(multi_ch_const.used_channels(cfgs, 1), {0: 1, 2: 4})
+
 
 class TestNewModulesLoadNothing(unittest.TestCase):
     def test_no_popt_module_loaded(self):
         for mod in ('ax25.ax25_ports.port_group_const',
-                    'ax25.ax25_ports.dama_const',):
+                    'ax25.ax25_ports.dama_const',
+                    'ax25.ax25_ports.multi_ch_const',):
             loaded = run(f'import {mod}\nprint(json.dumps(sorted(m for m in sys.modules '
                          f'if m.split(".")[0] in ("ax25", "cfg", "core", "UserDB", "fnc", "cli", "classes"))))')
             self.assertEqual(sorted(set(loaded) - {'ax25', 'ax25.ax25_ports', 'ax25.ax25_ports.tnc_emu', 'fnc',
