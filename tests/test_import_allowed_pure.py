@@ -34,6 +34,39 @@ TK_MODULES = ('tkinter', '_tkinter')
 STATE_NAMES = frozenset(S2.SINGLETONS | S2.HANDLER_NAMES | {'POPT_CFG', 'USER_DB'})
 
 
+# R60 (KOORDINATION>CONFIG-99, step 0): the prefix cfg.schema is free in the ratchet (IMPORT_ALLOWED_PREFIXES), so every
+# schema module must be pure. These were not when the check came: the list only shrinks (a module that became pure
+# must leave it, a new impure one fails). Owners: KOORDINATION>CONFIG-99 2./3.
+KNOWN_IMPURE_SCHEMA_R60 = frozenset((
+    'cfg.schema.ax25',              # ax25_l3.eax_config, rnr_courtesy, ax25_ports.dama_*, port_group, port_limits
+    'cfg.schema.bbs',               # bbs.bbs_mail_beacon
+    'cfg.schema.ft',                # cfg.port_kind, cfg.ft_cfg (FT_CFG_LOCK)
+    'cfg.schema.general',           # cfg.units, cfg.value_check
+    'cfg.schema.net_inventory',     # core.net_inventory.*
+    'cfg.schema.port_stat',         # cfg.port_kind
+    'cfg.schema.printer',           # cfg.value_check
+    'cfg.schema.routing',           # core.routing.debug_log (a logging handler)
+))
+KNOWN_IMPURE_SCHEMA = KNOWN_IMPURE_SCHEMA_R60
+
+
+def schema_modules(root: str = ROOT) -> list:
+    """ cfg.schema and every module file below cfg/schema/ (read from the folder, nothing imported) """
+    out = []
+    for top, dirs, files in os.walk(os.path.join(root, 'cfg', 'schema')):
+        dirs[:] = sorted(d for d in dirs if d != '__pycache__')
+        rel = os.path.relpath(top, root).replace(os.sep, '.')
+        for name in sorted(files):
+            if name.endswith('.py'):
+                out.append(rel if name == '__init__.py' else f'{rel}.{name[:-3]}')
+    return out
+
+
+def impure_schema(root: str = ROOT, pure=None) -> dict:
+    """ {schema module: its violations} of the schema modules that are not pure """
+    return {m: v for m in schema_modules(root) for v in [violations(m, root, pure)] if v}
+
+
 def probe(module: str, root: str = ROOT) -> dict:
     with tempfile.TemporaryDirectory() as cwd:
         env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
@@ -153,6 +186,22 @@ class TestImportAllowedPure(unittest.TestCase):
                'core.routing.config', 'ax25.ax25_l3.eax_config'}
         self.assertEqual(sorted(S2.IMPORT_ALLOWED_LEGACY - r56), [])
 
+    def test_schema_prefix_pure(self):
+        """ R60 step 0: the free prefix cfg.schema holds only pure modules, except the shrinking list """
+        self.assertIn('cfg.schema', S2.IMPORT_ALLOWED_PREFIXES)
+        self.assertLessEqual(KNOWN_IMPURE_SCHEMA, KNOWN_IMPURE_SCHEMA_R60)         # only shrinks
+        modules = schema_modules()
+        self.assertIn('cfg.schema', modules)
+        self.assertIn('cfg.schema.notify', modules)
+        self.assertLessEqual(KNOWN_IMPURE_SCHEMA, set(modules), 'a listed module is gone: take it out')
+        impure = impure_schema()
+        for module in modules:
+            with self.subTest(module):
+                if module in KNOWN_IMPURE_SCHEMA:
+                    self.assertIn(module, impure, f'{module} is pure now: take it out of KNOWN_IMPURE_SCHEMA')
+                else:
+                    self.assertEqual(impure.get(module, []), [], f'{module}: the cfg.schema prefix is free')
+
     def test_pure_modules_are_pure(self):
         for module in sorted(S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS):
             with self.subTest(module):
@@ -168,8 +217,11 @@ class TestPurityCheckRefuses(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         root = cls.root = cls.tmp.name
         os.makedirs(os.path.join(root, 'ax25aprs'))
-        os.makedirs(os.path.join(root, 'cfg'))
+        os.makedirs(os.path.join(root, 'cfg', 'schema'))
         files = {
+            'cfg/schema/__init__.py': 'P = 1\n',
+            'cfg/schema/ok_area.py': 'from cfg.schema import P\nENTRIES = ({"path": "x.y", "default": P},)\n',
+            'cfg/schema/bad_area.py': 'from ax25aprs import other_runtime\nENTRIES = ()\n',
             'ax25aprs/__init__.py': '',
             'cfg/__init__.py': '',
             'cfg/popt_config.py': 'POPT_CFG = object()\n',
@@ -199,6 +251,13 @@ class TestPurityCheckRefuses(unittest.TestCase):
 
     def _v(self, module):
         return violations(module, self.root, self.pure)
+
+    def test_impure_schema_module_found(self):
+        """ R60 step 0 counter-check: an impure schema module is found, a pure one and the package are not """
+        self.assertEqual(schema_modules(self.root), ['cfg.schema', 'cfg.schema.bad_area', 'cfg.schema.ok_area'])
+        found = impure_schema(self.root, self.pure)
+        self.assertEqual(sorted(found), ['cfg.schema.bad_area'])
+        self.assertIn('loads core runtime ax25aprs.other_runtime', found['cfg.schema.bad_area'])
 
     def test_pure_ones_pass(self):
         self.assertEqual(self._v('ax25aprs.ok_pure'), [])
